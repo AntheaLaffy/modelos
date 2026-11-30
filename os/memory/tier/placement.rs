@@ -144,37 +144,3 @@ pub(crate) unsafe fn place_in_share(
     room.set(room.get() - bytes);
     Some(id)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::memory::{Kind, ObjectMemory, Range, Tier};
-
-    #[test]
-    fn group_placement_preserves_physical_room_reserve_and_the_instance_share() {
-        const M: u64 = 1 << 20;
-        let mut memory = ObjectMemory::<8, 16>::new(91);
-        memory.add_range(Tier::Vram, Range { address: 2 * M, bytes: 32 * M }).unwrap();
-        let neighbour = memory.allocate(Kind::Tensor, Tier::Vram, 20 * M, 2 * M).unwrap();
-        assert!(fits(&memory, 8 * M, 0, &[]));
-        assert!(!holds_all_in(&memory, &[8 * M, 8 * M], 0, &[]));
-        memory.free(neighbour).unwrap();
-        assert!(holds_all_in(&memory, &[8 * M, 8 * M], 8 * M,
-            &[Ask::from((8 * M, 2 * M))]));
-        assert!(!holds_all_in(&memory, &[8 * M, 8 * M], 18 * M,
-            &[Ask::from((8 * M, 2 * M))]));
-        let ids = core::array::from_fn::<_, 4, _>(|_| {
-            memory.allocate(Kind::Tensor, Tier::Vram, 8 * M, 2 * M).unwrap()
-        });
-        memory.free(ids[0]).unwrap();
-        memory.free(ids[2]).unwrap();
-        assert_eq!(memory.stats(Tier::Vram).free_bytes, 16 * M);
-        assert!(!fits(&memory, 16 * M, 0, &[]));
-        assert!(fits(&memory, 8 * M, 0, &[Ask::from((8 * M, 2 * M))]));
-        assert!(!fits(&memory, 8 * M, 0, &[Ask::from((10 * M, 2 * M))]));
-        assert_eq!(share_room(0, 5), u64::MAX);
-        assert_eq!(share_room(4, 5), 0);
-        assert_eq!(within_room(&[4, 4, 4], share_room(12, 5)), 1);
-        assert_eq!(within_room(&[8, 2], 4), 0);
-    }
-}

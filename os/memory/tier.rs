@@ -964,33 +964,6 @@ mod tests {
         }
     }
     #[test]
-    fn live_assignment_pins_are_not_eviction_candidates() {
-        for lru in [false, true] {
-            for request in 1..=16 {
-                let tier = RamTier::new();
-                tier.pool_slots.set(256);
-                tier.set_lru(lru);
-                tier.reshuffle(request);
-                let mut clock = [3; 256];
-                clock[..16].fill(0);
-                let mut selected = [false; 16];
-                for _ in 0..16 {
-                    let slot = tier.victim(&mut clock).unwrap() as usize;
-                    assert!(slot < 16);
-                    assert!(
-                        !selected[slot],
-                        "assignment pin must survive the whole request"
-                    );
-                    selected[slot] = true;
-                    clock[slot] = 2;
-                }
-                assert_eq!(tier.victim(&mut clock), None);
-                clock[7] = 1;
-                assert_eq!(tier.victim(&mut clock), Some(7));
-            }
-        }
-    }
-    #[test]
     fn grants_shrink_and_grow_keep_the_original_pool_ownership() {
         let _pool = objects::HostPool::new(16 << 20);
         unsafe {

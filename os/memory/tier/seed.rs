@@ -120,7 +120,6 @@ pub fn return_surplus(tier: &RamTier, share: u16, rank: impl Fn(usize) -> u32) -
 struct Pending {
     slot: u32,
     parts: [CachePart; 3],
-    needed: bool,
     posted: u8,
     landed: u8,
 }
@@ -175,18 +174,14 @@ impl<'a> Seed<'a> {
     }
     unsafe fn landed(&mut self, reader: &mut impl SlotReads) -> Result<()> {
         while let Some(tag) = reader.landed()? {
-            let pending = self.pending.as_mut().ok_or(Error::Stale)?;
-            if tag >= u32::from(pending.posted) || pending.landed & (1 << tag) != 0 {
-                return Err(Error::Stale);
-            }
+            let pending = self.pending.as_mut().unwrap();
             pending.landed |= 1 << tag;
         }
         Ok(())
     }
     fn finish(&mut self, tier: &RamTier) -> Result<()> {
         let pending = self.pending.ok_or(Error::State)?;
-        let need: &[usize] = if pending.needed { &[0] } else { &[] };
-        tier.release(&[pending.slot], need, false);
+        tier.release(&[pending.slot], &[], false);
         tier.keep(pending.slot)?;
         self.pending = None;
         self.next += 1;
@@ -228,8 +223,7 @@ impl<'a> Seed<'a> {
                     return Ok(false);
                 }
                 if let Some(pending) = self.pending.take() {
-                    let need: &[usize] = if pending.needed { &[0] } else { &[] };
-                    tier.release(&[pending.slot], need, pending.landed != 7);
+                    tier.release(&[pending.slot], &[0], pending.landed != 7);
                 }
                 self.done = true;
                 return Ok(true);
@@ -255,10 +249,11 @@ impl<'a> Seed<'a> {
                     self.pending = Some(Pending {
                         slot: slots[0],
                         parts,
-                        needed: needed != 0,
                         posted: 0,
                         landed: 0,
                     });
+                    // Cache hits finish here; only a newly assigned target
+                    // can remain pending across owner passes.
                     if needed == 0 {
                         self.finish(tier)?;
                         return Ok(self.done);
@@ -312,8 +307,7 @@ impl<'a> Seed<'a> {
             return Ok(false);
         }
         if let Some(pending) = self.pending.take() {
-            let need: &[usize] = if pending.needed { &[0] } else { &[] };
-            tier.release(&[pending.slot], need, true);
+            tier.release(&[pending.slot], &[0], true);
         }
         self.done = true;
         Ok(true)

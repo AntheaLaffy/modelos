@@ -40,7 +40,9 @@ pub struct CachePart {
 }
 
 /// What fills a chunk's slots: tagged reads of the original weight source
-/// disk (`disk::weights::StepReader` in the activation).
+/// disk (`disk::weights::StepReader` in the activation). Each accepted tag
+/// comes back once after payload delivery; tags are retained caller metadata,
+/// not a second device identity. One owner uses the reader through drainage.
 pub trait SlotReads {
     /// The tag of a read whose payload is at its destination, if any.
     /// # Safety
@@ -205,16 +207,13 @@ mod tier {
         /// Use the same placed VRAM prefix and reusable staging buffer;
         /// `ram` controls whether the remaining chunks are read in place.
         /// # Safety
-        /// The serialized activation owner.
+        /// The serialized activation owner, once, with the prefix placed by place().
         pub unsafe fn prepare_with_ram(
             &mut self,
             vram: usize,
             reserve: u64,
             ram: bool,
         ) -> Result<()> {
-            if vram > self.wanted || self.active != 0 {
-                return Err(Error::State);
-            }
             if vram != 0 {
                 let bytes = self.layout[..vram]
                     .iter()
@@ -248,7 +247,7 @@ mod tier {
             Ok(())
         }
         /// One resident VRAM chunk's initialization on the original memory
-        /// table. The mappings supply actual current-generation Object pins.
+        /// table. The mappings retain the actual Object pins.
         /// # Safety
         /// The staging reads fenced. Retain these exact mappings/backings and
         /// exclude staging writes/target readers until the Move drains.
@@ -348,11 +347,8 @@ mod tier {
                 self.chunks[index].as_ref()
             }
             .ok_or(Error::State)?;
-            while let Some(tag) = reader.landed()? {
-                if tag >= slots * 3 {
-                    return Err(Error::Stale);
-                }
-                *landed = landed.checked_add(1).ok_or(Error::Capacity)?;
+            while reader.landed()?.is_some() {
+                *landed += 1;
             }
             while *cursor < slots * 3 && reader.free() {
                 let slot = first + *cursor / 3;

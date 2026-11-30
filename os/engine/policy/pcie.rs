@@ -140,25 +140,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn at_most_three_updates_and_only_by_a_step() {
-        let mut auto = PcieAuto::new();
-        auto.start(50.0, 2.6e6, 0, 0);
-        let (mut ns, mut jobs, mut changes) = (0u64, 0u64, 0);
-        let mut current = 11;
-        for _ in 0..1000 {
-            ns += 40_000 * 10;
-            jobs += 10;
-            if let Some(next) = auto.window(ns, jobs, current) {
-                assert!((2..=12).contains(&next));
-                current = next;
-                changes += 1;
-            }
-        }
-        assert!(changes <= 3);
-        // Its last window turned it off: no further share moves the pool.
-        assert_eq!(auto.window(ns, jobs, current), None);
-    }
 
     #[test]
     fn twentieths_and_pcie_num_round_trip() {

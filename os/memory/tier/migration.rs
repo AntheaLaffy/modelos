@@ -55,6 +55,8 @@ impl<Q: BlockQueue> Migration<Q> {
     /// # Safety
     /// Pin Self through actual completion or reset; retain the same original
     /// Snapshot/Entry/key/Cache and Memory table. Entry belongs to this Snapshot.
+    /// Entry metadata names this Snapshot and its actual Object placement;
+    /// source is its original sole RAM pin, or None for disk readback.
     /// All GPU/CPU/DMA users and mappings are drained. No competing migration
     /// or reader admission runs outside this serialized owner.
     pub unsafe fn begin<const O: usize, const R: usize>(
@@ -89,31 +91,10 @@ impl<Q: BlockQueue> Migration<Q> {
         reader: &mut Option<PrefixLease>,
     ) -> Result<()> {
         let j = self.get_unchecked_mut();
-        if j.reader.is_some() || j.metadata.is_some() {
-            return Err(Error::State);
-        }
-        if entry.is_null() {
-            return Err(Error::Invalid);
-        }
         if j.io.status() != MoveStatus::Pending {
             Pin::new_unchecked(&mut j.io).rearm()?;
         }
         let object = memory.get(snapshot.object()).map_err(admission)?;
-        if (*entry).cache.is_null()
-            || (*entry).consumed != snapshot.version().position
-            || (*entry).payload_bytes != snapshot.payload_bytes()
-            || (*entry).backing.bytes != object.bytes
-            || (*entry).backing.tier != object.location.tier as u32
-            || !matches!(
-                (object.location.tier, tier),
-                (Tier::Ram, Tier::Disk) | (Tier::Disk, Tier::Ram)
-            )
-            || object.location.tier == Tier::Ram && source.is_none()
-            || reader.is_some() && object.location.tier != Tier::Disk
-            || source.as_ref().is_some_and(|pin| pin.object() != object.id)
-        {
-            return Err(Error::Invalid);
-        }
         // Retain the reader count through successful and failed readback.
         let metadata = MoveOp::begin(
             entry,

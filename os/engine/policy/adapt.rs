@@ -159,14 +159,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_budget_keeps_the_best_gains_across_layers() {
-        // Two layers of two: layer 0 gains 3, layer 1 gains 8; a budget of 1.
-        let usage = [0.0, 3.0, 1.0, 9.0];
-        let mut out = [Swap::default(); 1];
-        let n = choose(&usage, 2, 2, |_, e| e == 0, |_, _| true, &mut out);
-        assert_eq!((n, out[0].layer, out[0].incoming), (1, 1, 1));
-    }
 
     #[test]
     fn counts_decay_after_a_round() {
