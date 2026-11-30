@@ -196,9 +196,21 @@ impl PoolGeometry {
     /// chunk the tier holds takes that Object's identity and placement
     /// version, so C7 charges the real Object rather than a to-be-reserved
     /// shape. `held` is in `chunks_at` order; an unheld entry stays unnamed.
+    ///
+    /// An adopted pool's chunks form a prefix of the geometry, so a held
+    /// chunk past an unheld one is a state this geometry cannot describe
+    /// (`Stale`) rather than one to state.
     pub fn naming(mut self, held: &[Option<Object>]) -> Result<Self> {
         if self.backings_len == 0 {
             return Ok(self);
+        }
+        let chunks = self.backings_len - 1;
+        if held[..chunks.min(held.len())]
+            .iter()
+            .skip_while(|entry| entry.is_some())
+            .any(Option::is_some)
+        {
+            return Err(Error::Stale);
         }
         for (index, backing) in self.backings[..self.backings_len].iter_mut().enumerate() {
             let Some(object) = held.get(index).copied().flatten() else {
@@ -341,6 +353,10 @@ mod tests {
         // identity.
         assert_eq!(requirements.backings[1].object, None);
         assert_eq!(requirements.backings[1].version, 0);
+        // A hole before a held chunk is a state no adopted pool has.
+        let mut gap = [None; super::POOL_BACKINGS];
+        gap[1] = held[0];
+        assert_eq!(pool.naming(&gap).unwrap_err(), Error::Stale);
         // A held Object of another size is a stale pool, not a new one.
         held[0] = Some(crate::memory::Object {
             bytes: first.bytes + 4096,
