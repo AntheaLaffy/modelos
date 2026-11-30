@@ -85,7 +85,7 @@ impl<Q: BlockQueue> Migration<Q> {
         let object = memory.get(snapshot.object()).map_err(admission)?;
         if (*entry).cache.is_null()
             || (*entry).consumed != snapshot.version().position
-            || (*entry).payload_bytes != snapshot.frame().space.payload_bytes
+            || (*entry).payload_bytes != snapshot.payload_bytes()
             || (*entry).backing.bytes != object.bytes
             || (*entry).backing.tier != object.location.tier as u32
             || !matches!(

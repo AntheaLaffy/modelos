@@ -176,7 +176,7 @@ pub fn roundtrip(
             identity,
             &key[..],
             version.position,
-            snapshot.frame().space.payload_bytes,
+            snapshot.payload_bytes(),
             radix::Backing {
                 handle: 1,
                 bytes: original.bytes,

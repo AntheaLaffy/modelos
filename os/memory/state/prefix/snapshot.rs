@@ -20,7 +20,8 @@ pub struct Snapshot {
     object: ObjectId,
     owner: ObjectId,
     version: Version,
-    frame: FrameLayout,
+    frame_bytes: u64,
+    payload_bytes: u64,
     schema_bytes: usize,
 }
 /// Owns the frame pin until the exact copy's completion is collected.
@@ -78,7 +79,8 @@ impl Snapshot {
             object,
             owner,
             version,
-            frame,
+            frame_bytes: frame.bytes,
+            payload_bytes: frame.space.payload_bytes,
             schema_bytes: schema.len(),
         }
         .prepare_transfer(memory, ticket, Some(frozen))
@@ -92,8 +94,8 @@ impl Snapshot {
     pub fn version(&self) -> Version {
         self.version
     }
-    pub fn frame(&self) -> FrameLayout {
-        self.frame
+    pub fn payload_bytes(&self) -> u64 {
+        self.payload_bytes
     }
     /// Called after any required Disk->RAM Move and mapping have fenced.
     /// Exact immutable schema and logical Instance identity survive parking.
@@ -108,11 +110,8 @@ impl Snapshot {
         prefix: &[u8],
         ticket: Ticket,
     ) -> Result<Transfer, (Error, Self)> {
-        if ticket.step == 0
-            || owner != self.owner
-            || schema.len() != self.schema_bytes
-            || prefix.get(..self.schema_bytes) != Some(schema)
-        {
+        let saved_schema = prefix.get(..self.schema_bytes);
+        if ticket.step == 0 || owner != self.owner || saved_schema != Some(schema) {
             return Err((Error::Stale, self));
         }
         self.prepare_transfer(memory, ticket, None)
@@ -125,7 +124,7 @@ impl Snapshot {
         frozen: Option<Version>,
     ) -> Result<Transfer, (Error, Self)> {
         let lease = match memory.get(self.object) {
-            Ok(backing) if backing.location.tier == Tier::Ram && backing.bytes >= self.frame.bytes => {
+            Ok(backing) if backing.location.tier == Tier::Ram && backing.bytes >= self.frame_bytes => {
                 memory.pin(self.object)
             }
             Ok(_) => return Err((Error::Invalid, self)),
