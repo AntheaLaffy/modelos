@@ -41,9 +41,18 @@ pub enum RetiredTransfer {
     RestoreFailed(Snapshot, Error),
 }
 
-fn valid(owner: ObjectId, ticket: Ticket) -> bool {
-    owner.namespace != 0 && owner.generation != 0 && ticket.step != 0
+fn pin_frame<const O: usize, const R: usize>(
+    memory: &mut ObjectMemory<O, R>,
+    object: ObjectId,
+    bytes: u64,
+) -> Result<Lease, Error> {
+    let backing = memory.get(object).map_err(Error::Storage)?;
+    if backing.location.tier != Tier::Ram || backing.bytes < bytes {
+        return Err(Error::Invalid);
+    }
+    memory.pin(object).map_err(Error::Storage)
 }
+
 impl Snapshot {
     /// Prepare the actual frame before posting SAVE. `version` names the
     /// projected prefix and `frozen` names the producing state. They share
@@ -68,18 +77,16 @@ impl Snapshot {
         if version.epoch != frozen.epoch || version.position > frozen.position {
             return Err(Error::Stale);
         }
-        if !valid(owner, ticket)
+        if owner.namespace == 0
+            || owner.generation == 0
+            || ticket.step == 0
             || schema.is_empty()
             || prefix.len() < schema.len()
             || schema.len() as u64 > frame.space.records
         {
             return Err(Error::Invalid);
         }
-        let backing = memory.get(object).map_err(Error::Storage)?;
-        if backing.location.tier != Tier::Ram || backing.bytes < frame.bytes {
-            return Err(Error::Invalid);
-        }
-        let lease = memory.pin(object).map_err(Error::Storage)?;
+        let lease = pin_frame(memory, object, frame.bytes)?;
         prefix[..schema.len()].copy_from_slice(schema);
         Ok(Transfer {
             snapshot: Snapshot {
@@ -117,31 +124,23 @@ impl Snapshot {
         prefix: &[u8],
         ticket: Ticket,
     ) -> Result<Transfer, (Error, Self)> {
-        if !valid(owner, ticket)
+        if ticket.step == 0
             || owner != self.owner
             || schema.len() != self.schema_bytes
             || prefix.get(..self.schema_bytes) != Some(schema)
         {
             return Err((Error::Stale, self));
         }
-        let object = match memory.get(self.object) {
-            Ok(o) => o,
-            Err(e) => return Err((Error::Storage(e), self)),
-        };
-        if object.location.tier != Tier::Ram || object.bytes < self.frame.bytes {
-            return Err((Error::Invalid, self));
+        match pin_frame(memory, self.object, self.frame.bytes) {
+            Ok(lease) => Ok(Transfer {
+                snapshot: self,
+                frozen: None,
+                lease,
+                ticket,
+                completion: None,
+            }),
+            Err(error) => Err((error, self)),
         }
-        let lease = match memory.pin(self.object) {
-            Ok(l) => l,
-            Err(e) => return Err((Error::Storage(e), self)),
-        };
-        Ok(Transfer {
-            snapshot: self,
-            frozen: None,
-            lease,
-            ticket,
-            completion: None,
-        })
     }
     /// No free happens here. The owner first removes the original radix entry
     /// and retires every mapping/reader, then returns the Object to Memory.
