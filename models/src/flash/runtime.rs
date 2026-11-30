@@ -223,7 +223,7 @@ struct Lookup {
 
 /// Inline storage for captured/device-less requests. Native requests use
 /// context-sized slices in the activation's charged argument Object.
-pub const MAX_PROMPT: usize = 8192;
+const MAX_PROMPT: usize = 8192;
 /// The policy owner registers this writer between rounds. The mechanism
 /// supplies source eligibility and only consumes the returned split table.
 pub type JoinWriter = fn(
@@ -236,7 +236,7 @@ pub type JoinWriter = fn(
 ) -> Result<modelos_core::model::join::Strategy>;
 
 /// Flash's model-owned runtime, retained in the charged argument frame.
-pub struct FlashSlot<'a> {
+pub(crate) struct FlashSlot<'a> {
     activation_id: u64,
     composition: Option<Composition<'a>>,
     native_execution: Option<NativeExecutionFrame<'a>>,
@@ -487,7 +487,7 @@ fn staging_address(
 /// RAM copy of a bank the activation placed in VRAM. Only the walk's
 /// residency table is written through a copy, before the activation
 /// copies it up (`walk::mark_misses`).
-pub fn host_view(
+pub(crate) fn host_view(
     model: &super::Model<'_>,
     mappings: &[&Mapping],
     va: u64,
@@ -589,7 +589,7 @@ impl<'a> Keep<'a> {
 /// Storage for one Instance's request slots. The admitted count is the Live
 /// port's own `slots.count`; this is the array's length, and `load` refuses
 /// a Live port whose slot count it cannot hold.
-pub const MAX_REQUESTS: usize = 8;
+pub(crate) const MAX_REQUESTS: usize = 8;
 
 impl<'a> FlashSlot<'a> {
     /// A slot for the model an admitted context parsed. No device is bound
@@ -2468,7 +2468,7 @@ impl<'a> FlashSlot<'a> {
     }
     /// The OS handle over this slot. Refuses a slot with no activation, which
     /// is the one state `Binding::after_retention` cannot express.
-    pub fn binding(&'a mut self) -> Result<os_model::Binding<'a>> {
+    pub(crate) fn binding(&'a mut self) -> Result<os_model::Binding<'a>> {
         os_model::Binding::after_retention(self)
     }
     fn model(&self) -> &'a Model<'a> {

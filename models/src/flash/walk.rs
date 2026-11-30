@@ -130,7 +130,7 @@ const POOL_CHUNKS: usize = modelos_core::memory::tier::POOL_CHUNKS;
 /// The clock a round's times (`FillState`'s `spent_*`) are taken with: the
 /// guest's calibrated TSC (`runtime::now_ns`), and under test the host's
 /// monotonic clock, since `now_ns` reads 0 off the guest.
-pub fn round_clock() -> u64 {
+fn round_clock() -> u64 {
     #[cfg(test)]
     {
         host_clock::now()
