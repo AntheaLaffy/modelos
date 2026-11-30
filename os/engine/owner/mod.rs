@@ -99,14 +99,8 @@ impl Engine for ModelGpu<'_> {
             .native
             .as_ref()
             .map_or(crate::engine::policy::Shape::OPEN, |native| native.shape());
-        let plan = crate::engine::policy::step_plan(
-            self.table,
-            shape,
-            live,
-            prompts,
-            decodes,
-            left,
-        );
+        let plan =
+            crate::engine::policy::step_plan(self.table, shape, live, prompts, decodes, left);
         self.plan = Some(plan);
         if let Some(native) = self.native.as_mut() {
             native.plan_round(plan.round);
@@ -143,12 +137,72 @@ impl Engine for ModelGpu<'_> {
         self.quantum = quantum;
         Ok(quantum)
     }
-    fn submit_batch(&mut self, phase: Phase, work: &[Work], output: &mut [u32]) -> Result<bool> {
+    fn submit_batch(
+        &mut self,
+        instance: u64,
+        phase: Phase,
+        work: &[Work],
+        output: &mut [u32],
+        mut ready: Option<crate::engine::policy::batch::ReadyRequest>,
+    ) -> Result<bool> {
         // Use the bound native compiler/Channel and the one asynchronous Step.
         if self.native.is_none() {
             self.run_batch(phase, work, output)?;
             return Ok(true);
         }
+        #[cfg(feature = "kernel")]
+        if let Some(request) = ready.as_mut() {
+            use crate::engine::policy::batch::{
+                InFlightFact, PassDemand, PassLimit, ReadySnapshot, SpecCosts, TokenBudget,
+            };
+            request.committed_version = self.request_version(work[0])?;
+            let resource = unsafe { crate::engine::owner::ready_facts(instance) }?;
+            let requirements = resource.grant.ok_or(Error::Stale)?.requirements;
+            let epoch = crate::engine::policy::batch::PlannerEpoch::from_ready_facts(
+                &resource,
+                &requirements,
+                self.serial.checked_add(1).ok_or(Error::Capacity)?,
+            )?;
+            let demand = PassDemand {
+                request: request.key,
+                pass: 0,
+                target_rows: 1,
+                target_query_work: 1,
+                proposal_rows: 0,
+                proposal_query_work: 0,
+            };
+            let in_flight: [InFlightFact<crate::model::program::BindingSlot>; 0] = [];
+            let snapshot = ReadySnapshot::from_ready_facts(
+                &resource,
+                &requirements,
+                epoch.policy_epoch,
+                core::slice::from_ref(request),
+                core::slice::from_ref(&demand),
+                &in_flight,
+            )?;
+            let limits = [PassLimit {
+                pass: 0,
+                physical_rows: 1,
+                query_work: 1,
+                per_request_rows: 1,
+                proposal_rows: 0,
+            }];
+            let plan = self.plan.ok_or(Error::State)?;
+            let budget = TokenBudget {
+                round: plan.round,
+                useful_tokens: 1,
+                passes: &limits,
+                prefill_quantum: plan.each,
+                batch_slots: 1,
+            };
+            if self
+                .plan_program_batch(&snapshot, budget, &SpecCosts::default())?
+                .is_some()
+            {
+                return self.post_planned_gpu(phase, work, epoch);
+            }
+        }
+        let _ = (instance, &mut ready);
         self.post_gpu(phase, work)
     }
     fn poll_batch(&mut self, output: &mut [u32]) -> Result<bool> {

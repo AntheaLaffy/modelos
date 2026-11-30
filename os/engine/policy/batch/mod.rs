@@ -9,5 +9,5 @@ mod implementation;
 pub use implementation::{
     prepare_known, seal, BatchIntent, InFlightFact, PassAllocation, PassDemand, PassLimit,
     PendingStep, PlanEntry, Planner, PlannerEpoch, ReadyPhase, ReadyRequest, ReadySnapshot,
-    SealedBatch, SpecCosts, TokenBudget,
+    RequestKey, SealedBatch, SpecCosts, TokenBudget,
 };

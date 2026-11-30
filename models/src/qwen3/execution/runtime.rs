@@ -132,6 +132,17 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
     fn mixed(&self) -> bool {
         self.native().mixed()
     }
+    fn program_slots(&self) -> Option<&'a os_model::program::BindingSlots<'a>> {
+        let native = self.native();
+        if native.compiler.model.hybrid() {
+            None
+        } else {
+            native
+                .compiler
+                .stable_preparation
+                .map(|preparation| preparation.slots())
+        }
+    }
     fn prepare_program_step(
         &mut self,
         phase: Phase,

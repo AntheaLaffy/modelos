@@ -565,7 +565,14 @@ pub trait Engine {
     }
     /// Post a Step; `true` means the output is already complete. The default
     /// runs it synchronously.
-    fn submit_batch(&mut self, phase: Phase, work: &[Work], output: &mut [u32]) -> Result<bool> {
+    fn submit_batch(
+        &mut self,
+        _instance: u64,
+        phase: Phase,
+        work: &[Work],
+        output: &mut [u32],
+        _ready: Option<crate::engine::policy::batch::ReadyRequest>,
+    ) -> Result<bool> {
         self.run_batch(phase, work, output)?;
         Ok(true)
     }
@@ -863,6 +870,7 @@ impl InstanceWorkspace {
 
 /// One loaded image generation, owning the engine and all request resources.
 pub struct Instance<E: Engine> {
+    instance: u64,
     image: Image,
     pub(crate) engine: E,
     state: InstanceState,
@@ -979,18 +987,20 @@ impl<E: Engine> Instance<E> {
             return Err(Error::Invalid);
         }
         engine.load(&image)?;
-        Self::loaded_into(storage, image, engine, policy, workspace);
+        Self::loaded_into(storage, 1, image, engine, policy, workspace);
         Ok(())
     }
     /// Initialize after the owner has loaded the engine and retained any
     /// failed load separately. Storage is exclusive and Image is validated.
     pub(crate) unsafe fn loaded_into(
         storage: *mut Self,
+        instance: u64,
         mut image: Image,
         mut engine: E,
         policy: Policy,
         mut workspace: InstanceWorkspace,
     ) {
+        debug_assert!(instance != 0);
         debug_assert_eq!(image.state, ImageState::Validated);
         image.state = ImageState::Available;
         let accounting = Accounting {
@@ -1001,6 +1011,7 @@ impl<E: Engine> Instance<E> {
         let b = image.bounds;
         let request_slots = workspace.slots;
         engine.bind_batch_storage(workspace.posted.as_mut_ptr(), workspace.slots);
+        core::ptr::addr_of_mut!((*storage).instance).write(instance);
         core::ptr::addr_of_mut!((*storage).image).write(image);
         core::ptr::addr_of_mut!((*storage).engine).write(engine);
         // Registration is not readiness. The Instance admits nothing until an
@@ -2705,6 +2716,31 @@ impl<E: Engine> Instance<E> {
         // The `batch` hook plans this Step's round and rows, for every
         // Step, from the policy's table and the model's declared shape.
         let live = self.requests.iter().flatten().count() as u32;
+        let ready = if phase == Phase::Decode && n == 1 {
+            let request = self.requests[self.batch[0].handle.slot as usize]
+                .as_ref()
+                .ok_or(Error::Stale)?;
+            Some(crate::engine::policy::batch::ReadyRequest {
+                key: crate::engine::policy::batch::RequestKey {
+                    session: request.admission.session,
+                    request: request.admission.request,
+                    slot: request.handle.slot,
+                    generation: request.handle.generation,
+                },
+                phase: crate::engine::policy::batch::ReadyPhase::Decode,
+                position: request.position,
+                known_inputs: request.position,
+                remaining_prompt: 0,
+                remaining_output: request.admission.output.saturating_sub(request.sequence),
+                first_deadline: request.deadline,
+                token_interval: request.admission.token_interval,
+                ready_tokens: 1,
+                max_proposals: 0,
+                committed_version: crate::memory::Version::default(),
+            })
+        } else {
+            None
+        };
         self.engine.plan_step(live, &self.batch[..n])?;
         let quantum = if phase == Phase::Prefill {
             // Dynamic snapshots need a consumed prefix shorter than the
@@ -2754,10 +2790,13 @@ impl<E: Engine> Instance<E> {
             publish_ticket: None,
             answered: false,
         });
-        match self
-            .engine
-            .submit_batch(phase, &self.batch[..n], &mut self.output[..n])
-        {
+        match self.engine.submit_batch(
+            self.instance,
+            phase,
+            &self.batch[..n],
+            &mut self.output[..n],
+            ready,
+        ) {
             Ok(complete) => self.flight.as_mut().unwrap().complete = complete,
             Err(error) => {
                 #[cfg(all(feature = "kernel", target_os = "none", not(test)))]

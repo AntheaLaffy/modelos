@@ -302,7 +302,14 @@ unsafe fn prepare_flagged(
     addr_of_mut!((*p).publishes_prefix).write(publishes_prefix);
     addr_of_mut!((*p).image).write(image_key);
     addr_of_mut!((*p).name).write(name);
-    Instance::loaded_into((*p).instance.as_mut_ptr(), image, engine, policy, storage);
+    Instance::loaded_into(
+        (*p).instance.as_mut_ptr(),
+        id,
+        image,
+        engine,
+        policy,
+        storage,
+    );
     addr_of_mut!((*p).ready).write(true);
     addr_of_mut!(HEAD).write(p);
     Ok(id)

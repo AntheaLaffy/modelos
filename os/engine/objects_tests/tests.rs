@@ -688,7 +688,14 @@ impl Engine for Delayed {
     fn run_batch(&mut self, _: Phase, _: &[Work], _: &mut [u32]) -> Result<()> {
         panic!("must submit then poll")
     }
-    fn submit_batch(&mut self, p: Phase, w: &[Work], _: &mut [u32]) -> Result<bool> {
+    fn submit_batch(
+        &mut self,
+        _: u64,
+        p: Phase,
+        w: &[Work],
+        _: &mut [u32],
+        _: Option<crate::engine::policy::batch::ReadyRequest>,
+    ) -> Result<bool> {
         assert!(!self.pending);
         self.cpu.run_batch(p, w, &mut self.values[..w.len()])?;
         self.pending = true;
