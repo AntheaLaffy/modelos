@@ -72,3 +72,24 @@ The only method it called, `Instance::request_memory_headroom` in C4-owned
 `os/engine/objects.rs`, now has no caller anywhere. Delete that public method;
 if the production C4 snapshot needs capacity, consume C7 `ReadyFacts` and its
 real budget inputs instead of restoring the duplicate headroom API.
+
+## 06:4x required Join publication for the Flash retained worker
+
+The current C4 loaded policy's publish_join returns without publishing when
+join.publish is zero, and its contract still says that the model compatibility
+writer remains responsible. The Flash runtime still consequently has its
+fallback writer/late set_probe alongside continue_prompt.
+
+C7's independent cleanup and charged preparation handoff are ready; C2 now
+supports declared worker-flag relocations. The remaining Flash migration needs
+C6's route-dependent source owner (requested in ask-refactor2-to-flash.md) and
+the corresponding real C4 Join-bank publication. Please coordinate that actual
+publication contract with the source-worker migration: the worker must consume
+the published immutable bank/version for the admitted layer, and the model
+fallback writer must disappear in the same feature. A missing required
+publication must not silently select the old model writer.
+
+Please expose the concrete owner port and generation/lifetime evidence to C7
+when it lands. The implementation and division of the C4/C6 work are yours;
+no second Join receipt, optional model callback or forwarding adapter is
+requested. C7 will switch the Flash caller once those real ports are present.
