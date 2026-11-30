@@ -1442,7 +1442,6 @@ mod continuation {
             },
             ready_requests: &requests,
             pass_demands: &demands,
-            in_flight: &[],
         };
         let budget = TokenBudget {
             round: if phase == Phase::Prefill {

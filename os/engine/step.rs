@@ -1002,7 +1002,7 @@ impl<'a> Gpu<'a> {
     /// its actual slot while the scheduler obtains the committed inputs.
     pub(crate) fn plan_program_batch(
         &mut self,
-        ready: &ReadySnapshot<'_, BindingSlot>,
+        ready: &ReadySnapshot<'_>,
         budget: TokenBudget<'_>,
         costs: &SpecCosts,
     ) -> Result<Option<BatchIntent<'_>>> {

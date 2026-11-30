@@ -163,7 +163,7 @@ impl Engine for ModelGpu<'_> {
         {
             #[cfg(feature = "kernel")]
             {
-                use crate::engine::policy::batch::{InFlightFact, ReadySnapshot};
+                use crate::engine::policy::batch::ReadySnapshot;
                 let resource = unsafe { crate::engine::owner::ready_facts(instance) }?;
                 let requirements = resource.grant.ok_or(Error::Stale)?.requirements;
                 let epoch = crate::engine::policy::batch::PlannerEpoch::from_ready_facts(
@@ -171,14 +171,12 @@ impl Engine for ModelGpu<'_> {
                     &requirements,
                     self.serial.checked_add(1).ok_or(Error::Capacity)?,
                 )?;
-                let in_flight: [InFlightFact<crate::model::program::BindingSlot>; 0] = [];
                 let snapshot = ReadySnapshot::from_ready_facts(
                     &resource,
                     &requirements,
                     epoch.policy_epoch,
                     ready,
                     demands.get(..demand_count).ok_or(Error::Capacity)?,
-                    &in_flight,
                 )?;
                 if self
                     .plan_program_batch(&snapshot, budget, &costs)?

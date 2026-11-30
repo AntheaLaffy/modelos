@@ -102,29 +102,19 @@ pub struct PassDemand {
     pub proposal_query_work: u64,
 }
 
-/// One outstanding Step. `S` is the execution component's binding-slot type.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InFlightFact<S> {
-    pub step: u64,
-    pub slot: S,
-    pub instance_generation: u64,
-    pub writer_version: u64,
-}
-
 /// One Instance's immutable planner input for an owner pass.
 ///
-/// `S` is C3's binding-slot identity. C7's grant is validated into `epoch` at
-/// construction and is not retained as a second pass-through value.
+/// C7's grant is validated into `epoch` at construction and is not retained
+/// as a second pass-through value.
 #[derive(Clone, Copy, Debug)]
-pub struct ReadySnapshot<'a, S> {
+pub struct ReadySnapshot<'a> {
     pub epoch: PlannerEpoch,
     pub ready_requests: &'a [ReadyRequest],
     /// Per-pass costs for the ready actions above.
     pub pass_demands: &'a [PassDemand],
-    pub in_flight: &'a [InFlightFact<S>],
 }
 
-impl<S> ReadySnapshot<'_, S> {
+impl ReadySnapshot<'_> {
     /// Whether a later seal still observes the generations this snapshot did.
     pub fn is_current(&self, current: PlannerEpoch) -> bool {
         self.epoch == current
@@ -132,7 +122,7 @@ impl<S> ReadySnapshot<'_, S> {
 }
 
 #[cfg(feature = "kernel")]
-impl<'a, S> ReadySnapshot<'a, S> {
+impl<'a> ReadySnapshot<'a> {
     /// Build a planner view only from an exact, activation-owned resource
     /// grant. No allocation or activation state transition happens here.
     pub fn from_ready_facts(
@@ -141,13 +131,11 @@ impl<'a, S> ReadySnapshot<'a, S> {
         policy_epoch: u64,
         ready_requests: &'a [ReadyRequest],
         pass_demands: &'a [PassDemand],
-        in_flight: &'a [InFlightFact<S>],
     ) -> Result<Self> {
         Ok(Self {
             epoch: PlannerEpoch::from_ready_facts(admission, requirements, policy_epoch)?,
             ready_requests,
             pass_demands,
-            in_flight,
         })
     }
 
@@ -488,9 +476,9 @@ impl Planner {
     /// Select exact ready actions under independent useful-token and per-pass
     /// limits. The snapshot order is the owner's SLO order. No model geometry
     /// is inferred here and no execution or state owner is advanced.
-    pub fn plan_next<'a, S>(
+    pub fn plan_next<'a>(
         &'a mut self,
-        ready: &ReadySnapshot<'_, S>,
+        ready: &ReadySnapshot<'_>,
         budget: TokenBudget<'_>,
         costs: &SpecCosts,
     ) -> Result<BatchIntent<'a>> {
@@ -661,7 +649,7 @@ impl Planner {
     }
 }
 
-fn validate_snapshot<S>(ready: &ReadySnapshot<'_, S>, budget: &TokenBudget<'_>) -> Result<()> {
+fn validate_snapshot(ready: &ReadySnapshot<'_>, budget: &TokenBudget<'_>) -> Result<()> {
     if ready.epoch.instance == 0
         || budget.passes.is_empty()
         || (budget.round == StepRound::Slots && budget.batch_slots == 0)
@@ -720,8 +708,8 @@ fn pass_limit<'a>(budget: &'a TokenBudget<'_>, pass: u16) -> Option<&'a PassLimi
     budget.passes.iter().find(|limit| limit.pass == pass)
 }
 
-fn ready_request<'a, S>(
-    ready: &'a ReadySnapshot<'_, S>,
+fn ready_request<'a>(
+    ready: &'a ReadySnapshot<'_>,
     key: RequestKey,
 ) -> Option<&'a ReadyRequest> {
     ready
@@ -848,8 +836,8 @@ mod tests {
             }),
             unmet: Dependencies::NONE,
         };
-        let snapshot: ReadySnapshot<'_, u8> =
-            ReadySnapshot::from_ready_facts(&ready, &requirements, 7, &[], &[], &[]).unwrap();
+        let snapshot =
+            ReadySnapshot::from_ready_facts(&ready, &requirements, 7, &[], &[]).unwrap();
         assert_eq!(
             snapshot.epoch,
             PlannerEpoch {
@@ -882,11 +870,10 @@ mod tests {
             [EMPTY; 7],
             [EMPTY; 3],
         );
-        assert!(ReadySnapshot::<u8>::from_ready_facts(
+        assert!(ReadySnapshot::from_ready_facts(
             &ready,
             &changed_requirements,
             7,
-            &[],
             &[],
             &[],
         )
@@ -1104,7 +1091,6 @@ mod tests {
             },
             ready_requests: &requests,
             pass_demands: &demands,
-            in_flight: &[] as &[InFlightFact<u8>],
         };
         let limits = [PassLimit {
             pass: 7,
@@ -1154,7 +1140,6 @@ mod tests {
             },
             ready_requests: &requests,
             pass_demands: &demands,
-            in_flight: &[] as &[InFlightFact<u8>],
         };
         let limits = [PassLimit {
             pass: 3,
@@ -1245,7 +1230,6 @@ mod tests {
             },
             ready_requests: &requests,
             pass_demands: &demands,
-            in_flight: &[] as &[InFlightFact<u8>],
         };
         let limits = [
             PassLimit {
