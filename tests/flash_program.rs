@@ -1470,44 +1470,26 @@ fn composition_binding(
             }
         }
         drop(tables);
-        let work = [Work {
-            handle: Handle {
-                slot: 0,
-                generation: 1,
-            },
-            request: 1,
-            position: 0,
-            token: 7,
-            count: rows,
-        }];
         let input = composition.expert_input(0, rows).unwrap();
-        let compiled = model
-            .compile_expert_quantize(
-                &input,
-                registry,
-                staging(
-                    &command_frame,
-                    &mut command_bytes,
-                    &mut push,
-                    &signal,
-                    local,
-                ),
-                key,
-                &work,
-                &operands,
-            )
-            .unwrap();
-        let args = active_arguments(model, &compiled, &command_frame, registry.entries);
         assert_eq!(
-            u64::from_le_bytes(args[0].1[8..16].try_into().unwrap()),
+            (input.layer, input.phase, input.active_rows),
+            (0, flash::mmq::Phase::GateUp, rows)
+        );
+        assert_eq!(
+            input.input.address(),
+            composition
+                .buffer(flash::arch::buffer::MIXED, rows)
+                .unwrap()
+                .address()
+        );
+        assert_eq!(
+            input.slots.unwrap().address(),
             composition.host(H::Slots).unwrap().address()
         );
         assert_eq!(
-            u32::from_le_bytes(args[0].1[64..68].try_into().unwrap()),
-            rows * g.top_k
+            input.output.address(),
+            composition.device(D::QuantizedInput).unwrap().address()
         );
-        drain_program(&compiled, &operands, &signal);
-        drop(compiled);
         for group in groups {
             let p = composition.expert_group(model, 0, rows, group).unwrap();
             assert_eq!(p.gate_up.total_rows, rows * g.top_k);
@@ -4365,6 +4347,13 @@ fn actual() {
                                     .into_iter()
                                     .map(|(kernel, args)| (kernel, args.to_vec()))
                                     .collect();
+                                assert!(expected.iter().any(|(_, args)| {
+                                    args.len() >= 68
+                                        && u64::from_le_bytes(args[8..16].try_into().unwrap())
+                                            == coherent_slots.address()
+                                        && u32::from_le_bytes(args[64..68].try_into().unwrap())
+                                            == m * g.top_k
+                                }), "production group records routed input quantization");
                                 assert!(expected.iter().any(|(_, args)| {
                                     args.len() >= 68
                                         && u32::from_le_bytes(args[64..68].try_into().unwrap()) == m
