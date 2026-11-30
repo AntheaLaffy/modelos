@@ -166,18 +166,14 @@ impl Engine for ModelGpu<'_> {
                 use crate::engine::policy::batch::ReadySnapshot;
                 let resource = unsafe { crate::engine::owner::ready_facts(instance) }?;
                 let requirements = resource.grant.ok_or(Error::Stale)?.requirements;
-                let epoch = crate::engine::policy::batch::PlannerEpoch::from_ready_facts(
-                    &resource,
-                    &requirements,
-                    self.serial.checked_add(1).ok_or(Error::Capacity)?,
-                )?;
                 let snapshot = ReadySnapshot::from_ready_facts(
                     &resource,
                     &requirements,
-                    epoch.policy_epoch,
+                    self.serial.checked_add(1).ok_or(Error::Capacity)?,
                     ready,
                     demands.get(..demand_count).ok_or(Error::Capacity)?,
                 )?;
+                let epoch = snapshot.epoch;
                 if self
                     .plan_program_batch(&snapshot, budget, &costs)?
                     .is_none()

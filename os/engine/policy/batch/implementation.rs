@@ -32,32 +32,6 @@ pub struct PlannerEpoch {
     pub policy_epoch: u64,
 }
 
-#[cfg(feature = "kernel")]
-impl PlannerEpoch {
-    /// Freeze the identities of the actual C7 grant that covers this shape.
-    /// This reads values only; the activation owner remains the sole owner of
-    /// reservation, retry and release.
-    pub fn from_ready_facts(
-        facts: &crate::image::activation::resources::ReadyFacts,
-        requirements: &crate::image::activation::resources::Requirements,
-        policy_epoch: u64,
-    ) -> Result<Self> {
-        if !facts.covers_requirements(requirements) {
-            return Err(Error::Stale);
-        }
-        let grant = facts.grant.ok_or(Error::Stale)?;
-        Ok(Self {
-            instance: facts.instance,
-            instance_generation: facts.instance_generation,
-            activation_generation: facts.activation_generation,
-            resource_grant: grant.identity,
-            requirements_generation: grant.plan.requirements.get(),
-            budget_generation: grant.plan.budget_generation,
-            policy_epoch,
-        })
-    }
-}
-
 /// The kind of useful work one ready Request carries.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(u8)]
@@ -125,8 +99,20 @@ impl<'a> ReadySnapshot<'a> {
         ready_requests: &'a [ReadyRequest],
         pass_demands: &'a [PassDemand],
     ) -> Result<Self> {
+        if !admission.covers_requirements(requirements) {
+            return Err(Error::Stale);
+        }
+        let grant = admission.grant.ok_or(Error::Stale)?;
         Ok(Self {
-            epoch: PlannerEpoch::from_ready_facts(admission, requirements, policy_epoch)?,
+            epoch: PlannerEpoch {
+                instance: admission.instance,
+                instance_generation: admission.instance_generation,
+                activation_generation: admission.activation_generation,
+                resource_grant: grant.identity,
+                requirements_generation: grant.plan.requirements.get(),
+                budget_generation: grant.plan.budget_generation,
+                policy_epoch,
+            },
             ready_requests,
             pass_demands,
         })
