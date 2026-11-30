@@ -17,6 +17,7 @@ pub(crate) fn router_key(rows: u32) -> Result<&'static str> {
 }
 pub(crate) struct Parameters(Arguments);
 impl Parameters {
+    #[cfg(test)]
     pub(crate) fn bytes(&self) -> &[u8] {
         self.0.call(0, [1, 1, 1]).parameters
     }
