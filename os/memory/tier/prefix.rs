@@ -464,6 +464,36 @@ struct Pending {
     lent: Option<(u32, u32, Option<crate::gpu::bootstrap::topology::Compute>)>,
 }
 impl Pending {
+    fn new(kind: Kind, slot: usize, work: Work, ticket: u64) -> Self {
+        Self {
+            kind,
+            slot,
+            work,
+            ticket,
+            cancelled: false,
+            done: false,
+            restore_error: None,
+            published: false,
+            source: Tier::Ram,
+            started: clock(),
+            mapped: 0,
+            copied: 0,
+            device_ns: 0,
+            lease: None,
+            transfer: None,
+            step: None,
+            completion: None,
+            shadowed: false,
+            ring: 0,
+            answered: false,
+            shadow_version: None,
+            #[cfg(feature = "kernel")]
+            mover: None,
+            #[cfg(feature = "kernel")]
+            lent: None,
+        }
+    }
+
     fn cancel(&mut self) {
         self.cancelled = true;
         if let Some(step) = self.step.as_mut() {
@@ -904,33 +934,7 @@ impl Store {
                 });
                 let slot = self.frames.len();
                 self.frames.push(f);
-                self.pending = Some(Pending {
-                    kind: Kind::Save,
-                    slot,
-                    work,
-                    ticket,
-                    cancelled: false,
-                    done: false,
-                    restore_error: None,
-                    published: false,
-                    source: Tier::Ram,
-                    started: clock(),
-                    mapped: 0,
-                    copied: 0,
-                    device_ns: 0,
-                    lease: None,
-                    transfer: None,
-                    step: None,
-                    completion: None,
-                    shadowed: false,
-                    ring: 0,
-                    answered: false,
-                    shadow_version: None,
-                    #[cfg(feature = "kernel")]
-                    mover: None,
-                    #[cfg(feature = "kernel")]
-                    lent: None,
-                });
+                self.pending = Some(Pending::new(Kind::Save, slot, work, ticket));
                 return Ok(PrefixPublish::Pending(ticket));
             }
             self.decision(b"host_budget", work, full.version.position, estimate);
@@ -982,31 +986,9 @@ impl Store {
             Tier::Ram
         };
         self.pending = Some(Pending {
-            kind: Kind::Restore,
-            slot,
-            work,
-            ticket,
-            cancelled: false,
-            done: false,
-            restore_error: None,
-            published: false,
             source,
-            started: clock(),
-            mapped: 0,
-            copied: 0,
-            device_ns: 0,
             lease: Some(lease),
-            transfer: None,
-            step: None,
-            completion: None,
-            shadowed: false,
-            ring: 0,
-            answered: false,
-            shadow_version: None,
-            #[cfg(feature = "kernel")]
-            mover: None,
-            #[cfg(feature = "kernel")]
-            lent: None,
+            ..Pending::new(Kind::Restore, slot, work, ticket)
         });
         Ok(PrefixRestore::Pending(ticket))
     }
