@@ -9,7 +9,7 @@
 //! has no further work to discover. Neither graphs nor placement belong to an
 //! immutable Image. Only the bounded storage capacity N is chosen at build time.
 use crate::engine::policy::batch::{
-    prepare_known, BatchIntent, Planner, PlannerEpoch, ReadySnapshot, SpecCosts, TokenBudget,
+    prepare_known, Planner, PlannerEpoch, ReadySnapshot, SpecCosts, TokenBudget,
 };
 use crate::model::{
     program::{
@@ -997,20 +997,16 @@ impl<'a> Gpu<'a> {
         ready: &ReadySnapshot<'_>,
         budget: TokenBudget<'_>,
         costs: &SpecCosts,
-    ) -> Result<Option<BatchIntent<'_>>> {
+    ) -> Result<()> {
         if self.planned_slot.is_some() || self.placement.is_some() {
             return Err(Error::State);
         }
         let native = self.native.as_ref().ok_or(Error::State)?;
-        let Some(slots) = native.program_slots() else {
-            return Ok(None);
-        };
+        let slots = native.program_slots().ok_or(Error::State)?;
         if native.activation_id() != ready.epoch.activation_generation {
             return Err(Error::Stale);
         }
-        let Some(slot) = slots.reserve()? else {
-            return Ok(None);
-        };
+        let slot = slots.reserve()?.ok_or(Error::State)?;
         let entries = self.capacity;
         let passes = entries
             .checked_mul(budget.passes.len())
@@ -1024,10 +1020,10 @@ impl<'a> Gpu<'a> {
         let planner = self.program_planner.as_mut().ok_or(Error::State)?;
         let intent = planner.plan_next(ready, budget, costs)?;
         if intent.entries.is_empty() {
-            return Ok(None);
+            return Err(Error::State);
         }
         self.planned_slot = Some(slot);
-        Ok(Some(intent))
+        Ok(())
     }
 
     /// Withdraw a plan whose slot has never been handed to a device.

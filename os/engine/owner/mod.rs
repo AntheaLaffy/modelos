@@ -174,12 +174,7 @@ impl Engine for ModelGpu<'_> {
                     demands.get(..demand_count).ok_or(Error::Capacity)?,
                 )?;
                 let epoch = snapshot.epoch;
-                if self
-                    .plan_program_batch(&snapshot, budget, &costs)?
-                    .is_none()
-                {
-                    return Err(Error::State);
-                }
+                self.plan_program_batch(&snapshot, budget, &costs)?;
                 return self.post_planned_gpu(phase, work, epoch);
             }
             #[cfg(not(feature = "kernel"))]

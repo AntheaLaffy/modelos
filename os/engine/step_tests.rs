@@ -1444,11 +1444,7 @@ mod continuation {
         };
 
         let costs = SpecCosts::default();
-        let intent = gpu
-            .plan_program_batch(&ready, budget, &costs)
-            .unwrap()
-            .unwrap();
-        assert_eq!(intent.entries[0].request, key);
+        gpu.plan_program_batch(&ready, budget, &costs).unwrap();
         ready.epoch
     }
 
