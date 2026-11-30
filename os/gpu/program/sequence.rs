@@ -328,6 +328,11 @@ pub struct CopyOperands {
 }
 
 impl CopyOperands {
+    pub(super) fn with_release(self, release: u64, value: u32) -> DmaCopy {
+        let Self { source, destination, bytes } = self;
+        DmaCopy { source, destination, bytes, release, value }
+    }
+
     pub(crate) fn overlaps_address(self, address: u64, bytes: u64) -> bool {
         let end = address.saturating_add(bytes);
         [self.source, self.destination].into_iter().any(|start| {
@@ -404,14 +409,7 @@ impl CopySlot {
     }
 
     pub(super) fn encode(&self, operands: CopyOperands) -> Result<([u32; 17], [u32; 6])> {
-        let copy = DmaCopy {
-            source: operands.source,
-            destination: operands.destination,
-            bytes: operands.bytes,
-            release: self.release,
-            value: self.value,
-        }
-        .build()?;
+        let copy = operands.with_release(self.release, self.value).build()?;
         let wait = launch::acquire(self.release, self.value, self.external)?;
         Ok((copy, wait))
     }

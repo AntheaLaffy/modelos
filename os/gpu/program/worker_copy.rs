@@ -4,7 +4,7 @@ use super::CopyOperands;
 use crate::gpu::{
     channel::Engine,
     copy::Taken,
-    dma::{self, DmaCopy},
+    dma,
     Error, Result,
 };
 use crate::memory::state::transfer::MappedRange;
@@ -113,13 +113,7 @@ impl<'a, 'channel> WorkerCopy<'a, 'channel> {
                 return Err(Error::Invalid);
             }
         }
-        let copies = copies.iter().map(|copy| DmaCopy {
-            source: copy.source,
-            destination: copy.destination,
-            bytes: copy.bytes,
-            release,
-            value: DONE,
-        });
+        let copies = copies.iter().map(|copy| copy.with_release(release, DONE));
         let words = dma::encode_batch(copies, false, &mut self.words[..limit])?;
         let words = u32::try_from(words).map_err(|_| Error::Bounds)?;
         let ticket = unsafe {
