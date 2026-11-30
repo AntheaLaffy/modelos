@@ -31,6 +31,7 @@ enum Phase {
     NativeSave,
     ConversationSave,
     Route,
+    RoutePlan,
     JoinRows,
     ScanSource,
     ScanStage,
@@ -177,6 +178,96 @@ fn cpu_assignment(
     }
     Ok(())
 }
+/// The route worker reuses the existing charged E-9 metadata scratch.
+/// Main-layer routes finish before E-9 constructs its graph there. No worker
+/// borrows the movable PromptRound or the Runtime's device owner.
+struct RoutePlan<'a> {
+    composition: &'a Composition<'a>,
+    native_ids: Option<*const i32>,
+    writer: JoinWriter,
+    resident: [bool; EXPERTS],
+    probe: [bool; EXPERTS],
+    pcie: u32,
+    room: usize,
+    layer: u32,
+    rows: u32,
+    serial: u64,
+    policy: Option<JoinPolicy<'a>>,
+    summary: Summary,
+    on_cpu: [bool; EXPERTS],
+}
+impl Composition<'_> {
+    /// Execute the route kernel on the original accepted CPU queue.
+    /// # Safety
+    /// `args` names an initialized RoutePlan in this Step's charged scratch.
+    /// Its route producer fenced, all previous table readers drained, and
+    /// scratch/model aliases remain exclusive and pinned until CPU completion.
+    pub(crate) unsafe fn run_prompt_route(
+        args: u64,
+        rows: modelos_core::resources::Rows,
+    ) -> Result<()> {
+        use modelos_core::model::join::{Strategy, Target};
+        let task = &mut *(args as *mut RoutePlan<'_>);
+        if rows.first != 0 || rows.count != task.rows {
+            return Err(Error::Invalid);
+        }
+        let c = task.composition;
+        let g = c.layout();
+        if let Some(ids) = task.native_ids {
+            let ids = core::slice::from_raw_parts(ids, task.rows as usize * g.top_k as usize);
+            c.import_routes(task.rows, ids)?;
+        }
+        let resident = &task.resident;
+        let probe = &task.probe;
+        let writer = task.writer;
+        let policy = unsafe {
+            c.publish_join(task.layer, task.rows, task.serial, |ids, out| {
+                let result = writer(
+                    ids,
+                    &resident[..g.experts as usize],
+                    &probe[..g.experts as usize],
+                    task.pcie,
+                    task.room,
+                    out,
+                );
+                if let Err(error) = result {
+                    note(
+                        b"ROLE_GRAPH_COMPOSED join_error layer=",
+                        &[
+                            (b"", u64::from(task.layer)),
+                            (b" code=", error as u64),
+                            (b" first_id=", ids.first().copied().unwrap_or(-1) as u64),
+                            (b" last_id=", ids.last().copied().unwrap_or(-1) as u64),
+                        ],
+                    );
+                }
+                result
+            })
+        }?;
+        task.policy = Some(policy);
+        match policy.table.strategy {
+            Strategy::Resident => return Ok(()),
+            Strategy::Probe | Strategy::Scan => {}
+        }
+        let (ids, mut tables) = unsafe { c.routing(task.rows, g.top_k, g.experts) }?;
+        policy
+            .table
+            .cpu_mask(ids, &mut task.on_cpu[..g.experts as usize])?;
+        task.summary = tables.build(ids, g.top_k, &task.on_cpu[..g.experts as usize])?;
+        if policy.table.strategy == Strategy::Scan {
+            if task.summary.cpu_rows != 0 {
+                return Err(Error::State);
+            }
+            for &e in &tables.order[..task.summary.experts] {
+                if policy.table.target(e)? != Target::Probe {
+                    return Err(Error::State);
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 impl<'a> FlashSlot<'a> {
     /// Compose initial or resumed prompt prefixes with known next tokens.
     /// A window supplies the final input's sampling.
@@ -928,86 +1019,67 @@ impl<'a> FlashSlot<'a> {
     fn prompt_plan(
         &mut self,
         round: &mut PromptRound<'a>,
-    ) -> Result<modelos_core::model::join::Strategy> {
-        use modelos_core::model::join::{Strategy, Target};
+        nodes: &mut [Node<'static>],
+    ) -> Result<RoundStage> {
         let model = self.model();
-        let g = model
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| Error::Invalid)?;
-        if g.experts as usize > EXPERTS {
+        let c = self.composition.ok_or(Error::State)?;
+        let g = c.layout();
+        if g.experts as usize > EXPERTS || round.draft.is_some() {
             return Err(Error::Capacity);
         }
         let cache = self.resident.as_ref().ok_or(Error::State)?;
         let filler = self.filler.ok_or(Error::State)?;
-        let writer = self.join_writer;
         let mut resident = [false; EXPERTS];
         let mut probe = [false; EXPERTS];
         for e in 0..g.experts as usize {
             resident[e] = cache.slot(round.layer, e as u32)?.is_some();
             probe[e] = filler.prompt_gpu_source(round.layer, e as u32, round.operands);
         }
-        let c = self.composition.ok_or(Error::State)?;
-        if let Some(window) = round.window {
-            let frame = window.layer(round.layer)?;
-            let ids = unsafe {
-                core::slice::from_raw_parts(
-                    frame.host_pointer(NativeHost::RouteIds).cast::<i32>(),
-                    round.rows as usize * g.top_k as usize,
-                )
-            };
-            unsafe { c.import_routes(round.rows, ids) }?;
+        let scratch = c.host(HostBuffer::MtpBatch)?;
+        let pointer = unsafe { c.host_pointer(HostBuffer::MtpBatch).cast::<RoutePlan<'a>>() };
+        if scratch.bytes() < core::mem::size_of::<RoutePlan<'a>>() as u64
+            || pointer.align_offset(core::mem::align_of::<RoutePlan<'a>>()) != 0
+        {
+            return Err(Error::Capacity);
         }
-        let policy = unsafe {
-            c.publish_join(round.layer, round.rows, self.serial, |ids, out| {
-                let result = writer(
-                    ids,
-                    &resident[..g.experts as usize],
-                    &probe[..g.experts as usize],
-                    filler.prompt_pcie(),
-                    (model.live().plan.staging_cap as usize).min(64),
-                    out,
-                );
-                if let Err(error) = result {
-                    note(
-                        b"ROLE_GRAPH_COMPOSED join_error layer=",
-                        &[
-                            (b"", u64::from(round.layer)),
-                            (b" code=", error as u64),
-                            (b" first_id=", ids.first().copied().unwrap_or(-1) as u64),
-                            (b" last_id=", ids.last().copied().unwrap_or(-1) as u64),
-                        ],
-                    );
-                }
-                result
+        let native_ids = if let Some(window) = round.window {
+            Some(unsafe {
+                window.layer(round.layer)?.host_pointer(NativeHost::RouteIds).cast::<i32>() as *const i32
             })
-        }?;
-        round.group = 0;
-        round.cpu = 0;
-        round.policy = Some((round.layer, policy));
-        match policy.table.strategy {
-            Strategy::Resident => return Ok(Strategy::Resident),
-            Strategy::Probe | Strategy::Scan => {}
+        } else {
+            None
+        };
+        // The previous GPU Op fenced. This CPU Op is the sole writer until
+        // collected; E-9 does not initialize this same scratch until Tail.
+        unsafe {
+            pointer.write(RoutePlan {
+                composition: c,
+                native_ids,
+                writer: self.join_writer,
+                resident,
+                probe,
+                pcie: filler.prompt_pcie(),
+                room: (model.live().plan.staging_cap as usize).min(64),
+                layer: round.layer,
+                rows: round.rows,
+                serial: self.serial,
+                policy: None,
+                summary: round.summary,
+                on_cpu: [false; EXPERTS],
+            });
         }
-        let (ids, mut tables) = unsafe { c.routing(round.rows, g.top_k, g.experts) }?;
-        policy
-            .table
-            .cpu_mask(ids, &mut round.on_cpu[..g.experts as usize])?;
-        round.summary = tables.build(ids, g.top_k, &round.on_cpu[..g.experts as usize])?;
-        if policy.table.strategy == Strategy::Scan {
-            if round.summary.cpu_rows != 0 {
-                return Err(Error::State);
-            }
-            for &e in &tables.order[..round.summary.experts] {
-                if policy.table.target(e)? != Target::Probe {
-                    return Err(Error::State);
-                }
-            }
-            round.scan_first = 0;
-            round.scan_quantized = false;
-        }
-        Ok(policy.table.strategy)
+        round.phase = Phase::RoutePlan;
+        node(
+            nodes,
+            1,
+            Op::Cpu {
+                kernel: super::super::walk::PROMPT_ROUTE,
+                args: pointer as u64,
+                rows: modelos_core::resources::Rows { first: 0, count: round.rows },
+                producer: modelos_core::step::Producer::NONE,
+                release: modelos_core::step::Release::NONE,
+            },
+        )
     }
     fn prompt_next(
         &mut self,
@@ -1517,7 +1589,24 @@ impl<'a> FlashSlot<'a> {
                     if r.layer == 0 {
                         filler.first_routing();
                     }
-                    match self.prompt_plan(&mut r)? {
+                    self.prompt_plan(&mut r, nodes)
+                }
+                Phase::RoutePlan => {
+                    // continue_round runs only after this exact CPU Op was
+                    // collected. Do not read worker output from mailbox state.
+                    let c = self.composition.ok_or(Error::State)?;
+                    let task = unsafe {
+                        &*c.host_pointer(HostBuffer::MtpBatch).cast::<RoutePlan<'a>>()
+                    };
+                    let policy = task.policy.ok_or(Error::State)?;
+                    r.group = 0;
+                    r.cpu = 0;
+                    r.policy = Some((r.layer, policy));
+                    r.summary = task.summary;
+                    r.on_cpu = task.on_cpu;
+                    r.scan_first = 0;
+                    r.scan_quantized = false;
+                    match policy.table.strategy {
                         modelos_core::model::join::Strategy::Resident => {
                             r.phase = Phase::JoinRows;
                             let segments = (1 << S::JOIN_ROWS)

@@ -55,6 +55,8 @@ use modelos_core::{
     Error, Result,
 };
 
+/// Route policy and row grouping on the existing walk's CPU ring.
+pub(crate) const PROMPT_ROUTE: u64 = 0x464c_5052;
 /// Accepted source preparation on the existing walk's CPU ring.
 pub(crate) const PROMPT_SOURCE: u64 = 0x464c_5053;
 /// One composed CPU Expert, scattered through the frozen inverse slots.
@@ -2448,6 +2450,8 @@ impl CpuKernels for Walk {
         }
         let result = if kernel == VERDICT {
             super::runtime::FlashSlot::run_verdict(args, rows)
+        } else if kernel == PROMPT_ROUTE {
+            unsafe { super::runtime::Composition::run_prompt_route(args, rows) }
         } else if kernel == PROMPT_SOURCE {
             let fills = unsafe { &*self.fills };
             let core::task::Poll::Ready(result) = fills.source.run(fills, args) else {

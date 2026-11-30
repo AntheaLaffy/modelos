@@ -215,7 +215,10 @@ fn forbidden_late_join(
     panic!("prepared policy must not call a writer inside its Step")
 }
 impl CpuKernels for Source<'_> {
-    fn run(&mut self, kernel: u64, args: u64, _: Rows) -> core::task::Poll<Result<()>> {
+    fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> core::task::Poll<Result<()>> {
+        if kernel == crate::flash::walk::PROMPT_ROUTE {
+            return core::task::Poll::Ready(unsafe { Composition::run_prompt_route(args, rows) });
+        }
         assert_eq!(kernel, crate::flash::walk::PROMPT_SOURCE);
         // Same mailbox executed by Walk::run; no PLE payload, Expert
         // arithmetic or GPU result is supplied by this control fixture.
@@ -2359,6 +2362,9 @@ with patch.object(flash_image,'directory',configured):
             None
         ];
     }
+    if !owned && tail_case.is_none() && draft_rows == 0 && sources == SourceCase::Default {
+        cancellations.insert(cancellations.len() - 1, Some(super::Phase::RoutePlan));
+    }
     let mut scenarios: Vec<_> = cancellations.into_iter().map(|p| (tail_case, p)).collect();
     if tail_case.is_some() && !owned {
         // Reuse the same actual bindings/storage for a known prompt catch-up
@@ -2718,6 +2724,11 @@ with patch.object(flash_image,'directory',configured):
                 }
             }
             if nodes[0].device == 1 {
+                if phase == super::Phase::RoutePlan {
+                    let c = slot.composition.unwrap();
+                    let task = unsafe { &*c.host_pointer(HostBuffer::MtpBatch).cast::<RoutePlan<'_>>() };
+                    assert!(task.policy.is_none(), "posting a route Op must not execute owner grouping");
+                }
                 assert!(worker.run_one(&mut Source(&filler)));
                 assert_eq!(
                     if service_copies { append_prompt_copy(&mut slot, &mut step, &mut cpu_device, &mut copy_port) } else { 0 },
@@ -3410,7 +3421,7 @@ with patch.object(flash_image,'directory',configured):
                 0
             } else if matches!(
                 cancel_at,
-                Some(super::Phase::GroupGpu | super::Phase::JoinRows)
+                Some(super::Phase::RoutePlan | super::Phase::GroupGpu | super::Phase::JoinRows)
             ) {
                 1
             } else {
