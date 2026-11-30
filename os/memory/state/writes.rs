@@ -478,7 +478,7 @@ impl<'a> CommittedInputs<'a> {
 mod tests {
     use super::*;
     use crate::{
-        memory::{KvPool, ObjectMemory, Range, Tier},
+        memory::{KvBacking, KvPool, ObjectMemory, Range, Tier},
         model::program::{BindingSlot, LaunchOutcome, PreparedStep, StepDeviceSet},
         step::{Completion, Node, Op, Posted, Ticket},
         Device,
@@ -516,7 +516,8 @@ mod tests {
                 },
             )
             .unwrap();
-        let mut pool = KvPool::<8>::allocate(&mut memory, Tier::Ram, 4096, 4096, 32, 4).unwrap();
+        let pool_backing = KvBacking::reserve(&mut memory, Tier::Ram, 4096, 4096, 32, 4).unwrap();
+        let mut pool = KvPool::<8>::from_backing(&memory, pool_backing).unwrap();
         let handle = Handle {
             slot: 0,
             generation: 1,

@@ -3,7 +3,7 @@
 use modelos_core::{
     image::NativeHeader,
     memory::state::transfer::{CopyPlan, Direction, MappedRange},
-    memory::{state::kv::KvPool, Tier},
+    memory::{state::kv::{KvBacking, KvPool}, Tier},
     resources::Handle,
 };
 use modelos_models::{
@@ -98,8 +98,9 @@ fn checkpoint_uses_only_the_same_memory_committed_prefix_and_row_cell() {
     let schema = Schema::parse(&s, h.bind(&d).unwrap()).unwrap();
     let layout = Layout::for_tokens(&schema, 16).unwrap();
     let mut owner = support::Owner::new();
-    let mut pool =
-        KvPool::<4>::allocate(&mut owner.memory, Tier::Vram, layout.bytes(), 4096, 16, 16).unwrap();
+    let pool_backing =
+        KvBacking::reserve(&mut owner.memory, Tier::Vram, layout.bytes(), 4096, 16, 16).unwrap();
+    let mut pool = KvPool::<4>::from_backing(&owner.memory, pool_backing).unwrap();
     let map = owner.map_object(pool.object(), 0x400000000);
     let r = pool
         .reserve(
@@ -564,15 +565,9 @@ fn a_hybrid_kv_in_extents_apart_initializes_and_binds_over_every_extent() {
     for hole in holes {
         owner.memory.free(hole).unwrap();
     }
-    let mut pool = KvPool::<4>::allocate(
-        &mut owner.memory,
-        Tier::Vram,
-        state.bytes(),
-        2 << 20,
-        16,
-        16,
-    )
-    .unwrap();
+    let pool_backing =
+        KvBacking::reserve(&mut owner.memory, Tier::Vram, state.bytes(), 2 << 20, 16, 16).unwrap();
+    let mut pool = KvPool::<4>::from_backing(&owner.memory, pool_backing).unwrap();
     for f in fill {
         owner.memory.free(f).unwrap();
     }

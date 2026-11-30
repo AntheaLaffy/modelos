@@ -37,7 +37,16 @@ fn word(out: &[u8], at: u64) -> u32 {
     u32::from_le_bytes(out[at as usize..at as usize + 4].try_into().unwrap())
 }
 fn pool<const R: usize>(owner: &mut support::Owner) -> KvPool<R> {
-    KvPool::allocate(&mut owner.memory, memory::Tier::Vram, 4096, 4096, 1024, 1).unwrap()
+    let pool_backing = memory::KvBacking::reserve(
+        &mut owner.memory,
+        memory::Tier::Vram,
+        4096,
+        4096,
+        1024,
+        1,
+    )
+    .unwrap();
+    KvPool::from_backing(&owner.memory, pool_backing).unwrap()
 }
 fn advance(r: &KvReservation, n: u32) {
     // Only simulated initialization/producer visibility. The real reservation

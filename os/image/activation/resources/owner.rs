@@ -2231,14 +2231,18 @@ impl<'c> Resources<'c> {
             }
         } else {
             objects::with_memory(|m| {
-                Pool::allocate(
+                let backing = KvBacking::reserve(
                     m,
                     self.kv_tier,
                     self.kv_bytes,
                     ZERO_BYTES,
                     self.kv_tokens,
                     self.kv_page_tokens,
-                )
+                )?;
+                Pool::from_backing(m, backing).map_err(|(error, backing)| {
+                    let _ = backing.retire(m);
+                    error
+                })
             })
             .map_err(|error| {
                 self.mmu_error = Some(error);

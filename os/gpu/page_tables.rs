@@ -1750,7 +1750,7 @@ mod tests {
             Batch, Context, Declared, KvTail, Placed, Progress, Replay, Touch,
         };
         use crate::gpu::page_tables::{at, PageTables, PAGE};
-        use crate::memory::state::kv::KvPool;
+        use crate::memory::state::kv::{KvBacking, KvPool};
         use crate::memory::{Error, Kind, Location, ObjectMemory, Range, Tier};
         use crate::model::StateLayout;
         impl Replay for Device {
@@ -1801,7 +1801,8 @@ mod tests {
         }
         /// The KV pool the tail belongs to: its two backed 12 KiB heads.
         fn pool(m: &mut ObjectMemory<32, 64>) -> KvPool<4> {
-            KvPool::allocate(m, Tier::Vram, 0x6000, PAGE, 64, 1).unwrap()
+            let pool_backing = KvBacking::reserve(m, Tier::Vram, 0x6000, PAGE, 64, 1).unwrap();
+            KvPool::from_backing(m, pool_backing).unwrap()
         }
         /// KV blocks besides the pool's own extent.
         fn blocks(m: &ObjectMemory<32, 64>) -> usize {

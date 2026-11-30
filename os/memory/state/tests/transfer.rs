@@ -448,8 +448,16 @@ fn a_kv_reservation_ranges_over_its_extents_as_live_holds_them() {
     for hole in [0, 2, 4] {
         world.memory.free(held[hole].unwrap()).unwrap();
     }
-    let mut pool =
-        KvPool::<4>::allocate(&mut world.memory, Tier::Vram, 40 << 20, 2 << 20, 8192, 1).unwrap();
+    let pool_backing = crate::memory::KvBacking::reserve(
+        &mut world.memory,
+        Tier::Vram,
+        40 << 20,
+        2 << 20,
+        8192,
+        1,
+    )
+    .unwrap();
+    let mut pool = KvPool::<4>::from_backing(&world.memory, pool_backing).unwrap();
     assert_eq!(pool.extents().len(), 3);
     let reservation = pool
         .reserve(
@@ -769,7 +777,9 @@ fn retained_writer_releases_only_after_the_exact_restore_copy_fence() {
     };
 
     let mut world = World::new();
-    let mut pool = KvPool::<8>::allocate(&mut world.memory, Tier::Ram, 4096, 4096, 32, 1).unwrap();
+    let pool_backing =
+        crate::memory::KvBacking::reserve(&mut world.memory, Tier::Ram, 4096, 4096, 32, 1).unwrap();
+    let mut pool = KvPool::<8>::from_backing(&world.memory, pool_backing).unwrap();
     let live = world.map_object_at(4 << 30, pool.object());
     let handle = Handle {
         slot: 0,
@@ -778,8 +788,9 @@ fn retained_writer_releases_only_after_the_exact_restore_copy_fence() {
     let lease = pool.reserve(&mut world.memory, handle, 1, 4, 4).unwrap();
     unsafe { lease.initialize_after_fence() }.unwrap();
     let saved = lease.version();
-    let mut append_pool =
-        KvPool::<8>::allocate(&mut world.memory, Tier::Ram, 4096, 4096, 32, 1).unwrap();
+    let pool_backing =
+        crate::memory::KvBacking::reserve(&mut world.memory, Tier::Ram, 4096, 4096, 32, 1).unwrap();
+    let mut append_pool = KvPool::<8>::from_backing(&world.memory, pool_backing).unwrap();
     let append_handle = Handle {
         slot: 1,
         generation: 4,

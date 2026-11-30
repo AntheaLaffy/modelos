@@ -274,7 +274,7 @@ fn drive_mtp_case_with_kv(
             .ok()
             .unwrap()
     } else {
-        KvPool::<32>::allocate(
+        let pool_backing = memory::KvBacking::reserve(
             &mut owner.memory,
             memory::Tier::Vram,
             state.kv_bytes,
@@ -282,7 +282,8 @@ fn drive_mtp_case_with_kv(
             state.kv_tokens,
             1,
         )
-        .unwrap()
+        .unwrap();
+        KvPool::<32>::from_backing(&owner.memory, pool_backing).unwrap()
     };
     let kv = owner.map_object(pool.object(), 0x2000000000);
     let mut at = kv.virtual_address() + kv.bytes();

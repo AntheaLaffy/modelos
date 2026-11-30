@@ -69,7 +69,7 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
             },
         )
         .unwrap();
-    let mut source_pool = KvPool::<16>::allocate(
+    let pool_backing = memory::KvBacking::reserve(
         &mut owner.memory,
         Tier::Vram,
         geometry.bytes(),
@@ -78,9 +78,17 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
         1,
     )
     .unwrap();
-    let mut target_pool =
-        KvPool::<16>::allocate(&mut owner.memory, Tier::Vram, grown.bytes(), 2 << 20, 64, 1)
-            .unwrap();
+    let mut source_pool = KvPool::<16>::from_backing(&owner.memory, pool_backing).unwrap();
+    let pool_backing = memory::KvBacking::reserve(
+        &mut owner.memory,
+        Tier::Vram,
+        grown.bytes(),
+        2 << 20,
+        64,
+        1,
+    )
+    .unwrap();
+    let mut target_pool = KvPool::<16>::from_backing(&owner.memory, pool_backing).unwrap();
     let source = source_pool
         .reserve(
             &mut owner.memory,
@@ -501,7 +509,7 @@ fn mtp_checkpoint_case(split_kv: bool, full: bool) {
         }
         let allocate = |owner: &mut support::Owner, bytes, tokens| {
             if !split_kv || (full && bytes == geometry.bytes()) {
-                return KvPool::<16>::allocate(
+                let pool_backing = memory::KvBacking::reserve(
                     &mut owner.memory,
                     Tier::Vram,
                     bytes,
@@ -510,6 +518,7 @@ fn mtp_checkpoint_case(split_kv: bool, full: bool) {
                     1,
                 )
                 .unwrap();
+                return KvPool::<16>::from_backing(&owner.memory, pool_backing).unwrap();
             }
             let first = if full { 12 << 30 } else { 2 << 20 };
             assert!(bytes > first);
@@ -761,9 +770,16 @@ fn finished_request_checkpoint_validates_the_consumed_sequence() {
     let schema = Schema::parse(&s, h.bind(&d).unwrap()).unwrap();
     let geometry = state::Layout::for_tokens(&schema, 16).unwrap();
     let mut owner = support::Owner::new();
-    let mut pool =
-        KvPool::<4>::allocate(&mut owner.memory, Tier::Vram, geometry.bytes(), 4096, 16, 1)
-            .unwrap();
+    let pool_backing = memory::KvBacking::reserve(
+        &mut owner.memory,
+        Tier::Vram,
+        geometry.bytes(),
+        4096,
+        16,
+        1,
+    )
+    .unwrap();
+    let mut pool = KvPool::<4>::from_backing(&owner.memory, pool_backing).unwrap();
     let r = pool
         .reserve(
             &mut owner.memory,

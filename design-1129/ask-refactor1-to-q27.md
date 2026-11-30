@@ -97,3 +97,5 @@ for writers that can modify the committed bytes. The seal fixture uses
 02:25 UTC（C5）：`tests/qwen_snapshot.rs`、`tests/qwen35_snapshot.rs` 的 SAVE 夹具同功能迁移到唯一 `Snapshot::prepare_save`，明确传入被保存和生产中的 Version。
 
 02:28 UTC（C5）：`tests/support/snapshot_disk.rs` 的 cache 初始化、SAVE 登记和删除直接用类型化 radix 接口，仍用原内存/队列/版本。
+
+02:41 UTC（C5）：C4 `seal_rechecks_handle_request_version_epoch_and_slot` 以及 KV、Qwen 的原直接 fixtures 已迁移到 `KvBacking::reserve` + `KvPool::from_backing`。原版本、几何和 fence 断言沿同一测试，旧 `KvPool::allocate` 已删。

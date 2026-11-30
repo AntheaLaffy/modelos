@@ -3,7 +3,7 @@
 use modelos_core::{
     image::NativeHeader,
     memory::state::transfer::MappedRange,
-    memory::{state::kv::KvPool, Tier},
+    memory::{state::kv::{KvBacking, KvPool}, Tier},
     Handle, Work,
 };
 use modelos_models::{
@@ -42,8 +42,9 @@ fn sixteen_actual_reservations_stage_cold_then_mixed_known_input_waves() {
     let state = state::Layout::for_tokens(&schema, 256).unwrap();
     let layout = Layout::for_model(&schema, 256).unwrap();
     let mut owner = support::Owner::new();
-    let mut pool =
-        KvPool::<32>::allocate(&mut owner.memory, Tier::Vram, state.bytes(), 4096, 256, 1).unwrap();
+    let pool_backing =
+        KvBacking::reserve(&mut owner.memory, Tier::Vram, state.bytes(), 4096, 256, 1).unwrap();
+    let mut pool = KvPool::<32>::from_backing(&owner.memory, pool_backing).unwrap();
     let map = owner.map_object(pool.object(), 0x400000000);
     let mut work = Vec::new();
     let mut reservations = Vec::new();
@@ -239,15 +240,9 @@ fn partial_prefill_and_decode_keep_only_live_reservations_and_state_slots() {
     let geometry = state::Layout::for_tokens(&schema, 4).unwrap();
     let layout = Layout::for_model(&schema, 4).unwrap();
     let mut owner = support::Owner::new();
-    let mut pool = KvPool::<32>::allocate(
-        &mut owner.memory,
-        Tier::Vram,
-        geometry.bytes(),
-        2 << 20,
-        4,
-        1,
-    )
-    .unwrap();
+    let pool_backing =
+        KvBacking::reserve(&mut owner.memory, Tier::Vram, geometry.bytes(), 2 << 20, 4, 1).unwrap();
+    let mut pool = KvPool::<32>::from_backing(&owner.memory, pool_backing).unwrap();
     let map = owner.map_object(pool.object(), 0x400000000);
     let mut work: Vec<_> = [2, 15]
         .into_iter()
@@ -461,7 +456,7 @@ fn parallel_prompt_metadata_uses_exact_reservations_ragged_chunks_and_physical_p
         let geometry = state::Layout::for_tokens(&schema, 4096).unwrap();
         let layout = Layout::for_model(&schema, 4096).unwrap();
         let mut owner = support::Owner::new();
-        let mut pool = KvPool::<32>::allocate(
+        let pool_backing = KvBacking::reserve(
             &mut owner.memory,
             Tier::Vram,
             geometry.bytes(),
@@ -470,6 +465,7 @@ fn parallel_prompt_metadata_uses_exact_reservations_ragged_chunks_and_physical_p
             1,
         )
         .unwrap();
+        let mut pool = KvPool::<32>::from_backing(&owner.memory, pool_backing).unwrap();
         let map = owner.map_object(pool.object(), 0x400000000);
         let work: Vec<_> = if full {
             (0..16)
@@ -705,7 +701,7 @@ fn one_prompt_token_keeps_extend_tables_while_a_real_decode_uses_decode_tables()
         let geometry = state::Layout::for_tokens(&schema, 4096).unwrap();
         let layout = Layout::for_model(&schema, 4096).unwrap();
         let mut owner = support::Owner::new();
-        let mut pool = KvPool::<32>::allocate(
+        let pool_backing = KvBacking::reserve(
             &mut owner.memory,
             Tier::Vram,
             geometry.bytes(),
@@ -714,6 +710,7 @@ fn one_prompt_token_keeps_extend_tables_while_a_real_decode_uses_decode_tables()
             1,
         )
         .unwrap();
+        let mut pool = KvPool::<32>::from_backing(&owner.memory, pool_backing).unwrap();
         let map = owner.map_object(pool.object(), 0x400000000);
         let handle = Handle {
             slot: 2,
@@ -816,15 +813,9 @@ fn verification_packs_candidate_rows_and_keeps_state_columns_with_the_lease() {
     let layout = Layout::for_model(&schema, 256).unwrap();
     assert!(geometry.mtp_columns() >= 3);
     let mut owner = support::Owner::new();
-    let mut pool = KvPool::<32>::allocate(
-        &mut owner.memory,
-        Tier::Vram,
-        geometry.bytes(),
-        4096,
-        256,
-        1,
-    )
-    .unwrap();
+    let pool_backing =
+        KvBacking::reserve(&mut owner.memory, Tier::Vram, geometry.bytes(), 4096, 256, 1).unwrap();
+    let mut pool = KvPool::<32>::from_backing(&owner.memory, pool_backing).unwrap();
     let map = owner.map_object(pool.object(), 0x400000000);
     // Deliberately reverse lease order, with different previous acceptances.
     let work = [
@@ -1043,15 +1034,9 @@ fn shifted_draft_ids_keep_target_positions_and_the_same_parent_writer() {
     let geometry = state::Layout::for_tokens(&schema, 256).unwrap();
     let layout = Layout::for_model(&schema, 256).unwrap();
     let mut owner = support::Owner::new();
-    let mut pool = KvPool::<32>::allocate(
-        &mut owner.memory,
-        Tier::Vram,
-        geometry.bytes(),
-        4096,
-        256,
-        1,
-    )
-    .unwrap();
+    let pool_backing =
+        KvBacking::reserve(&mut owner.memory, Tier::Vram, geometry.bytes(), 4096, 256, 1).unwrap();
+    let mut pool = KvPool::<32>::from_backing(&owner.memory, pool_backing).unwrap();
     let map = owner.map_object(pool.object(), 0x400000000);
     let handle = Handle {
         slot: 2,
@@ -1201,7 +1186,7 @@ fn full_context_last_verifier_keeps_all_attention_indices_and_original_fp8_plane
             },
         )
         .unwrap();
-    let mut pool = KvPool::<32>::allocate(
+    let pool_backing = KvBacking::reserve(
         &mut owner.memory,
         Tier::Ram,
         geometry.bytes(),
@@ -1210,6 +1195,7 @@ fn full_context_last_verifier_keeps_all_attention_indices_and_original_fp8_plane
         1,
     )
     .unwrap();
+    let mut pool = KvPool::<32>::from_backing(&owner.memory, pool_backing).unwrap();
     assert_eq!(
         owner.memory.get(pool.object()).unwrap().location.tier,
         Tier::Ram

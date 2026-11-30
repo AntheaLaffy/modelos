@@ -500,25 +500,6 @@ pub struct KvPool<const R: usize> {
     wait: ReservationWait,
 }
 impl<const R: usize> KvPool<R> {
-    /// Reserve the sole physical pool in existing ObjectMemory, through the
-    /// same path as a growth (`KvBacking::reserve`). Geometry comes from the
-    /// selected model; bytes must cover its full layer/K/V layout.
-    /// This reserves backing ONLY, without initializing data or claiming Ready.
-    pub fn allocate<const O: usize, const A: usize>(
-        memory: &mut ObjectMemory<O, A>,
-        tier: Tier,
-        bytes: u64,
-        alignment: u64,
-        tokens: u32,
-        granule: u32,
-    ) -> Result<Self> {
-        let backing = KvBacking::reserve(memory, tier, bytes, alignment, tokens, granule)?;
-        Self::from_backing(&*memory, backing).map_err(|(error, backing)| {
-            // Fresh and unmapped: nothing else saw these extents.
-            let _ = backing.retire(memory);
-            error
-        })
-    }
     /// Consume a pre-reserved backing without allocating or claiming Ready.
     /// Failure returns the exact original owner. Pool initialization/MMU fences
     /// remain the activation caller's responsibility before creating a Source.
@@ -1426,8 +1407,9 @@ mod extent_tests {
         let backing =
             KvBacking::reserve(&mut memory, Tier::Vram, 16 * MIB, 2 * MIB, 8192, 1).unwrap();
         assert_eq!(sizes(backing.extents()), [16 * MIB]);
-        let pool =
-            KvPool::<4>::allocate(&mut memory, Tier::Vram, 16 * MIB, 2 * MIB, 8192, 1).unwrap();
+        let pool_backing =
+            KvBacking::reserve(&mut memory, Tier::Vram, 16 * MIB, 2 * MIB, 8192, 1).unwrap();
+        let pool = KvPool::<4>::from_backing(&memory, pool_backing).unwrap();
         assert_eq!(sizes(pool.extents()), [16 * MIB]);
         assert_eq!(pool.object(), pool.extents()[0].id);
         pool.retire(&mut memory).ok().unwrap();
@@ -1548,7 +1530,8 @@ mod reservation_wait_tests {
     #[test]
     fn logical_fragmentation_and_total_exhaustion_preserve_the_same_grants_and_resume_on_release() {
         let mut m = memory();
-        let mut pool = KvPool::<8>::allocate(&mut m, Tier::Ram, 4096, 4096, 32, 1).unwrap();
+        let pool_backing = KvBacking::reserve(&mut m, Tier::Ram, 4096, 4096, 32, 1).unwrap();
+        let mut pool = KvPool::<8>::from_backing(&m, pool_backing).unwrap();
         let mut leases = alloc::vec::Vec::new();
         for slot in 0..4 {
             leases.push(Some(
@@ -1596,7 +1579,8 @@ mod reservation_wait_tests {
     #[test]
     fn a_full_ticket_table_is_distinct_from_free_token_shortage_and_observation_is_bounded() {
         let mut m = memory();
-        let mut pool = KvPool::<1>::allocate(&mut m, Tier::Ram, 4096, 4096, 32, 1).unwrap();
+        let pool_backing = KvBacking::reserve(&mut m, Tier::Ram, 4096, 4096, 32, 1).unwrap();
+        let mut pool = KvPool::<1>::from_backing(&m, pool_backing).unwrap();
         let first = pool.reserve(&mut m, handle(0), 1, 4, 4).unwrap();
         let before = (pool.token_stats(), m.stats(Tier::Ram), m.occupancy());
         assert_eq!(

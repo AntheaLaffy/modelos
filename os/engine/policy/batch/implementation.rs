@@ -1235,7 +1235,10 @@ mod tests {
     #[test]
     fn seal_rechecks_handle_request_version_epoch_and_slot() {
         use crate::memory::{
-            state::{kv::KvPool, StepWrites, WriteIntent, WriteKind},
+            state::{
+                kv::{KvBacking, KvPool},
+                StepWrites, WriteIntent, WriteKind,
+            },
             ObjectMemory, Range, Tier,
         };
         use crate::model::program::StepId;
@@ -1250,7 +1253,8 @@ mod tests {
                 },
             )
             .unwrap();
-        let mut pool = KvPool::<8>::allocate(&mut memory, Tier::Ram, 4096, 4096, 32, 4).unwrap();
+        let pool_backing = KvBacking::reserve(&mut memory, Tier::Ram, 4096, 4096, 32, 4).unwrap();
+        let mut pool = KvPool::<8>::from_backing(&memory, pool_backing).unwrap();
         let handle = Handle {
             slot: 0,
             generation: 1,

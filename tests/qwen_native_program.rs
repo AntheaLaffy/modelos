@@ -611,7 +611,7 @@ fn actual_image_projection(
         );
         pool
     } else {
-        memory::KvPool::<1024>::allocate(
+        let pool_backing = memory::KvBacking::reserve(
             &mut owner.memory,
             memory::Tier::Vram,
             (tensor_bytes * 2 * u64::from(facts.layers) + 4095) & !4095,
@@ -619,7 +619,8 @@ fn actual_image_projection(
             (kv_slots - 1) as u32,
             1,
         )
-        .unwrap()
+        .unwrap();
+        memory::KvPool::<1024>::from_backing(&owner.memory, pool_backing).unwrap()
     };
     let kv_map = owner.map_object(kv_pool.object(), 0x9800000000);
     let mut kv_scratch = Scratch {
