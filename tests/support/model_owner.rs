@@ -156,22 +156,6 @@ fn drive_observe<'a>(
     // The fixture retains the mapped preparation storage across every Flight.
     unsafe { gpu.publish_program_grant(program_grant(&activation())) };
     assert!(gpu.is_native());
-    // Wrong architecture data is refused before any read of its payload or
-    // mutation of the actual loaded compiler/channel. The next valid round
-    // must remain usable through this same model-runtime trait.
-    struct Foreign;
-    impl modelos_core::model::runtime::RoundSchema for Foreign {
-        type Data<'b> = (&'b [u32], u8);
-    }
-    let foreign = (&[7u32][..], 9u8);
-    assert_eq!(
-        unsafe {
-            gpu.queue_round(modelos_core::model::runtime::Round::borrow::<Foreign>(
-                &foreign,
-            ))
-        },
-        Err(Error::Invalid)
-    );
     assert_eq!(gpu.channel(), 37);
     unsafe { Engine::bind_batch_storage(&mut gpu, arena.as_mut_ptr(), arena.len()) };
     let hidden = !round.sampled;

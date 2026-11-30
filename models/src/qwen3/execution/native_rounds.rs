@@ -8,7 +8,7 @@ use qwen3::native::{
 };
 
 /// Charged workspace/layer/last-row/Forward records retained by activation.
-/// Mutation is private to Native::prepare while no accepted reader exists.
+/// Mutation is private to Native while no accepted reader exists.
 #[derive(Clone, Copy)]
 pub struct NativeRounds<'a> {
     pub(super) model: &'a qwen3::Model<'a>,
@@ -95,7 +95,7 @@ impl<'a> NativeRounds<'a> {
         c: &Compiler<'a>,
         phase: Phase,
         work: &'a [Work],
-    ) -> Result<Round<'a>> {
+    ) -> Result<(&'a Forward<'a>, &'a [u32], bool)> {
         if !c.model.same_qwen(self.model) || work.is_empty() || work.len() > self.count {
             return Err(Error::Invalid);
         }
@@ -137,13 +137,10 @@ impl<'a> NativeRounds<'a> {
             .map_err(|_| Error::Invalid)?;
         self.forward.write(Some(forward));
         let forward: &'a Forward<'a> = (&*self.forward).as_ref().ok_or(Error::State)?;
-        Ok(Round {
-            phase,
-            work,
+        Ok((
             forward,
-            last_rows: core::slice::from_raw_parts(self.last, work.len()),
+            core::slice::from_raw_parts(self.last, work.len()),
             sample,
-            inputs: self.inputs,
-        })
+        ))
     }
 }

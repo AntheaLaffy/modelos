@@ -26,16 +26,6 @@ mod native_inputs;
 pub use native_inputs::NativeInputs;
 mod native_rounds;
 pub use native_rounds::NativeRounds;
-#[derive(Clone, Copy)]
-struct Round<'a> {
-    phase: Phase,
-    work: &'a [Work],
-    forward: &'a model::Forward<'a>,
-    last_rows: &'a [u32],
-    sample: bool,
-    inputs: &'a NativeInputs<'a>,
-}
-
 /// GPU writes token i64 cells directly into a retained coherent RAM Object.
 /// Reading after the native final release needs no unaccounted GPU download.
 pub struct Readback<'a> {
@@ -652,20 +642,17 @@ impl<'a> Native<'a> {
             return Err(Error::Invalid);
         }
         let rounds = self.compiler.automatic.ok_or(Error::State)?;
-        let plan = unsafe { rounds.prepare(&self.compiler, phase, batch)? };
-        if plan.phase != phase || plan.work != batch {
-            return Err(Error::Invalid);
-        }
+        let (forward, last_rows, sampled) = unsafe { rounds.prepare(&self.compiler, phase, batch)? };
         let assignments = unsafe {
             self.compiler
                 .inputs
-                .prepare_assignments(batch, plan.inputs.kv())
+                .prepare_assignments(batch, rounds.inputs.kv())
         }?;
         let (mut config, upload) = match (|| unsafe {
             let (source, cpu) = preparation.slot_rows(&slot)?;
-            plan.inputs.prepare_in(
+            rounds.inputs.prepare_in(
                 &self.compiler,
-                plan.forward,
+                forward,
                 batch,
                 assignments,
                 source,
@@ -712,13 +699,13 @@ impl<'a> Native<'a> {
         let local = storage.local;
         let forward = model::Forward {
             config,
-            layers: plan.forward.layers,
+            layers: forward.layers,
         };
         let program = match unsafe {
             preparation.record_dense(
                 model,
                 &forward,
-                plan.last_rows,
+                last_rows,
                 self.compiler.registry,
                 &slot,
                 batch,
@@ -732,7 +719,7 @@ impl<'a> Native<'a> {
                 },
                 local,
                 self.device.channel().views() > 1,
-                plan.sample,
+                sampled,
             )
         } {
             Ok(program) => program,
@@ -752,7 +739,7 @@ impl<'a> Native<'a> {
             shared,
             local_window,
             local,
-            plan.sample,
+            sampled,
         )
     }
 
