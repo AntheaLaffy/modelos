@@ -471,7 +471,7 @@ impl<'a> NativeExecutionFrame<'a> {
     }
     /// Only a completed native publication can expose this bank's lineage.
     /// A retained recovery frame masks its bank until actual restoration.
-    pub fn version(&self, bank: u32) -> Option<Version> {
+    pub(crate) fn version(&self, bank: u32) -> Option<Version> {
         if bank >= self.layout.banks
             || !self.published.get()[bank as usize]
             || self.saved_for(bank).is_some()
@@ -494,7 +494,7 @@ impl<'a> NativeExecutionFrame<'a> {
     /// # Safety
     /// Prior window consumers drained; retain these actual Objects/mappings
     /// through body, Commit, MTP and cancellation. No state is initialized here.
-    pub unsafe fn window(
+    pub(crate) unsafe fn window(
         &self,
         model: &Model<'_>,
         tokens: &[u32],
@@ -518,7 +518,7 @@ impl<'a> NativeExecutionFrame<'a> {
     /// # Safety
     /// Same drained-user and retained-Object contract as window. Row/bank
     /// selection and eventual Version publication remain with the Step owner.
-    pub unsafe fn window_rows(
+    pub(crate) unsafe fn window_rows(
         &self,
         model: &Model<'_>,
         tokens: &[u32],
@@ -540,7 +540,11 @@ impl<'a> NativeExecutionFrame<'a> {
     }
     /// # Safety
     /// All prior MTP readers drained, including borrowed Work/graph views.
-    pub unsafe fn mtp(&self, model: &Model<'_>, work: Work) -> Result<Option<NativeMtpFrame<'a>>> {
+    pub(crate) unsafe fn mtp(
+        &self,
+        model: &Model<'_>,
+        work: Work,
+    ) -> Result<Option<NativeMtpFrame<'a>>> {
         self.layout
             .mtp
             .map(|layout| {
@@ -570,12 +574,12 @@ impl<'a> NativeExecutionFrame<'a> {
             .cast::<Version>()
             .add(bank as usize))
     }
-    pub fn recovery_range(&self) -> Result<MappedRange<'a>> {
+    pub(crate) fn recovery_range(&self) -> Result<MappedRange<'a>> {
         self.recovery_range_for(0)
     }
     /// Each bank retains a distinct running-state snapshot until its exact
     /// restore or whole-Step publication. This is storage, not a save receipt.
-    pub fn recovery_range_for(&self, bank: u32) -> Result<MappedRange<'a>> {
+    pub(crate) fn recovery_range_for(&self, bank: u32) -> Result<MappedRange<'a>> {
         range(self.host, self.recovery_span(bank)?)
     }
     fn recovery_span(&self, bank: u32) -> Result<Span> {
@@ -591,7 +595,7 @@ impl<'a> NativeExecutionFrame<'a> {
     /// Previous recovery metadata readers drained. Retain the exact bank and
     /// frame through the common copy Op, and publish only at its actual fence.
     /// This plan alone does not save or restore a Version or snapshot payload.
-    pub unsafe fn recovery_plan<'p>(
+    pub(crate) unsafe fn recovery_plan<'p>(
         &'p self,
         model: &Model<'_>,
         bank: &'p BankBinding<'p>,

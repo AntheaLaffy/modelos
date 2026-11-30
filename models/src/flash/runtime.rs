@@ -41,12 +41,16 @@ pub use composition::{
     GroupBuffers, HostBuffer, PromptInputs,
 };
 pub use native_execution::{NativeExecutionArguments, NativeExecutionFrame, NativeExecutionLayout};
-pub use native_frame::{NativeHost, NativeLayerFrame, NativeLayerLayout, NativeLayerPlaces};
-pub use native_inputs::{NativeInputFrame, NativeInputLayout, NativeInputPlaces, NativePleInputs};
-pub use native_mtp::{NativeMtpFrame, NativeMtpInput, NativeMtpLayout, NativeMtpPlaces};
-pub use native_window::{
-    NativeCommitInputs, NativeWindowFrame, NativeWindowLayout, NativeWindowPlaces,
+pub(crate) use native_frame::{
+    NativeHost, NativeLayerFrame, NativeLayerLayout, NativeLayerPlaces,
 };
+pub(crate) use native_inputs::{
+    NativeInputFrame, NativeInputLayout, NativeInputPlaces, NativePleInputs,
+};
+pub use native_mtp::NativeMtpLayout;
+pub(crate) use native_mtp::{NativeMtpFrame, NativeMtpInput, NativeMtpPlaces};
+pub use native_window::NativeWindowLayout;
+pub(crate) use native_window::{NativeCommitInputs, NativeWindowFrame, NativeWindowPlaces};
 pub use resident::ResidentSources;
 
 /// What a Flash request needs across a round: its prompt and output budget.

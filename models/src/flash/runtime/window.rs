@@ -26,7 +26,7 @@ impl<'a> FlashSlot<'a> {
     /// this Step, including cancellation/recovery. All previous consumers drained.
     /// The owner has staged the selected bank version and restores it on abort;
     /// body completion alone neither commits nor rolls back its device writes.
-    pub unsafe fn prepare_native_body(
+    pub(crate) unsafe fn prepare_native_body(
         &mut self,
         frame: NativeWindowFrame<'a>,
         batch: &'a [Work],
@@ -209,7 +209,7 @@ impl<'a> FlashSlot<'a> {
     /// The selected bank is shadow state or recoverable from the owner's actual
     /// pre-body snapshot; an aborted Step may not reuse it before restoration.
     #[allow(clippy::too_many_arguments)]
-    pub unsafe fn prepare_native_window(
+    pub(crate) unsafe fn prepare_native_window(
         &mut self,
         window: NativeWindowFrame<'a>,
         mtp: Option<NativeMtpFrame<'a>>,
@@ -350,7 +350,7 @@ impl<'a> FlashSlot<'a> {
         self.prompt_program(r, u32::MAX, &[], nodes)
     }
     /// Fenced operation completion only; no Version publication receipt.
-    pub fn native_window_ready(&self) -> Option<(NativeWindowFrame<'a>, u32, u32)> {
+    pub(crate) fn native_window_ready(&self) -> Option<(NativeWindowFrame<'a>, u32, u32)> {
         let r = self.native.as_ref()?;
         if r.phase != Phase::NativeComplete {
             return None;
@@ -360,7 +360,7 @@ impl<'a> FlashSlot<'a> {
     }
     /// Borrow the retained draft frame only after all its producers drained.
     /// Its output accessor still requires the owner's actual Step fence.
-    pub fn native_mtp_ready(&self) -> Option<&NativeMtpFrame<'a>> {
+    pub(crate) fn native_mtp_ready(&self) -> Option<&NativeMtpFrame<'a>> {
         let r = self.native.as_ref()?;
         if r.phase != Phase::NativeComplete {
             return None;
@@ -369,7 +369,7 @@ impl<'a> FlashSlot<'a> {
     }
     /// Only after the last body/head Program's actual completion. These are
     /// still shadow-state views; this is no Commit or sampling receipt.
-    pub fn native_body_ready(&self) -> Option<NativeWindowFrame<'a>> {
+    pub(crate) fn native_body_ready(&self) -> Option<NativeWindowFrame<'a>> {
         let round = self.native.as_ref()?;
         (round.phase == Phase::BodyComplete)
             .then_some(round.window)

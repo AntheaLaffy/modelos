@@ -16,7 +16,7 @@ use modelos_core::{
 
 #[derive(Clone, Copy)]
 #[repr(usize)]
-pub enum NativeHost {
+pub(crate) enum NativeHost {
     RouteIds,
     Input,
     Routed,
@@ -30,7 +30,7 @@ pub enum NativeHost {
     Keep,
 }
 #[derive(Clone, Copy)]
-pub struct NativeLayerLayout {
+pub(crate) struct NativeLayerLayout {
     pub layer: u32,
     pub capacity: u32,
     pub device: Layout,
@@ -125,7 +125,7 @@ impl NativeLayerLayout {
 
 /// Only these supplied Mappings/CPU bytes are borrowed. A zero group count
 /// is initialized metadata; it grants no Expert lease or transfer receipt.
-pub struct NativeLayerFrame<'a> {
+pub(crate) struct NativeLayerFrame<'a> {
     layout: NativeLayerLayout,
     rows: u32,
     hits: bool,
@@ -375,7 +375,7 @@ impl<'a> NativeLayerFrame<'a> {
         }
     }
 }
-pub struct NativeLayerPlaces<'p, 'a> {
+pub(crate) struct NativeLayerPlaces<'p, 'a> {
     frame: &'p NativeLayerFrame<'a>,
     base: &'p dyn Places,
     residual: MappedRange<'a>,

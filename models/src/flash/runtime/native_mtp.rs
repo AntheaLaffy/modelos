@@ -117,7 +117,7 @@ impl NativeMtpLayout {
 /// The token can remain on device. Work.token initializes seed_input only;
 /// an explicit input token is authoritative for the GPU input branch.
 #[derive(Clone, Copy)]
-pub struct NativeMtpInput<'a> {
+pub(crate) struct NativeMtpInput<'a> {
     pub residual: MappedRange<'a>,
     pub token: MappedRange<'a>,
 }
@@ -151,7 +151,7 @@ impl<'a> NativeMtpInput<'a> {
         Ok((position, Self { residual, token }))
     }
 }
-pub struct NativeMtpFrame<'a> {
+pub(crate) struct NativeMtpFrame<'a> {
     layout: NativeMtpLayout,
     graph: Graph<'a>,
     top_scratch: u32,
@@ -542,7 +542,7 @@ impl<'a> NativeMtpFrame<'a> {
         Ok((token, probability))
     }
 }
-pub struct NativeMtpPlaces<'p, 'a> {
+pub(crate) struct NativeMtpPlaces<'p, 'a> {
     frame: &'p NativeMtpFrame<'a>,
     input: NativeMtpInput<'a>,
     tensors: [MappedRange<'a>; 10],

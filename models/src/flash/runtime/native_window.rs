@@ -95,7 +95,7 @@ impl NativeWindowLayout {
     }
 }
 
-pub enum NativeCommitInputs<'a> {
+pub(crate) enum NativeCommitInputs<'a> {
     Gdn {
         qkv: MappedRange<'a>,
         convolved: MappedRange<'a>,
@@ -111,7 +111,7 @@ pub enum NativeCommitInputs<'a> {
 }
 
 #[derive(Clone, Copy)]
-pub struct NativeWindowFrame<'a> {
+pub(crate) struct NativeWindowFrame<'a> {
     layout: NativeWindowLayout,
     inputs: NativeInputFrame<'a>,
     layers: &'a [NativeLayerFrame<'a>],
@@ -537,7 +537,7 @@ impl<'a> NativeWindowFrame<'a> {
             .map_err(|_| Error::Invalid)
     }
 }
-pub struct NativeWindowPlaces<'p, 'a> {
+pub(crate) struct NativeWindowPlaces<'p, 'a> {
     window: &'p NativeWindowFrame<'a>,
     layer: u32,
     base: &'p dyn Places,

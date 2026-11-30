@@ -10,7 +10,7 @@ use modelos_core::{
     Error, Result,
 };
 #[derive(Clone, Copy)]
-pub struct NativeInputLayout {
+pub(crate) struct NativeInputLayout {
     pub capacity: u32,
     pub host: Layout,
     pub device: Layout,
@@ -92,12 +92,12 @@ impl NativeInputLayout {
 }
 /// Prepared row IDs and a destination for the existing PLE source Op.
 /// This metadata is no source completion or initialized embedding receipt.
-pub struct NativePleInputs<'a> {
+pub(crate) struct NativePleInputs<'a> {
     pub ple_rows: &'a [u32],
     pub ple_output: *mut f32,
 }
 #[derive(Clone, Copy)]
-pub struct NativeInputFrame<'a> {
+pub(crate) struct NativeInputFrame<'a> {
     layout: NativeInputLayout,
     rows: u32,
     graph: Graph<'a>,
@@ -392,7 +392,7 @@ impl<'a> NativeInputFrame<'a> {
         NativeInputPlaces { frame: self, base }
     }
 }
-pub struct NativeInputPlaces<'p, 'a> {
+pub(crate) struct NativeInputPlaces<'p, 'a> {
     frame: &'p NativeInputFrame<'a>,
     base: &'p dyn Places,
 }
