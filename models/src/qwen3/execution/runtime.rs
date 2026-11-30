@@ -287,7 +287,8 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
                             request: request.key,
                             pass: pass as u16,
                             target_rows: physical,
-                            target_query_work: u64::from(physical) * u64::from(end),
+                            target_query_work: u64::from(physical)
+                                * (u64::from(end) + u64::from(pass == 2)),
                             proposal_rows: 0,
                             proposal_query_work: 0,
                         };
