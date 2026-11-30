@@ -203,7 +203,8 @@ impl<'a> Seed<'a> {
     /// is used only by this seed until completion/cancellation drains. Keep
     /// the tier, keys and addresses through every accepted read, including
     /// an error; `cancel` releases a partial slot only after actual drainage.
-    /// Pass the same tier, addresses and reader on every call.
+    /// Pass the same tier, addresses and reader on every call. `parts`
+    /// supplies the Image's validated recipe within one pool slot.
     pub unsafe fn poll(
         &mut self,
         tier: &RamTier,
@@ -249,15 +250,6 @@ impl<'a> Seed<'a> {
                         continue;
                     }
                     let parts = parts(layer, expert)?;
-                    if parts.iter().any(|part| {
-                        part.bytes == 0
-                            || part
-                                .destination
-                                .checked_add(part.bytes)
-                                .is_none_or(|end| end > tier.stride())
-                    }) {
-                        return Err(Error::Invalid);
-                    }
                     let mut slots = [0];
                     let mut need = [0];
                     let needed = tier.assign(layer, &[expert], &mut slots, &mut need)?;
@@ -542,7 +534,7 @@ mod tests {
     }
 
     #[test]
-    fn the_invalid_chunk_tail_is_not_a_seed_budget_and_bad_parts_do_not_pin_a_slot() {
+    fn the_invalid_chunk_tail_is_not_a_seed_budget() {
         pool(17, 17, |tier, addresses| unsafe {
             assert_eq!(tier.slots(), super::super::POOL_CHUNK as u32);
             let mut seed = Seed::new(tier, &[3], WHOLE).unwrap();
@@ -550,21 +542,6 @@ mod tests {
             assert_eq!(seed.poll(tier, addresses, &mut reader, parts), Ok(true));
             assert_eq!(seed.kept(), 0);
             assert_eq!(reader.accepted, 0);
-        });
-        pool(512, 509, |tier, addresses| unsafe {
-            let mut seed = Seed::new(tier, &[3], WHOLE).unwrap();
-            let mut reader = Reads::new();
-            assert_eq!(
-                seed.poll(tier, addresses, &mut reader, |l, e| {
-                    let mut p = parts(l, e)?;
-                    p[2].destination = tier.stride();
-                    Ok(p)
-                }),
-                Err(Error::Invalid)
-            );
-            assert_eq!(reader.accepted, 0);
-            assert_eq!(tier.slot_of(0, 3), None);
-            assert_eq!(seed.cancel(tier, &mut reader), Ok(true));
         });
     }
 

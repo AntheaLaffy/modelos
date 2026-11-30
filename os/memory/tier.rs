@@ -379,20 +379,6 @@ impl RamTier {
         }
         let layout = Tables::new(keys)?;
         let want = sizing.slots_at(ram_room(self.owner(), 0)) as usize;
-        // Every granted entry must be the exact whole extent of a chunk this
-        // adoption would take. Check them all before taking one, so a grant
-        // can never leave a chunk pair and its destination out of step.
-        for (index, held) in granted.iter().enumerate() {
-            let Some(held) = held else { continue };
-            let at = index.checked_mul(POOL_CHUNK)?;
-            if at >= want {
-                return None;
-            }
-            let slots = (want - at).min(POOL_CHUNK);
-            if held.physical().bytes != stride * slots as u64 {
-                return None;
-            }
-        }
         let chunks = &mut *self.pool.get();
         let mut have = 0usize;
         for chunk in chunks.iter_mut() {
@@ -1539,65 +1525,6 @@ mod shrink_tests {
             // The pool holds its own pin on the granted Object; the grant's
             // own pin is the caller's to retire.
             tier.retire().unwrap();
-        }
-    }
-    #[test]
-    fn a_grant_that_is_not_the_chunk_extent_is_refused_before_anything_is_taken() {
-        unsafe {
-            use crate::memory::{ObjectMemory, Range};
-            struct Restore(Option<ObjectMemory<{ objects::OBJECTS }, { objects::RANGES }>>);
-            impl Drop for Restore {
-                fn drop(&mut self) {
-                    unsafe {
-                        objects::with_memory(|m| *m = self.0.take().unwrap());
-                    }
-                }
-            }
-            let _serial = objects::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-            let mut backing = std::vec![0u64; (16 << 20) / 8].into_boxed_slice();
-            let _restore = Restore(Some(objects::with_memory(|m| {
-                core::mem::replace(m, ObjectMemory::new(objects::NAMESPACE))
-            })));
-            objects::add_ram(Range {
-                address: backing.as_mut_ptr() as u64,
-                bytes: (backing.len() * 8) as u64,
-            })
-            .unwrap();
-            let cpu = core::array::from_fn(|_| AtomicU64::new(0));
-            let gpu = core::array::from_fn(|_| AtomicU64::new(0));
-            let addresses = ChunkAddresses {
-                cpu: &cpu,
-                gpu: &gpu,
-            };
-            let sizing = Sizing {
-                stride: 4096,
-                layers: 4,
-                experts: 512,
-                minimum_slots: POOL_CHUNK as u32,
-            };
-            // A grant one slot short of the chunk it claims to be.
-            let tier = RamTier::new();
-            let mut short = [Some(
-                RamBuffer::allocate(2, (POOL_CHUNK as u64 - 1) * 4096, 2 << 20).unwrap(),
-            )];
-            assert_eq!(tier.adopt(sizing, &mut short, &addresses), None);
-            assert!(short[0].is_some(), "a refused grant stays with its owner");
-            assert!(!tier.ready() && tier.slots() == 0);
-            assert!(short[0].take().unwrap().retire().is_ok());
-            // A grant of the right size but at an index adoption never
-            // reaches: the pool would otherwise take it for the wrong chunk.
-            let tier = RamTier::new();
-            tier.minimum_slots.set(1);
-            let mut far = [Some(
-                RamBuffer::allocate(2, POOL_CHUNK as u64 * 4096, 2 << 20).unwrap(),
-            )];
-            let small = Sizing {
-                minimum_slots: 1,
-                ..sizing
-            };
-            assert_eq!(tier.adopt(small, &mut far, &addresses), None);
-            assert!(far[0].is_some());
-            assert!(far[0].take().unwrap().retire().is_ok());
         }
     }
     #[test]
