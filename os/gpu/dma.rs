@@ -6,7 +6,7 @@
 //! Register fields follow NVIDIA clc8b5.h/clcab5.h; subchannel 4 follows
 //! cla06fsubch.h. Like UVM's CE path, a separate SYS-flushing semaphore
 //! release follows the non-pipelined transfer. Never use physical CE writes.
-use crate::gpu::{Error, Result};
+use crate::gpu::{channel::PUSH_WORD_LIMIT, Error, Result};
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -99,7 +99,7 @@ impl DmaCopy {
 const TRANSFER_WORDS: usize = 11;
 const RELEASE_WORDS: usize = 6;
 
-/// Command words for an ordered or pipelined batch with one final release.
+/// Command words for one ordered or pipelined GPFIFO entry, including release.
 pub fn batch_words(copies: usize) -> Result<usize> {
     if copies == 0 {
         return Err(Error::Invalid);
@@ -107,6 +107,7 @@ pub fn batch_words(copies: usize) -> Result<usize> {
     copies
         .checked_mul(TRANSFER_WORDS)
         .and_then(|n| n.checked_add(RELEASE_WORDS))
+        .filter(|&words| words < PUSH_WORD_LIMIT as usize)
         .ok_or(Error::Bounds)
 }
 
@@ -192,6 +193,18 @@ pub fn secondary_release(
 #[cfg(test)]
 mod rendezvous_tests {
     use super::*;
+    #[test]
+    fn batch_charge_respects_the_gpfifo_word_limit() {
+        let limit = PUSH_WORD_LIMIT as usize;
+        let largest = (limit - 1 - RELEASE_WORDS) / TRANSFER_WORDS;
+        assert_eq!(
+            batch_words(largest),
+            Ok(largest * TRANSFER_WORDS + RELEASE_WORDS)
+        );
+        assert_eq!(batch_words(largest + 1), Err(Error::Bounds));
+        assert_eq!(batch_words(0), Err(Error::Invalid));
+    }
+
     #[test]
     fn secondary_preserves_primary_and_refuses_a_live_reader() {
         let mut qmd = [0u32; 96];

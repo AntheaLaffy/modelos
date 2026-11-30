@@ -10,6 +10,8 @@ use core::{
     sync::atomic::{fence, Ordering},
 };
 
+pub(super) const PUSH_WORD_LIMIT: u32 = 1 << 21;
+
 /// Actual inherited engine capability; it is not a scheduling priority.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Engine {
@@ -228,7 +230,7 @@ impl<'a> Channel<'a> {
         if push & 3 != 0
             || push >= 1 << 40
             || words == 0
-            || words >= 1 << 21
+            || words >= PUSH_WORD_LIMIT
             || release.is_null()
             || release as usize & 3 != 0
         {

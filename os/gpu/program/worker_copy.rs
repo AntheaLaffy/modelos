@@ -58,7 +58,7 @@ impl<'a, 'channel> WorkerCopy<'a, 'channel> {
                 return Err(Error::Busy);
             }
             let max_words = dma::batch_words(max_copies)?;
-            if max_words >= 1 << 21 || max_words > words.len() {
+            if max_words > words.len() {
                 return Err(Error::Bounds);
             }
             let bytes = max_words as u64 * 4;
