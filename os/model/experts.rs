@@ -12,7 +12,7 @@
 //! executes work. `memory::tier` owns pool slots; `resources::Op` carries
 //! `Producer` and `Release`. This module is the value seam between them.
 use crate::memory::tier::Sizing;
-use crate::memory::{Object, ObjectId};
+use crate::memory::ObjectId;
 use crate::resources::{Producer, Release, Rows, Tier};
 use crate::{Error, Result};
 
@@ -211,41 +211,6 @@ impl PoolGeometry {
         pool.requirements().check()?;
         Ok(pool)
     }
-    /// State the Objects the pool already holds: each backing that names a
-    /// chunk the tier holds takes that Object's identity and placement
-    /// version, so C7 charges the real Object rather than a to-be-reserved
-    /// shape. `held` is in `chunks_at` order; an unheld entry stays unnamed.
-    ///
-    /// An adopted pool's chunks form a prefix of the geometry, so a held
-    /// chunk past an unheld one is a state this geometry cannot describe
-    /// (`Stale`) rather than one to state.
-    pub fn naming(mut self, held: &[Option<Object>]) -> Result<Self> {
-        if self.backings_len == 0 {
-            return Ok(self);
-        }
-        let chunks = self.backings_len - 1;
-        if held[..chunks.min(held.len())]
-            .iter()
-            .skip_while(|entry| entry.is_some())
-            .any(Option::is_some)
-        {
-            return Err(Error::Stale);
-        }
-        for (index, backing) in self.backings[..self.backings_len].iter_mut().enumerate() {
-            let Some(object) = held.get(index).copied().flatten() else {
-                continue;
-            };
-            if object.bytes != backing.bytes
-                || object.location.tier != backing.tier
-                || object.version == 0
-            {
-                return Err(Error::Stale);
-            }
-            backing.object = Some(object.id);
-            backing.version = object.version;
-        }
-        Ok(self)
-    }
     /// The requirement this geometry publishes. Its slices borrow this
     /// value, which the Model keeps charged for the grant's life.
     pub fn requirements(&self) -> ExpertRequirements<'_> {
@@ -339,64 +304,6 @@ mod tests {
     }
 
     #[test]
-    fn a_named_backing_carries_the_pools_held_object_and_version() {
-        let sizing = Sizing {
-            stride: 4096,
-            layers: 4,
-            experts: 8,
-            minimum_slots: 1,
-        };
-        let pool = PoolGeometry::new(1, 1, &sizing, 512 * 4096).unwrap();
-        let id = ObjectId {
-            namespace: 7,
-            slot: 3,
-            generation: 2,
-        };
-        let mut held = [None; super::POOL_BACKINGS];
-        let first = pool.requirements().backings[0];
-        held[0] = Some(Object {
-            id,
-            kind: crate::resources::Kind::Tensor,
-            bytes: first.bytes,
-            location: crate::resources::Location {
-                tier: first.tier,
-                address: 0x1000,
-            },
-            version: 41,
-        });
-        let named = pool.naming(&held).unwrap();
-        let requirements = named.requirements();
-        assert_eq!(requirements.backings[0].object, Some(id));
-        assert_eq!(requirements.backings[0].version, 41);
-        // An unheld chunk stays unnamed rather than borrowing its neighbour's
-        // identity.
-        assert_eq!(requirements.backings[1].object, None);
-        assert_eq!(requirements.backings[1].version, 0);
-        // A pool holding fewer chunks than the geometry names (after a
-        // shrink) names the prefix it holds and leaves the rest to be
-        // reserved, so C7 asks room for exactly those.
-        let fewer = [held[0], None, None, None];
-        let shorter = pool.naming(&fewer).unwrap();
-        let named = shorter.requirements();
-        assert_eq!(named.backings[0].object, Some(id));
-        assert!(named.backings[1..].iter().all(|b| b.object.is_none()));
-        // A hole before a held chunk is a state no adopted pool has.
-        let mut gap = [None; super::POOL_BACKINGS];
-        gap[1] = held[0];
-        assert_eq!(pool.naming(&gap).unwrap_err(), Error::Stale);
-        // A held Object of another size is a stale pool, not a new one.
-        held[0] = Some(crate::memory::Object {
-            bytes: first.bytes + 4096,
-            ..held[0].unwrap()
-        });
-        assert_eq!(pool.naming(&held).unwrap_err(), Error::Stale);
-        let mut zero = held[0].unwrap();
-        zero.bytes = first.bytes;
-        zero.version = 0;
-        held[0] = Some(zero);
-        assert_eq!(pool.naming(&held).unwrap_err(), Error::Stale);
-    }
-    #[test]
     fn one_object_named_at_two_extents_is_refused() {
         let sizing = Sizing {
             stride: 4096,
@@ -413,24 +320,6 @@ mod tests {
         // Chunk 0 is 256 slots, chunk 1 the remaining 44.
         let bytes = pool.requirements().backings[0].bytes;
         assert_ne!(bytes, pool.requirements().backings[1].bytes);
-        let mut held = [None; super::POOL_BACKINGS];
-        for entry in held.iter_mut().take(2) {
-            *entry = Some(Object {
-                id,
-                kind: crate::resources::Kind::Tensor,
-                bytes,
-                location: crate::resources::Location {
-                    tier: Tier::Ram,
-                    address: 0x1000,
-                },
-                version: 9,
-            });
-        }
-        assert_eq!(
-            pool.naming(&held).unwrap_err(),
-            Error::Stale,
-            "one Object cannot stand for two chunk extents"
-        );
         // An Object without its version, or a version without an Object,
         // is a half-known placement.
         let one = [Backing {

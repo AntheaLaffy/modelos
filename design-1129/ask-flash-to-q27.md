@@ -43,3 +43,15 @@ C7 plan 的 identity：`expert_generation.unwrap_or(activation_generation)`；`w
 `expert_requirements()` 会被 C7 核对的那个 generation。C6 侧接口不变（`new(generation, staging, sizing, room)`），
 请在构造 `pool_geometry` 时传激活自己的 generation（`activation` 位），并在 adopt 之后 `naming` 保留同一个值。
 若 `implementation.rs` 拿不到 activation generation，请回一行说明你打算从哪取——不要用字面量兜底。
+
+## 10:5x 撤回：`pool_geometry` 保持不可变
+
+refactor2 的 `c531bcce9` 让 C7 在 `os/image/activation/resources/experts.rs::HeldExperts::read` 里
+用 `chunk(index)`（固定 `POOL_CHUNKS` 取表）读实际 Object 并自行 compact，`PoolGeometry` 不再被重命名。
+所以前面两条（"adopt 之后 `naming` 重命名"、"`PoolGeometry::new` 的 generation 别写死 1"）**取消**：
+
+- 不要把 `pool_geometry` 改成 `Cell`/`UnsafeCell`，也不要加 `Filler::held_objects` 转发；
+- generation 仍由 refactor2 的 `HeldExperts` 用 floor 的 `generation` 承接，C7 的 `requirement_identity`
+  用 expert floor 的 generation —— 若仍对不上，是 refactor2 与你的接口问题，按他们的件走。
+
+C6 侧 `PoolGeometry` 只描述 floor（`new`/`NONE`），实际持有由 C7 从 `RamTier` 读取。
