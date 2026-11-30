@@ -623,7 +623,7 @@ impl Requirements {
                     .map(|backing| {
                         Ok((
                             Tier::Ram,
-                            Ask::kv(backing.bytes, backing.alignment),
+                            Ask::from((backing.bytes, backing.alignment)),
                         ))
                     }),
             )
@@ -650,7 +650,7 @@ impl Requirements {
                     .map(|backing| {
                         Ok((
                             Tier::Vram,
-                            Ask::kv(backing.bytes, backing.alignment),
+                            Ask::from((backing.bytes, backing.alignment)),
                         ))
                     }),
             )
@@ -1118,7 +1118,7 @@ mod tests {
     }
 
     #[test]
-    fn piecewise_ram_consumes_its_actual_records_before_device_admission() {
+    fn expert_backings_need_contiguous_room_while_kv_can_take_pieces() {
         let mut memory = memory::ObjectMemory::<6, 8>::new(51);
         memory
             .add_range(
@@ -1188,17 +1188,42 @@ mod tests {
         let asks = requirements(31, EMPTY)
             .with_experts_in(expert, &memory)
             .unwrap();
+        // Two 8 MiB holes cannot hold the pool's single 12 MiB Object.
         assert_eq!(
             RoomFacts::inspect(&asks, &memory).unwrap().short_tier(),
+            Some(Tier::Ram)
+        );
+        let kv_asks = requirements(31, Ask::kv(12 * MIB, 2 * MIB))
+            .with_experts_in(
+                ModelExpertRequirements {
+                    backings: &backings[1..],
+                    ..expert
+                },
+                &memory,
+            )
+            .unwrap();
+        // KV may consume both holes and their Object records. That leaves
+        // no record for the requested VRAM Object until an owner retires.
+        assert_eq!(
+            RoomFacts::inspect(&kv_asks, &memory).unwrap().short_tier(),
             Some(Tier::Vram)
         );
         memory.free(vram[0]).unwrap();
         assert_eq!(
-            RoomFacts::inspect(&asks, &memory).unwrap().short_tier(),
+            RoomFacts::inspect(&kv_asks, &memory).unwrap().short_tier(),
             None
         );
-        memory.free(vram[1]).unwrap();
+        assert_eq!(
+            RoomFacts::inspect(&asks, &memory).unwrap().short_tier(),
+            Some(Tier::Ram)
+        );
         memory.free(ram[1]).unwrap();
+        assert_eq!(
+            RoomFacts::inspect(&asks, &memory).unwrap().short_tier(),
+            None,
+            "the joined RAM hole now holds the physical expert backing"
+        );
+        memory.free(vram[1]).unwrap();
         memory.free(ram[3]).unwrap();
     }
 
