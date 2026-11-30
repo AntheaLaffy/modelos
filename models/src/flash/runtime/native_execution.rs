@@ -194,6 +194,10 @@ impl<'a> NativeExecutionArguments<'a> {
         if cpu.len() != layout.frame.size() || cpu.as_ptr() as usize % layout.frame.align() != 0 {
             return Err(Error::Invalid);
         }
+        layout.window.initialize_graphs(
+            model,
+            &mut cpu[layout.window_host.offset as usize..][..layout.window_host.bytes as usize],
+        )?;
         if let Some(mtp) = layout.mtp {
             mtp.initialize(
                 model,
@@ -559,7 +563,7 @@ impl<'a> NativeExecutionFrame<'a> {
             self.layout.window,
             model,
             tokens,
-            positions,
+            positions.iter().copied(),
             self_commit,
             hits,
             self.cpu(self.layout.window_host),

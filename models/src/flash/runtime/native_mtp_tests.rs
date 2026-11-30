@@ -361,12 +361,13 @@ fn native_target_rows_bind_raw_residual_and_head_ids_in_shared_charged_storage()
                 };
                 let target = unsafe {
                     let cpu = core::slice::from_raw_parts_mut(cpu, target_layout.host.size());
+                    target_layout.initialize_graphs(&model, cpu).unwrap();
                     if positioned {
                         NativeWindowFrame::initialize_rows(
                             target_layout,
                             &model,
                             &tokens,
-                            &positions,
+                            positions.iter().copied(),
                             false,
                             false,
                             cpu,

@@ -2466,6 +2466,7 @@ with patch.object(flash_image,'directory',configured):
         let before = JOIN_WRITES.with(|n| n.get());
         let window = native_layout.map(|l| {
             unsafe {
+                l.initialize_graphs(&model, core::slice::from_raw_parts_mut(native_cpu.unwrap(), l.host.size())).unwrap();
                 NativeWindowFrame::initialize(
                     l,
                     &model,

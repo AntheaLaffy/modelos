@@ -65,6 +65,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                         .unwrap();
                 let cpu = unsafe { alloc(allocation) };
                 assert!(!cpu.is_null());
+                layout.initialize_graphs(&model, unsafe { core::slice::from_raw_parts_mut(cpu, layout.host.size()) }).unwrap();
                 let mut owner = support::Owner::new();
                 let physical = Range {
                     address: cpu as u64,
@@ -302,7 +303,8 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                         ));
                     }
                 }
-                for (tokens, commit) in [(&[][..], false), (&[17, 18][..], true)] {
+                unsafe { cpu.add(layout.head_graph.offset as usize).cast::<u32>().write(0) };
+                for (tokens, commit) in [(&[][..], false), (&[17, 18][..], true), (&[17][..], false)] {
                     assert!(matches!(
                         unsafe {
                             NativeWindowFrame::initialize(
@@ -367,6 +369,7 @@ fn native_full_context_tail_keeps_window_and_mtp_positions_past_32k() {
                     .unwrap();
             let cpu = unsafe { alloc(allocation) };
             assert!(!cpu.is_null());
+                layout.initialize_graphs(&model, unsafe { core::slice::from_raw_parts_mut(cpu, layout.host.size()) }).unwrap();
             let range = Range {
                 address: cpu as u64,
                 bytes: allocation.size() as u64,
@@ -466,6 +469,7 @@ fn charged_target_ids_reuse_the_shared_greedy_prefix_after_readback() {
                     .unwrap();
             let cpu = unsafe { alloc(allocation) };
             assert!(!cpu.is_null());
+                layout.initialize_graphs(&model, unsafe { core::slice::from_raw_parts_mut(cpu, layout.host.size()) }).unwrap();
             let mut owner = support::Owner::new();
             let physical = Range {
                 address: cpu as u64,

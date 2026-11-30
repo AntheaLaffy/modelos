@@ -176,6 +176,7 @@ fn native_commit_graph_records_every_retained_layer_before_version_publication()
                     .unwrap();
             let cpu = unsafe { alloc_zeroed(allocation) };
             assert!(!cpu.is_null());
+            layout.initialize_graphs(&model, unsafe { core::slice::from_raw_parts_mut(cpu, layout.host.size()) }).unwrap();
             let physical = Range {
                 address: cpu as u64,
                 bytes: allocation.size() as u64,

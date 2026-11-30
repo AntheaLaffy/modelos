@@ -10,7 +10,7 @@ use crate::flash::{arch, Model};
 use core::alloc::Layout;
 use modelos_core::{
     memory::state::transfer::MappedRange,
-    model::graph::{Graph, Places, MAX_BUFFERS},
+    model::graph::{Graph, Operand, Places, Writer, MAX_BUFFERS},
     Error, Result,
 };
 #[derive(Clone, Copy)]
@@ -59,10 +59,8 @@ impl NativeWindowLayout {
             array::<u8>(graph.layout(capacity, &mut offsets)?)?,
         )?;
         let head_graph = append(&mut host, array::<u8>(arch::GRAPH_BYTES as u64)?)?;
-        let mut raw = [0; arch::GRAPH_BYTES];
-        let n = arch::decode_head(model, &mut raw)?;
+        let n = Self::record_head(model, &mut raw)?;
         let graph = Graph::parse(&raw[..n])?;
-        let mut offsets = [0; MAX_BUFFERS];
         let head_device = append(
             &mut device,
             array::<u8>(graph.layout(capacity, &mut offsets)?)?,
@@ -92,6 +90,44 @@ impl NativeWindowLayout {
             commit_device,
             target_host,
         })
+    }
+    /// Write fixed PLE/head/Commit graphs once in charged activation storage.
+    /// Windows borrow these bytes while staging inputs and binding layer variants.
+    pub(crate) fn initialize_graphs(&self, model: &Model<'_>, cpu: &mut [u8]) -> Result<()> {
+        if cpu.len() != self.host.size() || cpu.as_ptr() as usize % self.host.align() != 0 {
+            return Err(Error::Invalid);
+        }
+        cpu.fill(0);
+        arch::decode_ple(
+            model,
+            &mut cpu[self.ple_graph.offset as usize..][..self.ple_graph.bytes as usize],
+        )?;
+        Self::record_head(
+            model,
+            &mut cpu[self.head_graph.offset as usize..][..self.head_graph.bytes as usize],
+        )?;
+        arch::decode_commit(
+            model,
+            &mut cpu[self.commit_graph.offset as usize..][..self.commit_graph.bytes as usize],
+        )?;
+        Ok(())
+    }
+    fn record_head(model: &Model<'_>, bytes: &mut [u8]) -> Result<usize> {
+        let n = arch::decode_head(model, bytes)?;
+        let mut writer = Writer::<0, 8, 64, 1024>::new([]);
+        let mut buffers = [Operand::default(); 8];
+        writer.append(&Graph::parse(&bytes[..n])?, &[], &mut buffers)?;
+        writer.stage(
+            "mapped_i32", 0, 0, 0, 0, arch::segment::HEAD,
+            &[
+                buffers[arch::decode_head_buffer::IDS as usize],
+                Operand {
+                    kind: Operand::LIVE,
+                    index: crate::flash::vocabulary::NATIVE_TARGET_IDS,
+                },
+            ],
+        )?;
+        writer.finish(bytes)
     }
 }
 
@@ -135,6 +171,7 @@ impl<'a> NativeWindowFrame<'a> {
     /// mappings and CPU storage through every accepted consumer, including
     /// cancellation/error/quarantine. Only CPU records are initialized here;
     /// no upload, source publication, state Commit or execution is implied.
+    /// initialize_graphs must have initialized this layout before any binding.
     #[allow(clippy::too_many_arguments)]
     pub unsafe fn initialize(
         layout: NativeWindowLayout,
@@ -149,7 +186,7 @@ impl<'a> NativeWindowFrame<'a> {
     ) -> Result<Self> {
         let rows = u32::try_from(tokens.len()).map_err(|_| Error::Capacity)?;
         let end = position.checked_add(rows).ok_or(Error::Invalid)?;
-        Self::initialize_positioned(
+        Self::initialize_rows(
             layout,
             model,
             tokens,
@@ -166,30 +203,6 @@ impl<'a> NativeWindowFrame<'a> {
     /// Same exclusive, fenced storage and retention contract as initialize.
     #[allow(clippy::too_many_arguments)]
     pub unsafe fn initialize_rows(
-        layout: NativeWindowLayout,
-        model: &Model<'_>,
-        tokens: &[u32],
-        positions: &[u32],
-        self_commit: bool,
-        hits: bool,
-        cpu: &'a mut [u8],
-        host: MappedRange<'a>,
-        device: MappedRange<'a>,
-    ) -> Result<Self> {
-        Self::initialize_positioned(
-            layout,
-            model,
-            tokens,
-            positions.iter().copied(),
-            self_commit,
-            hits,
-            cpu,
-            host,
-            device,
-        )
-    }
-    #[allow(clippy::too_many_arguments)]
-    unsafe fn initialize_positioned(
         layout: NativeWindowLayout,
         model: &Model<'_>,
         tokens: &[u32],
@@ -269,40 +282,15 @@ impl<'a> NativeWindowFrame<'a> {
         }
         let (_, cpu) = cpu.split_at_mut((layout.ple_graph.offset - consumed) as usize);
         let (ple_bytes, cpu) = cpu.split_at_mut(layout.ple_graph.bytes as usize);
-        let n = arch::decode_ple(model, ple_bytes)?;
-        let ple = Graph::parse(&ple_bytes[..n])?;
+        let ple = Graph::parse(ple_bytes)?;
         let consumed = layout.ple_graph.offset + layout.ple_graph.bytes;
         let (_, cpu) = cpu.split_at_mut((layout.head_graph.offset - consumed) as usize);
         let (bytes, cpu) = cpu.split_at_mut(layout.head_graph.bytes as usize);
-        // Retain the existing head graph and append only its real mapped
-        // readback. Its original eight buffer identities stay unchanged.
-        let mut raw = [0; arch::GRAPH_BYTES];
-        let n = arch::decode_head(model, &mut raw)?;
-        let mut writer = modelos_core::model::graph::Writer::<0, 8, 64, 1024>::new([]);
-        let mut buffers = [modelos_core::model::graph::Operand::default(); 8];
-        writer.append(&Graph::parse(&raw[..n])?, &[], &mut buffers)?;
-        writer.stage(
-            "mapped_i32",
-            0,
-            0,
-            0,
-            0,
-            arch::segment::HEAD,
-            &[
-                buffers[arch::decode_head_buffer::IDS as usize],
-                modelos_core::model::graph::Operand {
-                    kind: modelos_core::model::graph::Operand::LIVE,
-                    index: crate::flash::vocabulary::NATIVE_TARGET_IDS,
-                },
-            ],
-        )?;
-        let n = writer.finish(bytes)?;
-        let head = Graph::parse(&bytes[..n])?;
+        let head = Graph::parse(bytes)?;
         let consumed = layout.head_graph.offset + layout.head_graph.bytes;
         let (_, cpu) = cpu.split_at_mut((layout.commit_graph.offset - consumed) as usize);
         let (bytes, cpu) = cpu.split_at_mut(layout.commit_graph.bytes as usize);
-        let n = arch::decode_commit(model, bytes)?;
-        let commit = Graph::parse(&bytes[..n])?;
+        let commit = Graph::parse(bytes)?;
         let consumed = layout.commit_graph.offset + layout.commit_graph.bytes;
         let (_, cpu) = cpu.split_at_mut((layout.commit_host.offset - consumed) as usize);
         let (records, cpu) = cpu.split_at_mut(layout.commit_host.bytes as usize);

@@ -56,7 +56,7 @@ pub(super) fn exercise(
             layout.window,
             model,
             &[17, 19, 23],
-            &[30, 31, 7],
+            [30, 31, 7].into_iter(),
             false,
             true,
             native.cpu(layout.window_host),
