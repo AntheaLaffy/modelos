@@ -1314,9 +1314,7 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
     pub fn unpin(&mut self, lease: Lease) -> Result<()> {
         self.try_unpin(lease).map_err(|(e, _)| e)
     }
-    /// Release an Object's range. A live GPU mapping of it, or DMA in flight
-    /// on it, refuses the free as a violation naming the mapping.
-    pub fn free(&mut self, id: ObjectId) -> Result<()> {
+    fn releasable(&mut self, id: ObjectId) -> Result<usize> {
         let at = self.index(id)?;
         let e = self.entries[at];
         if e.maps != 0 || e.dma != 0 || e.pending.is_some() {
@@ -1338,7 +1336,13 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
         if e.pins != 0 {
             return Err(Error::Busy);
         }
-        let o = e.object.unwrap();
+        Ok(at)
+    }
+    /// Release an Object's range. A live GPU mapping of it, or DMA in flight
+    /// on it, refuses the free as a violation naming the mapping.
+    pub fn free(&mut self, id: ObjectId) -> Result<()> {
+        let at = self.releasable(id)?;
+        let o = self.entries[at].object.unwrap();
         self.pools[o.location.tier as usize].release(Range {
             address: o.location.address,
             bytes: o.bytes,

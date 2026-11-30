@@ -207,12 +207,17 @@ impl Extents {
         }
         Ok(())
     }
-    /// Free from the last extent back; a refusal keeps it and those before
-    /// it charged here.
+    /// Preflight split backing while Memory is exclusively borrowed so a
+    /// pinned or mapped extent leaves the entire VA layout charged.
     fn free<const O: usize, const A: usize>(
         &mut self,
         memory: &mut ObjectMemory<O, A>,
     ) -> Result<()> {
+        if self.count > 1 {
+            for object in self.as_slice().iter().rev() {
+                memory.releasable(object.id)?;
+            }
+        }
         while self.count != 0 {
             memory.free(self.objects[self.count - 1].id)?;
             self.count -= 1;
@@ -360,7 +365,7 @@ impl KvBacking {
         self.tokens
     }
     /// Explicitly return an unused, unmapped reservation; Busy retains the
-    /// extents not yet freed.
+    /// entire backing.
     pub fn retire<const O: usize, const A: usize>(
         mut self,
         memory: &mut ObjectMemory<O, A>,
@@ -717,7 +722,7 @@ impl<const R: usize> KvPool<R> {
         Ok(())
     }
     /// Retire after all logical users and all actual mappings have drained.
-    /// Refusal returns this owner with the extents not yet freed.
+    /// Busy returns this owner with the entire backing.
     pub fn retire<const O: usize, const A: usize>(
         mut self,
         memory: &mut ObjectMemory<O, A>,
@@ -1490,6 +1495,16 @@ mod extent_tests {
         let (error, mut pool) = pool.retire(&mut memory).err().unwrap();
         assert_eq!(error, Error::Busy);
         pool.release(&mut memory, reservation).ok().unwrap();
+
+        // A pin on the first extent can outlive the logical users. Failed
+        // retirement leaves even the unpinned tail in the original layout.
+        let pin = memory.pin(pool.object()).unwrap();
+        let before = memory.stats(Tier::Vram);
+        let (error, pool) = pool.retire(&mut memory).err().unwrap();
+        assert_eq!(error, Error::Busy);
+        assert_eq!(sizes(pool.extents()), shape);
+        assert_eq!(memory.stats(Tier::Vram), before);
+        memory.unpin(pin).unwrap();
         pool.retire(&mut memory).ok().unwrap();
         assert_eq!(memory.stats(Tier::Vram).free_bytes, 48 * MIB);
         // A parked KV comes back in its own split, each extent first-fit.
