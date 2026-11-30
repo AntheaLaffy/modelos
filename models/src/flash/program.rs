@@ -582,28 +582,7 @@ impl<'image> Model<'image> {
         }
         bound.mapped()
     }
-    /// Record either stable Rows/order alone or the declared Join count followed
-    /// by Rows/order, guarded placement and bounds, in one GPU Program.
-    /// Policy values remain owner-written input data; this compiler chooses none.
-    #[allow(clippy::too_many_arguments)]
-    pub fn compile_route<'a>(
-        &'a self,
-        input: &ChoiceInput,
-        rows: &RowsInput,
-        count_routes: bool,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-    ) -> Result<Program<'a, 'image>> {
-        storage.validate()?;
-        let private = [storage.descriptors, storage.push, storage.signal];
-        self.record(registry, storage, key, batch, operands, |sink| {
-            self.route_calls(input, rows, count_routes, &private, batch, operands, sink)
-        })
-    }
-    /// Existing route lowerer, shared by standalone Programs and vocabulary.
+    /// Original route lowering used by the production vocabulary.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn route_calls(
         &self,

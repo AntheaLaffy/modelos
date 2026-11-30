@@ -833,7 +833,6 @@ fn composition_binding(
         let bank =
             modelos_core::image::BankBinding::new(modelos_core::memory::Bank::identity(), &[])
                 .unwrap();
-        let (roles, place_role) = model.prompt().routing_roles().unwrap();
         let entries = layout.rows * g.top_k;
         let route_layout = decision::rows_layout(g.experts, entries).unwrap();
         let seed = unsafe {
@@ -860,29 +859,6 @@ fn composition_binding(
                 token: 7,
                 count: rows,
             }];
-            let input = ChoiceInput {
-                experts: g.experts,
-                entries,
-                cpu_patches: 0,
-                gpu_patches: 0,
-                host: composition.host(H::JoinSeed).unwrap().address(),
-                device: composition.device(D::JoinWorkspace).unwrap().address(),
-                counts: composition.device(D::JoinCounts).unwrap().address(),
-                roles,
-            };
-            let route = RowsInput {
-                ids: composition
-                    .buffer(flash::arch::buffer::ROUTE_IDS, rows)
-                    .unwrap()
-                    .address(),
-                slot: composition.device(D::JoinSlots).unwrap().address(),
-                src: composition.device(D::JoinSource).unwrap().address(),
-                bounds: composition.device(D::JoinBounds).unwrap().address(),
-                rows,
-                top_k: g.top_k,
-                place_role,
-                choice: 0,
-            };
             let program = model
                 .compile_graph(
                     &graph,
@@ -910,7 +886,13 @@ fn composition_binding(
                 .unwrap();
             let active = active_arguments(model, &program, &command_frame, registry.entries);
             assert_eq!(program.recording().kernels as usize, active.len());
-            for address in [route.ids, route.bounds] {
+            for address in [
+                composition
+                    .buffer(flash::arch::buffer::ROUTE_IDS, rows)
+                    .unwrap()
+                    .address(),
+                composition.device(D::JoinBounds).unwrap().address(),
+            ] {
                 assert!(active.iter().any(|(_, args)| {
                     args.windows(8).any(|field| field == address.to_le_bytes())
                 }), "production Join graph retains route input {address:#x}");
@@ -923,7 +905,42 @@ fn composition_binding(
             assert!(program
                 .push_words()
                 .ends_with(&gpu::dma::semaphore(program.release(), 91, false).unwrap()));
+            assert!(unsafe { program.submission(&[&command_frame]) }.is_err());
             drain_program(&program, &operands, &signal);
+            drop(program);
+            for (registry, operands) in [
+                (
+                    Registry { entries: &[], functions: registry.functions },
+                    operands.as_slice(),
+                ),
+                (registry, &[][..]),
+            ] {
+                assert!(model
+                    .compile_graph(
+                        &graph,
+                        0..1,
+                        1 << flash::arch::segment::JOIN_ROWS,
+                        rows,
+                        arena.virtual_address(),
+                        &composition,
+                        &[],
+                        &[],
+                        &bank,
+                        None,
+                        registry,
+                        staging(
+                            &command_frame,
+                            &mut command_bytes,
+                            &mut push,
+                            &signal,
+                            local,
+                        ),
+                        key,
+                        &work,
+                        operands,
+                    )
+                    .is_err(), "production Join cannot record without its entries and operands");
+            }
             println!("composed Flash Join rows{rows}: production route inputs, one root, policy copy + five fenced readbacks; CPU only");
         }
     }
@@ -2215,45 +2232,8 @@ fn actual() {
     }
     for (sharing, join) in [(false, false), (true, false), (false, true)] {
         rows.choice = u32::from(sharing);
-        let operands = [&host, &device, &io];
-        let registry = Registry {
-            entries: &entries,
-            functions: &functions,
-        };
-        let key = Key {
-            program: 19,
-            segment: 0,
-            bindings: 7,
-        };
-        assert!(model
-            .compile_route(
-                &input,
-                &rows,
-                false,
-                Registry {
-                    entries: &[],
-                    functions: &functions
-                },
-                staging(&frame, &mut stage, &mut push, &signal, local),
-                key,
-                &work,
-                &operands
-            )
-            .is_err());
-        assert!(model
-            .compile_route(
-                &input,
-                &rows,
-                false,
-                registry,
-                staging(&frame, &mut stage, &mut push, &signal, local),
-                key,
-                &work,
-                &[]
-            )
-            .is_err());
-        // Preflight prints the original entry on ABI mismatch, rather than hiding it
-        // behind the command compiler's generic error.
+        // The original decision recipe's ABI is checked against the Image's
+        // registered entries without creating a second route Program.
         let mut count = 0;
         let mut sink = |op: &decision::ChoiceOp| {
             let source = model.kernel_binding(op.role).unwrap().unwrap().program();
@@ -2275,113 +2255,7 @@ fn actual() {
         } else {
             decision::compose_rows(&input, &rows, &mut sink).unwrap();
         }
-        let mut wrong_roles = input.roles;
-        wrong_roles.swap(2, 3);
-        let wrong = ChoiceInput {
-            roles: wrong_roles,
-            ..input
-        };
-        assert!(model
-            .compile_route(
-                &wrong,
-                &rows,
-                false,
-                registry,
-                staging(&frame, &mut stage, &mut push, &signal, local),
-                key,
-                &work,
-                &operands
-            )
-            .is_err());
-        assert!(model
-            .compile_route(
-                &input,
-                &rows,
-                false,
-                Registry {
-                    entries: &entries,
-                    functions: &functions[..2]
-                },
-                staging(&frame, &mut stage, &mut push, &signal, local),
-                key,
-                &work,
-                &operands
-            )
-            .is_err());
-        let route = model.compile_route(
-            &input,
-            &rows,
-            join,
-            registry,
-            staging(&frame, &mut stage, &mut push, &signal, local),
-            key,
-            &work,
-            &operands,
-        )
-        .unwrap();
-        let record = route.recording();
-        assert_eq!(record.kernels, count);
-        assert_eq!((record.roots, record.copies, record.words), (1, 0, 23));
-        let mut resources = vec![&frame, &local_map, &host, &device, &io];
-        resources.extend(code.iter());
-        assert!(unsafe { route.submission(&[&frame]) }.is_err());
-        let submissions = [unsafe { route.submission(&resources) }.unwrap()];
-        let mut fifo = [0u64; 4];
-        let mut userd = [0u32; 36];
-        let mut bell = [0u32; 37];
-        let mut pending = [Pending::FREE; 3];
-        let channel = unsafe {
-            Channel::inherit_fenced(
-                Aliases {
-                    fifo: fifo.as_mut_ptr(),
-                    entries: 4,
-                    userd: userd.as_mut_ptr(),
-                    userd_bytes: 144,
-                    doorbell: bell.as_mut_ptr(),
-                    doorbell_bytes: 148,
-                    token: 9,
-                },
-                memory::table::Table::from_raw_parts(pending.as_mut_ptr(), 3),
-            )
-        }
-        .unwrap();
-        let mut flights = [Flight::FREE; 3];
-        let mut gpu = GpuDevice::new(channel, &submissions, &mut flights)
-            .ok()
-            .unwrap();
-        let mut step = route.step(if sharing { 25 } else { 26 }, 0).unwrap();
-        assert_eq!(step.post_ready(&mut [&mut gpu]), Ok(1));
-        assert_eq!(userd[35], 1);
-        assert_eq!(gpu.poll(), Ok(None));
-        step.cancel();
-        assert_eq!(step.status(), Status::Draining);
-        assert_eq!(owner.memory.free(host.object()), Err(memory::Error::Busy));
-        unsafe { std::ptr::write_volatile(signal.get(), 91) };
-        step.complete(0, gpu.poll().unwrap().unwrap()).unwrap();
-        assert_eq!(step.status(), Status::Cancelled);
-        assert!(gpu.into_channel().is_ok());
-        println!("actual Flash sharing={sharing} {}Experts/topk{}: {count} original kernels/{} modules/one root/Step/post; Join count={join}; route only, CPU only",g.experts,g.top_k,modules.len());
-        drop(submissions);
-        drop(route);
-        let alias = owner.alias(&io, 0xa000000000);
-        let bad_rows = RowsInput {
-            bounds: alias.virtual_address() + (rows.ids - io.virtual_address()),
-            ..rows
-        };
-        let aliased = [&host, &device, &io, &alias];
-        assert!(model
-            .compile_route(
-                &input,
-                &bad_rows,
-                false,
-                registry,
-                staging(&frame, &mut stage, &mut push, &signal, local),
-                key,
-                &work,
-                &aliased
-            )
-            .is_err());
-        owner.unmap(alias);
+        assert!(count > 0);
     }
 
     // Qualified source tensor views, with emulated owner allocation/upload.
