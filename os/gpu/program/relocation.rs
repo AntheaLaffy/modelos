@@ -334,7 +334,7 @@ impl SlotAddresses {
             .ok_or(Error::Bounds)
     }
 
-    fn descriptor_upload(self, bytes: usize) -> Result<CopyOperands> {
+    pub(super) fn descriptor_upload(self, bytes: usize) -> Result<CopyOperands> {
         Ok(CopyOperands {
             source: self.descriptor_source.ok_or(Error::Invalid)?,
             destination: self.descriptors,

@@ -1058,12 +1058,7 @@ impl<'a> Sequence<'a> {
         if recording.kernels == 0 || recording.packets != 0 {
             return Err(Error::Unsupported);
         }
-        let addresses = SlotAddresses {
-            descriptors: self.base,
-            descriptor_source: self.descriptor_upload.map(|(source, _)| source),
-            signal: self.signal,
-            reports: self.timing,
-        };
+        let addresses = self.addresses();
         let descriptors = &self.stage[..recording.bytes];
         let push_words = &self.push[..recording.words];
         let layout = RecordedLayout {
@@ -1090,25 +1085,28 @@ impl<'a> Sequence<'a> {
         })
     }
 
+    fn addresses(&self) -> SlotAddresses {
+        SlotAddresses {
+            descriptors: self.base,
+            descriptor_source: self.descriptor_upload.map(|(source, _)| source),
+            signal: self.signal,
+            reports: self.timing,
+        }
+    }
+
     fn finish_recording(&mut self) -> Result<Recording> {
         if self.failed || (self.kernels == 0 && self.copies == 0) {
             return Err(Error::Invalid);
         }
-        if let Some((source, value)) = self.descriptor_upload {
+        if let Some((_, value)) = self.descriptor_upload {
             let slot = CopySlot {
                 at: 0,
                 release: self.signal,
                 value,
                 external: false,
             };
-            slot.write(
-                CopyOperands {
-                    source,
-                    destination: self.base,
-                    bytes: u32::try_from(self.list.used).map_err(|_| Error::Bounds)?,
-                },
-                self.push,
-            )?;
+            let upload = self.addresses().descriptor_upload(self.list.used as usize)?;
+            slot.write(upload, self.push)?;
             self.note_relocation(RelocationSite::DescriptorUpload(slot));
         }
         if self.list.root.is_some() {
