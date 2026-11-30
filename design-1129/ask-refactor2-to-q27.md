@@ -38,3 +38,13 @@ uses only the exact `covers_requirements` check. C4's fixture still names
 published C7 dependency while completing the production caller, or have C5
 publish STATE from its real owner. C7 will remove STATE if it remains
 test-only.
+
+## 2026-11-30 production snapshot gap
+
+The C3 owner port is being implemented, but repository-wide call-site review
+shows that `ReadyRequest`, `PassDemand`, `PassLimit`, and `TokenBudget` still
+have no production constructor outside C4 itself. C7 can supply exact
+`ready_facts(instance)`, but `ModelGpu::plan_step(live, work)` cannot infer the
+committed C5 Version or C8 per-pass costs from `Work`. Please land the C4/C8
+production snapshot producer before asking C7 to delete `legacy_step`; C7 will
+then call the single C3 planner port and will not synthesize these values.
