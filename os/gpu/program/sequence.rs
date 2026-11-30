@@ -593,16 +593,14 @@ impl<'a> Sequence<'a> {
     /// retains both mappings until the final Step fence. No host post or wait.
     pub fn upload_descriptors(&mut self, source: u64) -> Result<()> {
         self.append(|sequence| {
+            let bytes = sequence.stage.len() as u64;
+            let destination = (sequence.base, sequence.base + bytes);
             if sequence.words != 0
                 || sequence.kernels != 0
                 || source == 0
-                || source
-                    .checked_add(sequence.stage.len() as u64)
-                    .is_none_or(|end| {
-                        end > 1 << 57
-                            || source < sequence.base + sequence.stage.len() as u64
-                                && sequence.base < end
-                    })
+                || source.checked_add(bytes).is_none_or(|end| {
+                    end > 1 << 57 || dma::overlap((source, end), destination)
+                })
             {
                 return Err(Error::Invalid);
             }
