@@ -265,9 +265,7 @@ mod pressure_tests {
                     slot: 0,
                     generation: 1,
                 },
-                1,
-                262141,
-                3,
+                crate::memory::state::KvDemand::new(1, 262141, 3).unwrap(),
             )
             .unwrap();
         assert_eq!(reservation.capacity(), 262144);
@@ -383,9 +381,7 @@ mod pressure_tests {
                     slot: 0,
                     generation: 1,
                 },
-                1,
-                16383,
-                1,
+                crate::memory::state::KvDemand::new(1, 16383, 1).unwrap(),
             )
             .unwrap();
         assert_eq!(reservation.capacity(), 16384);

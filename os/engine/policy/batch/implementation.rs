@@ -1245,7 +1245,7 @@ mod tests {
             slot: 0,
             generation: 1,
         };
-        let lease = pool.reserve(&mut memory, handle, 6, 4, 4).unwrap();
+        let lease = pool.reserve(&mut memory, handle, crate::memory::state::KvDemand::new(6, 4, 4).unwrap()).unwrap();
         unsafe { lease.initialize_after_fence() }.unwrap();
         let committed_version = lease.version();
 

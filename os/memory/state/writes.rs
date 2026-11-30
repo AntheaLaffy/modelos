@@ -546,13 +546,13 @@ mod tests {
             slot: 0,
             generation: 1,
         };
-        let lease = pool.reserve(&mut memory, handle, 1, 4, 4).unwrap();
+        let lease = pool.reserve(&mut memory, handle, crate::memory::state::KvDemand::new(1, 4, 4).unwrap()).unwrap();
         unsafe { lease.initialize_after_fence() }.unwrap();
         let other_handle = Handle {
             slot: 2,
             generation: 1,
         };
-        let other_lease = pool.reserve(&mut memory, other_handle, 3, 4, 4).unwrap();
+        let other_lease = pool.reserve(&mut memory, other_handle, crate::memory::state::KvDemand::new(3, 4, 4).unwrap()).unwrap();
         unsafe { other_lease.initialize_after_fence() }.unwrap();
 
         let node = Node {
@@ -657,7 +657,7 @@ mod tests {
             slot: 1,
             generation: 2,
         };
-        let new_lease = pool.reserve(&mut memory, new_handle, 2, 4, 4).unwrap();
+        let new_lease = pool.reserve(&mut memory, new_handle, crate::memory::state::KvDemand::new(2, 4, 4).unwrap()).unwrap();
         unsafe { new_lease.initialize_after_fence() }.unwrap();
         let new_work = Work {
             handle: new_handle,

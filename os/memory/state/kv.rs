@@ -563,15 +563,13 @@ impl<const R: usize> KvPool<R> {
         &mut self,
         memory: &mut ObjectMemory<O, A>,
         handle: Handle,
-        request: u32,
-        prompt: u32,
-        output: u32,
+        demand: KvDemand,
     ) -> Result<KvReservation> {
-        if handle.generation == 0 || request == 0 || prompt == 0 || output == 0 {
+        if handle.generation == 0 {
             return Err(Error::Invalid);
         }
-        let demand = prompt.checked_add(output).ok_or(Error::Capacity)?;
-        let rounded = u64::from(demand)
+        let KvDemand { request, tokens } = demand;
+        let rounded = u64::from(tokens)
             .checked_add(u64::from(self.granule) - 1)
             .ok_or(Error::Capacity)?
             & !(u64::from(self.granule) - 1);
@@ -645,7 +643,7 @@ impl<const R: usize> KvPool<R> {
             pins,
             handle,
             request,
-            demand,
+            demand: tokens,
             granule: self.granule,
             version: UnsafeCell::new(Version::default()),
             writer: Cell::new(None),
@@ -723,6 +721,23 @@ pub struct KvReservation {
     writer: Cell<Option<Writer>>,
     readers: Cell<u32>,
 }
+/// Validated context capacity for one Request, excluding the pool's padding.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KvDemand {
+    request: u32,
+    tokens: u32,
+}
+
+impl KvDemand {
+    pub fn new(request: u32, prompt: u32, output: u32) -> Result<Self> {
+        if request == 0 || prompt == 0 || output == 0 {
+            return Err(Error::Invalid);
+        }
+        let tokens = prompt.checked_add(output).ok_or(Error::Capacity)?;
+        Ok(Self { request, tokens })
+    }
+}
+
 /// Request token slots and the original contiguous VA over the held
 /// allocations. Physical extent boundaries do not renumber kernel slots.
 pub struct KvView<'lease, 'mapping> {
@@ -1103,9 +1118,7 @@ pub unsafe trait ReservationSource {
     fn reserve(
         &mut self,
         handle: Handle,
-        request: u32,
-        prompt: u32,
-        output: u32,
+        demand: KvDemand,
     ) -> Result<KvReservation>;
     /// Return the exact pins after all accepted users drain; preserve on refusal.
     fn release(
@@ -1150,17 +1163,9 @@ unsafe impl<const O: usize, const A: usize, const R: usize> ReservationSource
     fn reserve(
         &mut self,
         handle: Handle,
-        request: u32,
-        prompt: u32,
-        output: u32,
+        demand: KvDemand,
     ) -> Result<KvReservation> {
-        let reservation = self.pool.reserve(
-            unsafe { &mut *self.memory },
-            handle,
-            request,
-            prompt,
-            output,
-        )?;
+        let reservation = self.pool.reserve(unsafe { &mut *self.memory }, handle, demand)?;
         // Fresh, exclusive Version only: no device Op or external callback can
         // intervene. The provider retains the actual initialized-pool proof.
         unsafe { reservation.initialize_after_fence() }
@@ -1516,9 +1521,7 @@ mod extent_tests {
                     slot: 0,
                     generation: 1,
                 },
-                1,
-                7,
-                1,
+                KvDemand::new(1, 7, 1).unwrap(),
             )
             .unwrap();
         assert_eq!(reservation.object(), pool.object());
@@ -1583,12 +1586,12 @@ mod reservation_wait_tests {
         let mut leases = alloc::vec::Vec::new();
         for slot in 0..4 {
             leases.push(Some(
-                pool.reserve(&mut m, handle(slot), slot + 1, 4, 4).unwrap(),
+                pool.reserve(&mut m, handle(slot), KvDemand::new(slot + 1, 4, 4).unwrap()).unwrap(),
             ));
         }
         let physical = (m.stats(Tier::Ram), m.occupancy());
         assert_eq!(
-            pool.reserve(&mut m, handle(4), 5, 4, 4).err(),
+            pool.reserve(&mut m, handle(4), KvDemand::new(5, 4, 4).unwrap()).err(),
             Some(Error::NoSpace)
         );
         assert_eq!(pool.wait.cause, Some(WaitCause::Tokens));
@@ -1602,7 +1605,7 @@ mod reservation_wait_tests {
         let version = leases[1].as_ref().unwrap().version();
         for _ in 0..7 {
             assert_eq!(
-                pool.reserve(&mut m, handle(4), 5, 6, 6).err(),
+                pool.reserve(&mut m, handle(4), KvDemand::new(5, 6, 6).unwrap()).err(),
                 Some(Error::NoSpace)
             );
             assert_eq!(pool.token_stats(), logical);
@@ -1614,7 +1617,7 @@ mod reservation_wait_tests {
         pool.release(&mut m, leases[1].take().unwrap())
             .ok()
             .unwrap();
-        let admitted = pool.reserve(&mut m, handle(4), 5, 6, 6).unwrap();
+        let admitted = pool.reserve(&mut m, handle(4), KvDemand::new(5, 6, 6).unwrap()).unwrap();
         assert!(pool.wait.cause.is_none());
         assert_eq!(admitted.capacity(), 12);
         pool.release(&mut m, admitted).ok().unwrap();
@@ -1629,10 +1632,10 @@ mod reservation_wait_tests {
         let mut m = memory();
         let pool_backing = KvBacking::reserve(&mut m, Tier::Ram, 4096, 4096, 32, 1).unwrap();
         let mut pool = KvPool::<1>::from_backing(&m, pool_backing).unwrap();
-        let first = pool.reserve(&mut m, handle(0), 1, 4, 4).unwrap();
+        let first = pool.reserve(&mut m, handle(0), KvDemand::new(1, 4, 4).unwrap()).unwrap();
         let before = (pool.token_stats(), m.stats(Tier::Ram), m.occupancy());
         assert_eq!(
-            pool.reserve(&mut m, handle(1), 2, 1, 1).err(),
+            pool.reserve(&mut m, handle(1), KvDemand::new(2, 1, 1).unwrap()).err(),
             Some(Error::Capacity)
         );
         assert_eq!(pool.wait.cause, Some(WaitCause::Broker));
@@ -1641,7 +1644,7 @@ mod reservation_wait_tests {
             before
         );
         pool.release(&mut m, first).ok().unwrap();
-        let next = pool.reserve(&mut m, handle(1), 2, 1, 1).unwrap();
+        let next = pool.reserve(&mut m, handle(1), KvDemand::new(2, 1, 1).unwrap()).unwrap();
         assert!(pool.wait.cause.is_none());
         pool.release(&mut m, next).ok().unwrap();
         pool.retire(&mut m).ok().unwrap();

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Actual hybrid schema/reservations/MMU and common Snapshot/CopyPlan metadata.
 //! Payload copies, physical aliases, visibility and completions are EMULATED.
+use modelos_core::memory::state::KvDemand;
 use modelos_core::memory::state::transfer::{CopyPlan, Direction, MappedRange};
 use modelos_core::{
     gpu::dma::DmaCopy,
@@ -96,9 +97,7 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
                 slot: 3,
                 generation: 1,
             },
-            11,
-            3,
-            2,
+            KvDemand::new(11, 3, 2).unwrap(),
         )
         .unwrap();
     // A preceding unrelated reservation changes the target's first KV cell too.
@@ -109,9 +108,7 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
                 slot: 0,
                 generation: 1,
             },
-            12,
-            2,
-            1,
+            KvDemand::new(12, 2, 1).unwrap(),
         )
         .unwrap();
     let target = target_pool
@@ -121,9 +118,7 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
                 slot: 11,
                 generation: 2,
             },
-            13,
-            5,
-            2,
+            KvDemand::new(13, 5, 2).unwrap(),
         )
         .unwrap();
     let mapped = owner.map_object(source_pool.object(), 0x400000000);
@@ -544,9 +539,7 @@ fn mtp_checkpoint_case(split_kv: bool, full: bool) {
                     slot: 3,
                     generation: 1,
                 },
-                11,
-                if full { 49152 } else { 3 },
-                2,
+                KvDemand::new(11, if full { 49152 } else { 3 }, 2).unwrap(),
             )
             .unwrap();
         let unrelated = target_pool
@@ -556,9 +549,7 @@ fn mtp_checkpoint_case(split_kv: bool, full: bool) {
                     slot: 0,
                     generation: 1,
                 },
-                12,
-                2,
-                1,
+                KvDemand::new(12, 2, 1).unwrap(),
             )
             .unwrap();
         let target = target_pool
@@ -568,9 +559,7 @@ fn mtp_checkpoint_case(split_kv: bool, full: bool) {
                     slot: 11,
                     generation: 2,
                 },
-                13,
-                if full { 49153 } else { 5 },
-                2,
+                KvDemand::new(13, if full { 49153 } else { 5 }, 2).unwrap(),
             )
             .unwrap();
         let map = owner.map_object(source_pool.object(), 0x400000000);
@@ -787,9 +776,7 @@ fn finished_request_checkpoint_validates_the_consumed_sequence() {
                 slot: 0,
                 generation: 1,
             },
-            31,
-            3,
-            3,
+            KvDemand::new(31, 3, 3).unwrap(),
         )
         .unwrap();
     let map = owner.map_object(pool.object(), 0x400000000);

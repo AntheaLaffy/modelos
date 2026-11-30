@@ -12,6 +12,7 @@ mod writes;
 pub use abi::{Region, SchemaWorkspace, Version};
 pub use banks::{Bank, BankError, BankRange};
 pub use commit::{commit_batch, copy_version, initialize, Commit};
+pub use kv::KvDemand;
 pub use writes::{
     abort, commit, AbortState, CommittedInput, CommittedInputOrigin, CommittedInputs,
     CommittedState, KeptRows, RecoverySource, StateRecovery, StepWrites, WriteIntent, WriteKind,

@@ -14,7 +14,7 @@ use modelos_core::{
     memory::state::{
         commit_batch,
         kv::{KvReservation, ReservationSource},
-        Commit, Version,
+        Commit, KvDemand, Version,
     },
     Error, Result, Work,
 };
@@ -197,10 +197,8 @@ impl<'a> Inputs<'a> {
         {
             return Err(Error::Invalid);
         }
-        let reservation = self
-            .source
-            .reserve(w.handle, w.request, w.count, budget)
-            .map_err(kv_error)?;
+        let demand = KvDemand::new(w.request, w.count, budget).map_err(kv_error)?;
+        let reservation = self.source.reserve(w.handle, demand).map_err(kv_error)?;
         let ids = unsafe {
             slice::from_raw_parts_mut(
                 self.cpu

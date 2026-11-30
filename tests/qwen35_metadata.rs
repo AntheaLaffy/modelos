@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Actual Memory reservation/generation/Version and MMU, emulated data fences.
+use modelos_core::memory::state::KvDemand;
 use modelos_core::{
     image::NativeHeader,
     memory::state::transfer::MappedRange,
@@ -65,9 +66,12 @@ fn sixteen_actual_reservations_stage_cold_then_mixed_known_input_waves() {
             .reserve(
                 &mut owner.memory,
                 w.handle,
-                w.request,
-                if i < 8 { 2 } else { 3 },
-                if i < 8 { 5 } else { 4 },
+                KvDemand::new(
+                    w.request,
+                    if i < 8 { 2 } else { 3 },
+                    if i < 8 { 5 } else { 4 },
+                )
+                .unwrap(),
             )
             .unwrap();
         unsafe { r.initialize_after_fence() }.unwrap();
@@ -262,7 +266,7 @@ fn partial_prefill_and_decode_keep_only_live_reservations_and_state_slots() {
         .iter()
         .map(|w| {
             let r = pool
-                .reserve(&mut owner.memory, w.handle, w.request, 1, 1)
+                .reserve(&mut owner.memory, w.handle, KvDemand::new(w.request, 1, 1).unwrap())
                 .unwrap();
             unsafe { r.initialize_after_fence() }.unwrap();
             r
@@ -293,9 +297,7 @@ fn partial_prefill_and_decode_keep_only_live_reservations_and_state_slots() {
                 slot: 7,
                 generation: 1
             },
-            99,
-            1,
-            1
+            KvDemand::new(99, 1, 1).unwrap(),
         )
         .is_err());
     let mut out = vec![0xa5; layout.bytes() as usize];
@@ -429,9 +431,7 @@ fn partial_prefill_and_decode_keep_only_live_reservations_and_state_slots() {
                 slot: 7,
                 generation: 1
             },
-            99,
-            1,
-            1
+            KvDemand::new(99, 1, 1).unwrap(),
         )
         .is_err());
     println!("live_requests=2 prefill_physical128/decode_physical16 real_KV_capacity4/full, no dummy pins/Versions; EMULATED data fences");
@@ -509,9 +509,12 @@ fn parallel_prompt_metadata_uses_exact_reservations_ragged_chunks_and_physical_p
                 .reserve(
                     &mut owner.memory,
                     w.handle,
-                    w.request,
-                    if i < leading { w.position } else { end },
-                    if i < leading { 2 } else { 1 },
+                    KvDemand::new(
+                        w.request,
+                        if i < leading { w.position } else { end },
+                        if i < leading { 2 } else { 1 },
+                    )
+                    .unwrap(),
                 )
                 .unwrap();
             unsafe { r.initialize_after_fence() }.unwrap();
@@ -716,7 +719,9 @@ fn one_prompt_token_keeps_extend_tables_while_a_real_decode_uses_decode_tables()
             slot: 2,
             generation: 1,
         };
-        let reservation = pool.reserve(&mut owner.memory, handle, 17, 125, 2).unwrap();
+        let reservation = pool
+            .reserve(&mut owner.memory, handle, KvDemand::new(17, 125, 2).unwrap())
+            .unwrap();
         unsafe { reservation.initialize_after_fence() }.unwrap();
         let stride = schema.facts().sequence as usize;
         let mut words = vec![0; 16 * stride];
@@ -844,7 +849,7 @@ fn verification_packs_candidate_rows_and_keeps_state_columns_with_the_lease() {
         .iter()
         .map(|w| {
             let r = pool
-                .reserve(&mut owner.memory, w.handle, w.request, 4, 8)
+                .reserve(&mut owner.memory, w.handle, KvDemand::new(w.request, 4, 8).unwrap())
                 .unwrap();
             unsafe { r.initialize_after_fence() }.unwrap();
             r.begin_write(90, 0, 4).unwrap();
@@ -1042,7 +1047,9 @@ fn shifted_draft_ids_keep_target_positions_and_the_same_parent_writer() {
         slot: 2,
         generation: 1,
     };
-    let reservation = pool.reserve(&mut owner.memory, handle, 17, 3, 4).unwrap();
+    let reservation = pool
+        .reserve(&mut owner.memory, handle, KvDemand::new(17, 3, 4).unwrap())
+        .unwrap();
     unsafe { reservation.initialize_after_fence() }.unwrap();
     let mut slots = vec![0; reservation.capacity() as usize];
     reservation.write_slots(&mut slots).unwrap();
@@ -1206,7 +1213,7 @@ fn full_context_last_verifier_keeps_all_attention_indices_and_original_fp8_plane
         generation: 1,
     };
     let reservation = pool
-        .reserve(&mut owner.memory, handle, 1, 262141, 3)
+        .reserve(&mut owner.memory, handle, KvDemand::new(1, 262141, 3).unwrap())
         .unwrap();
     unsafe { reservation.initialize_after_fence() }.unwrap();
     let prefix = vec![101; 262141];

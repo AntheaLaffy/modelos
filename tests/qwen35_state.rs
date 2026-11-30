@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Real Memory reservations/Versions and MMU mappings; hardware is emulated.
+use modelos_core::memory::state::KvDemand;
 use modelos_core::{
     image::NativeHeader,
     memory::state::transfer::{CopyPlan, Direction, MappedRange},
@@ -109,9 +110,7 @@ fn checkpoint_uses_only_the_same_memory_committed_prefix_and_row_cell() {
                 slot: 0,
                 generation: 1,
             },
-            7,
-            3,
-            1,
+            KvDemand::new(7, 3, 1).unwrap(),
         )
         .unwrap();
     // EMULATED initialization/data fences only; no hardware readiness claim.
@@ -575,7 +574,7 @@ fn a_hybrid_kv_in_extents_apart_initializes_and_binds_over_every_extent() {
         slot: 0,
         generation: 1,
     };
-    let r = pool.reserve(&mut owner.memory, handle, 7, 3, 1).unwrap();
+    let r = pool.reserve(&mut owner.memory, handle, KvDemand::new(7, 3, 1).unwrap()).unwrap();
     // EMULATED initialization/data fences only; no hardware readiness claim.
     unsafe { r.initialize_after_fence() }.unwrap();
     r.begin_write(9, 0, 3).unwrap();

@@ -506,9 +506,7 @@ mod backing_tests {
                     slot: 0,
                     generation: 1,
                 },
-                1,
-                4000,
-                96,
+                crate::memory::state::KvDemand::new(1, 4000, 96).unwrap(),
             )
             .unwrap();
         let mut request = Some(request);
@@ -718,9 +716,7 @@ mod backing_tests {
                         slot: 0,
                         generation: 1,
                     },
-                    1,
-                    100,
-                    100,
+                    crate::memory::state::KvDemand::new(1, 100, 100).unwrap(),
                 )
                 .unwrap();
             let mut slots: alloc::vec::Vec<_> = extents

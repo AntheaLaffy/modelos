@@ -466,9 +466,7 @@ fn a_kv_reservation_ranges_over_its_extents_as_live_holds_them() {
                 slot: 0,
                 generation: 1,
             },
-            1,
-            7,
-            1,
+            crate::memory::state::KvDemand::new(1, 7, 1).unwrap(),
         )
         .unwrap();
     assert_eq!(
@@ -695,7 +693,7 @@ fn kv_pages_keep_slots_and_pins_over_the_original_contiguous_va() {
         slot: 0,
         generation: 1,
     };
-    let lease = pool.reserve(&mut world.memory, handle, 1, 5, 2).unwrap();
+    let lease = pool.reserve(&mut world.memory, handle, crate::memory::state::KvDemand::new(1, 5, 2).unwrap()).unwrap();
     let missing = MappedRange::new(&first, 0, 4096).unwrap();
     assert!(matches!(lease.view(missing), Err(Error::Invalid)));
     let remaining = [&second];
@@ -734,9 +732,7 @@ fn kv_pages_keep_slots_and_pins_over_the_original_contiguous_va() {
                 slot: 1,
                 generation: 1,
             },
-            2,
-            5,
-            2,
+            crate::memory::state::KvDemand::new(2, 5, 2).unwrap(),
         )
         .unwrap();
     assert!(private.slot(0).unwrap() > reader_a.page().first_slot());
@@ -788,7 +784,7 @@ fn retained_writer_releases_only_after_the_exact_restore_copy_fence() {
         slot: 0,
         generation: 2,
     };
-    let lease = pool.reserve(&mut world.memory, handle, 1, 4, 4).unwrap();
+    let lease = pool.reserve(&mut world.memory, handle, crate::memory::state::KvDemand::new(1, 4, 4).unwrap()).unwrap();
     unsafe { lease.initialize_after_fence() }.unwrap();
     let saved = lease.version();
     let pool_backing =
@@ -799,7 +795,7 @@ fn retained_writer_releases_only_after_the_exact_restore_copy_fence() {
         generation: 4,
     };
     let append = append_pool
-        .reserve(&mut world.memory, append_handle, 2, 4, 4)
+        .reserve(&mut world.memory, append_handle, crate::memory::state::KvDemand::new(2, 4, 4).unwrap())
         .unwrap();
     unsafe { append.initialize_after_fence() }.unwrap();
     let append_version = append.version();
