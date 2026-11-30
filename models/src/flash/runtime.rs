@@ -150,13 +150,13 @@ const PACKET_SLACK: usize = 4096;
 
 /// The same budget for the layout, which must size the push arena with the
 /// run the runtime will ask for.
-pub const fn packet_budget() -> usize {
+pub(crate) const fn packet_budget() -> usize {
     PACKET_BUDGET
 }
 
 /// What a packet run writes outside its packets, which the arena adds to the
 /// packets' own words.
-pub const fn packet_frame() -> usize {
+pub(crate) const fn packet_frame() -> usize {
     PACKET_FRAME
 }
 
@@ -321,7 +321,7 @@ pub(crate) struct FlashSlot<'a> {
 /// walk Op goes to the walk's ring; a helper's Op (`walk::ASSIST`, its index
 /// in `args` bits 48 up) to that helper's ring. Every ring has one slot, so a
 /// helper's round Op holds its AP until the round's last step.
-pub struct CpuRings<'a> {
+pub(crate) struct CpuRings<'a> {
     rings: [Option<modelos_core::engine::CpuDevice<'a, 1>>; 1 + super::walk::MAX_HELPERS],
     poll: usize,
 }
