@@ -573,51 +573,45 @@ impl<'a> ActiveStep<'a> {
     }
 }
 
-enum ProgramPhase<'a> {
+enum ProgramRound<'a> {
     Prepared(PreparedProgramStep<'a>),
     Withdrawn(
         WithdrawnStep<'a, (BoundProgram<'a, 'a, 'a>, ()), PROGRAM_NODES>,
         Option<Error>,
     ),
     Flight(StepTicket<'a, (BoundProgram<'a, 'a, 'a>, ()), PROGRAM_NODES>),
-}
-
-struct ProgramRound<'a> {
-    phase: Option<ProgramPhase<'a>>,
+    Retired,
 }
 
 impl<'a> ProgramRound<'a> {
     fn cancel(&mut self) {
-        match self.phase.as_mut() {
-            Some(ProgramPhase::Prepared(_)) => {
-                let Some(ProgramPhase::Prepared(step)) = self.phase.take() else {
+        match self {
+            Self::Prepared(_) => {
+                let Self::Prepared(step) = core::mem::replace(self, Self::Retired) else {
                     unreachable!("matched the preparation")
                 };
-                self.phase = Some(ProgramPhase::Withdrawn(step.withdraw(), None));
+                *self = Self::Withdrawn(step.withdraw(), None);
             }
-            Some(ProgramPhase::Flight(ticket)) => ticket.cancel(),
-            _ => {}
+            Self::Flight(ticket) => ticket.cancel(),
+            Self::Withdrawn(..) | Self::Retired => {}
         }
     }
 
     /// The one native GPU adapter stays owned by the same Runtime until this
     /// Program drains, even if a host-side post or collection errors.
     fn launch(&mut self, devices: &mut [&mut dyn Device]) -> Result<()> {
-        let Some(ProgramPhase::Prepared(step)) = self.phase.take() else {
+        let Self::Prepared(step) = core::mem::replace(self, Self::Retired) else {
             unreachable!("only the prepared Program is launched")
         };
         let (phase, result) = match unsafe { step.launch(devices) } {
-            LaunchOutcome::Busy(step) => (ProgramPhase::Prepared(step), Ok(())),
-            LaunchOutcome::Rejected(error, step) => (
-                ProgramPhase::Withdrawn(step.withdraw(), Some(error)),
-                Ok(()),
-            ),
-            LaunchOutcome::Accepted(ticket) => (ProgramPhase::Flight(ticket), Ok(())),
-            LaunchOutcome::Quarantined(ticket) => {
-                (ProgramPhase::Flight(ticket), Err(Error::Quarantined))
+            LaunchOutcome::Busy(step) => (Self::Prepared(step), Ok(())),
+            LaunchOutcome::Rejected(error, step) => {
+                (Self::Withdrawn(step.withdraw(), Some(error)), Ok(()))
             }
+            LaunchOutcome::Accepted(ticket) => (Self::Flight(ticket), Ok(())),
+            LaunchOutcome::Quarantined(ticket) => (Self::Flight(ticket), Err(Error::Quarantined)),
         };
-        self.phase = Some(phase);
+        *self = phase;
         result
     }
 
@@ -629,17 +623,15 @@ impl<'a> ProgramRound<'a> {
         output: &mut [u32],
         busy_ns: &mut u64,
     ) -> Result<bool> {
-        if matches!(self.phase, Some(ProgramPhase::Prepared(_))) {
+        if matches!(self, Self::Prepared(_)) {
             with_program_devices(native, copy_pool, copy_loan, |devices| self.launch(devices))?;
         }
         #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
         let mut fenced = None;
-        let (retired, rejection) = match self.phase.as_mut().ok_or(Error::State)? {
-            ProgramPhase::Prepared(_) => return Ok(false),
-            ProgramPhase::Withdrawn(step, reason) => {
-                (native.retire(Err(step.proof()), output), *reason)
-            }
-            ProgramPhase::Flight(ticket) => {
+        let (retired, rejection) = match self {
+            Self::Prepared(_) => return Ok(false),
+            Self::Withdrawn(step, reason) => (native.retire(Err(step.proof()), output), *reason),
+            Self::Flight(ticket) => {
                 let Some(proof) = with_program_devices(native, copy_pool, copy_loan, |devices| {
                     // The same Runtime owns this device table until retirement.
                     unsafe { ticket.poll(devices) }
@@ -661,22 +653,23 @@ impl<'a> ProgramRound<'a> {
                 *busy_ns = ticket.device_busy_ns();
                 (retired, None)
             }
+            Self::Retired => return Err(Error::State),
         };
         if !native.is_idle() {
             return Err(Error::Quarantined);
         }
         // A model can report a request error after aborting its writes and
         // clearing its submission. At idle it no longer needs the storage.
-        match self.phase.take().ok_or(Error::State)? {
-            ProgramPhase::Withdrawn(step, _) => drop(step.retire()),
-            ProgramPhase::Flight(ticket) => match ticket.retire() {
+        match core::mem::replace(self, Self::Retired) {
+            Self::Withdrawn(step, _) => drop(step.retire()),
+            Self::Flight(ticket) => match ticket.retire() {
                 Ok(owners) => drop(owners),
                 Err(ticket) => {
-                    self.phase = Some(ProgramPhase::Flight(ticket));
+                    *self = Self::Flight(ticket);
                     return Err(Error::Quarantined);
                 }
             },
-            ProgramPhase::Prepared(_) => unreachable!("only drained Programs retire"),
+            Self::Prepared(_) | Self::Retired => unreachable!("only drained Programs retire"),
         }
         #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
         if let (Some((serial, request)), Ok(())) = (fenced, &retired) {
@@ -1194,14 +1187,13 @@ impl<'a> Gpu<'a> {
             self.count = batch.len();
             self.device_busy_ns = 0;
             if !step.matches_plan(serial, planned_slot, batch) {
-                self.task = Some(ActiveStep::Program(ProgramRound {
-                    phase: Some(ProgramPhase::Withdrawn(step.withdraw(), Some(Error::Stale))),
-                }));
+                self.task = Some(ActiveStep::Program(ProgramRound::Withdrawn(
+                    step.withdraw(),
+                    Some(Error::Stale),
+                )));
                 return Ok(false);
             }
-            let mut round = ProgramRound {
-                phase: Some(ProgramPhase::Prepared(step)),
-            };
+            let mut round = ProgramRound::Prepared(step);
             let result =
                 with_program_devices(native, self.copy_pool, &mut self.copy_loan, |devices| {
                     round.launch(devices)
@@ -1316,7 +1308,7 @@ impl<'a> Gpu<'a> {
                     output,
                     &mut self.device_busy_ns,
                 );
-                if round.phase.is_none() {
+                if matches!(round, ProgramRound::Retired) {
                     self.task = None;
                 }
                 return result;
