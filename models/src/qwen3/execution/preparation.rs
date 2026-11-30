@@ -5,7 +5,7 @@
 //! corresponding Mapping values, not references to these wrapper values, so
 //! moving this adapter does not create a self-reference.
 use crate::qwen3::{native::model, program::InputUpload, Model};
-use core::cell::UnsafeCell;
+use core::cell::{Cell, UnsafeCell};
 use modelos_core::{
     gpu::{
         self,
@@ -46,6 +46,7 @@ pub struct ProgramPreparation<'a> {
     aliases: [UnsafeCell<Option<SlotAliases<'a>>>; PREPARATION_SLOTS],
     entries: UnsafeCell<[Option<InstalledProgram<'a>>; 1]>,
     pending: UnsafeCell<Option<PendingInstall<'a>>>,
+    program: Cell<Option<ProgramRef>>,
 }
 
 struct PendingInstall<'a> {
@@ -66,6 +67,7 @@ impl<'a> ProgramPreparation<'a> {
             aliases: aliases.map(|alias| UnsafeCell::new(alias)),
             entries: UnsafeCell::new([None]),
             pending: UnsafeCell::new(None),
+            program: Cell::new(None),
         })
     }
 
@@ -100,6 +102,10 @@ impl<'a> ProgramPreparation<'a> {
 
     pub fn slots(&self) -> &BindingSlots<'a> {
         &self.slots
+    }
+
+    pub fn program(&self) -> Option<ProgramRef> {
+        self.program.get()
     }
 
     /// Move the immutable template aliases into the one-time recorder.
@@ -280,7 +286,10 @@ impl<'a> ProgramPreparation<'a> {
             .cache()
             .try_install(key, template, binding, recorded_slot)
         {
-            Ok(reference) => Ok(reference),
+            Ok(reference) => {
+                self.program.set(Some(reference));
+                Ok(reference)
+            }
             Err((error, template)) => {
                 *self.pending.get() = Some(PendingInstall {
                     template,
@@ -305,7 +314,10 @@ impl<'a> ProgramPreparation<'a> {
             .cache()
             .try_install(key, pending.template, pending.binding, pending.slot)
         {
-            Ok(reference) => Ok(reference),
+            Ok(reference) => {
+                self.program.set(Some(reference));
+                Ok(reference)
+            }
             Err((error, template)) => {
                 *self.pending.get() = Some(PendingInstall {
                     template,

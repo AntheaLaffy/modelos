@@ -140,6 +140,7 @@ pub(crate) struct Native<'a> {
     pub(crate) device: GpuDevice<'a, 'a>,
     compiler: Compiler<'a>,
     current: Option<Compiled<'a, 'a>>,
+    retained: Option<RetainedRound<'a>>,
     mtp: Option<mtp::MtpRound<'a>>,
     /// First MTP serial and whether its first target was collected. Diagnostic
     /// only, reset with this binding; later rounds keep the deferred log path.
@@ -148,6 +149,11 @@ pub(crate) struct Native<'a> {
     /// Last peak actually accepted by the diagnostic ring, not a Request.
     reported_peak: Option<(u32, u64, u64)>,
     in_place_failed: bool,
+}
+struct RetainedRound<'a> {
+    id: u64,
+    batch: &'a [Work],
+    product: Product,
 }
 impl<'a> Binding<'a> {
     /// Borrow the preparation from the activation Context's stable owner
@@ -395,6 +401,7 @@ impl<'a> Binding<'a> {
             device: self.device,
             compiler: self.compiler,
             current: None,
+            retained: None,
             mtp: None,
             first_mtp: None,
             fenced_peak: (0, 0, 0),
@@ -534,6 +541,7 @@ impl<'a> Native<'a> {
             device,
             compiler,
             current,
+            retained,
             mtp,
             first_mtp,
             fenced_peak,
@@ -552,6 +560,7 @@ impl<'a> Native<'a> {
                     device,
                     compiler,
                     current,
+                    retained,
                     mtp,
                     first_mtp,
                     fenced_peak,
@@ -795,6 +804,261 @@ impl<'a> Native<'a> {
         }
         result
     }
+
+    pub(crate) fn prepare_program_step(
+        &mut self,
+        phase: Phase,
+        batch: &'a [Work],
+        id: modelos_core::model::program::StepId,
+        plan: Option<(
+            modelos_core::engine::policy::batch::PendingStep<'_>,
+            modelos_core::model::program::SlotLease<'a, 'a>,
+        )>,
+    ) -> Result<Option<modelos_core::model::program::PreparedProgramStep<'a>>> {
+        let Some(preparation) = self.compiler.stable_preparation else {
+            return Ok(None);
+        };
+        let Some((pending, slot)) = plan else {
+            return Ok(None);
+        };
+        if pending.slot() != slot.identity()
+            || pending.intent().entries.len() != batch.len()
+            || pending
+                .intent()
+                .entries
+                .iter()
+                .zip(batch)
+                .any(|(entry, work)| {
+                    entry.request.slot != work.handle.slot
+                        || entry.request.generation != work.handle.generation
+                        || entry.request.request != work.request
+                })
+        {
+            return Err(Error::Stale);
+        }
+        if phase != Phase::Decode
+            || batch.len() != 1
+            || self.compiler.model.hybrid()
+            || self.current.is_some()
+            || self.retained.is_some()
+            || self.mtp.is_some()
+            || self.device.in_flight() != 0
+        {
+            return Ok(None);
+        }
+        let rounds = self.compiler.automatic.ok_or(Error::State)?;
+        let round = unsafe { rounds.prepare(&self.compiler, phase, batch)? };
+        if round.phase != phase || round.work != batch || !round.plan.sample {
+            return Err(Error::Invalid);
+        }
+        let plan = round.plan;
+        let assignments = unsafe {
+            self.compiler
+                .inputs
+                .prepare_assignments(batch, plan.inputs.kv())
+        }?;
+        let prepared = match plan
+            .inputs
+            .prepare(&self.compiler, plan.forward, batch, assignments)
+        {
+            Ok(prepared) => prepared,
+            Err(error) => {
+                unsafe { self.compiler.inputs.clear_assignments() };
+                return Err(error);
+            }
+        };
+        if prepared.config.phase != 1 || prepared.config.rows != 1 || prepared.config.outputs != 1 {
+            unsafe { self.compiler.inputs.clear_assignments() };
+            return Err(Error::Invalid);
+        }
+        let upload = match prepared.upload {
+            Some(upload) => upload,
+            None => {
+                unsafe { self.compiler.inputs.clear_assignments() };
+                return Err(Error::Invalid);
+            }
+        };
+        let Source::Qwen(model) = self.compiler.model else {
+            unsafe { self.compiler.inputs.clear_assignments() };
+            return Err(Error::Invalid);
+        };
+        let Some(idle) = self.compiler.idle.as_ref() else {
+            unsafe { self.compiler.inputs.clear_assignments() };
+            return Err(Error::State);
+        };
+        let shared = idle.storage.windows.shared;
+        let local_window = idle.storage.windows.local;
+        let local = idle.storage.local;
+        let program = match (|| {
+            Ok(match preparation.program() {
+                Some(program) => program,
+                None => {
+                    let facts = model.facts();
+                    let mut architecture = [0; qwen3::arch::GRAPH_BYTES];
+                    let used = qwen3::arch::dense_decode(
+                        facts.layers,
+                        facts.hidden,
+                        facts.intermediate,
+                        facts.query_heads,
+                        facts.kv_heads,
+                        facts.head_dim,
+                        &mut architecture,
+                    )?;
+                    let graph = modelos_core::model::graph::Graph::parse(&architecture[..used])?
+                        .with_shape_classes(qwen3::arch::dense_shapes())?
+                        .with_template_revision(
+                            qwen3::arch::DENSE_GRAPH_VERSION,
+                            qwen3::arch::DENSE_VOCABULARY_ABI,
+                        )?;
+                    let forward = model::Forward {
+                        config: prepared.config,
+                        layers: plan.forward.layers,
+                    };
+                    unsafe {
+                        preparation.record_dense(
+                            model,
+                            &graph,
+                            qwen3::arch::DENSE_DECODE_CLASS,
+                            &forward,
+                            plan.last_rows,
+                            self.compiler.registry,
+                            &slot,
+                            batch,
+                            self.compiler.mappings,
+                            upload.source,
+                            upload.destination,
+                            upload.bytes,
+                            modelos_core::gpu::entry::DriverWindows {
+                                shared,
+                                local: local_window,
+                            },
+                            local,
+                        )
+                    }?
+                }
+            })
+        })() {
+            Ok(program) => program,
+            Err(error) => {
+                unsafe { self.compiler.inputs.clear_assignments() };
+                return Err(error);
+            }
+        };
+        let bound = match unsafe {
+            preparation.bind_dense(
+                program,
+                slot,
+                upload.destination,
+                upload.bytes,
+                modelos_core::gpu::entry::DriverWindows {
+                    shared,
+                    local: local_window,
+                },
+                local,
+            )
+        } {
+            Ok(bound) => bound,
+            Err(error) => {
+                unsafe { self.compiler.inputs.clear_assignments() };
+                return Err(error);
+            }
+        };
+        let product = Product::Tokens(prepared.config.tokens);
+        let first = match prepared
+            .config
+            .tokens
+            .checked_sub(self.compiler.readback.range.address())
+        {
+            Some(first) => first,
+            None => {
+                unsafe { self.compiler.inputs.clear_assignments() };
+                return Err(Error::Invalid);
+            }
+        };
+        if first & 7 != 0
+            || first > self.compiler.readback.range.bytes()
+            || 8 > self.compiler.readback.range.bytes() - first
+            || usize::try_from(first / 8)
+                .ok()
+                .is_none_or(|index| index >= self.compiler.readback.cpu.len())
+        {
+            unsafe { self.compiler.inputs.clear_assignments() };
+            return Err(Error::Invalid);
+        }
+        let submission = match unsafe { bound.submission(self.compiler.mappings) } {
+            Ok(submission) => submission,
+            Err(error) => {
+                unsafe { self.compiler.inputs.clear_assignments() };
+                return Err(error);
+            }
+        };
+        let serial = id.get();
+        for (work, assignment) in batch.iter().zip(assignments) {
+            if let Err(error) = assignment
+                .reservation()
+                .check_begin(serial, work.position, work.count)
+                .map_err(kv_error)
+            {
+                unsafe { self.compiler.inputs.clear_assignments() };
+                return Err(error);
+            }
+        }
+        for (work, assignment) in batch.iter().zip(assignments) {
+            assignment
+                .reservation()
+                .begin_write(serial, work.position, work.count)
+                .expect("exclusive prevalidated writer");
+        }
+        if let Err(error) = self.device.prepare(submission) {
+            for assignment in assignments {
+                unsafe { assignment.reservation().abort_after_fence(serial) }
+                    .expect("no Op was posted");
+            }
+            unsafe { self.compiler.inputs.clear_assignments() };
+            return Err(error);
+        }
+        let key = bound.key();
+        let nodes = [modelos_core::step::Node {
+            device: 0,
+            op: modelos_core::step::Op::Gpu {
+                program: key.program,
+                segment: key.segment,
+                bindings: key.bindings,
+            },
+            after: &[],
+        }];
+        let prepared_step: modelos_core::model::program::PreparedProgramStep<'a> = match unsafe {
+            bound.prepare_step(
+                id,
+                &nodes,
+                batch,
+                &[Some(&self.device)],
+                modelos_core::model::program::StepDeps {
+                    resources: (),
+                    output: None,
+                },
+            )
+        } {
+            Ok(step) => step,
+            Err((error, _, bound, _)) => {
+                self.device.clear_prepared()?;
+                for assignment in assignments {
+                    unsafe { assignment.reservation().abort_after_fence(serial) }
+                        .map_err(kv_error)?;
+                }
+                drop(bound);
+                unsafe { self.compiler.inputs.clear_assignments() };
+                return Err(error);
+            }
+        };
+        self.retained = Some(RetainedRound {
+            id: serial,
+            batch,
+            product,
+        });
+        Ok(Some(prepared_step))
+    }
+
     fn prepare_inner(
         &mut self,
         phase: Phase,
@@ -1000,15 +1264,16 @@ impl<'a> Native<'a> {
         if self.mtp.is_some() {
             return self.retire_mtp(step, out, publish);
         }
-        let current = self.current.as_ref().ok_or(Error::State)?;
-        if current.key().bindings != step.step_id()
-            || current.work() != step.batch()
-            || out.len() != step.batch().len()
-        {
+        let (id, batch, product) = match (self.current.as_ref(), self.retained.as_ref()) {
+            (Some(current), None) => (current.key().bindings, current.work(), current.product()),
+            (None, Some(current)) => (current.id, current.batch, current.product),
+            _ => return Err(Error::State),
+        };
+        if id != step.step_id() || batch != step.batch() || out.len() != step.batch().len() {
             return Err(Error::Stale);
         }
         let validation = if publish {
-            match current.product() {
+            match product {
                 Product::Hidden(_) => Ok(()),
                 Product::Tokens(address) => self.compiler.readback.validate(
                     address,
@@ -1044,7 +1309,7 @@ impl<'a> Native<'a> {
             return Err(error);
         }
         let result = match (validation, Ok::<(), Error>(())) {
-            (Ok(()), Ok(())) => match current.product() {
+            (Ok(()), Ok(())) => match product {
                 Product::Hidden(_) => {
                     out.fill(0);
                     Ok(())
@@ -1064,10 +1329,13 @@ impl<'a> Native<'a> {
             );
         }
         self.device.clear_prepared()?;
-        let current = self.current.take().unwrap();
-        let mut idle = unsafe { current.into_idle() };
-        idle.storage.initialize_context = false;
-        self.compiler.idle = Some(idle);
+        if let Some(current) = self.current.take() {
+            let mut idle = unsafe { current.into_idle() };
+            idle.storage.initialize_context = false;
+            self.compiler.idle = Some(idle);
+        } else {
+            self.retained.take().ok_or(Error::State)?;
+        }
         unsafe { self.compiler.inputs.clear_assignments() };
         #[cfg(all(feature = "kernel", target_os = "none"))]
         let cpu_elapsed = modelos_core::platform::envelope::now_ns().saturating_sub(cpu_started);
@@ -1203,6 +1471,7 @@ impl<'a> Native<'a> {
     }
     pub(crate) fn is_idle(&self) -> bool {
         self.current.is_none()
+            && self.retained.is_none()
             && self.mtp.is_none()
             && !self.in_place_failed
             && self.device.in_flight() == 0

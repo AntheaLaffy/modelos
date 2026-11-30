@@ -132,6 +132,19 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
     fn mixed(&self) -> bool {
         self.native().mixed()
     }
+    fn prepare_program_step(
+        &mut self,
+        phase: Phase,
+        batch: &'a [Work],
+        id: os_model::program::StepId,
+        plan: Option<(
+            modelos_core::engine::policy::batch::PendingStep<'_>,
+            os_model::program::SlotLease<'a, 'a>,
+        )>,
+    ) -> Result<Option<os_model::program::PreparedProgramStep<'a>>> {
+        self.native_mut()
+            .prepare_program_step(phase, batch, id, plan)
+    }
     fn prepare(
         &mut self,
         p: Phase,
