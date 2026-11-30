@@ -1,38 +1,28 @@
 // SPDX-License-Identifier: MIT
 //! The original CB0 layout used to relocate a recorded kernel.
 use crate::gpu::{Error, Result};
-use core::ops::Range;
+use core::num::NonZeroUsize;
 
-/// The parameter area emitted by the existing kernel recorder.
+/// Offsets in the original encoder's descriptor image.
 #[derive(Clone, Copy)]
-pub(super) struct KernelArguments {
+pub(super) struct KernelSite {
     pub(super) bank: usize,
     pub(super) bank_bytes: usize,
     pub(super) start: usize,
     pub(super) bytes: usize,
     pub(super) qmd: usize,
+    pub(super) next: Option<NonZeroUsize>,
 }
 
-/// Actual locations in the original encoder's finished descriptor image.
-/// Each offset is relative to the descriptor arena, independent of GPU VA.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct KernelLayout {
-    pub qmd: usize,
-    pub constant0: Range<usize>,
-    pub parameters: Range<usize>,
-    pub next: Option<usize>,
-}
-
-fn qmd_word(qmd: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes(qmd[at * 4..at * 4 + 4].try_into().unwrap())
-}
-
-impl KernelArguments {
-    pub(super) fn layout(self, descriptors: &[u8], base: u64, signal: u64) -> Result<KernelLayout> {
+impl KernelSite {
+    /// Validate the finished QMD and resolve its link once before retaining it.
+    pub(super) fn seal(&mut self, descriptors: &[u8], base: u64, signal: u64) -> Result<()> {
         let qmd = descriptors
             .get(self.qmd..self.qmd + 384)
-            .ok_or(Error::Bounds)?;
-        let word = |at| qmd_word(qmd, at);
+            .ok_or(Error::Bounds)?
+            .as_chunks::<4>()
+            .0;
+        let word = |at: usize| u32::from_le_bytes(qmd[at]);
         let constant0 = (u64::from(word(42)) << 6) | (u64::from(word(43) & 0x7ffff) << 38);
         let release = u64::from(word(15)) | (u64::from(word(16) & 0x1ffffff) << 32);
         if (word(14) >> 20) & 15 != 5
@@ -67,7 +57,7 @@ impl KernelArguments {
         {
             return Err(Error::Invalid);
         }
-        let next = if word(10) & (1 << 16) == 0 {
+        self.next = if word(10) & (1 << 16) == 0 {
             if word(9) & 1 == 0 {
                 return Err(Error::Invalid);
             }
@@ -84,13 +74,8 @@ impl KernelArguments {
             {
                 return Err(Error::Invalid);
             }
-            Some(next)
+            NonZeroUsize::new(next)
         };
-        Ok(KernelLayout {
-            qmd: self.qmd,
-            constant0: bank,
-            parameters: arguments,
-            next,
-        })
+        Ok(())
     }
 }

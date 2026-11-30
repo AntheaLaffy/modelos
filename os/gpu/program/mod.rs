@@ -13,7 +13,7 @@ mod storage;
 mod template;
 mod timing;
 
-use arguments::{KernelArguments, KernelLayout};
+use arguments::KernelSite;
 pub use compose::compose_program;
 pub use flag::CoherentFlag;
 pub use kernel::KernelBinding;

@@ -3,7 +3,7 @@
 //! Owns QMD run encoding, root, acquire and CAB5 sequencing. No allocation,
 //! upload, polling, device submission, model policy or alternate owner loop.
 use super::{
-    relocation::{SlotAddresses, Trace as RelocationTrace}, CoherentFlag, KernelArguments, KernelLayout,
+    relocation::{SlotAddresses, Trace as RelocationTrace}, CoherentFlag, KernelSite,
     RelocationSite, RelocationSlot, TemplateStorage,
 };
 use crate::gpu::{
@@ -75,7 +75,7 @@ fn encode_kernel(
     template: &[u8],
     parameters: &[u8],
     op: &Invocation,
-) -> Result<KernelArguments> {
+) -> Result<KernelSite> {
     if device_va == 0
         || device_va & 255 != 0
         || stage.as_ptr() as usize & 3 != 0
@@ -174,12 +174,13 @@ fn encode_kernel(
     }
     list.count = count;
     list.last = Some(qmd as u64);
-    Ok(KernelArguments {
+    Ok(KernelSite {
         bank,
         bank_bytes: prototype.constant0_bytes,
         start: bank + prototype.parameter_base as usize,
         bytes: prototype.parameter_bytes as usize,
         qmd,
+        next: None,
     })
 }
 
@@ -314,16 +315,6 @@ impl RecordedProgram<'_> {
 
     pub(super) fn push_words(&self) -> &[u32] {
         self.push_words
-    }
-
-    /// Locate a native kernel from the recorder's typed handle in the
-    /// finished image. Raw captured packets do not produce this handle.
-    pub(super) fn kernel_layout(&self, arguments: KernelArguments) -> Result<KernelLayout> {
-        arguments.layout(
-            self.descriptors,
-            self.addresses.descriptors,
-            self.addresses.signal,
-        )
     }
 
     pub(super) fn check_retained_capacity(
@@ -1059,25 +1050,26 @@ impl<'a> Sequence<'a> {
     pub fn finish_relocatable(mut self) -> Result<RecordedProgram<'a>> {
         let recording = self.finish_recording()?;
         let trace = self.relocations.take().ok_or(Error::Unsupported)?;
-        let image = RecordedProgram {
-            addresses: SlotAddresses {
-                descriptors: self.base,
-                descriptor_source: self.descriptor_upload.map(|(source, _)| source),
-                signal: self.signal,
-                reports: self.timing,
-            },
+        let addresses = SlotAddresses {
+            descriptors: self.base,
+            descriptor_source: self.descriptor_upload.map(|(source, _)| source),
+            signal: self.signal,
+            reports: self.timing,
+        };
+        let descriptors = &self.stage[..recording.bytes];
+        let relocations = trace.finish(descriptors, addresses, recording)?;
+        Ok(RecordedProgram {
+            addresses,
             layout: RecordedLayout {
                 release_value: self.final_value,
                 windows: (self.windows.local, self.windows.shared),
                 local: local_layout(self.local),
             },
             recording,
-            descriptors: &self.stage[..recording.bytes],
+            descriptors,
             push_words: &self.push[..recording.words],
-            relocations: trace.finish()?,
-        };
-        super::relocation::validate(&image)?;
-        Ok(image)
+            relocations,
+        })
     }
 
     fn finish_recording(&mut self) -> Result<Recording> {
@@ -1357,19 +1349,23 @@ mod encoding_tests {
                 RelocationSite::Kernel(arguments) => Some(arguments),
                 _ => None,
             });
-        let arguments = kernels.next().unwrap();
+        let first = kernels.next().unwrap();
         let second = kernels.next().unwrap();
         assert!(kernels.next().is_none());
-        let first_layout = image.kernel_layout(arguments).unwrap();
-        let second_layout = image.kernel_layout(second).unwrap();
-        assert_eq!(first_layout.qmd, 2048);
-        assert_eq!(first_layout.constant0, 0..0x380 + 1144);
-        assert_eq!(first_layout.parameters, 0x380..0x380 + 1144);
-        assert_eq!(&image.descriptors()[first_layout.parameters], &[0x44; 1144]);
-        assert_eq!(first_layout.next, Some(second_layout.qmd));
-        assert_eq!(second_layout.qmd, 4608);
-        assert_eq!(&image.descriptors()[second_layout.parameters], &[0x55; 1144]);
-        assert_eq!(second_layout.next, None);
+        assert_eq!(first.qmd, 2048);
+        assert_eq!((first.bank, first.bank_bytes), (0, 0x380 + 1144));
+        assert_eq!((first.start, first.bytes), (0x380, 1144));
+        assert_eq!(
+            &image.descriptors()[first.start..first.start + first.bytes],
+            &[0x44; 1144],
+        );
+        assert_eq!(first.next.map(core::num::NonZeroUsize::get), Some(second.qmd));
+        assert_eq!(second.qmd, 4608);
+        assert_eq!(
+            &image.descriptors()[second.start..second.start + second.bytes],
+            &[0x55; 1144],
+        );
+        assert_eq!(second.next, None);
     }
 
     #[test]

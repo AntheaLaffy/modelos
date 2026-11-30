@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: MIT
 //! Typed locations written by the existing dense recorder as it emits commands.
-use super::{
-    CopyOperands, CopySlot, KernelArguments, KernelLayout, RecordedProgram, Recording, Storage,
-};
+use super::{CopyOperands, CopySlot, KernelSite, RecordedProgram, Recording, Storage};
 use crate::gpu::{dma, launch, Error, Result};
 use core::mem::MaybeUninit;
 
 #[derive(Clone, Copy)]
 pub(super) enum RelocationSite {
-    Kernel(KernelArguments),
+    Kernel(KernelSite),
     Root { words: usize, descriptor: usize },
     Copy(CopySlot),
     DescriptorUpload(CopySlot),
@@ -37,23 +35,6 @@ impl RelocationSlot {
 pub(super) fn sites(slots: &[RelocationSlot]) -> impl ExactSizeIterator<Item = RelocationSite> + '_ {
     // A sealed trace contains only the prefix written by Trace::note.
     slots.iter().map(|slot| slot.0.unwrap())
-}
-
-pub(super) fn validate(image: &RecordedProgram<'_>) -> Result<()> {
-    let mut kernels = 0;
-    for site in sites(image.relocations) {
-        if let RelocationSite::Kernel(arguments) = site {
-            image.kernel_layout(arguments)?;
-            kernels += 1;
-        }
-    }
-    if kernels == 0 {
-        return Err(Error::Unsupported);
-    }
-    if kernels != image.recording().kernels || image.recording().packets != 0 {
-        return Err(Error::Invalid);
-    }
-    Ok(())
 }
 
 pub(super) struct Trace<'a> {
@@ -86,11 +67,30 @@ impl<'a> Trace<'a> {
         }
     }
 
-    pub(super) fn finish(self) -> Result<&'a [RelocationSlot]> {
+    pub(super) fn finish(
+        self,
+        descriptors: &[u8],
+        addresses: SlotAddresses,
+        recording: Recording,
+    ) -> Result<&'a [RelocationSlot]> {
         if let Some(error) = self.error {
             return Err(error);
         }
-        Ok(&self.slots[..self.used])
+        let sites = &mut self.slots[..self.used];
+        let mut kernels = 0;
+        for slot in sites.iter_mut() {
+            if let Some(RelocationSite::Kernel(site)) = &mut slot.0 {
+                site.seal(descriptors, addresses.descriptors, addresses.signal)?;
+                kernels += 1;
+            }
+        }
+        if kernels == 0 {
+            return Err(Error::Unsupported);
+        }
+        if kernels != recording.kernels || recording.packets != 0 {
+            return Err(Error::Invalid);
+        }
+        Ok(sites)
     }
 }
 
@@ -144,17 +144,17 @@ fn rewrite<const N: usize>(
     Ok(())
 }
 
-fn kernel(view: KernelLayout, to: SlotAddresses, descriptors: &mut [u8]) -> Result<()> {
-    let bank = to.descriptor(view.constant0.start)?;
-    let params_begin = to.descriptor(view.parameters.start)?;
-    let params_end = to.descriptor(view.parameters.end)?;
-    let successor = view.next.map(|offset| to.descriptor(offset)).transpose()?;
+fn kernel(site: KernelSite, to: SlotAddresses, descriptors: &mut [u8]) -> Result<()> {
+    let bank = to.descriptor(site.bank)?;
+    let params_begin = to.descriptor(site.start)?;
+    let params_end = to.descriptor(site.start + site.bytes)?;
+    let successor = site.next.map(|offset| to.descriptor(offset.get())).transpose()?;
     if bank & 63 != 0 || to.signal == 0 || to.signal & 3 != 0 || to.signal >= 1 << 40 {
         return Err(Error::Invalid);
     }
     {
         let qmd = descriptors
-            .get_mut(view.qmd..view.qmd + 384)
+            .get_mut(site.qmd..site.qmd + 384)
             .ok_or(Error::Bounds)?;
         let (words, _) = qmd.as_chunks_mut::<4>();
         // QMDv5 release0 and CB0 fields, as written by launch::qmd_bound.
@@ -169,7 +169,7 @@ fn kernel(view: KernelLayout, to: SlotAddresses, descriptors: &mut [u8]) -> Resu
             words[12] = ((child >> 8) as u32).to_le_bytes();
         }
     }
-    let bank_bytes = descriptors.get_mut(view.constant0).ok_or(Error::Bounds)?;
+    let bank_bytes = descriptors.get_mut(site.bank..site.bank + site.bank_bytes).ok_or(Error::Bounds)?;
     for (offset, address) in [(0x110, bank), (0x348, params_begin), (0x350, params_end)] {
         bank_bytes[offset..offset + 8].copy_from_slice(&address.to_le_bytes());
     }
@@ -186,13 +186,7 @@ pub(super) fn apply(
     let original = source.push_words();
     for site in sites(source.relocations) {
         match site {
-            RelocationSite::Kernel(arguments) => {
-                kernel(
-                    source.kernel_layout(arguments)?,
-                    new,
-                    target.descriptor_bytes,
-                )?;
-            }
+            RelocationSite::Kernel(site) => kernel(site, new, target.descriptor_bytes)?,
             RelocationSite::Root { words, descriptor } => rewrite(
                 original,
                 target.push_words,
