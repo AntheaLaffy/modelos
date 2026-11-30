@@ -276,12 +276,7 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
     /// is live. Its publisher keeps its own commands, release and operands;
     /// preparing it grants no readiness or completion to either Program.
     pub fn prepare_copy(&mut self, submission: Submission<'a>) -> Result<()> {
-        if self.quarantined {
-            return Err(Error::Quarantined);
-        }
-        if self.copy_flights().next().is_some() {
-            return Err(Error::State);
-        }
+        self.require_copy_drained()?;
         if submission.needs_compute
             || self
                 .prepared
@@ -297,12 +292,7 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
     /// Return the transfer's recording storage only after its exact ticket
     /// has been collected. The compute Program may still be in flight.
     pub fn clear_copy(&mut self) -> Result<()> {
-        if self.quarantined {
-            return Err(Error::Quarantined);
-        }
-        if self.copy_flights().next().is_some() {
-            return Err(Error::State);
-        }
+        self.require_copy_drained()?;
         self.copy = None;
         Ok(())
     }
@@ -318,37 +308,36 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
     pub(super) fn copy_in_flight(&self) -> usize {
         self.copy_flights().count()
     }
+    fn require_copy_drained(&self) -> Result<()> {
+        if self.quarantined {
+            return Err(Error::Quarantined);
+        }
+        if self.copy_flights().next().is_some() {
+            return Err(Error::State);
+        }
+        Ok(())
+    }
     /// The copy-pool adapter retains the original lease and proves the same
     /// private space, exactly as for replace_channel. Compute may remain live.
     pub(super) unsafe fn attach_copy_channel(
         &mut self,
         channel: Channel<'c>,
     ) -> core::result::Result<(), (Error, Channel<'c>)> {
-        let error = if self.quarantined {
-            Some(Error::Quarantined)
-        } else if self.copy_channel.is_some()
-            || self.copy_flights().next().is_some()
-            || channel.in_flight()
-        {
-            Some(Error::State)
-        } else if channel.engine() != Engine::Copy {
-            Some(Error::Invalid)
-        } else {
-            None
-        };
-        if let Some(error) = error {
+        if let Err(error) = self.require_copy_drained() {
             return Err((error, channel));
+        }
+        if self.copy_channel.is_some() || channel.in_flight() {
+            return Err((Error::State, channel));
+        }
+        if channel.engine() != Engine::Copy {
+            return Err((Error::Invalid, channel));
         }
         self.copy_channel = Some(channel);
         Ok(())
     }
     pub(super) fn take_copy_channel(&mut self) -> Result<Channel<'c>> {
-        if self.quarantined {
-            return Err(Error::Quarantined);
-        }
-        if self.copy_flights().next().is_some()
-            || self.copy_channel.as_ref().is_some_and(|c| c.in_flight())
-        {
+        self.require_copy_drained()?;
+        if self.copy_channel.as_ref().is_some_and(|channel| channel.in_flight()) {
             return Err(Error::State);
         }
         self.copy_channel.take().ok_or(Error::State)
