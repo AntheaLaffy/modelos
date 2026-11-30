@@ -10,21 +10,25 @@ pub(super) enum DescriptorLayout {
 }
 
 impl DescriptorLayout {
-    pub(super) fn offsets(self, used: usize) -> Result<(usize, usize, usize)> {
-        match self {
+    pub(super) fn offsets(self, stage: &[u8], base: u64, used: u64) -> Result<(usize, usize, usize)> {
+        if base == 0 || base & 255 != 0 || stage.as_ptr() as usize & 3 != 0 {
+            return Err(Error::Invalid);
+        }
+        let at = align(usize::try_from(used).map_err(|_| Error::Bounds)?, 256)?;
+        let (bank, qmd, end) = match self {
             Self::Native { constant0_bytes } => {
-                let bank = align(used, 256)?;
-                let qmd = align(bank.checked_add(constant0_bytes).ok_or(Error::Bounds)?, 256)?;
-                let end = qmd.checked_add(384).ok_or(Error::Bounds)?;
-                Ok((bank, qmd, end))
+                let qmd = align(at.checked_add(constant0_bytes).ok_or(Error::Bounds)?, 256)?;
+                (at, qmd, qmd.checked_add(384).ok_or(Error::Bounds)?)
             }
             Self::Captured { constant0_bytes } => {
-                let qmd = align(used, 256)?;
-                let bank = qmd.checked_add(384).ok_or(Error::Bounds)?;
-                let end = bank.checked_add(constant0_bytes).ok_or(Error::Bounds)?;
-                Ok((bank, qmd, end))
+                let bank = at.checked_add(384).ok_or(Error::Bounds)?;
+                (bank, at, bank.checked_add(constant0_bytes).ok_or(Error::Bounds)?)
             }
+        };
+        if end > stage.len() || base.checked_add(qmd as u64).is_none_or(|address| address >= 1 << 40) {
+            return Err(Error::Bounds);
         }
+        Ok((bank, qmd, end))
     }
 }
 

@@ -27,22 +27,22 @@ struct Run {
     last: Option<u64>,
 }
 impl Run {
-    fn tail_offset(&self, base: u64, used: usize) -> Result<Option<usize>> {
+    fn tail_offset(&self, base: u64) -> Result<Option<usize>> {
         if self.count == 0 {
             return (self.last.is_none() && self.root == 0)
                 .then_some(None)
                 .ok_or(Error::Invalid);
         }
-        let tail = usize::try_from(self.last.ok_or(Error::Invalid)?).map_err(|_| Error::Invalid)?;
+        let tail = self.last.ok_or(Error::Invalid)?;
         let root = self.root.checked_sub(base).ok_or(Error::Invalid)?;
         if tail & 255 != 0
-            || tail.checked_add(384).is_none_or(|end| end > used)
+            || tail.checked_add(384).is_none_or(|end| end > self.used)
             || root & 255 != 0
-            || root >= used as u64
+            || root >= self.used
         {
             return Err(Error::Invalid);
         }
-        Ok(Some(tail))
+        Ok(Some(usize::try_from(tail).map_err(|_| Error::Invalid)?))
     }
 
     fn record(&mut self, qmd: usize, address: u64, end: usize, count: u32) {
@@ -97,27 +97,20 @@ fn encode_kernel(
     parameters: &[u8],
     op: &Invocation,
 ) -> Result<KernelSite> {
-    if device_va == 0
-        || device_va & 255 != 0
-        || stage.as_ptr() as usize & 3 != 0
-        || op.first_root > 1
+    if op.first_root > 1
         || op.parameter_used > prototype.parameter_bytes
         || prototype.parameter_bytes as usize > parameters.len()
         || prototype.constant0_bytes > template.len()
     {
         return Err(Error::Invalid);
     }
-    let used = usize::try_from(list.used).map_err(|_| Error::Bounds)?;
     let (bank, qmd, end) = DescriptorLayout::Native {
         constant0_bytes: prototype.constant0_bytes,
-    }.offsets(used)?;
-    let qmd_va = device_va.checked_add(qmd as u64).ok_or(Error::Bounds)?;
-    let bank_va = device_va.checked_add(bank as u64).ok_or(Error::Bounds)?;
+    }.offsets(stage, device_va, list.used)?;
+    let qmd_va = device_va + qmd as u64;
+    let bank_va = device_va + bank as u64;
     let count = list.count.checked_add(1).ok_or(Error::Bounds)?;
-    if used > stage.len() || end > stage.len() || qmd_va >= 1 << 40 {
-        return Err(Error::Bounds);
-    }
-    let previous = list.tail_offset(device_va, used)?;
+    let previous = list.tail_offset(device_va)?;
     stage[bank..bank + prototype.constant0_bytes]
         .copy_from_slice(&template[..prototype.constant0_bytes]);
     let entry = entry::rebind(
@@ -194,31 +187,21 @@ fn encode_captured(
     progress: Option<(u64, u32)>,
     constant0: Option<(&[u8], &mut dyn FnMut(&mut [u8]) -> Result<()>)>,
 ) -> Result<usize> {
-    if device_va == 0 || device_va & 255 != 0 || stage.as_ptr() as usize & 3 != 0 {
-        return Err(Error::Invalid);
-    }
-    let used = usize::try_from(list.used).map_err(|_| Error::Bounds)?;
     let (bank, qmd, end) = DescriptorLayout::Captured {
         constant0_bytes: constant0.as_ref().map_or(0, |(bytes, _)| bytes.len()),
-    }.offsets(used)?;
-    let qmd_va = device_va.checked_add(qmd as u64).ok_or(Error::Bounds)?;
+    }.offsets(stage, device_va, list.used)?;
+    let qmd_va = device_va + qmd as u64;
     let count = list.count.checked_add(1).ok_or(Error::Bounds)?;
-    if used > stage.len() || end > stage.len() || qmd_va >= 1 << 40 {
-        return Err(Error::Bounds);
-    }
     if constant0
         .as_ref()
         .is_some_and(|(bytes, _)| bytes.is_empty() || bytes.len() != (captured[43] >> 19) as usize * 16)
     {
         return Err(Error::Invalid);
     }
-    let previous = list.tail_offset(device_va, used)?;
+    let previous = list.tail_offset(device_va)?;
     let mut words = launch::captured(captured, release_address, release_value, progress)?;
     if let Some((bytes, rebind)) = constant0 {
-        let address = device_va.checked_add(bank as u64).ok_or(Error::Bounds)?;
-        if address >= 1 << 57 {
-            return Err(Error::Bounds);
-        }
+        let address = device_va + bank as u64;
         // CB0's address is in 64-byte units. Its extent, validity and cache
         // fields remain exactly those of the original launch.
         words[42] = (address >> 6) as u32;
