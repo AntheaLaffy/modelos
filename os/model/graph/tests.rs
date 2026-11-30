@@ -563,6 +563,7 @@ fn appended_graph_ports_connect_without_changing_facts_or_layer_segments() {
     let graph = Graph::parse(&retried[..used]).unwrap();
     assert_eq!(remapped, [live(9), buffer(0)]);
     assert_eq!((graph.buffers(), graph.stages()), (1, 1));
+    assert_eq!(graph.stage(0).unwrap().operands[..2], remapped);
 
     let mut short = [0xa5; 1024];
     assert_eq!(

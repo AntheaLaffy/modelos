@@ -245,17 +245,17 @@ impl<const F: usize, const B: usize, const S: usize, const N: usize> Writer<F, B
             for i in 0..graph.stages() {
                 let mut stage = graph.stage(i)?;
                 for operand in &mut stage.operands[..stage.count as usize] {
-                    *operand = if let Some(destination) = binding(*operand) {
+                    *operand = if operand.kind == Operand::BUFFER {
+                        buffers[operand.index as usize]
+                    } else if let Some(destination) = binding(*operand) {
                         destination
-                    } else {
-                        match operand.kind {
-                            Operand::BUFFER => buffers[operand.index as usize],
-                            Operand::FACT => Operand {
-                                kind: Operand::CONSTANT,
-                                index: graph.fact(operand.index)?,
-                            },
-                            _ => *operand,
+                    } else if operand.kind == Operand::FACT {
+                        Operand {
+                            kind: Operand::CONSTANT,
+                            index: graph.fact(operand.index)?,
                         }
+                    } else {
+                        *operand
                     };
                 }
                 self.stage(
