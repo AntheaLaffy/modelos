@@ -458,29 +458,17 @@ impl<'a> FlashSlot<'a> {
                 let input = tail.input.ok_or(modelos_core::gpu::Error::Invalid)?;
                 // The advancing MTP row is recording input metadata. Every
                 // suffix Program retains the enclosing Step's complete batch.
-                if round.phase == Phase::NativeFront {
-                    frame.compile_front_for_batch(
-                        self.model(),
-                        input,
-                        bank,
-                        registry,
-                        storage,
-                        key,
-                        round.batch,
-                        round.operands,
-                    )
-                } else {
-                    frame.compile_for_batch(
-                        self.model(),
-                        input,
-                        bank,
-                        registry,
-                        storage,
-                        key,
-                        round.batch,
-                        round.operands,
-                    )
-                }
+                frame.compile(
+                    self.model(),
+                    input,
+                    bank,
+                    registry,
+                    storage,
+                    key,
+                    round.batch,
+                    round.operands,
+                    round.phase == Phase::NativeDraft,
+                )
             })()
         } else if let Some(window) = round.window {
             let first_bank = self.state_bank(round.bank).ok_or(Error::State)?;

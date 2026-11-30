@@ -395,94 +395,11 @@ impl<'a> NativeMtpFrame<'a> {
             tensors,
         })
     }
-    #[cfg(test)]
+    /// Record this frame's one-row input while retaining the complete enclosing
+    /// Step batch. `complete` includes the drafter head, counter publication
+    /// and Commit; false records only front catch-up without those readers.
     #[allow(clippy::too_many_arguments)]
     pub fn compile<'image>(
-        &self,
-        model: &'a Model<'image>,
-        input: NativeMtpInput<'a>,
-        bank: &'a BankBinding<'a>,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        operands: &'a [&'a Mapping],
-    ) -> gpu::Result<Program<'a, 'image>> {
-        self.compile_scope(
-            model,
-            input,
-            bank,
-            registry,
-            storage,
-            key,
-            self.work(),
-            operands,
-            true,
-        )
-    }
-    /// Catch up one accepted target row's own K/V before drafting at the
-    /// selected last row. No head, proposal publication or state Commit runs.
-    #[cfg(test)]
-    #[allow(clippy::too_many_arguments)]
-    pub fn compile_front<'image>(
-        &self,
-        model: &'a Model<'image>,
-        input: NativeMtpInput<'a>,
-        bank: &'a BankBinding<'a>,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        operands: &'a [&'a Mapping],
-    ) -> gpu::Result<Program<'a, 'image>> {
-        self.compile_scope(
-            model,
-            input,
-            bank,
-            registry,
-            storage,
-            key,
-            self.work(),
-            operands,
-            false,
-        )
-    }
-    /// Full drafter graph over this frame's one-row inputs, retaining the
-    /// original enclosing Step batch, including Works with no device row.
-    #[allow(clippy::too_many_arguments)]
-    pub fn compile_for_batch<'image>(
-        &self,
-        model: &'a Model<'image>,
-        input: NativeMtpInput<'a>,
-        bank: &'a BankBinding<'a>,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-    ) -> gpu::Result<Program<'a, 'image>> {
-        self.compile_scope(
-            model, input, bank, registry, storage, key, batch, operands, true,
-        )
-    }
-    /// Front-only catch-up with the complete enclosing Step's Work proof;
-    /// this neither creates a Step nor enables speculative batch drafting.
-    #[allow(clippy::too_many_arguments)]
-    pub fn compile_front_for_batch<'image>(
-        &self,
-        model: &'a Model<'image>,
-        input: NativeMtpInput<'a>,
-        bank: &'a BankBinding<'a>,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-    ) -> gpu::Result<Program<'a, 'image>> {
-        self.compile_scope(
-            model, input, bank, registry, storage, key, batch, operands, false,
-        )
-    }
-    #[allow(clippy::too_many_arguments)]
-    fn compile_scope<'image>(
         &self,
         model: &'a Model<'image>,
         input: NativeMtpInput<'a>,

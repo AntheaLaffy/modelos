@@ -732,7 +732,9 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                         segment: 0,
                         bindings: 1,
                     },
+                    mtp.work(),
                     &maps,
+                    true,
                 )
                 .unwrap();
             assert_eq!(p.recording().kernels, full_kernels + 1); // original dense iota
@@ -748,7 +750,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                 33
             };
             let front = mtp
-                .compile_front(
+                .compile(
                     &model,
                     input,
                     &bank,
@@ -762,7 +764,9 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                         segment: 1,
                         bindings: 1,
                     },
+                    mtp.work(),
                     &maps,
+                    false,
                 )
                 .unwrap();
             assert_eq!(front.recording().kernels, full_kernels + 1 - suffix);
@@ -797,16 +801,11 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                     segment: 2,
                     bindings: 1,
                 };
-                let program = if complete {
-                    mtp.compile_for_batch(
-                        &model, input, &bank, registry, storage, key, &batch, &maps,
+                let program = mtp
+                    .compile(
+                        &model, input, &bank, registry, storage, key, &batch, &maps, complete,
                     )
-                } else {
-                    mtp.compile_front_for_batch(
-                        &model, input, &bank, registry, storage, key, &batch, &maps,
-                    )
-                }
-                .unwrap();
+                    .unwrap();
                 assert_eq!(program.step(92, 0).unwrap().batch(), batch);
                 assert_eq!(mtp.work()[0].position, 7);
                 assert_eq!(
