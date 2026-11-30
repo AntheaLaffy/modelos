@@ -1777,9 +1777,10 @@ impl Store {
                     op.done = true;
                     return Ok(true);
                 }
-                if !matches!(copy, CopyEngine::Free(_)) {
+                let CopyEngine::Free(taken) = copy else {
                     return Ok(false);
-                }
+                };
+                let depth = taken.channel.depth();
                 // The RAM frame maps now, off the Request's path. One that
                 // cannot map cancels the save; the commit's completion ends it.
                 match f.mapped(space) {
@@ -1800,49 +1801,9 @@ impl Store {
                     }
                     Err(error) => return Err(error),
                 }
-                let map: &'static Mapping =
-                    &*(f.mapping.mapped.as_ref().ok_or(Error::State)?.mapping() as *const Mapping);
-                let shadows = self.shadows.as_ref().ok_or(Error::State)?;
-                let shadow = shadows.mapping()?;
-                let from_at = shadow
-                    .object_offset()
-                    .checked_add(shadows.at(op.ring))
-                    .ok_or(Error::Capacity)?;
-                let to_at = map
-                    .object_offset()
-                    .checked_add(f.frame.payload)
-                    .ok_or(Error::Capacity)?;
-                let bytes = f.layout.space.payload_bytes;
-                // The shadow and frame keep these exact Mapping pins through
-                // the copy engine's fence.
-                let movement = objects::with_memory(|m| {
-                    m.copy_range(shadow.owner(), map.owner(), from_at, to_at, bytes)
-                })
-                .map_err(|_| Error::Invalid)?;
-                f.movement = Some(movement);
-                let plan: &'static memory::Move =
-                    &*(f.movement.as_ref().ok_or(Error::State)? as *const memory::Move);
-                op.step = Some(Step::new(
-                    op.ticket,
-                    &[Node {
-                        device: 0,
-                        op: Op::Move { plan },
-                        after: &[],
-                    }],
-                    &[],
-                )?);
-                f.refs.clear();
-                f.refs.push(map);
-                f.refs.push(shadow);
-                let live: &'static [&'static Mapping] =
-                    slice::from_raw_parts(f.refs.as_ptr(), f.refs.len());
                 // The flight records the copy channel's depth needs (its FIFO
                 // is far deeper than a page of them); a refused allocation
                 // waits for a later pass.
-                let depth = match copy {
-                    CopyEngine::Free(taken) => taken.channel.depth(),
-                    _ => return Ok(false),
-                };
                 let need = (depth * size_of::<Flight>()) as u64;
                 if self
                     .flights
@@ -1862,6 +1823,44 @@ impl Store {
                         Err(_) => return Ok(false),
                     }
                 }
+                let map: &'static Mapping =
+                    &*(f.mapping.mapped.as_ref().ok_or(Error::State)?.mapping() as *const Mapping);
+                let shadows = self.shadows.as_ref().ok_or(Error::State)?;
+                let shadow = shadows.mapping()?;
+                if op.step.is_none() {
+                    let from_at = shadow
+                        .object_offset()
+                        .checked_add(shadows.at(op.ring))
+                        .ok_or(Error::Capacity)?;
+                    let to_at = map
+                        .object_offset()
+                        .checked_add(f.frame.payload)
+                        .ok_or(Error::Capacity)?;
+                    let bytes = f.layout.space.payload_bytes;
+                    // The shadow and frame keep these exact Mapping pins through
+                    // the copy engine's fence.
+                    let movement = objects::with_memory(|m| {
+                        m.copy_range(shadow.owner(), map.owner(), from_at, to_at, bytes)
+                    })
+                    .map_err(|_| Error::Invalid)?;
+                    f.movement = Some(movement);
+                    let plan: &'static memory::Move =
+                        &*(f.movement.as_ref().ok_or(Error::State)? as *const memory::Move);
+                    op.step = Some(Step::new(
+                        op.ticket,
+                        &[Node {
+                            device: 0,
+                            op: Op::Move { plan },
+                            after: &[],
+                        }],
+                        &[],
+                    )?);
+                }
+                f.refs.clear();
+                f.refs.push(map);
+                f.refs.push(shadow);
+                let live: &'static [&'static Mapping] =
+                    slice::from_raw_parts(f.refs.as_ptr(), f.refs.len());
                 let cpu = f.buffer.as_ref().ok_or(Error::State)?.pointer();
                 let signal: &'static UnsafeCell<u32> = &*cpu.add(f.frame.release as usize).cast();
                 let commands = slice::from_raw_parts_mut(
@@ -1998,6 +1997,7 @@ impl Store {
         if f.mapping_retained() && !f.retire_mapping(space, serial)? {
             return Ok(true);
         }
+        op.step = None;
         f.movement = None;
         self.draining.remove(0);
         Ok(true)
