@@ -247,7 +247,7 @@ pub(crate) fn bind_to(
     instance: &mut crate::Instance<super::ModelGpu<'static>>,
     prepared: crate::image::activation::registration::PreparedBinding<'_>,
 ) -> Result<()> {
-    let facts = prepared.ready_facts();
+    let facts = prepared.resource_facts;
     if facts.grant.is_none() || !facts.unmet.is_empty() {
         return Err(crate::Error::State);
     }
@@ -269,7 +269,7 @@ unsafe fn bind(
     prepared: crate::image::activation::registration::PreparedBinding<'_>,
 ) -> Result<()> {
     let id = prepared.acceptance.instance();
-    let resource_facts = prepared.ready_facts();
+    let resource_facts = prepared.resource_facts;
     let instance = super::owner::registry::get(id)?;
     bind_to(instance, prepared)?;
     // Publish prefixes at the real binding handoff, before first admission.

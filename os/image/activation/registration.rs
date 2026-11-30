@@ -73,11 +73,4 @@ impl<'a> PreparedBinding<'a> {
             reactivation,
         })
     }
-
-    /// Snapshot the exact resource grant at the binding publication point.
-    /// The snapshot is not an owner: C4 must recheck a later seal against a
-    /// value republished by the live Resources owner.
-    pub(crate) fn ready_facts(&self) -> super::resources::ReadyFacts {
-        self.resource_facts
-    }
 }
