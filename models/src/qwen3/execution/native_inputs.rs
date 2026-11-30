@@ -6,11 +6,6 @@ use qwen3::{
     native::metadata::{KvAssignment, Metadata},
     program::InputUpload,
 };
-pub(super) struct PreparedInputs<'a> {
-    pub config: model::ForwardConfig,
-    pub upload: Option<InputUpload<'a>>,
-}
-
 /// Per-round data borrowed through this Instance's accepted Step drainage.
 /// This is a payload port, not an input allocator or another execution loop.
 pub struct NativeInputs<'a> {
@@ -73,16 +68,14 @@ impl<'a> NativeInputs<'a> {
         assignments: &[KvAssignment<'a>],
         source: MappedRange<'a>,
         cpu: &[UnsafeCell<u8>],
-    ) -> Result<PreparedInputs<'a>> {
+    ) -> Result<(model::ForwardConfig, InputUpload<'a>)> {
         c.validate_input_range(self.range)?;
         c.validate_input_range(source)?;
-        let coherent = core::ptr::eq(source.mapping(), self.range.mapping())
-            && source.address() == self.range.address();
         if cpu.is_empty()
             || cpu.len() as u64 > source.bytes()
             || cpu.len() as u64 > self.range.bytes()
             || source.address() & 15 != 0
-            || !coherent && source.overlaps(self.range)
+            || source.overlaps(self.range)
         {
             return Err(Error::Invalid);
         }
@@ -149,18 +142,13 @@ impl<'a> NativeInputs<'a> {
         bound.qo = address(layout.qo)?;
         bound.counter_zero = address(layout.counter_zero)?;
         core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
-        let upload = if coherent {
-            None
-        } else {
-            Some(InputUpload {
+        Ok((
+            bound,
+            InputUpload {
                 source,
                 destination: self.range,
                 bytes: u32::try_from(layout.bytes).map_err(|_| Error::Capacity)?,
-            })
-        };
-        Ok(PreparedInputs {
-            config: bound,
-            upload,
-        })
+            },
+        ))
     }
 }

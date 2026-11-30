@@ -661,7 +661,7 @@ impl<'a> Native<'a> {
                 .inputs
                 .prepare_assignments(batch, plan.inputs.kv())
         }?;
-        let mut prepared = match (|| unsafe {
+        let (mut config, upload) = match (|| unsafe {
             let (source, cpu) = preparation.slot_rows(&slot)?;
             plan.inputs.prepare_in(
                 &self.compiler,
@@ -689,26 +689,19 @@ impl<'a> Native<'a> {
             unsafe { self.compiler.inputs.clear_assignments() };
             return Err(Error::Capacity);
         }
-        prepared.config.tokens = output_range.address();
+        config.tokens = output_range.address();
         let rows = batch
             .iter()
             .try_fold(0u32, |rows, work| rows.checked_add(work.count))
             .ok_or(Error::Capacity)?;
-        if prepared.config.phase != u32::from(phase == Phase::Decode)
-            || prepared.config.rows != rows
-            || prepared.config.outputs as usize != batch.len()
+        if config.phase != u32::from(phase == Phase::Decode)
+            || config.rows != rows
+            || config.outputs as usize != batch.len()
             || (phase == Phase::Decode && batch.iter().any(|work| work.count != 1))
         {
             unsafe { self.compiler.inputs.clear_assignments() };
             return Err(Error::Invalid);
         }
-        let upload = match prepared.upload {
-            Some(upload) => upload,
-            None => {
-                unsafe { self.compiler.inputs.clear_assignments() };
-                return Err(Error::Invalid);
-            }
-        };
         let Source::Qwen(model) = self.compiler.model else {
             unsafe { self.compiler.inputs.clear_assignments() };
             return Err(Error::Invalid);
@@ -718,7 +711,7 @@ impl<'a> Native<'a> {
         let local_window = storage.windows.local;
         let local = storage.local;
         let forward = model::Forward {
-            config: prepared.config,
+            config,
             layers: plan.forward.layers,
         };
         let program = match unsafe {
