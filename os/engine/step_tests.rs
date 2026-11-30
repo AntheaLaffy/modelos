@@ -887,6 +887,7 @@ mod continuation {
             image: mapping.object(),
             graph_version: 1,
             shape: ShapeClassId(1),
+            pass: None,
             vocabulary_abi: 1,
         };
         let version = mapping.object();

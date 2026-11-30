@@ -1557,6 +1557,7 @@ mod encoding_tests {
                 image: descriptors.mapping().object(),
                 graph_version: 1,
                 shape: ShapeClassId(1),
+                pass: None,
                 vocabulary_abi: 1,
             };
             let template = ProgramTemplate::retain(
@@ -1654,6 +1655,7 @@ mod encoding_tests {
             image: target.object(),
             graph_version: 1,
             shape: ShapeClassId(1),
+            pass: None,
             vocabulary_abi: 1,
         };
         // The private descriptor upload also encodes a valid COPY packet.
@@ -2113,6 +2115,7 @@ mod encoding_tests {
             image: input.object(),
             graph_version: 1,
             shape: ShapeClassId(3),
+            pass: None,
             vocabulary_abi: 1,
         };
         for (bytes, words, sites) in [

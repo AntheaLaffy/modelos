@@ -349,6 +349,8 @@ pub struct TemplateKey {
     /// Producer's graph revision, independent of the MOSARC01 wire version.
     pub graph_version: u64,
     pub shape: ShapeClassId,
+    /// A declared pass within the shape, or the complete shape when absent.
+    pub pass: Option<u16>,
     pub vocabulary_abi: u32,
 }
 
@@ -474,11 +476,34 @@ impl<'a> Graph<'a> {
 
     /// Key a declared shape with the Image owner's actual ObjectId.
     pub fn template_key(&self, image: ObjectId, shape: ShapeClassId) -> Option<TemplateKey> {
-        self.shape_class(shape).ok()?;
+        self.key_for_shape(image, shape, None)
+    }
+
+    /// Identifies the template for one pass declared in this shape class.
+    pub fn pass_template_key(
+        &self,
+        image: ObjectId,
+        shape: ShapeClassId,
+        pass: u16,
+    ) -> Option<TemplateKey> {
+        self.key_for_shape(image, shape, Some(pass))
+    }
+
+    fn key_for_shape(
+        &self,
+        image: ObjectId,
+        shape: ShapeClassId,
+        pass: Option<u16>,
+    ) -> Option<TemplateKey> {
+        let class = self.shape_class(shape).ok()?;
+        if let Some(id) = pass {
+            class.passes.iter().find(|entry| entry.id == id)?;
+        }
         Some(TemplateKey {
             image,
             graph_version: self.graph_version,
             shape,
+            pass,
             vocabulary_abi: self.vocabulary_abi,
         })
     }

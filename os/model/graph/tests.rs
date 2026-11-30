@@ -654,10 +654,31 @@ fn shape_declarations_define_passes_and_template_identity() {
             image,
             graph_version: 5,
             shape: shape.id,
+            pass: None,
             vocabulary_abi: 9
         }
     );
     assert_eq!(bound.template_key(image, ShapeClassId(8)), None);
+    let target = bound.pass_template_key(image, shape.id, 0).unwrap();
+    let prime = bound.pass_template_key(image, shape.id, 1).unwrap();
+    assert_eq!(
+        target,
+        TemplateKey {
+            pass: Some(0),
+            ..key
+        }
+    );
+    assert_eq!(
+        prime,
+        TemplateKey {
+            pass: Some(1),
+            ..key
+        }
+    );
+    assert_ne!(target, key);
+    assert_ne!(target, prime);
+    assert_eq!(bound.pass_template_key(image, shape.id, 2), None);
+    assert_eq!(bound.pass_template_key(image, ShapeClassId(8), 0), None);
     assert_ne!(
         bound.template_key(
             crate::resources::ObjectId {
