@@ -622,16 +622,11 @@ impl<'a> ProgramRound<'a> {
         }
         // A model can report a request error after aborting its writes and
         // clearing its submission. At idle it no longer needs the storage.
-        match core::mem::replace(self, Self::Retired) {
-            Self::Withdrawn(step, _) => drop(step),
-            Self::Flight(ticket) => match ticket.retire() {
-                Ok(owners) => drop(owners),
-                Err(ticket) => {
-                    *self = Self::Flight(ticket);
-                    return Err(Error::Quarantined);
-                }
-            },
-            Self::Prepared(_) | Self::Retired => unreachable!("only drained Programs retire"),
+        if let Self::Flight(ticket) = core::mem::replace(self, Self::Retired) {
+            if let Err(ticket) = ticket.retire() {
+                *self = Self::Flight(ticket);
+                return Err(Error::Quarantined);
+            }
         }
         #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
         if let (Some((serial, request)), Ok(())) = (fenced, &retired) {

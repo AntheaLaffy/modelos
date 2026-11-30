@@ -232,25 +232,21 @@ impl<'a, R, const N: usize> PreparedStep<'a, R, N> {
         mut self,
         devices: &mut [&mut dyn Device],
     ) -> LaunchOutcome<'a, R, N> {
-        let posted = self.step.post_ready(devices);
-        match posted {
-            Ok(0) => LaunchOutcome::Busy(self),
-            Err(error) if self.step.status() != Status::Quarantined => {
-                LaunchOutcome::Rejected(error, self)
-            }
-            Ok(_) | Err(_) => {
-                let uncertain = posted.is_err();
-                let ticket = StepTicket {
-                    flight: ManuallyDrop::new(self),
-                    device_count: devices.len(),
-                    busy_ns: 0,
-                };
-                if uncertain {
-                    LaunchOutcome::Quarantined(ticket)
-                } else {
-                    LaunchOutcome::Accepted(ticket)
-                }
-            }
+        let uncertain = match self.step.post_ready(devices) {
+            Ok(0) => return LaunchOutcome::Busy(self),
+            Ok(_) => false,
+            Err(_) if self.step.status() == Status::Quarantined => true,
+            Err(error) => return LaunchOutcome::Rejected(error, self),
+        };
+        let ticket = StepTicket {
+            flight: ManuallyDrop::new(self),
+            device_count: devices.len(),
+            busy_ns: 0,
+        };
+        if uncertain {
+            LaunchOutcome::Quarantined(ticket)
+        } else {
+            LaunchOutcome::Accepted(ticket)
         }
     }
 }
