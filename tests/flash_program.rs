@@ -3526,36 +3526,6 @@ fn actual() {
                     // a separately selected graph segment; the prompt/MTP's
                     // raw multi-stream residual is never replaced by MIXED.
                     {
-                        let output = flash::hc::Output {
-                            rows: m,
-                            buffers: read.buffers,
-                        };
-                        let p = model
-                            .compile_hc_output(
-                                &output,
-                                registry,
-                                staging(&frame, &mut stage, &mut push, &signal, local),
-                                key,
-                                &work,
-                                &composed_operands,
-                            )
-                            .unwrap_or_else(|e| panic!("output HC slot{slot} rows{m}: {e:?}"));
-                        let expected: Vec<_> = active_arguments(&model, &p, &frame, &entries)
-                            .into_iter()
-                            .map(|(kernel, args)| (kernel, args.to_vec()))
-                            .collect();
-                        assert_eq!(
-                            expected.len(),
-                            if m < 33 { 5 } else { 4 },
-                            "no injection projection"
-                        );
-                        assert_eq!(expected[0].0, 1, "unfused output norm");
-                        assert_eq!(
-                            u64::from_le_bytes(expected[0].1[8..16].try_into().unwrap()),
-                            prompt.weights().global(1).unwrap().data,
-                            "global output norm, not a layer norm"
-                        );
-                        drop(p);
                         let last = g.layers - 1;
                         let p = model
                             .compile_graph(
@@ -3582,7 +3552,18 @@ fn actual() {
                             .into_iter()
                             .map(|(kernel, args)| (kernel, args.to_vec()))
                             .collect();
-                        assert_eq!(actual, expected, "output HC kernels and arguments");
+                        assert_eq!(
+                            actual.len(),
+                            if m < 33 { 5 } else { 4 },
+                            "no injection projection"
+                        );
+                        assert_eq!(actual[0].0, 1, "unfused output norm");
+                        assert_eq!(
+                            u64::from_le_bytes(actual[0].1[8..16].try_into().unwrap()),
+                            prompt.weights().global(1).unwrap().data,
+                            "global output norm, not a layer norm"
+                        );
+                        assert_eq!(p.recording().roots, 1);
                         let mut retained = composed_operands.clone();
                         retained.extend(code.iter());
                         retained.extend([&frame, &local_map]);

@@ -9,12 +9,7 @@ use super::{
 };
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
-    gpu::{
-        self,
-        execution::Key,
-        page_tables::Mapping,
-        program::Storage,
-    },
+    gpu::{self, execution::Key, page_tables::Mapping, program::Storage},
     Work,
 };
 type Result<T> = gpu::Result<T>;
@@ -163,21 +158,6 @@ impl<'image> Model<'image> {
             operands,
             sink,
         )
-    }
-    #[allow(clippy::too_many_arguments)]
-    pub fn compile_hc_output<'a>(
-        &'a self,
-        p: &Output<'a>,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-    ) -> Result<Program<'a, 'image>> {
-        let private = [storage.descriptors, storage.push, storage.signal];
-        self.record(registry, storage, key, batch, operands, |sink| {
-            self.hc_output_calls(p, &private, batch, operands, sink)
-        })
     }
     pub(super) fn hc_output_calls(
         &self,
