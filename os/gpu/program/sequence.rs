@@ -771,10 +771,9 @@ impl<'a> Sequence<'a> {
         adapt: impl FnOnce(&mut [u32]) -> Result<()>,
     ) -> Result<()> {
         self.append(|sequence| {
-            let (source, trailing) = bytes.as_chunks::<4>();
-            if !trailing.is_empty() {
+            let (source, []) = bytes.as_chunks::<4>() else {
                 return Err(Error::Bounds);
-            }
+            };
             let words = scratch.get_mut(..source.len()).ok_or(Error::Bounds)?;
             for (out, raw) in words.iter_mut().zip(source) {
                 *out = u32::from_le_bytes(*raw);
