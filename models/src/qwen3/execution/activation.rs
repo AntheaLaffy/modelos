@@ -34,9 +34,11 @@ fn region(bytes: u64, alignment: u64) -> PreparationRegion {
 pub(crate) fn preparation_layout(
     staging: StagingLayout,
     row_bytes: u64,
+    output_rows: u32,
     extra_bytes: u64,
 ) -> Result<PreparationLayout> {
     if row_bytes == 0
+        || output_rows == 0
         || extra_bytes < Timing::BYTES
         || extra_bytes & (size_of::<u64>() as u64 - 1) != 0
     {
@@ -59,7 +61,7 @@ pub(crate) fn preparation_layout(
         descriptor_source: region(descriptors, 256),
         descriptors: region(descriptors, 256),
         push: region(push, 4),
-        readback: region(8, 8),
+        readback: region(u64::from(output_rows) * 8, 8),
         signal: region(4, 4),
         relocations: region(relocation_bytes, relocation_alignment),
         extra: region(extra_bytes, 16),
@@ -327,7 +329,7 @@ mod tests {
             push_words: 4_096,
             kernels: 64,
         };
-        let layout = preparation_layout(staging, 65_536, Timing::BYTES).unwrap();
+        let layout = preparation_layout(staging, 65_536, 16, Timing::BYTES).unwrap();
         let relocation_bytes = u64::try_from(
             Layout::array::<RelocationSlot>(staging.relocation_slots().unwrap() + 1)
                 .unwrap()
@@ -345,7 +347,7 @@ mod tests {
         assert_eq!(first.descriptor_source, region(12_288, 256));
         assert_eq!(first.descriptors, region(12_288, 256));
         assert_eq!(first.push, region(16_384, 4));
-        assert_eq!(first.readback, region(8, 8));
+        assert_eq!(first.readback, region(128, 8));
         assert_eq!(first.signal, region(4, 4));
         assert_eq!(first.relocations.bytes, relocation_bytes);
         assert_eq!(first.extra, region(Timing::BYTES, 16));
@@ -359,7 +361,7 @@ mod tests {
             kernels: 1,
         };
         assert_eq!(
-            preparation_layout(staging, 0, Timing::BYTES),
+            preparation_layout(staging, 0, 1, Timing::BYTES),
             Err(Error::Invalid)
         );
     }

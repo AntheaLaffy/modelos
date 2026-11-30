@@ -1327,6 +1327,7 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         qwen::activation::preparation_layout(
             layout.staging,
             state.metadata_bytes,
+            self.facts.batch,
             modelos_core::gpu::program::Timing::BYTES,
         )
         .map(Some)
@@ -1348,6 +1349,7 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         qwen::activation::preparation_layout(
             staging,
             state.metadata_bytes,
+            self.facts.batch,
             modelos_core::gpu::program::Timing::BYTES,
         )
         .map(Some)

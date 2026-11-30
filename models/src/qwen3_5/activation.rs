@@ -279,6 +279,7 @@ impl<'a> port::Model<'a> for Context<'a> {
                 .mtp_program_staging_layout(registry)
                 .map_err(invalid)?,
             state.metadata_bytes,
+            self.facts.batch,
             extra,
         )
         .map(Some)
@@ -303,6 +304,7 @@ impl<'a> port::Model<'a> for Context<'a> {
                 .mtp_program_staging_layout_for_bank(bank)
                 .map_err(invalid)?,
             state.metadata_bytes,
+            self.facts.batch,
             extra,
         )
         .map(Some)
