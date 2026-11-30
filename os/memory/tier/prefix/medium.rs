@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! One caller-owned writable medium, lent to the original prefix Store.
 //! Its queue and Migration remain stationary across owner/Store handoffs.
-use super::{Kind, Store};
+use super::Store;
 use crate::{
     disk::{BlockQueue, CacheQueue, MoveStatus},
     memory::{tier::Migration, Lease, ObjectId, ObjectMemory, Range},
@@ -46,12 +46,6 @@ impl<Q: BlockQueue> Medium<Q> {
             returned: None,
         })
     }
-    pub fn namespace(&self) -> Range {
-        self.namespace
-    }
-    pub fn active_owner(&self) -> Option<ObjectId> {
-        self.active
-    }
     /// Rotate from the Store that actually last owned THIS medium. Engine
     /// supplies traversal/waiting facts; Memory keeps the one handoff cursor
     /// already carried by its transport, with no registry or second scheduler.
@@ -76,7 +70,7 @@ impl<Q: BlockQueue> Medium<Q> {
         if self.returned.is_some() {
             return false;
         }
-        self.active.is_none() && !store.disk_busy() && Self::restore_object(store).is_none()
+        self.active.is_none() && !store.disk_busy() && store.readback_slot().is_none()
     }
     /// The caller retired the original GPU mapping and detached its same RAM
     /// pin. Refusal leaves that pin with the caller; accepted uncertainty keeps
@@ -156,17 +150,6 @@ impl<Q: BlockQueue> Medium<Q> {
             return Err(Error::State);
         }
         self.io.as_mut().cancel()
-    }
-    /// The owner's next readback demand, not a reconstructed memory alias.
-    pub fn restore_object(store: &Store) -> Option<ObjectId> {
-        let op = store.pending.as_ref()?;
-        if op.kind != Kind::Restore || op.done || op.cancelled || op.step.is_some() {
-            return None;
-        }
-        let f = &store.frames[op.slot];
-        (f.entry.backing.tier == crate::memory::Tier::Disk as u32)
-            .then(|| f.snapshot.as_ref().map(|s| s.object()))
-            .flatten()
     }
 }
 fn move_now_ns() -> u64 {
@@ -316,10 +299,10 @@ mod tests {
                 .unwrap();
             assert!(pin.is_none());
             assert!(!medium.can_lend(&store));
-            assert_eq!(medium.active_owner(), Some(store.owner));
+            assert_eq!(medium.active, Some(store.owner));
             assert!(!medium.can_lend(&store), "pending flush retains the queue");
             assert_eq!(
-                medium.namespace(),
+                medium.namespace,
                 Range {
                     address: BASE,
                     bytes: 1 << 17
@@ -342,7 +325,7 @@ mod tests {
                 );
             }
             assert_eq!(memory.get(object).unwrap().location.tier, Tier::Ram);
-            assert_eq!(medium.active_owner(), Some(store.owner));
+            assert_eq!(medium.active, Some(store.owner));
             // Move the containing handle while original pinned Step metadata lives.
             let mut holders = Vec::new();
             holders.push(medium);
@@ -355,7 +338,7 @@ mod tests {
                     break;
                 }
             }
-            assert_eq!(medium.active_owner(), None);
+            assert_eq!(medium.active, None);
             assert_eq!(memory.get(object).unwrap().location.tier, Tier::Disk);
             assert!(
                 medium.can_lend(&store),
@@ -375,7 +358,7 @@ mod tests {
                 store.start_restore(work, &[9, 10, 11], 7, 81),
                 Ok(PrefixRestore::Pending(81))
             );
-            assert_eq!(Medium::<Queue>::restore_object(&store), Some(object));
+            assert_eq!(store.readback_slot(), Some(slot));
             #[cfg(feature = "kernel")]
             assert!(
                 store.needs_cache(),
@@ -399,14 +382,14 @@ mod tests {
                     break;
                 }
             }
-            assert_eq!(medium.active_owner(), None);
+            assert_eq!(medium.active, None);
             assert_eq!(memory.get(object).unwrap().location.tier, Tier::Ram);
             assert!(
                 medium.can_lend(&store),
                 "RAM model restore needs no disk transport"
             );
             assert_eq!(
-                Medium::<Queue>::restore_object(&store),
+                store.readback_slot(),
                 None,
                 "current physical backing decides, not original hit source"
             );
@@ -560,7 +543,7 @@ mod tests {
                 Err(Error::Capacity)
             );
             assert_eq!(memory.pinned(pin.as_ref().unwrap()).unwrap().id, object);
-            assert_eq!(medium.active_owner(), None);
+            assert_eq!(medium.active, None);
             assert!(store.moving.is_none());
             assert_eq!(polls.get(), 0);
             memory.free(blocker).unwrap();
@@ -569,13 +552,13 @@ mod tests {
                 .unwrap();
             assert!(pin.is_none());
             medium.cancel(&store).unwrap();
-            assert_eq!(medium.active_owner(), Some(store.owner));
+            assert_eq!(medium.active, Some(store.owner));
             for _ in 0..32 {
                 if medium.poll(&mut store, &mut memory) == Ok(MoveStatus::Cancelled) {
                     break;
                 }
             }
-            assert_eq!(medium.active_owner(), None);
+            assert_eq!(medium.active, None);
             assert_eq!(memory.get(object).unwrap().location.tier, Tier::Ram);
             store.invalidate().unwrap();
             memory.free(object).unwrap();
@@ -608,7 +591,7 @@ impl Store {
             return Err((Error::State, medium));
         }
         medium.instance = instance;
-        self.disk_budget(medium.namespace().bytes);
+        self.disk_budget(medium.namespace.bytes);
         self.cache = Some(medium);
         Ok(())
     }
@@ -626,7 +609,7 @@ impl Store {
         self.enabled()
             && self.cache.is_none()
             && (self.detaching.is_some()
-                || Medium::<crate::disk::virtio_blk::ModelDisk>::restore_object(self).is_some()
+                || self.readback_slot().is_some()
                 || self.bytes() > self.ram_capacity() && self.spill_candidate().is_some())
     }
     /// Queue one ordinary Move of an unleased saved RAM frame. Selection is
@@ -678,7 +661,7 @@ impl Store {
         if medium.returned.is_some() {
             return Err(Error::Quarantined);
         }
-        if medium.active_owner().is_some() {
+        if medium.active.is_some() {
             if retired || self.pending.as_ref().is_some_and(|p| p.cancelled) {
                 medium.cancel(self)?;
             }
@@ -700,7 +683,7 @@ impl Store {
         if retired && self.detaching.is_none() {
             return Ok(pass);
         }
-        if Medium::<crate::disk::virtio_blk::ModelDisk>::restore_object(self).is_some() {
+        if self.readback_slot().is_some() {
             *serial = serial.checked_add(1).ok_or(Error::Capacity)?;
             match crate::platform::objects::with_memory(|m| medium.readback(self, m, None, *serial))
             {
@@ -885,7 +868,7 @@ mod boot_namespace_tests {
             4096,
         )
         .unwrap();
-        assert_eq!(cache.namespace().address, 2 << 48);
+        assert_eq!(cache.namespace.address, 2 << 48);
         let retained = memory.pinned(&pin).unwrap();
         assert_eq!(retained.id, source);
         assert_eq!(retained.location.address, 0);

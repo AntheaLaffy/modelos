@@ -83,6 +83,15 @@ impl Store {
         }
         result
     }
+    /// Current backing decides whether the pending restore needs readback.
+    pub(super) fn readback_slot(&self) -> Option<usize> {
+        let op = self.pending.as_ref()?;
+        if op.kind != Kind::Restore || op.done || op.cancelled || op.step.is_some() {
+            return None;
+        }
+        let frame = &self.frames[op.slot];
+        (frame.entry.backing.tier == Tier::Disk as u32 && frame.snapshot.is_some()).then_some(op.slot)
+    }
     /// Exchange the exact Store lookup lease for readback; never look up the
     /// key again or manufacture another reader. The model transfer stays pending.
     /// # Safety
@@ -98,12 +107,9 @@ impl Store {
         if self.disk_busy() {
             return Err(Error::State);
         }
-        let op = self
-            .pending
-            .as_mut()
-            .filter(|op| op.kind == Kind::Restore && !op.done && op.step.is_none())
-            .ok_or(Error::State)?;
-        let f = &mut *self.frames[op.slot];
+        let slot = self.readback_slot().ok_or(Error::State)?;
+        let op = self.pending.as_mut().ok_or(Error::State)?;
+        let f = &mut self.frames[slot];
         if op.source != Tier::Disk || f.buffer.is_some() || !f.refs.is_empty() || op.lease.is_none()
         {
             return Err(Error::State);
@@ -121,7 +127,7 @@ impl Store {
         if op.lease.is_none() {
             f.planned = true;
             self.moving = Some(Moving {
-                slot: op.slot,
+                slot,
                 readback: true,
             });
         }
