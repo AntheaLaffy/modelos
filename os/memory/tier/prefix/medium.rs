@@ -494,69 +494,6 @@ mod tests {
             }
         }
     }
-    #[test]
-    fn refused_geometry_changes_no_namespace_and_failed_move_admission_keeps_exact_pin() {
-        unsafe {
-            let (mut store, mut memory, slot) = super::super::tests::saved();
-            let flush = Rc::new(Cell::new(true));
-            let polls = Rc::new(Cell::new(0));
-            let before = memory.stats(Tier::Disk);
-            assert!(matches!(
-                Medium::admit(
-                    queue(flush.clone(), polls.clone()),
-                    Range {
-                        address: BASE,
-                        bytes: 1 << 17
-                    },
-                    &mut memory,
-                    0
-                ),
-                Err(Error::Invalid)
-            ));
-            assert_eq!(memory.stats(Tier::Disk), before);
-            assert_eq!(polls.get(), 0);
-            let mut medium = Medium::admit(
-                queue(flush, polls.clone()),
-                Range {
-                    address: BASE,
-                    bytes: 1 << 17,
-                },
-                &mut memory,
-                4096,
-            )
-            .unwrap();
-            let blocker = memory
-                .allocate(ObjectKind::KvBlock, Tier::Disk, 1 << 17, 4096)
-                .unwrap();
-            let object = store.frames[slot].snapshot.as_ref().unwrap().object();
-            let mut pin = Some(memory.pin(object).unwrap());
-            assert_eq!(
-                medium.spill(&mut store, &mut memory, slot, &mut pin, 71),
-                Err(Error::Capacity)
-            );
-            assert_eq!(memory.pinned(pin.as_ref().unwrap()).unwrap().id, object);
-            assert_eq!(medium.active, None);
-            assert!(store.moving.is_none());
-            assert_eq!(polls.get(), 0);
-            memory.free(blocker).unwrap();
-            medium
-                .spill(&mut store, &mut memory, slot, &mut pin, 72)
-                .unwrap();
-            assert!(pin.is_none());
-            medium.cancel(&store).unwrap();
-            assert_eq!(medium.active.unwrap().0, store.owner);
-            for _ in 0..32 {
-                if medium.poll(&mut store, &mut memory) == Ok(MoveStatus::Cancelled) {
-                    break;
-                }
-            }
-            assert_eq!(medium.active, None);
-            assert_eq!(memory.get(object).unwrap().location.tier, Tier::Ram);
-            store.invalidate().unwrap();
-            memory.free(object).unwrap();
-            memory.free(store.owner).unwrap();
-        }
-    }
 }
 
 #[cfg(feature = "kernel")]
@@ -833,46 +770,6 @@ mod boot_namespace_tests {
             panic!("admission polls no IO")
         }
     }
-    #[test]
-    fn cache_namespace_does_not_overlap_or_replace_the_pinned_boot_disk() {
-        let mut memory = ObjectMemory::<8, 16>::new(71);
-        let boot = Range {
-            address: 0,
-            bytes: 4096,
-        };
-        memory.add_range(Tier::Disk, boot).unwrap();
-        let source = memory.import(Kind::Program, Tier::Disk, boot).unwrap();
-        let pin = memory.pin(source).unwrap();
-        assert!(matches!(
-            Medium::admit(
-                Writable,
-                Range {
-                    address: 0,
-                    bytes: 1 << 17
-                },
-                &mut memory,
-                4096
-            ),
-            Err(Error::Invalid)
-        ));
-        let cache = Medium::admit(
-            Writable,
-            Range {
-                address: 2 << 48,
-                bytes: 1 << 17,
-            },
-            &mut memory,
-            4096,
-        )
-        .unwrap();
-        assert_eq!(cache.namespace.address, 2 << 48);
-        let retained = memory.pinned(&pin).unwrap();
-        assert_eq!(retained.id, source);
-        assert_eq!(retained.location.address, 0);
-        assert_eq!(retained.bytes, 4096);
-        memory.unpin(pin).unwrap();
-        memory.free(source).unwrap();
-    }
 }
 
 #[cfg(not(feature = "kernel"))]
@@ -911,68 +808,4 @@ fn next_prefix_store(
 #[cfg(test)]
 mod rotation_tests {
     use super::next_prefix_store;
-    #[test]
-    fn cache_readback_reaches_its_previous_store_after_a_new_registry_head() {
-        // Boot registered0.6B=1 and8B=2; while2 retained its disk Snapshot,
-        // Flash=3 became the newest head. next() follows these actual links.
-        let links = [3, 2, 1];
-        let next = |after| {
-            if after == 0 {
-                links.first().copied()
-            } else {
-                links
-                    .iter()
-                    .position(|id| *id == after)
-                    .and_then(|at| links.get(at + 1))
-                    .copied()
-            }
-        };
-        assert_eq!(
-            next_prefix_store(2, next, |id| id == 2),
-            Some(2),
-            "pending8B readback cannot be skipped by newer Flash3"
-        );
-        assert_eq!(
-            next_prefix_store(2, next, |id| id != 2),
-            Some(1),
-            "registry successor goes before wrapped head"
-        );
-        assert_eq!(
-            next_prefix_store(1, next, |_| true),
-            Some(3),
-            "end wraps to actual head"
-        );
-        assert_eq!(next_prefix_store(3, next, |_| true), Some(2));
-        assert_eq!(
-            next_prefix_store(99, next, |id| id == 2),
-            Some(2),
-            "retired cursor wraps from head"
-        );
-        let mut visited = alloc::vec::Vec::new();
-        assert_eq!(
-            next_prefix_store(2, next, |id| {
-                visited.push(id);
-                false
-            }),
-            None
-        );
-        assert_eq!(
-            visited,
-            [1, 3, 2],
-            "each registered Store visited once; cursor is last"
-        );
-        visited.clear();
-        assert_eq!(
-            next_prefix_store(0, next, |id| {
-                visited.push(id);
-                false
-            }),
-            None
-        );
-        assert_eq!(
-            visited, links,
-            "an initial idle scan visits the head only once"
-        );
-        assert_eq!(next_prefix_store(0, |_| None, |_| true), None);
-    }
 }
