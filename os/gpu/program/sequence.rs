@@ -1014,7 +1014,7 @@ impl<'a> Sequence<'a> {
         if self.failed {
             return Err(Error::Invalid);
         }
-        let result = self.root_of(words).and_then(|root| {
+        let result = Self::packet_root_argument(words).and_then(|root_argument| {
             self.flush(true)?;
             // A packet names its own launches (`0x2b4`) but, as captured, no
             // root: the capture's driver appended it to a stream whose root
@@ -1027,7 +1027,7 @@ impl<'a> Sequence<'a> {
             // descriptor itself travels inline in the packet. Place that
             // descriptor in this recorder's staging and point the root at
             // it, which is what `encode_captured` does for a window launch.
-            let root = self.stage_packet_qmd(words, root)?;
+            let root = self.stage_packet_qmd(words, root_argument)?;
             // Every packet names a root of its own, and its words follow
             // that root's descriptor entry in the same push buffer. Rooting
             // only the first packet left packets 1..n published with no root
@@ -1066,7 +1066,7 @@ impl<'a> Sequence<'a> {
     /// argument: the descriptor's word count) and roots at the capture's own
     /// staging slot for it. Nothing maps those slots here, so the descriptor
     /// is copied into `stage` at the run's free tail and the root rewritten.
-    fn stage_packet_qmd(&mut self, words: &mut [u32], root: u64) -> Result<u64> {
+    fn stage_packet_qmd(&mut self, words: &mut [u32], root_argument: usize) -> Result<u64> {
         const QMD_WORDS: usize = 96;
         let mut at = 0;
         let mut body = None;
@@ -1105,7 +1105,9 @@ impl<'a> Sequence<'a> {
             }
             at += n + 1;
         }
-        let Some(start) = body else { return Ok(root) };
+        let Some(start) = body else {
+            return Ok(u64::from(words[root_argument]) << 8);
+        };
         let used = usize::try_from(self.list.used).map_err(|_| Error::Bounds)?;
         let qmd = align(used, 256)?;
         let end = qmd.checked_add(QMD_WORDS * 4).ok_or(Error::Bounds)?;
@@ -1156,21 +1158,12 @@ impl<'a> Sequence<'a> {
             self.stage[qmd + 4 * i..qmd + 4 * i + 4].copy_from_slice(&word.to_le_bytes());
         }
         self.list.used = end as u64;
-        // The packet's root argument is a count of 256-byte units.
-        let mut k = 0;
-        while k + 3 <= words.len() {
-            let h = words[k];
-            if h >> 29 == 1 && (h & 8191) * 4 == 0x2b4 && ((h >> 16) & 0x1fff) == 1 {
-                words[k + 1] = (address >> 8) as u32;
-                break;
-            }
-            k += 1;
-        }
+        words[root_argument] = (address >> 8) as u32;
         Ok(address)
     }
-    /// The QMD address a packet's first launch names (`0x2b4`, method 0x2b4,
-    /// one argument, a count of 256-byte units).
-    fn root_of(&self, words: &[u32]) -> Result<u64> {
+
+    /// Locate the first launch's 256-byte QMD address in the command groups.
+    fn packet_root_argument(words: &[u32]) -> Result<usize> {
         let mut at = 0;
         while at < words.len() {
             let h = words[at];
@@ -1183,11 +1176,10 @@ impl<'a> Sequence<'a> {
                 return Err(Error::Invalid);
             }
             if (h & 8191) * 4 == 0x2b4 && n == 1 {
-                let address = u64::from(words[at + 1]) << 8;
-                if address == 0 || address & 255 != 0 || address >= 1 << 40 {
+                if words[at + 1] == 0 {
                     return Err(Error::Invalid);
                 }
-                return Ok(address);
+                return Ok(at + 1);
             }
             at += n + 1;
         }
@@ -2284,6 +2276,49 @@ mod encoding_tests {
             &dma::semaphore(op.release_address, 91, false).unwrap()
         );
     }
+    #[test]
+    fn importing_an_inline_qmd_rewrites_only_the_launch_argument() {
+        let mut packet = [0; 103];
+        packet[0] = 0x206200c6;
+        packet[8] = 0x200120ad;
+        packet[9] = 0xface;
+        packet[12] = 3;
+        packet[17] = 5 << 20;
+        packet[99..].copy_from_slice(&[0x200120ad, 0x24, 0x200120b0, 0]);
+        let mut raw = [0; 103 * 4];
+        for (bytes, word) in raw.as_chunks_mut::<4>().0.iter_mut().zip(packet) {
+            *bytes = u32::to_le_bytes(word);
+        }
+
+        let mut stage = Stage([0; 8192]);
+        let mut push = [0; 128];
+        let op = op();
+        let base = 0x500000000;
+        let mut sequence = Sequence::new(
+            &mut stage.0,
+            base,
+            &mut push,
+            &op.windows,
+            &op.local,
+            op.release_address,
+            91,
+            false,
+        )
+        .unwrap();
+        sequence
+            .import_captured(&raw, &mut [0; 103], |_| Ok(()))
+            .unwrap();
+        let image = sequence.finish_image().unwrap();
+        assert_eq!(image.recording().first_root, base);
+        assert_eq!(read_qmd(image.descriptors())[6], 0xface);
+
+        packet[100] = (base >> 8) as u32;
+        assert!(image
+            .push_words()
+            .windows(packet.len())
+            .any(|words| words == packet));
+    }
+
     #[test]
     fn importing_a_packet_preserves_the_compute_runs_on_both_sides() {
         let op = op();
