@@ -151,11 +151,12 @@ impl Room {
                 .map(|short| !short)
                 .map_err(|_| Error::Capacity)
             },
-            Self::Resources => Ok(!Resources::needs_room(
+            Self::Resources => Ok(Resources::short_tier(
                 wake.code.as_ref().ok_or(Error::State)?,
                 wake.state_tokens,
                 &wake.growth,
-            )?),
+            )?
+            .is_none()),
             Self::Restore => Ok(!wake
                 .resources
                 .as_ref()

@@ -1660,13 +1660,6 @@ impl<'c> Resources<'c> {
             .ok_or(Error::Invalid)
     }
 
-    pub(crate) fn needs_room(
-        code: &Code<'c>,
-        tokens: u32,
-        reserved: &Option<ReservedState>,
-    ) -> Result<bool> {
-        Ok(Self::short_tier(code, tokens, reserved)?.is_some())
-    }
     /// The tier preparation cannot place now: RAM when the RAM buffers it
     /// allocates (`ram_asks`) do not fit, else VRAM when its device asks do
     /// not, else none. The owner asks that tier for room before taking the
@@ -1855,32 +1848,12 @@ impl<'c> Resources<'c> {
             .map(PrepareRequirements::from_layout)
             .transpose()
             .map_err(|error| (error, None))?;
-        Self::new_for_tokens_with_prepare(
-            code,
-            space,
-            now,
-            tokens,
-            reserved,
-            prepare,
-            experts,
-            BudgetTable {
-                generation: code.next_step_id().map_err(|error| (error, None))?,
-                ram_bytes: u64::MAX,
-                vram_bytes: u64::MAX,
-            },
-        )
-    }
-
-    unsafe fn new_for_tokens_with_prepare(
-        code: &mut Code<'c>,
-        space: &mut Space<'_>,
-        now: u64,
-        tokens: u32,
-        reserved: &mut Option<ReservedState>,
-        prepare: Option<PrepareRequirements>,
-        experts: Option<crate::model::experts::ExpertRequirements<'static>>,
-        budget: BudgetTable,
-    ) -> core::result::Result<Self, (Error, Option<Self>)> {
+        let id = code.next_step_id().map_err(|error| (error, None))?;
+        let budget = BudgetTable {
+            generation: id,
+            ram_bytes: u64::MAX,
+            vram_bytes: u64::MAX,
+        };
         let model = code.model().map_err(|e| (e, None))?;
         let uploaded = code.uploaded().map_err(|e| (e, None))?;
         let upstream = code.mappings().map_err(|e| (e, None))?;
@@ -1930,7 +1903,6 @@ impl<'c> Resources<'c> {
             .map_or(Tier::Vram, KvBacking::tier);
         let input_bytes = state.input_bytes;
         let native_bytes = state.metadata_bytes;
-        let id = code.next_step_id().map_err(|e| (e, None))?;
         let identity = Self::requirement_identity(id, experts.map(|expert| expert.generation))
             .map_err(|error| (error, None))?;
         let plan = Self::resource_plan(
