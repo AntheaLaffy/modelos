@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 use super::*;
-use crate::gpu::execution::GpuDevice;
+use crate::gpu::{execution::GpuDevice, program::TemplateStorage};
 use crate::model::program::{
     test_support, LaunchOutcome, PreparedProgramStep, PreparedStep, ProgramStepTicket, StepDeps,
     StepDeviceSet, StepId, StepProgress,
@@ -280,7 +280,11 @@ fn binding_key_rejects_a_different_mapping_at_the_same_va() {
 #[test]
 fn cache_install_refusal_returns_the_template_for_retry() {
     use crate::{
-        gpu::{entry::DriverWindows, launch::LocalStorage, program::Sequence},
+        gpu::{
+            entry::{DriverWindows, Prepared},
+            launch::{ConstantBank, LocalStorage},
+            program::{RelocationSlot, Sequence},
+        },
         memory::Tier,
         model::graph::ShapeClassId,
     };
@@ -303,8 +307,9 @@ fn cache_install_refusal_returns_the_template_for_retry() {
         bytes_per_thread: 256,
         tpc_slots: 512,
     };
-    let mut descriptors = [0u8; 512];
-    let mut words = [0u32; 64];
+    let mut descriptors = [0u8; 4096];
+    let mut words = [0u32; 128];
+    let mut trace = [RelocationSlot::EMPTY; 8];
     let mut recorder = Sequence::new(
         &mut descriptors,
         area.descriptors.address(),
@@ -315,26 +320,57 @@ fn cache_install_refusal_returns_the_template_for_retry() {
         91,
         false,
     )
-    .unwrap();
+    .unwrap()
+    .with_relocations(&mut trace);
+    recorder
+        .upload_descriptors(area.descriptor_source.address())
+        .unwrap();
     let copy = recorder
         .copy_slot(area.rows.address(), area.readback.address(), 4)
         .unwrap();
-    let recorded = recorder.finish_image().unwrap();
+    let mut constants = [ConstantBank::default(); 8];
+    constants[0] = ConstantBank {
+        address: 64,
+        bytes: 0x390,
+    };
+    let kernel = Prepared {
+        program: 0x400008000,
+        image_bytes: 8192,
+        constant0_bytes: 0x390,
+        code_bytes: 8192,
+        registers: 32,
+        barriers: 1,
+        shared_section_bytes: 16384,
+        local_bytes: 0,
+        parameter_base: 0x380,
+        parameter_bytes: 16,
+        constants,
+    };
+    recorder
+        .kernel_with_arguments(&kernel, &[0; 0x390], &[0; 16], [1; 3], [256, 1, 1], 0)
+        .unwrap();
+    let (recorded, trace) = recorder.finish_relocatable().unwrap();
     let key = TemplateKey {
         image: map.object(),
         graph_version: 1,
         shape: ShapeClassId(1),
         vocabulary_abi: 1,
     };
-    let mut cpu_source = [0u8; 512];
-    let mut cpu_push = [0u32; 64];
-    let template = ProgramTemplate::retain_with_copy_slot(
+    let mut cpu_source = [0u8; 4096];
+    let mut cpu_push = [0u32; 128];
+    let mut relocations = [RelocationSlot::EMPTY; 8];
+    let template = ProgramTemplate::retain_relocatable(
         key,
         &recorded,
-        &mut cpu_source,
-        &mut cpu_push,
+        &trace.unwrap(),
         Some(copy),
+        TemplateStorage {
+            descriptors: &mut cpu_source,
+            push_words: &mut cpu_push,
+            relocations: &mut relocations,
+        },
     )
+    .ok()
     .unwrap();
     let (error, template) =
         unsafe { ProgramCache::new(&mut []).try_install(key, template, binding, area) }
@@ -500,9 +536,9 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     recorder
         .upload_descriptors(area.descriptor_source.address())
         .unwrap();
-    let copy_slots = [recorder
+    let copy_slot = recorder
         .copy_slot(area.rows.address(), metadata_port.address() + 4, 4)
-        .unwrap()];
+        .unwrap();
     let copy = CopyOperands {
         source: area.rows.address() + 4,
         destination: metadata_port.address() + 16,
@@ -545,17 +581,20 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     let mut cpu_source = Descriptors([0; 8192]);
     let mut cpu_push = [0; 256];
     let mut retained_sites = [RelocationSlot::EMPTY; 16];
-    let template = ProgramTemplate::retain(
+    let template = ProgramTemplate::retain_relocatable(
         key,
         &recorded,
-        &mut cpu_source.0,
-        &mut cpu_push,
-        &copy_slots,
+        &sites.unwrap(),
+        Some(copy_slot),
+        TemplateStorage {
+            descriptors: &mut cpu_source.0,
+            push_words: &mut cpu_push,
+            relocations: &mut retained_sites,
+        },
     )
+    .ok()
     .unwrap()
     .with_arguments(&arguments)
-    .unwrap()
-    .with_relocations(sites.unwrap(), &mut retained_sites)
     .unwrap();
     let mut entries = [None];
     let mut cache = ProgramCache::new(&mut entries);

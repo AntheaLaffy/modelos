@@ -885,7 +885,7 @@ mod continuation {
             gpu::{
                 entry::{DriverWindows, Prepared},
                 launch::{ConstantBank, LocalStorage},
-                program::{ProgramTemplate, Sequence, Storage},
+                program::{ProgramTemplate, RelocationSlot, Sequence, Storage, TemplateStorage},
             },
             memory::{state::transfer::MappedRange, Tier},
             model::{
@@ -942,6 +942,7 @@ mod continuation {
         };
         let mut descriptors = [0; 4096];
         let mut words = [0; 256];
+        let mut trace = [RelocationSlot::EMPTY; 16];
         let mut recorder = Sequence::new(
             &mut descriptors,
             area.descriptors.address(),
@@ -952,14 +953,15 @@ mod continuation {
             91,
             false,
         )
-        .unwrap();
+        .unwrap()
+        .with_relocations(&mut trace);
         recorder
             .upload_descriptors(area.descriptor_source.address())
             .unwrap();
         recorder
             .kernel_with_arguments(&ready, &[0; 0x390], &[0; 16], [1; 3], [256, 1, 1], 0)
             .unwrap();
-        let recorded = recorder.finish_image().unwrap();
+        let (recorded, trace) = recorder.finish_relocatable().unwrap();
         let key = TemplateKey {
             image: mapping.object(),
             graph_version: 1,
@@ -971,13 +973,18 @@ mod continuation {
             domain: BindingDomain::new(7, version, version, version, version).unwrap(),
             operands: BindingOperands::Borrowed(&[]),
         };
-        let template = ProgramTemplate::retain(
+        let template = ProgramTemplate::retain_relocatable(
             key,
             &recorded,
-            Box::leak(Box::new([0; 4096])),
-            Box::leak(Box::new([0; 256])),
-            &[],
+            &trace.unwrap(),
+            None,
+            TemplateStorage {
+                descriptors: Box::leak(Box::new([0; 4096])),
+                push_words: Box::leak(Box::new([0; 256])),
+                relocations: Box::leak(Box::new([RelocationSlot::EMPTY; 16])),
+            },
         )
+        .ok()
         .unwrap();
         let entries = Box::leak(Box::new([None]));
         let reference =
