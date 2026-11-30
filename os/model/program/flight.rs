@@ -254,14 +254,6 @@ pub struct StepTicket<'a, R, const N: usize = { crate::step::ROUND_NODES }> {
 }
 
 impl<R, const N: usize> StepTicket<'_, R, N> {
-    pub fn id(&self) -> u64 {
-        self.flight.step.id()
-    }
-
-    pub fn slot(&self) -> BindingSlot {
-        self.flight.slot
-    }
-
     /// Sum of the busy time reported by this Step's collected completions.
     pub fn device_busy_ns(&self) -> u64 {
         self.busy_ns

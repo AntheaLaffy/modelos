@@ -95,7 +95,8 @@ fn busy_preserves_preparation_and_cancel_waits_for_exact_ticket() {
         StepId::reserve_after(u64::MAX),
         Err(Error::Capacity)
     ));
-    let prepared = prepare(serial, slot.identity(), (slot, Rc::clone(&held)));
+    let slot_id = slot.identity();
+    let prepared = prepare(serial, slot_id, (slot, Rc::clone(&held)));
     let prepared = match unsafe { prepared.launch(&set, &mut devices) } {
         LaunchOutcome::Busy(prepared) => prepared,
         _ => panic!("Busy must return the preparation"),
@@ -105,9 +106,6 @@ fn busy_preserves_preparation_and_cancel_waits_for_exact_ticket() {
         LaunchOutcome::Accepted(flight) => flight,
         _ => panic!("the same Program should accept on retry"),
     };
-    assert_eq!(flight.id(), id);
-    let next = BindingSlot::new(1, 1, 1).unwrap();
-    assert_ne!(next, flight.slot());
     assert!(matches!(
         unsafe { flight.poll(&set, &mut devices) }.unwrap(),
         None
@@ -142,6 +140,7 @@ fn busy_preserves_preparation_and_cancel_waits_for_exact_ticket() {
     ));
     assert_eq!(flight.device_busy_ns(), 41);
     let owners = flight.retire().ok().unwrap();
+    assert_eq!(owners.0.identity(), slot_id);
     assert!(slots.reserve().unwrap().is_none());
     drop(owners);
     assert!(slots.reserve().unwrap().is_some());
@@ -957,6 +956,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     let (error, id, bound, resources) = doubled.err().unwrap();
     assert_eq!(error, Error::Invalid);
     assert_eq!(gpu.channel().put(), 0);
+    let current = bound.slot();
     let prepared = unsafe { bound.prepare_step::<_, 1>(id, &[node], &[], &[Some(&gpu)], resources, None) }
         .ok()
         .unwrap();
@@ -966,7 +966,6 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     else {
         panic!("the bound compute Program must post");
     };
-    let current = flight.slot();
     let next = slots.reserve().unwrap().unwrap();
     assert_eq!(next.identity().index(), 1);
     assert_ne!(current, next.identity());
@@ -1053,6 +1052,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     ));
     assert!(slots.reserve().unwrap().is_none());
     let (bound, ()) = flight.retire().ok().unwrap();
+    assert_eq!(bound.slot(), current);
     assert!(slots.reserve().unwrap().is_none());
     assert_eq!(gpu.channel().put(), 1);
     gpu.clear_prepared().unwrap();
@@ -1066,9 +1066,12 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
         segment: key_b.segment,
         bindings: key_b.bindings,
     };
+    let identity_b = bound_b.slot();
+    let serial_b = StepId::reserve().unwrap();
+    let id_b = serial_b.get();
     let prepared_b: PreparedProgramStep<'_> = unsafe {
         bound_b.prepare_step::<_, { super::super::PROGRAM_NODES }>(
-            StepId::reserve().unwrap(),
+            serial_b,
             &[Node { op: op_b, ..node }],
             &[],
             &[Some(&gpu)],
@@ -1083,12 +1086,10 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     else {
         panic!("relocated slot should launch its own compute");
     };
-    let identity_b = flight_b.slot();
     assert!(matches!(
         unsafe { flight_b.poll(&set, &mut devices) }.unwrap(),
         None
     ));
-    let id_b = flight_b.id();
     unsafe { signal_b.get().write_volatile(91) };
     let Some(Ok(done)) = unsafe { flight_b.poll(&set, &mut devices) }.unwrap() else {
         panic!("the second slot's device release was visible");
