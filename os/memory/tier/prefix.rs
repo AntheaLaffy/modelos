@@ -663,16 +663,12 @@ impl Store {
         self.identity = Some(identity);
         Ok(())
     }
-    /// Update total provider headroom after active Request charges.
-    pub fn budget(&mut self, bytes: u64) {
-        self.set_capacity(Tier::Ram, bytes);
-    }
     /// The RAM its Instance's RAM share leaves this Store, written each
     /// pass from the one ledger (`ObjectMemory::cache_room` plus the RAM
     /// the Store holds): a save is admitted only within it, never from all
     /// free RAM (`admits`), and `shed` gives back what a smaller share no
     /// longer covers. The radix's own capacity stays the Instance's
-    /// headroom (`budget`): a save admitted under a larger share must still
+    /// RAM headroom: a save admitted under a larger share must still
     /// enter the radix at its commit. rq1-count-2's 8B lost its Store, and
     /// with it its placement, when a share that fell to 0 under a pending
     /// save refused that save's radix entry (`ROLE_IMAGE
@@ -681,7 +677,7 @@ impl Store {
         self.share = bytes;
     }
     /// The RAM a save may bring the Store to: its Instance's headroom
-    /// (`budget`) within its RAM share (`share`).
+    /// within its RAM share.
     fn ram_capacity(&self) -> u64 {
         self.capacity[Tier::Ram as usize].min(self.share)
     }
@@ -691,7 +687,9 @@ impl Store {
             .checked_add(estimate)
             .is_some_and(|bytes| bytes <= self.ram_capacity())
     }
-    fn set_capacity(&mut self, tier: Tier, bytes: u64) {
+    /// Set provider headroom for this tier. Transport and ObjectMemory grant
+    /// write authority independently of this radix accounting.
+    pub(crate) fn set_capacity(&mut self, tier: Tier, bytes: u64) {
         let tier = tier as usize;
         if self.capacity[tier] != bytes {
             self.capacity[tier] = bytes;
@@ -2066,7 +2064,7 @@ impl Store {
             )?;
         }
         if self.capacity[Tier::Ram as usize] == 0 {
-            self.budget(u64::MAX);
+            self.set_capacity(Tier::Ram, u64::MAX);
         }
         let scope = self.scope(7)?;
         let version = crate::memory::state::Version {
@@ -2255,7 +2253,7 @@ mod tests {
                     },
                 )
                 .unwrap();
-            store.budget(1 << 20);
+            store.set_capacity(Tier::Ram, 1 << 20);
             let slot = add_saved(&mut store, memory, &[9, 10]);
             let f = &mut store.frames[slot];
             index::finish_save(f.entry(), true).unwrap();

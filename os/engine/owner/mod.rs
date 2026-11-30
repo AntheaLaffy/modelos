@@ -252,7 +252,7 @@ impl Engine for ModelGpu<'_> {
         self.prefix.bytes()
     }
     fn set_prefix_budget(&mut self, bytes: u64) {
-        self.prefix.budget(bytes);
+        self.prefix.set_capacity(crate::memory::Tier::Ram, bytes);
     }
     fn start_prefix_publish(&mut self, w: Work, scope: u64) -> Result<PrefixPublish> {
         let ticket = self.serial.checked_add(1).ok_or(Error::Capacity)?;

@@ -5,7 +5,7 @@
 //! and rotates that one medium among the Stores that ask for it. Memory
 //! keeps every disk Object.
 use super::*;
-use crate::{disk::virtio_blk::ModelDisk, memory::tier::Medium};
+use crate::{disk::virtio_blk::ModelDisk, memory::{tier::Medium, Tier}};
 
 impl Owner {
     pub(crate) unsafe fn prefix_medium(&mut self) -> Option<Medium<ModelDisk>> {
@@ -154,7 +154,7 @@ impl PrefixCache {
             if instance.state() == crate::InstanceState::Ready {
                 self.fit_share(info.id, instance);
             }
-            instance.engine.prefix.disk_budget(self.bytes);
+            instance.engine.prefix.set_capacity(Tier::Disk, self.bytes);
             if self.medium.is_none() {
                 self.medium = instance.engine.prefix.lend_cache();
             }

@@ -4,7 +4,7 @@
 use super::Store;
 use crate::{
     disk::{BlockQueue, CacheQueue, MoveStatus},
-    memory::{tier::Migration, Lease, ObjectId, ObjectMemory, Range},
+    memory::{tier::Migration, Lease, ObjectId, ObjectMemory, Range, Tier},
     Error, Result,
 };
 use alloc::boxed::Box;
@@ -89,7 +89,7 @@ impl<Q: BlockQueue> Medium<Q> {
         step: u64,
     ) -> Result<()> {
         self.available()?;
-        store.disk_budget(self.namespace_bytes());
+        store.set_capacity(Tier::Disk, self.namespace_bytes());
         let started = move_now_ns();
         let result = store.begin_spill(self.io.as_mut(), memory, slot, pin, self.namespace, step);
         if store.moving.is_some() {
@@ -585,7 +585,7 @@ impl Store {
             return Err((Error::State, medium));
         }
         medium.instance = instance;
-        self.disk_budget(medium.namespace_bytes());
+        self.set_capacity(Tier::Disk, medium.namespace_bytes());
         self.cache = Some(medium);
         Ok(())
     }
@@ -786,7 +786,7 @@ mod detach_tests {
             Err(Error::State),
             "no offered writable capacity grants no Move"
         );
-        store.disk_budget(1 << 17);
+        store.set_capacity(Tier::Disk, 1 << 17);
         assert!(!store.needs_cache());
         assert_eq!(
             store.request_spill(),

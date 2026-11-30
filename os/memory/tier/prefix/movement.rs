@@ -20,11 +20,6 @@ pub(super) fn backing(object: ObjectId, tier: Tier) -> u64 {
 }
 
 impl Store {
-    /// Accounting for the caller's admitted cache medium. This number grants
-    /// no write authority; CacheQueue and the original ObjectMemory do that.
-    pub fn disk_budget(&mut self, bytes: u64) {
-        self.set_capacity(Tier::Disk, bytes);
-    }
     /// Slot of an unleased RAM Snapshot eligible for the owner's placement decision.
     pub(super) fn spill_candidate(&self) -> Option<usize> {
         if self.pending.is_some() || self.disk_busy() {
@@ -238,7 +233,7 @@ mod tests {
                 address: BASE,
                 bytes: 1 << 17,
             };
-            store.disk_budget(namespace.bytes);
+            store.set_capacity(Tier::Disk, namespace.bytes);
             let flush = Rc::new(Cell::new(false));
             let queue = CacheQueue::admit(
                 Queue {
@@ -374,7 +369,7 @@ mod tests {
                 address: BASE,
                 bytes: 1 << 17,
             };
-            store.disk_budget(namespace.bytes);
+            store.set_capacity(Tier::Disk, namespace.bytes);
             let queue = CacheQueue::admit(
                 Queue {
                     pending: VecDeque::new(),
