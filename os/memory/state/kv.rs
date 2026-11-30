@@ -49,7 +49,7 @@ pub(crate) trait Free {
 /// reservation takes. On error, the caller returns any extents already taken.
 pub(crate) fn split(free: &mut impl Free, bytes: u64, alignment: u64, limit: usize) -> Result<()> {
     match free.take(bytes, alignment) {
-        Err(Error::NoSpace) => {}
+        Err(Error::NoSpace) if limit > 1 => {}
         taken => return taken,
     }
     let mut left = bytes;
@@ -78,12 +78,6 @@ struct Charge<'m, const O: usize, const A: usize> {
 }
 impl<const O: usize, const A: usize> Free for Charge<'_, O, A> {
     fn take(&mut self, bytes: u64, alignment: u64) -> Result<()> {
-        if self
-            .extents
-            .is_some_and(|extents| extents.count == KV_EXTENTS)
-        {
-            return Err(Error::NoSpace);
-        }
         let id = self
             .memory
             .allocate(Kind::KvBlock, self.tier, bytes, alignment)?;
@@ -162,10 +156,11 @@ impl Extents {
         first: Tier,
         bytes: u64,
         alignment: u64,
+        limit: usize,
     ) -> Result<Self> {
-        match Self::reserve(memory, first, bytes, alignment, KV_EXTENTS) {
+        match Self::reserve(memory, first, bytes, alignment, limit) {
             Err(Error::NoSpace) if first == Tier::Vram => {
-                Self::reserve(memory, Tier::Ram, bytes, alignment, KV_EXTENTS)
+                Self::reserve(memory, Tier::Ram, bytes, alignment, limit)
             }
             result => result,
         }
@@ -289,7 +284,7 @@ impl KvBacking {
     ) -> Result<Self> {
         geometry(bytes, tokens, granule)?;
         Ok(Self {
-            extents: Extents::reserve_from(memory, first, bytes, alignment)?,
+            extents: Extents::reserve_from(memory, first, bytes, alignment, KV_EXTENTS)?,
             tokens,
             granule,
         })
@@ -524,22 +519,14 @@ impl<const R: usize> KvPool<R> {
     /// One first-touch extent of this pool's declared tail
     /// (`gpu::page_tables::demand::Declared::place`): `bytes` from the
     /// pool's tier, else RAM, by the rule every extent of the pool follows
-    /// (`split`, `Extents::reserve_from`), owned by the Instance the owner
-    /// acts for. A touch is at most one 2 MiB chunk, so it is one extent;
-    /// a split into pieces goes back and is NoSpace.
+    /// (`split`, `Extents::reserve_from`), limited to one extent per touch.
     pub fn place<const O: usize, const A: usize>(
         &self,
         memory: &mut ObjectMemory<O, A>,
         bytes: u64,
         alignment: u64,
     ) -> Result<ObjectId> {
-        let mut extents = Extents::reserve_from(memory, self.tier(), bytes, alignment)?;
-        if extents.count != 1 {
-            // Fresh, unpinned and unmapped: nothing else saw them.
-            let _ = extents.free(memory);
-            return Err(Error::NoSpace);
-        }
-        Ok(extents.objects[0].id)
+        Ok(Extents::reserve_from(memory, self.tier(), bytes, alignment, 1)?.objects[0].id)
     }
     /// Physical byte footprint held by this owner, over every extent.
     pub fn bytes(&self) -> u64 {
@@ -1257,6 +1244,14 @@ mod extent_tests {
         assert_eq!((backing.bytes(), backing.tier()), (64 * MIB, Tier::Ram));
         assert_eq!(memory.stats(Tier::Vram).free_bytes, 48 * MIB);
         backing.retire(&mut memory).ok().unwrap();
+        // A placement needs one extent even when the two VRAM holes have room together.
+        let backing =
+            KvBacking::reserve(&mut memory, Tier::Vram, 16 * MIB, 2 * MIB, 8192, 1).unwrap();
+        let pool = KvPool::<4>::from_backing(&memory, backing).unwrap();
+        let placed = pool.place(&mut memory, 20 * MIB, 2 * MIB).unwrap();
+        assert_eq!(memory.get(placed).unwrap().location.tier, Tier::Ram);
+        memory.free(placed).unwrap();
+        pool.retire(&mut memory).ok().unwrap();
         // A parked split still comes back with each extent in the tier it names.
         let tiers = [Tier::Vram, Tier::Vram, Tier::Vram, Tier::Ram];
         let shape = [16 * MIB; 4];
