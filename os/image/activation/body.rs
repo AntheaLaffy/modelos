@@ -4074,3 +4074,53 @@ mod metadata_admission_tests {
         }
     }
 }
+
+#[cfg(test)]
+impl Body {
+    pub(crate) unsafe fn joined_acceptance_fixture(
+        parts: Parts,
+        mover: crate::gpu::device::mover::Mover<'static, 'static>,
+        submission: crate::gpu::execution::Submission<'static>,
+        key: crate::gpu::execution::Key,
+        signal: &'static core::cell::UnsafeCell<u32>,
+        value: u32,
+    ) -> Self {
+        struct NoDisk;
+        impl crate::Device for NoDisk {
+            fn post(
+                &mut self,
+                _: crate::step::Ticket,
+                _: &crate::step::Op<'_>,
+                _: &[crate::Work],
+            ) -> Result<crate::step::Posted> {
+                panic!("no disk read is emulated by this handoff fixture")
+            }
+            fn poll(&mut self) -> Result<Option<crate::step::Completion>> {
+                Ok(None)
+            }
+        }
+        let mut body = Self::with_native_plan(parts, 0).ok().unwrap();
+        assert!(body.is_native());
+        body.attach_gpu(mover).ok().unwrap();
+        body.prepare_gpu(submission).unwrap();
+        body.append_gpu_op(crate::step::Node {
+            device: body.gpu_device(),
+            op: crate::step::Op::Gpu {
+                program: key.program,
+                segment: key.segment,
+                bindings: key.bindings,
+            },
+            after: &[],
+        })
+        .unwrap();
+        body.seal_gpu().unwrap();
+        let step = body.step.as_mut().unwrap();
+        let gpu = body.gpu.as_mut().unwrap();
+        assert_eq!(step.post_ready(&mut [&mut NoDisk, gpu]), Ok(1));
+        assert!(gpu.poll().unwrap().is_none());
+        signal.get().write_volatile(value); // Explicit host emulation of final SYS release.
+        step.complete(1, gpu.poll().unwrap().unwrap()).unwrap();
+        assert_eq!(step.status(), crate::step::Status::Complete);
+        body
+    }
+}

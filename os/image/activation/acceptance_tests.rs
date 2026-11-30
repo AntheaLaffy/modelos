@@ -12,7 +12,7 @@ use crate::{
 extern crate std;
 use std::{boxed::Box, cell::Cell, vec};
 
-fn preparation_fixture(started: u64) -> Acceptance {
+pub(super) fn preparation_fixture(started: u64) -> Acceptance {
     let layout = StagingLayout {
         descriptors: 0,
         push_words: 0,

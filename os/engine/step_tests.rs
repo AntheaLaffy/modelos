@@ -879,6 +879,7 @@ mod continuation {
         status: Cell<Option<Status>>,
         services: Cell<usize>,
         serviced_sources: Cell<usize>,
+        prepared_programs: Cell<usize>,
         service_emit: Cell<bool>,
         service_emitted: Cell<bool>,
         fail_service: Cell<bool>,
@@ -931,6 +932,7 @@ mod continuation {
     }
 
     struct RetainedFixture {
+        activation: u64,
         entries: &'static [Option<crate::model::program::InstalledProgram<'static>>],
         slots: &'static crate::model::program::BindingSlots<'static>,
         key: crate::model::program::BindingKey<'static>,
@@ -939,7 +941,7 @@ mod continuation {
         mappings: &'static [&'static crate::gpu::page_tables::Mapping],
     }
 
-    fn retained_fixture() -> RetainedFixture {
+    fn retained_fixture(activation: u64) -> RetainedFixture {
         use crate::{
             gpu::{
                 entry::{DriverWindows, Prepared},
@@ -970,7 +972,7 @@ mod continuation {
             signal: range(16388, 4),
             extra: Some(range(16392, 8)),
         };
-        let slots = Box::leak(Box::new(BindingSlots::new(7, area, None).unwrap()));
+        let slots = Box::leak(Box::new(BindingSlots::new(activation, area, None).unwrap()));
         let windows = DriverWindows {
             shared: 0x5000000000,
             local: 0x6000000000,
@@ -1031,7 +1033,7 @@ mod continuation {
         };
         let version = mapping.object();
         let binding = BindingKey {
-            domain: BindingDomain::new(7, version, version, version, version).unwrap(),
+            domain: BindingDomain::new(activation, version, version, version, version).unwrap(),
             operands: [None; 3],
         };
         let template = ProgramTemplate::retain(
@@ -1041,9 +1043,9 @@ mod continuation {
             TemplateStorage {
                 descriptors: Box::leak(Box::new([0; 4096])),
                 push_words: Box::leak(Box::new([0; 256])),
-                relocations: RelocationSlot::initialize(Box::leak(Box::new([
-                    MaybeUninit::uninit(); 16
-                ]))),
+                relocations: RelocationSlot::initialize(Box::leak(Box::new(
+                    [MaybeUninit::uninit(); 16],
+                ))),
             },
         )
         .ok()
@@ -1053,6 +1055,7 @@ mod continuation {
             .ok()
             .unwrap();
         RetainedFixture {
+            activation,
             entries,
             slots,
             key: binding,
@@ -1090,11 +1093,7 @@ mod continuation {
     }
     impl Runtime<'static> for Port {
         fn activation_id(&self) -> u64 {
-            if self.retained.is_some() {
-                7
-            } else {
-                1
-            }
+            self.retained.as_ref().map_or(1, |frame| frame.activation)
         }
         fn load(&mut self, _: &crate::Image) -> Result<()> {
             Ok(())
@@ -1158,9 +1157,13 @@ mod continuation {
             _checkout_worker_copy: &mut dyn FnMut() -> Option<crate::gpu::copy::Lease<'static>>,
         ) -> Result<PreparedProgramStep<'static>> {
             use crate::model::program::bind;
-
+            self.cpu
+                .counts
+                .prepared_programs
+                .set(self.cpu.counts.prepared_programs.get() + 1);
             let frame = self.retained.as_mut().ok_or(Error::State)?;
             let (_, slot) = plan;
+            assert_eq!(slot.identity().owner(), frame.activation);
             let scratch_range = slot.storage().extra.ok_or(Error::State)?;
             let storage = frame.storage.take().ok_or(Error::State)?;
             let bound = unsafe {
@@ -1186,9 +1189,8 @@ mod continuation {
                 },
                 after: &[],
             }]));
-            let scratch = alloc::boxed::Box::leak(alloc::boxed::Box::new([
-                core::cell::UnsafeCell::new(0),
-            ]));
+            let scratch =
+                alloc::boxed::Box::leak(alloc::boxed::Box::new([core::cell::UnsafeCell::new(0)]));
             let id = if self.cpu.counts.wrong_step.get() {
                 StepId::reserve_after(id.get())?
             } else {
@@ -1400,7 +1402,7 @@ mod continuation {
         .unwrap();
         let flights = Box::leak(Box::new([Flight::FREE; 7]));
         let device = GpuDevice::new(channel, &[], flights).ok().unwrap();
-        let counts = Box::leak(Box::new(Counts::default()));
+        let counts: &'static Counts = Box::leak(Box::new(Counts::default()));
         let port = Box::leak(Box::new(Port {
             device,
             cpu: Cpu {
@@ -1455,17 +1457,28 @@ mod continuation {
         let mut batch = [work(); 4];
         unsafe { gpu.bind_batch_storage(batch.as_mut_ptr(), batch.len()) };
         gpu.resize_program_facts(3).unwrap();
-        assert_eq!((gpu.program_demands.len(), gpu.program_limits.len()), (12, 3));
+        assert_eq!(
+            (gpu.program_demands.len(), gpu.program_limits.len()),
+            (12, 3)
+        );
         let demands = gpu.program_demands.as_ptr();
         let limits = gpu.program_limits.as_ptr();
         gpu.resize_program_facts(1).unwrap();
-        assert_eq!((gpu.program_demands.len(), gpu.program_limits.len()), (4, 1));
+        assert_eq!(
+            (gpu.program_demands.len(), gpu.program_limits.len()),
+            (4, 1)
+        );
         gpu.resize_program_facts(3).unwrap();
         assert_eq!(gpu.program_demands.as_ptr(), demands);
         assert_eq!(gpu.program_limits.as_ptr(), limits);
     }
 
-    fn plan_retained(gpu: &mut Gpu<'_>, phase: Phase, row: Work) -> PlannerEpoch {
+    fn plan_retained(
+        gpu: &mut Gpu<'_>,
+        phase: Phase,
+        row: Work,
+        activation: u64,
+    ) -> Result<PlannerEpoch> {
         use crate::engine::policy::{
             batch::{PassDemand, PassLimit, ReadyPhase, ReadyRequest},
             StepRound,
@@ -1499,7 +1512,7 @@ mod continuation {
         let ready = ReadySnapshot {
             epoch: PlannerEpoch {
                 instance: 11,
-                activation_generation: 7,
+                activation_generation: activation,
                 ..Default::default()
             },
             ready_requests: &requests,
@@ -1523,18 +1536,18 @@ mod continuation {
         };
 
         let costs = SpecCosts::default();
-        gpu.plan_program_batch(&ready, budget, &costs).unwrap();
-        ready.epoch
+        gpu.plan_program_batch(&ready, budget, &costs)?;
+        Ok(ready.epoch)
     }
 
     #[test]
     fn frozen_program_plan_releases_its_slot_on_rejection_or_retirement() {
-        let program = retained_fixture();
+        let program = retained_fixture(7);
         let slots = program.slots;
         let signal = program.storage.as_ref().unwrap().signal_cpu;
         let (mut gpu, _) = fixture_with_retained(false, Some(program));
         let row = Work { count: 2, ..work() };
-        let epoch = plan_retained(&mut gpu, Phase::Prefill, row);
+        let epoch = plan_retained(&mut gpu, Phase::Prefill, row, 7).unwrap();
         assert!(slots.reserve().unwrap().is_none());
         assert_eq!(
             gpu.post_planned_gpu(Phase::Prefill, &[], epoch),
@@ -1542,7 +1555,7 @@ mod continuation {
         );
         assert!(slots.reserve().unwrap().is_some());
 
-        let epoch = plan_retained(&mut gpu, Phase::Prefill, row);
+        let epoch = plan_retained(&mut gpu, Phase::Prefill, row, 7).unwrap();
         assert!(slots.reserve().unwrap().is_none());
         let stale = PlannerEpoch {
             policy_epoch: 1,
@@ -1554,7 +1567,7 @@ mod continuation {
         );
         assert!(slots.reserve().unwrap().is_some());
 
-        let epoch = plan_retained(&mut gpu, Phase::Prefill, row);
+        let epoch = plan_retained(&mut gpu, Phase::Prefill, row, 7).unwrap();
         assert_eq!(
             gpu.post_planned_gpu(Phase::Prefill, &[row], epoch),
             Ok(false)
@@ -1567,11 +1580,11 @@ mod continuation {
 
     #[test]
     fn a_prepared_program_from_another_step_is_withdrawn_before_post() {
-        let program = retained_fixture();
+        let program = retained_fixture(7);
         let slots = program.slots;
         let (mut gpu, counts) = fixture_with_retained(false, Some(program));
         let row = work();
-        let epoch = plan_retained(&mut gpu, Phase::Decode, row);
+        let epoch = plan_retained(&mut gpu, Phase::Decode, row, 7).unwrap();
         counts.wrong_step.set(true);
 
         assert_eq!(
@@ -1591,13 +1604,13 @@ mod continuation {
 
     #[test]
     fn retained_gpu_task_keeps_its_slot_through_model_retire_refusal() {
-        let program = retained_fixture();
+        let program = retained_fixture(7);
         let slots = program.slots;
         let signal = program.storage.as_ref().unwrap().signal_cpu;
         let (mut gpu, counts) = fixture_with_retained(false, Some(program));
         let floor = 4096;
         gpu.serial = floor;
-        let epoch = plan_retained(&mut gpu, Phase::Decode, work());
+        let epoch = plan_retained(&mut gpu, Phase::Decode, work(), 7).unwrap();
         assert_eq!(
             gpu.post_planned_gpu(Phase::Decode, &[work()], epoch),
             Ok(false)
@@ -1626,11 +1639,11 @@ mod continuation {
 
     #[test]
     fn cancelled_gpu_program_releases_its_slot_after_model_abort() {
-        let program = retained_fixture();
+        let program = retained_fixture(7);
         let slots = program.slots;
         let signal = program.storage.as_ref().unwrap().signal_cpu;
         let (mut gpu, counts) = fixture_with_retained(false, Some(program));
-        let epoch = plan_retained(&mut gpu, Phase::Decode, work());
+        let epoch = plan_retained(&mut gpu, Phase::Decode, work(), 7).unwrap();
         assert_eq!(
             gpu.post_planned_gpu(Phase::Decode, &[work()], epoch),
             Ok(false)
@@ -1911,6 +1924,116 @@ mod continuation {
         assert_eq!(c.advances.get(), 0);
         assert_eq!(c.retired.get(), 1);
         assert!(c.published.get());
+    }
+
+    #[test]
+    #[cfg(feature = "kernel")]
+    fn joined_native_acceptance_prepares_the_first_retained_program() {
+        std::thread::Builder::new()
+            .stack_size(32 << 20)
+            .spawn(|| unsafe {
+                let counts: &'static Counts = Box::leak(Box::new(Counts::default()));
+                let program = retained_fixture(7);
+                let signal = program.storage.as_ref().unwrap().signal_cpu;
+                let mapping = program.mappings[0];
+                let scratch =
+                    crate::memory::state::transfer::MappedRange::new(mapping, 0, 4).unwrap();
+                // Acceptance receives the same storage the retained compiler binds.
+                let mut program = program;
+                let storage = program.storage.take().unwrap();
+                let maps = program.mappings;
+                let frame = core::cell::RefCell::new(Some(program));
+                let bind = Box::new(
+                    move |activation: &dyn crate::ActivationStep,
+                          channel: Channel<'static>,
+                          flights: &'static mut [Flight],
+                          storage| {
+                        let mut program = frame.borrow_mut().take().unwrap();
+                        assert_eq!(activation.activation_id(), program.activation);
+                        program.storage = Some(storage);
+                        let device =
+                            GpuDevice::new(channel, &[], flights).map_err(|(error, channel)| {
+                                crate::model::BindFailure::Channel(error, channel)
+                            })?;
+                        let port = Box::leak(Box::new(Port {
+                            device,
+                            cpu: Cpu {
+                                ticket: None,
+                                counts,
+                            },
+                            dynamic: false,
+                            serial: 0,
+                            idle: true,
+                            retained: Some(program),
+                            planned_round: None,
+                        }));
+                        Binding::after_retention(port)
+                            .map_err(|_| panic!("actual activation owner was lost"))
+                    },
+                );
+                let mut joined = crate::image::activation::joined_acceptance_tests::accept(
+                    bind, storage, maps, scratch,
+                );
+                assert_eq!(joined.resources.completed_id().unwrap(), 8);
+                let facts = joined.resources.ready_facts();
+                assert_eq!(facts.activation_generation, 7);
+                assert_eq!(facts.grant.unwrap().plan.budget_generation, 8);
+                assert!(joined.acceptance.is_prepared());
+                let binding = joined.acceptance.take_binding().unwrap();
+                let mut gpu = Gpu::new();
+                let image = crate::Image::candidate(
+                    crate::Identity {
+                        weights: [1; 32],
+                        code: [2; 32],
+                        layout: 1,
+                        platform: 120,
+                        adapter: 0,
+                    },
+                    crate::Envelope {
+                        host: 60,
+                        device: 60,
+                        weights_host: 20,
+                        weights_device: 20,
+                        request_host: 10,
+                        request_device: 10,
+                        max_prompt: 16,
+                        max_output: 16,
+                        max_sequence: 32,
+                        vocab: 100,
+                        max_batch: 1,
+                        prefill_quantum: 16,
+                    },
+                );
+                gpu.native = Some(binding.load(&image).ok().unwrap());
+                let batch = Box::leak(Box::new([work()]));
+                gpu.bind_batch_storage(batch.as_mut_ptr(), 1);
+                let row = work();
+                // The old resource serial still fails the unchanged C3 guard.
+                assert_eq!(
+                    plan_retained(&mut gpu, Phase::Decode, row, 8),
+                    Err(Error::Stale)
+                );
+                assert_eq!(counts.prepared_programs.get(), 0);
+                let epoch =
+                    plan_retained(&mut gpu, Phase::Decode, row, facts.activation_generation)
+                        .unwrap();
+                assert_eq!(
+                    gpu.post_planned_gpu(Phase::Decode, &[row], epoch),
+                    Ok(false)
+                );
+                assert_eq!(
+                    counts.prepared_programs.get(),
+                    1,
+                    "must reach prepare_program_step"
+                );
+                signal.get().write_volatile(91);
+                assert_eq!(gpu.poll_gpu(&mut [0]), Ok(true));
+                assert_eq!(counts.retired.get(), 1);
+                joined.retire_source();
+            })
+            .unwrap()
+            .join()
+            .unwrap();
     }
 }
 

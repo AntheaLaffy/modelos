@@ -4,6 +4,8 @@
 #![no_std]
 // The role already has one GlobalAlloc over original ObjectMemory-backed RAM.
 extern crate alloc;
+#[cfg(test)]
+extern crate std;
 // Share the actual ObjectMemory/PageTables fixture with integration tests.
 #[cfg(test)]
 extern crate self as modelos_core;

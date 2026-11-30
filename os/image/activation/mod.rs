@@ -739,3 +739,6 @@ impl Activation {
         (*self.state).phase = Phase::Done;
     }
 }
+
+#[cfg(test)]
+pub(crate) mod joined_acceptance_tests;

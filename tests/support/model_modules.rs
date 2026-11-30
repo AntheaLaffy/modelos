@@ -13,7 +13,7 @@ use modelos_core::{
     step::{Device, Node, Op, Producer, Release, Rows, Step},
     Error,
 };
-use std::cell::UnsafeCell;
+use std::{cell::UnsafeCell, println, vec, vec::Vec};
 fn cpu_only(id: u64) -> Step<'static, 1> {
     struct Count(u32);
     impl modelos_core::engine::CpuKernels for Count {

@@ -536,21 +536,40 @@ impl Acceptance {
         self.bind_step = c"workspace";
         let scratch = MappedRange::new(self.mapping(2)?, 0, self.execution.workspace_bytes)
             .map_err(|_| Error::Invalid)?;
-        self.bind_step = c"resource_fence";
-        let activation_id = crate::ActivationStep::activation_id(resources.completed_step()?);
+        self.bind_prepared(resources, space.metadata_object(), storage, maps, scratch)
+    }
+    /// Finish the original prepared handoff after all command/MMU mappings.
+    unsafe fn bind_prepared(
+        &mut self,
+        resources: &mut Resources<'static>,
+        space_object: crate::memory::ObjectId,
+        storage: Storage<'static>,
+        maps: &'static [&'static Mapping],
+        scratch: MappedRange<'static>,
+    ) -> Result<bool> {
         self.bind_step = c"registry";
         let registry = resources.registry()?;
         let model = resources.model();
         let kv_slots = resources.kv_slots();
-        let space_object = space.metadata_object();
         self.bind_step = c"preparation_handoff";
         let preparation = if self.preparation_initialized {
             None
         } else {
             resources.preparation_handoff()?
         };
+        self.bind_step = c"resource_fence";
+        resources.completed_step()?;
         self.bind_step = c"take_channel";
         let Taken { id, channel, .. } = resources.take_channel()?;
+        self.bind_step = c"resource_fence";
+        let activation = match resources.completed_step() {
+            Ok(activation) => activation,
+            Err(error) => {
+                self.refused_channel = Some(resources.original_channel(channel));
+                return Err(error);
+            }
+        };
+        let activation_id = crate::ActivationStep::activation_id(activation);
         if let Some(handoff) = preparation {
             let prepared = (|| {
                 let (context_object, channel_object) =
@@ -574,7 +593,7 @@ impl Acceptance {
         }
         self.bind_step = c"model_bind";
         match model.bind_execution(
-            resources.completed_step()?,
+            activation,
             channel,
             id,
             core::slice::from_raw_parts_mut(self.flights, self.depth),
@@ -705,5 +724,29 @@ impl Acceptance {
         }
         super::retirement::buffer(&mut self.metadata)?;
         Ok(true)
+    }
+}
+
+#[cfg(test)]
+impl Acceptance {
+    pub(crate) unsafe fn joined_fixture(
+        resources: &mut Resources<'static>,
+        storage: Storage<'static>,
+        maps: &'static [&'static Mapping],
+        scratch: MappedRange<'static>,
+    ) -> Self {
+        let mut stage = tests::preparation_fixture(0);
+        stage.instance = resources.instance();
+        stage.depth = resources.channel_depth();
+        stage.flights =
+            alloc::boxed::Box::leak(alloc::boxed::Box::new([Flight::FREE; 7])).as_mut_ptr();
+        assert!(stage.depth <= 7);
+        stage.image_object = maps[0].object();
+        stage.instance_object = maps[0].object();
+        assert_eq!(
+            stage.bind_prepared(resources, maps[0].object(), storage, maps, scratch),
+            Ok(true)
+        );
+        stage
     }
 }
