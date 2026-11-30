@@ -47,9 +47,6 @@ impl PcieAuto {
         self.mark_ns = pool_ns;
         self.mark_jobs = jobs;
     }
-    pub fn on(&self) -> bool {
-        self.on
-    }
     /// After a decode window, the pool's cumulative wall time and missed
     /// Experts: the new share in twentieths when it moves by a full step
     /// from `current` (twentieths too), else `None`.
@@ -159,7 +156,8 @@ mod tests {
             }
         }
         assert!(changes <= 3);
-        assert!(!auto.on());
+        // Its last window turned it off: no further share moves the pool.
+        assert_eq!(auto.window(ns, jobs, current), None);
     }
 
     #[test]
