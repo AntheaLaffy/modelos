@@ -2299,6 +2299,7 @@ with patch.object(flash_image,'directory',configured):
     }
     if resident_join {
         cancellations.insert(1, Some(super::Phase::JoinRows));
+        cancellations.insert(2, Some(super::Phase::ResidentPlan));
     }
     if draft_rows > 0 {
         cancellations = std::vec![Some(super::Phase::Mtp), None];
@@ -2323,7 +2324,9 @@ with patch.object(flash_image,'directory',configured):
             ];
         }
         if resident_join {
-            cancellations = std::vec![Some(super::Phase::JoinRows), None];
+            cancellations = std::vec![
+                Some(super::Phase::JoinRows), Some(super::Phase::ResidentPlan), None,
+            ];
         }
     }
     if let Some(tail) = tail_case {
@@ -2740,6 +2743,10 @@ with patch.object(flash_image,'directory',configured):
                     let c = slot.composition.unwrap();
                     let task = unsafe { &*c.host_pointer(HostBuffer::MtpBatch).cast::<RoutePlan<'_>>() };
                     assert!(task.policy.is_none(), "posting a route Op must not execute owner grouping");
+                } else if phase == super::Phase::ResidentPlan {
+                    let c = slot.composition.unwrap();
+                    let task = unsafe { &*c.host_pointer(HostBuffer::MtpBatch).cast::<RoutePlan<'_>>() };
+                    assert!(task.groups.iter().all(Option::is_none), "JOIN_ROWS completion must not run owner planning");
                 }
                 assert!(worker.run_one(&mut Source(&filler)));
                 assert_eq!(
@@ -3455,7 +3462,7 @@ with patch.object(flash_image,'directory',configured):
                 0
             } else if matches!(
                 cancel_at,
-                Some(super::Phase::RoutePlan | super::Phase::GroupGpu | super::Phase::JoinRows)
+                Some(super::Phase::RoutePlan | super::Phase::ResidentPlan | super::Phase::GroupGpu | super::Phase::JoinRows)
             ) {
                 1
             } else {

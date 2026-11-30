@@ -33,6 +33,7 @@ enum Phase {
     Route,
     RoutePlan,
     JoinRows,
+    ResidentPlan,
     ScanSource,
     ScanStage,
     ScanCompute,
@@ -196,11 +197,23 @@ struct RoutePlan<'a> {
     // Probe groups or physical Scan intervals, including empty intervals.
     groups: [Option<GroupRows>; EXPERTS.div_ceil(GROUP)],
 }
+impl RoutePlan<'_> {
+    fn op(&self) -> Op<'static> {
+        Op::Cpu {
+            kernel: super::super::walk::PROMPT_ROUTE,
+            args: self as *const Self as u64,
+            rows: modelos_core::resources::Rows { first: 0, count: self.rows },
+            producer: modelos_core::step::Producer::NONE,
+            release: modelos_core::step::Release::NONE,
+        }
+    }
+}
 impl Composition<'_> {
     /// Execute the route kernel on the original accepted CPU queue.
     /// # Safety
     /// `args` names an initialized RoutePlan in this Step's charged scratch.
-    /// Its route producer fenced, all previous table readers drained, and
+    /// Its route producer (or Resident JOIN_ROWS readback) fenced, all
+    /// previous table readers drained, and
     /// scratch/model aliases remain exclusive and pinned until CPU completion.
     pub(crate) unsafe fn run_prompt_route(
         args: u64,
@@ -213,51 +226,60 @@ impl Composition<'_> {
         }
         let c = task.composition;
         let g = c.layout();
-        if let Some(ids) = task.native_ids {
-            let ids = core::slice::from_raw_parts(ids, task.rows as usize * g.top_k as usize);
-            c.import_routes(task.rows, ids)?;
-        }
-        let resident = &task.resident;
-        let probe = &task.probe;
-        let writer = task.writer;
-        let policy = unsafe {
-            c.publish_join(task.layer, task.rows, task.serial, |ids, out| {
-                let result = writer(
-                    ids,
-                    &resident[..g.experts as usize],
-                    &probe[..g.experts as usize],
-                    task.pcie,
-                    task.room,
-                    out,
-                );
-                if let Err(error) = result {
-                    note(
-                        b"ROLE_GRAPH_COMPOSED join_error layer=",
-                        &[
-                            (b"", u64::from(task.layer)),
-                            (b" code=", error as u64),
-                            (b" first_id=", ids.first().copied().unwrap_or(-1) as u64),
-                            (b" last_id=", ids.last().copied().unwrap_or(-1) as u64),
-                        ],
-                    );
-                }
-                result
-            })
-        }?;
-        task.policy = Some(policy);
-        match policy.table.strategy {
-            Strategy::Resident => return Ok(()),
-            Strategy::Probe | Strategy::Scan => {}
-        }
-        let (ids, mut tables) = unsafe { c.routing(task.rows, g.top_k, g.experts) }?;
-        policy
-            .table
-            .cpu_mask(ids, &mut task.on_cpu[..g.experts as usize])?;
-        task.summary = tables.build(ids, g.top_k, &task.on_cpu[..g.experts as usize])?;
-        if policy.table.strategy == Strategy::Scan {
-            if task.summary.cpu_rows != 0 {
+        let policy = if let Some(policy) = task.policy {
+            // This second accepted call follows the actual JOIN_ROWS fence.
+            if policy.table.strategy != Strategy::Resident {
                 return Err(Error::State);
             }
+            task.summary = c.device_routing(task.rows)?.0;
+            policy
+        } else {
+            if let Some(ids) = task.native_ids {
+                let ids = core::slice::from_raw_parts(ids, task.rows as usize * g.top_k as usize);
+                c.import_routes(task.rows, ids)?;
+            }
+            let resident = &task.resident;
+            let probe = &task.probe;
+            let writer = task.writer;
+            let policy = unsafe {
+                c.publish_join(task.layer, task.rows, task.serial, |ids, out| {
+                    let result = writer(
+                        ids,
+                        &resident[..g.experts as usize],
+                        &probe[..g.experts as usize],
+                        task.pcie,
+                        task.room,
+                        out,
+                    );
+                    if let Err(error) = result {
+                        note(
+                            b"ROLE_GRAPH_COMPOSED join_error layer=",
+                            &[
+                                (b"", u64::from(task.layer)),
+                                (b" code=", error as u64),
+                                (b" first_id=", ids.first().copied().unwrap_or(-1) as u64),
+                                (b" last_id=", ids.last().copied().unwrap_or(-1) as u64),
+                            ],
+                        );
+                    }
+                    result
+                })
+            }?;
+            task.policy = Some(policy);
+            if policy.table.strategy == Strategy::Resident {
+                return Ok(());
+            }
+            policy
+        };
+        let (ids, mut tables) = unsafe { c.routing(task.rows, g.top_k, g.experts) }?;
+        if policy.table.strategy != Strategy::Resident {
+            policy.table.cpu_mask(ids, &mut task.on_cpu[..g.experts as usize])?;
+            task.summary = tables.build(ids, g.top_k, &task.on_cpu[..g.experts as usize])?;
+        }
+        if policy.table.strategy != Strategy::Probe && task.summary.cpu_rows != 0 {
+            return Err(Error::State);
+        }
+        if policy.table.strategy == Strategy::Scan {
             for &e in &tables.order[..task.summary.experts] {
                 if policy.table.target(e)? != Target::Probe {
                     return Err(Error::State);
@@ -275,12 +297,12 @@ impl Composition<'_> {
                 task.groups[group] = Some(rows);
                 for &expert in &tables.order[rows.first..rows.first + rows.experts] {
                     match policy.table.target(expert)? {
-                        Target::Probe => {
+                        Target::Probe if policy.table.strategy == Strategy::Probe => {
                             task.source_ids[used] = expert;
                             used += 1;
                         }
                         Target::Resident => {}
-                        Target::Cpu => return Err(Error::State),
+                        _ => return Err(Error::State),
                     }
                 }
                 task.group_ends[group + 1] = used;
@@ -1100,17 +1122,7 @@ impl<'a> FlashSlot<'a> {
             });
         }
         round.phase = Phase::RoutePlan;
-        node(
-            nodes,
-            1,
-            Op::Cpu {
-                kernel: super::super::walk::PROMPT_ROUTE,
-                args: pointer as u64,
-                rows: modelos_core::resources::Rows { first: 0, count: round.rows },
-                producer: modelos_core::step::Producer::NONE,
-                release: modelos_core::step::Release::NONE,
-            },
-        )
+        node(nodes, 1, unsafe { &*pointer }.op())
     }
     fn prompt_next(
         &mut self,
@@ -1125,19 +1137,7 @@ impl<'a> FlashSlot<'a> {
             .map_err(|_| Error::Invalid)?;
         let filler = self.filler.ok_or(Error::State)?;
         if round.group < round.summary.groups() {
-            let c = self.composition.ok_or(Error::State)?;
-            let rows = match self.layer_policy(round)?.table.strategy {
-                modelos_core::model::join::Strategy::Resident => {
-                    // JOIN_ROWS produces this order on the GPU after the route
-                    // worker. Probe/Scan metadata already came from that worker.
-                    let (_, tables) = unsafe { c.routing(round.rows, g.top_k, g.experts) }?;
-                    round.summary.group(&tables, round.group)?
-                }
-                modelos_core::model::join::Strategy::Probe => {
-                    self.route_sources(round)?.groups[round.group].ok_or(Error::State)?
-                }
-                modelos_core::model::join::Strategy::Scan => return Err(Error::State),
-            };
+            let rows = self.route_sources(round)?.groups[round.group].ok_or(Error::State)?;
             round.group_rows = Some(rows);
             let missing = self.group_sources(round, round.group)?.len();
             if round.staged.is_some() {
@@ -1402,19 +1402,10 @@ impl<'a> FlashSlot<'a> {
             let rows;
             {
                 let (_, tables) = unsafe { c.routing(round.rows, g.top_k, g.experts) }?;
-                rows = match policy.table.strategy {
-                    modelos_core::model::join::Strategy::Resident => round.summary.group(&tables, group)?,
-                    modelos_core::model::join::Strategy::Probe => {
-                        self.route_sources(round)?.groups[group].ok_or(Error::State)?
-                    }
-                    modelos_core::model::join::Strategy::Scan => return Err(Error::State),
-                };
+                rows = self.route_sources(round)?.groups[group].ok_or(Error::State)?;
                 for (i, &expert) in tables.order[rows.first..rows.first + rows.experts]
                     .iter().enumerate()
                 {
-                    if policy.table.target(expert)? != modelos_core::model::join::Target::Resident {
-                        return Err(Error::State);
-                    }
                     let blob = unsafe {
                         self.resident.as_ref().ok_or(Error::State)?.blob(round.layer, expert)
                     }?.ok_or(Error::State)?;
@@ -1619,7 +1610,7 @@ impl<'a> FlashSlot<'a> {
                     }
                     self.prompt_plan(&mut r, nodes)
                 }
-                Phase::RoutePlan => {
+                Phase::RoutePlan | Phase::ResidentPlan => {
                     // continue_round runs only after this exact CPU Op was
                     // collected. Do not read worker output from mailbox state.
                     let c = self.composition.ok_or(Error::State)?;
@@ -1635,7 +1626,7 @@ impl<'a> FlashSlot<'a> {
                     r.scan_quantized = false;
                     r.group_rows = None;
                     match policy.table.strategy {
-                        modelos_core::model::join::Strategy::Resident => {
+                        modelos_core::model::join::Strategy::Resident if phase == Phase::RoutePlan => {
                             r.phase = Phase::JoinRows;
                             let segments = (1 << S::JOIN_ROWS)
                                 | if r.window.is_some() && !r.shared_issued {
@@ -1647,30 +1638,16 @@ impl<'a> FlashSlot<'a> {
                             r.shared_issued = true;
                             Ok(stage)
                         }
-                        modelos_core::model::join::Strategy::Probe => {
-                            self.prompt_next(&mut r, nodes)
-                        }
+                        modelos_core::model::join::Strategy::Resident
+                        | modelos_core::model::join::Strategy::Probe => self.prompt_next(&mut r, nodes),
                         modelos_core::model::join::Strategy::Scan => {
                             self.prompt_scan_source(&mut r, nodes)
                         }
                     }
                 }
                 Phase::JoinRows => {
-                    let policy = self.layer_policy(&r)?;
-                    let c = self.composition.ok_or(Error::State)?;
-                    let (summary, order) = unsafe { c.device_routing(r.rows) }?;
-                    r.summary = summary;
-                    // Resident requires the device's entire routed set to be
-                    // backed by resident weights. Never silently change strategy.
-                    if summary.cpu_rows != 0 {
-                        return Err(Error::State);
-                    }
-                    for &e in &order[..summary.experts] {
-                        if policy.table.target(e)? != modelos_core::model::join::Target::Resident {
-                            return Err(Error::State);
-                        }
-                    }
-                    self.prompt_next(&mut r, nodes)
+                    r.phase = Phase::ResidentPlan;
+                    node(nodes, 1, self.route_sources(&r)?.op())
                 }
                 Phase::ScanSource => self.prompt_scan_stage(&mut r, nodes),
                 Phase::ScanStage => self.prompt_scan_after_stage(&mut r, nodes),
