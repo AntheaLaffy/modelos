@@ -450,12 +450,11 @@ struct Pending {
     transfer: Option<Transfer>,
     step: Option<Step<'static, 1>>,
     completion: Option<Completion>,
-    /// The save commits into its frame's VRAM shadow; `committed` once that
-    /// fenced, with the Version it froze; `answered` once the Engine heard.
     shadowed: bool,
-    committed: bool,
+    /// Whether the Engine received the result of the save into the VRAM shadow.
     answered: bool,
-    current: Option<memory::Version>,
+    /// The Version sampled after the save to the VRAM shadow fenced.
+    shadow_version: Option<memory::Version>,
     /// Its slot in the Store's shadows.
     ring: usize,
     /// The copy engine moving the shadow to RAM, and its channel's identity.
@@ -928,9 +927,8 @@ impl Store {
                     completion: None,
                     shadowed: false,
                     ring: 0,
-                    committed: false,
                     answered: false,
-                    current: None,
+                    shadow_version: None,
                     #[cfg(feature = "kernel")]
                     mover: None,
                     #[cfg(feature = "kernel")]
@@ -1006,9 +1004,8 @@ impl Store {
             completion: None,
             shadowed: false,
             ring: 0,
-            committed: false,
             answered: false,
-            current: None,
+            shadow_version: None,
             #[cfg(feature = "kernel")]
             mover: None,
             #[cfg(feature = "kernel")]
@@ -1195,7 +1192,7 @@ impl Store {
             } else {
                 Ok(false)
             };
-            if op.committed && !op.done {
+            if op.shadow_version.is_some() && !op.done {
                 self.draining.push(op);
             } else {
                 self.pending = Some(op);
@@ -1608,8 +1605,7 @@ impl Store {
             if op.shadowed && complete && !op.cancelled {
                 // The frozen state is in the shadow: the model may go on
                 // while the copy engine moves it to RAM (`drain`).
-                op.current = Some(current);
-                op.committed = true;
+                op.shadow_version = Some(current);
                 op.step = None;
                 return Ok(true);
             }
@@ -1797,7 +1793,7 @@ impl Store {
                         shadows.release(op.ring);
                     }
                     let completion = op.completion.ok_or(Error::State)?;
-                    let current = op.current.ok_or(Error::State)?;
+                    let current = op.shadow_version.ok_or(Error::State)?;
                     Self::finish_save(f, op, completion, current, false)?;
                     op.done = true;
                     return Ok(true);
@@ -1818,7 +1814,7 @@ impl Store {
                             shadows.release(op.ring);
                         }
                         let completion = op.completion.ok_or(Error::State)?;
-                        let current = op.current.ok_or(Error::State)?;
+                        let current = op.shadow_version.ok_or(Error::State)?;
                         Self::finish_save(f, op, completion, current, false)?;
                         op.done = true;
                         return Ok(true);
@@ -2008,7 +2004,7 @@ impl Store {
                 shadows.release(op.ring);
             }
             let completion = op.completion.ok_or(Error::State)?;
-            let current = op.current.ok_or(Error::State)?;
+            let current = op.shadow_version.ok_or(Error::State)?;
             Self::finish_save(f, op, completion, current, complete)?;
             op.copied = clock();
             op.device_ns = completion.busy_ns;
@@ -2668,7 +2664,7 @@ mod tests {
             let mut save = store.pending.take().unwrap();
             save.release_prefix().unwrap();
             save.kind = Kind::Save;
-            save.committed = true;
+            save.shadow_version = Some(store.frames[slot].layout.version);
             save.step = Some(Step::new(
                 ticket,
                 &[Node {
@@ -2821,7 +2817,7 @@ mod admission_tests {
             save.kind = Kind::Save;
             save.done = true;
             save.published = true;
-            save.committed = true;
+            save.shadow_version = Some(store.frames[slot].layout.version);
             save.answered = true;
             store.draining.push(save);
             let before = hw.mmu.words.clone();
@@ -3024,9 +3020,8 @@ mod admission_tests {
                 completion: None,
                 shadowed: false,
                 ring: 0,
-                committed: false,
                 answered: false,
-                current: None,
+                shadow_version: None,
                 mover: None,
                 lent: None,
             };
@@ -3144,9 +3139,8 @@ mod admission_tests {
                         completion: None,
                         shadowed: false,
                         ring: 0,
-                        committed: false,
                         answered: false,
-                        current: None,
+                        shadow_version: None,
                         #[cfg(feature = "kernel")]
                         mover: None,
                         #[cfg(feature = "kernel")]
@@ -3209,9 +3203,8 @@ mod admission_tests {
                     completion: None,
                     shadowed: false,
                     ring: 0,
-                    committed: false,
                     answered: false,
-                    current: None,
+                    shadow_version: None,
                     #[cfg(feature = "kernel")]
                     mover: None,
                     #[cfg(feature = "kernel")]
@@ -3279,9 +3272,8 @@ mod mapping_lifetime_tests {
                         completion: None,
                         shadowed: false,
                         ring: 0,
-                        committed: false,
                         answered: false,
-                        current: None,
+                        shadow_version: None,
                         #[cfg(feature = "kernel")]
                         mover: None,
                         #[cfg(feature = "kernel")]
