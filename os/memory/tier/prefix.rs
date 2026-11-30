@@ -1119,11 +1119,8 @@ impl Store {
         let disk = self
             .service_cache(space, serial, retired)
             .map_err(|error| self.service_error(b"cache", error))?;
-        if disk.blocked {
+        if disk.blocked || self.disk_busy() {
             return Ok(disk.progress);
-        }
-        if self.disk_busy() {
-            return Ok(false);
         }
         if retired {
             self.invalidate()?;
