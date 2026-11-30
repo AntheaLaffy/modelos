@@ -2443,9 +2443,6 @@ fn actual() {
                 .unwrap();
             let (canonical, state_bytes) = flash::state::gdn_layer(raw, 0).unwrap();
             let state = binding.range(canonical, state_bytes).unwrap();
-            let mut retained = operands.clone();
-            retained.extend(code.iter());
-            retained.extend([&frame, &local_map]);
             // The complete attention half uses the production architecture graph.
             let total = count + if m < 33 { 6 } else { 5 } + 1;
             {
@@ -2507,6 +2504,9 @@ fn actual() {
                         &slots_map,
                         &readback_map,
                     ]);
+                    let mut composed_retained = composed_operands.clone();
+                    composed_retained.extend(code.iter());
+                    composed_retained.extend([&frame, &local_map]);
                     {
                         struct PreludePlaces<'a>(MappedRange<'a>);
                         impl Places for PreludePlaces<'_> {
@@ -2562,9 +2562,8 @@ fn actual() {
                                 panic!("composed prelude slot{slot} rows{m}: {e:?}")
                             });
                         assert_eq!(p.recording().roots, 1);
-                        let mut retained = prelude_operands.clone();
-                        retained.extend(code.iter());
-                        retained.extend([&frame, &local_map]);
+                        let mut retained = composed_retained.clone();
+                        retained.push(&input);
                         drain_program(&p, &retained, &signal, &work);
                         println!("composed Flash prelude slot{slot} rows{m}: embedding precedes layer 0; CPU only");
                         drop(p);
@@ -2688,9 +2687,7 @@ fn actual() {
                             "HC write uses the production graph's declared buffer"
                         );
                     }
-                    let mut attention_retained = retained.clone();
-                    attention_retained.push(&composed_arena);
-                    drain_program(&composed, &attention_retained, &signal, &work);
+                    drain_program(&composed, &composed_retained, &signal, &work);
                     drop(composed);
                     assert!(model
                         .compile_graph(
@@ -2867,14 +2864,7 @@ fn actual() {
                         &words[at + 23..],
                         &gpu::dma::semaphore(routed.release(), 91, false).unwrap()
                     );
-                    let mut route_retained = retained.clone();
-                    route_retained.extend([
-                        &composed_arena,
-                        &readback_map,
-                        &routed_map,
-                        &slots_map,
-                    ]);
-                    drain_program(&routed, &route_retained, &signal, &work);
+                    drain_program(&routed, &composed_retained, &signal, &work);
                     drop(routed);
                     let at = |i: u32| {
                         MappedRange::new(
@@ -2937,10 +2927,7 @@ fn actual() {
                             "global output norm, not a layer norm"
                         );
                         assert_eq!(p.recording().roots, 1);
-                        let mut retained = composed_operands.clone();
-                        retained.extend(code.iter());
-                        retained.extend([&frame, &local_map]);
-                        drain_program(&p, &retained, &signal, &work);
+                        drain_program(&p, &composed_retained, &signal, &work);
                         println!("composed Flash output HC slot{slot} rows{m}: identical global mixer, no injection, separate HEAD segment; CPU only");
                     }
                     // Draft prompt: the recorded production kernels over
@@ -3409,13 +3396,6 @@ fn actual() {
                         (compiled.recording().kernels, compiled.recording().roots),
                         (shared_kernels + combine_kernels, 1)
                     );
-                    let mut composed_retained = retained.clone();
-                    composed_retained.extend([
-                        &composed_arena,
-                        &routed_map,
-                        &slots_map,
-                        &readback_map,
-                    ]);
                     drain_program(&compiled, &composed_retained, &signal, &work);
                     println!("composed Flash Experts slot{slot} rows{m}: shared {shared_kernels} + combine {combine_kernels}; identical kernels and arguments, one root/Step/post; CPU only");
                     drop(compiled);
