@@ -137,7 +137,7 @@ impl<'a> ProgramTemplate<'a> {
         )?;
         let addresses = self.original.restore(storage, relocated)?;
         // The same-slot prefix contains only worker sites and patchable COPY sites.
-        relocation::apply(
+        let recording = relocation::apply(
             &self.original,
             storage,
             addresses,
@@ -146,6 +146,33 @@ impl<'a> ProgramTemplate<'a> {
             workers,
             relocated,
             readback,
-        )
+        )?;
+        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+        self.note_encoded_release(storage, recording);
+        Ok(recording)
+    }
+
+    #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+    fn note_encoded_release(&self, storage: &Storage<'_>, recording: Recording) {
+        let (tail, final_ce) = relocation::sites(self.original.relocations).fold(
+            (0, None), |(tail, ce), site| match site {
+                RelocationSite::Kernel(site) => (tail.max(site.qmd), ce),
+                RelocationSite::Captured { qmd, .. } => (tail.max(qmd), ce),
+                RelocationSite::Release { words, .. } if words + 8 == recording.words =>
+                    (tail, Some(&storage.push_words[words..words + 8])),
+                _ => (tail, ce),
+            },
+        );
+        let qmd = storage.descriptor_bytes[tail..tail + 384].as_chunks::<4>().0;
+        let word = |index: usize| u64::from(u32::from_le_bytes(qmd[index]));
+        let (ce_release, ce_value) = final_ce.map_or((0, 0), |ce| {
+            (u64::from(ce[3]) << 32 | u64::from(ce[4]), u64::from(ce[5]))
+        });
+        crate::log::defer_note(b"ROLE_PROGRAM_RELEASE_ENCODING push=", &[
+            (b"", storage.push.address()), (b" signal=", storage.signal.address()),
+            (b" tail_qmd=", storage.descriptors.address() + tail as u64),
+            (b" qmd_release=", (word(16) & 0x1ffffff) << 32 | word(15)),
+            (b" qmd_value=", word(17)), (b" ce_release=", ce_release), (b" ce_value=", ce_value),
+        ]);
     }
 }

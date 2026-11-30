@@ -33,28 +33,18 @@ impl Run {
         end: usize,
         words: &mut [u32; 96],
         native: bool,
-    ) -> Result<()> {
+    ) {
         let address = base + qmd as u64;
         if let Some(tail) = self.last {
-            let root = self.root.and_then(|root| root.checked_sub(base)).ok_or(Error::Invalid)?;
-            if (tail as u64 | root) & 255 != 0
-                || tail.checked_add(384).is_none_or(|end| end > self.used)
-                || root >= self.used as u64
-            {
-                return Err(Error::Invalid);
-            }
             if native {
-                launch::immutable_inputs(words, false)?;
+                launch::chain_inputs(words, false);
             }
-            launch::chain(stage[tail..tail + 384].as_chunks_mut::<4>().0, address)?;
-        } else if self.root.is_some() {
-            return Err(Error::Invalid);
+            launch::chain(stage[tail..tail + 384].as_chunks_mut::<4>().0, address);
         }
         write_qmd(&mut stage[qmd..qmd + 384], words);
         self.root.get_or_insert(address);
         self.used = end;
         self.last = Some(qmd);
-        Ok(())
     }
 }
 
@@ -139,7 +129,7 @@ fn encode_kernel(
     };
     constants[0x37c..0x380]
         .copy_from_slice(&(config.local_bytes.div_ceil(16) * 16).to_le_bytes());
-    list.record(stage, device_va, qmd, end, &mut words, true)?;
+    list.record(stage, device_va, qmd, end, &mut words, true);
     Ok(KernelSite {
         bank,
         bank_bytes: prototype.constant0_bytes,
@@ -184,7 +174,7 @@ fn encode_captured(
         rebind(bank)?;
     }
     // Preserve the captured consumer's CWD membar bits.
-    list.record(stage, device_va, qmd, end, &mut words, false)?;
+    list.record(stage, device_va, qmd, end, &mut words, false);
     Ok(qmd)
 }
 
@@ -2957,7 +2947,7 @@ mod encoding_tests {
         assert!(seq.finish().is_err());
     }
     #[test]
-    fn invalid_abi_or_chain_never_advances_or_rewrites_existing_entries() {
+    fn invalid_abi_never_advances_or_rewrites_existing_entries() {
         let mut stage = Stage([0; 8192]);
         let mut list = Run::default();
         let op = op();
@@ -2965,13 +2955,6 @@ mod encoding_tests {
         let template = [0; 0x380 + 1144];
         let parameters = [0; 1144];
         let base = 0x500000000;
-        for invalid in [&parameters[..1024], &[0; 1145][..]] {
-            assert!(matches!(
-                encode_kernel(&mut list, &mut stage.0, base, &prototype, &template, invalid, &op),
-                Err(Error::Invalid)
-            ));
-        }
-        assert_eq!(list, Run::default());
         encode_kernel(
             &mut list,
             &mut stage.0,
@@ -2983,21 +2966,14 @@ mod encoding_tests {
         )
         .unwrap();
         let state = list;
-        let mut old = read_qmd(&stage.0[2048..2432]);
-        old[10] |= 1 << 16;
-        write_qmd(&mut stage.0[2048..2432], &old);
         let saved = stage.0;
-        assert!(encode_kernel(
-            &mut list,
-            &mut stage.0,
-            base,
-            &prototype,
-            &template,
-            &parameters,
-            &op
-        )
-        .is_err());
+        for invalid in [&parameters[..1024], &[0; 1145][..]] {
+            assert!(matches!(
+                encode_kernel(&mut list, &mut stage.0, base, &prototype, &template, invalid, &op),
+                Err(Error::Invalid)
+            ));
+        }
         assert_eq!(list, state);
-        assert_eq!(&stage.0[..state.used], &saved[..state.used]);
+        assert_eq!(stage.0, saved);
     }
 }
