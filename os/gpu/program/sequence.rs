@@ -375,7 +375,8 @@ impl CopySlot {
         Ok(())
     }
 
-    pub(super) fn validate(&self, operands: CopyOperands, push: &[u32]) -> Result<()> {
+    #[cfg(test)]
+    fn validate(&self, operands: CopyOperands, push: &[u32]) -> Result<()> {
         let (copy, wait) = self.encode(operands)?;
         let packet = push.get(self.packet_range()?).ok_or(Error::Bounds)?;
         if packet[..copy.len()] != copy || packet[copy.len()..] != wait {
@@ -675,6 +676,7 @@ impl<'a> Sequence<'a> {
     ) -> Result<()> {
         self.append(|sequence| {
             let count = sequence.next_kernel()?;
+            let chained = sequence.list.last.is_some();
             let arguments = encode_kernel(
                 &mut sequence.list,
                 sequence.stage,
@@ -694,7 +696,9 @@ impl<'a> Sequence<'a> {
                 },
             )?;
             sequence.kernels = count;
-            sequence.note_relocation(RelocationSite::Kernel(arguments));
+            if let Some(trace) = &mut sequence.relocations {
+                trace.kernel(RelocationSite::Kernel(arguments), arguments.qmd, chained);
+            }
             Ok(())
         })
     }
@@ -742,7 +746,10 @@ impl<'a> Sequence<'a> {
                 sequence.fixed_only();
             }
             let count = sequence.next_kernel()?;
-            let copied_bank = constant0.is_some();
+            let chained = sequence.list.last.is_some();
+            let external_bank = constant0.is_none().then(|| {
+                (u64::from(words[42]) << 6) | (u64::from(words[43] & 0x7ffff) << 38)
+            });
             let qmd = encode_captured(
                 &mut sequence.list,
                 sequence.stage,
@@ -754,7 +761,9 @@ impl<'a> Sequence<'a> {
                 constant0,
             )?;
             sequence.kernels = count;
-            sequence.note_relocation(RelocationSite::Captured { qmd, copied_bank, next: None });
+            if let Some(trace) = &mut sequence.relocations {
+                trace.kernel(RelocationSite::Captured { qmd, external_bank, next: None }, qmd, chained);
+            }
             Ok(())
         })
     }
@@ -1006,10 +1015,8 @@ impl<'a> Sequence<'a> {
             readback: self.readback,
             initialize_context: self.initialize,
         };
-        let (relocations, worker_sites, data_sites) =
-            self.relocations.ok_or(Error::Unsupported)?.finish(
-                descriptors, push_words, addresses, recording.kernels, self.workers, layout,
-            )?;
+        let (relocations, worker_sites, data_sites) = self
+            .relocations.ok_or(Error::Unsupported)?.finish(self.base, recording.bytes)?;
         Ok(RecordedProgram {
             addresses,
             layout,
@@ -1047,14 +1054,9 @@ impl<'a> Sequence<'a> {
             slot.write(upload, self.push)?;
             self.note_relocation(RelocationSite::DescriptorUpload(slot));
         }
-        if self.list.root.is_some() {
-            let at = self.list.last.ok_or(Error::Invalid)?;
-            let tail = self.stage.get_mut(at..at + 384).ok_or(Error::Bounds)?.as_chunks_mut::<4>().0;
-            if tail[9][0] & 1 == 0 || u32::from_le_bytes(tail[17]) != self.run_value {
-                return Err(Error::Invalid);
-            }
+        if let Some(at) = self.list.last {
             if self.timing.is_none() {
-                tail[17] = self.final_value.to_le_bytes();
+                self.stage[at + 68..at + 72].copy_from_slice(&self.final_value.to_le_bytes());
                 self.flush(false)?;
                 return Ok(self.recording());
             }
@@ -1214,7 +1216,7 @@ mod encoding_tests {
         assert_eq!(stage.0, before);
     }
     #[test]
-    fn a_changed_copy_acquire_prevents_template_retention() {
+    fn patching_copy_slots_requires_intact_acquires() {
         let op = op();
         let mut stage = Stage([0; 8192]);
         let mut push = [0; 128];
@@ -1234,17 +1236,6 @@ mod encoding_tests {
         .unwrap();
         let slot = sequence.copy(0x400000000, 0x700000000, 4096, None).unwrap();
         let second = sequence.copy(0x410000000, 0x710000000, 4096, None).unwrap();
-        sequence
-            .kernel(
-                &prototype(),
-                &[0; 0x380 + 1144],
-                &[0; 1144],
-                op.grid,
-                op.block,
-                0,
-                None,
-            )
-            .unwrap();
         sequence.push[second.at + 17 + 3] ^= 1;
         let before = <[u32; 128]>::try_from(&*sequence.push).unwrap();
         let operands = CopyOperands {
@@ -1262,8 +1253,6 @@ mod encoding_tests {
         CopySlot::patch(&[(slot, operands), (second, operands)], &mut intact).unwrap();
         slot.validate(operands, &intact).unwrap();
         second.validate(operands, &intact).unwrap();
-
-        assert!(matches!(sequence.finish_template(), Err(Error::Invalid)));
     }
 
     #[test]
@@ -2262,14 +2251,9 @@ mod encoding_tests {
     }
 
     #[test]
-    fn relocatable_finish_rejects_short_trace_and_changed_root() {
+    fn relocatable_finish_rejects_short_trace() {
         let op = op();
-        for (initialize, capacity, changed_root, expected) in [
-            (false, 0, false, Error::Bounds),
-            (true, 0, false, Error::Bounds),
-            (false, 8, true, Error::Invalid),
-            (true, 8, true, Error::Invalid),
-        ] {
+        for initialize in [false, true] {
             let mut stage = Stage([0; 8192]);
             let mut push = [0; 128];
             let mut sites = [RelocationSlot::EMPTY; 8];
@@ -2284,7 +2268,7 @@ mod encoding_tests {
                 initialize,
             )
             .unwrap()
-            .with_relocations(&mut sites[..capacity], &[])
+            .with_relocations(&mut sites[..0], &[])
             .unwrap();
             sequence
                 .kernel(
@@ -2297,16 +2281,7 @@ mod encoding_tests {
                     None,
                 )
                 .unwrap();
-            if changed_root {
-                sequence.flush(false).unwrap();
-                let context = initialize.then_some((&op.windows, &op.local));
-                emit_root(sequence.first_root, context, |root| {
-                    assert_eq!(&sequence.push[..root.len()], root);
-                    Ok(())
-                }).unwrap();
-                sequence.push[if initialize { 0 } else { 7 }] ^= 1;
-            }
-            assert!(matches!(sequence.finish_template(), Err(error) if error == expected));
+            assert!(matches!(sequence.finish_template(), Err(Error::Bounds)));
         }
     }
 

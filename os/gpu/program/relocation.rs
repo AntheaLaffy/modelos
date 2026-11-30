@@ -1,17 +1,27 @@
 // SPDX-License-Identifier: MIT
 //! Typed locations written by the existing dense recorder as it emits commands.
 use super::{
-    arguments::{constant0_address, seal_qmd}, layout::emit_root, sequence::RecordedLayout,
-    CoherentFlag, CopyOperands, CopySlot, KernelSite, RecordedProgram, Recording, Storage,
+    layout::emit_root, CoherentFlag, CopyOperands, CopySlot, RecordedProgram, Recording, Storage,
 };
 use crate::gpu::{dma, entry::DriverWindows, launch::{self, LocalStorage}, Error, Result};
 use core::{mem::MaybeUninit, num::NonZeroUsize};
+
+/// Offsets written by the native encoder and consumed by slot relocation.
+#[derive(Clone, Copy)]
+pub(super) struct KernelSite {
+    pub(super) bank: usize,
+    pub(super) bank_bytes: usize,
+    pub(super) start: usize,
+    pub(super) bytes: usize,
+    pub(super) qmd: usize,
+    pub(super) next: Option<NonZeroUsize>,
+}
 
 #[derive(Clone, Copy)]
 pub(super) enum RelocationSite {
     Kernel(KernelSite),
     Readback { parameter: usize, offset: u64 },
-    Captured { qmd: usize, copied_bank: bool, next: Option<NonZeroUsize> },
+    Captured { qmd: usize, external_bank: Option<u64>, next: Option<NonZeroUsize> },
     Root { words: usize, descriptor: usize, initialize: bool },
     Copy {
         slot: CopySlot,
@@ -195,103 +205,46 @@ impl<'a> Trace<'a> {
         }
     }
 
+    pub(super) fn kernel(&mut self, site: RelocationSite, qmd: usize, chained: bool) {
+        if chained && self.error.is_none() {
+            let next = self.slots[..self.used].iter_mut().rev().find_map(|slot| match &mut slot.0 {
+                Some(RelocationSite::Kernel(site)) => Some(&mut site.next),
+                Some(RelocationSite::Captured { next, .. }) => Some(next),
+                _ => None,
+            }).expect("the linked predecessor was recorded in this run");
+            *next = NonZeroUsize::new(qmd);
+        }
+        self.note(site);
+    }
+
     pub(super) fn finish(
         self,
-        descriptors: &[u8],
-        push_words: &[u32],
-        addresses: SlotAddresses,
-        recorded_kernels: u32,
-        workers: &[&CoherentFlag<'_>],
-        layout: RecordedLayout,
+        descriptor_base: u64,
+        descriptor_bytes: usize,
     ) -> Result<(&'a [RelocationSlot], usize, usize)> {
         if let Some(error) = self.error {
             return Err(error);
         }
         let slots = &mut self.slots[..self.used];
-        let mut kernels = 0;
         let mut worker_sites = 0;
         for index in 0..slots.len() {
-            let (previous, remaining) = slots.split_at_mut(index);
-            let site = remaining[0].0.as_mut().ok_or(Error::Invalid)?;
-            let event = site.worker_event();
-            // A GPU producer must be the first use of its epoch. Otherwise
-            // a prior GPU wait can block it, or another producer owns the word.
-            if let Some(WorkerEvent::Publish(port)) = event {
-                if worker_events(&previous[..worker_sites]).any(|prior| prior.port() == port) {
+            let site = slots[index].0.expect("recorder fills the used prefix");
+            // A fixed captured bank cannot move with an extended descriptor arena.
+            if let RelocationSite::Captured { external_bank: Some(bank), .. } = site {
+                if (descriptor_base..descriptor_base + descriptor_bytes as u64).contains(&bank) {
                     return Err(Error::Invalid);
                 }
             }
-            match site {
-                RelocationSite::Kernel(site) => {
-                    site.seal(descriptors, addresses.descriptors, addresses.signal)?;
-                    kernels += 1;
+            if let Some(event) = site.worker_event() {
+                // An earlier GPU wait blocks its producer, and only one producer owns a port.
+                if matches!(event, WorkerEvent::Publish(_))
+                    && worker_events(&slots[..worker_sites]).any(|prior| prior.port() == event.port())
+                {
+                    return Err(Error::Invalid);
                 }
-                RelocationSite::Readback { parameter, offset } => {
-                    let (base, _) = layout.readback.ok_or(Error::Invalid)?;
-                    let address = base.checked_add(*offset).ok_or(Error::Bounds)?;
-                    if descriptors.get(*parameter..*parameter + 8) != Some(&address.to_le_bytes()) {
-                        return Err(Error::Invalid);
-                    }
-                }
-                RelocationSite::Captured { qmd, copied_bank, next } => {
-                    let (words, successor) = seal_qmd(
-                        descriptors, *qmd, addresses.descriptors, addresses.signal,
-                    )?;
-                    let bank = constant0_address(words);
-                    if *copied_bank {
-                        let bytes = (u32::from_le_bytes(words[43]) >> 19) as usize * 16;
-                        if bytes == 0
-                            || bank != addresses.descriptor(*qmd + 384)?
-                            || *qmd + 384 + bytes > descriptors.len()
-                        {
-                            return Err(Error::Invalid);
-                        }
-                    } else if bank
-                        .checked_sub(addresses.descriptors)
-                        .is_some_and(|offset| offset < descriptors.len() as u64)
-                    {
-                        return Err(Error::Invalid);
-                    }
-                    *next = successor;
-                    kernels += 1;
-                }
-                RelocationSite::Copy { slot, operands, worker, .. } => {
-                    slot.bind(addresses.signal, *worker, workers)?
-                        .validate(*operands, push_words)?;
-                }
-                RelocationSite::DescriptorUpload(slot) => {
-                    slot.validate(addresses.descriptor_upload(descriptors.len())?, push_words)?;
-                }
-                RelocationSite::WorkerPublish { qmd, port } => {
-                    let flag = workers.get(*port).ok_or(Error::Invalid)?;
-                    let words = descriptors
-                        .get(*qmd..*qmd + 384)
-                        .ok_or(Error::Bounds)?
-                        .as_chunks::<4>().0;
-                    let release = dma::secondary_release_words(flag.range().address(), flag.value());
-                    if u32::from_le_bytes(words[9]) >> 16 != 11
-                        || words[24..28] != release
-                    {
-                        return Err(Error::Invalid);
-                    }
-                }
-                command => command.push_command(
-                    addresses, (&layout.windows, &layout.local), workers, |at, expected| {
-                        let end = at.checked_add(expected.len()).ok_or(Error::Bounds)?;
-                        if push_words.get(at..end) != Some(expected) {
-                            return Err(Error::Invalid);
-                        }
-                        Ok(())
-                    },
-                )?,
-            }
-            if event.is_some() {
                 slots.swap(worker_sites, index);
                 worker_sites += 1;
             }
-        }
-        if kernels != recorded_kernels {
-            return Err(Error::Invalid);
         }
         // Keep ordinary data copies next to the ordered worker sites. The
         // fixed upload, kernel and root entries never become COPY ports.
@@ -457,8 +410,8 @@ pub(super) fn apply(
                     .copy_from_slice(&address.to_le_bytes());
             }
             RelocationSite::Kernel(site) => kernel(site, new, target.descriptor_bytes)?,
-            RelocationSite::Captured { qmd, copied_bank, next } => {
-                let bank = copied_bank.then(|| new.descriptor(qmd + 384)).transpose()?;
+            RelocationSite::Captured { qmd, external_bank, next } => {
+                let bank = external_bank.is_none().then(|| new.descriptor(qmd + 384)).transpose()?;
                 patch_qmd(target.descriptor_bytes, qmd, new, bank, next)?;
             }
             RelocationSite::DescriptorUpload(slot) => {

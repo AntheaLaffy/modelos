@@ -200,10 +200,8 @@ consolidation may reduce staging without satisfying B.
 
 The template is built once for an Image, graph version, supported shape class
 and vocabulary ABI. Instance binding resolves its declared patch points in
-the active Space and Context. Binding identity includes the channel and the
-actual versions and ownership of its Mapping objects. Address reuse across
-lifetimes confers no validity. Subsequent Steps supply row data and table
-versions. The CPU copy of descriptors remains stable if the device modifies
+the active Space and Context. Binding borrows the original channel, Mapping objects and exclusive slot.
+Subsequent Steps supply row data and the committed Version. The CPU copy of descriptors remains stable if the device modifies
 its copy. Capture continues to supply supported templates during and after
 the migration.
 
@@ -211,7 +209,7 @@ While Step N runs, the owner prepares the known part of N+1 in a separate
 binding slot. This includes candidate Requests, row capacities and immutable
 Program references. The slot does not own N's scratch or writer. The owner
 seals N+1 after observing the actual predecessor result and state Commit,
-then rechecks Request generation, bounds, leases and the table version.
+then compares the planned Version with the current committed Version.
 Both slots are charged to the existing ledger. If there is room for one,
 the same prepare, seal and launch interface can run serially. An accepted
 submission retains its slot and leases through its actual device fence.
@@ -291,18 +289,18 @@ the grant. `ReadyDependency` identifies the declared producer, release and
 retained row scope. A completion must carry the source and worker outcome
 before `observe` credits an adaptive replacement.
 
-The expert and resource components each have an independent owner. C7 publishes `ReadyFacts` with the Instance and activation generation,
-granted resource plan and waiting dependencies. C4 builds
-`ReadySnapshot { epoch, ready_requests, pass_demands }` from the bound grant
-and the actual Request registry and queue. C3 rechecks the frozen epoch and slot;
-C8 rechecks each retained Request reservation's complete committed Version before binding. For a dependent
-Request, launch and state owners supply the matching completed output and
-committed Version. C3 creates `CompletedStep` or `DrainedProof` from actual ticket collection.
-C5 produces `CommittedState` from a successful completion and the unique
-write lease. `CommittedState::version_for` checks that the exact Request
-still has the Version published by that batch and holds no writer. Output
-comes from `CompletedStep`. The production binding reads the original KV
-reservation, and `RetainedUnknown` retains the affected pins.
+**Execution validity (557).** C5's committed Version tracks request state and
+C3's Step ticket identifies accepted work until the one completion record.
+C1/C2 check declarations and packet operands on input and retain the encoder's
+relocation sites. Binding checks actual Mapping views, exclusive slots and
+writer leases once. The device adapter checks the ticket and actual release
+when collecting the result. During the migration, refactor1 (C3/C5) removes
+duplicate binding identities and merges the completion and drain proofs;
+q27 (C4/C8) removes planner epochs and repeated dispatch checks; refactor2
+(C7 and Flash model), flashprefill and flash (C6) remove repeated grant and
+source checks at their actual handoffs. C7 still owns physical backing and
+outstanding I/O. Uncertain accepted device work retains its leased storage
+until drainage. Request handles still identify transport requests.
 
 #### Migration and confirmation
 

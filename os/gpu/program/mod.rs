@@ -2,7 +2,6 @@
 //! Owner-built Programs from original entry templates and live argument data.
 //! Staging is unpublished until LIST upload and the final native channel fence.
 
-mod arguments;
 mod compose;
 mod flag;
 mod kernel;
@@ -14,12 +13,11 @@ mod template;
 mod timing;
 mod worker_copy;
 
-use arguments::KernelSite;
 pub use compose::compose_program;
 pub use flag::CoherentFlag;
 pub use kernel::KernelBinding;
 pub use layout::StagingLayout;
-use relocation::RelocationSite;
+use relocation::{KernelSite, RelocationSite};
 pub use relocation::RelocationSlot;
 pub(crate) use relocation::WorkerEvent;
 pub use sequence::{CopyOperands, CopySlot, RecordedProgram, Recording, Sequence};
