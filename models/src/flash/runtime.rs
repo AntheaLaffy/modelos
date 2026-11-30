@@ -28,6 +28,7 @@ mod native_mtp;
 mod native_window;
 mod prompt;
 mod resident;
+mod verdict;
 pub(crate) use checkpoints::{CheckpointBoundaries, CheckpointResume};
 pub use composition::{
     Composition, CompositionFrame, CompositionLayout, DeviceBuffer, DraftBatch, DraftRound,
@@ -139,7 +140,7 @@ const PACKET_SLACK: usize = 4096;
 
 /// What a round runs and, once the owner has its picks, what it accepted.
 #[derive(Clone, Copy)]
-struct Round {
+struct Round<'a> {
     /// The Request's slot in `requests`.
     request: usize,
     /// The window's own tokens, from `position`: its real rows.
@@ -154,18 +155,9 @@ struct Round {
     /// window. Its rows, and the window template's.
     head: Option<(u32, u32)>,
     span: u64,
-    /// The rendezvous: whether the Program has one (a window with a commit
-    /// or a draft head after it), the value both flags take, and whether
-    /// the owner has answered it. A round without one is judged at retire.
-    meet: bool,
-    value: u32,
-    decided: bool,
-    /// What the window keeps: its first token, then the ones the engine's
-    /// next rounds answer from the Request's sequence.
-    emitted: [u32; MAX_PREFILL],
-    emitted_count: usize,
-    /// Every row's pick as the verdict read it, before the draft head ran.
-    picks: [u32; MAX_PREFILL],
+    /// The charged CPU verdict descriptor. Slot
+    /// windows commit their already known rows and need no verdict worker.
+    decision: Option<&'a verdict::Verdict>,
     /// A slot window: each state slot's Request, position and token.
     slots: bool,
     banks: [Option<(usize, u32, u32)>; MAX_SLOTS],
@@ -269,7 +261,7 @@ pub(crate) struct FlashSlot<'a> {
     uploaded: core::cell::Cell<bool>,
     native: Option<prompt::PromptRound<'a>>,
     /// The round in flight, from `prepare_template` to `retire`.
-    round: Option<Round>,
+    round: Option<Round<'a>>,
     /// The draft table (`policy::DraftTable`): the last one-Request
     /// window's outcome for the draft policy, and the lookup drafts it
     /// wrote for the next window.
@@ -1425,177 +1417,6 @@ impl<'a> FlashSlot<'a> {
         }
         Ok([out[0].ok_or(Error::Invalid)?, out[1].ok_or(Error::Invalid)?])
     }
-    /// The draft head's ports for its template of `kind` over `rows` rows
-    /// from `position`, as Strata's `MtpDrafter` stages them: row t's token
-    /// (the one after the window's row t) and cell; for a draft (`kind` 3),
-    /// draft 0's cell `position + a` and draft j's `position + a + j`, the
-    /// drafts cleared, and the row the drafts start from (`a`).
-    fn stage_head(
-        &self,
-        kind: u32,
-        rows: u32,
-        position: u32,
-        a: u32,
-        tokens: &[u32],
-    ) -> Result<usize> {
-        let live = self.model().live();
-        let d = live.draft;
-        let [tok, step, pos, row, drafts, _] = d.ports;
-        let (max_t, heads) = (u64::from(d.max_rows), u64::from(d.heads));
-        if tokens.is_empty()
-            || u64::from(rows) > max_t
-            || tok.bytes < max_t * 4
-            || step.bytes < 2 * max_t * 16
-            || pos.bytes < 2 * max_t * heads * 4
-            || row.bytes < 8
-            || drafts.bytes < u64::from(d.max_drafts) * 4
-        {
-            return Err(Error::Invalid);
-        }
-        let t = self.port(tok.va, max_t * 4)?.cast::<i32>();
-        let s = self.port(step.va, 2 * max_t * 16)?.cast::<i32>();
-        let p = self.port(pos.va, 2 * max_t * heads * 4)?.cast::<i32>();
-        let put = |r: u64, cell: u64| unsafe {
-            for (k, v) in [cell, cell + 1, (cell + 1) / 4, cell + 1]
-                .into_iter()
-                .enumerate()
-            {
-                s.add((r * 4) as usize + k).write_volatile(v as i32);
-            }
-            for h in 0..heads {
-                p.add((r * heads + h) as usize).write_volatile(cell as i32);
-            }
-        };
-        let last = tokens[tokens.len() - 1];
-        for r in 0..u64::from(rows) {
-            let token = tokens.get(r as usize).copied().unwrap_or(last);
-            unsafe { t.add(r as usize).write_volatile(token as i32) };
-            put(r, u64::from(position) + r);
-        }
-        let mut steps = 0usize;
-        if kind == 3 {
-            let context = self.model().image().description().context;
-            let start = u64::from(position) + u64::from(a);
-            steps = (d.max_drafts as u64)
-                .min(max_t - 1)
-                .min(context.saturating_sub(start)) as usize;
-            put(2 * max_t - 1, start);
-            for j in 1..steps as u64 {
-                put(max_t + j - 1, start + j);
-            }
-            let out = self
-                .port(drafts.va, u64::from(d.max_drafts) * 4)?
-                .cast::<i32>();
-            for j in 0..d.max_drafts as usize {
-                unsafe { out.add(j).write_volatile(-1) };
-            }
-            let r = self.port(row.va, 8)?.cast::<i32>();
-            unsafe {
-                r.write_volatile(a as i32);
-                r.add(1).write_volatile(0);
-            }
-        }
-        core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
-        Ok(steps)
-    }
-    /// Answer the round's rendezvous once the window's picks are published:
-    /// the accepted rows (a decode window keeps its first token and every
-    /// draft its row before predicted; a prompt round keeps its rows), the
-    /// commit port for them, and the draft head's ports. Then the verdict
-    /// flag lets the commit and the draft head run.
-    fn decide(&mut self) -> Result<()> {
-        let Some(mut round) = self.round else {
-            return Ok(());
-        };
-        if round.decided || !round.meet {
-            return Ok(());
-        }
-        let [forward, verdict] = self.flags()?;
-        if forward.2.load(core::sync::atomic::Ordering::Acquire) < round.value {
-            return Ok(());
-        }
-        self.judge(&mut round)?;
-        core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
-        verdict
-            .2
-            .store(round.value, core::sync::atomic::Ordering::Release);
-        self.round = Some(round);
-        Ok(())
-    }
-    /// The verdict itself: the picks, what the window keeps and emits, the
-    /// commit port, and the draft head's ports.
-    fn judge(&self, round: &mut Round) -> Result<()> {
-        let cells = self
-            .port(self.output_address, round.rows as u64 * 4)?
-            .cast::<i32>();
-        let mut picks = [0u32; MAX_PREFILL];
-        for (t, pick) in picks.iter_mut().enumerate().take(round.rows) {
-            *pick = unsafe { cells.add(t).read_volatile() } as u32;
-        }
-        let keep = if round.prompt {
-            round.rows
-        } else {
-            let mut a = 0;
-            while a + 1 < round.rows && round.tokens[a + 1] == picks[a] {
-                a += 1;
-            }
-            a + 1
-        };
-        round.picks = picks;
-        round.emitted_count = 0;
-        if !round.prompt {
-            round.emitted[..keep].copy_from_slice(&picks[..keep]);
-            round.emitted_count = keep;
-        } else if round.last {
-            round.emitted[0] = picks[round.rows - 1];
-            round.emitted_count = 1;
-        }
-        let commit = self
-            .port(self.model().live().roles.commit.va, 40)?
-            .cast::<i32>();
-        unsafe {
-            commit.write_volatile(keep as i32);
-            commit.add(1).write_volatile(keep as i32 - 1);
-            for t in 0..8usize {
-                let at = if t < keep {
-                    (round.position as usize + t) as i32
-                } else {
-                    -1
-                };
-                commit.add(2 + t).write_volatile(at);
-            }
-        }
-        if let Some((kind, _)) = round.head {
-            // A draft-prompt row's token is the prompt's next one, or the
-            // window's first output after the prompt's last row; a draft's
-            // row t token is the window's pick for it.
-            let mut next = [0u32; MAX_PREFILL];
-            let request = self.requests[round.request].as_ref().ok_or(Error::State)?;
-            let n = if kind == 2 {
-                for (t, slot) in next.iter_mut().enumerate().take(round.rows) {
-                    let at = round.position as usize + t + 1;
-                    *slot = if at < request.count {
-                        request.prompt[at]
-                    } else {
-                        picks[round.rows - 1]
-                    };
-                }
-                round.rows
-            } else {
-                next[..round.rows].copy_from_slice(&picks[..round.rows]);
-                round.rows
-            };
-            self.stage_head(
-                kind,
-                round.span as u32,
-                round.position,
-                keep as u32 - 1,
-                &next[..n],
-            )?;
-        }
-        round.decided = true;
-        Ok(())
-    }
     /// The template with the fewest rows that holds `rows`, among the kinds
     /// that run one Request's own rows: a `window` first, then the `prefill`
     /// a wider round needs. The kinds are ordered, so a prompt longer than
@@ -1714,12 +1535,7 @@ impl<'a> FlashSlot<'a> {
             last: false,
             head: None,
             span: 0,
-            meet: false,
-            value: 0,
-            decided: false,
-            emitted: [0; MAX_PREFILL],
-            emitted_count: 0,
-            picks: [0; MAX_PREFILL],
+            decision: None,
             slots: false,
             banks: [None; MAX_SLOTS],
             packets: (0, 0),
@@ -1936,9 +1752,9 @@ impl<'a> FlashSlot<'a> {
             bindings: self.activation_id,
         };
         // The rendezvous: a single-sequence window publishes its picks before
-        // its commit, and the commit and the draft head wait for the owner's
+        // its commit, and the commit and the draft head wait for the CPU
         // verdict. A slot window's commit is known before it runs.
-        round.value = (serial & 0x3fff_ffff) as u32;
+        let rendezvous = (serial & 0x3fff_ffff) as u32;
         let [(fm, fo, fw), (vm, vo, vw)] = match self.flags() {
             Ok(flags) => flags,
             Err(error) => {
@@ -1958,7 +1774,7 @@ impl<'a> FlashSlot<'a> {
                     }
                 },
                 fw,
-                round.value,
+                rendezvous,
             )
         };
         let forward = match forward {
@@ -1980,7 +1796,7 @@ impl<'a> FlashSlot<'a> {
                     }
                 },
                 vw,
-                round.value,
+                rendezvous,
             )
         };
         let verdict = match verdict {
@@ -2007,7 +1823,6 @@ impl<'a> FlashSlot<'a> {
             };
             commit.or(round.head.map(|_| launches + 1))
         };
-        round.meet = split.is_some();
         let model = self.model();
         // A prefill forward whose packets do not fit one submission replays
         // them in runs: the largest prefix from the cursor that stays under
@@ -2155,7 +1970,10 @@ impl<'a> FlashSlot<'a> {
                 let steps = (0..template.waits())
                     .filter(|&w| template.wait(w).is_ok_and(|w| w.flag == live.roles.flag.va))
                     .count();
-                if steps > 0xffff || (steps != 0 && nodes.len() < 2) {
+                let peers = if steps == 0 { 0 } else {
+                    1 + self.cpu.as_ref().map_or(0, CpuRings::helpers)
+                };
+                if steps > 0xffff || 1 + peers + usize::from(!round.slots) > nodes.len() {
                     return Err(Error::Capacity);
                 }
                 Ok(if steps == 0 {
@@ -2225,6 +2043,34 @@ impl<'a> FlashSlot<'a> {
                 return Err(error);
             }
         };
+        // Resolve aliases on the owner, then retain only immutable inputs and
+        // worker-owned outputs in the existing charged scratch. No worker
+        // borrows this movable Slot or its mutable Request table.
+        let decision = (|| -> Result<_> {
+            if round.slots {
+                return Ok(None);
+            }
+            if self.cpu.is_none() || nodes.len() < 2 {
+                return Err(Error::Capacity);
+            }
+            let task = verdict::Verdict::prepare(self, &round, serial)?;
+            let dependency = unsafe {
+                submission.worker_dependency(
+                    split.map(|_| &forward),
+                    split.map(|_| &verdict),
+                    modelos_core::resources::Rows { first: 0, count: round.rows as u32 },
+                )
+            }.map_err(|_| Error::Invalid)?;
+            Ok(Some((task, dependency)))
+        })();
+        let decision = match decision {
+            Ok(value) => value,
+            Err(error) => {
+                self.storage = self.program.take().map(Compiled::into_storage);
+                return Err(error);
+            }
+        };
+        round.decision = decision.map(|(task, _)| task);
         let prepared = match self.device.as_mut() {
             Some(device) => device.prepare(submission),
             None => Err(Error::State),
@@ -2273,50 +2119,64 @@ impl<'a> FlashSlot<'a> {
         // step order: it waits for the doorbell (`seq` reaches k + 1) and its
         // release raises `flag` to k + 1, which the step's wait kernel reads.
         // It runs the window's real rows (a slot window's, every slot's).
-        let Some((steps, dependency)) = worker else {
-            return Ok(1);
-        };
-        if let Some(filler) = self.filler {
-            filler.open_round(!round.slots && !round.prompt, !round.prompt);
-        }
-        self.walk_round = self.walk_round.wrapping_add(1) & 0xffff_ffff;
-        let round = u64::from(self.walk_round) << 16;
-        // The round's walk is one Op: it waits for each step's doorbell and
-        // raises `flag` itself (`walk::ROUND`); its own producer is the first
-        // doorbell and its release the last step's `flag`.
-        nodes[1] = Node {
-            device: 1,
-            op: Op::Cpu {
-                kernel: super::walk::ROUND,
-                args: round | steps as u64,
-                rows: dependency.rows,
-                producer: dependency.producer,
-                release: dependency.release,
-            },
-            after: &[],
-        };
-        let walks = 1;
-        // One Op a helper, for the whole round: it computes the missed
-        // Experts the walk puts on the board, from the first step to the
-        // last, on its own AP.
-        let helpers = self.cpu.as_ref().map_or(0, CpuRings::helpers);
-        if helpers == 0 || 1 + walks + helpers > nodes.len() {
-            return Ok(1 + walks);
-        }
-        for j in 0..helpers {
-            nodes[1 + walks + j] = Node {
+        let mut count = 1;
+        if let Some((steps, dependency)) = worker {
+            if let Some(filler) = self.filler {
+                filler.open_round(!round.slots && !round.prompt, !round.prompt);
+            }
+            self.walk_round = self.walk_round.wrapping_add(1) & 0xffff_ffff;
+            let walk_args = u64::from(self.walk_round) << 16;
+            // The round's walk is one Op: it waits for each step's doorbell and
+            // raises `flag` itself (`walk::ROUND`); its own producer is the first
+            // doorbell and its release the last step's `flag`.
+            nodes[1] = Node {
                 device: 1,
                 op: Op::Cpu {
-                    kernel: super::walk::ASSIST,
-                    args: (j as u64) << 48 | round | steps as u64,
-                    rows: modelos_core::resources::Rows { first: 0, count: 1 },
-                    producer: modelos_core::resources::Producer::NONE,
-                    release: modelos_core::resources::Release::NONE,
+                    kernel: super::walk::ROUND,
+                    args: walk_args | steps as u64,
+                    rows: dependency.rows,
+                    producer: dependency.producer,
+                    release: dependency.release,
                 },
                 after: &[],
             };
+            let walks = 1;
+            // One Op a helper, for the whole round: it computes the missed
+            // Experts the walk puts on the board, from the first step to the
+            // last, on its own AP.
+            let helpers = self.cpu.as_ref().map_or(0, CpuRings::helpers);
+            for j in 0..helpers {
+                nodes[1 + walks + j] = Node {
+                    device: 1,
+                    op: Op::Cpu {
+                        kernel: super::walk::ASSIST,
+                        args: (j as u64) << 48 | walk_args | steps as u64,
+                        rows: modelos_core::resources::Rows { first: 0, count: 1 },
+                        producer: modelos_core::resources::Producer::NONE,
+                        release: modelos_core::resources::Release::NONE,
+                    },
+                    after: &[],
+                };
+            }
+            count += walks + helpers;
         }
-        Ok(1 + walks + helpers)
+        if let Some((task, dependency)) = decision {
+            nodes[count] = Node {
+                device: 1,
+                op: Op::Cpu {
+                    kernel: super::walk::VERDICT,
+                    args: task as *const verdict::Verdict as u64,
+                    rows: dependency.rows,
+                    producer: dependency.producer,
+                    release: dependency.release,
+                },
+                // Without an in-Program rendezvous the GPU's actual fence
+                // is the only permission to read its output.
+                after: if split.is_some() { &[] } else { &[0] },
+            };
+            count += 1;
+        }
+        Ok(count)
     }
     #[cfg(test)]
     pub(crate) fn device_less(activation_id: u64, model: &'a Model<'a>) -> Self {
@@ -2500,15 +2360,12 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     fn queue_id(&self) -> u32 {
         0
     }
-    /// Advance the captured rendezvous and prompt controller.
+    /// Advance the prompt controller; captured verdicts are CPU Ops.
     fn service(
         &mut self,
         step: &dyn os_model::RoundStep,
         nodes: &mut [Node<'static>],
     ) -> Result<usize> {
-        if self.program.is_some() {
-            self.decide()?;
-        }
         self.service_prompt(step, nodes)
     }
     fn devices_mut(
@@ -3000,10 +2857,13 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         } else if self.native.is_some() {
             return self.retire_prompt(proof, out);
         }
-        let batch = match &proof {
-            Ok(done) => done.batch(),
-            Err(drained) => drained.batch(),
+        let (serial, batch) = match &proof {
+            Ok(done) => (done.id(), done.batch()),
+            Err(drained) => (drained.id(), drained.batch()),
         };
+        if serial != self.serial {
+            return Err(Error::Stale);
+        }
         // The drained round's Program gives its staging back for the next.
         if self.program.is_some() {
             if let Some(device) = self.device.as_mut() {
@@ -3051,7 +2911,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         // kept tokens, a slot window's one token a slot. Every Work is then
         // answered from its Request's sequence: the token after its rows.
         if self.registry.is_some() {
-            let mut round = self.round.take().ok_or(Error::State)?;
+            let round = self.round.take().ok_or(Error::State)?;
             let vocab = self.model().image().description().vocab;
             if round.slots {
                 // A slot round reads its picks from `out`, as a window round
@@ -3079,20 +2939,12 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                     }
                 }
             } else {
-                if !round.decided {
-                    if round.meet {
-                        note(
-                            b"ROLE_GRAPH_MEET serial=",
-                            &[
-                                (b"", self.serial),
-                                (b" rows=", round.rows as u64),
-                                (b" prompt=", u64::from(round.prompt)),
-                            ],
-                        );
-                        return Err(Error::State);
-                    }
-                    self.judge(&mut round)?;
-                }
+                // The successful whole-Step proof above includes the exact
+                // verdict CPU completion, so its outputs are now immutable.
+                let (decided_picks, emitted) = unsafe {
+                    round.decision.ok_or(Error::State)?.results(serial)?
+                };
+                let emitted_count = emitted.len();
                 let rows = round.rows as u64;
                 let cells = self.port(self.output_address, rows * 4)?.cast::<i32>();
                 let live = &self.model().live().roles;
@@ -3103,7 +2955,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 let mut picks_hi = 0u64;
                 let mut moved = 0u64;
                 for t in 0..rows.min(8) {
-                    let pick = round.picks[t as usize];
+                    let pick = decided_picks[t as usize];
                     if unsafe { cells.add(t as usize).read_volatile() } as u32 != pick {
                         moved |= 1 << t;
                     }
@@ -3120,8 +2972,8 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                         nonfinite |= 1 << t;
                     }
                 }
-                let token = if round.emitted_count > 0 {
-                    u64::from(round.emitted[0])
+                let token = if emitted_count > 0 {
+                    u64::from(emitted[0])
                 } else {
                     0
                 };
@@ -3134,7 +2986,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                         (b" picks=", picks),
                         (b" picks_hi=", picks_hi),
                         (b" nonfinite=", nonfinite),
-                        (b" accepted=", round.emitted_count as u64),
+                        (b" accepted=", emitted_count as u64),
                         (b" moved=", moved),
                     ],
                 );
@@ -3175,7 +3027,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                         draft_count = j + 1;
                     }
                 }
-                for &t in &round.emitted[..round.emitted_count] {
+                for &t in emitted {
                     if u64::from(t) >= u64::from(vocab) {
                         return Err(Error::Invalid);
                     }
@@ -3207,23 +3059,23 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 if round.prompt {
                     request.packet_cursor = 0;
                     if round.last && request.count < request.prompt.len() {
-                        request.prompt[request.count] = round.emitted[0];
+                        request.prompt[request.count] = emitted[0];
                     }
                     request.frontier = round.position + round.rows as u32;
                 } else {
-                    for (t, &token) in round.emitted[..round.emitted_count].iter().enumerate() {
+                    for (t, &token) in emitted.iter().enumerate() {
                         let at = round.position as usize + 1 + t;
                         if at < request.prompt.len() {
                             request.prompt[at] = token;
                         }
                     }
-                    request.frontier = round.position + round.emitted_count as u32;
-                    if !round.slots && round.emitted_count > 0 {
+                    request.frontier = round.position + emitted_count as u32;
+                    if !round.slots && emitted_count > 0 {
                         let ms = now_ns().saturating_sub(round.started) as f64 / 1e6;
                         self.draft_outcome = Some(modelos_core::engine::policy::DraftOutcome {
                             lookup: round.lookup,
                             rows: round.rows,
-                            accepted: round.emitted_count - 1,
+                            accepted: emitted_count - 1,
                             matched: round.lookup_match,
                             ms,
                         });
