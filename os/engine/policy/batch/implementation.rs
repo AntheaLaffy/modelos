@@ -5,7 +5,7 @@ use super::super::speculation::{
     speculate, Load as SpecLoad, ProposalAdvice, ProposalDemand, SpecCapacity,
 };
 use super::super::StepRound;
-use crate::{memory::state::Version, model::program::BindingSlot, Error, Handle, Result};
+use crate::{memory::state::Version, model::program::BindingSlot, Error, Handle, Phase, Result};
 use alloc::vec::Vec;
 
 /// Stable identity of one admitted Request in the planner.
@@ -31,21 +31,12 @@ pub struct PlannerEpoch {
     pub policy_epoch: u64,
 }
 
-/// The kind of useful work one ready Request carries.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[repr(u8)]
-pub enum ReadyPhase {
-    #[default]
-    Prefill,
-    Decode,
-}
-
 /// Planner-visible Request facts. Every position and Version is committed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(C)]
 pub struct ReadyRequest {
     pub key: RequestKey,
-    pub phase: ReadyPhase,
+    pub phase: Phase,
     pub position: u32,
     pub remaining_prompt: u32,
     pub remaining_output: u32,
@@ -610,14 +601,12 @@ fn validate_snapshot(ready: &ReadySnapshot<'_>, budget: &TokenBudget<'_>) -> Res
                     || request.committed_version.position != u64::from(request.position)
                     || request.ready_tokens == 0
                     || match request.phase {
-                        ReadyPhase::Prefill => {
+                        Phase::Prefill => {
                             request.remaining_prompt == 0
                                 || request.ready_tokens > request.remaining_prompt
                                 || request.ready_tokens > budget.prefill_quantum
                         }
-                        ReadyPhase::Decode => {
-                            request.remaining_output == 0 || request.ready_tokens != 1
-                        }
+                        Phase::Decode => request.remaining_output == 0 || request.ready_tokens != 1,
                     }
                     || ready.ready_requests[..index]
                         .iter()
@@ -948,7 +937,7 @@ mod tests {
                 slot,
                 generation: 1,
             },
-            phase: ReadyPhase::Decode,
+            phase: Phase::Decode,
             remaining_output: 8,
             ready_tokens: 1,
             max_proposals,

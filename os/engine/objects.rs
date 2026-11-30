@@ -99,10 +99,11 @@ pub enum RequestState {
     Quarantined,
 }
 /// Which half of a Request a Step serves; a Step carries exactly one phase.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(u32)]
 pub enum Phase {
     /// Consume prompt tokens; `Work::count` is the row's prompt width.
+    #[default]
     Prefill,
     /// Emit one token for a Request whose prompt is already consumed.
     Decode,
@@ -2695,9 +2696,9 @@ impl<E: Engine> Instance<E> {
                     generation: request.handle.generation,
                 },
                 phase: if prefill {
-                    crate::engine::policy::batch::ReadyPhase::Prefill
+                    Phase::Prefill
                 } else {
-                    crate::engine::policy::batch::ReadyPhase::Decode
+                    Phase::Decode
                 },
                 position: request.position,
                 remaining_prompt: request.prompt.saturating_sub(request.position),
@@ -2741,7 +2742,7 @@ impl<E: Engine> Instance<E> {
                 return Err(Error::Invalid);
             }
             for index in 0..n {
-                if self.ready[index].phase == crate::engine::policy::batch::ReadyPhase::Prefill {
+                if self.ready[index].phase == Phase::Prefill {
                     self.ready[index].ready_tokens = chosen.min(self.ready[index].remaining_prompt);
                 }
             }

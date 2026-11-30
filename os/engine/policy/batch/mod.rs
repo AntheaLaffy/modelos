@@ -8,5 +8,5 @@ mod implementation;
 
 pub use implementation::{
     prepare_known, BatchIntent, PassDemand, PassLimit, PendingStep, PlanEntry, Planner,
-    PlannerEpoch, ReadyPhase, ReadyRequest, ReadySnapshot, RequestKey, SpecCosts, TokenBudget,
+    PlannerEpoch, ReadyRequest, ReadySnapshot, RequestKey, SpecCosts, TokenBudget,
 };

@@ -28,9 +28,9 @@ pub(crate) fn ready_batch(
                     generation: work.handle.generation,
                 },
                 phase: if prefill {
-                    modelos_core::engine::policy::batch::ReadyPhase::Prefill
+                    modelos_core::Phase::Prefill
                 } else {
-                    modelos_core::engine::policy::batch::ReadyPhase::Decode
+                    modelos_core::Phase::Decode
                 },
                 position: work.position,
                 remaining_prompt: work.count.saturating_sub(work.position),

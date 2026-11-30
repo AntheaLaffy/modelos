@@ -1474,18 +1474,14 @@ mod continuation {
         activation: u64,
     ) -> Result<PlannerEpoch> {
         use crate::engine::policy::{
-            batch::{PassDemand, PassLimit, ReadyPhase, ReadyRequest},
+            batch::{PassDemand, PassLimit, ReadyRequest},
             StepRound,
         };
 
         let mut version = crate::memory::Version::default();
         assert_eq!(unsafe { crate::memory::initialize(&mut version) }, 0);
         let mut request = ReadyRequest {
-            phase: if phase == Phase::Prefill {
-                ReadyPhase::Prefill
-            } else {
-                ReadyPhase::Decode
-            },
+            phase,
             remaining_prompt: 2,
             remaining_output: 2,
             ready_tokens: 1,
