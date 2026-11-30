@@ -74,7 +74,7 @@ impl Geometry {
         }
         Err(Error::Bounds)
     }
-    pub fn prefix_bytes(&self) -> Result<u64> {
+    fn prefix_bytes(&self) -> Result<u64> {
         let (at, n) = self.view(self.count() - 1)?;
         Ok((at + n + 255) & !255)
     }
@@ -84,7 +84,7 @@ impl Geometry {
     }
     /// Two actual sequences' last64 tokens, not two flattened batch rows.
     /// This fixed diagnostic tail never owns a Mapping or Request state.
-    pub fn prefill_view(&self, index: usize) -> Result<(u64, u64)> {
+    fn prefill_view(&self, index: usize) -> Result<(u64, u64)> {
         let values = self.value.checked_mul(2).ok_or(Error::Bounds)?;
         if index >= PREFILL_VIEWS || self.gates % 2 != 0 || self.packed < values || self.chunk == 0
         {
@@ -124,7 +124,8 @@ pub const PREFILL_ROWS: u32 = 64;
 pub const PREFILL_VIEWS: usize = 14;
 /// (sequence, first flattened token row, rows). Keep distinct sequences when
 /// available. The full Work still supplies absolute position and state slot.
-pub fn prefill_windows(plan: &super::prompt_tables::Plan) -> Result<[(u32, u32, u32); 2]> {
+#[cfg(any(test, modelos_observe_stages))]
+fn prefill_windows(plan: &super::prompt_tables::Plan) -> Result<[(u32, u32, u32); 2]> {
     let n = plan.shape().sequences;
     let first = if n > 2 { 1 } else { 0 };
     let mut result = [(0, 0, 0); 2];
