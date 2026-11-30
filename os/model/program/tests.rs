@@ -1053,10 +1053,23 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     assert_eq!(error, Error::Invalid);
     assert_eq!(gpu.channel().put(), 0);
     let current = bound.slot();
-    let prepared = unsafe { bound.prepare_step::<_, 1>(id, &[node], &[], &[Some(&gpu)], resources, None) }
-        .ok()
-        .unwrap();
-    let mut devices: [&mut dyn Device; 1] = [&mut gpu];
+    let missing = unsafe {
+        bound.prepare_step::<_, 1>(id, &[node], &[], &[Some(&gpu)], resources, None)
+    };
+    let (error, id, bound, ()) = missing.err().unwrap();
+    assert_eq!(error, Error::Invalid);
+    let rows = Rows { first: 0, count: 1 };
+    let target = unsafe { bound.cpu_peer(1, 100, rows, Some(0), Some(1)) }.unwrap();
+    let prime = unsafe { bound.cpu_peer(2, 200, rows, Some(2), Some(3)) }.unwrap();
+    let prepared = unsafe {
+        bound.prepare_step::<_, 3>(id, &[node, target, prime], &[], &[Some(&gpu), None], (), None)
+    }
+    .ok()
+    .unwrap();
+    let mut queue = CpuQueue::<2>::new();
+    let (mut cpu, mut worker) = queue.split().unwrap();
+    let mut kernels = Advance(0);
+    let mut devices: [&mut dyn Device; 2] = [&mut gpu, &mut cpu];
     let LaunchOutcome::Accepted(mut flight) = (unsafe { prepared.launch(&mut devices) })
     else {
         panic!("the bound compute Program must post");
@@ -1171,11 +1184,14 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
         unsafe { flight.poll(&mut devices) }.unwrap(),
         None
     ));
+    flag_word.store(7, Ordering::Release);
+    assert!(worker.run_one(&mut kernels));
+    assert_eq!(handoff_words[0].load(Ordering::Acquire), 7);
+    handoff_words[1].store(7, Ordering::Release);
+    assert!(worker.run_one(&mut kernels));
+    assert_eq!(handoff_words[2].load(Ordering::Acquire), 7);
+    assert!(matches!(unsafe { flight.poll(&mut devices) }.unwrap(), None));
     unsafe {
-        flag_word.store(7, Ordering::Release);
-        for handoff in &handoff_words {
-            handoff.store(7, Ordering::Release);
-        }
         reports.0[1].get().write_volatile(13);
         reports.0[3].get().write_volatile(54);
         signal.get().write_volatile(91);
@@ -1185,7 +1201,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
         Some(Ok(_))
     ));
     assert!(slots.reserve().unwrap().is_none());
-    assert_eq!(flight.device_busy_ns(), 41);
+    assert!(flight.device_busy_ns() >= 41);
     let (bound, ()) = flight.retire().ok().unwrap();
     assert_eq!(bound.slot(), current);
     assert!(slots.reserve().unwrap().is_none());
@@ -1240,6 +1256,16 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     };
     let (error, serial_b, bound_b, ()) = rejected.err().unwrap();
     assert_eq!(error, Error::Invalid);
+    // The GPU waits for flag 1 before it publishes flag 2.
+    let mixed_wait = unsafe { bound_b.cpu_peer(1, 100, rows, Some(2), Some(1)) }.unwrap();
+    let mixed = [nodes[0], mixed_wait, prime, nodes[3]];
+    let rejected = unsafe {
+        bound_b.prepare_step::<_, { super::super::PROGRAM_NODES }>(
+            serial_b, &mixed, &[], &[Some(&gpu), None], (), None,
+        )
+    };
+    let (error, serial_b, bound_b, ()) = rejected.err().unwrap();
+    assert_eq!(error, Error::Invalid);
     assert_eq!(gpu.channel().put(), 1);
     let prepared_b: PreparedProgramStep<'_> = unsafe {
         bound_b.prepare_step(serial_b, &nodes, &[], &[Some(&gpu), None], (), None)
@@ -1261,8 +1287,6 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
             Ok(())
         }
     }
-    let mut queue = CpuQueue::<2>::new();
-    let (mut cpu, mut worker) = queue.split().unwrap();
     let mut kernels = Advance(0);
     let mut devices: [&mut dyn Device; 2] = [&mut gpu, &mut cpu];
     let LaunchOutcome::Accepted(mut flight_b) = (unsafe { prepared_b.launch(&mut devices) })

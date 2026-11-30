@@ -83,7 +83,7 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
             if output.is_some_and(|cells| cells.len() < batch.len()) {
                 return Err(Error::Capacity);
             }
-            let mut compute = false;
+            let mut compute = None;
             let has_cpu = matches!(gpu_ports.get(CPU_PORT), Some(None));
             for (index, node) in nodes.iter().enumerate() {
                 match node.op {
@@ -95,36 +95,12 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
                             .and_then(|device| device.requires_compute(key))
                             .ok_or(Error::Stale)?;
                         if role {
-                            if compute || key != self.key() {
+                            if compute.replace(index).is_some() || key != self.key() {
                                 return Err(Error::Invalid);
                             }
-                            compute = true;
                         }
                     }
                     Op::Cpu { producer, release, .. } if has_cpu && node.device == CPU_PORT => {
-                        if !producer.is_none() {
-                            if !self.workers.iter().any(|flag| flag.cpu_producer() == Ok(producer)) {
-                                return Err(Error::Invalid);
-                            }
-                            // A CPU-published epoch may feed another peer, but
-                            // a cycle of CPU waits cannot reach its first release.
-                            let mut wait = producer;
-                            for _ in nodes {
-                                let Some(next) = nodes.iter().find_map(|peer| match peer.op {
-                                    Op::Cpu { producer, release, .. }
-                                        if !release.is_none()
-                                            && release.address == wait.address
-                                            && release.value == wait.value => Some(producer),
-                                    _ => None,
-                                }) else {
-                                    break;
-                                };
-                                if next == producer {
-                                    return Err(Error::Invalid);
-                                }
-                                wait = next;
-                            }
-                        }
                         if !release.is_none() {
                             let repeated = nodes[..index].iter().any(|prior| {
                                 matches!(prior.op, Op::Cpu { release: other, .. } if other.address == release.address)
@@ -148,10 +124,9 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
                     _ => return Err(Error::Invalid),
                 }
             }
-            if !compute {
-                return Err(Error::Invalid);
-            }
+            let compute = compute.ok_or(Error::Invalid)?;
             let mut step = Step::new(id.0, nodes, batch)?;
+            self.validate_worker_order::<N>(nodes, compute)?;
             step.bind_declared_peers(!self.workers.is_empty());
             Ok(step)
         })();

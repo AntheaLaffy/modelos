@@ -9,7 +9,7 @@ use crate::{
     },
     memory::{state::transfer::MappedRange, ObjectId},
     model::graph::TemplateKey,
-    step::Release,
+    step::{Node, Op, Release},
     Error, Result,
 };
 use core::cell::Cell;
@@ -555,6 +555,71 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
             return Err(Error::Invalid);
         }
         self.workers.get(port).ok_or(Error::Invalid)?.cpu_release()
+    }
+
+    /// Replay the declared waits to prove each node can reach its fence.
+    /// The caller has validated the node indices and CPU flag ownership.
+    pub(super) unsafe fn validate_worker_order<const N: usize>(
+        &self,
+        nodes: &[Node<'d>],
+        compute: usize,
+    ) -> Result<()> {
+        if self.workers.is_empty() && nodes.len() == 1 {
+            return Ok(());
+        }
+
+        use crate::gpu::program::WorkerEvent::{Publish, Wait};
+        let template = &self.record.template;
+        let mut events = template.worker_events().peekable();
+        let mut gpu_progress = 0;
+        let mut completed = [false; N];
+        let published = |port, gpu_progress, completed: &[bool; N]| {
+            template.worker_events().take(gpu_progress).any(|event| event == Publish(port))
+                || self.workers[port].cpu_release().is_ok_and(|flag| {
+                    nodes.iter().zip(completed).any(|(node, &complete)| {
+                        complete && matches!(node.op, Op::Cpu { release, .. } if release == flag)
+                    })
+                })
+        };
+
+        while !completed[..nodes.len()].iter().all(|&done| done) {
+            let mut progressed = false;
+            for (i, node) in nodes.iter().enumerate() {
+                if completed[i] || node.after.iter().any(|&j| !completed[usize::from(j)]) {
+                    continue;
+                }
+                if i == compute {
+                    while let Some(&event) = events.peek() {
+                        if matches!(event, Wait(port) if !published(port, gpu_progress, &completed)) {
+                            break;
+                        }
+                        events.next();
+                        gpu_progress += 1;
+                        progressed = true;
+                    }
+                    if events.peek().is_some() {
+                        continue;
+                    }
+                } else if let Op::Cpu { producer, .. } = node.op {
+                    if !producer.is_none() {
+                        let port = self
+                            .workers
+                            .iter()
+                            .position(|flag| flag.cpu_producer() == Ok(producer))
+                            .ok_or(Error::Invalid)?;
+                        if !published(port, gpu_progress, &completed) {
+                            continue;
+                        }
+                    }
+                }
+                completed[i] = true;
+                progressed = true;
+            }
+            if !progressed {
+                return Err(Error::Invalid);
+            }
+        }
+        Ok(())
     }
 
     pub fn key(&self) -> Key {
