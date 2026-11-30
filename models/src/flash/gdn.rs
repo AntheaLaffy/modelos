@@ -225,7 +225,7 @@ impl<'image> Model<'image> {
             chunks,
         ];
         for r in reads.iter().chain(writes.iter()).filter_map(|&v| v) {
-            if !program::retained(operands, r) || private.iter().any(|&p| p.overlaps(r)) {
+            if !r.is_retained_by(operands) || private.iter().any(|&p| p.overlaps(r)) {
                 return Err(gpu::Error::Invalid);
             }
         }
@@ -262,7 +262,7 @@ impl<'image> Model<'image> {
             high: mixed_bf,
             low,
         };
-        let beta_out = program::sub(ab, u64::from(g.hv) * 4, ab.bytes() - u64::from(g.hv) * 4)?;
+        let beta_out = ab.sub(u64::from(g.hv) * 4, ab.bytes() - u64::from(g.hv) * 4)?;
         {
             for p in [
                 projection(8, g.n, channels, native(mixed_f16), qkv),

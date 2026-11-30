@@ -217,7 +217,7 @@ impl<'image> Model<'image> {
             operands,
         )?;
         for (i, source) in p.sources.iter().enumerate() {
-            let at = super::program::sub(destination, i as u64 * f.bytes, f.bytes)?;
+            let at = destination.sub(i as u64 * f.bytes, f.bytes)?;
             super::program::copy_range(
                 view(source.data, f.bytes)?,
                 at,

@@ -36,7 +36,7 @@ fn records(r: MappedRange<'_>, rows: u32) -> Result<MappedRange<'_>> {
     if !(1..=8).contains(&rows) {
         return Err(Error::Invalid);
     }
-    program::sub(r, 0, (u64::from(rows) + 2) * 4)
+    r.sub(0, (u64::from(rows) + 2) * 4)
 }
 impl Model<'_> {
     pub(in crate::flash) fn native_gdn_banked_commit_calls(
@@ -187,12 +187,12 @@ impl Model<'_> {
         if offset < recurrent || bytes & 3 != 0 {
             return Err(Error::Bounds);
         }
-        let history = program::sub(state, offset, history_bytes)?;
-        let recurrence = program::sub(state, 0, recurrent)?;
-        let qkv = program::sub(p.qkv, 0, u64::from(p.rows) * u64::from(channels) * 4)?;
-        let h = program::sub(p.convolved, 0, qkv.bytes())?;
-        let gate = program::sub(p.gate, 0, u64::from(p.rows) * u64::from(g.hv) * 4)?;
-        let beta = program::sub(p.beta, 0, gate.bytes())?;
+        let history = state.sub(offset, history_bytes)?;
+        let recurrence = state.sub(0, recurrent)?;
+        let qkv = p.qkv.sub(0, u64::from(p.rows) * u64::from(channels) * 4)?;
+        let h = p.convolved.sub(0, qkv.bytes())?;
+        let gate = p.gate.sub(0, u64::from(p.rows) * u64::from(g.hv) * 4)?;
+        let beta = p.beta.sub(0, gate.bytes())?;
         mmq::aliases(
             &[records, qkv, h, gate, beta],
             &[history, recurrence],
@@ -264,8 +264,8 @@ impl Model<'_> {
             u64::from(s.running.pooled_rows) * width * 4,
         )?;
         let block_positions = self.bank_operand(p.bank, s.running.block_position, 4)?;
-        let key = program::sub(p.key, 0, u64::from(p.rows) * width * 4)?;
-        let snapshot = program::sub(p.snapshot, 0, tail_bytes)?;
+        let key = p.key.sub(0, u64::from(p.rows) * width * 4)?;
+        let snapshot = p.snapshot.sub(0, tail_bytes)?;
         let t = w.tensor(p.layer, 25).map_err(|_| Error::Invalid)?;
         if (t.kind, t.ne0, t.ne1.max(1)) != (0, g.idx_dim, 1) {
             return Err(Error::Invalid);
@@ -340,7 +340,7 @@ impl Model<'_> {
             return Err(Error::Unsupported);
         }
         let history = self.bank_operand(p.bank, canonical, bytes)?;
-        let snapshots = program::sub(p.snapshots, 0, u64::from(p.rows) * bytes)?;
+        let snapshots = p.snapshots.sub(0, u64::from(p.rows) * bytes)?;
         mmq::aliases(&[records, snapshots], &[history], private, operands)?;
         let args = CopyIndexed {
             output: history.address(),

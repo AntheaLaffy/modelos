@@ -104,8 +104,8 @@ impl<'image> Model<'image> {
         }
         let row_bytes = u64::from(g.n / block.elements) * u64::from(block.bytes);
         let table = program::locate(operands, w.native, size(row_bytes, u64::from(w.ne1), 1)?)?;
-        let tokens = program::sub(p.tokens, 0, u64::from(rows) * 4)?;
-        let embeddings = program::sub(p.embeddings, 0, size(u64::from(rows), u64::from(g.n), 4)?)?;
+        let tokens = p.tokens.sub(0, u64::from(rows) * 4)?;
+        let embeddings = p.embeddings.sub(0, size(u64::from(rows), u64::from(g.n), 4)?)?;
         mmq::aliases(&[table, tokens], &[embeddings], private, operands)?;
         let mut a = Args::new();
         a.word(w.kind);
@@ -140,8 +140,8 @@ impl<'image> Model<'image> {
             return Err(gpu::Error::Invalid);
         }
         let wide = g.n.checked_mul(g.hc).ok_or(gpu::Error::Bounds)?;
-        let embeddings = program::sub(p.embeddings, 0, size(u64::from(rows), u64::from(g.n), 4)?)?;
-        let residual = program::sub(p.residual, 0, size(u64::from(rows), u64::from(wide), 4)?)?;
+        let embeddings = p.embeddings.sub(0, size(u64::from(rows), u64::from(g.n), 4)?)?;
+        let residual = p.residual.sub(0, size(u64::from(rows), u64::from(wide), 4)?)?;
         mmq::aliases(&[embeddings], &[residual], private, operands)?;
         let mut a = Args::new();
         a.wide(embeddings.address());
@@ -178,9 +178,8 @@ impl<'image> Model<'image> {
         }
         let row_bytes = u64::from(g.n / block.elements) * u64::from(block.bytes);
         let table = program::locate(operands, w.native, size(row_bytes, u64::from(w.ne1), 1)?)?;
-        let emb = program::sub(p.embeddings, 0, size(u64::from(rows), u64::from(g.n), 4)?)?;
-        let residual = program::sub(
-            p.residual,
+        let emb = p.embeddings.sub(0, size(u64::from(rows), u64::from(g.n), 4)?)?;
+        let residual = p.residual.sub(
             0,
             size(u64::from(rows), u64::from(g.n) * u64::from(g.hc), 4)?,
         )?;
@@ -271,16 +270,16 @@ impl<'image> Model<'image> {
         let history = self.bank_operand(p.bank, canonical, bytes)?;
         let rows = u64::from(p.rows);
         let nb = rows.min(128);
-        let input = program::sub(p.input, 0, rows * n * 4)?;
-        let residual = program::sub(p.residual, 0, rows * d * 4)?;
+        let input = p.input.sub(0, rows * n * 4)?;
+        let residual = p.residual.sub(0, rows * d * 4)?;
         let b = &p.buffers;
-        let bf = program::sub(b.bf16, 0, nb * n * 2)?;
-        let low = b.low.map(|r| program::sub(r, 0, nb * n * 2)).transpose()?;
-        let key = program::sub(b.key, 0, nb * d * 4)?;
-        let query = program::sub(b.query, 0, nb * d * 4)?;
-        let value = program::sub(b.value, 0, nb * n * 4)?;
-        let gate = program::sub(b.gate, 0, nb * u64::from(g.hc) * 4)?;
-        let gated = program::sub(b.gated, 0, nb * d * 4)?;
+        let bf = b.bf16.sub(0, nb * n * 2)?;
+        let low = b.low.map(|r| r.sub(0, nb * n * 2)).transpose()?;
+        let key = b.key.sub(0, nb * d * 4)?;
+        let query = b.query.sub(0, nb * d * 4)?;
+        let value = b.value.sub(0, nb * n * 4)?;
+        let gate = b.gate.sub(0, nb * u64::from(g.hc) * 4)?;
+        let gated = b.gated.sub(0, nb * d * 4)?;
         let reads = [input, norms[0], norms[1], norms[2], conv];
         let mut writes = [history, residual, bf, key, query, value, gate, gated, bf];
         let count = if let Some(low) = low {
@@ -309,8 +308,8 @@ impl<'image> Model<'image> {
         for first in (0..p.rows).step_by(128) {
             let count = (p.rows - first).min(128);
             let t = u64::from(count);
-            let emb = program::sub(input, u64::from(first) * n * 4, t * n * 4)?;
-            let hidden = program::sub(residual, u64::from(first) * d * 4, t * d * 4)?;
+            let emb = input.sub(u64::from(first) * n * 4, t * n * 4)?;
+            let hidden = residual.sub(u64::from(first) * d * 4, t * d * 4)?;
             let mut a = Args::new();
             for v in [
                 emb.address(),

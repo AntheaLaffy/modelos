@@ -121,16 +121,16 @@ impl<'image> Model<'image> {
             return Err(Error::Unsupported);
         }
         let history = self.bank_operand(p.bank, canonical, history_bytes)?;
-        let input = program::sub(p.input, 0, rows * n * 4)?;
-        let residual = program::sub(p.residual, 0, rows * d * 4)?;
-        let key = program::sub(p.key, 0, rows * d * 4)?;
-        let value = program::sub(p.value, 0, rows * n * 4)?;
-        let key_norm = program::sub(p.key_norm, 0, d * 4)?;
-        let normalized = program::sub(p.normalized, 0, d * 4)?;
-        let gate = program::sub(p.gate, 0, u64::from(g.hc) * 4)?;
-        let gated = program::sub(p.gated, 0, d * 4)?;
-        let conv = program::sub(p.conv, 0, d * 4)?;
-        let snapshots = program::sub(p.snapshots, 0, rows * history_bytes)?;
+        let input = p.input.sub(0, rows * n * 4)?;
+        let residual = p.residual.sub(0, rows * d * 4)?;
+        let key = p.key.sub(0, rows * d * 4)?;
+        let value = p.value.sub(0, rows * n * 4)?;
+        let key_norm = p.key_norm.sub(0, d * 4)?;
+        let normalized = p.normalized.sub(0, d * 4)?;
+        let gate = p.gate.sub(0, u64::from(g.hc) * 4)?;
+        let gated = p.gated.sub(0, d * 4)?;
+        let conv = p.conv.sub(0, d * 4)?;
+        let snapshots = p.snapshots.sub(0, rows * history_bytes)?;
         let reads = [
             input,
             key_weight,

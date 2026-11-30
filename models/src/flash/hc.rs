@@ -233,7 +233,7 @@ impl<'image> Model<'image> {
             },
         ];
         for range in reads.iter().chain(writes.iter()).filter_map(|&r| r) {
-            if !program::retained(operands, range) || private.iter().any(|&r| r.overlaps(range)) {
+            if !range.is_retained_by(operands) || private.iter().any(|&r| r.overlaps(range)) {
                 return Err(gpu::Error::Invalid);
             }
         }
@@ -478,7 +478,7 @@ impl<'image> Model<'image> {
             )
         };
         for range in reads.iter().chain(writes.iter()).filter_map(|&r| r) {
-            if !program::retained(operands, range) || private.iter().any(|&r| r.overlaps(range)) {
+            if !range.is_retained_by(operands) || private.iter().any(|&r| r.overlaps(range)) {
                 return Err(gpu::Error::Invalid);
             }
         }

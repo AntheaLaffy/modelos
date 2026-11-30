@@ -213,7 +213,7 @@ impl<'image> Model<'image> {
         }
         let out = program::view(p.output, output_bytes)?;
         let check = |range: MappedRange<'_>| -> Result<()> {
-            if !program::retained(operands, range) || private.iter().any(|&r| r.overlaps(range)) {
+            if !range.is_retained_by(operands) || private.iter().any(|&r| r.overlaps(range)) {
                 return Err(gpu::Error::Invalid);
             }
             Ok(())

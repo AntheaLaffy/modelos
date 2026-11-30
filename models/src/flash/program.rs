@@ -543,20 +543,9 @@ pub(super) fn locate<'a>(
     }
     found.ok_or(gpu::Error::Missing)
 }
-/// `bytes` at `offset` in `range`, over the same Mappings: the Mapping that
-/// holds its first byte, then those it runs into in VA order. A range over
-/// a KV's extents keeps every extent it crosses (`MappedRange::over`); a
-/// range inside one Mapping stays that one Mapping's.
-pub(crate) fn sub<'a>(range: MappedRange<'a>, offset: u64, bytes: u64) -> Result<MappedRange<'a>> {
-    range.sub(offset, bytes)
-}
-/// The first `bytes` of `range` (`sub`).
+/// The first `bytes` of `range`.
 pub(crate) fn view(range: MappedRange<'_>, bytes: u64) -> Result<MappedRange<'_>> {
     range.head(bytes)
-}
-/// Whether `operands` retain every Mapping `range` runs through.
-pub(crate) fn retained(operands: &[&Mapping], range: MappedRange<'_>) -> bool {
-    range.is_retained_by(operands)
 }
 pub(super) fn copy_range<'a>(
     source: MappedRange<'a>,

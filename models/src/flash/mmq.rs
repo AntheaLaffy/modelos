@@ -2,7 +2,7 @@
 //! Original ggml Expert MMQ/quantize ABI, selected from this Image's table.
 //! No GPU implementation, placement policy, allocator, upload or host wait.
 use super::{
-    program::{retained, view, Arguments as Args, Call, Program, Registry},
+    program::{view, Arguments as Args, Call, Program, Registry},
     Model, PromptMmq,
 };
 use modelos_core::memory::state::transfer::MappedRange;
@@ -109,7 +109,7 @@ pub(super) fn aliases(
     operands: &[&Mapping],
 ) -> Result<()> {
     for &r in reads.iter().chain(writes) {
-        if !retained(operands, r) || private.iter().any(|&p| p.overlaps(r)) {
+        if !r.is_retained_by(operands) || private.iter().any(|&p| p.overlaps(r)) {
             return Err(gpu::Error::Invalid);
         }
     }

@@ -392,7 +392,7 @@ impl<'image> Model<'image> {
             pool[2], pool[3], pool[4], pool[5], pool[6], pool[7],
         ];
         for range in reads.iter().filter_map(|&v| v).chain(writes) {
-            if !program::retained(operands, range) || private.iter().any(|&p| p.overlaps(range)) {
+            if !range.is_retained_by(operands) || private.iter().any(|&p| p.overlaps(range)) {
                 return Err(gpu::Error::Invalid);
             }
         }

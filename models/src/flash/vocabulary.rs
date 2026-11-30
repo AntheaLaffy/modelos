@@ -421,7 +421,7 @@ impl BankGroup<'_> {
         let bytes = u64::from(self.rows)
             .checked_mul(row_bytes)
             .ok_or(gpu::Error::Bounds)?;
-        program::sub(range, offset, bytes)
+        range.sub(offset, bytes)
     }
 }
 #[derive(Clone, Copy)]
@@ -484,7 +484,7 @@ impl<'plan, 'a> BankGroups<'plan, 'a> {
             .checked_mul(stride)
             .ok_or(gpu::Error::Bounds)?;
         let bytes = (u64::from(group.rows) + 2) * 4;
-        program::sub(records, offset, bytes)
+        records.sub(offset, bytes)
     }
 }
 #[derive(Clone, Copy)]
@@ -1274,7 +1274,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 }
                 let bounds = range(7)?;
                 let offset = if factor == 1 { 0 } else { 8 };
-                let bounds = program::sub(bounds, offset, 8)?;
+                let bounds = bounds.sub(offset, 8)?;
                 self.model.mtp_projection_calls(
                     &mtp::Projection {
                         rows: rows.checked_mul(factor).ok_or(gpu::Error::Bounds)?,
