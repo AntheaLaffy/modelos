@@ -134,6 +134,37 @@ pub struct Sizing {
     /// Image plan's maximum simultaneous miss set (plan.cap).
     pub minimum_slots: u32,
 }
+impl Sizing {
+    /// The RAM one pool takes at this sizing: every chunk's blobs at
+    /// `stride`, and the key/clock/usage tables. `adopt` allocates exactly
+    /// these, and `POOL_CHUNKS` chunks bound the slot count, so a room check
+    /// before activation sees the pool the activation will get.
+    pub fn ram_bytes(&self) -> crate::Result<u64> {
+        let stride = self
+            .stride
+            .checked_add(4095)
+            .ok_or(crate::Error::Capacity)?
+            & !4095;
+        let keys = (self.layers as usize)
+            .checked_mul(self.experts as usize)
+            .ok_or(crate::Error::Capacity)?;
+        if stride == 0 || keys == 0 || self.minimum_slots == 0 {
+            return Err(crate::Error::Invalid);
+        }
+        let tables = Tables::new(keys).ok_or(crate::Error::Capacity)?;
+        let slots = self.slots();
+        let pool = stride
+            .checked_mul(u64::from(slots))
+            .and_then(|n| n.checked_add(tables.bytes as u64))
+            .ok_or(crate::Error::Capacity)?;
+        Ok(pool)
+    }
+    /// The most slots this sizing may hold: its own minimum, up to the
+    /// address tables' bound (`MAX_POOL`).
+    pub fn slots(&self) -> u32 {
+        (self.minimum_slots as usize).min(MAX_POOL) as u32
+    }
+}
 struct Tables {
     key_offset: usize,
     clock_offset: usize,
@@ -753,6 +784,64 @@ impl RamTier {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod sizing_tests {
+    use super::{Sizing, MAX_POOL, POOL_CHUNK};
+
+    #[test]
+    fn a_sizing_reports_the_pool_it_actually_adopts() {
+        let sizing = Sizing {
+            stride: 4096,
+            layers: 4,
+            experts: 8,
+            minimum_slots: 16,
+        };
+        // One minimum-sized pool: 16 slots at a page each, plus its tables.
+        let ram = sizing.ram_bytes().unwrap();
+        assert!(ram >= 16 * 4096, "the blobs themselves: {ram}");
+        assert_eq!(sizing.slots(), 16);
+    }
+
+    #[test]
+    fn a_minimum_past_the_address_tables_is_bounded_by_them() {
+        let sizing = Sizing {
+            stride: 4096,
+            layers: 1,
+            experts: 1,
+            minimum_slots: u32::MAX,
+        };
+        assert_eq!(sizing.slots(), MAX_POOL as u32);
+        assert!(sizing.ram_bytes().unwrap() >= MAX_POOL as u64 * 4096);
+    }
+
+    #[test]
+    fn absent_geometry_is_invalid_not_a_zero_sized_pool() {
+        let base = Sizing {
+            stride: 4096,
+            layers: 1,
+            experts: 1,
+            minimum_slots: 1,
+        };
+        assert_eq!(
+            Sizing { stride: 0, ..base }.ram_bytes(),
+            Err(crate::Error::Invalid)
+        );
+        assert_eq!(
+            Sizing { layers: 0, ..base }.ram_bytes(),
+            Err(crate::Error::Invalid)
+        );
+        assert_eq!(
+            Sizing {
+                minimum_slots: 0,
+                ..base
+            }
+            .ram_bytes(),
+            Err(crate::Error::Invalid)
+        );
+        assert!(POOL_CHUNK >= 1);
     }
 }
 
