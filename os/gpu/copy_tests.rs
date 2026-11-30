@@ -78,6 +78,74 @@ fn node(key: Key) -> Node<'static> {
 }
 
 #[test]
+fn worker_selected_copy_respects_protected_aliases_and_drains_its_ticket() {
+    use crate::{
+        gpu::{
+            dma::DmaCopy,
+            program::{CopyOperands, WorkerCopy},
+        },
+        memory::{state::transfer::MappedRange, Tier},
+    };
+
+    let mut owner = support::Owner::new();
+    let commands = owner.map_in(Tier::Ram, 0x10000, 4096);
+    let mirror = owner.alias(&commands, 0x20000);
+    let state = owner.map(0x30000, 4096);
+    let data = MappedRange::new(&state, 0, 4096).unwrap();
+    let push = MappedRange::new(&commands, 0, 128).unwrap();
+    let signal = MappedRange::new(&commands, 256, 4).unwrap();
+    let external = MappedRange::new(&commands, 512, 4).unwrap();
+    let backings = [data, MappedRange::new(&mirror, 0, 4096).unwrap()];
+    let protected = [external];
+    let done = UnsafeCell::new(0);
+    let mut words = [u32::MAX; 32];
+    let mut scratch = [DmaCopy {
+        source: 0,
+        destination: 0,
+        release: 0,
+        bytes: 0,
+        value: 0,
+    }];
+    let mut channel = Registers::channel(Engine::Copy, 2);
+    let selected = CopyOperands {
+        source: data.address() + 256,
+        destination: data.address() + 768,
+        bytes: 128,
+    };
+    {
+        let mut peer = unsafe {
+            WorkerCopy::bind(
+                &mut channel,
+                (push, &mut words),
+                (signal, &done),
+                &backings,
+                &protected,
+                &mut scratch,
+            )
+        }
+        .unwrap();
+        let alias = CopyOperands {
+            destination: mirror.virtual_address() + 512,
+            bytes: 4,
+            ..selected
+        };
+        assert_eq!(peer.post(&[alias]), Err(crate::gpu::Error::Invalid));
+        assert_eq!(unsafe { done.get().read_volatile() }, 0);
+        peer.post(&[selected]).unwrap();
+        assert_eq!(peer.poll(), Ok(false));
+        assert_eq!(peer.post(&[selected]), Err(crate::gpu::Error::Busy));
+        let completion = !unsafe { done.get().read_volatile() };
+        unsafe { done.get().write_volatile(completion) };
+        assert_eq!(peer.poll(), Ok(true));
+    }
+    assert!(!channel.in_flight());
+    assert_eq!(channel.put(), 1);
+    assert_eq!(words[4], selected.source as u32);
+    assert_eq!(words[6], selected.destination as u32);
+    assert_eq!(words[8], selected.bytes);
+}
+
+#[test]
 fn both_copy_roles_follow_actual_tickets_and_ablation_keeps_compute_fallback() {
     let pool = pool();
     let mut owner = support::Owner::new();
