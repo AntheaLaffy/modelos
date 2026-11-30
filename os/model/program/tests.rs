@@ -2,8 +2,7 @@
 use super::*;
 use crate::gpu::{execution::GpuDevice, program::TemplateStorage};
 use crate::model::program::{
-    test_support, LaunchOutcome, PreparedProgramStep, PreparedStep, StepDeps, StepDeviceSet,
-    StepId, StepProgress,
+    test_support, LaunchOutcome, PreparedProgramStep, PreparedStep, StepDeps, StepDeviceSet, StepId,
 };
 use crate::step::{Completion, Op, Posted, Ticket};
 use crate::step::{Node, Status};
@@ -113,13 +112,13 @@ fn busy_preserves_preparation_and_cancel_waits_for_exact_ticket() {
     assert_ne!(next, flight.slot());
     assert!(matches!(
         unsafe { flight.poll(&set, &mut devices) }.unwrap(),
-        StepProgress::Pending
+        None
     ));
     assert_eq!(flight.device_busy_ns(), 0);
     flight.cancel();
     assert!(matches!(
         unsafe { flight.poll(&set, &mut devices) }.unwrap(),
-        StepProgress::Pending
+        None
     ));
     assert_eq!(Rc::strong_count(&held), 2);
     ready.set(true);
@@ -130,7 +129,7 @@ fn busy_preserves_preparation_and_cancel_waits_for_exact_ticket() {
     ));
     let mut devices: [&mut dyn Device; 1] = [&mut queue];
     match unsafe { flight.poll(&set, &mut devices) }.unwrap() {
-        StepProgress::Drained(proof) => {
+        Some(Err(proof)) => {
             assert_eq!(proof.id(), id);
             assert_eq!(proof.status(), Status::Cancelled);
             assert!(proof.was_accepted());
@@ -145,7 +144,7 @@ fn busy_preserves_preparation_and_cancel_waits_for_exact_ticket() {
     assert_eq!(flight.device_busy_ns(), 41);
     assert!(matches!(
         unsafe { flight.poll(&set, &mut devices) }.unwrap(),
-        StepProgress::Drained(_)
+        Some(Err(_))
     ));
     assert_eq!(flight.device_busy_ns(), 41);
     let owners = flight.retire().ok().unwrap();
@@ -300,7 +299,7 @@ fn declared_rendezvous_keeps_posting_a_busy_peer_after_cancel() {
     flight.cancel();
     assert!(matches!(
         unsafe { flight.poll(&set, &mut [&mut gpu, &mut cpu]) }.unwrap(),
-        StepProgress::Pending
+        None
     ));
     assert_eq!((gpu.accepts, cpu.attempts), (1, 2));
     assert_eq!(staged.load(Ordering::Acquire), 0);
@@ -315,12 +314,12 @@ fn declared_rendezvous_keeps_posting_a_busy_peer_after_cancel() {
     assert_eq!(staged.load(Ordering::Acquire), 7);
     assert!(matches!(
         unsafe { flight.poll(&set, &mut [&mut gpu, &mut cpu]) }.unwrap(),
-        StepProgress::Pending
+        None
     ));
     assert_eq!(Rc::strong_count(&held), 2);
     compute_done.set(true);
     match unsafe { flight.poll(&set, &mut [&mut gpu, &mut cpu]) }.unwrap() {
-        StepProgress::Drained(proof) => assert_eq!(proof.status(), Status::Cancelled),
+        Some(Err(proof)) => assert_eq!(proof.status(), Status::Cancelled),
         _ => panic!("cancelled output must not be published"),
     }
     assert!(flight.device_busy_ns() >= 41);
@@ -379,19 +378,19 @@ fn failed_peer_drains_the_accepted_consumer_without_posting_its_dependents() {
 
     assert!(matches!(
         unsafe { flight.poll(&set, &mut [&mut compute, &mut worker, &mut copy]) }.unwrap(),
-        StepProgress::Pending
+        None
     ));
     assert!(worker.ticket.is_none());
     assert_eq!(copy.accepts, 0);
     assert!(matches!(
         unsafe { flight.poll(&set, &mut [&mut compute, &mut worker, &mut copy]) }.unwrap(),
-        StepProgress::Pending
+        None
     ));
     assert_eq!(copy.accepts, 1);
     assert!(copy.ticket.is_none());
 
     compute_done.set(true);
-    let StepProgress::Drained(proof) =
+    let Some(Err(proof)) =
         (unsafe { flight.poll(&set, &mut [&mut compute, &mut worker, &mut copy]) }.unwrap())
     else {
         panic!("the accepted consumer has drained");
@@ -1059,12 +1058,12 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     assert_ne!(bound_b.key(), gpu_key);
     assert!(matches!(
         unsafe { flight.poll(&set, &mut devices) }.unwrap(),
-        StepProgress::Pending
+        None
     ));
     unsafe { signal.get().write_volatile(91) };
     assert!(matches!(
         unsafe { flight.poll(&set, &mut devices) }.unwrap(),
-        StepProgress::Complete(_)
+        Some(Ok(_))
     ));
     assert!(slots.reserve().unwrap().is_none());
     let (bound, ()) = flight.retire().ok().unwrap();
@@ -1103,11 +1102,11 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     let identity_b = flight_b.slot();
     assert!(matches!(
         unsafe { flight_b.poll(&set, &mut devices) }.unwrap(),
-        StepProgress::Pending
+        None
     ));
     let id_b = flight_b.id();
     unsafe { signal_b.get().write_volatile(91) };
-    let StepProgress::Complete(done) = unsafe { flight_b.poll(&set, &mut devices) }.unwrap() else {
+    let Some(Ok(done)) = unsafe { flight_b.poll(&set, &mut devices) }.unwrap() else {
         panic!("the second slot's device release was visible");
     };
     let drained: &dyn crate::model::runtime::DrainedStep = &done;

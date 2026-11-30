@@ -14,7 +14,7 @@ use crate::engine::policy::batch::{
 use crate::model::{
     program::{
         BindingSlot, BoundProgram, LaunchOutcome, PreparedProgramStep, SlotLease, StepDeviceSet,
-        StepId, StepProgress, StepTicket, WithdrawnStep, PROGRAM_NODES,
+        StepId, StepTicket, WithdrawnStep, PROGRAM_NODES,
     },
     runtime::{Binding, Native, ProgramInfo, Round, RoundStage},
 };
@@ -631,14 +631,16 @@ impl<'a> ProgramRound<'a> {
             }
             ProgramPhase::Flight(ticket) => {
                 ticket.service(|step| native.service(step, &mut []))?;
-                let progress = with_program_devices(native, copy_pool, copy_loan, |devices| {
+                let Some(proof) = with_program_devices(native, copy_pool, copy_loan, |devices| {
                     // The same Runtime owns this device table until retirement.
                     unsafe { ticket.poll(&self.devices, devices) }
-                })?;
-                let retired = match progress {
-                    StepProgress::Pending => return Ok(false),
-                    StepProgress::Complete(done) => native.retire(&done, output, true),
-                    StepProgress::Drained(drained) => native.retire(&drained, output, false),
+                })?
+                else {
+                    return Ok(false);
+                };
+                let retired = match proof {
+                    Ok(done) => native.retire(&done, output, true),
+                    Err(drained) => native.retire(&drained, output, false),
                 };
                 *busy_ns = ticket.device_busy_ns();
                 (retired, None)

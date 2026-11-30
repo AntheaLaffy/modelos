@@ -763,7 +763,7 @@ fn retained_writer_releases_only_after_the_exact_restore_copy_fence() {
             KvPool,
         },
         model::program::{
-            BindingSlot, LaunchOutcome, PreparedStep, StepDeps, StepDeviceSet, StepId, StepProgress,
+            BindingSlot, LaunchOutcome, PreparedStep, StepDeps, StepDeviceSet, StepId,
         },
         Handle, Work,
     };
@@ -937,7 +937,7 @@ fn retained_writer_releases_only_after_the_exact_restore_copy_fence() {
     else {
         panic!("the writer must be accepted");
     };
-    let StepProgress::Complete(done) = unsafe { flight.poll(&set, &mut devices) }.unwrap() else {
+    let Some(Ok(done)) = unsafe { flight.poll(&set, &mut devices) }.unwrap() else {
         panic!("both rows have fenced");
     };
     assert_eq!(done.token(0), None);
@@ -994,11 +994,11 @@ fn retained_writer_releases_only_after_the_exact_restore_copy_fence() {
     };
     assert!(matches!(
         unsafe { flight.poll(&set, &mut devices) }.unwrap(),
-        StepProgress::Pending
+        None
     ));
     assert_eq!(lease.writer(), Some(failed_serial));
     ready.set(true);
-    let StepProgress::Complete(done) = unsafe { flight.poll(&set, &mut devices) }.unwrap() else {
+    let Some(Ok(done)) = unsafe { flight.poll(&set, &mut devices) }.unwrap() else {
         panic!("the exact restore copy fenced");
     };
     assert_eq!(

@@ -473,9 +473,7 @@ mod tests {
     use super::*;
     use crate::{
         memory::{KvPool, ObjectMemory, Range, Tier},
-        model::program::{
-            BindingSlot, LaunchOutcome, PreparedStep, StepDeps, StepDeviceSet, StepProgress,
-        },
+        model::program::{BindingSlot, LaunchOutcome, PreparedStep, StepDeps, StepDeviceSet},
         step::{Completion, Node, Op, Posted, Ticket},
         Device,
     };
@@ -572,8 +570,7 @@ mod tests {
             LaunchOutcome::Accepted(flight) => flight,
             _ => panic!("expected acceptance"),
         };
-        let StepProgress::Complete(done) = unsafe { flight.poll(&set, &mut devices) }.unwrap()
-        else {
+        let Some(Ok(done)) = unsafe { flight.poll(&set, &mut devices) }.unwrap() else {
             panic!("the device delivered the exact success fence");
         };
         let committed = commit(&done, &mut writes, &[KeptRows { handle, count: 2 }]).unwrap();
@@ -741,8 +738,7 @@ mod tests {
             LaunchOutcome::Accepted(flight) => flight,
             _ => panic!("expected acceptance"),
         };
-        let StepProgress::Drained(drained) =
-            unsafe { failed_flight.poll(&set, &mut failed_devices) }.unwrap()
+        let Some(Err(drained)) = unsafe { failed_flight.poll(&set, &mut failed_devices) }.unwrap()
         else {
             panic!("an error completion fenced the device");
         };

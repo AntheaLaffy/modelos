@@ -230,8 +230,8 @@ pub struct WithdrawnStep<'a, R, const N: usize>(PreparedStep<'a, R, N>);
 
 impl<R, const N: usize> WithdrawnStep<'_, R, N> {
     pub fn proof(&self) -> DrainedProof<'_> {
-        match self.0.step.progress(None) {
-            StepProgress::Drained(proof) => proof,
+        match self.0.step.retirement(None) {
+            Some(Err(proof)) => proof,
             _ => unreachable!("a withdrawn preparation never reached a device"),
         }
     }
@@ -305,7 +305,7 @@ impl<R, const N: usize> StepTicket<'_, R, N> {
         &mut self,
         set: &StepDeviceSet,
         devices: &mut [&mut dyn Device],
-    ) -> Result<StepProgress<'_>> {
+    ) -> Result<Option<RetiredStep<'_>>> {
         if set.0 != self.device_set || devices.len() != self.device_count {
             return Err(Error::Stale);
         }
@@ -328,7 +328,7 @@ impl<R, const N: usize> StepTicket<'_, R, N> {
                 }
             }
         }
-        Ok(flight.step.progress(flight.deps.output))
+        Ok(flight.step.retirement(flight.deps.output))
     }
 
     /// Return the retained owners after collection proves no accepted users
@@ -355,32 +355,27 @@ impl<R, const N: usize> Drop for StepTicket<'_, R, N> {
 }
 
 impl<const N: usize, const B: usize> Step<'_, N, B> {
-    fn progress<'s>(&'s self, output: Option<&'s [UnsafeCell<i64>]>) -> StepProgress<'s> {
+    fn retirement<'s>(&'s self, output: Option<&'s [UnsafeCell<i64>]>) -> Option<RetiredStep<'s>> {
         match self.status() {
-            Status::Complete => StepProgress::Complete(CompletedStep {
+            Status::Complete => Some(Ok(CompletedStep {
                 id: self.id(),
                 batch: self.batch(),
                 output,
                 accepted: self.has_posted_work(),
-            }),
-            status @ (Status::Cancelled | Status::Failed(_)) => {
-                StepProgress::Drained(DrainedProof {
-                    id: self.id(),
-                    batch: self.batch(),
-                    status,
-                    accepted: self.has_posted_work(),
-                })
-            }
-            _ => StepProgress::Pending,
+            })),
+            status @ (Status::Cancelled | Status::Failed(_)) => Some(Err(DrainedProof {
+                id: self.id(),
+                batch: self.batch(),
+                status,
+                accepted: self.has_posted_work(),
+            })),
+            _ => None,
         }
     }
 }
 
-pub enum StepProgress<'a> {
-    Pending,
-    Complete(CompletedStep<'a>),
-    Drained(DrainedProof<'a>),
-}
+/// The terminal proof of a successful or discarded Step.
+pub type RetiredStep<'a> = core::result::Result<CompletedStep<'a>, DrainedProof<'a>>;
 
 /// A successful Step over this exact batch, collected from its bound device
 /// table. Holding the proof keeps the output and its owners borrowed.
