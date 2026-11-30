@@ -1560,9 +1560,6 @@ impl Store {
             };
             return op.finish_restore(f, adoption, completion.busy_ns);
         }
-        op.copied = clock();
-        op.device_ns = completion.busy_ns;
-        op.done = true;
         Ok(true)
     }
     /// Complete a save's RAM copy. A shadow save still owns its temporary
@@ -1580,10 +1577,12 @@ impl Store {
         if !published || op.shadow_version.is_none() {
             Self::finish_radix_save(f, op, published)?;
         }
+        op.done = true;
         if !copied {
-            op.done = true;
             return Err(Error::Engine);
         }
+        op.copied = clock();
+        op.device_ns = completion.busy_ns;
         Ok(())
     }
 
@@ -1663,15 +1662,13 @@ impl Store {
         op: &mut Pending,
         shadows: Option<&mut Shadows>,
         complete: bool,
-    ) -> Result<u64> {
+    ) -> Result<()> {
         if let Some(shadows) = shadows {
             shadows.release(op.ring);
         }
         let completion = op.completion.ok_or(Error::State)?;
         let current = op.shadow_version.ok_or(Error::State)?;
-        Self::finish_save(f, op, completion, current, complete)?;
-        op.done = true;
-        Ok(completion.busy_ns)
+        Self::finish_save(f, op, completion, current, complete)
     }
 
     /// Move committed saves' shadows to RAM on the copy engine, in order and
@@ -1892,8 +1889,7 @@ impl Store {
             }
             f.refs.clear();
             // The MOVE drained or was withdrawn before using the shadow.
-            op.device_ns = Self::finish_shadow_copy(f, op, self.shadows.as_deref_mut(), complete)?;
-            op.copied = clock();
+            Self::finish_shadow_copy(f, op, self.shadows.as_deref_mut(), complete)?;
             return Ok(true);
         }
         if f.mapping_retained() && !f.retire_mapping(space, serial)? {
