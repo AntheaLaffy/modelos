@@ -1102,12 +1102,17 @@ impl<'a> Native<'a> {
         {
             return Ok(false);
         }
-        for (slot, &work) in batch.iter().enumerate() {
-            self.compiler.inputs.validate_work(work)?;
-            if work.handle.slot as usize != slot || work.count != 1 || work.position == 0
-                || (work.position as usize) < self.compiler.inputs.prompt(work)?.len()
-                || self.compiler.inputs.cached(work)?.is_some()
+        for (slot, &input) in batch.iter().enumerate() {
+            if input.handle.slot as usize != slot || input.position == 0
+                || (input.position as usize) < self.compiler.inputs.prompt(input)?.len()
             {
+                return Ok(false);
+            }
+            // Planner facts precede normalize: the engine still carries the
+            // original prompt length in count. This action consumes one row.
+            let work = Work { count: 1, ..input };
+            self.compiler.inputs.validate_work(work)?;
+            if self.compiler.inputs.cached(work)?.is_some() {
                 return Ok(false);
             }
         }
