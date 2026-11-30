@@ -649,7 +649,13 @@ impl<'a> ProgramRound<'a> {
                 };
                 #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
                 {
-                    fenced = proof.as_ref().ok().map(|done| done.id());
+                    fenced = proof.as_ref().ok().map(|done| {
+                        let request = match done.batch() {
+                            [work] => Some(*work),
+                            _ => None,
+                        };
+                        (done.id(), request)
+                    });
                 }
                 let retired = native.retire(proof, output);
                 *busy_ns = ticket.device_busy_ns();
@@ -673,14 +679,30 @@ impl<'a> ProgramRound<'a> {
             ProgramPhase::Prepared(_) => unreachable!("only drained Programs retire"),
         }
         #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-        if let (Some(serial), Ok(())) = (fenced, &retired) {
-            use crate::log::{put, put_hex, ring};
-            // BoundProgram requires exactly one compute Op. A successful
-            // proof covers every accepted Op, including that compute fence.
-            let mut line = [0u8; 96];
+        if let (Some((serial, request)), Ok(())) = (fenced, &retired) {
+            use crate::log::{fields, put, put_hex, ring};
+            // One successful compute fence per Program. Single-Request
+            // payloads retain the same identity used by Request retirement.
+            let mut line = [0u8; 224];
             let mut at = put(&mut line, 0, b"ROLE_ENGINE_PROGRAM fenced serial=");
             at = put_hex(&mut line, at, serial);
-            at = put(&mut line, at, b" compute_submissions=1\n");
+            at = put(&mut line, at, b" compute_submissions=1");
+            at = match request {
+                Some(work) => {
+                    at + fields(
+                        &mut line[at..],
+                        b" request=",
+                        &[
+                            (b"", u64::from(work.request)),
+                            (b" handle=", u64::from(work.handle.slot)),
+                            (b" generation=", u64::from(work.handle.generation)),
+                            (b" position=", u64::from(work.position)),
+                            (b" count=", u64::from(work.count)),
+                        ],
+                    )
+                }
+                None => put(&mut line, at, b"\n"),
+            };
             ring::record(&line[..at]);
         }
         rejection.map_or_else(|| retired.map(|()| true), Err)
