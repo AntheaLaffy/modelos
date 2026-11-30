@@ -2289,7 +2289,7 @@ fn two_live_small_neighbours_cover_an_earlier_eight_billion_wake_then_serve_thei
         let mut events = [None; TEST_ROWS];
         let (mut tokens, mut terminal) = (0, 0);
         while c.accounting().live != 0 {
-            let n = drive_step(&mut c, &mut events).unwrap();
+            let n = drive_step(c, &mut events).unwrap();
             for event in events[..n].iter().flatten() {
                 assert!(!event.cancelled);
                 tokens += 1;
