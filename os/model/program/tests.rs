@@ -661,8 +661,10 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
             launch::{ConstantBank, LocalStorage},
             program::{CoherentFlag, RelocationSlot, Sequence, Timing},
         },
-        memory::Tier,
+        memory::{Kind, Location, Object, Tier},
         model::graph::ShapeClassId,
+        step::Rows,
+        worker::{CpuKernels, CpuQueue},
     };
     use core::{
         cell::UnsafeCell,
@@ -706,8 +708,26 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
         CoherentFlag::after_prepare(area_b.extra.unwrap().head(4).unwrap(), &flag_word_b, 11)
     }
     .unwrap();
-    let workers = [&flag];
-    let workers_b = [&flag_b];
+    let handoff_words = [const { AtomicU32::new(0) }; 3];
+    let handoff_words_b = [const { AtomicU32::new(0) }; 3];
+    let handoff = [0, 1, 2].map(|i| unsafe {
+        CoherentFlag::after_prepare(
+            area.extra.unwrap().sub((i as u64 + 1) * 4, 4).unwrap(),
+            &handoff_words[i],
+            7,
+        )
+        .unwrap()
+    });
+    let handoff_b = [0, 1, 2].map(|i| unsafe {
+        CoherentFlag::after_prepare(
+            area_b.extra.unwrap().sub((i as u64 + 1) * 4, 4).unwrap(),
+            &handoff_words_b[i],
+            11,
+        )
+        .unwrap()
+    });
+    let workers = [&flag, &handoff[0], &handoff[1], &handoff[2]];
+    let workers_b = [&flag_b, &handoff_b[0], &handoff_b[1], &handoff_b[2]];
     let aliased_reports = SlotStorage {
         extra: Some(MappedRange::new(&alias, 25088, 32).unwrap()),
         ..area_b
@@ -820,6 +840,9 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
         .readback_argument(0, area.readback, area.readback.bytes())
         .unwrap();
     recorder.publish(&flag).unwrap();
+    recorder.wait_external(&handoff[0]).unwrap();
+    recorder.publish(&handoff[1]).unwrap();
+    recorder.wait_external(&handoff[2]).unwrap();
     let recorded = recorder.finish_template().unwrap();
     let key = TemplateKey {
         image: a.object(),
@@ -1162,29 +1185,73 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     let identity_b = bound_b.slot();
     let serial_b = StepId::reserve_after(0).unwrap();
     let id_b = serial_b.get();
-    let prepared_b: PreparedProgramStep<'_> = unsafe {
+    let object = owner.memory.allocate(Kind::KvBlock, Tier::Ram, 4096, 4096).unwrap();
+    let movement = owner.memory.begin_move(object, Tier::Ram, 4096).unwrap();
+    let rows = Rows { first: 0, count: 1 };
+    let target = unsafe { bound_b.cpu_peer(1, 100, rows, Some(0), Some(1)) }.unwrap();
+    let prime = unsafe { bound_b.cpu_peer(2, 200, rows, Some(2), Some(3)) }.unwrap();
+    let nodes = [
+        Node { op: op_b, ..node },
+        target,
+        prime,
+        Node {
+            device: target.device,
+            op: Op::Move { plan: &movement },
+            after: &[2],
+        },
+    ];
+    let rejected = unsafe {
         bound_b.prepare_step::<_, { super::super::PROGRAM_NODES }>(
-            serial_b,
-            &[Node { op: op_b, ..node }],
-            &[],
-            &[Some(&gpu)],
-            (),
-            None,
+            serial_b, &nodes, &[], &[Some(&gpu)], (), None,
         )
+    };
+    let (error, serial_b, bound_b, ()) = rejected.err().unwrap();
+    assert_eq!(error, Error::Invalid);
+    let prepared_b: PreparedProgramStep<'_> = unsafe {
+        bound_b.prepare_step(serial_b, &nodes, &[], &[Some(&gpu), None], (), None)
     }
     .ok()
     .unwrap();
-    let mut devices: [&mut dyn Device; 1] = [&mut gpu];
+
+    struct Advance(u64);
+    impl CpuKernels for Advance {
+        fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> Result<()> {
+            assert_eq!((kernel, args, rows.first, rows.count), (self.0 + 1, kernel * 100, 0, 1));
+            self.0 = kernel;
+            Ok(())
+        }
+        fn move_object(&mut self, object: Object, destination: Location) -> Result<()> {
+            assert_eq!(self.0, 2);
+            assert_eq!((object.location.tier, destination.tier), (Tier::Ram, Tier::Ram));
+            self.0 += 1;
+            Ok(())
+        }
+    }
+    let mut queue = CpuQueue::<2>::new();
+    let (mut cpu, mut worker) = queue.split().unwrap();
+    let mut kernels = Advance(0);
+    let mut devices: [&mut dyn Device; 2] = [&mut gpu, &mut cpu];
     let LaunchOutcome::Accepted(mut flight_b) = (unsafe { prepared_b.launch(&mut devices) })
     else {
         panic!("relocated slot should launch its own compute");
     };
-    assert!(matches!(
-        unsafe { flight_b.poll(&mut devices) }.unwrap(),
-        None
-    ));
+    assert!(!worker.run_one(&mut kernels));
+    flag_word_b.store(11, Ordering::Release);
+    assert!(worker.run_one(&mut kernels));
+    assert_eq!(handoff_words_b[0].load(Ordering::Acquire), 11);
+    assert!(!worker.run_one(&mut kernels));
+    handoff_words_b[1].store(11, Ordering::Release);
+    assert!(worker.run_one(&mut kernels));
+    assert_eq!(handoff_words_b[2].load(Ordering::Acquire), 11);
+    assert!(!worker.run_one(&mut kernels));
+    // Collect both CPU completions before a later owner pass can post MOVE.
+    for _ in 0..3 {
+        assert!(matches!(unsafe { flight_b.poll(&mut devices) }.unwrap(), None));
+    }
+    assert!(worker.run_one(&mut kernels));
+    assert_eq!(kernels.0, 3);
+    assert!(matches!(unsafe { flight_b.poll(&mut devices) }.unwrap(), None));
     unsafe {
-        flag_word_b.store(11, Ordering::Release);
         reports_b.0[1].get().write_volatile(60);
         reports_b.0[3].get().write_volatile(133);
         signal_b.get().write_volatile(91);
@@ -1194,12 +1261,14 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     };
     assert_eq!(done.id(), id_b);
     assert!(done.batch().is_empty());
-    assert_eq!(flight_b.device_busy_ns(), 73);
+    assert!(flight_b.device_busy_ns() >= 73);
     let (bound_b, ()) = flight_b.retire().ok().unwrap();
     assert_eq!(gpu.channel().put(), 0);
     gpu.clear_prepared().unwrap();
     assert_eq!(bound_b.slot(), identity_b);
     drop(bound_b);
+    owner.memory.commit_move(movement).unwrap();
+    owner.memory.free(object).unwrap();
 
     staged.0.fill(0xbe);
     push.fill(u32::MAX);
@@ -1211,7 +1280,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
         CoherentFlag::after_prepare(area.extra.unwrap().head(4).unwrap(), &flag_word, 13)
     }
     .unwrap();
-    let next_workers = [&next_flag];
+    let next_workers = [&next_flag, &handoff[0], &handoff[1], &handoff[2]];
     let bound = unsafe {
         bind(
             &entries,

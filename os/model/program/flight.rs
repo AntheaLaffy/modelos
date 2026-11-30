@@ -3,7 +3,7 @@
 use super::binding::{BindingSlot, BoundProgram};
 use crate::{
     gpu::execution::{GpuDevice, Key},
-    step::{Node, Status, Step},
+    step::{Node, Op, Producer, Release, Rows, Status, Step},
     Device, Error, Result, Work,
 };
 use core::{
@@ -13,11 +13,53 @@ use core::{
 };
 
 impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
+    /// Declare a CPU kernel on the Runtime's worker port. The flag indices
+    /// are the recorder's ports rebound to this exact charged slot. The CPU
+    /// and GPU are posted together; the worker waits on its producer and
+    /// publishes its release without waiting for the entire GPU Op to finish.
+    /// # Safety
+    /// The accepted Step retains the actual kernel argument storage through
+    /// drainage. The recording must publish the producer before waiting for
+    /// the release, and must not consume output from a failed CPU kernel.
+    pub unsafe fn cpu_peer(
+        &self,
+        kernel: u64,
+        args: u64,
+        rows: Rows,
+        producer: Option<usize>,
+        release: Option<usize>,
+    ) -> Result<Node<'d>> {
+        if producer.is_some() && producer == release {
+            return Err(Error::Invalid);
+        }
+        let flag = |index| self.workers.get(index).copied().ok_or(Error::Invalid);
+        let producer = match producer {
+            Some(index) => flag(index)?.cpu_producer()?,
+            None => Producer::NONE,
+        };
+        let release = match release {
+            Some(index) => flag(index)?.cpu_release()?,
+            None => Release::NONE,
+        };
+        Ok(Node {
+            device: CPU_PORT,
+            op: Op::Cpu {
+                kernel,
+                args,
+                rows,
+                producer,
+                release,
+            },
+            after: &[],
+        })
+    }
+
     /// Seal the recorded dependency list with exactly one registered compute
     /// submission. Separately declared GPU dependencies must be copy-only.
     /// # Safety
     /// `gpu_ports` corresponds to the actual launch device table, including
     /// wrappers that preserve the underlying GPU submission key and role.
+    /// Device 1 must be present as None when a CPU peer or RAM Move uses it.
     /// The binder retains the exact initialized operands and outputs in
     /// `resources`, including allocations named by borrowed or raw
     /// node metadata. Those owners must pin their storage independently of
@@ -39,29 +81,49 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
     ) -> core::result::Result<PreparedStep<'d, (Self, R), N>, (Error, StepId, Self, R)> {
         let validated = (|| {
             let mut compute = false;
-            for node in nodes {
-                if let crate::step::Op::Gpu {
-                    program,
-                    segment,
-                    bindings,
-                } = node.op
-                {
-                    let key = Key {
-                        program,
-                        segment,
-                        bindings,
-                    };
-                    let role = gpu_ports
-                        .get(node.device)
-                        .and_then(|device| *device)
-                        .and_then(|device| device.requires_compute(key))
-                        .ok_or(Error::Stale)?;
-                    if role {
-                        if compute || key != self.key() {
+            let has_cpu = matches!(gpu_ports.get(CPU_PORT), Some(None));
+            for (index, node) in nodes.iter().enumerate() {
+                match node.op {
+                    Op::Gpu { program, segment, bindings } => {
+                        let key = Key { program, segment, bindings };
+                        let role = gpu_ports
+                            .get(node.device)
+                            .and_then(|device| *device)
+                            .and_then(|device| device.requires_compute(key))
+                            .ok_or(Error::Stale)?;
+                        if role {
+                            if compute || key != self.key() {
+                                return Err(Error::Invalid);
+                            }
+                            compute = true;
+                        }
+                    }
+                    Op::Cpu { producer, release, .. } if has_cpu && node.device == CPU_PORT => {
+                        if !producer.is_none()
+                            && !self.workers.iter().any(|flag| flag.cpu_producer() == Ok(producer))
+                        {
                             return Err(Error::Invalid);
                         }
-                        compute = true;
+                        if !release.is_none() {
+                            let repeated = nodes[..index].iter().any(|prior| {
+                                matches!(prior.op, Op::Cpu { release: other, .. } if other.address == release.address)
+                            });
+                            if producer.address == release.address
+                                || repeated
+                                || !self.workers.iter().any(|flag| flag.cpu_release() == Ok(release))
+                            {
+                                return Err(Error::Invalid);
+                            }
+                        }
                     }
+                    // CpuDevice executes physical RAM Moves with the same
+                    // graph predecessor and completion rules as a kernel.
+                    Op::Move { plan }
+                        if has_cpu
+                            && node.device == CPU_PORT
+                            && plan.object().location.tier == crate::memory::Tier::Ram
+                            && plan.destination().tier == crate::memory::Tier::Ram => {}
+                    _ => return Err(Error::Invalid),
                 }
             }
             if !compute {
@@ -82,7 +144,9 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
     }
 }
 
-pub(crate) const PROGRAM_NODES: usize = 3;
+const CPU_PORT: usize = 1;
+// One compute submission, two CPU rendezvous, and a separately fenced promotion.
+pub(crate) const PROGRAM_NODES: usize = 4;
 
 /// One bound compute Program and its declared worker or copy peers.
 pub type PreparedProgramStep<'a> = PreparedStep<'a, (BoundProgram<'a, 'a, 'a>, ()), PROGRAM_NODES>;
