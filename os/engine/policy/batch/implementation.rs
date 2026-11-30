@@ -197,10 +197,6 @@ pub struct BatchIntent<'a> {
     pub(crate) round: StepRound,
     pub entries: &'a [PlanEntry],
     pub(crate) passes: &'a [PassAllocation],
-    pub(crate) useful_tokens: u64,
-    pub(crate) physical_rows: u64,
-    pub(crate) query_work: u64,
-    pub(crate) proposals: u64,
 }
 
 /// A batch whose exact rows are frozen for one charged binding-slot identity.
@@ -365,28 +361,11 @@ impl Planner {
         }) {
             return Err(Error::Invalid);
         }
-        let useful_tokens = checked_sum(&self.entries, |entry| u64::from(entry.useful_tokens))?;
-        let physical_rows = checked_sum(&self.passes, |allocation| {
-            u64::from(allocation.target_rows) + u64::from(allocation.proposal_rows)
-        })?;
-        let query_work = self
-            .passes
-            .iter()
-            .try_fold(0u64, |sum, allocation| {
-                sum.checked_add(allocation.target_query_work)?
-                    .checked_add(allocation.proposal_query_work)
-            })
-            .ok_or(Error::Capacity)?;
-        let proposals = checked_sum(&self.entries, |entry| u64::from(entry.proposals))?;
         Ok(BatchIntent {
             epoch,
             round,
             entries: &self.entries,
             passes: &self.passes,
-            useful_tokens,
-            physical_rows,
-            query_work,
-            proposals,
         })
     }
 
@@ -703,37 +682,7 @@ fn validate_intent(intent: &BatchIntent<'_>) -> Result<()> {
     {
         return Err(Error::Invalid);
     }
-    let useful_tokens = checked_sum(intent.entries, |entry| u64::from(entry.useful_tokens))?;
-    let physical_rows = checked_sum(intent.passes, |allocation| {
-        u64::from(allocation.target_rows) + u64::from(allocation.proposal_rows)
-    })?;
-    let query_work = intent
-        .passes
-        .iter()
-        .try_fold(0u64, |sum, allocation| {
-            sum.checked_add(allocation.target_query_work)?
-                .checked_add(allocation.proposal_query_work)
-        })
-        .ok_or(Error::Capacity)?;
-    let proposals = checked_sum(intent.entries, |entry| u64::from(entry.proposals))?;
-    if (useful_tokens, physical_rows, query_work, proposals)
-        != (
-            intent.useful_tokens,
-            intent.physical_rows,
-            intent.query_work,
-            intent.proposals,
-        )
-    {
-        return Err(Error::Invalid);
-    }
     Ok(())
-}
-
-fn checked_sum<T>(entries: &[T], value: impl Fn(&T) -> u64) -> Result<u64> {
-    entries
-        .iter()
-        .try_fold(0u64, |sum, entry| sum.checked_add(value(entry)))
-        .ok_or(Error::Capacity)
 }
 
 #[cfg(test)]
@@ -815,7 +764,7 @@ mod tests {
     }
 
     #[test]
-    fn planner_storage_is_reused_and_intent_totals_are_derived_from_entries() {
+    fn planner_storage_is_reused_and_intent_borrows_selected_allocations() {
         let epoch = PlannerEpoch {
             instance: 7,
             instance_generation: 2,
@@ -878,10 +827,24 @@ mod tests {
         assert_eq!(intent.round, StepRound::Slots);
         assert_eq!(intent.entries.len(), 2);
         assert_eq!(intent.passes.len(), 2);
-        assert_eq!(intent.useful_tokens, 9);
-        assert_eq!(intent.physical_rows, 14);
-        assert_eq!(intent.query_work, 18);
-        assert_eq!(intent.proposals, 3);
+        assert_eq!(
+            (
+                intent.entries[0].useful_tokens,
+                intent.entries[1].useful_tokens
+            ),
+            (2, 7)
+        );
+        assert_eq!(
+            (intent.passes[0].target_rows, intent.passes[1].target_rows),
+            (2, 9)
+        );
+        assert_eq!(
+            (
+                intent.passes[0].proposal_rows,
+                intent.passes[1].proposal_rows
+            ),
+            (1, 2)
+        );
 
         planner.begin(epoch, StepRound::Window);
         assert_eq!(planner.entries.as_ptr(), entry_storage, "entry arena");
@@ -968,8 +931,13 @@ mod tests {
             })
             .unwrap();
         let intent = planner.intent().unwrap();
-        assert_eq!(intent.physical_rows, 1);
-        assert_eq!(intent.query_work, 8);
+        assert_eq!(
+            (
+                intent.passes[0].target_rows,
+                intent.passes[0].target_query_work
+            ),
+            (1, 8)
+        );
     }
 
     fn next_request(slot: u32, max_proposals: u8) -> ReadyRequest {
@@ -1048,8 +1016,11 @@ mod tests {
             )
             .unwrap();
         assert_eq!(intent.entries.len(), 16);
-        assert_eq!(intent.physical_rows, 16);
-        assert_eq!(intent.proposals, 0);
+        assert_eq!(intent.passes.len(), 16);
+        assert!(intent
+            .passes
+            .iter()
+            .all(|pass| pass.target_rows == 1 && pass.proposal_rows == 0));
         assert!(intent.entries.iter().all(|entry| entry.proposals == 0));
     }
 
@@ -1104,8 +1075,10 @@ mod tests {
                 .collect::<alloc::vec::Vec<_>>(),
             [2, 2]
         );
-        assert_eq!(intent.physical_rows, 6);
-        assert_eq!(intent.query_work, 6);
+        assert!(intent.passes.iter().all(|pass| pass.target_rows == 1
+            && pass.proposal_rows == 2
+            && pass.target_query_work == 1
+            && pass.proposal_query_work == 2));
 
         let target_only = planner
             .plan_next(
@@ -1121,8 +1094,11 @@ mod tests {
             )
             .unwrap();
         assert_eq!(target_only.entries.len(), 2);
-        assert_eq!(target_only.proposals, 0);
-        assert_eq!(target_only.physical_rows, 2);
+        assert!(target_only.entries.iter().all(|entry| entry.proposals == 0));
+        assert!(target_only
+            .passes
+            .iter()
+            .all(|pass| pass.target_rows == 1 && pass.proposal_rows == 0));
     }
 
     #[test]
@@ -1205,9 +1181,6 @@ mod tests {
             .unwrap();
         assert_eq!(intent.entries[0].proposals, 1);
         assert_eq!(intent.entries[1].proposals, 0);
-        assert_eq!(intent.proposals, 1);
-        assert_eq!(intent.physical_rows, 6);
-        assert_eq!(intent.query_work, 6);
         assert_eq!(intent.passes[0].proposal_rows, 1);
         assert_eq!(intent.passes[1].proposal_rows, 1);
         assert_eq!(intent.passes[2].proposal_rows, 0);
@@ -1366,19 +1339,19 @@ mod tests {
             round: StepRound::Slots,
             entries: &entries,
             passes: &passes,
-            useful_tokens: 1,
-            physical_rows: 1,
-            query_work: 11,
-            proposals: 0,
         };
         assert_eq!(
             prepare_known(intent, BindingSlot::new(18, 0, 1).unwrap()).err(),
             Some(Error::Stale)
         );
+        let invalid = [PassAllocation {
+            target_rows: 0,
+            ..passes[0]
+        }];
         assert_eq!(
             prepare_known(
                 BatchIntent {
-                    physical_rows: 2,
+                    passes: &invalid,
                     ..intent
                 },
                 BindingSlot::new(epoch.activation_generation, 0, 1).unwrap()
@@ -1391,10 +1364,6 @@ mod tests {
                 BatchIntent {
                     entries: &[],
                     passes: &[],
-                    useful_tokens: 0,
-                    physical_rows: 0,
-                    query_work: 0,
-                    proposals: 0,
                     ..intent
                 },
                 BindingSlot::new(epoch.activation_generation, 0, 1).unwrap()
