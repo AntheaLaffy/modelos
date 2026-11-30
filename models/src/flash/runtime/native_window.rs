@@ -98,6 +98,10 @@ impl NativeWindowLayout {
             return Err(Error::Invalid);
         }
         cpu.fill(0);
+        self.inputs.initialize_graph(
+            model,
+            &mut cpu[self.input_host.offset as usize..][..self.input_host.bytes as usize],
+        )?;
         // Only the layout field is initialized until the first binding fills
         // the descriptor's graph and mapped aliases after their MMU fence.
         let (prefix, mut layers) = cpu.split_at_mut((self.input_host.offset + self.input_host.bytes) as usize);

@@ -89,6 +89,13 @@ impl NativeInputLayout {
             top_k: g.idx_top_k,
         })
     }
+    pub(super) fn initialize_graph(&self, model: &Model<'_>, cpu: &mut [u8]) -> Result<()> {
+        if cpu.len() != self.host.size() { return Err(Error::Invalid); }
+        let graph = &mut cpu[self.graph.offset as usize..][..self.graph.bytes as usize];
+        graph.fill(0);
+        arch::decode_prelude(model, self.capacity, graph)?;
+        Ok(())
+    }
 }
 /// Prepared row IDs and a destination for the existing PLE source Op.
 /// This metadata is no source completion or initialized embedding receipt.
@@ -110,7 +117,8 @@ impl<'a> NativeInputFrame<'a> {
     /// The CPU slice/host Mapping are the same exclusive charged RAM; device
     /// is its charged prelude frame, all MMU-fenced. Prior users have drained.
     /// Hold the Objects, mappings and immutable records through every accepted
-    /// reader, including cancellation/error. This performs no upload or launch.
+    /// reader, including cancellation/error. The fixed graph is initialized
+    /// before binding; this performs no upload or launch.
     #[cfg(test)]
     pub unsafe fn initialize(
         layout: NativeInputLayout,
@@ -125,31 +133,10 @@ impl<'a> NativeInputFrame<'a> {
         let end = position.checked_add(rows).ok_or(Error::Invalid)?;
         Self::initialize_positioned(layout, model, tokens, position..end, cpu, host, device)
     }
-    /// Original stage_batch token/position records, including contiguous
-    /// speculative groups from different Requests. Bank ownership and Commit
-    /// remain the batch state owner's responsibility.
+    /// Stage per-row records while borrowing the already initialized fixed graph.
     /// # Safety
-    /// Same exclusive, fenced storage and retention contract as initialize.
-    #[cfg(test)]
-    pub unsafe fn initialize_rows(
-        layout: NativeInputLayout,
-        model: &Model<'_>,
-        tokens: &[u32],
-        positions: &[u32],
-        cpu: &'a mut [u8],
-        host: MappedRange<'a>,
-        device: MappedRange<'a>,
-    ) -> Result<Self> {
-        Self::initialize_positioned(
-            layout,
-            model,
-            tokens,
-            positions.iter().copied(),
-            cpu,
-            host,
-            device,
-        )
-    }
+    /// CPU and host alias this exact charged layout, with no earlier readers.
+    /// The graph belongs to this Model; retain all mappings through the Step.
     pub(super) unsafe fn initialize_positioned(
         layout: NativeInputLayout,
         model: &Model<'_>,
@@ -185,7 +172,7 @@ impl<'a> NativeInputFrame<'a> {
                 bytes: layout.device.size() as u64,
             },
         )?;
-        core::ptr::write_bytes(cpu.as_mut_ptr(), 0, cpu.len());
+        cpu[layout.tokens.offset as usize..].fill(0);
         let words = core::slice::from_raw_parts_mut(
             cpu.as_mut_ptr()
                 .add(layout.steps.offset as usize)
@@ -220,12 +207,7 @@ impl<'a> NativeInputFrame<'a> {
                 out.fill(step[0]);
             }
         }
-        let output = core::slice::from_raw_parts_mut(
-            cpu.as_mut_ptr().add(layout.graph.offset as usize),
-            layout.graph.bytes as usize,
-        );
-        let n = arch::decode_prelude(model, layout.capacity, output)?;
-        let graph = Graph::parse(core::slice::from_raw_parts(output.as_ptr(), n))?;
+        let graph = Graph::parse(&cpu[layout.graph.offset as usize..][..layout.graph.bytes as usize])?;
         Ok(Self {
             layout,
             rows,

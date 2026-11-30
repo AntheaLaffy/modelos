@@ -88,6 +88,7 @@ impl NativeLayerLayout {
         let rows = u64::from(capacity) * u64::from(g.n);
         let hits = append(&mut device, array::<f32>(entries * u64::from(g.n))?)?;
         let mut host = empty;
+        // Only GDN has a self-commit branch; QSA shares it across both modes.
         let variants = if ports.gdn_commit.is_some() { 4 } else { 2 };
         let graph = append(&mut host, array::<u8>(variants * arch::GRAPH_BYTES as u64)?)?;
         let mut fields = [Span::default(); 11];

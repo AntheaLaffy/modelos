@@ -255,6 +255,13 @@ fn borrowed_native_frame_recomputes_active_rows_and_owns_no_source_readiness() {
                         assert!(frame.buffer(u32::MAX).is_err());
                     }
                 }
+                unsafe { cpu.add(layout.graph.offset as usize).cast::<u32>().write(0) };
+                assert!(matches!(unsafe {
+                    NativeLayerFrame::initialize(
+                        layout, 3, false, false,
+                        core::slice::from_raw_parts_mut(cpu, layout.host.size()), full(&host), full(&device),
+                    )
+                }, Err(Error::Invalid)));
                 owner.retire(device);
                 owner.retire(host);
                 unsafe { dealloc(cpu, allocation) };

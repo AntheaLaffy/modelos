@@ -65,6 +65,7 @@ fn native_window_records_use_charged_ports_capacity_planes_and_exact_active_rows
                         .unwrap();
                 let cpu = unsafe { alloc(allocation) };
                 assert!(!cpu.is_null());
+                layout.initialize_graph(&model, unsafe { core::slice::from_raw_parts_mut(cpu, layout.host.size()) }).unwrap();
                 let mut owner = support::Owner::new();
                 let physical = Range {
                     address: cpu as u64,
@@ -325,6 +326,7 @@ fn native_input_copies_compile_without_any_captured_live_mapping() {
                     .unwrap();
             let cpu = unsafe { alloc(allocation) };
             assert!(!cpu.is_null());
+            layout.initialize_graph(&model, unsafe { core::slice::from_raw_parts_mut(cpu, layout.host.size()) }).unwrap();
             let physical = Range {
                 address: cpu as u64,
                 bytes: allocation.size() as u64,
@@ -343,11 +345,11 @@ fn native_input_copies_compile_without_any_captured_live_mapping() {
                 let input = unsafe {
                     let backing = core::slice::from_raw_parts_mut(cpu, layout.host.size());
                     if batch {
-                        NativeInputFrame::initialize_rows(
+                        NativeInputFrame::initialize_positioned(
                             layout,
                             &model,
                             &[17, 18, 19],
-                            &[29, 8, 0],
+                            [29, 8, 0].into_iter(),
                             backing,
                             full(&host),
                             full(&device),
