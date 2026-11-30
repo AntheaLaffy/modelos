@@ -153,47 +153,52 @@ impl Engine for ModelGpu<'_> {
         for (request, work) in ready.iter_mut().zip(work) {
             request.committed_version = self.request_version(*work)?;
         }
-        let demand_count = ready.len().checked_mul(3).ok_or(Error::Capacity)?;
-        let demands = self
-            .program_demands
-            .get_mut(..demand_count)
-            .ok_or(Error::Capacity)?;
-        let limits = &mut self.program_limits;
-        if let Some((demand_count, budget, costs)) = self
+        let passes = self
             .native
             .as_ref()
             .ok_or(Error::State)?
-            .program_facts(phase, work, ready, demands, limits)?
-        {
-            #[cfg(feature = "kernel")]
-            {
-                use crate::engine::policy::batch::ReadySnapshot;
-                let resource = unsafe { crate::engine::owner::ready_facts(instance) }?;
-                let requirements = resource.grant.ok_or(Error::Stale)?.requirements;
-                let snapshot = ReadySnapshot::from_ready_facts(
-                    &resource,
-                    &requirements,
-                    self.serial.checked_add(1).ok_or(Error::Capacity)?,
-                    ready,
-                    demands.get(..demand_count).ok_or(Error::Capacity)?,
-                )?;
-                let epoch = snapshot.epoch;
-                crate::step::Gpu::plan_program_batch(
-                    self.native.as_ref().ok_or(Error::State)?,
-                    &self.placement,
-                    &mut self.program_planner,
-                    &mut self.planned_slot,
-                    self.capacity,
-                    &snapshot,
-                    budget,
-                    &costs,
-                )?;
+            .program_pass_count();
+        if passes != 0 {
+            self.resize_program_facts(passes)?;
+            // Planning borrows both slices only while it copies the selected
+            // facts to the owner's Planner. Return their storage on every path.
+            let mut demands = core::mem::take(&mut self.program_demands);
+            let mut limits = core::mem::take(&mut self.program_limits);
+            let planned: Result<Option<_>> = (|| {
+                let Some((demand_count, budget, costs)) = self
+                    .native
+                    .as_ref()
+                    .ok_or(Error::State)?
+                    .program_facts(phase, work, ready, &mut demands, &mut limits)?
+                else {
+                    return Ok(None);
+                };
+                #[cfg(feature = "kernel")]
+                {
+                    use crate::engine::policy::batch::ReadySnapshot;
+                    let resource = unsafe { crate::engine::owner::ready_facts(instance) }?;
+                    let requirements = resource.grant.ok_or(Error::Stale)?.requirements;
+                    let snapshot = ReadySnapshot::from_ready_facts(
+                        &resource,
+                        &requirements,
+                        self.serial.checked_add(1).ok_or(Error::Capacity)?,
+                        ready,
+                        demands.get(..demand_count).ok_or(Error::Capacity)?,
+                    )?;
+                    let epoch = snapshot.epoch;
+                    self.plan_program_batch(&snapshot, budget, &costs)?;
+                    Ok(Some(epoch))
+                }
+                #[cfg(not(feature = "kernel"))]
+                {
+                    let _ = (demand_count, budget, costs);
+                    Err(Error::State)
+                }
+            })();
+            self.program_demands = demands;
+            self.program_limits = limits;
+            if let Some(epoch) = planned? {
                 return self.post_planned_gpu(phase, work, epoch);
-            }
-            #[cfg(not(feature = "kernel"))]
-            {
-                let _ = (demand_count, budget, costs);
-                return Err(Error::State);
             }
         }
         let prompts = work.iter().filter(|w| w.position < w.count).count() as u32;

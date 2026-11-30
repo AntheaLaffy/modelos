@@ -1389,6 +1389,22 @@ mod continuation {
         (gpu, counts)
     }
 
+    #[test]
+    fn program_fact_storage_reuses_the_full_request_and_pass_capacity() {
+        let (mut gpu, _) = fixture(false);
+        let mut batch = [work(); 4];
+        unsafe { gpu.bind_batch_storage(batch.as_mut_ptr(), batch.len()) };
+        gpu.resize_program_facts(3).unwrap();
+        assert_eq!((gpu.program_demands.len(), gpu.program_limits.len()), (12, 3));
+        let demands = gpu.program_demands.as_ptr();
+        let limits = gpu.program_limits.as_ptr();
+        gpu.resize_program_facts(1).unwrap();
+        assert_eq!((gpu.program_demands.len(), gpu.program_limits.len()), (4, 1));
+        gpu.resize_program_facts(3).unwrap();
+        assert_eq!(gpu.program_demands.as_ptr(), demands);
+        assert_eq!(gpu.program_limits.as_ptr(), limits);
+    }
+
     fn plan_retained(gpu: &mut Gpu<'_>, phase: Phase, row: Work) -> PlannerEpoch {
         use crate::engine::policy::{
             batch::{PassDemand, PassLimit, ReadyPhase, ReadyRequest},
@@ -1447,17 +1463,7 @@ mod continuation {
         };
 
         let costs = SpecCosts::default();
-        Gpu::plan_program_batch(
-            gpu.native.as_ref().unwrap(),
-            &gpu.placement,
-            &mut gpu.program_planner,
-            &mut gpu.planned_slot,
-            gpu.capacity,
-            &ready,
-            budget,
-            &costs,
-        )
-        .unwrap();
+        gpu.plan_program_batch(&ready, budget, &costs).unwrap();
         ready.epoch
     }
 

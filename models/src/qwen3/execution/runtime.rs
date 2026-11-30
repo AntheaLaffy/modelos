@@ -132,6 +132,17 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
     fn mixed(&self) -> bool {
         self.native().mixed()
     }
+    fn program_pass_count(&self) -> usize {
+        if cfg!(feature = "kernel") && self.program_slots().is_some() {
+            crate::qwen3::arch::dense_shapes()
+                .iter()
+                .map(|shape| shape.passes.len())
+                .max()
+                .unwrap_or(0)
+        } else {
+            0
+        }
+    }
     fn program_facts<'p>(
         &self,
         phase: Phase,

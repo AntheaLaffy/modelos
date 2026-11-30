@@ -292,6 +292,12 @@ pub trait Runtime<'a> {
     }
     /// Whether this model can compose mixed prefill/decode work.
     fn mixed(&self) -> bool;
+    /// Maximum pass count declared by this binding's retained Program shapes.
+    /// Zero means this binding has no retained Program planner.
+    fn program_pass_count(&self) -> usize {
+        0
+    }
+
     /// Describe the retained Program shape for the full ready batch.
     /// `ready` is in Work order and carries the current Request and Version.
     /// Fill each candidate's useful progress and proposal capacity there.
