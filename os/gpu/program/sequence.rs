@@ -171,13 +171,12 @@ fn encode_captured(
     progress: Option<(u64, u32)>,
     constant0: Option<(&[u8], &mut dyn FnMut(&mut [u8]) -> Result<()>)>,
 ) -> Result<usize> {
+    let constant0_bytes = constant0.as_ref().map(|(bytes, _)| bytes.len());
     let (bank, qmd, end) = DescriptorLayout::Captured {
-        constant0_bytes: constant0.as_ref().map_or(0, |(bytes, _)| bytes.len()),
+        constant0_bytes: constant0_bytes.unwrap_or(0),
     }.aligned_offsets(stage, device_va, list.used)?;
-    if constant0
-        .as_ref()
-        .is_some_and(|(bytes, _)| bytes.is_empty() || bytes.len() != (captured[43] >> 19) as usize * 16)
-    {
+    let captured_bytes = (captured[43] >> 19) as usize * 16;
+    if constant0_bytes.is_some_and(|bytes| bytes == 0 || bytes != captured_bytes) {
         return Err(Error::Invalid);
     }
     let mut words = launch::captured(captured, release_address, release_value, progress)?;
