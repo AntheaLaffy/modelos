@@ -324,6 +324,63 @@ fn owner_polls_fanout_backpressure_and_join() {
     assert!(step.is_drained());
 }
 #[test]
+fn a_ready_cpu_waiter_cannot_block_its_pending_fifo_producer() {
+    use core::sync::atomic::AtomicU32;
+
+    let signal = AtomicU32::new(0);
+    let producer = unsafe { Producer::after_prepare(&signal, 7) }.unwrap();
+    let release = unsafe { Release::after_prepare(&signal, 7) }.unwrap();
+    let gate = |device| Node {
+        device,
+        op: Op::Gpu { program: 1, segment: 0, bindings: 0 },
+        after: &[],
+    };
+    let nodes = [
+        gate(0),
+        gate(1),
+        Node {
+            device: 2,
+            op: Op::Cpu {
+                kernel: 1,
+                args: 0,
+                rows: Rows { first: 0, count: 1 },
+                producer: Producer::NONE,
+                release,
+            },
+            after: &[0],
+        },
+        Node {
+            device: 2,
+            op: Op::Cpu {
+                kernel: 1,
+                args: 1,
+                rows: Rows { first: 0, count: 1 },
+                producer,
+                release: Release::NONE,
+            },
+            after: &[1],
+        },
+    ];
+    let mut step = Step::<4>::new(31, &nodes, &[]).unwrap();
+    step.bind_declared_peers(false);
+    let mut slow = Queue::default();
+    let mut fast = Queue::default();
+    let mut cpu = Queue::default();
+
+    assert_eq!(step.post_ready(&mut [&mut slow, &mut fast, &mut cpu]), Ok(2));
+    step.complete(1, fast.poll().unwrap().unwrap()).unwrap();
+    assert_eq!(step.post_ready(&mut [&mut slow, &mut fast, &mut cpu]), Ok(0));
+    step.complete(0, slow.poll().unwrap().unwrap()).unwrap();
+    for op in [2, 3] {
+        assert_eq!(step.post_ready(&mut [&mut slow, &mut fast, &mut cpu]), Ok(1));
+        let completion = cpu.poll().unwrap().unwrap();
+        assert_eq!(completion.ticket.op, op);
+        step.complete(2, completion).unwrap();
+    }
+    assert_eq!(step.status(), Status::Complete);
+}
+
+#[test]
 fn cancellation_retains_inflight_and_rejects_stale_completion() {
     let nodes = [Node {
         device: 0,

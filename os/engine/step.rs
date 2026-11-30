@@ -415,6 +415,29 @@ impl<'a, const N: usize> Step<'a, N> {
             {
                 continue;
             }
+            // Independent predecessor fences can arrive in either order.
+            // Keep a CPU waiter behind its producer on the same FIFO even
+            // when the waiter's own predecessor fenced first.
+            if self.declared_peers {
+                if let Op::Cpu { producer, .. } = node.op {
+                    if !producer.is_none()
+                        && self.nodes[..self.count]
+                            .iter()
+                            .flatten()
+                            .zip(&self.states)
+                            .enumerate()
+                            .any(|(other_index, (other, &state))| {
+                                other_index != i && state == State::Pending
+                                    && other.device == node.device
+                                    && matches!(other.op, Op::Cpu { release, .. }
+                                        if release.address == producer.address
+                                            && release.value == producer.value)
+                            })
+                    {
+                        continue;
+                    }
+                }
+            }
             let ticket = Ticket {
                 step: self.id,
                 op: (self.first + i) as u16,
