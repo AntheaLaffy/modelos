@@ -14,13 +14,6 @@ pub enum Error {
     Codec(i32),
     Device(ExecutionError),
 }
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct Receipt {
-    pub ticket: u64,
-    pub consumed: u32,
-    pub tier: u32,
-}
 /// A successful copy is not itself a prefix hit. The radix separately admits
 /// all dependency tokens and publishes only a completed, frozen Snapshot.
 #[must_use = "Keep the frame Object until the radix entry and all readers retire"]
@@ -39,7 +32,7 @@ struct Transfer {
     drained: bool,
     failed: Option<Error>,
 }
-#[must_use = "Drain or explicitly cancel unposted work; dropping metadata does not release its Object pin"]
+#[must_use = "Drain the exact transfer; dropping metadata does not release its Object pin"]
 pub struct Save(Transfer);
 #[must_use = "Retain the source Object pin through the exact restore completion"]
 pub struct Restore(Transfer);
@@ -224,15 +217,6 @@ impl Save {
         }
         Ok(self.0.snapshot.object)
     }
-    /// # Safety
-    /// No GPU, disk or worker has accepted any Op using this frame or ticket.
-    pub unsafe fn cancel_unposted<const O: usize, const R: usize>(
-        mut self,
-        memory: &mut ObjectMemory<O, R>,
-    ) -> Result<ObjectId, (Error, Self)> {
-        self.0.drained = true;
-        self.discard(memory)
-    }
 }
 impl Restore {
     /// The Engine suppresses publication for cancelled/failed Steps. A successful
@@ -262,14 +246,5 @@ impl Restore {
             return Err((e, self));
         }
         Ok(self.0.snapshot)
-    }
-    /// # Safety
-    /// No restore Op has been accepted by any device or worker.
-    pub unsafe fn cancel_unposted<const O: usize, const R: usize>(
-        mut self,
-        memory: &mut ObjectMemory<O, R>,
-    ) -> Result<Snapshot, (Error, Self)> {
-        self.0.drained = true;
-        self.discard(memory)
     }
 }
