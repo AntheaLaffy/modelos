@@ -358,10 +358,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
                 return Err(Error::Capacity);
             }
             let limit = limits.first_mut().ok_or(Error::Capacity)?;
-            for ((item, request), demand) in
-                work.iter().zip(ready.iter_mut()).zip(demands.iter_mut())
-            {
-                let request_rows = if prompt { item.count } else { 1 };
+            for (request, demand) in ready.iter_mut().zip(demands.iter_mut()) {
                 if !prompt {
                     request.ready_tokens = 1;
                 }
@@ -369,8 +366,8 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
                 *demand = modelos_core::engine::policy::batch::PassDemand {
                     request: request.key,
                     pass: 0,
-                    target_rows: request_rows,
-                    target_query_work: u64::from(request_rows),
+                    target_rows: request.ready_tokens,
+                    target_query_work: u64::from(request.ready_tokens),
                     proposal_rows: 0,
                     proposal_query_work: 0,
                 };
