@@ -21,9 +21,11 @@ pub enum WriteKind {
 }
 
 pub struct WriteIntent<'a> {
+    /// The exact scheduler Work retained by the Step.
     pub work: Work,
     pub lease: &'a KvReservation,
-    /// Original input rows, in the order the bound Program consumes them.
+    /// Consumed input rows in Program order, including any known proposals
+    /// placed after the Request's planned useful inputs.
     pub tokens: &'a [i32],
     pub kind: WriteKind,
 }
@@ -76,12 +78,14 @@ impl<'a> StepWrites<'a> {
         let already_claimed = |handle| self.intents.iter().any(|i| i.work.handle == handle);
         for (index, intent) in intents.iter().enumerate() {
             let work = intent.work;
+            let rows = u32::try_from(intent.tokens.len()).map_err(|_| Error::Capacity)?;
             if intents[..index]
                 .iter()
                 .any(|i| i.work.handle == work.handle)
                 || intent.lease.handle() != work.handle
                 || intent.lease.request() != work.request
-                || intent.tokens.len() != work.count as usize
+                || work.count == 0
+                || rows < work.count
                 || intent.tokens.iter().any(|&token| token < 0)
             {
                 return Err(Error::Invalid);
@@ -89,7 +93,7 @@ impl<'a> StepWrites<'a> {
             if !already_claimed(work.handle) {
                 intent
                     .lease
-                    .check_begin(self.step, work.position, work.count)?;
+                    .check_begin(self.step, work.position, rows)?;
             }
         }
         for intent in intents
@@ -98,7 +102,7 @@ impl<'a> StepWrites<'a> {
         {
             intent
                 .lease
-                .begin_write(self.step, intent.work.position, intent.work.count)
+                .begin_write(self.step, intent.work.position, intent.tokens.len() as u32)
                 .expect("all writers were validated before claiming any");
         }
         self.intents = intents;
@@ -571,7 +575,7 @@ mod tests {
                 request: 1,
                 position: 0,
                 token: 7,
-                count: 3,
+                count: 1,
             },
             Work {
                 handle: other_handle,
@@ -628,6 +632,7 @@ mod tests {
         let Some(Ok(done)) = unsafe { flight.poll(&set, &mut devices) }.unwrap() else {
             panic!("the device delivered the exact success fence");
         };
+        // The successful verify keeps the original input and one proposal.
         let kept = [
             KeptRows { handle, count: 2 },
             KeptRows {
