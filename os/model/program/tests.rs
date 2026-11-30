@@ -942,33 +942,57 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     assert_eq!(next.identity().index(), 1);
     assert_ne!(current, next.identity());
     assert!(slots.reserve().unwrap().is_none());
-    assert!(matches!(
-        unsafe {
-            view().bind_with_arguments(
-                reference,
-                binding,
-                next,
-                storage(
-                    area_b,
-                    &mut staged_b.0,
-                    &mut push_b,
-                    &signal_b,
-                    windows(),
-                    local(),
-                ),
-                &[copy],
-                &[&[47; 16]],
-            )
-        },
-        Err(Error::Invalid)
-    ));
+    let target_ports = [area_b.rows, metadata_port, area_b.readback];
+    let target_key = BindingKey {
+        operands: BindingOperands::Borrowed(&target_ports),
+        ..binding
+    };
+    let old_key = unsafe {
+        view().bind_with_arguments(
+            reference,
+            binding,
+            next,
+            storage(
+                area_b,
+                &mut staged_b.0,
+                &mut push_b,
+                &signal_b,
+                windows(),
+                local(),
+            ),
+            &[copy_b],
+            &[&[47; 16]],
+        )
+    };
+    assert!(matches!(old_key, Err(Error::Stale)));
+    drop(old_key);
+    let next = slots.reserve().unwrap().unwrap();
+    let old_source = unsafe {
+        view().bind_with_arguments(
+            reference,
+            target_key,
+            next,
+            storage(
+                area_b,
+                &mut staged_b.0,
+                &mut push_b,
+                &signal_b,
+                windows(),
+                local(),
+            ),
+            &[copy],
+            &[&[47; 16]],
+        )
+    };
+    assert!(matches!(old_source, Err(Error::Invalid)));
+    drop(old_source);
     assert!(staged_b.0.iter().all(|&byte| byte == 0xab));
     let next = slots.reserve().unwrap().unwrap();
     assert_eq!(next.identity().index(), 1);
     let bound_b = unsafe {
         view().bind_with_arguments(
             reference,
-            borrowed_key,
+            target_key,
             next,
             storage(
                 area_b,
@@ -1061,7 +1085,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     let (bound_b, ()) = flight_b.retire().ok().unwrap();
     assert_eq!(gpu.channel().put(), 0);
     gpu.clear_prepared().unwrap();
-    let warm_b = unsafe { bound_b.refresh(binding, &[copy_b], &[&[51; 16]]) }.unwrap();
+    let warm_b = unsafe { bound_b.refresh(target_key, &[copy_b], &[&[51; 16]]) }.unwrap();
     assert_eq!(warm_b.recording(), recording_b);
     assert_eq!(warm_b.slot().index(), identity_b.index());
     assert!(warm_b.slot().generation() > identity_b.generation());

@@ -128,20 +128,23 @@ impl PartialEq for BindingKey<'_> {
     fn eq(&self, other: &Self) -> bool {
         let mut other_ports = other.operands.iter();
         self.domain == other.domain
-            && self.operands.iter().all(|a| {
-                other_ports.next().is_some_and(|b| {
-                    a.address() == b.address()
-                        && a.bytes() == b.bytes()
-                        && a.more().len() == b.more().len()
-                        && a.mappings()
-                            .zip(b.mappings())
-                            .all(|(x, y)| MappingIdentity::of(x) == MappingIdentity::of(y))
-                })
-            })
+            && self
+                .operands
+                .iter()
+                .all(|a| other_ports.next().is_some_and(|b| same_operand(a, b)))
             && other_ports.next().is_none()
     }
 }
 impl Eq for BindingKey<'_> {}
+
+fn same_operand(a: MappedRange<'_>, b: MappedRange<'_>) -> bool {
+    a.address() == b.address()
+        && a.bytes() == b.bytes()
+        && a.more().len() == b.more().len()
+        && a.mappings()
+            .zip(b.mappings())
+            .all(|(x, y)| MappingIdentity::of(x) == MappingIdentity::of(y))
+}
 
 /// Private dependency or timing ranges in a charged preparation slot.
 #[derive(Clone, Copy)]
@@ -328,7 +331,40 @@ pub struct InstalledProgram<'a> {
     recorded_slot: SlotStorage<'a>,
 }
 
-impl InstalledProgram<'_> {
+impl<'a> InstalledProgram<'a> {
+    fn binding_matches(
+        &self,
+        key: BindingKey<'_>,
+        areas: SlotStorage<'a>,
+        relocated: bool,
+    ) -> bool {
+        if !relocated {
+            return self.recorded_for == key;
+        }
+        let mut actual = key.operands.iter();
+        key.domain == self.recorded_for.domain
+            && self.recorded_for.operands.iter().all(|original| {
+                self.in_slot(original, areas)
+                    .zip(actual.next())
+                    .is_some_and(|(wanted, actual)| same_operand(wanted, actual))
+            })
+            && actual.next().is_none()
+    }
+
+    fn in_slot(&self, range: MappedRange<'a>, areas: SlotStorage<'a>) -> Option<MappedRange<'a>> {
+        for (from, to) in self
+            .recorded_slot
+            .data_ports()
+            .into_iter()
+            .zip(areas.data_ports())
+        {
+            if let Some(offset) = SlotStorage::port_offset(from, range) {
+                return to.sub(offset, range.bytes()).ok();
+            }
+        }
+        Some(range)
+    }
+
     fn copy_range(range: MappedRange<'_>, address: u64, bytes: u32) -> Option<MappedRange<'_>> {
         let offset = address.checked_sub(range.address())?;
         range.sub(offset, u64::from(bytes)).ok()
@@ -336,7 +372,7 @@ impl InstalledProgram<'_> {
 
     fn validate_copies(
         &self,
-        areas: SlotStorage<'_>,
+        areas: SlotStorage<'a>,
         relocated: bool,
         copies: &[CopyOperands],
     ) -> Result<()> {
@@ -352,13 +388,10 @@ impl InstalledProgram<'_> {
                 .iter()
                 .find(|&range| Self::copy_range(range, address, bytes).is_some())?;
             if relocated {
-                for (from, to) in original.data_ports().into_iter().zip(areas.data_ports()) {
-                    if let Some(offset) = SlotStorage::port_offset(from, range) {
-                        return to.sub(offset, range.bytes()).ok();
-                    }
-                }
+                self.in_slot(range, areas)
+            } else {
+                Some(range)
             }
-            Some(range)
         };
         let private = [
             areas.descriptor_source,
@@ -486,9 +519,9 @@ impl<'a, 'slots> ProgramCacheView<'a, 'slots> {
     }
 
     /// Materialize the template in its original slot or in an independently
-    /// charged slot supported by its relocation manifest. The original key
-    /// still identifies the domain and recorded CopySlot ports. A slot-local
-    /// rows or readback port resolves at the same offset in the acquired slot.
+    /// charged slot supported by its relocation manifest. The key names the
+    /// domain and this slot's actual ports. A slot-local rows
+    /// or readback port must have the recorded offset in the acquired slot.
     /// # Safety
     /// Storage's CPU aliases are the actual exclusive views of these mapped
     /// regions. The template's private CPU buffers are independent of every
@@ -515,11 +548,14 @@ impl<'a, 'slots> ProgramCacheView<'a, 'slots> {
             .flatten()
             .find(|p| p.reference == program)
             .ok_or(Error::Stale)?;
-        if record.recorded_for != key || slot.identity().owner() != key.domain.slot_owner {
+        if slot.identity().owner() != key.domain.slot_owner {
             return Err(Error::Stale);
         }
         let areas = slot.storage();
         let relocated = !areas.same_ranges(record.recorded_slot);
+        if !record.binding_matches(key, areas, relocated) {
+            return Err(Error::Stale);
+        }
         if relocated {
             if areas
                 .ranges()
@@ -609,11 +645,11 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
         copies: &[CopyOperands],
         arguments: &[&[u8]],
     ) -> Result<Self> {
-        if self.record.recorded_for != current {
+        let areas = self.slot.storage();
+        if !self.record.binding_matches(current, areas, self.relocated) {
             return Err(Error::Stale);
         }
-        self.record
-            .validate_copies(self.slot.storage(), self.relocated, copies)?;
+        self.record.validate_copies(areas, self.relocated, copies)?;
         let generation = next_id()?;
         if self.relocated {
             self.record
