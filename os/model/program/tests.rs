@@ -649,7 +649,6 @@ fn cache_install_refusal_returns_the_template_for_retry() {
         .unwrap();
     assert_eq!(error, Error::Invalid);
     assert_eq!(template.key(), key);
-    assert_eq!(template.recording(), recorded.recording());
     assert_eq!(template.recorded_copies().next().unwrap().unwrap().bytes, 4);
     let reference = unsafe { cache.try_install(key, template, binding, area) }
         .ok()

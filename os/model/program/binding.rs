@@ -555,11 +555,9 @@ impl<'a, 'slots> ProgramCacheView<'a, 'slots> {
         record.validate_copies(areas, relocated, copies)?;
 
         let recording = if relocated {
-            record.template.prepare_relocated(&mut storage, copies, &[])
+            record.template.prepare_relocated(&mut storage, copies)
         } else {
-            record
-                .template
-                .prepare_fixed_with_arguments(&mut storage, copies, &[])
+            record.template.prepare_original(&mut storage, copies)
         }
         .map_err(|_| Error::Invalid)?;
         let bindings = slot.identity().generation();

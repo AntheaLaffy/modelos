@@ -1,12 +1,9 @@
 // SPDX-License-Identifier: MIT
-//! Declared argument updates to the original CB0 ABI of a recorded kernel.
-#[cfg(test)]
-use crate::gpu::Parameter;
+//! The original CB0 layout used to relocate a recorded kernel.
 use crate::gpu::{Error, Result};
 use core::ops::Range;
 
-/// The parameter area emitted by the existing kernel recorder. Select
-/// individual parameters from the original entry's CUBIN metadata.
+/// The parameter area emitted by the existing kernel recorder.
 #[derive(Clone, Copy)]
 pub(crate) struct KernelArguments {
     pub(super) bank: usize,
@@ -33,21 +30,7 @@ fn qmd_word(qmd: &[u8], at: usize) -> u32 {
 }
 
 impl KernelArguments {
-    #[cfg(test)]
-    pub(crate) fn declare(self, parameter: Parameter) -> Result<ArgumentSlot> {
-        let offset = usize::from(parameter.offset);
-        let bytes = usize::from(parameter.bytes);
-        if bytes == 0 || offset + bytes > self.bytes {
-            return Err(Error::Arguments);
-        }
-        Ok(ArgumentSlot {
-            bank: self,
-            offset,
-            bytes,
-        })
-    }
-
-    fn checked_qmd(self, descriptors: &[u8]) -> Result<&[u8]> {
+    pub(super) fn layout(self, descriptors: &[u8], base: u64, signal: u64) -> Result<KernelLayout> {
         let qmd = descriptors
             .get(self.qmd..self.qmd + 384)
             .ok_or(Error::Bounds)?;
@@ -56,11 +39,6 @@ impl KernelArguments {
         {
             return Err(Error::Invalid);
         }
-        Ok(qmd)
-    }
-
-    pub(super) fn layout(self, descriptors: &[u8], base: u64, signal: u64) -> Result<KernelLayout> {
-        let qmd = self.checked_qmd(descriptors)?;
         let word = |at| qmd_word(qmd, at);
         let constant0 = (u64::from(word(42)) << 6) | (u64::from(word(43) & 0x7ffff) << 38);
         let release = u64::from(word(15)) | (u64::from(word(16) & 0x1ffffff) << 32);
@@ -121,35 +99,5 @@ impl KernelArguments {
             parameters: arguments,
             next,
         })
-    }
-}
-
-/// A declared parameter in one QMD's argument bank. The binder keeps the
-/// actual code and operand Mapping owners and checks their semantics.
-#[derive(Clone, Copy)]
-pub(crate) struct ArgumentSlot {
-    bank: KernelArguments,
-    offset: usize,
-    bytes: usize,
-}
-
-impl ArgumentSlot {
-    pub(super) fn patch(self, data: &[u8], descriptors: &mut [u8]) -> Result<()> {
-        if data.len() != self.bytes {
-            return Err(Error::Arguments);
-        }
-        let range = self.check(descriptors)?;
-        descriptors[range].copy_from_slice(data);
-        Ok(())
-    }
-
-    pub(super) fn check(self, descriptors: &[u8]) -> Result<Range<usize>> {
-        self.bank.checked_qmd(descriptors)?;
-        let start = self.bank.start + self.offset;
-        let end = start + self.bytes;
-        if end > self.bank.qmd {
-            return Err(Error::Bounds);
-        }
-        Ok(start..end)
     }
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Immutable command sources and declared relocation for dense bindings.
 use super::{
-    relocation, ArgumentSlot, CopyOperands, CopySlot, RecordedProgram, RecordedRelocations,
+    relocation, CopyOperands, CopySlot, RecordedProgram, RecordedRelocations,
     Recording, RelocationSlot, Storage,
 };
 use crate::{
@@ -24,7 +24,6 @@ pub struct ProgramTemplate<'a> {
     key: TemplateKey,
     original: RecordedProgram<'a>,
     copy_slot: Option<CopySlot>,
-    arguments: &'a [ArgumentSlot],
     relocations: &'a [RelocationSlot],
 }
 
@@ -53,26 +52,8 @@ impl<'a> ProgramTemplate<'a> {
             key,
             original: recorded.copy_into(storage.descriptors, storage.push_words),
             copy_slot,
-            arguments: &[],
             relocations: manifest.copy_into(storage.relocations),
         })
-    }
-
-    /// Declare CB0 fields against the retained source before any use.
-    /// Two declarations cannot assign different writes to the same bytes.
-    #[cfg(test)]
-    pub(crate) fn with_arguments(mut self, slots: &'a [ArgumentSlot]) -> Result<Self> {
-        for (index, slot) in slots.iter().enumerate() {
-            let range = slot.check(self.original.descriptors())?;
-            for prior in &slots[..index] {
-                let other = prior.check(self.original.descriptors())?;
-                if range.start < other.end && other.start < range.end {
-                    return Err(Error::Invalid);
-                }
-            }
-        }
-        self.arguments = slots;
-        Ok(self)
     }
 
     pub fn key(&self) -> TemplateKey {
@@ -81,14 +62,10 @@ impl<'a> ProgramTemplate<'a> {
 
     /// Original copy data in declaration order. The binder uses it to match
     /// live values to each port's retained owners before writing a slot.
-    pub fn recorded_copies(&self) -> impl ExactSizeIterator<Item = Result<CopyOperands>> + '_ {
+    pub(crate) fn recorded_copies(&self) -> impl ExactSizeIterator<Item = Result<CopyOperands>> + '_ {
         self.copy_slot
             .iter()
             .map(|slot| slot.recorded_operands(self.original.push_words()))
-    }
-
-    pub(crate) fn recording(&self) -> Recording {
-        self.original.recording()
     }
 
     /// Restore a private destination from the CPU source, then update the
@@ -96,57 +73,45 @@ impl<'a> ProgramTemplate<'a> {
     /// A retry always starts from the same retained source. Actual Mapping
     /// identities and internal/external Step dependencies stay with the
     /// owner, even when all the encoded addresses compare equal here.
-    pub fn prepare_fixed_with_arguments(
+    pub(crate) fn prepare_original(
         &self,
         storage: &mut Storage<'_>,
         copies: &[CopyOperands],
-        arguments: &[&[u8]],
     ) -> Result<Recording> {
-        self.check_patch_count(copies, arguments)?;
+        self.check_copy_count(copies)?;
         self.original.restore(storage)?;
-        self.patch(storage, copies, arguments)
+        self.patch_copies(storage, copies)?;
+        Ok(self.original.recording())
     }
 
     /// Prepare the same command topology in a different charged slot.
     /// The owner verifies the same Image, code, context and non-slot Mapping
-    /// lifetimes. Slot-related operands inside CB0 or a CopySlot must be
-    /// supplied through their declared data ports. Errors leave the slot
-    /// unpublished and retry always starts from the retained CPU source.
-    pub fn prepare_relocated(
+    /// lifetimes and supplies slot-relative COPY operands. Errors leave the
+    /// slot unpublished and retry always starts from the retained CPU source.
+    pub(crate) fn prepare_relocated(
         &self,
         storage: &mut Storage<'_>,
         copies: &[CopyOperands],
-        arguments: &[&[u8]],
     ) -> Result<Recording> {
-        self.check_patch_count(copies, arguments)?;
+        self.check_copy_count(copies)?;
         self.original.restore_relocated(storage)?;
         // Match data ports to their original command before replacing its
         // CB0 and release addresses with those of the new slot.
-        self.patch(storage, copies, arguments)?;
+        self.patch_copies(storage, copies)?;
         relocation::apply(self.relocations, &self.original, storage)
     }
 
-    fn check_patch_count(&self, copies: &[CopyOperands], arguments: &[&[u8]]) -> Result<()> {
-        if copies.len() != usize::from(self.copy_slot.is_some())
-            || arguments.len() != self.arguments.len()
-        {
+    fn check_copy_count(&self, copies: &[CopyOperands]) -> Result<()> {
+        if copies.len() != usize::from(self.copy_slot.is_some()) {
             return Err(Error::Invalid);
         }
         Ok(())
     }
 
-    fn patch(
-        &self,
-        storage: &mut Storage<'_>,
-        copies: &[CopyOperands],
-        arguments: &[&[u8]],
-    ) -> Result<Recording> {
+    fn patch_copies(&self, storage: &mut Storage<'_>, copies: &[CopyOperands]) -> Result<()> {
         for (slot, operands) in self.copy_slot.iter().zip(copies) {
             slot.patch(*operands, storage.push_words)?;
         }
-        for (slot, bytes) in self.arguments.iter().zip(arguments) {
-            slot.patch(bytes, storage.descriptor_bytes)?;
-        }
-        Ok(self.recording())
+        Ok(())
     }
 }

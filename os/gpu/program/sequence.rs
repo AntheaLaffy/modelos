@@ -1541,8 +1541,7 @@ mod encoding_tests {
     }
 
     #[test]
-    fn a_recorded_argument_slot_updates_only_the_declared_parameter() {
-        use crate::gpu::Parameter;
+    fn a_recorded_kernel_layout_names_the_original_parameter_banks() {
         let op = op();
         let mut stage = Stage([0; 8192]);
         let mut push = [0; 128];
@@ -1567,21 +1566,6 @@ mod encoding_tests {
                 0,
             )
             .unwrap();
-        let parameter = arguments
-            .declare(Parameter {
-                ordinal: 1,
-                offset: 8,
-                bytes: 8,
-            })
-            .unwrap();
-        assert!(matches!(
-            arguments.declare(Parameter {
-                ordinal: 2,
-                offset: 1140,
-                bytes: 8
-            }),
-            Err(Error::Arguments)
-        ));
         let second = sequence
             .kernel_with_arguments(
                 &prototype(),
@@ -1598,38 +1582,17 @@ mod encoding_tests {
         assert_eq!(first_layout.qmd, 2048);
         assert_eq!(first_layout.constant0, 0..0x380 + 1144);
         assert_eq!(first_layout.parameters, 0x380..0x380 + 1144);
+        assert_eq!(&image.descriptors()[first_layout.parameters], &[0x44; 1144]);
         assert_eq!(first_layout.next, Some(second_layout.qmd));
         assert_eq!(second_layout.qmd, 4608);
+        assert_eq!(&image.descriptors()[second_layout.parameters], &[0x55; 1144]);
         assert_eq!(second_layout.next, None);
-        let done = image.recording();
-        let before = stage.0;
-        let data = 17_u64.to_le_bytes();
-        assert_eq!(
-            parameter.patch(&data[..7], &mut stage.0[..done.bytes]),
-            Err(Error::Arguments)
-        );
-        assert_eq!(stage.0, before);
-        parameter.patch(&data, &mut stage.0[..done.bytes]).unwrap();
-        assert_eq!(&stage.0[0x388..0x390], &data);
-        assert_eq!(&stage.0[..0x388], &before[..0x388]);
-        assert_eq!(&stage.0[0x390..], &before[0x390..]);
-        // A stage from a different entry is not the recorded argument bank.
-        stage.0[2048 + 32 * 4] ^= 1;
-        let other_entry = stage.0;
-        assert_eq!(
-            parameter.patch(&data, &mut stage.0[..done.bytes]),
-            Err(Error::Invalid)
-        );
-        assert_eq!(stage.0, other_entry);
     }
 
     #[test]
     fn retained_template_restores_descriptors_and_patches_declared_operands() {
         use crate::{
-            gpu::{
-                program::{ProgramTemplate, Storage, TemplateStorage},
-                Parameter,
-            },
+            gpu::program::{ProgramTemplate, Storage, TemplateStorage},
             memory::{state::transfer::MappedRange, Tier},
             model::graph::{ShapeClassId, TemplateKey},
         };
@@ -1660,8 +1623,8 @@ mod encoding_tests {
             .upload_descriptors(source.virtual_address())
             .unwrap();
         let copy = sequence.copy_slot(0x420000000, 0x710000000, 4096).unwrap();
-        let args = sequence
-            .kernel_with_arguments(
+        sequence
+            .kernel(
                 &prototype(),
                 &[0; 0x380 + 1144],
                 &[0; 1144],
@@ -1674,13 +1637,6 @@ mod encoding_tests {
         let mut saved_stage = [0; 8192];
         let mut saved_push = [0; 128];
         let mut relocations = [RelocationSlot::EMPTY; 16];
-        let cb0 = [args
-            .declare(Parameter {
-                ordinal: 0,
-                offset: 0,
-                bytes: 8,
-            })
-            .unwrap()];
         let key = TemplateKey {
             image: target.object(),
             graph_version: 1,
@@ -1699,8 +1655,6 @@ mod encoding_tests {
             },
         )
         .ok()
-        .unwrap()
-        .with_arguments(&cb0)
         .unwrap();
         let before = stage.0;
         let original_push = push;
@@ -1727,20 +1681,19 @@ mod encoding_tests {
             destination: 0x710000000,
             bytes: 8192,
         }];
-        let arg_value = 19_u64.to_le_bytes();
         assert_eq!(
-            template.prepare_fixed_with_arguments(&mut storage, &operands, &[&arg_value]),
+            template.prepare_original(&mut storage, &operands),
             Err(Error::Invalid)
         );
         assert_eq!(storage.push_words[0], 0xffffffff);
         storage.value = 91;
         assert_eq!(
-            template.prepare_fixed_with_arguments(&mut storage, &operands, &[]),
+            template.prepare_original(&mut storage, &[]),
             Err(Error::Invalid)
         );
         assert_eq!(storage.push_words[0], 0xffffffff);
         let done = template
-            .prepare_fixed_with_arguments(&mut storage, &operands, &[&arg_value])
+            .prepare_original(&mut storage, &operands)
             .unwrap();
         assert_eq!(template.key(), key);
         let mut recorded_copies = template.recorded_copies();
@@ -1753,12 +1706,7 @@ mod encoding_tests {
                 bytes: 4096,
             }))
         );
-        assert_eq!(&storage.descriptor_bytes[..0x380], &before[..0x380]);
-        assert_eq!(&storage.descriptor_bytes[0x380..0x388], &arg_value);
-        assert_eq!(
-            &storage.descriptor_bytes[0x388..done.bytes],
-            &before[0x388..done.bytes]
-        );
+        assert_eq!(&storage.descriptor_bytes[..done.bytes], &before[..done.bytes]);
         assert_eq!(storage.push_words[23 + 4], operands[0].source as u32);
         assert_eq!(storage.push_words[23 + 8], operands[0].bytes);
         assert_eq!(
@@ -1774,9 +1722,8 @@ mod encoding_tests {
             gpu::{
                 page_tables::Mapping,
                 program::{
-                    ArgumentSlot, ProgramTemplate, StagingLayout, Storage, TemplateStorage, Timing,
+                    ProgramTemplate, StagingLayout, Storage, TemplateStorage, Timing,
                 },
-                Parameter,
             },
             memory::{state::transfer::MappedRange, Tier},
             model::graph::{ShapeClassId, TemplateKey},
@@ -1833,7 +1780,6 @@ mod encoding_tests {
             RecordedProgram<'a>,
             RecordedRelocations<'a>,
             CopySlot,
-            ArgumentSlot,
         ) {
             let mut sequence = Sequence::new(
                 storage.descriptor_bytes,
@@ -1858,8 +1804,8 @@ mod encoding_tests {
             let constant = [0; 0x380 + 1144];
             let mut params = [0x44; 1144];
             params[..8].copy_from_slice(&argument);
-            let abi = sequence
-                .kernel_with_arguments(&prepared, &constant, &params, op.grid, op.block, 0)
+            sequence
+                .kernel(&prepared, &constant, &params, op.grid, op.block, 0)
                 .unwrap();
             sequence
                 .kernel(&prepared, &constant, &[0x55; 1144], op.grid, op.block, 0)
@@ -1871,14 +1817,7 @@ mod encoding_tests {
                 .kernel(&prepared, &constant, &[0x66; 1144], op.grid, op.block, 0)
                 .unwrap();
             let (image, sites) = sequence.finish_relocatable().unwrap();
-            let arg = abi
-                .declare(Parameter {
-                    ordinal: 0,
-                    offset: 0,
-                    bytes: 8,
-                })
-                .unwrap();
-            (image, sites.unwrap(), copy, arg)
+            (image, sites.unwrap(), copy)
         }
 
         let mut owner = test_support::Owner::new();
@@ -1904,7 +1843,7 @@ mod encoding_tests {
             bytes: 4096,
             ..old_copy
         };
-        let new_argument = 0x1567_u64.to_le_bytes();
+        let argument = 0x1567_u64.to_le_bytes();
 
         let mut first = Slot::new();
         let mut storage = first.storage(&from);
@@ -1917,12 +1856,11 @@ mod encoding_tests {
         .unwrap();
         let mut sites = [MaybeUninit::uninit(); 64];
         let sites = RelocationSlot::initialize(&mut sites[..capacity]);
-        let (recording, manifest, copy, arg) = record(&mut storage, sites, old_copy, [0; 8]);
+        let (recording, manifest, copy) = record(&mut storage, sites, old_copy, argument);
         let mut source = [0; 8192];
         let mut commands = [0; 256];
         let mut retained = [MaybeUninit::uninit(); 64];
         let retained = RelocationSlot::initialize(&mut retained[..capacity]);
-        let arguments = [arg];
         let key = TemplateKey {
             image: input.object(),
             graph_version: 1,
@@ -1971,7 +1909,7 @@ mod encoding_tests {
             Some(copy),
             storage,
         ) {
-            Ok(template) => template.with_arguments(&arguments).unwrap(),
+            Ok(template) => template,
             Err((error, _)) => panic!("retry with sufficient storage failed: {error:?}"),
         };
         assert_eq!(template.recorded_copies().next(), Some(Ok(old_copy)));
@@ -1980,24 +1918,24 @@ mod encoding_tests {
         let mut second = Slot::new();
         let mut target = second.storage(&to);
         assert_eq!(
-            template.prepare_fixed_with_arguments(&mut target, &[new_copy], &[&new_argument]),
+            template.prepare_original(&mut target, &[new_copy]),
             Err(Error::Invalid),
         );
         target.value = 92;
         assert_eq!(
-            template.prepare_relocated(&mut target, &[new_copy], &[&new_argument]),
+            template.prepare_relocated(&mut target, &[new_copy]),
             Err(Error::Invalid),
         );
         assert_eq!(target.push_words[0], 0);
         target.value = 91;
         let rebound = template
-            .prepare_relocated(&mut target, &[new_copy], &[&new_argument])
+            .prepare_relocated(&mut target, &[new_copy])
             .unwrap();
 
         let mut fresh = Slot::new();
         let mut fresh_storage = fresh.storage(&to);
         let mut fresh_sites = [RelocationSlot::EMPTY; 20];
-        let (fresh, _, _, _) = record(&mut fresh_storage, &mut fresh_sites, new_copy, new_argument);
+        let (fresh, _, _) = record(&mut fresh_storage, &mut fresh_sites, new_copy, argument);
         assert_eq!((rebound.roots, rebound.kernels, rebound.copies), (2, 3, 2));
         assert_eq!(rebound, fresh.recording());
         assert_eq!(
