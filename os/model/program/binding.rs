@@ -119,12 +119,12 @@ fn same_operand(a: MappedRange<'_>, b: MappedRange<'_>) -> bool {
 }
 
 /// Small writable regions separately reserved for each known preparation.
-/// Descriptor source lives in an independent CPU-written staging range.
+/// A descriptor upload, when required, has independent CPU-written staging.
 /// Optional private dependency flags and timing reports share the same slot.
 #[derive(Clone, Copy)]
 pub struct SlotStorage<'a> {
     pub rows: MappedRange<'a>,
-    pub descriptor_source: MappedRange<'a>,
+    pub descriptor_source: Option<MappedRange<'a>>,
     pub descriptors: MappedRange<'a>,
     pub push: MappedRange<'a>,
     pub readback: MappedRange<'a>,
@@ -136,13 +136,13 @@ impl<'a> SlotStorage<'a> {
     fn ranges(&self) -> impl Iterator<Item = MappedRange<'a>> + '_ {
         [
             self.rows,
-            self.descriptor_source,
             self.descriptors,
             self.push,
             self.readback,
             self.signal,
         ]
         .into_iter()
+        .chain(self.descriptor_source)
         .chain(self.extra)
     }
 
@@ -177,7 +177,8 @@ impl<'a> SlotStorage<'a> {
     }
 
     fn same_ranges(self, other: SlotStorage<'_>) -> bool {
-        self.extra.is_some() == other.extra.is_some()
+        self.descriptor_source.is_some() == other.descriptor_source.is_some()
+            && self.extra.is_some() == other.extra.is_some()
             && self
                 .ranges()
                 .zip(other.ranges())
@@ -357,15 +358,11 @@ impl<'a> InstalledProgram<'a> {
                 Some(range)
             }
         };
-        let private = [
-            areas.descriptor_source,
-            areas.descriptors,
-            areas.push,
-            areas.signal,
-        ];
+        let private = [areas.descriptors, areas.push, areas.signal];
         let touches_private = |range: MappedRange<'_>| {
             private
                 .iter()
+                .chain(areas.descriptor_source.as_slice())
                 .chain(areas.extra.as_slice())
                 .any(|&other| range.overlaps(other))
                 || (relocated && original_slot.ranges().any(|other| range.overlaps(other)))
@@ -465,10 +462,13 @@ pub unsafe fn bind<'s, 'a, 'd>(
             return Err(Error::Invalid);
         }
     }
+    let descriptor_source_matches = match (areas.descriptor_source, storage.descriptor_source) {
+        (Some(area), Some(source)) => area.same_bytes(source),
+        (None, None) => true,
+        _ => false,
+    };
     if !areas.descriptors.same_bytes(storage.descriptors)
-        || !storage
-            .descriptor_source
-            .is_some_and(|s| areas.descriptor_source.same_bytes(s))
+        || !descriptor_source_matches
         || !areas.push.same_bytes(storage.push)
         || !areas.signal.same_bytes(storage.signal)
         || storage.timing.is_some_and(|timing| {

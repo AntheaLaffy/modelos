@@ -902,7 +902,7 @@ mod continuation {
         let range = |offset, size| MappedRange::new(mapping, offset, size).unwrap();
         let area = SlotStorage {
             rows: range(0, 4096),
-            descriptor_source: range(4096, 4096),
+            descriptor_source: Some(range(4096, 4096)),
             descriptors: range(8192, 4096),
             push: range(12288, 4096),
             readback: range(16384, 4),
@@ -954,7 +954,7 @@ mod continuation {
         .unwrap()
         .with_relocations(RelocationSlot::initialize(&mut trace));
         recorder
-            .upload_descriptors(area.descriptor_source.address())
+            .upload_descriptors(area.descriptor_source.unwrap().address())
             .unwrap();
         recorder
             .kernel(&ready, &[0; 0x390], &[0; 16], [1; 3], [256, 1, 1], 0, None)
@@ -997,7 +997,7 @@ mod continuation {
             storage: Some(Storage {
                 timing: None,
                 descriptors: area.descriptors,
-                descriptor_source: Some(area.descriptor_source),
+                descriptor_source: area.descriptor_source,
                 descriptor_bytes: Box::leak(Box::new([0; 4096])),
                 push: area.push,
                 push_words: Box::leak(Box::new([0; 256])),

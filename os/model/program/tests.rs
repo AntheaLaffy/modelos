@@ -495,7 +495,7 @@ fn areas(map: &Mapping) -> SlotStorage<'_> {
     let range = |offset, bytes| MappedRange::new(map, offset, bytes).unwrap();
     SlotStorage {
         rows: range(0, 4096),
-        descriptor_source: range(4096, 8192),
+        descriptor_source: Some(range(4096, 8192)),
         descriptors: range(12288, 8192),
         push: range(20480, 4096),
         readback: range(24576, 4),
@@ -572,7 +572,7 @@ fn cache_install_refusal_returns_the_template_for_retry() {
     .unwrap()
     .with_relocations(RelocationSlot::initialize(&mut trace));
     recorder
-        .upload_descriptors(area.descriptor_source.address())
+        .upload_descriptors(area.descriptor_source.unwrap().address())
         .unwrap();
     let copy = recorder
         .copy(area.rows.address(), area.readback.address(), 4, None)
@@ -671,10 +671,12 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     let alias = owner.alias(&a, 0x700000000);
     assert!(BindingSlots::new(1, areas(&a), Some(areas(&alias))).is_err());
     let area = SlotStorage {
+        descriptor_source: None,
         extra: Some(MappedRange::new(&a, 25088, 64).unwrap()),
         ..areas(&a)
     };
     let area_b = SlotStorage {
+        descriptor_source: None,
         extra: Some(MappedRange::new(&b, 25088, 64).unwrap()),
         ..areas(&b)
     };
@@ -765,9 +767,6 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     )
     .unwrap()
     .with_relocations(RelocationSlot::initialize(&mut sites));
-    recorder
-        .upload_descriptors(area.descriptor_source.address())
-        .unwrap();
     recorder.time_interval(timing.range().address()).unwrap();
     let copy_slot = recorder
         .copy(area.rows.address(), metadata_port.address() + 4, 4, None)
@@ -838,7 +837,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
         Storage {
             timing: Some(timing),
             descriptors: area.descriptors,
-            descriptor_source: Some(area.descriptor_source),
+            descriptor_source: area.descriptor_source,
             descriptor_bytes,
             push: area.push,
             push_words,
@@ -883,6 +882,13 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
             )
         },
         Err(Error::Stale)
+    ));
+    let slot = slots.reserve().unwrap().unwrap();
+    let mut mismatched = storage(area, &mut staged.0, &mut push, &signal, timing, windows(), local());
+    mismatched.descriptor_source = areas(&a).descriptor_source;
+    assert!(matches!(
+        unsafe { bind(&entries, reference, binding, slot, mismatched, Some(copy), &[]) },
+        Err(Error::Invalid)
     ));
     let protected = CopyOperands {
         destination: area.signal.address(),

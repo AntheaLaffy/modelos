@@ -75,7 +75,7 @@ impl<'a> ProgramPreparation<'a> {
             let (extra_range, extra) = extra.into_parts();
             storage[index] = Some(SlotStorage {
                 rows: rows_range,
-                descriptor_source: descriptor_source_range,
+                descriptor_source: Some(descriptor_source_range),
                 descriptors,
                 push: push_range,
                 readback: readback_range,
@@ -200,7 +200,8 @@ impl<'a> ProgramPreparation<'a> {
     {
         let areas = slot.storage();
         let aliases = self.slot_aliases(slot)?;
-        if aliases.descriptor_source.len() as u64 != areas.descriptor_source.bytes()
+        let descriptor_source = areas.descriptor_source.ok_or(Error::Invalid)?;
+        if aliases.descriptor_source.len() as u64 != descriptor_source.bytes()
             || aliases.push.len() as u64 * 4 != areas.push.bytes()
             || aliases.signal.len() != 1
             || aliases.extra.len() != 4
@@ -215,7 +216,7 @@ impl<'a> ProgramPreparation<'a> {
         let storage = Storage {
             timing: Some(timing),
             descriptors: areas.descriptors,
-            descriptor_source: Some(areas.descriptor_source),
+            descriptor_source: Some(descriptor_source),
             descriptor_bytes: aliases.descriptor_source,
             push: areas.push,
             push_words: aliases.push,
