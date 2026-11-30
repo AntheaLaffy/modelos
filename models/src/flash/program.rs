@@ -597,39 +597,11 @@ impl<'image> Model<'image> {
         }
         bound.mapped()
     }
-    /// Complete original device choice (when enabled), then stable Rows/order,
-    /// guarded placement and bounds, in ONE GPU Program with ONE tail release.
+    /// Record either stable Rows/order alone or the declared Join count followed
+    /// by Rows/order, guarded placement and bounds, in one GPU Program.
     /// Policy values remain owner-written input data; this compiler chooses none.
     #[allow(clippy::too_many_arguments)]
     pub fn compile_route<'a>(
-        &'a self,
-        input: &ChoiceInput,
-        rows: &RowsInput,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-    ) -> Result<Route<'a, 'image>> {
-        self.compile_route_mode(input, rows, false, registry, storage, key, batch, operands)
-    }
-    /// The declared Join path counts routed keys before the original device
-    /// Rows recipe. Its already-published policy targets occupy the seeded tiers.
-    #[allow(clippy::too_many_arguments)]
-    pub fn compile_join_rows<'a>(
-        &'a self,
-        input: &ChoiceInput,
-        rows: &RowsInput,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-    ) -> Result<Route<'a, 'image>> {
-        self.compile_route_mode(input, rows, true, registry, storage, key, batch, operands)
-    }
-    #[allow(clippy::too_many_arguments)]
-    fn compile_route_mode<'a>(
         &'a self,
         input: &ChoiceInput,
         rows: &RowsInput,

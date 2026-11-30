@@ -884,9 +884,10 @@ fn composition_binding(
                 choice: 0,
             };
             let reference = model
-                .compile_join_rows(
+                .compile_route(
                     &input,
                     &route,
+                    true,
                     registry,
                     staging(
                         &command_frame,
@@ -2263,6 +2264,7 @@ fn actual() {
             .compile_route(
                 &input,
                 &rows,
+                false,
                 Registry {
                     entries: &[],
                     functions: &functions
@@ -2277,6 +2279,7 @@ fn actual() {
             .compile_route(
                 &input,
                 &rows,
+                false,
                 registry,
                 staging(&frame, &mut stage, &mut push, &signal, local),
                 key,
@@ -2317,6 +2320,7 @@ fn actual() {
             .compile_route(
                 &wrong,
                 &rows,
+                false,
                 registry,
                 staging(&frame, &mut stage, &mut push, &signal, local),
                 key,
@@ -2328,6 +2332,7 @@ fn actual() {
             .compile_route(
                 &input,
                 &rows,
+                false,
                 Registry {
                     entries: &entries,
                     functions: &functions[..2]
@@ -2338,15 +2343,10 @@ fn actual() {
                 &operands
             )
             .is_err());
-        let compile = if join {
-            flash::Model::compile_join_rows
-        } else {
-            flash::Model::compile_route
-        };
-        let route = compile(
-            &model,
+        let route = model.compile_route(
             &input,
             &rows,
+            join,
             registry,
             staging(&frame, &mut stage, &mut push, &signal, local),
             key,
@@ -2408,6 +2408,7 @@ fn actual() {
             .compile_route(
                 &input,
                 &bad_rows,
+                false,
                 registry,
                 staging(&frame, &mut stage, &mut push, &signal, local),
                 key,
