@@ -2554,6 +2554,7 @@ with patch.object(flash_image,'directory',configured):
         let mut copy_stages = 0;
         let (mut routes, mut joins, mut groups, mut tails, mut mtp) = (0, 0, 0, 0, 0);
         let (mut commits, mut catchups, mut drafts) = (0, 0, 0);
+        let mut group_recording = None;
         let mut chain_recording = None;
         let mut front_recording = None;
         let mut draft_recording = None;
@@ -2628,6 +2629,8 @@ with patch.object(flash_image,'directory',configured):
                 );
             }
             let cancel_phase = cancel_at == Some(phase)
+                && (native_rows != Some(5) || phase != super::Phase::GroupGpu
+                    || slot.native.as_ref().unwrap().group != 0)
                 && (phase != super::Phase::NativeDraft
                     || slot.native.as_ref().unwrap().native_tail.as_ref().is_some_and(|tail| {
                         tail.generated + 1 >= tail.drafts.min(3)
@@ -2841,7 +2844,29 @@ with patch.object(flash_image,'directory',configured):
                         assert_eq!(current_nodes, 2);
                         assert!(slot.program.as_ref().unwrap().recording().kernels > 0);
                     }
-                    super::Phase::ScanCompute | super::Phase::GroupGpu => groups += 1,
+                    super::Phase::ScanCompute | super::Phase::GroupGpu => {
+                        let round = slot.native.as_ref().unwrap();
+                        if phase == super::Phase::GroupGpu && round.window.is_some() {
+                            let width = round.group_rows.unwrap().experts;
+                            let program = slot.program.as_ref().unwrap();
+                            let key = match program.op() {
+                                Op::Gpu { program, segment, bindings } => (program, segment, bindings),
+                                _ => unreachable!(),
+                            };
+                            if let Some((layer, previous_width, previous_key, descriptors, push)) = &group_recording {
+                                if *layer == round.layer && *previous_width == width {
+                                    assert_eq!(key, *previous_key);
+                                    assert_eq!(program.descriptor_bytes(), descriptors);
+                                    assert_eq!(program.push_words(), push);
+                                } else {
+                                    assert_ne!(key, *previous_key);
+                                }
+                            }
+                            group_recording = Some((round.layer, width, key,
+                                program.descriptor_bytes().to_vec(), program.push_words().to_vec()));
+                        }
+                        groups += 1;
+                    },
                     super::Phase::Tail => tails += 1,
                     super::Phase::Prelude | super::Phase::Ple | super::Phase::Head => {
                         assert!(native_rows.is_some() || owned);
@@ -3651,6 +3676,8 @@ fn native_body_uses_the_same_step_sources_join_and_drain_controller() {
         .spawn(|| {
             prefix_body(false, false, false, false, 0, Some(1));
             prefix_body(false, false, false, false, 0, Some(3));
+            // Reuse full-width groups; record the short group's different grid.
+            prefix_body(false, false, false, false, 0, Some(5));
             prefix_body(false, true, false, true, 0, Some(3));
             prefix_body(false, false, true, true, 0, Some(1));
         })
@@ -3668,6 +3695,7 @@ fn native_mixed_sources_keep_actual_resident_and_probe_targets() {
             // must already overlap shared work, without a following group.
             prefix_body(false, false, false, true, 0, Some(1));
             prefix_body(false, false, false, true, 0, Some(3));
+            prefix_body(false, false, false, true, 0, Some(5));
         })
         .unwrap()
         .join()

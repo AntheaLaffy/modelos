@@ -476,20 +476,29 @@ impl<'a> FlashSlot<'a> {
             }
         }
         if self.program.is_some() {
-            let tail = round.native_tail.as_ref().ok_or(Error::State)?;
-            let input = tail.input.ok_or(Error::State)?;
-            if !matches!(round.phase, Phase::NativeFront | Phase::NativeDraft)
-                || self.device.as_ref().ok_or(Error::State)?.in_flight() != 0
-            {
+            if self.device.as_ref().ok_or(Error::State)?.in_flight() != 0 {
                 return Err(Error::State);
             }
-            unsafe {
-                self.program
-                    .as_mut()
-                    .unwrap()
-                    .rebind_mtp_inputs(input.token, input.residual)
+            if round.phase == Phase::GroupGpu && round.window.is_some() {
+                // Equal-width native groups change only fixed table data.
+                // Both rings and resident sources remain Step operands.
+                if segments != 1 << S::GROUPS {
+                    return Err(Error::State);
+                }
+            } else {
+                let tail = round.native_tail.as_ref().ok_or(Error::State)?;
+                let input = tail.input.ok_or(Error::State)?;
+                if !matches!(round.phase, Phase::NativeFront | Phase::NativeDraft) {
+                    return Err(Error::State);
+                }
+                unsafe {
+                    self.program
+                        .as_mut()
+                        .unwrap()
+                        .rebind_mtp_inputs(input.token, input.residual)
+                }
+                .map_err(|_| Error::Invalid)?;
             }
-            .map_err(|_| Error::Invalid)?;
         } else {
             let c = self.composition.as_ref().ok_or(Error::State)?;
             let key = Key {
@@ -1288,33 +1297,6 @@ impl<'a> FlashSlot<'a> {
         if groups == 0 || groups > GROUPS_MAX {
             return Err(Error::Invalid);
         }
-        // Each group's own interval and Expert order, copied out before the
-        // composition is borrowed again for buffers and device views.
-        let mut spans = [(0usize, 0usize, 0u32, 0u32, 0u32, 0usize); GROUPS_MAX];
-        let mut members = [[0u32; GROUP]; GROUPS_MAX];
-        {
-            let policy = self.layer_policy(round)?;
-            let c = self.composition.as_mut().ok_or(Error::State)?;
-            let (_, tables) = unsafe { c.routing(round.rows, g.top_k, g.experts) }?;
-            for (group, span) in spans.iter_mut().enumerate().take(groups) {
-                let rows = round.summary.group(&tables, group)?;
-                let order = &tables.order[rows.first..rows.first + rows.experts];
-                for (i, &expert) in order.iter().enumerate() {
-                    if policy.table.target(expert)? != modelos_core::model::join::Target::Resident {
-                        return Err(Error::State);
-                    }
-                    members[group][i] = expert;
-                }
-                *span = (
-                    rows.first,
-                    rows.experts,
-                    rows.row,
-                    rows.rows,
-                    rows.max_rows,
-                    rows.gate_up_bounds,
-                );
-            }
-        }
         let policy = self.layer_policy(round)?;
         let c = self.composition.as_mut().ok_or(Error::State)?;
         let gate_up = c.device(DeviceBuffer::GateUpWeights)?;
@@ -1325,51 +1307,31 @@ impl<'a> FlashSlot<'a> {
             unsafe { MaybeUninit::uninit().assume_init() };
         let mut blobs: [[MaybeUninit<ExpertBlob<'a, 'a>>; GROUP]; GROUPS_MAX] =
             unsafe { MaybeUninit::uninit().assume_init() };
-        let mut buffers: [MaybeUninit<GroupBuffers<'a>>; GROUPS_MAX] =
-            [const { MaybeUninit::uninit() }; GROUPS_MAX];
-        let mut used = 0;
-        for (group, (span, buffer)) in spans
-            .iter()
-            .zip(buffers.iter_mut())
-            .enumerate()
-            .take(groups)
-        {
-            let (first, experts, row, rows, max_rows, gate_up_bounds) = *span;
-            for (i, &expert) in members[group][..experts].iter().enumerate() {
-                let blob = unsafe {
-                    self.resident
-                        .as_ref()
-                        .ok_or(Error::State)?
-                        .blob(round.layer, expert)
-                }?
-                .ok_or(Error::State)?;
-                blobs[group][i].write(blob);
-                let at = blobs[group][i].as_ptr();
-                inputs[group][i].write(GroupInput::Resident(unsafe { &*at }));
+        ops[0].write(ExpertOp::Quantize(c.expert_input(round.layer, round.rows)?));
+        let mut used = 1;
+        for group in 0..groups {
+            let rows;
+            {
+                let (_, tables) = unsafe { c.routing(round.rows, g.top_k, g.experts) }?;
+                rows = round.summary.group(&tables, group)?;
+                for (i, &expert) in tables.order[rows.first..rows.first + rows.experts]
+                    .iter().enumerate()
+                {
+                    if policy.table.target(expert)? != modelos_core::model::join::Target::Resident {
+                        return Err(Error::State);
+                    }
+                    let blob = unsafe {
+                        self.resident.as_ref().ok_or(Error::State)?.blob(round.layer, expert)
+                    }?.ok_or(Error::State)?;
+                    blobs[group][i].write(blob);
+                    inputs[group][i].write(GroupInput::Resident(unsafe { &*blobs[group][i].as_ptr() }));
+                }
             }
-            buffer.write(c.expert_group(
-                model,
-                round.layer,
-                round.rows,
-                GroupRows {
-                    first,
-                    experts,
-                    row,
-                    rows,
-                    max_rows,
-                    gate_up_bounds,
-                    down_bounds: 0,
-                },
-            )?);
-            let b = unsafe { *buffer.as_ptr() };
-            if group == 0 {
-                ops[used].write(ExpertOp::Quantize(c.expert_input(round.layer, round.rows)?));
-                used += 1;
-            }
+            let b = c.expert_group(model, round.layer, round.rows, rows)?;
             let group_inputs = unsafe {
                 core::slice::from_raw_parts(
                     inputs[group].as_ptr().cast::<GroupInput<'_, 'a, 'a>>(),
-                    experts,
+                    rows.experts,
                 )
             };
             for (phase, product) in [(mmq::Phase::GateUp, b.gate_up), (mmq::Phase::Down, b.down)] {
@@ -1456,9 +1418,18 @@ impl<'a> FlashSlot<'a> {
                         _ => false,
                     })
         });
-        if keep_mtp_program {
-            // Retain this pass and rebind only its declared COPY data ports
-            // after the previous GPU reader's actual completion.
+        let keep_group_program = self.native.as_ref().is_some_and(|round| {
+            round.window.is_some()
+                && round.phase == Phase::GroupGpu
+                && round.group + 1 < round.summary.groups()
+                && round.group_rows.is_some_and(|rows| {
+                    rows.experts
+                        == (round.summary.experts - (round.group + 1) * GROUP).min(GROUP)
+                })
+        });
+        if keep_mtp_program || keep_group_program {
+            // The previous GPU reader completed. MTP rebinds its COPY ports;
+            // native groups update only their fixed tables before resubmission.
             self.device.as_mut().ok_or(Error::State)?.clear_prepared()?;
         } else {
             self.reclaim_prompt_program()?;
