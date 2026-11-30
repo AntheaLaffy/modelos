@@ -1563,7 +1563,7 @@ fn composed_decode_inputs_match_the_captured_launches() {
             }
             panic!("captured input parameters are initialized")
         };
-        let mut source = File::open(parts_path()).unwrap();
+        let mut source = File::open(paths::flash_parts()).unwrap();
         let mut container = [0; 512]; source.read_exact(&mut container).unwrap();
         let program_origin = u64::from_le_bytes(container[32..40].try_into().unwrap());
         for index in 0..model.image().graphs.count() {
