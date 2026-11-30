@@ -50,8 +50,7 @@ pub fn compose<E>(
     let mut resolved = [Resolved::default(); OPERANDS];
     let mut selected = 0;
     for layer in layers {
-        for i in 0..graph.stages() {
-            let s = graph.stage(i).map_err(&graph_error)?;
+        for s in graph.stage_records() {
             if !s.applies(layer) || (segments >> s.segment) & 1 == 0 {
                 continue;
             }
@@ -64,7 +63,7 @@ pub fn compose<E>(
                     Operand::STATE => places.state(o.index).map_err(&graph_error)?,
                     Operand::LIVE => places.live(layer, o.index).map_err(&graph_error)?,
                     Operand::CONSTANT => (u64::from(o.index), 0),
-                    _ => (u64::from(graph.fact(o.index).map_err(&graph_error)?), 0),
+                    _ => (u64::from(graph.fact_value(o.index)), 0),
                 };
                 *r = Resolved {
                     kind: o.kind,

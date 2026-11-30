@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 extern crate std;
-use super::schema::{Header, MAGIC};
+use super::schema::Header;
 use super::*;
 use crate::{Error, Result};
 use core::cell::RefCell;
@@ -8,84 +8,13 @@ use core::mem::size_of;
 use std::string::{String, ToString};
 use std::vec::Vec;
 
-fn bytes_of<T: Copy>(v: &T) -> &[u8] {
-    // Safety: a plain repr(C) record viewed as its own bytes.
-    unsafe { core::slice::from_raw_parts((v as *const T).cast::<u8>(), size_of::<T>()) }
-}
-
-#[derive(Default)]
-struct Builder {
-    facts: Vec<u32>,
-    buffers: Vec<BufferSpec>,
-    stages: Vec<StageSpec>,
-    names: Vec<u8>,
-}
-impl Builder {
-    fn name(&mut self, s: &str) -> u32 {
-        let at = self.names.len() as u32;
-        self.names.extend_from_slice(s.as_bytes());
-        self.names.push(0);
-        at
-    }
-    fn buffer(&mut self, name: &str, element: u32, dims: [Term; 3]) -> u32 {
-        let name = self.name(name);
-        self.buffers.push(BufferSpec {
-            name,
-            element,
-            dims,
-        });
-        self.buffers.len() as u32 - 1
-    }
-    fn stage(
-        &mut self,
-        op: &str,
-        first: u32,
-        last: u32,
-        every: u32,
-        residues: u32,
-        ops: &[Operand],
-    ) {
-        let op = self.name(op);
-        let mut operands = [Operand::default(); OPERANDS];
-        operands[..ops.len()].copy_from_slice(ops);
-        self.stages.push(StageSpec {
-            op,
-            first,
-            last,
-            every,
-            residues,
-            segment: 0,
-            count: ops.len() as u32,
-            operands,
-        });
-    }
-    fn finish(&self) -> Vec<u8> {
-        let mut names = self.names.clone();
-        while names.len() % 4 != 0 {
-            names.push(0);
-        }
-        let header = Header {
-            magic: MAGIC,
-            version: 1,
-            facts: self.facts.len() as u32,
-            buffers: self.buffers.len() as u32,
-            stages: self.stages.len() as u32,
-            names_bytes: names.len() as u32,
-            reserved: 0,
-        };
-        let mut out = bytes_of(&header).to_vec();
-        for f in &self.facts {
-            out.extend_from_slice(&f.to_le_bytes());
-        }
-        for b in &self.buffers {
-            out.extend_from_slice(bytes_of(b));
-        }
-        for s in &self.stages {
-            out.extend_from_slice(bytes_of(s));
-        }
-        out.extend_from_slice(&names);
-        out
-    }
+fn finish<const F: usize, const B: usize, const S: usize, const N: usize>(
+    writer: Writer<F, B, S, N>,
+) -> Vec<u8> {
+    let mut bytes = std::vec![0; 1024];
+    let used = writer.finish(&mut bytes).unwrap();
+    bytes.truncate(used);
+    bytes
 }
 
 const fn buffer(index: u32) -> Operand {
@@ -111,44 +40,15 @@ const fn live(role: u32) -> Operand {
 /// a recurrence on three layers of four and attention on the fourth, the
 /// pattern Flash's GDN and QSA layers follow.
 fn toy() -> Vec<u8> {
-    let mut b = Builder::default();
-    b.facts = std::vec![4, 8]; // layers, hidden
-    let residual = b.buffer(
-        "residual",
-        4,
-        [Term::rows(), Term::fact(1), Term::constant(1)],
-    );
-    let normalized = b.buffer(
-        "normalized",
-        2,
-        [Term::rows(), Term::fact(1), Term::constant(1)],
-    );
-    b.stage("embed", 0, 0, 0, 0, &[live(0), buffer(residual)]);
-    b.stage(
-        "norm",
-        0,
-        3,
-        1,
-        1,
-        &[buffer(residual), buffer(normalized), weight(0)],
-    );
-    b.stage(
-        "recurrence",
-        0,
-        3,
-        4,
-        0b0111,
-        &[buffer(normalized), buffer(residual)],
-    );
-    b.stage(
-        "attention",
-        0,
-        3,
-        4,
-        0b1000,
-        &[buffer(normalized), buffer(residual), weight(1)],
-    );
-    b.finish()
+    let mut graph = Writer::<2, 2, 4, 64>::new([4, 8]);
+    let dims = [Term::rows(), Term::fact(1), Term::constant(1)];
+    graph.buffer(0, "residual", 4, dims).unwrap();
+    graph.buffer(1, "normalized", 2, dims).unwrap();
+    graph.stage("embed", 0, 0, 0, 0, 0, &[live(0), buffer(0)]).unwrap();
+    graph.stage("norm", 0, 3, 1, 1, 0, &[buffer(0), buffer(1), weight(0)]).unwrap();
+    graph.stage("recurrence", 0, 3, 4, 0b0111, 0, &[buffer(1), buffer(0)]).unwrap();
+    graph.stage("attention", 0, 3, 4, 0b1000, 0, &[buffer(1), buffer(0), weight(1)]).unwrap();
+    finish(graph)
 }
 
 struct Record(RefCell<Vec<(String, u32, Vec<Resolved>)>>);
@@ -258,12 +158,13 @@ fn compose_emits_every_stage_in_layer_order_with_resolved_operands() {
 
 #[test]
 fn buffer_spans_follow_the_layout_and_fit_the_arena_address_space() {
-    let mut writer = Builder::default();
+    let mut writer = Writer::<0, 2, 1, 32>::new([]);
     let dims = [Term::rows(), Term::constant(1), Term::constant(1)];
-    writer.buffer("first", 8, dims);
-    let second = writer.buffer("second", 4, dims);
-    writer.stage("use", 0, 0, 0, 0, &[buffer(second)]);
-    let bytes = writer.finish();
+    let second = 1;
+    writer.buffer(0, "first", 8, dims).unwrap();
+    writer.buffer(second, "second", 4, dims).unwrap();
+    writer.stage("use", 0, 0, 0, 0, 0, &[buffer(second)]).unwrap();
+    let bytes = finish(writer);
     let graph = Graph::parse(&bytes).unwrap();
     let mut offsets = [0; MAX_BUFFERS];
     assert_eq!(graph.layout(2, &mut offsets), Ok(264));
@@ -299,23 +200,23 @@ fn a_malformed_graph_is_refused() {
     }
     data[0] = b'X';
     assert!(Graph::parse(&data).is_err(), "magic");
-    let mut b = Builder::default();
-    b.facts = std::vec![4];
-    b.buffer("x", 4, [Term::fact(3), Term::rows(), Term::constant(1)]);
+    let mut b = Writer::<1, 1, 0, 8>::new([4]);
+    b.buffer(0, "x", 4, [Term::fact(3), Term::rows(), Term::constant(1)])
+        .unwrap();
     assert!(
-        Graph::parse(&b.finish()).is_err(),
+        Graph::parse(&finish(b)).is_err(),
         "a term names a fact that does not exist"
     );
-    let mut b = Builder::default();
-    b.stage("op", 0, 1, 1, 1, &[buffer(0)]);
+    let mut b = Writer::<0, 0, 1, 8>::new([]);
+    b.stage("op", 0, 1, 1, 1, 0, &[buffer(0)]).unwrap();
     assert!(
-        Graph::parse(&b.finish()).is_err(),
+        Graph::parse(&finish(b)).is_err(),
         "an operand names a buffer that does not exist"
     );
-    let mut b = Builder::default();
-    b.stage("op", 0, 3, 4, 0, &[]);
+    let mut b = Writer::<0, 0, 1, 8>::new([]);
+    b.stage("op", 0, 3, 4, 0, 0, &[]).unwrap();
     assert!(
-        Graph::parse(&b.finish()).is_err(),
+        Graph::parse(&finish(b)).is_err(),
         "a repeating stage with no residue"
     );
 }
@@ -360,17 +261,11 @@ fn compose_runs_only_the_layers_it_is_given() {
 
 #[test]
 fn compose_runs_only_the_segments_it_is_given() {
-    let mut b = Builder::default();
-    b.facts = std::vec![4, 8];
-    let residual = b.buffer(
-        "residual",
-        4,
-        [Term::rows(), Term::fact(1), Term::constant(1)],
-    );
-    b.stage("before", 0, 3, 1, 1, &[buffer(residual)]);
-    b.stage("after", 0, 3, 1, 1, &[buffer(residual)]);
-    b.stages[1].segment = 1;
-    let data = b.finish();
+    let mut graph = Writer::<2, 1, 2, 32>::new([4, 8]);
+    graph.buffer(0, "residual", 4, [Term::rows(), Term::fact(1), Term::constant(1)]).unwrap();
+    graph.stage("before", 0, 3, 1, 1, 0, &[buffer(0)]).unwrap();
+    graph.stage("after", 0, 3, 1, 1, 1, &[buffer(0)]).unwrap();
+    let data = finish(graph);
     let g = Graph::parse(&data).unwrap();
     let ops = |segments: u32| {
         let record = Record(RefCell::new(Vec::new()));
@@ -401,9 +296,9 @@ fn compose_runs_only_the_segments_it_is_given() {
 
 #[test]
 fn a_live_plan_is_resolved_for_its_own_layer() {
-    let mut b = Builder::default();
-    b.stage("groups", 0, 3, 1, 1, &[live(7)]);
-    let bytes = b.finish();
+    let mut graph = Writer::<0, 0, 1, 16>::new([]);
+    graph.stage("groups", 0, 3, 1, 1, 0, &[live(7)]).unwrap();
+    let bytes = finish(graph);
     let graph = Graph::parse(&bytes).unwrap();
     let record = Record(RefCell::new(Vec::new()));
     assert_eq!(compose(
@@ -725,11 +620,10 @@ fn regions_bind_distinct_operands_in_one_program_and_failure_prevents_sealing() 
         program::{compose_program, Sequence},
     };
 
-    let mut writer = Builder::default();
-    writer.stage("group", 0, 0, 0, 0, &[live(4)]);
-    writer.stage("tail", 0, 0, 0, 0, &[live(12)]);
-    writer.stages.last_mut().unwrap().segment = 1;
-    let bytes = writer.finish();
+    let mut writer = Writer::<0, 0, 2, 16>::new([]);
+    writer.stage("group", 0, 0, 0, 0, 0, &[live(4)]).unwrap();
+    writer.stage("tail", 0, 0, 0, 0, 1, &[live(12)]).unwrap();
+    let bytes = finish(writer);
     let graph = Graph::parse(&bytes).unwrap();
     let windows = DriverWindows {
         local: 0x5000000000,
@@ -811,11 +705,12 @@ fn regions_bind_distinct_operands_in_one_program_and_failure_prevents_sealing() 
 
 #[test]
 fn declared_pass_selects_the_expected_stage_and_resolves_its_operands() {
-    let mut writer = Builder::default();
-    writer.stage("fixed", 0, 1, 1, 1, &[weight(9)]);
+    let mut writer = Writer::<0, 0, 2, 16>::new([]);
+    writer.stage("fixed", 0, 1, 1, 1, 0, &[weight(9)]).unwrap();
     writer.stage(
         "joined",
         0,
+        1,
         1,
         1,
         1,
@@ -826,9 +721,8 @@ fn declared_pass_selects_the_expected_stage_and_resolves_its_operands() {
                 index: 7,
             },
         ],
-    );
-    writer.stages.last_mut().unwrap().segment = 1;
-    let bytes = writer.finish();
+    ).unwrap();
+    let bytes = finish(writer);
     let class = ShapeClassId(12);
     let declarations = [ShapeClass {
         id: class,

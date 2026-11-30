@@ -213,7 +213,7 @@ impl<const F: usize, const B: usize, const S: usize, const N: usize> Writer<F, B
         bindings: &[(Operand, Operand)],
         buffers: &mut [Operand],
     ) -> Result<()> {
-        let buffers = buffers.get_mut(..graph.buffers() as usize).ok_or(Error::Capacity)?;
+        let buffers = buffers.get_mut(..graph.buffers.len()).ok_or(Error::Capacity)?;
         let before = (self.buffer_count, self.stage_count, self.name_bytes);
         let result = (|| {
             let binding = |source: Operand| {
@@ -227,10 +227,10 @@ impl<const F: usize, const B: usize, const S: usize, const N: usize> Writer<F, B
                 *buffer = if let Some(destination) = binding(source) {
                     destination
                 } else {
-                    let mut spec = graph.buffer(source.index)?;
+                    let mut spec: BufferSpec = read(&graph.buffers[index]);
                     for term in &mut spec.dims {
                         if term.kind == Term::FACT {
-                            *term = Term::constant(graph.fact(term.value)?);
+                            *term = Term::constant(graph.fact_value(term.value));
                         }
                     }
                     let index = self.buffer_count as u32;
@@ -238,8 +238,7 @@ impl<const F: usize, const B: usize, const S: usize, const N: usize> Writer<F, B
                     Operand { index, ..source }
                 };
             }
-            for i in 0..graph.stages() {
-                let mut stage = graph.stage(i)?;
+            for mut stage in graph.stage_records() {
                 for operand in &mut stage.operands[..stage.count as usize] {
                     *operand = if operand.kind == Operand::BUFFER {
                         buffers[operand.index as usize]
@@ -248,7 +247,7 @@ impl<const F: usize, const B: usize, const S: usize, const N: usize> Writer<F, B
                     } else if operand.kind == Operand::FACT {
                         Operand {
                             kind: Operand::CONSTANT,
-                            index: graph.fact(operand.index)?,
+                            index: graph.fact_value(operand.index),
                         }
                     } else {
                         *operand
@@ -351,11 +350,10 @@ pub struct Graph<'a> {
     vocabulary_abi: u32,
 }
 
-fn read<T: Copy>(data: &[u8]) -> Result<T> {
-    let bytes = data.get(..size_of::<T>()).ok_or(Error::Invalid)?;
-    // Safety: the slice holds size_of::<T>() bytes, and T is a plain
-    // `repr(C)` record of integers, valid for any bit pattern.
-    Ok(unsafe { core::ptr::read_unaligned(bytes.as_ptr().cast::<T>()) })
+fn read<T: Copy, const WIDTH: usize>(record: &[u8; WIDTH]) -> T {
+    const { assert!(WIDTH == size_of::<T>()) };
+    // All call sites decode repr(C) integer records with no invalid bit patterns.
+    unsafe { core::ptr::read_unaligned(record.as_ptr().cast::<T>()) }
 }
 
 fn take_records<const WIDTH: usize>(
@@ -369,11 +367,14 @@ fn take_records<const WIDTH: usize>(
 
 impl<'a> Graph<'a> {
     pub fn parse(data: &'a [u8]) -> Result<Self> {
-        let header: Header = read(data)?;
+        let (header, body) = data
+            .split_first_chunk::<{ size_of::<Header>() }>()
+            .ok_or(Error::Invalid)?;
+        let header: Header = read(header);
         if header.magic != MAGIC || header.version != 1 || header.buffers as usize > MAX_BUFFERS {
             return Err(Error::Invalid);
         }
-        let (facts, rest) = take_records(&data[size_of::<Header>()..], header.facts)?;
+        let (facts, rest) = take_records(body, header.facts)?;
         let (buffers, rest) = take_records(rest, header.buffers)?;
         let (stages, rest) = take_records(rest, header.stages)?;
         let names = rest.get(..header.names_bytes as usize).ok_or(Error::Invalid)?;
@@ -388,8 +389,7 @@ impl<'a> Graph<'a> {
         };
         // Every name, term and operand is checked once here, so a walk over
         // the graph meets no malformed record.
-        for bytes in buffers {
-            let b: BufferSpec = read(bytes)?;
+        for b in buffers.iter().map(read::<BufferSpec, _>) {
             graph.name(b.name)?;
             for t in b.dims {
                 match t.kind {
@@ -400,8 +400,7 @@ impl<'a> Graph<'a> {
                 }
             }
         }
-        for bytes in stages {
-            let s: StageSpec = read(bytes)?;
+        for s in graph.stage_records() {
             graph.name(s.op)?;
             if s.count as usize > OPERANDS
                 || s.first > s.last
@@ -493,13 +492,22 @@ impl<'a> Graph<'a> {
         self.buffers.len() as u32
     }
     pub fn buffer(&self, index: u32) -> Result<BufferSpec> {
-        read(self.buffers.get(index as usize).ok_or(Error::Invalid)?)
+        self.buffers.get(index as usize).map(read).ok_or(Error::Invalid)
     }
     pub fn stages(&self) -> u32 {
         self.stages.len() as u32
     }
     pub fn stage(&self, index: u32) -> Result<StageSpec> {
-        read(self.stages.get(index as usize).ok_or(Error::Invalid)?)
+        self.stages.get(index as usize).map(read).ok_or(Error::Invalid)
+    }
+
+    pub(super) fn stage_records(&self) -> impl Iterator<Item = StageSpec> + '_ {
+        self.stages.iter().map(read)
+    }
+
+    /// The graph reader already admitted the index in this operand or term.
+    pub(super) fn fact_value(&self, index: u32) -> u32 {
+        u32::from_le_bytes(self.facts[index as usize])
     }
     /// The NUL-terminated name at `offset` in the names.
     pub fn name(&self, offset: u32) -> Result<&'a str> {
@@ -509,14 +517,17 @@ impl<'a> Graph<'a> {
     }
     /// A buffer's bytes for a round of `rows`.
     pub fn buffer_bytes(&self, index: u32, rows: u32) -> Result<u64> {
-        let b = self.buffer(index)?;
+        self.size_buffer(self.buffer(index)?, rows)
+    }
+
+    fn size_buffer(&self, b: BufferSpec, rows: u32) -> Result<u64> {
         let mut bytes = u64::from(b.element);
         for t in b.dims {
             let factor = match t.kind {
                 Term::CONSTANT => t.value,
                 Term::ROWS => rows,
                 Term::BLOCKS => rows.div_ceil(t.value),
-                _ => self.fact(t.value)?,
+                _ => self.fact_value(t.value),
             };
             bytes = bytes
                 .checked_mul(u64::from(factor))
@@ -538,11 +549,11 @@ impl<'a> Graph<'a> {
         mut visit: impl FnMut(usize, core::ops::Range<u64>),
     ) -> Result<u64> {
         let mut at = 0u64;
-        for i in 0..self.buffers() {
+        for (index, buffer) in self.buffers.iter().map(read).enumerate() {
             let start = at.checked_add(255).ok_or(Error::Capacity)? & !255;
-            let bytes = self.buffer_bytes(i, rows)?;
+            let bytes = self.size_buffer(buffer, rows)?;
             at = start.checked_add(bytes).ok_or(Error::Capacity)?;
-            visit(i as usize, start..at);
+            visit(index, start..at);
         }
         Ok(at)
     }
