@@ -84,11 +84,7 @@ impl Frame {
     /// The owner has excluded active saves and moves.
     unsafe fn invalidate_entry(&mut self) -> Result<()> {
         if !self.entry.cache.is_null() {
-            let entry = self.entry();
-            index::invalidate_entry(entry).map_err(|_| Error::State)?;
-            if (*entry).readers == 0 {
-                index::remove(entry).map_err(|_| Error::State)?;
-            }
+            index::invalidate_entry(self.entry()).map_err(|_| Error::State)?;
         }
         Ok(())
     }

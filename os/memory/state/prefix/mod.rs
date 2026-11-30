@@ -544,8 +544,8 @@ pub unsafe fn acquire_prefix(
         epoch: (*best).epoch,
     }))
 }
-/// Hide a completed key from new lookup without discarding existing leases
-/// or reusing its radix value. Removal remains illegal until its last reader.
+/// Hide a completed key from new lookup, removing it immediately if no
+/// readers remain. A leased entry stays live until its last reader fences.
 /// # Safety
 /// One owner, same stable Entry and backing; no Move or SAVE is in flight.
 pub(crate) unsafe fn invalidate_entry(e: *mut Entry) -> Result<()> {
@@ -555,7 +555,11 @@ pub(crate) unsafe fn invalidate_entry(e: *mut Entry) -> Result<()> {
     if (*e).phase != READY && (*e).phase != INVALIDATED {
         return Err(Error::Busy);
     }
-    (*e).phase = INVALIDATED;
+    if (*e).readers == 0 {
+        erase(e);
+    } else {
+        (*e).phase = INVALIDATED;
+    }
     Ok(())
 }
 /// # Safety
