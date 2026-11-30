@@ -1163,7 +1163,7 @@ impl Filler {
     ///
     /// # Safety
     /// Owner core, between Rounds: nothing reads the pool while this runs.
-    pub unsafe fn grow(&self) -> u32 {
+    pub(crate) unsafe fn grow(&self) -> u32 {
         let addresses = self.addresses();
         let added = self.tier.grow(&addresses);
         if added != 0 {
@@ -1179,7 +1179,7 @@ impl Filler {
     }
     /// The last round a walk ran a step of (the round in `walked`): a new slot's
     /// rounds go on from it.
-    pub fn last_round(&self) -> u32 {
+    pub(crate) fn last_round(&self) -> u32 {
         (self.fills.walked.load(Ordering::Acquire) >> 16) as u32
     }
     /// A round's start, before its Ops exist: clear the `abort` a failed
@@ -1194,7 +1194,7 @@ impl Filler {
     /// in full).
     /// `decode` is whether it runs decode rows, whose routings the adaptive
     /// tier counts.
-    pub fn open_round(&self, alone: bool, decode: bool) {
+    pub(crate) fn open_round(&self, alone: bool, decode: bool) {
         // The round's times start at 0: the walk's rounds take theirs in
         // `walk_round` (and clear them again at step 0), a composed round
         // from its stages (`stage_fenced`).
@@ -1233,14 +1233,14 @@ impl Filler {
     }
     /// A composed round recorded a stage with a GPU Program: from now until
     /// the owner continues past its fence is the round's GPU time.
-    pub fn stage_issued(&self) {
+    pub(crate) fn stage_issued(&self) {
         self.issued.set(round_clock());
     }
     /// The owner continues a composed round after a stage fenced. A GPU
     /// stage's wall time goes to `spent_gpu`; the returned time starts the
     /// owner's own planning and recording of the next stage
     /// (`stage_planned`).
-    pub fn stage_fenced(&self) -> u64 {
+    pub(crate) fn stage_fenced(&self) -> u64 {
         let now = round_clock();
         let issued = self.issued.replace(0);
         if issued != 0 {
@@ -1253,7 +1253,7 @@ impl Filler {
     /// The owner's time from `stage_fenced`'s `entered` to here: the routing
     /// split, tables and Program recording of a composed round's next stage,
     /// its share of `spent_plan`.
-    pub fn stage_planned(&self, entered: u64) {
+    pub(crate) fn stage_planned(&self, entered: u64) {
         self.fills
             .spent_plan
             .fetch_add(round_clock().saturating_sub(entered), Ordering::Relaxed);
@@ -1261,19 +1261,19 @@ impl Filler {
     /// A composed round reached layer 0's routing: the time before it (its
     /// inputs, prelude and first attention) is `spent_first`, as the walk's
     /// wait for its first doorbell is.
-    pub fn first_routing(&self) {
+    pub(crate) fn first_routing(&self) {
         self.fills.spent_first.store(
             round_clock().saturating_sub(self.opened.get()),
             Ordering::Relaxed,
         );
     }
     /// Missed Experts the route tail skip left unread and uncomputed.
-    pub fn tail_skipped(&self) -> u64 {
+    pub(crate) fn tail_skipped(&self) -> u64 {
         self.fills.tail_skipped.load(Ordering::Relaxed)
     }
     /// Whether the cache's RAM copies are the tier's already.
     /// The misses the last round ran on the GPU over PCIe.
-    pub fn gpu_shared(&self) -> u64 {
+    pub(crate) fn gpu_shared(&self) -> u64 {
         u64::from(self.fills.gpu_shared.load(Ordering::Relaxed))
     }
     /// Read the Instance's placement table: the RAM tier's eviction order
@@ -1284,7 +1284,7 @@ impl Filler {
     /// warm first token 2.32 s against 2.09, `co22`), so the policies'
     /// default share is 0. The seed's keep share (`ram_keep`) is taken here
     /// and applied by `hold_keep_share`.
-    pub fn set_placement(&self, table: modelos_core::engine::policy::Placement) {
+    pub(crate) fn set_placement(&self, table: modelos_core::engine::policy::Placement) {
         self.tier.set_lru(table.lru);
         self.fills.pcie_num.store(
             table.pcie_num.map_or(PCIE_IMAGE, |n| u32::from(n.min(256))),
@@ -1310,7 +1310,7 @@ impl Filler {
     /// # Safety
     /// Owner core with no round or seed poll in flight, as the Instance
     /// writes a table between Steps.
-    pub unsafe fn hold_keep_share(&self, model: &super::Model<'_>) -> u32 {
+    pub(crate) unsafe fn hold_keep_share(&self, model: &super::Model<'_>) -> u32 {
         let share = self.ram_keep.get();
         #[cfg(any(feature = "kernel", test))]
         {
@@ -1343,7 +1343,7 @@ impl Filler {
         returned
     }
     /// The current round's table-written PCIe share, with its Image default.
-    pub fn prompt_pcie(&self) -> u32 {
+    pub(crate) fn prompt_pcie(&self) -> u32 {
         match self.fills.round_pcie.load(Ordering::Relaxed) {
             PCIE_IMAGE => self.fills.pcie_image.load(Ordering::Relaxed).min(256),
             share => share.min(256),
@@ -1351,7 +1351,12 @@ impl Filler {
     }
     /// A warm tier source already has an MMU-fenced GPU alias. This is only
     /// eligibility: the subsequent source Op pins/claims the actual slot.
-    pub fn prompt_gpu_source(&self, layer: u32, expert: u32, mappings: &[&Mapping]) -> bool {
+    pub(crate) fn prompt_gpu_source(
+        &self,
+        layer: u32,
+        expert: u32,
+        mappings: &[&Mapping],
+    ) -> bool {
         self.tier.slot_of(layer, expert).is_some_and(|slot| {
             let base = self.fills.gpu_chunks[slot as usize / POOL_CHUNK].load(Ordering::Acquire);
             base != 0
