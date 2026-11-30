@@ -85,22 +85,21 @@ impl<'image> Model<'image> {
             return Err(Error::Bounds);
         }
         let pool = program::locate(operands, w.data, u64::from(w.ne0))?;
-        let view = crate::flash::program::view;
         let hits = u64::from(layout.hits);
         let blocks = u64::from(p.rows) * u64::from(EMBEDDING / 32);
-        let mixed = view(p.mixed, u64::from(p.rows) * u64::from(EMBEDDING) * 4)?;
-        let ids = view(p.ids, hits * 4)?;
+        let mixed = p.mixed.head(u64::from(p.rows) * u64::from(EMBEDDING) * 4)?;
+        let ids = p.ids.head(hits * 4)?;
         let t = GroupTables {
-            pointers: view(p.tables.pointers, hits * 8)?,
-            starts: view(p.tables.starts, (hits + 1) * 4)?,
-            counts: view(p.tables.counts, 8)?,
-            tokens: view(p.tables.tokens, hits * 4)?,
-            destinations: view(p.tables.destinations, hits * 4)?,
+            pointers: p.tables.pointers.head(hits * 8)?,
+            starts: p.tables.starts.head((hits + 1) * 4)?,
+            counts: p.tables.counts.head(8)?,
+            tokens: p.tables.tokens.head(hits * 4)?,
+            destinations: p.tables.destinations.head(hits * 4)?,
         };
-        let input = view(p.input_blocks, blocks * 34)?;
-        let scales = view(p.input_scales, blocks * 4)?;
-        let scratch = view(p.scratch, layout.bytes)?;
-        let parts = view(p.parts, hits * u64::from(EMBEDDING) * 4)?;
+        let input = p.input_blocks.head(blocks * 34)?;
+        let scales = p.input_scales.head(blocks * 4)?;
+        let scratch = p.scratch.head(layout.bytes)?;
+        let parts = p.parts.head(hits * u64::from(EMBEDDING) * 4)?;
         if (pool.address() | t.pointers.address() | scratch.address()) & 7 != 0
             || [
                 mixed,

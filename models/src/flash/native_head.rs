@@ -96,13 +96,12 @@ impl<'image> Model<'image> {
         let down = tensor(2, wide, g.lr, 30)?;
         let up = tensor(3, g.lr, wide, 30)?;
         let rows = u64::from(p.rows);
-        let view = super::program::view;
-        let residual = view(p.residual, rows * u64::from(wide) * 4)?;
-        let low = view(p.low, rows * u64::from(g.lr) * 4)?;
-        let scales = view(p.scales, rows * u64::from(g.hc) * 4)?;
-        let mixed = view(p.mixed, rows * u64::from(g.n) * 4)?;
+        let residual = p.residual.head(rows * u64::from(wide) * 4)?;
+        let low = p.low.head(rows * u64::from(g.lr) * 4)?;
+        let scales = p.scales.head(rows * u64::from(g.hc) * 4)?;
+        let mixed = p.mixed.head(rows * u64::from(g.n) * 4)?;
         let partial_bytes = rows * u64::from(g.hc) * 2 * u64::from(g.lr + g.hc) * 4;
-        let scratch = view(p.scratch, partial_bytes + rows * u64::from(g.hc) * 4)?;
+        let scratch = p.scratch.head(partial_bytes + rows * u64::from(g.hc) * 4)?;
         super::mmq::aliases(
             &[norm, down, up, residual],
             &[low, scales, mixed, scratch],
@@ -167,8 +166,8 @@ impl<'image> Model<'image> {
             return Err(Error::Invalid);
         }
         let logits =
-            super::program::view(p.logits, u64::from(p.rows) * u64::from(p.vocabulary) * 4)?;
-        let ids = super::program::view(p.ids, u64::from(p.rows) * 4)?;
+            p.logits.head(u64::from(p.rows) * u64::from(p.vocabulary) * 4)?;
+        let ids = p.ids.head(u64::from(p.rows) * 4)?;
         if (logits.address() | ids.address()) & 3 != 0 {
             return Err(Error::Invalid);
         }

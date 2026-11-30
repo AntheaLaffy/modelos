@@ -243,22 +243,21 @@ impl Model<'_> {
         let norm = tensor(tensors.norm, wide, 1, 0)?;
         let down = tensor(tensors.down, wide, g.lr, 30)?;
         let up = tensor(tensors.up, g.lr, wide, 30)?;
-        let view = super::program::view;
-        let residual = view(p.residual, rows * u64::from(wide) * 4)?;
-        let low = view(p.low, rows * u64::from(g.lr) * 4)?;
-        let scales = view(p.scales, rows * u64::from(g.hc) * 4)?;
+        let residual = p.residual.head(rows * u64::from(wide) * 4)?;
+        let low = p.low.head(rows * u64::from(g.lr) * 4)?;
+        let scales = p.scales.head(rows * u64::from(g.hc) * 4)?;
         let (inject, injection) = match (tensors.inject, p.injection) {
             (Some(w), Some(out)) => (
                 Some(tensor(w, wide, g.hc, 30)?),
-                Some(view(out, rows * u64::from(g.hc) * 4)?),
+                Some(out.head(rows * u64::from(g.hc) * 4)?),
             ),
             (None, Some(unused)) => (None, Some(unused)),
             (None, None) => (None, None),
             _ => return Err(Error::Invalid),
         };
-        let mixed = view(p.mixed, rows * u64::from(g.n) * 4)?;
+        let mixed = p.mixed.head(rows * u64::from(g.n) * 4)?;
         let partial_bytes = rows * u64::from(g.hc) * 2 * u64::from(g.lr + g.hc) * 4;
-        let scratch = view(p.scratch, partial_bytes + rows * u64::from(g.hc) * 4)?;
+        let scratch = p.scratch.head(partial_bytes + rows * u64::from(g.hc) * 4)?;
         let mut reads =
             heapless::Vec::<_, 6>::from_slice(&[norm, down, up]).map_err(|_| Error::Bounds)?;
         let mut writes = heapless::Vec::<_, 6>::from_slice(&[low, scales, mixed, scratch])
@@ -271,10 +270,10 @@ impl Model<'_> {
         }
         if let Some((output, previous)) = p.previous {
             reads
-                .push(view(output, rows * u64::from(g.n) * 4)?)
+                .push(output.head(rows * u64::from(g.n) * 4)?)
                 .map_err(|_| Error::Bounds)?;
             reads
-                .push(view(previous, rows * u64::from(g.hc) * 4)?)
+                .push(previous.head(rows * u64::from(g.hc) * 4)?)
                 .map_err(|_| Error::Bounds)?;
             writes.push(residual).map_err(|_| Error::Bounds)?;
         } else {
@@ -388,9 +387,9 @@ impl Model<'_> {
             return Err(Error::Unsupported);
         }
         let bytes = u64::from(p.rows) * u64::from(g.n) * 4;
-        let residual = super::program::view(p.residual, bytes * u64::from(g.hc))?;
-        let value = super::program::view(p.value, bytes)?;
-        let injection = super::program::view(p.injection, u64::from(p.rows) * u64::from(g.hc) * 4)?;
+        let residual = p.residual.head(bytes * u64::from(g.hc))?;
+        let value = p.value.head(bytes)?;
+        let injection = p.injection.head(u64::from(p.rows) * u64::from(g.hc) * 4)?;
         if (residual.address() | value.address() | injection.address()) & 3 != 0 {
             return Err(Error::Invalid);
         }

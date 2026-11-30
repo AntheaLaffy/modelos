@@ -4,7 +4,7 @@
 use super::{
     linear::{Input, Projection, WeightId},
     mmq::{self, Phase, Product, Quantize},
-    program::{view, Arguments as Args, Call, Program, Registry},
+    program::{Arguments as Args, Call, Program, Registry},
     Model,
 };
 use modelos_core::memory::state::transfer::MappedRange;
@@ -208,7 +208,7 @@ impl<'image> Model<'image> {
         {
             return Err(gpu::Error::Invalid);
         }
-        let destination = view(p.ring, size(p.sources.len() as u64, f.bytes, 1)?)?;
+        let destination = p.ring.head(size(p.sources.len() as u64, f.bytes, 1)?)?;
         let sources: [_; 16] = core::array::from_fn(|i| p.sources[i.min(p.sources.len() - 1)].data);
         mmq::aliases(
             &sources[..p.sources.len()],
@@ -219,7 +219,7 @@ impl<'image> Model<'image> {
         for (i, source) in p.sources.iter().enumerate() {
             let at = destination.sub(i as u64 * f.bytes, f.bytes)?;
             super::program::copy_range(
-                view(source.data, f.bytes)?,
+                source.data.head(f.bytes)?,
                 at,
                 registry,
                 private,
@@ -242,7 +242,7 @@ impl<'image> Model<'image> {
             .weights()
             .geometry()
             .map_err(|_| gpu::Error::Invalid)?;
-        let mirror = view(cpu.input, size(u64::from(rows), u64::from(g.n), 4)?)?;
+        let mirror = cpu.input.head(size(u64::from(rows), u64::from(g.n), 4)?)?;
         let control = [mirror, cpu.h.range(), cpu.x.range()];
         mmq::aliases(&[], &control, private, operands)?;
         for range in control {
@@ -295,7 +295,7 @@ impl<'image> Model<'image> {
             .geometry()
             .map_err(|_| gpu::Error::Invalid)?;
         let bytes = size(u64::from(rows), u64::from(g.n), 4)?;
-        let input = view(source, bytes)?;
+        let input = source.head(bytes)?;
         let control = self.exchange_control(rows, cpu, registry, private, operands)?;
         mmq::aliases(&[input], &control, private, operands)?;
         sequence.copy(
@@ -333,13 +333,13 @@ impl<'image> Model<'image> {
         let rows = u64::from(p.rows);
         let entries = rows * u64::from(g.top_k);
         let d = g.n.checked_mul(g.hc).ok_or(gpu::Error::Bounds)?;
-        let routed = view(p.routed, size(entries, u64::from(g.n), 4)?)?;
-        let slots = view(p.slots, entries * 4)?;
-        let weights = view(p.weights, entries * 4)?;
-        let shared = view(p.shared, size(rows, u64::from(g.n), 4)?)?;
-        let scalar = view(p.scalar, rows * 4)?;
-        let residual = view(p.residual, size(rows, u64::from(d), 4)?)?;
-        let injection = view(p.injection, size(rows, 8, 4)?)?;
+        let routed = p.routed.head(size(entries, u64::from(g.n), 4)?)?;
+        let slots = p.slots.head(entries * 4)?;
+        let weights = p.weights.head(entries * 4)?;
+        let shared = p.shared.head(size(rows, u64::from(g.n), 4)?)?;
+        let scalar = p.scalar.head(rows * 4)?;
+        let residual = p.residual.head(size(rows, u64::from(d), 4)?)?;
+        let injection = p.injection.head(size(rows, 8, 4)?)?;
         let reads = [routed, slots, weights, shared, scalar, injection];
         if let Some(next) = &p.next {
             if next.layer != p.layer.checked_add(1).ok_or(gpu::Error::Bounds)?
@@ -357,8 +357,8 @@ impl<'image> Model<'image> {
                 return Err(gpu::Error::Invalid);
             }
             let norm = super::program::locate(operands, w.data, u64::from(d) * 4)?;
-            let scales = view(next.scales, size(rows, u64::from(g.hc), 4)?)?;
-            let normalized = view(next.normalized, size(rows, u64::from(d), 2)?)?;
+            let scales = next.scales.head(size(rows, u64::from(g.hc), 4)?)?;
+            let normalized = next.normalized.head(size(rows, u64::from(d), 2)?)?;
             let writes = [residual, scales, normalized];
             mmq::aliases(&reads, &writes, private, operands)?;
             mmq::aliases(&[norm], &writes, private, operands)?;
@@ -384,8 +384,7 @@ impl<'image> Model<'image> {
             a.word(0);
             sink(a.call(22, [p.rows, 1, 1]))
         } else {
-            let out = view(
-                p.intermediate.ok_or(gpu::Error::Missing)?,
+            let out = p.intermediate.ok_or(gpu::Error::Missing)?.head(
                 size(rows, u64::from(g.n), 4)?,
             )?;
             mmq::aliases(&reads, &[out, residual], private, operands)?;
@@ -450,13 +449,13 @@ impl<'image> Model<'image> {
             return Err(gpu::Error::Invalid);
         }
         let row = u64::from(p.rows);
-        let input = view(p.input, size(row, u64::from(g.n), 4)?)?;
-        let f16 = view(p.input_f16, size(row, u64::from(g.n), 2)?)?;
-        let gate = view(p.gate, size(row, u64::from(g.ff), 4)?)?;
-        let up = view(p.up, size(row, u64::from(g.ff), 4)?)?;
-        let hidden = view(p.hidden_f16, size(row, u64::from(g.ff), 2)?)?;
-        let out = view(p.output, size(row, u64::from(g.n), 4)?)?;
-        let scalar = view(p.scalar, row * 4)?;
+        let input = p.input.head(size(row, u64::from(g.n), 4)?)?;
+        let f16 = p.input_f16.head(size(row, u64::from(g.n), 2)?)?;
+        let gate = p.gate.head(size(row, u64::from(g.ff), 4)?)?;
+        let up = p.up.head(size(row, u64::from(g.ff), 4)?)?;
+        let hidden = p.hidden_f16.head(size(row, u64::from(g.ff), 2)?)?;
+        let out = p.output.head(size(row, u64::from(g.n), 4)?)?;
+        let scalar = p.scalar.head(row * 4)?;
         let w = weights
             .tensor(p.layer, 28)
             .map_err(|_| gpu::Error::Invalid)?;
@@ -681,10 +680,10 @@ impl<'image> Model<'image> {
             {
                 return Err(gpu::Error::Invalid);
             }
-            let from = view(source.data, f.bytes)?;
+            let from = source.data.head(f.bytes)?;
             let to = input
                 .destination()
-                .map(|to| view(to, f.bytes))
+                .map(|to| to.head(f.bytes))
                 .transpose()?;
             if let Some(to) = to {
                 mmq::aliases(&[from], &[to], private, operands)?;
@@ -794,14 +793,12 @@ impl<'image> Model<'image> {
         {
             return Err(gpu::Error::Invalid);
         }
-        let gout = view(
-            p.gate_up,
+        let gout = p.gate_up.head(
             size(u64::from(n), gu, 1)?
                 .checked_add(4096)
                 .ok_or(gpu::Error::Bounds)?,
         )?;
-        let dout = view(
-            p.down,
+        let dout = p.down.head(
             size(u64::from(n), down, 1)?
                 .checked_add(4096)
                 .ok_or(gpu::Error::Bounds)?,
@@ -816,7 +813,7 @@ impl<'image> Model<'image> {
                 {
                     return Err(gpu::Error::Invalid);
                 }
-                let data = view(blob.data, f.bytes)?;
+                let data = blob.data.head(f.bytes)?;
                 mmq::aliases(&[data], &[gout, dout], private, operands)?;
                 data.address()
             } else {
@@ -860,14 +857,8 @@ impl<'image> Model<'image> {
             return Err(gpu::Error::Invalid);
         }
         self.mmq_geometry(p.layer, Phase::Down)?;
-        let input = view(
-            p.gate_up,
-            size(u64::from(p.active_rows), u64::from(g.ff), 8)?,
-        )?;
-        let hidden = view(
-            p.hidden,
-            size(u64::from(p.active_rows), u64::from(g.ff), 4)?,
-        )?;
+        let input = p.gate_up.head(size(u64::from(p.active_rows), u64::from(g.ff), 8)?)?;
+        let hidden = p.hidden.head(size(u64::from(p.active_rows), u64::from(g.ff), 4)?)?;
         mmq::aliases(&[input], &[hidden], private, operands)?;
         let mut a = Args::new();
         for n in [

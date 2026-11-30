@@ -4,7 +4,7 @@
 use super::{
     linear::WeightId,
     mmq,
-    program::{self, view, ArgumentBytes, Call},
+    program::{self, ArgumentBytes, Call},
     Model, PromptNativeMmvq,
 };
 use core::fmt::Write;
@@ -328,8 +328,8 @@ impl Model<'_> {
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let elements = shape(p.inputs, p.rows)?;
-        let input = view(p.input, u64::from(elements) * 4)?;
-        let output = view(p.output, q8_bytes(p.inputs, p.rows)?)?;
+        let input = p.input.head(u64::from(elements) * 4)?;
+        let output = p.output.head(q8_bytes(p.inputs, p.rows)?)?;
         mmq::aliases(&[input], &[output], private, operands)?;
         let args = Quantize {
             input: input.address(),
@@ -348,8 +348,8 @@ impl Model<'_> {
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let i = Interleave::new(p.input.address(), p.output.address(), p.inputs, p.rows)?;
-        let input = view(p.input, q8_bytes(p.inputs, p.rows)?)?;
-        let output = view(p.output, i.bytes())?;
+        let input = p.input.head(q8_bytes(p.inputs, p.rows)?)?;
+        let output = p.output.head(i.bytes())?;
         mmq::aliases(&[input], &[output], private, operands)?;
         sink(
             i.parameters()
@@ -406,13 +406,13 @@ impl Model<'_> {
             w.native,
             u64::from(w.ne0 / block.elements) * u64::from(w.ne1) * u64::from(block.bytes),
         )?;
-        let input = view(p.input, q8_bytes(w.ne0, p.rows)?)?;
-        let output = view(p.output, u64::from(p.rows) * u64::from(w.ne1) * 4)?;
+        let input = p.input.head(q8_bytes(w.ne0, p.rows)?)?;
+        let output = p.output.head(u64::from(p.rows) * u64::from(w.ne1) * 4)?;
         let mut reads = [weight, input, input];
         let interleave = if selection.layout == Layout::Interleaved && p.rows > 1 {
             let r = p.interleaved.ok_or(Error::Missing)?;
             let i = Interleave::new(input.address(), r.address(), w.ne0, p.rows)?;
-            reads[2] = view(r, i.bytes())?;
+            reads[2] = r.head(i.bytes())?;
             Some(i)
         } else {
             None

@@ -834,9 +834,9 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 let destinations = [range(3)?, range(2)?];
                 mmq::aliases(&sources, &destinations, private, self.operands)?;
                 for i in 0..2 {
-                    let destination = program::view(destinations[i], lengths[i])?;
+                    let destination = destinations[i].head(lengths[i])?;
                     let port = copy_range(
-                        program::view(sources[i], lengths[i])?,
+                        sources[i].head(lengths[i])?,
                         destination,
                         self.registry,
                         private,
@@ -866,9 +866,9 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     .and_then(|v| v.checked_mul(u64::from(g.hc)))
                     .and_then(|v| v.checked_mul(4))
                     .ok_or(gpu::Error::Bounds)?;
-                let destination = program::view(range(1)?, bytes)?;
+                let destination = range(1)?.head(bytes)?;
                 let port = copy_range(
-                    program::view(range(0)?, bytes)?,
+                    range(0)?.head(bytes)?,
                     destination,
                     self.registry,
                     private,
@@ -1411,7 +1411,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 {
                     return Err(gpu::Error::Bounds);
                 }
-                let source = program::view(source, bytes)?;
+                let source = source.head(bytes)?;
                 mmq::aliases(&[source], &[destination], private, self.operands)?;
                 let (roles, _) = self
                     .model
@@ -2099,11 +2099,8 @@ impl<'image> Model<'image> {
             .checked_mul(u64::from(d.heads) + 5)
             .and_then(|v| v.checked_mul(4))
             .ok_or(gpu::Error::Bounds)?;
-        let residual = program::view(
-            p.residual,
-            n.checked_mul(row_bytes).ok_or(gpu::Error::Bounds)?,
-        )?;
-        let records = program::view(p.records, record_bytes)?;
+        let residual = p.residual.head(n.checked_mul(row_bytes).ok_or(gpu::Error::Bounds)?)?;
+        let records = p.records.head(record_bytes)?;
         let [tok, step, pos, _, _, _] = d.ports;
         let destinations = [
             program::locate(operands, tok.va, tok.bytes)?,

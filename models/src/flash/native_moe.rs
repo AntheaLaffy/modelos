@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Original native MoE routing ABI. The graph supplies dataflow; Join and the
 //! common engine retain Expert transfers, CPU work and publication ownership.
-use super::program::{view, Arguments};
+use super::program::Arguments;
 use modelos_core::{
     gpu::{page_tables::Mapping, Error, Result},
     memory::state::transfer::MappedRange,
@@ -66,9 +66,9 @@ impl super::Model<'_> {
         if (g.experts, g.top_k) != (512, 10) {
             return Err(Error::Unsupported);
         }
-        let logits = view(p.logits, u64::from(p.rows) * 512 * 4)?;
-        let ids = view(p.ids, u64::from(p.rows) * 10 * 4)?;
-        let weights = view(p.weights, ids.bytes())?;
+        let logits = p.logits.head(u64::from(p.rows) * 512 * 4)?;
+        let ids = p.ids.head(u64::from(p.rows) * 10 * 4)?;
+        let weights = p.weights.head(ids.bytes())?;
         if (logits.address() | ids.address() | weights.address()) & 3 != 0 {
             return Err(Error::Invalid);
         }
@@ -157,9 +157,9 @@ impl super::Model<'_> {
             .geometry()
             .map_err(|_| Error::Invalid)?;
         let elements = p.rows.checked_mul(g.ff).ok_or(Error::Bounds)?;
-        let gate = view(p.gate, u64::from(elements) * 4)?;
-        let up = view(p.up, gate.bytes())?;
-        let output = view(p.output, super::native_mmvq::q8_bytes(g.ff, p.rows)?)?;
+        let gate = p.gate.head(u64::from(elements) * 4)?;
+        let up = p.up.head(gate.bytes())?;
+        let output = p.output.head(super::native_mmvq::q8_bytes(g.ff, p.rows)?)?;
         super::mmq::aliases(&[gate, up], &[output], private, operands)?;
         let role = self
             .prompt()
@@ -191,8 +191,8 @@ impl super::Model<'_> {
             .weights()
             .geometry()
             .map_err(|_| Error::Invalid)?;
-        let scalar = view(p.scalar, u64::from(p.rows) * 4)?;
-        let output = view(p.output, u64::from(p.rows) * u64::from(g.n) * 4)?;
+        let scalar = p.scalar.head(u64::from(p.rows) * 4)?;
+        let output = p.output.head(u64::from(p.rows) * u64::from(g.n) * 4)?;
         if g.n % 4 != 0 || output.address() & 15 != 0 {
             return Err(Error::Unsupported);
         }
@@ -359,8 +359,8 @@ impl super::Model<'_> {
     ) -> Result<()> {
         let bytes = super::native_mmvq::q8_bytes(p.inputs, p.rows)?;
         let elements = u64::from(p.inputs) * u64::from(p.rows);
-        let input = view(p.input, elements * 4)?;
-        let output = view(p.output, bytes)?;
+        let input = p.input.head(elements * 4)?;
+        let output = p.output.head(bytes)?;
         if (input.address() | output.address()) & 3 != 0 {
             return Err(Error::Invalid);
         }

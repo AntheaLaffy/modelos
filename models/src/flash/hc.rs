@@ -3,7 +3,7 @@
 //! Each segment uses the same retained Program; no device post or host wait.
 use super::{
     linear::{Matrix, Precision},
-    program::{self, view, Arguments as Args},
+    program::{self, Arguments as Args},
     weights::Weight,
     Model,
 };
@@ -177,17 +177,17 @@ impl<'image> Model<'image> {
             return Err(gpu::Error::Invalid);
         }
         let b = buffers;
-        let residual = view(b.residual, extent(row, u64::from(d), 4)?)?;
-        let scales = view(b.scales, extent(row, u64::from(g.hc), 4)?)?;
-        let normalized = view(b.normalized, extent(row, u64::from(d), 2)?)?;
-        let low_rank = view(b.low_rank, extent(row, u64::from(g.lr), 4)?)?;
-        let low_bf = view(b.low_rank_bf16, extent(row, u64::from(g.lr), 2)?)?;
-        let mixed = view(b.mixed, extent(row, u64::from(g.n), 4)?)?;
-        let bf = view(b.mixed_bf16, extent(row, u64::from(g.n), 2)?)?;
-        let f16 = view(b.mixed_f16, extent(row, u64::from(g.n), 2)?)?;
-        let low = view(b.mixed_low, extent(row, u64::from(g.n), 2)?)?;
+        let residual = b.residual.head(extent(row, u64::from(d), 4)?)?;
+        let scales = b.scales.head(extent(row, u64::from(g.hc), 4)?)?;
+        let normalized = b.normalized.head(extent(row, u64::from(d), 2)?)?;
+        let low_rank = b.low_rank.head(extent(row, u64::from(g.lr), 4)?)?;
+        let low_bf = b.low_rank_bf16.head(extent(row, u64::from(g.lr), 2)?)?;
+        let mixed = b.mixed.head(extent(row, u64::from(g.n), 4)?)?;
+        let bf = b.mixed_bf16.head(extent(row, u64::from(g.n), 2)?)?;
+        let f16 = b.mixed_f16.head(extent(row, u64::from(g.n), 2)?)?;
+        let low = b.mixed_low.head(extent(row, u64::from(g.n), 2)?)?;
         let inject = wi
-            .map(|_| view(b.injection, extent(row, 8, 4)?))
+            .map(|_| b.injection.head(extent(row, 8, 4)?))
             .transpose()?;
         let norm = program::locate(operands, wn.data, extent(1, u64::from(d), 4)?)?;
         let down = program::locate(operands, wd.data, extent(u64::from(d), u64::from(g.lr), 2)?)?;
@@ -196,8 +196,7 @@ impl<'image> Model<'image> {
             .map(|w| program::locate(operands, w.data, extent(u64::from(d), u64::from(g.hc), 2)?))
             .transpose()?;
         let gated = if rows < 33 {
-            Some(view(
-                b.gated.ok_or(gpu::Error::Missing)?,
+            Some(b.gated.ok_or(gpu::Error::Missing)?.head(
                 extent(row, u64::from(d), 4)?,
             )?)
         } else {
@@ -417,9 +416,9 @@ impl<'image> Model<'image> {
                 .and_then(|v| v.checked_mul(bytes))
                 .ok_or(gpu::Error::Bounds)
         };
-        let residual = view(p.residual, extent(d, 4)?)?;
-        let value = view(p.value, extent(g.n, 4)?)?;
-        let inject = view(p.injection, extent(8, 4)?)?;
+        let residual = p.residual.head(extent(d, 4)?)?;
+        let value = p.value.head(extent(g.n, 4)?)?;
+        let inject = p.injection.head(extent(8, 4)?)?;
         let mut args = Args::new();
         for v in [residual.address(), value.address(), inject.address(), 8] {
             args.wide(v);
@@ -456,8 +455,8 @@ impl<'image> Model<'image> {
                 return Err(gpu::Error::Invalid);
             }
             let norm = program::locate(operands, norm.data, u64::from(d) * 4)?;
-            let scales = view(next.scales, extent(g.hc, 4)?)?;
-            let normalized = view(next.normalized, extent(d, 2)?)?;
+            let scales = next.scales.head(extent(g.hc, 4)?)?;
+            let normalized = next.normalized.head(extent(d, 2)?)?;
             writes[1] = Some(scales);
             writes[2] = Some(normalized);
             reads[2] = Some(norm);

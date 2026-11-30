@@ -3,7 +3,7 @@
 //! Same recorder/Step; live page maps stay on the device in the selected bank.
 use super::{
     linear::{Input, Projection, WeightId},
-    program::{self, view, Arguments as Args, Call},
+    program::{self, Arguments as Args, Call},
     state, Model, Rotary,
 };
 use modelos_core::memory::state::transfer::MappedRange;
@@ -244,13 +244,13 @@ impl<'image> Model<'image> {
                 return Err(gpu::Error::Invalid);
             }
         }
-        let steps = view(p.positions.mapped, extent(&[u64::from(p.rows), 16])?)?;
+        let steps = p.positions.mapped.head(extent(&[u64::from(p.rows), 16])?)?;
         let row = u64::from(p.rows);
         let qz = g.heads * g.head_dim;
         let kvw = g.kv_heads * g.head_dim;
         let iq = g.idx_heads * g.idx_dim;
         let b = &p.buffers;
-        let matrix = |r, cols, bytes| view(r, extent(&[row, u64::from(cols), bytes])?);
+        let matrix = |r, cols, bytes| MappedRange::head(r, extent(&[row, u64::from(cols), bytes])?);
         let mixed = matrix(b.mixed_f16, g.n, 2)?;
         let mixed_bf = matrix(b.mixed_bf16, g.n, 2)?;
         let low = if let Some(v) = b.mixed_low {
@@ -264,7 +264,7 @@ impl<'image> Model<'image> {
         let q = matrix(b.query, qz, 4)?;
         let idx = matrix(b.index_key, g.idx_dim, 4)?;
         let qi = matrix(b.index_query, iq, 4)?;
-        let scores = view(b.scores, extent(&[256, u64::from(index.pooled_rows), 4])?)?;
+        let scores = b.scores.head(extent(&[256, u64::from(index.pooled_rows), 4])?)?;
         let ids = matrix(b.ids, cap, 4)?;
         let attn = matrix(b.attention, qz, 4)?;
         let ah = matrix(b.attention_f16, qz, 2)?;

@@ -2,7 +2,7 @@
 //! Original ggml Expert MMQ/quantize ABI, selected from this Image's table.
 //! No GPU implementation, placement policy, allocator, upload or host wait.
 use super::{
-    program::{view, Arguments as Args, Call, Program, Registry},
+    program::{Arguments as Args, Call, Program, Registry},
     Model, PromptMmq,
 };
 use modelos_core::memory::state::transfer::MappedRange;
@@ -357,22 +357,17 @@ impl<'image> Model<'image> {
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let best = plan.entry;
-        let weights = view(
-            buffers.weights,
+        let weights = buffers.weights.head(
             product(&[u64::from(experts), plan.expert_bytes])?
                 .checked_add(readable_tail)
                 .ok_or(gpu::Error::Bounds)?,
         )?;
-        let xq = view(buffers.quantized, q8_bytes(total, w_cols)?)?;
-        let bounds = view(buffers.bounds, (u64::from(experts) + 1) * 4)?;
-        let ids = view(buffers.identity, u64::from(total) * 4)?;
-        let out = view(
-            buffers.output,
-            product(&[u64::from(total), u64::from(w_rows), 4])?,
-        )?;
+        let xq = buffers.quantized.head(q8_bytes(total, w_cols)?)?;
+        let bounds = buffers.bounds.head((u64::from(experts) + 1) * 4)?;
+        let ids = buffers.identity.head(u64::from(total) * 4)?;
+        let out = buffers.output.head(product(&[u64::from(total), u64::from(w_rows), 4])?)?;
         let fixup = if plan.fixup {
-            Some(view(
-                buffers.fixup.ok_or(gpu::Error::Missing)?,
+            Some(buffers.fixup.ok_or(gpu::Error::Missing)?.head(
                 plan.fixup_bytes,
             )?)
         } else {
@@ -489,21 +484,18 @@ impl<'image> Model<'image> {
         let chosen = chosen.ok_or(gpu::Error::Unsupported)?;
         let slots = match (p.phase, p.slots) {
             (Phase::GateUp, Some(s)) if p.active_rows == rows => {
-                Some(view(s, u64::from(total) * 4)?)
+                Some(s.head(u64::from(total) * 4)?)
             }
             (Phase::Down, None) => None,
             _ => return Err(gpu::Error::Invalid),
         };
-        let input = view(
-            p.input,
-            product(&[u64::from(p.active_rows), u64::from(cols), 4])?,
-        )?;
+        let input = p.input.head(product(&[u64::from(p.active_rows), u64::from(cols), 4])?)?;
         let total = if p.phase == Phase::Down {
             p.active_rows
         } else {
             total
         };
-        let output = view(p.output, q8_bytes(total, cols)?)?;
+        let output = p.output.head(q8_bytes(total, cols)?)?;
         if (input.address() | output.address()) & 15 != 0 {
             return Err(gpu::Error::Invalid);
         }

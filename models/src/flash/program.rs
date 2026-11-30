@@ -543,10 +543,6 @@ pub(super) fn locate<'a>(
     }
     found.ok_or(gpu::Error::Missing)
 }
-/// The first `bytes` of `range`.
-pub(crate) fn view(range: MappedRange<'_>, bytes: u64) -> Result<MappedRange<'_>> {
-    range.head(bytes)
-}
 pub(super) fn copy_range<'a>(
     source: MappedRange<'a>,
     destination: MappedRange<'a>,
@@ -558,7 +554,7 @@ pub(super) fn copy_range<'a>(
     if source.bytes() > destination.bytes() {
         return Err(gpu::Error::Bounds);
     }
-    let destination = view(destination, source.bytes())?;
+    let destination = destination.head(source.bytes())?;
     super::mmq::aliases(&[source], &[destination], private, operands)?;
     if registry
         .entries

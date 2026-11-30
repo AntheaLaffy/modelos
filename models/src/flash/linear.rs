@@ -211,7 +211,7 @@ impl<'image> Model<'image> {
         if p.output.bytes() < output_bytes {
             return Err(gpu::Error::Bounds);
         }
-        let out = program::view(p.output, output_bytes)?;
+        let out = p.output.head(output_bytes)?;
         let check = |range: MappedRange<'_>| -> Result<()> {
             if !range.is_retained_by(operands) || private.iter().any(|&r| r.overlaps(range)) {
                 return Err(gpu::Error::Invalid);

@@ -79,10 +79,10 @@ impl super::super::Model<'_> {
             return Err(Error::Unsupported);
         }
         let bytes = u64::from(p.rows) * u64::from(g.n) * 4;
-        let parts = view(p.parts, bytes * 10)?;
-        let weights = view(p.weights, u64::from(p.rows) * 10 * 4)?;
-        let shared = view(p.shared, bytes)?;
-        let output = view(p.output, bytes)?;
+        let parts = p.parts.head(bytes * 10)?;
+        let weights = p.weights.head(u64::from(p.rows) * 10 * 4)?;
+        let shared = p.shared.head(bytes)?;
+        let output = p.output.head(bytes)?;
         if (parts.address() | shared.address() | output.address()) & 15 != 0
             || weights.address() & 3 != 0
         {
@@ -97,9 +97,9 @@ impl super::super::Model<'_> {
         };
         let combine_role = role(COMBINE_KEY)?;
         let add = if let Some(h) = &p.hits {
-            let hits = view(h.output, parts.bytes())?;
-            let destinations = view(h.destinations, u64::from(p.rows) * 10 * 4)?;
-            let count = view(h.count, 4)?;
+            let hits = h.output.head(parts.bytes())?;
+            let destinations = h.destinations.head(u64::from(p.rows) * 10 * 4)?;
+            let count = h.count.head(4)?;
             if (hits.address() | destinations.address() | count.address()) & 3 != 0 {
                 return Err(Error::Invalid);
             }

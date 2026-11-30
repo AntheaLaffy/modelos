@@ -3,7 +3,7 @@
 //! Selected state is bound through actual retained bank owners, not a VA guess.
 use super::{
     linear::{Input, Projection, WeightId},
-    program::{self, view, Arguments as Args},
+    program::{self, Arguments as Args},
     state, Model,
 };
 use modelos_core::memory::state::transfer::MappedRange;
@@ -103,30 +103,27 @@ impl<'image> Model<'image> {
         let row = u64::from(p.rows);
         let b = &p.buffers;
         let extent = |cols: u32, bytes: u64| checked_product(&[row, u64::from(cols), bytes]);
-        let mixed_bf = view(b.mixed_bf16, extent(g.n, 2)?)?;
-        let mixed_f16 = view(b.mixed_f16, extent(g.n, 2)?)?;
+        let mixed_bf = b.mixed_bf16.head(extent(g.n, 2)?)?;
+        let mixed_f16 = b.mixed_f16.head(extent(g.n, 2)?)?;
         let low = if let Some(r) = b.mixed_low {
-            Some(view(r, extent(g.n, 2)?)?)
+            Some(r.head(extent(g.n, 2)?)?)
         } else {
             None
         };
-        let qkv = view(b.qkv, extent(channels, 4)?)?;
-        let z = view(b.z, extent(g.zv, 4)?)?;
-        let ab = view(
-            b.ab,
-            extent(g.hv.checked_mul(2).ok_or(gpu::Error::Bounds)?, 4)?,
-        )?;
-        let gate = view(b.gate, extent(g.hv, 4)?)?;
-        let beta = view(b.beta, extent(g.hv, 4)?)?;
-        let hbuf = view(b.convolved, extent(channels, 4)?)?;
-        let y = view(b.value, extent(g.zv, 4)?)?;
-        let yh = view(b.value_f16, extent(g.zv, 2)?)?;
-        let out = view(b.output, extent(g.n, 4)?)?;
+        let qkv = b.qkv.head(extent(channels, 4)?)?;
+        let z = b.z.head(extent(g.zv, 4)?)?;
+        let ab = b.ab.head(extent(g.hv.checked_mul(2).ok_or(gpu::Error::Bounds)?, 4)?)?;
+        let gate = b.gate.head(extent(g.hv, 4)?)?;
+        let beta = b.beta.head(extent(g.hv, 4)?)?;
+        let hbuf = b.convolved.head(extent(channels, 4)?)?;
+        let y = b.value.head(extent(g.zv, 4)?)?;
+        let yh = b.value_f16.head(extent(g.zv, 2)?)?;
+        let out = b.output.head(extent(g.n, 4)?)?;
         let nb = p.rows.min(2048).div_ceil(32);
         let plane = checked_product(&[u64::from(nb), u64::from(g.hv), 32, 32, 4])?;
         let chunk_bytes = checked_product(&[u64::from(nb), u64::from(g.hv), 2 * 32 * 32 + 32, 4])?;
         let chunks = if p.rows >= 128 {
-            Some(view(b.chunks.ok_or(gpu::Error::Missing)?, chunk_bytes)?)
+            Some(b.chunks.ok_or(gpu::Error::Missing)?.head(chunk_bytes)?)
         } else {
             None
         };

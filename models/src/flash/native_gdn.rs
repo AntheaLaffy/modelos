@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Original verifier GDN argument data. Admission, bank ownership and launch
 //! ordering belong to the graph recorder; these types implement no arithmetic.
-use super::program::{view, ArgumentBytes};
+use super::program::ArgumentBytes;
 use modelos_core::gpu::{Error, Result};
 
 pub const MAX_ROWS: usize = 8;
@@ -331,14 +331,14 @@ impl super::Model<'_> {
             return Err(Error::Bounds);
         }
         let rows = u64::from(p.rows);
-        let mixed = view(p.mixed, rows * u64::from(g.n) * 4)?;
-        let qkv = view(p.qkv, rows * u64::from(channels) * 4)?;
-        let z = view(p.z, rows * u64::from(g.zv) * 4)?;
-        let keep = p.keep.map(|r| view(r, 4)).transpose()?;
-        let h = view(p.convolved, rows * u64::from(channels) * 4)?;
-        let gate = view(p.gate, rows * u64::from(g.hv) * 4)?;
-        let beta = view(p.beta, rows * u64::from(g.hv) * 4)?;
-        let output = view(p.output, rows * u64::from(g.zv) * 4)?;
+        let mixed = p.mixed.head(rows * u64::from(g.n) * 4)?;
+        let qkv = p.qkv.head(rows * u64::from(channels) * 4)?;
+        let z = p.z.head(rows * u64::from(g.zv) * 4)?;
+        let keep = p.keep.map(|r| r.head(4)).transpose()?;
+        let h = p.convolved.head(rows * u64::from(channels) * 4)?;
+        let gate = p.gate.head(rows * u64::from(g.hv) * 4)?;
+        let beta = p.beta.head(rows * u64::from(g.hv) * 4)?;
+        let output = p.output.head(rows * u64::from(g.zv) * 4)?;
         let mut reads = [
             mixed,
             qkv,

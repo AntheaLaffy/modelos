@@ -70,18 +70,17 @@ impl<'image> Model<'image> {
         let key_scale = self.bank_operand(p.bank, s.key_scale, pool_bytes / 32)?;
         let value_scale = self.bank_operand(p.bank, s.value_scale, pool_bytes / 32)?;
         let pages = self.bank_operand(p.bank, s.page_table_va, u64::from(s.logical_pages) * 4)?;
-        let view = super::program::view;
         let n = u64::from(g.heads) * u64::from(g.head_dim) * 4;
-        let query_gate = view(p.query_gate, n * 2)?;
-        let positions = view(p.positions, u64::from(g.heads) * 4)?;
-        let query = view(p.query, n)?;
-        let steps = view(p.steps, 16)?;
-        let ids = view(p.ids, u64::from(p.capacity) * 4)?;
+        let query_gate = p.query_gate.head(n * 2)?;
+        let positions = p.positions.head(u64::from(g.heads) * 4)?;
+        let query = p.query.head(n)?;
+        let steps = p.steps.head(16)?;
+        let ids = p.ids.head(u64::from(p.capacity) * 4)?;
         let chunks = p.capacity.div_ceil(64);
         let stride = native_qsa::attention_scratch_floats(g.heads, g.head_dim, p.capacity)?;
-        let scratch = view(p.scratch, stride.checked_mul(4).ok_or(Error::Bounds)?)?;
-        let attention = view(p.attention, n)?;
-        let output = view(p.output, n)?;
+        let scratch = p.scratch.head(stride.checked_mul(4).ok_or(Error::Bounds)?)?;
+        let attention = p.attention.head(n)?;
+        let output = p.output.head(n)?;
         super::mmq::aliases(
             &[
                 gamma,

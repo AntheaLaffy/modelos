@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Original native QSA kernel argument data. Mapping ownership, state
 //! versions and launch geometry are supplied by the retained graph operands.
-use super::program::{view, Arguments};
+use super::program::Arguments;
 use modelos_core::gpu::{Error, Result};
 
 pub const FWHT_KEY: &str = "14fwht256_kernelEPKfPflf";
@@ -544,13 +544,13 @@ impl super::Model<'_> {
         let dead = self.bank_operand(p.bank, r.dead, width * 4)?;
         let pooled = self.bank_operand(p.bank, r.pooled, blocks * width * 4)?;
         let block_positions = self.bank_operand(p.bank, r.block_position, 4)?;
-        let key = view(p.key, rows * width * 4)?;
-        let query = view(p.query, rows * u64::from(g.idx_heads) * width * 4)?;
-        let steps = view(p.steps, rows * 4 * 4)?;
-        let positions = view(p.positions, rows * u64::from(g.idx_heads) * 4)?;
-        let snapshot = view(p.snapshot, tail_bytes)?;
-        let scores = view(p.scores, rows * blocks * 4)?;
-        let ids = view(p.ids, rows * capacity * 4)?;
+        let key = p.key.head(rows * width * 4)?;
+        let query = p.query.head(rows * u64::from(g.idx_heads) * width * 4)?;
+        let steps = p.steps.head(rows * 4 * 4)?;
+        let positions = p.positions.head(rows * u64::from(g.idx_heads) * 4)?;
+        let snapshot = p.snapshot.head(tail_bytes)?;
+        let scores = p.scores.head(rows * blocks * 4)?;
+        let ids = p.ids.head(rows * capacity * 4)?;
         if (tail.address() | snapshot.address() | tail_bytes) & 15 != 0 {
             return Err(Error::Invalid);
         }
@@ -825,10 +825,10 @@ impl super::Model<'_> {
             pool.page_table_va,
             u64::from(pool.logical_pages) * 4,
         )?;
-        let key = view(p.key, u64::from(p.rows) * u64::from(width) * 4)?;
-        let value = view(p.value, key.bytes())?;
-        let positions = view(p.positions, u64::from(p.rows) * u64::from(g.kv_heads) * 4)?;
-        let steps = view(p.steps, u64::from(p.rows) * 16)?;
+        let key = p.key.head(u64::from(p.rows) * u64::from(width) * 4)?;
+        let value = p.value.head(key.bytes())?;
+        let positions = p.positions.head(u64::from(p.rows) * u64::from(g.kv_heads) * 4)?;
+        let steps = p.steps.head(u64::from(p.rows) * 16)?;
         super::mmq::aliases(
             &[gamma, tables[0], tables[1], pages, positions, steps],
             &[key, value, key_pool, value_pool, key_scale, value_scale],
@@ -909,9 +909,9 @@ impl super::Model<'_> {
             .map_err(|_| Error::Invalid)?;
         let vectors = p.rows.checked_mul(g.heads).ok_or(Error::Bounds)?;
         let n = u64::from(vectors) * u64::from(g.head_dim) * 4;
-        let qg = view(p.query_gate, n * 2)?;
-        let positions = view(p.positions, u64::from(vectors) * 4)?;
-        let query = view(p.output, n)?;
+        let qg = p.query_gate.head(n * 2)?;
+        let positions = p.positions.head(u64::from(vectors) * 4)?;
+        let query = p.output.head(n)?;
         super::mmq::aliases(
             &[qg, positions, gamma, tables[0], tables[1]],
             &[query],
@@ -1064,17 +1064,17 @@ impl super::Model<'_> {
         let chunks = capacity.div_ceil(64);
         let stride = attention_scratch_floats(g.heads, g.head_dim, capacity)?;
         let n = u64::from(p.rows) * u64::from(g.heads) * u64::from(g.head_dim) * 4;
-        let query = view(p.query, n)?;
-        let query_gate = view(p.query_gate, n * 2)?;
-        let steps = view(p.steps, u64::from(p.rows) * 16)?;
-        let ids = view(p.ids, u64::from(p.rows) * u64::from(capacity) * 4)?;
+        let query = p.query.head(n)?;
+        let query_gate = p.query_gate.head(n * 2)?;
+        let steps = p.steps.head(u64::from(p.rows) * 16)?;
+        let ids = p.ids.head(u64::from(p.rows) * u64::from(capacity) * 4)?;
         let scratch_bytes = stride
             .checked_mul(u64::from(p.rows))
             .and_then(|n| n.checked_mul(4))
             .ok_or(Error::Bounds)?;
-        let scratch = view(p.scratch, scratch_bytes)?;
-        let attention = view(p.attention, n)?;
-        let output = view(p.output, n)?;
+        let scratch = p.scratch.head(scratch_bytes)?;
+        let attention = p.attention.head(n)?;
+        let output = p.output.head(n)?;
         super::mmq::aliases(
             &[
                 key,
