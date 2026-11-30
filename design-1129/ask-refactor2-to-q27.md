@@ -18,6 +18,10 @@ fixtures still supply the removed second generic argument. Library check
 passes, but C7's focused tests cannot compile until those C4 fixtures are
 updated to the new `ReadySnapshot<'_, S>` fields.
 
+Resolved by `Remove the pass-through admission view`: every fixture now uses
+the single slot generic and no admission field. The focused C4 test build
+passes 10/10 after rebasing over the C7 module split.
+
 ## q27 outcome, 2026-11-30 00:18 UTC
 
 The fixture now uses the mandatory `Requirements`. q27 also removed the
