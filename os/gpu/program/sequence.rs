@@ -437,15 +437,32 @@ pub struct CopySlot {
 impl CopySlot {
     pub(super) const WORDS: usize = 17 + 6;
 
-    /// Patch only source, destination and transfer size. Validate the
-    /// recorded commands and their release/acquire before writing any data.
-    /// The owner drains accepted readers and retains disjoint Mapping ranges.
-    pub fn patch(&self, operands: CopyOperands, push: &mut [u32]) -> Result<()> {
-        let (copy, wait) = self.encode(operands)?;
-        let out = push.get_mut(self.packet_range()?).ok_or(Error::Bounds)?;
-        Self::check_dependency(out, &copy, &wait)?;
-        out[3..7].copy_from_slice(&copy[3..7]);
-        out[8] = copy[8];
+    /// Rebind only the data fields of previously recorded COPY slots.
+    /// Every dependency and replacement is validated before any field is
+    /// written. The owner drains accepted readers and retains disjoint
+    /// Mapping ranges for the new operands.
+    pub fn patch(patches: &[(Self, CopyOperands)], push: &mut [u32]) -> Result<()> {
+        for (index, (slot, operands)) in patches.iter().enumerate() {
+            let (copy, wait) = slot.encode(*operands)?;
+            let packet = push.get(slot.packet_range()?).ok_or(Error::Bounds)?;
+            Self::check_dependency(packet, &copy, &wait)?;
+            if patches[..index]
+                .iter()
+                .any(|(prior, _)| prior.at.abs_diff(slot.at) < Self::WORDS)
+            {
+                return Err(Error::Invalid);
+            }
+        }
+        for (slot, operands) in patches {
+            let at = slot.at;
+            push[at + 3..at + 7].copy_from_slice(&[
+                (operands.source >> 32) as u32,
+                operands.source as u32,
+                (operands.destination >> 32) as u32,
+                operands.destination as u32,
+            ]);
+            push[at + 8] = operands.bytes;
+        }
         Ok(())
     }
 
@@ -1425,6 +1442,7 @@ mod encoding_tests {
         .unwrap()
         .with_relocations(&mut sites);
         let slot = sequence.copy(0x400000000, 0x700000000, 4096, None).unwrap();
+        let second = sequence.copy(0x410000000, 0x710000000, 4096, None).unwrap();
         sequence
             .kernel(
                 &prototype(),
@@ -1436,7 +1454,24 @@ mod encoding_tests {
                 None,
             )
             .unwrap();
-        sequence.push[slot.at + 17 + 3] ^= 1;
+        sequence.push[second.at + 17 + 3] ^= 1;
+        let before = <[u32; 128]>::try_from(&*sequence.push).unwrap();
+        let operands = CopyOperands {
+            source: 0x420000000,
+            destination: 0x720000000,
+            bytes: 256,
+        };
+        assert_eq!(
+            CopySlot::patch(&[(slot, operands), (second, operands)], sequence.push),
+            Err(Error::Invalid)
+        );
+        assert_eq!(sequence.push, &before);
+        let mut intact = before;
+        intact[second.at + 17 + 3] ^= 1;
+        CopySlot::patch(&[(slot, operands), (second, operands)], &mut intact).unwrap();
+        slot.validate(operands, &intact).unwrap();
+        second.validate(operands, &intact).unwrap();
+
         assert!(matches!(sequence.finish_template(), Err(Error::Invalid)));
     }
 

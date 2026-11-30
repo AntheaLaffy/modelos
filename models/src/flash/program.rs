@@ -358,17 +358,21 @@ impl<'a, 'image> Program<'a, 'image> {
         // Validate both source leases and all physical aliases before touching
         // either COPY. The immutable destinations were checked at recording.
         super::mmq::aliases(&sources, &destinations, &private, self.operands)?;
-        for (index, port) in [token_port, residual_port].into_iter().enumerate() {
-            port.patch(
+        let patch = |port, source: MappedRange<'_>, destination: MappedRange<'_>| {
+            Ok::<_, gpu::Error>((
+                port,
                 CopyOperands {
-                    source: sources[index].address(),
-                    destination: destinations[index].address(),
-                    bytes: u32::try_from(destinations[index].bytes())
-                        .map_err(|_| gpu::Error::Bounds)?,
+                    source: source.address(),
+                    destination: destination.address(),
+                    bytes: u32::try_from(destination.bytes()).map_err(|_| gpu::Error::Bounds)?,
                 },
-                self.storage.push_words,
-            )?;
-        }
+            ))
+        };
+        let patches = [
+            patch(token_port, sources[0], destinations[0])?,
+            patch(residual_port, sources[1], destinations[1])?,
+        ];
+        CopySlot::patch(&patches, self.storage.push_words)?;
         Ok(())
     }
     /// # Safety

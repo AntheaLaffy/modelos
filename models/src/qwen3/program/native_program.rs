@@ -74,12 +74,15 @@ impl<'image> Model<'image> {
             self.validate_native_plan(plan, last_rows, batch)?;
             storage.validate()?;
             if let (Some(slot), Some(input)) = (encoding.input, upload) {
-                slot.patch(
-                    CopyOperands {
-                        source: input.source.address(),
-                        destination: input.destination.address(),
-                        bytes: input.bytes,
-                    },
+                CopySlot::patch(
+                    &[(
+                        slot,
+                        CopyOperands {
+                            source: input.source.address(),
+                            destination: input.destination.address(),
+                            bytes: input.bytes,
+                        },
+                    )],
                     storage.push_words,
                 )?;
             }
