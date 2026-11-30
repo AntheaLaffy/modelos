@@ -358,14 +358,24 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
         self.prepared = None;
         Ok(())
     }
+    fn select_submission<'s>(
+        prepared: &'s Option<Submission<'a>>,
+        copy: &'s Option<Submission<'a>>,
+        submissions: &'s [Submission<'a>],
+        key: Key,
+    ) -> Option<(&'s Submission<'a>, Source)> {
+        prepared
+            .iter()
+            .map(|s| (s, Source::Prepared))
+            .chain(copy.iter().map(|s| (s, Source::Copy)))
+            .chain(submissions.iter().enumerate().map(|(i, s)| (s, Source::Static(i))))
+            .find(|(submission, _)| submission.key == key)
+    }
+
     /// Resolve a recorded Step node to the registered original engine role.
     pub(crate) fn requires_compute(&self, key: Key) -> Option<bool> {
-        self.prepared
-            .iter()
-            .chain(self.copy.iter())
-            .chain(self.submissions)
-            .find(|submission| submission.key == key)
-            .map(Submission::requires_compute)
+        Self::select_submission(&self.prepared, &self.copy, self.submissions, key)
+            .map(|(submission, _)| submission.requires_compute())
     }
 
     /// Device-clock duration from the last fenced Op's valid reports.
@@ -463,20 +473,9 @@ impl Device for GpuDevice<'_, '_> {
         if ticket.step == 0 || self.flights.iter().any(|f| f.step == Some(ticket)) {
             return Err(Error::Stale);
         }
-        let (submission, source) = if let Some(s) = self.prepared.as_ref().filter(|s| s.key == key)
-        {
-            (s, Source::Prepared)
-        } else if let Some(s) = self.copy.as_ref().filter(|s| s.key == key) {
-            (s, Source::Copy)
-        } else {
-            let (index, s) = self
-                .submissions
-                .iter()
-                .enumerate()
-                .find(|(_, s)| s.key == key)
+        let (submission, source) =
+            Self::select_submission(&self.prepared, &self.copy, self.submissions, key)
                 .ok_or(Error::Invalid)?;
-            (s, Source::Static(index))
-        };
         // A drained Device can borrow another inherited engine role. Check
         // the actual selected Program again before any device-visible store.
         let channel = match (source, self.copy_channel.as_mut()) {
