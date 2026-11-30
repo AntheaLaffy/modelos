@@ -90,10 +90,10 @@ unsafe fn give(t: *mut Index, n: *mut Node) {
     );
     (*t).free = n;
 }
-unsafe fn edge(n: *mut Node, token: u32) -> *mut *mut Node {
-    let mut p = ptr::addr_of_mut!((*n).child);
+unsafe fn edge(n: *const Node, token: u32) -> *const *mut Node {
+    let mut p = ptr::addr_of!((*n).child);
     while !(*p).is_null() && ptr::read((**p).key.add((*n).length as usize)) != token {
-        p = ptr::addr_of_mut!((**p).next)
+        p = ptr::addr_of!((**p).next)
     }
     p
 }
@@ -110,7 +110,7 @@ unsafe fn insert(
     }
     let mut parent = ptr::addr_of_mut!((*t).root);
     loop {
-        let link = edge(parent, ptr::read(key.add((*parent).length as usize)));
+        let link = edge(parent, ptr::read(key.add((*parent).length as usize))).cast_mut();
         let old = *link;
         if old.is_null() {
             let n = take(t);
@@ -196,24 +196,14 @@ unsafe fn insert(
 }
 /// # Safety
 /// key has limit immutable token IDs. Result borrows the index until mutation.
-unsafe fn longest(
-    t: *const Index,
-    key: *const u32,
-    limit: u64,
-) -> *const Node {
+unsafe fn longest(t: *const Index, key: *const u32, limit: u64) -> *mut Node {
     if storage(t, 1).is_err() || storage(key, limit).is_err() || limit == 0 {
-        return ptr::null();
+        return ptr::null_mut();
     }
     let mut parent = ptr::addr_of!((*t).root);
-    let mut best = ptr::null();
+    let mut best = ptr::null_mut();
     while (*parent).length < limit {
-        let mut n = (*parent).child;
-        while !n.is_null()
-            && ptr::read((*n).key.add((*parent).length as usize))
-                != ptr::read(key.add((*parent).length as usize))
-        {
-            n = (*n).next
-        }
+        let n = *edge(parent, ptr::read(key.add((*parent).length as usize)));
         if n.is_null() || (*n).length > limit {
             break;
         }
@@ -240,7 +230,7 @@ unsafe fn remove_key(t: *mut Index, key: *const u32, length: u64) {
     if found.is_null() || (*found).length != length {
         return;
     }
-    let mut n = found as *mut Node;
+    let mut n = found;
     (*n).value = ptr::null_mut();
     let root = ptr::addr_of_mut!((*t).root);
     while n != root {
