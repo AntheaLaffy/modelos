@@ -45,7 +45,7 @@ pub struct ProgramPreparation<'a> {
     owner: u64,
     worker_copy_max: usize,
     identity: ProgramBindingIdentity,
-    template: UnsafeCell<Option<TemplateAliases<'a>>>,
+    template: UnsafeCell<Option<TemplateStorage<'a>>>,
     // The original charged CPU arenas. Only the exclusive owner reborrows
     // them after every installed template reader and Step ticket is gone.
     template_memory: (*mut [u8], *mut [u32], *mut [RelocationSlot]),
@@ -127,9 +127,9 @@ impl<'a> ProgramPreparation<'a> {
             core::ptr::slice_from_raw_parts_mut(push.as_mut_ptr(), push.len()),
             core::ptr::slice_from_raw_parts_mut(relocations.as_mut_ptr(), relocations.len()),
         );
-        let template = TemplateAliases {
+        let template = TemplateStorage {
             descriptors,
-            push,
+            push_words: push,
             relocations,
         };
         let mut storage = [None, None];
@@ -224,9 +224,9 @@ impl<'a> ProgramPreparation<'a> {
         *self.template.get() = None;
         self.cache.set(None);
         let (descriptors, push, relocations) = self.template_memory;
-        *self.template.get() = Some(TemplateAliases {
+        *self.template.get() = Some(TemplateStorage {
             descriptors: &mut *descriptors,
-            push: &mut *push,
+            push_words: &mut *push,
             relocations: &mut *relocations,
         });
     }
@@ -237,16 +237,16 @@ impl<'a> ProgramPreparation<'a> {
     /// The caller is the exclusive idle owner. No recorder or cache operation
     /// currently borrows this frame. A refused recorder must restore the
     /// aliases before another attempt.
-    unsafe fn take_template_aliases(&self) -> Result<TemplateAliases<'a>> {
+    unsafe fn take_template_storage(&self) -> Result<TemplateStorage<'a>> {
         (&mut *self.template.get()).take().ok_or(Error::State)
     }
 
     /// Return aliases when recording refused before a template retained them.
     ///
     /// # Safety
-    /// The aliases came from `take_template_aliases` on this same frame and no
+    /// The aliases came from `take_template_storage` on this same frame and no
     /// retained template borrows their slices.
-    unsafe fn restore_template_aliases(&self, aliases: TemplateAliases<'a>) -> Result<()> {
+    unsafe fn restore_template_storage(&self, aliases: TemplateStorage<'a>) -> Result<()> {
         let target = &mut *self.template.get();
         if target.is_some() {
             return Err(Error::State);
@@ -420,15 +420,14 @@ impl<'a> ProgramPreparation<'a> {
             .ok_or(Error::Invalid)?;
         let binding = self.binding_key(slot, metadata_destination, sampled)?;
         let recorded_slot = slot.storage();
-        let aliases = self.take_template_aliases()?;
-        let template =
-            match ProgramTemplate::retain(key, recorded, copy_slots, aliases.into_storage()) {
-                Ok(template) => template,
-                Err((error, storage)) => {
-                    self.restore_template_aliases(TemplateAliases::from_storage(storage))?;
-                    return Err(retention_error(error));
-                }
-            };
+        let storage = self.take_template_storage()?;
+        let template = match ProgramTemplate::retain(key, recorded, copy_slots, storage) {
+            Ok(template) => template,
+            Err((error, storage)) => {
+                self.restore_template_storage(storage)?;
+                return Err(retention_error(error));
+            }
+        };
         match install(
             &mut *self.entries.get(),
             key,
@@ -591,31 +590,6 @@ impl<'a> ProgramPreparation<'a> {
             copies,
             workers,
         )
-    }
-}
-
-/// Immutable CPU sources retained for the first complete dense recording.
-struct TemplateAliases<'a> {
-    descriptors: &'a mut [u8],
-    push: &'a mut [u32],
-    relocations: &'a mut [RelocationSlot],
-}
-
-impl<'a> TemplateAliases<'a> {
-    fn into_storage(self) -> TemplateStorage<'a> {
-        TemplateStorage {
-            descriptors: self.descriptors,
-            push_words: self.push,
-            relocations: self.relocations,
-        }
-    }
-
-    fn from_storage(storage: TemplateStorage<'a>) -> Self {
-        Self {
-            descriptors: storage.descriptors,
-            push: storage.push_words,
-            relocations: storage.relocations,
-        }
     }
 }
 
