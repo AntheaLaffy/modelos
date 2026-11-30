@@ -191,3 +191,13 @@ worker's next turn. Keep the original ticket/kernel arguments and include
 the actual copy polling intervals in its busy receipt; no owner-pass
 continuation or second model device loop is requested. This applies to
 both target promotion/gather and prime hidden selection.
+
+
+### 14af237ba follow-up
+
+The new Worker::run_one correctly withholds X and pins the queue head on
+Error::Quarantined. That resolves uncertain COPY failure; the preceding
+"every Err releases" description applies to the earlier source, and now
+only fenced terminal errors release. Normal pending WorkerCopy::poll false
+still has no nonterminal CpuKernels result. Preserve that distinction in
+the same-Op continuation port; do not use Quarantined as a pending result.
