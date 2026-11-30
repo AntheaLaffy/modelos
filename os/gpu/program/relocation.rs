@@ -99,11 +99,25 @@ impl<'a> Trace<'a> {
         }
     }
 
-    pub(super) fn last_kernel(&self) -> Option<KernelSite> {
-        match self.slots.get(self.used.checked_sub(1)?)?.0? {
-            RelocationSite::Kernel(kernel) => Some(kernel),
-            _ => None,
+    pub(super) fn readback_parameter(&self, offset: usize) -> Result<usize> {
+        let slots = &self.slots[..self.used];
+        let index = slots
+            .iter()
+            .rposition(|slot| !matches!(slot.0, Some(RelocationSite::Readback { .. })))
+            .ok_or(Error::Invalid)?;
+        let Some(RelocationSite::Kernel(kernel)) = slots[index].0 else {
+            return Err(Error::Invalid);
+        };
+        if offset.checked_add(8).is_none_or(|end| end > kernel.bytes) {
+            return Err(Error::Bounds);
         }
+        let parameter = kernel.start + offset;
+        if sites(&slots[index + 1..]).any(|site| {
+            matches!(site, RelocationSite::Readback { parameter: previous, .. } if parameter.abs_diff(previous) < 8)
+        }) {
+            return Err(Error::Invalid);
+        }
+        Ok(parameter)
     }
 
     pub(super) fn unsupported(&mut self) {

@@ -829,6 +829,7 @@ impl<'a> Sequence<'a> {
     /// Declare the slot-local output address in the preceding native kernel.
     /// The offset is relative to that kernel's parameter payload. The model
     /// supplies the full byte footprint written through the encoded address.
+    /// Declare disjoint fields of the same output range consecutively.
     /// Each declaration uses one entry in the charged relocation table.
     pub fn readback_argument(
         &mut self,
@@ -842,12 +843,7 @@ impl<'a> Sequence<'a> {
                 return Err(Error::Invalid);
             }
             let trace = sequence.relocations.as_mut().ok_or(Error::Invalid)?;
-            let kernel = trace.last_kernel().ok_or(Error::Invalid)?;
-            let end = parameter_offset.checked_add(8).ok_or(Error::Bounds)?;
-            if end > kernel.bytes {
-                return Err(Error::Bounds);
-            }
-            let parameter = kernel.start + parameter_offset;
+            let parameter = trace.readback_parameter(parameter_offset)?;
             let address = u64::from_le_bytes(
                 sequence.stage[parameter..parameter + 8].try_into().unwrap(),
             );
@@ -1966,10 +1962,12 @@ mod encoding_tests {
                 params[..8].copy_from_slice(&operands[0].value.to_le_bytes());
                 if name == "tail" {
                     params[1008..1016].copy_from_slice(&(readback.address() + 8).to_le_bytes());
+                    params[1016..1024].copy_from_slice(&readback.address().to_le_bytes());
                 }
                 sequence.kernel(&prepared, &constant, &params, op.grid, op.block, 0, None)?;
                 if name == "tail" {
                     sequence.readback_argument(1008, readback, 8)?;
+                    sequence.readback_argument(1016, readback, 8)?;
                 }
                 Ok(())
             };
@@ -2144,7 +2142,7 @@ mod encoding_tests {
             1,
             initialize,
         ).unwrap();
-        let capacity = command_sites + 1; // Sampler output declaration.
+        let capacity = command_sites + 2; // The tail declares two output fields.
         let mut first = Slot::new();
         let mut storage = first.storage(&from, initialize, layout);
         let mut sites = [MaybeUninit::uninit(); 64];
