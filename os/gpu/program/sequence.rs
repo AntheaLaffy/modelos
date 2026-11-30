@@ -108,15 +108,10 @@ fn encode_kernel(
         constant0_bytes: prototype.constant0_bytes,
     }.aligned_offsets(stage, device_va, list.used)?;
     let bank_va = device_va + bank as u64;
-    stage[bank..bank + prototype.constant0_bytes]
-        .copy_from_slice(&template[..prototype.constant0_bytes]);
-    let entry = entry::rebind(
-        prototype,
-        bank_va,
-        &mut stage[bank..qmd],
-        parameters,
-        &op.windows,
-    )?;
+    let constants = &mut stage[bank..qmd];
+    let template = &template[..prototype.constant0_bytes];
+    constants[..template.len()].copy_from_slice(template);
+    let entry = entry::rebind(prototype, bank_va, constants, parameters, &op.windows)?;
     let config = launch::Launch {
         program: entry.program,
         code_bytes: entry.code_bytes,
@@ -133,7 +128,6 @@ fn encode_kernel(
         release_address: op.release_address,
         release_value: op.release_value,
     };
-    let constants = &mut stage[bank..qmd];
     let mut words = if let Some(cluster) = op.cluster {
         let words = launch::qmd_cluster_with_local(&config, &op.local, cluster)?;
         launch::constant_geometry_cluster(constants, &config, cluster, op.dynamic_shared)?;
@@ -143,7 +137,7 @@ fn encode_kernel(
         launch::constant_geometry(constants, &config)?;
         words
     };
-    stage[bank + 0x37c..bank + 0x380]
+    constants[0x37c..0x380]
         .copy_from_slice(&(config.local_bytes.div_ceil(16) * 16).to_le_bytes());
     list.record(stage, device_va, qmd, end, &mut words, true)?;
     Ok(KernelSite {
