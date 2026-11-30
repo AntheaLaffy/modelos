@@ -6,7 +6,7 @@ use crate::{
     disk::{BlockQueue, MoveStatus, ObjectMove},
     memory::{
         self,
-        state::prefix::{snapshot::Snapshot, Backing, Entry, Lease as Reader, MoveItem, MoveOp},
+        state::prefix::{snapshot::Snapshot, Backing, Entry, MoveItem, MoveOp, PrefixLease},
         Lease, ObjectMemory, Range, Tier,
     },
     Error, Result,
@@ -21,7 +21,7 @@ pub struct Migration<Q> {
     item: [MoveItem; 1],
     metadata: MoveOp,
     status: Option<MoveStatus>,
-    reader: Option<Reader>,
+    reader: Option<PrefixLease>,
 }
 fn admission(error: memory::Error) -> Error {
     match error {
@@ -149,7 +149,7 @@ impl<Q: BlockQueue> Migration<Q> {
         mut self: Pin<&mut Self>,
         memory: &mut ObjectMemory<O, R>,
         snapshot: &Snapshot,
-        reader: &mut Option<Reader>,
+        reader: &mut Option<PrefixLease>,
         within: Option<Range>,
         alignment: u64,
         target_handle: u64,
@@ -196,7 +196,7 @@ impl<Q: BlockQueue> Migration<Q> {
     }
     /// Return the retained original lookup borrow; this is no model restore,
     /// GPU mapping or Request Version publication. Uncertain I/O keeps it here.
-    pub fn take_reader(self: Pin<&mut Self>) -> Result<Option<Reader>> {
+    pub fn take_reader(self: Pin<&mut Self>) -> Result<Option<PrefixLease>> {
         if !self.is_drained() {
             return Err(Error::State);
         }

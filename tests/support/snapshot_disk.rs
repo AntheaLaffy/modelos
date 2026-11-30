@@ -246,14 +246,9 @@ pub fn roundtrip(
         assert_eq!(entry.backing.tier, Tier::Ram as u32);
         assert_eq!(cache.used[Tier::Disk as usize], original.bytes);
         let prompt = [10u32, 11, 12, 13];
-        let mut lease = radix::Lease {
-            entry: core::ptr::null_mut(),
-            epoch: 0,
-        };
-        assert_eq!(
-            radix::mos_prefix_acquire(&mut *cache, &identity, prompt.as_ptr(), 4, &mut lease),
-            0
-        );
+        assert!(radix::acquire_prefix(&mut *cache, &prompt, identity)
+            .unwrap()
+            .is_none());
         q.0.borrow_mut().flush_ready = true;
         let mut status = MoveStatus::Pending;
         for _ in 0..ticks {
@@ -281,11 +276,8 @@ pub fn roundtrip(
         q.0.borrow_mut()
             .ram
             .insert(destination, vec![0xcc; original.bytes as usize]);
-        assert_eq!(
-            radix::mos_prefix_acquire(&mut *cache, &identity, prompt.as_ptr(), 4, &mut lease),
-            1
-        );
-        let mut reader = Some(lease);
+        let mut reader = radix::acquire_prefix(&mut *cache, &prompt, identity).unwrap();
+        assert!(reader.is_some());
         movement
             .as_mut()
             .begin_for_read(
@@ -321,9 +313,10 @@ pub fn roundtrip(
         assert_eq!(cache.used[Tier::Disk as usize], 0);
         assert_eq!(snapshot.version(), version);
         let mut lease = movement.as_mut().take_reader().unwrap().unwrap();
-        assert_eq!(lease.entry, &mut *entry as *mut _);
-        assert_eq!(lease.epoch, entry.epoch);
-        assert_eq!(radix::mos_prefix_release(&mut lease), 0);
+        assert_eq!(entry.readers, 1);
+        assert_eq!(lease.epoch(), entry.epoch);
+        lease.release_after_fence().unwrap();
+        assert_eq!(entry.readers, 0);
         assert_eq!(radix::mos_prefix_remove(&mut *entry), 0);
         let new_mapping = owner.map_object(id, old_va + (1 << 32));
         assert_ne!(new_mapping.virtual_address(), old_va);

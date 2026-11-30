@@ -117,23 +117,21 @@ impl Store {
             .filter(|op| op.kind == Kind::Restore && !op.done && op.step.is_none())
             .ok_or(Error::State)?;
         let f = &mut *self.frames[op.slot];
-        if op.source != Tier::Disk || f.buffer.is_some() || !f.refs.is_empty() {
+        if op.source != Tier::Disk || f.buffer.is_some() || !f.refs.is_empty() || op.lease.is_none()
+        {
             return Err(Error::State);
         }
-        let object = f.snapshot.as_ref().ok_or(Error::State)?.object();
-        let mut reader = Some(op.lease.take().ok_or(Error::State)?.into_raw());
+        let snapshot = f.snapshot.as_ref().ok_or(Error::State)?;
         let result = io.as_mut().begin_for_read(
             memory,
-            f.snapshot.as_ref().unwrap(),
-            &mut reader,
+            snapshot,
+            &mut op.lease,
             within,
             4096,
-            backing(object, Tier::Ram),
+            backing(snapshot.object(), Tier::Ram),
             step,
         );
-        if let Some(reader) = reader {
-            op.lease = Some(index::PrefixLease::from_raw(reader));
-        } else {
+        if op.lease.is_none() {
             f.planned = true;
             self.moving = Some(Moving {
                 slot: op.slot,
@@ -174,8 +172,7 @@ impl Store {
             if op.lease.is_some() {
                 return Err(Error::State);
             }
-            let reader = io.as_mut().take_reader()?.ok_or(Error::State)?;
-            op.lease = Some(index::PrefixLease::from_raw(reader));
+            op.lease = Some(io.as_mut().take_reader()?.ok_or(Error::State)?);
             if status != MoveStatus::Committed {
                 op.cancelled = true;
             }
@@ -399,7 +396,7 @@ mod tests {
             assert_eq!(current.location.tier, Tier::Ram);
             assert_ne!(current.location.address, original.location.address);
             let op = store.pending.as_mut().unwrap();
-            assert_eq!(op.lease.as_ref().unwrap().entry(), entry);
+            assert_eq!(op.lease.as_ref().unwrap().entry, entry);
             assert!(op.lease.as_ref().unwrap().epoch() > epoch);
             assert_eq!((*entry).readers, 1);
             assert_eq!(op.source, Tier::Disk);
@@ -470,7 +467,7 @@ mod tests {
                 token: 0,
             };
             store.start_restore(work, &[9, 10, 11], 7, 81).unwrap();
-            let entry = store.pending.as_ref().unwrap().lease.as_ref().unwrap().entry();
+            let entry = store.pending.as_ref().unwrap().lease.as_ref().unwrap().entry;
             let epoch = store.pending.as_ref().unwrap().lease.as_ref().unwrap().epoch();
             assert_eq!(
                 store.begin_readback(
@@ -485,7 +482,7 @@ mod tests {
                 Err(Error::Capacity)
             );
             assert!(store.moving.is_none());
-            assert_eq!(store.pending.as_ref().unwrap().lease.as_ref().unwrap().entry(), entry);
+            assert_eq!(store.pending.as_ref().unwrap().lease.as_ref().unwrap().entry, entry);
             assert_eq!(store.pending.as_ref().unwrap().lease.as_ref().unwrap().epoch(), epoch);
             assert_eq!((*entry).readers, 1);
             store.cancel(81).unwrap();

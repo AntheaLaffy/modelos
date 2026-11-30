@@ -352,70 +352,38 @@ pub struct Cache {
     pub epoch: u64,
     pub clock: u64,
 }
-#[repr(C)]
-pub struct Lease {
-    pub entry: *mut Entry,
-    pub epoch: u64,
-}
-/// A reader of one published radix entry. The stable entry and its actual
-/// state backing stay held until an explicit release.
+/// A reader of one published radix entry. Its stable entry and state backing
+/// stay held until the last use has fenced.
 #[must_use]
 pub struct PrefixLease {
-    raw: Lease,
+    pub(in crate::memory) entry: *mut Entry,
+    pub(in crate::memory) epoch: u64,
 }
 
 impl PrefixLease {
-    pub(crate) fn entry(&self) -> *mut Entry {
-        self.raw.entry
-    }
-
     pub fn epoch(&self) -> u64 {
-        self.raw.epoch
-    }
-
-    pub(crate) fn into_raw(self) -> Lease {
-        self.raw
-    }
-
-    /// # Safety
-    /// The disk Move returned the exact reader transferred into it.
-    pub(crate) unsafe fn from_raw(raw: Lease) -> Self {
-        Self { raw }
+        self.epoch
     }
 
     /// # Safety
     /// The cache arena is live. All users of this prefix have fenced or were
     /// never posted. Releasing too early permits eviction of their state.
     pub unsafe fn release_after_fence(&mut self) -> Result<()> {
-        if mos_prefix_release(&mut self.raw) == 0 {
-            Ok(())
-        } else {
-            Err(Error::Stale)
+        let entry = self.entry;
+        if entry.is_null()
+            || (*entry).cache.is_null()
+            || (*entry).epoch != self.epoch
+            || (*entry).readers == 0
+        {
+            return Err(Error::Stale);
         }
+        (*entry).readers -= 1;
+        self.entry = ptr::null_mut();
+        self.epoch = 0;
+        Ok(())
     }
 }
 
-/// Acquire the existing longest valid radix prefix for this state identity.
-/// # Safety
-/// The caller owns and serializes this cache. Its nodes, entries, keys and
-/// backing storage stay live through every outstanding PrefixLease.
-pub unsafe fn acquire_prefix(
-    cache: *mut Cache,
-    tokens: &[u32],
-    validity: Identity,
-) -> Result<Option<PrefixLease>> {
-    let mut raw = Lease {
-        entry: ptr::null_mut(),
-        epoch: 0,
-    };
-    match mos_prefix_acquire(cache, &validity, tokens.as_ptr(), tokens.len() as u64, &mut raw) {
-        0 => Ok(None),
-        1 => Ok(Some(PrefixLease { raw })),
-        STALE => Err(Error::Stale),
-        OVERFLOW => Err(Error::Capacity),
-        _ => Err(Error::Invalid),
-    }
-}
 fn fits(c: &Cache, tier: usize, bytes: u64) -> bool {
     tier < TIERS
         && c.capacity[tier]
@@ -601,28 +569,26 @@ pub unsafe fn mos_prefix_save_finish(e: *mut Entry, result: i32) -> i32 {
     (*e).phase = READY;
     0
 }
+/// Acquire the existing longest valid radix prefix for this state identity.
 /// # Safety
-/// Single owner; immutable prompt through call, stable lease through all restore fences.
-pub unsafe fn mos_prefix_acquire(
+/// The caller owns and serializes this cache. Its nodes, entries, keys and
+/// backing storage stay live through every outstanding PrefixLease.
+pub unsafe fn acquire_prefix(
     c: *mut Cache,
-    id: *const Identity,
-    tokens: *const u32,
-    length: u64,
-    lease: *mut Lease,
-) -> i32 {
-    if !storage(c, 1) || !storage(lease, 1) || !storage(tokens, length) {
-        return INVALID;
+    tokens: &[u32],
+    validity: Identity,
+) -> Result<Option<PrefixLease>> {
+    if !storage(c, 1) {
+        return Err(Error::Invalid);
     }
-    if !(*lease).entry.is_null() {
-        return BUSY;
+    if (*c).identity != validity {
+        return Err(Error::Stale);
     }
-    if !identity(c, id) {
-        return STALE;
-    }
+    let length = tokens.len() as u64;
     if length < 2 {
-        return 0;
+        return Ok(None);
     }
-    let mut n = mos_prefix_index_longest(ptr::addr_of!((*c).index), tokens, length);
+    let mut n = mos_prefix_index_longest(ptr::addr_of!((*c).index), tokens.as_ptr(), length);
     let mut best: *mut Entry = ptr::null_mut();
     while !n.is_null() {
         if !(*n).value.is_null() {
@@ -637,43 +603,19 @@ pub unsafe fn mos_prefix_acquire(
         }
         n = (*n).parent;
     }
-    if !best.is_null() {
-        if (*best).readers == u32::MAX || (*c).clock == u64::MAX {
-            return OVERFLOW;
-        }
-        (*best).readers += 1;
-        (*c).clock += 1;
-        (*best).last_used = (*c).clock;
-        ptr::write(
-            lease,
-            Lease {
-                entry: best,
-                epoch: (*best).epoch,
-            },
-        );
-        return 1;
+    if best.is_null() {
+        return Ok(None);
     }
-    0
-}
-/// # Safety
-/// Exact stable lease returned by acquire; no copying or timeout retirement.
-pub unsafe fn mos_prefix_release(lease: *mut Lease) -> i32 {
-    if !storage(lease, 1) || (*lease).entry.is_null() {
-        return INVALID;
+    if (*best).readers == u32::MAX || (*c).clock == u64::MAX {
+        return Err(Error::Capacity);
     }
-    let e = (*lease).entry;
-    if (*e).cache.is_null() || (*e).epoch != (*lease).epoch || (*e).readers == 0 {
-        return STALE;
-    }
-    (*e).readers -= 1;
-    ptr::write(
-        lease,
-        Lease {
-            entry: ptr::null_mut(),
-            epoch: 0,
-        },
-    );
-    0
+    (*best).readers += 1;
+    (*c).clock += 1;
+    (*best).last_used = (*c).clock;
+    Ok(Some(PrefixLease {
+        entry: best,
+        epoch: (*best).epoch,
+    }))
 }
 /// Hide a completed key from new lookup without discarding existing leases
 /// or reusing its radix value. Removal remains illegal until its last reader.

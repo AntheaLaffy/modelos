@@ -87,3 +87,5 @@ their KV and checkpoint fixtures switch in the same change.
 C5 uses one writer classification for append and shadow storage and one
 for writers that can modify the committed bytes. The seal fixture uses
 `WriteKind::Private`; an in-place history writer uses `WriteKind::InPlace`.
+
+02:12 UTC（C5）：`tests/support/snapshot_disk.rs` 的前缀查询、读回和归还直接走 `PrefixLease`，同一夹具校验原 Entry 的 reader 计数与 epoch。

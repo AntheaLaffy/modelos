@@ -750,7 +750,7 @@ impl Store {
     /// as SGLang's hybrid radix cache does, it keeps the consumed prompt with
     /// the state it holds. A later prompt that extends it reuses it, and an
     /// identical one falls back to a shorter entry, because an entry must
-    /// leave a token to compute (`mos_prefix_acquire`). The fallback is taken
+    /// leave a token to compute (`acquire_prefix`). The fallback is taken
     /// once, so a budget-halved length never returns to it.
     fn save_prefix<L>(
         position: u32,
@@ -936,7 +936,7 @@ impl Store {
         let Some(slot) = self
             .frames
             .iter_mut()
-            .position(|f| f.entry() == lease.entry() && f.valid && f.snapshot.is_some())
+            .position(|f| f.entry() == lease.entry && f.valid && f.snapshot.is_some())
         else {
             unsafe { lease.release_after_fence() }.map_err(|_| Error::Engine)?;
             return Ok(PrefixRestore::Miss);
