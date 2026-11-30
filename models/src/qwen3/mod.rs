@@ -4,7 +4,7 @@ mod binding;
 pub use binding::{validate, Layer, Model};
 pub mod native;
 
-pub mod program;
+pub(crate) mod program;
 
 /// Owner-retained Qwen input, compiler and readback ports for the common Step engine.
 pub mod execution;
