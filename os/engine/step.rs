@@ -13,8 +13,8 @@ use crate::engine::policy::batch::{
 };
 use crate::model::{
     program::{
-        BindingSlot, BoundProgram, LaunchOutcome, PreparedProgramStep, ProgramStepTicket,
-        SlotLease, StepDeviceSet, StepId, StepProgress, WithdrawnStep, PROGRAM_NODES,
+        BindingSlot, BoundProgram, LaunchOutcome, PreparedProgramStep, SlotLease, StepDeviceSet,
+        StepId, StepProgress, StepTicket, WithdrawnStep, PROGRAM_NODES,
     },
     runtime::{Binding, Native, ProgramInfo, Round, RoundStage},
 };
@@ -526,7 +526,6 @@ struct Placement {
     complete: bool,
     error: Option<Error>,
 }
-type WithdrawnProgramStep<'a> = WithdrawnStep<'a, (BoundProgram<'a, 'a, 'a>, ()), PROGRAM_NODES>;
 
 /// A round owns the GPU task slot from preparation through drainage.
 enum ActiveStep<'a> {
@@ -546,8 +545,11 @@ impl<'a> ActiveStep<'a> {
 
 enum ProgramPhase<'a> {
     Prepared(PreparedProgramStep<'a>),
-    Withdrawn(WithdrawnProgramStep<'a>, Option<Error>),
-    Flight(ProgramStepTicket<'a>),
+    Withdrawn(
+        WithdrawnStep<'a, (BoundProgram<'a, 'a, 'a>, ()), PROGRAM_NODES>,
+        Option<Error>,
+    ),
+    Flight(StepTicket<'a, (BoundProgram<'a, 'a, 'a>, ()), PROGRAM_NODES>),
 }
 
 struct ProgramRound<'a> {

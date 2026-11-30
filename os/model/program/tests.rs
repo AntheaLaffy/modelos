@@ -2,8 +2,8 @@
 use super::*;
 use crate::gpu::{execution::GpuDevice, program::TemplateStorage};
 use crate::model::program::{
-    test_support, LaunchOutcome, PreparedProgramStep, PreparedStep, ProgramStepTicket, StepDeps,
-    StepDeviceSet, StepId, StepProgress,
+    test_support, LaunchOutcome, PreparedProgramStep, PreparedStep, StepDeps, StepDeviceSet,
+    StepId, StepProgress,
 };
 use crate::step::{Completion, Op, Posted, Ticket};
 use crate::step::{Node, Status};
@@ -103,12 +103,12 @@ fn busy_preserves_preparation_and_cancel_waits_for_exact_ticket() {
         LaunchOutcome::Busy(prepared) => prepared,
         _ => panic!("Busy must return the preparation"),
     };
-    assert_eq!(prepared.id(), id);
     assert!(slots.reserve().unwrap().is_none());
     let mut flight = match unsafe { prepared.launch(&set, &mut devices) } {
         LaunchOutcome::Accepted(flight) => flight,
         _ => panic!("the same Program should accept on retry"),
     };
+    assert_eq!(flight.id(), id);
     let next = BindingSlot::new(1, 1, 1).unwrap();
     assert_ne!(next, flight.slot());
     assert!(matches!(
@@ -1108,11 +1108,10 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     .ok()
     .unwrap();
     let mut devices: [&mut dyn Device; 1] = [&mut gpu];
-    let LaunchOutcome::Accepted(flight_b) = (unsafe { prepared_b.launch(&set, &mut devices) })
+    let LaunchOutcome::Accepted(mut flight_b) = (unsafe { prepared_b.launch(&set, &mut devices) })
     else {
         panic!("relocated slot should launch its own compute");
     };
-    let mut flight_b: ProgramStepTicket<'_> = flight_b;
     let identity_b = flight_b.slot();
     assert!(matches!(
         unsafe { flight_b.poll(&set, &mut devices) }.unwrap(),

@@ -79,9 +79,6 @@ pub(crate) const PROGRAM_NODES: usize = 3;
 /// One bound compute Program and its declared worker or copy peers.
 pub type PreparedProgramStep<'a> = PreparedStep<'a, (BoundProgram<'a, 'a, 'a>, ()), PROGRAM_NODES>;
 
-/// The same Program after a device accepted work.
-pub type ProgramStepTicket<'a> = StepTicket<'a, (BoundProgram<'a, 'a, 'a>, ()), PROGRAM_NODES>;
-
 pub(super) fn next_id() -> Result<u64> {
     next_id_after(0)
 }
@@ -187,10 +184,6 @@ impl<'a, R, const N: usize> PreparedStep<'a, R, N> {
         self
     }
 
-    pub fn id(&self) -> u64 {
-        self.step.id()
-    }
-
     pub fn slot(&self) -> BindingSlot {
         self.slot
     }
@@ -274,11 +267,11 @@ pub struct StepTicket<'a, R, const N: usize = { crate::step::ROUND_NODES }> {
 
 impl<R, const N: usize> StepTicket<'_, R, N> {
     pub fn id(&self) -> u64 {
-        self.flight.id()
+        self.flight.step.id()
     }
 
     pub fn slot(&self) -> BindingSlot {
-        self.flight.slot()
+        self.flight.slot
     }
 
     /// Sum of the busy time reported by this Step's collected completions.
