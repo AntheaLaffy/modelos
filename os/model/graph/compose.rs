@@ -5,7 +5,7 @@ use super::schema::{Graph, Operand, PassShape, ShapeClassId, StageSpec, MAX_BUFF
 use crate::{
     gpu::{
         self,
-        program::{RecordedProgram, RecordedRelocations, Sequence},
+        program::Sequence,
     },
     Error, Result,
 };
@@ -36,47 +36,6 @@ pub trait Places {
     fn state(&self, group: u32) -> Result<(u64, u64)>;
     fn live(&self, layer: u32, role: u32) -> Result<(u64, u64)>;
 
-    /// Resolve an explicitly selected binding of a Live role. Places with a
-    /// single shared binding for the role use the same range at every index.
-    fn live_nth(&self, layer: u32, role: u32, _index: u32) -> Result<(u64, u64)> {
-        self.live(layer, role)
-    }
-}
-
-struct IndexedPlaces<'a> {
-    places: &'a dyn Places,
-    index: u32,
-}
-
-impl Places for IndexedPlaces<'_> {
-    fn weight(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
-        self.places.weight(layer, role)
-    }
-    fn state(&self, group: u32) -> Result<(u64, u64)> {
-        self.places.state(group)
-    }
-    fn live(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
-        self.places.live_nth(layer, role, self.index)
-    }
-}
-
-/// Compose a region with one caller-selected Live binding index. All of its
-/// stages use that index. A caller can append several regions in order to
-/// the same recorder and seal it once, with shared stages recorded as their
-/// own region. Weights, state and buffer layout have the ordinary meanings.
-#[allow(clippy::too_many_arguments)]
-pub fn compose_at(
-    graph: &Graph<'_>,
-    vocabulary: &dyn Vocabulary,
-    places: &dyn Places,
-    index: u32,
-    layers: core::ops::Range<u32>,
-    segments: u32,
-    rows: u32,
-    arena: u64,
-) -> Result<usize> {
-    let indexed = IndexedPlaces { places, index };
-    compose(graph, vocabulary, &indexed, layers, segments, rows, arena)
 }
 
 /// Compose one round: for each layer in `layers` (a whole pass, or the layers
@@ -213,29 +172,6 @@ pub fn visit_declared_ports(
     Ok(())
 }
 
-/// Compose the fixed geometry of a predeclared shape pass. The caller
-/// supplies its original vocabulary, operand bindings and layer range.
-pub fn compose_pass(
-    graph: &Graph<'_>,
-    class: ShapeClassId,
-    pass: u16,
-    vocabulary: &dyn Vocabulary,
-    places: &dyn Places,
-    layers: core::ops::Range<u32>,
-    arena: u64,
-) -> Result<usize> {
-    let pass = declared_pass(graph, class, pass)?;
-    compose(
-        graph,
-        vocabulary,
-        places,
-        layers,
-        pass.segments,
-        pass.rows,
-        arena,
-    )
-}
-
 fn declared_pass(graph: &Graph<'_>, class: ShapeClassId, pass: u16) -> Result<PassShape> {
     graph
         .shape_class(class)?
@@ -253,27 +189,21 @@ fn recording_error(error: Error) -> gpu::Error {
     }
 }
 
-/// Append ordered stages to an existing Program recording. An explicit index
-/// selects the same Live binding for every stage in the region. With no index,
-/// the region uses its ordinary shared Live bindings. The caller may append
-/// other regions and encode established dependencies before sealing once.
+/// Append ordered stages to one Program using the supplied operand bindings.
+/// The caller can append other regions and encode their dependencies before
+/// sealing the Program.
 /// A resolution or emission error prevents the Sequence from being sealed.
 #[allow(clippy::too_many_arguments)]
 pub fn append_recorded_region<'a>(
     sequence: &mut Sequence<'a>,
     graph: &Graph<'_>,
     places: &dyn Places,
-    live_index: Option<u32>,
     layers: core::ops::Range<u32>,
     segments: u32,
     rows: u32,
     arena: u64,
     mut emit: impl FnMut(&mut Sequence<'a>, &str, u32, u32, &[Resolved]) -> gpu::Result<()>,
 ) -> gpu::Result<usize> {
-    let indexed = live_index.map(|index| IndexedPlaces { places, index });
-    let places = indexed
-        .as_ref()
-        .map_or(places, |places| places as &dyn Places);
     sequence.append(|sequence| {
         walk(
             graph,
@@ -286,36 +216,4 @@ pub fn append_recorded_region<'a>(
             |op, layer, rows, operands| emit(sequence, op, layer, rows, operands),
         )
     })
-}
-
-/// Compose one declared pass into the same encoder used by captured work.
-/// The vocabulary registers the original operations and writes their command
-/// data to this Sequence. Failures leave no finished Program to publish.
-pub fn compose_recorded_pass<'a>(
-    graph: &Graph<'_>,
-    class: ShapeClassId,
-    pass: u16,
-    places: &dyn Places,
-    layers: core::ops::Range<u32>,
-    arena: u64,
-    mut sequence: Sequence<'a>,
-    emit: impl FnMut(&mut Sequence<'a>, &str, u32, u32, &[Resolved]) -> gpu::Result<()>,
-) -> gpu::Result<(RecordedProgram<'a>, Option<RecordedRelocations<'a>>)> {
-    let pass = declared_pass(graph, class, pass).map_err(recording_error)?;
-    let before = sequence.operations();
-    append_recorded_region(
-        &mut sequence,
-        graph,
-        places,
-        None,
-        layers,
-        pass.segments,
-        pass.rows,
-        arena,
-        emit,
-    )?;
-    if sequence.operations() == before {
-        return Err(gpu::Error::Missing);
-    }
-    sequence.finish_relocatable()
 }

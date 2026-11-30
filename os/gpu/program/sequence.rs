@@ -662,12 +662,6 @@ impl<'a> Sequence<'a> {
             captured_base: 0,
         })
     }
-    /// Count actual launches (including captured packets) and copies already
-    /// recorded, including launches whose run has not been flushed yet.
-    pub(crate) fn operations(&self) -> u64 {
-        u64::from(self.kernels) + u64::from(self.copies)
-    }
-
     /// Extend this recording with an operation that can fail outside the GPU
     /// encoder, such as resolving a later graph operand.
     pub(crate) fn append<T>(&mut self, record: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {

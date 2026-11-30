@@ -172,52 +172,6 @@ impl Places for Fixed {
     }
 }
 
-struct Groups;
-impl Places for Groups {
-    fn weight(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
-        Fixed.weight(layer, role)
-    }
-    fn state(&self, group: u32) -> Result<(u64, u64)> {
-        Fixed.state(group)
-    }
-    fn live(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
-        Fixed.live(layer, role)
-    }
-    fn live_nth(&self, layer: u32, role: u32, index: u32) -> Result<(u64, u64)> {
-        let (base, bytes) = self.live(layer, role)?;
-        Ok((base + 16 * u64::from(index), bytes))
-    }
-}
-
-#[test]
-fn an_explicit_live_binding_index_applies_to_every_stage_in_a_region() {
-    let mut writer = Builder::default();
-    writer.stage("begin", 0, 0, 0, 0, &[live(4), live(12), weight(9)]);
-    writer.stage("end", 0, 0, 0, 0, &[live(4)]);
-    let bytes = writer.finish();
-    let graph = Graph::parse(&bytes).unwrap();
-    let record = Record(RefCell::new(Vec::new()));
-    for index in 0..3 {
-        assert_eq!(
-            compose_at(&graph, &record, &Groups, index, 0..1, 1, 8, 0),
-            Ok(2),
-        );
-    }
-    let recorded = record.0.borrow();
-    for (index, pair) in recorded.chunks_exact(2).enumerate() {
-        let offset = 16 * index as u64;
-        assert_eq!(pair[0].0, "begin");
-        assert_eq!(pair[1].0, "end");
-        assert_eq!(pair[0].2[0].value, 0x2000_0004 + offset);
-        assert_eq!(pair[0].2[1].value, 0x2000_000c + offset);
-        assert_eq!(pair[0].2[2].value, 0x1000_0009);
-        assert_eq!(pair[1].2[0], pair[0].2[0]);
-    }
-    let ordinary = Record(RefCell::new(Vec::new()));
-    compose_at(&graph, &ordinary, &Fixed, 2, 0..1, 1, 8, 0).unwrap();
-    assert_eq!(&ordinary.0.into_inner()[..], &recorded[..2]);
-}
-
 #[test]
 fn the_layout_sizes_every_buffer_by_the_rounds_rows() {
     let data = toy();
@@ -478,7 +432,7 @@ fn appended_graph_ports_connect_without_changing_facts_or_layer_segments() {
 }
 
 #[test]
-fn shape_classes_keep_the_pass_geometry_separate_from_legacy_graph_bytes() {
+fn shape_declarations_define_passes_and_template_identity() {
     let data = toy();
     let graph = Graph::parse(&data).unwrap();
     let passes = [
@@ -562,205 +516,25 @@ fn shape_classes_keep_the_pass_geometry_separate_from_legacy_graph_bytes() {
     ));
 }
 
-#[test]
-fn a_declared_pass_controls_the_composers_rows_and_segments() {
-    let op = "wide";
-    let mut writer = Builder::default();
-    let dims = [Term::rows(), Term::constant(1), Term::constant(1)];
-    let data_buffer = writer.buffer("rows", 4, dims);
-    writer.stage("other", 0, 0, 0, 0, &[]);
-    writer.stage(op, 0, 0, 0, 0, &[buffer(data_buffer)]);
-    writer.stages.last_mut().unwrap().segment = 1;
-    let bytes = writer.finish();
-    let graph = Graph::parse(&bytes).unwrap();
-    let classes = [ShapeClass {
-        id: ShapeClassId(3),
-        passes: &[PassShape {
-            id: 9,
-            rows: 4,
-            segments: 1 << 1,
-        }],
-    }];
-    let graph = graph.with_shape_classes(&classes).unwrap();
-    let record = Record(RefCell::new(Vec::new()));
-    assert_eq!(
-        compose_pass(
-            &graph,
-            ShapeClassId(3),
-            0,
-            &record,
-            &Fixed,
-            0..1,
-            0x4000_0000
-        ),
-        Err(Error::Invalid),
-    );
-    assert!(record.0.borrow().is_empty());
-    assert_eq!(
-        compose_pass(
-            &graph,
-            ShapeClassId(3),
-            9,
-            &record,
-            &Fixed,
-            0..1,
-            0x4000_0000
-        ),
-        Ok(1),
-    );
-    let emitted = record.0.into_inner();
-    assert_eq!(emitted[0].0, op);
-    assert_eq!(emitted[0].2[0].bytes, 4 * 4);
-}
+struct Group(u64);
 
-#[test]
-fn graph_composition_returns_the_original_recorders_complete_program() {
-    use crate::gpu::{
-        self, dma::DmaCopy, entry::DriverWindows, launch::LocalStorage, program::Sequence,
-    };
-
-    let mut writer = Builder::default();
-    let bytes = writer.buffer(
-        "rows",
-        4,
-        [Term::rows(), Term::constant(1), Term::constant(1)],
-    );
-    writer.stage("copy", 0, 0, 0, 0, &[buffer(bytes)]);
-    let data = writer.finish();
-    let class = ShapeClassId(11);
-    let classes = [ShapeClass {
-        id: class,
-        passes: &[PassShape {
-            id: 4,
-            rows: 8,
-            segments: 1,
-        }],
-    }];
-    let graph = Graph::parse(&data)
-        .unwrap()
-        .with_shape_classes(&classes)
-        .unwrap();
-    let windows = DriverWindows {
-        local: 0x5000000000,
-        shared: 0x6000000000,
-    };
-    let local = LocalStorage {
-        address: 0x700000000,
-        bytes: LocalStorage::requirements(256, 512).unwrap().1,
-        bytes_per_thread: 256,
-        tpc_slots: 512,
-    };
-    let arena = 0x400000000;
-    let descriptor = 0x500000000;
-    let release = 0x60000a000;
-    let sink = 0x710000000;
-    let mut desc = [0; 256];
-    let mut push = [0; 128];
-    let sequence = Sequence::new(
-        &mut desc, descriptor, &mut push, &windows, &local, release, 91, false,
-    )
-    .unwrap();
-    let (program, relocation) = compose_recorded_pass(
-        &graph,
-        class,
-        4,
-        &Fixed,
-        0..1,
-        arena,
-        sequence,
-        |sequence, op, _, _, resolved| {
-            assert_eq!(op, "copy");
-            sequence.copy(resolved[0].value, sink, resolved[0].bytes as u32)
-        },
-    )
-    .unwrap();
-    assert!(relocation.is_none());
-    let first = DmaCopy {
-        source: arena,
-        destination: sink,
-        release,
-        bytes: 32,
-        value: 1,
+impl Places for Group {
+    fn weight(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
+        Fixed.weight(layer, role)
     }
-    .build()
-    .unwrap();
-    assert_eq!(&program.push_words()[..first.len()], &first);
-    assert_eq!(
-        (program.recording().copies, program.recording().words),
-        (1, 31)
-    );
 
-    let sequence = Sequence::new(
-        &mut desc, descriptor, &mut push, &windows, &local, release, 91, false,
-    )
-    .unwrap();
-    assert!(matches!(
-        compose_recorded_pass(
-            &graph,
-            class,
-            4,
-            &Fixed,
-            0..1,
-            arena,
-            sequence,
-            |sequence, _, _, _, _| {
-                sequence.copy(arena, sink, 32)?;
-                Err(gpu::Error::Unsupported)
-            },
-        ),
-        Err(gpu::Error::Unsupported)
-    ));
+    fn state(&self, group: u32) -> Result<(u64, u64)> {
+        Fixed.state(group)
+    }
 
-    let mut sequence = Sequence::new(
-        &mut desc, descriptor, &mut push, &windows, &local, release, 91, false,
-    )
-    .unwrap();
-    sequence.copy(arena, sink, 32).unwrap();
-    // Layer 1 has no operations in this declared shape. The existing
-    // prelude copy cannot stand in for a Program recorded from the graph.
-    assert!(matches!(
-        compose_recorded_pass(
-            &graph,
-            class,
-            4,
-            &Fixed,
-            1..2,
-            arena,
-            sequence,
-            |_, _, _, _, _| unreachable!(),
-        ),
-        Err(gpu::Error::Missing)
-    ));
-
-    let mut sequence = Sequence::new(
-        &mut desc, descriptor, &mut push, &windows, &local, release, 91, false,
-    )
-    .unwrap();
-    sequence.copy(arena, sink, 32).unwrap();
-    // A selected stage can legitimately be a no-op when fused into another
-    // operation. A pass containing only such a stage still emits no work.
-    let mut visited = false;
-    assert!(matches!(
-        compose_recorded_pass(
-            &graph,
-            class,
-            4,
-            &Fixed,
-            0..1,
-            arena,
-            sequence,
-            |_, _, _, _, _| {
-                visited = true;
-                Ok(())
-            },
-        ),
-        Err(gpu::Error::Missing)
-    ));
-    assert!(visited);
+    fn live(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
+        let (base, bytes) = Fixed.live(layer, role)?;
+        Ok((base + self.0, bytes))
+    }
 }
 
 #[test]
-fn indexed_regions_append_to_one_program_and_a_failed_region_cannot_seal() {
+fn regions_bind_distinct_operands_in_one_program_and_failure_prevents_sealing() {
     use crate::gpu::{self, entry::DriverWindows, launch::LocalStorage, program::Sequence};
 
     let mut writer = Builder::default();
@@ -803,13 +577,13 @@ fn indexed_regions_append_to_one_program_and_a_failed_region_cannot_seal() {
         let operand = operands[0];
         sequence.copy(operand.value, sink, operand.bytes as u32)
     };
-    for (index, segment) in [(Some(0), 1), (Some(2), 1), (None, 2)] {
+    let regions: [(&dyn Places, u32); 3] = [(&Fixed, 1), (&Group(32), 1), (&Fixed, 2)];
+    for (places, segment) in regions {
         assert_eq!(
             append_recorded_region(
                 &mut sequence,
                 &graph,
-                &Groups,
-                index,
+                places,
                 0..1,
                 segment,
                 8,
@@ -835,8 +609,7 @@ fn indexed_regions_append_to_one_program_and_a_failed_region_cannot_seal() {
         append_recorded_region(
             &mut sequence,
             &graph,
-            &Groups,
-            Some(2),
+            &Group(32),
             0..1,
             1,
             8,
