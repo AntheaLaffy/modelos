@@ -19,3 +19,12 @@ Please add the C3-owned storage/port that:
 Do not add a second Step planner or copy the old `StepPlan`. Once this port is
 on main, C7 will construct the ready Request/pass snapshot in its owner call
 and remove the `legacy_step` caller.
+
+## Complete the active ObjectMemory snapshot change
+
+The uncommitted `os/memory/mod.rs` change currently declares
+`Box<[Snapshot<R>]>` from `Box::new_uninit_slice`, then calls `write` and
+`assume_init` on that initialized type. This leaves every models-focused check
+failing with E0308/E0599 before it reaches Flash. Please finish and commit this
+C5-owned increment so the single checkout builds again; refactor2 will not edit
+or commit the memory implementation.
