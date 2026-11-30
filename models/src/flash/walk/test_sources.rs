@@ -619,3 +619,158 @@ fn expert_service_pumps_cached_reads_and_yields_without_releasing_pending_source
         .join()
         .unwrap();
 }
+
+#[test]
+fn source_refusal_drains_accepted_writers_before_failed_cpu_completion() {
+    use modelos_core::{
+        engine::{CpuKernels, CpuQueue},
+        step::{Device, Node, Op, Release, Status, Step},
+    };
+    struct Refusing(Lanes);
+    impl SlotReads for Refusing {
+        unsafe fn landed(&mut self) -> Result<Option<u32>> {
+            self.0.landed()
+        }
+        fn free(&self) -> bool {
+            self.0.free()
+        }
+        fn busy(&self) -> bool {
+            self.0.busy()
+        }
+        unsafe fn read(&mut self, range: FileRange, to: *mut u8, tag: u32) -> Result<bool> {
+            if self.0.posted.len() == 2 {
+                return Err(Error::Capacity);
+            }
+            self.0.read(range, to, tag)
+        }
+    }
+    struct Source<'a>(&'a Fills);
+    impl CpuKernels for Source<'_> {
+        fn run(&mut self, kernel: u64, args: u64, _: Rows) -> core::task::Poll<Result<()>> {
+            assert_eq!(kernel, PROMPT_SOURCE);
+            self.0.source.run(self.0, args)
+        }
+    }
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| unsafe {
+            let input =
+                crate::flash::runtime::tests::physical_parts().expect("Workspace Flash parts");
+            let model = super::super::Model::parse(&input).unwrap();
+            for ple in [false, true] {
+                for cancel in [false, true] {
+                    let filler = Filler::new();
+                    let _pool = filler.test_source_pool(&model);
+                    let free = filler.tier.available();
+                    let rows = [0; crate::flash::ple::HEADS];
+                    let mut output = std::vec![17.; rows.len() * crate::flash::ple::HEAD_DIM];
+                    let source = if ple {
+                        filler.ple_base.set(4096);
+                        filler
+                            .prepare_prompt_inputs(&model, &rows, output.as_mut_ptr())
+                            .unwrap()
+                    } else {
+                        filler.prepare_prompt_source(&model, 1, &[9, 2], 1).unwrap()
+                    };
+                    let release = AtomicU32::new(0);
+                    let mut op = source.op();
+                    let Op::Cpu { release: flag, .. } = &mut op else {
+                        unreachable!()
+                    };
+                    *flag = Release::after_prepare(&release, 11).unwrap();
+                    let nodes = [Node {
+                        device: 0,
+                        op,
+                        after: &[],
+                    }];
+                    let mut step = Step::<1>::new(81, &nodes, &[]).unwrap();
+                    let mut queue = CpuQueue::<1>::new();
+                    let (device, mut worker) = queue.split().unwrap();
+                    let mut cpu = crate::flash::runtime::CpuRings::new(
+                        device,
+                        [const { None }; MAX_HELPERS],
+                        &filler,
+                        &model,
+                    );
+                    let mut kernel = Source(&filler.fills);
+                    assert_eq!(step.post_ready(&mut [&mut cpu]), Ok(1));
+                    assert!(!worker.run_one(&mut kernel));
+                    let generation = filler.fills.requested.load(Ordering::Acquire);
+                    let mut reader = Refusing(Lanes {
+                        pending: Vec::new(),
+                        posted: Vec::new(),
+                        ready: 0,
+                        most: 0,
+                    });
+                    // The real source pump accepts two writes before read three refuses.
+                    let result = if ple {
+                        filler.pump_ple(&mut reader, || 0).map(|_| ())
+                    } else {
+                        filler.pump_request(&model, &mut reader, || 0).map(|_| ())
+                    };
+                    assert_eq!(result, Err(Error::Capacity));
+                    assert_eq!(reader.0.pending.len(), 2);
+                    filler.finish_source_pass(result, reader.busy());
+                    assert_eq!(filler.fills.failed.load(Ordering::Acquire), 1);
+                    if !ple {
+                        assert_ne!(filler.serving.get(), 0);
+                        assert_eq!(filler.tier.available(), free - 2);
+                        assert_eq!(filler.tier.retire(), Err(Error::State));
+                    }
+                    if cancel {
+                        step.cancel();
+                    }
+                    for remaining in [1, 0] {
+                        assert!(!worker.run_one(&mut kernel));
+                        assert!(
+                            cpu.poll().unwrap().is_none(),
+                            "source refusal is not transport uncertainty"
+                        );
+                        assert_eq!(release.load(Ordering::Acquire), 0);
+                        assert!(!step.is_drained());
+                        reader.0.ready = 1;
+                        filler.land(&mut reader).unwrap();
+                        assert_eq!(reader.0.pending.len(), remaining);
+                        filler.finish_source_pass(Ok(()), reader.busy());
+                        if remaining != 0 && !ple {
+                            assert_eq!(filler.tier.available(), free - 2);
+                            assert_eq!(filler.tier.retire(), Err(Error::State));
+                        }
+                    }
+                    assert!(!reader.busy());
+                    assert_eq!(
+                        reader.0.posted.len(),
+                        2,
+                        "failure cannot issue a replacement write"
+                    );
+                    assert_eq!(filler.tier.available(), free);
+                    assert_eq!(filler.serving.get(), 0);
+                    let quiet = if ple {
+                        filler.fills.ple_quiet.load(Ordering::Acquire)
+                    } else {
+                        filler.fills.quiet.load(Ordering::Acquire)
+                    };
+                    assert_eq!(
+                        quiet,
+                        if ple {
+                            filler.fills.ple_round.load(Ordering::Acquire)
+                        } else {
+                            generation
+                        }
+                    );
+                    assert!(worker.run_one(&mut kernel));
+                    assert_eq!(release.load(Ordering::Acquire), 11);
+                    let completed = cpu.poll().unwrap().unwrap();
+                    assert_eq!(completed.result, Err(Error::Engine));
+                    step.complete(0, completed).unwrap();
+                    assert!(step.is_drained());
+                    assert_eq!(step.status(), Status::Failed(Error::Engine));
+                    assert!(cpu.poll().unwrap().is_none());
+                    filler.abandon_prompt_source(source).unwrap();
+                }
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}

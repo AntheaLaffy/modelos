@@ -1557,9 +1557,7 @@ impl Filler {
     /// # Safety
     /// Owner core.
     #[cfg(not(feature = "kernel"))]
-    pub(crate) unsafe fn serve(&self, _model: &super::Model<'_>) -> Result<()> {
-        Ok(())
-    }
+    pub(crate) unsafe fn serve(&self, _model: &super::Model<'_>) {}
     /// Count the reads that landed since the last pass: a PLE row or the
     /// probe (the only read of its kind in flight, one raw row buffer), or
     /// a part of the Expert request being served.
@@ -1814,18 +1812,21 @@ impl Filler {
     /// # Safety
     /// Owner core.
     #[cfg(feature = "kernel")]
-    pub(crate) unsafe fn serve(&self, model: &super::Model<'_>) -> Result<()> {
+    pub(crate) unsafe fn serve(&self, model: &super::Model<'_>) {
         let Some(reader) = (*self.reader.get()).as_mut() else {
-            return Ok(());
+            return;
         };
         if !self.ready() || self.fills.source.ple_staged() {
-            return Ok(());
+            return;
         }
         let fills = &self.fills;
         let service_start = round_clock();
         let result = (|| {
             // Every read that landed since the last pass.
             unsafe { self.land(&mut *reader) }?;
+            if fills.failed.load(Ordering::Acquire) != 0 {
+                return Ok(());
+            }
             // The PLE rows first: layer 0's walk waits on them.
             if self.pump_ple(&mut *reader, round_clock)? {
                 return Ok(());
@@ -1938,6 +1939,7 @@ impl Filler {
             Ok(())
         })();
         if let Err(error) = result {
+            self.timing.set(None);
             super::runtime::note(
                 b"ROLE_GRAPH_SOURCE_ERROR code=",
                 &[
@@ -1954,29 +1956,30 @@ impl Filler {
                     (b" reader_site=", u64::from(reader.site())),
                 ],
             );
-            self.timing.set(None);
-            if self.serving.get() != 0 {
+        }
+        self.finish_source_pass(result, reader.busy());
+    }
+    /// Source failure is delivered by its original worker after all accepted
+    /// writers drain; it is not a CPU-device transport failure.
+    #[cfg(any(feature = "kernel", test))]
+    fn finish_source_pass(&self, result: Result<()>, busy: bool) {
+        let fills = &self.fills;
+        if result.is_err() {
+            fills.failed.store(1, Ordering::Release);
+            fills.filled.store(fills.requested.load(Ordering::Acquire), Ordering::Release);
+            fills.ple_ready.store(fills.ple_round.load(Ordering::Acquire), Ordering::Release);
+        }
+        if !busy {
+            if fills.failed.load(Ordering::Acquire) != 0 && self.serving.get() != 0 {
                 self.release(fills.count.load(Ordering::Relaxed), true);
                 self.serving.set(0);
             }
-            fills.failed.store(1, Ordering::Release);
-            fills
-                .filled
-                .store(fills.requested.load(Ordering::Acquire), Ordering::Release);
-            fills
-                .ple_ready
-                .store(fills.ple_round.load(Ordering::Acquire), Ordering::Release);
-        }
-        if !reader.busy() {
             let round = fills.ple_round.load(Ordering::Acquire);
             if fills.ple_ready.load(Ordering::Acquire) == round {
                 fills.ple_quiet.store(round, Ordering::Release);
             }
-            fills
-                .quiet
-                .store(fills.filled.load(Ordering::Acquire), Ordering::Release);
+            fills.quiet.store(fills.filled.load(Ordering::Acquire), Ordering::Release);
         }
-        result
     }
 }
 
@@ -2762,7 +2765,7 @@ impl Walk {
             self.mark(step, 6, 0);
             let fills = unsafe { &*self.fills };
             let want = fills.ple_round.load(Ordering::Acquire);
-            while fills.ple_ready.load(Ordering::Acquire) != want {
+            while fills.ple_quiet.load(Ordering::Acquire) != want {
                 core::hint::spin_loop();
             }
             if fills.failed.load(Ordering::Acquire) != 0 {

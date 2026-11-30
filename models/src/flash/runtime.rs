@@ -335,7 +335,7 @@ impl modelos_core::engine::Device for CpuRings<'_> {
     fn poll(&mut self) -> Result<Option<modelos_core::engine::Completion>> {
         // The Step owner polls this device, including retained Program rounds.
         // Keep the original disk reader on that core, before collecting AP Ops.
-        unsafe { self.filler.serve(self.model) }?;
+        unsafe { self.filler.serve(self.model) };
         let n = self.rings.len();
         for offset in 0..n {
             let i = (self.poll + offset) % n;
