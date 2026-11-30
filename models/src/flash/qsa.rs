@@ -3,17 +3,12 @@
 //! Same recorder/Step; live page maps stay on the device in the selected bank.
 use super::{
     linear::{Input, Projection, WeightId},
-    program::{self, view, Arguments as Args, Call, Program, Registry},
+    program::{self, view, Arguments as Args, Call},
     state, Model, Rotary,
 };
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
-    gpu::{
-        self,
-        execution::Key,
-        page_tables::Mapping,
-        program::Storage,
-    },
+    gpu::{self, page_tables::Mapping},
     image::BankBinding,
     Work,
 };
@@ -189,22 +184,6 @@ pub(super) fn fwht(sink: &mut dyn FnMut(Call<'_>) -> Result<()>, x: u64, rows: u
     sink(a.call_with(31, [rows.div_ceil(4), 1, 1], [32, 4, 1], 0))
 }
 impl<'image> Model<'image> {
-    #[allow(clippy::too_many_arguments)]
-    pub fn compile_qsa<'a>(
-        &'a self,
-        p: &Qsa<'a>,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-    ) -> Result<Program<'a, 'image>> {
-        let private = [storage.descriptors, storage.push, storage.signal];
-        self.record(registry, storage, key, batch, operands, |sink| {
-            self.qsa_calls(p, &private, batch, operands, sink)
-        })
-        .map(|program| program.with_bank(p.bank).with_metadata(p.positions.words))
-    }
     pub(super) fn qsa_calls(
         &self,
         p: &Qsa<'_>,

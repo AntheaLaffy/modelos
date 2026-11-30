@@ -19,7 +19,7 @@ use modelos_core::{
 use modelos_models::flash::{
     self,
     decision::{self, ChoiceInput, RowsInput},
-    program::{Entry, Function, Registry},
+    program::{Entry, Registry},
 };
 use std::{
     cell::UnsafeCell,
@@ -4359,8 +4359,7 @@ fn actual() {
                             );
                             assert_eq!(p.recording(), recording);
                             drain_exchange(
-                                &p, &retained, &signal, &h, &h_cpu, &x, &x_cpu, &work, fail,
-                                cancel,
+                                &p, &retained, &signal, &h, &h_cpu, &x, &x_cpu, &work, fail, cancel,
                             );
                         }
                         println!("composed Flash CPU exchange slot{slot} rows{m}: identical commands and arguments; worker success/failure/cancellation drain; CPU only");
@@ -5047,12 +5046,10 @@ fn actual() {
         }
     }
 
-    // A QSA layer's attention half through the OS's one composer, against its
-    // stage builders compiled one by one on the same arena (docs/todo.md item 4).
+    // A QSA layer's attention half through the OS's one composer, checked
+    // against the original captured prompt program.
     {
-        use flash::arch::buffer as B;
-        use flash::hc::{Buffers as HcBuffers, Half, Read as HcRead};
-        use flash::qsa::{Buffers as QsaBuffers, PositionRows, Qsa};
+        use flash::qsa::PositionRows;
         use modelos_core::image::BankObject;
         use modelos_core::model::graph::{Graph, Places, MAX_BUFFERS};
         struct Nowhere;
@@ -5202,94 +5199,11 @@ fn actual() {
                     &operands,
                 )
                 .unwrap_or_else(|e| panic!("composed QSA half layer{layer} rows{m}: {e:?}"));
-            let composed_kernels = composed.recording().kernels;
             assert_eq!(composed.recording().roots, 1);
             if m == 2949 {
                 compare_original_prompt_attention(&model, &composed, &frame, &entries, "qsa");
             }
             drop(composed);
-            // The same stages, one by one, on the same buffers.
-            let at = |i: u32| {
-                MappedRange::new(
-                    &arena,
-                    offsets[i as usize],
-                    graph.buffer_bytes(i, m).unwrap(),
-                )
-                .unwrap()
-            };
-            let read = HcRead {
-                layer,
-                half: Half::Attention,
-                rows: m,
-                normalized: true,
-                buffers: HcBuffers {
-                    residual: at(B::RESIDUAL),
-                    scales: at(B::SCALES),
-                    normalized: at(B::NORMALIZED),
-                    low_rank: at(B::LOW_RANK),
-                    low_rank_bf16: at(B::LOW_RANK_BF16),
-                    gated: Some(at(B::GATED)),
-                    mixed: at(B::MIXED),
-                    mixed_bf16: at(B::MIXED_BF16),
-                    mixed_f16: at(B::MIXED_F16),
-                    mixed_low: at(B::MIXED_LOW),
-                    injection: at(B::INJECTION),
-                },
-            };
-            let read_kernels = model
-                .compile_hc_read(
-                    &read,
-                    registry,
-                    staging(&frame, &mut stage, &mut push, &signal, local),
-                    key,
-                    &work,
-                    &operands,
-                )
-                .unwrap_or_else(|e| panic!("HC read layer{layer} rows{m}: {e:?}"))
-                .recording()
-                .kernels;
-            let qsa = Qsa {
-                layer,
-                rows: m,
-                position,
-                bank: &binding,
-                positions,
-                buffers: QsaBuffers {
-                    mixed_f16: at(B::MIXED_F16),
-                    mixed_bf16: at(B::MIXED_BF16),
-                    mixed_low: Some(at(B::MIXED_LOW)),
-                    key: at(B::KEYS),
-                    value: at(B::VALUES),
-                    query_gate: at(B::QUERY_GATE),
-                    query: at(B::QUERY),
-                    index_key: at(B::INDEX_KEY),
-                    index_query: at(B::INDEX_QUERY),
-                    scores: at(B::SCORES),
-                    ids: at(B::IDS),
-                    attention: at(B::ATTENTION),
-                    attention_f16: at(B::ATTENTION_F16),
-                    output: at(B::OUTPUT),
-                    scratch: at(B::SCRATCH),
-                },
-            };
-            let qsa_kernels = model
-                .compile_qsa(
-                    &qsa,
-                    registry,
-                    staging(&frame, &mut stage, &mut push, &signal, local),
-                    key,
-                    &work,
-                    &operands,
-                )
-                .unwrap_or_else(|e| panic!("QSA layer{layer} rows{m}: {e:?}"))
-                .recording()
-                .kernels;
-            assert_eq!(
-                composed_kernels,
-                read_kernels + qsa_kernels + 1,
-                "the graph composes the read, QSA and the fused write"
-            );
-            println!("composed Flash QSA half layer{layer} rows{m}: {composed_kernels} kernels = HC read {read_kernels} + QSA {qsa_kernels} + write");
             owner.retire(host);
             owner.retire(arena);
         }
