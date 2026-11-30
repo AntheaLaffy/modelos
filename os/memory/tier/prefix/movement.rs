@@ -105,8 +105,7 @@ impl Store {
         let slot = self.readback_slot().ok_or(Error::State)?;
         let op = self.pending.as_mut().ok_or(Error::State)?;
         let f = &mut self.frames[slot];
-        if op.source != Tier::Disk || f.buffer.is_some() || !f.refs.is_empty() || op.lease.is_none()
-        {
+        if f.buffer.is_some() || !f.refs.is_empty() || op.lease.is_none() {
             return Err(Error::State);
         }
         let snapshot = f.snapshot.as_ref().ok_or(Error::State)?;
