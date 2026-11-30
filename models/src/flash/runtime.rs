@@ -13,7 +13,7 @@ use modelos_core::{
         program::Storage,
     },
     memory::Version,
-    model::{self as os_model, program::RetiredStep, Runtime},
+    model::{self as os_model, program::CompletedStep, Runtime},
     step::{Node, Op},
     Error, Image, Phase, Result, Work,
 };
@@ -2851,16 +2851,13 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     /// graph left in the `out` role's cells.
     ///
     /// State and emitted tokens publish only after the matching successful drain.
-    fn retire(&mut self, proof: RetiredStep<'_>, out: &mut [u32]) -> Result<()> {
+    fn retire(&mut self, proof: CompletedStep<'_>, out: &mut [u32]) -> Result<()> {
         if self.restore_step.is_some() {
             return self.retire_conversation_restore(proof, out);
         } else if self.native.is_some() {
             return self.retire_prompt(proof, out);
         }
-        let (serial, batch) = match &proof {
-            Ok(done) => (done.id(), done.batch()),
-            Err(drained) => (drained.id(), drained.batch()),
-        };
+        let (serial, batch) = (proof.id(), proof.batch());
         if serial != self.serial {
             return Err(Error::Stale);
         }
@@ -2904,7 +2901,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         if out.len() != batch.len() {
             return Err(Error::Invalid);
         }
-        if proof.is_err() {
+        if !proof.succeeded() {
             return Ok(());
         }
         // A bound slot's round extends its Requests' sequences: a window's

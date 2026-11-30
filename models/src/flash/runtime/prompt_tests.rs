@@ -992,10 +992,8 @@ fn prompt_inputs_retire_on_the_same_step_without_publishing_an_unfinished_prefix
                         );
                     }
                 }
-                let proof = match unsafe { step.retirement() }.unwrap() {
-                    Ok(done) => Err(done.reject(Error::State)),
-                    Err(drained) => Err(drained),
-                };
+                let proof = unsafe { step.retirement() }.unwrap();
+                let proof = if proof.succeeded() { proof.reject(Error::State) } else { proof };
                 slot.retire(proof, &mut output).unwrap();
                 assert_eq!(slot.requests[0].as_ref().unwrap().frontier, 1);
                 assert_eq!(output, [0xdeadbeef]);
@@ -3311,8 +3309,8 @@ with patch.object(flash_image,'directory',configured):
                 Err(Error::State)
             );
             assert_eq!(output, [0xdeadbeef]);
-            let done = unsafe { step.retirement() }.unwrap().ok().unwrap();
-            slot.retire(Err(done.reject(Error::State)), &mut output)
+            let done = unsafe { step.retirement() }.unwrap();
+            slot.retire(done.reject(Error::State), &mut output)
                 .unwrap();
             assert_eq!(slot.requests[0].as_ref().unwrap().frontier, start);
             assert_eq!(slot.requests[0].as_ref().unwrap().bank, prior_bank);
@@ -3339,8 +3337,8 @@ with patch.object(flash_image,'directory',configured):
                 Err(Error::State)
             );
             assert_eq!(output, [0xdeadbeef]);
-            let done = unsafe { step.retirement() }.unwrap().ok().unwrap();
-            slot.retire(Err(done.reject(Error::State)), &mut output)
+            let done = unsafe { step.retirement() }.unwrap();
+            slot.retire(done.reject(Error::State), &mut output)
                 .unwrap();
             assert_eq!(slot.requests[0].as_ref().unwrap().frontier, start);
             assert_eq!(slot.requests[0].as_ref().unwrap().bank, prior_bank);

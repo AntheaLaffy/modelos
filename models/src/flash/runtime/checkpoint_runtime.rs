@@ -286,22 +286,19 @@ impl<'a> FlashSlot<'a> {
     }
     pub(super) fn retire_conversation_restore(
         &mut self,
-        proof: RetiredStep<'_>,
+        proof: CompletedStep<'_>,
         out: &mut [u32],
     ) -> Result<()> {
         let pending = self.restore_step.as_ref().ok_or(Error::State)?;
-        let (serial, batch) = match &proof {
-            Ok(done) => (done.id(), done.batch()),
-            Err(drained) => (drained.id(), drained.batch()),
-        };
+        let (serial, batch) = (proof.id(), proof.batch());
         if serial != self.serial || batch != pending.batch {
             return Err(Error::Stale);
         }
-        if out.len() != pending.batch.len() || proof.is_ok() && self.restore_needed.is_some() {
+        if out.len() != pending.batch.len() || proof.succeeded() && self.restore_needed.is_some() {
             return Err(Error::State);
         }
         self.reclaim_prompt_program()?;
-        if proof.is_ok() {
+        if proof.succeeded() {
             for (&work, output) in self.restore_step.as_ref().unwrap().batch.iter().zip(out) {
                 *output = self.answer(work)?.ok_or(Error::State)?;
             }

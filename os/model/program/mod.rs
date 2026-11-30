@@ -8,7 +8,7 @@ pub use binding::{
     InstalledProgram, ProgramRef, SlotLease, SlotStorage,
 };
 pub use flight::{
-    step_storage_bytes, CompletedStep, DrainedProof, LaunchOutcome, PreparedProgramStep, PreparedStep, RetiredStep,
+    step_storage_bytes, CompletedStep, LaunchOutcome, PreparedProgramStep, PreparedStep,
     StepId, StepTicket,
 };
 

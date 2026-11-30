@@ -629,7 +629,7 @@ impl<'a> ProgramRound<'a> {
         }
         let (proof, rejection) = match self {
             Self::Prepared(_) => return Ok(false),
-            Self::Withdrawn(step, reason) => (Err(step.withdraw()), *reason),
+            Self::Withdrawn(step, reason) => (step.withdraw(), *reason),
             Self::Flight(ticket) => {
                 let Some(proof) = with_round_devices(native, copy_pool, copy_loan, |devices| {
                     // The same Runtime owns this device table until retirement.
@@ -643,9 +643,9 @@ impl<'a> ProgramRound<'a> {
             Self::Retired => return Err(Error::State),
         };
         #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-        let fenced = proof.as_ref().ok().map(|done| match done.batch() {
-            [work] => (done.id(), Some(*work)),
-            _ => (done.id(), None),
+        let fenced = proof.succeeded().then(|| match proof.batch() {
+            [work] => (proof.id(), Some(*work)),
+            _ => (proof.id(), None),
         });
         let retired = native.retire(proof, output);
         if let Self::Flight(ticket) = &*self {

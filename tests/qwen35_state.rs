@@ -201,9 +201,10 @@ fn checkpoint_uses_only_the_same_memory_committed_prefix_and_row_cell() {
         .is_err());
     assert!(unchanged.iter().all(|r| r.address == 99));
     let (step, _) = support::complete_step(id.get(), &work);
-    let Some(Ok(done)) = (unsafe { step.retirement() }) else {
+    let Some(done) = (unsafe { step.retirement() }) else {
         panic!("the modeled KV writer must complete");
     };
+    assert!(done.succeeded());
     commit(&done, &mut writes, &[KeptRows { handle: r.handle(), count: 0 }]).unwrap();
     assert_eq!(r.version().position, 3);
 }

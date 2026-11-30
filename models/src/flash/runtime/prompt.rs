@@ -1818,15 +1818,12 @@ impl<'a> FlashSlot<'a> {
         self.native = Some(r);
         result
     }
-    pub(super) fn retire_prompt(&mut self, proof: RetiredStep<'_>, out: &mut [u32]) -> Result<()> {
-        let (serial, batch) = match &proof {
-            Ok(done) => (done.id(), done.batch()),
-            Err(drained) => (drained.id(), drained.batch()),
-        };
+    pub(super) fn retire_prompt(&mut self, proof: CompletedStep<'_>, out: &mut [u32]) -> Result<()> {
+        let (serial, batch) = (proof.id(), proof.batch());
         if serial != self.serial || batch != self.native.as_ref().ok_or(Error::State)?.batch {
             return Err(Error::Stale);
         }
-        let publish = proof.is_ok();
+        let publish = proof.succeeded();
         self.reclaim_prompt_program()?;
         let r = self.native.as_mut().ok_or(Error::State)?;
         // Abort uses the same Step drain as success. Only now may the copy

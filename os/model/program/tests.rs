@@ -122,7 +122,7 @@ fn busy_preserves_preparation_and_cancel_waits_for_exact_ticket() {
     ));
     let mut devices: [&mut dyn Device; 1] = [&mut queue];
     match unsafe { flight.poll(&mut devices) }.unwrap() {
-        Some(Err(proof)) => {
+        Some(proof) if !proof.succeeded() => {
             assert_eq!(proof.id(), id);
             assert_eq!(proof.status(), Status::Cancelled);
             assert!(proof.was_accepted());
@@ -133,7 +133,7 @@ fn busy_preserves_preparation_and_cancel_waits_for_exact_ticket() {
     assert_eq!(flight.device_busy_ns(), 41);
     assert!(matches!(
         unsafe { flight.poll(&mut devices) }.unwrap(),
-        Some(Err(_))
+        Some(proof) if !proof.succeeded()
     ));
     assert_eq!(flight.device_busy_ns(), 41);
     let owners = flight.retire().ok().unwrap();
@@ -299,7 +299,7 @@ fn declared_rendezvous_keeps_posting_a_busy_peer_after_cancel() {
     assert_eq!(Rc::strong_count(&held), 2);
     compute_done.set(true);
     match unsafe { flight.poll(&mut [&mut gpu, &mut cpu]) }.unwrap() {
-        Some(Err(proof)) => assert_eq!(proof.status(), Status::Cancelled),
+        Some(proof) if !proof.succeeded() => assert_eq!(proof.status(), Status::Cancelled),
         _ => panic!("cancelled output must not be published"),
     }
     assert!(flight.device_busy_ns() >= 41);
@@ -374,11 +374,11 @@ fn failed_peer_drains_the_accepted_consumer_without_posting_its_dependents() {
     assert!(copy.ticket.is_none());
 
     compute_done.set(true);
-    let Some(Err(proof)) =
-        (unsafe { flight.poll(&mut [&mut compute, &mut worker, &mut copy]) }.unwrap())
-    else {
+    let Some(proof) =
+        (unsafe { flight.poll(&mut [&mut compute, &mut worker, &mut copy]) }.unwrap()) else {
         panic!("the accepted consumer has drained");
     };
+    assert!(!proof.succeeded());
     assert_eq!(proof.status(), Status::Failed(Error::Engine));
     assert_eq!(copy.accepts, 1);
     assert!(flight.retire().is_ok());
@@ -1281,7 +1281,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     }
     assert!(matches!(
         unsafe { flight.poll(&mut devices) }.unwrap(),
-        Some(Ok(_))
+        Some(proof) if proof.succeeded()
     ));
     assert!(slots.reserve().unwrap().is_none());
     assert!(flight.device_busy_ns() >= 41);
@@ -1407,9 +1407,10 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
         reports_b.0[3].get().write_volatile(133);
         signal_b.get().write_volatile(91);
     }
-    let Some(Ok(done)) = unsafe { flight_b.poll(&mut devices) }.unwrap() else {
+    let Some(done) = unsafe { flight_b.poll(&mut devices) }.unwrap() else {
         panic!("the second slot's device release was visible");
     };
+    assert!(done.succeeded());
     assert_eq!(done.id(), id_b);
     assert!(done.batch().is_empty());
     assert!(flight_b.device_busy_ns() >= 73);

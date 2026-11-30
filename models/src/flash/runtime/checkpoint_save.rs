@@ -9,7 +9,7 @@ use modelos_core::{
         state::transfer::{CopyPlan, Direction},
         Version,
     },
-    model::program::RetiredStep,
+    model::program::CompletedStep,
     Error, Result,
 };
 
@@ -138,17 +138,13 @@ impl<'a> ConversationSave<'a> {
     /// completion or encoded plan alone does not satisfy this contract.
     pub unsafe fn retire(
         self,
-        proof: &RetiredStep<'_>,
+        proof: &CompletedStep<'_>,
     ) -> core::result::Result<Option<CachedCheckpoint<'a, ConversationCheckpoint>>, (Error, Self)>
     {
-        let serial = match proof {
-            Ok(done) => done.id(),
-            Err(drained) => drained.id(),
-        };
-        if serial != self.serial {
+        if proof.id() != self.serial {
             return Err((Error::State, self));
         }
-        if proof.is_err() {
+        if !proof.succeeded() {
             return Ok(None);
         }
         let tokens = match self.frame.tokens(self.checkpoint.slot) {

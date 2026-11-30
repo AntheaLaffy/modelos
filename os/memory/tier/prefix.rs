@@ -544,7 +544,7 @@ impl Pending {
         frame: &mut Frame,
         memory: &mut memory::ObjectMemory<O, R>,
     ) -> Result<()> {
-        let Some(Err(drained)) = self.step.as_ref().and_then(|step| step.retirement()) else {
+        let Some(drained) = self.step.as_ref().and_then(|step| step.retirement()) else {
             return Err(Error::State);
         };
         let transfer = self.transfer.take().ok_or(Error::State)?;
@@ -1540,7 +1540,7 @@ impl Store {
             let adoption = match (restored, op.cancelled, step.retirement()) {
                 (false, _, _) => Err(Error::Engine),
                 (true, true, _) => Ok(()),
-                (true, false, Some(Ok(done))) => {
+                (true, false, Some(done)) if done.succeeded() => {
                     native.restore(op.work, &saved, &done).map(|()| {
                         Self::record(
                             b"restored",

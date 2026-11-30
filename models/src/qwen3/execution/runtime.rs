@@ -386,7 +386,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
         Err(Error::Invalid)
     }
 
-    fn retire(&mut self, proof: os_model::program::RetiredStep<'_>, out: &mut [u32]) -> Result<()> {
+    fn retire(&mut self, proof: os_model::program::CompletedStep<'_>, out: &mut [u32]) -> Result<()> {
         self.native_mut().retire(proof, out)
     }
     unsafe fn restore(

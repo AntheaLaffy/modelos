@@ -235,12 +235,12 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_and_copy_plan(
         panic!("the original copy must retire successfully");
     };
     let empty = modelos_core::step::Step::<1>::new(ticket.step, &[], &[]).unwrap();
-    let empty = unsafe { empty.retirement() }.unwrap().ok().unwrap();
+    let empty = unsafe { empty.retirement() }.unwrap();
     assert_eq!(
         unsafe { target.restore_after_fence(&empty, &snapshot.version()) },
         Err(memory::Error::Invalid)
     );
-    let done = unsafe { step.retirement() }.unwrap().ok().unwrap();
+    let done = unsafe { step.retirement() }.unwrap();
     unsafe { target.restore_after_fence(&done, &snapshot.version()) }.unwrap();
     assert_eq!(target.version().position, 128);
     assert_eq!(target.version().history, [7, 7]);

@@ -21,7 +21,7 @@ use modelos_core::{
         program::{CoherentFlag, CopyOperands, CopySlot, WorkerCopy},
     },
     memory::state::transfer::MappedRange,
-    model::program::{PreparedProgramStep, RetiredStep, SlotLease, StepId},
+    model::program::{PreparedProgramStep, CompletedStep, SlotLease, StepId},
     step::{Node, Op, Rows},
     Error, Phase, Result, Work,
 };
@@ -1120,40 +1120,31 @@ impl<'a> Native<'a> {
         });
         Ok(step)
     }
-    pub(super) fn retire_mtp(&mut self, proof: RetiredStep<'_>, out: &mut [u32]) -> Result<()> {
+    pub(super) fn retire_mtp(&mut self, proof: CompletedStep<'_>, out: &mut [u32]) -> Result<()> {
         let worker = self.compiler.mtp_worker.ok_or(Error::State)?;
-        let serial = match &proof {
-            Ok(done) => done.id(),
-            Err(done) => done.id(),
-        };
+        let serial = proof.id();
         let flight = unsafe { (&mut *worker.mailbox.get()).as_mut() }.ok_or(Error::State)?;
         let batch = flight.round.batch;
         if serial != flight.round.serial
-            || match &proof {
-                Ok(done) => done.batch() != batch,
-                Err(done) => done.batch() != batch,
-            }
+            || proof.batch() != batch
             || out.len() != batch.len()
         {
             return Err(Error::Stale);
         }
-        let done = match proof {
-            Ok(done) => done,
-            Err(drained) if !drained.was_accepted() => {
-                for a in self.compiler.inputs.assignments() {
-                    unsafe { super::abort_kv_for_step(&drained, a.reservation()) }?;
-                }
-                self.device.clear_prepared()?;
-                unsafe { worker.clear() }?;
-                self.retained = None;
-                unsafe { self.compiler.inputs.clear_assignments() };
-                return Err(Error::State);
-            }
-            Err(_) => {
+        if !proof.succeeded() {
+            if proof.was_accepted() {
                 self.in_place_failed = true;
                 return Err(Error::Quarantined);
             }
-        };
+            for a in self.compiler.inputs.assignments() {
+                unsafe { super::abort_kv_for_step(&proof, a.reservation()) }?;
+            }
+            self.device.clear_prepared()?;
+            unsafe { worker.clear() }?;
+            self.retained = None;
+            unsafe { self.compiler.inputs.clear_assignments() };
+            return Err(Error::State);
+        }
         if flight.next_peer
             != if flight.stage_count == 1 {
                 1
@@ -1173,7 +1164,7 @@ impl<'a> Native<'a> {
         let flight = unsafe { (&mut *worker.mailbox.get()).as_mut() }.ok_or(Error::State)?;
         unsafe {
             self.compiler.inputs.commit_work(
-                &done,
+                &proof,
                 &flight.round.work[..batch.len()],
                 &flight.round.keep[..batch.len()],
             )

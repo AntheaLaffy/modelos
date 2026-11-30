@@ -234,12 +234,9 @@ impl<'a, R, const N: usize> PreparedStep<'a, R, N> {
     }
 
     /// Cancel an unsubmitted preparation and borrow its drain proof.
-    pub(crate) fn withdraw(&mut self) -> DrainedProof<'_> {
+    pub(crate) fn withdraw(&mut self) -> CompletedStep<'_> {
         self.step.cancel();
-        match unsafe { self.step.retirement() } {
-            Some(Err(proof)) => proof,
-            _ => unreachable!("a withdrawn preparation never reached a device"),
-        }
+        unsafe { self.step.retirement() }.expect("a withdrawn preparation has no device users")
     }
 
     /// # Safety
@@ -306,7 +303,7 @@ impl<R, const N: usize> StepTicket<'_, R, N> {
     pub unsafe fn poll(
         &mut self,
         devices: &mut [&mut dyn Device],
-    ) -> Result<Option<RetiredStep<'_>>> {
+    ) -> Result<Option<CompletedStep<'_>>> {
         if devices.len() != self.device_count {
             return Err(Error::Stale);
         }
@@ -331,7 +328,7 @@ impl<R, const N: usize> StepTicket<'_, R, N> {
         }
         // This flight retains the original Step and every bound output cell.
         let mut proof = unsafe { flight.step.retirement() };
-        if let Some(Ok(done)) = &mut proof {
+        if let Some(done) = proof.as_mut().filter(|done| done.succeeded()) {
             done.output = flight.output;
         }
         Ok(proof)
@@ -363,85 +360,43 @@ impl<const N: usize> Step<'_, N> {
     /// # Safety
     /// This is the authoritative Step for its batch and writer ID. Its Ops
     /// covered every device reader and producer, including visibility fences.
-    pub unsafe fn retirement(&self) -> Option<RetiredStep<'_>> {
-        match self.status() {
-            Status::Complete => Some(Ok(CompletedStep {
-                id: self.id(),
-                batch: self.batch(),
-                output: None,
-                accepted: self.has_posted_work(),
-            })),
-            status @ (Status::Cancelled | Status::Failed(_)) => Some(Err(DrainedProof {
+    pub unsafe fn retirement(&self) -> Option<CompletedStep<'_>> {
+        let status = self.status();
+        matches!(status, Status::Complete | Status::Cancelled | Status::Failed(_)).then(|| {
+            CompletedStep {
                 id: self.id(),
                 batch: self.batch(),
                 status,
+                output: None,
                 accepted: self.has_posted_work(),
-            })),
-            _ => None,
-        }
+            }
+        })
     }
 }
 
-/// The terminal proof of a successful or discarded Step.
-pub type RetiredStep<'a> = core::result::Result<CompletedStep<'a>, DrainedProof<'a>>;
-
-/// A successful Step over this exact batch, collected from its bound device
-/// table. Holding the proof keeps the output and its owners borrowed.
+/// The terminal record of this exact Step. Accepted work has drained, but
+/// only successful completion permits publication of its outputs.
 pub struct CompletedStep<'a> {
     id: u64,
     batch: &'a [Work],
+    status: Status,
     output: Option<&'a [UnsafeCell<i64>]>,
     accepted: bool,
 }
 
 impl<'a> CompletedStep<'a> {
-    /// Decline publication after a fence, for example when readback is invalid.
-    /// The actual Step identity and evidence of device acceptance survive.
-    pub fn reject(self, error: Error) -> DrainedProof<'a> {
-        DrainedProof {
-            id: self.id,
-            batch: self.batch,
-            status: Status::Failed(error),
-            accepted: self.accepted,
-        }
+    /// Reject fenced output while retaining the original batch and ticket.
+    pub fn reject(mut self, error: Error) -> Self {
+        self.status = Status::Failed(error);
+        self.output = None;
+        self
     }
 
     pub fn id(&self) -> u64 {
         self.id
     }
 
-    pub fn batch(&self) -> &[Work] {
-        self.batch
-    }
-
-    pub(crate) fn was_accepted(&self) -> bool {
-        self.accepted
-    }
-
-    pub fn token(&self, row: usize) -> Option<u32> {
-        self.batch.get(row)?;
-        let cell = self.output?.get(row)?;
-        // Preparation retains these exact cells and their exclusive writers
-        // to this proof's fence. A CompletedStep never observes unfinished work.
-        u32::try_from(unsafe { core::ptr::read_volatile(cell.get()) }).ok()
-    }
-}
-
-/// The failed or withdrawn Step has no outstanding device ownership.
-/// Drain does not prove restoration of state the Step could have changed.
-pub struct DrainedProof<'a> {
-    id: u64,
-    batch: &'a [Work],
-    status: Status,
-    accepted: bool,
-}
-
-impl DrainedProof<'_> {
-    pub fn id(&self) -> u64 {
-        self.id
-    }
-
-    pub fn batch(&self) -> &[Work] {
+    pub fn batch(&self) -> &'a [Work] {
         self.batch
     }
 
@@ -449,7 +404,18 @@ impl DrainedProof<'_> {
         self.status
     }
 
+    pub fn succeeded(&self) -> bool {
+        self.status == Status::Complete
+    }
+
     pub fn was_accepted(&self) -> bool {
         self.accepted
+    }
+
+    pub fn token(&self, row: usize) -> Option<u32> {
+        self.batch.get(row)?;
+        let cell = self.output?.get(row)?;
+        // Only successful collection sets these retained output cells.
+        u32::try_from(unsafe { core::ptr::read_volatile(cell.get()) }).ok()
     }
 }

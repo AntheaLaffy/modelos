@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Model-independent compiler/device ports. Bindings borrow retained model
 //! storage; the engine owns scheduling, its Step and completion publication.
-use super::program::{BindingSlots, CompletedStep, PreparedProgramStep, RetiredStep, SlotLease, StepId};
+use super::program::{BindingSlots, CompletedStep, PreparedProgramStep, SlotLease, StepId};
 use crate::{
     engine::policy::batch::{
         PassDemand, PassLimit, PendingStep, ReadyRequest, SpecCosts, TokenBudget,
@@ -326,7 +326,7 @@ pub trait Runtime<'a> {
         Ok(RoundStage::COMPLETE)
     }
     /// Complete readback and Commit, or abort after real Step drainage.
-    fn retire(&mut self, proof: RetiredStep<'_>, out: &mut [u32]) -> Result<()>;
+    fn retire(&mut self, proof: CompletedStep<'_>, out: &mut [u32]) -> Result<()>;
     /// # Safety
     /// The original known-input span and whole Step's data/MMU fences match
     /// this exact private KV reservation; metadata alone supplies no restore.

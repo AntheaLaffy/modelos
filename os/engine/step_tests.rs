@@ -491,9 +491,10 @@ fn pending_worker_copy_retains_its_ticket_and_release_until_retirement() {
         assert!(worker.run_one(&mut kernel));
         if result.is_ok() {
             assert_eq!(release.load(Ordering::Acquire), 11);
-            let Some(Ok(done)) = (unsafe { ticket.poll(&mut [&mut device]) }).unwrap() else {
+            let Some(done) = (unsafe { ticket.poll(&mut [&mut device]) }).unwrap() else {
                 panic!("the same CPU ticket must retire");
             };
+            assert!(done.succeeded());
             assert!(done.was_accepted());
             assert!(ticket.retire().is_ok());
         } else {
@@ -669,9 +670,10 @@ fn a_multi_node_round_produces_its_exact_terminal_proof() {
     step.complete(0, a.poll().unwrap().unwrap()).unwrap();
     step.post_ready(&mut [&mut a, &mut b]).unwrap();
     step.complete(1, b.poll().unwrap().unwrap()).unwrap();
-    let Some(Ok(done)) = (unsafe { step.retirement() }) else {
+    let Some(done) = (unsafe { step.retirement() }) else {
         panic!("the owner collected both node fences");
     };
+    assert!(done.succeeded());
     assert_eq!(done.id(), 7);
     assert_eq!(done.batch(), &work);
 }
@@ -764,7 +766,7 @@ fn unload_retries_the_same_runtime_and_keeps_its_detached_channel() {
         }
         fn retire(
             &mut self,
-            _: crate::model::program::RetiredStep<'_>,
+            _: crate::model::program::CompletedStep<'_>,
             _: &mut [u32],
         ) -> Result<()> {
             Err(Error::State)
@@ -849,7 +851,7 @@ mod continuation {
             channel::{Aliases, Channel, Pending},
             execution::{Flight, GpuDevice},
         },
-        model::{program::RetiredStep, Binding, RoundStage, Runtime},
+        model::{program::CompletedStep, Binding, RoundStage, Runtime},
         resources::table::Table,
     };
     use core::cell::Cell;
@@ -1297,11 +1299,8 @@ mod continuation {
                 sealed: c.rounds.get() == 0 || completed + 1 == c.rounds.get(),
             })
         }
-        fn retire(&mut self, proof: RetiredStep<'_>, output: &mut [u32]) -> Result<()> {
-            let (id, status) = match proof {
-                Ok(done) => (done.id(), Status::Complete),
-                Err(drained) => (drained.id(), drained.status()),
-            };
+        fn retire(&mut self, proof: CompletedStep<'_>, output: &mut [u32]) -> Result<()> {
+            let (id, status) = (proof.id(), proof.status());
             let publish = status == Status::Complete;
             assert_eq!(id, self.serial);
             if self.retained.is_some() {

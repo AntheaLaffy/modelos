@@ -176,7 +176,7 @@ impl Transfer {
     pub(in crate::memory) fn withdraw<const O: usize, const R: usize>(
         self,
         memory: &mut ObjectMemory<O, R>,
-        drained: &crate::model::program::DrainedProof<'_>,
+        drained: &crate::model::program::CompletedStep<'_>,
     ) -> Result<Option<Snapshot>, (Error, Self)> {
         if drained.id() != self.ticket.step
             || self.ticket.op != 0

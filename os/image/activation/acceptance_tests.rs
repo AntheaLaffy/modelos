@@ -342,7 +342,7 @@ impl<'a> Runtime<'a> for Port<'_> {
     ) -> Result<usize> {
         Err(Error::State)
     }
-    fn retire(&mut self, _: crate::model::program::RetiredStep<'_>, _: &mut [u32]) -> Result<()> {
+    fn retire(&mut self, _: crate::model::program::CompletedStep<'_>, _: &mut [u32]) -> Result<()> {
         Err(Error::State)
     }
     unsafe fn restore(

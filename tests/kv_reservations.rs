@@ -8,7 +8,7 @@ use modelos_core::{
         state::{
             abort, commit,
             kv::{KvBacking, KvPool},
-            AbortState, KeptRows, StepWrites, WriteIntent, WriteKind,
+            KeptRows, StepWrites, WriteIntent, WriteKind,
         },
         Error, ObjectMemory, Range, Tier,
     },
@@ -141,14 +141,16 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
     assert_eq!(r.writer(), Some(serial));
     assert!(worker.run_one(&mut Kernel));
     step.complete(0, device.poll().unwrap().unwrap()).unwrap();
-    let Some(Ok(done)) = (unsafe { step.retirement() }) else {
+    let Some(done) = (unsafe { step.retirement() }) else {
         panic!("the original worker must return the completion");
     };
+    assert!(done.succeeded());
     let foreign_id = StepId::reserve_after(serial).unwrap();
     let (foreign, _) = support::complete_step(foreign_id.get(), &work);
-    let Some(Ok(foreign_done)) = (unsafe { foreign.retirement() }) else {
+    let Some(foreign_done) = (unsafe { foreign.retirement() }) else {
         panic!("the separate modeled Step must complete");
     };
+    assert!(foreign_done.succeeded());
     assert!(matches!(
         commit(
             &foreign_done,
@@ -203,11 +205,12 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
     assert_eq!(r.writer(), Some(cancel_serial));
     assert!(worker.run_one(&mut Kernel));
     step.complete(0, device.poll().unwrap().unwrap()).unwrap();
-    let Some(Err(drained)) = (unsafe { step.retirement() }) else {
+    let Some(drained) = (unsafe { step.retirement() }) else {
         panic!("the cancelled worker must drain without a publication proof");
     };
+    assert!(!drained.succeeded());
     assert_eq!(drained.status(), Status::Cancelled);
-    assert_eq!(abort(&drained, &mut cancel_writes), Ok(AbortState::Unchanged));
+    assert_eq!(abort(&drained, &mut cancel_writes), Ok(()));
     assert_eq!(r.version(), before);
     assert_eq!(r.writer(), None);
     pool.release(&mut m, r).ok().unwrap();
@@ -338,9 +341,10 @@ fn model_borrows_real_memory_reservation_and_rejects_pending_or_stale_position()
     // The actual CPU state publication uses the SAME canonical Commit. The
     // physical KV/Step completion here is emulated, not a hardware receipt.
     let (step, _) = support::complete_step(id.get(), &w);
-    let Some(Ok(done)) = (unsafe { step.retirement() }) else {
+    let Some(done) = (unsafe { step.retirement() }) else {
         panic!("the modeled KV writer must complete");
     };
+    assert!(done.succeeded());
     commit(&done, &mut writes, &[KeptRows { handle: r.handle(), count: 4 }]).unwrap();
     assert_eq!(r.version().position, 4);
     assert!(metadata.write(&mut out).is_err());

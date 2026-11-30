@@ -906,7 +906,7 @@ impl KvReservation {
         done: &CompletedStep<'_>,
         source: &Version,
     ) -> Result<()> {
-        if !done.was_accepted() || !done.batch().is_empty() {
+        if !done.succeeded() || !done.was_accepted() || !done.batch().is_empty() {
             return Err(Error::Invalid);
         }
         if !self.pins.held()

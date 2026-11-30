@@ -212,10 +212,8 @@ fn save_metadata_follows_the_exact_step(frame: ConversationFrame<'_>) {
                 Status::Complete
             }
         );
-        let proof = match unsafe { step.retirement() }.unwrap() {
-            Ok(done) if !publish => Err(done.reject(Error::State)),
-            proof => proof,
-        };
+        let proof = unsafe { step.retirement() }.unwrap();
+        let proof = if !publish && proof.succeeded() { proof.reject(Error::State) } else { proof };
         let completed = match unsafe { save.retire(&proof) } {
             Ok(completed) => completed,
             Err(_) => panic!("the matching drained Step retires its metadata"),

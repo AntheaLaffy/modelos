@@ -247,9 +247,10 @@ pub fn publish_kv(
     let id = StepId::reserve_after(0).unwrap();
     let mut writes = StepWrites::begin(&id, &intents).unwrap();
     let (step, _) = complete_step(id.get(), &batch);
-    let Some(Ok(done)) = (unsafe { step.retirement() }) else {
+    let Some(done) = (unsafe { step.retirement() }) else {
         panic!("the modeled KV writer must complete");
     };
+    assert!(done.succeeded());
     commit(
         &done,
         &mut writes,

@@ -798,7 +798,7 @@ impl<'a> Native<'a> {
 
     pub(crate) fn retire(
         &mut self,
-        proof: modelos_core::model::program::RetiredStep<'_>,
+        proof: modelos_core::model::program::CompletedStep<'_>,
         out: &mut [u32],
     ) -> Result<()> {
         #[cfg(all(feature = "kernel", target_os = "none"))]
@@ -820,18 +820,11 @@ impl<'a> Native<'a> {
             retained.sampled,
             retained.output,
         );
-        let (step_id, step_batch) = match &proof {
-            Ok(done) => (done.id(), done.batch()),
-            Err(drained) => (drained.id(), drained.batch()),
-        };
+        let (step_id, step_batch) = (proof.id(), proof.batch());
         if id != step_id || batch != step_batch || out.len() != step_batch.len() {
             return Err(Error::Stale);
         }
-        let publish = proof.is_ok();
-        let withdrawn = match &proof {
-            Err(drained) => !drained.was_accepted(),
-            Ok(_) => false,
-        };
+        let publish = proof.succeeded();
         let validation = if !publish {
             Err(Error::State)
         } else if sampled {
@@ -843,22 +836,15 @@ impl<'a> Native<'a> {
         // roll that row back. Keep the same Program/writer/pins for recovery;
         // do not expose the preceding Version or let a new round reuse it.
         // A withdrawn preparation accepted no Op and changed no GDN bytes.
-        if self.compiler.model.hybrid() && !withdrawn && validation.is_err() {
+        if self.compiler.model.hybrid() && proof.was_accepted() && validation.is_err() {
             self.in_place_failed = true;
             return Err(Error::Quarantined);
         }
-        let proof = match (proof, validation) {
-            (Ok(done), Err(error)) => Err(done.reject(error)),
-            (proof, _) => proof,
-        };
-        let state = match proof {
-            Ok(done) => unsafe { self.compiler.inputs.commit_work(&done, done.batch(), &[]) },
-            Err(drained) => self
-                .compiler
-                .inputs
-                .assignments()
-                .iter()
-                .try_for_each(|a| unsafe { abort_kv_for_step(&drained, a.reservation()) }),
+        let state = if validation.is_ok() {
+            unsafe { self.compiler.inputs.commit_work(&proof, step_batch, &[]) }
+        } else {
+            self.compiler.inputs.assignments().iter()
+                .try_for_each(|a| unsafe { abort_kv_for_step(&proof, a.reservation()) })
         };
         // An unknown publication/abort failure retains the actual Program,
         // immutable Step and all pins for recovery; it cannot become idle.
@@ -1024,7 +1010,7 @@ fn kv_error(error: modelos_core::memory::Error) -> Error {
 /// The prepared Step covers the actual producers, readers and visibility
 /// fences for this private append. Its prior committed bytes remain intact.
 unsafe fn abort_kv_for_step(
-    drained: &modelos_core::model::program::DrainedProof<'_>,
+    drained: &modelos_core::model::program::CompletedStep<'_>,
     reservation: &modelos_core::memory::KvReservation,
 ) -> Result<()> {
     if reservation.writer() != Some(drained.id()) {

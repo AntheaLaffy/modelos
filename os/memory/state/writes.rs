@@ -3,7 +3,7 @@
 use super::{commit_batch, kv::KvReservation, Commit, Version};
 use crate::{
     memory::{Error, Result},
-    model::program::{CompletedStep, DrainedProof, StepId},
+    model::program::{CompletedStep, StepId},
     Handle, Work,
 };
 use alloc::vec::Vec;
@@ -39,7 +39,6 @@ pub struct StepWrites<'a> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum WriteStatus {
     Writing,
-    Unknown,
     Settled,
 }
 
@@ -82,16 +81,22 @@ impl<'a> StepWrites<'a> {
     /// The matching StepId is still unconsumed, so no writer reached a device.
     pub fn withdraw(&mut self, step: &StepId) -> Result<()> {
         self.check(step.get(), None)?;
-        self.release_writers(|_| true);
+        self.release_writers(false);
         self.status = WriteStatus::Settled;
         Ok(())
     }
 
-    fn release_writers(&self, release: impl Fn(WriteKind) -> bool) {
-        for intent in self.intents.iter().filter(|intent| release(intent.kind)) {
-            unsafe { intent.lease.release_writer_after_fence(self.step) }
-                .expect("proved exclusive writer");
+    fn release_writers(&self, preserve_in_place: bool) -> bool {
+        let mut retained = false;
+        for intent in self.intents {
+            if preserve_in_place && intent.kind == WriteKind::InPlace {
+                retained = true;
+            } else {
+                unsafe { intent.lease.release_writer_after_fence(self.step) }
+                    .expect("proved exclusive writer");
+            }
         }
+        retained
     }
 
     fn check(&self, step: u64, batch: Option<&[Work]>) -> Result<()> {
@@ -149,7 +154,7 @@ pub fn commit<'a>(
     keep: &[KeptRows],
 ) -> Result<CommittedState<'a>> {
     writes.check(done.id(), Some(done.batch()))?;
-    if !done.was_accepted() || keep.len() != writes.intents.len() {
+    if !done.succeeded() || !done.was_accepted() || keep.len() != writes.intents.len() {
         return Err(Error::Invalid);
     }
     let count = u32::try_from(keep.len()).map_err(|_| Error::Capacity)?;
@@ -206,31 +211,16 @@ pub fn commit<'a>(
     })
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AbortState {
-    /// The writer was never posted or only had access to uncommitted rows.
-    Unchanged,
-    /// A recurrent or draft writer may have modified the live Version's
-    /// backing. Keep those writers and pins until actual recovery; the
-    /// drained private writers have already been released.
-    RetainedUnknown,
-}
-
-pub fn abort(drained: &DrainedProof<'_>, writes: &mut StepWrites<'_>) -> Result<AbortState> {
-    writes.check(drained.id(), Some(drained.batch()))?;
-    if drained.was_accepted()
-        && writes
-            .intents
-            .iter()
-            .any(|intent| intent.kind == WriteKind::InPlace)
-    {
-        writes.release_writers(|kind| kind == WriteKind::Private);
-        writes.status = WriteStatus::Unknown;
-        return Ok(AbortState::RetainedUnknown);
+/// Release failed private writers. In-place writers that reached the device
+/// stay pinned and report Uncertain until recovery restores their state.
+pub fn abort(drained: &CompletedStep<'_>, writes: &mut StepWrites<'_>) -> Result<()> {
+    if drained.succeeded() {
+        return Err(Error::Invalid);
     }
-    writes.release_writers(|_| true);
+    writes.check(drained.id(), Some(drained.batch()))?;
+    let retained = writes.release_writers(drained.was_accepted());
     writes.status = WriteStatus::Settled;
-    Ok(AbortState::Unchanged)
+    if retained { Err(Error::Uncertain) } else { Ok(()) }
 }
 
 #[cfg(test)]
@@ -344,7 +334,7 @@ mod tests {
             },
         ];
         let empty_step = Step::<1>::new(id.get(), &[], &batch).unwrap();
-        let empty_done = unsafe { empty_step.retirement() }.unwrap().ok().unwrap();
+        let empty_done = unsafe { empty_step.retirement() }.unwrap();
         assert!(matches!(
             commit(&empty_done, &mut writes, &kept),
             Err(Error::Invalid)
@@ -370,9 +360,11 @@ mod tests {
             LaunchOutcome::Accepted(flight) => flight,
             _ => panic!("expected acceptance"),
         };
-        let Some(Ok(done)) = unsafe { flight.poll(&mut devices) }.unwrap() else {
+        let Some(done) = unsafe { flight.poll(&mut devices) }.unwrap() else {
             panic!("the device delivered the exact success fence");
         };
+        assert!(done.succeeded());
+        assert_eq!(abort(&done, &mut writes), Err(Error::Invalid));
         let committed = commit(&done, &mut writes, &kept).unwrap();
         let previous = committed.version_for(handle, 1).unwrap();
         assert_eq!(previous.position, 2);
@@ -449,10 +441,7 @@ mod tests {
         };
         let drained = unposted.withdraw();
         assert!(!drained.was_accepted());
-        assert_eq!(
-            abort(&drained, &mut next_writes),
-            Ok(AbortState::Unchanged)
-        );
+        abort(&drained, &mut next_writes).unwrap();
         assert_eq!(lease.writer(), None);
         assert_eq!(new_lease.writer(), None);
         let next = StepId::reserve_after(0).unwrap();
@@ -485,14 +474,11 @@ mod tests {
             LaunchOutcome::Accepted(flight) => flight,
             _ => panic!("expected acceptance"),
         };
-        let Some(Err(drained)) = unsafe { failed_flight.poll(&mut failed_devices) }.unwrap()
-        else {
+        let Some(drained) = unsafe { failed_flight.poll(&mut failed_devices) }.unwrap() else {
             panic!("an error completion fenced the device");
         };
-        assert_eq!(
-            abort(&drained, &mut next_writes),
-            Ok(AbortState::RetainedUnknown)
-        );
+        assert!(!drained.succeeded());
+        assert_eq!(abort(&drained, &mut next_writes), Err(Error::Uncertain));
         assert_eq!(lease.writer(), Some(drained.id()));
         assert_eq!(new_lease.writer(), None);
         assert_eq!(new_lease.version(), private_version);

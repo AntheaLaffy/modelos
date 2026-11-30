@@ -139,6 +139,7 @@ fn a_round_drains_only_when_it_is_fenced_and_the_batch_matches() {
     let batch = [work(1, 2)];
     let mut step = Step::<1>::new(4, &nodes, &batch).unwrap();
     let mut slot = slot();
+    slot.serial = step.id();
     let mut out = [0u32; 1];
     // Before the device fence there is no retirement proof.
     assert!(unsafe { step.retirement() }.is_none());
@@ -146,12 +147,15 @@ fn a_round_drains_only_when_it_is_fenced_and_the_batch_matches() {
     assert_eq!(step.status(), Status::Complete);
     // Draining with an output of the wrong length is refused.
     let mut short = [0u32; 2];
-    let collected = || unsafe { step.retirement() }.unwrap().ok().unwrap();
-    assert!(slot.retire(Err(collected().reject(Error::Invalid)), &mut short).is_err());
+    let collected = || unsafe { step.retirement() }.unwrap();
+    assert_eq!(
+        slot.retire(collected().reject(Error::Invalid), &mut short),
+        Err(Error::Invalid),
+    );
     // Not publishing is a clean drain; publishing needs the output cells,
     // which a slot built without an Image behind it does not have.
-    slot.retire(Err(collected().reject(Error::Invalid)), &mut out).unwrap();
-    assert!(slot.retire(Ok(collected()), &mut out).is_err());
+    slot.retire(collected().reject(Error::Invalid), &mut out).unwrap();
+    assert_eq!(slot.retire(collected(), &mut out), Err(Error::State));
 }
 
 #[test]
@@ -172,12 +176,10 @@ fn publishing_is_refused_without_the_os_output_cells() {
     let mut step = Step::<1>::new(11, &nodes, &batch).unwrap();
     device_post_and_complete(&mut step);
     let mut slot = slot();
+    slot.serial = step.id();
     let mut out = [0u32; 1];
     let proof = unsafe { step.retirement() }.unwrap();
-    assert!(
-        slot.retire(proof, &mut out).is_err(),
-        "no cells to publish"
-    );
+    assert_eq!(slot.retire(proof, &mut out), Err(Error::State));
 }
 
 struct One {
