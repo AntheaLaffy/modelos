@@ -938,7 +938,6 @@ impl<'a> Sequence<'a> {
     }
 
     fn packet(&mut self, words: &mut [u32]) -> Result<()> {
-        self.fixed_only();
         let (root_argument, inline_qmd) = Self::packet_layout(words)?;
         self.flush(true)?;
         // A packet names its own launches (`0x2b4`) but, as captured, no
@@ -1172,6 +1171,9 @@ impl<'a> Sequence<'a> {
     /// Seal a Program and its complete relocation manifest for retention.
     pub fn finish_template(mut self) -> Result<RecordedProgram<'a>> {
         let recording = self.finish_recording()?;
+        if recording.kernels == 0 || recording.packets != 0 {
+            return Err(Error::Unsupported);
+        }
         let addresses = SlotAddresses {
             descriptors: self.base,
             descriptor_source: self.descriptor_upload.map(|(source, _)| source),
@@ -1189,7 +1191,7 @@ impl<'a> Sequence<'a> {
         };
         let (relocations, worker_sites, data_sites) =
             self.relocations.ok_or(Error::Unsupported)?.finish(
-                descriptors, push_words, addresses, recording, self.workers, layout,
+                descriptors, push_words, addresses, recording.kernels, self.workers, layout,
             )?;
         Ok(RecordedProgram {
             addresses,

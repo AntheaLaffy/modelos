@@ -198,7 +198,7 @@ impl<'a> Trace<'a> {
         descriptors: &[u8],
         push_words: &[u32],
         addresses: SlotAddresses,
-        recording: Recording,
+        recorded_kernels: u32,
         workers: &[&CoherentFlag<'_>],
         layout: RecordedLayout,
     ) -> Result<(&'a [RelocationSlot], usize, usize)> {
@@ -305,10 +305,7 @@ impl<'a> Trace<'a> {
                 worker_sites += 1;
             }
         }
-        if kernels == 0 {
-            return Err(Error::Unsupported);
-        }
-        if kernels != recording.kernels || recording.packets != 0 {
+        if kernels != recorded_kernels {
             return Err(Error::Invalid);
         }
         // Keep ordinary data copies next to the ordered worker sites. The
