@@ -2652,9 +2652,6 @@ impl Body {
     pub(crate) unsafe fn give_back_ram_tier(&self, index: usize) -> Result<()> {
         unsafe { self.model.ok_or(Error::State)?.give_back_ram_tier(index) }
     }
-    pub(crate) fn cache_stream(&self, resident: bool) -> crate::memory::tier::resident::Stream {
-        self.resident.stream(resident)
-    }
     /// Lend the model's cache alias and the activation's retained mappings to
     /// the tier's original Memory Move planner.
     pub(crate) unsafe fn cache_movement(
@@ -2705,7 +2702,7 @@ impl Body {
         mappings: &[&crate::gpu::page_tables::Mapping],
     ) -> Result<()> {
         if self.model().cache().is_some_and(|cache| cache.va == 0) {
-            if let Some(base) = self.resident.bind_mappings(vram, mappings)? {
+            if let Some(base) = self.resident.bind_mappings(vram, mappings) {
                 self.model().bind_cache(base, self.resident.layout())?;
             }
         }

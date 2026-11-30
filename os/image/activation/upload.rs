@@ -105,51 +105,15 @@ fn layout(at: usize, n: usize, a: usize) -> Result<(usize, usize)> {
 /// The cursor of the graph's deferred expert payload in the same uploader.
 struct CacheStream {
     mappings: &'static [&'static Mapping],
-    stream: Option<crate::memory::tier::resident::Stream>,
+    chunk: usize,
+    cursor: u32,
+    landed: u32,
+    node: Option<u16>,
     /// Whether the model wrote its first round's tables into the banks'
     /// RAM copies (`Model::initial_content`).
     initial: bool,
     /// The next bank to copy up (`bank_copy`).
     bank: usize,
-}
-
-/// The resident tier borrows the activation's existing transports for one tick.
-struct ResidentTransfer<'a> {
-    upload: &'a mut Upload<'static>,
-    body: &'a mut Placed,
-}
-impl crate::memory::tier::resident::StreamIo for ResidentTransfer<'_> {
-    unsafe fn fill(&mut self, chunk: usize, cursor: &mut u32, landed: &mut u32) -> Result<bool> {
-        self.body.fill_cache_chunk(chunk, cursor, landed)
-    }
-    unsafe fn copy(&mut self, chunk: usize) -> Result<u16> {
-        let movement = self.body.cache_movement(chunk, self.upload.maps()?)?;
-        let node = self.upload.append_move(self.body, movement)?;
-        self.body.step_pass()?;
-        Ok(node)
-    }
-    fn copied(&mut self, chunk: usize, node: u16) -> Result<bool> {
-        let step = self.body.activation_step().ok_or(Error::State)?;
-        if let Some(error) = step.failure() {
-            return Err(error);
-        }
-        if matches!(
-            step.status(),
-            crate::resources::Status::Cancelled | crate::resources::Status::Draining
-        ) {
-            return Err(Error::State);
-        }
-        if !self.body.gpu_node_done(node) {
-            return Ok(false);
-        }
-        self.upload.bytes_uploaded = self
-            .upload
-            .bytes_uploaded
-            .checked_add(self.body.cache_target_chunk(chunk).ok_or(Error::State)?.0)
-            .ok_or(Error::Capacity)?;
-        self.upload.copied += 1;
-        Ok(true)
-    }
 }
 
 /// The `index`-th bank the activation placed in VRAM, as one copy from its
@@ -769,20 +733,14 @@ impl<'c> Upload<'c> {
             body.cache_vram_chunks() + banks
         };
         let mut this = Self {
-            cache: Some(if resident {
-                CacheStream {
-                    mappings,
-                    stream: Some(body.cache_stream(true)),
-                    initial: true,
-                    bank: banks,
-                }
-            } else {
-                CacheStream {
-                    mappings,
-                    stream: Some(body.cache_stream(false)),
-                    initial: false,
-                    bank: 0,
-                }
+            cache: Some(CacheStream {
+                mappings,
+                chunk: if resident { body.cache_chunks() } else { 0 },
+                cursor: 0,
+                landed: 0,
+                node: None,
+                initial: resident,
+                bank: if resident { banks } else { 0 },
             }),
             owner,
             ranges: [crate::image::FileRange {
@@ -1331,19 +1289,52 @@ impl Upload<'static> {
         }
         body.set_gpu_live(live)?;
         body.step_pass()?;
-        // The tier owns fill/upload progress and staging reuse. This adapter
-        // only lends the same Body reader, Move storage and activation Step.
-        let mut stream = self
-            .cache
-            .as_mut()
-            .ok_or(Error::State)?
-            .stream
-            .take()
-            .ok_or(Error::State)?;
-        let progress = stream.advance(&mut ResidentTransfer { upload: self, body });
-        self.cache.as_mut().ok_or(Error::State)?.stream = Some(stream);
-        if !progress? {
-            return Ok(false);
+        loop {
+            let cache = self.cache.as_mut().ok_or(Error::State)?;
+            let chunk = cache.chunk;
+            if chunk >= body.cache_chunks() {
+                break;
+            }
+            if cache.node.is_none()
+                && !body.fill_cache_chunk(chunk, &mut cache.cursor, &mut cache.landed)?
+            {
+                return Ok(false);
+            }
+            if chunk < body.cache_vram_chunks() {
+                let node = match cache.node {
+                    Some(node) => node,
+                    None => {
+                        let movement = body.cache_movement(chunk, self.maps()?)?;
+                        let node = self.append_move(body, movement)?;
+                        self.cache.as_mut().ok_or(Error::State)?.node = Some(node);
+                        body.step_pass()?;
+                        node
+                    }
+                };
+                let step = body.activation_step().ok_or(Error::State)?;
+                if let Some(error) = step.failure() {
+                    return Err(error);
+                }
+                if matches!(
+                    step.status(),
+                    crate::resources::Status::Cancelled | crate::resources::Status::Draining
+                ) {
+                    return Err(Error::State);
+                }
+                if !body.gpu_node_done(node) {
+                    return Ok(false);
+                }
+                self.bytes_uploaded = self
+                    .bytes_uploaded
+                    .checked_add(body.cache_target_chunk(chunk).ok_or(Error::State)?.0)
+                    .ok_or(Error::Capacity)?;
+                self.copied += 1;
+            }
+            let cache = self.cache.as_mut().ok_or(Error::State)?;
+            cache.chunk += 1;
+            cache.cursor = 0;
+            cache.landed = 0;
+            cache.node = None;
         }
         // Every chunk is in. The model writes what its first round reads
         // into the banks' RAM copies, then each bank placed in VRAM goes up

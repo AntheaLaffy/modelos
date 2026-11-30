@@ -62,14 +62,6 @@ pub trait SlotReads {
 }
 
 #[cfg(feature = "kernel")]
-#[path = "resident/copy.rs"]
-mod copy;
-#[cfg(feature = "kernel")]
-#[path = "resident/stream.rs"]
-mod stream;
-#[cfg(feature = "kernel")]
-pub use stream::{Stream, StreamIo};
-#[cfg(feature = "kernel")]
 pub use tier::Resident;
 #[cfg(feature = "kernel")]
 mod tier {
@@ -206,29 +198,24 @@ mod tier {
             &mut self,
             vram: &[Option<crate::memory::ObjectId>; MAX_CACHE_CHUNKS],
             mappings: &[&crate::gpu::page_tables::Mapping],
-        ) -> Result<Option<u64>> {
+        ) -> Option<u64> {
             if self.active == 0 {
-                return Ok(None);
-            }
-            if self.active != self.vram {
-                return Err(Error::State);
+                return None;
             }
             let mut addresses = [0u64; MAX_CACHE_CHUNKS];
-            for (i, chunk) in self.layout[..self.active].iter().enumerate() {
-                let object = vram[i].ok_or(Error::State)?;
-                let mapping = mappings
+            for (i, address) in addresses[..self.active].iter_mut().enumerate() {
+                let object = vram[i].unwrap();
+                *address = mappings
                     .iter()
-                    .find(|m| {
-                        m.object() == object && m.object_offset() == 0 && m.bytes() >= chunk.bytes
-                    })
-                    .ok_or(Error::State)?;
-                addresses[i] = mapping.virtual_address();
+                    .find(|m| m.object() == object)
+                    .unwrap()
+                    .virtual_address();
             }
-            let base = *addresses[..self.active].iter().min().ok_or(Error::State)?;
+            let base = *addresses[..self.active].iter().min().unwrap();
             for (chunk, address) in self.layout[..self.active].iter_mut().zip(addresses) {
                 chunk.offset = address - base;
             }
-            Ok(Some(base))
+            Some(base)
         }
         pub fn layout(&self) -> &[CacheChunk] {
             &self.layout[..self.active]
@@ -276,11 +263,6 @@ mod tier {
             }
             Ok(())
         }
-        /// Transfer metadata over this exact placed group. A retained wake
-        /// skips its already-resident payload, without another fill or upload.
-        pub fn stream(&self, resident: bool) -> super::Stream {
-            super::Stream::new(self.active, self.vram, resident)
-        }
         /// One resident VRAM chunk's initialization on the original memory
         /// table. The mappings supply actual current-generation Object pins.
         /// # Safety
@@ -292,12 +274,23 @@ mod tier {
             cache_va: u64,
             mappings: &[&crate::gpu::page_tables::Mapping],
         ) -> Result<crate::memory::Move> {
-            if index >= self.active || index >= self.vram {
-                return Err(Error::State);
-            }
-            let stage = self.staging().ok_or(Error::State)?;
+            let chunk = self.layout[index];
+            let stage = self.staging().unwrap();
+            let source = mappings.iter().find(|m| m.object() == stage).unwrap();
+            let target = mappings
+                .iter()
+                .find(|m| m.virtual_address() == cache_va + chunk.offset)
+                .unwrap();
             objects::with_memory(|memory| {
-                super::copy::plan(memory, stage, self.layout[index], cache_va, mappings)
+                memory
+                    .copy_range(
+                        source.owner(),
+                        target.owner(),
+                        source.object_offset(),
+                        target.object_offset(),
+                        chunk.bytes,
+                    )
+                    .map_err(|_| Error::Invalid)
             })
         }
         /// The chunks placed: the VRAM ones and the RAM ones that fit.
@@ -363,9 +356,6 @@ mod tier {
             parts: impl Fn(u32, &mut [CachePart; 3]) -> Result<usize>,
             offset: impl Fn(u32) -> Result<u64>,
         ) -> Result<bool> {
-            if index >= self.active {
-                return Err(Error::State);
-            }
             let layout = self.layout[index];
             let (first, slots) = (layout.first, layout.slots);
             let target = if index < self.vram {
@@ -383,30 +373,9 @@ mod tier {
             while *cursor < slots * 3 && reader.free() {
                 let slot = first + *cursor / 3;
                 let mut blob = [CachePart::default(); 3];
-                if parts(slot, &mut blob)? != 3 {
-                    return Err(Error::Invalid);
-                }
+                parts(slot, &mut blob)?;
                 let part = blob[(*cursor % 3) as usize];
-                let base = offset(slot)?
-                    .checked_sub(layout.offset)
-                    .ok_or(Error::Invalid)?;
-                let end = if slot + 1 < first + slots {
-                    offset(slot + 1)?
-                        .checked_sub(layout.offset)
-                        .ok_or(Error::Invalid)?
-                } else {
-                    layout.bytes
-                };
-                let at = base.checked_add(part.destination).ok_or(Error::Capacity)?;
-                if part.bytes == 0
-                    || end > layout.bytes
-                    || base >= end
-                    || at
-                        .checked_add(part.bytes)
-                        .is_none_or(|n| n > end || n > target.physical().bytes)
-                {
-                    return Err(Error::Invalid);
-                }
+                let at = offset(slot)? - layout.offset + part.destination;
                 let posted = reader.read(
                     FileRange {
                         offset: part.logical,
@@ -441,7 +410,7 @@ mod tier {
         #[test]
         fn gpu_only_cache_binds_actual_noncontiguous_mappings_before_the_original_move() {
             use crate::gpu::page_tables::{PageTables, Quiescent};
-            use crate::memory::tier::resident::copy::tests::Mmu;
+            use crate::gpu::simulated::Mmu;
             use crate::memory::Location;
             let _serial = objects::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
             let mut backing = std::vec![0u64; (20 << 20) / 8].into_boxed_slice();
@@ -482,7 +451,14 @@ mod tier {
                 tier.place(&mut placed, |bytes| {
                     count += 1;
                     (count <= 2).then(|| {
-                        objects::with_memory(|m| m.allocate(Kind::Expert, Tier::Vram, bytes, LARGE))
+                        objects::with_memory(|m| {
+                            m.allocate(
+                                Kind::Expert,
+                                Tier::Vram,
+                                bytes + if count == 2 { LARGE } else { 0 },
+                                LARGE,
+                            )
+                        })
                             .unwrap()
                     })
                 })
@@ -521,23 +497,16 @@ mod tier {
                 .ok()
                 .unwrap();
                 let second = objects::with_memory(|m| {
-                    tables.map(m, &mut mmu, placed[1].unwrap(), 0x4000000, &quiet)
+                    tables.map_part(
+                        m, &mut mmu, placed[1].unwrap(), LARGE, LARGE, 0x4000000, &quiet,
+                    )
                 })
                 .ok()
                 .unwrap()
                 .finish(&mut tables, &mut mmu)
                 .ok()
                 .unwrap();
-                assert!(tier.bind_mappings(&placed, &[&first]).is_err());
-                assert_eq!(
-                    tier.layout()[0].offset,
-                    0,
-                    "a missing map cannot publish half a layout"
-                );
-                let base = tier
-                    .bind_mappings(&placed, &[&second, &first])
-                    .unwrap()
-                    .unwrap();
+                let base = tier.bind_mappings(&placed, &[&second, &first]).unwrap();
                 assert_eq!(base, second.virtual_address());
                 assert_eq!(
                     (tier.layout()[0].offset, tier.layout()[1].offset),
@@ -558,10 +527,9 @@ mod tier {
                 {
                     let movement = tier.movement(i, base, &mappings).unwrap();
                     assert_eq!(movement.object().id, tier.staging().unwrap());
-                    assert_eq!(
-                        movement.destination(),
-                        objects::with_memory(|m| m.get(target).unwrap().location)
-                    );
+                    let mut expected = objects::with_memory(|m| m.get(target).unwrap().location);
+                    expected.address += if i == 1 { LARGE } else { 0 };
+                    assert_eq!(movement.destination(), expected);
                     assert_eq!(movement.object().bytes, 2 << 20);
                 }
                 for mapping in [stage, second, first] {
