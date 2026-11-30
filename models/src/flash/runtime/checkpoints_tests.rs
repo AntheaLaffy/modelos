@@ -254,8 +254,8 @@ fn running_checkpoint_transfers_use_retained_banks_and_common_mirror_plans() {
             let states: std::vec::Vec<_> = if schema.ranges() != 0 {
                 (0..schema.ranges())
                     .map(|i| {
-                        let r = schema.range(i).unwrap();
-                        owner.map(r.selected, r.bytes)
+                        let (_, address, bytes) = schema.range(i).unwrap();
+                        owner.map(address, bytes)
                     })
                     .collect()
             } else {

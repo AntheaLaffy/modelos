@@ -156,13 +156,13 @@ fn a_kv_in_several_extents_initializes_and_maps_across_every_extent() {
             for selected in 0..layout.banks {
                 let schema = context.model.slot_schema(selected).unwrap();
                 let bank = unsafe { BankBinding::after_activation(schema, &live) }.unwrap();
-                let state = schema.range(0).unwrap();
+                let (base, address, bytes) = schema.range(0).unwrap();
                 for seam in seams {
-                    if seam <= state.selected || seam >= state.selected + state.bytes {
+                    if seam <= address || seam >= address + bytes {
                         continue;
                     }
                     // A state operand across the seam reads both extents.
-                    let canonical = state.canonical + (seam - state.selected) - 4096;
+                    let canonical = base + (seam - address) - 4096;
                     let operand = context.model.bank_operand(&bank, canonical, 8192).unwrap();
                     assert_eq!((operand.address(), operand.bytes()), (seam - 4096, 8192));
                     assert_eq!(
@@ -173,7 +173,7 @@ fn a_kv_in_several_extents_initializes_and_maps_across_every_extent() {
                     assert_eq!(operand.more()[0].virtual_address(), seam);
                     crossed += 1;
                 }
-                if state.selected + state.bytes > seams[0] {
+                if address + bytes > seams[0] {
                     // Without the other extents' Mappings it does not bind.
                     assert!(unsafe { BankBinding::after_activation(schema, &live[..3]) }.is_err());
                 }
@@ -400,7 +400,7 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                     let schema = state.bank(selected).unwrap();
                     let bank = unsafe { BankBinding::after_activation(schema, &maps) }.unwrap();
                     let range = bank.range(main.pool.key, 1).unwrap();
-                    assert_eq!(range.object(), kv_id);
+                    assert_eq!(range.mapping().object(), kv_id);
                     assert_eq!(
                         range.address(),
                         main.pool.key + u64::from(selected) * layout.bank_bytes as u64
@@ -411,7 +411,7 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                             u64::from(main.pool.logical_pages) * 4
                         )
                         .unwrap()
-                        .object(),
+                        .mapping().object(),
                         destination.object()
                     );
                     let mut copies = vec![(9, 9, 9); state.reset_copy_count()];

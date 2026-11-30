@@ -498,8 +498,8 @@ fn qsa_graph(phase: u32) {
             let state_maps: Vec<_> = if schema.ranges() != 0 {
                 (0..schema.ranges())
                     .map(|i| {
-                        let r = schema.range(i).unwrap();
-                        owner.map(r.selected, r.bytes)
+                        let (_, address, bytes) = schema.range(i).unwrap();
+                        owner.map(address, bytes)
                     })
                     .collect()
             } else {

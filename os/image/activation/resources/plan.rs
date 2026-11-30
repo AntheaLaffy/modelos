@@ -14,7 +14,6 @@ use crate::{
     },
     model::{
         experts::ExpertRequirements as ModelExpertRequirements, PreparationLayout,
-        PreparationRegion,
     },
     Error, Result,
 };
@@ -23,7 +22,6 @@ const RAM_ROLES: usize = 6;
 const DEVICE_ROLES: usize = 3;
 const PREPARE_SLOTS: usize = 2;
 pub(super) const PREPARE_BACKINGS: usize = 16;
-const SLOT_REGIONS: usize = 8;
 
 /// One physical backing charged once even when several disjoint logical
 /// regions share it.  C8 supplies this from its actual shape layout.
@@ -71,36 +69,29 @@ pub(super) struct RegionRequirement {
     pub backing: u8,
     pub offset: u64,
     pub bytes: u64,
-    pub alignment: u64,
 }
 
 fn pack_region(
-    region: PreparationRegion,
+    region: core::alloc::Layout,
     backing: u8,
     next: &mut u64,
     backing_alignment: &mut u64,
 ) -> Result<RegionRequirement> {
-    if region.bytes == 0 {
-        return if region.alignment == 0 {
-            Ok(RegionRequirement::default())
-        } else {
-            Err(Error::Invalid)
-        };
+    let bytes = region.size() as u64;
+    if bytes == 0 {
+        return Ok(RegionRequirement::default());
     }
-    if region.alignment == 0 || !region.alignment.is_power_of_two() {
-        return Err(Error::Invalid);
-    }
+    let alignment = region.align() as u64;
     let offset = next
-        .checked_add(region.alignment - 1)
-        .map(|value| value & !(region.alignment - 1))
+        .checked_add(alignment - 1)
+        .map(|value| value & !(alignment - 1))
         .ok_or(Error::Capacity)?;
-    *next = offset.checked_add(region.bytes).ok_or(Error::Capacity)?;
-    *backing_alignment = (*backing_alignment).max(region.alignment);
+    *next = offset.checked_add(bytes).ok_or(Error::Capacity)?;
+    *backing_alignment = (*backing_alignment).max(alignment);
     Ok(RegionRequirement {
         backing,
         offset,
-        bytes: region.bytes,
-        alignment: region.alignment,
+        bytes,
     })
 }
 
@@ -135,7 +126,6 @@ fn relocation_region(
         backing,
         offset,
         bytes: u64::try_from(layout.size()).map_err(|_| Error::Capacity)?,
-        alignment: u64::try_from(layout.align()).map_err(|_| Error::Capacity)?,
     })
 }
 
@@ -154,68 +144,38 @@ pub(super) struct SlotRequirements {
     pub extra: RegionRequirement,
 }
 
-impl SlotRequirements {
-    const fn regions(self) -> [RegionRequirement; SLOT_REGIONS] {
-        [
-            self.rows,
-            self.descriptor_source,
-            self.descriptors,
-            self.push,
-            self.readback,
-            self.signal,
-            self.relocations,
-            self.extra,
-        ]
-    }
-}
-
 /// Immutable template sources and one or two charged writable slots.  Region
 /// facts describe the C3 contract; `backings` alone describes physical room.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct PrepareRequirements {
-    pub template_descriptor_bytes: u64,
-    pub template_push_words: u64,
     pub template_descriptors: RegionRequirement,
     pub template_push: RegionRequirement,
     /// Retained sites of the sealed template, never reused as recording scratch.
     pub template_relocations: RegionRequirement,
     pub slots: [Option<SlotRequirements>; PREPARE_SLOTS],
-    worker_copy_max: usize,
+    pub(super) worker_copy_max: usize,
     pub backings: [Option<BackingRequirement>; PREPARE_BACKINGS],
 }
 
 impl PrepareRequirements {
-    /// Recover the architecture geometry represented by these charged
-    /// regions. Realization changes only backing identity, never this layout.
-    pub(super) fn layout(&self) -> PreparationLayout {
-        let region = |value: RegionRequirement| PreparationRegion {
-            bytes: value.bytes,
-            alignment: value.alignment,
-        };
-        let slot = |value: SlotRequirements| crate::model::PreparationSlotLayout {
-            rows: region(value.rows),
-            descriptor_source: region(value.descriptor_source),
-            descriptors: region(value.descriptors),
-            push: region(value.push),
-            readback: region(value.readback),
-            signal: region(value.signal),
-            relocations: region(value.relocations),
-            extra: region(value.extra),
-        };
-        PreparationLayout {
-            template_descriptors: region(self.template_descriptors),
-            template_push: region(self.template_push),
-            template_relocations: region(self.template_relocations),
-            slots: self.slots.map(|value| value.map(slot)),
-            worker_copy_max: self.worker_copy_max,
-        }
-    }
-
     /// Coallocate architecture-declared preparation geometry into one RAM
     /// backing and one device backing. Immutable sources, CPU-writable slot
     /// regions and relocation tables stay in RAM; device descriptor targets
     /// alone use VRAM. Every logical region remains separately borrowable.
     pub(super) fn from_layout(layout: PreparationLayout) -> Result<Self> {
+        if layout.slots[0].is_none() || layout.template_push.size() % 4 != 0 {
+            return Err(Error::Invalid);
+        }
+        for relocations in core::iter::once(layout.template_relocations)
+            .chain(layout.slots.iter().flatten().map(|slot| slot.relocations))
+        {
+            if relocations.size() != 0
+                && (relocations.align() < core::mem::align_of::<RelocationSlot>()
+                    || relocations.size() % core::mem::size_of::<RelocationSlot>() != 0)
+            {
+                return Err(Error::Invalid);
+            }
+        }
         layout.validate_worker_copy()?;
         const RAM: u8 = 0;
         const VRAM: u8 = 1;
@@ -268,60 +228,17 @@ impl PrepareRequirements {
                 extra: pack_region(declared.extra, RAM, &mut ram_bytes, &mut ram_alignment)?,
             });
         }
-        if layout.template_push.bytes & 3 != 0 {
-            return Err(Error::Invalid);
-        }
         let mut backings = [None; PREPARE_BACKINGS];
         backings[RAM as usize] = packed_backing(Tier::Ram, ram_bytes, ram_alignment)?;
         backings[VRAM as usize] = packed_backing(Tier::Vram, vram_bytes, vram_alignment)?;
-        Self::new(
-            layout.template_descriptors.bytes,
-            layout.template_push.bytes / 4,
+        Ok(Self {
             template_descriptors,
             template_push,
             template_relocations,
             slots,
-            layout.worker_copy_max,
+            worker_copy_max: layout.worker_copy_max,
             backings,
-        )
-    }
-
-    fn new(
-        template_descriptor_bytes: u64,
-        template_push_words: u64,
-        template_descriptors: RegionRequirement,
-        template_push: RegionRequirement,
-        template_relocations: RegionRequirement,
-        slots: [Option<SlotRequirements>; PREPARE_SLOTS],
-        worker_copy_max: usize,
-        backings: [Option<BackingRequirement>; PREPARE_BACKINGS],
-    ) -> Result<Self> {
-        let value = Self {
-            template_descriptor_bytes,
-            template_push_words,
-            template_descriptors,
-            template_push,
-            template_relocations,
-            slots,
-            worker_copy_max,
-            backings,
-        };
-        value.validate()?;
-        Ok(value)
-    }
-
-    fn regions(&self) -> [RegionRequirement; 3 + PREPARE_SLOTS * SLOT_REGIONS] {
-        let mut regions = [RegionRequirement::default(); 3 + PREPARE_SLOTS * SLOT_REGIONS];
-        regions[0] = self.template_descriptors;
-        regions[1] = self.template_push;
-        regions[2] = self.template_relocations;
-        for (slot, requirements) in self.slots.iter().enumerate() {
-            if let Some(requirements) = requirements {
-                let start = 3 + slot * SLOT_REGIONS;
-                regions[start..start + SLOT_REGIONS].copy_from_slice(&requirements.regions());
-            }
-        }
-        regions
+        })
     }
 
     /// Replace every requested backing with the exact Object/version that the
@@ -340,84 +257,7 @@ impl PrepareRequirements {
                 (Some(_), None) | (None, Some(_)) => return Err(Error::Invalid),
             }
         }
-        self.validate()?;
         Ok(self)
-    }
-
-    fn validate(&self) -> Result<()> {
-        if self.slots[0].is_none() {
-            return Err(Error::Invalid);
-        }
-        let push_bytes = self
-            .template_push_words
-            .checked_mul(4)
-            .ok_or(Error::Capacity)?;
-        if self.template_descriptors.bytes != self.template_descriptor_bytes
-            || self.template_push.bytes != push_bytes
-        {
-            return Err(Error::Invalid);
-        }
-        for backing in self.backings.iter().flatten() {
-            if let Some(object) = backing.held {
-                if backing.ask.alignment == 0
-                    || !backing.ask.alignment.is_power_of_two()
-                    || object.location.tier != backing.tier
-                    || object.bytes < backing.ask.bytes
-                    || object.location.address & (backing.ask.alignment - 1) != 0
-                {
-                    return Err(Error::Invalid);
-                }
-            }
-        }
-        let regions = self.regions();
-        for (index, region) in regions.iter().copied().enumerate() {
-            if region.bytes == 0 {
-                continue;
-            }
-            let backing = self
-                .backings
-                .get(region.backing as usize)
-                .and_then(|backing| *backing)
-                .ok_or(Error::Invalid)?;
-            let end = region
-                .offset
-                .checked_add(region.bytes)
-                .ok_or(Error::Capacity)?;
-            if region.alignment == 0
-                || !region.alignment.is_power_of_two()
-                || region.offset & (region.alignment - 1) != 0
-                || end > backing.ask.bytes
-                || backing.ask.alignment < region.alignment
-            {
-                return Err(Error::Invalid);
-            }
-            if regions[..index].iter().copied().any(|other| {
-                other.bytes != 0
-                    && other.backing == region.backing
-                    && region.offset < other.offset.saturating_add(other.bytes)
-                    && other.offset < end
-            }) {
-                return Err(Error::Invalid);
-            }
-        }
-        let relocations = [
-            self.template_relocations,
-            self.slots[0].map_or(RegionRequirement::default(), |slot| slot.relocations),
-            self.slots[1].map_or(RegionRequirement::default(), |slot| slot.relocations),
-        ];
-        for region in relocations {
-            if region.bytes == 0 {
-                continue;
-            }
-            let backing = self.backings[region.backing as usize].ok_or(Error::Invalid)?;
-            if backing.tier != Tier::Ram
-                || region.alignment < core::mem::align_of::<RelocationSlot>() as u64
-                || region.bytes % core::mem::size_of::<RelocationSlot>() as u64 != 0
-            {
-                return Err(Error::Invalid);
-            }
-        }
-        Ok(())
     }
 }
 
@@ -1000,9 +840,9 @@ mod tests {
 
     #[test]
     fn architecture_prepare_geometry_uses_two_charged_coallocations() {
-        let region = |bytes, alignment| PreparationRegion { bytes, alignment };
+        let region = |bytes, alignment| core::alloc::Layout::from_size_align(bytes, alignment).unwrap();
         let relocations = core::alloc::Layout::array::<RelocationSlot>(4).unwrap();
-        let relocations = region(relocations.size() as u64, relocations.align() as u64);
+        let relocations = relocations;
         let slot = PreparationSlotLayout {
             rows: region(1024, 16),
             descriptor_source: region(4096, 256),
@@ -1021,7 +861,6 @@ mod tests {
             worker_copy_max: 3,
         };
         let prepare = PrepareRequirements::from_layout(declared).unwrap();
-        assert_eq!(prepare.layout(), declared);
         let ram = prepare.backings[0].unwrap();
         let vram = prepare.backings[1].unwrap();
         assert_eq!(ram.tier, Tier::Ram);
@@ -1043,10 +882,10 @@ mod tests {
         assert_ne!(first.relocations.offset, second.relocations.offset);
 
         let mut invalid = declared;
-        invalid.slots[1].as_mut().unwrap().extra.bytes -= 1;
+        invalid.slots[1].as_mut().unwrap().extra = region(159, 16);
         assert_eq!(PrepareRequirements::from_layout(invalid), Err(Error::Capacity));
         let mut invalid = declared;
-        invalid.template_push.bytes = 3;
+        invalid.template_push = region(3, 4);
         assert_eq!(PrepareRequirements::from_layout(invalid), Err(Error::Invalid));
         let mut invalid = declared;
         invalid.template_relocations = region(1, 1);
@@ -1223,12 +1062,7 @@ mod tests {
 
     #[test]
     fn prepare_regions_share_charged_backings_and_budget_their_geometry() {
-        let region = |backing, offset, bytes, alignment| RegionRequirement {
-            backing,
-            offset,
-            bytes,
-            alignment,
-        };
+        let region = |backing, offset, bytes| RegionRequirement { backing, offset, bytes };
         let staging = StagingLayout {
             descriptors: 4096,
             push_words: 128,
@@ -1237,14 +1071,14 @@ mod tests {
         let template_relocations = relocation_region(0, 4608, staging).unwrap();
         let slot_relocations = relocation_region(1, 10240, staging).unwrap();
         let slot = SlotRequirements {
-            rows: region(1, 0, 1024, 4),
-            descriptor_source: region(1, 1024, 4096, 256),
-            descriptors: region(1, 5120, 4096, 256),
-            push: region(1, 9216, 512, 4),
-            readback: region(1, 9728, 64, 4),
-            signal: region(1, 9792, 4, 4),
+            rows: region(1, 0, 1024),
+            descriptor_source: region(1, 1024, 4096),
+            descriptors: region(1, 5120, 4096),
+            push: region(1, 9216, 512),
+            readback: region(1, 9728, 64),
+            signal: region(1, 9792, 4),
             relocations: slot_relocations,
-            extra: region(1, 9796, 256, 4),
+            extra: region(1, 9796, 256),
         };
         let mut backings = [None; PREPARE_BACKINGS];
         backings[0] = Some(BackingRequirement {
@@ -1257,25 +1091,18 @@ mod tests {
             ask: Ask::from((12 * 1024, 4096)),
             held: None,
         });
-        let prepare = PrepareRequirements::new(
-            4096,
-            128,
-            region(0, 0, 4096, 1),
-            region(0, 4096, 512, 4),
-            template_relocations,
-            [Some(slot), None],
-            0,
+        let prepare = PrepareRequirements {
+            template_descriptors: region(0, 0, 4096),
+            template_push: region(0, 4096, 512),
+            template_relocations: template_relocations,
+            slots: [Some(slot), None],
+            worker_copy_max: 0,
             backings,
-        )
-        .unwrap();
+        };
         let relocation_layout =
             core::alloc::Layout::array::<RelocationSlot>(staging.relocation_slots().unwrap())
                 .unwrap();
         assert_eq!(template_relocations.bytes, relocation_layout.size() as u64);
-        assert_eq!(
-            template_relocations.alignment,
-            relocation_layout.align() as u64
-        );
         assert_ne!(template_relocations, slot_relocations);
         let asks = requirements(EMPTY).with_prepare(prepare);
         assert_eq!(asks.bytes(Tier::Ram), Ok(20 * 1024));
@@ -1332,14 +1159,9 @@ mod tests {
         let held = memory.get(held_id).unwrap();
         assert_eq!(memory.stats(Tier::Ram).free_bytes, 0);
 
-        let region = |backing, offset, bytes, alignment| RegionRequirement {
-            backing,
-            offset,
-            bytes,
-            alignment,
-        };
+        let region = |backing, offset, bytes| RegionRequirement { backing, offset, bytes };
         let slot = SlotRequirements {
-            rows: region(0, 8192, 1024, 4),
+            rows: region(0, 8192, 1024),
             ..SlotRequirements::default()
         };
         let mut backings = [None; PREPARE_BACKINGS];
@@ -1348,17 +1170,14 @@ mod tests {
             ask: Ask::from((12 * 1024, 4096)),
             held: Some(held),
         });
-        let prepare = PrepareRequirements::new(
-            4096,
-            128,
-            region(0, 0, 4096, 1),
-            region(0, 4096, 512, 4),
-            RegionRequirement::default(),
-            [Some(slot), None],
-            0,
+        let prepare = PrepareRequirements {
+            template_descriptors: region(0, 0, 4096),
+            template_push: region(0, 4096, 512),
+            template_relocations: RegionRequirement::default(),
+            slots: [Some(slot), None],
+            worker_copy_max: 0,
             backings,
-        )
-        .unwrap();
+        };
         let asks = requirements(EMPTY).with_prepare(prepare);
         assert_eq!(asks.bytes(Tier::Ram), Ok(16 * 1024));
 
@@ -1389,21 +1208,6 @@ mod tests {
             PlanState::DeferredByBudget
         );
 
-        let mut wrong_tier = backings;
-        wrong_tier[0].as_mut().unwrap().tier = Tier::Vram;
-        assert_eq!(
-            PrepareRequirements::new(
-                4096,
-                128,
-                region(0, 0, 4096, 1),
-                region(0, 4096, 512, 4),
-                RegionRequirement::default(),
-                [Some(slot), None],
-                0,
-                wrong_tier,
-            ),
-            Err(Error::Invalid)
-        );
         memory.free(held_id).unwrap();
     }
 
@@ -1419,14 +1223,9 @@ mod tests {
                 },
             )
             .unwrap();
-        let region = |backing, offset, bytes, alignment| RegionRequirement {
-            backing,
-            offset,
-            bytes,
-            alignment,
-        };
+        let region = |backing, offset, bytes| RegionRequirement { backing, offset, bytes };
         let slot = SlotRequirements {
-            rows: region(0, 8192, 1024, 4),
+            rows: region(0, 8192, 1024),
             ..SlotRequirements::default()
         };
         let mut backings = [None; PREPARE_BACKINGS];
@@ -1435,17 +1234,14 @@ mod tests {
             ask: Ask::from((12 * 1024, 4096)),
             held: None,
         });
-        let prepare = PrepareRequirements::new(
-            4096,
-            128,
-            region(0, 0, 4096, 1),
-            region(0, 4096, 512, 4),
-            RegionRequirement::default(),
-            [Some(slot), None],
-            0,
+        let prepare = PrepareRequirements {
+            template_descriptors: region(0, 0, 4096),
+            template_push: region(0, 4096, 512),
+            template_relocations: RegionRequirement::default(),
+            slots: [Some(slot), None],
+            worker_copy_max: 0,
             backings,
-        )
-        .unwrap();
+        };
         let requested = requirements(EMPTY).with_prepare(prepare);
         let table = BudgetTable {
             ram_bytes: 16 * 1024,

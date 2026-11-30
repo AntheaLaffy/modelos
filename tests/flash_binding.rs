@@ -161,9 +161,9 @@ fn actual() {
             let bound = binding.range(gdn, bytes).unwrap();
             assert_eq!(
                 (
-                    bound.object(),
+                    bound.mapping().object(),
                     bound.address(),
-                    bound.offset(),
+                    (bound.address() - bound.mapping().virtual_address()),
                     bound.bytes()
                 ),
                 (object, gdn, gdn - alias.va, bytes)
@@ -189,13 +189,13 @@ fn actual() {
         let mut leases = Vec::new();
         let mut maps = Vec::new();
         for i in 0..schema.ranges() {
-            let r = schema.range(i).unwrap();
+            let (_, address, bytes) = schema.range(i).unwrap();
             let id = owner
                 .memory
-                .allocate(Kind::Tensor, Tier::Vram, r.bytes, 2 << 20)
+                .allocate(Kind::Tensor, Tier::Vram, bytes, 2 << 20)
                 .unwrap();
             leases.push(owner.memory.pin(id).unwrap());
-            maps.push(Some(owner.map(id, r.selected)));
+            maps.push(Some(owner.map(id, address)));
         }
         {
             let objects: Vec<_> = maps
@@ -304,12 +304,12 @@ fn actual() {
                     first.layer,
                     first.bytes
                 ),
-                (view.range.object(), slot, 0, 0, bytes)
+                (view.range.mapping().object(), slot, 0, 0, bytes)
             );
             assert_eq!(owner.memory.get(first.object).unwrap().kind, Kind::Tensor);
             assert_eq!(
                 first.offset,
-                view.range.mapping().object_offset() + view.range.offset()
+                view.range.mapping().object_offset() + (view.range.address() - view.range.mapping().virtual_address())
             );
             let second = unsafe {
                 observe_state(&owner.memory, &mut usage, &view, event, &rooted, 65536, 7)
@@ -388,34 +388,35 @@ fn actual() {
             assert!(unsafe { BankBinding::after_activation(schema, &duplicate) }.is_err());
             assert_eq!(binding.selected(), slot);
             for i in 0..schema.ranges() {
-                let r = schema.range(i).unwrap();
-                let bound = binding.range(r.canonical + 4, 8).unwrap();
-                assert_eq!(bound.address(), r.selected + 4);
-                let actual = mapped.range(r.canonical + 4, 8).unwrap();
+                let (canonical, address, _) = schema.range(i).unwrap();
+                let bound = binding.range(canonical + 4, 8).unwrap();
+                assert_eq!(bound.address(), address + 4);
+                let actual = mapped.range(canonical + 4, 8).unwrap();
                 assert_eq!(
                     (
-                        actual.object(),
+                        actual.mapping().object(),
                         actual.address(),
-                        actual.offset(),
+                        (actual.address() - actual.mapping().virtual_address()),
                         actual.bytes()
                     ),
                     (
-                        bound.object(),
+                        bound.mapping().object(),
                         bound.address(),
-                        bound.offset(),
+                        (bound.address() - bound.mapping().virtual_address()),
                         bound.bytes()
                     )
                 );
-                assert_eq!(bound.object(), leases[i as usize].object());
-                assert_eq!(bound.mapping().object(), bound.object());
-                assert_eq!(bound.offset(), 4);
+                assert_eq!(bound.mapping().object(), leases[i as usize].object());
+                assert_eq!(bound.mapping().object(), bound.mapping().object());
+                assert_eq!((bound.address() - bound.mapping().virtual_address()), 4);
                 assert_eq!(bound.bytes(), 8);
-                assert_eq!(owner.memory.free(bound.object()), Err(memory::Error::Busy));
+                assert_eq!(owner.memory.free(bound.mapping().object()), Err(memory::Error::Busy));
             }
-            let (a, b) = (schema.range(0).unwrap(), schema.range(1).unwrap());
+            let (a, a_address, _) = schema.range(0).unwrap();
+            let (b, b_address, b_bytes) = schema.range(1).unwrap();
             let mut regions = [Region {
-                address: a.canonical + 8,
-                mirror: b.canonical + 4,
+                address: a + 8,
+                mirror: b + 4,
                 bytes: 8,
                 offset: 0,
                 role: 6,
@@ -424,17 +425,17 @@ fn actual() {
             binding.project(&mut regions).unwrap();
             assert_eq!(
                 (regions[0].address, regions[0].mirror),
-                (a.selected + 8, b.selected + 4)
+                (a_address + 8, b_address + 4)
             );
             assert_eq!((regions[0].role, regions[0].layer), (6, 7));
             let mut bad = [
                 Region {
-                    address: a.canonical + 4,
+                    address: a + 4,
                     bytes: 4,
                     ..Region::default()
                 },
                 Region {
-                    address: b.canonical + b.bytes - 4,
+                    address: b + b_bytes - 4,
                     bytes: 8,
                     ..Region::default()
                 },
@@ -449,13 +450,13 @@ fn actual() {
         }
         // The same nominal selected VA now maps a different Object. The retained
         // bank lease still names the old generation, so rebinding must fail.
-        let first = schema.range(0).unwrap();
+        let (_, address, bytes) = schema.range(0).unwrap();
         owner.unmap(maps[0].take().unwrap());
         let foreign = owner
             .memory
-            .allocate(Kind::KvBlock, Tier::Vram, first.bytes, 2 << 20)
+            .allocate(Kind::KvBlock, Tier::Vram, bytes, 2 << 20)
             .unwrap();
-        maps[0] = Some(owner.map(foreign, first.selected));
+        maps[0] = Some(owner.map(foreign, address));
         let objects: Vec<_> = maps
             .iter()
             .enumerate()
@@ -515,9 +516,9 @@ fn activation_binding_uses_mappings_own_pin_and_subrange_offset() {
         let mappings = [&mapping];
         let binding = unsafe { BankBinding::after_activation(schema, &mappings) }.unwrap();
         let range = binding.range(0x100001004, 8).unwrap();
-        assert_eq!(range.object(), object);
+        assert_eq!(range.mapping().object(), object);
         assert_eq!(
-            (range.offset(), range.address(), range.bytes()),
+            ((range.address() - range.mapping().virtual_address()), range.address(), range.bytes()),
             (4100, 0x100001004, 8)
         );
         assert_eq!(owner.memory.free(object), Err(memory::Error::Busy));
@@ -619,26 +620,21 @@ fn a_selected_bank_across_kv_extents_binds_through_each_extent() {
         let across = binding.range(seam - 4096, 8192).unwrap();
         assert_eq!(
             (
-                across.object(),
+                across.mapping().object(),
                 across.address(),
-                across.offset(),
+                (across.address() - across.mapping().virtual_address()),
                 across.bytes()
             ),
             (extents[0], seam - 4096, (2 << 20) - 4096, 8192)
         );
         assert_eq!(across.more().len(), 1);
         assert!(core::ptr::eq(across.more()[0], &maps[1]));
-        let range = across.mapped().unwrap();
-        assert_eq!(
-            (range.address(), range.bytes(), range.more().len()),
-            (seam - 4096, 8192, 1)
-        );
         let whole = binding.range(base + (512 << 10), 5 << 20).unwrap();
         assert_eq!(whole.more().len(), 2);
         // A range inside the second extent is that extent's alone.
         let inside = binding.range(seam + 4096, 4096).unwrap();
         assert_eq!(
-            (inside.object(), inside.offset(), inside.more().len()),
+            (inside.mapping().object(), (inside.address() - inside.mapping().virtual_address()), inside.more().len()),
             (extents[1], 4096, 0)
         );
         assert!(binding

@@ -66,8 +66,8 @@ fn state_banks(model: &flash::Model<'_>, slot: u32, owner: &mut Owner) -> Vec<Ma
     if schema.ranges() != 0 {
         return (0..schema.ranges())
             .map(|i| {
-                let r = schema.range(i).unwrap();
-                owner.map(r.selected, r.bytes)
+                let (_, address, bytes) = schema.range(i).unwrap();
+                owner.map(address, bytes)
             })
             .collect();
     }
@@ -1685,7 +1685,7 @@ fn actual() {
                     let (range, offset) = schema.locate(pointer, bytes).unwrap();
                     assert_eq!(
                         schema.address(pointer, bytes).unwrap(),
-                        schema.range(range).unwrap().selected + offset
+                        schema.range(range).unwrap().1 + offset
                     );
                 }
             }
@@ -2300,12 +2300,12 @@ fn actual() {
             unsafe { modelos_core::image::BankBinding::after_activation(schema, &state_mappings) }
                 .unwrap();
         for i in 0..schema.ranges() {
-            let r = schema.range(i).unwrap();
-            let expected = assigned.range(r.canonical, r.bytes).unwrap();
-            let current = binding.range(r.canonical, r.bytes).unwrap();
+            let (canonical, _, bytes) = schema.range(i).unwrap();
+            let expected = assigned.range(canonical, bytes).unwrap();
+            let current = binding.range(canonical, bytes).unwrap();
             assert_eq!(
-                (current.object(), current.address(), current.bytes()),
-                (expected.object(), expected.address(), expected.bytes())
+                (current.mapping().object(), current.address(), current.bytes()),
+                (expected.mapping().object(), expected.address(), expected.bytes())
             );
         }
         let mut views = Vec::new();
@@ -2662,7 +2662,7 @@ fn actual() {
                     if slot != 0 {
                         assert_ne!(state.address(), canonical);
                     }
-                    assert_eq!(owner.memory.free(state.object()), Err(memory::Error::Busy));
+                    assert_eq!(owner.memory.free(state.mapping().object()), Err(memory::Error::Busy));
                     let tail = attention.last().unwrap();
                     assert_eq!(tail.0, 5, "attention ends with the fused HC write");
                     for (field, buffer) in [
@@ -3013,7 +3013,7 @@ fn actual() {
                             (0..canonical.ranges())
                                 .map(|i| {
                                     let r = canonical.range(i).unwrap();
-                                    owner.map(r.selected, r.bytes)
+                                    owner.map(r.1, r.2)
                                 })
                                 .collect()
                         };
@@ -4122,12 +4122,12 @@ fn actual() {
             unsafe { modelos_core::image::BankBinding::after_activation(schema, &state_mappings) }
                 .unwrap();
         for i in 0..schema.ranges() {
-            let r = schema.range(i).unwrap();
-            let expected = assigned.range(r.canonical, r.bytes).unwrap();
-            let current = binding.range(r.canonical, r.bytes).unwrap();
+            let (canonical, _, bytes) = schema.range(i).unwrap();
+            let expected = assigned.range(canonical, bytes).unwrap();
+            let current = binding.range(canonical, bytes).unwrap();
             assert_eq!(
-                (current.object(), current.address(), current.bytes()),
-                (expected.object(), expected.address(), expected.bytes())
+                (current.mapping().object(), current.address(), current.bytes()),
+                (expected.mapping().object(), expected.address(), expected.bytes())
             );
         }
         // The layer's hyper-connection and QSA weights, and the rotary tables.

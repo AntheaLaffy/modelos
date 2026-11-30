@@ -47,11 +47,11 @@ pub(super) fn validate(data: &[u8], l: &Live) -> Result<()> {
     for slot in 0..s.count {
         let selected = bank.select(slot).map_err(|_| Error::Invalid)?;
         for row in 0..selected.ranges() {
-            let range = selected.range(row).map_err(|_| Error::Invalid)?;
-            if range.bytes & 4095 != 0
-                || range.selected & 4095 != 0
-                || range.selected >= 1 << 47
-                || range.bytes > (1 << 47) - range.selected
+            let (_, address, bytes) = selected.range(row).map_err(|_| Error::Invalid)?;
+            if bytes & 4095 != 0
+                || address & 4095 != 0
+                || address >= 1 << 47
+                || bytes > (1 << 47) - address
             {
                 return Err(Error::Invalid);
             }

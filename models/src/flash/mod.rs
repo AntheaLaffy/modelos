@@ -525,21 +525,18 @@ impl<'a> Model<'a> {
     pub(crate) fn visit_state_ranges(
         &self,
         slot: u32,
-        mut each: impl FnMut(modelos_core::memory::BankRange) -> Result<()>,
+        mut each: impl FnMut(u64, u64, u64) -> Result<()>,
     ) -> Result<()> {
         let schema = self.slot_schema(slot)?;
         if schema.ranges() != 0 {
             for index in 0..schema.ranges() {
-                each(schema.range(index).map_err(|_| Error::Invalid)?)?;
+                let (canonical, selected, bytes) = schema.range(index).map_err(|_| Error::Invalid)?;
+                each(canonical, selected, bytes)?;
             }
         } else {
             let raw = self.state()?;
             state::visit_access_regions(raw, |_, region| {
-                each(modelos_core::memory::BankRange {
-                    canonical: region.address,
-                    selected: region.address,
-                    bytes: region.bytes,
-                })
+                each(region.address, region.address, region.bytes)
             })?;
         }
         Ok(())

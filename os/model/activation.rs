@@ -53,35 +53,28 @@ pub struct ExecutionLayout {
     pub frame: Layout,
     pub workspace_bytes: u64,
 }
-/// One architecture-declared preparation region. This is logical geometry,
-/// not an allocation, Mapping, tier choice or readiness grant.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct PreparationRegion {
-    pub bytes: u64,
-    pub alignment: u64,
-}
 /// Writable storage for one known Program preparation. Relocation records are
 /// retained apart from command bytes so a later slot cannot rewrite the
 /// manifest that describes the installed template.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PreparationSlotLayout {
-    pub rows: PreparationRegion,
-    pub descriptor_source: PreparationRegion,
-    pub descriptors: PreparationRegion,
-    pub push: PreparationRegion,
-    pub readback: PreparationRegion,
-    pub signal: PreparationRegion,
-    pub relocations: PreparationRegion,
-    pub extra: PreparationRegion,
+    pub rows: Layout,
+    pub descriptor_source: Layout,
+    pub descriptors: Layout,
+    pub push: Layout,
+    pub readback: Layout,
+    pub signal: Layout,
+    pub relocations: Layout,
+    pub extra: Layout,
 }
 /// Immutable Program sources and the supported writable preparation slots for
 /// one shape. The resource owner translates this value into charged backing;
 /// the model neither chooses physical objects nor advances activation state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PreparationLayout {
-    pub template_descriptors: PreparationRegion,
-    pub template_push: PreparationRegion,
-    pub template_relocations: PreparationRegion,
+    pub template_descriptors: Layout,
+    pub template_push: Layout,
+    pub template_relocations: Layout,
     pub slots: [Option<PreparationSlotLayout>; PREPARATION_SLOTS],
     /// Peak selected transfers in one CPU peer batch. A nonzero count
     /// uses one exclusive copy channel shared by the shape's successive peers.
@@ -105,7 +98,7 @@ impl PreparationLayout {
         let bytes = Self::worker_copy_bytes(self.worker_copy_max)?;
         if bytes != 0
             && (self.slots[0].is_none()
-                || self.slots.iter().flatten().any(|slot| slot.extra.bytes < bytes))
+                || self.slots.iter().flatten().any(|slot| (slot.extra.size() as u64) < bytes))
         {
             return Err(Error::Capacity);
         }

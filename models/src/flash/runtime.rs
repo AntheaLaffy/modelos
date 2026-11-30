@@ -1003,9 +1003,9 @@ impl<'a> FlashSlot<'a> {
                 if !matches!(span.source, Initialization::Payload(_)) {
                     continue;
                 }
-                self.model().visit_state_ranges(0, |range| {
-                    let lo = (base + span.offset).max(range.canonical);
-                    let hi = (base + span.offset + span.bytes).min(range.canonical + range.bytes);
+                self.model().visit_state_ranges(0, |canonical, _, bytes| {
+                    let lo = (base + span.offset).max(canonical);
+                    let hi = (base + span.offset + span.bytes).min(canonical + bytes);
                     if lo < hi {
                         each(lo, hi - lo)?;
                     }
@@ -1047,11 +1047,11 @@ impl<'a> FlashSlot<'a> {
             if let Some((from, to)) = moved {
                 let (a, b) = (state.bank(from as u32)?, state.bank(to as u32)?);
                 for index in 0..a.ranges() {
-                    let (a, b) = (
+                    let ((_, source, bytes), (_, destination, _)) = (
                         a.range(index).map_err(|_| Error::Invalid)?,
                         b.range(index).map_err(|_| Error::Invalid)?,
                     );
-                    push(Some(a.selected), b.selected, a.bytes)?;
+                    push(Some(source), destination, bytes)?;
                 }
             }
             for &bank in reset {
@@ -1068,25 +1068,25 @@ impl<'a> FlashSlot<'a> {
                 model.slot_schema(to as u32)?,
             );
             for r in 0..a.ranges() {
-                let (x, y) = (
+                let ((_, source, bytes), (_, destination, _)) = (
                     a.range(r).map_err(|_| Error::Invalid)?,
                     b.range(r).map_err(|_| Error::Invalid)?,
                 );
-                push(Some(x.selected), y.selected, x.bytes)?;
+                push(Some(source), destination, bytes)?;
             }
         }
         // A range in VRAM is copied back from its staging; a range in RAM is
         // reset in place, a re-activation's among them.
         for &k in reset {
-            model.visit_state_ranges(k as u32, |range| {
-                if in_vram(model, self.mappings, range.selected, range.bytes) {
+            model.visit_state_ranges(k as u32, |canonical, selected, bytes| {
+                if in_vram(model, self.mappings, selected, bytes) {
                     push(
-                        staging_address(model, self.mappings, range.selected, range.bytes),
-                        range.selected,
-                        range.bytes,
+                        staging_address(model, self.mappings, selected, bytes),
+                        selected,
+                        bytes,
                     )?;
                 } else {
-                    self.reset_in_place(range.selected, range.canonical, range.bytes)?;
+                    self.reset_in_place(selected, canonical, bytes)?;
                 }
                 Ok(())
             })?;
@@ -2611,14 +2611,14 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             let schema = model.slot_schema(slot as u32)?;
             let mut canonical = (schema.ranges() == 0).then_some(address);
             for index in 0..schema.ranges() {
-                let range = schema.range(index).map_err(|_| Error::Invalid)?;
-                if address < range.selected
-                    || address - range.selected >= range.bytes
-                    || bytes > range.bytes - (address - range.selected)
+                let (slot_zero, selected, region_bytes) = schema.range(index).map_err(|_| Error::Invalid)?;
+                if address < selected
+                    || address - selected >= region_bytes
+                    || bytes > region_bytes - (address - selected)
                 {
                     continue;
                 }
-                canonical = Some(range.canonical + (address - range.selected));
+                canonical = Some(slot_zero + (address - selected));
                 break;
             }
             let Some(canonical) = canonical else {

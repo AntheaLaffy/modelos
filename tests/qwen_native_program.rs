@@ -15,8 +15,8 @@ use modelos_core::{
     image::{modules::Registry, MappedPart, NativeBinding, ProgramPayload},
     memory,
     model::{
-        PreparationAlias, PreparationHandoff, PreparationLayout, PreparationRegion,
-        PreparationSlot, PreparationSlotLayout, PreparationTemplate,
+        PreparationAlias, PreparationHandoff, PreparationLayout,
+        PreparationSlot, PreparationTemplate,
     },
     Handle, Work,
 };
@@ -51,25 +51,6 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
     const SIGNAL: u64 = 4;
     const EXTRA: u64 = 32;
     const RELOCATIONS: u64 = (2 * core::mem::size_of::<RelocationSlot>()) as u64;
-    let region = |bytes, alignment| PreparationRegion { bytes, alignment };
-    let slot_layout = PreparationSlotLayout {
-        rows: region(ROWS, 1),
-        descriptor_source: region(DESCRIPTORS, 1),
-        descriptors: region(DESCRIPTORS, 256),
-        push: region(PUSH, 4),
-        readback: region(READBACK, 8),
-        signal: region(SIGNAL, 4),
-        relocations: region(RELOCATIONS, core::mem::align_of::<RelocationSlot>() as u64),
-        extra: region(EXTRA, 16),
-    };
-    let layout = PreparationLayout {
-        template_descriptors: region(DESCRIPTORS, 1),
-        template_push: region(PUSH, 4),
-        template_relocations: region(RELOCATIONS, core::mem::align_of::<RelocationSlot>() as u64),
-        slots: [Some(slot_layout), Some(slot_layout)],
-        worker_copy_max: 0,
-    };
-
     struct SlotCpu {
         rows: Vec<UnsafeCell<u8>>,
         descriptor_source: Vec<u8>,
@@ -141,15 +122,13 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
     );
     let mut slot_a = SlotCpu::new();
     let mut slot_b = SlotCpu::new();
-    let handoff = PreparationHandoff::new(
-        layout,
-        template,
-        [
-            Some(unsafe { slot_a.bind(&slot_a_map) }),
-            Some(unsafe { slot_b.bind(&slot_b_map) }),
-        ],
-    )
-    .unwrap();
+    let handoff = unsafe {
+        PreparationHandoff::new(
+            0,
+            template,
+            [Some(slot_a.bind(&slot_a_map)), Some(slot_b.bind(&slot_b_map))],
+        )
+    };
     let image = ObjectId {
         namespace: 7,
         slot: 4,
@@ -207,10 +186,10 @@ fn staging<'a>(
 
 fn preparation_capacity(layout: PreparationLayout) -> u64 {
     let mut total = 0u64;
-    let mut add = |region: PreparationRegion| {
+    let mut add = |region: core::alloc::Layout| {
         total = total
-            .checked_add(region.bytes)
-            .and_then(|bytes| bytes.checked_add(region.alignment.max(1)))
+            .checked_add(region.size() as u64)
+            .and_then(|bytes| bytes.checked_add(region.align() as u64))
             .unwrap();
     };
     add(layout.template_descriptors);
@@ -231,7 +210,7 @@ fn preparation_capacity(layout: PreparationLayout) -> u64 {
 
 fn preparation_alignment(layout: PreparationLayout) -> usize {
     let mut alignment = 1u64;
-    let mut add = |region: PreparationRegion| alignment = alignment.max(region.alignment);
+    let mut add = |region: core::alloc::Layout| alignment = alignment.max(region.align() as u64);
     add(layout.template_descriptors);
     add(layout.template_push);
     add(layout.template_relocations);
@@ -252,21 +231,21 @@ unsafe fn preparation_alias<'a, T>(
     mapping: &'a Mapping,
     cpu: *mut u8,
     cursor: &mut u64,
-    region: PreparationRegion,
+    region: core::alloc::Layout,
 ) -> PreparationAlias<'a, T> {
-    let alignment = region.alignment.max(core::mem::align_of::<T>() as u64);
+    let alignment = region.align().max(core::mem::align_of::<T>()) as u64;
     *cursor = cursor.checked_add(alignment - 1).unwrap() & !(alignment - 1);
     let offset = *cursor;
-    *cursor = cursor.checked_add(region.bytes).unwrap();
-    assert_eq!(region.bytes % core::mem::size_of::<T>() as u64, 0);
-    let range = if region.bytes == 0 {
+    *cursor = cursor.checked_add(region.size() as u64).unwrap();
+    assert_eq!(region.size() as u64 % core::mem::size_of::<T>() as u64, 0);
+    let range = if region.size() as u64 == 0 {
         None
     } else {
-        Some(MappedRange::new(mapping, offset, region.bytes).unwrap())
+        Some(MappedRange::new(mapping, offset, region.size() as u64).unwrap())
     };
     let values = core::slice::from_raw_parts_mut(
         cpu.add(offset as usize).cast::<T>(),
-        region.bytes as usize / core::mem::size_of::<T>(),
+        region.size() / core::mem::size_of::<T>(),
     );
     PreparationAlias::from_parts(range, values).unwrap()
 }
@@ -274,13 +253,13 @@ unsafe fn preparation_alias<'a, T>(
 unsafe fn preparation_range<'a>(
     mapping: &'a Mapping,
     cursor: &mut u64,
-    region: PreparationRegion,
+    region: core::alloc::Layout,
 ) -> Option<MappedRange<'a>> {
-    let alignment = region.alignment.max(1);
+    let alignment = region.align() as u64;
     *cursor = cursor.checked_add(alignment - 1).unwrap() & !(alignment - 1);
     let offset = *cursor;
-    *cursor = cursor.checked_add(region.bytes).unwrap();
-    (region.bytes != 0).then(|| MappedRange::new(mapping, offset, region.bytes).unwrap())
+    *cursor = cursor.checked_add(region.size() as u64).unwrap();
+    (region.size() as u64 != 0).then(|| MappedRange::new(mapping, offset, region.size() as u64).unwrap())
 }
 
 unsafe fn preparation_handoff<'a>(
@@ -304,7 +283,7 @@ unsafe fn preparation_handoff<'a>(
     let descriptors = preparation_alias::<u8>(mapping, pointer, &mut cursor, layout.template_descriptors);
     let push = preparation_alias::<u32>(mapping, pointer, &mut cursor, layout.template_push);
     let end = aligned - address + cursor as usize;
-    let template_push = end - layout.template_push.bytes as usize..end;
+    let template_push = end - layout.template_push.size()..end;
     let template = PreparationTemplate::new(
         descriptors,
         push,
@@ -328,13 +307,13 @@ unsafe fn preparation_handoff<'a>(
         let readback =
             preparation_alias::<UnsafeCell<i64>>(mapping, pointer, &mut cursor, slot.readback);
         if index == 0 {
-            output = pointer.add((cursor - slot.readback.bytes) as usize).cast();
-            output_count = slot.readback.bytes as usize / 8;
+            output = pointer.add((cursor - slot.readback.size() as u64) as usize).cast();
+            output_count = slot.readback.size() / 8;
         }
         let release =
             preparation_alias::<UnsafeCell<u32>>(mapping, pointer, &mut cursor, slot.signal);
         if index == 0 {
-            signal = pointer.add((cursor - slot.signal.bytes) as usize).cast();
+            signal = pointer.add((cursor - slot.signal.size() as u64) as usize).cast();
         }
         *out = Some(PreparationSlot::new(
             rows,
@@ -351,7 +330,7 @@ unsafe fn preparation_handoff<'a>(
     // This serialized CPU fixture emulates only slot zero's GPU stores after
     // acceptance. The Instance has one Flight, so it retires that lease before reuse.
     (
-        PreparationHandoff::new(layout, template, slots).unwrap(),
+        PreparationHandoff::new(layout.worker_copy_max, template, slots),
         core::slice::from_raw_parts(output, output_count),
         &*signal,
         template_push,

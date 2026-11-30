@@ -9,7 +9,7 @@ pub mod layout;
 pub mod prefix;
 
 pub use abi::{Region, SchemaWorkspace, Version};
-pub use banks::{Bank, BankError, BankRange};
+pub use banks::{Bank, BankError};
 pub use commit::{commit_batch, copy_version, initialize, Commit};
 pub use kv::KvDemand;
 #[cfg(test)]

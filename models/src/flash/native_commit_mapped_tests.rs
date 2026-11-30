@@ -50,8 +50,8 @@ fn state_maps(model: &flash::Model<'_>, owner: &mut support::Owner) -> Vec<Mappi
     if schema.ranges() != 0 {
         return (0..schema.ranges())
             .map(|i| {
-                let r = schema.range(i).unwrap();
-                owner.map(r.selected, r.bytes)
+                let (_, address, bytes) = schema.range(i).unwrap();
+                owner.map(address, bytes)
             })
             .collect();
     }

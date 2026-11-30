@@ -2,9 +2,7 @@
 //! Borrowed, caller-owned storage for one fixed Program template and its
 //! known preparation slots. The Image resource owner retains every backing;
 //! these values allocate nothing and grant no activation readiness.
-use super::activation::{
-    PreparationLayout, PreparationRegion, PreparationSlotLayout, PREPARATION_SLOTS,
-};
+use super::activation::PREPARATION_SLOTS;
 use crate::{
     gpu::program::RelocationSlot,
     memory::state::transfer::MappedRange,
@@ -48,15 +46,6 @@ impl<'a, T> PreparationAlias<'a, T> {
         (self.range, self.cpu)
     }
 
-    fn matches(&self, declared: PreparationRegion) -> bool {
-        range_matches(self.range, declared)
-            && if declared.bytes == 0 {
-                self.cpu.is_empty()
-            } else {
-                usize::try_from(declared.alignment)
-                    .is_ok_and(|alignment| (self.cpu.as_ptr() as usize) & (alignment - 1) == 0)
-            }
-    }
 }
 
 /// Independent immutable bytes retained from the first complete recording.
@@ -77,20 +66,6 @@ impl<'a> PreparationTemplate<'a> {
             push,
             relocations,
         }
-    }
-
-    fn matches(&self, layout: PreparationLayout) -> bool {
-        self.descriptors.matches(layout.template_descriptors)
-            && self.push.matches(layout.template_push)
-            && self.relocations.matches(layout.template_relocations)
-    }
-
-    fn ranges(&self) -> [Option<MappedRange<'a>>; 3] {
-        [
-            self.descriptors.range,
-            self.push.range,
-            self.relocations.range,
-        ]
     }
 
     pub fn into_parts(
@@ -153,30 +128,6 @@ impl<'a> PreparationSlot<'a> {
         }
     }
 
-    fn matches(&self, layout: PreparationSlotLayout) -> bool {
-        self.rows.matches(layout.rows)
-            && self.descriptor_source.matches(layout.descriptor_source)
-            && range_matches(self.descriptors, layout.descriptors)
-            && self.push.matches(layout.push)
-            && self.readback.matches(layout.readback)
-            && self.signal.matches(layout.signal)
-            && self.relocations.matches(layout.relocations)
-            && self.extra.matches(layout.extra)
-    }
-
-    fn ranges(&self) -> [Option<MappedRange<'a>>; 8] {
-        [
-            self.rows.range,
-            self.descriptor_source.range,
-            self.descriptors,
-            self.push.range,
-            self.readback.range,
-            self.signal.range,
-            self.relocations.range,
-            self.extra.range,
-        ]
-    }
-
     pub fn into_parts(self) -> PreparationSlotParts<'a> {
         (
             self.rows,
@@ -191,8 +142,7 @@ impl<'a> PreparationSlot<'a> {
     }
 }
 
-/// The complete borrow C7 hands to a model adapter after its actual mappings
-/// fence. Validation is against the same architecture geometry C7 charged.
+/// The complete borrow C7 hands to a model adapter after its mappings fence.
 pub struct PreparationHandoff<'a> {
     template: PreparationTemplate<'a>,
     slots: [Option<PreparationSlot<'a>>; PREPARATION_SLOTS],
@@ -200,40 +150,15 @@ pub struct PreparationHandoff<'a> {
 }
 
 impl<'a> PreparationHandoff<'a> {
-    pub fn new(
-        layout: PreparationLayout,
+    /// # Safety
+    /// The template and slots borrow disjoint regions from the packed grant.
+    /// The grant includes capacity for the declared worker COPY batch.
+    pub unsafe fn new(
+        worker_copy_max: usize,
         template: PreparationTemplate<'a>,
         slots: [Option<PreparationSlot<'a>>; PREPARATION_SLOTS],
-    ) -> Result<Self> {
-        layout.validate_worker_copy()?;
-        if !template.matches(layout)
-            || slots
-                .iter()
-                .zip(layout.slots)
-                .any(|(slot, declared)| match (slot, declared) {
-                    (Some(slot), Some(declared)) => !slot.matches(declared),
-                    (None, None) => false,
-                    _ => true,
-                })
-        {
-            return Err(Error::Invalid);
-        }
-
-        let ranges = template
-            .ranges()
-            .into_iter()
-            .chain(slots.iter().flatten().flat_map(PreparationSlot::ranges))
-            .flatten();
-        for (index, range) in ranges.clone().enumerate() {
-            if ranges
-                .clone()
-                .take(index)
-                .any(|prior| prior.overlaps(range))
-            {
-                return Err(Error::Invalid);
-            }
-        }
-        Ok(Self { template, slots, worker_copy_max: layout.worker_copy_max })
+    ) -> Self {
+        Self { template, slots, worker_copy_max }
     }
 
     pub fn into_parts(
@@ -247,34 +172,9 @@ impl<'a> PreparationHandoff<'a> {
     }
 }
 
-fn range_matches(range: Option<MappedRange<'_>>, declared: PreparationRegion) -> bool {
-    if declared.bytes == 0 {
-        return range.is_none();
-    }
-    declared.alignment != 0
-        && declared.alignment.is_power_of_two()
-        && range.is_some_and(|range| {
-            range.bytes() == declared.bytes && range.address() & (declared.alignment - 1) == 0
-        })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn absent_alias_is_only_an_empty_optional_region() {
-        let mut empty = [0u32; 0];
-        let alias = unsafe { PreparationAlias::from_parts(None, &mut empty) }.unwrap();
-        assert!(alias.matches(PreparationRegion::default()));
-
-        let mut present = [0u32; 1];
-        assert!(unsafe { PreparationAlias::from_parts(None, &mut present) }.is_err());
-        assert!(!alias.matches(PreparationRegion {
-            bytes: 4,
-            alignment: 4,
-        }));
-    }
 
     #[test]
     fn alias_parts_keep_the_owner_borrow() {

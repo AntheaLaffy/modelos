@@ -725,8 +725,8 @@ fn native_activation_views_share_charged_objects_without_initializing_state() {
             let states: Vec<_> = if schema.ranges() != 0 {
                 (0..schema.ranges())
                     .map(|i| {
-                        let r = schema.range(i).unwrap();
-                        owner.map(r.selected, r.bytes)
+                        let (_, address, bytes) = schema.range(i).unwrap();
+                        owner.map(address, bytes)
                     })
                     .collect()
             } else {

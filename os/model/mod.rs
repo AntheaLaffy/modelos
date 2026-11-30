@@ -15,7 +15,7 @@ pub mod runtime;
 /// The architecture adapter presented by an Image's typed factory.
 pub use activation::{
     BindFailure, Cache, CacheChunk, CachePart, ExecutionLayout, Factory, Model, PreparationLayout,
-    PreparationRegion, PreparationSlotLayout, StateLayout, MAX_CACHE_CHUNKS, PREPARATION_SLOTS,
+    PreparationSlotLayout, StateLayout, MAX_CACHE_CHUNKS, PREPARATION_SLOTS,
 };
 pub use preparation::{
     PreparationAlias, PreparationHandoff, PreparationSlot,

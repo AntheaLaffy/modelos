@@ -214,7 +214,7 @@ pub unsafe fn observe<const O: usize, const R: usize>(
 /// The backing Object may also contain weights or other state; its Kind is
 /// unchanged. This view grants neither initialization nor source ownership.
 pub struct StateView<'a> {
-    pub range: crate::image::BoundRange<'a>,
+    pub range: crate::memory::state::transfer::MappedRange<'a>,
     pub bank: u32,
     pub role: u32,
     pub layer: u32,
@@ -309,7 +309,7 @@ pub unsafe fn observe_state<const O: usize, const R: usize>(
     // before any row changes.
     let mut parts = [None; VIEW_OBJECTS];
     let mut covered = 0u64;
-    let run = core::iter::once(view.range.mapping()).chain(view.range.more().iter().copied());
+    let run = view.range.mappings();
     for (index, mapping) in run.enumerate() {
         let at = mapping.virtual_address();
         let stop = at.checked_add(mapping.bytes()).ok_or(Error::Invalid)?;

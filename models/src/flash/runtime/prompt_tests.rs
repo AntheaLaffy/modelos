@@ -539,8 +539,8 @@ fn prompt_inputs_retire_on_the_same_step_without_publishing_an_unfinished_prefix
             let maps: std::vec::Vec<_> = if schema.ranges() == 0 {
                 let mut state = std::vec::Vec::new();
                 model
-                    .visit_state_ranges(0, |r| {
-                        state.push(r);
+                    .visit_state_ranges(0, |_, address, _| {
+                        state.push(address);
                         Ok(())
                     })
                     .unwrap();
@@ -551,15 +551,15 @@ fn prompt_inputs_retire_on_the_same_step_without_publishing_an_unfinished_prefix
                         let bank = tensors.bank(alias.bank).unwrap();
                         state
                             .iter()
-                            .any(|r| alias.va <= r.selected && r.selected < alias.va + bank.bytes)
+                            .any(|r| alias.va <= *r && *r < alias.va + bank.bytes)
                             .then(|| owner.map(alias.va, bank.bytes))
                     })
                     .collect()
             } else {
                 (0..schema.ranges())
                     .map(|i| {
-                        let r = schema.range(i).unwrap();
-                        owner.map(r.selected, r.bytes)
+                        let (_, address, bytes) = schema.range(i).unwrap();
+                        owner.map(address, bytes)
                     })
                     .collect()
             };

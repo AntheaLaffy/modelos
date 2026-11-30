@@ -6,7 +6,7 @@ use crate::{
     gpu::page_tables::Mapping,
     memory::{
         state::{transfer::MappedRange, Bank, Region},
-        Lease, ObjectId,
+        Lease,
     },
 };
 pub struct BankObject<'a> {
@@ -22,42 +22,6 @@ enum Objects<'a> {
     Assigned(&'a [BankObject<'a>]),
     Retained(&'a [&'a Mapping]),
 }
-/// Both the owner assignment and actual mapping remain borrowed. This range
-/// does not initialize data or publish a Commit/Step completion. `mapping`
-/// holds its first byte; a range across a KV's extents runs on into `more`,
-/// the Mappings after it in VA order (`MappedRange::over`).
-pub struct BoundRange<'a> {
-    owner: &'a Lease,
-    mapping: &'a Mapping,
-    more: &'a [&'a Mapping],
-    offset: u64,
-    bytes: u64,
-}
-impl<'a> BoundRange<'a> {
-    pub fn object(&self) -> ObjectId {
-        self.owner.object()
-    }
-    pub fn mapping(&self) -> &'a Mapping {
-        self.mapping
-    }
-    /// The Mappings after `mapping` this range runs into: none inside one.
-    pub fn more(&self) -> &'a [&'a Mapping] {
-        self.more
-    }
-    /// These bytes as one range over every Mapping they cross.
-    pub fn mapped(&self) -> crate::gpu::Result<MappedRange<'a>> {
-        MappedRange::over(self.mapping, self.more, self.offset, self.bytes)
-    }
-    pub fn offset(&self) -> u64 {
-        self.offset
-    }
-    pub fn bytes(&self) -> u64 {
-        self.bytes
-    }
-    pub fn address(&self) -> u64 {
-        self.mapping.virtual_address() + self.offset
-    }
-}
 impl<'a> BankBinding<'a> {
     /// `owner` is the Engine's retained assignment for this selected bank, not
     /// an identity inferred from the rebound canonical alias. Initializing its
@@ -67,10 +31,10 @@ impl<'a> BankBinding<'a> {
             return Err(Error::Invalid);
         }
         for (i, o) in objects.iter().enumerate() {
-            let r = bank.range(o.range).map_err(bank_error)?;
+            let (_, address, bytes) = bank.range(o.range).map_err(bank_error)?;
             if o.owner.object() != o.mapping.object()
-                || o.mapping.virtual_address() != r.selected
-                || o.mapping.bytes() != r.bytes
+                || o.mapping.virtual_address() != address
+                || o.mapping.bytes() != bytes
             {
                 return Err(Error::Stale);
             }
@@ -96,8 +60,8 @@ impl<'a> BankBinding<'a> {
     /// does not establish that assignment or initialize the state.
     pub unsafe fn after_activation(bank: Bank<'a>, mappings: &'a [&'a Mapping]) -> Result<Self> {
         for i in 0..bank.ranges() {
-            let r = bank.range(i).map_err(bank_error)?;
-            retained(mappings, r.selected, r.bytes)?;
+            let (_, address, bytes) = bank.range(i).map_err(bank_error)?;
+            retained(mappings, address, bytes)?;
         }
         Ok(Self {
             bank,
@@ -107,48 +71,18 @@ impl<'a> BankBinding<'a> {
     pub fn selected(&self) -> u32 {
         self.bank.selected()
     }
-    pub fn range(&self, address: u64, bytes: u64) -> Result<BoundRange<'a>> {
-        if self.bank.ranges() == 0 {
-            // A solo bank keeps its canonical addresses. Its activation's
-            // retained mappings still supply the actual Object and pin.
-            self.bank.address(address, bytes).map_err(bank_error)?;
-            let Objects::Retained(mappings) = &self.objects else {
-                return Err(Error::Missing);
-            };
-            let (mapping, more) = retained(mappings, address, bytes)?;
-            return Ok(BoundRange {
-                owner: mapping.owner(),
-                mapping,
-                more,
-                offset: address - mapping.virtual_address(),
-                bytes,
-            });
-        }
-        let (i, offset) = self.bank.locate(address, bytes).map_err(bank_error)?;
+    pub fn range(&self, address: u64, bytes: u64) -> Result<MappedRange<'a>> {
         match &self.objects {
             Objects::Assigned(objects) => {
-                let o = objects
-                    .iter()
-                    .find(|o| o.range == i)
-                    .ok_or(Error::Missing)?;
-                Ok(BoundRange {
-                    owner: o.owner,
-                    mapping: o.mapping,
-                    more: &[],
-                    offset,
-                    bytes,
-                })
+                let (index, offset) = self.bank.locate(address, bytes).map_err(bank_error)?;
+                let entry = objects.iter().find(|entry| entry.range == index).ok_or(Error::Missing)?;
+                MappedRange::new(entry.mapping, offset, bytes).map_err(|_| Error::Invalid)
             }
             Objects::Retained(mappings) => {
-                let r = self.bank.range(i).map_err(bank_error)?;
-                let at = r.selected + offset;
-                let (mapping, more) = retained(mappings, at, bytes)?;
-                Ok(BoundRange {
-                    owner: mapping.owner(),
-                    mapping,
-                    more,
-                    offset: at - mapping.virtual_address(),
-                    bytes,
+                let address = self.bank.address(address, bytes).map_err(bank_error)?;
+                retained_range(mappings, address, bytes).map_err(|error| match error {
+                    crate::gpu::Error::Missing => Error::Missing,
+                    _ => Error::Invalid,
                 })
             }
         }

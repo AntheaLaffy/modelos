@@ -16,12 +16,13 @@ use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
     gpu::program::{RelocationSlot, StagingLayout, Timing},
     image::modules::Registry,
-    model::{PreparationLayout, PreparationRegion, PreparationSlotLayout},
+    model::{PreparationLayout, PreparationSlotLayout},
     Error, Result,
 };
 
-fn region(bytes: u64, alignment: u64) -> PreparationRegion {
-    PreparationRegion { bytes, alignment }
+fn region(bytes: u64, alignment: usize) -> Result<Layout> {
+    let bytes = usize::try_from(bytes).map_err(|_| Error::Capacity)?;
+    Layout::from_size_align(bytes, alignment).map_err(|_| Error::Capacity)
 }
 
 /// Fixed Program geometry for one architecture-declared recording. The caller
@@ -51,22 +52,20 @@ pub(crate) fn preparation_layout(
         .ok_or(Error::Capacity)?;
     let relocations =
         Layout::array::<RelocationSlot>(relocation_count).map_err(|_| Error::Capacity)?;
-    let relocation_bytes = u64::try_from(relocations.size()).map_err(|_| Error::Capacity)?;
-    let relocation_alignment = u64::try_from(relocations.align()).map_err(|_| Error::Capacity)?;
     let slot = PreparationSlotLayout {
-        rows: region(row_bytes, 16),
-        descriptor_source: region(descriptors, 256),
-        descriptors: region(descriptors, 256),
-        push: region(push, 4),
-        readback: region(u64::from(output_rows) * 8, 8),
-        signal: region(4, 4),
-        relocations: region(relocation_bytes, relocation_alignment),
-        extra: region(extra_bytes, 16),
+        rows: region(row_bytes, 16)?,
+        descriptor_source: region(descriptors, 256)?,
+        descriptors: region(descriptors, 256)?,
+        push: region(push, 4)?,
+        readback: region(u64::from(output_rows) * 8, 8)?,
+        signal: region(4, 4)?,
+        relocations: relocations,
+        extra: region(extra_bytes, 16)?,
     };
     Ok(PreparationLayout {
-        template_descriptors: region(descriptors, 256),
-        template_push: region(push, 4),
-        template_relocations: region(relocation_bytes, relocation_alignment),
+        template_descriptors: region(descriptors, 256)?,
+        template_push: region(push, 4)?,
+        template_relocations: relocations,
         slots: [Some(slot), Some(slot)],
         worker_copy_max: 0,
     })
@@ -321,20 +320,20 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(layout.template_descriptors, region(12_288, 256));
-        assert_eq!(layout.template_push, region(16_384, 4));
-        assert_eq!(layout.template_relocations.bytes, relocation_bytes);
+        assert_eq!(layout.template_descriptors, region(12_288, 256).unwrap());
+        assert_eq!(layout.template_push, region(16_384, 4).unwrap());
+        assert_eq!(layout.template_relocations.size() as u64, relocation_bytes);
         let first = layout.slots[0].unwrap();
         let second = layout.slots[1].unwrap();
         assert_eq!(first, second);
-        assert_eq!(first.rows, region(65_536, 16));
-        assert_eq!(first.descriptor_source, region(12_288, 256));
-        assert_eq!(first.descriptors, region(12_288, 256));
-        assert_eq!(first.push, region(16_384, 4));
-        assert_eq!(first.readback, region(128, 8));
-        assert_eq!(first.signal, region(4, 4));
-        assert_eq!(first.relocations.bytes, relocation_bytes);
-        assert_eq!(first.extra, region(128, 16));
+        assert_eq!(first.rows, region(65_536, 16).unwrap());
+        assert_eq!(first.descriptor_source, region(12_288, 256).unwrap());
+        assert_eq!(first.descriptors, region(12_288, 256).unwrap());
+        assert_eq!(first.push, region(16_384, 4).unwrap());
+        assert_eq!(first.readback, region(128, 8).unwrap());
+        assert_eq!(first.signal, region(4, 4).unwrap());
+        assert_eq!(first.relocations.size() as u64, relocation_bytes);
+        assert_eq!(first.extra, region(128, 16).unwrap());
     }
 
     #[test]

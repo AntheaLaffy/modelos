@@ -492,26 +492,14 @@ pub(super) fn copy_range<'a>(
 }
 
 impl<'image> Model<'image> {
-    /// Exact selected Image bank range plus retained Object/generation proof.
+    /// Borrow the selected bank through its original mapped owner.
     pub(super) fn bank_operand<'a>(
         &self,
         bank: &'a modelos_core::image::BankBinding<'a>,
         canonical: u64,
         bytes: u64,
     ) -> Result<MappedRange<'a>> {
-        let bound = bank
-            .range(canonical, bytes)
-            .map_err(|_| gpu::Error::Invalid)?;
-        let schema = self
-            .slot_schema(bank.selected())
-            .map_err(|_| gpu::Error::Invalid)?;
-        let selected = schema
-            .address(canonical, bytes)
-            .map_err(|_| gpu::Error::Invalid)?;
-        if bound.address() != selected {
-            return Err(gpu::Error::Invalid);
-        }
-        bound.mapped()
+        bank.range(canonical, bytes).map_err(|_| gpu::Error::Invalid)
     }
     /// Original route lowering used by the production vocabulary.
     #[allow(clippy::too_many_arguments)]

@@ -18,12 +18,6 @@ pub struct Bank<'a> {
     selected: u32,
     ranges: u32,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BankRange {
-    pub canonical: u64,
-    pub selected: u64,
-    pub bytes: u64,
-}
 impl<'a> Bank<'a> {
     pub const fn identity() -> Self {
         Self {
@@ -90,15 +84,16 @@ impl<'a> Bank<'a> {
             ..*self
         })
     }
-    pub fn range(&self, index: u32) -> Result<BankRange, BankError> {
+    /// Return the canonical address, selected address and byte count.
+    pub fn range(&self, index: u32) -> Result<(u64, u64, u64), BankError> {
         if index >= self.ranges {
             return Err(BankError::Invalid);
         }
-        Ok(BankRange {
-            canonical: self.word(index, 1),
-            selected: self.word(index, self.selected + 1),
-            bytes: self.word(index, 0),
-        })
+        Ok((
+            self.word(index, 1),
+            self.word(index, self.selected + 1),
+            self.word(index, 0),
+        ))
     }
     pub fn locate(&self, address: u64, bytes: u64) -> Result<(u32, u64), BankError> {
         va_end(address, bytes).ok_or(BankError::Invalid)?;
