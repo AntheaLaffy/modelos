@@ -42,29 +42,31 @@ pub(crate) trait Free {
 
 /// The one rule for where KV bytes go in a tier (quote 464): one extent of
 /// `bytes` when a free one holds it, else pieces, each the largest free
-/// aligned extent left, until `bytes` is covered; past `KV_EXTENTS` pieces
-/// it is NoSpace. A reservation (`Extents::reserve`), a first-touch extent
+/// aligned extent left, until `bytes` is covered within the nonzero `limit`.
+/// A reservation (`Extents::reserve`), a first-touch extent
 /// of a declared tail (`KvPool::place`) and the room check before a cold
 /// activation all take KV bytes by it, so the check counts what the
-/// reservation takes. Returns how many extents it took; on an error the
-/// ones already taken stay taken, for the caller to return.
-pub(crate) fn split(free: &mut impl Free, bytes: u64, alignment: u64) -> Result<usize> {
+/// reservation takes. On error, the caller returns any extents already taken.
+pub(crate) fn split(free: &mut impl Free, bytes: u64, alignment: u64, limit: usize) -> Result<()> {
     match free.take(bytes, alignment) {
         Err(Error::NoSpace) => {}
-        taken => return taken.map(|()| 1),
+        taken => return taken,
     }
     let mut left = bytes;
     let mut count = 0;
     while left != 0 {
+        if count == limit {
+            return Err(Error::NoSpace);
+        }
         let piece = left.min(free.largest(alignment)? & !(alignment - 1));
-        if piece == 0 || count == KV_EXTENTS {
+        if piece == 0 {
             return Err(Error::NoSpace);
         }
         free.take(piece, alignment)?;
         left -= piece;
         count += 1;
     }
-    Ok(count)
+    Ok(())
 }
 
 /// The live tier a reservation charges: each extent it takes is a KvBlock,
@@ -143,13 +145,14 @@ impl Extents {
         tier: Tier,
         bytes: u64,
         alignment: u64,
+        limit: usize,
     ) -> Result<Self> {
         let mut charge = Charge {
             memory,
             tier,
             extents: None,
         };
-        let result = split(&mut charge, bytes, alignment).map(|_| ());
+        let result = split(&mut charge, bytes, alignment, limit);
         charge.finish(result)
     }
     /// `reserve` in `first`, else in RAM, which stays directly
@@ -160,9 +163,9 @@ impl Extents {
         bytes: u64,
         alignment: u64,
     ) -> Result<Self> {
-        match Self::reserve(memory, first, bytes, alignment) {
+        match Self::reserve(memory, first, bytes, alignment, KV_EXTENTS) {
             Err(Error::NoSpace) if first == Tier::Vram => {
-                Self::reserve(memory, Tier::Ram, bytes, alignment)
+                Self::reserve(memory, Tier::Ram, bytes, alignment, KV_EXTENTS)
             }
             result => result,
         }
@@ -295,7 +298,7 @@ impl KvBacking {
     ) -> Result<Self> {
         geometry(bytes, tokens, granule)?;
         Ok(Self {
-            extents: Extents::reserve(memory, tier, bytes, alignment)?,
+            extents: Extents::reserve(memory, tier, bytes, alignment, KV_EXTENTS)?,
             tokens,
             granule,
         })
@@ -390,14 +393,8 @@ impl KvBacking {
         if bytes == 0 || held == 0 || held >= KV_EXTENTS {
             return Err(Error::Invalid);
         }
-        let mut extents = Extents::reserve(memory, tier, bytes, alignment)?;
-        if extents.count + held > KV_EXTENTS {
-            // Fresh and unmapped: nothing else saw them.
-            let _ = extents.free(memory);
-            return Err(Error::NoSpace);
-        }
         Ok(Self {
-            extents,
+            extents: Extents::reserve(memory, tier, bytes, alignment, KV_EXTENTS - held)?,
             tokens: 0,
             granule: 0,
         })
@@ -1329,6 +1326,12 @@ mod extent_tests {
         let mut memory = fragmented();
         let before = memory.stats(Tier::Vram);
         assert_eq!(before.free_bytes, 48 * MIB);
+        assert_eq!(
+            KvBacking::reserve_extension(&mut memory, Tier::Vram, 40 * MIB, 2 * MIB, KV_EXTENTS - 2)
+                .unwrap_err(),
+            Error::NoSpace
+        );
+        assert_eq!(memory.stats(Tier::Vram), before);
         let backing =
             KvBacking::reserve(&mut memory, Tier::Vram, 40 * MIB, 2 * MIB, 8192, 1).unwrap();
         assert_eq!(sizes(backing.extents()), [16 * MIB, 16 * MIB, 8 * MIB]);

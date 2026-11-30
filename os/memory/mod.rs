@@ -1070,7 +1070,7 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
                 continue;
             }
             let taken = if ask.pieces {
-                state::kv::split(&mut snapshot, ask.bytes, ask.alignment).map(|_| ())
+                state::kv::split(&mut snapshot, ask.bytes, ask.alignment, state::kv::KV_EXTENTS)
             } else {
                 state::kv::Free::take(&mut snapshot, ask.bytes, ask.alignment)
             };
@@ -1147,7 +1147,7 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
             let snapshot = &mut snapshots[tier as usize];
             snapshot.records = records;
             let taken = if ask.pieces {
-                state::kv::split(snapshot, ask.bytes, ask.alignment).map(|_| ())
+                state::kv::split(snapshot, ask.bytes, ask.alignment, state::kv::KV_EXTENTS)
             } else {
                 state::kv::Free::take(snapshot, ask.bytes, ask.alignment)
             };

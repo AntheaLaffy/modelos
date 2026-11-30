@@ -37,3 +37,5 @@ their original ObjectIds to the constructor in the same change.
 02:17 UTC（C3）：下一次 Flash binder 直接调用 `prepare_step(..., resources, output)`。`output` 仍为实际 `Option<&[UnsafeCell<i64>]>`，同一 C3 Flight 保留 resources 到排空。
 
 02:25 UTC（C5）：`tests/flash_snapshot.rs` 的四处 SAVE 夹具直接迁移到唯一 `Snapshot::prepare_save`，给完整快照的已保存和冻结 Version 传同一个值。
+
+02:33 UTC（C5）：`os/image/activation/retirement.rs::allocate_extents` 随同 C5 `split` 签名迁移，直接传原可容纳 grant 的 `charge.ids.len()`。成功结果读原 charge 的实际项数。

@@ -790,8 +790,9 @@ pub(crate) fn allocate_extents<const O: usize, const R: usize>(
         ids: [None; crate::memory::state::kv::KV_EXTENTS],
         count: 0,
     };
-    match crate::memory::state::kv::split(&mut charge, bytes, alignment) {
-        Ok(_) => Ok((charge.ids, charge.count)),
+    let limit = charge.ids.len();
+    match crate::memory::state::kv::split(&mut charge, bytes, alignment, limit) {
+        Ok(()) => Ok((charge.ids, charge.count)),
         Err(error) => {
             for id in charge.ids.into_iter().flatten() {
                 charge.memory.free(id)?;
