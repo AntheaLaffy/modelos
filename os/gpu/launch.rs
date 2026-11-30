@@ -285,16 +285,10 @@ pub fn chain(qmd: &mut [u32; 96], consumer: u64) -> Result<()> {
     {
         return Err(Error::Invalid);
     }
-    let mut next = *qmd;
-    set(&mut next, 415, 384, consumer >> 8)?;
-    set(&mut next, 339, 337, 1)?;
-    // All descriptors/banks were uploaded before the root. Permit hardware
-    // to fetch the consumer early; its scheduling still waits for completion.
-    // clcec0qmd.h DEPENDENT_QMD0_PREFETCH, not a relaxed data dependency.
-    set(&mut next, 340, 340, 1)?;
-    set(&mut next, 336, 336, 1)?;
-    set(&mut next, 288, 288, 0)?;
-    *qmd = next;
+    qmd[12] = (consumer >> 8) as u32;
+    // Enable dependent QMD0 with the schedule action and prefetch.
+    qmd[10] = (qmd[10] & !(7 << 17)) | (1 << 16) | (1 << 17) | (1 << 20);
+    qmd[9] &= !1;
     Ok(())
 }
 
