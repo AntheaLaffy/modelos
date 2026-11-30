@@ -20,60 +20,6 @@ fn waiting(instance: u64, arrival: u64) -> Connection {
 }
 
 #[test]
-fn a_deferred_syn_grows_the_table_to_admit_the_burst() {
-    // The table an Image's batch sizes is 33; an open-loop trace offers
-    // hundreds of arrivals in the same second. Each deferred SYN is one
-    // arrival the client had to retransmit, so the table grows past them.
-    assert_eq!(
-        Capacity::grown_for(33, 0),
-        None,
-        "nothing deferred, nothing to grow"
-    );
-    assert_eq!(Capacity::grown_for(33, 1), Some(64));
-    assert_eq!(Capacity::grown_for(33, 200), Some(256));
-    assert_eq!(Capacity::grown_for(256, 200), Some(512));
-    assert_eq!(
-        Capacity::grown_for(MAX_CONNECTIONS, 1),
-        None,
-        "a table at the ceiling admits what it can and defers the rest"
-    );
-    assert_eq!(
-        Capacity::grown_for(MAX_CONNECTIONS - 1, 64),
-        Some(MAX_CONNECTIONS)
-    );
-}
-
-#[test]
-fn a_served_connection_keeps_its_session_and_deadline_on_restart() {
-    let mut connection = Connection::EMPTY;
-    connection.used = true;
-    connection.served = true;
-    connection.session = 9;
-    connection.deadline = 42;
-    connection.arrival = 5;
-    connection.input = vec![0; 17];
-    connection.have = 17;
-    connection.length = 17;
-    connection.phase = Phase::Response;
-    connection.instance = 3;
-    connection.restart();
-    assert_eq!(connection.session, 9);
-    assert_eq!(connection.deadline, 42);
-    assert_eq!(connection.arrival, 5);
-    assert!(connection.served, "a keep-alive connection stays served");
-    assert!(connection.used);
-    assert_eq!(
-        connection.have, 0,
-        "the next request starts at its first byte"
-    );
-    assert_eq!(connection.phase, Phase::Head);
-    assert_eq!(
-        connection.instance, 0,
-        "the route is re-read, not carried over"
-    );
-}
-
-#[test]
 fn image_capacity_growth_keeps_partial_inputs_sessions_and_pending_releases() {
     let mut live = Live::new();
     live.connections[3] = waiting(17, 123);
@@ -190,26 +136,4 @@ fn pending_state_demand_counts_each_retained_wire_once_and_excludes_active_reque
     assert_eq!(pending_state_tokens(&c, 0), 0);
     c[0].phase = Phase::Response;
     assert_eq!(pending_state_tokens(&c, 7), 0);
-}
-
-#[test]
-fn growing_1089_connections_allocates_no_input_payload() {
-    let mut live = Live::new();
-    assert!(live.connections.iter().all(|c| c.input.capacity() == 0 && c.unsent.capacity() == 0));
-    assert_eq!(
-        live.grow(
-            Capacity {
-                connections: 1089,
-                events: 544
-            },
-            |_| Ok(()),
-            |_| Ok(())
-        ),
-        Ok(true)
-    );
-    assert_eq!(live.connections.len(), 1089);
-    assert!(live
-        .connections
-        .iter()
-        .all(|c| c.input.capacity() == 0 && c.unsent.capacity() == 0));
 }

@@ -1128,7 +1128,7 @@ pub fn control_reply(
                             instance: 0,
                             state: 0,
                             live: 0,
-                            error: Error::Stale as u32,
+                            error: Error::Invalid as u32,
                         }))
                     }
                 }
