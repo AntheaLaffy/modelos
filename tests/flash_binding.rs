@@ -951,19 +951,6 @@ fn native_factory_retire_ends_views_before_the_same_backing_is_rebound() {
                 )
                 .unwrap();
             let kv = owner.map_object(object, 0xf300000000);
-            let output_layout = Layout::from_size_align(4096, 4096).unwrap();
-            let output_cpu = unsafe { alloc_zeroed(output_layout) };
-            assert!(!output_cpu.is_null());
-            let physical = Range {
-                address: output_cpu as u64,
-                bytes: 4096,
-            };
-            owner.memory.add_range(Tier::Ram, physical).unwrap();
-            let object = owner
-                .memory
-                .import(Kind::Program, Tier::Ram, physical)
-                .unwrap();
-            let output = owner.map_object(object, 0xf400000000);
             let layout = FACTORY.graph_layout(&directory).unwrap();
             let context = unsafe { alloc_zeroed(layout) };
             assert!(!context.is_null());
@@ -997,18 +984,7 @@ fn native_factory_retire_ends_views_before_the_same_backing_is_rebound() {
                 };
                 initialize().unwrap();
                 assert_eq!(initialize(), Err(modelos_core::Error::State));
-                let initialize_output = || unsafe {
-                    model.initialize_output(
-                        MappedRange::new(&output, 0, u64::from(model.facts().batch) * 8).unwrap(),
-                        core::slice::from_raw_parts(
-                            output_cpu.cast::<UnsafeCell<i64>>(),
-                            model.facts().batch as usize,
-                        ),
-                    )
-                };
-                initialize_output().unwrap();
-                assert_eq!(initialize_output(), Err(modelos_core::Error::State));
-                // The actual activation callback clears all three typed views.
+                // The actual activation callback clears the typed tensor and metadata views.
                 // No resource Object or MMU mapping has been retired between cycles.
                 unsafe { model.retire() };
             }
@@ -1020,12 +996,11 @@ fn native_factory_retire_ends_views_before_the_same_backing_is_rebound() {
                 dealloc(context, layout);
             }
             drop(views);
-            for mapping in tensors.into_iter().chain([source, destination, kv, output]) {
+            for mapping in tensors.into_iter().chain([source, destination, kv]) {
                 owner.retire(mapping);
             }
             unsafe {
                 dealloc(cpu, state.metadata);
-                dealloc(output_cpu, output_layout);
             }
         })
         .unwrap()

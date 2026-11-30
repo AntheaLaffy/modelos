@@ -20,7 +20,7 @@ use core::{alloc::Layout, cell::UnsafeCell};
 /// Original source-staging and command aliases beside admitted modules.
 pub const CODE_STAGING_MAPS: usize = 2;
 /// Original private state/local/input aliases beside code and tensor views.
-pub const RESOURCE_MAPS: usize = 9;
+pub const RESOURCE_MAPS: usize = 8;
 /// The most Mappings `Resources::mappings` lists after code and tensor
 /// views: its format roles, then a KV's extents after its first, which map
 /// one after another in the KV's one VA range.
@@ -310,13 +310,6 @@ pub trait Model<'a> {
         source: Option<(MappedRange<'a>, &'a [UnsafeCell<u8>])>,
         destination: MappedRange<'a>,
         kv: MappedRange<'a>,
-    ) -> Result<()>;
-    /// # Safety
-    /// These are the real coherent sampled-output cells. Retain through Commit.
-    unsafe fn initialize_output(
-        &self,
-        range: MappedRange<'a>,
-        cpu: &'a [UnsafeCell<i64>],
     ) -> Result<()>;
     /// # Safety
     /// `frame` is the exact exclusive charged argument layout; KV is initialized

@@ -9,7 +9,7 @@ use super::{
     sampling, state, workspace, Model,
 };
 use crate::qwen3::execution::preparation::ProgramPreparation;
-use crate::qwen3::execution::{Binding, Inputs, InputsLayout, Readback, RuntimeSlot};
+use crate::qwen3::execution::{Binding, Inputs, InputsLayout, RuntimeSlot};
 use core::{
     alloc::Layout,
     cell::UnsafeCell,
@@ -41,7 +41,6 @@ struct Context<'a> {
     inputs: UnsafeCell<Option<Inputs<'a>>>,
     metadata: UnsafeCell<Option<Metadata<'a>>>,
     port: UnsafeCell<Option<metadata::Port<'a>>>,
-    output: UnsafeCell<Option<Readback<'a>>>,
     arguments: UnsafeCell<Option<Arguments<'a>>>,
     preparation: UnsafeCell<Option<ProgramPreparation<'a>>>,
     mtp_worker: crate::qwen3::execution::mtp::MtpWorker<'a>,
@@ -95,7 +94,6 @@ pub(crate) unsafe fn bind_native<'a>(
         inputs: UnsafeCell::new(None),
         metadata: UnsafeCell::new(None),
         port: UnsafeCell::new(None),
-        output: UnsafeCell::new(None),
         arguments: UnsafeCell::new(None),
         preparation: UnsafeCell::new(None),
         mtp_worker: crate::qwen3::execution::mtp::MtpWorker::new(),
@@ -387,17 +385,6 @@ impl<'a> port::Model<'a> for Context<'a> {
         });
         Ok(())
     }
-    unsafe fn initialize_output(
-        &self,
-        range: MappedRange<'a>,
-        cpu: &'a [UnsafeCell<i64>],
-    ) -> Result<()> {
-        if (*self.output.get()).is_some() {
-            return Err(Error::State);
-        }
-        *self.output.get() = Some(Readback::after_mapping(range, cpu)?);
-        Ok(())
-    }
     unsafe fn initialize_arguments(
         &self,
         r: Registry<'a>,
@@ -420,7 +407,6 @@ impl<'a> port::Model<'a> for Context<'a> {
         *self.inputs.get() = None;
         *self.port.get() = None;
         *self.metadata.get() = None;
-        *self.output.get() = None;
         *self.model.get() = None;
     }
     unsafe fn initialize_program_preparation(
@@ -490,10 +476,9 @@ impl<'a> port::Model<'a> for Context<'a> {
             )
             .map_err(invalid)?;
             let inputs = (&mut *self.inputs.get()).take().ok_or(Error::State)?;
-            let output = (&mut *self.output.get()).take().ok_or(Error::State)?;
-            Ok((m, rounds, args.runtime, inputs, output))
+            Ok((m, rounds, args.runtime, inputs))
         })();
-        let (m, rounds, runtime, inputs, output) = match prepared {
+        let (m, rounds, runtime, inputs) = match prepared {
             Ok(p) => p,
             Err(e) => return Err(BindFailure::Channel(e, channel)),
         };
@@ -511,7 +496,6 @@ impl<'a> port::Model<'a> for Context<'a> {
             registry,
             storage,
             mappings,
-            output,
             inputs,
             preparation,
             backing,

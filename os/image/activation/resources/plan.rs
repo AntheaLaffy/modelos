@@ -19,7 +19,7 @@ use crate::{
     Error, Result,
 };
 
-const RAM_ROLES: usize = 7;
+const RAM_ROLES: usize = 6;
 const DEVICE_ROLES: usize = 3;
 const PREPARE_SLOTS: usize = 2;
 pub(super) const PREPARE_BACKINGS: usize = 16;

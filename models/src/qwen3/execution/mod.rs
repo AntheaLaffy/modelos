@@ -26,49 +26,23 @@ mod native_inputs;
 pub use native_inputs::NativeInputs;
 mod native_rounds;
 pub use native_rounds::NativeRounds;
-/// GPU writes token i64 cells directly into a retained coherent RAM Object.
-/// Reading after the native final release needs no unaccounted GPU download.
-pub struct Readback<'a> {
-    range: MappedRange<'a>,
-    cpu: &'a [UnsafeCell<i64>],
+fn validate_cells(cells: &[UnsafeCell<i64>], vocab: u32) -> Result<()> {
+    for cell in cells {
+        let value = unsafe { core::ptr::read_volatile(cell.get()) };
+        if value < 0 || value >= i64::from(vocab) {
+            return Err(Error::Engine);
+        }
+    }
+    Ok(())
 }
-impl<'a> Readback<'a> {
-    /// # Safety
-    /// cpu aliases exactly range in SYS-coherent RAM after its MMU fence.
-    /// Retain the Object/assignment and exclude unrelated writers through every
-    /// accepted Step's drainage, even on cancellation/error/quarantine/drop.
-    pub unsafe fn after_mapping(
-        range: MappedRange<'a>,
-        cpu: &'a [UnsafeCell<i64>],
-    ) -> Result<Self> {
-        if cpu.is_empty()
-            || range.address() & 7 != 0
-            || cpu
-                .len()
-                .checked_mul(8)
-                .is_none_or(|n| n as u64 > range.bytes())
-        {
-            return Err(Error::Invalid);
-        }
-        Ok(Self { range, cpu })
-    }
-    fn validate_cells(cells: &[UnsafeCell<i64>], vocab: u32) -> Result<()> {
-        for cell in cells {
-            let value = unsafe { core::ptr::read_volatile(cell.get()) };
-            if value < 0 || value >= i64::from(vocab) {
-                return Err(Error::Engine);
-            }
-        }
-        Ok(())
-    }
-    // Whole-batch validate already succeeded before Commit. The unsafe frame
-    // contract excludes any other writer until this accepted Step retires.
-    fn read_cells(cells: &[UnsafeCell<i64>], out: &mut [u32]) {
-        for (value, cell) in out.iter_mut().zip(cells) {
-            *value = unsafe { core::ptr::read_volatile(cell.get()) } as u32;
-        }
+// Whole-batch validate already succeeded before Commit. The unsafe frame
+// contract excludes any other writer until this accepted Step retires.
+fn read_cells(cells: &[UnsafeCell<i64>], out: &mut [u32]) {
+    for (value, cell) in out.iter_mut().zip(cells) {
+        *value = unsafe { core::ptr::read_volatile(cell.get()) } as u32;
     }
 }
+
 /// A real fenced model binding. Missing resources cannot be replaced by an
 /// envelope or a non-null context. Flash's incomplete whole-forward builder
 /// does not enter this native Qwen binding as if a stage were a whole model.
@@ -83,7 +57,6 @@ struct Compiler<'a> {
     registry: Registry<'a>,
     storage: Storage<'a>,
     mappings: &'a [&'a Mapping],
-    readback: Readback<'a>,
     automatic: Option<NativeRounds<'a>>,
     hybrid: Option<crate::qwen3_5::rounds::Rounds<'a>>,
     hybrid_backing: &'a [MappedRange<'a>],
@@ -123,7 +96,6 @@ impl<'a> Binding<'a> {
         registry: Registry<'a>,
         storage: Storage<'a>,
         mappings: &'a [&'a Mapping],
-        readback: Readback<'a>,
         inputs: Inputs<'a>,
         preparation: &'a preparation::ProgramPreparation<'a>,
         backing: &'a [MappedRange<'a>],
@@ -137,7 +109,6 @@ impl<'a> Binding<'a> {
             registry,
             storage,
             mappings,
-            readback,
             inputs,
             preparation,
         )?;
@@ -208,7 +179,6 @@ impl<'a> Binding<'a> {
         registry: Registry<'a>,
         storage: Storage<'a>,
         mappings: &'a [&'a Mapping],
-        readback: Readback<'a>,
         inputs: Inputs<'a>,
         preparation: &'a preparation::ProgramPreparation<'a>,
         rounds: NativeRounds<'a>,
@@ -222,7 +192,6 @@ impl<'a> Binding<'a> {
             registry,
             storage,
             mappings,
-            readback,
             inputs,
             preparation,
         )?;
@@ -257,7 +226,6 @@ impl<'a> Binding<'a> {
         registry: Registry<'a>,
         storage: Storage<'a>,
         mappings: &'a [&'a Mapping],
-        readback: Readback<'a>,
         inputs: Inputs<'a>,
         preparation: &'a preparation::ProgramPreparation<'a>,
     ) -> core::result::Result<Self, (Error, Channel<'a>)> {
@@ -281,7 +249,7 @@ impl<'a> Binding<'a> {
             if !matches!(model.facts().family, 0 | 1) {
                 return Err(Error::Invalid);
             }
-            let ports = [readback.range, inputs.range()];
+            let ports = [inputs.range()];
             let private = ports.into_iter().chain(storage.ranges());
             let read_only = || model.mappings().chain(registry.code_mappings());
             for required in private.clone().map(|range| range.mapping()).chain(read_only())
@@ -325,7 +293,6 @@ impl<'a> Binding<'a> {
                 registry,
                 storage,
                 mappings,
-                readback,
                 automatic: None,
                 hybrid: None,
                 hybrid_backing: &[],
@@ -403,7 +370,7 @@ impl Compiler<'_> {
         let c = self;
         retained_alone(c.mappings, range)?;
         let storage = &c.storage;
-        for private in storage.ranges().chain([c.readback.range, c.inputs.range()]) {
+        for private in storage.ranges().chain([c.inputs.range()]) {
             if range.overlaps(private) {
                 return Err(Error::Invalid);
             }
@@ -436,9 +403,7 @@ impl Compiler<'_> {
             let facts = self.model.envelope().map_err(|_| Error::Invalid)?;
             let expected = Image::native(&facts, image.bounds().weights_device)?
                 .named(self.model.name().map_err(|_| Error::Invalid)?)?;
-            if self.inputs.capacity() < image.bounds().max_batch
-                || self.readback.cpu.len() < image.bounds().max_batch
-            {
+            if self.inputs.capacity() < image.bounds().max_batch {
                 return Err(Error::Invalid);
             }
             if expected.identity() != image.identity()
@@ -644,13 +609,15 @@ impl<'a> Native<'a> {
             return Err(Error::Invalid);
         }
         let rounds = self.compiler.automatic.ok_or(Error::State)?;
-        let (forward, last_rows, sampled) = unsafe { rounds.prepare(&self.compiler, phase, batch)? };
+        let output_range = slot.storage().readback;
+        let (forward, last_rows, sampled) =
+            unsafe { rounds.prepare(&self.compiler, phase, batch, output_range)? };
         let assignments = unsafe {
             self.compiler
                 .inputs
                 .prepare_assignments(batch, rounds.inputs.kv())
         }?;
-        let (mut config, upload) = match (|| unsafe {
+        let (config, upload) = match (|| unsafe {
             let (source, cpu) = preparation.slot_rows(&slot)?;
             rounds.inputs.prepare_in(
                 &self.compiler,
@@ -667,8 +634,8 @@ impl<'a> Native<'a> {
                 return Err(error);
             }
         };
-        let (output_range, output) = match unsafe { preparation.slot_readback(&slot) } {
-            Ok(output) => output,
+        let output = match unsafe { preparation.slot_readback(&slot) } {
+            Ok((_, output)) => output,
             Err(error) => {
                 unsafe { self.compiler.inputs.clear_assignments() };
                 return Err(error);
@@ -678,7 +645,6 @@ impl<'a> Native<'a> {
             unsafe { self.compiler.inputs.clear_assignments() };
             return Err(Error::Capacity);
         }
-        config.tokens = output_range.address();
         let rows = batch
             .iter()
             .try_fold(0u32, |rows, work| rows.checked_add(work.count))
@@ -903,7 +869,7 @@ impl<'a> Native<'a> {
         let validation = if !publish {
             Err(Error::State)
         } else if sampled {
-            Readback::validate_cells(output, self.compiler.model.facts().vocab)
+            validate_cells(output, self.compiler.model.facts().vocab)
         } else {
             Ok(())
         };
@@ -938,7 +904,7 @@ impl<'a> Native<'a> {
         }
         let result = validation.map(|()| {
             if sampled {
-                Readback::read_cells(output, out);
+                read_cells(output, out);
             } else {
                 out.fill(0);
             }

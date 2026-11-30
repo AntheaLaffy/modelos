@@ -43,7 +43,7 @@ use core::{
     ptr,
 };
 // Format roles: templates, local, zero, commands, KV, owned prompt arena,
-// native causal metadata source, output cells and metadata destination.
+// native causal metadata source and metadata destination.
 use crate::model::activation::RESOURCE_MAPS as MAPS;
 type Pool = KvPool<{ objects::RANGES }>;
 pub(crate) use crate::memory::state::layout::KvLayout;
@@ -416,11 +416,11 @@ mod pressure_tests {
     #[test]
     fn preflight_counts_ram_and_declared_device_roles_before_consuming_owners() {
         for (input, metadata, source, reserved, records) in [
-            (0, 0, 0, false, 7),
-            (4096, 4096, 4096, false, 10),
-            (4096, 4096, 0, false, 9),
-            (4096, 4096, 4096, true, 9),
-            (4096, 4096, 0, true, 8),
+            (0, 0, 0, false, 6),
+            (4096, 4096, 4096, false, 9),
+            (4096, 4096, 0, false, 8),
+            (4096, 4096, 4096, true, 8),
+            (4096, 4096, 0, true, 7),
         ] {
             let state = crate::model::StateLayout {
                 kv_tokens: 256,
@@ -1389,7 +1389,6 @@ pub(crate) struct Resources<'c> {
     command: Option<RamBuffer>,
     input_arena: Option<RamBuffer>,
     native_arena: Option<RamBuffer>,
-    readback_arena: Option<RamBuffer>,
     pool: *mut Option<Pool>,
     source: *mut Option<Source>,
     held_experts: *mut HeldExperts,
@@ -1680,14 +1679,14 @@ impl<'c> Resources<'c> {
     }
     /// The RAM buffers `prepare` allocates, in its order: metadata, templates,
     /// zero, commands, the input and native arenas (no bytes when the model
-    /// declares none) and readback. Metadata is sized for a channel of
+    /// declares none). Metadata is sized for a channel of
     /// `DEPTH_BOUND` flights and a KV tail of every extent, so the admission
     /// may wait early by a few KiB, never late.
     fn ram_asks(
         code: &Code<'c>,
         tokens: u32,
         reserved: &Option<ReservedState>,
-    ) -> Result<[Ask; 7]> {
+    ) -> Result<[Ask; 6]> {
         const DEPTH_BOUND: usize = 256;
         let model = code.model()?;
         let uploaded = code.uploaded()?;
@@ -1771,7 +1770,6 @@ impl<'c> Resources<'c> {
             Ask::from((commands, 4096)),
             Ask::from((arena(state.input_bytes as u64)?, ZERO_BYTES)),
             Ask::from((arena(state.metadata_source_bytes)?, ZERO_BYTES)),
-            Ask::from((page(u64::from(model.facts().batch) * 8)?, 4096)),
         ])
     }
     /// Whether `ram`, Resources' RAM buffers, needs room in RAM: each is one
@@ -1800,10 +1798,10 @@ impl<'c> Resources<'c> {
     ) -> Result<bool> {
         let requests = Self::device_bytes(kv, local, reserved)?;
         let state = kv.state;
-        // metadata, templates, zero, commands and readback, plus only the
+        // metadata, templates, zero and commands, plus only the
         // input/native arenas the model declares. Reserved KV already owns a record.
         let records =
-            5 + usize::from(state.input_bytes != 0) + usize::from(state.metadata_source_bytes != 0);
+            4 + usize::from(state.input_bytes != 0) + usize::from(state.metadata_source_bytes != 0);
         memory
             .needs_room_for_tiered_asks(
                 records,
@@ -1924,7 +1922,6 @@ impl<'c> Resources<'c> {
             command: None,
             input_arena: None,
             native_arena: None,
-            readback_arena: None,
             pool: ptr::null_mut(),
             source: ptr::null_mut(),
             held_experts: ptr::null_mut(),
@@ -2187,24 +2184,11 @@ impl<'c> Resources<'c> {
                 RamBuffer::allocate(4, native_backing, ZERO_BYTES).map_err(|_| Error::Capacity)?,
             );
         }
-        self.readback_arena = Some(
-            RamBuffer::allocate(4, page(u64::from(self.model.facts().batch) * 8)?, 4096)
-                .map_err(|_| Error::Capacity)?,
-        );
         if let Some(arena) = self.input_arena.as_ref() {
             ptr::write_bytes(arena.pointer(), 0, self.input_bytes);
         }
         if let Some(arena) = self.native_arena.as_ref() {
             ptr::write_bytes(arena.pointer(), 0, self.native_source_bytes as usize);
-        }
-        for i in 0..self.model.facts().batch as usize {
-            self.readback_arena
-                .as_ref()
-                .unwrap()
-                .pointer()
-                .cast::<i64>()
-                .add(i)
-                .write(-1);
         }
         let pool = if let Some(held) = self.reserved.as_mut() {
             let backing = held.backing.take().ok_or(Error::State)?;
@@ -2251,7 +2235,7 @@ impl<'c> Resources<'c> {
                 self.reserve_local(space)?;
                 continue;
             }
-            let (id, _bytes, align) = if i == 8 {
+            let (id, _bytes, align) = if i == 7 {
                 let bytes = page(self.native_bytes)?;
                 let id = space
                     .allocate(Kind::Tensor, Tier::Vram, bytes, 4096)
@@ -2266,7 +2250,6 @@ impl<'c> Resources<'c> {
                     2 => self.zero.as_ref().unwrap(),
                     5 => self.input_arena.as_ref().unwrap(),
                     6 => self.native_arena.as_ref().unwrap(),
-                    7 => self.readback_arena.as_ref().unwrap(),
                     _ => self.command.as_ref().unwrap(),
                 };
                 (
@@ -2604,11 +2587,11 @@ impl<'c> Resources<'c> {
             .map_err(|_| Error::Invalid)
     }
     /// A slot the model declared no bytes for: the input arena (5), the
-    /// native arena (6) and the native metadata destination (8).
+    /// native arena (6) and the native metadata destination (7).
     fn absent(&self, i: usize) -> bool {
         (i == 5 && self.input_bytes == 0)
             || (i == 6 && self.native_source_bytes == 0)
-            || (i == 8 && self.native_bytes == 0)
+            || (i == 7 && self.native_bytes == 0)
     }
     unsafe fn mapping(&self, i: usize) -> Result<&'static Mapping> {
         (*self.slots.add(i))
@@ -2836,20 +2819,11 @@ impl<'c> Resources<'c> {
             }).transpose()?;
             self.model.initialize_metadata(
                 source,
-                MappedRange::new(self.mapping(8)?, 0, self.native_bytes)
+                MappedRange::new(self.mapping(7)?, 0, self.native_bytes)
                     .map_err(|_| Error::Invalid)?,
                 self.kv_mapped()?,
             )?;
         }
-        let readback = self.readback_arena.as_ref().unwrap();
-        self.model.initialize_output(
-            MappedRange::new(self.mapping(7)?, 0, u64::from(self.model.facts().batch) * 8)
-                .map_err(|_| Error::Invalid)?,
-            core::slice::from_raw_parts(
-                readback.pointer().cast::<UnsafeCell<i64>>(),
-                self.model.facts().batch as usize,
-            ),
-        )?;
         Ok(())
     }
     unsafe fn fill_refs(&mut self) -> Result<()> {
@@ -3837,7 +3811,6 @@ impl<'c> Resources<'c> {
         super::retirement::buffer(&mut self.command)?;
         super::retirement::buffer(&mut self.input_arena)?;
         super::retirement::buffer(&mut self.native_arena)?;
-        super::retirement::buffer(&mut self.readback_arena)?;
         super::retirement::buffer(&mut self.backup)?;
         super::retirement::buffer(&mut self.metadata)?;
         #[cfg(feature = "demand-faults")]
@@ -4043,7 +4016,7 @@ impl Resources<'static> {
         let empty = Ask::from((0, 1));
         let asks = Requirements::new(
             RequirementIdentity::new(id).unwrap(),
-            [empty; 7],
+            [empty; 6],
             [empty; 3],
         );
         let budget = BudgetTable {
@@ -4064,7 +4037,6 @@ impl Resources<'static> {
             command: None,
             input_arena: None,
             native_arena: None,
-            readback_arena: None,
             pool: ptr::null_mut(),
             source: ptr::null_mut(),
             held_experts: ptr::null_mut(),

@@ -713,7 +713,7 @@ mod tests {
             pieces: false,
         };
         let requirements =
-            Requirements::new(RequirementIdentity::new(9).unwrap(), [EMPTY; 7], [EMPTY; 3]);
+            Requirements::new(RequirementIdentity::new(9).unwrap(), [EMPTY; 6], [EMPTY; 3]);
         let ready = ReadyFacts {
             instance: 3,
             instance_generation: 4,
@@ -742,7 +742,7 @@ mod tests {
         );
         let changed_requirements = Requirements::new(
             RequirementIdentity::new(10).unwrap(),
-            [EMPTY; 7],
+            [EMPTY; 6],
             [EMPTY; 3],
         );
         assert!(PlannerEpoch::from_ready_facts(&ready, &changed_requirements).is_err());

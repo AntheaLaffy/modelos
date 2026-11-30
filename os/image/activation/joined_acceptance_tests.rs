@@ -102,13 +102,6 @@ impl Model<'static> for NativeModel {
     ) -> Result<()> {
         unreachable!("only the mapped Acceptance handoff is exercised")
     }
-    unsafe fn initialize_output(
-        &self,
-        _range: MappedRange<'static>,
-        _cpu: &'static [UnsafeCell<i64>],
-    ) -> Result<()> {
-        unreachable!("only the mapped Acceptance handoff is exercised")
-    }
     unsafe fn initialize_arguments(
         &self,
         _registry: Registry<'static>,

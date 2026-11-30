@@ -3,7 +3,7 @@
 use super::{
     kv_error,
     preparation::{Geometry, StepStorage},
-    Native, Readback, RetainedRound,
+    read_cells, validate_cells, Native, RetainedRound,
 };
 use crate::{
     qwen3::{native::metadata::KvAssignment, program::InputUpload},
@@ -176,8 +176,8 @@ impl<'a> Flight<'a> {
             .output
             .get(bank * ROWS..bank * ROWS + count)
             .ok_or(Error::Capacity)?;
-        Readback::validate_cells(cells, self.rounds.model.facts().vocab)?;
-        Readback::read_cells(cells, &mut samples[..count]);
+        validate_cells(cells, self.rounds.model.facts().vocab)?;
+        read_cells(cells, &mut samples[..count]);
         Ok(samples)
     }
     fn collect(&mut self, index: usize) -> Result<()> {

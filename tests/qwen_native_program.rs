@@ -677,7 +677,6 @@ fn actual_image_projection(
         });
     }
     let token_map = owner.map_in(memory::Tier::Ram, 0xb000000000, u64::from(facts.batch) * 8);
-    let token_cells: Vec<_> = (0..facts.batch).map(|_| UnsafeCell::new(-1i64)).collect();
     let mut f = Forward {
         config: ForwardConfig {
             rows,
@@ -913,7 +912,7 @@ fn actual_image_projection(
     .unwrap();
     retained.push(&metadata_map);
     let activation = model_owner::activation();
-    let readback = if bridge {
+    if bridge {
         unsafe {
             modelos_core::model::activation::Model::initialize_metadata(
                 os_model,
@@ -923,26 +922,7 @@ fn actual_image_projection(
             )
         }
         .unwrap();
-        unsafe {
-            modelos_core::model::activation::Model::initialize_output(
-                os_model,
-                MappedRange::new(&token_map, 0, u64::from(facts.batch) * 8).unwrap(),
-                &token_cells,
-            )
-        }
-        .unwrap();
-        None
-    } else {
-        Some(
-            unsafe {
-                modelos_models::qwen3::execution::Readback::after_mapping(
-                    MappedRange::new(&token_map, 0, u64::from(facts.batch) * 8).unwrap(),
-                    &token_cells,
-                )
-            }
-            .unwrap(),
-        )
-    };
+    }
 
     let image = modelos_core::Image::native(&model.envelope().unwrap(), h.weights().bytes)
         .unwrap()
@@ -1133,7 +1113,6 @@ fn actual_image_projection(
                     &frame, &resident, &mut stage, &mut push, &signal, local, timing,
                 ),
                 &retained,
-                readback.unwrap(),
                 inputs.unwrap(),
                 manual_preparation.as_ref().unwrap(),
                 rounds,

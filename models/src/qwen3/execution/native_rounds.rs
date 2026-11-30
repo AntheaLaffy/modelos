@@ -91,6 +91,7 @@ impl<'a> NativeRounds<'a> {
         c: &Compiler<'a>,
         phase: Phase,
         work: &'a [Work],
+        output: MappedRange<'a>,
     ) -> Result<(Forward<'a>, &'a [u32], bool)> {
         if !c.model.same_qwen(self.model) || work.is_empty() || work.len() > self.count {
             return Err(Error::Invalid);
@@ -122,7 +123,7 @@ impl<'a> NativeRounds<'a> {
                 self.layers,
                 work,
                 self.workspace.address(),
-                c.readback.range.address(),
+                output.address(),
                 u32::from(phase == Phase::Decode),
                 if extend { leading } else { 0 },
                 self.kv_slots,

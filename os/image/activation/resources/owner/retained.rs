@@ -42,7 +42,7 @@ impl Layout {
             .iter()
             .filter(|span| is_kv_slot(span.slot))
             .chain(spans.iter().filter(|span| !is_kv_slot(span.slot)))
-            .map(|span| Ok((span.bytes, if span.slot == 8 { 4096 } else { ZERO_BYTES })))
+            .map(|span| Ok((span.bytes, if span.slot == 7 { 4096 } else { ZERO_BYTES })))
     }
     /// `kv` holds the KV's extent sizes in VA order (none for a RAM KV,
     /// which stays in place): they tile the KV's part of the backup.
@@ -69,7 +69,7 @@ impl Layout {
             .enumerate()
             .map(|(k, &bytes)| (local_slot(k), bytes))
             .chain(extents)
-            .chain([(8, metadata)])
+            .chain([(7, metadata)])
         {
             if bytes == 0 {
                 continue;
@@ -445,7 +445,7 @@ impl<'c> Resources<'c> {
             slot.id = Some(id);
             slot.reservation = Some(
                 space
-                    .reserve_object(id, if span.slot == 8 { 4096 } else { ZERO_BYTES })
+                    .reserve_object(id, if span.slot == 7 { 4096 } else { ZERO_BYTES })
                     .map_err(|_| Error::Capacity)?,
             );
         }
@@ -830,7 +830,7 @@ mod tests {
             (ram.count, ram.bytes, ram.copies),
             (2, ZERO_BYTES + 4096, 2)
         );
-        assert_eq!((ram.spans[0].slot, ram.spans[1].slot), (1, 8));
+        assert_eq!((ram.spans[0].slot, ram.spans[1].slot), (1, 7));
         assert_eq!(
             ram.requests().collect::<alloc::vec::Vec<_>>(),
             alloc::vec![Ok((ZERO_BYTES, ZERO_BYTES)), Ok((4096, 4096))]
@@ -888,7 +888,7 @@ mod tests {
                 (1, 0, 2 << 20),
                 (4, 2 << 20, 8 << 20),
                 (MAPS + 1, 10 << 20, 4 << 20),
-                (8, 14 << 20, 4096)
+                (7, 14 << 20, 4096)
             ]
         );
         // The restore's room check counts the KV's extents first, in their split.
@@ -908,7 +908,7 @@ mod tests {
         let at = memory.get(backup).unwrap().location.address;
         let ids = |slot: usize| match slot {
             1 => Some(local),
-            8 => Some(metadata),
+            7 => Some(metadata),
             4 => Some(kv.extents()[0].id),
             s if s == kv_slot(1) => Some(kv.extents()[1].id),
             _ => None,

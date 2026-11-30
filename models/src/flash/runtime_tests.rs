@@ -157,9 +157,8 @@ fn a_round_drains_only_when_it_is_fenced_and_the_batch_matches() {
 #[test]
 fn publishing_is_refused_without_the_os_output_cells() {
     use modelos_core::model::Runtime as _;
-    // The cells are the OS's: bound at `initialize_output` and handed to the
-    // slot at bind time. A slot without them can drain a round but cannot
-    // report a token, which is the state between activation and bind.
+    // Publishing requires the actual Image and its mapped output role.
+    // This slot has neither, so it can drain but cannot report a token.
     let nodes = [Node {
         device: 0,
         op: Op::Gpu {

@@ -381,7 +381,7 @@ fn ready_resource_facts(
         pieces: false,
     };
     let identity = RequirementIdentity::new(activation).unwrap();
-    let requirements = Requirements::new(identity, [empty; 7], [empty; 3]);
+    let requirements = Requirements::new(identity, [empty; 6], [empty; 3]);
     ReadyFacts {
         instance,
         instance_generation: instance,

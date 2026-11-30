@@ -29,7 +29,6 @@ struct Context<'a> {
     architecture_bytes: usize,
     inputs: UnsafeCell<Option<qwen::Inputs<'a>>>,
     metadata: UnsafeCell<Option<qwen::NativeInputs<'a>>>,
-    output: UnsafeCell<Option<qwen::Readback<'a>>>,
     arguments: UnsafeCell<Option<qwen::activation::Arguments<'a>>>,
     preparation: UnsafeCell<Option<qwen::preparation::ProgramPreparation<'a>>>,
 }
@@ -75,9 +74,6 @@ pub struct FlashContext<'a> {
     state_banks:
         UnsafeCell<[Option<modelos_core::image::BankBinding<'a>>; flash::runtime::MAX_REQUESTS]>,
     pool_mappings: core::cell::Cell<&'a [&'a Mapping]>,
-    /// The OS's sampled-output cells, bound before the runtime is handed
-    /// over, exactly as the native context binds its readback.
-    output: UnsafeCell<Option<qwen::Readback<'a>>>,
     /// The runtime this context hands the OS at activation. It lives in the
     /// same charged frame as the model, so one parse of the Image serves
     /// both, and the OS handle never points at storage this context loses.
@@ -789,20 +785,6 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             self.model.prompt().weights().rotary_table().unwrap_or(&[]),
         )?)
     }
-    /// The graph's `out` role writes one sampled token per row; the OS
-    /// retains the coherent Object at `range`, and these are its cells.
-    unsafe fn initialize_output(
-        &self,
-        range: MappedRange<'a>,
-        cpu: &'a [UnsafeCell<i64>],
-    ) -> Result<()> {
-        let slot = &mut *self.output.get();
-        if slot.is_some() {
-            return Err(Error::State);
-        }
-        *slot = Some(qwen::Readback::after_mapping(range, cpu)?);
-        Ok(())
-    }
     unsafe fn initialize_arguments(
         &self,
         _: Registry<'a>,
@@ -845,7 +827,6 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         self.model.prompt().weights().release();
         *self.composition_frame.get() = None;
         self.pool_mappings.set(&[]);
-        *self.output.get() = None;
         self.model.release_native_state();
     }
     /// The graph device is the one the activation already took: same channel,
@@ -972,12 +953,6 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
                     modelos_core::image::BankBinding::after_activation(schema, mappings).ok()
                 });
         }
-        // The graph's output cells are bound before this runtime exists; a
-        // bind without them could never publish a token.
-        let output = match (&mut *self.output.get()).take() {
-            Some(output) => output,
-            None => return Err(BindFailure::Channel(Error::State, channel)),
-        };
         // The per-layer walks run on the last AP, on a ring this context
         // owns, published and woken before the round can post to it.
         let join = match (|| {
@@ -995,14 +970,12 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         })() {
             Ok(join) => join,
             Err(error) => {
-                *(&mut *self.output.get()) = Some(output);
                 return Err(BindFailure::Channel(error, channel));
             }
         };
         let device = match modelos_core::gpu::execution::GpuDevice::new(channel, &[], flights) {
             Ok(device) => device,
             Err((error, channel)) => {
-                *(&mut *self.output.get()) = Some(output);
                 return Err(BindFailure::Channel(error, channel));
             }
         };
@@ -1049,7 +1022,6 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             .expect("a nonzero activation id");
         match refused {
             Some(error) => {
-                *self.output.get() = Some(output);
                 Err(BindFailure::Binding(error, binding))
             }
             None => Ok(binding),
@@ -1133,7 +1105,6 @@ impl modelos_core::model::Factory for Models {
             execution: UnsafeCell::new(None),
             state_banks: UnsafeCell::new([const { None }; flash::runtime::MAX_REQUESTS]),
             pool_mappings: core::cell::Cell::new(&[]),
-            output: UnsafeCell::new(None),
             slot: UnsafeCell::new(None),
             queues: [const { UnsafeCell::new(modelos_core::engine::CpuQueue::new()) };
                 1 + flash::walk::MAX_HELPERS],
@@ -1208,7 +1179,6 @@ impl modelos_core::model::Factory for Models {
             architecture_bytes: 0,
             inputs: UnsafeCell::new(None),
             metadata: UnsafeCell::new(None),
-            output: UnsafeCell::new(None),
             arguments: UnsafeCell::new(None),
             preparation: UnsafeCell::new(None),
         });
@@ -1362,17 +1332,6 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         *self.metadata.get() = Some(qwen::NativeInputs::new(destination, kv)?);
         Ok(())
     }
-    unsafe fn initialize_output(
-        &self,
-        range: MappedRange<'a>,
-        cpu: &'a [UnsafeCell<i64>],
-    ) -> Result<()> {
-        if (*self.output.get()).is_some() {
-            return Err(Error::State);
-        }
-        *self.output.get() = Some(qwen::Readback::after_mapping(range, cpu)?);
-        Ok(())
-    }
     unsafe fn initialize_arguments(
         &self,
         registry: Registry<'a>,
@@ -1400,7 +1359,6 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         *self.arguments.get() = None;
         *self.inputs.get() = None;
         *self.metadata.get() = None;
-        *self.output.get() = None;
         *self.qwen.get() = None;
     }
     unsafe fn initialize_program_preparation(
@@ -1457,16 +1415,13 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
             Ok(r) => r,
             Err(e) => return Err(BindFailure::Channel(e, channel)),
         };
-        let pair = match (
-            (&mut *self.inputs.get()).take(),
-            (&mut *self.output.get()).take(),
-        ) {
-            (Some(i), Some(o)) => (i, o),
-            _ => return Err(BindFailure::Channel(Error::State, channel)),
+        let inputs = match (&mut *self.inputs.get()).take() {
+            Some(inputs) => inputs,
+            None => return Err(BindFailure::Channel(Error::State, channel)),
         };
         let binding = qwen::Binding::after_activation(
-            activation, channel, queue_id, flights, qwen, registry, storage, mappings, pair.1,
-            pair.0, preparation, rounds,
+            activation, channel, queue_id, flights, qwen, registry, storage, mappings,
+            inputs, preparation, rounds,
         )
         .map_err(|(e, c)| BindFailure::Channel(e, c))?;
         let slot: &'a mut Option<qwen::RuntimeSlot<'a>> = &mut *slot;
