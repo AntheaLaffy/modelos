@@ -677,7 +677,7 @@ impl Filler {
             return Err(reader);
         };
         let addresses = self.addresses();
-        if self.tier.adopt(sizing, &addresses).is_none() {
+        if self.tier.adopt(sizing, &mut [], &addresses).is_none() {
             return Err(reader);
         }
         self.read_base.set(reader.reads());

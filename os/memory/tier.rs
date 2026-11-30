@@ -389,9 +389,21 @@ impl RamTier {
     /// publish each chunk's address to the walk. Returns the slots it got,
     /// or `None` when the model's own grid cannot be named at all.
     ///
+    /// `granted`, when it names a chunk, is the Object the activation
+    /// already charged for it (in pool order): the pool takes that exact
+    /// pin instead of allocating again, so the RAM a room check charged is
+    /// the RAM the pool holds. A `None` entry lets the pool allocate.
+    ///
     /// # Safety
-    /// Boot core, once, before any walk reads a chunk.
-    pub unsafe fn adopt(&self, sizing: Sizing, addresses: &ChunkAddresses<'_>) -> Option<u32> {
+    /// Boot core, once, before any walk reads a chunk. A granted entry is
+    /// the chunk's own RAM extent, unpinned by anyone else, and the caller
+    /// hands its ownership over.
+    pub unsafe fn adopt(
+        &self,
+        sizing: Sizing,
+        granted: &mut [Option<RamBuffer>],
+        addresses: &ChunkAddresses<'_>,
+    ) -> Option<u32> {
         let stride = sizing.stride.checked_add(4095)? & !4095;
         let experts = sizing.experts;
         let keys = (sizing.layers as usize).checked_mul(experts as usize)?;
@@ -408,7 +420,18 @@ impl RamTier {
                 break;
             }
             let slots = (want - have).min(POOL_CHUNK);
-            match RamBuffer::allocate(2, stride * slots as u64, 2 << 20) {
+            let bytes = stride * slots as u64;
+            let taken = match granted.get_mut(have / POOL_CHUNK) {
+                Some(held) if held.is_some() => match held.take() {
+                    Some(buffer) if buffer.physical().bytes == bytes => Ok(buffer),
+                    other => {
+                        *held = other;
+                        continue;
+                    }
+                },
+                _ => RamBuffer::allocate(2, bytes, 2 << 20),
+            };
+            match taken {
                 Ok(buffer) => *chunk = Some(buffer),
                 Err(_) => break,
             }
@@ -1102,7 +1125,7 @@ mod retirement_tests {
                 experts: 512,
                 minimum_slots: 4096,
             };
-            assert_eq!(tier.adopt(sizing, &addresses), None);
+            assert_eq!(tier.adopt(sizing, &mut [], &addresses), None);
             assert_eq!(objects::free_bytes(), free);
             assert!(cpu.iter().all(|a| a.load(Ordering::Acquire) == 0));
             assert_eq!(
@@ -1111,6 +1134,7 @@ mod retirement_tests {
                         minimum_slots: 3,
                         ..sizing
                     },
+                    &mut [],
                     &addresses
                 ),
                 Some(POOL_CHUNK as u32)
@@ -1176,6 +1200,7 @@ mod retirement_tests {
                         minimum_slots: 512,
                         ..sizing
                     },
+                    &mut [],
                     &addresses
                 )
                 .unwrap()
@@ -1335,7 +1360,10 @@ mod shrink_tests {
                 experts: 512,
                 minimum_slots: 3 * POOL_CHUNK as u32,
             };
-            assert_eq!(tier.adopt(sizing, &addresses), Some(3 * POOL_CHUNK as u32));
+            assert_eq!(
+                tier.adopt(sizing, &mut [], &addresses),
+                Some(3 * POOL_CHUNK as u32)
+            );
             // The GPU addresses the activation publishes once its maps fenced.
             for (index, chunk) in gpu.iter().enumerate().take(3) {
                 chunk.store(0x1000_0000 * (index as u64 + 1), Ordering::Release);
@@ -1404,6 +1432,76 @@ mod shrink_tests {
         }
     }
     #[test]
+    fn a_granted_chunk_is_pinned_in_place_not_allocated_again() {
+        unsafe {
+            use crate::memory::{ObjectMemory, Range};
+            struct Restore(Option<ObjectMemory<{ objects::OBJECTS }, { objects::RANGES }>>);
+            impl Drop for Restore {
+                fn drop(&mut self) {
+                    unsafe {
+                        objects::with_memory(|m| *m = self.0.take().unwrap());
+                    }
+                }
+            }
+            let _serial = objects::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+            let mut backing = std::vec![0u64; (16 << 20) / 8].into_boxed_slice();
+            let _restore = Restore(Some(objects::with_memory(|m| {
+                core::mem::replace(m, ObjectMemory::new(objects::NAMESPACE))
+            })));
+            objects::add_ram(Range {
+                address: backing.as_mut_ptr() as u64,
+                bytes: (backing.len() * 8) as u64,
+            })
+            .unwrap();
+            let cpu = core::array::from_fn(|_| AtomicU64::new(0));
+            let gpu = core::array::from_fn(|_| AtomicU64::new(0));
+            let addresses = ChunkAddresses {
+                cpu: &cpu,
+                gpu: &gpu,
+            };
+            objects::with_memory(|m| m.act_for(7));
+            let sizing = Sizing {
+                stride: 4096,
+                layers: 4,
+                experts: 512,
+                minimum_slots: POOL_CHUNK as u32,
+            };
+            // The activation charged this chunk's RAM before adoption ran.
+            let granted = RamBuffer::allocate(2, POOL_CHUNK as u64 * 4096, 2 << 20).unwrap();
+            let id = granted.object();
+            let before = objects::free_bytes();
+            let tier = RamTier::new();
+            let mut grants = [Some(granted)];
+            assert_eq!(
+                tier.adopt(sizing, &mut grants, &addresses),
+                Some(POOL_CHUNK as u32)
+            );
+            assert!(grants[0].is_none(), "the pool took the grant");
+            // No new chunk allocation: the pool took the granted Object, and
+            // its published address is that Object's own CPU alias.
+            let (chunk, bytes) = tier.chunk(0).unwrap();
+            assert_eq!(chunk, id);
+            assert_eq!(bytes, POOL_CHUNK as u64 * 4096);
+            assert_eq!(
+                cpu[0].load(Ordering::Acquire),
+                objects::with_memory(|m| m.get(id))
+                    .map(|o| (o.location.address + 0))
+                    .unwrap_or(0)
+            );
+            // Only the tables are new: the chunk itself cost no RAM.
+            let tables = Sizing {
+                stride: 4096,
+                ..sizing
+            }
+            .tables()
+            .unwrap();
+            assert_eq!(objects::free_bytes(), before - tables, "no chunk allocated");
+            // The pool holds its own pin on the granted Object; the grant's
+            // own pin is the caller's to retire.
+            tier.retire().unwrap();
+        }
+    }
+    #[test]
     fn a_mapped_chunk_stays_until_its_mapping_retires_and_holds_come_off_free_ram() {
         unsafe {
             use crate::memory::{Breach, ObjectMemory, Range};
@@ -1440,7 +1538,10 @@ mod shrink_tests {
                 experts: 512,
                 minimum_slots: 2 * POOL_CHUNK as u32,
             };
-            assert_eq!(tier.adopt(sizing, &addresses), Some(2 * POOL_CHUNK as u32));
+            assert_eq!(
+                tier.adopt(sizing, &mut [], &addresses),
+                Some(2 * POOL_CHUNK as u32)
+            );
             let (chunk, bytes) = tier.chunk(1).unwrap();
             assert_eq!(objects::with_memory(|m| m.owner(chunk)), Ok(7));
             // The GPU maps chunk 1 in place, through the page-table owner.

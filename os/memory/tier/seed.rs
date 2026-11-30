@@ -384,6 +384,7 @@ mod tests {
                     experts: 512,
                     minimum_slots: minimum,
                 },
+                &mut [],
                 &addresses,
             )
             .unwrap();

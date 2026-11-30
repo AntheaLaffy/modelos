@@ -141,7 +141,7 @@ impl World {
             experts: EXPERTS,
             minimum_slots: 16,
         };
-        unsafe { self.tier.adopt(sizing, &self.addresses()) }.expect("A's pool");
+        unsafe { self.tier.adopt(sizing, &mut [], &self.addresses()) }.expect("A's pool");
         let chunks = self.present();
         for index in 0..chunks {
             let (_, bytes) = self.tier.chunk(index).unwrap();
