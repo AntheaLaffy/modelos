@@ -1646,7 +1646,6 @@ fn a_posted_policy_object_attaches_to_the_instance_it_names() {
     let after = unsafe { registry::get(id).unwrap().policy_table() };
     assert!(after.lru);
     assert_eq!(after.pcie_num, Some(3));
-    assert!(unsafe { registry::get(id).unwrap().attached_policy() }.is_some());
     unsafe {
         registry::get(id).unwrap().quiesce().unwrap();
         registry::get(id).unwrap().retire().unwrap();

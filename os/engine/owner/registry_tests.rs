@@ -538,7 +538,6 @@ fn the_control_port_attaches_a_loaded_object_to_the_instance_it_names() {
         assert_eq!(attached.placement.pcie_num, Some(3));
         let instance = get(id).unwrap();
         assert_eq!(instance.policy_table(), attached.placement);
-        assert!(instance.attached_policy().is_some());
         // An unregistered Instance and a body that is no object are both
         // refusals, and neither touches a live Instance's table.
         assert_eq!(

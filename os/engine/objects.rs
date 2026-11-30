@@ -1470,10 +1470,6 @@ impl<E: Engine> Instance<E> {
         self.policy_round(self.engine.placement_counters().unwrap_or_default());
         Ok(())
     }
-    /// The policy object attached at run time, if any.
-    pub fn attached_policy(&self) -> Option<&crate::engine::policy::loaded::Policy> {
-        self.attached.as_deref()
-    }
     /// The placement table this Instance's mechanism reads now.
     pub fn policy_table(&self) -> crate::engine::policy::Placement {
         self.placement.table()

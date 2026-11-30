@@ -1986,13 +1986,11 @@ fn state_view_observations_publish_at_the_same_between_step_hook() {
 #[test]
 fn an_attached_policy_writes_the_table_the_mechanism_reads() {
     let mut instance = instance(Policy::Deadline, 4);
-    assert!(instance.attached_policy().is_none(), "an Image's own build");
     let object = Box::new(
         crate::engine::policy::loaded::Policy::new(crate::engine::policy::loaded::sample())
             .expect("the built sample loads"),
     );
     instance.attach_policy(object).unwrap();
-    assert!(instance.attached_policy().is_some());
     // The attachment's own round: the sample's table reaches the mechanism
     // now, not at some later Step.
     let written = crate::engine::policy::Placement {
@@ -2027,7 +2025,6 @@ fn a_policy_object_that_is_not_one_is_refused_and_leaves_the_instance_alone() {
         crate::engine::policy::loaded::Policy::new(b"not an object").err(),
         Some(Error::Invalid)
     );
-    assert!(instance.attached_policy().is_none());
     assert_eq!(instance.policy_table(), before);
     assert_eq!(instance.engine.tables, 0);
 }
