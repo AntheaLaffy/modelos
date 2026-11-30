@@ -555,7 +555,7 @@ fn a_multi_node_round_produces_its_exact_terminal_proof() {
 /// `bench-activation-modelos-qwen-1795077432369153012`). `release_model`
 /// keeps the channel `detach_model` recovered.
 #[test]
-fn unload_keeps_the_channel_it_detaches_for_the_rebuild() {
+fn unload_retries_the_same_runtime_and_keeps_its_detached_channel() {
     extern crate std;
     use crate::gpu::channel::{Aliases, Pending};
     use crate::resources::table::Table;
@@ -588,8 +588,11 @@ fn unload_keeps_the_channel_it_detaches_for_the_rebuild() {
         )
         .unwrap()
     };
-    // A model whose one device is idle and whose detach returns this channel.
-    struct Port(Option<std::option::Option<Channel<'static>>>);
+    // The device is idle while the model's worker acknowledges its stop.
+    struct Port {
+        channel: Option<Channel<'static>>,
+        worker_stopped: std::rc::Rc<core::cell::Cell<bool>>,
+    }
     impl<'a> crate::model::runtime::Runtime<'a> for Port {
         fn activation_id(&self) -> u64 {
             1
@@ -659,7 +662,10 @@ fn unload_keeps_the_channel_it_detaches_for_the_rebuild() {
             None
         }
         fn detach(&mut self) -> Result<Channel<'a>> {
-            let taken = self.0.take().flatten().ok_or(Error::State)?;
+            if !self.worker_stopped.get() {
+                return Err(Error::State);
+            }
+            let taken = self.channel.take().ok_or(Error::State)?;
             let taken: Channel<'a> = unsafe { std::mem::transmute(taken) };
             Ok(taken)
         }
@@ -667,7 +673,11 @@ fn unload_keeps_the_channel_it_detaches_for_the_rebuild() {
             true
         }
     }
-    let port = std::boxed::Box::leak(std::boxed::Box::new(Port(Some(Some(channel)))));
+    let worker_stopped = std::rc::Rc::new(core::cell::Cell::new(false));
+    let port = std::boxed::Box::leak(std::boxed::Box::new(Port {
+        channel: Some(channel),
+        worker_stopped: worker_stopped.clone(),
+    }));
     // A loaded model: the Binding holds the retained runtime, and `load`
     // turns it into the `Native` the Engine owns.
     let image = crate::Image::candidate(
@@ -700,7 +710,10 @@ fn unload_keeps_the_channel_it_detaches_for_the_rebuild() {
         .unwrap();
     let mut gpu = Gpu::new();
     gpu.native = Some(native);
+    assert_eq!(gpu.release_model(), Err(Error::State));
+    assert_eq!(gpu.native.as_ref().map(|runtime| runtime.queue_id()), Some(3));
     assert!(gpu.released.is_none());
+    worker_stopped.set(true);
     gpu.release_model().unwrap();
     assert!(gpu.native.is_none(), "unload drops the model");
     assert_eq!(

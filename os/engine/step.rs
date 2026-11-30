@@ -1419,10 +1419,10 @@ impl<'a> Gpu<'a> {
         if self.task.is_some() {
             return Err(Error::State);
         }
-        self.planned_slot = None;
         let native = self.native.take().ok_or(Error::State)?;
         match native.detach() {
             Ok(channel) => {
+                self.planned_slot = None;
                 self.mixed = false;
                 Ok(channel)
             }
@@ -1443,15 +1443,11 @@ impl<'a> Gpu<'a> {
         if self.task.is_some() || self.native.as_ref().is_some_and(|n| !n.is_idle()) {
             return Err(Error::State);
         }
-        // A refusal leaves the channel inside the model's own runtime, where
-        // the next `load` finds it again; the Image owner then reports the
-        // rebuild's own `State` rather than this pass guessing.
+        // A worker may still own its retained Context during a detach retry.
+        // Keep the runtime and its channel until the exact detach succeeds.
         if self.native.is_some() {
-            if let Ok(channel) = self.detach_model() {
-                self.released = Some(channel);
-            }
+            self.released = Some(self.detach_model()?);
         }
-        self.native = None;
         self.pending = None;
         self.mixed = false;
         Ok(())
