@@ -99,15 +99,9 @@ fn worker_selected_copy_respects_protected_aliases_and_drains_its_ticket() {
     let protected = [external];
     let done = UnsafeCell::new(0);
     let mut words = [u32::MAX; 32];
-    let mut scratch = [DmaCopy {
-        source: 0,
-        destination: 0,
-        release: 0,
-        bytes: 0,
-        value: 0,
-    }];
     let mut channel = Registers::channel(Engine::Copy, 2);
-    let short = dma::batch_words(scratch.len()).unwrap() - 1;
+    let max_copies = 2;
+    let short = dma::batch_words(max_copies).unwrap() - 1;
     assert!(matches!(
         unsafe {
             WorkerCopy::bind(
@@ -116,7 +110,7 @@ fn worker_selected_copy_respects_protected_aliases_and_drains_its_ticket() {
                 (signal, &done),
                 &backings,
                 &protected,
-                &mut scratch,
+                max_copies,
             )
         },
         Err(crate::gpu::Error::Bounds)
@@ -130,6 +124,12 @@ fn worker_selected_copy_respects_protected_aliases_and_drains_its_ticket() {
         destination: data.address() + 768,
         bytes: 128,
     };
+    let gather = CopyOperands {
+        source: selected.destination,
+        destination: data.address() + 1024,
+        ..selected
+    };
+    let copies = [selected, gather];
     {
         let mut peer = unsafe {
             WorkerCopy::bind(
@@ -138,7 +138,7 @@ fn worker_selected_copy_respects_protected_aliases_and_drains_its_ticket() {
                 (signal, &done),
                 &backings,
                 &protected,
-                &mut scratch,
+                max_copies,
             )
         }
         .unwrap();
@@ -147,12 +147,15 @@ fn worker_selected_copy_respects_protected_aliases_and_drains_its_ticket() {
             bytes: 4,
             ..selected
         };
-        assert_eq!(peer.post(&[alias]), Err(crate::gpu::Error::Invalid));
+        assert_eq!(
+            peer.post(&[selected, alias]),
+            Err(crate::gpu::Error::Invalid)
+        );
         assert_eq!(peer.poll(), Err(crate::Error::State));
         assert_eq!(unsafe { done.get().read_volatile() }, 0);
-        peer.post(&[selected]).unwrap();
+        peer.post(&copies).unwrap();
         assert_eq!(peer.poll(), Ok(false));
-        assert_eq!(peer.post(&[selected]), Err(crate::gpu::Error::Busy));
+        assert_eq!(peer.post(&copies), Err(crate::gpu::Error::Busy));
         let completion = !unsafe { done.get().read_volatile() };
         unsafe { done.get().write_volatile(completion) };
         assert_eq!(peer.poll(), Ok(true));
@@ -160,9 +163,16 @@ fn worker_selected_copy_respects_protected_aliases_and_drains_its_ticket() {
     }
     assert!(!channel.in_flight());
     assert_eq!(channel.put(), 1);
-    assert_eq!(words[4], selected.source as u32);
-    assert_eq!(words[6], selected.destination as u32);
-    assert_eq!(words[8], selected.bytes);
+    let mut expected = [u32::MAX; 32];
+    let copies = copies.map(|copy| DmaCopy {
+        source: copy.source,
+        destination: copy.destination,
+        bytes: copy.bytes,
+        release: signal.address(),
+        value: 1,
+    });
+    dma::batch(&copies, &mut expected).unwrap();
+    assert_eq!(words, expected);
 }
 
 #[test]

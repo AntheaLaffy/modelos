@@ -9,6 +9,7 @@
 use crate::gpu::{Error, Result};
 
 #[repr(C)]
+#[derive(Clone, Copy)]
 pub struct DmaCopy {
     pub source: u64,
     pub destination: u64,
@@ -115,29 +116,34 @@ pub fn batch_words(copies: usize) -> Result<usize> {
 /// The owner retains every source, destination and command through that fence.
 /// Validation completes before any output is written.
 pub fn batch(copies: &[DmaCopy], out: &mut [u32]) -> Result<usize> {
-    let tail = copies.last().ok_or(Error::Invalid)?;
-    let words = batch_words(copies.len())?;
+    encode_batch(copies.iter().copied(), out)
+}
+
+pub(super) fn encode_batch(
+    copies: impl ExactSizeIterator<Item = DmaCopy> + DoubleEndedIterator + Clone,
+    out: &mut [u32],
+) -> Result<usize> {
+    let count = copies.len();
+    let words = batch_words(count)?;
     if words > out.len() {
         return Err(Error::Bounds);
     }
-    let completed = |copy: &DmaCopy| DmaCopy {
-        source: copy.source,
-        destination: copy.destination,
-        bytes: copy.bytes,
+    let tail = copies.clone().next_back().ok_or(Error::Invalid)?;
+    let completed = |copy: DmaCopy| DmaCopy {
         release: tail.release,
         value: tail.value,
+        ..copy
     };
-    // Protect the actual final release against every transfer, not merely
-    // against the last transfer. No intermediate release is emitted.
-    for copy in copies {
+    // Protect the final release against every transfer before writing commands.
+    for copy in copies.clone() {
         completed(copy).build()?;
     }
-    for (i, copy) in copies.iter().enumerate() {
+    for (i, copy) in copies.enumerate() {
         let packet = completed(copy).build()?;
         let at = i * TRANSFER_WORDS;
         out[at..at + TRANSFER_WORDS].copy_from_slice(&packet[..TRANSFER_WORDS]);
     }
-    out[copies.len() * TRANSFER_WORDS..words].copy_from_slice(&tail.build()?[TRANSFER_WORDS..]);
+    out[count * TRANSFER_WORDS..words].copy_from_slice(&tail.build()?[TRANSFER_WORDS..]);
     Ok(words)
 }
 

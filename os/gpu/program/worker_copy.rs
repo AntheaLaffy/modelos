@@ -20,15 +20,14 @@ pub struct WorkerCopy<'a, 'channel> {
     completion: &'a UnsafeCell<u32>,
     backings: &'a [MappedRange<'a>],
     protected: &'a [MappedRange<'a>],
-    scratch: &'a mut [DmaCopy],
+    max_copies: usize,
     ticket: Option<u64>,
 }
 
 impl<'a, 'channel> WorkerCopy<'a, 'channel> {
     /// Bind an idle, exclusive copy engine before posting the Step. The peer
-    /// fills operands only after acquiring its declared producer. Scratch
-    /// declares the maximum transfers in one batch and the command storage
-    /// must cover that entire batch before the Step can be posted.
+    /// fills operands only after acquiring its declared producer. The command
+    /// storage must cover a batch of max_copies before the Step can be posted.
     ///
     /// # Safety
     /// These are original fenced Mappings in the channel's address space.
@@ -49,7 +48,7 @@ impl<'a, 'channel> WorkerCopy<'a, 'channel> {
         release: (MappedRange<'a>, &'a UnsafeCell<u32>),
         backings: &'a [MappedRange<'a>],
         protected: &'a [MappedRange<'a>],
-        scratch: &'a mut [DmaCopy],
+        max_copies: usize,
     ) -> Result<Self> {
         if channel.engine() != Engine::Copy || channel.views() != 1 {
             return Err(Error::Unsupported);
@@ -59,7 +58,7 @@ impl<'a, 'channel> WorkerCopy<'a, 'channel> {
         }
         let (commands, words) = commands;
         let (release, completion) = release;
-        let max_words = dma::batch_words(scratch.len())?;
+        let max_words = dma::batch_words(max_copies)?;
         if max_words >= 1 << 21 {
             return Err(Error::Bounds);
         }
@@ -86,7 +85,7 @@ impl<'a, 'channel> WorkerCopy<'a, 'channel> {
             completion,
             backings,
             protected,
-            scratch,
+            max_copies,
             ticket: None,
         })
     }
@@ -101,27 +100,27 @@ impl<'a, 'channel> WorkerCopy<'a, 'channel> {
         if copies.is_empty() {
             return Err(Error::Invalid);
         }
-        if copies.len() > self.scratch.len() {
+        if copies.len() > self.max_copies {
             return Err(Error::Bounds);
         }
         let release = self.release.address();
         // Channel::post reinitializes the word before every accepted post.
         const DONE: u32 = 1;
-        for (index, copy) in copies.iter().enumerate() {
+        for copy in copies {
             let source = self.range(copy.source, copy.bytes)?;
             let destination = self.range(copy.destination, copy.bytes)?;
             if source.overlaps(destination) {
                 return Err(Error::Invalid);
             }
-            self.scratch[index] = DmaCopy {
-                source: copy.source,
-                destination: copy.destination,
-                bytes: copy.bytes,
-                release,
-                value: DONE,
-            };
         }
-        let words = dma::batch(&self.scratch[..copies.len()], self.words)?;
+        let copies = copies.iter().map(|copy| DmaCopy {
+            source: copy.source,
+            destination: copy.destination,
+            bytes: copy.bytes,
+            release,
+            value: DONE,
+        });
+        let words = dma::encode_batch(copies, self.words)?;
         let words = u32::try_from(words).map_err(|_| Error::Bounds)?;
         let ticket = unsafe {
             self.channel
