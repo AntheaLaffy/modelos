@@ -24,9 +24,17 @@ impl Engine for AsyncPrefix {
         assert_eq!(work.position, 0);
         self.cpu.reserve(work, prompt, output)
     }
-    fn run_batch(&mut self, phase: Phase, work: &[Work], out: &mut [u32]) -> Result<()> {
+    fn submit_batch(
+        &mut self,
+        _: u64,
+        _phase: Phase,
+        work: &[Work],
+        out: &mut [u32],
+        _: Option<crate::engine::policy::batch::ReadyRequest>,
+    ) -> Result<bool> {
         self.steps.push(work.to_vec());
-        self.cpu.run_batch(phase, work, out)
+        self.cpu.execute(work, out)?;
+        Ok(true)
     }
     fn release(&mut self, work: Work) -> Result<()> {
         self.released += 1;

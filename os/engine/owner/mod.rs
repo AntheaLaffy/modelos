@@ -37,14 +37,6 @@ impl Engine for ModelGpu<'_> {
     fn resumed(&self, w: Work) -> u32 {
         self.native.as_ref().map_or(0, |native| native.resumed(w))
     }
-    fn run_batch(&mut self, _p: Phase, w: &[Work], _out: &mut [u32]) -> Result<()> {
-        if w.is_empty() || w.len() > u32::MAX as usize {
-            return Err(Error::Invalid);
-        }
-        // This Device accepts asynchronous Programs only; the same owner
-        // submits and polls its native Step rather than spinning here.
-        Err(Error::Engine)
-    }
     fn set_placement(&mut self, table: crate::engine::policy::Placement) {
         self.table = table;
         if let Some(native) = self.native.as_mut() {
@@ -147,8 +139,12 @@ impl Engine for ModelGpu<'_> {
     ) -> Result<bool> {
         // Use the bound native compiler/Channel and the one asynchronous Step.
         if self.native.is_none() {
-            self.run_batch(phase, work, output)?;
-            return Ok(true);
+            let _ = (phase, output);
+            return if work.is_empty() || work.len() > u32::MAX as usize {
+                Err(Error::Invalid)
+            } else {
+                Err(Error::Engine)
+            };
         }
         #[cfg(feature = "kernel")]
         if let Some(request) = ready.as_mut() {

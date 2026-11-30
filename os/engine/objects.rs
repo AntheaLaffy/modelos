@@ -461,8 +461,7 @@ pub struct Event {
     pub terminal: bool,
     pub cancelled: bool,
 }
-/// Instance-private engine. Async adapters publish once, then poll the fence.
-/// The compatibility default completes synchronously; it never retains slices.
+/// Instance-private engine. Engines publish once, then poll the fence.
 /// Failed reserve/load must roll back or quarantine inside the engine; uncertain
 /// execution/release causes core to retain the reservation and stop admission.
 pub trait Engine {
@@ -545,8 +544,6 @@ pub trait Engine {
         let _ = work;
         0
     }
-    /// Run one bounded Step to completion, writing one output token per Work row.
-    fn run_batch(&mut self, phase: Phase, work: &[Work], output: &mut [u32]) -> Result<()>;
     /// Metadata-only planning, before submission. Return a supported nonzero
     /// quantum at most requested. Legacy adapters keep their initial quantum;
     /// adapters that support chunking must explicitly implement replanning.
@@ -563,19 +560,15 @@ pub trait Engine {
     fn plan_step(&mut self, _live: u32, _work: &[Work]) -> Result<()> {
         Ok(())
     }
-    /// Post a Step; `true` means the output is already complete. The default
-    /// runs it synchronously.
+    /// Post a Step; `true` means the output is already complete.
     fn submit_batch(
         &mut self,
         _instance: u64,
-        phase: Phase,
-        work: &[Work],
-        output: &mut [u32],
+        _phase: Phase,
+        _work: &[Work],
+        _output: &mut [u32],
         _ready: Option<crate::engine::policy::batch::ReadyRequest>,
-    ) -> Result<bool> {
-        self.run_batch(phase, work, output)?;
-        Ok(true)
-    }
+    ) -> Result<bool>;
     /// A Prefill Step may also carry decode-ready Requests, one row each,
     /// whose Work has position >= count and the last emitted token. Decode rows
     /// precede prompt rows, and both share the Image batch bound. Engines

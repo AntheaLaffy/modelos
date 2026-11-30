@@ -63,18 +63,15 @@ impl Engine for Saving {
     fn reserve(&mut self, w: Work, p: &[u32], n: u32) -> Result<()> {
         self.cpu.reserve(w, p, n)
     }
-    fn run_batch(&mut self, p: Phase, w: &[Work], out: &mut [u32]) -> Result<()> {
-        self.cpu.run_batch(p, w, out)
-    }
     fn submit_batch(
         &mut self,
         _: u64,
-        p: Phase,
+        _p: Phase,
         w: &[Work],
         out: &mut [u32],
         _: Option<crate::engine::policy::batch::ReadyRequest>,
     ) -> Result<bool> {
-        self.run_batch(p, w, out)?;
+        self.cpu.execute(w, out)?;
         Ok(false)
     }
     fn poll_batch(&mut self, _: &mut [u32]) -> Result<bool> {

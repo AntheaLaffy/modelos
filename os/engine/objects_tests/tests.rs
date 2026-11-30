@@ -79,6 +79,17 @@ pub(crate) struct Cpu {
     join_resident: self::std::vec::Vec<bool>,
     join_probe: self::std::vec::Vec<bool>,
 }
+impl Cpu {
+    pub(super) fn execute(&mut self, w: &[Work], out: &mut [u32]) -> Result<()> {
+        if self.fail {
+            return Err(Error::Engine);
+        }
+        for (w, t) in w.iter().zip(out) {
+            *t = (w.token + w.count + 1) % 100;
+        }
+        Ok(())
+    }
+}
 impl Engine for Cpu {
     fn prefix_host_bytes(&self) -> u64 {
         self.prefix_bytes
@@ -93,14 +104,16 @@ impl Engine for Cpu {
         self.prompts.insert(work.handle.slot, prompt.to_vec());
         Ok(())
     }
-    fn run_batch(&mut self, _: Phase, w: &[Work], out: &mut [u32]) -> Result<()> {
-        if self.fail {
-            return Err(Error::Engine);
-        }
-        for (w, t) in w.iter().zip(out) {
-            *t = (w.token + w.count + 1) % 100;
-        }
-        Ok(())
+    fn submit_batch(
+        &mut self,
+        _: u64,
+        _: Phase,
+        w: &[Work],
+        out: &mut [u32],
+        _: Option<crate::engine::policy::batch::ReadyRequest>,
+    ) -> Result<bool> {
+        self.execute(w, out)?;
+        Ok(true)
     }
     fn release(&mut self, work: Work) -> Result<()> {
         self.prompts.remove(&work.handle.slot);
@@ -548,8 +561,15 @@ fn dedicated_prefix_owner_admits_all_128_requests_and_still_charges_bytes() {
             assert!((w.handle.slot as usize) < TEST_ROWS);
             self.0.reserve(w, p, n)
         }
-        fn run_batch(&mut self, p: Phase, w: &[Work], o: &mut [u32]) -> Result<()> {
-            self.0.run_batch(p, w, o)
+        fn submit_batch(
+            &mut self,
+            instance: u64,
+            p: Phase,
+            w: &[Work],
+            o: &mut [u32],
+            ready: Option<crate::engine::policy::batch::ReadyRequest>,
+        ) -> Result<bool> {
+            self.0.submit_batch(instance, p, w, o, ready)
         }
         fn release(&mut self, w: Work) -> Result<()> {
             self.0.release(w)
@@ -685,19 +705,16 @@ impl Engine for Delayed {
     fn reserve(&mut self, _: Work, _: &[u32], _: u32) -> Result<()> {
         Ok(())
     }
-    fn run_batch(&mut self, _: Phase, _: &[Work], _: &mut [u32]) -> Result<()> {
-        panic!("must submit then poll")
-    }
     fn submit_batch(
         &mut self,
         _: u64,
-        p: Phase,
+        _p: Phase,
         w: &[Work],
         _: &mut [u32],
         _: Option<crate::engine::policy::batch::ReadyRequest>,
     ) -> Result<bool> {
         assert!(!self.pending);
-        self.cpu.run_batch(p, w, &mut self.values[..w.len()])?;
+        self.cpu.execute(w, &mut self.values[..w.len()])?;
         self.pending = true;
         Ok(false)
     }
@@ -1145,10 +1162,18 @@ impl Engine for Mixed {
     fn reserve(&mut self, w: Work, prompt: &[u32], output: u32) -> Result<()> {
         self.cpu.reserve(w, prompt, output)
     }
-    fn run_batch(&mut self, p: Phase, w: &[Work], out: &mut [u32]) -> Result<()> {
+    fn submit_batch(
+        &mut self,
+        _: u64,
+        p: Phase,
+        w: &[Work],
+        out: &mut [u32],
+        _: Option<crate::engine::policy::batch::ReadyRequest>,
+    ) -> Result<bool> {
         self.steps
             .push((p, w.iter().map(|w| (w.request, w.position)).collect()));
-        self.cpu.run_batch(p, w, out)
+        self.cpu.execute(w, out)?;
+        Ok(true)
     }
     fn release(&mut self, w: Work) -> Result<()> {
         self.cpu.release(w)
