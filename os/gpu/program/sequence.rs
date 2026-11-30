@@ -670,21 +670,21 @@ impl<'a> Sequence<'a> {
     /// Record timestamps around device execution. The publisher validates the
     /// retained 32-byte coherent range against every command/data alias.
     pub fn time_interval(&mut self, address: u64) -> Result<()> {
-        if self.failed
-            || self.kernels != 0
-            || self.timing.is_some()
-            || address == 0
-            || address & 15 != 0
-            || address.checked_add(32).is_none_or(|end| end > 1 << 57)
-            || address < self.signal + 4 && self.signal < address + 32
-            || address < self.base + self.stage.len() as u64 && self.base < address + 32
-        {
-            self.failed = true;
-            return Err(Error::Invalid);
-        }
-        dma::semaphore(address, 0, true)?;
-        self.timing = Some(address);
-        Ok(())
+        self.append(|sequence| {
+            if sequence.kernels != 0
+                || sequence.timing.is_some()
+                || address == 0
+                || address & 15 != 0
+                || address.checked_add(32).is_none_or(|end| end > 1 << 57)
+                || address < sequence.signal + 4 && sequence.signal < address + 32
+                || address < sequence.base + sequence.stage.len() as u64
+                    && sequence.base < address + 32
+            {
+                return Err(Error::Invalid);
+            }
+            sequence.timing = Some(address);
+            Ok(())
+        })
     }
     fn start_timing(&mut self) -> Result<()> {
         if self.kernels == 0 {
@@ -704,32 +704,26 @@ impl<'a> Sequence<'a> {
     /// distinct device destination. The owner excludes physical aliases and
     /// retains both mappings until the final Step fence. No host post or wait.
     pub fn upload_descriptors(&mut self, source: u64) -> Result<()> {
-        let result = (|| {
-            if self.failed
-                || self.words != 0
-                || self.kernels != 0
-                || self.copies != 0
-                || self.descriptor_upload.is_some()
+        self.append(|sequence| {
+            if sequence.words != 0
+                || sequence.kernels != 0
                 || source == 0
                 || source
-                    .checked_add(self.stage.len() as u64)
+                    .checked_add(sequence.stage.len() as u64)
                     .is_none_or(|end| {
                         end > 1 << 57
-                            || source < self.base + self.stage.len() as u64 && self.base < end
+                            || source < sequence.base + sequence.stage.len() as u64
+                                && sequence.base < end
                     })
             {
                 return Err(Error::Invalid);
             }
-            let value = self.value()?;
-            self.words(&[0; 23])?;
-            self.descriptor_upload = Some((source, value));
-            self.copies = 1;
+            let value = sequence.value()?;
+            sequence.words(&[0; 23])?;
+            sequence.descriptor_upload = Some((source, value));
+            sequence.copies = 1;
             Ok(())
-        })();
-        if result.is_err() {
-            self.failed = true;
-        }
-        result
+        })
     }
     fn value(&mut self) -> Result<u32> {
         loop {
