@@ -802,7 +802,8 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     let mut recorded_push = [0u32; 256];
     let record_windows = windows();
     let record_local = local();
-    let mut sites = [MaybeUninit::uninit(); 16];
+    const RELOCATION_SLOTS: usize = 17;
+    let mut sites = [MaybeUninit::uninit(); RELOCATION_SLOTS];
     let mut recorder = Sequence::new(
         &mut recorded_descriptors.0,
         area.descriptors.address(),
@@ -868,7 +869,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     };
     let mut cpu_source = Descriptors([0; 8192]);
     let mut cpu_push = [0; 256];
-    let mut retained_sites = [MaybeUninit::uninit(); 16];
+    let mut retained_sites = [MaybeUninit::uninit(); RELOCATION_SLOTS];
     let template = ProgramTemplate::retain(
         key,
         &recorded,
@@ -1126,7 +1127,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     ] {
         let mut rejected_descriptors = Descriptors([0; 8192]);
         let mut rejected_push = [0; 256];
-        let mut rejected_sites = [MaybeUninit::uninit(); 16];
+        let mut rejected_sites = [MaybeUninit::uninit(); RELOCATION_SLOTS];
         let rejected = ProgramTemplate::retain(
             key,
             &recorded,

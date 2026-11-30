@@ -19,21 +19,39 @@ use crate::memory::state::transfer::MappedRange;
 
 // Private state for the current dependent compute run. Only Sequence owns
 // its lifetime and may combine it with copy/wait operations.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Run {
     used: u64,
     root: u64,
     count: u32,
     last: Option<u64>,
 }
-impl Default for Run {
-    fn default() -> Self {
-        Self {
-            used: 0,
-            root: 0,
-            count: 0,
-            last: None,
+impl Run {
+    fn tail_offset(&self, base: u64, used: usize) -> Result<Option<usize>> {
+        if self.count == 0 {
+            return (self.last.is_none() && self.root == 0)
+                .then_some(None)
+                .ok_or(Error::Invalid);
         }
+        let tail = usize::try_from(self.last.ok_or(Error::Invalid)?).map_err(|_| Error::Invalid)?;
+        let root = self.root.checked_sub(base).ok_or(Error::Invalid)?;
+        if tail & 255 != 0
+            || tail.checked_add(384).is_none_or(|end| end > used)
+            || root & 255 != 0
+            || root >= used as u64
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(Some(tail))
+    }
+
+    fn record(&mut self, qmd: usize, address: u64, end: usize, count: u32) {
+        if self.count == 0 {
+            self.root = address;
+        }
+        self.used = end as u64;
+        self.count = count;
+        self.last = Some(qmd as u64);
     }
 }
 
@@ -99,24 +117,7 @@ fn encode_kernel(
     if used > stage.len() || end > stage.len() || qmd_va >= 1 << 40 {
         return Err(Error::Bounds);
     }
-    let previous = if list.count == 0 {
-        if list.last.is_some() || list.root != 0 {
-            return Err(Error::Invalid);
-        }
-        None
-    } else {
-        let offset =
-            usize::try_from(list.last.ok_or(Error::Invalid)?).map_err(|_| Error::Invalid)?;
-        let root_offset = list.root.checked_sub(device_va).ok_or(Error::Invalid)?;
-        if offset & 255 != 0
-            || offset.checked_add(384).is_none_or(|n| n > used)
-            || root_offset & 255 != 0
-            || root_offset >= used as u64
-        {
-            return Err(Error::Invalid);
-        }
-        Some(offset)
-    };
+    let previous = list.tail_offset(device_va, used)?;
     stage[bank..bank + prototype.constant0_bytes]
         .copy_from_slice(&template[..prototype.constant0_bytes]);
     let entry = entry::rebind(
@@ -167,12 +168,7 @@ fn encode_kernel(
         launch::immutable_inputs(&mut words, false)?;
     }
     write_qmd(&mut stage[qmd..end], &words);
-    list.used = end as u64;
-    if previous.is_none() {
-        list.root = qmd_va;
-    }
-    list.count = count;
-    list.last = Some(qmd as u64);
+    list.record(qmd, qmd_va, end, count);
     Ok(KernelSite {
         bank,
         bank_bytes: prototype.constant0_bytes,
@@ -216,19 +212,7 @@ fn encode_captured(
     {
         return Err(Error::Invalid);
     }
-    let previous = if list.count == 0 {
-        if list.last.is_some() || list.root != 0 {
-            return Err(Error::Invalid);
-        }
-        None
-    } else {
-        let offset =
-            usize::try_from(list.last.ok_or(Error::Invalid)?).map_err(|_| Error::Invalid)?;
-        if offset & 255 != 0 || offset.checked_add(384).is_none_or(|n| n > used) {
-            return Err(Error::Invalid);
-        }
-        Some(offset)
-    };
+    let previous = list.tail_offset(device_va, used)?;
     let mut words = launch::captured(captured, release_address, release_value, progress)?;
     if let Some((bytes, rebind)) = constant0 {
         let address = device_va.checked_add(bank as u64).ok_or(Error::Bounds)?;
@@ -250,12 +234,7 @@ fn encode_captured(
         write_qmd(&mut stage[offset..offset + 384], &parent);
     }
     write_qmd(&mut stage[qmd..bank], &words);
-    list.used = end as u64;
-    if previous.is_none() {
-        list.root = qmd_va;
-    }
-    list.count = count;
-    list.last = Some(qmd as u64);
+    list.record(qmd, qmd_va, end, count);
     Ok(qmd)
 }
 
