@@ -34,3 +34,14 @@ flags remain charged slot operands and are rebound to that slot's real coherent
 ranges). Refactor2 must not drop H/X or record the suffix after the worker just
 to fit the fixed-only API; either would preserve the owner continuation that
 this migration deletes.
+
+## 06:0x compiler metadata after the single-path cleanup
+
+C7 is deleting the remaining production-unused standalone HC compilers after
+moving their main behavior checks to the production ATTENTION/ROUTE/EXPERTS
+graphs. `tools/arch/bindings.py` still describes `hc_read`/`hc_write` as
+`Model.compile_hc_read`/`Model.compile_hc_write`; the actual production
+lowerers are `Model.hc_read_calls`/`Model.hc_write_calls` through vocabulary.
+Please refresh this C1-owned metadata and the existing stale entries for
+already-removed compile_hc_output/compile_qsa/compile_ple while working on
+the architecture binding inventory. No compiler facade should be restored.

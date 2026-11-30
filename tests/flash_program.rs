@@ -2387,262 +2387,6 @@ fn actual() {
         }
     }
 
-    use flash::hc::{Buffers as HcBuffers, Half, Read as HcRead};
-    for (half, m, normalized) in [
-        (Half::Attention, 8u32, false),
-        (Half::Ffn, 64, false),
-        (Half::Attention, 64, true),
-    ] {
-        let role = match half {
-            Half::Attention => 0,
-            Half::Ffn => 4,
-        };
-        let mut views = Vec::new();
-        for i in 0..4 {
-            let w = prompt.weights().tensor(0, role + i).unwrap();
-            let bytes = u64::from(w.ne0) * u64::from(w.ne1.max(1)) * if i == 0 { 4 } else { 2 };
-            let tensors = &model.image().tensors;
-            assert!((0..tensors.maps()).any(|j| {
-                let a = tensors.alias(j).unwrap();
-                let b = tensors.bank(a.bank).unwrap();
-                w.data >= a.va && w.data - a.va < b.bytes && bytes <= b.bytes - (w.data - a.va)
-            }));
-            views.push((w.data & !4095, (w.data + bytes + 4095) & !4095));
-        }
-        let (next_layer, next_half, next_role) = match half {
-            Half::Attention => (0, Half::Ffn, 4),
-            Half::Ffn => (1, Half::Attention, 0),
-        };
-        let next_norm = prompt.weights().tensor(next_layer, next_role).unwrap();
-        let next_bytes = u64::from(next_norm.ne0) * u64::from(next_norm.ne1.max(1)) * 4;
-        views.push((
-            next_norm.data & !4095,
-            (next_norm.data + next_bytes + 4095) & !4095,
-        ));
-        // Exact retained tensor-view union, not a mapping of the potentially
-        // enormous surrounding captured bank. Adjacent tensor views can share
-        // a PTE page and cannot be installed as independent overlapping maps.
-        views.sort();
-        let mut spans: Vec<(u64, u64)> = Vec::new();
-        for (base, end) in views {
-            if let Some(last) = spans.last_mut() {
-                if base <= last.1 {
-                    last.1 = last.1.max(end);
-                    continue;
-                }
-            }
-            spans.push((base, end));
-        }
-        let weights: Vec<_> = spans
-            .iter()
-            .map(|&(base, end)| owner.map(base, end - base))
-            .collect();
-        println!(
-            "HC actual tensor views {}B/{} unions, not whole captured bank",
-            spans.iter().map(|(b, e)| e - b).sum::<u64>(),
-            spans.len()
-        );
-        let arena = owner.map(0xd000000000, 64 << 20);
-        let mut at = 0u64;
-        let mut take = |bytes| {
-            let start = (at + 255) & !255;
-            at = start + bytes;
-            MappedRange::new(&arena, start, bytes).unwrap()
-        };
-        let row = u64::from(m);
-        let d = u64::from(g.n) * u64::from(g.hc);
-        let p = HcRead {
-            layer: 0,
-            half,
-            rows: m,
-            normalized,
-            buffers: HcBuffers {
-                residual: take(row * d * 4),
-                scales: take(row * u64::from(g.hc) * 4),
-                normalized: take(row * d * 2),
-                low_rank: take(row * u64::from(g.lr) * 4),
-                low_rank_bf16: take(row * u64::from(g.lr) * 2),
-                gated: if m < 33 {
-                    Some(take(row * d * 4))
-                } else {
-                    None
-                },
-                mixed: take(row * u64::from(g.n) * 4),
-                mixed_bf16: take(row * u64::from(g.n) * 2),
-                mixed_f16: take(row * u64::from(g.n) * 2),
-                mixed_low: take(row * u64::from(g.n) * 2),
-                injection: take(row * 8 * 4),
-            },
-        };
-        let work = [Work {
-            handle: Handle {
-                slot: 0,
-                generation: 1,
-            },
-            request: 1,
-            position: 0,
-            token: 7,
-            count: m,
-        }];
-        let mut operands = vec![&arena];
-        operands.extend(weights.iter());
-        let registry = Registry {
-            entries: &entries,
-            functions: &functions,
-        };
-        let key = Key {
-            program: 21,
-            segment: 0,
-            bindings: 7,
-        };
-        let compiled = model
-            .compile_hc_read(
-                &p,
-                registry,
-                staging(&frame, &mut stage, &mut push, &signal, local),
-                key,
-                &work,
-                &operands,
-            )
-            .unwrap();
-        let record = compiled.recording();
-        assert_eq!(
-            record.kernels,
-            if m < 33 { 6 } else { 5 } - u32::from(normalized)
-        );
-        assert_eq!((record.roots, record.copies, record.words), (1, 0, 23));
-        let mut retained = operands.clone();
-        retained.extend([&frame, &local_map]);
-        retained.extend(code.iter());
-        let submissions = [unsafe { compiled.submission(&retained) }.unwrap()];
-        let mut fifo = [0u64; 4];
-        let mut userd = [0u32; 36];
-        let mut bell = [0u32; 37];
-        let mut pending = [Pending::FREE; 3];
-        let mut flights = [Flight::FREE; 3];
-        let channel = unsafe {
-            Channel::inherit_fenced(
-                Aliases {
-                    fifo: fifo.as_mut_ptr(),
-                    entries: 4,
-                    userd: userd.as_mut_ptr(),
-                    userd_bytes: 144,
-                    doorbell: bell.as_mut_ptr(),
-                    doorbell_bytes: 148,
-                    token: 9,
-                },
-                memory::table::Table::from_raw_parts(pending.as_mut_ptr(), 3),
-            )
-        }
-        .unwrap();
-        let mut gpu = GpuDevice::new(channel, &submissions, &mut flights)
-            .ok()
-            .unwrap();
-        let mut step = compiled
-            .step(50 + u64::from(m) + u64::from(normalized), 0)
-            .unwrap();
-        assert_eq!(step.post_ready(&mut [&mut gpu]), Ok(1));
-        assert_eq!(userd[35], 1);
-        assert_eq!(gpu.poll(), Ok(None));
-        unsafe { std::ptr::write_volatile(signal.get(), 91) };
-        step.complete(0, gpu.poll().unwrap().unwrap()).unwrap();
-        assert_eq!(step.status(), Status::Complete);
-        assert!(gpu.into_channel().is_ok());
-        println!("actual Flash HC ingress rows{m}/normalized{normalized}: {} original kernels/one root/Step/post; CPU only",record.kernels);
-        drop(submissions);
-        drop(compiled);
-        for fused in [false, true] {
-            let next = if fused {
-                Some(flash::hc::Next {
-                    layer: next_layer,
-                    half: next_half,
-                    scales: p.buffers.scales,
-                    normalized: p.buffers.normalized,
-                })
-            } else {
-                None
-            };
-            let write = flash::hc::Write {
-                layer: 0,
-                half,
-                rows: m,
-                residual: p.buffers.residual,
-                value: p.buffers.mixed,
-                injection: p.buffers.injection,
-                next,
-            };
-            let compiled = model
-                .compile_hc_write(
-                    &write,
-                    registry,
-                    staging(&frame, &mut stage, &mut push, &signal, local),
-                    key,
-                    &work,
-                    &operands,
-                )
-                .unwrap();
-            let record = compiled.recording();
-            assert_eq!(
-                (record.kernels, record.roots, record.copies, record.words),
-                (1, 1, 0, 23)
-            );
-            let submissions = [unsafe { compiled.submission(&retained) }.unwrap()];
-            let mut fifo = [0u64; 4];
-            let mut userd = [0u32; 36];
-            let mut bell = [0u32; 37];
-            let mut pending = [Pending::FREE; 3];
-            let mut flights = [Flight::FREE; 3];
-            let channel = unsafe {
-                Channel::inherit_fenced(
-                    Aliases {
-                        fifo: fifo.as_mut_ptr(),
-                        entries: 4,
-                        userd: userd.as_mut_ptr(),
-                        userd_bytes: 144,
-                        doorbell: bell.as_mut_ptr(),
-                        doorbell_bytes: 148,
-                        token: 9,
-                    },
-                    memory::table::Table::from_raw_parts(pending.as_mut_ptr(), 3),
-                )
-            }
-            .unwrap();
-            let mut gpu = GpuDevice::new(channel, &submissions, &mut flights)
-                .ok()
-                .unwrap();
-            let mut step = compiled.step(200 + u64::from(fused), 0).unwrap();
-            assert_eq!(step.post_ready(&mut [&mut gpu]), Ok(1));
-            assert_eq!(userd[35], 1);
-            assert_eq!(gpu.poll(), Ok(None));
-            unsafe { std::ptr::write_volatile(signal.get(), 91) };
-            step.complete(0, gpu.poll().unwrap().unwrap()).unwrap();
-            assert_eq!(step.status(), Status::Complete);
-            assert!(gpu.into_channel().is_ok());
-            println!("actual Flash HC write rows{m}/fused{fused}: original kernel/one root/Step/post; CPU only");
-            drop(submissions);
-            drop(compiled);
-            let aliased = flash::hc::Write {
-                value: write.residual,
-                ..write
-            };
-            assert!(model
-                .compile_hc_write(
-                    &aliased,
-                    registry,
-                    staging(&frame, &mut stage, &mut push, &signal, local),
-                    key,
-                    &work,
-                    &operands
-                )
-                .is_err());
-        }
-
-        for weight in weights {
-            owner.retire(weight);
-        }
-        owner.retire(arena);
-    }
-
     // A real selected bank binding, with the original complete GDN recipe.
     // Owner uploads, state values and completion MMIO are CPU emulation only.
     use flash::gdn::{Buffers as GdnBuffers, Gdn};
@@ -3168,6 +2912,35 @@ fn actual() {
                             &operands,
                         )
                         .is_err(), "attention cannot record without retaining its arena operand");
+                    // A different VA for the same Object cannot make command
+                    // descriptors disjoint from the HC input/output arena.
+                    let alias = owner.alias(&composed_arena, 0xe700000000);
+                    let mut alias_operands = composed_operands.clone();
+                    alias_operands.push(&alias);
+                    let mut alias_storage =
+                        staging(&frame, &mut stage, &mut push, &signal, local);
+                    alias_storage.descriptors =
+                        MappedRange::new(&alias, 0, alias_storage.descriptors.bytes()).unwrap();
+                    assert!(matches!(model.compile_graph(
+                        &graph,
+                        0..1,
+                        1 << flash::arch::segment::ATTENTION,
+                        m,
+                        composed_arena.virtual_address(),
+                        &Nowhere,
+                        &[],
+                        &[],
+                        &binding,
+                        None,
+                        registry,
+                        alias_storage,
+                        key,
+                        &work,
+                        &alias_operands,
+                    ), Err(gpu::Error::Invalid)),
+                        "HC data cannot physically alias the production Program's descriptors");
+                    drop(alias_operands);
+                    owner.unmap(alias);
                     println!("composed Flash GDN half slot{slot} rows{m}: {total} kernels from the architecture graph");
                     // The feed-forward read and the router: the segment whose
                     // result the host reads before the Experts' segment.

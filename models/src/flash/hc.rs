@@ -3,13 +3,13 @@
 //! Each segment uses the same retained Program; no device post or host wait.
 use super::{
     linear::{Matrix, Precision},
-    program::{self, view, Arguments as Args, Program, Registry},
+    program::{self, view, Arguments as Args},
     weights::Weight,
     Model,
 };
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
-    gpu::{self, execution::Key, page_tables::Mapping, program::Storage},
+    gpu::{self, page_tables::Mapping},
     Work,
 };
 type Result<T> = gpu::Result<T>;
@@ -70,21 +70,6 @@ impl<'image> Model<'image> {
     /// Original MOSPRM01 hyper-connection half read. When normalized is true,
     /// the same model Step's prior write must already produce scales/xn16.
     /// Data values/visibility remain part of unsafe Submission preparation.
-    #[allow(clippy::too_many_arguments)]
-    pub fn compile_hc_read<'a>(
-        &'a self,
-        p: &Read<'a>,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-    ) -> Result<Program<'a, 'image>> {
-        let private = [storage.descriptors, storage.push, storage.signal];
-        self.record(registry, storage, key, batch, operands, |sink| {
-            self.hc_read_calls(p, &private, batch, operands, sink)
-        })
-    }
     pub(super) fn hc_read_calls(
         &self,
         p: &Read<'_>,
@@ -404,21 +389,6 @@ impl<'image> Model<'image> {
     }
     /// Original write or write+next-normalization. The same Step must order
     /// the half's actual value/injection producers before this segment.
-    #[allow(clippy::too_many_arguments)]
-    pub fn compile_hc_write<'a>(
-        &'a self,
-        p: &Write<'a>,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-    ) -> Result<Program<'a, 'image>> {
-        let private = [storage.descriptors, storage.push, storage.signal];
-        self.record(registry, storage, key, batch, operands, |sink| {
-            self.hc_write_calls(p, &private, batch, operands, sink)
-        })
-    }
     pub(super) fn hc_write_calls(
         &self,
         p: &Write<'_>,
