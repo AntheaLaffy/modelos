@@ -796,15 +796,25 @@ impl RamTier {
     pub fn reshuffle(&self, request: u32) {
         self.hand.set(request.wrapping_mul(2_654_435_761) | 1);
     }
+    /// Slots a request may take right now, reading only the clock: unused
+    /// and released slots, never one a profile keeps or another assignment
+    /// pins. C6 publishes this per Step; C7 holds the granted capacity and
+    /// never infers current free from it.
+    pub fn available(&self) -> u32 {
+        match self.tier() {
+            Some((_, _, clock)) => clock[..self.pool_slots.get() as usize]
+                .iter()
+                .filter(|&&state| state & KEPT == 0 && state & CLASS < 2)
+                .count() as u32,
+            None => 0,
+        }
+    }
     /// Largest ordered source prefix that can be held without replacing a
     /// profile-kept blob or another assignment's live pin. This reads only
     /// metadata; assign() still claims the slots and provides no I/O fence.
     pub fn claimable_prefix(&self, layer: u32, entries: &[u32]) -> Result<usize, crate::Error> {
         let (map, _, clock) = self.tier().ok_or(crate::Error::State)?;
-        let mut room = clock[..self.pool_slots.get() as usize]
-            .iter()
-            .filter(|&&state| state & KEPT == 0 && state & CLASS < 2)
-            .count();
+        let mut room = self.available() as usize;
         for (at, &expert) in entries.iter().enumerate() {
             if expert >= self.experts.get() {
                 return Err(crate::Error::Invalid);
@@ -1362,6 +1372,23 @@ mod shrink_tests {
                 tier.adopt(sizing, &mut [], &addresses),
                 Some(3 * POOL_CHUNK as u32)
             );
+            // Every slot starts unused, so the published free count is the
+            // whole pool; a pin and a keep each take one away, and a released
+            // slot comes back.
+            assert_eq!(tier.available(), 3 * POOL_CHUNK as u32);
+            {
+                let clock = tier.tier().unwrap().2;
+                clock[5] = 2;
+                clock[6] = 1 | KEPT;
+            }
+            assert_eq!(tier.available(), 3 * POOL_CHUNK as u32 - 2);
+            tier.tier().unwrap().2[5] = 1;
+            assert_eq!(tier.available(), 3 * POOL_CHUNK as u32 - 1);
+            tier.tier().unwrap().2[5] = 0;
+            tier.tier().unwrap().2[6] = 2;
+            assert_eq!(tier.available(), 3 * POOL_CHUNK as u32 - 1);
+            tier.tier().unwrap().2[6] = 0;
+            assert_eq!(tier.available(), 3 * POOL_CHUNK as u32);
             // The GPU addresses the activation publishes once its maps fenced.
             for (index, chunk) in gpu.iter().enumerate().take(3) {
                 chunk.store(0x1000_0000 * (index as u64 + 1), Ordering::Release);
