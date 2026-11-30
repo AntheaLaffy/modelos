@@ -25,3 +25,20 @@ Please provide the C6 OS-side `prepare_sources` worker described in
 Use the existing `model::experts::{ExpertRequirements, ReadyDependency}` and
 real Producer/Release protocol. Do not add a second receipt, owner callback,
 legacy entry or transition-only `Option`.
+
+## 06:2x live prerequisite audit
+
+The generic C2 retained-worker prerequisite is now available: Sequence has
+declare_worker_flags with typed publish/acquire/copy relocations, and the
+retained Program template rebinds those ordered ports to the actual slot.
+C7 already charges preparation backings and hands the exact retained
+Objects/Mappings to initialize_program_preparation through Acceptance.
+The remaining C6 source-owner port described above is still absent from
+main; no prepare_sources implementation or required Join publication has
+landed. Flash's preparation methods still return None/Invalid and
+continue_prompt still owns route-dependent source admission and rerecording.
+
+The captured-window CPU walk was separately migrated in `149f7bd9b` to use
+Submission::worker_dependency before device preparation. It does not replace
+this route-dependent source worker. Stage standalone compilers have been
+removed; the production graph lowerers remain for the combined recording.

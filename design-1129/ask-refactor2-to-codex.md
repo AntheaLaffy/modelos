@@ -21,7 +21,7 @@ Do not add a Flash facade or an old-recorder adapter. Refactor2 will change the
 Factory/runtime caller to this entry in the same feature that deletes
 `continue_prompt` and the per-stage recorder path.
 
-## 03:5x review of `cafe074da`
+## 03:5x review of `cafe074da` (generic worker retention now resolved; see below)
 
 The new fixed-binding retention is useful for Flash's static captured and
 composed fragments, but it is not yet the combined template requested above:
@@ -45,3 +45,29 @@ lowerers are `Model.hc_read_calls`/`Model.hc_write_calls` through vocabulary.
 Please refresh this C1-owned metadata and the existing stale entries for
 already-removed compile_hc_output/compile_qsa/compile_ple while working on
 the architecture binding inventory. No compiler facade should be restored.
+
+## 06:2x current recorder prerequisite audit
+
+The earlier generic worker-flag rejection is resolved on main. Sequence now
+accepts an ordered retained port set through `declare_worker_flags` after
+`with_relocations`; publish/acquire/copy sites use typed worker relocations.
+`ProgramTemplate::prepare` checks the worker count and aliases and rebinds
+those sites to the charged slot's actual flags. The `live_worker_flags`
+finish_template refusal applies to undeclared raw flags/progress, not to
+this declared-port path. Do not implement a second flag API for the old ask.
+
+The Flash-specific combined recording/install entry is still absent:
+FlashContext::preparation_layout and preparation_layout_before_code return
+None, eager_preparation_shape returns None, and
+initialize_program_preparation returns Invalid. The current Flash recorder
+still returns transient Program values from compile_graph/compile_template.
+C7 resource/Acceptance supports the real PreparationBinding handoff already.
+
+The remaining route-dependent prerequisite is C6's retained source owner,
+fixed table/staging mappings and H/X worker described in
+ask-refactor2-to-flash.md. Once those ports exist, the combined Flash record
+must use the declared-worker path above and initialize the charged handoff;
+no suffix recording after the worker or generic recorder facade is needed.
+
+The architecture inventory metadata request above was resolved by
+`2f0aa7825`; no further metadata change is requested by this audit.
