@@ -3002,10 +3002,6 @@ impl Body {
 /// How many modules a bind has parsed in this process (fixture diagnosis).
 #[cfg(test)]
 pub static TEST_MODULES: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
-/// The last bind refusal's own numbers: which comparison, and its operands.
-pub static BIND_SITE: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
-pub static BIND_LEFT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
-pub static BIND_RIGHT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
 
 /// Where a file range ended up, from the plan's own drained reads: the class
 /// arena index and the offset inside that arena.
