@@ -607,6 +607,9 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
                 if cpu(node.op)
                     && !queued[i]
                     && node.after.iter().all(|&j| completed[usize::from(j)])
+                    && !node.waits_for_cpu_publisher(
+                        nodes.iter().zip(&queued).filter_map(|(other, &posted)| (!posted).then_some(other))
+                    )
                 {
                     queued[i] = true;
                     cpu_queue[cpu_tail] = i;

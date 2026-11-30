@@ -40,7 +40,23 @@ pub struct Node<'a> {
     /// Predecessors are earlier owner-issued node indices in this round.
     pub after: &'a [u16],
 }
-impl Node<'_> {
+impl<'a> Node<'a> {
+    /// A CPU waiter cannot enter a FIFO before its pending publisher.
+    pub(crate) fn waits_for_cpu_publisher<'n>(
+        &self,
+        mut pending: impl Iterator<Item = &'n Self>,
+    ) -> bool
+    where
+        'a: 'n,
+    {
+        let Op::Cpu { producer, .. } = self.op else { return false };
+        !producer.is_none() && pending.any(|other| {
+            other.device == self.device && !core::ptr::eq(self, other)
+                && matches!(other.op, Op::Cpu { release, .. }
+                    if release.address == producer.address && release.value == producer.value)
+        })
+    }
+
     fn validate(self, index: usize) -> Result<()> {
         if self.after.iter().any(|p| *p as usize >= index) {
             return Err(Error::Invalid);
@@ -415,28 +431,11 @@ impl<'a, const N: usize> Step<'a, N> {
             {
                 continue;
             }
-            // Independent predecessor fences can arrive in either order.
-            // Keep a CPU waiter behind its producer on the same FIFO even
-            // when the waiter's own predecessor fenced first.
-            if self.declared_peers {
-                if let Op::Cpu { producer, .. } = node.op {
-                    if !producer.is_none()
-                        && self.nodes[..self.count]
-                            .iter()
-                            .flatten()
-                            .zip(&self.states)
-                            .enumerate()
-                            .any(|(other_index, (other, &state))| {
-                                other_index != i && state == State::Pending
-                                    && other.device == node.device
-                                    && matches!(other.op, Op::Cpu { release, .. }
-                                        if release.address == producer.address
-                                            && release.value == producer.value)
-                            })
-                    {
-                        continue;
-                    }
-                }
+            if self.declared_peers && node.waits_for_cpu_publisher(
+                self.nodes[..self.count].iter().flatten().zip(&self.states)
+                    .filter_map(|(other, &state)| (state == State::Pending).then_some(other)),
+            ) {
+                continue;
             }
             let ticket = Ticket {
                 step: self.id,
