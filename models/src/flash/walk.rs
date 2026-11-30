@@ -1373,8 +1373,7 @@ impl Filler {
     #[cfg(feature = "kernel")]
     pub(crate) fn chunk(&self, index: usize) -> Option<(modelos_core::memory::ObjectId, u64)> {
         if index == POOL_CHUNKS {
-            unsafe { self.tier.held_objects()[POOL_CHUNKS] }
-                .map(|object| (object.id, object.bytes))
+            unsafe { self.tier.tables_object() }.map(|object| (object.id, object.bytes))
         } else {
             self.tier.chunk(index)
         }

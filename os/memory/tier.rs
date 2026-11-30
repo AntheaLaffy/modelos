@@ -662,6 +662,7 @@ impl RamTier {
     ///
     /// # Safety
     /// Owner core, as every `objects::with_memory` call.
+    #[cfg(test)]
     pub unsafe fn held_objects(&self) -> [Option<crate::memory::Object>; POOL_CHUNKS + 1] {
         if !self.ready() {
             return [None; POOL_CHUNKS + 1];
@@ -683,6 +684,15 @@ impl RamTier {
                 buffer.and_then(|id| memory.get(id).ok())
             })
         })
+    }
+    /// The tables' own Object: the pool names every slot in them, and C7
+    /// charges them as the pool's last backing. `None` before adoption.
+    ///
+    /// # Safety
+    /// Owner core, as every `objects::with_memory` call.
+    pub unsafe fn tables_object(&self) -> Option<crate::memory::Object> {
+        let tables = unsafe { (*self.tables.get()).as_ref().map(RamBuffer::object) }?;
+        objects::with_memory(|memory| memory.get(tables).ok())
     }
     /// The slot that holds (`layer`, `expert`)'s blob now, with no read and
     /// no claim; `None` when the pool does not hold it. The walk reads it

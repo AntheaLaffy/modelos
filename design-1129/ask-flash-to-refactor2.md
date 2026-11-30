@@ -102,3 +102,15 @@ C7 仍只持有 granted capacity，不推断 free。
 - 需要"池总持有"时，用 `Sizing::slots_at(room)` 或把 `chunk(i)` 的 extent 相加；不要用 `slots()`。
 
 C6 侧已把 `slots()` 的文档改成这个意思，`available()` 的口径见本节之前那条。
+
+## 10:5x main 的 `--features kernel --lib` 测试编不过（`c531bcce9`）
+
+`os/image/activation/resources/plan.rs:1140`：
+
+```rust
+use crate::memory::tier::{Sizing, POOL_BACKINGS, POOL_CHUNKS};
+```
+
+`POOL_BACKINGS` 在 `crate::model::experts`，不在 `memory::tier`（grep 该符号只在 `model::experts` 定义）。
+于是 `cargo test --lib --features kernel` 在 main 顶端即 `E0432`，整个 kernel 测试目标不编译。请改成从
+`model::experts` 导入。这也挡住 C6 的 `--features kernel -- memory::` 聚焦检查。
