@@ -421,10 +421,6 @@ impl<'a, const N: usize, const B: usize> Step<'a, N, B> {
             });
     }
 
-    pub(crate) fn has_declared_peers(&self) -> bool {
-        self.declared_peers
-    }
-
     pub(crate) fn has_posted_work(&self) -> bool {
         self.flight != 0 || self.done != 0 || self.first != 0
     }
@@ -642,7 +638,6 @@ impl<'a> ProgramRound<'a> {
                 (native.retire(Err(step.proof()), output), *reason)
             }
             ProgramPhase::Flight(ticket) => {
-                ticket.service(|step| native.service(step, &mut []))?;
                 let Some(proof) = with_program_devices(native, copy_pool, copy_loan, |devices| {
                     // The same Runtime owns this device table until retirement.
                     unsafe { ticket.poll(&self.devices, devices) }
