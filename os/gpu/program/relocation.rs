@@ -109,7 +109,16 @@ impl<'a> Trace<'a> {
                     site.seal(descriptors, addresses.descriptors, addresses.signal)?;
                     kernels += 1;
                 }
-                RelocationSite::Copy { .. } | RelocationSite::DescriptorUpload(_) => {}
+                RelocationSite::Copy { .. } => {}
+                RelocationSite::DescriptorUpload(slot) => {
+                    let operands = slot.recorded_operands(push_words)?;
+                    if operands.source != addresses.descriptor_source.ok_or(Error::Invalid)?
+                        || operands.destination != addresses.descriptors
+                        || operands.bytes as usize != descriptors.len()
+                    {
+                        return Err(Error::Invalid);
+                    }
+                }
                 command => command.push_command(addresses, |at, expected| {
                     let end = at.checked_add(expected.len()).ok_or(Error::Bounds)?;
                     if push_words.get(at..end) != Some(expected) {
@@ -200,7 +209,6 @@ pub(super) fn apply(
     patch: Option<(CopySlot, CopyOperands)>,
 ) -> Result<Recording> {
     let old = source.addresses;
-    let original = source.push_words();
     for site in sites(source.relocations) {
         match site {
             RelocationSite::Kernel(site) => kernel(site, new, target.descriptor_bytes)?,
@@ -213,17 +221,7 @@ pub(super) fn apply(
                     .write(operands, target.push_words)?;
             }
             RelocationSite::DescriptorUpload(slot) => {
-                let recorded = slot.recorded_operands(original)?;
                 let bytes = u32::try_from(source.recording().bytes).map_err(|_| Error::Bounds)?;
-                if recorded
-                    != (CopyOperands {
-                        source: old.descriptor_source.ok_or(Error::Invalid)?,
-                        destination: old.descriptors,
-                        bytes,
-                    })
-                {
-                    return Err(Error::Invalid);
-                }
                 slot.on_signal(new.signal)?.write(
                     CopyOperands {
                         source: new.descriptor_source.ok_or(Error::Invalid)?,
