@@ -2673,7 +2673,6 @@ impl<E: Engine> Instance<E> {
             let request = self.requests[work.handle.slot as usize]
                 .as_ref()
                 .ok_or(Error::Stale)?;
-            let prefill = work.position < work.count;
             self.ready[index] = crate::engine::policy::batch::ReadyRequest {
                 key: crate::engine::policy::batch::RequestKey {
                     session: request.admission.session,
@@ -2681,17 +2680,8 @@ impl<E: Engine> Instance<E> {
                     slot: request.handle.slot,
                     generation: request.handle.generation,
                 },
-                phase: if prefill {
-                    Phase::Prefill
-                } else {
-                    Phase::Decode
-                },
-                position: request.position,
-                remaining_prompt: request.prompt.saturating_sub(request.position),
-                remaining_output: request.admission.output.saturating_sub(request.sequence),
-                ready_tokens: u32::from(!prefill),
+                ready_tokens: u32::from(work.position >= work.count),
                 max_proposals: 0,
-                committed_version: crate::memory::Version::default(),
             };
         }
         let quantum = if phase == Phase::Prefill {
@@ -2728,8 +2718,9 @@ impl<E: Engine> Instance<E> {
                 return Err(Error::Invalid);
             }
             for index in 0..n {
-                if self.ready[index].phase == Phase::Prefill {
-                    self.ready[index].ready_tokens = chosen.min(self.ready[index].remaining_prompt);
+                let work = self.batch[index];
+                if work.position < work.count {
+                    self.ready[index].ready_tokens = chosen.min(work.count - work.position);
                 }
             }
             chosen

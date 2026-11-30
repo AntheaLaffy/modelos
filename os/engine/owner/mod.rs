@@ -150,9 +150,6 @@ impl Engine for ModelGpu<'_> {
         if ready.len() != work.len() {
             return Err(Error::Invalid);
         }
-        for (request, work) in ready.iter_mut().zip(work) {
-            request.committed_version = native.version(*work)?;
-        }
         let passes = native.program_pass_count();
         if passes != 0 {
             #[cfg(all(feature = "kernel", target_os = "none", not(test)))]

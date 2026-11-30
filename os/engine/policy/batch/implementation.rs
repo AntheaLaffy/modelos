@@ -3,7 +3,7 @@
 
 use super::super::speculation::{speculate, Load as SpecLoad, ProposalDemand, SpecCapacity};
 use super::super::StepRound;
-use crate::{memory::state::Version, Error, Handle, Phase, Result};
+use crate::{Error, Handle, Result};
 use alloc::vec::Vec;
 
 /// Stable identity of one admitted Request in the planner.
@@ -16,21 +16,15 @@ pub struct RequestKey {
     pub generation: u32,
 }
 
-/// Planner-visible Request facts. Every position and Version is committed.
+/// Owner-selected Requests and useful progress for the current turn.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(C)]
 pub struct ReadyRequest {
     pub key: RequestKey,
-    pub phase: Phase,
-    pub position: u32,
-    pub remaining_prompt: u32,
-    pub remaining_output: u32,
     /// Useful progress of the exact next action whose pass costs are listed.
     pub ready_tokens: u32,
     /// Most proposals this action's existing verifier can consume.
     pub max_proposals: u8,
-    /// Exact state Version from the retained Request lease.
-    pub committed_version: Version,
 }
 
 /// Exact cost of one ready action in one model pass.
@@ -80,8 +74,6 @@ pub struct TokenBudget<'a> {
     pub useful_tokens: u64,
     /// Per-pass kernel/table limits. These do not add into useful tokens.
     pub passes: &'a [PassLimit],
-    /// The model's existing prompt-wave bound.
-    pub prefill_quantum: u32,
     /// The model's existing shared-round capacity.
     pub batch_slots: u32,
 }
@@ -120,8 +112,6 @@ impl SpecCosts {
 #[repr(C)]
 pub struct PlanEntry {
     pub request: RequestKey,
-    /// Exact committed state observed when this action became ready.
-    pub committed_version: Version,
     pub useful_tokens: u32,
     pub proposals: u8,
 }
@@ -179,9 +169,6 @@ pub struct Planner {
 
 impl Planner {
     pub fn new(entry_limit: usize, pass_limit: usize) -> Result<Self> {
-        if entry_limit == 0 || pass_limit == 0 {
-            return Err(Error::Invalid);
-        }
         let mut entries = Vec::new();
         entries
             .try_reserve_exact(entry_limit)
@@ -232,10 +219,6 @@ impl Planner {
         costs: &SpecCosts,
     ) -> Result<BatchIntent<'a>> {
         self.turn = None;
-        if costs.accept_rate_ppm > 1_000_000 {
-            return Err(Error::Invalid);
-        }
-        validate_snapshot(ready, &budget)?;
         self.entries.clear();
         self.passes.clear();
         self.proposal_demands.clear();
@@ -271,7 +254,6 @@ impl Planner {
             }
             self.entries.push(PlanEntry {
                 request: request.key,
-                committed_version: request.committed_version,
                 useful_tokens: request.ready_tokens,
                 proposals: 0,
             });
@@ -450,58 +432,6 @@ impl Planner {
     }
 }
 
-fn validate_snapshot(ready: &ReadySnapshot<'_>, budget: &TokenBudget<'_>) -> Result<()> {
-    if budget.passes.is_empty()
-        || (budget.round == StepRound::Slots && budget.batch_slots == 0)
-        || budget.passes.iter().enumerate().any(|(index, limit)| {
-            limit.physical_rows == 0
-                || limit.per_request_rows == 0
-                || budget.passes[..index]
-                    .iter()
-                    .any(|earlier| earlier.pass == limit.pass)
-        })
-        || ready
-            .ready_requests
-            .iter()
-            .enumerate()
-            .any(|(index, request)| {
-                request.key.generation == 0
-                    || request.committed_version.checkpoint().is_err()
-                    || request.committed_version.position != u64::from(request.position)
-                    || request.ready_tokens == 0
-                    || match request.phase {
-                        Phase::Prefill => {
-                            request.remaining_prompt == 0
-                                || request.ready_tokens > request.remaining_prompt
-                                || request.ready_tokens > budget.prefill_quantum
-                        }
-                        Phase::Decode => request.remaining_output == 0 || request.ready_tokens != 1,
-                    }
-                    || ready.ready_requests[..index]
-                        .iter()
-                        .any(|earlier| earlier.key == request.key)
-            })
-        || ready.pass_demands.iter().any(|demand| {
-            !ready
-                .ready_requests
-                .iter()
-                .any(|request| request.key == demand.request)
-                || pass_limit(budget, demand.pass).is_none()
-        })
-    {
-        return Err(Error::Invalid);
-    }
-    for (index, demand) in ready.pass_demands.iter().enumerate() {
-        if ready.pass_demands[..index]
-            .iter()
-            .any(|earlier| earlier.request == demand.request && earlier.pass == demand.pass)
-        {
-            return Err(Error::Invalid);
-        }
-    }
-    Ok(())
-}
-
 fn pass_limit<'a>(budget: &'a TokenBudget<'_>, pass: u16) -> Option<&'a PassLimit> {
     budget.passes.iter().find(|limit| limit.pass == pass)
 }
@@ -530,11 +460,9 @@ mod tests {
             round: StepRound::Slots,
             useful_tokens: 8192,
             passes: &passes,
-            prefill_quantum: 2048,
             batch_slots: 16,
         };
         assert_eq!(budget.useful_tokens, 8192);
-        assert_eq!(budget.prefill_quantum, 2048);
         assert_eq!(budget.passes[0].physical_rows, 16);
         assert_eq!(budget.passes[0].query_work, 256);
     }
@@ -545,8 +473,6 @@ mod tests {
         let entry_storage = planner.entries.as_ptr();
         let pass_storage = planner.passes.as_ptr();
         let requests = [(0, 2, 1), (1, 7, 2)].map(|(slot, useful, maximum)| ReadyRequest {
-            phase: Phase::Prefill,
-            remaining_prompt: useful,
             ready_tokens: useful,
             ..next_request(slot, maximum)
         });
@@ -573,7 +499,6 @@ mod tests {
             round: StepRound::Slots,
             useful_tokens: 9,
             passes: &limits,
-            prefill_quantum: 16,
             batch_slots: 2,
         };
         let intent = planner.plan_next(&ready, budget, &profitable()).unwrap();
@@ -618,23 +543,6 @@ mod tests {
         assert!(empty.passes.is_empty());
         assert_eq!(planner.entries.as_ptr(), entry_storage, "entry arena");
         assert_eq!(planner.passes.as_ptr(), pass_storage, "pass arena");
-        assert_eq!(Planner::new(0, 1).err(), Some(Error::Invalid));
-        assert_eq!(Planner::new(1, 0).err(), Some(Error::Invalid));
-        for invalid in [
-            ReadySnapshot {
-                ready_requests: &[requests[0]; 2],
-                ..ready
-            },
-            ReadySnapshot {
-                pass_demands: &[demands[0]; 2],
-                ..ready
-            },
-        ] {
-            assert_eq!(
-                planner.plan_next(&invalid, budget, &profitable()).err(),
-                Some(Error::Invalid)
-            );
-        }
         let mut narrow = Planner::new(2, 1).unwrap();
         let narrow_storage = narrow.passes.as_ptr();
         assert_eq!(
@@ -654,17 +562,8 @@ mod tests {
                 slot,
                 generation: 1,
             },
-            phase: Phase::Decode,
-            remaining_output: 8,
             ready_tokens: 1,
             max_proposals,
-            committed_version: Version {
-                epoch: 1,
-                position: 0,
-                history: [-1, -1],
-                valid: 1,
-                reserved: 0,
-            },
             ..ReadyRequest::default()
         }
     }
@@ -708,7 +607,6 @@ mod tests {
                     round: StepRound::Slots,
                     useful_tokens: 16,
                     passes: &limits,
-                    prefill_quantum: 1,
                     batch_slots: 16,
                 },
                 &profitable(),
@@ -753,7 +651,6 @@ mod tests {
                     round: StepRound::Slots,
                     useful_tokens: 2,
                     passes: &limits,
-                    prefill_quantum: 1,
                     batch_slots: 2,
                 },
                 &profitable(),
@@ -779,7 +676,6 @@ mod tests {
                     round: StepRound::Slots,
                     useful_tokens: 2,
                     passes: &limits,
-                    prefill_quantum: 1,
                     batch_slots: 2,
                 },
                 &SpecCosts::default(),
@@ -858,7 +754,6 @@ mod tests {
                     round: StepRound::Slots,
                     useful_tokens: 2,
                     passes: &limits,
-                    prefill_quantum: 1,
                     batch_slots: 2,
                 },
                 &profitable(),
@@ -929,7 +824,6 @@ mod tests {
                     round: StepRound::Slots,
                     useful_tokens: 2,
                     passes: &limits,
-                    prefill_quantum: 1,
                     batch_slots: 2,
                 },
                 &SpecCosts::default(),

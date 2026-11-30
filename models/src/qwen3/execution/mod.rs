@@ -553,23 +553,6 @@ impl<'a> Native<'a> {
     ) -> Result<modelos_core::model::program::PreparedProgramStep<'a>> {
         let preparation = self.compiler.stable_preparation;
         let (intent, slot) = plan;
-        if intent.entries.len() != batch.len()
-            || intent.entries
-                .iter()
-                .zip(batch)
-                .any(|(entry, work)| {
-                    entry.request.slot != work.handle.slot
-                        || entry.request.generation != work.handle.generation
-                        || entry.request.request != work.request
-                })
-        {
-            return Err(Error::Stale);
-        }
-        for (entry, work) in intent.entries.iter().zip(batch) {
-            if self.compiler.inputs.reservation(*work)?.version() != entry.committed_version {
-                return Err(Error::Stale);
-            }
-        }
         if self.compiler.model.hybrid() {
             return self.prepare_hybrid_program(phase, batch, id, (intent, slot), checkout);
         }

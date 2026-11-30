@@ -1097,13 +1097,6 @@ impl<'a> Gpu<'a> {
         native.normalize(rows, self.quantum)?;
         let batch: &'a [Work] = rows;
         if let Some((intent, slot)) = plan {
-            if intent.entries
-                .iter()
-                .zip(batch)
-                .any(|(entry, work)| entry.useful_tokens != work.count)
-            {
-                return Err(Error::Stale);
-            }
             let planned_slot = slot.identity();
             let id = StepId::reserve_after(previous_serial)?;
             let serial = id.get();

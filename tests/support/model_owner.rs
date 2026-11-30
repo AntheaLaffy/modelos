@@ -27,21 +27,12 @@ pub(crate) fn ready_batch(
                     slot: work.handle.slot,
                     generation: work.handle.generation,
                 },
-                phase: if prefill {
-                    modelos_core::Phase::Prefill
-                } else {
-                    modelos_core::Phase::Decode
-                },
-                position: work.position,
-                remaining_prompt: work.count.saturating_sub(work.position),
-                remaining_output: 1,
                 ready_tokens: if prefill {
                     work.count.saturating_sub(work.position).min(quantum)
                 } else {
                     1
                 },
                 max_proposals: 0,
-                committed_version: modelos_core::memory::Version::default(),
             }
         })
         .collect()

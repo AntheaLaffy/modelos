@@ -1475,14 +1475,8 @@ mod continuation {
             StepRound,
         };
 
-        let mut version = crate::memory::Version::default();
-        assert_eq!(unsafe { crate::memory::initialize(&mut version) }, 0);
         let mut request = ReadyRequest {
-            phase,
-            remaining_prompt: 2,
-            remaining_output: 2,
             ready_tokens: 1,
-            committed_version: version,
             ..Default::default()
         };
         request.key.request = row.request;
@@ -1513,7 +1507,6 @@ mod continuation {
                 per_request_rows: 1,
                 ..Default::default()
             }],
-            prefill_quantum: 1,
             batch_slots: 1,
         };
 
