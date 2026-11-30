@@ -852,23 +852,30 @@ impl RamTier {
         need: &mut [usize],
     ) -> Result<usize, crate::Error> {
         let (map, keys, clock) = self.tier().ok_or(crate::Error::State)?;
+        if entries.is_empty() {
+            return Ok(0);
+        }
+        if slots.len() < entries.len() {
+            return Err(crate::Error::Capacity);
+        }
+        let experts = self.experts.get() as usize;
+        let first = (layer as usize).checked_mul(experts).ok_or(crate::Error::Capacity)?;
+        let end = first.checked_add(experts).ok_or(crate::Error::Capacity)?;
+        if end > map.len() || entries.iter().any(|&expert| expert as usize >= experts) {
+            return Err(crate::Error::Invalid);
+        }
         let mut needed = 0usize;
         for (k, &expert) in entries.iter().enumerate() {
-            if expert >= self.experts.get() {
-                return Err(crate::Error::Invalid);
-            }
-            let key = (layer as usize)
-                .checked_mul(self.experts.get() as usize)
-                .and_then(|key| key.checked_add(expert as usize))
-                .ok_or(crate::Error::Capacity)?;
-            if key >= map.len() {
-                return Err(crate::Error::Invalid);
-            }
+            let key = first + expert as usize;
             let slot = if map[key] != 0 {
                 self.held.set(self.held.get() + 1);
                 map[key] - 1
             } else {
-                let slot = self.victim(clock).ok_or(crate::Error::Capacity)?;
+                let slot = (needed < need.len()).then(|| self.victim(clock)).flatten();
+                let Some(slot) = slot else {
+                    self.release(&slots[..k], &need[..needed], true);
+                    return Err(crate::Error::Capacity);
+                };
                 let old = keys[slot as usize];
                 if old != 0 {
                     self.evictions.set(self.evictions.get().saturating_add(1));
@@ -881,9 +888,7 @@ impl RamTier {
                 slot
             };
             clock[slot as usize] = (clock[slot as usize] & KEPT) | 2;
-            if let Some(slot_out) = slots.get_mut(k) {
-                *slot_out = slot;
-            }
+            slots[k] = slot;
         }
         Ok(needed)
     }
@@ -1154,6 +1159,20 @@ mod retirement_tests {
                 .all(|&state| state == 3));
             assert_eq!(tier.tier().unwrap().0.len(), 129 * 512);
             tier.reshuffle(1);
+            // A refused source claim cannot retain unpublished assignment pins.
+            let refused = [500, 501, 502, 503];
+            assert_eq!(
+                tier.assign(128, &refused, &mut [0; 4], &mut [0; 4]),
+                Err(crate::Error::Capacity)
+            );
+            assert_eq!(tier.available(), 3, "refused claims must release their pins");
+            assert!(refused.iter().all(|&expert| tier.slot_of(128, expert).is_none()));
+            assert_eq!(
+                tier.assign(128, &[500, 512], &mut [0; 2], &mut [0; 2]),
+                Err(crate::Error::Invalid)
+            );
+            assert_eq!(tier.available(), 3);
+            assert_eq!(tier.slot_of(128, 500), None);
             let mut slots = [0];
             let mut need = [0];
             assert_eq!(tier.assign(128, &[511], &mut slots, &mut need), Ok(1));
