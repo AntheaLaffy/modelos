@@ -703,24 +703,22 @@ impl RoomFacts {
 
 }
 
-/// Replaceable policy values.  `None` preserves the existing uncapped
-/// behavior; `Some(0)` is a real policy refusal rather than another spelling
-/// of uncapped.  The tier totals include preparation buffers and object
-/// backing together; the table never changes the physical fitting result in
-/// RoomFacts.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// Replaceable policy values. The tier totals include preparation buffers and
+/// object backing together; the table never changes the physical fitting
+/// result in RoomFacts. An owner that imposes no finite policy limit writes
+/// `u64::MAX` explicitly.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BudgetTable {
     pub generation: u64,
-    pub ram_bytes: Option<u64>,
-    pub vram_bytes: Option<u64>,
+    pub ram_bytes: u64,
+    pub vram_bytes: u64,
 }
 
 impl BudgetTable {
     fn allows(&self, asks: &Requirements) -> Result<bool> {
         let ram = asks.bytes(Tier::Ram)?;
         let vram = asks.bytes(Tier::Vram)?;
-        Ok(self.ram_bytes.is_none_or(|limit| ram <= limit)
-            && self.vram_bytes.is_none_or(|limit| vram <= limit))
+        Ok(ram <= self.ram_bytes && vram <= self.vram_bytes)
     }
 }
 
@@ -815,6 +813,9 @@ pub fn resource_plan(
     facts: &RoomFacts,
     table: &BudgetTable,
 ) -> Result<ResourcePlan> {
+    if table.generation == 0 {
+        return Err(Error::Invalid);
+    }
     if facts.requirements != asks.identity {
         return Err(Error::Stale);
     }
@@ -1092,8 +1093,8 @@ mod tests {
         assert_eq!(facts.short_tier(), None, "held RAM asks no second room");
         let budget = BudgetTable {
             generation: 7,
-            ram_bytes: Some(16 * MIB),
-            vram_bytes: Some(8 * MIB),
+            ram_bytes: 16 * MIB,
+            vram_bytes: 8 * MIB,
         };
         let plan = resource_plan(&asks, &facts, &budget).unwrap();
         assert_eq!(plan.state(), PlanState::Ready);
@@ -1116,7 +1117,7 @@ mod tests {
                 &asks,
                 &facts,
                 &BudgetTable {
-                    ram_bytes: Some(16 * MIB - 1),
+                    ram_bytes: 16 * MIB - 1,
                     ..budget
                 },
             )
@@ -1308,7 +1309,15 @@ mod tests {
         let facts = RoomFacts::inspect(&asks, &memory).unwrap();
         assert_eq!(facts.short_tier(), Some(Tier::Ram));
         assert_eq!(
-            resource_plan(&asks, &facts, &BudgetTable::default())
+            resource_plan(
+                &asks,
+                &facts,
+                &BudgetTable {
+                    generation: 1,
+                    ram_bytes: u64::MAX,
+                    vram_bytes: u64::MAX,
+                },
+            )
                 .unwrap()
                 .state(),
             PlanState::NeedsRoom(Tier::Ram)
@@ -1317,7 +1326,15 @@ mod tests {
         let smaller = requirements(8, Ask::from((8 * MIB, 2 * MIB)));
         let facts = RoomFacts::inspect(&smaller, &memory).unwrap();
         assert_eq!(
-            resource_plan(&smaller, &facts, &BudgetTable::default())
+            resource_plan(
+                &smaller,
+                &facts,
+                &BudgetTable {
+                    generation: 1,
+                    ram_bytes: u64::MAX,
+                    vram_bytes: u64::MAX,
+                },
+            )
                 .unwrap()
                 .state(),
             PlanState::Ready
@@ -1341,8 +1358,8 @@ mod tests {
         assert_eq!(facts.short_tier(), None);
         let budget = BudgetTable {
             generation: 9,
-            ram_bytes: Some(4 * MIB),
-            vram_bytes: None,
+            ram_bytes: 4 * MIB,
+            vram_bytes: u64::MAX,
         };
         let plan = resource_plan(&asks, &facts, &budget).unwrap();
         assert_eq!(plan.state(), PlanState::DeferredByBudget);
@@ -1353,8 +1370,8 @@ mod tests {
                 &facts,
                 &BudgetTable {
                     generation: 10,
-                    ram_bytes: Some(0),
-                    vram_bytes: None,
+                    ram_bytes: 0,
+                    vram_bytes: u64::MAX,
                 },
             )
             .unwrap()
@@ -1367,8 +1384,8 @@ mod tests {
                 &facts,
                 &BudgetTable {
                     generation: 11,
-                    ram_bytes: None,
-                    vram_bytes: None,
+                    ram_bytes: u64::MAX,
+                    vram_bytes: u64::MAX,
                 },
             )
             .unwrap()
@@ -1437,8 +1454,8 @@ mod tests {
                 &facts,
                 &BudgetTable {
                     generation: 3,
-                    ram_bytes: Some(2 * MIB),
-                    vram_bytes: None,
+                    ram_bytes: 2 * MIB,
+                    vram_bytes: u64::MAX,
                 },
             )
             .unwrap()
@@ -1451,8 +1468,8 @@ mod tests {
                 &facts,
                 &BudgetTable {
                     generation: 4,
-                    ram_bytes: Some(2 * MIB - 1),
-                    vram_bytes: None,
+                    ram_bytes: 2 * MIB - 1,
+                    vram_bytes: u64::MAX,
                 },
             )
             .unwrap()
@@ -1502,7 +1519,8 @@ mod tests {
         let asks = requirements(21, Ask::from((8 * MIB, 2 * MIB)));
         let table = BudgetTable {
             generation: 5,
-            ..BudgetTable::default()
+            ram_bytes: u64::MAX,
+            vram_bytes: u64::MAX,
         };
         let facts = RoomFacts::inspect(&asks, &memory).unwrap();
         let plan = resource_plan(&asks, &facts, &table).unwrap();
@@ -1599,8 +1617,8 @@ mod tests {
         let facts = RoomFacts::inspect(&asks, &memory).unwrap();
         let table = BudgetTable {
             generation: 7,
-            ram_bytes: Some(20 * 1024),
-            vram_bytes: None,
+            ram_bytes: 20 * 1024,
+            vram_bytes: u64::MAX,
         };
         let plan = resource_plan(&asks, &facts, &table).unwrap();
         let mut progress = plan.reserve(&memory, &table).unwrap().activate(41).unwrap();
@@ -1615,7 +1633,7 @@ mod tests {
                 &asks,
                 &facts,
                 &BudgetTable {
-                    ram_bytes: Some(20 * 1024 - 1),
+                    ram_bytes: 20 * 1024 - 1,
                     ..table
                 }
             )
@@ -1679,8 +1697,8 @@ mod tests {
                 &facts,
                 &BudgetTable {
                     generation: 8,
-                    ram_bytes: Some(16 * 1024),
-                    vram_bytes: None,
+                    ram_bytes: 16 * 1024,
+                    vram_bytes: u64::MAX,
                 },
             )
             .unwrap()
@@ -1693,8 +1711,8 @@ mod tests {
                 &facts,
                 &BudgetTable {
                     generation: 9,
-                    ram_bytes: Some(16 * 1024 - 1),
-                    vram_bytes: None,
+                    ram_bytes: 16 * 1024 - 1,
+                    vram_bytes: u64::MAX,
                 },
             )
             .unwrap()
@@ -1760,8 +1778,8 @@ mod tests {
         let requested = requirements(29, EMPTY).with_prepare(prepare);
         let table = BudgetTable {
             generation: 10,
-            ram_bytes: Some(16 * 1024),
-            vram_bytes: None,
+            ram_bytes: 16 * 1024,
+            vram_bytes: u64::MAX,
         };
         let facts = RoomFacts::inspect(&requested, &memory).unwrap();
         let progress_reservation = resource_plan(&requested, &facts, &table)
@@ -1770,8 +1788,8 @@ mod tests {
             .unwrap();
         let tight = BudgetTable {
             generation: 11,
-            ram_bytes: Some(12 * 1024),
-            vram_bytes: None,
+            ram_bytes: 12 * 1024,
+            vram_bytes: u64::MAX,
         };
         let mut tight_progress = resource_plan(&requested, &facts, &tight)
             .unwrap()

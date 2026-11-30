@@ -1687,7 +1687,11 @@ impl<'c> Resources<'c> {
         let prepare = Self::preparation_layout(code, tokens, reserved)?
             .map(PrepareRequirements::from_layout)
             .transpose()?;
-        let budget = BudgetTable::default();
+        let budget = BudgetTable {
+            generation: activation_generation,
+            ram_bytes: u64::MAX,
+            vram_bytes: u64::MAX,
+        };
         match Self::resource_plan(
             code,
             tokens,
@@ -1859,7 +1863,11 @@ impl<'c> Resources<'c> {
             reserved,
             prepare,
             experts,
-            BudgetTable::default(),
+            BudgetTable {
+                generation: code.next_step_id().map_err(|error| (error, None))?,
+                ram_bytes: u64::MAX,
+                vram_bytes: u64::MAX,
+            },
         )
     }
 
