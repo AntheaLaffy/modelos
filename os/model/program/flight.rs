@@ -316,15 +316,6 @@ impl<R, const N: usize> StepTicket<'_, R, N> {
             for (index, device) in devices.iter_mut().enumerate() {
                 let collected = device.poll().and_then(|completion| match completion {
                     Some(completion) => {
-                        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-                        if index == 0 && completion.result.is_ok()
-                            && flight.step.batch().iter().any(|work| work.position == 0)
-                        {
-                            let crate::resources::Ticket { step, op } = completion.ticket;
-                            crate::log::note(b"ROLE_ENGINE_PROGRAM gpu_collected serial=", &[
-                                (b"", step), (b" op=", u64::from(op)),
-                            ]);
-                        }
                         let elapsed = completion.busy_ns;
                         flight.step.complete(index, completion)?;
                         self.busy_ns = self.busy_ns.saturating_add(elapsed);

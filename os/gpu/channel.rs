@@ -317,11 +317,13 @@ impl<'a> Channel<'a> {
             None => (core::ptr::null_mut(), 0),
         }
     }
-    pub fn poll(&mut self, ticket: u64) -> Result<bool> {
+    /// Return the release decision and the exact value read from the retained word.
+    pub fn poll(&mut self, ticket: u64) -> Result<(bool, u32)> {
         let at = self.slot(ticket).ok_or(Error::Invalid)?;
         let pending = self.pending[at];
-        if unsafe { read_volatile(pending.release) } != pending.value {
-            return Ok(false);
+        let observed = unsafe { read_volatile(pending.release) };
+        if observed != pending.value {
+            return Ok((false, observed));
         }
         // A GPU release with SYS membar, rather than GPGet, makes results
         // visible. Acquire orders subsequent CPU reads of the completed output.
@@ -330,7 +332,7 @@ impl<'a> Channel<'a> {
         if !self.share.is_null() {
             unsafe { (*self.share).outstanding = (*self.share).outstanding.saturating_sub(1) };
         }
-        Ok(true)
+        Ok((true, observed))
     }
 }
 #[cfg(test)]
@@ -393,14 +395,14 @@ mod overlap_tests {
         assert!(unsafe { channel.post(0x3000, 4, &mut a, 1) }.is_err());
         // Retiring the later Op first leaves the earlier one outstanding.
         b = 1;
-        assert!(channel.poll(second).unwrap());
+        assert!(channel.poll(second).unwrap().0);
         assert_eq!(channel.count(), 2);
-        assert!(!channel.poll(first).unwrap());
+        assert_eq!(channel.poll(first).unwrap(), (false, !1u32));
         a = 1;
-        assert!(channel.poll(first).unwrap());
+        assert_eq!(channel.poll(first).unwrap(), (true, 1));
         assert!(channel.in_flight()); // the last Op is still outstanding
         c = 1;
-        assert!(channel.poll(third).unwrap());
+        assert!(channel.poll(third).unwrap().0);
         assert!(!channel.in_flight());
         // A retired ticket is not reusable as an identity.
         assert!(channel.poll(first).is_err());
@@ -442,9 +444,9 @@ mod overlap_tests {
         assert_eq!(share.outstanding, 2);
         // Each view retires its own Op; the channel's credit comes back.
         b = 1;
-        assert!(second.poll(tb).unwrap());
+        assert!(second.poll(tb).unwrap().0);
         a = 1;
-        assert!(first.poll(ta).unwrap());
+        assert!(first.poll(ta).unwrap().0);
         assert_eq!(share.outstanding, 0);
         // The views together never pass the FIFO's depth.
         let mut words = [0u32; 8];
@@ -469,7 +471,7 @@ mod overlap_tests {
         assert!(unsafe { channel.post(0x9000, 4, &mut words[0], 1) }.is_err());
         // Retiring an older Op returns its credit for the next post.
         words[0] = 1;
-        assert!(channel.poll(tickets[0]).unwrap());
+        assert!(channel.poll(tickets[0]).unwrap().0);
         assert!(unsafe { channel.post(0x9100, 4, &mut words[0], 1) }.is_ok());
     }
     #[test]
@@ -492,7 +494,7 @@ mod overlap_tests {
         unsafe { c.post(0x2000, 4, &mut b, 2) }.unwrap();
         a = 1;
         std::hint::black_box(&mut a);
-        assert!(c.poll(first).unwrap());
+        assert!(c.poll(first).unwrap().0);
         unsafe { c.post(0x3000, 4, &mut d, 3) }.unwrap();
         assert_eq!(c.release_word(), (&mut b as *mut u32, 2));
     }

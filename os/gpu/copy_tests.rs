@@ -534,7 +534,7 @@ fn an_idle_control_borrow_returns_only_after_its_native_ticket_is_collected() {
     unsafe { signal.get().write_volatile(19) };
     let mut lease = unsafe { lease.release() }.err().unwrap();
     let mut taken = lease.take().unwrap();
-    assert!(taken.channel.poll(ticket).unwrap());
+    assert!(taken.channel.poll(ticket).unwrap().0);
     unsafe { lease.restore(taken) }.ok().unwrap();
     unsafe { lease.release() }.ok().unwrap();
     unsafe { other.release() }.ok().unwrap();

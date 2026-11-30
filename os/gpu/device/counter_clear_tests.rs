@@ -70,7 +70,7 @@ fn idle_clear_returns_its_original_context_only_after_collected_native_work() {
         clear.take_idle().is_none(),
         "a release word is not a collected ticket"
     );
-    assert!(clear.taken.as_mut().unwrap().channel.poll(native).unwrap());
+    assert!(clear.taken.as_mut().unwrap().channel.poll(native).unwrap().0);
     let taken = clear.take_idle().unwrap();
     assert_eq!((taken.id, taken.rm_handle, taken.channel.put()), (3, 73, 1));
     assert_eq!(taken.channel.engine(), Engine::Copy);

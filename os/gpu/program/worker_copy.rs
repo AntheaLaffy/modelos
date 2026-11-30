@@ -149,7 +149,7 @@ impl<'a, 'channel> WorkerCopy<'a, 'channel> {
             .taken
             .channel
             .poll(ticket)
-            .map_err(|_| crate::Error::Quarantined)?
+            .map_err(|_| crate::Error::Quarantined)?.0
         {
             return Poll::Pending;
         }
