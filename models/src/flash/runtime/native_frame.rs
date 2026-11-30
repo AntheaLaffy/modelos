@@ -251,7 +251,7 @@ impl<'a> NativeLayerFrame<'a> {
             rows: self.rows,
         }
     }
-    pub fn group_tables(&self) -> Result<GroupTables<'a>> {
+    pub(crate) fn group_tables(&self) -> Result<GroupTables<'a>> {
         Ok(GroupTables {
             pointers: self.host(NativeHost::Pointers)?,
             starts: self.host(NativeHost::Starts)?,
@@ -268,7 +268,7 @@ impl<'a> NativeLayerFrame<'a> {
     /// Expert membership and excludes all table writers/readers until it has
     /// published these words through the existing upload/coherent path. Sources
     /// and tables remain held through those consumers; this grants no readiness.
-    pub unsafe fn write_group<'image>(
+    pub(crate) unsafe fn write_group<'image>(
         &self,
         model: &Model<'image>,
         blobs: &[crate::flash::expert::ExpertBlob<'_, 'image>],
@@ -347,7 +347,12 @@ impl<'a> NativeLayerFrame<'a> {
         }
         Ok((blobs.len() as u32, written as u32))
     }
-    pub fn group_work(&self, grid_y: u32, staged: bool, sub16: bool) -> Result<GroupWork<'a>> {
+    pub(crate) fn group_work(
+        &self,
+        grid_y: u32,
+        staged: bool,
+        sub16: bool,
+    ) -> Result<GroupWork<'a>> {
         Ok(GroupWork {
             mixed: self.buffer(self.layout.ports.expert_q81)?,
             hidden: range(self.device, self.layout.hidden)?,
