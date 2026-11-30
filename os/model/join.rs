@@ -7,10 +7,7 @@ use core::cell::UnsafeCell;
 
 pub const OPERATION: &str = "join";
 mod plan;
-pub use plan::{
-    Backing, Counters, ExpertCompletion, ExpertPlan, ExpertRequirements, ReadyDependency, Region,
-    RegionRole, SourceLeases, MAX_EXPERTS,
-};
+pub use plan::{Backing, ExpertRequirements, ReadyDependency, Region, RegionRole};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
