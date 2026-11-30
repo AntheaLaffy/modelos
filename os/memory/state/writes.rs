@@ -188,7 +188,7 @@ pub fn commit<'a>(
     keep: &[KeptRows],
 ) -> Result<CommittedState<'a>> {
     writes.check(done.id(), done.batch())?;
-    if keep.len() != writes.intents.len() {
+    if !done.was_accepted() || keep.len() != writes.intents.len() {
         return Err(Error::Invalid);
     }
     let count = u32::try_from(keep.len()).map_err(|_| Error::Capacity)?;
@@ -402,7 +402,7 @@ mod tests {
     use crate::{
         memory::{KvBacking, KvPool, ObjectMemory, Range, Tier},
         model::program::{LaunchOutcome, PreparedStep},
-        step::{Completion, Node, Op, Posted, Ticket},
+        step::{Completion, Node, Op, Posted, Step, Ticket},
         Device,
     };
 
@@ -501,6 +501,22 @@ mod tests {
         let known = CommittedInputs::from_known(&writes).unwrap();
         assert_eq!(known.input_for_work(handle, 1).unwrap().token, Some(7));
         assert_eq!(known.input_for_work(handle, 2), Err(Error::Stale));
+        // The successful verify keeps the original input and one proposal.
+        let kept = [
+            KeptRows { handle, count: 2 },
+            KeptRows {
+                handle: other_handle,
+                count: 1,
+            },
+        ];
+        let empty_step = Step::<1>::new(id.get(), &[], &batch).unwrap();
+        let empty_done = unsafe { empty_step.retirement() }.unwrap().ok().unwrap();
+        assert!(matches!(
+            commit(&empty_done, &mut writes, &kept),
+            Err(Error::Invalid)
+        ));
+        assert_eq!(lease.version().position, 0);
+        assert_eq!(lease.writer(), Some(id.get()));
         let prepared = unsafe {
             PreparedStep::<_, 1>::new(
                 id,
@@ -523,14 +539,6 @@ mod tests {
         let Some(Ok(done)) = unsafe { flight.poll(&mut devices) }.unwrap() else {
             panic!("the device delivered the exact success fence");
         };
-        // The successful verify keeps the original input and one proposal.
-        let kept = [
-            KeptRows { handle, count: 2 },
-            KeptRows {
-                handle: other_handle,
-                count: 1,
-            },
-        ];
         let committed = commit(&done, &mut writes, &kept).unwrap();
         let input = CommittedInputs::from_predecessor(&done, &committed).unwrap();
         let previous = input.input_for_work(handle, 1).unwrap();
