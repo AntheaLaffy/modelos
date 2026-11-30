@@ -511,7 +511,7 @@ fn outcome_of(sum: Option<crate::engine::policy::DraftOutcome>) -> abi::DraftOut
 }
 
 /// The ABI form of the placement table.
-pub fn to_abi(p: crate::engine::policy::Placement) -> abi::Placement {
+fn to_abi(p: crate::engine::policy::Placement) -> abi::Placement {
     abi::Placement {
         lru: u32::from(p.lru),
         pcie_num: p.pcie_num.map_or(-1, i32::from),
@@ -524,7 +524,7 @@ pub fn to_abi(p: crate::engine::policy::Placement) -> abi::Placement {
 
 /// The engine form of the placement table. A share a policy wrote outside
 /// `u16` (or -1) names none, which is the table's own "unset".
-pub fn from_abi(p: abi::Placement) -> crate::engine::policy::Placement {
+fn from_abi(p: abi::Placement) -> crate::engine::policy::Placement {
     crate::engine::policy::Placement {
         lru: p.lru != 0,
         pcie_num: u16::try_from(p.pcie_num).ok(),
