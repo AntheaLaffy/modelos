@@ -61,18 +61,27 @@ impl DmaCopy {
     /// exclude those too. This only builds words; it submits no GPU work.
     /// Transfers larger than u32::MAX need separately fenced bounded chunks.
     pub fn build(&self) -> Result<[u32; 17]> {
-        if self.bytes == 0 || self.release & 3 != 0 {
+        self.validate(self.release)?;
+        Ok(self.packet(false))
+    }
+
+    fn validate(&self, release: u64) -> Result<()> {
+        if self.bytes == 0 || release & 3 != 0 {
             return Err(Error::Invalid);
         }
         let source = interval(self.source, self.bytes as u64)?;
         let destination = interval(self.destination, self.bytes as u64)?;
-        let release = interval(self.release, 4)?;
+        let release = interval(release, 4)?;
         if overlap(source, destination) || overlap(release, source) || overlap(release, destination)
         {
             return Err(Error::Invalid);
         }
+        Ok(())
+    }
+
+    fn packet(&self, pipelined: bool) -> [u32; 17] {
         let disable_plc = 1 << 26;
-        Ok([
+        [
             method(0, 1),
             0xcab5,
             method(0x400, 4),
@@ -82,9 +91,9 @@ impl DmaCopy {
             self.destination as u32,
             method(0x418, 1),
             self.bytes,
-            // Non-pipelined, pitch to pitch, virtual to virtual, no remap.
+            // Pitch to pitch, virtual to virtual, no remap.
             method(0x300, 1),
-            disable_plc | 2 | (1 << 7) | (1 << 8),
+            disable_plc | (if pipelined { 1 } else { 2 }) | (1 << 7) | (1 << 8),
             method(0x240, 3),
             (self.release >> 32) as u32,
             self.release as u32,
@@ -92,7 +101,7 @@ impl DmaCopy {
             // No data transfer, one-word semaphore, SYS flush before release.
             method(0x300, 1),
             disable_plc | (1 << 2) | (1 << 3),
-        ])
+        ]
     }
 }
 
@@ -132,25 +141,14 @@ pub(crate) fn encode_batch(
         return Err(Error::Bounds);
     }
     let tail = copies.clone().next_back().ok_or(Error::Invalid)?;
-    let completed = |copy: DmaCopy| DmaCopy {
-        release: tail.release,
-        value: tail.value,
-        ..copy
-    };
     // Protect the final release against every transfer before writing commands.
-    for copy in copies.clone() {
-        completed(copy).build()?;
-    }
+    copies.clone().try_for_each(|copy| copy.validate(tail.release))?;
     for (i, copy) in copies.enumerate() {
-        let mut packet = completed(copy).build()?;
-        if pipelined_tail && i != 0 {
-            let launch = &mut packet[TRANSFER_WORDS - 1];
-            *launch = (*launch & !3) | 1;
-        }
+        let packet = copy.packet(pipelined_tail && i != 0);
         let at = i * TRANSFER_WORDS;
         out[at..at + TRANSFER_WORDS].copy_from_slice(&packet[..TRANSFER_WORDS]);
     }
-    out[count * TRANSFER_WORDS..words].copy_from_slice(&tail.build()?[TRANSFER_WORDS..]);
+    out[count * TRANSFER_WORDS..words].copy_from_slice(&tail.packet(false)[TRANSFER_WORDS..]);
     Ok(words)
 }
 
