@@ -22,8 +22,8 @@ use modelos_core::{
     model::{
         graph::{Graph, ShapeClassId, TemplateKey},
         program::{
-            BindingKey, BindingOperands, BindingSlots, BoundProgram, InstalledProgram,
-            ProgramCache, ProgramCacheView, ProgramRef, SlotLease, SlotStorage,
+            bind, install, BindingKey, BindingOperands, BindingSlots, BoundProgram,
+            InstalledProgram, ProgramRef, SlotLease, SlotStorage,
         },
         PreparationAlias, PreparationBinding, ProgramBindingIdentity, PREPARATION_SLOTS,
     },
@@ -32,11 +32,9 @@ use modelos_core::{
 
 /// Stable owner frame for one charged fixed-Program preparation.
 ///
-/// The activation Context owns this value outside the movable compiler.  A
-/// future `ProgramCache`, its `InstalledProgram`, `SlotLease` and
-/// `BoundProgram` may therefore borrow these fields without borrowing another
-/// field of the compiler that carries them.  This type does not install or
-/// submit a Program by itself.
+/// The activation Context owns this value outside the movable compiler.
+/// A bound Program borrows the installed entry and the leased slot here
+/// through its device fence.
 pub struct ProgramPreparation<'a> {
     owner: u64,
     identity: ProgramBindingIdentity,
@@ -260,24 +258,6 @@ impl<'a> ProgramPreparation<'a> {
         Ok((storage, aliases.relocations))
     }
 
-    /// Borrow the stable cache metadata without moving this frame.
-    ///
-    /// # Safety
-    /// The caller is the exclusive idle owner and no prior `ProgramCache`
-    /// borrow remains live.
-    pub unsafe fn cache(&self) -> ProgramCache<'a, '_> {
-        ProgramCache::new(&mut *self.entries.get())
-    }
-
-    /// Borrow installed Programs without taking mutable ownership of entries.
-    ///
-    /// A live bound Program borrows the stable entry directly. The owner may
-    /// recreate this view on later passes while the Flight remains live, but
-    /// must not call `cache` until every such borrow has drained.
-    pub fn cache_view(&self) -> ProgramCacheView<'a, '_> {
-        unsafe { ProgramCacheView::new(&*self.entries.get()) }
-    }
-
     /// Retain one complete recording and publish it in the stable cache.
     ///
     /// A retain refusal restores all three charged template aliases. An
@@ -321,10 +301,7 @@ impl<'a> ProgramPreparation<'a> {
                 return Err(retention_error(error));
             }
         };
-        match self
-            .cache()
-            .try_install(key, template, binding, recorded_slot)
-        {
+        match install(&mut *self.entries.get(), key, template, binding, recorded_slot) {
             Ok(reference) => {
                 self.program.set(Some(reference));
                 Ok(reference)
@@ -349,10 +326,13 @@ impl<'a> ProgramPreparation<'a> {
     pub unsafe fn retry_install(&self) -> Result<ProgramRef> {
         let pending = (&mut *self.pending.get()).take().ok_or(Error::State)?;
         let key = pending.template.key();
-        match self
-            .cache()
-            .try_install(key, pending.template, pending.binding, pending.slot)
-        {
+        match install(
+            &mut *self.entries.get(),
+            key,
+            pending.template,
+            pending.binding,
+            pending.slot,
+        ) {
             Ok(reference) => {
                 self.program.set(Some(reference));
                 Ok(reference)
@@ -460,8 +440,7 @@ impl<'a> ProgramPreparation<'a> {
             destination: metadata_destination.address(),
             bytes: metadata_bytes,
         };
-        self.cache_view()
-            .bind(program, binding, slot, storage, &[copy])
+        bind(&*self.entries.get(), program, binding, slot, storage, &[copy])
     }
 
     /// Recover every owner only after all runtime borrows have drained.

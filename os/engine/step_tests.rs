@@ -893,8 +893,8 @@ mod continuation {
             model::{
                 graph::{ShapeClassId, TemplateKey},
                 program::{
-                    test_support::Owner, BindingDomain, BindingGeneration, BindingKey,
-                    BindingOperands, BindingSlots, ProgramCache, SlotStorage,
+                    install, test_support::Owner, BindingDomain, BindingGeneration, BindingKey,
+                    BindingOperands, BindingSlots, SlotStorage,
                 },
             },
         };
@@ -989,10 +989,9 @@ mod continuation {
         .ok()
         .unwrap();
         let entries = Box::leak(Box::new([None]));
-        let reference =
-            unsafe { ProgramCache::new(entries).try_install(key, template, binding, area) }
-                .ok()
-                .unwrap();
+        let reference = unsafe { install(entries, key, template, binding, area) }
+            .ok()
+            .unwrap();
         RetainedFixture {
             entries,
             slots,
@@ -1100,13 +1099,14 @@ mod continuation {
                 SlotLease<'static, 'static>,
             ),
         ) -> Result<PreparedProgramStep<'static>> {
-            use crate::model::program::{ProgramCacheView, StepDeps};
+            use crate::model::program::{bind, StepDeps};
 
             let frame = self.retained.as_mut().ok_or(Error::State)?;
             let (_, slot) = plan;
             let storage = frame.storage.take().ok_or(Error::State)?;
             let bound = unsafe {
-                ProgramCacheView::new(frame.entries).bind(
+                bind(
+                    frame.entries,
                     frame.reference,
                     frame.key,
                     slot,

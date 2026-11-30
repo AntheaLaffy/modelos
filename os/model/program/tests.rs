@@ -624,19 +624,17 @@ fn cache_install_refusal_returns_the_template_for_retry() {
     )
     .ok()
     .unwrap();
-    let (error, template) =
-        unsafe { ProgramCache::new(&mut []).try_install(key, template, binding, area) }
-            .err()
-            .unwrap();
+    let (error, template) = unsafe { install(&mut [], key, template, binding, area) }
+        .err()
+        .unwrap();
     assert_eq!(error, Error::Capacity);
 
     let mut entries = [None];
-    let mut cache = ProgramCache::new(&mut entries);
     let stale = TemplateKey {
         graph_version: key.graph_version + 1,
         ..key
     };
-    let (error, template) = unsafe { cache.try_install(stale, template, binding, area) }
+    let (error, template) = unsafe { install(&mut entries, stale, template, binding, area) }
         .err()
         .unwrap();
     assert_eq!(error, Error::Invalid);
@@ -644,13 +642,13 @@ fn cache_install_refusal_returns_the_template_for_retry() {
         rows: area.push,
         ..area
     };
-    let (error, template) = unsafe { cache.try_install(key, template, binding, overlapping) }
+    let (error, template) = unsafe { install(&mut entries, key, template, binding, overlapping) }
         .err()
         .unwrap();
     assert_eq!(error, Error::Invalid);
     assert_eq!(template.key(), key);
     assert_eq!(template.recorded_copies().next().unwrap().unwrap().bytes, 4);
-    let reference = unsafe { cache.try_install(key, template, binding, area) }
+    let reference = unsafe { install(&mut entries, key, template, binding, area) }
         .ok()
         .unwrap();
     assert_eq!(entries[0].as_ref().unwrap().reference, reference);
@@ -827,11 +825,9 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     .ok()
     .unwrap();
     let mut entries = [None];
-    let mut cache = ProgramCache::new(&mut entries);
-    let reference = unsafe { cache.try_install(key, template, binding, area) }
+    let reference = unsafe { install(&mut entries, key, template, binding, area) }
         .ok()
         .unwrap();
-    let view = || ProgramCacheView::new(&entries);
 
     let signal = UnsafeCell::new(0);
     fn storage<'a>(
@@ -863,7 +859,8 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     let first_id = first.identity();
     assert!(matches!(
         unsafe {
-            view().bind(
+            bind(
+                &entries,
                 reference,
                 other_binding,
                 first,
@@ -877,7 +874,8 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     let stale_slot = other_activation.reserve().unwrap().unwrap();
     assert!(matches!(
         unsafe {
-            view().bind(
+            bind(
+                &entries,
                 reference,
                 binding,
                 stale_slot,
@@ -902,7 +900,8 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     for copy in [protected, protected_alias, wrong_port] {
         let slot = slots.reserve().unwrap().unwrap();
         let bind = unsafe {
-            view().bind(
+            bind(
+                &entries,
                 reference,
                 binding,
                 slot,
@@ -948,7 +947,8 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     let old = slots.reserve().unwrap().unwrap();
     assert!(old.identity().generation() > first_id.generation());
     let bound = unsafe {
-        view().bind(
+        bind(
+            &entries,
             reference,
             binding,
             old,
@@ -1006,7 +1006,8 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
         ..binding
     };
     let old_key = unsafe {
-        view().bind(
+        bind(
+            &entries,
             reference,
             binding,
             next,
@@ -1025,7 +1026,8 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     drop(old_key);
     let next = slots.reserve().unwrap().unwrap();
     let old_source = unsafe {
-        view().bind(
+        bind(
+            &entries,
             reference,
             target_key,
             next,
@@ -1046,7 +1048,8 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     let next = slots.reserve().unwrap().unwrap();
     assert_eq!(next.identity().index(), 1);
     let bound_b = unsafe {
-        view().bind(
+        bind(
+            &entries,
             reference,
             target_key,
             next,
@@ -1138,7 +1141,8 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     assert_eq!(reused.identity().index(), current.index());
     assert!(reused.identity().generation() > current.generation());
     let bound = unsafe {
-        view().bind(
+        bind(
+            &entries,
             reference,
             binding,
             reused,

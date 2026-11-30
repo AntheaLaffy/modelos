@@ -70,3 +70,6 @@ returned word count and the plan's existing byte counts.
 
 C3 removes SlotExtras in this change. The native preparation and its
 fixture access the original optional timing Mapping directly.
+
+The C3 install and bind operations now take their stable entry slices
+directly. The Qwen preparation keeps the same owner and alias scopes.

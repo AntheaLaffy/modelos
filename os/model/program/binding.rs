@@ -403,155 +403,118 @@ impl<'a> InstalledProgram<'a> {
     }
 }
 
-/// Entries are supplied by the owner. Template bytes and their retained
-/// Mapping owners remain outside this metadata array.
-pub struct ProgramCache<'a, 'slots> {
-    entries: &'slots mut [Option<InstalledProgram<'a>>],
-}
-
-impl<'a, 'slots> ProgramCache<'a, 'slots> {
-    pub fn new(entries: &'slots mut [Option<InstalledProgram<'a>>]) -> Self {
-        Self { entries }
-    }
-
-    /// Install into the caller's stable entries. Any refusal returns the same
-    /// retained template for retry or retirement and leaves the cache intact.
-    /// # Safety
-    /// The key, slot and Mapping ranges are the recorder's original operands.
-    /// Their owners and the template's private buffers stay live through use.
-    pub unsafe fn try_install(
-        &mut self,
-        key: TemplateKey,
-        template: ProgramTemplate<'a>,
-        recorded_for: BindingKey<'a>,
-        recorded_slot: SlotStorage<'a>,
-    ) -> core::result::Result<ProgramRef, (Error, ProgramTemplate<'a>)> {
-        let validated = (|| {
-            if key != template.key() || key.image.generation == 0 {
-                return Err(Error::Invalid);
-            }
-            if self
-                .entries
-                .iter()
-                .flatten()
-                .any(|p| p.template.key() == key)
-            {
-                return Err(Error::State);
-            }
-            let empty = self
-                .entries
-                .iter()
-                .position(Option::is_none)
-                .ok_or(Error::Capacity)?;
-            recorded_slot.validate()?;
-            Ok((empty, ProgramRef(next_id()?)))
-        })();
-        let (empty, reference) = match validated {
-            Ok(ready) => ready,
-            Err(error) => return Err((error, template)),
-        };
-        self.entries[empty] = Some(InstalledProgram {
-            reference,
-            template,
-            recorded_for,
-            recorded_slot,
-        });
-        Ok(reference)
-    }
-}
-
-/// Read-only binding access to an owner's stable Program entries. A bound
-/// Program borrows the entry itself, so this view can be recreated on each
-/// owner pass without taking a mutable borrow through a live Flight.
-#[derive(Clone, Copy)]
-pub struct ProgramCacheView<'a, 'slots> {
-    entries: &'slots [Option<InstalledProgram<'a>>],
-}
-
-impl<'a, 'slots> ProgramCacheView<'a, 'slots> {
-    pub fn new(entries: &'slots [Option<InstalledProgram<'a>>]) -> Self {
-        Self { entries }
-    }
-
-    /// Materialize the template in its original slot or in an independently
-    /// charged slot supported by its relocation manifest. The key names the
-    /// domain and this slot's actual ports. A slot-local rows
-    /// or readback port must have the recorded offset in the acquired slot.
-    /// # Safety
-    /// Storage's CPU aliases are the actual exclusive views of these mapped
-    /// regions. The template's private CPU buffers are independent of every
-    /// writable slot and device QMD. A patched address still names a retained
-    /// Mapping with the original parameter's access rights. For relocation,
-    /// all slot-local addresses in model arguments and data copies have
-    /// declared patches. Remaining operands are stable in this binding domain.
-    #[allow(clippy::too_many_arguments)]
-    pub unsafe fn bind<'s, 'd>(
-        self,
-        program: ProgramRef,
-        key: BindingKey<'_>,
-        slot: SlotLease<'s, 'a>,
-        mut storage: Storage<'d>,
-        copies: &[CopyOperands],
-    ) -> Result<BoundProgram<'s, 'a, 'd>>
-    where
-        'slots: 's,
-    {
-        let record = self
-            .entries
+/// Install into the caller's stable entries. Any refusal returns the same
+/// retained template for retry or retirement and leaves the cache intact.
+/// # Safety
+/// The key, slot and Mapping ranges are the recorder's original operands.
+/// Their owners and the template's private buffers stay live through use.
+pub unsafe fn install<'a>(
+    entries: &mut [Option<InstalledProgram<'a>>],
+    key: TemplateKey,
+    template: ProgramTemplate<'a>,
+    recorded_for: BindingKey<'a>,
+    recorded_slot: SlotStorage<'a>,
+) -> core::result::Result<ProgramRef, (Error, ProgramTemplate<'a>)> {
+    let validated = (|| {
+        if key != template.key() || key.image.generation == 0 {
+            return Err(Error::Invalid);
+        }
+        if entries.iter().flatten().any(|p| p.template.key() == key) {
+            return Err(Error::State);
+        }
+        let empty = entries
             .iter()
-            .flatten()
-            .find(|p| p.reference == program)
-            .ok_or(Error::Stale)?;
-        if slot.identity().owner() != key.domain.slot_owner {
-            return Err(Error::Stale);
-        }
-        let areas = slot.storage();
-        let relocated = !areas.same_ranges(record.recorded_slot);
-        if !record.binding_matches(key, areas, relocated) {
-            return Err(Error::Stale);
-        }
-        if relocated {
-            if areas
-                .ranges()
-                .any(|new| record.recorded_slot.ranges().any(|old| new.overlaps(old)))
-            {
-                return Err(Error::Invalid);
-            }
-        }
-        if !areas.descriptors.same_bytes(storage.descriptors)
-            || !storage
-                .descriptor_source
-                .is_some_and(|s| areas.descriptor_source.same_bytes(s))
-            || !areas.push.same_bytes(storage.push)
-            || !areas.signal.same_bytes(storage.signal)
-            || storage
-                .timing
-                .is_some_and(|t| !areas.extra.is_some_and(|range| range.same_bytes(t.range())))
+            .position(Option::is_none)
+            .ok_or(Error::Capacity)?;
+        recorded_slot.validate()?;
+        Ok((empty, ProgramRef(next_id()?)))
+    })();
+    let (empty, reference) = match validated {
+        Ok(ready) => ready,
+        Err(error) => return Err((error, template)),
+    };
+    entries[empty] = Some(InstalledProgram {
+        reference,
+        template,
+        recorded_for,
+        recorded_slot,
+    });
+    Ok(reference)
+}
+
+/// Materialize the template in its original slot or in an independently
+/// charged slot supported by its relocation manifest. The key names the
+/// domain and this slot's actual ports. A slot-local rows
+/// or readback port must have the recorded offset in the acquired slot.
+/// # Safety
+/// Storage's CPU aliases are the actual exclusive views of these mapped
+/// regions. The template's private CPU buffers are independent of every
+/// writable slot and device QMD. A patched address still names a retained
+/// Mapping with the original parameter's access rights. For relocation,
+/// all slot-local addresses in model arguments and data copies have
+/// declared patches. Remaining operands are stable in this binding domain.
+pub unsafe fn bind<'s, 'a, 'd>(
+    entries: &'s [Option<InstalledProgram<'a>>],
+    program: ProgramRef,
+    key: BindingKey<'_>,
+    slot: SlotLease<'s, 'a>,
+    mut storage: Storage<'d>,
+    copies: &[CopyOperands],
+) -> Result<BoundProgram<'s, 'a, 'd>> {
+    let record = entries
+        .iter()
+        .flatten()
+        .find(|p| p.reference == program)
+        .ok_or(Error::Stale)?;
+    if slot.identity().owner() != key.domain.slot_owner {
+        return Err(Error::Stale);
+    }
+    let areas = slot.storage();
+    let relocated = !areas.same_ranges(record.recorded_slot);
+    if !record.binding_matches(key, areas, relocated) {
+        return Err(Error::Stale);
+    }
+    if relocated {
+        if areas
+            .ranges()
+            .any(|new| record.recorded_slot.ranges().any(|old| new.overlaps(old)))
         {
             return Err(Error::Invalid);
         }
-        record.validate_copies(areas, relocated, copies)?;
-
-        let recording = if relocated {
-            record.template.prepare_relocated(&mut storage, copies)
-        } else {
-            record.template.prepare_original(&mut storage, copies)
-        }
-        .map_err(|_| Error::Invalid)?;
-        let bindings = slot.identity().generation();
-        Ok(BoundProgram {
-            record,
-            slot,
-            storage,
-            recording,
-            relocated,
-            key: Key {
-                program: program.0,
-                segment: 0,
-                bindings,
-            },
-        })
     }
+    if !areas.descriptors.same_bytes(storage.descriptors)
+        || !storage
+            .descriptor_source
+            .is_some_and(|s| areas.descriptor_source.same_bytes(s))
+        || !areas.push.same_bytes(storage.push)
+        || !areas.signal.same_bytes(storage.signal)
+        || storage
+            .timing
+            .is_some_and(|t| !areas.extra.is_some_and(|range| range.same_bytes(t.range())))
+    {
+        return Err(Error::Invalid);
+    }
+    record.validate_copies(areas, relocated, copies)?;
+
+    let recording = if relocated {
+        record.template.prepare_relocated(&mut storage, copies)
+    } else {
+        record.template.prepare_original(&mut storage, copies)
+    }
+    .map_err(|_| Error::Invalid)?;
+    let bindings = slot.identity().generation();
+    Ok(BoundProgram {
+        record,
+        slot,
+        storage,
+        recording,
+        relocated,
+        key: Key {
+            program: program.0,
+            segment: 0,
+            bindings,
+        },
+    })
 }
 
 /// Materialized bytes and their unique slot. This borrows the installed

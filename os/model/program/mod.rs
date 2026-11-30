@@ -4,9 +4,8 @@ mod binding;
 mod flight;
 
 pub use binding::{
-    BindingDomain, BindingGeneration, BindingKey, BindingOperands, BindingSlot, BindingSlots,
-    BoundProgram, InstalledProgram, ProgramCache, ProgramCacheView, ProgramRef, SlotLease,
-    SlotStorage,
+    bind, install, BindingDomain, BindingGeneration, BindingKey, BindingOperands, BindingSlot,
+    BindingSlots, BoundProgram, InstalledProgram, ProgramRef, SlotLease, SlotStorage,
 };
 pub(crate) use flight::PROGRAM_NODES;
 pub use flight::{
