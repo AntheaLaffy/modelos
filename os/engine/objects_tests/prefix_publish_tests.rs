@@ -20,19 +20,16 @@ struct Saving {
 }
 impl Saving {
     fn finish(&mut self, result: Result<PrefixPublish>) -> Result<PrefixPublish> {
-        let result =
-            if self.dynamic && self.cancelled != 0 && result == Ok(PrefixPublish::Published) {
-                Ok(PrefixPublish::Skipped)
-            } else {
-                result
-            };
-        if result == Ok(PrefixPublish::Published) && !self.dynamic {
-            let (work, scope) = self.pending.take().unwrap();
-            self.cpu.start_prefix_publish(work, scope)?;
-        } else if result == Ok(PrefixPublish::Published) || result == Ok(PrefixPublish::Skipped) {
-            self.pending = None;
+        let publication = result?;
+        if matches!(publication, PrefixPublish::Pending(_)) {
+            return Ok(publication);
         }
-        result
+        let (work, scope) = self.pending.take().unwrap();
+        match publication {
+            PrefixPublish::Published if !self.dynamic => self.cpu.start_prefix_publish(work, scope),
+            PrefixPublish::Published if self.cancelled != 0 => Ok(PrefixPublish::Skipped),
+            _ => Ok(publication),
+        }
     }
 }
 impl Engine for Saving {
@@ -129,7 +126,9 @@ fn owner() -> TestInstance<Saving> {
         Policy::Deadline,
     )
     .unwrap();
-    c.configure_prefix_layout(true, 3, 16, 10, 10).unwrap();
+    let tokens = 3;
+    c.engine.cpu.cache_tokens = tokens;
+    c.configure_prefix_layout(true, tokens, 16, 10, 10).unwrap();
     c
 }
 #[test]
