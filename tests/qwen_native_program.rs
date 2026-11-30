@@ -386,8 +386,7 @@ fn actual_image_projection(
         },
     ];
     let selected =
-        modelos_models::activation::Qwen::bind(NativeBinding::new(directory, &parts).unwrap())
-            .unwrap();
+        modelos_models::qwen3::Model::bind(NativeBinding::new(directory, &parts).unwrap()).unwrap();
     use modelos_core::model::activation::Factory;
     let context_layout = modelos_models::activation::FACTORY
         .native_layout(&directory)
@@ -415,7 +414,7 @@ fn actual_image_projection(
         )
     }
     .unwrap();
-    let model = selected.model();
+    let model = &selected;
     let facts = model.facts();
     let payload = ProgramPayload::new(h.programs(), &data).unwrap();
     payload.validate(&directory).unwrap();
@@ -539,7 +538,11 @@ fn actual_image_projection(
     let output_budget = if automatic { automatic_budget } else { 1 };
     let kv_slots = retained_pool
         .then(|| {
-            let target = state_tokens.unwrap_or(selected.state_layout().unwrap().kv_tokens);
+            let target = state_tokens.unwrap_or(
+                modelos_models::qwen3::execution::activation::StateLayout::for_model(&selected)
+                    .unwrap()
+                    .kv_tokens,
+            );
             let state =
                 modelos_core::model::activation::Model::state_layout_for_tokens(os_model, target)
                     .unwrap();
@@ -987,9 +990,11 @@ fn actual_image_projection(
     } else {
         Some(
             unsafe {
-                selected.initialize_inputs(
+                modelos_models::qwen3::execution::Inputs::after_mapping(
                     MappedRange::new(&prompt_map, 0, prompt_bytes as u64).unwrap(),
                     &mut prompt_cells,
+                    facts.sequence,
+                    facts.batch as usize,
                     &mut kv_source,
                 )
             }
@@ -1029,7 +1034,7 @@ fn actual_image_projection(
     let alias = owner.alias(&input_map, 0xf000000000);
     assert!(
         unsafe {
-            selected.initialize_metadata(
+            modelos_models::qwen3::execution::NativeInputs::after_mapping(
                 MappedRange::new(&input_map, 0, input_bytes).unwrap(),
                 &input_cells,
                 MappedRange::new(&alias, 0, input_bytes).unwrap(),
@@ -1041,7 +1046,7 @@ fn actual_image_projection(
     );
     owner.unmap(alias);
     assert!(unsafe {
-        selected.initialize_metadata(
+        modelos_models::qwen3::execution::NativeInputs::after_mapping(
             MappedRange::new(&input_map, 0, input_bytes).unwrap(),
             &input_cells,
             MappedRange::new(&metadata_map, 0, input_bytes - 1).unwrap(),
@@ -1050,7 +1055,7 @@ fn actual_image_projection(
     }
     .is_err());
     let metadata = unsafe {
-        selected.initialize_metadata(
+        modelos_models::qwen3::execution::NativeInputs::after_mapping(
             MappedRange::new(&input_map, 0, input_bytes).unwrap(),
             &input_cells,
             MappedRange::new(&metadata_map, 0, input_bytes).unwrap(),
@@ -1058,7 +1063,7 @@ fn actual_image_projection(
         )
     }
     .unwrap();
-    let modelos_models::activation::Metadata::Qwen3(native_inputs) = &metadata;
+    let native_inputs = &metadata;
     retained.push(&input_map);
     retained.push(&metadata_map);
     let activation = model_owner::activation();
@@ -1085,7 +1090,7 @@ fn actual_image_projection(
     } else {
         Some(
             unsafe {
-                selected.initialize_output(
+                modelos_models::qwen3::execution::Readback::after_mapping(
                     MappedRange::new(&token_map, 0, u64::from(facts.batch) * 8).unwrap(),
                     &token_cells,
                 )
@@ -1098,8 +1103,12 @@ fn actual_image_projection(
         .unwrap()
         .named(model.name().unwrap())
         .unwrap();
-    let recipe = selected.execution_layout(registry).unwrap();
-    let state = selected.state_layout().unwrap();
+    let recipe = modelos_models::qwen3::execution::activation::ExecutionLayout::for_model(
+        &selected, registry,
+    )
+    .unwrap();
+    let state =
+        modelos_models::qwen3::execution::activation::StateLayout::for_model(&selected).unwrap();
     assert_eq!(state.kv_tokens, facts.sequence.min(facts.kv_slots - 1));
     let limit = modelos_core::model::activation::Model::state_layout_for_tokens(os_model, u32::MAX)
         .unwrap();
@@ -1111,11 +1120,11 @@ fn actual_image_projection(
         state.kv_stride * 2 * u64::from(facts.layers)
     );
     assert_eq!(
-        recipe.staging().descriptors,
+        recipe.staging.descriptors,
         model.native_staging_layout(registry).unwrap().descriptors
     );
-    assert!(recipe.frame().align() <= core::mem::align_of::<u64>());
-    let mut argument_words = vec![0xa5a5_a5a5_a5a5_a5a5u64; recipe.frame().size().div_ceil(8)];
+    assert!(recipe.frame.align() <= core::mem::align_of::<u64>());
+    let mut argument_words = vec![0xa5a5_a5a5_a5a5_a5a5u64; recipe.frame.size().div_ceil(8)];
     let argument_bytes = unsafe {
         core::slice::from_raw_parts_mut(
             argument_words.as_mut_ptr().cast::<u8>(),
@@ -1126,7 +1135,7 @@ fn actual_image_projection(
     assert!(unsafe {
         recipe.initialize(
             &selected,
-            &mut argument_bytes[..recipe.frame().size() - 1],
+            &mut argument_bytes[..recipe.frame.size() - 1],
             MappedRange::new(&kv_map, 0, kv_map.bytes()).unwrap(),
             tensor_bytes,
         )
@@ -1168,15 +1177,14 @@ fn actual_image_projection(
         )
     };
     let generated_forward = arguments.as_ref().map(|arguments| {
-        let modelos_models::activation::Arguments::Qwen3(qwen_arguments) = arguments;
-        assert_eq!(qwen_arguments.layers.len(), layers.len());
-        for (actual, expected) in qwen_arguments.layers.iter().zip(&layers) {
+        assert_eq!(arguments.layers.len(), layers.len());
+        for (actual, expected) in arguments.layers.iter().zip(&layers) {
             assert_eq!(
                 (actual.k, actual.v, actual.down_weight),
                 (expected.k, expected.v, expected.down_weight)
             );
         }
-        qwen_arguments.forward
+        arguments.forward
     });
     // Synthetic geometry exercises the owner port; this is not a live SM count.
     let simulated_compute_units = 11;
@@ -1214,12 +1222,13 @@ fn actual_image_projection(
             )
         }
         .unwrap();
-        (unsafe {
-            selected.bind_execution(
+        let native = unsafe {
+            qwen3::execution::Binding::after_activation(
                 &activation,
                 channel_for_owner(),
                 37, // Synthetic fixture ID; production supplies the OS/runlist ID.
                 &mut flights_for_owner,
+                &selected,
                 registry,
                 staging(
                     &frame, &resident, &mut stage, &mut push, &signal, local, timing,
@@ -1230,19 +1239,24 @@ fn actual_image_projection(
             )
         }
         .ok()
-        .unwrap())
-        .with_automatic(rounds)
-        .ok()
         .unwrap()
+        .with_native_rounds(rounds)
+        .ok()
+        .unwrap();
+        manual_runtime
+            .write(qwen3::execution::RuntimeSlot::new(native))
+            .binding()
+            .unwrap()
     } else {
         manual_runtime
             .write(qwen3::execution::RuntimeSlot::new(
                 unsafe {
-                    selected.bind_execution(
+                    qwen3::execution::Binding::after_activation(
                         &activation,
                         channel_for_owner(),
                         37, // Synthetic fixture ID; production supplies the OS/runlist ID.
                         &mut flights_for_owner,
+                        &selected,
                         registry,
                         staging(
                             &frame, &resident, &mut stage, &mut push, &signal, local, timing,

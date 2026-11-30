@@ -6,7 +6,6 @@
 //! disk ordinal, a captured address or a compiled model configuration.
 use crate::{
     flash,
-    qwen3::execution::Binding,
     qwen3::{self, execution as qwen},
 };
 use core::{alloc::Layout, cell::UnsafeCell};
@@ -32,20 +31,15 @@ fn push_tail_words(max_copies: usize) -> usize {
     (max_copies + 2) * 23 + 13 + 4096
 }
 
-/// Qwen's checked tensor view for typed Program producers. The factory retains
-/// its private initialized serializers beside this view in Image-owned storage.
-pub struct Qwen<'a> {
-    model: qwen3::Model<'a>,
-}
 struct Context<'a> {
-    qwen: UnsafeCell<Option<Qwen<'a>>>,
+    qwen: UnsafeCell<Option<qwen3::Model<'a>>>,
     facts: Header,
     architecture: [u8; qwen3::arch::GRAPH_BYTES],
     architecture_bytes: usize,
-    inputs: UnsafeCell<Option<Inputs<'a>>>,
-    metadata: UnsafeCell<Option<Metadata<'a>>>,
-    output: UnsafeCell<Option<Output<'a>>>,
-    arguments: UnsafeCell<Option<Arguments<'a>>>,
+    inputs: UnsafeCell<Option<qwen::Inputs<'a>>>,
+    metadata: UnsafeCell<Option<qwen::NativeInputs<'a>>>,
+    output: UnsafeCell<Option<qwen::Readback<'a>>>,
+    arguments: UnsafeCell<Option<qwen::activation::Arguments<'a>>>,
     preparation: UnsafeCell<Option<qwen::preparation::ProgramPreparation<'a>>>,
 }
 
@@ -55,238 +49,6 @@ const fn dense_state_contract() -> modelos_core::model::StateContract {
         draft: modelos_core::model::HistoryWrites::Absent,
     }
 }
-impl<'a> Qwen<'a> {
-    pub fn validate_native(directory: &NativeDirectory<'_>) -> Result<()> {
-        if directory.metadata().family != 0 {
-            return Err(Error::Invalid);
-        }
-        qwen3::validate(directory).map_err(|_| Error::Invalid)
-    }
-    pub fn bind(binding: NativeBinding<'a>) -> Result<Self> {
-        Self::validate_native(binding.directory())?;
-        Ok(Self {
-            model: qwen3::Model::bind(binding).map_err(|_| Error::Invalid)?,
-        })
-    }
-    /// Original immutable tensor view for typed Program producers.
-    pub fn model(&self) -> &qwen3::Model<'a> {
-        &self.model
-    }
-    pub fn facts(&self) -> Header {
-        self.model.facts()
-    }
-    pub fn validate_registry(&self, registry: Registry<'_>) -> modelos_core::gpu::Result<()> {
-        self.model.validate_registry(registry)
-    }
-    pub fn state_layout(&self) -> Result<StateLayout> {
-        qwen::activation::StateLayout::for_model(&self.model)
-    }
-    /// Model-owned geometry for a capacity selected and charged by the owner.
-    pub fn state_layout_for_tokens(&self, tokens: u32) -> Result<StateLayout> {
-        qwen::activation::StateLayout::for_tokens(&self.model, tokens)
-    }
-    pub fn execution_layout(&self, registry: Registry<'_>) -> Result<ExecutionLayout> {
-        qwen::activation::ExecutionLayout::for_model(&self.model, registry)
-            .map(ExecutionLayout::Qwen3)
-    }
-    /// # Safety
-    /// Same exact coherent alias, exclusion and retention contract as the OS port.
-    pub unsafe fn initialize_inputs(
-        &self,
-        range: MappedRange<'a>,
-        words: &'a mut [u64],
-        source: &'a mut dyn ReservationSource,
-    ) -> Result<Inputs<'a>> {
-        let f = self.facts();
-        qwen::Inputs::after_mapping(range, words, f.sequence, f.batch as usize, source)
-            .map(Inputs::Qwen3)
-    }
-    /// # Safety
-    /// Same exact coherent alias, exclusion and retention contract as the OS port.
-    pub unsafe fn initialize_metadata(
-        &self,
-        range: MappedRange<'a>,
-        cpu: &'a [UnsafeCell<u8>],
-        destination: MappedRange<'a>,
-        kv: MappedRange<'a>,
-    ) -> Result<Metadata<'a>> {
-        qwen::NativeInputs::after_mapping(range, cpu, destination, kv).map(Metadata::Qwen3)
-    }
-    /// # Safety
-    /// Same exact coherent alias, exclusion and retention contract as the OS port.
-    pub unsafe fn initialize_output(
-        &self,
-        range: MappedRange<'a>,
-        cpu: &'a [UnsafeCell<i64>],
-    ) -> Result<Output<'a>> {
-        qwen::Readback::after_mapping(range, cpu).map(Output::Qwen3)
-    }
-    /// # Safety
-    /// Original complete activation, mapping/command aliases and backing are
-    /// retained through drainage as required by Binding::after_activation.
-    #[allow(clippy::too_many_arguments)]
-    pub unsafe fn bind_execution(
-        &'a self,
-        activation: &dyn ActivationStep,
-        channel: Channel<'a>,
-        queue_id: u32,
-        flights: &'a mut [Flight],
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        mappings: &'a [&'a Mapping],
-        output: Output<'a>,
-        inputs: Inputs<'a>,
-    ) -> core::result::Result<Binding<'a>, (Error, Channel<'a>)> {
-        let Output::Qwen3(o) = output;
-        let Inputs::Qwen3(i) = inputs;
-        qwen::Binding::after_activation(
-            activation,
-            channel,
-            queue_id,
-            flights,
-            &self.model,
-            registry,
-            storage,
-            mappings,
-            o,
-            i,
-        )
-    }
-}
-/// Same original model state recipe; it carries no model selection tag.
-pub use qwen::activation::StateLayout;
-
-/// Private architecture-owned prompt/Version views in the Image's charged arena.
-pub enum Inputs<'a> {
-    Qwen3(qwen::Inputs<'a>),
-}
-/// Model serializer views over the same original coherent input storage.
-pub enum Metadata<'a> {
-    Qwen3(qwen::NativeInputs<'a>),
-}
-/// Original sampled-output cells, retained until whole-Step Commit/readback.
-pub enum Output<'a> {
-    Qwen3(qwen::Readback<'a>),
-}
-/// Model argument ABI, device scratch and descriptor/push capacity requirements.
-#[derive(Clone, Copy)]
-pub enum ExecutionLayout {
-    Qwen3(qwen::activation::ExecutionLayout),
-    /// A Flash graph round's own wire counts, read from the Image's
-    /// templates. No QMD or push is built here; the counts are what the
-    /// templates already declare.
-    Flash {
-        staging: StagingLayout,
-        frame: Layout,
-        workspace_bytes: u64,
-    },
-}
-impl ExecutionLayout {
-    pub fn staging(&self) -> StagingLayout {
-        match self {
-            Self::Qwen3(p) => p.staging,
-            Self::Flash { staging, .. } => *staging,
-        }
-    }
-    pub fn frame(&self) -> Layout {
-        match self {
-            Self::Qwen3(p) => p.frame,
-            Self::Flash { frame, .. } => *frame,
-        }
-    }
-    pub fn workspace_bytes(&self) -> u64 {
-        match self {
-            Self::Qwen3(p) => p.workspace_bytes,
-            Self::Flash {
-                workspace_bytes, ..
-            } => *workspace_bytes,
-        }
-    }
-    /// Initialize only model arguments in the owner's original charged frame.
-    /// # Safety
-    /// Same exact pinned CPU alias/MMU/exclusion contract as the model's
-    /// ExecutionLayout::initialize. This is neither an allocator nor a fence.
-    pub unsafe fn initialize<'a>(
-        &self,
-        model: &Qwen<'_>,
-        frame: &'a mut [u8],
-        kv: MappedRange<'a>,
-        stride: u64,
-    ) -> Result<Arguments<'a>> {
-        match (self, model) {
-            (Self::Flash { .. }, _) => Err(Error::Invalid),
-            (Self::Qwen3(p), Qwen { model: m, .. }) => {
-                p.initialize(m, frame, kv, stride).map(Arguments::Qwen3)
-            }
-        }
-    }
-}
-/// Pinned live argument views, changed only by the existing idle model owner.
-pub enum Arguments<'a> {
-    Qwen3(qwen::activation::Arguments<'a>),
-}
-impl<'a> Arguments<'a> {
-    /// Attach real mapped scratch and the original metadata serializer.
-    /// # Safety
-    /// No accepted reader exists; all original operand Objects/mappings and
-    /// CPU records stay live/exclusive through round drainage and recovery.
-    pub unsafe fn rounds(
-        self,
-        model: &'a Qwen<'a>,
-        registry: Registry<'a>,
-        scratch: MappedRange<'a>,
-        metadata: &'a Metadata<'a>,
-        kv_slots: u32,
-        compute_units: u32,
-    ) -> Result<Automatic<'a>> {
-        match (self, model, metadata) {
-            (Self::Qwen3(a), Qwen { model: m, .. }, Metadata::Qwen3(i)) => {
-                let slot = a.runtime;
-                a.rounds(m, registry, scratch, i, kv_slots, compute_units)
-                    .map(|r| Automatic { rounds: r, slot })
-            }
-        }
-    }
-}
-/// One model's initialized live-data provider plus its exact retained runtime slot.
-pub struct Automatic<'a> {
-    rounds: qwen::NativeRounds<'a>,
-    slot: *mut Option<qwen::RuntimeSlot<'a>>,
-}
-impl<'a> Binding<'a> {
-    /// Attach live data and transfer the original binding into the charged slot.
-    /// The returned OS handle never moves its model/device/compiler backing.
-    /// Failure returns the same retained binding, so recovery owns the channel.
-    pub fn with_automatic(
-        self,
-        arguments: Automatic<'a>,
-    ) -> core::result::Result<
-        modelos_core::model::Binding<'a>,
-        (Error, modelos_core::model::Binding<'a>),
-    > {
-        let result = self.with_native_rounds(arguments.rounds);
-        let (binding, error) = match result {
-            Ok(b) => (b, None),
-            Err((e, b)) => (b, Some(e)),
-        };
-        // Arguments is linear and was created only from a fresh private frame.
-        // No accepted reader exists. Its original activation owner retains the
-        // frame, and all maps/operands, for the complete returned handle borrow.
-        let slot: &'a mut Option<qwen::RuntimeSlot<'a>> = unsafe { &mut *arguments.slot };
-        debug_assert!(slot.is_none());
-        *slot = Some(qwen::RuntimeSlot::new(binding));
-        let retained = slot
-            .as_mut()
-            .unwrap()
-            .binding()
-            .expect("initial runtime binding");
-        match error {
-            None => Ok(retained),
-            Some(e) => Err((e, retained)),
-        }
-    }
-}
-
 /// Flash's checked model in the same charged metadata frame.
 ///
 /// It holds the parsed graph Image, which owns the checked prompt, Live,
@@ -1257,7 +1019,10 @@ impl modelos_core::model::Factory for Models {
         ) {
             return crate::qwen3_5::activation::native_layout(directory);
         }
-        Qwen::validate_native(directory)?;
+        if directory.metadata().family != 0 {
+            return Err(Error::Invalid);
+        }
+        qwen3::validate(directory).map_err(|_| Error::Invalid)?;
         Ok(Layout::new::<Context<'static>>())
     }
     /// A graph Image is Flash's. `flash::Model::parse` is the schema check;
@@ -1351,7 +1116,11 @@ impl modelos_core::model::Factory for Models {
             return Err(Error::Invalid);
         }
         let context = storage.as_mut_ptr().cast::<Context<'a>>();
-        let qwen = Qwen::bind(binding)?;
+        if binding.directory().metadata().family != 0 {
+            return Err(Error::Invalid);
+        }
+        qwen3::validate(binding.directory()).map_err(|_| Error::Invalid)?;
+        let qwen = qwen3::Model::bind(binding).map_err(|_| Error::Invalid)?;
         let facts = qwen.facts();
         context.write(Context {
             qwen: UnsafeCell::new(Some(qwen)),
@@ -1377,7 +1146,7 @@ impl modelos_core::model::Factory for Models {
     }
 }
 impl<'a> Context<'a> {
-    fn live(&self) -> Result<&Qwen<'a>> {
+    fn live(&self) -> Result<&qwen3::Model<'a>> {
         unsafe { (&*self.qwen.get()).as_ref().ok_or(Error::State) }
     }
 }
@@ -1413,7 +1182,7 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         self.state_layout_for_tokens(self.facts.sequence)
     }
     fn state_layout_for_tokens(&self, tokens: u32) -> Result<modelos_core::model::StateLayout> {
-        let s = self.live()?.state_layout_for_tokens(tokens)?;
+        let s = qwen::activation::StateLayout::for_tokens(self.live()?, tokens)?;
         Ok(modelos_core::model::StateLayout {
             kv_tokens: s.kv_tokens,
             kv_stride: s.kv_stride,
@@ -1427,11 +1196,11 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         &self,
         registry: Registry<'_>,
     ) -> Result<modelos_core::model::ExecutionLayout> {
-        let p = self.live()?.execution_layout(registry)?;
+        let p = qwen::activation::ExecutionLayout::for_model(self.live()?, registry)?;
         Ok(modelos_core::model::ExecutionLayout {
-            staging: p.staging(),
-            frame: p.frame(),
-            workspace_bytes: p.workspace_bytes(),
+            staging: p.staging,
+            frame: p.frame,
+            workspace_bytes: p.workspace_bytes,
         })
     }
     fn preparation_layout(
@@ -1460,7 +1229,6 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         }
         let staging = self
             .live()?
-            .model()
             .native_staging_layout_for_bank(bank)
             .map_err(|_| Error::Invalid)?;
         qwen::activation::dense_preparation_layout(staging, state.metadata_bytes).map(Some)
@@ -1477,7 +1245,14 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         if (*self.inputs.get()).is_some() {
             return Err(Error::State);
         }
-        *self.inputs.get() = Some(self.live()?.initialize_inputs(range, words, source)?);
+        let facts = self.facts;
+        *self.inputs.get() = Some(qwen::Inputs::after_mapping(
+            range,
+            words,
+            facts.sequence,
+            facts.batch as usize,
+            source,
+        )?);
         Ok(())
     }
     unsafe fn initialize_metadata(
@@ -1490,11 +1265,12 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         if (*self.metadata.get()).is_some() {
             return Err(Error::State);
         }
-        *self.metadata.get() =
-            Some(
-                self.live()?
-                    .initialize_metadata(range, cpu, destination, kv)?,
-            );
+        *self.metadata.get() = Some(qwen::NativeInputs::after_mapping(
+            range,
+            cpu,
+            destination,
+            kv,
+        )?);
         Ok(())
     }
     unsafe fn initialize_output(
@@ -1505,7 +1281,7 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         if (*self.output.get()).is_some() {
             return Err(Error::State);
         }
-        *self.output.get() = Some(self.live()?.initialize_output(range, cpu)?);
+        *self.output.get() = Some(qwen::Readback::after_mapping(range, cpu)?);
         Ok(())
     }
     unsafe fn initialize_arguments(
@@ -1518,12 +1294,14 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         if (*self.arguments.get()).is_some() {
             return Err(Error::State);
         }
-        *self.arguments.get() = Some(self.live()?.execution_layout(registry)?.initialize(
-            self.live()?,
-            frame,
-            kv,
-            stride,
-        )?);
+        *self.arguments.get() = Some(
+            qwen::activation::ExecutionLayout::for_model(self.live()?, registry)?.initialize(
+                self.live()?,
+                frame,
+                kv,
+                stride,
+            )?,
+        );
         Ok(())
     }
     unsafe fn retire(&self) {
@@ -1556,11 +1334,11 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
             Ok(q) => q,
             Err(e) => return Err(BindFailure::Channel(e, channel)),
         };
-        let rounds = (|| {
+        let prepared = (|| {
             let metadata = (&*self.metadata.get()).as_ref().ok_or(Error::State)?;
-            (&mut *self.arguments.get())
-                .take()
-                .ok_or(Error::State)?
+            let arguments = (&mut *self.arguments.get()).take().ok_or(Error::State)?;
+            let slot = arguments.runtime;
+            arguments
                 .rounds(
                     self.live()?,
                     registry,
@@ -1569,8 +1347,9 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
                     kv_slots,
                     compute_units,
                 )
+                .map(|rounds| (rounds, slot))
         })();
-        let rounds = match rounds {
+        let (rounds, slot) = match prepared {
             Ok(r) => r,
             Err(e) => return Err(BindFailure::Channel(e, channel)),
         };
@@ -1581,11 +1360,11 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
             (Some(i), Some(o)) => (i, o),
             _ => return Err(BindFailure::Channel(Error::State, channel)),
         };
-        let binding = qwen
-            .bind_execution(
-                activation, channel, queue_id, flights, registry, storage, mappings, pair.1, pair.0,
-            )
-            .map_err(|(e, c)| BindFailure::Channel(e, c))?;
+        let binding = qwen::Binding::after_activation(
+            activation, channel, queue_id, flights, qwen, registry, storage, mappings, pair.1,
+            pair.0,
+        )
+        .map_err(|(e, c)| BindFailure::Channel(e, c))?;
         let mut preparation_error = None;
         let binding = if let Some(program_preparation) = preparation {
             if (&*self.preparation.get()).is_some() {
@@ -1618,15 +1397,22 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         } else {
             binding
         };
-        match binding.with_automatic(rounds) {
-            Ok(binding) => match preparation_error {
-                Some(error) => Err(BindFailure::Binding(error, binding)),
-                None => Ok(binding),
-            },
-            Err((error, binding)) => Err(BindFailure::Binding(
-                preparation_error.unwrap_or(error),
-                binding,
-            )),
+        let result = binding.with_native_rounds(rounds);
+        let (binding, round_error) = match result {
+            Ok(binding) => (binding, None),
+            Err((error, binding)) => (binding, Some(error)),
+        };
+        let slot: &'a mut Option<qwen::RuntimeSlot<'a>> = &mut *slot;
+        debug_assert!(slot.is_none());
+        *slot = Some(qwen::RuntimeSlot::new(binding));
+        let retained = slot
+            .as_mut()
+            .expect("a just-retained runtime")
+            .binding()
+            .expect("initial runtime binding");
+        match preparation_error.or(round_error) {
+            Some(error) => Err(BindFailure::Binding(error, retained)),
+            None => Ok(retained),
         }
     }
 }
