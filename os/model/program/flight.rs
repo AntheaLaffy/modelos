@@ -184,8 +184,8 @@ impl<'a, R, const N: usize> PreparedStep<'a, R, N> {
         self
     }
 
-    pub fn slot(&self) -> BindingSlot {
-        self.slot
+    pub(crate) fn matches_plan(&self, id: u64, slot: BindingSlot, batch: &[Work]) -> bool {
+        self.step.id() == id && self.slot == slot && core::ptr::eq(self.step.batch(), batch)
     }
 
     /// Cancel a preparation that has never been accepted. The returned

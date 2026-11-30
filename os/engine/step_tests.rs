@@ -826,6 +826,7 @@ mod continuation {
         service_emitted: Cell<bool>,
         fail_service: Cell<bool>,
         fail_retire: Cell<bool>,
+        wrong_step: Cell<bool>,
     }
     struct Cpu {
         ticket: Option<Ticket>,
@@ -1129,6 +1130,11 @@ mod continuation {
                 },
                 after: &[],
             }];
+            let id = if self.cpu.counts.wrong_step.get() {
+                StepId::reserve_after(id.get())?
+            } else {
+                id
+            };
             self.serial = id.get();
             self.idle = false;
             self.cpu.counts.held.set(true);
@@ -1489,6 +1495,31 @@ mod continuation {
         assert!(slots.reserve().unwrap().is_none());
         unsafe { signal.get().write_volatile(91) };
         assert_eq!(gpu.poll_gpu(&mut [0]), Ok(true));
+        assert!(slots.reserve().unwrap().is_some());
+    }
+
+    #[test]
+    fn a_prepared_program_from_another_step_is_withdrawn_before_post() {
+        let program = retained_fixture();
+        let slots = program.slots;
+        let (mut gpu, counts) = fixture_with_retained(false, Some(program));
+        let row = work();
+        let epoch = plan_retained(&mut gpu, Phase::Decode, row);
+        counts.wrong_step.set(true);
+
+        assert_eq!(
+            gpu.post_planned_gpu(Phase::Decode, &[row], epoch),
+            Ok(false)
+        );
+        assert_eq!(gpu.in_flight_program(), None);
+        assert_eq!(gpu.native.as_mut().unwrap().device_mut().channel().put(), 0);
+        assert!(slots.reserve().unwrap().is_none());
+
+        let mut output = [0];
+        assert_eq!(gpu.poll_gpu(&mut output), Err(Error::Stale));
+        assert_eq!(output, [0]);
+        assert_eq!(counts.retired.get(), 1);
+        assert!(!counts.published.get());
         assert!(slots.reserve().unwrap().is_some());
     }
 

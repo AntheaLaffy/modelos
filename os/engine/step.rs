@@ -1126,7 +1126,7 @@ impl<'a> Gpu<'a> {
             self.serial = serial;
             self.count = batch.len();
             self.device_busy_ns = 0;
-            if step.slot() != planned_slot {
+            if !step.matches_plan(serial, planned_slot, batch) {
                 self.task = Some(ActiveStep::Program(ProgramRound {
                     phase: Some(ProgramPhase::Withdrawn(step.withdraw(), Some(Error::Stale))),
                     devices,
