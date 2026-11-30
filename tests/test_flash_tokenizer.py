@@ -11,6 +11,8 @@ Host only: it asserts the bytes the boot now hands `mos_text_init`, not a GPU
 step or a network registration.
 """
 import ctypes
+import json
+import struct
 import unittest
 
 from tools.paths import paths
@@ -55,20 +57,19 @@ class FlashTokenizer(unittest.TestCase):
             self.skipTest('no host text library at ' + str(library))
         component = ctypes.CDLL(str(library))
         component.mos_text_init.argtypes = [
-            ctypes.c_void_p, ctypes.c_size_t, ctypes.c_size_t, ctypes.c_size_t,
-            ctypes.c_void_p, ctypes.c_size_t]
+            ctypes.c_void_p, ctypes.c_size_t, ctypes.c_size_t, ctypes.c_size_t]
         component.mos_text_init.restype = ctypes.c_int
-        component.mos_text_encode.argtypes = [
-            ctypes.c_void_p, ctypes.c_size_t, ctypes.POINTER(ctypes.c_uint),
-            ctypes.c_size_t, ctypes.c_size_t]
-        component.mos_text_encode.restype = ctypes.c_int
-        self.assertEqual(component.mos_text_init(
-            self.part, len(self.part), 4, 5, b'Qwen3.8-Flash-Next',
-            len(b'Qwen3.8-Flash-Next')), 0)
-        out = (ctypes.c_uint * 4096)()
-        raw = PROMPT.encode()
-        count = component.mos_text_encode(raw, len(raw), out, len(out), 5)
-        self.assertEqual(list(out[:count]), FLASH_IDS)
+        component.mos_text_http_prepare.argtypes = [
+            ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_size_t,
+            ctypes.c_size_t]
+        component.mos_text_http_prepare.restype = ctypes.c_int
+        self.assertEqual(component.mos_text_init(self.part, len(self.part), 4, 5), 0)
+        wire = ctypes.create_string_buffer(1 << 16)
+        body = json.dumps(dict(text=PROMPT, stream=True,
+                               sampling_params=dict(max_new_tokens=1))).encode()
+        used = component.mos_text_http_prepare(body, len(body), wire, len(wire), 5)
+        self.assertEqual(used, (7 + len(FLASH_IDS)) * 4)
+        self.assertEqual(list(struct.unpack_from(f'<{len(FLASH_IDS)}I', wire, 28)), FLASH_IDS)
 
 
 if __name__ == '__main__':

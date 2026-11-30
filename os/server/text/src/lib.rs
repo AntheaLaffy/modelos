@@ -27,11 +27,6 @@ struct Request {
     /// rebind cannot change the vocabulary used to finish this Request.
     tokenizer: &'static Tokenizer,
 }
-/// The Image's own name, per binding, written at `mos_text_init`. A request
-/// that names a model is answered from this table, so the names a build can
-/// serve come from the Images it binds rather than from this component.
-static NAMES: Mutex<Vec<Option<String>>> = Mutex::new(Vec::new());
-
 /// One owned immutable input and the upstream tokenizer it produced. The
 /// source outlives the FFI caller, and several binding entries can name this
 /// same record without reparsing the model's identical tokenizer JSON.
@@ -55,33 +50,14 @@ static REQUESTS: Mutex<Vec<Option<Request>>> = Mutex::new(Vec::new());
 #[cfg(feature="freestanding")]
 mod entropy;
 
-/// `mos_text_alloc`: a `bytes`-sized buffer the caller owns, freed with
-/// `mos_text_free`.
-#[no_mangle]
-pub extern "C" fn mos_text_alloc(bytes: usize) -> *mut u8 {
-    let mut buffer = Vec::<u8>::with_capacity(bytes);
-    let pointer = buffer.as_mut_ptr();
-    std::mem::forget(buffer);
-    pointer
-}
 /// # Safety
-/// `pointer` must be a live allocation from `mos_text_alloc(bytes)` and must
-/// not be used or freed again after this call.
-#[no_mangle]
-pub unsafe extern "C" fn mos_text_free(pointer: *mut u8, bytes: usize) {
-    drop(Vec::from_raw_parts(pointer, 0, bytes));
-}
-/// # Safety
-/// `json` must remain readable for `bytes` bytes and `name` for `name_bytes`
-/// for this serialized call.
+/// The serialized call borrows `json` for `bytes` bytes.
 #[no_mangle]
 pub unsafe extern "C" fn mos_text_init(
     json: *const u8,
     bytes: usize,
     slots: usize,
     binding: usize,
-    name: *const u8,
-    name_bytes: usize,
 ) -> i32 {
     if slots == 0 || binding == 0 || u32::try_from(slots).is_err() {
         return -7;
@@ -111,21 +87,6 @@ pub unsafe extern "C" fn mos_text_init(
     }
     table[binding - 1] = Some(bound);
     drop(table);
-    // The name is what a request may ask for; an Image that states none is
-    // reachable only by naming nothing or by its binding.
-    let named = if name_bytes == 0 {
-        None
-    } else {
-        std::str::from_utf8(std::slice::from_raw_parts(name, name_bytes))
-            .ok()
-            .map(str::to_owned)
-    };
-    let mut names = NAMES.lock().unwrap();
-    if names.len() < binding {
-        names.resize_with(binding, || None);
-    }
-    names[binding - 1] = named;
-    drop(names);
     mos_text_http_reserve(slots)
 }
 
@@ -137,109 +98,6 @@ fn tokenizer(binding: usize) -> Option<&'static Tokenizer> {
     }
     tokenizers().lock().unwrap().get(binding - 1).and_then(Option::as_ref).map(|bound| bound.tokenizer)
 }
-/// Owner checks this only after its encoder/network Ops are fenced. A
-/// terminal publication retains its decoder until the explicit HTTP drop.
-#[no_mangle]
-pub extern "C" fn mos_text_live() -> u32 {
-    REQUESTS.lock().unwrap().iter().filter(|request| request.is_some()).count() as u32
-}
-/// # Safety
-/// `text` must be readable for `bytes` bytes; `output` must be writable for
-/// `capacity` aligned u32 values and must not overlap the input.
-#[no_mangle]
-pub unsafe extern "C" fn mos_text_encode(
-    text: *const u8,
-    bytes: usize,
-    output: *mut u32,
-    capacity: usize,
-    binding: usize,
-) -> i32 {
-    let tokenizer = match tokenizer(binding) {
-        Some(value) => value,
-        None => return -2,
-    };
-    let text = match std::str::from_utf8(std::slice::from_raw_parts(text, bytes)) {
-        Ok(value) => value,
-        Err(_) => return -3,
-    };
-    let encoded = match tokenizer.encode(text, true) {
-        Ok(value) => value,
-        Err(_) => return -4,
-    };
-    let ids = encoded.get_ids();
-    if ids.len() > capacity {
-        return -5;
-    }
-    std::ptr::copy_nonoverlapping(ids.as_ptr(), output, ids.len());
-    ids.len() as i32
-}
-/// `mos_text_reset`: open a fresh decode stream for `binding` in `slot`, which
-/// replaces whatever that slot held.
-#[no_mangle]
-pub extern "C" fn mos_text_reset(slot: usize, binding: usize) -> i32 {
-    let tokenizer = match tokenizer(binding) {
-        Some(value) => value,
-        None => return -2,
-    };
-    let mut requests = REQUESTS.lock().unwrap();
-    let request = match requests.get_mut(slot) {
-        Some(value) => value,
-        None => return -7,
-    };
-    *request = Some(Request {
-        stream: tokenizer.decode_stream(true),
-        ids: Vec::new(),
-        text: String::new(),
-        index: 0,
-        budget: 0,
-        tokenizer,
-    });
-    0
-}
-/// # Safety
-/// `output` must be writable for `capacity` bytes during this serialized call.
-#[no_mangle]
-pub unsafe extern "C" fn mos_text_step(
-    slot: usize,
-    token: u32,
-    final_token: u32,
-    output: *mut u8,
-    capacity: usize,
-) -> i32 {
-    let mut requests = REQUESTS.lock().unwrap();
-    let request = match requests.get_mut(slot).and_then(Option::as_mut) {
-        Some(value) => value,
-        None => return -7,
-    };
-    let begin = request.text.len();
-    request.ids.push(token);
-    match request.stream.step(token) {
-        Ok(Some(chunk)) => request.text.push_str(&chunk),
-        Ok(None) => (),
-        Err(_) => return -6,
-    }
-    if final_token != 0 {
-        let complete = match request.tokenizer.decode(&request.ids, true) {
-            Ok(value) => value,
-            Err(_) => return -6,
-        };
-        if !complete.starts_with(&request.text) {
-            return -6;
-        }
-        request.text = complete;
-    }
-    let chunk = &request.text.as_bytes()[begin..];
-    if chunk.len() > capacity {
-        return -5;
-    }
-    std::ptr::copy_nonoverlapping(chunk.as_ptr(), output, chunk.len());
-    let bytes = chunk.len();
-    if final_token != 0 {
-        requests[slot] = None;
-    }
-    bytes as i32
-}
-
 // HTTP uses the production JSON library; framing never enters the GPU engine.
 static PROFILE: Mutex<[u64; 4]> = Mutex::new([0; 4]);
 static PROFILE_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -392,31 +250,30 @@ pub unsafe extern "C" fn mos_text_http_prepare(
         return -7;
     }
     let words = 4 + encoded.iter().map(|e| 3 + e.len()).sum::<usize>();
-    if words * 4 > capacity {
+    let bytes = words * 4;
+    if bytes > capacity || bytes > i32::MAX as usize {
         return -5;
     }
-    let mut wire = Vec::with_capacity(words * 4);
-    for word in [
-        0x31534f4du32,
-        9,
-        (words as u32 - 4) * 4,
-        encoded.len() as u32,
-    ] {
-        wire.extend_from_slice(&word.to_le_bytes());
+    let mut at = 0;
+    let mut write = |word: u32| {
+        let raw = word.to_le_bytes();
+        std::ptr::copy_nonoverlapping(raw.as_ptr(), output.add(at), raw.len());
+        at += raw.len();
+    };
+    for word in [0x31534f4d, 9, (words as u32 - 4) * 4, encoded.len() as u32] {
+        write(word);
     }
-    // No Request IDs or decoder state belong to the encoder. The owner
-    // validates and adopts these rows only after the CPU Op's completion.
+    // The owner assigns decoder IDs when it adopts the encoder's wire.
     for encoding in &encoded {
         for word in [0, encoding.len() as u32, budget as u32] {
-            wire.extend_from_slice(&word.to_le_bytes());
+            write(word);
         }
-        for word in encoding {
-            wire.extend_from_slice(&word.to_le_bytes());
+        for &word in encoding {
+            write(word);
         }
     }
-    std::ptr::copy_nonoverlapping(wire.as_ptr(), output, wire.len());
     account(2, start);
-    wire.len() as i32
+    bytes as i32
 }
 
 /// Reserve decoder credits for the owner's serving table, from the existing
@@ -635,39 +492,6 @@ pub extern "C" fn mos_text_http_drop(id: u32) {
             *value = None;
         }
     }
-}
-
-/// Which of the text component's tokenizer bindings serves a request.
-///
-/// The Image decides, not this component. Each binding's name was written at
-/// `mos_text_init`, so a request naming a bound Image gets that Image's
-/// binding, and a request naming nothing gets `binding`, the Image the
-/// connection belongs to. A name no binding carries is refused rather than
-/// guessed.
-///
-/// # Safety
-/// Body is readable for `bytes`; the serialized encoder owns it.
-#[no_mangle]
-pub unsafe extern "C" fn mos_text_http_image(body:*const u8,bytes:usize,binding:u32)->i32 {
-    let body:serde_json::Value=match serde_json::from_slice(std::slice::from_raw_parts(body,bytes)) {
-        Ok(value)=>value,Err(_)=>return -1,
-    };
-    let names=NAMES.lock().unwrap();
-    // A binding the Image does not carry is an Image error, not a request one.
-    if binding == 0 || names.len() < binding as usize { return -1; }
-    let wanted=match body.get("model").or_else(||body.get("model_id")) {
-        // An unstated model is this Image's own, which is the common case in
-        // the loopback: the request arrives on the connection the Image owns.
-        None|Some(serde_json::Value::Null)=>return binding as i32,
-        Some(serde_json::Value::String(name))=>name,
-        _=>return -1,
-    };
-    for (index,name) in names.iter().enumerate() {
-        if name.as_deref().is_some_and(|bound| bound.eq_ignore_ascii_case(wanted)) {
-            return (index+1) as i32;
-        }
-    }
-    -1
 }
 
 #[cfg(test)]

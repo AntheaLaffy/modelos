@@ -604,10 +604,9 @@ fn workload_class_belongs_to_the_logical_instance_and_survives_owner_passes() {
             bytes: std::vec::Vec::new(),
             again: true,
         };
-        let mut input = [std::vec::Vec::new()];
         let mut out = [0; 512];
         assert_eq!(
-            crate::server::serve::control_reply(&mut t, &mut c, &mut input, &mut out),
+            crate::server::serve::control_reply(&mut t, &mut c, &mut out),
             Ok(0)
         );
         let Some(crate::server::stage::ControlResponse::Class(reply)) = c[0].control else {
@@ -618,7 +617,7 @@ fn workload_class_belongs_to_the_logical_instance_and_survives_owner_passes() {
         crate::engine::set_instance_vram_share(id, 8 << 30).unwrap();
         crate::engine::owner::set_instance_class(id, Class::Latency).unwrap();
         for _ in 0..200 {
-            crate::server::serve::control_reply(&mut t, &mut c, &mut input, &mut out).unwrap();
+            crate::server::serve::control_reply(&mut t, &mut c, &mut out).unwrap();
             if c[0].phase == crate::server::stage::Phase::Head {
                 break;
             }
@@ -644,7 +643,7 @@ fn workload_class_belongs_to_the_logical_instance_and_survives_owner_passes() {
             again: false,
         };
         for _ in 0..200 {
-            crate::server::serve::control_reply(&mut read, &mut c, &mut input, &mut out).unwrap();
+            crate::server::serve::control_reply(&mut read, &mut c, &mut out).unwrap();
             if c[0].phase == crate::server::stage::Phase::Head {
                 break;
             }
@@ -666,13 +665,13 @@ fn workload_class_belongs_to_the_logical_instance_and_survives_owner_passes() {
             again: true,
         };
         assert_eq!(
-            crate::server::serve::control_reply(&mut share, &mut c, &mut input, &mut out),
+            crate::server::serve::control_reply(&mut share, &mut c, &mut out),
             Ok(0)
         );
         assert_eq!(crate::engine::instance_vram_share(id), Ok(2 << 30));
         crate::engine::set_instance_vram_share(id, 1 << 30).unwrap();
         for _ in 0..200 {
-            crate::server::serve::control_reply(&mut share, &mut c, &mut input, &mut out).unwrap();
+            crate::server::serve::control_reply(&mut share, &mut c, &mut out).unwrap();
             if c[0].phase == crate::server::stage::Phase::Head {
                 break;
             }
@@ -695,7 +694,7 @@ fn workload_class_belongs_to_the_logical_instance_and_survives_owner_passes() {
                 again: false,
             };
             for _ in 0..200 {
-                crate::server::serve::control_reply(&mut reply, &mut c, &mut input, &mut out)
+                crate::server::serve::control_reply(&mut reply, &mut c, &mut out)
                     .unwrap();
                 if c[0].phase == crate::server::stage::Phase::Head {
                     break;

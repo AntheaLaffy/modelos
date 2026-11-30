@@ -30,7 +30,6 @@ pub(crate) unsafe fn register(registration: &Registration) -> Result<u64> {
         crate::server::register_text(
             registration.tokenizer,
             key,
-            registration.name,
             registration.description.native(),
         )?;
     }

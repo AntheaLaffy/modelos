@@ -33,17 +33,15 @@ fn input_resize(input: &mut Vec<u8>, bytes: usize) -> bool {
 pub fn read(
     t: &mut impl Transport,
     connections: &mut [Connection],
-    input: &mut [Vec<u8>],
     now: u64,
 ) -> Result<usize> {
-    use crate::server::stage::{release_inputs, INPUT_BYTES};
-    release_inputs(connections, input);
+    use crate::server::stage::INPUT_BYTES;
     let mut moved = 0;
     for (index, connection) in connections.iter_mut().enumerate() {
         if !connection.used || !matches!(connection.phase, Phase::Head | Phase::Body) {
             continue;
         }
-        let own = input.get_mut(index).ok_or(Error::Capacity)?;
+        let own = &mut connection.input;
         let want = if connection.phase == Phase::Body {
             connection
                 .length
@@ -65,8 +63,8 @@ pub fn read(
                     connection.read_eof = true;
                     if connection.have == 0 {
                         *own = Vec::new();
+                        continue;
                     }
-                    continue;
                 }
                 Ok(n) => {
                     connection.have += n;
@@ -75,8 +73,8 @@ pub fn read(
                 Err(Error::State) => {
                     if connection.have == 0 {
                         *own = Vec::new();
+                        continue;
                     }
-                    continue;
                 }
                 Err(error) => {
                     connection.phase = Phase::Lost;
@@ -208,7 +206,6 @@ pub fn body_range(connection: &Connection) -> Option<core::ops::Range<usize>> {
 /// JSON/tokenizer work or adopting another text slot.
 fn retain_wire(
     connection: &mut Connection,
-    input: &mut Vec<u8>,
     words: &mut [u32],
     encode: impl FnOnce(&[u8], &mut [u32]) -> Result<(usize, u32)>,
 ) -> Result<usize> {
@@ -219,34 +216,30 @@ fn retain_wire(
             .ok_or(Error::Invalid)?
             / 4;
         let capacity = capacity.min(words.len());
-        let (count, id) = encode(
-            input.get(range).ok_or(Error::Invalid)?,
-            &mut words[..capacity],
-        )?;
+        let old_end = range.end;
+        let input = &mut connection.input;
+        let (count, id) = encode(input.get(range).ok_or(Error::Invalid)?, &mut words[..capacity])?;
         connection.text_id = id;
-        let bytes = count
-            .checked_mul(4)
-            .filter(|_| count <= capacity)
-            .ok_or(Error::Capacity)?;
-        let end = connection
-            .length
-            .checked_add(bytes)
-            .ok_or(Error::Capacity)?;
-        let required = end.max(input.len());
-        if !input_resize(input, required) {
-            return Err(Error::Capacity);
+        let bytes = count.checked_mul(4).filter(|_| count <= capacity).ok_or(Error::Capacity)?;
+        let end = connection.length + bytes;
+        let required = end + (connection.have - old_end);
+        if required > input.len() {
+            input
+                .try_reserve_exact(required - input.len())
+                .map_err(|_| Error::Capacity)?;
+            input.resize(required, 0);
         }
-        for (at, word) in words[..count].iter().enumerate() {
-            input[connection.length + at * 4..connection.length + at * 4 + 4]
-                .copy_from_slice(&word.to_le_bytes());
+        input.copy_within(old_end..connection.have, end);
+        for (raw, word) in input[connection.length..end].as_chunks_mut::<4>().0.iter_mut().zip(words) {
+            *raw = word.to_le_bytes();
         }
         connection.wire = bytes;
-        connection.have = connection.have.max(end);
+        connection.have = required;
         connection.phase = Phase::Adopt;
         return Ok(count);
     }
     let range = body_range(connection).ok_or(Error::State)?;
-    body::align(input.get(range).ok_or(Error::Invalid)?, words)
+    body::align(connection.input.get(range).ok_or(Error::Invalid)?, words)
 }
 
 /// Decode and admit a connection whose whole body has arrived.
@@ -272,7 +265,6 @@ pub fn admit_body<E>(
     owner: (u64, &mut Instance<E>),
     now: u64,
     connection: &mut Connection,
-    input: &mut Vec<u8>,
     scratch_words: &mut [u32],
 ) -> Result<(usize, usize)>
 where
@@ -290,7 +282,7 @@ where
             budget: 0,
             prompt: &[],
         }; body::MAX_REQUESTS];
-        let count_words = retain_wire(connection, input, scratch_words, |slice, words| {
+        let count_words = retain_wire(connection, scratch_words, |slice, words| {
             #[cfg(feature = "kernel")]
             if slice.iter().copied().find(|b| !b.is_ascii_whitespace()) == Some(b'{') {
                 // Do not parse JSON again while the text Model has no ID credit.
@@ -577,7 +569,6 @@ pub fn frame(event: &Event, text: &[u8], out: &mut [u8]) -> Option<usize> {
 pub fn drain(
     t: &mut (impl Transport + Flush),
     connections: &mut [Connection],
-    unsent: &mut [Vec<u8>],
     events: &[Option<Event>],
     output: &mut Vec<u8>,
     text: impl FnMut(&Event, &mut [u8]) -> Option<usize>,
@@ -586,7 +577,6 @@ pub fn drain(
     drain_with_decoder(
         t,
         connections,
-        unsent,
         events,
         output,
         text,
@@ -668,9 +658,9 @@ fn send(
     t: &mut impl Transport,
     index: usize,
     connection: &mut Connection,
-    owed: &mut Vec<u8>,
     bytes: &[u8],
 ) -> usize {
+    let owed = &mut connection.unsent;
     if connection.gone {
         return 0;
     }
@@ -706,8 +696,8 @@ fn send_owed(
     t: &mut impl Transport,
     index: usize,
     connection: &mut Connection,
-    owed: &mut Vec<u8>,
 ) -> usize {
+    let owed = &mut connection.unsent;
     if connection.gone {
         owed.clear();
         return 0;
@@ -802,7 +792,6 @@ fn frame_event(
 fn drain_with_decoder(
     t: &mut (impl Transport + Flush),
     connections: &mut [Connection],
-    unsent: &mut [Vec<u8>],
     events: &[Option<Event>],
     output: &mut Vec<u8>,
     mut text: impl FnMut(&Event, &mut [u8]) -> Option<usize>,
@@ -810,21 +799,20 @@ fn drain_with_decoder(
     mut decode: impl FnMut(u32, u32, u32, u32, &mut [u8]) -> Result<Option<usize>>,
     mut drop_decoder: impl FnMut(u32),
 ) -> Result<usize> {
-    let unsent = unsent.get_mut(..connections.len()).ok_or(Error::Capacity)?;
     let mut written = 0;
-    for (index, (connection, owed)) in connections.iter_mut().zip(unsent.iter_mut()).enumerate() {
+    for (index, connection) in connections.iter_mut().enumerate() {
         if !connection.used {
             continue;
         }
         // What an earlier pass framed and the transport had no room for
         // leaves before anything new, so every frame reaches the peer whole
         // and in order.
-        written += send_owed(&mut *t, index, connection, owed);
+        written += send_owed(&mut *t, index, connection);
         if connection.phase != Phase::Stream {
             continue;
         }
         if !connection.head_sent {
-            written += send(&mut *t, index, connection, owed, http::SSE_HEAD);
+            written += send(&mut *t, index, connection, http::SSE_HEAD);
             connection.head_sent = true;
         }
         // The token's text and the whole frame are separate regions of the
@@ -851,7 +839,7 @@ fn drain_with_decoder(
                 ) {
                     Ok(Some(bytes)) => {
                         let at = output.len() / 2;
-                        written += send(&mut *t, index, connection, owed, &output[at..at + bytes]);
+                        written += send(&mut *t, index, connection, &output[at..at + bytes]);
                     }
                     Ok(None) => {}
                     // A frame that cannot be built leaves the stream unable
@@ -860,7 +848,7 @@ fn drain_with_decoder(
                     // release. The other connections still drain this pass.
                     Err(_) => {
                         connection.gone = true;
-                        owed.clear();
+                        connection.unsent.clear();
                     }
                 }
             }
@@ -886,8 +874,8 @@ fn drain_with_decoder(
     // a connection that still owes bytes keeps its rows for a later pass.
     // Failed flush/release retains the exact handle for a later pass; it
     // neither repeats the token nor invents a new Request reference.
-    for (connection, owed) in connections.iter_mut().zip(unsent.iter()) {
-        if !connection.used || (!connection.gone && !owed.is_empty()) {
+    for connection in connections.iter_mut() {
+        if !connection.used || (!connection.gone && !connection.unsent.is_empty()) {
             continue;
         }
         for event in connection.terminal_rows[connection.released as usize..connection.ended as usize]
@@ -1011,7 +999,6 @@ fn stats_row(
 pub fn control_reply(
     t: &mut impl Transport,
     connections: &mut [Connection],
-    input: &mut [Vec<u8>],
     out: &mut [u8],
 ) -> Result<usize> {
     let mut moved = 0;
@@ -1163,10 +1150,7 @@ pub fn control_reply(
                     }))
                 }
                 Route::PolicyObject { instance } => {
-                    let bytes = input.get(index).and_then(|own| {
-                        let end = c.length.checked_add(c.body)?;
-                        (end <= c.have).then(|| own.get(c.length..end)).flatten()
-                    });
+                    let bytes = c.input.get(c.length..c.length + c.body);
                     Some(Attach(bytes.ok_or(Error::Invalid).and_then(
                         |bytes| unsafe { engine::attach_policy(instance, bytes) },
                     )))

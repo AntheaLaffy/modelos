@@ -66,10 +66,11 @@ include!(concat!(env!("MODELOS_CENSUS_OUT"),"/names.rs"));
 }
 extern "C" {
     static __tdata_start:u8;static __tdata_end:u8;static __tls_end:u8;static __tls_alignment:u8;
-    fn mos_text_init(p:*const u8,n:usize,slots:usize,binding:usize,name:*const u8,name_bytes:usize)->i32;
-    fn mos_text_encode(p:*const u8,n:usize,out:*mut u32,capacity:usize,binding:usize)->i32;
-    fn mos_text_reset(slot:usize,binding:usize)->i32;
-    fn mos_text_step(slot:usize,token:u32,final_token:u32,out:*mut u8,capacity:usize)->i32;
+    fn mos_text_init(p: *const u8, n: usize, slots: usize, binding: usize) -> i32;
+    fn mos_text_http_prepare(p: *const u8, n: usize, out: *mut u8, capacity: usize, binding: usize) -> i32;
+    fn mos_text_http_adopt(wire: *mut u8, bytes: usize, binding: usize) -> i32;
+    fn mos_text_http_event(id: u32, op: u32, sequence: u32, value: u32, out: *mut u8, capacity: usize) -> i32;
+    fn mos_text_http_drop(id: u32);
 }
 unsafe fn map(bytes:usize)->*mut u8 {
     let p:isize;asm!("syscall",inlateout("rax") 9usize=>p,in("rdi") 0usize,in("rsi") bytes,
@@ -91,20 +92,45 @@ unsafe fn argument(mut p:*const u8)->usize {let mut n=0;while *p>=b'0'&&*p<=b'9'
     let payload=(memory+alignment-1)&!(alignment-1);let tls=map(payload+24);ptr::copy_nonoverlapping(start as *const u8,tls,initialized);
     TLS_BASE=tls as usize;let thread=tls.add(payload);thread.cast::<usize>().write(thread as usize);thread.add(16).cast::<usize>().write(thread as usize);
     field(b"tls_memory=",memory);if host(158,0x1002,thread as usize,0)!=0{leave(75)}
-    raw_write(b"phase=from_bytes\n");let r=mos_text_init(data,length,1,1,b"Qwen3-0.6B".as_ptr(),10);field(b"init_result=",r as usize);if r!=0{stats();leave(76)}
+    raw_write(b"phase=from_bytes\n");let r=mos_text_init(data,length,1,1);field(b"init_result=",r as usize);if r!=0{stats();leave(76)}
     // A second Image binding of the same original tokenizer must not repeat
     // its cold parse. Allocation count is data, never a threshold/pass gate.
     let before=CALLS;
-    let r=mos_text_init(data,length,1,2,b"Qwen3-8B".as_ptr(),8);
+    let r=mos_text_init(data,length,1,2);
     field(b"shared_init_result=",r as usize);
     field(b"shared_init_allocation_calls=",CALLS-before);
     if r!=0{stats();leave(76)}
-    raw_write(b"phase=encode\n");let text=b"Hello, world!";let mut ids=[0u32;128];let count=mos_text_encode(text.as_ptr(),text.len(),ids.as_mut_ptr(),ids.len(),1);
-    field(b"encode_count=",count as usize);if count<0{stats();leave(77)}for id in &ids[..count as usize]{field(b"token=",*id as usize);}
-    raw_write(b"phase=decode\n");if mos_text_reset(0,1)!=0{leave(78)}let mut decoded=[0u8;4096];let mut used=0;
-    for i in 0..count as usize{let n=mos_text_step(0,ids[i],(i+1==count as usize)as u32,decoded.as_mut_ptr().add(used),decoded.len()-used);
-        if n<0{stats();leave(79)}used+=n as usize;}
-    raw_write(b"decoded=");raw_write(&decoded[..used]);raw_write(b"\n");stats();
-    if &decoded[..used]!=text{leave(80)}raw_write(b"pass=encode_decode\n");leave(0)
+    raw_write(b"phase=encode\n");
+    let text = b"Hello, world!";
+    let body = br#"{"text":"Hello, world!","stream":true,"sampling_params":{"max_new_tokens":128}}"#;
+    let mut wire = [0u32; 128];
+    let start = wire.as_mut_ptr().cast();
+    let bytes = mos_text_http_prepare(body.as_ptr(), body.len(), start, wire.len() * 4, 1);
+    if bytes < 28 { stats(); leave(77) }
+    let count = wire[5] as usize;
+    field(b"encode_count=", count);
+    let ids = &wire[7..7 + count];
+    for id in ids { field(b"token=", *id as usize); }
+    raw_write(b"phase=decode\n");
+    if mos_text_http_adopt(start, bytes as usize, 1) != bytes { leave(78) }
+    let id = wire[4];
+    let ids = &wire[7..7 + count];
+    let mut frame = [0u8; 4096];
+    for (i, &token) in ids.iter().enumerate() {
+        let size = mos_text_http_event(id, 16, i as u32 + 1, token, frame.as_mut_ptr(), frame.len());
+        if size <= 0 || size as usize > frame.len() { stats(); leave(79) }
+    }
+    let size = mos_text_http_event(id, 17, count as u32, 0, frame.as_mut_ptr(), frame.len());
+    if size <= 0 || size as usize > frame.len() { stats(); leave(79) }
+    mos_text_http_drop(id);
+    let key = br#""text":""#;
+    let Some(at) = frame[..size as usize].windows(key.len()).position(|part| part == key) else {
+        leave(80)
+    };
+    let begin = at + key.len();
+    let decoded = &frame[begin..begin + text.len()];
+    raw_write(b"decoded="); raw_write(decoded); raw_write(b"\n"); stats();
+    if decoded != text || frame[begin + text.len()] != b'"' { leave(80) }
+    raw_write(b"pass=encode_decode\n"); leave(0)
 }
 global_asm!(".global _start", ".type _start,@function", "_start:", "mov rdi,rsp", "and rsp,-16", "call census_main", "ud2");

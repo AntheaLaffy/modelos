@@ -12,9 +12,34 @@ fn input(word: &str) -> Vec<u8> {
     })).unwrap()
 }
 fn bind(json: &[u8], binding:usize, slots:usize) {
-    let name=b"fixture";
-    assert_eq!(unsafe { mos_text_init(json.as_ptr(),json.len(),slots,binding,name.as_ptr(),name.len()) },0);
+    assert_eq!(unsafe { mos_text_init(json.as_ptr(), json.len(), slots, binding) }, 0);
 }
+
+fn open(binding: usize, prompt: &str, output: u32) -> Vec<u32> {
+    let request = serde_json::to_vec(&serde_json::json!({
+        "text": prompt,
+        "stream": true,
+        "sampling_params": {"max_new_tokens": output}
+    })).unwrap();
+    let mut wire = vec![0u32; 256];
+    let bytes = unsafe {
+        mos_text_http_prepare(request.as_ptr(), request.len(), wire.as_mut_ptr().cast(),
+                              wire.len() * 4, binding)
+    };
+    assert!(bytes > 0);
+    assert_eq!(unsafe { mos_text_http_adopt(wire.as_mut_ptr().cast(), bytes as usize, binding) }, bytes);
+    wire.truncate(bytes as usize / 4);
+    wire
+}
+
+fn published_text(id: u32) -> serde_json::Value {
+    let mut output = [0; 512];
+    assert!(unsafe { mos_text_http_event(id, 16, 1, 1, output.as_mut_ptr(), output.len()) } > 0);
+    let bytes = unsafe { mos_text_http_event(id, 17, 1, 0, output.as_mut_ptr(), output.len()) };
+    assert!(bytes > 8);
+    serde_json::from_slice(&output[6..bytes as usize - 2]).unwrap()
+}
+
 #[test]
 fn identical_owned_bytes_share_a_tokenizer_without_truncating_live_slots() {
     let _guard=SERIAL.lock().unwrap_or_else(|e|e.into_inner());
@@ -24,31 +49,27 @@ fn identical_owned_bytes_share_a_tokenizer_without_truncating_live_slots() {
     let held=tokenizers().lock().unwrap()[0].as_ref().unwrap().clone();
     assert_ne!(held.source.as_ptr(),caller.as_ptr());
     caller.fill(0); // The FFI buffer no longer belongs to this component.
-    assert_eq!(mos_text_reset(3,1),0);
+    let id = open(1, "same", 1)[4];
     let original=input("same");
     bind(&original,2,1);
     assert!(std::ptr::eq(first,tokenizer(2).unwrap()));
     assert_eq!(held.source.as_ref(),original);
-    assert!(REQUESTS.lock().unwrap()[3].is_some());
-    mos_text_http_drop(4);
+    assert!(REQUESTS.lock().unwrap()[id as usize - 1].is_some());
+    mos_text_http_drop(id);
 }
 #[test]
 fn a_rebind_cannot_change_an_open_requests_final_vocabulary() {
     let _guard=SERIAL.lock().unwrap_or_else(|e|e.into_inner());
     bind(&input("before"),1,4);
     let old=tokenizer(1).unwrap();
-    assert_eq!(mos_text_reset(0,1),0);
-    bind(&input("after"),1,4);
-    assert!(!std::ptr::eq(old,tokenizer(1).unwrap()));
-    let mut output=[0u8;64];
-    let count=unsafe { mos_text_step(0,1,1,output.as_mut_ptr(),output.len()) };
-    assert_eq!(count,6);
-    assert_eq!(&output[..count as usize],b"before");
-    assert_eq!(mos_text_reset(1,1),0);
-    let count=unsafe { mos_text_step(1,1,1,output.as_mut_ptr(),output.len()) };
-    assert_eq!(count,5);
-    assert_eq!(&output[..count as usize],b"after");
-    mos_text_http_drop(1);mos_text_http_drop(2);
+    let first = open(1, "before", 1)[4];
+    bind(&input("after"), 1, 4);
+    assert!(!std::ptr::eq(old, tokenizer(1).unwrap()));
+    let second = open(1, "after", 1)[4];
+    assert_eq!(published_text(first)["text"], "before");
+    assert_eq!(published_text(second)["text"], "after");
+    mos_text_http_drop(first);
+    mos_text_http_drop(second);
 }
 
 #[test]
@@ -61,10 +82,7 @@ fn serving_growth_preserves_live_decoders_and_exposes_the_entire_cohort_demand()
     }
     bind(&input("same"),1,32);
     let bound=tokenizer(1).unwrap();
-    let body=serde_json::to_vec(&serde_json::json!({
-        "text": std::iter::repeat_n("same",128).collect::<Vec<_>>().join(" "),
-        "stream":true,"sampling_params":{"max_new_tokens":128}
-    })).unwrap();
+    let prompt = std::iter::repeat_n("same", 128).collect::<Vec<_>>().join(" ");
     let mut wires=Vec::new();
     let mut demand=0;
     for index in 0..169 {
@@ -77,10 +95,7 @@ fn serving_growth_preserves_live_decoders_and_exposes_the_entire_cohort_demand()
             let requests=REQUESTS.lock().unwrap();
             assert!(requests[..32].iter().all(|r|r.as_ref().is_some_and(|r|std::ptr::eq(r.tokenizer,bound))));
         }
-        let mut wire=vec![0u32;256];
-        let bytes=unsafe{mos_text_http_prepare(body.as_ptr(),body.len(),wire.as_mut_ptr().cast(),wire.len()*4,1)};
-        assert!(bytes>0);
-        assert_eq!(unsafe{mos_text_http_adopt(wire.as_mut_ptr().cast(),bytes as usize,1)},bytes);
+        let wire = open(1, &prompt, 128);
         assert_eq!(wire[4],index+1);
         assert_eq!((wire[5],wire[6]),(128,128));
         demand+=wire[5]+wire[6];
@@ -105,25 +120,24 @@ fn serving_growth_preserves_live_decoders_and_exposes_the_entire_cohort_demand()
 fn cumulative_frames_report_actual_size_and_retries_keep_one_publication() {
     let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     bind(&input("same"), 1, 4);
-    assert_eq!(mos_text_reset(0, 1), 0);
-    REQUESTS.lock().unwrap()[0].as_mut().unwrap().budget = 1148;
+    let id = open(1, "same", 1148)[4];
     let mut output = vec![0u8; 4096];
     let mut grew = false;
     for sequence in 1..=1148 {
         let mut bytes = unsafe {
-            mos_text_http_event(1, 16, sequence, 1, output.as_mut_ptr(), output.len())
+            mos_text_http_event(id, 16, sequence, 1, output.as_mut_ptr(), output.len())
         };
         assert!(bytes > 0);
         if bytes as usize > output.len() {
             grew = true;
             output.resize(bytes as usize, 0);
             bytes = unsafe {
-                mos_text_http_event(1, 18, sequence, 1, output.as_mut_ptr(), output.len())
+                mos_text_http_event(id, 18, sequence, 1, output.as_mut_ptr(), output.len())
             };
             // Retry after a physical allocation refusal also names the same
             // engine sequence; even the token op must not append it twice.
             assert_eq!(unsafe {
-                mos_text_http_event(1, 16, sequence, 1, output.as_mut_ptr(), output.len())
+                mos_text_http_event(id, 16, sequence, 1, output.as_mut_ptr(), output.len())
             }, bytes);
         }
         let row: serde_json::Value =
@@ -133,17 +147,17 @@ fn cumulative_frames_report_actual_size_and_retries_keep_one_publication() {
     }
     assert!(grew);
     let required = unsafe {
-        mos_text_http_event(1, 17, 1148, 0, output.as_mut_ptr(), output.len())
+        mos_text_http_event(id, 17, 1148, 0, output.as_mut_ptr(), output.len())
     };
     assert!(required > 0);
     output.resize(required as usize, 0);
     let bytes = unsafe {
-        mos_text_http_event(1, 19, 1148, 0, output.as_mut_ptr(), output.len())
+        mos_text_http_event(id, 19, 1148, 0, output.as_mut_ptr(), output.len())
     };
     assert_eq!(bytes, required);
     let row: serde_json::Value =
         serde_json::from_slice(&output[6..bytes as usize - 2]).unwrap();
     assert_eq!(row["meta_info"]["finish_reason"]["length"], 1148);
     assert_eq!(row["output_ids"].as_array().unwrap().len(), 1148);
-    mos_text_http_drop(1);
+    mos_text_http_drop(id);
 }

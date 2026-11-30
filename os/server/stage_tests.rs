@@ -51,7 +51,9 @@ fn a_served_connection_keeps_its_session_and_deadline_on_restart() {
     connection.session = 9;
     connection.deadline = 42;
     connection.arrival = 5;
+    connection.input = vec![0; 17];
     connection.have = 17;
+    connection.length = 17;
     connection.phase = Phase::Response;
     connection.instance = 3;
     connection.restart();
@@ -78,7 +80,7 @@ fn image_capacity_growth_keeps_partial_inputs_sessions_and_pending_releases() {
     live.connections[3].session = 55;
     live.connections[3].have = 7;
     live.connections[3].phase = Phase::Body;
-    live.input[3] = b"partial".to_vec();
+    live.connections[3].input = b"partial".to_vec();
     let event = Event {
         handle: Handle {
             slot: 1,
@@ -129,9 +131,8 @@ fn image_capacity_growth_keeps_partial_inputs_sessions_and_pending_releases() {
         Err(crate::Error::Capacity)
     );
     assert_eq!(live.connections.len(), MIN_CONNECTIONS);
-    assert_eq!(live.unsent.len(), MIN_CONNECTIONS);
     assert_eq!(live.engine.events.len(), 32);
-    assert_eq!(&live.input[3][..], b"partial");
+    assert_eq!(&live.connections[3].input[..], b"partial");
     let mut decoder_slots = MIN_CONNECTIONS;
     assert_eq!(
         live.grow(
@@ -149,19 +150,17 @@ fn image_capacity_growth_keeps_partial_inputs_sessions_and_pending_releases() {
     );
     assert_eq!(decoder_slots, live.connections.len());
     assert_eq!(live.connections.len(), 289);
-    assert_eq!(live.unsent.len(), 289, "one unsent buffer per connection");
     assert_eq!(live.engine.events.len(), 144);
     assert_eq!(live.connections[3].session, 55);
     assert_eq!(live.connections[3].have, 7);
     assert_eq!(live.connections[3].terminal_rows[0].unwrap().handle, event.handle);
     assert_eq!(live.engine.events[2].unwrap().token, 17);
-    assert_eq!(&live.input[3][..], b"partial");
-    assert_eq!(live.input.len(), 289);
+    assert_eq!(&live.connections[3].input[..], b"partial");
     assert!(live
-        .input
+        .connections
         .iter()
         .enumerate()
-        .all(|(i, bytes)| i == 3 || bytes.capacity() == 0));
+        .all(|(i, c)| i == 3 || c.input.capacity() == 0));
     assert_eq!(
         live.grow(
             Capacity::from_images([]).unwrap(),
@@ -174,7 +173,7 @@ fn image_capacity_growth_keeps_partial_inputs_sessions_and_pending_releases() {
 
 #[test]
 fn pending_state_demand_counts_each_retained_wire_once_and_excludes_active_requests() {
-    let mut c = [Connection::EMPTY; 4];
+    let mut c = [const { Connection::EMPTY }; 4];
     for slot in &mut c {
         slot.used = true;
         slot.phase = Phase::Adopt;
@@ -196,7 +195,7 @@ fn pending_state_demand_counts_each_retained_wire_once_and_excludes_active_reque
 #[test]
 fn growing_1089_connections_allocates_no_input_payload() {
     let mut live = Live::new();
-    assert!(live.input.iter().all(|bytes| bytes.capacity() == 0));
+    assert!(live.connections.iter().all(|c| c.input.capacity() == 0 && c.unsent.capacity() == 0));
     assert_eq!(
         live.grow(
             Capacity {
@@ -209,26 +208,8 @@ fn growing_1089_connections_allocates_no_input_payload() {
         Ok(true)
     );
     assert_eq!(live.connections.len(), 1089);
-    assert_eq!(live.input.len(), 1089);
     assert!(live
-        .input
+        .connections
         .iter()
-        .all(|bytes| bytes.len() == 0 && bytes.capacity() == 0));
-}
-
-#[test]
-fn completed_and_closed_inputs_return_their_allocation() {
-    let mut connections = [Connection::EMPTY; 3];
-    connections[0].used = true;
-    connections[0].have = 7;
-    connections[0].phase = Phase::Adopt;
-    connections[1].used = true;
-    let mut input = vec![b"partial".to_vec(); 3];
-    release_inputs(&connections, &mut input);
-    assert_eq!(input[0], b"partial");
-    assert_eq!(input[1].capacity(), 0);
-    assert_eq!(input[2].capacity(), 0);
-    connections[0].restart();
-    release_inputs(&connections, &mut input);
-    assert_eq!(input[0].capacity(), 0);
+        .all(|c| c.input.capacity() == 0 && c.unsent.capacity() == 0));
 }

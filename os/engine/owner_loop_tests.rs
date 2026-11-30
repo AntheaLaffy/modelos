@@ -563,6 +563,7 @@ fn a_whole_generate_body_reaches_the_instance_through_the_loop() {
         input[head.len() + at * 4..head.len() + at * 4 + 4].copy_from_slice(&word.to_le_bytes());
     }
     let mut connections = [Connection::EMPTY; 1];
+    connections[0].input = input;
     connections[0].used = true;
     connections[0].phase = Phase::Body;
     connections[0].route = Route::Generate(0);
@@ -575,7 +576,6 @@ fn a_whole_generate_body_reaches_the_instance_through_the_loop() {
         (19, &mut instance),
         10,
         &mut connections[0],
-        &mut input,
         &mut words,
     )
     .unwrap();

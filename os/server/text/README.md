@@ -8,7 +8,7 @@ Object-backed regions. No tokenizer algorithm is authored here.
 
 The existing Image-binding table shares one upstream tokenizer for inputs
 with identical bytes. Input ownership is retained independently of the FFI
-caller's buffer. Bindings keep separate names; every Request retains the exact
+caller's buffer. Every Request retains the exact
 tokenizer its stream opened with, including across a rebind. Registering a
 binding establishes initial decoder credit. The serving owner's connection-table
 reservation grows that same table through `mos_text_http_reserve`, before more

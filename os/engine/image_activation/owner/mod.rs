@@ -5541,7 +5541,7 @@ mod cold_tests {
             assert!(!retained.grow_room(id), "one refusal an attempt");
             // Two requests wait for it: the larger ends with an explicit
             // error, and its demand leaves the Instance's.
-            let mut connections = [Connection::EMPTY; 3];
+            let mut connections = [const { Connection::EMPTY }; 3];
             for (c, tokens) in connections.iter_mut().zip([40_000u32, 90_000, 0]) {
                 c.used = true;
                 c.phase = Phase::Adopt;

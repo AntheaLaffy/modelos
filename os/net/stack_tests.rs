@@ -319,8 +319,7 @@ fn full_listener_defers_syn_without_resetting_existing_connections() {
     for _ in 0..50 {
         pump(&mut iface, &mut nic, &mut sockets, &mut now);
     }
-    let mut connections = vec![crate::server::stage::Connection::EMPTY; 17];
-    let mut input = vec![Vec::new(); 17];
+    let mut connections = [const { crate::server::stage::Connection::EMPTY }; 17];
     let mut output = [0u8; 1024];
     for sequence in 0..17 + 96 {
         if sequence == 17 {
@@ -355,7 +354,7 @@ fn full_listener_defers_syn_without_resetting_existing_connections() {
             for _ in 0..50 {
                 pump(&mut iface, &mut nic, &mut sockets, &mut now);
             }
-            connections.fill(crate::server::stage::Connection::EMPTY);
+            connections = [const { crate::server::stage::Connection::EMPTY }; 17];
         }
         let h = connect(&mut sockets, &mut iface, 100 + sequence);
         for _ in 0..20 {
@@ -381,12 +380,11 @@ fn full_listener_defers_syn_without_resetting_existing_connections() {
             pump(&mut iface, &mut nic, &mut sockets, &mut now);
         }
         net.now = now;
-        crate::server::serve::read(&mut net, &mut connections, &mut input, now).unwrap();
+        crate::server::serve::read(&mut net, &mut connections, now).unwrap();
         assert!(
             crate::server::serve::control_reply(
                 &mut net,
                 &mut connections,
-                &mut input,
                 &mut output
             )
             .unwrap()
@@ -408,7 +406,7 @@ fn full_listener_defers_syn_without_resetting_existing_connections() {
             pump(&mut iface, &mut nic, &mut sockets, &mut now);
         }
         net.now = now;
-        crate::server::serve::read(&mut net, &mut connections, &mut input, now).unwrap();
+        crate::server::serve::read(&mut net, &mut connections, now).unwrap();
         if sequence < 17 {
             assert_eq!(
                 connections.iter().filter(|c| c.used && c.read_eof).count(),

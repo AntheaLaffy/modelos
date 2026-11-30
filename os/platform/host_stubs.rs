@@ -39,8 +39,6 @@ pub extern "C" fn mos_text_init(
     _bytes: usize,
     _slots: usize,
     _binding: usize,
-    _name: *const u8,
-    _name_bytes: usize,
 ) -> i32 {
     -1
 }
@@ -68,10 +66,6 @@ pub extern "C" fn mos_text_http_event(
     _capacity: usize,
 ) -> i32 {
     -1
-}
-#[no_mangle]
-pub extern "C" fn mos_text_live() -> u32 {
-    0
 }
 #[no_mangle]
 pub extern "C" fn mos_text_http_reserve(_slots: usize) -> i32 {

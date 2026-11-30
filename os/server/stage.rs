@@ -17,7 +17,6 @@ use alloc::{vec, vec::Vec};
 /// one to drift from the other, and `pass_once` must link in both builds.
 pub fn drain(
     connections: &mut [Connection],
-    unsent: &mut [Vec<u8>],
     events: &[Option<crate::Event>],
     output: &mut Vec<u8>,
     now: u64,
@@ -34,7 +33,6 @@ pub fn drain(
         crate::server::serve::drain(
             &mut net,
             connections,
-            unsent,
             events,
             output,
             |_, _| None,
@@ -53,7 +51,7 @@ pub fn drain(
     }
     #[cfg(not(all(feature = "kernel", not(test))))]
     {
-        let _ = (connections, unsent, events, output, now);
+        let _ = (connections, events, output, now);
         false
     }
 }
@@ -131,7 +129,6 @@ pub enum ControlResponse {
     Attach(crate::Result<AttachedPolicy>),
 }
 /// Owner-private connection state. Storage lives in the owner, not here.
-#[derive(Clone, Copy)]
 pub struct Connection {
     pub used: bool,
     pub served: bool,
@@ -198,6 +195,10 @@ pub struct Connection {
     /// This request was reported late (`policy::admission::Row::late`),
     /// so the report is printed once per request.
     pub late: bool,
+    /// A socket owns its original buffered request bytes, including any following request.
+    pub input: Vec<u8>,
+    /// Framed bytes its transport has yet to accept.
+    pub unsent: Vec<u8>,
     /// Why its Instance refused this request for good: it is answered with
     /// an explicit error (`serve::refusal_reply`) and never admitted.
     pub refusal: Option<Refusal>,
@@ -258,22 +259,33 @@ impl Connection {
         terminal_rows: [None; crate::server::body::MAX_REQUESTS],
         refused: 0,
         late: false,
+        input: Vec::new(),
+        unsent: Vec::new(),
         refusal: None,
     };
-    /// Clear everything but the fields that outlive a served request.
+    /// Retire the served request and keep bytes belonging to the next request.
     pub fn restart(&mut self) {
-        let session = self.session;
-        let deadline = self.deadline;
-        let arrival = self.arrival;
-        let eof = self.read_eof;
-        let served = self.served;
-        *self = Self::EMPTY;
-        self.session = session;
-        self.deadline = deadline;
-        self.arrival = arrival;
-        self.read_eof = eof;
-        self.used = true;
-        self.served = served;
+        let end = self.length + if self.wire != 0 { self.wire } else { self.body };
+        let have = self.have.saturating_sub(end);
+        let input = if have == 0 {
+            Vec::new()
+        } else {
+            let mut input = core::mem::take(&mut self.input);
+            input.copy_within(end..self.have, 0);
+            input.truncate(have);
+            input
+        };
+        *self = Self {
+            session: self.session,
+            deadline: self.deadline,
+            arrival: self.arrival,
+            read_eof: self.read_eof,
+            used: true,
+            served: self.served,
+            have,
+            input,
+            ..Self::EMPTY
+        };
     }
 }
 
@@ -299,14 +311,10 @@ pub struct Live {
     /// The connections this stage serves, and the buffers one read admits
     /// from. Growth retains existing sessions and partial input.
     connections: Vec<Connection>,
-    input: Vec<Vec<u8>>,
     /// The body's words, aligned: a body follows a variable-length head, so
     /// it cannot be read as words in place.
     words: Vec<u32>,
     output: Vec<u8>,
-    /// Per connection, the framed bytes its transport has not taken yet
-    /// (`serve::drain`); they leave before any later frame.
-    unsent: Vec<Vec<u8>>,
     /// The next session number, so two connections never share one.
     session: u64,
     last_engine_error: Option<crate::Error>,
@@ -318,11 +326,9 @@ impl Live {
     pub fn new() -> Self {
         Self {
             engine: crate::engine::OwnerLive::new(),
-            connections: vec![Connection::EMPTY; MIN_CONNECTIONS],
-            input: vec![Vec::new(); MIN_CONNECTIONS],
+            connections: (0..MIN_CONNECTIONS).map(|_| Connection::EMPTY).collect(),
             words: vec![0; crate::server::http::BODY_BYTES / 4],
             output: vec![0; OUTPUT_BYTES],
-            unsent: vec![Vec::new(); MIN_CONNECTIONS],
             session: 1,
             last_engine_error: None,
         }
@@ -344,21 +350,13 @@ impl Live {
         self.connections
             .try_reserve_exact(connections - self.connections.len())
             .map_err(|_| crate::Error::Capacity)?;
-        self.input
-            .try_reserve_exact(connections - self.input.len())
-            .map_err(|_| crate::Error::Capacity)?;
         self.engine
             .events
             .try_reserve_exact(events - self.engine.events.len())
             .map_err(|_| crate::Error::Capacity)?;
-        self.unsent
-            .try_reserve_exact(connections - self.unsent.len())
-            .map_err(|_| crate::Error::Capacity)?;
         grow_text(connections)?;
         grow_net(connections)?;
-        self.connections.resize(connections, Connection::EMPTY);
-        self.unsent.resize_with(connections, Vec::new);
-        self.input.resize_with(connections, Vec::new);
+        self.connections.resize_with(connections, || Connection::EMPTY);
         self.engine.events.resize(events, None);
         Ok(true)
     }
@@ -475,12 +473,10 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> bool {
     };
     let drained = drain(
         &mut live.connections,
-        &mut live.unsent,
         events,
         &mut live.output,
         now,
     );
-    release_inputs(&live.connections, &mut live.input);
     #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
     {
         let end = crate::platform::envelope::role_now_ns();
@@ -564,16 +560,6 @@ unsafe fn required_capacity() -> crate::Result<Capacity> {
     }
     Capacity::from_images([(requests, events)])
 }
-/// Release a completed request's bytes, including its allocation. Partial
-/// reads and encoded requests awaiting admission retain their own buffer.
-pub fn release_inputs(connections: &[Connection], input: &mut [Vec<u8>]) {
-    for (connection, bytes) in connections.iter().zip(input) {
-        if !connection.used || connection.have == 0 {
-            *bytes = Vec::new();
-        }
-    }
-}
-
 /// What the stage buffers for one connection's frames.
 pub const OUTPUT_BYTES: usize = 8 << 10;
 
@@ -584,7 +570,7 @@ pub const OUTPUT_BYTES: usize = 8 << 10;
 /// implementation, so a boot and a test run the same code.
 #[cfg(all(feature = "kernel", not(test)))]
 fn serve(live: &mut Live, now: u64) -> bool {
-    let Live { connections, input, words, output, session, .. } = live;
+    let Live { connections, words, output, session, .. } = live;
     // The device and the stack come up on the first pass, because only then
     // is the object pool ready and the clock known.
     static mut UP: bool = false;
@@ -634,7 +620,7 @@ fn serve(live: &mut Live, now: u64) -> bool {
         *session = session.wrapping_add(accepted as u64);
         moved += accepted;
     }
-    if let Ok(read) = crate::server::serve::read(&mut net, connections, input, now) {
+    if let Ok(read) = crate::server::serve::read(&mut net, connections, now) {
         moved += read;
     }
     // A client that went away stops its Requests, as vLLM and SGLang abort
@@ -642,9 +628,9 @@ fn serve(live: &mut Live, now: u64) -> bool {
     moved += crate::server::serve::cancel_gone(&mut net, connections, |instance, session| unsafe {
         crate::engine::cancel_session_for(instance, session)
     });
-    moved += crate::server::serve::control_reply(&mut net, connections, input, output).unwrap_or(0);
+    moved += crate::server::serve::control_reply(&mut net, connections, output).unwrap_or(0);
     moved += crate::server::serve::refusal_reply(&mut net, connections, output).unwrap_or(0);
-    moved += admit_ready(connections, input, words, now);
+    moved += admit_ready(connections, words, now);
     moved += crate::server::serve::retire_connections(
         connections,
         |index, reset| {
@@ -754,7 +740,6 @@ pub fn end_refused(connections: &mut [Connection]) -> usize {
 /// (`ROLE_ADMIT_LATE`) and still served.
 pub fn admit_ready(
     connections: &mut [Connection],
-    input: &mut [Vec<u8>],
     words: &mut [u32],
     now: u64,
 ) -> usize {
@@ -860,14 +845,10 @@ pub fn admit_ready(
         if instance.state() != crate::InstanceState::Ready {
             instance.note_waiting_deadline(connections[index].request_deadline);
         }
-        let Some(own) = input.get_mut(index) else {
-            continue;
-        };
         let outcome = crate::server::serve::admit_body(
             (id, instance),
             now,
             &mut connections[index],
-            own,
             words,
         );
         match outcome {

@@ -497,12 +497,12 @@ fn drive_instance<'a>(
                 "start with unresolved/default route identity"
             );
             let mut aligned = vec![0u32; input.len().div_ceil(4)];
+            connection.input = input;
             assert_eq!(
                 serve::admit_body(
                     (9, &mut instance),
                     0,
                     &mut connection,
-                    &mut input,
                     &mut aligned
                 ),
                 Ok((1, 0))
@@ -655,8 +655,7 @@ fn drive_instance<'a>(
             assert_eq!(connection.instance, 9);
             serve::drain(
                 &mut Transport,
-                &mut [connection],
-                &mut [Vec::new()],
+                core::slice::from_mut(&mut connection),
                 &events,
                 &mut vec![0u8; 1024],
                 |_, _| Some(0),
@@ -906,8 +905,7 @@ fn drive_waiting_cohort<'a>(
             ..work[i % work.len()]
         })
         .collect();
-    let mut connections = vec![Connection::EMPTY; work.len()];
-    let mut inputs = Vec::new();
+    let mut connections: Vec<_> = work.iter().map(|_| Connection::EMPTY).collect();
     for (index, w) in work.iter().enumerate() {
         let mut words = vec![
             body::MAGIC,
@@ -932,9 +930,9 @@ fn drive_waiting_cohort<'a>(
         c.have = input.len();
         c.session = 1000 + index as u64;
         c.arrival = 1;
-        inputs.push(input);
+        c.input = input;
     }
-    let original = inputs.clone();
+    let original: Vec<_> = connections.iter().map(|c| c.input.clone()).collect();
     let mut scratch = vec![0u32; work.iter().map(|w| w.count as usize + 7).max().unwrap()];
     let mut candidates = [Candidate {
         id: 1,
@@ -965,7 +963,6 @@ fn drive_waiting_cohort<'a>(
                 (1, instance),
                 now,
                 &mut connections[index],
-                &mut inputs[index],
                 &mut scratch,
             )
             .unwrap();
@@ -1037,7 +1034,7 @@ fn drive_waiting_cohort<'a>(
     assert_eq!(admitted, work.len());
     assert_eq!(completed, work.len());
     assert_eq!(sequences, vec![budget; work.len()]);
-    assert_eq!(inputs, original);
+    assert!(connections.iter().zip(original).all(|(c, bytes)| c.input == bytes));
     assert_eq!(instance.accounting().live, 0);
     assert!(!instance.step_in_flight());
     println!("actual Image HTTP pressure: admitted={admitted} completed={completed} outputs={} widest={widest}; math/MMU emulated",sequences.iter().sum::<u32>());

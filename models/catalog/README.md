@@ -10,9 +10,8 @@ it was built from.
 one prompt Step takes. These are inputs to placement, not defaults a model
 inherits from another.
 
-A build reads the catalogue to name its Images; nothing at run time selects a
-model by name except a request that must agree with the Image it reached
-(`mos_text_http_image`, whose names come from the bound Images).
+A build reads the catalogue to name its Images. The HTTP route selects the
+Instance, and that Instance supplies the binding for its own tokenizer.
 
 `flash.toml` is the Flash architecture's row; `qwen3-0.6b.toml` and
 `qwen3-8b.toml` are the two dense Qwen3 models; `qwen3guard-gen-0.6b.toml` and

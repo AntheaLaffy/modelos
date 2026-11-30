@@ -36,7 +36,7 @@ succeeds, drain separately acknowledges the Request to release its input/KV
 reservation. A failed flush or release retains that exact handle in the same
 connection; it does not repeat the frame or let placement free live data.
 A frame the transport takes only in part keeps its remainder on its
-connection (`stage::Live::unsent`) and leaves before any later byte, so no
+connection (`stage::Connection::unsent`) and leaves before any later byte, so no
 chunk is ever cut; the terminal releases its Request only after its own bytes
 left. A stream that cannot go on whole (more than `serve::UNSENT_BYTES` owed,
 or a frame that cannot be built) is written no more, its Requests are
@@ -63,8 +63,8 @@ while preserving the original buffered body. Replies remain frozen through
 partial transport writes.
 
 The original ObjectMemory-backed role allocator owns the HTTP input and
-connection tables. Each socket retains a separate head/body span until
-admission; parsing another connection cannot replace its bytes. Registered
+connection tables. Each socket owns its input and pending output buffers, including any next
+request that arrived before the current one retired. Registered
 Image batch and publication widths size the tables, including a waiting cohort
 and the control port. Growth reserves all tables and grows the same NIC stack
 before committing new logical sizes, retaining sessions, partial bodies and
