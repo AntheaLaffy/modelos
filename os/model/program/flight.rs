@@ -8,6 +8,7 @@ use crate::{
     Device, Error, Result, Work,
 };
 use core::{
+    cell::UnsafeCell,
     mem::ManuallyDrop,
     sync::atomic::{AtomicU64, Ordering},
 };
@@ -113,17 +114,13 @@ impl StepId {
     }
 }
 
-/// Reads the Step's retained readback in the original model's output ABI.
-/// A row may have consumed input without producing an output token.
-pub trait StepOutput {
-    fn token(&self, row: usize) -> Option<u32>;
-}
-
 /// Resource ownership supplied by the binder. Includes every slot, mapping,
 /// writer and staging pin a posted Op can use.
 pub struct StepDeps<'a, R> {
     pub resources: R,
-    pub output: Option<&'a dyn StepOutput>,
+    /// SYS-coherent token cells in Work order, read only after completion.
+    /// A negative cell or an absent row represents no output token.
+    pub output: Option<&'a [UnsafeCell<i64>]>,
 }
 
 /// Identifies the original adapters of one live execution binding. Keep
@@ -384,7 +381,7 @@ pub enum StepProgress<'a> {
 pub struct CompletedStep<'a> {
     id: u64,
     batch: &'a [Work],
-    output: Option<&'a dyn StepOutput>,
+    output: Option<&'a [UnsafeCell<i64>]>,
 }
 
 impl CompletedStep<'_> {
@@ -398,7 +395,10 @@ impl CompletedStep<'_> {
 
     pub fn token(&self, row: usize) -> Option<u32> {
         self.batch.get(row)?;
-        self.output?.token(row)
+        let cell = self.output?.get(row)?;
+        // Preparation retains these exact cells and their exclusive writers
+        // to this proof's fence. A CompletedStep never observes unfinished work.
+        u32::try_from(unsafe { core::ptr::read_volatile(cell.get()) }).ok()
     }
 }
 

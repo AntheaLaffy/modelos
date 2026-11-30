@@ -173,7 +173,6 @@ pub struct CommittedState<'a> {
     rows: Vec<CommittedRow<'a>>,
 }
 
-
 /// Publish one canonical batch after the linked Program and all declared
 /// transfers/writers finish. Each keep entry follows the corresponding Work.
 pub fn commit<'a>(
@@ -430,11 +429,6 @@ impl<'a> CommittedInputs<'a> {
 
     /// Resolve the row only if its Handle generation and Request number are
     /// both the ones the planner observed.
-    pub fn for_work(&self, handle: Handle, request: u32) -> Result<(Version, Option<u32>)> {
-        let input = self.input_for_work(handle, request)?;
-        Ok((input.version, input.token))
-    }
-
     pub fn input_for_work(&self, handle: Handle, request: u32) -> Result<CommittedInput> {
         let matches = |work: &Work| work.handle == handle && work.request == request;
         if let Some(previous) = &self.previous {
@@ -474,8 +468,7 @@ mod tests {
     use crate::{
         memory::{KvPool, ObjectMemory, Range, Tier},
         model::program::{
-            BindingSlot, LaunchOutcome, PreparedStep, StepDeps, StepDeviceSet, StepOutput,
-            StepProgress,
+            BindingSlot, LaunchOutcome, PreparedStep, StepDeps, StepDeviceSet, StepProgress,
         },
         step::{Completion, Node, Op, Posted, Ticket},
         Device,
@@ -498,13 +491,6 @@ mod tests {
                 result: self.result,
                 busy_ns: 0,
             }))
-        }
-    }
-
-    struct Output;
-    impl StepOutput for Output {
-        fn token(&self, row: usize) -> Option<u32> {
-            (row == 0).then_some(31)
         }
     }
 
@@ -552,10 +538,11 @@ mod tests {
             tokens: &[7, 8, 9],
             kind: WriteKind::AppendOnly,
         }];
+        let output = [core::cell::UnsafeCell::new(31)];
         let mut writes = StepWrites::begin(&id, &intents).unwrap();
         let known = CommittedInputs::from_known(&writes).unwrap();
-        assert_eq!(known.for_work(handle, 1).unwrap().1, Some(7));
-        assert_eq!(known.for_work(handle, 2), Err(Error::Stale));
+        assert_eq!(known.input_for_work(handle, 1).unwrap().token, Some(7));
+        assert_eq!(known.input_for_work(handle, 2), Err(Error::Stale));
         let prepared = unsafe {
             PreparedStep::<_, 1>::new(
                 id,
@@ -564,7 +551,7 @@ mod tests {
                 &batch,
                 StepDeps {
                     resources: (),
-                    output: Some(&Output),
+                    output: Some(&output),
                 },
             )
         }
@@ -589,8 +576,7 @@ mod tests {
         assert_eq!(previous.version.position, 2);
         assert_eq!(previous.version.history, [7, 8]);
         assert_eq!(previous.token, Some(31));
-        assert_eq!(input.for_work(handle, 1).unwrap().1, Some(31));
-        assert_eq!(input.for_work(handle, 2), Err(Error::Stale));
+        assert_eq!(input.input_for_work(handle, 2), Err(Error::Stale));
         assert_eq!(
             input.input_for_work(
                 Handle {
