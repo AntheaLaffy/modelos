@@ -17,6 +17,7 @@ pub(super) enum RelocationSite {
     Report { words: usize, end: bool },
     WorkerPublish { qmd: usize, port: usize },
     WorkerAcquire { words: usize, port: usize },
+    WorkerCopy { words: usize, port: usize, operands: CopyOperands },
 }
 
 impl RelocationSite {
@@ -141,6 +142,10 @@ impl<'a> Trace<'a> {
                         return Err(Error::Invalid);
                     }
                 }
+                RelocationSite::WorkerCopy { words, port, operands } => {
+                    let flag = workers.get(*port).ok_or(Error::Invalid)?;
+                    CopySlot::worker(*words, flag).validate(*operands, push_words)?;
+                }
                 RelocationSite::WorkerAcquire { words, port } => {
                     let flag = workers.get(*port).ok_or(Error::Invalid)?;
                     let expected = launch::acquire_external_pushbuffer(
@@ -256,6 +261,9 @@ pub(super) fn apply(
                     flag.range().address(), flag.value(),
                 )?;
                 target.push_words[words..words + packet.len()].copy_from_slice(&packet);
+            }
+            RelocationSite::WorkerCopy { words, port, operands } => {
+                CopySlot::worker(words, workers[port]).write(operands, target.push_words)?;
             }
             _ if !relocated => {}
             RelocationSite::Kernel(site) => kernel(site, new, target.descriptor_bytes)?,

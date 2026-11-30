@@ -485,6 +485,15 @@ impl CopySlot {
         Ok((copy, wait))
     }
 
+    pub(super) fn worker(at: usize, flag: &CoherentFlag<'_>) -> Self {
+        Self {
+            at,
+            release: flag.range().address(),
+            value: flag.value(),
+            external: true,
+        }
+    }
+
     pub(super) fn on_signal(self, release: u64) -> Result<Self> {
         if self.external {
             return Err(Error::Unsupported);
@@ -1006,12 +1015,9 @@ impl<'a> Sequence<'a> {
         flag: Option<&CoherentFlag<'_>>,
     ) -> Result<CopySlot> {
         self.append(|sequence| {
-            let (release, value) = match flag {
-                Some(flag) => {
-                    sequence.check_flag(flag)?;
-                    (flag.range().address(), flag.value())
-                }
-                None => (sequence.signal, sequence.value()?),
+            let (release, value, port) = match flag {
+                Some(flag) => (flag.range().address(), flag.value(), sequence.worker_port(flag)?),
+                None => (sequence.signal, sequence.value()?, None),
             };
             let count = sequence.copies.checked_add(1).ok_or(Error::Bounds)?;
             sequence.flush(true)?;
@@ -1030,10 +1036,9 @@ impl<'a> Sequence<'a> {
             // The slot write checked the full copy and acquire extent.
             sequence.words += CopySlot::WORDS;
             sequence.copies = count;
-            if slot.external {
-                sequence.live_worker_flags = true;
-                sequence.fixed_only();
-            } else {
+            if let Some(port) = port {
+                sequence.note_relocation(RelocationSite::WorkerCopy { words: slot.at, port, operands });
+            } else if !slot.external {
                 sequence.note_relocation(RelocationSite::Copy { slot, operands });
             }
             Ok(slot)
@@ -1822,7 +1827,7 @@ mod encoding_tests {
                     fixed_copy.source,
                     fixed_copy.destination,
                     fixed_copy.bytes,
-                    None,
+                    Some(workers[2]),
                 )
                 .unwrap();
             sequence
@@ -1846,8 +1851,10 @@ mod encoding_tests {
         let rebound_flags = owner.map_in(Tier::Ram, 0x680000000, 4096);
         let original_h = AtomicU32::new(0);
         let original_x = AtomicU32::new(0);
+        let original_copy_h = AtomicU32::new(0);
         let rebound_h = AtomicU32::new(0);
         let rebound_x = AtomicU32::new(0);
+        let rebound_copy_h = AtomicU32::new(0);
         let old_h = unsafe {
             CoherentFlag::after_prepare(MappedRange::new(&original_flags, 0, 4).unwrap(), &original_h, 3)
         }.unwrap();
@@ -1860,8 +1867,22 @@ mod encoding_tests {
         let new_x = unsafe {
             CoherentFlag::after_prepare(MappedRange::new(&rebound_flags, 12, 4).unwrap(), &rebound_x, 9)
         }.unwrap();
-        let old_workers = [&old_h, &old_x];
-        let workers = [&new_h, &new_x];
+        let old_copy_h = unsafe {
+            CoherentFlag::after_prepare(
+                MappedRange::new(&original_flags, 8, 4).unwrap(),
+                &original_copy_h,
+                3,
+            )
+        }.unwrap();
+        let new_copy_h = unsafe {
+            CoherentFlag::after_prepare(
+                MappedRange::new(&rebound_flags, 16, 4).unwrap(),
+                &rebound_copy_h,
+                9,
+            )
+        }.unwrap();
+        let old_workers = [&old_h, &old_x, &old_copy_h];
+        let workers = [&new_h, &new_x, &new_copy_h];
 
         let input = owner.map_in(Tier::Ram, 0x460000000, 8192);
         let destination = owner.map(0x710000000, 8192);
