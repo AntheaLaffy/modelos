@@ -8,7 +8,7 @@ use modelos_core::{
     Error, Result,
 };
 #[derive(Clone, Copy)]
-pub struct WindowJoin {
+pub(crate) struct WindowJoin {
     declaration: Declaration,
     layers: u32,
     keys: *const i32,
@@ -24,7 +24,7 @@ impl WindowJoin {
     /// `policy_version` is the retained frame's initialized coherent version word.
     /// The activation excludes policy/row writers while the Walk reads/writes
     /// them, and retains the backing and mappings through accepted Op drainage.
-    pub unsafe fn after_mapping(
+    pub(crate) unsafe fn after_mapping(
         declaration: Declaration,
         layers: u32,
         ranges: [MappedRange<'_>; 3],
@@ -66,7 +66,7 @@ impl WindowJoin {
             policy_version,
         })
     }
-    pub fn declaration(&self) -> Declaration {
+    pub(crate) fn declaration(&self) -> Declaration {
         self.declaration
     }
     pub(super) fn keys(&self) -> *const i32 {
@@ -78,7 +78,7 @@ impl WindowJoin {
     /// The captured route producer fenced. One owner excludes policy/row
     /// writers through publication and the ensuing Walk, whose accepted
     /// readers retain these mappings and derived source tables until drainage.
-    pub unsafe fn publish(
+    pub(crate) unsafe fn publish(
         &mut self,
         version: u64,
         layer: u32,
@@ -112,7 +112,7 @@ impl WindowJoin {
     pub(super) unsafe fn prepared(&self) -> bool {
         self.policy_version.read_volatile() != 0
     }
-    pub fn version(&self) -> u64 {
+    pub(crate) fn version(&self) -> u64 {
         self.version
     }
     pub(super) unsafe fn set_probe(&self, expert: u32) -> Result<()> {
@@ -126,7 +126,7 @@ impl WindowJoin {
         Ok(())
     }
     /// Fresh immutable view only for this read; no slice crosses publication.
-    pub unsafe fn target(&self, expert: u32) -> Result<Target> {
+    pub(crate) unsafe fn target(&self, expert: u32) -> Result<Target> {
         let strategy: Strategy = self
             .strategy
             .add(self.layer as usize)

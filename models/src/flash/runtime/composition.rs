@@ -420,7 +420,7 @@ impl<'a> Composition<'a> {
     /// All mappings and their CPU aliases are initialized/MMU-fenced and held
     /// until the Walk and all accepted source/CPU/GPU readers retire.
     /// `keys_cpu` is the exact coherent CPU alias of Live.roles.ids.
-    pub unsafe fn window_join(
+    pub(crate) unsafe fn window_join(
         &self,
         model: &Model<'_>,
         mappings: &[&Mapping],

@@ -35,7 +35,7 @@
 //! immutable offset table, not the largest blob's stride.
 mod compute;
 mod join;
-pub use join::WindowJoin;
+pub(crate) use join::WindowJoin;
 pub mod prompt;
 mod source;
 pub use compute::{PromptCompute, PromptRows};
@@ -2100,7 +2100,7 @@ impl Walk {
     /// `filled` cache slots hold their Experts (the activation read them from
     /// the weight source disk); the residency table's larger slots are
     /// misses (`mark_misses`).
-    pub fn bind(
+    pub(crate) fn bind(
         model: &super::Model<'_>,
         mappings: &[&Mapping],
         filled: u32,
