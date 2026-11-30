@@ -288,7 +288,7 @@ pub struct Backing {
 #[repr(C)]
 pub struct Entry {
     pub cache: *mut Cache,
-    pub next: *mut Entry,
+    pub(in crate::memory) slot: usize,
     pub tokens: *const u32,
     pub length: u64,
     pub consumed: u64,
@@ -306,7 +306,6 @@ pub struct Entry {
 pub struct Cache {
     index: Index,
     pub identity: StateValidity,
-    pub entries: *mut Entry,
     pub capacity: [u64; TIERS],
     pub used: [u64; TIERS],
     pub epoch: u64,
@@ -380,7 +379,6 @@ pub unsafe fn initialize(
                 free: ptr::null_mut(),
             },
             identity,
-            entries: ptr::null_mut(),
             capacity,
             used: {
                 let mut used = [0; TIERS];
@@ -480,7 +478,7 @@ pub unsafe fn begin_save(
         e,
         Entry {
             cache: c,
-            next: (*c).entries,
+            slot: 0,
             tokens,
             length,
             consumed,
@@ -495,7 +493,6 @@ pub unsafe fn begin_save(
             phase: SAVING,
         },
     );
-    (*c).entries = e;
     (*c).used[RAM] += metadata;
     (*c).used[b.tier as usize] += b.bytes;
     Ok(())
@@ -503,11 +500,6 @@ pub unsafe fn begin_save(
 unsafe fn erase(e: *mut Entry) {
     let c = (*e).cache;
     remove_key(ptr::addr_of_mut!((*c).index), (*e).tokens, (*e).length);
-    let mut p = ptr::addr_of_mut!((*c).entries);
-    while *p != e {
-        p = ptr::addr_of_mut!((**p).next)
-    }
-    *p = (*e).next;
     (*c).used[RAM] -= (*e).metadata_bytes;
     (*c).used[(*e).backing.tier as usize] -= (*e).backing.bytes;
     ptr::write_bytes(e, 0, 1);

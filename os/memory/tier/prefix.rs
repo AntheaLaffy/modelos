@@ -581,6 +581,7 @@ pub(crate) struct Store {
     disk_limit: u64,
     // A radix Entry retains its Cache's stable address.
     scopes: Vec<Box<index::Cache>>,
+    // Append-only until retirement. Published radix entries name these slots.
     frames: Vec<Box<Frame>>,
     pending: Option<Pending>,
     /// Saves committed into their shadows, moving to RAM in order.
@@ -961,15 +962,14 @@ impl Store {
         else {
             return Ok(PrefixRestore::Miss);
         };
-        let Some(slot) = self
-            .frames
-            .iter_mut()
-            .position(|f| f.entry() == lease.entry && f.valid && f.snapshot.is_some())
-        else {
+        let slot = unsafe { (*lease.entry).slot };
+        let Some(frame) = self.frames.get(slot).filter(|f| {
+            ptr::eq(&f.entry, lease.entry) && f.valid && f.snapshot.is_some()
+        }) else {
             unsafe { lease.release_after_fence() }.map_err(|_| Error::Engine)?;
             return Ok(PrefixRestore::Miss);
         };
-        let source = if self.frames[slot].entry.backing.tier == Tier::Disk as u32 {
+        let source = if frame.entry.backing.tier == Tier::Disk as u32 {
             Tier::Disk
         } else {
             Tier::Ram
@@ -1494,6 +1494,7 @@ impl Store {
                         backing,
                     )
                     .map_err(|_| Error::Capacity)?;
+                    f.entry.slot = op.slot;
                     let save = match objects::with_memory(|m| {
                         Snapshot::prepare_save(
                             m,
@@ -2208,6 +2209,7 @@ impl Store {
             },
         )
         .map_err(|_| Error::Capacity)?;
+        f.entry.slot = self.frames.len();
         index::finish_save(f.entry(), true).map_err(|_| Error::Capacity)?;
         self.frames.push(f);
         Ok(bytes)
@@ -2439,8 +2441,10 @@ mod tests {
                 },
             )
             .unwrap();
+            let slot = store.frames.len();
+            f.entry.slot = slot;
             store.frames.push(f);
-            store.frames.len() - 1
+            slot
         }
     }
 
@@ -2846,6 +2850,7 @@ mod admission_tests {
                 Ok(PrefixRestore::Pending(43))
             );
             assert_eq!((*entry).readers, 1);
+            assert_eq!(store.pending.as_ref().unwrap().slot, slot);
             assert_eq!(
                 store.frames[slot].snapshot.as_ref().unwrap().object(),
                 original
