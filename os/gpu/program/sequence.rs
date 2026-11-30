@@ -4,7 +4,7 @@
 //! upload, polling, device submission, model policy or alternate owner loop.
 use super::{
     flag::worker_ports_alias,
-    layout::{context_root, DescriptorLayout, StagingLayout},
+    layout::{context_root, DescriptorLayout},
     relocation::{SlotAddresses, Trace as RelocationTrace},
     CoherentFlag, KernelSite, RelocationSite, RelocationSlot, TemplateStorage,
 };
@@ -307,19 +307,6 @@ fn local_layout(local: &LocalStorage) -> (u64, u64, u32, u32) {
 impl RecordedProgram<'_> {
     pub(super) fn recording(&self) -> Recording {
         self.recording
-    }
-
-    /// Actual immutable-template and writable-slot command extents.
-    /// Descriptors use 256-byte alignment; push words and sites use their element alignment.
-    pub fn command_extents(&self) -> (StagingLayout, usize) {
-        (
-            StagingLayout {
-                descriptors: self.descriptors.len(),
-                push_words: self.push_words.len(),
-                kernels: self.recording.kernels as usize,
-            },
-            self.relocations.len(),
-        )
     }
 
     #[cfg(test)]
@@ -2087,7 +2074,6 @@ mod encoding_tests {
             initialize,
         ).unwrap();
         let capacity = command_sites + 1; // Sampler output declaration.
-        let planned = (layout, capacity);
         let mut first = Slot::new();
         let mut storage = first.storage(&from, initialize, layout);
         let mut sites = [MaybeUninit::uninit(); 64];
@@ -2110,7 +2096,10 @@ mod encoding_tests {
         let (recording, copy) = record(
             &mut storage, sites, &old_workers, old_copy, fixed_copy, argument, old_readback,
         );
-        assert_eq!(recording.command_extents(), planned);
+        assert_eq!(recording.descriptors.len(), layout.descriptors);
+        assert_eq!(recording.push_words.len(), layout.push_words);
+        assert_eq!(recording.recording.kernels as usize, layout.kernels);
+        assert_eq!(recording.relocations.len(), capacity);
         let mut source = [0; 8192];
         let mut commands = [0; 256];
         let source = &mut source[..layout.descriptors];
