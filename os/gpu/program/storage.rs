@@ -65,7 +65,8 @@ impl<'a> Storage<'a> {
     }
 
     pub fn validate(&self) -> Result<()> {
-        if self.descriptor_bytes.len() as u64 > self.descriptors.bytes()
+        let descriptor_bytes = self.descriptor_bytes.len() as u64;
+        if descriptor_bytes > self.descriptors.bytes()
             || self.descriptors.address() & 255 != 0
             || self.descriptors.address() + self.descriptors.bytes() > 1 << 40
             || self.push_words.len() as u64 * 4 > self.push.bytes()
@@ -74,15 +75,13 @@ impl<'a> Storage<'a> {
             || self.signal.bytes() != 4
             || self.signal.address() & 3 != 0
             || self.value == 0
-            || self.descriptor_source.is_some_and(|source| {
-                self.descriptor_bytes.len() as u64 > source.bytes()
-            })
+            || self.descriptor_source.is_some_and(|source| descriptor_bytes > source.bytes())
         {
             return Err(Error::Invalid);
         }
-        let ranges = self.ranges();
-        for (index, range) in ranges.clone().enumerate() {
-            if ranges.clone().take(index).any(|prior| range.overlaps(prior)) {
+        let mut ranges = self.ranges();
+        while let Some(range) = ranges.next() {
+            if ranges.clone().any(|other| range.overlaps(other)) {
                 return Err(Error::Invalid);
             }
         }
