@@ -200,7 +200,10 @@ impl<'a> port::Model<'a> for Context<'a> {
             modelos_core::model::graph::Graph::parse(&self.architecture[..self.architecture_bytes])
                 .and_then(|graph| {
                     graph.with_shape_classes(
-                        super::arch::hybrid_shapes(),
+                        super::arch::hybrid_shapes(matches!(
+                            self.state_contract.draft,
+                            port::HistoryWrites::Shadowed
+                        )),
                         super::arch::HYBRID_GRAPH_VERSION,
                         super::arch::HYBRID_VOCABULARY_ABI,
                     )

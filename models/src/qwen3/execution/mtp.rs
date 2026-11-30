@@ -60,7 +60,7 @@ pub(super) struct MtpRound<'a> {
     promote: bool,
 }
 /// Rows of one MTP round: its Requests' inputs and the proposals it verifies.
-const ROUND_ROWS: usize = 16;
+const ROUND_ROWS: usize = qwen3_5::arch::MTP_TARGET_ROWS as usize;
 // The Image already carries the large-row tensor projections. Prime uses
 // those over known shifted inputs; verification still has sixteen rows.
 const PRIME_ROWS: u32 = qwen3_5::workspace::PROMPT_WAVE_ROWS;

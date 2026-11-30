@@ -14,18 +14,44 @@ pub(crate) const GRAPH_BYTES: usize = 16 << 10;
 pub(crate) const HYBRID_GRAPH_VERSION: u64 = 1;
 pub(crate) const HYBRID_VOCABULARY_ABI: u32 = 1;
 pub const HYBRID_DECODE_CLASS: ShapeClassId = ShapeClassId(1);
-const HYBRID_DECODE_PASSES: [PassShape; 1] = [PassShape {
+pub(crate) const MTP_TARGET_ROWS: u32 = 16;
+const HYBRID_DECODE_PASS: [PassShape; 1] = [PassShape {
     id: 0,
     rows: 1,
     segments: 1,
 }];
-const HYBRID_SHAPES: [ShapeClass<'static>; 1] = [ShapeClass {
+const HYBRID_MTP_PASSES: [PassShape; 3] = [
+    PassShape {
+        id: 0,
+        rows: MTP_TARGET_ROWS,
+        segments: 1,
+    },
+    PassShape {
+        id: 1,
+        rows: super::workspace::PROMPT_WAVE_ROWS,
+        segments: 1,
+    },
+    PassShape {
+        id: 2,
+        rows: 1,
+        segments: 1,
+    },
+];
+const HYBRID_SHAPE: [ShapeClass<'static>; 1] = [ShapeClass {
     id: HYBRID_DECODE_CLASS,
-    passes: &HYBRID_DECODE_PASSES,
+    passes: &HYBRID_DECODE_PASS,
+}];
+const HYBRID_MTP_SHAPE: [ShapeClass<'static>; 1] = [ShapeClass {
+    id: HYBRID_DECODE_CLASS,
+    passes: &HYBRID_MTP_PASSES,
 }];
 
-pub(crate) fn hybrid_shapes() -> &'static [ShapeClass<'static>] {
-    &HYBRID_SHAPES
+pub(crate) fn hybrid_shapes(mtp: bool) -> &'static [ShapeClass<'static>] {
+    if mtp {
+        &HYBRID_MTP_SHAPE
+    } else {
+        &HYBRID_SHAPE
+    }
 }
 pub(crate) const OPERATIONS: [&str; 7] = [
     "embedding",
@@ -219,4 +245,29 @@ pub(super) fn validate_rows(graph: &Graph<'_>, rows: u32) -> Result<()> {
         return Err(Error::Invalid);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn mtp_shape_declares_target_prime_and_second_capacity() {
+        let plain = super::hybrid_shapes(false)[0];
+        assert_eq!(
+            plain.passes,
+            &[modelos_core::model::graph::PassShape {
+                id: 0,
+                rows: 1,
+                segments: 1,
+            }]
+        );
+
+        let mtp = super::hybrid_shapes(true)[0];
+        assert_eq!(mtp.passes.len(), 3);
+        assert_eq!(mtp.passes[0].rows, super::MTP_TARGET_ROWS);
+        assert_eq!(
+            mtp.passes[1].rows,
+            crate::qwen3_5::workspace::PROMPT_WAVE_ROWS
+        );
+        assert_eq!(mtp.passes[2].rows, 1);
+    }
 }

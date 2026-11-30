@@ -134,7 +134,13 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
     }
     fn program_pass_count(&self) -> usize {
         if cfg!(feature = "kernel") && self.program_slots().is_some() {
-            crate::qwen3::arch::dense_shapes()
+            let native = self.native();
+            let shapes = if native.compiler.model.hybrid() {
+                crate::qwen3_5::arch::hybrid_shapes(native.uses_mtp())
+            } else {
+                crate::qwen3::arch::dense_shapes()
+            };
+            shapes
                 .iter()
                 .map(|shape| shape.passes.len())
                 .max()
