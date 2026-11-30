@@ -12,7 +12,7 @@ use crate::memory::{
     AddressLease, AddressReservations, Error, Kind, Lease, Object, ObjectId, ObjectMemory, Range,
     Result, Stats, Tier,
 };
-use crate::resources::Handle;
+use crate::{model::program::CompletedStep, resources::Handle};
 use core::cell::{Cell, UnsafeCell};
 
 /// The most physical extents one KV backing holds.
@@ -1048,11 +1048,17 @@ impl KvReservation {
     }
     /// Adopt an already copied known-input prefix into a fresh private span.
     /// # Safety
-    /// The actual state copy/init/MMU/visibility fences have drained. source is
-    /// the immutable frozen Version of those EXACT consumed rows, with no
-    /// concurrent reader or writer. This method copies metadata; the actual
-    /// restore copied into this private reservation before this call.
-    pub unsafe fn restore_after_fence(&self, source: &Version) -> Result<()> {
+    /// The completed copy Step restored these exact consumed rows into this
+    /// reservation. Its data/MMU/visibility fences cover every write. The
+    /// source is the frozen Version of those rows.
+    pub unsafe fn restore_after_fence(
+        &self,
+        done: &CompletedStep<'_>,
+        source: &Version,
+    ) -> Result<()> {
+        if !done.was_accepted() || !done.batch().is_empty() {
+            return Err(Error::Invalid);
+        }
         if !self.pins.held()
             || self.writer.get().is_some()
             || self.readers.get() != 0

@@ -229,25 +229,22 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_and_copy_plan(
         0,
         "bytes alone publish no consumed-input Version"
     );
+    let (step, completion) = support::snapshot_copy_step(ticket);
     let RetiredTransfer::Copied(snapshot) = restore
-        .finish(
-            &mut owner.memory,
-            Completion {
-                ticket,
-                result: Ok(()),
-                busy_ns: 0,
-            },
-            version,
-            None,
-        )
+        .finish(&mut owner.memory, completion, version, None)
         .ok()
         .unwrap()
     else {
         panic!("the original copy must retire successfully");
     };
-    unsafe {
-        target.restore_after_fence(&snapshot.version()).unwrap();
-    }
+    let empty = modelos_core::step::Step::<1>::new(ticket.step, &[], &[]).unwrap();
+    let empty = unsafe { empty.retirement() }.unwrap().ok().unwrap();
+    assert_eq!(
+        unsafe { target.restore_after_fence(&empty, &snapshot.version()) },
+        Err(memory::Error::Invalid)
+    );
+    let done = unsafe { step.retirement() }.unwrap().ok().unwrap();
+    unsafe { target.restore_after_fence(&done, &snapshot.version()) }.unwrap();
     assert_eq!(target.version().position, 128);
     assert_eq!(target.version().history, [7, 7]);
     drop(target_view);

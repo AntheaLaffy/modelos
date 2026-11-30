@@ -420,7 +420,12 @@ impl<'a> Inputs<'a> {
         }
     }
     /// Source history must be the known-owned prompt, never this Step's output.
-    pub(super) unsafe fn restore(&self, w: Work, version: &Version) -> Result<()> {
+    pub(super) unsafe fn restore(
+        &self,
+        w: Work,
+        version: &Version,
+        done: &modelos_core::model::program::CompletedStep<'_>,
+    ) -> Result<()> {
         let prompt = self.prompt(w)?;
         let n = usize::try_from(version.position).map_err(|_| Error::Capacity)?;
         if n > prompt.len()
@@ -430,7 +435,7 @@ impl<'a> Inputs<'a> {
             return Err(Error::Invalid);
         }
         self.reservation(w)?
-            .restore_after_fence(version)
+            .restore_after_fence(done, version)
             .map_err(kv_error)?;
         self.set_speculation(w, Speculation::EMPTY)
     }

@@ -60,16 +60,6 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
     let geometry = state::Layout::for_tokens(&schema, 32).unwrap();
     let grown = state::Layout::for_tokens(&schema, 64).unwrap();
     let mut owner = support::Owner::new();
-    owner
-        .memory
-        .add_range(
-            Tier::Ram,
-            memory::Range {
-                address: 0x20000000,
-                bytes: 512 << 20,
-            },
-        )
-        .unwrap();
     let pool_backing = memory::KvBacking::reserve(
         &mut owner.memory,
         Tier::Vram,
@@ -139,13 +129,19 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
     let l = view.layout();
     let (version, frozen) = (l.version, l.frozen);
     assert_eq!(version, frozen);
+    let mtp = geometry.has_mtp();
+    let (schema_bytes, copy_count, payload_bytes) = if mtp {
+        (344, 131, 154056704)
+    } else {
+        (336, 128, 154042368)
+    };
     assert_eq!(
         (
             l.schema_bytes,
             l.space.region_capacity,
             l.space.payload_bytes
         ),
-        (336, 128, 154042368)
+        (schema_bytes, copy_count, payload_bytes)
     );
     let (header, regions) = encode(&view);
     let restore = Checkpoint::new(
@@ -162,32 +158,39 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
     assert_eq!(l.space, restore.layout().space);
     assert_eq!(target.version().position, 0);
     assert_ne!(regions[0].address, target_regions[0].address);
-    assert_eq!(regions[0].address, range.address() + 3 * 61440);
+    assert_eq!(
+        regions[0].address,
+        range.address() + u64::from(geometry.canonical_slot(3).unwrap()) * 61440
+    );
     assert_eq!(
         target_regions[0].address,
-        target_range.address() + 11 * 61440
+        target_range.address() + u64::from(grown.canonical_slot(11).unwrap()) * 61440
     );
     assert_ne!(source.slot(0).unwrap(), target.slot(0).unwrap());
     let mut slots = vec![0; source.capacity() as usize];
     source.write_slots(&mut slots).unwrap();
     let assignment = KvAssignment::from_memory(&source, &slots, whole(&mapped)).unwrap();
-    let mut original = vec![Region::default(); 128];
+    let mut original = vec![Region::default(); copy_count as usize];
     assert_eq!(
         geometry
             .checkpoint_regions(&schema, 3, &assignment, &mut original)
             .unwrap(),
-        (128, 154042368)
+        (copy_count as usize, payload_bytes)
     );
     assert_eq!(regions, original);
     let mut offset = 0;
-    let mut roles = [0; 4];
+    let mut roles = [0; 7];
     for r in &regions {
         assert_eq!(r.offset, offset);
         offset += r.bytes;
         roles[r.role as usize] += 1;
     }
     assert_eq!(offset, l.space.payload_bytes);
-    assert_eq!(roles, [48, 48, 16, 16]);
+    let mtp_regions = usize::from(mtp);
+    assert_eq!(
+        roles,
+        [48, 48, 16, 16, mtp_regions, mtp_regions, mtp_regions]
+    );
     assert!(Checkpoint::new(
         &schema,
         geometry,
@@ -230,14 +233,14 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
         ..Default::default()
     };
     let mut short_header = vec![0xa5; l.schema_bytes];
-    let mut unchanged = vec![sentinel; 128];
+    let mut unchanged = vec![sentinel; copy_count as usize];
     assert!(view
-        .encode(&mut short_header[..335], &mut unchanged)
+        .encode(&mut short_header[..schema_bytes - 1], &mut unchanged)
         .is_err());
     assert!(short_header.iter().all(|&b| b == 0xa5));
     assert!(unchanged.iter().all(|r| *r == sentinel));
     assert!(view
-        .encode(&mut short_header, &mut unchanged[..127])
+        .encode(&mut short_header, &mut unchanged[..copy_count as usize - 1])
         .is_err());
     assert!(short_header.iter().all(|&b| b == 0xa5));
     assert!(unchanged.iter().all(|r| *r == sentinel));
@@ -296,7 +299,7 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
                 save_plan.payload_bytes(),
                 save_plan.transfer_bytes()
             ),
-            (128, 154042368, 154042368)
+            (copy_count as usize, payload_bytes, payload_bytes)
         );
         let pattern: Vec<u8> = (0..4096).map(|n| ((n * 13 + 7) % 251) as u8).collect();
         let mut source_bytes = BTreeMap::new();
@@ -407,29 +410,22 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
         }
         println!("snapshot_payload_bytes={} CPU_EMULATED_byte_mismatches={mismatches}; actual original Snapshot/CopyPlan, no GPU transfer",l.space.payload_bytes);
         assert_eq!(target.version().position, 0);
+        let (step, completion) = support::snapshot_copy_step(ticket);
         let RetiredTransfer::Copied(snapshot) = transfer
-            .finish(
-                &mut owner.memory,
-                Completion {
-                    ticket,
-                    result: Ok(()),
-                    busy_ns: 0,
-                },
-                version,
-                None,
-            )
+            .finish(&mut owner.memory, completion, version, None)
             .ok()
             .unwrap()
         else {
             panic!("the original copy must retire successfully");
         };
-        unsafe { target.restore_after_fence(&snapshot.version()) }.unwrap();
+        let done = unsafe { step.retirement() }.unwrap().ok().unwrap();
+        unsafe { target.restore_after_fence(&done, &snapshot.version()) }.unwrap();
         assert_eq!(target.version(), version);
         assert_eq!(snapshot.into_object(), frame_map.object());
         owner.retire(frame_map);
         owner.memory.free(logical_owner).unwrap();
     }
-    println!("hybrid_checkpoint schema=336 regions=128 payload=154042368 source_row=3 target_row=11 KV32->64; current-state-only, aliases/data/fences EMULATED");
+    println!("hybrid_checkpoint schema={schema_bytes} regions={copy_count} payload={payload_bytes} source_row=3 target_row=11 KV32->64; current-state-only, aliases/data/fences EMULATED");
     drop(assignment);
     drop(exact);
     drop(restore);

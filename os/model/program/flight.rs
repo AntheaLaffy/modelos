@@ -367,6 +367,10 @@ impl<'a> CompletedStep<'a> {
         self.batch
     }
 
+    pub(crate) fn was_accepted(&self) -> bool {
+        self.accepted
+    }
+
     pub fn token(&self, row: usize) -> Option<u32> {
         self.batch.get(row)?;
         let cell = self.output?.get(row)?;

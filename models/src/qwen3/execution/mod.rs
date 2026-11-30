@@ -1368,14 +1368,10 @@ impl<'a> Native<'a> {
         version: &modelos_core::memory::Version,
         done: &modelos_core::model::program::CompletedStep<'_>,
     ) -> Result<()> {
-        if !self.is_idle()
-            || self.compiler.queued.is_some()
-            || done.id() == 0
-            || !done.batch().is_empty()
-        {
+        if !self.is_idle() || self.compiler.queued.is_some() {
             return Err(Error::State);
         }
-        self.compiler.inputs.restore(work, version)
+        self.compiler.inputs.restore(work, version, done)
     }
     pub(crate) fn version(&self, work: Work) -> Result<modelos_core::memory::Version> {
         if self.in_place_failed {

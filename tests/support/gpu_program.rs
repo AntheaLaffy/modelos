@@ -163,3 +163,47 @@ pub fn current(path: &str) -> (NativeHeader, Vec<u8>, Vec<u8>) {
     };
     (h, read(h.directory()), read(h.programs()))
 }
+
+/// Retire the emulated snapshot copy through its accepted Step.
+#[allow(dead_code)]
+pub fn snapshot_copy_step(
+    ticket: modelos_core::step::Ticket,
+) -> (modelos_core::step::Step<'static, 1>, modelos_core::step::Completion) {
+    use modelos_core::{
+        step::{Completion, Node, Op, Posted, Step, Ticket},
+        Device, Result, Work,
+    };
+
+    struct CopyDevice(Option<Ticket>);
+    impl Device for CopyDevice {
+        fn post(&mut self, ticket: Ticket, _: &Op<'_>, _: &[Work]) -> Result<Posted> {
+            assert!(self.0.replace(ticket).is_none());
+            Ok(Posted::Accepted)
+        }
+
+        fn poll(&mut self) -> Result<Option<Completion>> {
+            Ok(self.0.take().map(|ticket| Completion {
+                ticket,
+                result: Ok(()),
+                busy_ns: 0,
+            }))
+        }
+    }
+
+    let nodes = [Node {
+        device: 0,
+        op: Op::Gpu {
+            program: 1,
+            segment: 0,
+            bindings: ticket.step,
+        },
+        after: &[],
+    }];
+    let mut step = Step::new(ticket.step, &nodes, &[]).unwrap();
+    let mut device = CopyDevice(None);
+    assert_eq!(step.post_ready(&mut [&mut device]), Ok(1));
+    let completion = device.poll().unwrap().unwrap();
+    assert_eq!(completion.ticket, ticket);
+    step.complete(0, completion).unwrap();
+    (step, completion)
+}
