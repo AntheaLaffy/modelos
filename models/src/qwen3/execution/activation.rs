@@ -4,15 +4,11 @@
 //! allocate, map, upload, post, poll or grant readiness to an Instance.
 use super::{InputsLayout, NativeInputs, NativeRounds};
 use crate::qwen3::{
-    native::{
-        model::{Forward, Layer},
-        workspace::WorkspaceLayout,
-    },
+    native::{model::Layer, workspace::WorkspaceLayout},
     Model,
 };
 use core::{
     alloc::Layout,
-    cell::UnsafeCell,
     mem::{align_of, size_of},
     ptr,
 };
@@ -143,7 +139,6 @@ pub struct ExecutionLayout {
     pub workspace_bytes: u64,
     layers: usize,
     last: usize,
-    forward: usize,
     runtime: usize,
     layer_count: usize,
     batch: usize,
@@ -183,12 +178,6 @@ impl ExecutionLayout {
             size_of::<u32>(),
             align_of::<u32>(),
         )?;
-        let forward = append(
-            &mut at,
-            1,
-            size_of::<Option<Forward>>(),
-            align_of::<Option<Forward>>(),
-        )?;
         let runtime = append(
             &mut at,
             1,
@@ -199,7 +188,6 @@ impl ExecutionLayout {
             at,
             align_of::<Layer>()
                 .max(align_of::<u32>())
-                .max(align_of::<Option<Forward>>())
                 .max(align_of::<Option<super::RuntimeSlot>>()),
         )
         .map_err(|_| Error::Capacity)?;
@@ -209,7 +197,6 @@ impl ExecutionLayout {
             workspace_bytes,
             layers,
             last,
-            forward,
             runtime,
             layer_count: f.layers as usize,
             batch: f.batch as usize,
@@ -270,8 +257,6 @@ impl ExecutionLayout {
         }
         let last = cpu.add(self.last).cast::<u32>();
         ptr::write_bytes(last, 0, self.batch);
-        let forward = cpu.add(self.forward).cast::<Option<Forward<'a>>>();
-        forward.write(None);
         let runtime = cpu
             .add(self.runtime)
             .cast::<Option<super::RuntimeSlot<'a>>>();
@@ -280,17 +265,15 @@ impl ExecutionLayout {
             runtime,
             layers: core::slice::from_raw_parts(layers, self.layer_count),
             last: core::slice::from_raw_parts_mut(last, self.batch),
-            forward: &*forward.cast::<UnsafeCell<Option<Forward<'a>>>>(),
         })
     }
 }
 /// Views into one owner-retained model argument frame, never owned allocations.
-/// Only the idle Native owner mutates Forward/last between accepted Steps.
+/// Only the idle Native owner mutates final rows between accepted Steps.
 pub struct Arguments<'a> {
     pub(crate) runtime: *mut Option<super::RuntimeSlot<'a>>,
     pub layers: &'a [Layer],
     pub last: &'a mut [u32],
-    pub forward: &'a UnsafeCell<Option<Forward<'a>>>,
 }
 impl<'a> Arguments<'a> {
     /// Attach the live arguments to the existing compiler after scratch mapping.
@@ -312,7 +295,6 @@ impl<'a> Arguments<'a> {
             scratch,
             self.layers,
             inputs,
-            self.forward,
             self.last,
             kv_slots,
             compute_units,

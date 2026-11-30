@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MIT
 //! Live round data for the original native compiler, using the one owner.
-//! Stable external records hold arguments only, never Work or compiled Steps.
+//! Stable layer and final-row records support the retained Program recorder.
 use super::*;
 use qwen3::native::{
     model::{Forward, Layer},
     workspace::{self, WorkspaceLayout},
 };
 
-/// Charged workspace/layer/last-row/Forward records retained by activation.
+/// Charged workspace, layers and final rows retained by activation.
 /// Mutation is private to Native while no accepted reader exists.
 #[derive(Clone, Copy)]
 pub struct NativeRounds<'a> {
@@ -16,7 +16,6 @@ pub struct NativeRounds<'a> {
     layout: WorkspaceLayout,
     layers: &'a [Layer],
     pub(super) inputs: &'a NativeInputs<'a>,
-    forward: *mut Option<Forward<'a>>,
     last: *mut u32,
     count: usize,
     kv_slots: u32,
@@ -29,7 +28,7 @@ impl<'a> NativeRounds<'a> {
     /// The workspace Mapping's MMU fence has completed. Every layer weight/KV
     /// address refers to this model's initialized, retained Objects. Forward
     /// kernels overwrite scratch before reading it; no other writer/move may
-    /// touch it through drainage. slot/last are pinned external charged storage
+    /// touch it through drainage. last is pinned external charged storage
     /// and this Instance alone may write them between accepted Steps. In
     /// particular no observer retains references across the next prepare.
     #[allow(clippy::too_many_arguments)]
@@ -39,7 +38,6 @@ impl<'a> NativeRounds<'a> {
         workspace: MappedRange<'a>,
         layers: &'a [Layer],
         inputs: &'a NativeInputs<'a>,
-        slot: &'a UnsafeCell<Option<Forward<'a>>>,
         last: &'a mut [u32],
         kv_slots: u32,
         compute_units: u32,
@@ -52,7 +50,6 @@ impl<'a> NativeRounds<'a> {
             || kv_slots == 0
             || kv_slots > model.facts().kv_slots
             || compute_units == 0
-            || (&*slot.get()).is_some()
         {
             return Err(Error::Invalid);
         }
@@ -62,7 +59,6 @@ impl<'a> NativeRounds<'a> {
             layout,
             layers,
             inputs,
-            forward: slot.get(),
             last: last.as_mut_ptr(),
             count: last.len(),
             kv_slots,
@@ -95,7 +91,7 @@ impl<'a> NativeRounds<'a> {
         c: &Compiler<'a>,
         phase: Phase,
         work: &'a [Work],
-    ) -> Result<(&'a Forward<'a>, &'a [u32], bool)> {
+    ) -> Result<(Forward<'a>, &'a [u32], bool)> {
         if !c.model.same_qwen(self.model) || work.is_empty() || work.len() > self.count {
             return Err(Error::Invalid);
         }
@@ -135,8 +131,6 @@ impl<'a> NativeRounds<'a> {
                 last,
             )
             .map_err(|_| Error::Invalid)?;
-        self.forward.write(Some(forward));
-        let forward: &'a Forward<'a> = (&*self.forward).as_ref().ok_or(Error::State)?;
         Ok((
             forward,
             core::slice::from_raw_parts(self.last, work.len()),

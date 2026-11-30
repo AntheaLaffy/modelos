@@ -1047,7 +1047,7 @@ fn actual_image_projection(
             .unwrap(),
         )
     };
-    let generated_forward = arguments.as_ref().map(|arguments| {
+    if let Some(arguments) = arguments.as_ref() {
         assert_eq!(arguments.layers.len(), layers.len());
         for (actual, expected) in arguments.layers.iter().zip(&layers) {
             assert_eq!(
@@ -1055,8 +1055,7 @@ fn actual_image_projection(
                 (expected.k, expected.v, expected.down_weight)
             );
         }
-        arguments.forward
-    });
+    }
     // Synthetic geometry exercises the owner port; this is not a live SM count.
     let simulated_compute_units = 11;
     let preparation_layout = modelos_core::model::activation::Model::preparation_layout(
@@ -1217,22 +1216,6 @@ fn actual_image_projection(
             unsafe { os_model.retire() };
             assert_eq!(os_model.facts().key, facts.key);
             assert!(os_model.state_layout().is_err());
-        }
-
-        if work.len() == 1 && !projection && prefill_replays.is_none() {
-            if let Some(generated_forward) = generated_forward {
-                let f = unsafe { (&*generated_forward.get()).as_ref().unwrap() };
-                assert_eq!(
-                    (f.rows, f.outputs, f.phase, f.decode_rows, f.device_cores),
-                    (1, 1, 1, 0, simulated_compute_units)
-                );
-                assert_eq!(f.down_splits, qwen3::native::workspace::DOWN_SPLITS);
-                assert_eq!(
-                    f.selected, f.hidden,
-                    "automatic decode head reads the actual normalized row view"
-                );
-                assert_eq!(f.layers.len(), facts.layers as usize);
-            }
         }
     } else {
         model_owner::drive(binding, image, round, retained_signal, retained_tokens);

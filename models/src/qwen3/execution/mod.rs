@@ -652,7 +652,7 @@ impl<'a> Native<'a> {
             let (source, cpu) = preparation.slot_rows(&slot)?;
             rounds.inputs.prepare_in(
                 &self.compiler,
-                forward,
+                &forward,
                 batch,
                 assignments,
                 source,
