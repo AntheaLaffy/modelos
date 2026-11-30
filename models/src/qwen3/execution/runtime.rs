@@ -385,11 +385,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
             Ok(Some((
                 work.len(),
                 modelos_core::engine::policy::batch::TokenBudget {
-                    round: if prompt {
-                        modelos_core::engine::policy::StepRound::Prefill
-                    } else {
-                        modelos_core::engine::policy::StepRound::Window
-                    },
+                    round: modelos_core::engine::policy::StepRound::Slots,
                     useful_tokens: u64::from(rows),
                     passes: &limits[..1],
                     prefill_quantum: if prompt { rows } else { 1 },
