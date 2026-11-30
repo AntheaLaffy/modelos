@@ -2541,6 +2541,8 @@ with patch.object(flash_image,'directory',configured):
         let (mut routes, mut joins, mut groups, mut tails, mut mtp) = (0, 0, 0, 0, 0);
         let (mut commits, mut catchups, mut drafts) = (0, 0, 0);
         let mut chain_recording = None;
+        let mut front_recording = None;
+        let mut draft_recording = None;
         let (mut saves, mut restores) = (0, 0);
         let mut output = [0xdeadbeef];
         loop {
@@ -2875,6 +2877,19 @@ with patch.object(flash_image,'directory',configured):
                         let expected = tail_case.unwrap();
                         let work = frame.work()[0];
                         if phase == super::Phase::NativeFront {
+                            if r.banked.is_none() {
+                                let program = slot.program.as_ref().unwrap();
+                                let key = match program.op() {
+                                    Op::Gpu { program, segment, bindings } => (program, segment, bindings),
+                                    _ => unreachable!(),
+                                };
+                                if let Some((original, descriptors)) = &front_recording {
+                                    assert_eq!(key, *original);
+                                    assert_eq!(program.descriptor_bytes(), descriptors);
+                                } else {
+                                    front_recording = Some((key, program.descriptor_bytes().to_vec()));
+                                }
+                            }
                             catchups += 1;
                             assert_eq!(slot.program.as_ref().unwrap().recording().copies, 3);
                             assert_eq!(work.position, start + tail.caught);
@@ -2901,6 +2916,13 @@ with patch.object(flash_image,'directory',configured):
                                 } => (program, segment, bindings),
                                 _ => unreachable!(),
                             };
+                            if tail.generated == 0 {
+                                draft_recording = Some((key, program.descriptor_bytes().to_vec()));
+                            } else {
+                                let (original, descriptors) = draft_recording.as_ref().unwrap();
+                                assert_eq!(key, *original);
+                                assert_eq!(program.descriptor_bytes(), descriptors);
+                            }
                             if tail.generated == 1 {
                                 chain_recording = Some((
                                     key,

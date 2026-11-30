@@ -437,16 +437,19 @@ impl<'a> FlashSlot<'a> {
         round.sequence = round.sequence.checked_add(1).ok_or(Error::Capacity)?;
         if self.program.is_some() {
             let tail = round.native_tail.as_ref().ok_or(Error::State)?;
-            let frame = tail.frame.as_ref().ok_or(Error::State)?;
             let input = tail.input.ok_or(Error::State)?;
-            let chain = frame.chain_input()?;
-            if round.phase != Phase::NativeDraft
-                || tail.generated < 2
-                || !input.residual.same_bytes(chain.residual)
-                || !input.token.same_bytes(chain.token)
+            if !matches!(round.phase, Phase::NativeFront | Phase::NativeDraft)
+                || self.device.as_ref().ok_or(Error::State)?.in_flight() != 0
             {
                 return Err(Error::State);
             }
+            unsafe {
+                self.program
+                    .as_mut()
+                    .unwrap()
+                    .rebind_mtp_inputs(input.token, input.residual)
+            }
+            .map_err(|_| Error::Invalid)?;
         } else {
             let c = self.composition.as_ref().ok_or(Error::State)?;
             let key = Key {
@@ -1367,15 +1370,23 @@ impl<'a> FlashSlot<'a> {
         if serial != self.serial {
             return Err(Error::Stale);
         }
-        let keep_chain_program = self.native.as_ref().is_some_and(|round| {
-            round.phase == Phase::NativeDraft
-                && round.native_tail.as_ref().is_some_and(|tail| {
-                    tail.generated != 0 && tail.generated + 1 < tail.drafts
-                })
+        let keep_mtp_program = self.native.as_ref().is_some_and(|round| {
+            round.banked.is_none()
+                && round
+                    .native_tail
+                    .as_ref()
+                    .is_some_and(|tail| match round.phase {
+                        Phase::NativeDraft => tail.generated + 1 < tail.drafts,
+                        Phase::NativeFront => {
+                            let fronts = tail.keep - u32::from(tail.drafts != 0);
+                            tail.caught + 1 < fronts
+                        }
+                        _ => false,
+                    })
         });
-        if keep_chain_program {
-            // The completed pass already reads the fixed chain ports. Keep
-            // its commands and release only the device's completed binding.
+        if keep_mtp_program {
+            // Retain this pass and rebind only its declared COPY data ports
+            // after the previous GPU reader's actual completion.
             self.device.as_mut().ok_or(Error::State)?.clear_prepared()?;
         } else {
             self.reclaim_prompt_program()?;
@@ -1448,7 +1459,10 @@ impl<'a> FlashSlot<'a> {
                 Phase::NativeDraft => {
                     let tail = r.native_tail.as_mut().ok_or(Error::State)?;
                     unsafe {
-                        tail.frame.as_ref().ok_or(Error::State)?.collect_output(tail.generated)?;
+                        tail.frame
+                            .as_ref()
+                            .ok_or(Error::State)?
+                            .collect_output(tail.generated)?;
                     }
                     tail.generated += 1;
                     self.native_next_mtp(&mut r, nodes)

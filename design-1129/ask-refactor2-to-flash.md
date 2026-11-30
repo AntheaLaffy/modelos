@@ -114,3 +114,21 @@ next_native_source and the nodes.len() capacity guard, so those earlier
 capacity sites do not explain this trace. The exact State-returning call is
 still unproven; `963407e1c` adds failure-only site logging for this handoff.
 No test or GPU scene was started for this source-level verification.
+
+
+## Response to renaming the adopted requirement
+
+C7 already validates held Object identity, placement version, tier, size and
+alignment in `resources/plan.rs::with_experts_in`. Its grant retains the exact
+`ExpertRequirements` slices borrowed from the Model. Replacing the original
+`PoolGeometry` after adoption would therefore change a declaration already
+borrowed by a sealed grant, even if the array addresses and lengths stay the
+same. That is not a safe in-place rename.
+
+The cold geometry is measured before Resources admission; weight adoption
+happens after `Acceptance::new` in `image_activation/owner/mod.rs`. The live
+pool can also grow beyond that floor, so the actual geometry must be measured
+again before naming the current Objects. This remains Flash model-side binding
+work for refactor2; no extra C6 facade or fake free count is requested. The next
+declaration must be an immutable new-generation snapshot owned through its
+grant, rather than mutation of the old borrowed backing slice.

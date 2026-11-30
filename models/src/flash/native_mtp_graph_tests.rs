@@ -807,7 +807,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                     segment: 2,
                     bindings: 1,
                 };
-                let program = mtp
+                let mut program = mtp
                     .compile(
                         &model, input, &bank, registry, storage, key, &batch, &maps, complete,
                     )
@@ -826,6 +826,22 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                     if complete { &full_push } else { &front_push }
                 );
                 assert!(unsafe { program.submission(&maps) }.is_ok());
+                let before = program.push_words().to_vec();
+                // A refused alias must leave the retained recording unchanged.
+                let command_alias = MappedRange::new(&frame, 0, 4).unwrap();
+                assert!(unsafe {
+                    program.rebind_mtp_inputs(command_alias, input.residual)
+                }.is_err());
+                assert_eq!(program.push_words(), before);
+                let chain = mtp.chain_input().unwrap();
+                unsafe { program.rebind_mtp_inputs(chain.token, chain.residual) }.unwrap();
+                assert_ne!(program.push_words(), before);
+                assert_eq!(
+                    program.descriptor_bytes(),
+                    if complete { &full_descriptors } else { &front_descriptors }
+                );
+                unsafe { program.rebind_mtp_inputs(input.token, input.residual) }.unwrap();
+                assert_eq!(program.push_words(), before);
                 storage = program.into_storage();
             }
             // The input Work loan ends with recording. Only the full engine

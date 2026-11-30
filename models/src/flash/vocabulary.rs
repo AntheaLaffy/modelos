@@ -27,7 +27,7 @@ use modelos_core::{
         self,
         execution::Key,
         page_tables::Mapping,
-        program::{compose_program, Sequence, Storage},
+        program::{compose_program, CopySlot, Sequence, Storage},
     },
     Work,
 };
@@ -522,6 +522,7 @@ struct Vocabulary<'plan, 'a, 'image> {
     mtp: MtpRows,
     /// The round's QSA position records, published by the caller.
     positions: Option<PositionRows<'a>>,
+    mtp_inputs: &'plan core::cell::Cell<[Option<(CopySlot, MappedRange<'a>)>; 2]>,
 }
 
 fn half(value: u64) -> gpu::Result<Half> {
@@ -833,14 +834,23 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 let destinations = [range(3)?, range(2)?];
                 mmq::aliases(&sources, &destinations, private, self.operands)?;
                 for i in 0..2 {
-                    copy_range(
+                    let destination = program::view(destinations[i], lengths[i])?;
+                    let port = copy_range(
                         program::view(sources[i], lengths[i])?,
-                        program::view(destinations[i], lengths[i])?,
+                        destination,
                         self.registry,
                         private,
                         self.operands,
                         &mut *sequence,
                     )?;
+                    if i == 1 {
+                        let mut inputs = self.mtp_inputs.get();
+                        if inputs[0].is_some() {
+                            return Err(gpu::Error::Unsupported);
+                        }
+                        inputs[0] = Some((port, destination));
+                        self.mtp_inputs.set(inputs);
+                    }
                 }
                 Ok(())
             }
@@ -856,14 +866,22 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     .and_then(|v| v.checked_mul(u64::from(g.hc)))
                     .and_then(|v| v.checked_mul(4))
                     .ok_or(gpu::Error::Bounds)?;
-                copy_range(
+                let destination = program::view(range(1)?, bytes)?;
+                let port = copy_range(
                     program::view(range(0)?, bytes)?,
-                    program::view(range(1)?, bytes)?,
+                    destination,
                     self.registry,
                     private,
                     self.operands,
                     &mut *sequence,
-                )
+                )?;
+                let mut inputs = self.mtp_inputs.get();
+                if inputs[1].is_some() {
+                    return Err(gpu::Error::Unsupported);
+                }
+                inputs[1] = Some((port, destination));
+                self.mtp_inputs.set(inputs);
+                Ok(())
             }
             "mtp_rms" => {
                 let groups = scalar(4)?;
@@ -1708,7 +1726,8 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 private,
                 self.operands,
                 &mut *sequence,
-            ),
+            )
+            .map(|_| ()),
 
             "expert_groups" => {
                 let live = o
@@ -2100,9 +2119,7 @@ impl<'image> Model<'image> {
                 .iter()
                 .map(|e| e.code())
                 .chain(registry.functions.iter().map(|f| f.code()))
-                .any(|code| {
-                    range.overlaps(MappedRange::new(code, 0, code.bytes()).unwrap())
-                })
+                .any(|code| range.overlaps(MappedRange::new(code, 0, code.bytes()).unwrap()))
             {
                 return Err(gpu::Error::Invalid);
             }
@@ -2247,7 +2264,8 @@ impl<'image> Model<'image> {
             }
         }
         let private = [storage.descriptors, storage.push, storage.signal];
-        let program = self
+        let mtp_inputs = core::cell::Cell::new([None; 2]);
+        let mut program = self
             .record_sequence(registry, storage, key, batch, operands, |sequence| {
                 for &(source, destination, bytes) in copies {
                     let source = program::locate(operands, source, bytes)?;
@@ -2265,6 +2283,7 @@ impl<'image> Model<'image> {
                     tokens,
                     mtp,
                     positions,
+                    mtp_inputs: &mtp_inputs,
                 };
                 compose_program(
                     sequence,
@@ -2285,6 +2304,7 @@ impl<'image> Model<'image> {
                 .map(|_| ())
             })?
             .with_bank(banks.primary());
+        program.mtp_inputs = mtp_inputs.get();
         // The plan borrows its coherent flags for the Program's entire lifetime;
         // their mappings are also among the retained operands checked above.
         let program = if let Some(cpu) = plans.iter().find_map(|p| p.exchange) {

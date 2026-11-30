@@ -15,7 +15,7 @@ use modelos_core::{
         self,
         execution::{Key, Submission},
         page_tables::Mapping,
-        program::{CoherentFlag, Recording, Sequence, Storage},
+        program::{CoherentFlag, CopyOperands, CopySlot, Recording, Sequence, Storage},
     },
     Work,
 };
@@ -282,6 +282,8 @@ pub struct Program<'a, 'image> {
     recording: Recording,
     key: Key,
     operands: &'a [&'a Mapping],
+    /// Token and raw-residual COPY ports emitted by the original MTP lowering.
+    pub(super) mtp_inputs: [Option<(CopySlot, MappedRange<'a>)>; 2],
 }
 /// A replayed window reports its progress every this many launches: often
 /// enough to name where a stuck round stopped, rarely enough that the reports'
@@ -325,6 +327,49 @@ impl<'a, 'image> Program<'a, 'image> {
             segment: self.key.segment,
             bindings: self.key.bindings,
         }
+    }
+    /// Rebind the recorded MTP inputs without lowering any kernels again.
+    ///
+    /// # Safety
+    /// Every prior reader of this Program completed. The actual token and
+    /// residual producers completed or are ordered before their readers by
+    /// this same Step. Retain their Mapping/source leases through drainage;
+    /// exclude unrelated command writers and preserve this bank and context.
+    /// Every other recorded kernel argument remains valid for this input row.
+    pub(crate) unsafe fn rebind_mtp_inputs(
+        &mut self,
+        token: MappedRange<'a>,
+        residual: MappedRange<'a>,
+    ) -> Result<()> {
+        let [(token_port, token_destination), (residual_port, residual_destination)] = [
+            self.mtp_inputs[0].ok_or(gpu::Error::Invalid)?,
+            self.mtp_inputs[1].ok_or(gpu::Error::Invalid)?,
+        ];
+        let sources = [
+            token.head(token_destination.bytes())?,
+            residual.head(residual_destination.bytes())?,
+        ];
+        let destinations = [token_destination, residual_destination];
+        let private = [
+            self.storage.descriptors,
+            self.storage.push,
+            self.storage.signal,
+        ];
+        // Validate both source leases and all physical aliases before touching
+        // either COPY. The immutable destinations were checked at recording.
+        super::mmq::aliases(&sources, &destinations, &private, self.operands)?;
+        for (index, port) in [token_port, residual_port].into_iter().enumerate() {
+            port.patch(
+                CopyOperands {
+                    source: sources[index].address(),
+                    destination: destinations[index].address(),
+                    bytes: u32::try_from(destinations[index].bytes())
+                        .map_err(|_| gpu::Error::Bounds)?,
+                },
+                self.storage.push_words,
+            )?;
+        }
+        Ok(())
     }
     /// # Safety
     /// Publish the complete staged bytes through real coherent aliases or a
@@ -516,7 +561,7 @@ pub(super) fn copy_range<'a>(
     private: &[MappedRange<'a>],
     operands: &[&Mapping],
     sequence: &mut Sequence<'_>,
-) -> gpu::Result<()> {
+) -> gpu::Result<CopySlot> {
     if source.bytes() > destination.bytes() {
         return Err(gpu::Error::Bounds);
     }
@@ -527,9 +572,7 @@ pub(super) fn copy_range<'a>(
         .iter()
         .map(|e| e.code())
         .chain(registry.functions.iter().map(|f| f.code()))
-        .any(|code| {
-            destination.overlaps(MappedRange::new(code, 0, code.bytes()).unwrap())
-        })
+        .any(|code| destination.overlaps(MappedRange::new(code, 0, code.bytes()).unwrap()))
     {
         return Err(gpu::Error::Invalid);
     }
@@ -538,8 +581,7 @@ pub(super) fn copy_range<'a>(
         destination.address(),
         u32::try_from(source.bytes()).map_err(|_| gpu::Error::Bounds)?,
         None,
-    )?;
-    Ok(())
+    )
 }
 
 impl<'image> Model<'image> {
@@ -1044,6 +1086,7 @@ impl<'image> Model<'image> {
             recording,
             key,
             operands,
+            mtp_inputs: [None; 2],
         })
     }
 }
