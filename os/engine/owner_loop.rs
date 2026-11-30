@@ -448,11 +448,6 @@ impl Pass {
     }
 }
 
-/// A turn's counts, for a caller that drives one Instance directly.
-pub const fn counts(turn: Turn) -> (usize, usize) {
-    (turn.polled, turn.posted)
-}
-
 // ---- One Instance's turn -------------------------------------------------
 
 // SPDX-License-Identifier: MIT
@@ -774,29 +769,10 @@ pub const MAX_CANDIDATES: usize = 64;
 #[cfg(test)]
 #[path = "owner_loop_tests.rs"]
 mod tests;
-/// A Step's events in the order the peer must read them: every event of one
-/// request before the next request's, and a terminal event last.
-/// Insertion order: a Step's batch is bounded by the Image's capacity, and
-/// this allocates nothing. Events of one request stay together and in
-/// sequence, so a peer reads a request's tokens in the order the model made
-/// them and sees its terminal event last.
-pub fn order(events: &mut [Event]) -> usize {
-    order_by(events, |e| (e.request, e.sequence));
-    events.len()
-}
-fn order_by<T>(events: &mut [T], key: impl Fn(&T) -> (u32, u32)) {
-    for at in 1..events.len() {
-        let mut cursor = at;
-        while cursor > 0 && key(&events[cursor - 1]) > key(&events[cursor]) {
-            events.swap(cursor - 1, cursor);
-            cursor -= 1;
-        }
-    }
-}
-
 /// Order the events a pass collected and pack them to the front, so a caller
 /// writes them in the order the model made them. `slots` is the pass's own
-/// storage; anything past the last event is set back to `None`.
+/// storage; anything past the last event is set back to `None`. Stable
+/// insertion order keeps equal request/sequence events together without allocation.
 pub fn order_events(slots: &mut [Option<Event>]) -> usize {
     let mut written = 0usize;
     for at in 0..slots.len() {
@@ -809,10 +785,17 @@ pub fn order_events(slots: &mut [Option<Event>]) -> usize {
         }
     }
     slots[written..].fill(None);
-    order_by(&mut slots[..written], |e| {
-        let e = e.as_ref().expect("packed above");
-        (e.request, e.sequence)
-    });
+    let key = |event: &Option<Event>| {
+        let event = event.as_ref().expect("packed above");
+        (event.request, event.sequence)
+    };
+    for at in 1..written {
+        let mut cursor = at;
+        while cursor > 0 && key(&slots[cursor - 1]) > key(&slots[cursor]) {
+            slots.swap(cursor - 1, cursor);
+            cursor -= 1;
+        }
+    }
     written
 }
 

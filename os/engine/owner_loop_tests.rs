@@ -254,14 +254,6 @@ fn an_empty_set_does_nothing() {
 }
 
 #[test]
-fn a_turns_counts_are_the_two_numbers_a_caller_reports() {
-    let turn = Turn {
-        polled: 2,
-        posted: 1,
-    };
-    assert_eq!(counts(turn), (2, 1));
-}
-#[test]
 fn the_events_a_pass_collected_reach_the_caller() {
     // Before this, the buffer was local to the pass and every token was
     // dropped with it: the counts came back and the events did not.
@@ -1141,11 +1133,23 @@ fn events_are_ordered_by_request_then_sequence() {
         terminal,
         cancelled: false,
     };
-    let mut events = [event(2, 0, false), event(1, 1, false), event(1, 0, false)];
-    order(&mut events);
+    let mut events = [
+        Some(event(2, 0, false)),
+        None,
+        Some(event(1, 1, true)),
+        Some(event(1, 0, false)),
+        None,
+    ];
+    assert_eq!(order_events(&mut events), 3);
     assert_eq!(
-        events.map(|event| (event.request, event.sequence)),
-        [(1, 0), (1, 1), (2, 0)]
+        events.map(|event| event.map(|e| (e.request, e.sequence, e.terminal))),
+        [
+            Some((1, 0, false)),
+            Some((1, 1, true)),
+            Some((2, 0, false)),
+            None,
+            None
+        ]
     );
 }
 
