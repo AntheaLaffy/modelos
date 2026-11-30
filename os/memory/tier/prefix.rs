@@ -1319,188 +1319,213 @@ impl Store {
                     return Ok(op.done);
                 }
             }
-            op.mapped = clock();
-            let copy = match op.kind {
-                Kind::Save => StateCopy::SavePrefix(f.layout.version.position as u32),
-                Kind::Restore => {
-                    StateCopy::Restore(f.snapshot.as_ref().ok_or(Error::State)?.version())
-                }
-            };
-            let actual = native.checkpoint(op.work, copy, &mut f.schema, &mut f.regions)?;
-            if actual.version != f.layout.version
-                || actual.space != f.layout.space
-                || op.kind == Kind::Save && actual.frozen != f.layout.frozen
-            {
-                return Err(Error::Stale);
-            }
-            let map: Option<&'static Mapping> = f
-                .mapping
-                .mapped
-                .as_ref()
-                .map(|m| &*(m.mapping() as *const Mapping));
-            let object = f.buffer.as_ref().unwrap().object();
-            let cpu = f.buffer.as_ref().unwrap().pointer();
-            let ticket = Ticket {
-                step: op.ticket,
-                op: 0,
-            };
-            // Where this copy's commands, copies and release word live: the
-            // Store's arena for a shadowed save, the RAM frame otherwise.
-            let (cmd_map, cmd_cpu, commands_at, copies_at, release_at): (
-                &'static Mapping,
-                *mut u8,
-                u64,
-                u64,
-                u64,
-            ) = if op.shadowed {
-                let arena = self.arena.as_ref().ok_or(Error::State)?;
-                (
-                    &*(arena.mapping.mapped.as_ref().ok_or(Error::State)?.mapping()
-                        as *const Mapping),
-                    arena.buffer.as_ref().ok_or(Error::State)?.pointer(),
-                    0,
-                    Arena::copies(&f.frame),
-                    Arena::release(&f.frame),
-                )
-            } else {
-                (
-                    map.ok_or(Error::State)?,
-                    cpu,
-                    f.frame.commands,
-                    f.frame.copies,
-                    f.frame.release,
-                )
-            };
-            let prefix = slice::from_raw_parts_mut(cpu, f.layout.schema_bytes);
-            if op.kind == Kind::Save {
-                let c = &mut *self.scopes[f.scope];
-                if !f.registered {
-                    index::extend_nodes(c, f.nodes.as_mut_ptr(), 2).map_err(|_| Error::Capacity)?;
-                    f.registered = true;
-                }
-                let backing = index::Backing {
-                    handle: movement::backing(object, Tier::Ram),
-                    bytes: f.buffer.as_ref().unwrap().physical().bytes,
-                    tier: Tier::Ram as u32,
+            let mut installed = false;
+            let prepared = (|| {
+                op.mapped = clock();
+                let copy = match op.kind {
+                    Kind::Save => StateCopy::SavePrefix(f.layout.version.position as u32),
+                    Kind::Restore => {
+                        StateCopy::Restore(f.snapshot.as_ref().ok_or(Error::State)?.version())
+                    }
                 };
-                index::begin_save(
-                    c,
-                    f.entry(),
-                    c.identity,
-                    &f.key,
-                    f.layout.version.position,
-                    f.frame.space.payload_bytes,
-                    backing,
-                )
-                .map_err(|_| Error::Capacity)?;
-                let save = match objects::with_memory(|m| {
-                    Snapshot::prepare_save(
-                        m,
-                        object,
-                        self.owner,
-                        f.layout.version,
-                        f.layout.frozen,
-                        &f.schema,
-                        f.frame,
-                        prefix,
-                        ticket,
+                let actual = native.checkpoint(op.work, copy, &mut f.schema, &mut f.regions)?;
+                if actual.version != f.layout.version
+                    || actual.space != f.layout.space
+                    || op.kind == Kind::Save && actual.frozen != f.layout.frozen
+                {
+                    return Err(Error::Stale);
+                }
+                let map: Option<&'static Mapping> = f
+                    .mapping
+                    .mapped
+                    .as_ref()
+                    .map(|m| &*(m.mapping() as *const Mapping));
+                let object = f.buffer.as_ref().unwrap().object();
+                let cpu = f.buffer.as_ref().unwrap().pointer();
+                let ticket = Ticket {
+                    step: op.ticket,
+                    op: 0,
+                };
+                // Where this copy's commands, copies and release word live: the
+                // Store's arena for a shadowed save, the RAM frame otherwise.
+                let (cmd_map, cmd_cpu, commands_at, copies_at, release_at): (
+                    &'static Mapping,
+                    *mut u8,
+                    u64,
+                    u64,
+                    u64,
+                ) = if op.shadowed {
+                    let arena = self.arena.as_ref().ok_or(Error::State)?;
+                    (
+                        &*(arena.mapping.mapped.as_ref().ok_or(Error::State)?.mapping()
+                            as *const Mapping),
+                        arena.buffer.as_ref().ok_or(Error::State)?.pointer(),
+                        0,
+                        Arena::copies(&f.frame),
+                        Arena::release(&f.frame),
                     )
-                }) {
-                    Ok(save) => save,
-                    Err(_) => {
-                        index::finish_save(f.entry(), false).map_err(|_| Error::Engine)?;
-                        return Err(Error::Engine);
-                    }
-                };
-                op.transfer = Some(Transfer::Save(save));
-            } else {
-                let snapshot = f.snapshot.take().unwrap();
-                let restore = match objects::with_memory(|m| {
-                    snapshot.prepare_restore(m, self.owner, &f.schema, prefix, ticket)
-                }) {
-                    Ok(r) => r,
-                    Err((_, s)) => {
-                        f.snapshot = Some(s);
-                        return Err(Error::Stale);
-                    }
-                };
-                op.transfer = Some(Transfer::Restore(restore));
-            }
-            let payload = if op.shadowed {
-                let shadows = self.shadows.as_ref().ok_or(Error::State)?;
-                MappedRange::new(
-                    shadows.mapping()?,
-                    shadows.at(op.ring),
-                    f.layout.space.payload_bytes,
-                )
-            } else {
-                MappedRange::new(
-                    map.ok_or(Error::State)?,
-                    f.frame.payload,
-                    f.layout.space.payload_bytes,
-                )
-            }
-            .map_err(|_| Error::Invalid)?;
-            let release = MappedRange::new(cmd_map, release_at, 4).map_err(|_| Error::Invalid)?;
-            let plan = CopyPlan::new(
-                &f.regions,
-                live,
-                payload,
-                if op.kind == Kind::Save {
-                    Direction::Save
                 } else {
-                    Direction::Restore
-                },
-            )
-            .map_err(|_| Error::Invalid)?;
-            let copies = slice::from_raw_parts_mut(
-                cmd_cpu.add(copies_at as usize).cast::<DmaCopy>(),
-                f.frame.copy_capacity as usize,
-            );
-            let commands = slice::from_raw_parts_mut(
-                cmd_cpu.add(commands_at as usize).cast::<u32>(),
-                f.frame.command_capacity as usize,
-            );
-            let words = plan
-                .encode(copies, commands, release, 1)
+                    (
+                        map.ok_or(Error::State)?,
+                        cpu,
+                        f.frame.commands,
+                        f.frame.copies,
+                        f.frame.release,
+                    )
+                };
+                let payload = if op.shadowed {
+                    let shadows = self.shadows.as_ref().ok_or(Error::State)?;
+                    MappedRange::new(
+                        shadows.mapping()?,
+                        shadows.at(op.ring),
+                        f.layout.space.payload_bytes,
+                    )
+                } else {
+                    MappedRange::new(
+                        map.ok_or(Error::State)?,
+                        f.frame.payload,
+                        f.layout.space.payload_bytes,
+                    )
+                }
                 .map_err(|_| Error::Invalid)?;
-            let signal: &'static UnsafeCell<u32> = &*cmd_cpu.add(release_at as usize).cast();
-            ptr::write_volatile(signal.get(), 0);
-            f.refs.clear();
-            f.refs.extend_from_slice(live);
-            f.refs.push(cmd_map);
-            if op.shadowed {
-                f.refs
-                    .push(self.shadows.as_ref().ok_or(Error::State)?.mapping()?);
-            }
-            let refs: &'a [&'a Mapping] = slice::from_raw_parts(f.refs.as_ptr(), f.refs.len());
-            let key = Key {
-                program: self.image,
-                segment: u32::MAX,
-                bindings: op.ticket,
-            };
-            let submission = Submission::copy(
-                key,
-                cmd_map.virtual_address() + commands_at,
-                words as u32,
-                signal,
-                1,
-                refs,
-            )?;
-            native.device_mut().prepare(submission)?;
-            op.step = Some(Step::new(
-                op.ticket,
-                &[Node {
-                    device: 0,
-                    op: Op::Gpu {
-                        program: key.program,
-                        segment: key.segment,
-                        bindings: key.bindings,
+                let release = MappedRange::new(cmd_map, release_at, 4).map_err(|_| Error::Invalid)?;
+                let plan = CopyPlan::new(
+                    &f.regions,
+                    live,
+                    payload,
+                    if op.kind == Kind::Save {
+                        Direction::Save
+                    } else {
+                        Direction::Restore
                     },
-                    after: &[],
-                }],
-                &[],
-            )?);
+                )
+                .map_err(|_| Error::Invalid)?;
+                let copies = slice::from_raw_parts_mut(
+                    cmd_cpu.add(copies_at as usize).cast::<DmaCopy>(),
+                    f.frame.copy_capacity as usize,
+                );
+                let commands = slice::from_raw_parts_mut(
+                    cmd_cpu.add(commands_at as usize).cast::<u32>(),
+                    f.frame.command_capacity as usize,
+                );
+                let words = plan
+                    .encode(copies, commands, release, 1)
+                    .map_err(|_| Error::Invalid)?;
+                let signal: &'static UnsafeCell<u32> = &*cmd_cpu.add(release_at as usize).cast();
+                ptr::write_volatile(signal.get(), 0);
+                f.refs.clear();
+                f.refs.extend_from_slice(live);
+                f.refs.push(cmd_map);
+                if op.shadowed {
+                    f.refs
+                        .push(self.shadows.as_ref().ok_or(Error::State)?.mapping()?);
+                }
+                let refs: &'a [&'a Mapping] = slice::from_raw_parts(f.refs.as_ptr(), f.refs.len());
+                let key = Key {
+                    program: self.image,
+                    segment: u32::MAX,
+                    bindings: op.ticket,
+                };
+                let submission = Submission::copy(
+                    key,
+                    cmd_map.virtual_address() + commands_at,
+                    words as u32,
+                    signal,
+                    1,
+                    refs,
+                )?;
+                let step = Step::new(
+                    op.ticket,
+                    &[Node {
+                        device: 0,
+                        op: Op::Gpu {
+                            program: key.program,
+                            segment: key.segment,
+                            bindings: key.bindings,
+                        },
+                        after: &[],
+                    }],
+                    &[],
+                )?;
+                native.device_mut().prepare(submission)?;
+                installed = true;
+
+                // The complete copy and its Step are ready to post. Only now
+                // register the SAVE key or take the Snapshot's transfer pin.
+                let prefix = slice::from_raw_parts_mut(cpu, f.layout.schema_bytes);
+                let transfer = if op.kind == Kind::Save {
+                    let c = &mut *self.scopes[f.scope];
+                    if !f.registered {
+                        index::extend_nodes(c, f.nodes.as_mut_ptr(), 2).map_err(|_| Error::Capacity)?;
+                        f.registered = true;
+                    }
+                    let backing = index::Backing {
+                        handle: movement::backing(object, Tier::Ram),
+                        bytes: f.buffer.as_ref().unwrap().physical().bytes,
+                        tier: Tier::Ram as u32,
+                    };
+                    index::begin_save(
+                        c,
+                        f.entry(),
+                        c.identity,
+                        &f.key,
+                        f.layout.version.position,
+                        f.frame.space.payload_bytes,
+                        backing,
+                    )
+                    .map_err(|_| Error::Capacity)?;
+                    let save = match objects::with_memory(|m| {
+                        Snapshot::prepare_save(
+                            m,
+                            object,
+                            self.owner,
+                            f.layout.version,
+                            f.layout.frozen,
+                            &f.schema,
+                            f.frame,
+                            prefix,
+                            ticket,
+                        )
+                    }) {
+                        Ok(save) => save,
+                        Err(_) => {
+                            index::finish_save(f.entry(), false).map_err(|_| Error::Engine)?;
+                            return Err(Error::Engine);
+                        }
+                    };
+                    Transfer::Save(save)
+                } else {
+                    let snapshot = f.snapshot.take().unwrap();
+                    let restore = match objects::with_memory(|m| {
+                        snapshot.prepare_restore(m, self.owner, &f.schema, prefix, ticket)
+                    }) {
+                        Ok(r) => r,
+                        Err((_, s)) => {
+                            f.snapshot = Some(s);
+                            return Err(Error::Stale);
+                        }
+                    };
+                    Transfer::Restore(restore)
+                };
+                Ok((step, transfer))
+            })();
+            match prepared {
+                Ok((step, transfer)) => {
+                    op.transfer = Some(transfer);
+                    op.step = Some(step);
+                }
+                Err(error) => {
+                    if installed {
+                        native.device_mut().clear_prepared()?;
+                    }
+                    f.refs.clear();
+                    if op.shadowed {
+                        self.shadows.as_mut().unwrap().release(op.ring);
+                        op.shadowed = false;
+                    }
+                    return Err(error);
+                }
+            }
         }
         let step = op.step.as_mut().unwrap();
         let device = native.device_mut();
