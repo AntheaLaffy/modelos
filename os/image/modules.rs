@@ -231,7 +231,15 @@ pub struct Registry<'a> {
     pub functions: &'a [Function<'a>],
 }
 
-impl Registry<'_> {
+impl<'a> Registry<'a> {
+    /// The exact uploaded mappings for entries and their callable dependencies.
+    pub fn code_mappings(self) -> impl Iterator<Item = &'a Mapping> + 'a {
+        self.entries
+            .iter()
+            .map(Entry::code)
+            .chain(self.functions.iter().map(Function::code))
+    }
+
     /// Largest constant bank among the dispatchable entries.
     pub fn largest_constant_bank(&self) -> Option<usize> {
         self.entries

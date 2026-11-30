@@ -246,11 +246,7 @@ impl<'image> Model<'image> {
         let control = [mirror, cpu.h.range(), cpu.x.range()];
         mmq::aliases(&[], &control, private, operands)?;
         for range in control {
-            if registry
-                .entries
-                .iter()
-                .map(|e| e.code())
-                .chain(registry.functions.iter().map(|f| f.code()))
+            if registry.code_mappings()
                 .any(|code| range.overlaps(MappedRange::new(code, 0, code.bytes()).unwrap()))
             {
                 return Err(gpu::Error::Invalid);
@@ -694,11 +690,7 @@ impl<'image> Model<'image> {
             // operand or original executable module, including physical aliases.
             for range in core::iter::once(from).chain(to) {
                 if buffers.iter().flatten().any(|&b| range.overlaps(b))
-                    || registry
-                        .entries
-                        .iter()
-                        .map(|e| e.code())
-                        .chain(registry.functions.iter().map(|f| f.code()))
+                    || registry.code_mappings()
                         .any(|code| {
                             range.overlaps(MappedRange::new(code, 0, code.bytes()).unwrap())
                         })

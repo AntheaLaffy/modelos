@@ -342,8 +342,7 @@ impl<'a> Binding<'a> {
                 .clone()
                 .map(|range| range.mapping())
                 .chain(model.mappings())
-                .chain(registry.entries.iter().map(|e| e.code()))
-                .chain(registry.functions.iter().map(|f| f.code()))
+                .chain(registry.code_mappings())
             {
                 if !mappings.iter().any(|m| core::ptr::eq(*m, required)) {
                     return Err(Error::Invalid);
@@ -356,8 +355,7 @@ impl<'a> Binding<'a> {
                 if private.clone().take(i).any(|old| old.overlaps(writer))
                     || model
                         .mappings()
-                        .chain(registry.entries.iter().map(|e| e.code()))
-                        .chain(registry.functions.iter().map(|f| f.code()))
+                        .chain(registry.code_mappings())
                         .any(|m| writer.overlaps(MappedRange::new(m, 0, m.bytes()).unwrap()))
                 {
                     return Err(Error::Invalid);
@@ -477,8 +475,7 @@ impl Compiler<'_> {
         for m in c
             .model
             .mappings()
-            .chain(c.registry.entries.iter().map(|entry| entry.code()))
-            .chain(c.registry.functions.iter().map(|function| function.code()))
+            .chain(c.registry.code_mappings())
         {
             if range.overlaps(MappedRange::new(m, 0, m.bytes()).map_err(|_| Error::Invalid)?) {
                 return Err(Error::Invalid);

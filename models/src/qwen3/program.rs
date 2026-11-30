@@ -252,20 +252,7 @@ impl<'a, 'image> Compiled<'a, 'image> {
             .storage
             .ranges()
             .map(|range| range.mapping())
-            .chain(
-                self.encoding
-                    .registry
-                    .entries
-                    .iter()
-                    .map(|entry| entry.code()),
-            )
-            .chain(
-                self.encoding
-                    .registry
-                    .functions
-                    .iter()
-                    .map(|function| function.code()),
-            )
+            .chain(self.encoding.registry.code_mappings())
             .chain(self.encoding.operands.iter().copied())
         {
             if !mappings.iter().any(|m| core::ptr::eq(*m, required)) {

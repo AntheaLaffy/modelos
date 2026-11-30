@@ -900,13 +900,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             // activation retained, exactly as the native path checks. The
             // Image's own banks are the registry's entries; `flash::Model`
             // adds no mapping of its own beyond them.
-            let _ = mappings;
-            for required in registry
-                .entries
-                .iter()
-                .map(|e| e.code())
-                .chain(registry.functions.iter().map(|f| f.code()))
-            {
+            for required in registry.code_mappings() {
                 if !mappings.iter().any(|m| core::ptr::eq(*m, required)) {
                     return Err(Error::Invalid);
                 }

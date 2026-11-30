@@ -425,8 +425,7 @@ impl<'a, 'image> Program<'a, 'image> {
             self.storage.signal.mapping(),
         ]
         .into_iter()
-        .chain(self.registry.entries.iter().map(|e| e.code()))
-        .chain(self.registry.functions.iter().map(|f| f.code()))
+        .chain(self.registry.code_mappings())
         .chain(self.operands.iter().copied())
         {
             if !mappings.iter().any(|m| core::ptr::eq(*m, required)) {
@@ -556,11 +555,7 @@ pub(super) fn copy_range<'a>(
     }
     let destination = destination.head(source.bytes())?;
     super::mmq::aliases(&[source], &[destination], private, operands)?;
-    if registry
-        .entries
-        .iter()
-        .map(|e| e.code())
-        .chain(registry.functions.iter().map(|f| f.code()))
+    if registry.code_mappings()
         .any(|code| destination.overlaps(MappedRange::new(code, 0, code.bytes()).unwrap()))
     {
         return Err(gpu::Error::Invalid);
