@@ -165,6 +165,7 @@ fn an_admitted_request_starts_with_its_own_deadline() {
         Ok((1, None))
     );
     let mut events = [None; 128];
-    assert!(c.advance(&mut events).unwrap() >= 1);
+    assert!(c.submit_step().unwrap());
+    assert!(c.poll_step(&mut events).unwrap().unwrap() >= 1);
     assert_eq!(events[0].unwrap().request, 2);
 }

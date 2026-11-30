@@ -3116,28 +3116,6 @@ impl<E: Engine> Instance<E> {
         }
         emitted
     }
-    /// Compatibility for the threaded transport: wait until this step is fenced.
-    pub fn advance(&mut self, events: &mut [Option<Event>]) -> Result<usize> {
-        if events.len() < self.event_capacity() {
-            return Err(Error::Capacity);
-        }
-        if !self.step_in_flight() {
-            if let Some(n) = self.poll_step(events)? {
-                if n != 0 {
-                    return Ok(n);
-                }
-            }
-            if !self.submit_step()? {
-                return Ok(0);
-            }
-        }
-        loop {
-            if let Some(n) = self.poll_step(events)? {
-                return Ok(n);
-            }
-            core::hint::spin_loop();
-        }
-    }
     /// The budget has selected this live neighbour for a waiting Image.
     /// Closing admission does not interrupt an accepted Step; its original
     /// Requests continue in Quiescing until their terminal acknowledgements.

@@ -117,7 +117,7 @@ fn pending_restore_excludes_only_its_request_and_counts_after_all_fences() {
     a.sharing_scope = 0;
     let other = c.admit(a, &[8, 9]).unwrap();
     let mut events = [None; TEST_ROWS];
-    assert_eq!(c.advance(&mut events), Ok(1));
+    assert_eq!(drive_step(&mut c, &mut events), Ok(1));
     assert_eq!(events[0].unwrap().handle, other);
     assert!(c.engine.steps.iter().flatten().all(|w| w.handle != h));
     c.engine.polls.push_back(Ok(ready(3, PrefixSource::Disk)));
@@ -126,7 +126,7 @@ fn pending_restore_excludes_only_its_request_and_counts_after_all_fences() {
     assert_eq!(c.prefix_stats().hits, 1);
     assert_eq!(c.prefix_stats().skipped_tokens, 3);
     assert_eq!(c.prefix_sources(), [0, 0, 3]);
-    assert_eq!(c.advance(&mut events), Ok(1));
+    assert_eq!(drive_step(&mut c, &mut events), Ok(1));
     assert_eq!(c.engine.steps.last().unwrap()[0].position, 3);
 }
 #[test]

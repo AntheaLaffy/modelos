@@ -49,6 +49,31 @@ fn load_instance<E: Engine>(image: Image, engine: E, policy: Policy) -> Result<T
         })
     }
 }
+
+pub(super) fn drive_step<E: Engine>(
+    instance: &mut Instance<E>,
+    events: &mut [Option<Event>],
+) -> Result<usize> {
+    if events.len() < instance.event_capacity() {
+        return Err(Error::Capacity);
+    }
+    if !instance.step_in_flight() {
+        if let Some(emitted) = instance.poll_step(events)? {
+            if emitted != 0 {
+                return Ok(emitted);
+            }
+        }
+        if !instance.submit_step()? {
+            return Ok(0);
+        }
+    }
+    loop {
+        if let Some(emitted) = instance.poll_step(events)? {
+            return Ok(emitted);
+        }
+        core::hint::spin_loop();
+    }
+}
 #[derive(Default)]
 pub(crate) struct Cpu {
     fail: bool,
@@ -366,7 +391,7 @@ fn ownership_completion_cancel_and_stale_handles() {
     assert_eq!(c.cancel(2, h), Err(Error::Stale));
     assert_eq!(c.acknowledge(1, h, 0), Err(Error::State));
     for _ in 0..2 {
-        assert_eq!(c.advance(&mut events), Ok(1));
+        assert_eq!(drive_step(&mut c, &mut events), Ok(1));
         c.acknowledge(1, h, 1).unwrap();
     }
     assert_eq!(c.request_state(1, h), Ok(RequestState::Done));
@@ -376,7 +401,7 @@ fn ownership_completion_cancel_and_stale_handles() {
     assert_ne!(h, new);
     assert_eq!(c.cancel(1, h), Err(Error::Stale));
     c.cancel(1, new).unwrap();
-    c.advance(&mut events).unwrap();
+    drive_step(&mut c, &mut events).unwrap();
     assert!(events[0].unwrap().cancelled);
     c.acknowledge(1, new, 3).unwrap();
     assert_eq!(c.accounting().live, 0);
@@ -392,7 +417,7 @@ fn identical_engine_different_deadline_batch_choice() {
         let mut events = [None; TEST_ROWS];
         c.admit(admission(1, 100), &[1; 8]).unwrap();
         c.admit(admission(2, 5), &[1; 2]).unwrap();
-        assert_eq!(c.advance(&mut events), Ok(2));
+        assert_eq!(drive_step(&mut c, &mut events), Ok(2));
         assert_eq!(
             events[0].unwrap().request,
             if policy == Policy::Deadline { 2 } else { 1 }
@@ -409,7 +434,10 @@ fn capacity_quiescence_and_uncertain_device_work() {
     c.quiesce().unwrap();
     assert_eq!(c.admit(admission(9, 10), &[1]), Err(Error::State));
     c.engine.fail = true;
-    assert_eq!(c.advance(&mut [None; TEST_ROWS]), Err(Error::Quarantined));
+    assert_eq!(
+        drive_step(&mut c, &mut [None; TEST_ROWS]),
+        Err(Error::Quarantined)
+    );
     assert_eq!(c.accounting().live, 8);
     assert_eq!(c.retire(), Err(Error::State));
 }
@@ -437,16 +465,16 @@ fn prefill_chunks_yield_to_admitted_decode_deadlines() {
     let mut events = [None; TEST_ROWS];
     let short = c.admit(admission(1, 1), &[1; 4]).unwrap();
     let long = c.admit(admission(2, 1000), &[1; 16]).unwrap();
-    assert_eq!(c.advance(&mut events), Ok(1));
+    assert_eq!(drive_step(&mut c, &mut events), Ok(1));
     c.acknowledge(1, short, 1).unwrap();
-    assert_eq!(c.advance(&mut events), Ok(1));
+    assert_eq!(drive_step(&mut c, &mut events), Ok(1));
     assert_eq!(events[0].unwrap().handle, short);
     c.acknowledge(1, short, 2).unwrap();
     c.acknowledge(1, short, 2).unwrap();
     for _ in 0..3 {
-        assert_eq!(c.advance(&mut events), Ok(0));
+        assert_eq!(drive_step(&mut c, &mut events), Ok(0));
     }
-    assert_eq!(c.advance(&mut events), Ok(1));
+    assert_eq!(drive_step(&mut c, &mut events), Ok(1));
     assert_eq!(events[0].unwrap().handle, long);
     assert_eq!(c.accounting().steps, 6);
 }
@@ -463,7 +491,7 @@ fn prefix_instance() -> TestInstance<Cpu> {
 fn finish(c: &mut Instance<Cpu>, h: Handle) {
     let mut e = [None; TEST_ROWS];
     while c.request_state(1, h).unwrap() != RequestState::Done {
-        c.advance(&mut e).unwrap();
+        drive_step(c, &mut e).unwrap();
         if e[0].is_some() {
             c.acknowledge(1, h, 1).unwrap();
         }
@@ -636,19 +664,19 @@ fn continuous_batch_refills_while_an_older_request_decodes() {
     first.output = 4;
     let h = c.admit(first, &[1; 4]).unwrap();
     let mut events = [None; TEST_ROWS];
-    assert_eq!(c.advance(&mut events), Ok(1));
+    assert_eq!(drive_step(&mut c, &mut events), Ok(1));
     c.acknowledge(1, h, 1).unwrap();
-    assert_eq!(c.advance(&mut events), Ok(1));
+    assert_eq!(drive_step(&mut c, &mut events), Ok(1));
     c.acknowledge(1, h, 2).unwrap();
     for id in 2..=16 {
         c.admit(admission(id, 1), &[2; 4]).unwrap();
     }
     assert_eq!(c.accounting().live, 16);
-    assert_eq!(c.advance(&mut events), Ok(15)); // admit into the running service
+    assert_eq!(drive_step(&mut c, &mut events), Ok(15)); // admit into the running service
     for e in events.iter().flatten() {
         c.acknowledge(e.session, e.handle, 2).unwrap();
     }
-    assert_eq!(c.advance(&mut events), Ok(16)); // newcomers join the older decoder
+    assert_eq!(drive_step(&mut c, &mut events), Ok(16)); // newcomers join the older decoder
     assert!(events
         .iter()
         .flatten()
@@ -662,7 +690,7 @@ fn continuous_batch_refills_while_an_older_request_decodes() {
     let newcomer = c.admit(admission(17, 1), &[3; 4]).unwrap();
     assert_ne!(newcomer, h);
     assert_eq!(c.accounting().released, 15);
-    assert_eq!(c.advance(&mut events), Ok(1));
+    assert_eq!(drive_step(&mut c, &mut events), Ok(1));
     assert_eq!(events[0].unwrap().handle, newcomer);
 }
 
@@ -831,7 +859,7 @@ fn async_cancel_waits_for_the_entire_step_fence() {
     assert!(!c.step_in_flight());
     c.acknowledge(1, h, 1).unwrap();
     assert_eq!(c.accounting().released, 1);
-    assert_eq!(c.advance(&mut events), Ok(1));
+    assert_eq!(drive_step(&mut c, &mut events), Ok(1));
     assert_eq!(events[0].unwrap().handle, next);
 }
 #[test]
@@ -909,7 +937,7 @@ fn pressure_park_excludes_live_requests_and_keeps_the_original_placement_fence()
     assert_eq!(c.engine.placement, [0, 0]);
     let mut events = [None; TEST_ROWS];
     while c.accounting().live != 0 {
-        c.advance(&mut events).unwrap();
+        drive_step(&mut c, &mut events).unwrap();
         c.acknowledge(1, h, 1).unwrap();
     }
     c.engine.placement_busy = true;
@@ -986,7 +1014,7 @@ fn every_park_path_waits_for_a_live_request_which_then_finishes_and_the_instance
     let mut events = [None; TEST_ROWS];
     let (mut tokens, mut ended) = (0u32, 0u32);
     while c.accounting().live != 0 {
-        let n = c.advance(&mut events).unwrap();
+        let n = drive_step(&mut c, &mut events).unwrap();
         for e in events[..n].iter().flatten() {
             assert!(!e.cancelled);
             tokens += 1;
@@ -1090,7 +1118,7 @@ fn repeated_model_reload_preserves_handles_counts_and_releases_every_reservation
         assert_eq!(c.admit(admission(2, 10), &[1]), Err(Error::State));
         let mut events = [None; TEST_ROWS];
         while c.accounting().live != 0 {
-            let n = c.advance(&mut events).unwrap();
+            let n = drive_step(&mut c, &mut events).unwrap();
             for e in events[..n].iter().flatten() {
                 c.acknowledge(e.session, e.handle, 0).unwrap();
                 if e.terminal {
@@ -1120,7 +1148,7 @@ fn activate_resumes_a_retired_instance_through_the_same_placement() {
     c.quiesce().unwrap();
     let mut events = [None; TEST_ROWS];
     while c.accounting().live != 0 {
-        let n = c.advance(&mut events).unwrap();
+        let n = drive_step(&mut c, &mut events).unwrap();
         for e in events[..n].iter().flatten() {
             c.acknowledge(e.session, e.handle, 0).unwrap();
             if e.terminal {
@@ -1227,11 +1255,11 @@ fn mixed_engine_runs_a_new_prompt_with_the_decode_rows_in_one_step() {
     let mut c = load_instance(image, engine, Policy::RoundRobin).unwrap();
     let mut events = [None; TEST_ROWS];
     let first = c.admit(admission(1, 10), &[3, 4]).unwrap();
-    assert_eq!(c.advance(&mut events), Ok(1));
+    assert_eq!(drive_step(&mut c, &mut events), Ok(1));
     c.acknowledge(1, first, 1).unwrap();
     let second = c.admit(admission(2, 10), &[5, 6, 7]).unwrap();
     // Request 1 decodes its second token while request 2's prompt prefills.
-    assert_eq!(c.advance(&mut events), Ok(2));
+    assert_eq!(drive_step(&mut c, &mut events), Ok(2));
     let rows = c.engine.steps[1].1.clone();
     assert_eq!(
         (c.engine.steps[1].0, rows),
@@ -1246,7 +1274,7 @@ fn mixed_engine_runs_a_new_prompt_with_the_decode_rows_in_one_step() {
     c.acknowledge(1, first, 2).unwrap();
     c.acknowledge(1, second, 2).unwrap();
     // Only decode rows remain: an ordinary Decode Step.
-    assert_eq!(c.advance(&mut events), Ok(1));
+    assert_eq!(drive_step(&mut c, &mut events), Ok(1));
     assert_eq!(c.engine.steps[2], (Phase::Decode, self::std::vec![(2, 3)]));
 }
 
@@ -1305,12 +1333,12 @@ fn mixed_engine_shares_one_batch_bound_and_keeps_a_prompt_slot() {
             &[5, 6],
         )
         .unwrap();
-    assert_eq!(c.advance(&mut events), Ok(2));
+    assert_eq!(drive_step(&mut c, &mut events), Ok(2));
     c.acknowledge(1, a, 1).unwrap();
     c.acknowledge(1, b, 1).unwrap();
     c.admit(admission(3, 10), &[7, 8, 9]).unwrap();
     c.admit(admission(4, 10), &[10, 11, 12]).unwrap();
-    assert_eq!(c.advance(&mut events), Ok(2));
+    assert_eq!(drive_step(&mut c, &mut events), Ok(2));
     assert_eq!(
         c.engine.steps[1],
         (Phase::Prefill, self::std::vec![(1, 2), (3, 0)])
@@ -1413,7 +1441,7 @@ fn instance_workspace_rejects_truncation_and_uses_actual_zero_byte_envelope() {
     assert_eq!(c.request_capacity(), 0);
     assert_eq!(c.admission_capacity(), 0);
     assert_eq!(c.admit(admission(1, 1), &[1]), Err(Error::Capacity));
-    assert_eq!(c.advance(&mut []), Ok(0));
+    assert_eq!(drive_step(&mut c, &mut []), Ok(0));
     c.quiesce().unwrap();
     c.retire().unwrap();
 }
@@ -2240,7 +2268,7 @@ fn a_waiting_image_closes_neighbour_admission_without_cutting_its_in_flight_step
         "the live Request still owns its state"
     );
     while c.accounting().live != 0 {
-        let count = c.advance(&mut events).unwrap();
+        let count = drive_step(&mut c, &mut events).unwrap();
         for event in events[..count].iter().flatten() {
             assert!(!event.cancelled);
             tokens += 1;
@@ -2298,7 +2326,7 @@ fn two_live_small_neighbours_cover_an_earlier_eight_billion_wake_then_serve_thei
         let mut events = [None; TEST_ROWS];
         let (mut tokens, mut terminal) = (0, 0);
         while c.accounting().live != 0 {
-            let n = c.advance(&mut events).unwrap();
+            let n = drive_step(&mut c, &mut events).unwrap();
             for event in events[..n].iter().flatten() {
                 assert!(!event.cancelled);
                 tokens += 1;
@@ -2635,7 +2663,7 @@ fn four_fixed_shares_do_not_evict_a_woken_image_for_an_unattainable_ram_upload()
     let mut events = [None; TEST_ROWS];
     let (mut tokens, mut terminal) = (0, 0);
     while images[0].accounting().live != 0 {
-        let n = images[0].advance(&mut events).unwrap();
+        let n = drive_step(&mut images[0], &mut events).unwrap();
         for event in events[..n].iter().flatten() {
             assert!(!event.cancelled);
             tokens += 1;
