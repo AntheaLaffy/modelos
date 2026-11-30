@@ -645,6 +645,17 @@ fn cache_install_refusal_returns_the_template_for_retry() {
         .err()
         .unwrap();
     assert_eq!(error, Error::Invalid);
+    let incomplete = BindingKey {
+        operands: [Some(area.rows), None, None],
+        ..binding
+    };
+    let (error, template) = unsafe {
+        install(&mut entries, key, template, incomplete, area, &[])
+    }
+    .err()
+    .unwrap();
+    assert_eq!(error, Error::Invalid);
+    assert!(entries[0].is_none());
     let reference = unsafe { install(&mut entries, key, template, binding, area, &[]) }
         .ok()
         .unwrap();

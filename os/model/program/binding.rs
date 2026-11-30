@@ -423,13 +423,20 @@ pub unsafe fn install<'a>(
         Ok(ready) => ready,
         Err(error) => return Err((error, template)),
     };
-    entries[empty] = Some(InstalledProgram {
+    let record = InstalledProgram {
         reference,
         template,
         recorded_for,
         recorded_slot,
         copy_backings,
+    };
+    let copies = record.template.recorded_copies().try_for_each(|(_, original)| {
+        record.validate_copy(recorded_slot, false, original, original)
     });
+    if let Err(error) = copies {
+        return Err((error, record.template));
+    }
+    entries[empty] = Some(record);
     Ok(reference)
 }
 
