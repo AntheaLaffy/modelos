@@ -68,7 +68,7 @@ impl<'a> Scratch<'a> {
     }
     /// Bind the same Program's published metadata zero source and the owner's
     /// coherent sampled-output cells, without allocating or granting readiness.
-    pub fn with_auxiliary(
+    pub(crate) fn with_auxiliary(
         mut self,
         zeros: MappedRange<'a>,
         tokens: MappedRange<'a>,

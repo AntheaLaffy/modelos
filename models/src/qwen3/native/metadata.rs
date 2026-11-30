@@ -287,13 +287,13 @@ impl Metadata<'_> {
     /// Packed known candidate inputs for a speculative window. The existing
     /// reservation, Version and cross-Request alias validation still applies.
     /// Multi-query windows use the extend layout (decode_rows = 0).
-    pub fn write_tokens(&self, out: &mut [u8], tokens: &[u32]) -> Result<Layout> {
+    pub(crate) fn write_tokens(&self, out: &mut [u8], tokens: &[u32]) -> Result<Layout> {
         self.write_inner(out, Some(tokens), None)
     }
     /// Draft metadata between fenced passes of the same producing Step.
     /// Its existing writer retains the reservation; no Version is published
     /// or writer replaced. The caller retains that Step and its actual fences.
-    pub fn write_tokens_for_step(
+    pub(crate) fn write_tokens_for_step(
         &self,
         out: &mut [u8],
         tokens: &[u32],
