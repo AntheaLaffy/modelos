@@ -984,11 +984,13 @@ fn native_factory_retire_ends_views_before_the_same_backing_is_rebound() {
                 assert_eq!(bind_tensors(), Err(modelos_core::Error::State));
                 let initialize = || unsafe {
                     model.initialize_metadata(
-                        MappedRange::new(&source, 0, state.metadata.size() as u64).unwrap(),
-                        core::slice::from_raw_parts(
-                            cpu.cast::<UnsafeCell<u8>>(),
-                            state.metadata.size(),
-                        ),
+                        Some((
+                            MappedRange::new(&source, 0, state.metadata.size() as u64).unwrap(),
+                            core::slice::from_raw_parts(
+                                cpu.cast::<UnsafeCell<u8>>(),
+                                state.metadata.size(),
+                            ),
+                        )),
                         MappedRange::new(&destination, 0, state.metadata.size() as u64).unwrap(),
                         MappedRange::new(&kv, 0, kv.bytes()).unwrap(),
                     )

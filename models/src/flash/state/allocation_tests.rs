@@ -143,7 +143,7 @@ fn a_kv_in_several_extents_initializes_and_maps_across_every_extent() {
                     layout.metadata.size(),
                 )
             };
-            unsafe { context.initialize_metadata(full(&source), cpu, full(&destination), kv) }
+            unsafe { context.initialize_metadata(Some((full(&source), cpu)), full(&destination), kv) }
                 .unwrap();
             // Its banks bind over the Mappings as Resources::mappings lists
             // them: the first extent among the roles, the others after them.
@@ -484,10 +484,10 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                     let requested = context.state_layout().unwrap();
                     assert_eq!(requested.kv_bytes, layout.device.size() as u64);
                     assert_eq!(requested.metadata_bytes, layout.metadata.size() as u64);
+                    assert_eq!(requested.metadata_source_bytes, requested.metadata_bytes);
                     unsafe {
                         context.initialize_metadata(
-                            full(&source),
-                            cpu,
+                            Some((full(&source), cpu)),
                             full(&destination),
                             full(&kv),
                         )
@@ -495,8 +495,7 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                     .unwrap();
                     assert!(unsafe {
                         context.initialize_metadata(
-                            full(&source),
-                            cpu,
+                            Some((full(&source), cpu)),
                             full(&destination),
                             full(&kv),
                         )

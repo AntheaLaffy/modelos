@@ -96,8 +96,7 @@ impl Model<'static> for NativeModel {
     }
     unsafe fn initialize_metadata(
         &self,
-        _source: MappedRange<'static>,
-        _cpu: &'static [UnsafeCell<u8>],
+        _source: Option<(MappedRange<'static>, &'static [UnsafeCell<u8>])>,
         _destination: MappedRange<'static>,
         _kv: MappedRange<'static>,
     ) -> Result<()> {

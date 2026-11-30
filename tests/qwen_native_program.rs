@@ -899,50 +899,30 @@ fn actual_image_projection(
     } else {
         input_layout.bytes
     };
-    let input_map = owner.map_in(memory::Tier::Ram, 0xd000000000, input_bytes);
     let metadata_map = owner.map(0xe000000000, input_bytes);
-    let input_cells: Vec<_> = (0..input_bytes).map(|_| UnsafeCell::new(0xa5u8)).collect();
-    let alias = owner.alias(&input_map, 0xf000000000);
-    assert!(
-        unsafe {
-            modelos_models::qwen3::execution::NativeInputs::after_mapping(
-                MappedRange::new(&input_map, 0, input_bytes).unwrap(),
-                &input_cells,
-                MappedRange::new(&alias, 0, input_bytes).unwrap(),
-                MappedRange::new(&kv_map, 0, kv_map.bytes()).unwrap(),
-            )
-        }
-        .is_err(),
-        "different VA of the same physical source cannot become a copy target"
-    );
-    owner.unmap(alias);
-    assert!(unsafe {
-        modelos_models::qwen3::execution::NativeInputs::after_mapping(
-            MappedRange::new(&input_map, 0, input_bytes).unwrap(),
-            &input_cells,
-            MappedRange::new(&metadata_map, 0, input_bytes - 1).unwrap(),
-            MappedRange::new(&kv_map, 0, kv_map.bytes()).unwrap(),
-        )
-    }
+    let kv = MappedRange::new(&kv_map, 0, kv_map.bytes()).unwrap();
+    assert!(modelos_models::qwen3::execution::NativeInputs::new(
+        MappedRange::new(&metadata_map, 1, input_bytes - 1).unwrap(),
+        kv,
+    )
     .is_err());
-    let metadata = unsafe {
-        modelos_models::qwen3::execution::NativeInputs::after_mapping(
-            MappedRange::new(&input_map, 0, input_bytes).unwrap(),
-            &input_cells,
-            MappedRange::new(&metadata_map, 0, input_bytes).unwrap(),
-            MappedRange::new(&kv_map, 0, kv_map.bytes()).unwrap(),
-        )
-    }
+    assert!(modelos_models::qwen3::execution::NativeInputs::new(
+        MappedRange::new(&metadata_map, 0, 0).unwrap(),
+        kv,
+    )
+    .is_err());
+    let metadata = modelos_models::qwen3::execution::NativeInputs::new(
+        MappedRange::new(&metadata_map, 0, input_bytes).unwrap(),
+        kv,
+    )
     .unwrap();
-    retained.push(&input_map);
     retained.push(&metadata_map);
     let activation = model_owner::activation();
     let readback = if bridge {
         unsafe {
             modelos_core::model::activation::Model::initialize_metadata(
                 os_model,
-                MappedRange::new(&input_map, 0, input_bytes).unwrap(),
-                &input_cells,
+                None,
                 MappedRange::new(&metadata_map, 0, input_bytes).unwrap(),
                 MappedRange::new(&kv_map, 0, kv_map.bytes()).unwrap(),
             )
@@ -1225,7 +1205,6 @@ fn actual_image_projection(
         assert_eq!(kv_pool.token_stats().allocated_bytes, 0);
         owner.unmap(kv_map);
         kv_pool.retire(&mut owner.memory).ok().unwrap();
-        owner.retire(input_map);
         owner.retire(metadata_map);
         owner.retire(token_map);
     }

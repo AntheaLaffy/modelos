@@ -40,7 +40,10 @@ pub struct StateLayout {
     pub kv_stride: u64,
     pub kv_bytes: u64,
     pub input_bytes: usize,
+    /// Device metadata destination; it survives independent of the publisher.
     pub metadata_bytes: u64,
+    /// Architecture-owned coherent publisher, zero when preparation slots own it.
+    pub metadata_source_bytes: u64,
     pub page_tokens: u32,
 }
 /// Opaque model arguments and device resource requirements, without an ABI tag.
@@ -296,15 +299,15 @@ pub trait Model<'a> {
         source: &'a mut dyn ReservationSource,
     ) -> Result<()>;
     /// # Safety
-    /// `cpu` aliases the fenced `source`. `kv` is the KV's one VA range over
-    /// every extent's Mapping (`Resources::kv_range`). Retain source,
-    /// destination and the KV through drainage. The same Program publishes
+    /// A declared coherent publisher supplies its fenced Mapping and CPU alias;
+    /// otherwise the preparation slots own the publisher. `kv` is the one VA
+    /// range over every extent. Retain all supplied views through drainage.
+    /// The same Program publishes
     /// current metadata to the destination before its GPU reader; mapping
     /// alone initializes no data.
     unsafe fn initialize_metadata(
         &self,
-        source: MappedRange<'a>,
-        cpu: &'a [UnsafeCell<u8>],
+        source: Option<(MappedRange<'a>, &'a [UnsafeCell<u8>])>,
         destination: MappedRange<'a>,
         kv: MappedRange<'a>,
     ) -> Result<()>;

@@ -580,11 +580,8 @@ fn a_qwen3_kv_in_extents_apart_initializes_assigns_and_binds_over_every_extent()
         assert!(assignments[0].contains(base + (6 << 20) - 4, 8).is_err());
         assert!(assignments[0].contains(base - 4096, 4096).is_err());
         // The native metadata port initializes over the same KV range.
-        let cells: Vec<_> = (0..layout.bytes)
-            .map(|_| std::cell::UnsafeCell::new(0u8))
-            .collect();
-        let source = MappedRange::new(&input, 0, layout.bytes).unwrap();
-        unsafe { NativeInputs::after_mapping(source, &cells, source, kv) }.unwrap();
+        let destination = MappedRange::new(&input, 0, layout.bytes).unwrap();
+        NativeInputs::new(destination, kv).unwrap();
         let prompt = [9, 10, 11, 12, 0, 0];
         let metadata = Metadata {
             work: &w,

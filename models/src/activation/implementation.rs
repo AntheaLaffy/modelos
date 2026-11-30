@@ -525,6 +525,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
                 kv_bytes: layout.device.size() as u64,
                 input_bytes: 0,
                 metadata_bytes: layout.metadata.size() as u64,
+                metadata_source_bytes: layout.metadata.size() as u64,
                 page_tokens: 1,
             });
         }
@@ -535,6 +536,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             kv_bytes: u64::from(kv_tokens),
             input_bytes: 0,
             metadata_bytes: 0,
+            metadata_source_bytes: 0,
             page_tokens: 1,
         })
     }
@@ -763,8 +765,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     }
     unsafe fn initialize_metadata(
         &self,
-        source: MappedRange<'a>,
-        cpu: &'a [UnsafeCell<u8>],
+        source: Option<(MappedRange<'a>, &'a [UnsafeCell<u8>])>,
         destination: MappedRange<'a>,
         kv: MappedRange<'a>,
     ) -> Result<()> {
@@ -774,6 +775,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         if self.model.native_state().is_some() {
             return Err(Error::State);
         }
+        let (source, cpu) = source.ok_or(Error::Invalid)?;
         let layout = flash::state::allocation::StateLayout::for_model(&self.model)?;
         // The native state spans the KV's one VA range, over every extent.
         let kv = kv
@@ -1266,6 +1268,7 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
             kv_bytes: s.kv_bytes,
             input_bytes: s.input_bytes,
             metadata_bytes: s.metadata_bytes,
+            metadata_source_bytes: 0,
             page_tokens: s.page_tokens,
         })
     }
@@ -1346,20 +1349,17 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
     }
     unsafe fn initialize_metadata(
         &self,
-        range: MappedRange<'a>,
-        cpu: &'a [UnsafeCell<u8>],
+        source: Option<(MappedRange<'a>, &'a [UnsafeCell<u8>])>,
         destination: MappedRange<'a>,
         kv: MappedRange<'a>,
     ) -> Result<()> {
         if (*self.metadata.get()).is_some() {
             return Err(Error::State);
         }
-        *self.metadata.get() = Some(qwen::NativeInputs::after_mapping(
-            range,
-            cpu,
-            destination,
-            kv,
-        )?);
+        if source.is_some() {
+            return Err(Error::Invalid);
+        }
+        *self.metadata.get() = Some(qwen::NativeInputs::new(destination, kv)?);
         Ok(())
     }
     unsafe fn initialize_output(

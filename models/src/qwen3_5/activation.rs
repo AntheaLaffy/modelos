@@ -292,14 +292,16 @@ impl<'a> port::Model<'a> for Context<'a> {
         let f = m.facts();
         let tokens = tokens.min(f.kv_slots.saturating_sub(1));
         let s = state::Layout::for_tokens(m.schema(), tokens).map_err(invalid)?;
+        let metadata_bytes = metadata::Layout::for_model(m.schema(), tokens)
+            .map_err(invalid)?
+            .bytes();
         Ok(port::StateLayout {
             kv_tokens: s.kv_tokens(),
             kv_stride: s.kv_plane_bytes(),
             kv_bytes: s.bytes(),
             input_bytes: InputsLayout::new(f.sequence, f.batch as usize)?.bytes,
-            metadata_bytes: metadata::Layout::for_model(m.schema(), tokens)
-                .map_err(invalid)?
-                .bytes(),
+            metadata_bytes,
+            metadata_source_bytes: metadata_bytes,
             page_tokens: 1,
         })
     }
@@ -366,14 +368,14 @@ impl<'a> port::Model<'a> for Context<'a> {
     }
     unsafe fn initialize_metadata(
         &self,
-        source: MappedRange<'a>,
-        cpu: &'a [UnsafeCell<u8>],
+        source: Option<(MappedRange<'a>, &'a [UnsafeCell<u8>])>,
         destination: MappedRange<'a>,
         kv: MappedRange<'a>,
     ) -> Result<()> {
         if (*self.metadata.get()).is_some() {
             return Err(Error::State);
         }
+        let (source, cpu) = source.ok_or(Error::Invalid)?;
         // Resources bind these aliases before Acceptance initializes arguments.
         // Keep the exact original views; construct the serializer only once
         // the model's actual owner-selected stride supplies its token count.

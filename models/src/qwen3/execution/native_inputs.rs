@@ -10,46 +10,17 @@ use qwen3::{
 /// This is a payload port, not an input allocator or another execution loop.
 pub struct NativeInputs<'a> {
     range: MappedRange<'a>,
-    source: MappedRange<'a>,
-    cpu: &'a [UnsafeCell<u8>],
     /// The KV's one range over every extent (`Model::initialize_metadata`).
     kv: MappedRange<'a>,
 }
 impl<'a> NativeInputs<'a> {
-    /// Bind the charged coherent source, GPU destination and KV reservations.
-    /// # Safety
-    /// cpu is the EXACT SYS-coherent RAM alias of source, initialized and mapped
-    /// after the MMU fence. This owner excludes all concurrent CPU/device writes
-    /// or moves through the last accepted reader/recovery, including clones of
-    /// the typed round. A separate destination is initialized by the same
-    /// Program's CE dependency before compute, not by this constructor. KV
-    /// assignments satisfy their Memory reservation contract.
-    pub unsafe fn after_mapping(
-        source: MappedRange<'a>,
-        cpu: &'a [UnsafeCell<u8>],
-        range: MappedRange<'a>,
-        kv: MappedRange<'a>,
-    ) -> Result<Self> {
-        let coherent =
-            core::ptr::eq(source.mapping(), range.mapping()) && source.address() == range.address();
-        if cpu.is_empty()
-            || cpu.len() as u64 > source.bytes()
-            || cpu.len() as u64 > range.bytes()
-            || source.address() & 15 != 0
-            || !coherent && source.overlaps(range)
-            || range.address() & 15 != 0
-        {
+    /// Bind the device metadata destination and the whole KV range.
+    /// Each retained Program supplies its own charged coherent source slot.
+    pub fn new(range: MappedRange<'a>, kv: MappedRange<'a>) -> Result<Self> {
+        if range.bytes() == 0 || range.address() & 15 != 0 {
             return Err(Error::Invalid);
         }
-        Ok(Self {
-            range,
-            source,
-            cpu,
-            kv,
-        })
-    }
-    pub(super) fn source_range(&self) -> MappedRange<'a> {
-        self.source
+        Ok(Self { range, kv })
     }
     pub(super) fn range(&self) -> MappedRange<'a> {
         self.range

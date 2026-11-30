@@ -415,10 +415,12 @@ mod pressure_tests {
     }
     #[test]
     fn preflight_counts_ram_and_declared_device_roles_before_consuming_owners() {
-        for (input, metadata, reserved, records) in [
-            (0, 0, false, 7),
-            (4096, 4096, false, 10),
-            (4096, 4096, true, 9),
+        for (input, metadata, source, reserved, records) in [
+            (0, 0, 0, false, 7),
+            (4096, 4096, 4096, false, 10),
+            (4096, 4096, 0, false, 9),
+            (4096, 4096, 4096, true, 9),
+            (4096, 4096, 0, true, 8),
         ] {
             let state = crate::model::StateLayout {
                 kv_tokens: 256,
@@ -426,6 +428,7 @@ mod pressure_tests {
                 kv_bytes: ZERO_BYTES,
                 input_bytes: input,
                 metadata_bytes: metadata,
+                metadata_source_bytes: source,
                 page_tokens: 1,
             };
             let mut memory = memory::ObjectMemory::<16, 32>::new(98);
@@ -471,6 +474,7 @@ mod pressure_tests {
             kv_bytes: 0x48200000,
             input_bytes: 0x100f00,
             metadata_bytes: 0x1f0e0,
+            metadata_source_bytes: 0x1f0e0,
             page_tokens: 1,
         };
         let (_, local) = LocalStorage::requirements(0x680, 512).unwrap();
@@ -559,6 +563,7 @@ mod pressure_tests {
             kv_bytes: 20 << 20,
             input_bytes: 0,
             metadata_bytes: 4096,
+            metadata_source_bytes: 4096,
             page_tokens: 1,
         };
         let mut memory = memory::ObjectMemory::<16, 32>::new(94);
@@ -627,6 +632,7 @@ mod pressure_tests {
             kv_bytes: 0x48200000,
             input_bytes: 0,
             metadata_bytes: 0x1f0e0,
+            metadata_source_bytes: 0x1f0e0,
             page_tokens: 1,
         };
         let local = 0xd0000000;
@@ -675,6 +681,7 @@ mod pressure_tests {
             kv_bytes: 0x120200000,
             input_bytes: 0x100f00,
             metadata_bytes: 0x370e0,
+            metadata_source_bytes: 0x370e0,
             page_tokens: 1,
         };
         let mut memory = ObjectMemory::<128, 256>::new(196);
@@ -909,6 +916,7 @@ mod pressure_tests {
             kv_bytes: ZERO_BYTES,
             input_bytes: 4096,
             metadata_bytes: 4096,
+            metadata_source_bytes: 4096,
             page_tokens: 1,
         };
         let mut held = alloc::vec::Vec::new();
@@ -946,6 +954,7 @@ mod kv_layout_tests {
             kv_bytes: stride * 2,
             input_bytes: 4096,
             metadata_bytes: 4096,
+            metadata_source_bytes: 4096,
             page_tokens: 1,
         }
     }
@@ -1410,6 +1419,7 @@ pub(crate) struct Resources<'c> {
     tail_buffer: Option<RamBuffer>,
     input_bytes: usize,
     native_bytes: u64,
+    native_source_bytes: u64,
     windows: [Option<Reservation>; 2],
     slots: *mut Allocation,
     refs: *mut &'static Mapping,
@@ -1760,7 +1770,7 @@ impl<'c> Resources<'c> {
             Ask::from((ZERO_BYTES, ZERO_BYTES)),
             Ask::from((commands, 4096)),
             Ask::from((arena(state.input_bytes as u64)?, ZERO_BYTES)),
-            Ask::from((arena(state.metadata_bytes)?, ZERO_BYTES)),
+            Ask::from((arena(state.metadata_source_bytes)?, ZERO_BYTES)),
             Ask::from((page(u64::from(model.facts().batch) * 8)?, 4096)),
         ])
     }
@@ -1793,7 +1803,7 @@ impl<'c> Resources<'c> {
         // metadata, templates, zero, commands and readback, plus only the
         // input/native arenas the model declares. Reserved KV already owns a record.
         let records =
-            5 + usize::from(state.input_bytes != 0) + usize::from(state.metadata_bytes != 0);
+            5 + usize::from(state.input_bytes != 0) + usize::from(state.metadata_source_bytes != 0);
         memory
             .needs_room_for_tiered_asks(
                 records,
@@ -1936,6 +1946,7 @@ impl<'c> Resources<'c> {
             tail_buffer: None,
             input_bytes: state.input_bytes,
             native_bytes,
+            native_source_bytes: state.metadata_source_bytes,
             windows: [None, None],
             slots: ptr::null_mut(),
             refs: ptr::null_mut(),
@@ -2167,7 +2178,7 @@ impl<'c> Resources<'c> {
             );
         }
         let native_backing = self
-            .native_bytes
+            .native_source_bytes
             .checked_add(ZERO_BYTES - 1)
             .map(|n| n & !(ZERO_BYTES - 1))
             .ok_or(Error::Capacity)?;
@@ -2184,7 +2195,7 @@ impl<'c> Resources<'c> {
             ptr::write_bytes(arena.pointer(), 0, self.input_bytes);
         }
         if let Some(arena) = self.native_arena.as_ref() {
-            ptr::write_bytes(arena.pointer(), 0, self.native_bytes as usize);
+            ptr::write_bytes(arena.pointer(), 0, self.native_source_bytes as usize);
         }
         for i in 0..self.model.facts().batch as usize {
             self.readback_arena
@@ -2595,7 +2606,9 @@ impl<'c> Resources<'c> {
     /// A slot the model declared no bytes for: the input arena (5), the
     /// native arena (6) and the native metadata destination (8).
     fn absent(&self, i: usize) -> bool {
-        (i == 5 && self.input_bytes == 0) || ((i == 6 || i == 8) && self.native_bytes == 0)
+        (i == 5 && self.input_bytes == 0)
+            || (i == 6 && self.native_source_bytes == 0)
+            || (i == 8 && self.native_bytes == 0)
     }
     unsafe fn mapping(&self, i: usize) -> Result<&'static Mapping> {
         (*self.slots.add(i))
@@ -2810,14 +2823,19 @@ impl<'c> Resources<'c> {
                 broker,
             )?;
         }
-        if let Some(native) = self.native_arena.as_ref() {
+        if self.native_bytes != 0 {
+            let source = self.native_arena.as_ref().map(|native| {
+                Ok::<_, Error>((
+                    MappedRange::new(self.mapping(6)?, 0, self.native_source_bytes)
+                        .map_err(|_| Error::Invalid)?,
+                    core::slice::from_raw_parts(
+                        native.pointer().cast::<UnsafeCell<u8>>(),
+                        self.native_source_bytes as usize,
+                    ),
+                ))
+            }).transpose()?;
             self.model.initialize_metadata(
-                MappedRange::new(self.mapping(6)?, 0, self.native_bytes)
-                    .map_err(|_| Error::Invalid)?,
-                core::slice::from_raw_parts(
-                    native.pointer().cast::<UnsafeCell<u8>>(),
-                    self.native_bytes as usize,
-                ),
+                source,
                 MappedRange::new(self.mapping(8)?, 0, self.native_bytes)
                     .map_err(|_| Error::Invalid)?,
                 self.kv_mapped()?,
@@ -4067,6 +4085,7 @@ impl Resources<'static> {
                 kv_bytes: 0,
                 input_bytes: 0,
                 metadata_bytes: 0,
+                metadata_source_bytes: 0,
                 page_tokens: 0,
             }),
             #[cfg(feature = "demand-faults")]
@@ -4075,6 +4094,7 @@ impl Resources<'static> {
             tail_buffer: None,
             input_bytes: 0,
             native_bytes: 0,
+            native_source_bytes: 0,
             windows: [None, None],
             slots: ptr::null_mut(),
             refs: ptr::null_mut(),

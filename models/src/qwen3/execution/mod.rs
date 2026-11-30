@@ -235,9 +235,6 @@ impl<'a> Binding<'a> {
             binding
                 .compiler
                 .validate_input_range(rounds.inputs.range())?;
-            binding
-                .compiler
-                .validate_input_range(rounds.inputs.source_range())?;
             Ok(())
         })();
         if let Err(error) = result {

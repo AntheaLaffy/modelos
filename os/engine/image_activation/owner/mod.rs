@@ -405,6 +405,7 @@ mod pending_state_tests {
                 kv_bytes: 2 << 20,
                 input_bytes: 4096,
                 metadata_bytes: 4096,
+                metadata_source_bytes: 4096,
                 page_tokens: 1,
             })
         })
@@ -4427,6 +4428,7 @@ mod cold_tests {
                 kv_bytes: u64::from(tokens + 1) * 0x1c000,
                 input_bytes: 4096,
                 metadata_bytes: 4096,
+                metadata_source_bytes: 4096,
                 page_tokens: 1,
             };
             let before = (memory.stats(Tier::Ram), memory.occupancy());
@@ -4707,6 +4709,7 @@ mod cold_tests {
                         kv_bytes: 2 << 20,
                         input_bytes: 4096,
                         metadata_bytes: 4096,
+                        metadata_source_bytes: 4096,
                         page_tokens: 1,
                     }
                     .into(),
@@ -4883,6 +4886,7 @@ mod cold_tests {
                         kv_bytes: 4 << 20,
                         input_bytes: 4096,
                         metadata_bytes: 4096,
+                        metadata_source_bytes: 4096,
                         page_tokens: 1,
                     },
                     extra,

@@ -368,6 +368,7 @@ impl<'c> Resources<'c> {
             || kv.backing()? != self.kv_bytes
             || state.input_bytes != self.input_bytes
             || state.metadata_bytes != self.native_bytes
+            || state.metadata_source_bytes != self.native_source_bytes
         {
             return Err(Error::Stale);
         }

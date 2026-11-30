@@ -1777,6 +1777,7 @@ mod tests {
                 kv_bytes: stride * 2,
                 input_bytes: 0,
                 metadata_bytes: 0,
+                metadata_source_bytes: 0,
                 page_tokens: 1,
             }
         }
