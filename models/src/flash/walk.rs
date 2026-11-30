@@ -269,10 +269,9 @@ impl PromptFill {
         self.count as usize
     }
 }
-/// The exact initialized pool blob, with its existing coherent CPU view.
+/// The exact initialized pool blob.
 pub(crate) struct PromptBlob<'a, 'image> {
     pub(crate) weights: super::expert::ExpertBlob<'a, 'image>,
-    pub(crate) cpu: *const u8,
 }
 impl Fills {
     fn begin(&self, layer: u32, experts: &[u32]) -> Result<PromptFill> {
@@ -1050,10 +1049,10 @@ impl Filler {
         }
         let address = base + (slot as u64 % POOL_CHUNK as u64) * self.tier.stride();
         let range = super::program::locate(mappings, address, bytes).map_err(|_| Error::Invalid)?;
+        self.slot_address(slot).ok_or(Error::State)?;
         Ok(PromptBlob {
             weights: super::expert::ExpertBlob::after_transfer(model, request.layer, expert, range)
                 .map_err(|_| Error::Invalid)?,
-            cpu: self.slot_address(slot).ok_or(Error::State)?.cast_const(),
         })
     }
     /// Stage the claimed request's whole CPU share on the walk ring: one Op
