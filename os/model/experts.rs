@@ -87,8 +87,7 @@ impl<'a> ExpertRequirements<'a> {
     /// backing whose extent covers it, no backing is empty, and two backings
     /// that name one Object agree on its size, tier and version (one physical
     /// backing is charged once), and an Object is stated with its version.
-    pub fn check(&self) -> Result<u64> {
-        let mut total = 0u64;
+    pub fn check(&self) -> Result<()> {
         for (index, backing) in self.backings.iter().enumerate() {
             if backing.bytes == 0 || !backing.alignment.is_power_of_two() {
                 return Err(Error::Invalid);
@@ -110,7 +109,6 @@ impl<'a> ExpertRequirements<'a> {
                     }
                 }
             }
-            total = total.checked_add(backing.bytes).ok_or(Error::Capacity)?;
         }
         for region in self.regions {
             let Some(backing) = self.backings.get(region.backing as usize) else {
@@ -124,7 +122,7 @@ impl<'a> ExpertRequirements<'a> {
                 return Err(Error::Capacity);
             }
         }
-        Ok(total)
+        Ok(())
     }
 }
 
@@ -238,7 +236,7 @@ mod tests {
                 (0, requirements.backings[index].bytes)
             );
         }
-        assert_eq!(requirements.check().unwrap(), chunk.bytes + tables.bytes);
+        requirements.check().unwrap();
         assert_eq!(requirements.bytes(Tier::Ram), chunk.bytes + tables.bytes);
         assert_eq!(requirements.bytes(Tier::Vram), 0);
     }
@@ -368,7 +366,7 @@ mod tests {
         );
         assert!(requirements.backings.is_empty());
         assert!(requirements.regions.is_empty());
-        assert_eq!(requirements.check().unwrap(), 0);
+        requirements.check().unwrap();
     }
 
     #[test]
