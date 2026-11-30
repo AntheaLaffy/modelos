@@ -395,6 +395,13 @@ fn native_group_tables_reuse_original_expert_row_order_and_actual_blob_views() {
                     calls
                 };
                 assert_eq!(unsafe { frame.host_pointer(NativeHost::Count).cast::<u32>().read() }, 0);
+                // Even before routing, the unused source suffix cannot be
+                // borrowed as an output of this fixed retained command.
+                let mut alias = frame.group_work(false, true).unwrap();
+                alias.hidden = MappedRange::new(&sources, format.bytes * 2, alias.hidden.bytes()).unwrap();
+                assert!(model.native_grouped_calls(&groups, &alias, &[], &maps, &mut |_| {
+                    panic!("unselected source alias emitted a launch")
+                }).is_err());
                 let cold = emit();
                 assert_eq!(
                     unsafe { frame.write_group(&model, &blobs) }.unwrap(),

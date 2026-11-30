@@ -2292,14 +2292,7 @@ impl<'image> Model<'image> {
         program.mtp_inputs = mtp_inputs.get();
         // The plan borrows its coherent flags for the Program's entire lifetime;
         // their mappings are also among the retained operands checked above.
-        let program = if let Some(cpu) = plans.iter().find_map(|p| p.exchange) {
-            program.with_exchange(cpu.h, cpu.x)
-        } else {
-            program
-        };
-        Ok(match positions {
-            Some(rows) => program.with_metadata(rows.words()),
-            None => program,
-        })
+        program.exchange = plans.iter().find_map(|p| p.exchange).map(|cpu| (cpu.h, cpu.x));
+        Ok(program)
     }
 }

@@ -426,7 +426,8 @@ impl<'a> FlashSlot<'a> {
             .inspect_err(|e| failed(5, e))?
             .fixed_ranges(&mut sources[..modelos_core::model::MAX_CACHE_CHUNKS])
             .inspect_err(|e| failed(6, e))?;
-        sources[resident].write(c.stream_ring(round.ring).inspect_err(|e| failed(7, e))?);
+        // Routing selects either half without changing the retained command.
+        sources[resident].write(c.device(DeviceBuffer::StreamRing).inspect_err(|e| failed(7, e))?);
         let sources = unsafe {
             core::slice::from_raw_parts(sources.as_ptr().cast::<MappedRange<'a>>(), resident + 1)
         };

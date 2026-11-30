@@ -213,8 +213,7 @@ pub use modelos_core::image::modules::{Entry, Function, Registry};
 pub struct Program<'a, 'image> {
     _model: &'a Model<'image>,
     pub(super) bank: Option<&'a modelos_core::image::BankBinding<'a>>,
-    _metadata: Option<&'a [i32]>,
-    exchange: Option<(&'a CoherentFlag<'a>, &'a CoherentFlag<'a>)>,
+    pub(super) exchange: Option<(&'a CoherentFlag<'a>, &'a CoherentFlag<'a>)>,
     registry: Registry<'a>,
     pub(super) storage: Storage<'a>,
     /// A replayed template's progress cell: the ordinal of the last launch
@@ -232,18 +231,6 @@ pub struct Program<'a, 'image> {
 const PROGRESS_EVERY: u32 = 32;
 
 impl<'a, 'image> Program<'a, 'image> {
-    pub(super) fn with_exchange(
-        mut self,
-        h: &'a CoherentFlag<'a>,
-        x: &'a CoherentFlag<'a>,
-    ) -> Self {
-        self.exchange = Some((h, x));
-        self
-    }
-    pub(super) fn with_metadata(mut self, rows: &'a [i32]) -> Self {
-        self._metadata = Some(rows);
-        self
-    }
     pub(super) fn with_bank(mut self, bank: &'a modelos_core::image::BankBinding<'a>) -> Self {
         self.bank = Some(bank);
         self
@@ -949,7 +936,6 @@ impl<'image> Model<'image> {
         Ok(Program {
             _model: self,
             bank: None,
-            _metadata: None,
             exchange: None,
             registry,
             storage,
