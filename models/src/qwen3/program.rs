@@ -3,7 +3,6 @@
 //! No allocator, device submission, alternate owner loop or new GPU arithmetic.
 use super::{native, Model};
 use modelos_core::{
-    engine::{Node, Op, Step},
     gpu::{
         self,
         execution::{Key, Submission},
@@ -238,37 +237,6 @@ impl<'a, 'image> Compiled<'a, 'image> {
     }
     pub fn key(&self) -> Key {
         self.key
-    }
-    /// Program construction has completed. Engine still owns transfer-before-
-    /// compute dependencies, cancellation, output readback and KV Commit.
-    pub fn step(&self, id: u64, device: usize) -> modelos_core::Result<Step<'a, 1>> {
-        Step::new(
-            id,
-            &[Node {
-                device,
-                op: Op::Gpu {
-                    program: self.key.program,
-                    segment: self.key.segment,
-                    bindings: self.key.bindings,
-                },
-                after: &[],
-            }],
-            self.batch,
-        )
-    }
-    /// # Safety
-    /// The owner has published push bytes and producer sources at their exact
-    /// coherent aliases. Descriptors/operands are initialized before their
-    /// first reader, by an existing fence or this Program's explicit CE/acquire.
-    /// signal_cpu is this signal's actual coherent CPU alias. All input/output,
-    /// local pool and metadata objects stay mapped/initialized through release.
-    /// No writer or teardown may run until the owning Step drains or actual
-    /// reset recovery proves ownership ended; a timeout supplies no fence.
-    pub unsafe fn submission<'b>(
-        &'b self,
-        mappings: &'b [&'b Mapping],
-    ) -> modelos_core::Result<Submission<'b>> {
-        self.submission_view(mappings)
     }
     /// The one Engine owner keeps this Compiled in its current round until
     /// the real GPU fence, and clears the Device's prepared view BEFORE reuse.

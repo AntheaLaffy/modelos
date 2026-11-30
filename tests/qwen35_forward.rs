@@ -4,6 +4,7 @@ use modelos_core::{
     image::{MappedPart, NativeBinding, NativeHeader},
     memory::state::transfer::MappedRange,
 };
+use modelos_models::qwen3;
 use modelos_models::qwen3_5::{
     commands::Command,
     forward::{Inputs, Tables, Wave},
@@ -22,53 +23,6 @@ mod model_modules;
 #[path = "support/gpu_program.rs"]
 mod support;
 use hybrid_input::input;
-fn drive_compiled(
-    compiled: &modelos_models::qwen3::program::Compiled<'_, '_>,
-    maps: &[&modelos_core::gpu::page_tables::Mapping],
-    signal: &std::cell::UnsafeCell<u32>,
-    serial: u64,
-) {
-    use modelos_core::{
-        gpu::{
-            channel::{Aliases, Channel, Pending},
-            execution::{Flight, GpuDevice},
-        },
-        step::Device,
-    };
-    let submissions = [unsafe { compiled.submission(maps) }.unwrap()];
-    let mut fifo = [0u64; 4];
-    let mut userd = [0u32; 36];
-    let mut bell = [0u32; 37];
-    let mut pending = [Pending::FREE; 3];
-    let mut flights = [Flight::FREE; 3];
-    let channel = unsafe {
-        Channel::inherit_fenced(
-            Aliases {
-                fifo: fifo.as_mut_ptr(),
-                entries: 4,
-                userd: userd.as_mut_ptr(),
-                userd_bytes: 144,
-                doorbell: bell.as_mut_ptr(),
-                doorbell_bytes: 148,
-                token: 9,
-            },
-            modelos_core::memory::table::Table::from_raw_parts(pending.as_mut_ptr(), 3),
-        )
-    }
-    .unwrap();
-    let mut device = GpuDevice::new(channel, &submissions, &mut flights)
-        .ok()
-        .unwrap();
-    let mut step = compiled.step(serial, 0).unwrap();
-    assert_eq!(step.post_ready(&mut [&mut device]), Ok(1));
-    assert_eq!(userd[35], 1);
-    assert_eq!(device.poll(), Ok(None));
-    assert!(!step.is_drained());
-    unsafe { core::ptr::write_volatile(signal.get(), 91) };
-    step.complete(0, device.poll().unwrap().unwrap()).unwrap();
-    assert!(step.is_drained());
-    assert!(device.into_channel().is_ok());
-}
 fn build_all(record: bool, cold: bool, bridge: bool) {
     build_modes(record, cold, bridge, false)
 }
@@ -719,8 +673,7 @@ fn build_modes(record: bool, cold: bool, bridge: bool, verify: bool) {
                     }
                 );
                 assert!(compiled.descriptor_upload_bytes() > 0);
-                drive_compiled(&compiled, &operands, &signal, serial);
-                println!("rows={rows} sample={sample} common_compiled_kernels={} copies={} descriptor_bytes={} roots={} ONE Submission/Step, final SYS tail EMULATED",compiled.kernel_count(),compiled.copy_count(),compiled.descriptor_upload_bytes(),compiled.root_count());
+                println!("rows={rows} sample={sample} common_compiled_kernels={} copies={} descriptor_bytes={} roots={}",compiled.kernel_count(),compiled.copy_count(),compiled.descriptor_upload_bytes(),compiled.root_count());
             }
             drop(operands);
             owner.retire(cpu_frame);
@@ -796,7 +749,7 @@ fn original_cold_waves_encode_state_initialization_before_any_gdn_reader() {
 }
 #[test]
 #[ignore = "set MODELOS_HYBRID_PREVIEW and MODELOS_QWEN35_IMAGE; original modules, EMULATED aliases/upload/tail"]
-fn hybrid_recipes_use_the_same_compiled_submission_and_step() {
+fn hybrid_recipes_encode_through_the_common_compiler() {
     std::thread::Builder::new()
         .stack_size(16 << 20)
         .spawn(|| build_all(true, true, true))

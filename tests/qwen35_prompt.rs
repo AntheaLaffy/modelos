@@ -5,6 +5,7 @@ use modelos_core::{
     gpu::Error,
     image::{MappedPart, NativeBinding, NativeHeader},
 };
+use modelos_models::qwen3;
 use modelos_models::qwen3_5::{
     binding::Mixing,
     commands::Command,
@@ -862,8 +863,7 @@ fn exercise(record: bool, whole: bool) {
                             )
                         }
                     );
-                    drive_compiled(&compiled, &operands, &signal, serial);
-                    println!("whole_prompt tokens={tokens} requests={requests} sample={sample} common_Compiled_kernels={} copies={} bytes={} roots={}; SAME Submission/Step, EMULATED data/tail",compiled.kernel_count(),compiled.copy_count(),compiled.descriptor_upload_bytes(),compiled.root_count());
+                    println!("whole_prompt tokens={tokens} requests={requests} sample={sample} common_Compiled_kernels={} copies={} bytes={} roots={}",compiled.kernel_count(),compiled.copy_count(),compiled.descriptor_upload_bytes(),compiled.root_count());
                 }
                 drop(operands);
                 owner.retire(cpu);
@@ -994,59 +994,12 @@ fn original_parallel_whole_prompt_uses_actual_varlen_rows_and_one_tail_head() {
         .unwrap();
 }
 #[test]
-#[ignore = "original modules through SAME Compiled/Submission/Step; EMULATED data/tails"]
-fn original_parallel_whole_prompt_uses_common_compiled_submission_and_step() {
+#[ignore = "original modules through the common compiler; EMULATED data/tails"]
+fn original_parallel_whole_prompt_uses_the_common_compiler() {
     std::thread::Builder::new()
         .stack_size(16 << 20)
         .spawn(|| exercise(true, true))
         .unwrap()
         .join()
         .unwrap();
-}
-fn drive_compiled(
-    compiled: &modelos_models::qwen3::program::Compiled<'_, '_>,
-    maps: &[&modelos_core::gpu::page_tables::Mapping],
-    signal: &std::cell::UnsafeCell<u32>,
-    serial: u64,
-) {
-    use modelos_core::{
-        gpu::{
-            channel::{Aliases, Channel, Pending},
-            execution::{Flight, GpuDevice},
-        },
-        step::Device,
-    };
-    let submissions = [unsafe { compiled.submission(maps) }.unwrap()];
-    let mut fifo = [0u64; 4];
-    let mut userd = [0u32; 36];
-    let mut bell = [0u32; 37];
-    let mut pending = [Pending::FREE; 3];
-    let mut flights = [Flight::FREE; 3];
-    let channel = unsafe {
-        Channel::inherit_fenced(
-            Aliases {
-                fifo: fifo.as_mut_ptr(),
-                entries: 4,
-                userd: userd.as_mut_ptr(),
-                userd_bytes: 144,
-                doorbell: bell.as_mut_ptr(),
-                doorbell_bytes: 148,
-                token: 9,
-            },
-            modelos_core::memory::table::Table::from_raw_parts(pending.as_mut_ptr(), 3),
-        )
-    }
-    .unwrap();
-    let mut device = GpuDevice::new(channel, &submissions, &mut flights)
-        .ok()
-        .unwrap();
-    let mut step = compiled.step(serial, 0).unwrap();
-    assert_eq!(step.post_ready(&mut [&mut device]), Ok(1));
-    assert_eq!(userd[35], 1);
-    assert_eq!(device.poll(), Ok(None));
-    assert!(!step.is_drained());
-    unsafe { core::ptr::write_volatile(signal.get(), 91) };
-    step.complete(0, device.poll().unwrap().unwrap()).unwrap();
-    assert!(step.is_drained());
-    assert!(device.into_channel().is_ok());
 }

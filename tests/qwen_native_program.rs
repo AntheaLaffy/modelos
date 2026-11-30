@@ -8,7 +8,7 @@ use modelos_core::{
         self,
         channel::{Aliases, Channel, Pending},
         entry::DriverWindows,
-        execution::{Flight, GpuDevice, Key},
+        execution::{Flight, Key},
         launch::LocalStorage,
     },
     image::{modules::Registry, MappedPart, NativeBinding, ProgramPayload},
@@ -17,7 +17,6 @@ use modelos_core::{
         PreparationAlias, PreparationHandoff, PreparationLayout, PreparationRegion,
         PreparationSlot, PreparationSlotLayout, PreparationTemplate,
     },
-    step::{Device, Status},
     Handle, Work,
 };
 use modelos_models::qwen3::{
@@ -901,53 +900,7 @@ fn actual_image_projection(
         &weights, &rotary, &frame, &resident, &local_map, &work_map, &token_map, &kv_map,
     ];
     retained.extend(code.iter());
-    let submissions = [unsafe { compiled.submission(&retained) }.unwrap()];
-    let mut fifo = [0u64; 4];
-    let mut userd = [0u32; 36];
-    let mut bell = [0u32; 37];
-    let mut pending = [Pending::FREE; 3];
-    let mut flights = [Flight::FREE; 3];
-    let channel = unsafe {
-        Channel::inherit_fenced(
-            Aliases {
-                fifo: fifo.as_mut_ptr(),
-                entries: 4,
-                userd: userd.as_mut_ptr(),
-                userd_bytes: 144,
-                doorbell: bell.as_mut_ptr(),
-                doorbell_bytes: 148,
-                token: 9,
-            },
-            memory::table::Table::from_raw_parts(pending.as_mut_ptr(), 3),
-        )
-    }
-    .unwrap();
-    let mut device = GpuDevice::new(channel, &submissions, &mut flights)
-        .ok()
-        .unwrap();
-    let mut step = compiled.step(21, 0).unwrap();
-    assert_eq!(step.post_ready(&mut [&mut device]), Ok(1));
-    assert_eq!(userd[35], 1);
-    assert_eq!(device.poll(), Ok(None));
-    // Neither a compute-run release nor a CE intermediate release may retire
-    // the only native ticket or make the owner's output ready.
-    for intermediate in if sample { &[1, 2][..] } else { &[][..] } {
-        unsafe { std::ptr::write_volatile(signal.get(), *intermediate) };
-        assert_eq!(device.poll(), Ok(None));
-        assert_eq!(step.status(), Status::Running);
-    }
-    unsafe {
-        std::ptr::write_volatile(reports.0[1].get(), 100);
-        std::ptr::write_volatile(reports.0[3].get(), 350);
-        std::ptr::write_volatile(signal.get(), 91);
-    }
-    let completion = device.poll().unwrap().unwrap();
-    assert_eq!(completion.busy_ns, if timing.is_some() { 250 } else { 0 });
-    step.complete(0, completion).unwrap();
-    assert_eq!(step.status(), Status::Complete);
-    assert!(device.into_channel().is_ok());
     println!("actual native model key={} {counts:?}: {rows}rows/{outputs}Requests -> {} kernels/{} CE copies/{}roots/{}words, {}B workspace, one Step/post; CPU only",facts.key,kernels,copies,compiled.root_count(),compiled.push_words().len(),scratch.used);
-    drop(submissions);
     drop(compiled);
     if sample {
         let alias = owner.alias(&work_map, 0xa000000000);
