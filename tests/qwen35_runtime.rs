@@ -1170,7 +1170,7 @@ fn composition_factory_admits_qwen3_without_the_hybrid_tensor() {
         directory.tensor_inline_named(b"modelos.qwen3_5").is_err(),
         "the absent optional schema is a lookup error"
     );
-    modelos_models::activation::Qwen::validate_native(&directory).unwrap();
+    modelos_models::qwen3::validate(&directory).unwrap();
     let factory = &modelos_models::activation::FACTORY;
     let layout = factory
         .native_layout(&directory)

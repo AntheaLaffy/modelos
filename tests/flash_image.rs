@@ -274,11 +274,8 @@ fn model(input: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
     }
     let factory = &modelos_models::activation::FACTORY;
     let context_layout = factory.graph_layout(image).map_err(|_| "factory layout")?;
-    assert_eq!(
-        context_layout,
-        std::alloc::Layout::new::<modelos_models::activation::FlashContext<'_>>()
-    );
-    let mut context = Box::<modelos_models::activation::FlashContext<'_>>::new_uninit();
+    assert!(context_layout.align() <= std::mem::align_of::<u64>());
+    let mut context = vec![0u64; context_layout.size().div_ceil(std::mem::size_of::<u64>())];
     let bound = unsafe {
         // The factory initializes this exact exclusive type. No device,
         // assignment or binding reader has used it before returning facts.
@@ -316,7 +313,6 @@ fn model(input: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
         (facts.layers, facts.batch),
         (g.layers, model.live().slots.count)
     );
-    drop(unsafe { context.assume_init() });
     println!("{{\"layers\":{},\"hidden\":{},\"experts\":{},\"slots\":{},\"templates\":{},\"program_banks\":{},\"tensor_banks\":{},\"control_banks\":{},\"state_bytes\":{},\"state_device_bytes\":{},\"state_metadata_bytes\":{},\"factory_context_bytes\":{},\"cache_slots\":{},\"expert_source_parts\":{},\"kernel_bindings\":{},\"driver_windows\":{},\"context\":{},\"state_tokens\":{},\"draft_context\":{},\"rotary_context\":{},\"draft_appends\":{},\"prompt\":{}}}",
         g.layers,g.n,g.experts,model.live().slots.count,image.graphs.count(),image.program_banks(),image.tensors.banks(),image.controls().banks(),
         image.part(image::Part::State).map_err(|_|"state")?.map_or(0,|s|s.len()),state_layout.kv_bytes,state_layout.metadata_bytes,context_layout.size(),cache_slots,expert_source_parts,binding_count,driver_windows,

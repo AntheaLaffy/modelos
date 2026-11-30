@@ -4,7 +4,7 @@
 //! distinct schema and must supply a complete binding before it can join here.
 //! Selection uses the checked Image ABI and tensor contract, never its name,
 //! disk ordinal, a captured address or a compiled model configuration.
-use super::{
+use crate::{
     flash,
     qwen3::execution::Binding,
     qwen3::{self, execution as qwen},
