@@ -540,7 +540,6 @@ impl Completed {
                 && !instance.holds_requests()
                 && !instance.step_in_flight()
             {
-                instance.engine.program_grant = None;
                 instance.park()?;
                 self.pressure = true;
                 self.yield_draining = false;
@@ -632,7 +631,6 @@ impl Completed {
                         instance.largest_pending_state_tokens(),
                     )? {
                         Growth::Reserved(growth) => {
-                            instance.engine.program_grant = None;
                             self.state_tokens = growth.tokens();
                             // A growth that extends the held KV takes its
                             // extents when the park retires this pool
@@ -696,7 +694,6 @@ impl Completed {
                     .is_some_and(|a| Self::recycled_acceptance(a, &instance.engine))
                     || instance.state() == crate::InstanceState::Retired))
         {
-            instance.engine.program_grant = None;
             // Retirement allocates its own MMU/VA serials above `next`, and
             // `Allocation::retire` refuses a zero one. Nothing has set
             // `next` on this path: an `unload` posts no placement of its
@@ -736,7 +733,6 @@ impl Completed {
             return Ok(prefix_progress);
         }
         if self.operation.is_none() {
-            instance.engine.program_grant = None;
             self.operation = Some(request);
             self.next = request.ticket;
             self.last = None;
@@ -1496,7 +1492,6 @@ impl Retained {
                     Err(error) => {
                         owner.failed = Some(error);
                         if let Ok(instance) = crate::engine::owner::registry::get(owner.instance) {
-                            instance.engine.program_grant = None;
                             instance.fail_model_placement(error);
                         }
                         owner.log(c"ROLE_IMAGE placement_failed", space);
@@ -2683,7 +2678,6 @@ impl Retained {
             let owner = &mut self.slots[c.slot];
             let Ok(instance) = registry::get(owner.instance) else { continue };
             if instance.yield_for_room().unwrap_or(false) {
-                instance.engine.program_grant = None;
                 owner.yielded_for = Some(waiter);
                 owner.yield_draining = true;
                 moved = true;

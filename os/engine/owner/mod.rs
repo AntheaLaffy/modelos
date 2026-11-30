@@ -177,22 +177,17 @@ impl Engine for ModelGpu<'_> {
                     .as_ref()
                     .ok_or(Error::State)?
                     .program_facts(phase, work, ready, &mut demands, &mut limits)?;
-                let mut epoch = self.program_grant.ok_or(Error::State)?;
-                if epoch.instance != instance {
-                    return Err(Error::Stale);
-                }
-                epoch.policy_epoch = self.serial.checked_add(1).ok_or(Error::Capacity)?;
                 let snapshot = ReadySnapshot {
-                    epoch,
                     ready_requests: ready,
                     pass_demands: demands.get(..demand_count).ok_or(Error::Capacity)?,
                 };
                 self.plan_program_batch(&snapshot, budget, &costs)?;
-                Ok(epoch)
+                Ok(())
             })();
             self.program_demands = demands;
             self.program_limits = limits;
-            return self.post_planned_gpu(phase, work, planned?);
+            planned?;
+            return self.post_gpu(phase, work);
         }
         let prompts = work.iter().filter(|w| w.position < w.count).count() as u32;
         let decodes = work.len() as u32 - prompts;
@@ -580,10 +575,8 @@ pub fn manage(id: u64, action: Management) -> Result<registry::Info> {
                     if !instance.park_idle()? {
                         return Err(Error::State);
                     }
-                    instance.engine.program_grant = None;
                 }
                 InstanceState::Drained => {
-                    instance.engine.program_grant = None;
                     instance.park()?;
                 }
                 InstanceState::Parking | InstanceState::Retained => (),

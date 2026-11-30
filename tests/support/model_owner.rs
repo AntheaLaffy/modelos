@@ -46,19 +46,6 @@ pub(crate) fn ready_batch(
         })
         .collect()
 }
-fn program_grant(step: &Step<'_, 1>) -> modelos_core::engine::policy::batch::PlannerEpoch {
-    use modelos_core::engine::policy::batch::PlannerEpoch;
-    let generation = step.id();
-    PlannerEpoch {
-        instance: 1,
-        instance_generation: 1,
-        activation_generation: generation,
-        resource_grant: generation,
-        requirements_generation: generation,
-        budget_generation: generation,
-        policy_epoch: 0,
-    }
-}
 pub fn activation() -> Step<'static, 1> {
     activation_with_id(9001)
 }
@@ -151,7 +138,6 @@ fn drive_observe<'a>(
     assert!(!gpu.is_native());
     Engine::load(&mut gpu, &image).unwrap();
     // The fixture retains the mapped preparation storage across every Flight.
-    unsafe { gpu.publish_program_grant(program_grant(&activation())) };
     assert!(gpu.is_native());
     assert_eq!(gpu.channel(), 37);
     unsafe { Engine::bind_batch_storage(&mut gpu, arena.as_mut_ptr(), arena.len()) };
@@ -467,7 +453,6 @@ fn drive_instance<'a>(
     // This fixture's completed CPU Step stands for EMULATED activation only.
     let step = activation();
     instance.bind_model_activation(binding, &step).ok().unwrap();
-    unsafe { instance.publish_program_grant(program_grant(&step)) };
     assert_eq!(instance.state(), InstanceState::Ready);
     if let Some(expected_wait) = pressure {
         drive_waiting_cohort(
@@ -1104,7 +1089,6 @@ pub fn drive_prefill_replays<'a>(
     let mut gpu = ModelGpu::with_binding(binding);
     Engine::load(&mut gpu, &image).unwrap();
     // The fixture retains the mapped preparation storage across every Flight.
-    unsafe { gpu.publish_program_grant(program_grant(&activation())) };
     unsafe { Engine::bind_batch_storage(&mut gpu, arena.as_mut_ptr(), arena.len()) };
     for (index, &count) in rows.iter().enumerate() {
         let work = Work {

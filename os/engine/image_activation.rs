@@ -247,7 +247,6 @@ pub(crate) fn bind_to(
     instance: &mut crate::Instance<super::ModelGpu<'static>>,
     prepared: crate::image::activation::registration::PreparedBinding<'_>,
 ) -> Result<()> {
-    use crate::engine::policy::batch::PlannerEpoch;
     let facts = prepared.resource_facts;
     let acceptance = prepared.acceptance;
     if facts.instance != acceptance.instance() || facts.instance_generation != facts.instance
@@ -255,18 +254,13 @@ pub(crate) fn bind_to(
     {
         return Err(crate::Error::Stale);
     }
-    let requirements = facts.grant.ok_or(crate::Error::State)?.requirements;
-    let grant = PlannerEpoch::from_ready_facts(&facts, &requirements)?;
     let binding = acceptance.take_binding()?;
     let result = match prepared.reactivation {
         Some(ticket) => instance.bind_model_reactivation(binding, prepared.step, ticket),
         None => instance.bind_model_activation(binding, prepared.step),
     };
     match result {
-        Ok(()) => {
-            instance.engine.program_grant = Some(grant);
-            Ok(())
-        }
+        Ok(()) => Ok(()),
         Err((error, binding)) => {
             acceptance.refuse_binding(error, binding);
             Err(error)
@@ -288,7 +282,6 @@ unsafe fn bind(
             instance.engine.image_key,
             instance.image().identity(),
         ) {
-            instance.engine.program_grant = None;
             return Err(error);
         }
     }

@@ -1051,6 +1051,8 @@ impl<'a> Native<'a> {
             copy_posts: 0,
             copy_bytes: 0,
         });
+        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+        let diagnostic_slot = (slot.identity().index() as usize, areas);
         let bound = preparation.bind_program(
             program,
             slot,
@@ -1063,6 +1065,8 @@ impl<'a> Native<'a> {
         let submission = bound.submission(self.compiler.mappings)?;
         self.device.prepare(submission)?;
         let key = bound.key();
+        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+        preparation.trace_binding(id.get(), diagnostic_slot.0, diagnostic_slot.1, key, false);
         let destination = extra_cpu.add(layout.nodes).cast::<Node<'a>>();
         destination.write(Node {
             device: 0,
@@ -1158,10 +1162,21 @@ impl<'a> Native<'a> {
         if flight.stage_count > 1 {
             flight.collect(flight.stage_count - 1)?;
         }
+        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+        {
+            modelos_core::log::defer_note(b"ROLE_NATIVE_MTP_RETIRE collected serial=", &[
+                (b"", serial), (b" peers=", flight.next_peer as u64),
+                (b" stages=", flight.stage_count as u64),
+            ]);
+        }
         // Every descriptor has completed, so no AP can still borrow transport
         // words or its mailbox payload. The registration itself stays pinned.
         unsafe { worker.reclaim_copy() }?;
         let flight = unsafe { (&mut *worker.mailbox.get()).as_mut() }.ok_or(Error::State)?;
+        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+        {
+            modelos_core::log::defer_note(b"ROLE_NATIVE_MTP_RETIRE commit serial=", &[(b"", serial)]);
+        }
         unsafe {
             self.compiler.inputs.commit_work(
                 &proof,
@@ -1186,6 +1201,12 @@ impl<'a> Native<'a> {
         }
         self.device.clear_prepared()?;
         out.copy_from_slice(&flight.round.answers[..batch.len()]);
+        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+        {
+            modelos_core::log::defer_note(b"ROLE_NATIVE_MTP_RETIRE readback serial=", &[
+                (b"", serial), (b" outputs=", out.len() as u64),
+            ]);
+        }
         #[cfg(all(feature = "kernel", target_os = "none"))]
         modelos_core::log::defer_note(
             b"ROLE_NATIVE_MTP",

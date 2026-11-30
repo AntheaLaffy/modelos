@@ -9,7 +9,7 @@
 //! has no further work to discover. Neither graphs nor placement belong to an
 //! immutable Image. Only the bounded storage capacity N is chosen at build time.
 use crate::engine::policy::batch::{
-    prepare_known, PassDemand, PassLimit, Planner, PlannerEpoch, ReadySnapshot, SpecCosts, TokenBudget,
+    prepare_known, PassDemand, PassLimit, Planner, ReadySnapshot, SpecCosts, TokenBudget,
 };
 use crate::model::{
     program::{
@@ -647,7 +647,20 @@ impl<'a> ProgramRound<'a> {
             [work] => (proof.id(), Some(*work)),
             _ => (proof.id(), None),
         });
+        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+        let diagnostic = proof.batch().iter().any(|work| work.position == 0).then_some(proof.id());
+        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+        if let Some(serial) = diagnostic {
+            crate::log::note(b"ROLE_ENGINE_PROGRAM retire serial=", &[(b"", serial)]);
+        }
         let retired = native.retire(proof, output);
+        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+        if let Some(serial) = diagnostic {
+            crate::log::note(b"ROLE_ENGINE_PROGRAM retired serial=", &[
+                (b"", serial), (b" code=", retired.as_ref().err().map_or(0, |e| *e as u64)),
+                (b" idle=", u64::from(native.is_idle())),
+            ]);
+        }
         if let Self::Flight(ticket) = &*self {
             *busy_ns = ticket.device_busy_ns();
         }
@@ -661,6 +674,10 @@ impl<'a> ProgramRound<'a> {
                 *self = Self::Flight(ticket);
                 return Err(Error::Quarantined);
             }
+        }
+        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+        if let Some(serial) = diagnostic {
+            crate::log::note(b"ROLE_ENGINE_PROGRAM ticket_retired serial=", &[(b"", serial)]);
         }
         #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
         if let (Some((serial, request)), Ok(())) = (fenced, &retired) {
@@ -732,7 +749,6 @@ pub struct Gpu<'a> {
     task: Option<ActiveStep<'a>>,
     pub(crate) program_demands: Vec<PassDemand>,
     pub(crate) program_limits: Vec<PassLimit>,
-    pub(crate) program_grant: Option<PlannerEpoch>,
     program_planner: Option<Planner>,
     planned_slot: Option<SlotLease<'a, 'a>>,
     pub(crate) serial: u64,
@@ -770,7 +786,6 @@ impl<'a> Gpu<'a> {
             task: None,
             program_demands: Vec::new(),
             program_limits: Vec::new(),
-            program_grant: None,
             program_planner: None,
             planned_slot: None,
             serial: 0,
@@ -785,15 +800,6 @@ impl<'a> Gpu<'a> {
         let mut gpu = Self::new();
         gpu.pending = Some(binding.into());
         gpu
-    }
-    /// Publish the serialized resource owner's grant for this binding.
-    /// The next submission supplies its own policy epoch.
-    /// # Safety
-    /// The activation owner must retain the exact grant and mapped preparation
-    /// storage while this engine uses them, and invalidate the grant before
-    /// changing those resources or releasing the binding.
-    pub unsafe fn publish_program_grant(&mut self, grant: PlannerEpoch) {
-        self.program_grant = Some(grant);
     }
     /// Bind the one owner's original copy contexts before this Instance posts
     /// work. Repeating the SAME binding leaves accepted work untouched.
@@ -1034,15 +1040,6 @@ impl<'a> Gpu<'a> {
         }
         let native = self.native.as_ref().ok_or(Error::State)?;
         let slots = native.program_slots().ok_or(Error::State)?;
-        let activation = native.activation_id();
-        if activation != ready.epoch.activation_generation {
-            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-            crate::log::note(
-                b"ROLE_ENGINE_ACTIVATION_STALE bound=",
-                &[(b"", activation), (b" ready=", ready.epoch.activation_generation)],
-            );
-            return Err(Error::Stale);
-        }
         let slot = slots.reserve()?.ok_or(Error::State)?;
         let entries = self.capacity;
         let passes = entries
@@ -1063,28 +1060,8 @@ impl<'a> Gpu<'a> {
         Ok(())
     }
 
-    /// Bind the frozen plan against the current activation and policy epoch.
-    pub(crate) fn post_planned_gpu(
-        &mut self,
-        phase: Phase,
-        work: &[Work],
-        epoch: PlannerEpoch,
-    ) -> Result<bool> {
-        self.post_gpu_inner(phase, work, Some(epoch))
-    }
-
-    /// Compile and post one round over `work`, copied into the bound storage.
-    /// Returns whether the round already completed.
+    /// Compile and post the owner's current work, consuming its actual planned slot.
     pub(crate) fn post_gpu(&mut self, phase: Phase, work: &[Work]) -> Result<bool> {
-        self.post_gpu_inner(phase, work, None)
-    }
-
-    fn post_gpu_inner(
-        &mut self,
-        phase: Phase,
-        work: &[Work],
-        epoch: Option<PlannerEpoch>,
-    ) -> Result<bool> {
         if self.task.is_some() {
             #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
             {
@@ -1099,11 +1076,7 @@ impl<'a> Gpu<'a> {
         }
         // Once an idle owner tries this plan, every early failure must give
         // back its unposted slot. An outstanding Step can still defer it.
-        let reserved = match epoch {
-            Some(epoch) => Some((epoch, self.planned_slot.take().ok_or(Error::State)?)),
-            None if self.planned_slot.is_none() => None,
-            None => return Err(Error::State),
-        };
+        let reserved = self.planned_slot.take();
         if work.is_empty() || work.len() > self.capacity || self.batch.is_null() {
             return Err(Error::Invalid);
         }
@@ -1115,21 +1088,10 @@ impl<'a> Gpu<'a> {
         let previous_serial = self.serial;
         self.serial = self.serial.checked_add(1).ok_or(Error::Capacity)?;
         let plan = match reserved {
-            Some((epoch, slot)) => {
+            Some(slot) => {
                 let planner = self.program_planner.as_ref().ok_or(Error::State)?;
                 let pending = prepare_known(planner.intent()?, slot.identity())?;
                 let intent = pending.intent();
-                if intent.epoch != epoch
-                    || intent.entries.len() != work.len()
-                    || intent.entries.iter().zip(work).any(|(entry, work)| {
-                        entry.request.slot != work.handle.slot
-                            || entry.request.generation != work.handle.generation
-                            || entry.request.request != work.request
-                            || entry.committed_version.position != u64::from(work.position)
-                    })
-                {
-                    return Err(Error::Stale);
-                }
                 native.plan_round(intent.round);
                 Some((pending, slot))
             }
@@ -1446,7 +1408,6 @@ impl<'a> Gpu<'a> {
         match native.detach() {
             Ok(channel) => {
                 self.planned_slot = None;
-                self.program_grant = None;
                 self.mixed = false;
                 Ok(channel)
             }
@@ -1473,7 +1434,6 @@ impl<'a> Gpu<'a> {
             self.released = Some(self.detach_model()?);
         }
         self.pending = None;
-        self.program_grant = None;
         self.mixed = false;
         Ok(())
     }
@@ -1640,13 +1600,6 @@ impl<'a> crate::Instance<crate::engine::ModelGpu<'a>> {
         Ok(())
     }
 
-    /// Publish this Instance's fenced activation grant for retained Programs.
-    /// # Safety
-    /// The caller satisfies the resource lifetime contract of
-    /// [Gpu::publish_program_grant] for this Instance.
-    pub unsafe fn publish_program_grant(&mut self, grant: PlannerEpoch) {
-        self.engine.publish_program_grant(grant);
-    }
 }
 
 #[cfg(test)]

@@ -1469,8 +1469,7 @@ mod continuation {
         gpu: &mut Gpu<'_>,
         phase: Phase,
         row: Work,
-        activation: u64,
-    ) -> Result<PlannerEpoch> {
+    ) -> Result<()> {
         use crate::engine::policy::{
             batch::{PassDemand, PassLimit, ReadyRequest},
             StepRound,
@@ -1498,11 +1497,6 @@ mod continuation {
             ..Default::default()
         }];
         let ready = ReadySnapshot {
-            epoch: PlannerEpoch {
-                instance: 11,
-                activation_generation: activation,
-                ..Default::default()
-            },
             ready_requests: &requests,
             pass_demands: &demands,
         };
@@ -1525,7 +1519,7 @@ mod continuation {
 
         let costs = SpecCosts::default();
         gpu.plan_program_batch(&ready, budget, &costs)?;
-        Ok(ready.epoch)
+        Ok(())
     }
 
     #[test]
@@ -1535,29 +1529,17 @@ mod continuation {
         let signal = program.storage.as_ref().unwrap().signal_cpu;
         let (mut gpu, _) = fixture_with_retained(false, Some(program));
         let row = Work { count: 2, ..work() };
-        let epoch = plan_retained(&mut gpu, Phase::Prefill, row, 7).unwrap();
+        plan_retained(&mut gpu, Phase::Prefill, row).unwrap();
         assert!(slots.reserve().unwrap().is_none());
         assert_eq!(
-            gpu.post_planned_gpu(Phase::Prefill, &[], epoch),
+            gpu.post_gpu(Phase::Prefill, &[]),
             Err(Error::Invalid)
         );
         assert!(slots.reserve().unwrap().is_some());
 
-        let epoch = plan_retained(&mut gpu, Phase::Prefill, row, 7).unwrap();
-        assert!(slots.reserve().unwrap().is_none());
-        let stale = PlannerEpoch {
-            policy_epoch: 1,
-            ..epoch
-        };
+        plan_retained(&mut gpu, Phase::Prefill, row).unwrap();
         assert_eq!(
-            gpu.post_planned_gpu(Phase::Prefill, &[row], stale),
-            Err(Error::Stale)
-        );
-        assert!(slots.reserve().unwrap().is_some());
-
-        let epoch = plan_retained(&mut gpu, Phase::Prefill, row, 7).unwrap();
-        assert_eq!(
-            gpu.post_planned_gpu(Phase::Prefill, &[row], epoch),
+            gpu.post_gpu(Phase::Prefill, &[row]),
             Ok(false)
         );
         assert!(slots.reserve().unwrap().is_none());
@@ -1572,11 +1554,11 @@ mod continuation {
         let slots = program.slots;
         let (mut gpu, counts) = fixture_with_retained(false, Some(program));
         let row = work();
-        let epoch = plan_retained(&mut gpu, Phase::Decode, row, 7).unwrap();
+        plan_retained(&mut gpu, Phase::Decode, row).unwrap();
         counts.wrong_step.set(true);
 
         assert_eq!(
-            gpu.post_planned_gpu(Phase::Decode, &[row], epoch),
+            gpu.post_gpu(Phase::Decode, &[row]),
             Ok(false)
         );
         assert_eq!(gpu.native.as_mut().unwrap().device_mut().channel().put(), 0);
@@ -1598,9 +1580,9 @@ mod continuation {
         let (mut gpu, counts) = fixture_with_retained(false, Some(program));
         let floor = 4096;
         gpu.serial = floor;
-        let epoch = plan_retained(&mut gpu, Phase::Decode, work(), 7).unwrap();
+        plan_retained(&mut gpu, Phase::Decode, work()).unwrap();
         assert_eq!(
-            gpu.post_planned_gpu(Phase::Decode, &[work()], epoch),
+            gpu.post_gpu(Phase::Decode, &[work()]),
             Ok(false)
         );
         assert!(gpu.serial > floor);
@@ -1631,9 +1613,9 @@ mod continuation {
         let slots = program.slots;
         let signal = program.storage.as_ref().unwrap().signal_cpu;
         let (mut gpu, counts) = fixture_with_retained(false, Some(program));
-        let epoch = plan_retained(&mut gpu, Phase::Decode, work(), 7).unwrap();
+        plan_retained(&mut gpu, Phase::Decode, work()).unwrap();
         assert_eq!(
-            gpu.post_planned_gpu(Phase::Decode, &[work()], epoch),
+            gpu.post_gpu(Phase::Decode, &[work()]),
             Ok(false)
         );
         gpu.cancel_step().unwrap();
@@ -1996,17 +1978,9 @@ mod continuation {
                 let batch = Box::leak(Box::new([work()]));
                 gpu.bind_batch_storage(batch.as_mut_ptr(), 1);
                 let row = work();
-                // The old resource serial still fails the unchanged C3 guard.
+                plan_retained(&mut gpu, Phase::Decode, row).unwrap();
                 assert_eq!(
-                    plan_retained(&mut gpu, Phase::Decode, row, 8),
-                    Err(Error::Stale)
-                );
-                assert_eq!(counts.prepared_programs.get(), 0);
-                let epoch =
-                    plan_retained(&mut gpu, Phase::Decode, row, facts.activation_generation)
-                        .unwrap();
-                assert_eq!(
-                    gpu.post_planned_gpu(Phase::Decode, &[row], epoch),
+                    gpu.post_gpu(Phase::Decode, &[row]),
                     Ok(false)
                 );
                 assert_eq!(

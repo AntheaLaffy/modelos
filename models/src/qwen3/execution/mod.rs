@@ -683,6 +683,8 @@ impl<'a> Native<'a> {
         };
         let step_layout = preparation::StepStorage::new(1, 0, 0)?;
         let (step_area, step_cpu) = unsafe { preparation.step_storage(&slot, &step_layout) }?;
+        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+        let diagnostic_slot = (slot.identity().index() as usize, slot.storage());
         let bound = match unsafe {
             preparation.bind_program(
                 program,
@@ -712,6 +714,10 @@ impl<'a> Native<'a> {
         };
         let serial = id.get();
         let key = bound.key();
+        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+        unsafe { preparation.trace_binding(serial, diagnostic_slot.0, diagnostic_slot.1, key,
+            batch.iter().any(|work| work.position == 0)) };
+
         let compute = modelos_core::step::Node {
             device: 0,
             op: modelos_core::step::Op::Gpu {
@@ -803,6 +809,16 @@ impl<'a> Native<'a> {
     ) -> Result<()> {
         #[cfg(all(feature = "kernel", target_os = "none"))]
         let cpu_started = modelos_core::platform::envelope::now_ns();
+        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+        if proof.batch().iter().any(|work| work.position == 0) {
+            modelos_core::log::note(b"ROLE_NATIVE_RETIRE enter serial=", &[
+                (b"", proof.id()), (b" success=", u64::from(proof.succeeded())),
+                (b" accepted=", u64::from(proof.was_accepted())),
+                (b" device_flight=", self.device.in_flight() as u64),
+                (b" channel_flight=", u64::from(self.device.channel().in_flight())),
+                (b" mtp=", u64::from(self.compiler.mtp_worker.is_some_and(|w| w.active()))),
+            ]);
+        }
         if self.device.in_flight() != 0 || self.device.channel().in_flight() {
             return Err(Error::State);
         }
@@ -840,6 +856,13 @@ impl<'a> Native<'a> {
             self.in_place_failed = true;
             return Err(Error::Quarantined);
         }
+        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+        if batch.iter().any(|work| work.position == 0) {
+            modelos_core::log::note(b"ROLE_NATIVE_RETIRE commit serial=", &[
+                (b"", step_id), (b" publish=", u64::from(validation.is_ok())),
+                (b" rows=", batch.len() as u64),
+            ]);
+        }
         let state = if validation.is_ok() {
             unsafe { self.compiler.inputs.commit_work(&proof, step_batch, &[]) }
         } else {
@@ -849,6 +872,10 @@ impl<'a> Native<'a> {
         // An unknown publication/abort failure retains the actual Program,
         // immutable Step and all pins for recovery; it cannot become idle.
         if let Err(error) = state {
+            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+            modelos_core::log::note(b"ROLE_NATIVE_RETIRE commit_failed serial=", &[
+                (b"", step_id), (b" code=", error as u64),
+            ]);
             if self.compiler.model.hybrid() {
                 self.in_place_failed = true;
             }
@@ -868,9 +895,22 @@ impl<'a> Native<'a> {
                 step_id,
             );
         }
+        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+        if batch.iter().any(|work| work.position == 0) {
+            modelos_core::log::note(b"ROLE_NATIVE_RETIRE readback serial=", &[
+                (b"", step_id), (b" outputs=", out.len() as u64),
+            ]);
+        }
         self.device.clear_prepared()?;
         self.retained.take().ok_or(Error::State)?;
         unsafe { self.compiler.inputs.clear_assignments() };
+        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+        if batch.iter().any(|work| work.position == 0) {
+            modelos_core::log::note(b"ROLE_NATIVE_RETIRE delivered serial=", &[
+                (b"", step_id), (b" outputs=", out.len() as u64),
+                (b" published=", u64::from(result.is_ok() && publish)),
+            ]);
+        }
         #[cfg(all(feature = "kernel", target_os = "none"))]
         let cpu_elapsed = modelos_core::platform::envelope::now_ns().saturating_sub(cpu_started);
         #[cfg(all(feature = "kernel", target_os = "none"))]

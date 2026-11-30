@@ -67,10 +67,8 @@ fn image() -> Image {
 }
 
 #[test]
-fn program_grant_is_cleared_only_when_the_instance_retires() {
+fn retirement_refusal_keeps_the_live_instance() {
     unsafe {
-        use crate::engine::policy::batch::PlannerEpoch;
-
         let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         provision();
         let img = image();
@@ -79,20 +77,11 @@ fn program_grant_is_cleared_only_when_the_instance_retires() {
             Ok((1, img))
         })
         .unwrap();
-        let grant = PlannerEpoch {
-            instance: id,
-            instance_generation: id,
-            activation_generation: 9,
-            resource_grant: 9,
-            ..PlannerEpoch::default()
-        };
-        get(id).unwrap().publish_program_grant(grant);
         let before = get(id).unwrap().state();
         // The same retirement refusal that can retain an AP's runtime must
-        // retain its actual resource publication. It is still this Instance.
+        // retain the same live Instance until its activation actually finishes.
         assert_eq!(crate::engine::stop_for(id), Err(Error::State));
         assert_eq!(get(id).unwrap().state(), before);
-        assert_eq!(get(id).unwrap().engine.program_grant, Some(grant));
 
         struct Fenced;
         impl crate::engine::objects::ActivationStep for Fenced {
@@ -109,7 +98,6 @@ fn program_grant_is_cleared_only_when_the_instance_retires() {
         get(id).unwrap().complete_activation(&Fenced).unwrap();
         crate::engine::stop_for(id).unwrap();
         assert_eq!(get(id).unwrap().state(), InstanceState::Retired);
-        assert_eq!(get(id).unwrap().engine.program_grant, None);
         destroy(id).unwrap();
     }
 }

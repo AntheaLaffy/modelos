@@ -16,19 +16,6 @@ pub struct RequestKey {
     pub generation: u32,
 }
 
-/// Generations whose facts one plan was derived from.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[repr(C)]
-pub struct PlannerEpoch {
-    pub instance: u64,
-    pub instance_generation: u64,
-    pub activation_generation: u64,
-    pub resource_grant: u64,
-    pub requirements_generation: u64,
-    pub budget_generation: u64,
-    pub policy_epoch: u64,
-}
-
 /// Planner-visible Request facts. Every position and Version is committed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(C)]
@@ -61,40 +48,12 @@ pub struct PassDemand {
     pub proposal_query_work: u64,
 }
 
-/// One Instance's immutable planner input for an owner pass.
-///
-/// C7's grant is validated into `epoch` at construction and is not retained
-/// as a second pass-through value.
+/// One bound Instance's ready Requests and exact per-pass costs.
 #[derive(Clone, Copy, Debug)]
 pub struct ReadySnapshot<'a> {
-    pub epoch: PlannerEpoch,
     pub ready_requests: &'a [ReadyRequest],
     /// Per-pass costs for the ready actions above.
     pub pass_demands: &'a [PassDemand],
-}
-
-#[cfg(feature = "kernel")]
-impl PlannerEpoch {
-    /// Project the exact grant at the activation handoff. The planner supplies
-    /// the policy epoch when it freezes a batch.
-    pub(crate) fn from_ready_facts(
-        admission: &crate::image::activation::resources::ReadyFacts,
-        requirements: &crate::image::activation::resources::Requirements,
-    ) -> Result<Self> {
-        if !admission.covers_requirements(requirements) {
-            return Err(Error::Stale);
-        }
-        let grant = admission.grant.ok_or(Error::Stale)?;
-        Ok(Self {
-            instance: admission.instance,
-            instance_generation: admission.instance_generation,
-            activation_generation: admission.activation_generation,
-            resource_grant: grant.identity,
-            requirements_generation: grant.plan.requirements.get(),
-            budget_generation: grant.plan.budget_generation,
-            policy_epoch: 0,
-        })
-    }
 }
 
 /// One pass's independent physical limits.
@@ -182,7 +141,6 @@ pub(crate) struct PassAllocation {
 /// An immutable view of a planner result.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BatchIntent<'a> {
-    pub(crate) epoch: PlannerEpoch,
     pub(crate) round: StepRound,
     pub entries: &'a [PlanEntry],
     pub(crate) passes: &'a [PassAllocation],
@@ -231,9 +189,6 @@ impl<'a> PendingStep<'a> {
 /// predecessor completion. C8 rechecks the retained Request versions before bind.
 pub fn prepare_known<'a>(intent: BatchIntent<'a>, slot: BindingSlot) -> Result<PendingStep<'a>> {
     validate_intent(&intent)?;
-    if slot.owner() != intent.epoch.activation_generation {
-        return Err(Error::Stale);
-    }
     Ok(PendingStep { intent, slot })
 }
 
@@ -249,7 +204,7 @@ pub struct Planner {
     proposal_advice: Vec<u8>,
     entry_limit: usize,
     pass_limit: usize,
-    turn: Option<(PlannerEpoch, StepRound)>,
+    turn: Option<StepRound>,
 }
 
 impl Planner {
@@ -289,7 +244,7 @@ impl Planner {
     }
 
     pub(crate) fn intent(&self) -> Result<BatchIntent<'_>> {
-        let (epoch, round) = self.turn.ok_or(Error::State)?;
+        let round = self.turn.ok_or(Error::State)?;
         if self.entries.iter().any(|entry| {
             !self
                 .passes
@@ -299,7 +254,6 @@ impl Planner {
             return Err(Error::Invalid);
         }
         Ok(BatchIntent {
-            epoch,
             round,
             entries: &self.entries,
             passes: &self.passes,
@@ -323,7 +277,7 @@ impl Planner {
         self.passes.clear();
         self.proposal_demands.clear();
         self.proposal_advice.clear();
-        self.turn = Some((ready.epoch, budget.round));
+        self.turn = Some(budget.round);
         if budget.useful_tokens == 0 {
             return self.intent();
         }
@@ -532,8 +486,7 @@ impl Planner {
 }
 
 fn validate_snapshot(ready: &ReadySnapshot<'_>, budget: &TokenBudget<'_>) -> Result<()> {
-    if ready.epoch.instance == 0
-        || budget.passes.is_empty()
+    if budget.passes.is_empty()
         || (budget.round == StepRound::Slots && budget.batch_slots == 0)
         || budget.passes.iter().enumerate().any(|(index, limit)| {
             limit.physical_rows == 0
@@ -596,8 +549,7 @@ fn ready_request<'a>(ready: &'a ReadySnapshot<'_>, key: RequestKey) -> Option<&'
 }
 
 fn validate_intent(intent: &BatchIntent<'_>) -> Result<()> {
-    if intent.epoch.instance == 0
-        || intent.entries.is_empty()
+    if intent.entries.is_empty()
         || intent.entries.iter().enumerate().any(|(index, entry)| {
             entry.request.generation == 0
                 || entry.useful_tokens == 0
@@ -651,67 +603,8 @@ mod tests {
         assert_eq!(budget.passes[0].query_work, 256);
     }
 
-    #[cfg(feature = "kernel")]
-    #[test]
-    fn planner_epoch_tracks_the_exact_resource_grant_and_budget_generation() {
-        use crate::{
-            image::activation::resources::{
-                Dependencies, ReadyFacts, RequirementIdentity, Requirements, ResourceGrant,
-                ResourcePlanIdentity,
-            },
-            memory::Ask,
-        };
-
-        const EMPTY: Ask = Ask {
-            bytes: 0,
-            alignment: 1,
-            pieces: false,
-        };
-        let requirements =
-            Requirements::new(RequirementIdentity::new(9).unwrap(), [EMPTY; 6], [EMPTY; 3]);
-        let ready = ReadyFacts {
-            instance: 3,
-            instance_generation: 4,
-            activation_generation: 5,
-            grant: Some(ResourceGrant {
-                identity: 5,
-                plan: ResourcePlanIdentity {
-                    requirements: requirements.identity(),
-                    budget_generation: 6,
-                },
-                requirements,
-            }),
-            unmet: Dependencies::NONE,
-        };
-        assert_eq!(
-            PlannerEpoch::from_ready_facts(&ready, &requirements).unwrap(),
-            PlannerEpoch {
-                instance: 3,
-                instance_generation: 4,
-                activation_generation: 5,
-                resource_grant: 5,
-                requirements_generation: 9,
-                budget_generation: 6,
-                policy_epoch: 0,
-            }
-        );
-        let changed_requirements = Requirements::new(
-            RequirementIdentity::new(10).unwrap(),
-            [EMPTY; 6],
-            [EMPTY; 3],
-        );
-        assert!(PlannerEpoch::from_ready_facts(&ready, &changed_requirements).is_err());
-    }
-
     #[test]
     fn planner_storage_is_reused_and_intent_borrows_selected_allocations() {
-        let epoch = PlannerEpoch {
-            instance: 7,
-            instance_generation: 2,
-            activation_generation: 3,
-            policy_epoch: 4,
-            ..PlannerEpoch::default()
-        };
         let mut planner = Planner::new(2, 3).unwrap();
         let entry_storage = planner.entries.as_ptr();
         let pass_storage = planner.passes.as_ptr();
@@ -730,7 +623,6 @@ mod tests {
             proposal_query_work: 2,
         });
         let ready = ReadySnapshot {
-            epoch,
             ready_requests: &requests,
             pass_demands: &demands,
         };
@@ -749,7 +641,6 @@ mod tests {
             batch_slots: 2,
         };
         let intent = planner.plan_next(&ready, budget, &profitable()).unwrap();
-        assert_eq!(intent.epoch, epoch);
         assert_eq!(intent.round, StepRound::Slots);
         assert_eq!(intent.entries.len(), 2);
         assert_eq!(intent.passes.len(), 2);
@@ -773,12 +664,11 @@ mod tests {
         );
 
         let entries = intent.entries.as_ptr();
-        let slot = BindingSlot::new(epoch.activation_generation, 1, 8).unwrap();
+        let slot = BindingSlot::new(3, 1, 8).unwrap();
         let pending = prepare_known(intent, slot).unwrap();
         assert_eq!(pending.intent().entries.as_ptr(), entries);
         assert_eq!(pending.intent().passes[0].pass, 2);
         assert_eq!(pending.slot(), slot);
-        assert_eq!(pending.intent().epoch, epoch);
 
         let empty = planner
             .plan_next(
@@ -867,13 +757,6 @@ mod tests {
             proposal_query_work: 1,
         });
         let ready = ReadySnapshot {
-            epoch: PlannerEpoch {
-                instance: 1,
-                instance_generation: 1,
-                activation_generation: 1,
-                policy_epoch: 1,
-                ..PlannerEpoch::default()
-            },
             ready_requests: &requests,
             pass_demands: &demands,
         };
@@ -919,13 +802,6 @@ mod tests {
             proposal_query_work: 1,
         });
         let ready = ReadySnapshot {
-            epoch: PlannerEpoch {
-                instance: 1,
-                instance_generation: 1,
-                activation_generation: 1,
-                policy_epoch: 1,
-                ..PlannerEpoch::default()
-            },
             ready_requests: &requests,
             pass_demands: &demands,
         };
@@ -1022,13 +898,6 @@ mod tests {
             },
         ];
         let ready = ReadySnapshot {
-            epoch: PlannerEpoch {
-                instance: 1,
-                instance_generation: 1,
-                activation_generation: 1,
-                policy_epoch: 1,
-                ..PlannerEpoch::default()
-            },
             ready_requests: &requests,
             pass_demands: &demands,
         };
@@ -1100,13 +969,6 @@ mod tests {
             },
         ];
         let ready = ReadySnapshot {
-            epoch: PlannerEpoch {
-                instance: 1,
-                instance_generation: 1,
-                activation_generation: 1,
-                policy_epoch: 1,
-                ..PlannerEpoch::default()
-            },
             ready_requests: &requests,
             pass_demands: &demands,
         };
@@ -1146,14 +1008,7 @@ mod tests {
     }
 
     #[test]
-    fn prepare_known_refuses_foreign_or_inconsistent_values_without_a_state_proof() {
-        let epoch = PlannerEpoch {
-            instance: 17,
-            instance_generation: 2,
-            activation_generation: 3,
-            policy_epoch: 4,
-            ..PlannerEpoch::default()
-        };
+    fn prepare_known_refuses_inconsistent_pass_values() {
         let request = RequestKey {
             session: 5,
             request: 6,
@@ -1174,15 +1029,10 @@ mod tests {
             ..PassAllocation::default()
         }];
         let intent = BatchIntent {
-            epoch,
             round: StepRound::Slots,
             entries: &entries,
             passes: &passes,
         };
-        assert_eq!(
-            prepare_known(intent, BindingSlot::new(18, 0, 1).unwrap()).err(),
-            Some(Error::Stale)
-        );
         let invalid = [PassAllocation {
             target_rows: 0,
             ..passes[0]
@@ -1193,7 +1043,7 @@ mod tests {
                     passes: &invalid,
                     ..intent
                 },
-                BindingSlot::new(epoch.activation_generation, 0, 1).unwrap()
+                BindingSlot::new(3, 0, 1).unwrap()
             )
             .err(),
             Some(Error::Invalid)
@@ -1205,7 +1055,7 @@ mod tests {
                     passes: &[],
                     ..intent
                 },
-                BindingSlot::new(epoch.activation_generation, 0, 1).unwrap()
+                BindingSlot::new(3, 0, 1).unwrap()
             )
             .err(),
             Some(Error::Invalid)
