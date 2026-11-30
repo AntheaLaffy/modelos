@@ -23,7 +23,7 @@ pub struct BindingSlot {
 }
 
 impl BindingSlot {
-    pub fn new(owner: u64, index: u8, generation: u64) -> Result<Self> {
+    pub(crate) fn new(owner: u64, index: u8, generation: u64) -> Result<Self> {
         if owner == 0 || index >= 2 || generation == 0 {
             return Err(Error::Invalid);
         }
