@@ -78,6 +78,7 @@ pub(super) fn drive_step<E: Engine>(
 pub(crate) struct Cpu {
     fail: bool,
     unload_error: Option<Error>,
+    committed_output: Option<(Work, u32)>,
     /// Placement posts the owner asked for, counted by `resident`: 0 copied,
     /// 1 resident. Empty means the trait default, which refuses.
     placement: [u32; 2],
@@ -198,6 +199,12 @@ impl Engine for Cpu {
         } else {
             Ok(PrefixRestore::Miss)
         }
+    }
+    fn committed_output(&self, work: Work) -> Result<Option<u32>> {
+        Ok(self
+            .committed_output
+            .filter(|(known, _)| *known == work)
+            .map(|(_, token)| token))
     }
     fn unload(&mut self) -> Result<()> {
         self.unload_error.map_or(Ok(()), Err)
@@ -403,6 +410,40 @@ fn ownership_completion_cancel_and_stale_handles() {
     c.retire().unwrap();
     assert_eq!(c.accounting().device, 0);
 }
+#[test]
+fn committed_answers_keep_acknowledgement_without_opening_another_step() {
+    let mut c = instance(Policy::Deadline, 1);
+    let h = c.admit(admission(1, 10), &[3, 4]).unwrap();
+    let mut events = [None; TEST_ROWS];
+    assert_eq!(drive_step(&mut c, &mut events), Ok(1));
+    c.acknowledge(1, h, 1).unwrap();
+    let request = c.requests[h.slot as usize].unwrap();
+    let work = Work {
+        count: 1,
+        ..request.work()
+    };
+    let steps = c.accounting().steps;
+    let token = request.token + 1;
+    // Emulated model-owned committed data. No GPU completion is asserted here.
+    c.engine.committed_output = Some((work, token));
+    assert_eq!(c.ready_work().decode, 0);
+    assert!(!c.submit_step().unwrap());
+    assert!(crate::engine::owner_loop::Instance::needs_poll(&*c));
+    assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
+    let answer = events[0].unwrap();
+    assert_eq!(
+        (answer.handle, answer.token, answer.sequence),
+        (h, token, 2)
+    );
+    assert!(answer.terminal);
+    assert!(!c.step_in_flight());
+    assert_eq!(c.accounting().steps, steps);
+    assert_eq!(c.request_state(1, h), Ok(RequestState::Completing));
+    c.acknowledge(1, h, 2).unwrap();
+    c.acknowledge(1, h, 3).unwrap();
+    assert_eq!(c.accounting().live, 0);
+}
+
 #[test]
 fn identical_engine_different_deadline_batch_choice() {
     for policy in [Policy::Deadline, Policy::RoundRobin] {

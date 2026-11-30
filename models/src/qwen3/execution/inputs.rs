@@ -294,7 +294,11 @@ impl<'a> Inputs<'a> {
         if reservation.writer().is_some() || w.count != 1 {
             return Ok(None);
         }
-        Ok(self.speculation(w)?.cached(w.position, w.token))
+        let token = self.speculation(w)?.cached(w.position, w.token);
+        if token.is_some() && reservation.version().position <= u64::from(w.position) {
+            return Err(Error::Stale);
+        }
+        Ok(token)
     }
     /// Stage a known decode input and its already fenced proposals into the
     /// Request's reserved token bank. Only Version.position exposes history.

@@ -336,6 +336,11 @@ impl Engine for ModelGpu<'_> {
     fn poll_placement(&mut self, ticket: u64) -> Result<bool> {
         self.poll_placement(ticket)
     }
+    fn committed_output(&self, work: Work) -> Result<Option<u32>> {
+        self.native
+            .as_ref()
+            .map_or(Ok(None), |native| native.committed_output(work))
+    }
     fn unload(&mut self) -> Result<()> {
         self.prefix.invalidate()?;
         self.release_model()?;

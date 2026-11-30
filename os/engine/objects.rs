@@ -577,6 +577,11 @@ pub trait Engine {
     fn poll_batch(&mut self, _output: &mut [u32]) -> Result<bool> {
         Err(Error::State)
     }
+    /// Read an already committed answer for one decode input (count = 1).
+    /// This posts no work and creates no new completion or state publication.
+    fn committed_output(&self, _work: Work) -> Result<Option<u32>> {
+        Ok(None)
+    }
     /// Retire a Request's reservation; only after every output was acknowledged.
     fn release(&mut self, work: Work) -> Result<()>;
     /// Drop the Image's weights and channel; the caller has released every
@@ -2454,7 +2459,14 @@ impl<E: Engine> Instance<E> {
             ) {
                 if r.position < r.prompt {
                     ready.prefill += 1;
-                } else {
+                } else if self
+                    .engine
+                    .committed_output(Work {
+                        count: 1,
+                        ..r.work()
+                    })
+                    .is_ok_and(|token| token.is_none())
+                {
                     ready.decode += 1;
                 }
             }
@@ -2538,7 +2550,14 @@ impl<E: Engine> Instance<E> {
             matches!(
                 r.state,
                 RequestState::Admitted | RequestState::Prefill | RequestState::Decode
-            )
+            ) && (r.position < r.prompt
+                || self
+                    .engine
+                    .committed_output(Work {
+                        count: 1,
+                        ..r.work()
+                    })
+                    .is_ok_and(|token| token.is_none()))
         };
         let mut first: Option<usize> = None;
         for offset in 0..self.request_slots {
@@ -2903,6 +2922,42 @@ impl<E: Engine> Instance<E> {
                     return Ok(Some(1));
                 }
             }
+            // These answers were produced and committed by an earlier
+            // Step. Deliver them through the same transport acknowledgement
+            // state, without opening an empty Step or touching device queues.
+            for offset in 0..self.request_slots {
+                let slot = (self.cursor + offset) % self.request_slots;
+                let Some(r) = self.requests[slot].filter(|r| r.state == RequestState::Decode)
+                else {
+                    continue;
+                };
+                let Some(token) = self.engine.committed_output(Work {
+                    count: 1,
+                    ..r.work()
+                })?
+                else {
+                    continue;
+                };
+                if token >= self.image.bounds.vocab {
+                    return Err(self.quarantine_batch(0));
+                }
+                let r = self.requests[slot].as_mut().unwrap();
+                r.position += 1;
+                r.sequence += 1;
+                r.token = token;
+                r.state = RequestState::Completing;
+                events[0] = Some(Event {
+                    handle: r.handle,
+                    request: r.admission.request,
+                    session: r.admission.session,
+                    token,
+                    sequence: r.sequence,
+                    terminal: r.sequence == r.admission.output,
+                    cancelled: false,
+                });
+                self.cursor = (slot + 1) % self.request_slots;
+                return Ok(Some(1));
+            }
             return Ok(Some(0));
         };
         let n = flight.count;
@@ -3169,11 +3224,18 @@ impl<E: Engine> crate::engine::owner_loop::Instance for Instance<E> {
         // Repeated State errors here would stop every later Instance's turn.
         matches!(self.state, InstanceState::Ready | InstanceState::Quiescing)
             && (self.flight.is_some()
-                || self
-                    .requests
-                    .iter()
-                    .flatten()
-                    .any(|r| r.restoring.is_some() || r.state == RequestState::Cancelling))
+                || self.requests.iter().flatten().any(|r| {
+                    r.restoring.is_some()
+                        || r.state == RequestState::Cancelling
+                        || (r.state == RequestState::Decode
+                            && self
+                                .engine
+                                .committed_output(Work {
+                                    count: 1,
+                                    ..r.work()
+                                })
+                                .map_or(true, |token| token.is_some()))
+                }))
     }
     fn ready(&self) -> Result<crate::engine::owner_loop::Ready> {
         let ready = self.ready_work();

@@ -532,10 +532,6 @@ impl<'a> Native<'a> {
         };
         let mut extend = false;
         for (i, &work) in batch.iter().enumerate() {
-            if let Some(token) = self.compiler.inputs.cached(work)? {
-                round.answers[i] = token;
-                continue;
-            }
             self.compiler.inputs.validate_work(work)?;
             let prompt = self.compiler.inputs.prompt(work)?;
             if (work.position as usize) < prompt.len() {
@@ -552,11 +548,6 @@ impl<'a> Native<'a> {
             round.work[round.active] = work;
             round.active += 1;
             round.sampled |= self.compiler.inputs.needs_sample(work)?;
-        }
-        if round.active == 0 {
-            round.pass = Pass::Done;
-            self.mtp = Some(round);
-            return Ok(0);
         }
         if (phase == Phase::Prefill) != extend {
             return Err(Error::Invalid);

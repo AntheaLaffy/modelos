@@ -733,25 +733,13 @@ fn drive_mtp_case_with_kv(
                         unsafe { core::ptr::write_volatile(cell.get(), -1) };
                     }
                     let tail = userd[35];
-                    let mut held = vec![u32::MAX; rows as usize];
-                    let mut ready = model_owner::ready_batch(&work);
-                    assert_eq!(
-                        gpu.submit_batch(1, rows, Phase::Decode, &work, &mut held, &mut ready,),
-                        Ok(false)
-                    );
-                    assert!(
-                        gpu.current_program().is_none(),
-                        "held output creates no GPU Program"
-                    );
-                    assert_eq!(
-                        gpu.release(work[0]),
-                        Err(Error::State),
-                        "empty Step still retains its Request"
-                    );
-                    assert_eq!(gpu.poll_batch(&mut held), Ok(true));
-                    assert!(held
-                        .iter()
-                        .all(|&token| token == if accepted == 2 && !short { 19 } else { 17 }));
+                    let held: Vec<_> = work.iter().map(|work| {
+                        gpu.committed_output(Work { count: 1, ..*work }).unwrap()
+                    }).collect();
+                    assert!(held.iter().all(|&token| {
+                        token == Some(if accepted == 2 && !short { 19 } else { 17 })
+                    }));
+                    assert!(gpu.current_program().is_none());
                     assert_eq!(userd[35], tail, "held output rings no GPU doorbell");
                     for (index, w) in work.iter().enumerate() {
                         assert_eq!(gpu.request_version(*w).unwrap(), frontier[index]);
