@@ -175,7 +175,8 @@ impl CommittedRow<'_> {
 /// Whole-batch publication of the actual Version for every writing Request.
 pub struct CommittedState<'a> {
     step: u64,
-    rows: Vec<CommittedRow<'a>>,
+    first: CommittedRow<'a>,
+    remaining: Vec<CommittedRow<'a>>,
 }
 
 /// Publish one canonical batch after the linked Program and all declared
@@ -190,23 +191,32 @@ pub fn commit<'a>(
         return Err(Error::Invalid);
     }
     let count = u32::try_from(keep.len()).map_err(|_| Error::Capacity)?;
-    let mut records: Vec<Commit> = Vec::new();
-    records
-        .try_reserve_exact(keep.len())
-        .map_err(|_| Error::Capacity)?;
-    let mut rows = Vec::new();
-    rows.try_reserve_exact(keep.len())
-        .map_err(|_| Error::Capacity)?;
-    for (intent, kept) in writes.intents.iter().zip(keep) {
+    let mut prepared = writes.intents.iter().zip(keep).map(|(intent, kept)| {
         if kept.handle != intent.work.handle {
             return Err(Error::Stale);
         }
-        records.push(
-            intent
-                .lease
-                .commit_item(done.id(), intent.tokens, kept.count)?,
-        );
-    }
+        intent.lease.commit_item(done.id(), intent.tokens, kept.count)
+    });
+    let one_record;
+    let batch_records;
+    let records: &[Commit] = if count == 1 {
+        one_record = [prepared.next().expect("one writer")?];
+        &one_record
+    } else {
+        let mut batch = Vec::new();
+        batch
+            .try_reserve_exact(keep.len())
+            .map_err(|_| Error::Capacity)?;
+        for record in prepared {
+            batch.push(record?);
+        }
+        batch_records = batch;
+        &batch_records
+    };
+    let mut remaining = Vec::new();
+    remaining
+        .try_reserve_exact(keep.len().saturating_sub(1))
+        .map_err(|_| Error::Capacity)?;
     // The batch and writer match the exact successfully fenced Step. The
     // binder retains immutable consumed rows and any required promotion.
     let rc = unsafe { commit_batch(records.as_ptr(), count) };
@@ -217,19 +227,22 @@ pub fn commit<'a>(
             Error::Invalid
         });
     }
-    for (intent, kept) in writes.intents.iter().zip(keep) {
+    let mut published = writes.intents.iter().zip(keep).map(|(intent, kept)| {
         unsafe { intent.lease.release_writer_after_fence(done.id()) }
             .expect("proved exclusive writer");
-        rows.push(CommittedRow {
+        CommittedRow {
             lease: intent.lease,
             kept: kept.count,
             version: intent.lease.version(),
-        });
-    }
+        }
+    });
+    let first = published.next().expect("a Step with writers has a first row");
+    remaining.extend(published);
     writes.status = WriteStatus::Settled;
     Ok(CommittedState {
         step: done.id(),
-        rows,
+        first,
+        remaining,
     })
 }
 
@@ -397,10 +410,11 @@ impl<'a> CommittedInputs<'a> {
         output: &'a CompletedStep<'_>,
         state: &'a CommittedState<'_>,
     ) -> Result<Self> {
-        if output.id() != state.step || output.batch().len() != state.rows.len() {
+        if output.id() != state.step || output.batch().len() != 1 + state.remaining.len() {
             return Err(Error::Stale);
         }
-        for (work, row) in output.batch().iter().zip(&state.rows) {
+        let rows = core::iter::once(&state.first).chain(&state.remaining);
+        for (work, row) in output.batch().iter().zip(rows) {
             let version = row.version;
             if row.lease.handle() != work.handle
                 || row.lease.request() != work.request
@@ -450,8 +464,13 @@ impl<'a> CommittedInputs<'a> {
         let matches = |work: &Work| work.handle == handle && work.request == request;
         if let Some(previous) = &self.previous {
             if let Some(row) = previous.output.batch().iter().position(matches) {
+                let committed = if row == 0 {
+                    &previous.state.first
+                } else {
+                    &previous.state.remaining[row - 1]
+                };
                 return Ok(CommittedInput {
-                    version: previous.state.rows[row].current_version()?,
+                    version: committed.current_version()?,
                     token: previous.output.token(row),
                     origin: CommittedInputOrigin::Predecessor {
                         step: previous.output.id(),
