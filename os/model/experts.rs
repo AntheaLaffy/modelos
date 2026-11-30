@@ -26,10 +26,7 @@ pub struct ReadyDependency {
     pub rows: Rows,
 }
 
-/// One physical backing and the logical regions that share it. A backing is
-/// charged once; regions on it differ by offset, so a pool that maps one
-/// extent twice does not pay for it twice (`docs/design.md`: "Logical regions
-/// that share a backing identify their respective ranges").
+/// One physical backing, charged once even when named more than once.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Backing {
     pub tier: Tier,
@@ -41,15 +38,6 @@ pub struct Backing {
     pub object: Option<ObjectId>,
     /// The Object placement version the requirement was measured against.
     pub version: u64,
-}
-
-/// A logical expert region: one Image-declared area placed on a backing.
-/// `offset` is into the backing, so several regions may name the same one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Region {
-    pub backing: u32,
-    pub offset: u64,
-    pub bytes: u64,
 }
 
 /// The expert geometry C7 charges before activation. C6 retains the actual
@@ -65,8 +53,6 @@ pub struct ExpertRequirements<'a> {
     pub slots: u32,
     /// Per-tier physical backings, each with any already charged Object.
     pub backings: &'a [Backing],
-    /// Logical regions and the backing offsets they occupy.
-    pub regions: &'a [Region],
 }
 
 impl<'a> ExpertRequirements<'a> {
@@ -86,14 +72,12 @@ impl<'a> ExpertRequirements<'a> {
 ///
 /// The shape is the one adoption holds: each RAM chunk the pool takes (one
 /// 2 MiB-aligned Object of whole slots) and the tables' own page-aligned
-/// Object. One region names each backing's whole extent, so a reader that
-/// wants a slot's range reads the same geometry the allocator used.
+/// Object. C7 charges the same whole extents the allocator holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PoolGeometry {
     staging: u32,
     slots: u32,
     backings: [Backing; POOL_BACKINGS],
-    regions: [Region; POOL_BACKINGS],
     len: usize,
 }
 
@@ -112,23 +96,17 @@ impl PoolGeometry {
             object: None,
             version: 0,
         }; POOL_BACKINGS],
-        regions: [Region {
-            backing: 0,
-            offset: 0,
-            bytes: 0,
-        }; POOL_BACKINGS],
         len: 0,
     };
     /// Describe the pool `sizing` adopts from `room`: the chunks it takes and
     /// its tables, as separate Objects. Nothing is allocated; the value
     /// states the shape the activation will hold.
     pub fn new(staging: u32, sizing: &Sizing, room: u64) -> Result<Self> {
-        let (backings, regions, len) = sizing.chunks_at(room)?;
+        let (backings, len) = sizing.chunks_at(room)?;
         Ok(Self {
             staging,
             slots: sizing.slots_at(room),
             backings,
-            regions,
             len,
         })
     }
@@ -139,7 +117,6 @@ impl PoolGeometry {
             staging: self.staging,
             slots: self.slots,
             backings: &self.backings[..self.len],
-            regions: &self.regions[..self.len],
         }
     }
     /// Whether this geometry describes a pool at all.
@@ -167,21 +144,12 @@ mod tests {
         assert_eq!(requirements.slots, 16);
         assert_eq!(requirements.staging, 6);
         assert_eq!(requirements.backings.len(), 2, "one chunk and the tables");
-        assert_eq!(requirements.regions.len(), 2);
         let (chunk, tables) = (requirements.backings[0], requirements.backings[1]);
         assert_eq!(chunk.tier, Tier::Ram);
         assert_eq!(chunk.bytes, 16 * 4096);
         assert_eq!(chunk.alignment, 2 << 20);
         assert!(tables.bytes > 0 && tables.bytes % 4096 == 0);
         assert_eq!(tables.alignment, 4096);
-        // Each region names its own backing's whole extent.
-        for (index, region) in requirements.regions.iter().enumerate() {
-            assert_eq!(region.backing as usize, index);
-            assert_eq!(
-                (region.offset, region.bytes),
-                (0, requirements.backings[index].bytes)
-            );
-        }
         assert_eq!(requirements.bytes(Tier::Ram), chunk.bytes + tables.bytes);
         assert_eq!(requirements.bytes(Tier::Vram), 0);
     }
@@ -205,11 +173,6 @@ mod tests {
         assert_eq!(requirements.backings[0].bytes, 256 * 4096);
         assert_eq!(requirements.backings[1].bytes, 256 * 4096);
         assert_eq!(requirements.backings[2].bytes, 88 * 4096);
-        // Each chunk's range names its own backing, never a shared one.
-        for (index, region) in requirements.regions.iter().enumerate() {
-            assert_eq!(region.backing as usize, index);
-            assert_eq!(region.bytes, requirements.backings[index].bytes);
-        }
     }
 
     #[test]
@@ -218,7 +181,6 @@ mod tests {
         assert!(!PoolGeometry::NONE.is_pooled());
         assert_eq!((requirements.staging, requirements.slots), (0, 0));
         assert!(requirements.backings.is_empty());
-        assert!(requirements.regions.is_empty());
     }
 
     #[test]

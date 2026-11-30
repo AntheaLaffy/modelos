@@ -166,12 +166,8 @@ impl Sizing {
     pub fn chunks_at(
         &self,
         room: u64,
-    ) -> crate::Result<(
-        [crate::model::experts::Backing; POOL_CHUNKS + 1],
-        [crate::model::experts::Region; POOL_CHUNKS + 1],
-        usize,
-    )> {
-        use crate::model::experts::{Backing, Region};
+    ) -> crate::Result<([crate::model::experts::Backing; POOL_CHUNKS + 1], usize)> {
+        use crate::model::experts::Backing;
         let stride = sector_stride(self.stride).ok_or(crate::Error::Capacity)?;
         let keys = (self.layers as usize)
             .checked_mul(self.experts as usize)
@@ -189,11 +185,6 @@ impl Sizing {
             version: 0,
         };
         let mut backings = [blobs; POOL_CHUNKS + 1];
-        let mut regions = [Region {
-            backing: 0,
-            offset: 0,
-            bytes: 0,
-        }; POOL_CHUNKS + 1];
         let count = want.div_ceil(POOL_CHUNK);
         for index in 0..count {
             let slots = (want - index * POOL_CHUNK).min(POOL_CHUNK);
@@ -201,8 +192,6 @@ impl Sizing {
                 .checked_mul(slots as u64)
                 .ok_or(crate::Error::Capacity)?;
             backings[index].bytes = bytes;
-            regions[index].backing = index as u32;
-            regions[index].bytes = bytes;
         }
         // The tables the pool names its slots in, in their own page-aligned
         // Object exactly as adoption allocates them.
@@ -210,9 +199,7 @@ impl Sizing {
         tables.bytes = layout.bytes as u64;
         tables.alignment = 4096;
         backings[count] = tables;
-        regions[count].backing = count as u32;
-        regions[count].bytes = layout.bytes as u64;
-        Ok((backings, regions, count + 1))
+        Ok((backings, count + 1))
     }
 }
 struct Tables {
@@ -943,7 +930,7 @@ mod sizing_tests {
             minimum_slots: 16,
         };
         // The floor: 16 slots at a page each, plus its tables.
-        let (backings, _, used) = sizing.chunks_at(0).unwrap();
+        let (backings, used) = sizing.chunks_at(0).unwrap();
         let ram: u64 = backings[..used].iter().map(|b| b.bytes).sum();
         assert!(ram >= 16 * 4096, "the blobs themselves: {ram}");
         assert_eq!(sizing.slots(), 16);
@@ -991,7 +978,7 @@ mod sizing_tests {
                 experts: 8,
                 minimum_slots: minimum,
             };
-            let (backings, regions, used) = sizing.chunks_at(room).unwrap();
+            let (backings, used) = sizing.chunks_at(room).unwrap();
             let slots = sizing.slots_at(room) as usize;
             let chunk_bytes: u64 = backings[..used - 1].iter().map(|b| b.bytes).sum();
             let slots_declared: u64 = backings[..used - 1]
@@ -1007,10 +994,6 @@ mod sizing_tests {
                     assert_eq!(count, POOL_CHUNK as u64, "a whole chunk");
                 }
             }
-            for (index, region) in regions[..used].iter().enumerate() {
-                assert_eq!(region.backing as usize, index);
-                assert_eq!(region.bytes, backings[index].bytes);
-            }
         }
     }
 
@@ -1023,7 +1006,7 @@ mod sizing_tests {
             minimum_slots: u32::MAX,
         };
         assert_eq!(sizing.slots(), MAX_POOL as u32);
-        let (backings, _, used) = sizing.chunks_at(0).unwrap();
+        let (backings, used) = sizing.chunks_at(0).unwrap();
         let ram: u64 = backings[..used].iter().map(|b| b.bytes).sum();
         assert!(ram >= MAX_POOL as u64 * 4096);
     }
@@ -1483,7 +1466,7 @@ mod shrink_tests {
                     .unwrap_or(0)
             );
             // Only the missing chunk and the tables cost new RAM.
-            let (backings, _, used) = sizing.chunks_at(0).unwrap();
+            let (backings, used) = sizing.chunks_at(0).unwrap();
             assert_eq!(objects::free_bytes(), before - backings[used - 1].bytes - bytes);
             // The pool holds its own pin on the granted Object; the grant's
             // own pin is the caller's to retire.
@@ -1546,7 +1529,7 @@ mod shrink_tests {
             // The floor's own shape: one chunk of the room's slots and the
             // tables. `slots()` is the clock's addressable span, which is
             // chunk-rounded and so larger.
-            let (backings, _, used) = sizing.chunks_at(0).unwrap();
+            let (backings, used) = sizing.chunks_at(0).unwrap();
             assert_eq!(used, 2, "one chunk and the tables");
             let held = tier.held_objects();
             assert_eq!(held[0].map(|o| o.bytes), Some(backings[0].bytes));

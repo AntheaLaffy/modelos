@@ -818,9 +818,7 @@ mod tests {
                 object: Some(held),
                 version: object.version,
             },
-            // A repeated physical backing names the same extent and is still
-            // one budget charge: a pool never describes one Object at two
-            // sizes (`ExpertRequirements::check`).
+            // A repeated physical backing is still one budget charge.
             ExpertBacking {
                 tier: Tier::Ram,
                 bytes: 12 * MIB,
@@ -840,7 +838,6 @@ mod tests {
             staging: 4,
             slots: 8,
             backings,
-            regions: &[],
         };
         let asks = requirements(EMPTY)
             .with_experts_in(expert, &memory)
@@ -987,7 +984,6 @@ mod tests {
             staging: 1,
             slots: 1,
             backings,
-            regions: &[],
         };
         let asks = requirements(EMPTY)
             .with_experts_in(expert, &memory)

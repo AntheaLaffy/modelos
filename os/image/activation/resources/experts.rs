@@ -5,7 +5,7 @@ use crate::{
         tier::{POOL_CHUNK, POOL_CHUNKS},
         Object, Tier,
     },
-    model::experts::{Backing, ExpertRequirements, Region, POOL_BACKINGS},
+    model::experts::{Backing, ExpertRequirements, POOL_BACKINGS},
     Error, Result,
 };
 
@@ -16,7 +16,6 @@ pub(super) struct HeldExperts {
     slots: u32,
     count: usize,
     backings: [Backing; POOL_BACKINGS],
-    regions: [Region; POOL_BACKINGS],
 }
 impl HeldExperts {
     pub(super) fn read(
@@ -36,11 +35,6 @@ impl HeldExperts {
             slots: 0,
             count: 0,
             backings: [*first; POOL_BACKINGS],
-            regions: [Region {
-                backing: 0,
-                offset: 0,
-                bytes: 0,
-            }; POOL_BACKINGS],
         };
         let mut gap = false;
         for index in 0..POOL_CHUNKS {
@@ -85,11 +79,6 @@ impl HeldExperts {
             object: Some(object.id),
             version: object.version,
         };
-        self.regions[self.count] = Region {
-            backing: self.count as u32,
-            offset: 0,
-            bytes: object.bytes,
-        };
         self.count += 1;
         Ok(())
     }
@@ -98,7 +87,6 @@ impl HeldExperts {
             staging: self.staging,
             slots: self.slots,
             backings: &self.backings[..self.count],
-            regions: &self.regions[..self.count],
         }
     }
 }
@@ -157,7 +145,7 @@ mod tests {
             exact.backings[1].version,
             memory.get(tables).unwrap().version
         );
-        assert_eq!(exact.regions[1].bytes, cold.backings[1].bytes);
+        assert_eq!(exact.backings[1].bytes, cold.backings[1].bytes);
         assert_eq!(cold.slots, 2);
         assert!(cold.backings.iter().all(|b| b.object.is_none()));
         held[POOL_CHUNKS] = None;
