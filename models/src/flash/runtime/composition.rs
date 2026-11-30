@@ -1122,7 +1122,7 @@ impl<'a> Composition<'a> {
     /// # Safety
     /// The owner excludes every table writer/reader until these derived views
     /// are ready, then retains them through all accepted Expert consumers.
-    pub unsafe fn device_routing<'t>(
+    pub(crate) unsafe fn device_routing<'t>(
         &'t mut self,
         rows: u32,
     ) -> Result<(super::super::walk::prompt::Summary, &'t [u32])> {
