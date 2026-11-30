@@ -32,10 +32,7 @@ fn work(slot: u32, position: u32) -> Work {
         token: 17,
     }
 }
-/// The owner plans each Step (`plan_step`, the `batch` hook) before it
-/// asks for the Step's quantum.
 fn quantum(gpu: &mut ModelGpu<'static>, requested: u32, work: &[Work]) -> crate::Result<u32> {
-    Engine::plan_step(gpu, work.len() as u32, work)?;
     Engine::prefill_quantum(gpu, requested, 128, work)
 }
 

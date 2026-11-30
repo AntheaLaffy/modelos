@@ -8,6 +8,39 @@ use modelos_core::{
 };
 use modelos_models::qwen3::execution::Round;
 use std::cell::UnsafeCell;
+pub(crate) fn ready_batch(work: &[Work]) -> Vec<modelos_core::engine::policy::batch::ReadyRequest> {
+    work.iter()
+        .map(|work| {
+            let prefill = work.position < work.count;
+            modelos_core::engine::policy::batch::ReadyRequest {
+                key: modelos_core::engine::policy::batch::RequestKey {
+                    session: 1,
+                    request: work.request,
+                    slot: work.handle.slot,
+                    generation: work.handle.generation,
+                },
+                phase: if prefill {
+                    modelos_core::engine::policy::batch::ReadyPhase::Prefill
+                } else {
+                    modelos_core::engine::policy::batch::ReadyPhase::Decode
+                },
+                position: work.position,
+                known_inputs: work.position,
+                remaining_prompt: work.count.saturating_sub(work.position),
+                remaining_output: 1,
+                first_deadline: 0,
+                token_interval: 0,
+                ready_tokens: if prefill {
+                    work.count.saturating_sub(work.position)
+                } else {
+                    1
+                },
+                max_proposals: 0,
+                committed_version: modelos_core::memory::Version::default(),
+            }
+        })
+        .collect()
+}
 pub fn activation() -> Step<'static, 1> {
     activation_with_id(9001)
 }
@@ -172,7 +205,6 @@ fn drive_observe<'a>(
         }
     }
 
-    gpu.plan_step(scheduled.len() as u32, &scheduled).unwrap();
     if round.phase == modelos_core::Phase::Prefill {
         assert_eq!(
             gpu.prefill_quantum(quantum, image.bounds().prefill_quantum, &scheduled),
@@ -213,15 +245,31 @@ fn drive_observe<'a>(
     }
     let mut out = vec![u32::MAX; round.work.len()];
     if !project {
+        let mut ready = ready_batch(&scheduled);
         assert_eq!(
-            gpu.submit_batch(1, round.phase, &scheduled, &mut out, None),
+            gpu.submit_batch(
+                1,
+                scheduled.len() as u32,
+                round.phase,
+                &scheduled,
+                &mut out,
+                &mut ready,
+            ),
             Err(Error::State)
         );
     }
     for invalid in rejected {
         unsafe { gpu.queue_round(invalid.borrowed()) }.unwrap();
+        let mut ready = ready_batch(&scheduled);
         assert_eq!(
-            gpu.submit_batch(1, round.phase, &scheduled, &mut out, None),
+            gpu.submit_batch(
+                1,
+                scheduled.len() as u32,
+                round.phase,
+                &scheduled,
+                &mut out,
+                &mut ready,
+            ),
             Err(Error::Invalid)
         );
         assert!(gpu.current_program().is_none());
@@ -232,8 +280,16 @@ fn drive_observe<'a>(
     let mut stale = scheduled.clone();
     stale[0].count += 1;
     if !project {
+        let mut ready = ready_batch(&stale);
         assert_eq!(
-            gpu.submit_batch(1, round.phase, &stale, &mut out, None),
+            gpu.submit_batch(
+                1,
+                stale.len() as u32,
+                round.phase,
+                &stale,
+                &mut out,
+                &mut ready,
+            ),
             Err(Error::Invalid)
         );
     }
@@ -250,8 +306,16 @@ fn drive_observe<'a>(
         if pass != 0 {
             unsafe { gpu.queue_round(round.borrowed()) }.unwrap();
         }
+        let mut ready = ready_batch(&scheduled);
         assert_eq!(
-            gpu.submit_batch(1, round.phase, &scheduled, &mut out, None),
+            gpu.submit_batch(
+                1,
+                scheduled.len() as u32,
+                round.phase,
+                &scheduled,
+                &mut out,
+                &mut ready,
+            ),
             Ok(false)
         );
         if project {
@@ -1153,14 +1217,21 @@ pub fn drive_prefill_replays<'a>(
             .unwrap_or_else(|e| panic!("replay {index}, {count} prompt tokens: {e:?}"));
         assert_eq!(gpu.owned_prompt(work).unwrap(), prompt.as_slice());
         let before = gpu.request_version(work).unwrap();
-        gpu.plan_step(1, &[work]).unwrap();
         assert_eq!(
             gpu.prefill_quantum(count, image.bounds().prefill_quantum, &[work]),
             Ok(count)
         );
         let mut output = [u32::MAX];
+        let mut ready = ready_batch(&[work]);
         assert_eq!(
-            gpu.submit_batch(1, modelos_core::Phase::Prefill, &[work], &mut output, None,),
+            gpu.submit_batch(
+                1,
+                1,
+                modelos_core::Phase::Prefill,
+                &[work],
+                &mut output,
+                &mut ready,
+            ),
             Ok(false)
         );
         let info = gpu.current_program().unwrap();

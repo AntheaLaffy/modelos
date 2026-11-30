@@ -546,14 +546,17 @@ fn drive_mtp_case_with_kv(
             } else {
                 Phase::Decode
             };
-            gpu.plan_step(rows, &work).unwrap();
             if phase == Phase::Prefill {
                 assert_eq!(
                     gpu.prefill_quantum(quantum, image.bounds().prefill_quantum, &work),
                     Ok(quantum)
                 );
             }
-            assert_eq!(gpu.submit_batch(phase, &work, &mut out), Ok(false));
+            let mut ready = model_owner::ready_batch(&work);
+            assert_eq!(
+                gpu.submit_batch(1, rows, phase, &work, &mut out, &mut ready),
+                Ok(false)
+            );
             let mut passes = 0;
             let mut known_prime = None;
             loop {
@@ -727,8 +730,11 @@ fn drive_mtp_case_with_kv(
                     }
                     let tail = userd[35];
                     let mut held = vec![u32::MAX; rows as usize];
-                    gpu.plan_step(rows, &work).unwrap();
-                    assert_eq!(gpu.submit_batch(Phase::Decode, &work, &mut held), Ok(false));
+                    let mut ready = model_owner::ready_batch(&work);
+                    assert_eq!(
+                        gpu.submit_batch(1, rows, Phase::Decode, &work, &mut held, &mut ready,),
+                        Ok(false)
+                    );
                     assert!(
                         gpu.current_program().is_none(),
                         "held output creates no GPU Program"
@@ -779,15 +785,17 @@ fn drive_mtp_case_with_kv(
             } else {
                 Phase::Decode
             };
-            // The scheduler plans every Step before choosing its prompt budget.
-            gpu.plan_step(rows, &work).unwrap();
             if phase == Phase::Prefill {
                 assert_eq!(
                     gpu.prefill_quantum(quantum, image.bounds().prefill_quantum, &work),
                     Ok(consumed)
                 );
             }
-            assert_eq!(gpu.submit_batch(phase, &work, &mut out), Ok(false));
+            let mut ready = model_owner::ready_batch(&work);
+            assert_eq!(
+                gpu.submit_batch(1, rows, phase, &work, &mut out, &mut ready),
+                Ok(false)
+            );
             let info = gpu.current_program().unwrap();
             assert_eq!(info.key.program, facts.key);
             assert_eq!(
@@ -953,8 +961,11 @@ fn drive_mtp_case_with_kv(
         }
         let count = work.len() as u32;
         let mut out = vec![u32::MAX; work.len()];
-        gpu.plan_step(count, &work).unwrap();
-        assert_eq!(gpu.submit_batch(Phase::Decode, &work, &mut out), Ok(false));
+        let mut ready = model_owner::ready_batch(&work);
+        assert_eq!(
+            gpu.submit_batch(1, count, Phase::Decode, &work, &mut out, &mut ready,),
+            Ok(false)
+        );
         assert!(gpu.current_program().is_some());
         assert_eq!(gpu.release(work[0]), Err(Error::State));
         assert_eq!(

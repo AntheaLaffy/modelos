@@ -2784,7 +2784,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     /// own token count; a bound prompt graph or prefill template, offered
     /// inside its charged arena (`Policy::any_prefill`); and the slot window, a row of each
     /// of `MAX_SLOTS` Requests in its own state slot, as at `4ca8f338`. The
-    /// `batch` hook picks among them for each Step (`policy::step_plan`).
+    /// the ready-batch policy picks among them for each Step.
     fn shape(&self) -> modelos_core::engine::policy::Shape {
         let window = self.widest_window().unwrap_or(1);
         modelos_core::engine::policy::Shape {

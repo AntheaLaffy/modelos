@@ -78,7 +78,12 @@ impl Engine for ModelGpu<'_> {
     fn draft_table(&mut self) -> Option<&mut dyn crate::engine::policy::DraftTable> {
         self.native.as_mut().and_then(|native| native.draft_table())
     }
-    fn plan_step(&mut self, live: u32, work: &[Work]) -> Result<()> {
+    fn prefill_quantum(&mut self, requested: u32, _initial: u32, work: &[Work]) -> Result<u32> {
+        // One row budget belongs to the entire Step. Decode consumes one row
+        // per Request; divide the remaining rows among the prompt Requests.
+        // The round's own bound comes first: a round advances a Request by
+        // the quantum, so it must be what the round consumes. The round is
+        // the selected model round for this Step.
         let prompts = work.iter().filter(|w| w.position < w.count).count() as u32;
         let decodes = work.len() as u32 - prompts;
         let left = work
@@ -91,28 +96,26 @@ impl Engine for ModelGpu<'_> {
             .native
             .as_ref()
             .map_or(crate::engine::policy::Shape::OPEN, |native| native.shape());
-        let plan =
-            crate::engine::policy::step_plan(self.table, shape, live, prompts, decodes, left);
-        self.plan = Some(plan);
-        if let Some(native) = self.native.as_mut() {
-            native.plan_round(plan.round);
-        }
-        Ok(())
-    }
-    fn prefill_quantum(&mut self, requested: u32, _initial: u32, work: &[Work]) -> Result<u32> {
-        // One row budget belongs to the entire Step. Decode consumes one row
-        // per Request; divide the remaining rows among the prompt Requests.
-        // The round's own bound comes first: a round advances a Request by
-        // the quantum, so it must be what the round consumes. The round is
-        // the `batch` hook's plan for this Step (`plan_step`).
-        let prompts = work.iter().filter(|w| w.position < w.count).count() as u32;
-        let decodes = work.len() as u32 - prompts;
-        let plan = self.plan.ok_or(Error::State)?;
+        let (rows, each) = if work.len() > 1 && shape.slots > 0 {
+            (shape.slots, 1)
+        } else {
+            match crate::engine::policy::prompt_round(
+                self.table,
+                shape.window,
+                shape.prefill,
+                prompts,
+                decodes,
+                left,
+            ) {
+                crate::engine::policy::PromptRound::Window => (shape.window, shape.each),
+                crate::engine::policy::PromptRound::Prefill => (shape.prefill, shape.prefill),
+            }
+        };
         let rows = self
             .bounds
             .map(|b| b.prefill_quantum)
             .unwrap_or(0)
-            .min(plan.rows);
+            .min(rows);
         let available = rows.checked_sub(decodes).ok_or(Error::Invalid)?;
         let quantum = if prompts == 0 {
             available
@@ -121,7 +124,7 @@ impl Engine for ModelGpu<'_> {
         };
         // A round takes no more of one Request's prompt than the plan's
         // `each` (one a Request in a slot round).
-        let quantum = quantum.min(plan.each);
+        let quantum = quantum.min(each);
         if requested == 0 || quantum == 0 {
             return Err(Error::Invalid);
         }
@@ -132,10 +135,11 @@ impl Engine for ModelGpu<'_> {
     fn submit_batch(
         &mut self,
         instance: u64,
+        live: u32,
         phase: Phase,
         work: &[Work],
         output: &mut [u32],
-        mut ready: Option<crate::engine::policy::batch::ReadyRequest>,
+        ready: &mut [crate::engine::policy::batch::ReadyRequest],
     ) -> Result<bool> {
         // Use the bound native compiler/Channel and the one asynchronous Step.
         if self.native.is_none() {
@@ -146,59 +150,84 @@ impl Engine for ModelGpu<'_> {
                 Err(Error::Engine)
             };
         }
-        #[cfg(feature = "kernel")]
-        if let Some(request) = ready.as_mut() {
-            use crate::engine::policy::batch::{
-                InFlightFact, PassDemand, PassLimit, ReadySnapshot, SpecCosts, TokenBudget,
-            };
-            request.committed_version = self.request_version(work[0])?;
-            let resource = unsafe { crate::engine::owner::ready_facts(instance) }?;
-            let requirements = resource.grant.ok_or(Error::Stale)?.requirements;
-            let epoch = crate::engine::policy::batch::PlannerEpoch::from_ready_facts(
-                &resource,
-                &requirements,
-                self.serial.checked_add(1).ok_or(Error::Capacity)?,
-            )?;
-            let demand = PassDemand {
-                request: request.key,
-                pass: 0,
-                target_rows: 1,
-                target_query_work: 1,
-                proposal_rows: 0,
-                proposal_query_work: 0,
-            };
-            let in_flight: [InFlightFact<crate::model::program::BindingSlot>; 0] = [];
-            let snapshot = ReadySnapshot::from_ready_facts(
-                &resource,
-                &requirements,
-                epoch.policy_epoch,
-                core::slice::from_ref(request),
-                core::slice::from_ref(&demand),
-                &in_flight,
-            )?;
-            let limits = [PassLimit {
-                pass: 0,
-                physical_rows: 1,
-                query_work: 1,
-                per_request_rows: 1,
-                proposal_rows: 0,
-            }];
-            let plan = self.plan.ok_or(Error::State)?;
-            let budget = TokenBudget {
-                round: plan.round,
-                useful_tokens: 1,
-                passes: &limits,
-                prefill_quantum: plan.each,
-                batch_slots: 1,
-            };
-            if self
-                .plan_program_batch(&snapshot, budget, &SpecCosts::default())?
-                .is_some()
+        if ready.len() != work.len() {
+            return Err(Error::Invalid);
+        }
+        for (request, work) in ready.iter_mut().zip(work) {
+            request.committed_version = self.request_version(*work)?;
+        }
+        let mut demands = [crate::engine::policy::batch::PassDemand::default(); 1];
+        let mut limits = [crate::engine::policy::batch::PassLimit::default(); 1];
+        if let Some((demand_count, budget, costs)) = self
+            .native
+            .as_ref()
+            .ok_or(Error::State)?
+            .program_facts(phase, work, ready, &mut demands, &mut limits)?
+        {
+            #[cfg(feature = "kernel")]
             {
+                use crate::engine::policy::batch::{InFlightFact, ReadySnapshot};
+                let resource = unsafe { crate::engine::owner::ready_facts(instance) }?;
+                let requirements = resource.grant.ok_or(Error::Stale)?.requirements;
+                let epoch = crate::engine::policy::batch::PlannerEpoch::from_ready_facts(
+                    &resource,
+                    &requirements,
+                    self.serial.checked_add(1).ok_or(Error::Capacity)?,
+                )?;
+                let in_flight: [InFlightFact<crate::model::program::BindingSlot>; 0] = [];
+                let snapshot = ReadySnapshot::from_ready_facts(
+                    &resource,
+                    &requirements,
+                    epoch.policy_epoch,
+                    ready,
+                    demands.get(..demand_count).ok_or(Error::Capacity)?,
+                    &in_flight,
+                )?;
+                if self
+                    .plan_program_batch(&snapshot, budget, &costs)?
+                    .is_none()
+                {
+                    return Err(Error::State);
+                }
                 return self.post_planned_gpu(phase, work, epoch);
             }
+            #[cfg(not(feature = "kernel"))]
+            {
+                let _ = (demand_count, budget, costs);
+                return Err(Error::State);
+            }
         }
-        let _ = (instance, &mut ready);
+        let prompts = work.iter().filter(|w| w.position < w.count).count() as u32;
+        let decodes = work.len() as u32 - prompts;
+        let left = work
+            .iter()
+            .filter(|w| w.position < w.count)
+            .map(|w| w.count - w.position)
+            .max()
+            .unwrap_or(0);
+        let native = self.native.as_mut().ok_or(Error::State)?;
+        let shape = native.shape();
+        let round = if live > 1 && shape.slots > 0 {
+            crate::engine::policy::StepRound::Slots
+        } else {
+            match crate::engine::policy::prompt_round(
+                self.table,
+                shape.window,
+                shape.prefill,
+                prompts,
+                decodes,
+                left,
+            ) {
+                crate::engine::policy::PromptRound::Window => {
+                    crate::engine::policy::StepRound::Window
+                }
+                crate::engine::policy::PromptRound::Prefill => {
+                    crate::engine::policy::StepRound::Prefill
+                }
+            }
+        };
+        native.plan_round(round);
+        let _ = instance;
         self.post_gpu(phase, work)
     }
     fn poll_batch(&mut self, output: &mut [u32]) -> Result<bool> {

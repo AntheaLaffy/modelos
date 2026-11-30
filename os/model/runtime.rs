@@ -3,7 +3,9 @@
 //! storage; the engine owns scheduling, its Step and completion publication.
 use super::program::{BindingSlots, PreparedProgramStep, SlotLease, StepId};
 use crate::{
-    engine::policy::batch::PendingStep,
+    engine::policy::batch::{
+        PassDemand, PassLimit, PendingStep, ReadyRequest, SpecCosts, TokenBudget,
+    },
     gpu::execution::{GpuDevice, Key},
     memory::Region,
     memory::SchemaWorkspace,
@@ -263,7 +265,7 @@ pub trait Runtime<'a> {
     /// Bound current Work to actual input phase, causal prefix and quantum.
     fn normalize(&self, batch: &mut [Work], quantum: u32) -> Result<()>;
     /// What this model's rounds hold, as data the `batch` hook plans each
-    /// Step from (`policy::Shape`, `policy::step_plan`).
+    /// Step from (`policy::Shape` and the selected ready batch).
     fn shape(&self) -> crate::engine::policy::Shape {
         crate::engine::policy::Shape::OPEN
     }
@@ -318,13 +320,29 @@ pub trait Runtime<'a> {
     }
     /// Whether this model can compose mixed prefill/decode work.
     fn mixed(&self) -> bool;
+    /// Describe the retained Program shape for the full ready batch.
+    /// `ready` is in Work order and carries the current Request and Version.
+    /// Fill each candidate's useful progress and proposal capacity there.
+    /// Return the filled prefix of `demands`, the selected budget borrowing
+    /// the filled limits, and the model's measured speculation costs.
+    /// `None` means the activation has no retained Program for this shape.
+    fn program_facts<'p>(
+        &self,
+        _phase: Phase,
+        _work: &[Work],
+        _ready: &mut [ReadyRequest],
+        _demands: &mut [PassDemand],
+        _limits: &'p mut [PassLimit],
+    ) -> Result<Option<(usize, TokenBudget<'p>, SpecCosts)>> {
+        Ok(None)
+    }
+
     /// The exact charged Program slots in this activation's stable model frame.
     fn program_slots(&self) -> Option<&'a BindingSlots<'a>> {
         None
     }
 
     /// Prepare one retained Program and its declared peers with the owner's StepId.
-    /// `None` leaves the binding idle and selects the ordinary `prepare` path.
     /// A planned binding has already rechecked its resource epoch. Bind its
     /// exact lease after C4 seals the selected rows against real C5 inputs.
     /// On success the Step owns the Program, dependencies and charged slot.
@@ -336,9 +354,9 @@ pub trait Runtime<'a> {
         _phase: Phase,
         _batch: &'a [Work],
         _id: StepId,
-        _plan: Option<(PendingStep<'_>, SlotLease<'a, 'a>)>,
-    ) -> Result<Option<PreparedProgramStep<'a>>> {
-        Ok(None)
+        _plan: (PendingStep<'_>, SlotLease<'a, 'a>),
+    ) -> Result<PreparedProgramStep<'a>> {
+        Err(Error::State)
     }
     /// Prepare the round's initial original Programs for immutable
     /// retained Work, into the caller's buffer, and return how many nodes it

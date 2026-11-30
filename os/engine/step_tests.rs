@@ -1095,19 +1095,15 @@ mod continuation {
             _: Phase,
             batch: &'static [Work],
             id: StepId,
-            plan: Option<(
+            plan: (
                 crate::engine::policy::batch::PendingStep<'_>,
                 SlotLease<'static, 'static>,
-            )>,
-        ) -> Result<Option<PreparedProgramStep<'static>>> {
+            ),
+        ) -> Result<PreparedProgramStep<'static>> {
             use crate::model::program::{ProgramCacheView, StepDeps};
 
-            let Some(frame) = self.retained.as_mut() else {
-                return Ok(None);
-            };
-            let Some((_, slot)) = plan else {
-                return Ok(None);
-            };
+            let frame = self.retained.as_mut().ok_or(Error::State)?;
+            let (_, slot) = plan;
             let storage = frame.storage.take().ok_or(Error::State)?;
             let bound = unsafe {
                 ProgramCacheView::new(frame.entries).bind(
@@ -1150,7 +1146,6 @@ mod continuation {
                     },
                 )
             }
-            .map(Some)
             .map_err(|(error, ..)| error)
         }
         fn prepare(
@@ -1651,7 +1646,6 @@ mod continuation {
         counts.normalized.set(4);
         let mut work = work();
         work.count = 5;
-        Engine::plan_step(&mut gpu, 1, &[work]).unwrap();
         assert_eq!(Engine::prefill_quantum(&mut gpu, 8, 8, &[work]), Ok(4));
         assert_eq!(work.count, 5, "the scheduler's original Work stays intact");
         assert_eq!(gpu.post_gpu(Phase::Prefill, &[work]), Ok(false));

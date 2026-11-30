@@ -74,3 +74,10 @@ not only decode B1, and return unavailable for a shape that has no retained
 Program. Do not add a wrapper type or default that reconstructs values from
 `Work`; q27 will consume the direct values and delete `plan_step`, the optional
 single request, and the `post_gpu` fallback in the same integration.
+# Exact Program facts production migration, 2026-11-30
+
+Applied `c3-program-facts.patch` with the C4/C8 production caller. The same
+change removes the transition-only `Option` argument/result from
+`Runtime::prepare_program_step`; C3 now receives the already-selected
+`(PendingStep, SlotLease)` and returns one `PreparedProgramStep`. Updated the
+C3 step owner and its direct fixtures accordingly.

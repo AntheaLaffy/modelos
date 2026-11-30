@@ -28,10 +28,11 @@ impl Engine for AsyncPrefix {
     fn submit_batch(
         &mut self,
         _: u64,
+        _: u32,
         _phase: Phase,
         work: &[Work],
         out: &mut [u32],
-        _: Option<crate::engine::policy::batch::ReadyRequest>,
+        _: &mut [crate::engine::policy::batch::ReadyRequest],
     ) -> Result<bool> {
         self.steps.push(work.to_vec());
         self.cpu.execute(work, out)?;

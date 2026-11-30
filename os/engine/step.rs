@@ -694,8 +694,6 @@ pub struct Gpu<'a> {
     pub(crate) serial: u64,
     count: usize,
     pub(crate) quantum: u32,
-    /// The `batch` hook's plan for the Step being built (`plan_step`).
-    pub(crate) plan: Option<crate::engine::policy::StepPlan>,
     batch: *mut Work,
     capacity: usize,
 }
@@ -731,7 +729,6 @@ impl<'a> Gpu<'a> {
             serial: 0,
             count: 0,
             quantum: 0,
-            plan: None,
             batch: core::ptr::null_mut(),
             capacity: 0,
         }
@@ -1120,9 +1117,7 @@ impl<'a> Gpu<'a> {
             let id = StepId::reserve_after(previous_serial)?;
             let serial = id.get();
             let devices = StepDeviceSet::new()?;
-            let step = native
-                .prepare_program_step(phase, batch, id, Some((pending, slot)))?
-                .ok_or(Error::State)?;
+            let step = native.prepare_program_step(phase, batch, id, (pending, slot))?;
             self.serial = serial;
             self.count = batch.len();
             self.device_busy_ns = 0;

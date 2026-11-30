@@ -545,29 +545,23 @@ pub trait Engine {
         0
     }
     /// Metadata-only planning, before submission. Return a supported nonzero
-    /// quantum at most requested. Legacy adapters keep their initial quantum;
-    /// adapters that support chunking must explicitly implement replanning.
+    /// quantum at most requested. Fixed-quantum engines reject a different
+    /// request; engines that support chunking implement replanning.
     fn prefill_quantum(&mut self, requested: u32, initial: u32, _work: &[Work]) -> Result<u32> {
         if requested != initial {
             return Err(Error::Invalid);
         }
         Ok(initial)
     }
-    /// The `batch` hook for the next Step, before its quantum: plan its
-    /// round and rows from the policy's table and the model's shape
-    /// (`policy::step_plan`). An engine with no rounds of its own plans
-    /// nothing.
-    fn plan_step(&mut self, _live: u32, _work: &[Work]) -> Result<()> {
-        Ok(())
-    }
     /// Post a Step; `true` means the output is already complete.
     fn submit_batch(
         &mut self,
         _instance: u64,
+        _live: u32,
         _phase: Phase,
         _work: &[Work],
         _output: &mut [u32],
-        _ready: Option<crate::engine::policy::batch::ReadyRequest>,
+        _ready: &mut [crate::engine::policy::batch::ReadyRequest],
     ) -> Result<bool>;
     /// A Prefill Step may also carry decode-ready Requests, one row each,
     /// whose Work has position >= count and the last emitted token. Decode rows
@@ -752,6 +746,7 @@ pub struct InstanceWorkspaceLayout {
     generations: usize,
     batch: usize,
     output: usize,
+    ready: usize,
     events: usize,
     posted: usize,
 }
@@ -799,6 +794,7 @@ impl InstanceWorkspaceLayout {
         let generations = array::<u32>(&mut bytes, slots)?;
         let batch = array::<Work>(&mut bytes, slots)?;
         let output = array::<u32>(&mut bytes, slots)?;
+        let ready = array::<crate::engine::policy::batch::ReadyRequest>(&mut bytes, slots)?;
         let events = array::<Option<Event>>(&mut bytes, slots)?;
         let posted = array::<Work>(&mut bytes, slots)?;
         Ok(Self {
@@ -808,6 +804,7 @@ impl InstanceWorkspaceLayout {
             generations,
             batch,
             output,
+            ready,
             events,
             posted,
         })
@@ -820,6 +817,7 @@ pub struct InstanceWorkspace {
     generations: Table<u32>,
     batch: Table<Work>,
     output: Table<u32>,
+    ready: Table<crate::engine::policy::batch::ReadyRequest>,
     events: Table<Option<Event>>,
     posted: Table<Work>,
     slots: usize,
@@ -854,6 +852,12 @@ impl InstanceWorkspace {
             generations: initialize(raw, l.generations, l.slots, 0),
             batch: initialize(raw, l.batch, l.slots, EMPTY_WORK),
             output: initialize(raw, l.output, l.slots, u32::MAX),
+            ready: initialize(
+                raw,
+                l.ready,
+                l.slots,
+                crate::engine::policy::batch::ReadyRequest::default(),
+            ),
             events: initialize(raw, l.events, l.slots, None),
             posted: initialize(raw, l.posted, l.slots, EMPTY_WORK),
             slots: l.slots,
@@ -916,6 +920,7 @@ pub struct Instance<E: Engine> {
     engine_activation: bool,
     batch: Table<Work>,
     output: Table<u32>,
+    ready: Table<crate::engine::policy::batch::ReadyRequest>,
     events: Table<Option<Event>>,
     admission_cursor: usize,
     request_slots: usize,
@@ -1047,6 +1052,7 @@ impl<E: Engine> Instance<E> {
         core::ptr::addr_of_mut!((*storage).engine_activation).write(false);
         core::ptr::addr_of_mut!((*storage).batch).write(workspace.batch);
         core::ptr::addr_of_mut!((*storage).output).write(workspace.output);
+        core::ptr::addr_of_mut!((*storage).ready).write(workspace.ready);
         core::ptr::addr_of_mut!((*storage).events).write(workspace.events);
         core::ptr::addr_of_mut!((*storage).admission_cursor).write(0);
         core::ptr::addr_of_mut!((*storage).request_slots).write(request_slots);
@@ -2698,42 +2704,43 @@ impl<E: Engine> Instance<E> {
                 }
             }
         }
-        // The `batch` hook plans this Step's round and rows, for every
-        // Step, from the policy's table and the model's declared shape.
         let live = self.requests.iter().flatten().count() as u32;
-        let ready = if phase == Phase::Decode && n == 1 {
-            let request = self.requests[self.batch[0].handle.slot as usize]
+        for index in 0..n {
+            let work = self.batch[index];
+            let request = self.requests[work.handle.slot as usize]
                 .as_ref()
                 .ok_or(Error::Stale)?;
-            Some(crate::engine::policy::batch::ReadyRequest {
+            let prefill = work.position < work.count;
+            self.ready[index] = crate::engine::policy::batch::ReadyRequest {
                 key: crate::engine::policy::batch::RequestKey {
                     session: request.admission.session,
                     request: request.admission.request,
                     slot: request.handle.slot,
                     generation: request.handle.generation,
                 },
-                phase: crate::engine::policy::batch::ReadyPhase::Decode,
+                phase: if prefill {
+                    crate::engine::policy::batch::ReadyPhase::Prefill
+                } else {
+                    crate::engine::policy::batch::ReadyPhase::Decode
+                },
                 position: request.position,
                 known_inputs: request.position,
-                remaining_prompt: 0,
+                remaining_prompt: request.prompt.saturating_sub(request.position),
                 remaining_output: request.admission.output.saturating_sub(request.sequence),
                 first_deadline: request.deadline,
                 token_interval: request.admission.token_interval,
-                ready_tokens: 1,
+                ready_tokens: u32::from(!prefill),
                 max_proposals: 0,
                 committed_version: crate::memory::Version::default(),
-            })
-        } else {
-            None
-        };
-        self.engine.plan_step(live, &self.batch[..n])?;
+            };
+        }
         let quantum = if phase == Phase::Prefill {
             // Dynamic snapshots need a consumed prefix shorter than the
             // prompt, so a later hit can run its last input and output head.
             // Let the model prefer its original numerical block boundary.
             // Pass the cap into the provider so its retained quantum and
             // this Flight advance by the same amount. Private/no-cache work
-            // and the legacy fixed-prefix policy keep their original budget.
+            // and a fixed-prefix policy keep their original budget.
             let mut requested = self.budget.prefill_tokens;
             if self.prefix.is_none() && self.engine.dynamic_prefix() {
                 for w in &self.batch[..n] {
@@ -2760,6 +2767,11 @@ impl<E: Engine> Instance<E> {
             if chosen == 0 || chosen > requested {
                 return Err(Error::Invalid);
             }
+            for index in 0..n {
+                if self.ready[index].phase == crate::engine::policy::batch::ReadyPhase::Prefill {
+                    self.ready[index].ready_tokens = chosen.min(self.ready[index].remaining_prompt);
+                }
+            }
             chosen
         } else {
             0
@@ -2777,10 +2789,11 @@ impl<E: Engine> Instance<E> {
         });
         match self.engine.submit_batch(
             self.instance,
+            live,
             phase,
             &self.batch[..n],
             &mut self.output[..n],
-            ready,
+            &mut self.ready[..n],
         ) {
             Ok(complete) => self.flight.as_mut().unwrap().complete = complete,
             Err(error) => {

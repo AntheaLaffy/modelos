@@ -82,7 +82,7 @@ impl<'a> Readback<'a> {
         }
         Ok(Self { range, cpu })
     }
-    fn cells(&self, address: u64, count: usize) -> Result<&[UnsafeCell<i64>]> {
+    fn cells(&self, address: u64, count: usize) -> Result<&'a [UnsafeCell<i64>]> {
         let offset = address
             .checked_sub(self.range.address())
             .ok_or(Error::Invalid)?;
@@ -810,17 +810,13 @@ impl<'a> Native<'a> {
         phase: Phase,
         batch: &'a [Work],
         id: modelos_core::model::program::StepId,
-        plan: Option<(
+        plan: (
             modelos_core::engine::policy::batch::PendingStep<'_>,
             modelos_core::model::program::SlotLease<'a, 'a>,
-        )>,
-    ) -> Result<Option<modelos_core::model::program::PreparedProgramStep<'a>>> {
-        let Some(preparation) = self.compiler.stable_preparation else {
-            return Ok(None);
-        };
-        let Some((pending, slot)) = plan else {
-            return Ok(None);
-        };
+        ),
+    ) -> Result<modelos_core::model::program::PreparedProgramStep<'a>> {
+        let preparation = self.compiler.stable_preparation.ok_or(Error::State)?;
+        let (pending, slot) = plan;
         if pending.slot() != slot.identity()
             || pending.intent().entries.len() != batch.len()
             || pending
@@ -844,7 +840,7 @@ impl<'a> Native<'a> {
             || self.mtp.is_some()
             || self.device.in_flight() != 0
         {
-            return Ok(None);
+            return Err(Error::Invalid);
         }
         let rounds = self.compiler.automatic.ok_or(Error::State)?;
         let round = unsafe { rounds.prepare(&self.compiler, phase, batch)? };
@@ -1028,6 +1024,10 @@ impl<'a> Native<'a> {
             after: &[],
         }];
         let prepared_step: modelos_core::model::program::PreparedProgramStep<'a> = match unsafe {
+            let output = self
+                .compiler
+                .readback
+                .cells(prepared.config.tokens, batch.len())?;
             bound.prepare_step(
                 id,
                 &nodes,
@@ -1035,7 +1035,7 @@ impl<'a> Native<'a> {
                 &[Some(&self.device)],
                 modelos_core::model::program::StepDeps {
                     resources: (),
-                    output: None,
+                    output: Some(output),
                 },
             )
         } {
@@ -1056,7 +1056,7 @@ impl<'a> Native<'a> {
             batch,
             product,
         });
-        Ok(Some(prepared_step))
+        Ok(prepared_step)
     }
 
     fn prepare_inner(

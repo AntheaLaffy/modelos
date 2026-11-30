@@ -36,3 +36,9 @@ construct the Request/Version/pass snapshot and invoke C3's retained planner.
 No C7 planner or adapter is requested. Please keep Acceptance on the sole
 complete preparation bind call and remove its optional/None compatibility
 branch when C3 deletes the old Model bind signature under quote 535.
+# Planner interface migration, 2026-11-30
+
+C4 deleted `Engine::plan_step`, `StepPlan`, and `step_plan`; selected batches
+now carry a complete `ReadyRequest` slice into C8 facts and C3 planning. The
+only C6-model edit in this change removes Flash runtime documentation that
+still named `policy::step_plan`; no Flash behavior changed.

@@ -132,10 +132,11 @@ impl Engine for Cpu {
     fn submit_batch(
         &mut self,
         _: u64,
+        _: u32,
         _: Phase,
         w: &[Work],
         out: &mut [u32],
-        _: Option<crate::engine::policy::batch::ReadyRequest>,
+        _: &mut [crate::engine::policy::batch::ReadyRequest],
     ) -> Result<bool> {
         self.execute(w, out)?;
         Ok(true)
@@ -592,12 +593,13 @@ fn dedicated_prefix_owner_admits_all_128_requests_and_still_charges_bytes() {
         fn submit_batch(
             &mut self,
             instance: u64,
+            live: u32,
             p: Phase,
             w: &[Work],
             o: &mut [u32],
-            ready: Option<crate::engine::policy::batch::ReadyRequest>,
+            ready: &mut [crate::engine::policy::batch::ReadyRequest],
         ) -> Result<bool> {
-            self.0.submit_batch(instance, p, w, o, ready)
+            self.0.submit_batch(instance, live, p, w, o, ready)
         }
         fn release(&mut self, w: Work) -> Result<()> {
             self.0.release(w)
@@ -736,10 +738,11 @@ impl Engine for Delayed {
     fn submit_batch(
         &mut self,
         _: u64,
+        _: u32,
         _p: Phase,
         w: &[Work],
         _: &mut [u32],
-        _: Option<crate::engine::policy::batch::ReadyRequest>,
+        _: &mut [crate::engine::policy::batch::ReadyRequest],
     ) -> Result<bool> {
         assert!(!self.pending);
         self.cpu.execute(w, &mut self.values[..w.len()])?;
@@ -1193,10 +1196,11 @@ impl Engine for Mixed {
     fn submit_batch(
         &mut self,
         _: u64,
+        _: u32,
         p: Phase,
         w: &[Work],
         out: &mut [u32],
-        _: Option<crate::engine::policy::batch::ReadyRequest>,
+        _: &mut [crate::engine::policy::batch::ReadyRequest],
     ) -> Result<bool> {
         self.steps
             .push((p, w.iter().map(|w| (w.request, w.position)).collect()));
