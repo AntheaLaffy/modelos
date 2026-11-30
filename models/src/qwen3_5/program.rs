@@ -142,6 +142,7 @@ impl<const N: usize> Invocation<N> {
             self.grid,
             self.block,
             self.shared,
+            None,
         )
     }
 }

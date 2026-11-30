@@ -361,6 +361,7 @@ impl<'image> Model<'image> {
                     call.grid,
                     call.block,
                     shared,
+                    None,
                 )
             }
             native::model::Op::Copy {

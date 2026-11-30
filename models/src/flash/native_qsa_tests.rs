@@ -407,17 +407,18 @@ fn generated_qsa_cluster_uses_original_geometry_builtins_and_one_recorder() {
                 [256, 1, 1],
                 [256, 1, 1],
                 0,
+                None,
             )
             .unwrap();
         sequence
-            .kernel_cluster(
+            .kernel(
                 &prepared,
                 &template,
                 &parameters,
                 grid,
                 block,
                 shared,
-                cluster,
+                Some(cluster),
             )
             .unwrap();
         let recorded = sequence.finish().unwrap();

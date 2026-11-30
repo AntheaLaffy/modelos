@@ -86,14 +86,14 @@ fn compute_h_external_x_and_tail_ticket_are_distinct_in_one_pushbuffer() {
         true,
     )
     .unwrap();
-    seq.kernel(&p, &template, &[0; 8], [1, 1, 1], [256, 1, 1], 0)
+    seq.kernel(&p, &template, &[0; 8], [1, 1, 1], [256, 1, 1], 0, None)
         .unwrap();
     seq.publish(&h).unwrap();
     // Independent GPU work remains before the CPU producer's X wait.
-    seq.kernel(&p, &template, &[0; 8], [2, 1, 1], [256, 1, 1], 0)
+    seq.kernel(&p, &template, &[0; 8], [2, 1, 1], [256, 1, 1], 0, None)
         .unwrap();
     seq.wait_external(&x).unwrap();
-    seq.kernel(&p, &template, &[0; 8], [3, 1, 1], [256, 1, 1], 0)
+    seq.kernel(&p, &template, &[0; 8], [3, 1, 1], [256, 1, 1], 0, None)
         .unwrap();
     let done = seq.finish().unwrap();
     assert_eq!(
@@ -171,11 +171,11 @@ fn copy_h_uses_actual_ce_sys_release_and_invalid_recipes_never_finish() {
         true,
     )
     .unwrap();
-    seq.kernel(&p, &template, &[0; 8], [1, 1, 1], [256, 1, 1], 0)
+    seq.kernel(&p, &template, &[0; 8], [1, 1, 1], [256, 1, 1], 0, None)
         .unwrap();
     seq.copy_publish(0x600020000, 0x600030000, 4096, &flag)
         .unwrap();
-    seq.kernel(&p, &template, &[0; 8], [1, 1, 1], [256, 1, 1], 0)
+    seq.kernel(&p, &template, &[0; 8], [1, 1, 1], [256, 1, 1], 0, None)
         .unwrap();
     assert_eq!(seq.finish().unwrap().words, 62);
     let packet = modelos_core::gpu::dma::DmaCopy {
@@ -206,7 +206,7 @@ fn copy_h_uses_actual_ce_sys_release_and_invalid_recipes_never_finish() {
             false,
         )
         .unwrap();
-        seq.kernel(&p, &template, &[0; 8], [1, 1, 1], [256, 1, 1], 0)
+        seq.kernel(&p, &template, &[0; 8], [1, 1, 1], [256, 1, 1], 0, None)
             .unwrap();
         match case {
             0 => {
@@ -280,7 +280,7 @@ fn resident_descriptors_publish_before_one_dependent_root() {
     .unwrap();
     seq.upload_descriptors(0x400000000).unwrap();
     for _ in 0..2 {
-        seq.kernel(&p, &[0; 0x388], &[0; 8], [1, 1, 1], [256, 1, 1], 0)
+        seq.kernel(&p, &[0; 0x388], &[0; 8], [1, 1, 1], [256, 1, 1], 0, None)
             .unwrap();
     }
     let done = seq.finish().unwrap();
@@ -332,7 +332,7 @@ fn descriptor_upload_refusal_cannot_publish_a_partial_program() {
     .unwrap();
     assert_eq!(seq.upload_descriptors(0x500000100), Err(Error::Invalid));
     assert_eq!(
-        seq.kernel(&p, &[0; 0x388], &[0; 8], [1, 1, 1], [256, 1, 1], 0),
+        seq.kernel(&p, &[0; 0x388], &[0; 8], [1, 1, 1], [256, 1, 1], 0, None),
         Err(Error::Invalid)
     );
     assert_eq!(seq.finish(), Err(Error::Invalid));
@@ -421,7 +421,7 @@ fn refreshing_operand_copy_preserves_root_and_completion_dependency() {
     )
     .unwrap();
     let slot = seq.copy(0x400000000, 0x700000000, 4096).unwrap();
-    seq.kernel(&p, &[0; 0x388], &[0; 8], [1, 1, 1], [256, 1, 1], 0)
+    seq.kernel(&p, &[0; 0x388], &[0; 8], [1, 1, 1], [256, 1, 1], 0, None)
         .unwrap();
     let done = seq.finish().unwrap();
     let commands = push;
@@ -480,7 +480,7 @@ fn timestamp_reports_are_fenced_by_the_same_single_root_program() {
     )
     .unwrap();
     seq.time_interval(reports).unwrap();
-    seq.kernel(&e, &[0; 0x388], &[0; 8], [1, 1, 1], [256, 1, 1], 0)
+    seq.kernel(&e, &[0; 0x388], &[0; 8], [1, 1, 1], [256, 1, 1], 0, None)
         .unwrap();
     let done = seq.finish().unwrap();
     assert_eq!((done.roots, done.kernels, done.copies), (1, 1, 0));
@@ -538,7 +538,7 @@ fn a_refused_timestamp_range_cannot_leave_an_untimed_recording() {
     .unwrap();
     assert_eq!(seq.time_interval(0), Err(Error::Invalid));
     assert_eq!(
-        seq.kernel(&e, &[0; 0x388], &[0; 8], [1, 1, 1], [256, 1, 1], 0),
+        seq.kernel(&e, &[0; 0x388], &[0; 8], [1, 1, 1], [256, 1, 1], 0, None),
         Err(Error::Invalid)
     );
     assert!(seq.finish().is_err());
@@ -584,6 +584,7 @@ fn original_cutlass_entry_keeps_all_eight_named_barriers_in_the_sequence() {
             [170, 1, 1],
             [384, 1, 1],
             83968,
+            None,
         )
         .unwrap();
     let encoded = sequence.finish().unwrap();

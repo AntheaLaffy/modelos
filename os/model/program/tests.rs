@@ -598,7 +598,7 @@ fn cache_install_refusal_returns_the_template_for_retry() {
         constants,
     };
     recorder
-        .kernel(&kernel, &[0; 0x390], &[0; 16], [1; 3], [256, 1, 1], 0)
+        .kernel(&kernel, &[0; 0x390], &[0; 16], [1; 3], [256, 1, 1], 0, None)
         .unwrap();
     let recorded = recorder.finish_relocatable().unwrap();
     let key = TemplateKey {
@@ -779,7 +779,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
         constants,
     };
     recorder
-        .kernel(&kernel, &[0; 0x390], &[27; 16], [1, 1, 1], [256, 1, 1], 0)
+        .kernel(&kernel, &[0; 0x390], &[27; 16], [1, 1, 1], [256, 1, 1], 0, None)
         .unwrap();
     let recorded = recorder.finish_relocatable().unwrap();
     let key = TemplateKey {

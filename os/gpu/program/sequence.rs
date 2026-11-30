@@ -740,42 +740,9 @@ impl<'a> Sequence<'a> {
         self.run_value = 0;
         Ok(())
     }
-    /// Append one original entry to the current dependent QMD run. Changing
-    /// grids/arguments supplies no source code and cannot substitute a module.
+    /// Append one original entry to the current dependent QMD run.
+    /// Supply a cluster when the launch requires explicit GPC geometry.
     pub fn kernel(
-        &mut self,
-        entry: &Prepared,
-        template: &[u8],
-        parameters: &[u8],
-        grid: [u32; 3],
-        block: [u32; 3],
-        shared: u32,
-    ) -> Result<()> {
-        self.kernel_configured(entry, template, parameters, grid, block, shared, None)
-    }
-
-    /// Append an original kernel with CUDA's explicit GPC cluster geometry.
-    pub fn kernel_cluster(
-        &mut self,
-        entry: &Prepared,
-        template: &[u8],
-        parameters: &[u8],
-        grid: [u32; 3],
-        block: [u32; 3],
-        shared: u32,
-        cluster: launch::Cluster,
-    ) -> Result<()> {
-        self.kernel_configured(
-            entry,
-            template,
-            parameters,
-            grid,
-            block,
-            shared,
-            Some(cluster),
-        )
-    }
-    fn kernel_configured(
         &mut self,
         entry: &Prepared,
         template: &[u8],
@@ -1424,6 +1391,7 @@ mod encoding_tests {
                 op.grid,
                 op.block,
                 0,
+                None,
             )
             .unwrap();
         sequence
@@ -1434,6 +1402,7 @@ mod encoding_tests {
                 op.grid,
                 op.block,
                 0,
+                None,
             )
             .unwrap();
         let image = sequence.finish_relocatable().unwrap();
@@ -1499,6 +1468,7 @@ mod encoding_tests {
                 op.grid,
                 op.block,
                 0,
+                None,
             )
             .unwrap();
         let recorded = sequence.finish_relocatable().unwrap();
@@ -1666,16 +1636,16 @@ mod encoding_tests {
             let mut params = [0x44; 1144];
             params[..8].copy_from_slice(&argument);
             sequence
-                .kernel(&prepared, &constant, &params, op.grid, op.block, 0)
+                .kernel(&prepared, &constant, &params, op.grid, op.block, 0, None)
                 .unwrap();
             sequence
-                .kernel(&prepared, &constant, &[0x55; 1144], op.grid, op.block, 0)
+                .kernel(&prepared, &constant, &[0x55; 1144], op.grid, op.block, 0, None)
                 .unwrap();
             let copy = sequence
                 .copy(copy.source, copy.destination, copy.bytes)
                 .unwrap();
             sequence
-                .kernel(&prepared, &constant, &[0x66; 1144], op.grid, op.block, 0)
+                .kernel(&prepared, &constant, &[0x66; 1144], op.grid, op.block, 0, None)
                 .unwrap();
             (sequence.finish_relocatable().unwrap(), copy)
         }
@@ -1830,6 +1800,7 @@ mod encoding_tests {
                 op.grid,
                 op.block,
                 0,
+                None,
             )
             .unwrap();
         sequence.copy(0x420000000, 0x710000000, 4096).unwrap();
@@ -1841,6 +1812,7 @@ mod encoding_tests {
                 op.grid,
                 op.block,
                 0,
+                None,
             )
             .unwrap();
         let image = sequence.finish_relocatable().unwrap();
@@ -1920,6 +1892,7 @@ mod encoding_tests {
                     op.grid,
                     op.block,
                     0,
+                    None,
                 )
                 .unwrap();
             assert!(matches!(sequence.finish_relocatable(), Err(error) if error == expected));
@@ -2087,6 +2060,7 @@ mod encoding_tests {
                 op.grid,
                 op.block,
                 0,
+                None,
             )?;
             Ok::<_, Error>(sequence.list.root)
         };
@@ -2397,7 +2371,7 @@ mod encoding_tests {
                     }
                     if compute {
                         sequence
-                            .kernel(&p, &[0; 0x380 + 1144], &[0; 1144], op.grid, op.block, 0)
+                            .kernel(&p, &[0; 0x380 + 1144], &[0; 1144], op.grid, op.block, 0, None)
                             .unwrap();
                     }
                     sequence.copy(0x600020000, 0x600030000, 4096).unwrap();
@@ -2501,6 +2475,7 @@ mod encoding_tests {
                 op.grid,
                 op.block,
                 op.dynamic_shared,
+                None,
             )
             .unwrap();
         sequence.copy(0x600020000, 0x600030000, 4096).unwrap();
@@ -2512,6 +2487,7 @@ mod encoding_tests {
                 op.grid,
                 op.block,
                 op.dynamic_shared,
+                None,
             )
             .unwrap();
         let done = sequence.finish().unwrap();
@@ -2550,6 +2526,7 @@ mod encoding_tests {
             op.grid,
             op.block,
             op.dynamic_shared,
+            None,
         )
         .unwrap();
         seq.copy(0x600020000, 0x600030000, 4096).unwrap();
@@ -2560,6 +2537,7 @@ mod encoding_tests {
             op.grid,
             op.block,
             op.dynamic_shared,
+            None,
         )
         .unwrap();
         seq.finish().unwrap();
@@ -2588,6 +2566,7 @@ mod encoding_tests {
             op.grid,
             op.block,
             op.dynamic_shared,
+            None,
         )
         .unwrap();
         assert!(seq.copy(0x600020000, 0x600020000, 4096).is_err());

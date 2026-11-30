@@ -811,26 +811,15 @@ impl<'image> Model<'image> {
         {
             return Err(gpu::Error::Arguments);
         }
-        if let Some(cluster) = call.cluster {
-            sequence.kernel_cluster(
-                &e.resources(),
-                e.template(),
-                call.parameters,
-                call.grid,
-                call.block,
-                call.shared,
-                cluster,
-            )
-        } else {
-            sequence.kernel(
-                &e.resources(),
-                e.template(),
-                call.parameters,
-                call.grid,
-                call.block,
-                call.shared,
-            )
-        }
+        sequence.kernel(
+            &e.resources(),
+            e.template(),
+            call.parameters,
+            call.grid,
+            call.block,
+            call.shared,
+            call.cluster,
+        )
     }
     /// Template `index` of the Image's graph part as one Program: its captured
     /// QMDs in rank order (ties by index) through the one recorder

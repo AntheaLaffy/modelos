@@ -973,7 +973,7 @@ mod continuation {
             .upload_descriptors(area.descriptor_source.address())
             .unwrap();
         recorder
-            .kernel(&ready, &[0; 0x390], &[0; 16], [1; 3], [256, 1, 1], 0)
+            .kernel(&ready, &[0; 0x390], &[0; 16], [1; 3], [256, 1, 1], 0, None)
             .unwrap();
         let recorded = recorder.finish_relocatable().unwrap();
         let key = TemplateKey {
