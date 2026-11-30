@@ -53,7 +53,7 @@ impl<'a> FlashSlot<'a> {
             let save = r.conversation_saves[bank_index].as_ref().unwrap();
             let bank = self.state_bank(bank_index).ok_or(Error::State)?;
             let plan =
-                unsafe { save.plan(self.model(), bank, r.operands) }.map_err(|_| Error::Invalid)?;
+                unsafe { save.plan(self.model(), bank) }.map_err(|_| Error::Invalid)?;
             r.copied = unsafe { native.transfer_copies(&plan, &mut r.copies) }?;
             drop(plan);
             r.after_save = Some(r.phase);

@@ -251,7 +251,6 @@ pub struct InstalledProgram<'a> {
     recorded_for: BindingKey<'a>,
     recorded_slot: SlotStorage<'a>,
     slot_owner: u64,
-    copy_backings: &'a [MappedRange<'a>],
 }
 
 impl<'a> InstalledProgram<'a> {
@@ -277,57 +276,7 @@ impl<'a> InstalledProgram<'a> {
         if let Some((port, offset)) = self.recorded_slot.data_offset(range) {
             return areas.data_ports()[port].sub(offset, range.bytes()).ok();
         }
-        // Stable operands may not borrow a different slot's writable bytes.
-        (!areas.ranges().any(|area| area.overlaps(range))).then_some(range)
-    }
-
-    fn copy_range(range: MappedRange<'_>, address: u64, bytes: u32) -> Option<MappedRange<'_>> {
-        let offset = address.checked_sub(range.address())?;
-        range.sub(offset, u64::from(bytes)).ok()
-    }
-
-    fn validate_copy(
-        &self,
-        areas: SlotStorage<'a>,
-        relocated: bool,
-        recorded: CopyOperands,
-        copy: CopyOperands,
-    ) -> Result<()> {
-        let original_slot = self.recorded_slot;
-        let port = |address: u64, bytes: u32| {
-            let range = self
-                .recorded_for
-                .operands
-                .iter()
-                .flatten()
-                .chain(self.copy_backings)
-                .copied()
-                .find(|&range| Self::copy_range(range, address, bytes).is_some())?;
-            if relocated {
-                self.in_slot(range, areas)
-            } else {
-                Some(range)
-            }
-        };
-        let private = [areas.descriptors, areas.push, areas.signal];
-        let touches_private = |range: MappedRange<'_>| {
-            private
-                .iter()
-                .chain(areas.descriptor_source.as_slice())
-                .chain(areas.extra.as_slice())
-                .any(|&other| range.overlaps(other))
-                || (relocated && original_slot.ranges().any(|other| range.overlaps(other)))
-        };
-        let src = port(recorded.source, recorded.bytes)
-            .and_then(|range| Self::copy_range(range, copy.source, copy.bytes))
-            .ok_or(Error::Invalid)?;
-        let dst = port(recorded.destination, recorded.bytes)
-            .and_then(|range| Self::copy_range(range, copy.destination, copy.bytes))
-            .ok_or(Error::Invalid)?;
-        if src.overlaps(dst) || touches_private(src) || touches_private(dst) {
-            return Err(Error::Invalid);
-        }
-        Ok(())
+        Some(range)
     }
 }
 
@@ -335,15 +284,13 @@ impl<'a> InstalledProgram<'a> {
 /// retained template for retry or retirement and leaves the cache intact.
 /// # Safety
 /// The key, lease and Mapping ranges are the recorder's original operands.
-/// Include stable COPY endpoint ranges outside the BindingKey in copy_backings.
-/// Their owners and the template's private buffers stay live through use.
+/// The owner retains every command, COPY operand and private buffer through use.
 pub unsafe fn install<'a>(
     entries: &mut [Option<InstalledProgram<'a>>],
     key: TemplateKey,
     template: ProgramTemplate<'a>,
     recorded_for: BindingKey<'a>,
     slot: &SlotLease<'_, 'a>,
-    copy_backings: &'a [MappedRange<'a>],
 ) -> core::result::Result<ProgramRef, (Error, ProgramTemplate<'a>)> {
     let recorded_slot = slot.storage();
     let validated = (|| {
@@ -357,39 +304,19 @@ pub unsafe fn install<'a>(
             .iter()
             .position(Option::is_none)
             .ok_or(Error::Capacity)?;
-        if copy_backings
-            .iter()
-            .any(|&range| recorded_slot.ranges().any(|area| area.overlaps(range)))
-        {
-            return Err(Error::Invalid);
-        }
-        if recorded_for.operands.iter().flatten().any(|&range| {
-            recorded_slot.data_offset(range).is_none()
-                && recorded_slot.ranges().any(|area| area.overlaps(range))
-        }) {
-            return Err(Error::Invalid);
-        }
         Ok((empty, ProgramRef(next_id(0)?)))
     })();
     let (empty, reference) = match validated {
         Ok(ready) => ready,
         Err(error) => return Err((error, template)),
     };
-    let record = InstalledProgram {
+    entries[empty] = Some(InstalledProgram {
         reference,
         template,
         recorded_for,
         recorded_slot,
         slot_owner: slot.identity().owner(),
-        copy_backings,
-    };
-    let copies = record.template.recorded_copies().try_for_each(|(_, original)| {
-        record.validate_copy(recorded_slot, false, original, original)
     });
-    if let Err(error) = copies {
-        return Err((error, record.template));
-    }
-    entries[empty] = Some(record);
     Ok(reference)
 }
 
@@ -428,25 +355,6 @@ pub unsafe fn bind<'s, 'a, 'd>(
     if !record.binding_matches(key, areas, relocated) {
         return Err(Error::Stale);
     }
-    if relocated {
-        if areas
-            .ranges()
-            .any(|new| {
-                record
-                    .recorded_slot
-                    .ranges()
-                    .chain(record.copy_backings.iter().copied())
-                    .any(|retained| new.overlaps(retained))
-            })
-            || record.template.fixed_copies().any(|copy| {
-                record.recorded_slot.ranges().chain(areas.ranges()).any(|range| {
-                    copy.overlaps_address(range.address(), range.bytes())
-                })
-            })
-        {
-            return Err(Error::Invalid);
-        }
-    }
     let descriptor_source_matches = match (areas.descriptor_source, storage.descriptor_source) {
         (Some(area), Some(source)) => area.same_bytes(source),
         (None, None) => true,
@@ -465,14 +373,7 @@ pub unsafe fn bind<'s, 'a, 'd>(
     {
         return Err(Error::Invalid);
     }
-    if copies.len() != record.template.copy_count() {
-        return Err(Error::Invalid);
-    }
-    for (index, original) in record.template.recorded_copies() {
-        record.validate_copy(areas, relocated, original, copies[index])?;
-    }
-    // These pairs already passed the exact original/target BindingKey and
-    // Mapping checks above. Only the declared slot-local readback may move.
+    // Only the recorded slot-local readback is relocated here.
     let readback = record
         .recorded_for
         .operands
@@ -638,23 +539,7 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
     /// `Submission::new` for this binding. Keep the whole BoundProgram
     /// until the matching Step is drained and its submission cleared.
     pub unsafe fn submission(&self, mappings: &'d [&'d Mapping]) -> Result<Submission<'d>> {
-        let operands = self
-            .record
-            .recorded_for
-            .operands
-            .iter()
-            .flatten()
-            .copied()
-            .filter(|&range| self.record.recorded_slot.data_offset(range).is_none());
-        if self.recording.kernels == 0 && self.recording.packets == 0
-            || !self
-                .slot
-                .storage()
-                .ranges()
-                .chain(operands)
-                .chain(self.record.copy_backings.iter().copied())
-                .all(|r| r.is_retained_by(mappings))
-        {
+        if self.recording.kernels == 0 && self.recording.packets == 0 {
             return Err(Error::Invalid);
         }
         let words = u32::try_from(self.recording.words).map_err(|_| Error::Capacity)?;

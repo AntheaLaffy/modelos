@@ -5,7 +5,7 @@
 
 use crate::flash::{state, Model};
 use modelos_core::{
-    gpu::{self, page_tables::Mapping},
+    gpu,
     image::BankBinding,
     memory::{
         state::transfer::{CopyPlan, Direction, MappedRange},
@@ -28,7 +28,7 @@ impl Model<'_> {
         ConversationLayout::new(self)
     }
     /// Plan the original running-state save/restore through Memory's existing
-    /// checked transfer path. Regions and snapshot storage are caller charged.
+    /// transfer plan. Regions and snapshot storage are caller charged.
     /// The owner retains the exact bank/Mapping pins and fences the producing
     /// state and transfer before exposing a checkpoint or publishing Version.
     #[allow(clippy::too_many_arguments)]
@@ -37,7 +37,6 @@ impl Model<'_> {
         position: u64,
         bank: &'a BankBinding<'a>,
         regions: &'a mut [Region],
-        live: &'a [&'a Mapping],
         snapshot: MappedRange<'a>,
         direction: Direction,
     ) -> gpu::Result<CopyPlan<'a>> {
@@ -57,7 +56,7 @@ impl Model<'_> {
                     .address();
             }
         }
-        CopyPlan::new(regions, live, snapshot, direction)
+        CopyPlan::new(regions, snapshot, direction)
     }
 }
 

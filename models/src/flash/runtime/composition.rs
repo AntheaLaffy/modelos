@@ -733,7 +733,7 @@ impl<'a> Composition<'a> {
             };
             offset = offset.checked_add(source.bytes()).ok_or(Error::Capacity)?;
         }
-        let plan = CopyPlan::new(regions, operands, destination, Direction::Save)
+        let plan = CopyPlan::new(regions, destination, Direction::Save)
             .map_err(|_| Error::Invalid)?;
         let layout = self.frame.layout.copy;
         let frame = self.host(HostBuffer::CopyCommands)?;

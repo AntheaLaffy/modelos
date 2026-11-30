@@ -9,7 +9,7 @@ use crate::flash::runtime::{
 };
 use core::{alloc::Layout, cell::UnsafeCell};
 use modelos_core::{
-    gpu::{self, page_tables::Mapping},
+    gpu,
     image::BankBinding,
     memory::{
         state::transfer::{CopyPlan, Direction, MappedRange},
@@ -311,7 +311,6 @@ impl<'a> ConversationFrame<'a> {
         model: &Model<'_>,
         slot: usize,
         bank: &'p BankBinding<'p>,
-        live: &'p [&'p Mapping],
         direction: Direction,
     ) -> gpu::Result<CopyPlan<'p>> {
         let position = self.tokens(slot).map_err(|_| gpu::Error::Invalid)?.len() as u64;
@@ -329,7 +328,6 @@ impl<'a> ConversationFrame<'a> {
             position,
             bank,
             regions,
-            live,
             self.payload(slot).map_err(|_| gpu::Error::Invalid)?,
             direction,
         )

@@ -284,7 +284,7 @@ fn running_checkpoint_transfers_use_retained_banks_and_common_mirror_plans() {
             for (direction, copies) in [(Direction::Save, 38), (Direction::Restore, 50)] {
                 let mut regions = canonical.clone();
                 let plan = model
-                    .conversation_copy(2048, &bank, &mut regions, &live, snapshot, direction)
+                    .conversation_copy(2048, &bank, &mut regions, snapshot, direction)
                     .unwrap();
                 assert_eq!(plan.copy_count(), copies);
                 assert_eq!(plan.payload_bytes(), bytes);
@@ -353,15 +353,14 @@ fn running_checkpoint_transfers_use_retained_banks_and_common_mirror_plans() {
                 unsafe { frames.stage(slot, &tokens) }.unwrap();
                 for (direction, copies) in [(Direction::Save, 38), (Direction::Restore, 50)] {
                     let plan =
-                        unsafe { frames.plan(&model, slot, &bank, &live, direction) }.unwrap();
+                        unsafe { frames.plan(&model, slot, &bank, direction) }.unwrap();
                     assert_eq!(plan.copy_count(), copies);
                     assert_eq!(plan.payload_bytes(), bytes);
                 }
-                assert!(unsafe { frames.plan(&model, slot, &bank, &[], Direction::Save) }.is_err());
                 let save =
                     unsafe { frames.prepare_save(slot, bank.selected(), version, &tokens, 44) }
                         .unwrap();
-                let plan = unsafe { save.plan(&model, &bank, &live) }.unwrap();
+                let plan = unsafe { save.plan(&model, &bank) }.unwrap();
                 assert_eq!(plan.copy_count(), 38);
                 assert_eq!(plan.payload_bytes(), bytes);
                 drop(plan);
@@ -369,31 +368,11 @@ fn running_checkpoint_transfers_use_retained_banks_and_common_mirror_plans() {
                 let wrong_bank =
                     unsafe { frames.prepare_save(slot, bank.selected() + 1, version, &tokens, 45) }
                         .unwrap();
-                assert!(unsafe { wrong_bank.plan(&model, &bank, &live) }.is_err());
+                assert!(unsafe { wrong_bank.plan(&model, &bank) }.is_err());
 
             }
             owner.retire(arena);
             unsafe { dealloc(cpu, allocation) };
-            let mut regions = canonical.clone();
-            assert!(model
-                .conversation_copy(2048, &bank, &mut regions, &[], snapshot, Direction::Save)
-                .is_err());
-            let mut duplicate = live.clone();
-            duplicate.push(live[0]);
-            assert!(model
-                .conversation_copy(
-                    2048,
-                    &bank,
-                    &mut regions,
-                    &duplicate,
-                    snapshot,
-                    Direction::Save
-                )
-                .is_err());
-            let alias = MappedRange::new(live[0], 0, live[0].bytes()).unwrap();
-            assert!(model
-                .conversation_copy(2048, &bank, &mut regions, &live, alias, Direction::Save)
-                .is_err());
             drop(bank);
             drop(live);
             for mapping in states {

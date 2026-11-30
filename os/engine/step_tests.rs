@@ -1046,7 +1046,7 @@ mod continuation {
         .unwrap();
         let entries = Box::leak(Box::new([None]));
         let lease = slots.reserve().unwrap().unwrap();
-        let reference = unsafe { install(entries, key, template, binding, &lease, &[]) }
+        let reference = unsafe { install(entries, key, template, binding, &lease) }
             .ok()
             .unwrap();
         RetainedFixture {

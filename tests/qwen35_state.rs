@@ -146,10 +146,8 @@ fn checkpoint_uses_only_the_same_memory_committed_prefix_and_row_cell() {
     assert_eq!(offset, payload);
     let snapshot = owner.map(0x800000000, payload);
     let signal = owner.map(0x900000000, 4096);
-    let live = [&map];
     let copy = CopyPlan::new(
         &regions,
-        &live,
         MappedRange::new(&snapshot, 0, payload).unwrap(),
         Direction::Save,
     )
@@ -673,22 +671,13 @@ fn a_hybrid_kv_in_extents_apart_initializes_and_binds_over_every_extent() {
             .checkpoint_regions(&schema, 1, &assignments[0], &mut regions)
             .unwrap();
         let snapshot = owner.map_in(Tier::Ram, 0x900000000, payload);
-        let live = [&maps[0], &maps[1], &maps[2]];
         let copy = CopyPlan::new(
             &regions[..count],
-            &live,
             MappedRange::new(&snapshot, 0, payload).unwrap(),
             Direction::Save,
         )
         .unwrap();
         assert_eq!(copy.payload_bytes(), payload);
-        assert!(CopyPlan::new(
-            &regions[..count],
-            &live[..1],
-            MappedRange::new(&snapshot, 0, payload).unwrap(),
-            Direction::Save,
-        )
-        .is_err());
         drop(copy);
         owner.retire(snapshot);
     }

@@ -178,9 +178,6 @@ impl<'a> MappedRange<'a> {
             })
         })
     }
-    fn pieces(&self) -> Result<Pieces> {
-        Pieces::of(self.mappings(), self.address(), self.bytes)
-    }
 }
 #[derive(Clone, Copy)]
 struct Backing {
@@ -190,72 +187,6 @@ struct Backing {
 }
 fn aliases(a: Backing, b: Backing) -> bool {
     a.object == b.object && a.offset < b.offset + b.bytes && b.offset < a.offset + a.bytes
-}
-/// The most Mappings one range resolves through: a KV's extents.
-const PIECES: usize = crate::memory::state::kv::KV_EXTENTS;
-/// The Backing of each Mapping a VA range crosses, in VA order: one for a
-/// range inside one Mapping, one an extent for a range across a KV's.
-#[derive(Clone, Copy)]
-struct Pieces {
-    items: [Backing; PIECES],
-    count: usize,
-}
-impl Pieces {
-    fn of<'m>(
-        mappings: impl Iterator<Item = &'m Mapping> + Clone,
-        address: u64,
-        bytes: u64,
-    ) -> Result<Self> {
-        let end = va_end(address, bytes).ok_or(Error::Bounds)?;
-        let mut at = address;
-        let mut pieces: Option<Self> = None;
-        while at < end {
-            let mut found = None;
-            let mut next_start = end;
-            for m in mappings.clone() {
-                if contains(m, at) {
-                    if found.replace(m).is_some() {
-                        return Err(Error::Invalid);
-                    }
-                } else if m.virtual_address() > at {
-                    next_start = next_start.min(m.virtual_address());
-                }
-            }
-            let m = found.ok_or(Error::Missing)?;
-            let inside = at - m.virtual_address();
-            let bytes = (end - at).min(m.bytes() - inside);
-            // A second Mapping may start inside the piece we would skip.
-            // Adjacent extents and mappings outside the region remain valid.
-            if next_start < at + bytes {
-                return Err(Error::Invalid);
-            }
-            let piece = Backing {
-                object: m.object(),
-                offset: m.object_offset() + inside,
-                bytes,
-            };
-            let pieces = pieces.get_or_insert_with(|| Self {
-                items: [piece; PIECES],
-                count: 0,
-            });
-            *pieces.items.get_mut(pieces.count).ok_or(Error::Bounds)? = piece;
-            pieces.count += 1;
-            at += bytes;
-        }
-        pieces.ok_or(Error::Bounds)
-    }
-    fn region(live: &[&Mapping], region: &Region) -> Result<(Self, Option<Self>)> {
-        let resolve = |address| Self::of(live.iter().copied(), address, region.bytes);
-        Ok((
-            resolve(region.address)?,
-            (region.mirror != 0).then(|| resolve(region.mirror)).transpose()?,
-        ))
-    }
-    fn aliases(&self, other: &Self) -> bool {
-        self.items[..self.count]
-            .iter()
-            .any(|&a| other.items[..other.count].iter().any(|&b| aliases(a, b)))
-    }
 }
 fn contains(m: &Mapping, address: u64) -> bool {
     address >= m.virtual_address() && address - m.virtual_address() < m.bytes()
@@ -270,7 +201,6 @@ const COPY_CHUNK_BYTES: u64 = 1 << 30;
 /// Keep this plan and all mappings until the Engine's copy Op has fenced.
 pub struct CopyPlan<'a> {
     regions: &'a [Region],
-    live: &'a [&'a Mapping],
     snapshot: MappedRange<'a>,
     direction: Direction,
     payload: u64,
@@ -278,52 +208,26 @@ pub struct CopyPlan<'a> {
     words: usize,
 }
 impl<'a> CopyPlan<'a> {
-    /// Refuse physical aliases as well as VA overlaps. Different virtual aliases
-    /// of the same Object still describe the same backing bytes.
+    /// The owner supplies regions projected from its live state schema and
+    /// keeps their operands and the snapshot through the transfer fence.
     pub fn new(
         regions: &'a [Region],
-        live: &'a [&'a Mapping],
         snapshot: MappedRange<'a>,
         direction: Direction,
     ) -> Result<Self> {
-        if regions.is_empty() {
-            return Err(Error::Invalid);
-        }
         let mut payload = 0u64;
         let mut copies = 0usize;
-        let frame = snapshot.pieces()?;
-        for (i, r) in regions.iter().enumerate() {
-            if r.offset != payload || r.bytes == 0 {
-                return Err(Error::Invalid);
-            }
-            let (main, mirror) = Pieces::region(live, r)?;
-            if main.aliases(&frame) || mirror.is_some_and(|b| b.aliases(&frame) || b.aliases(&main))
-            {
-                return Err(Error::Invalid);
-            }
-            for old in &regions[..i] {
-                let (a, b) = Pieces::region(live, old)?;
-                if main.aliases(&a)
-                    || b.is_some_and(|b| main.aliases(&b))
-                    || mirror.is_some_and(|m| m.aliases(&a) || b.is_some_and(|b| m.aliases(&b)))
-                {
-                    return Err(Error::Invalid);
-                }
-            }
-            let mult = 1 + u64::from(direction == Direction::Restore && mirror.is_some());
+        for r in regions {
+            let mult = 1 + u64::from(direction == Direction::Restore && r.mirror != 0);
             let parts = r.bytes.div_ceil(COPY_CHUNK_BYTES);
             copies = copies
                 .checked_add(usize::try_from(parts * mult).map_err(|_| Error::Bounds)?)
                 .ok_or(Error::Bounds)?;
             payload = payload.checked_add(r.bytes).ok_or(Error::Bounds)?;
         }
-        if snapshot.bytes < payload {
-            return Err(Error::Bounds);
-        }
         let words = dma::batch_words(copies)?;
         Ok(Self {
             regions,
-            live,
             snapshot,
             direction,
             payload,
@@ -346,12 +250,16 @@ impl<'a> CopyPlan<'a> {
             .map(|r| r.bytes)
             .sum::<u64>()
     }
-    fn each(
+    /// Emit the descriptors in schema order into the owner's charged storage.
+    pub fn descriptors(
         &self,
-        release: u64,
+        copies: &mut [DmaCopy],
+        release: MappedRange<'_>,
         value: u32,
-        mut f: impl FnMut(DmaCopy) -> Result<()>,
-    ) -> Result<()> {
+    ) -> Result<usize> {
+        let copies = copies.get_mut(..self.copies).ok_or(Error::Bounds)?;
+        let mut next = 0;
+        let release = release.address();
         for r in self.regions {
             let mirror = self.direction == Direction::Restore && r.mirror != 0;
             let mut offset = 0;
@@ -363,50 +271,20 @@ impl<'a> CopyPlan<'a> {
                     Direction::Restore => (frame, r.address + offset),
                 };
                 let copy = DmaCopy { source, destination, release, bytes, value };
-                f(copy)?;
+                copies[next] = copy;
+                next += 1;
                 if mirror {
-                    f(DmaCopy { destination: r.mirror + offset, ..copy })?;
+                    copies[next] = DmaCopy { destination: r.mirror + offset, ..copy };
+                    next += 1;
                 }
                 offset += bytes as u64;
             }
         }
-        Ok(())
-    }
-    /// Emit the same checked descriptors for an owner's existing serial or
-    /// pipelined CAB5 encoder. All map/alias/capacity checks precede writes;
-    /// this grants neither a post ticket nor state publication.
-    pub fn descriptors(
-        &self,
-        copies: &mut [DmaCopy],
-        release: MappedRange<'_>,
-        value: u32,
-    ) -> Result<usize> {
-        let signal = release.pieces()?;
-        if copies.len() < self.copies
-            || release.bytes != 4
-            || release.address() & 3 != 0
-            || signal.aliases(&self.snapshot.pieces()?)
-        {
-            return Err(Error::Bounds);
-        }
-        for r in self.regions {
-            let (main, mirror) = Pieces::region(self.live, r)?;
-            if signal.aliases(&main) || mirror.is_some_and(|pieces| signal.aliases(&pieces)) {
-                return Err(Error::Invalid);
-            }
-        }
-        self.each(release.address(), value, |copy| copy.build().map(|_| ()))?;
-        let mut i = 0;
-        self.each(release.address(), value, |copy| {
-            copies[i] = copy;
-            i += 1;
-            Ok(())
-        })?;
-        Ok(self.copies)
+        Ok(next)
     }
     /// Write unpublished CPU staging only. The owner supplies actual CPU aliases
     /// for mapped command storage, then uses Submission's admission contract.
-    /// Complete validation precedes every write; no ticket/Commit is implied.
+    /// The command encoder handles the actual packet representation.
     pub fn encode(
         &self,
         copies: &mut [DmaCopy],

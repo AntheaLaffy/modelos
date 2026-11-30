@@ -227,7 +227,6 @@ impl<'a> FlashSlot<'a> {
                     self.model(),
                     self.state_bank(saved.bank as usize).ok_or(Error::State)?,
                     saved.version.position,
-                    r.operands,
                     Direction::Restore,
                     &mut r.copies,
                 )
@@ -307,7 +306,6 @@ impl<'a> FlashSlot<'a> {
                 self.model(),
                 self.state_bank(r.bank).ok_or(Error::State)?,
                 version.position,
-                r.operands,
                 Direction::Save,
                 &mut r.copies,
             )

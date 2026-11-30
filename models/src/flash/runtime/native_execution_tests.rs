@@ -143,7 +143,7 @@ with patch.object(flash_image,'directory',configured):
         for (bank,snapshot) in banks.iter().zip(&snapshots) {
             assert_eq!(snapshot.bytes(),layout.recovery.bytes);
             for direction in [Direction::Save,Direction::Restore] {
-                let plan=unsafe { native.recovery_plan(&model,bank,3,&maps,direction) }.unwrap();
+                let plan=unsafe { native.recovery_plan(&model,bank,3,direction) }.unwrap();
                 assert_eq!(plan.copy_count(),if direction==Direction::Save {38}else{50});
                 let payload=snapshot.address()+layout.recovery.payload;
                 let mut copies:Vec<_>=(0..plan.copy_count()).map(|_|gpu::dma::DmaCopy {source:0,destination:0,release:0,bytes:0,value:0}).collect();
@@ -752,7 +752,7 @@ fn native_activation_views_share_charged_objects_without_initializing_state() {
                 unsafe { conversation.stage(slot, &vec![7; 2048]) }.unwrap();
                 for (direction, count) in [(Direction::Save, 38), (Direction::Restore, 50)] {
                     let plan =
-                        unsafe { conversation.plan(&model, slot, &bank, &mappings, direction) }
+                        unsafe { conversation.plan(&model, slot, &bank, direction) }
                             .unwrap();
                     assert_eq!(plan.copy_count(), count);
                     assert_eq!(plan.payload_bytes(), layout.conversation.payload_bytes);
@@ -760,7 +760,7 @@ fn native_activation_views_share_charged_objects_without_initializing_state() {
             }
             for (direction, count) in [(Direction::Save, 38), (Direction::Restore, 50)] {
                 let plan =
-                    unsafe { native.recovery_plan(&model, &bank, 2048, &mappings, direction) }
+                    unsafe { native.recovery_plan(&model, &bank, 2048, direction) }
                         .unwrap();
                 assert_eq!(plan.copy_count(), count);
                 assert_eq!(plan.payload_bytes(), layout.recovery.space.payload_bytes);
@@ -786,9 +786,6 @@ fn native_activation_views_share_charged_objects_without_initializing_state() {
                 );
                 assert!(descriptors.iter().all(|d| d.bytes != 0));
             }
-            assert!(
-                unsafe { native.recovery_plan(&model, &bank, 2048, &[], Direction::Save) }.is_err()
-            );
             assert_eq!(unsafe { cpu.add(sentinel).read() }, 0xa7);
             assert_eq!(unsafe { cpu.add(conversation_sentinel).read() }, 0x3c);
             finished_request_live_key_resumes_only_the_same_idle_committed_bank(&model, &native);

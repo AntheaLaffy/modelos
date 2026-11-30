@@ -185,7 +185,6 @@ fn a_kv_in_several_extents_initializes_and_maps_across_every_extent() {
                         13,
                         &bank,
                         &mut regions,
-                        &live,
                         full(&snapshot),
                         Direction::Save,
                     )
@@ -459,7 +458,7 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                     .unwrap();
                     bank.project(&mut regions).unwrap();
                     let plan =
-                        CopyPlan::new(&regions, &maps, full(&snapshot), Direction::Save).unwrap();
+                        CopyPlan::new(&regions, full(&snapshot), Direction::Save).unwrap();
                     assert_eq!(plan.copy_count(), space.0 as usize);
                     assert!(regions.iter().all(|region| region.address
                         >= kv.virtual_address() + u64::from(selected) * layout.bank_bytes as u64));
@@ -467,7 +466,7 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                     bank.project(&mut positional).unwrap();
                     for direction in [Direction::Save, Direction::Restore] {
                         let plan =
-                            CopyPlan::new(&positional, &maps, full(&full_snapshot), direction)
+                            CopyPlan::new(&positional, full(&full_snapshot), direction)
                                 .unwrap();
                         assert!(plan.copy_count() >= positional.len());
                     }
@@ -524,7 +523,6 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                             13,
                             &bank,
                             &mut regions,
-                            &maps,
                             full(&snapshot),
                             Direction::Save,
                         )

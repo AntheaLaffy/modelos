@@ -399,7 +399,6 @@ impl<'a> ProgramPreparation<'a> {
         shape: ShapeClassId,
         recorded: &RecordedProgram<'_>,
         copy_slots: &[CopySlot],
-        backing: &'a [MappedRange<'a>],
         slot: &SlotLease<'_, 'a>,
         metadata_destination: MappedRange<'a>,
         geometry: Geometry,
@@ -427,7 +426,6 @@ impl<'a> ProgramPreparation<'a> {
             template,
             binding,
             slot,
-            backing,
         ) {
             Ok(reference) => {
                 self.cache.set(Some((geometry, reference)));
@@ -531,7 +529,6 @@ impl<'a> ProgramPreparation<'a> {
             crate::qwen3::arch::DENSE_SAMPLE_CLASS,
             &recorded,
             &[copy_slot],
-            &[],
             slot,
             upload.destination,
             geometry,

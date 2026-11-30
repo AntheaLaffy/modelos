@@ -3,7 +3,7 @@
 //! Only its exact successful drain yields a key for the retention policy.
 use super::{CachedCheckpoint, ConversationFrame, Model};
 use modelos_core::{
-    gpu::{self, page_tables::Mapping},
+    gpu,
     image::BankBinding,
     memory::{
         state::transfer::{CopyPlan, Direction},
@@ -120,13 +120,12 @@ impl<'a> ConversationSave<'a> {
         &'p self,
         model: &Model<'_>,
         bank: &'p BankBinding<'p>,
-        live: &'p [&'p Mapping],
     ) -> gpu::Result<CopyPlan<'p>> {
         if bank.selected() != self.checkpoint.bank {
             return Err(gpu::Error::Invalid);
         }
         self.frame
-            .plan(model, self.checkpoint.slot, bank, live, Direction::Save)
+            .plan(model, self.checkpoint.slot, bank, Direction::Save)
     }
     /// Return a retention key only after this exact successful save Step.
     /// A failed/cancelled or nonpublishing drain leaves the old policy intact.

@@ -168,7 +168,7 @@ impl<'a> FlashSlot<'a> {
         }?;
         let mappings = self.mappings;
         let plan =
-            unsafe { frame.plan(self.model(), key.slot, bank, mappings, Direction::Restore) }
+            unsafe { frame.plan(self.model(), key.slot, bank, Direction::Restore) }
                 .map_err(|_| Error::Invalid)?;
         let mut copies = [(0, 0, 0); MAX_COPIES];
         let count = unsafe { native.transfer_copies(&plan, &mut copies) }?;

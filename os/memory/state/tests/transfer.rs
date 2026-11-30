@@ -86,11 +86,8 @@ fn command_only_frame_encodes_real_mappings_into_an_existing_destination() {
         .enumerate()
         .map(|(i, bytes)| world.map(i as u64, bytes, Tier::Ram))
         .collect();
-    let refs: Vec<_> = live.iter().collect();
     let destination = world.map(3, 16384, Tier::Vram);
     let mirror = world.map(5, 4096, Tier::Ram);
-    let mut refs = refs;
-    refs.push(&mirror);
     let regions = [
         Region {
             address: live[0].virtual_address(),
@@ -128,7 +125,6 @@ fn command_only_frame_encodes_real_mappings_into_an_existing_destination() {
     for direction in [Direction::Save, Direction::Restore] {
         let plan = CopyPlan::new(
             &regions,
-            &refs,
             MappedRange::new(&destination, 0, 16384).unwrap(),
             direction,
         )
@@ -217,7 +213,6 @@ fn state_save_and_restore_share_the_same_plan_and_require_the_original_step_fenc
         .enumerate()
         .map(|(i, n)| world.map(i as u64, n, Tier::Vram))
         .collect();
-    let refs: Vec<_> = live.iter().collect();
     let snapshot = world.map(3, 16384, Tier::Ram);
     let signal = world.map(4, 4096, Tier::Ram);
     let mut offset = 0;
@@ -244,7 +239,6 @@ fn state_save_and_restore_share_the_same_plan_and_require_the_original_step_fenc
     for (direction, id) in [(Direction::Save, 19), (Direction::Restore, 31)] {
         let plan = CopyPlan::new(
             &regions,
-            &refs,
             MappedRange::new(&snapshot, 0, 16384).unwrap(),
             direction,
         )
@@ -340,10 +334,9 @@ fn the_copy_limit_splits_large_regions_before_publishing_descriptors() {
             ..Default::default()
         },
     ];
-    let live = [&a, &b];
     let payload = MappedRange::new(&snapshot, 0, bytes + (2 << 20)).unwrap();
     let release = MappedRange::new(&signal, 0, 4).unwrap();
-    let plan = CopyPlan::new(&regions, &live, payload, Direction::Save).unwrap();
+    let plan = CopyPlan::new(&regions, payload, Direction::Save).unwrap();
     assert_eq!(plan.copy_count(), 3);
     let mut copies = (0..3)
         .map(|_| DmaCopy {
@@ -359,11 +352,6 @@ fn the_copy_limit_splits_large_regions_before_publishing_descriptors() {
         Err(Error::Bounds)
     );
     assert!(copies.iter().all(|c| c.value == 99));
-    assert_eq!(
-        plan.descriptors(&mut copies, MappedRange::new(&snapshot, 0, 4).unwrap(), 1),
-        Err(Error::Bounds)
-    );
-    assert!(copies.iter().all(|c| c.value == 99));
     assert_eq!(plan.descriptors(&mut copies, release, 1), Ok(3));
     assert_eq!(
         copies.iter().map(|c| u64::from(c.bytes)).sum::<u64>(),
@@ -375,20 +363,6 @@ fn the_copy_limit_splits_large_regions_before_publishing_descriptors() {
     );
     let mut commands = vec![0; plan.word_count()];
     assert!(plan.encode(&mut copies, &mut commands, release, 1).is_ok());
-    let overlapping = [Region {
-        address: a.virtual_address(),
-        bytes: 4096,
-        ..Default::default()
-    }];
-    assert!(matches!(
-        CopyPlan::new(
-            &overlapping,
-            &live,
-            MappedRange::new(&a, 0, 4096).unwrap(),
-            Direction::Save
-        ),
-        Err(Error::Invalid)
-    ));
 }
 #[test]
 fn a_range_over_a_run_of_mappings_resolves_through_each_extent() {
@@ -419,21 +393,9 @@ fn a_range_over_a_run_of_mappings_resolves_through_each_extent() {
         bytes: 2 << 20,
         ..Default::default()
     }];
-    let live = [&a, &b];
     let frame = MappedRange::new(&snapshot, 0, 2 << 20).unwrap();
-    let plan = CopyPlan::new(&regions, &live, frame, Direction::Save).unwrap();
+    let plan = CopyPlan::new(&regions, frame, Direction::Save).unwrap();
     assert_eq!((plan.payload_bytes(), plan.copy_count()), (2 << 20, 1));
-    assert!(matches!(
-        CopyPlan::new(&regions, &[&a], frame, Direction::Save),
-        Err(Error::Missing)
-    ));
-    // The second extent backs the range too: a snapshot there aliases it.
-    let inside = MappedRange::over(&a, &more, 16 << 20, 2 << 20).unwrap();
-    assert_eq!(inside.address(), b.virtual_address());
-    assert!(matches!(
-        CopyPlan::new(&regions, &live, inside, Direction::Save),
-        Err(Error::Invalid)
-    ));
 }
 #[test]
 fn a_kv_reservation_ranges_over_its_extents_as_live_holds_them() {
@@ -553,9 +515,8 @@ fn mixed_tier_range_copy_keeps_each_extent_aperture() {
         bytes: 2 << 20,
         ..Default::default()
     }];
-    let live = [&a, &b];
     let frame = MappedRange::new(&snapshot, 0, 2 << 20).unwrap();
-    let plan = CopyPlan::new(&regions, &live, frame, Direction::Save).unwrap();
+    let plan = CopyPlan::new(&regions, frame, Direction::Save).unwrap();
     assert_eq!((plan.payload_bytes(), plan.copy_count()), (2 << 20, 1));
     let release_map = world.map(11, 4096, Tier::Ram);
     let release = MappedRange::new(&release_map, 0, 4).unwrap();
@@ -585,17 +546,6 @@ fn mixed_tier_range_copy_keeps_each_extent_aperture() {
         Tier::Ram
     );
 
-    assert!(matches!(
-        CopyPlan::new(&regions, &[&a], frame, Direction::Save),
-        Err(Error::Missing)
-    ));
-    // The second extent backs the range too: a snapshot there aliases it.
-    let inside = MappedRange::over(&a, &more, 16 << 20, 2 << 20).unwrap();
-    assert_eq!(inside.address(), b.virtual_address());
-    assert!(matches!(
-        CopyPlan::new(&regions, &live, inside, Direction::Save),
-        Err(Error::Invalid)
-    ));
 }
 
 #[test]
@@ -625,59 +575,6 @@ fn subrange_crosses_retained_contiguous_extents_and_rejects_sparse_holes() {
         .unwrap()
         .same_bytes(MappedRange::new(&far, 0, 16).unwrap()));
 }
-#[test]
-fn copy_plan_rejects_a_second_mapping_starting_inside_a_piece() {
-    let mut world = World::new();
-    let start = 4 << 30;
-    let main = world.map_at(start, 8192, Tier::Ram);
-    let payload = world.map(1, 8192, Tier::Ram);
-    let frame = MappedRange::new(&payload, 0, 8192).unwrap();
-
-    // A second retained address space can hold a different Object under
-    // part of the same numeric VA. Both pins are real.
-    let mut other = PageTables::<8>::new_in(
-        Location {
-            tier: Tier::Ram,
-            address: 0x2000,
-        },
-        Range {
-            address: start,
-            bytes: 16 << 20,
-        },
-        Tier::Ram,
-    )
-    .unwrap();
-    let id = world
-        .memory
-        .allocate(Kind::Tensor, Tier::Ram, 4096, 4096)
-        .unwrap();
-    let quiet = unsafe { Quiescent::after_work_fence() };
-    let overlap = other
-        .map(&mut world.memory, &mut world.hw, id, start + 4096, &quiet)
-        .unwrap()
-        .finish(&mut other, &mut world.hw)
-        .ok()
-        .unwrap();
-    let owners = [&main, &overlap];
-    let mut regions = [Region {
-        address: start,
-        bytes: 4096,
-        ..Default::default()
-    }];
-    assert!(CopyPlan::new(&regions, &owners, frame, Direction::Save).is_ok());
-    regions[0].bytes += 1;
-    assert!(matches!(
-        CopyPlan::new(&regions, &owners, frame, Direction::Save),
-        Err(Error::Invalid)
-    ));
-    let sparse = MappedRange::sparse(&main, &owners[1..], 8192).unwrap();
-    regions[0].address = payload.virtual_address();
-    assert!(matches!(
-        CopyPlan::new(&regions, &[&payload], sparse, Direction::Restore),
-        Err(Error::Invalid)
-    ));
-}
-
 #[test]
 fn kv_view_keeps_private_slots_over_the_original_contiguous_va() {
     use crate::{

@@ -949,7 +949,6 @@ impl<'a> Native<'a> {
                     },
                     &recorded,
                     ports,
-                    self.compiler.hybrid_backing,
                     &slot,
                     upload.destination,
                     Geometry::Hybrid(signature.0, signature.1),

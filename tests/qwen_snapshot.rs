@@ -100,8 +100,7 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_and_copy_plan(
     .unwrap();
     let payload = MappedRange::new(&frame_map, frame.payload, layout.space.payload_bytes).unwrap();
     let release = MappedRange::new(&frame_map, frame.release, 4).unwrap();
-    let live = [&mapped];
-    let plan = CopyPlan::new(&regions, &live, payload, Direction::Save).unwrap();
+    let plan = CopyPlan::new(&regions, payload, Direction::Save).unwrap();
     let mut copies = (0..plan.copy_count())
         .map(|_| DmaCopy {
             source: 0,
@@ -195,7 +194,7 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_and_copy_plan(
     }
     .ok()
     .unwrap();
-    let plan = CopyPlan::new(&target_regions, &live, payload, Direction::Restore).unwrap();
+    let plan = CopyPlan::new(&target_regions, payload, Direction::Restore).unwrap();
     let mut copies = (0..plan.copy_count())
         .map(|_| DmaCopy {
             source: 0,

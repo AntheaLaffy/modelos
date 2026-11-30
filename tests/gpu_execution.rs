@@ -406,11 +406,9 @@ fn checkpoint_restore_mirror_is_one_program_and_cancellation_drains_the_same_ste
     let snapshot = owner.map_at(0x30000, 4096);
     let signal = owner.map_at(0x40000, 4096);
     let push = owner.map_at(0x50000, 4096);
-    let live = [&main, &mirror];
     let regions = [region(0x10000, 4096, 0x20000)];
     let plan = CopyPlan::new(
         &regions,
-        &live,
         MappedRange::new(&snapshot, 0, 4096).unwrap(),
         Direction::Restore,
     )
@@ -504,40 +502,14 @@ fn checkpoint_restore_mirror_is_one_program_and_cancellation_drains_the_same_ste
     owner.retire(push);
 }
 #[test]
-fn checkpoint_refuses_physical_aliases_and_validates_before_writing_staging() {
+fn checkpoint_fits_command_staging_before_emitting_payload_descriptors() {
     let mut owner = Owner::new();
     let main = owner.map();
-    let alias = owner.alias(main.object(), 0x20000);
     let snapshot = owner.map_at(0x30000, 4096);
     let signal = owner.map_at(0x40000, 4096);
-    let live = [&main, &alias];
-    let regions = [region(0x10000, 4096, 0x20000)];
-    assert!(CopyPlan::new(
-        &regions,
-        &live,
-        MappedRange::new(&snapshot, 0, 4096).unwrap(),
-        Direction::Restore
-    )
-    .is_err());
-    let regions = [region(0x10000, 4096, 0)];
-    assert!(CopyPlan::new(
-        &regions,
-        &[&main],
-        MappedRange::new(&alias, 0, 4096).unwrap(),
-        Direction::Save
-    )
-    .is_err());
-    assert!(CopyPlan::new(
-        &regions,
-        &[&alias],
-        MappedRange::new(&snapshot, 0, 4096).unwrap(),
-        Direction::Save
-    )
-    .is_err());
-    let live = [&main];
+    let regions = [region(main.virtual_address(), 4096, 0)];
     let plan = CopyPlan::new(
         &regions,
-        &live,
         MappedRange::new(&snapshot, 0, 4096).unwrap(),
         Direction::Save,
     )
@@ -555,14 +527,6 @@ fn checkpoint_refuses_physical_aliases_and_validates_before_writing_staging() {
             &mut copies,
             &mut commands[..16],
             MappedRange::new(&signal, 0, 4).unwrap(),
-            1
-        )
-        .is_err());
-    assert!(plan
-        .encode(
-            &mut copies,
-            &mut commands,
-            MappedRange::new(&alias, 0, 4).unwrap(),
             1
         )
         .is_err());
@@ -590,11 +554,9 @@ fn checkpoint_plans_above_four_gibibytes_without_truncating_offsets() {
     let main = owner.map_at(0x200000, bytes);
     let snapshot = owner.map_at(0x1000000000, bytes);
     let signal = owner.map_at(0x10000, 4096);
-    let live = [&main];
     let regions = [region(main.virtual_address(), bytes, 0)];
     let plan = CopyPlan::new(
         &regions,
-        &live,
         MappedRange::new(&snapshot, 0, bytes).unwrap(),
         Direction::Save,
     )

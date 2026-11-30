@@ -1357,7 +1357,6 @@ impl Store {
                 let release = MappedRange::new(cmd_map, release_at, 4).map_err(|_| Error::Invalid)?;
                 let plan = CopyPlan::new(
                     &f.regions,
-                    live,
                     payload,
                     if op.kind == Kind::Save {
                         Direction::Save

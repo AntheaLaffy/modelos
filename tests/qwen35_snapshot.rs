@@ -274,8 +274,7 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
         .unwrap();
         let payload = MappedRange::new(&frame_map, frame.payload, l.space.payload_bytes).unwrap();
         let release = MappedRange::new(&frame_map, frame.release, 4).unwrap();
-        let live = [&mapped, &target_map];
-        let save_plan = CopyPlan::new(&regions, &live, payload, Direction::Save).unwrap();
+        let save_plan = CopyPlan::new(&regions, payload, Direction::Save).unwrap();
         let mut copies = (0..save_plan.copy_count())
             .map(|_| DmaCopy {
                 source: 0,
@@ -379,7 +378,7 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
         }
         .ok()
         .unwrap();
-        let plan = CopyPlan::new(&target_regions, &live, payload, Direction::Restore).unwrap();
+        let plan = CopyPlan::new(&target_regions, payload, Direction::Restore).unwrap();
         let mut copies = (0..plan.copy_count())
             .map(|_| DmaCopy {
                 source: 0,
@@ -670,11 +669,6 @@ fn mtp_checkpoint_case(split_kv: bool, full: bool) {
             l.space.payload_bytes,
         );
         let payload = MappedRange::new(&mirror, 0, l.space.payload_bytes).unwrap();
-        let live: Vec<_> = [&map, &target_map]
-            .into_iter()
-            .chain(tail.iter())
-            .chain(target_tail.iter())
-            .collect();
         println!("old_tokens={} new_tokens={} prefix={} old_bytes={} new_bytes={} old_extents={} new_extents={}", geometry.kv_tokens(), grown.kv_tokens(), tokens, geometry.bytes(), grown.bytes(), source_pool.extents().len(), target_pool.extents().len());
         if full {
             assert!(target_regions.iter().any(|region| {
@@ -688,8 +682,8 @@ fn mtp_checkpoint_case(split_kv: bool, full: bool) {
                     |m| owner.memory.get(m.object()).unwrap().location.tier == Tier::Vram
                 )));
         }
-        let save = CopyPlan::new(&regions, &live, payload, Direction::Save).unwrap();
-        let load = CopyPlan::new(&target_regions, &live, payload, Direction::Restore).unwrap();
+        let save = CopyPlan::new(&regions, payload, Direction::Save).unwrap();
+        let load = CopyPlan::new(&target_regions, payload, Direction::Restore).unwrap();
         assert_eq!(
             (save.payload_bytes(), load.payload_bytes()),
             (l.space.payload_bytes, l.space.payload_bytes)

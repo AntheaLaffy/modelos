@@ -677,7 +677,6 @@ impl<'a> NativeExecutionFrame<'a> {
         model: &Model<'_>,
         bank: &'p BankBinding<'p>,
         position: u64,
-        mappings: &'p [&'p Mapping],
         direction: Direction,
     ) -> gpu::Result<CopyPlan<'p>> {
         let layout = self.layout.recovery;
@@ -701,9 +700,9 @@ impl<'a> NativeExecutionFrame<'a> {
             },
         )
         .map_err(|_| gpu::Error::Bounds)?;
-        model.conversation_copy(position, bank, regions, mappings, payload, direction)
+        model.conversation_copy(position, bank, regions, payload, direction)
     }
-    /// Translate Memory's checked descriptors to the existing Program copy
+    /// Translate Memory's descriptors to the existing Program copy
     /// prefix. Metadata is borrowed only while recording; no fence is implied.
     /// # Safety
     /// As for recovery_plan; all prior descriptor and payload consumers drained.
@@ -712,12 +711,11 @@ impl<'a> NativeExecutionFrame<'a> {
         model: &Model<'_>,
         bank: &BankBinding<'_>,
         position: u64,
-        mappings: &[&Mapping],
         direction: Direction,
         out: &mut [(u64, u64, u64)],
     ) -> Result<usize> {
         let plan = self
-            .recovery_plan(model, bank, position, mappings, direction)
+            .recovery_plan(model, bank, position, direction)
             .map_err(|_| Error::Invalid)?;
         self.transfer_copies(&plan, out)
     }

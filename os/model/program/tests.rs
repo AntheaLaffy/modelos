@@ -543,7 +543,7 @@ fn cache_install_refusal_returns_the_template_for_retry() {
     )
     .ok()
     .unwrap();
-    let (error, template) = unsafe { install(&mut [], key, template, binding, &slot, &[]) }
+    let (error, template) = unsafe { install(&mut [], key, template, binding, &slot) }
         .err()
         .unwrap();
     assert_eq!(error, Error::Capacity);
@@ -553,7 +553,7 @@ fn cache_install_refusal_returns_the_template_for_retry() {
         graph_version: key.graph_version + 1,
         ..key
     };
-    let (error, template) = unsafe { install(&mut entries, stale, template, binding, &slot, &[]) }
+    let (error, template) = unsafe { install(&mut entries, stale, template, binding, &slot) }
         .err()
         .unwrap();
     assert_eq!(error, Error::Invalid);
@@ -563,27 +563,8 @@ fn cache_install_refusal_returns_the_template_for_retry() {
     };
     assert!(matches!(BindingSlots::new(1, overlapping, None), Err(Error::Invalid)));
     assert_eq!(template.key(), key);
-    assert_eq!(template.recorded_copies().next().unwrap().1.bytes, 4);
-    let alias = owner.alias(&map, 0x700000000);
-    let aliased_readback = MappedRange::new(&alias, 24576, 4).unwrap();
-    let alias_key = BindingKey {
-        operands: [Some(area.rows), Some(aliased_readback), None],
-    };
-    let (error, template) = unsafe { install(&mut entries, key, template, alias_key, &slot, &[]) }
-        .err()
-        .unwrap();
-    assert_eq!(error, Error::Invalid);
-    let incomplete = BindingKey {
-        operands: [Some(area.rows), None, None],
-    };
-    let (error, template) = unsafe {
-        install(&mut entries, key, template, incomplete, &slot, &[])
-    }
-    .err()
-    .unwrap();
-    assert_eq!(error, Error::Invalid);
     assert!(entries[0].is_none());
-    let reference = unsafe { install(&mut entries, key, template, binding, &slot, &[]) }
+    let reference = unsafe { install(&mut entries, key, template, binding, &slot) }
         .ok()
         .unwrap();
     assert_eq!(entries[0].as_ref().unwrap().reference, reference);
@@ -613,7 +594,6 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     let a = owner.map_in(Tier::Ram, 0x500000000, 32768);
     let b = owner.map_in(Tier::Ram, 0x600000000, 32768);
     let alias = owner.alias(&a, 0x700000000);
-    let alias_b = owner.alias(&b, 0x800000000);
     assert!(BindingSlots::new(1, areas(&a), Some(areas(&alias))).is_err());
     let area = SlotStorage {
         descriptor_source: None,
@@ -791,7 +771,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     .unwrap();
     let mut entries = [None];
     let first = slots.reserve().unwrap().unwrap();
-    let reference = unsafe { install(&mut entries, key, template, binding, &first, &[]) }
+    let reference = unsafe { install(&mut entries, key, template, binding, &first) }
         .ok()
         .unwrap();
 
@@ -861,33 +841,6 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
         unsafe { bind(&entries, reference, binding, slot, mismatched, &[copy], &workers) },
         Err(Error::Invalid)
     ));
-    let protected = CopyOperands {
-        destination: area.signal.address(),
-        ..copy
-    };
-    let protected_alias = CopyOperands {
-        destination: alias.virtual_address() + 24580,
-        ..copy
-    };
-    let wrong_port = CopyOperands {
-        destination: area.readback.address(),
-        ..copy
-    };
-    for copy in [protected, protected_alias, wrong_port] {
-        let slot = slots.reserve().unwrap().unwrap();
-        let bind = unsafe {
-            bind(
-                &entries,
-                reference,
-                binding,
-                slot,
-                storage(area, &mut staged.0, &mut push, &signal, timing, windows(), local()),
-                &[copy],
-                &workers,
-            )
-        };
-        assert!(matches!(bind, Err(Error::Invalid)));
-    }
     assert!(staged.0.iter().all(|&byte| byte == 0xff));
     assert!(push.iter().all(|&word| word == u32::MAX));
     let signal_b = UnsafeCell::new(0);
@@ -901,57 +854,6 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     let target_key = BindingKey {
         operands: target_ports.map(Some),
     };
-    // Install on the slot that recorded the original program, then verify
-    // that neither a fixed local address nor an aliased target can relocate.
-    let recorded_slot = slots.reserve().unwrap().unwrap();
-    let alias_backings = [MappedRange::new(&alias_b, 0, 4).unwrap()];
-    for (ports, copies, backings) in [
-        (&[][..], &[][..], &[][..]),
-        (&[copy_slot][..], &[copy_b][..], &alias_backings[..]),
-    ] {
-        let mut rejected_descriptors = Descriptors([0; 8192]);
-        let mut rejected_push = [0; 256];
-        let mut rejected_sites = [MaybeUninit::uninit(); RELOCATION_SLOTS];
-        let rejected = ProgramTemplate::retain(
-            key,
-            &recorded,
-            ports,
-            TemplateStorage {
-                descriptors: &mut rejected_descriptors.0,
-                push_words: &mut rejected_push,
-                relocations: RelocationSlot::initialize(&mut rejected_sites),
-            },
-        )
-        .ok()
-        .unwrap();
-        let mut rejected_entries = [None];
-        let next = slots.reserve().unwrap().unwrap();
-        let rejected_ref = unsafe {
-            install(&mut rejected_entries, key, rejected, binding, &recorded_slot, backings)
-        }
-        .ok()
-        .unwrap();
-        assert!(matches!(
-            unsafe {
-                bind(
-                    &rejected_entries,
-                    rejected_ref,
-                    target_key,
-                    next,
-                    storage(
-                        area_b, &mut staged_b.0, &mut push_b, &signal_b, timing_b, windows(), local(),
-                    ),
-                    copies,
-                    &workers_b,
-                )
-            },
-            Err(Error::Invalid)
-        ));
-        assert!(staged_b.0.iter().all(|&byte| byte == 0xab));
-        assert!(push_b.iter().all(|&word| word == 0));
-    }
-
-    drop(recorded_slot);
     let mut fifo = [0u64; 2];
     let mut userd = [0u32; 0x90 / 4];
     let mut doorbell = [0u32; 0x94 / 4];
@@ -1095,28 +997,6 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     assert!(matches!(old_key, Err(Error::Stale)));
     drop(old_key);
 
-    let next = slots.reserve().unwrap().unwrap();
-    let old_source = unsafe {
-        bind(
-            &entries,
-            reference,
-            target_key,
-            next,
-            storage(
-                area_b,
-                &mut staged_b.0,
-                &mut push_b,
-                &signal_b,
-                timing_b,
-                windows(),
-                local(),
-            ),
-            &[copy],
-            &workers_b,
-        )
-    };
-    assert!(matches!(old_source, Err(Error::Invalid)));
-    drop(old_source);
     assert!(staged_b.0.iter().all(|&byte| byte == 0xab));
     let next = slots.reserve().unwrap().unwrap();
     assert!(matches!(
