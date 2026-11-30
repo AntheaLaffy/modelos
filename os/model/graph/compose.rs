@@ -56,7 +56,8 @@ pub fn compose<E>(
             if !s.applies(layer) || (segments >> s.segment) & 1 == 0 {
                 continue;
             }
-            for (r, o) in resolved.iter_mut().zip(&s.operands[..s.count as usize]) {
+            let resolved = &mut resolved[..s.count as usize];
+            for (r, o) in resolved.iter_mut().zip(&s.operands) {
                 let (value, bytes) = match o.kind {
                     Operand::BUFFER => buffers[o.index as usize]
                         .ok_or_else(|| graph_error(Error::Capacity))?,
@@ -72,12 +73,8 @@ pub fn compose<E>(
                     bytes,
                 };
             }
-            emit(
-                graph.name(s.op).map_err(&graph_error)?,
-                layer,
-                rows,
-                &resolved[..s.count as usize],
-            )?;
+            let op = graph.name(s.op).map_err(&graph_error)?;
+            emit(op, layer, rows, resolved)?;
             selected += 1;
         }
     }
