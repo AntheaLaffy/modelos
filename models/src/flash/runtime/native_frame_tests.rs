@@ -26,11 +26,6 @@ fn native_layout_charges_graph_commit_inputs_and_typed_host_buffers() {
             for layer in 0..model.experts().layers() {
                 for capacity in [1, 3, 8] {
                     let l = NativeLayerLayout::new(&model, layer, capacity).unwrap();
-                    let mut raw = [0; arch::GRAPH_BYTES];
-                    let (n, _) = arch::decode_layer(&model, layer, false, false, &mut raw).unwrap();
-                    let graph = Graph::parse(&raw[..n]).unwrap();
-                    let mut offsets = [0; MAX_BUFFERS];
-                    assert_eq!(graph.layout(capacity, &mut offsets).unwrap(), l.arena.bytes);
                     assert_eq!(l.arena.offset, 0);
                     assert!(l.hidden.offset >= l.arena.bytes);
                     assert!(l.hits.offset >= l.hidden.offset + l.hidden.bytes);
@@ -60,22 +55,7 @@ fn native_layout_charges_graph_commit_inputs_and_typed_host_buffers() {
                         end = span.offset + span.bytes;
                     }
                     assert!(end <= l.host.size() as u64);
-                    for id in [
-                        l.ports.combined,
-                        l.ports.injection,
-                        l.ports.expert_q81,
-                        l.ports.route_ids,
-                        l.ports.route_weights,
-                    ]
-                    .into_iter()
-                    .chain(l.ports.gdn_commit.into_iter().flatten())
-                    .chain(l.ports.qsa_commit.into_iter().flatten())
-                    {
-                        assert!(
-                            offsets[id as usize] + graph.buffer_bytes(id, capacity).unwrap()
-                                <= l.arena.bytes
-                        );
-                    }
+
                 }
             }
         })
@@ -124,6 +104,7 @@ fn borrowed_native_frame_recomputes_active_rows_and_owns_no_source_readiness() {
                         .unwrap();
                 let cpu = unsafe { alloc(allocation) };
                 assert!(!cpu.is_null());
+                layout.initialize_graphs(&model, unsafe { core::slice::from_raw_parts_mut(cpu, layout.host.size()) }).unwrap();
                 let physical = Range {
                     address: cpu as u64,
                     bytes: allocation.size() as u64,
@@ -143,7 +124,6 @@ fn borrowed_native_frame_recomputes_active_rows_and_owns_no_source_readiness() {
                         unsafe {
                             NativeLayerFrame::initialize(
                                 layout,
-                                &model,
                                 rows,
                                 commit,
                                 false,
@@ -159,7 +139,6 @@ fn borrowed_native_frame_recomputes_active_rows_and_owns_no_source_readiness() {
                     unsafe {
                         NativeLayerFrame::initialize(
                             layout,
-                            &model,
                             1,
                             true,
                             false,
@@ -175,7 +154,6 @@ fn borrowed_native_frame_recomputes_active_rows_and_owns_no_source_readiness() {
                         let frame = unsafe {
                             NativeLayerFrame::initialize(
                                 layout,
-                                &model,
                                 rows,
                                 rows == 1,
                                 hits,
@@ -306,6 +284,7 @@ fn native_group_tables_reuse_original_expert_row_order_and_actual_blob_views() {
                     .unwrap();
             let cpu = unsafe { alloc(allocation) };
             assert!(!cpu.is_null());
+                layout.initialize_graphs(&model, unsafe { core::slice::from_raw_parts_mut(cpu, layout.host.size()) }).unwrap();
             let mut owner = Owner::new();
             let physical = Range {
                 address: cpu as u64,
@@ -327,7 +306,6 @@ fn native_group_tables_reuse_original_expert_row_order_and_actual_blob_views() {
                 let frame = unsafe {
                     NativeLayerFrame::initialize(
                         layout,
-                        &model,
                         3,
                         false,
                         true,

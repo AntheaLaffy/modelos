@@ -88,7 +88,8 @@ impl NativeLayerLayout {
         let rows = u64::from(capacity) * u64::from(g.n);
         let hits = append(&mut device, array::<f32>(entries * u64::from(g.n))?)?;
         let mut host = empty;
-        let graph = append(&mut host, array::<u8>(arch::GRAPH_BYTES as u64)?)?;
+        let variants = if ports.gdn_commit.is_some() { 4 } else { 2 };
+        let graph = append(&mut host, array::<u8>(variants * arch::GRAPH_BYTES as u64)?)?;
         let mut fields = [Span::default(); 11];
         for (slot, part) in fields.iter_mut().zip([
             array::<i32>(entries)?,
@@ -118,6 +119,15 @@ impl NativeLayerLayout {
             fields,
         })
     }
+    pub(super) fn initialize_graphs(&self, model: &Model<'_>, cpu: &mut [u8]) -> Result<()> {
+        if cpu.len() != self.host.size() { return Err(Error::Invalid); }
+        let graphs = &mut cpu[self.graph.offset as usize..][..self.graph.bytes as usize];
+        graphs.fill(0);
+        for (variant, bytes) in graphs.chunks_exact_mut(arch::GRAPH_BYTES).enumerate() {
+            arch::decode_layer(model, self.layer, variant & 2 != 0, variant & 1 != 0, bytes)?;
+        }
+        Ok(())
+    }
     pub fn host(&self, id: NativeHost) -> Span {
         self.fields[id as usize]
     }
@@ -140,11 +150,10 @@ impl<'a> NativeLayerFrame<'a> {
     /// is the layer's exclusive charged frame. The layout belongs to this
     /// immutable Model. All earlier readers/writers/Commit uses have drained.
     /// Hold both Objects, mappings and CPU bytes through every accepted reader,
-    /// including cancellation/error/quarantine. This initializes no device data.
-    #[allow(clippy::too_many_arguments)]
+    /// including cancellation/error/quarantine. initialize_graphs ran before
+    /// binding; this initializes mutable records and no device data.
     pub unsafe fn initialize(
         layout: NativeLayerLayout,
-        model: &Model<'_>,
         rows: u32,
         self_commit: bool,
         hits: bool,
@@ -174,17 +183,14 @@ impl<'a> NativeLayerFrame<'a> {
                 bytes: layout.device.size() as u64,
             },
         )?;
-        core::ptr::write_bytes(cpu.as_mut_ptr(), 0, cpu.len());
+        cpu[layout.host(NativeHost::RouteIds).offset as usize..].fill(0);
         cpu.as_mut_ptr()
             .add(layout.host(NativeHost::Keep).offset as usize)
             .cast::<u32>()
             .write(1);
-        let output = core::slice::from_raw_parts_mut(
-            cpu.as_mut_ptr().add(layout.graph.offset as usize),
-            layout.graph.bytes as usize,
-        );
-        let (n, _) = arch::decode_layer(model, layout.layer, self_commit, hits, output)?;
-        let graph = Graph::parse(core::slice::from_raw_parts(output.as_ptr(), n))?;
+        let variant = usize::from(self_commit && layout.ports.gdn_commit.is_some()) * 2 + usize::from(hits);
+        let start = layout.graph.offset as usize + variant * arch::GRAPH_BYTES;
+        let graph = Graph::parse(&cpu[start..][..arch::GRAPH_BYTES])?;
         let mut offsets = [0; MAX_BUFFERS];
         if graph.layout(rows, &mut offsets)? > layout.arena.bytes {
             return Err(Error::Capacity);

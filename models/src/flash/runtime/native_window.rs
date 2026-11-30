@@ -100,9 +100,13 @@ impl NativeWindowLayout {
         cpu.fill(0);
         // Only the layout field is initialized until the first binding fills
         // the descriptor's graph and mapped aliases after their MMU fence.
-        let frames = &mut cpu[self.frames.offset as usize..][..self.frames.bytes as usize];
+        let (prefix, mut layers) = cpu.split_at_mut((self.input_host.offset + self.input_host.bytes) as usize);
+        let frames = &mut prefix[self.frames.offset as usize..][..self.frames.bytes as usize];
         for (layer, bytes) in frames.chunks_exact_mut(core::mem::size_of::<NativeLayerFrame<'_>>()).enumerate() {
             let part = NativeLayerLayout::new(model, layer as u32, self.capacity)?;
+            let (layer_cpu, tail) = layers.split_at_mut(part.host.size());
+            part.initialize_graphs(model, layer_cpu)?;
+            layers = tail;
             unsafe { core::ptr::addr_of_mut!((*bytes.as_mut_ptr().cast::<NativeLayerFrame<'_>>()).layout).write_unaligned(part) };
         }
         arch::decode_ple(
@@ -273,7 +277,6 @@ impl<'a> NativeWindowFrame<'a> {
                 .add(layer as usize)
                 .write(NativeLayerFrame::initialize(
                     part,
-                    model,
                     inputs.rows(),
                     self_commit,
                     hits,
