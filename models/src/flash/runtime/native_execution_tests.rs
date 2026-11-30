@@ -510,7 +510,6 @@ fn banked_gdn(
                 .unwrap()
         };
         assert_eq!(program.recording().kernels, 5);
-        assert_eq!(program.step(7, 0).unwrap().batch(), &works);
     }
     owner.retire(local_map);
     owner.retire(command);
@@ -1358,7 +1357,6 @@ fn banked_qsa(owner: &mut Owner, model: &Model<'_>, banks: &[BankBinding<'_>], s
                 )
                 .unwrap();
             assert_eq!(program.recording().kernels, [10, 10, 8][phase] as u32);
-            assert_eq!(program.step(7, 0).unwrap().batch(), &works);
         }
         owner.retire(arena);
     }

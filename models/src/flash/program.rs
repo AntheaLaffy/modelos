@@ -10,7 +10,7 @@ use super::{
 use modelos_core::image::GraphTemplate as Template;
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
-    engine::{Node, Op, Step},
+    engine::Op,
     gpu::{
         self,
         execution::{Key, Submission},
@@ -281,7 +281,6 @@ pub struct Program<'a, 'image> {
     progress: Option<*const core::cell::UnsafeCell<u32>>,
     recording: Recording,
     key: Key,
-    batch: &'a [Work],
     operands: &'a [&'a Mapping],
 }
 /// A replayed window reports its progress every this many launches: often
@@ -326,23 +325,6 @@ impl<'a, 'image> Program<'a, 'image> {
             segment: self.key.segment,
             bindings: self.key.bindings,
         }
-    }
-    /// A standalone segment Step, also useful for its device first use.
-    pub fn step(&self, id: u64, device: usize) -> modelos_core::Result<Step<'a, 1>> {
-        // An exchange requires the cooperating CPU Op in the SAME Step.
-        // A GPU-only convenience Step cannot establish that ownership.
-        if self.exchange.is_some() {
-            return Err(modelos_core::Error::Invalid);
-        }
-        Step::new(
-            id,
-            &[Node {
-                device,
-                op: self.op(),
-                after: &[],
-            }],
-            self.batch,
-        )
     }
     /// # Safety
     /// Publish the complete staged bytes through real coherent aliases or a
@@ -757,7 +739,7 @@ impl<'image> Model<'image> {
         registry: Registry<'a>,
         storage: Storage<'a>,
         key: Key,
-        batch: &'a [Work],
+        batch: &[Work],
         operands: &'a [&'a Mapping],
         copies: &[(u64, u64, u64)],
         rendezvous: Option<(
@@ -1002,7 +984,7 @@ impl<'image> Model<'image> {
         registry: Registry<'a>,
         storage: Storage<'a>,
         key: Key,
-        batch: &'a [Work],
+        batch: &[Work],
         operands: &'a [&'a Mapping],
         encode: impl FnOnce(&mut Sequence<'_>) -> Result<()>,
     ) -> Result<Program<'a, 'image>> {
@@ -1061,7 +1043,6 @@ impl<'image> Model<'image> {
             progress: None,
             recording,
             key,
-            batch,
             operands,
         })
     }

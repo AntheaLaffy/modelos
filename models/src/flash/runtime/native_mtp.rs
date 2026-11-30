@@ -453,7 +453,7 @@ impl<'a> NativeMtpFrame<'a> {
         registry: Registry<'a>,
         storage: Storage<'a>,
         key: Key,
-        batch: &'a [Work],
+        batch: &[Work],
         operands: &'a [&'a Mapping],
         complete: bool,
     ) -> gpu::Result<Program<'a, 'image>> {

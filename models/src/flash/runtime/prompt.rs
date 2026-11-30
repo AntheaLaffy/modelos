@@ -456,8 +456,8 @@ impl<'a> FlashSlot<'a> {
                     .as_ref()
                     .ok_or(modelos_core::gpu::Error::Invalid)?;
                 let input = tail.input.ok_or(modelos_core::gpu::Error::Invalid)?;
-                // The advancing MTP row is recording input metadata. Every
-                // suffix Program retains the enclosing Step's complete batch.
+                // The advancing MTP row is recording input metadata. The
+                // enclosing Step retains its complete batch independently.
                 frame.compile(
                     self.model(),
                     input,

@@ -2796,15 +2796,6 @@ with patch.object(flash_image,'directory',configured):
                         assert!(round.shared_issued);
                         assert_eq!(current_nodes, 2);
                         assert!(slot.program.as_ref().unwrap().recording().kernels > 0);
-                        assert_eq!(
-                            slot.program
-                                .as_ref()
-                                .unwrap()
-                                .step(serial, 0)
-                                .unwrap()
-                                .batch(),
-                            batch
-                        );
                     }
                     super::Phase::ScanStage => {
                         scan_stages += 1;
@@ -2870,16 +2861,6 @@ with patch.object(flash_image,'directory',configured):
                         let frame = tail.frame.as_ref().unwrap();
                         let expected = tail_case.unwrap();
                         let work = frame.work()[0];
-                        assert_eq!(
-                            slot.program
-                                .as_ref()
-                                .unwrap()
-                                .step(serial, 0)
-                                .unwrap()
-                                .batch(),
-                            batch,
-                            "MTP row inputs retain the enclosing engine Work proof"
-                        );
                         if phase == super::Phase::NativeFront {
                             catchups += 1;
                             assert_eq!(slot.program.as_ref().unwrap().recording().copies, 3);
@@ -3981,15 +3962,6 @@ fn drive_banked<'a>(
                             .work()[0]
                             .position,
                         g.work.position + p.front
-                    );
-                    assert_eq!(
-                        slot.program
-                            .as_ref()
-                            .unwrap()
-                            .step(serial, 0)
-                            .unwrap()
-                            .batch(),
-                        batch
                     );
                 }
                 super::Phase::NativeDraft => {

@@ -2215,8 +2215,9 @@ impl<'image> Model<'image> {
     /// PRELUDE takes the exact `tokens` for these rows and the prepared PLE
     /// input through `Places::live` role PLE_INPUT. ROUTE copies ids to
     /// ROUTE_READBACK after the router, before its completion is published.
-    /// `input_work` supplies kernel input metadata; `batch` retains the whole
-    /// enclosing Step. Planned copies precede the graph in the same Program.
+    /// `input_work` supplies kernel input metadata; `batch` validates the
+    /// enclosing Work at recording. The owner retains each actual Step batch.
+    /// Planned copies precede the graph in the same Program.
     /// Grouped banks must cover exactly the graph's row count.
     #[allow(clippy::too_many_arguments)]
     pub fn compile_graph<'a>(
@@ -2234,7 +2235,7 @@ impl<'image> Model<'image> {
         registry: Registry<'a>,
         storage: Storage<'a>,
         key: Key,
-        batch: &'a [Work],
+        batch: &[Work],
         input_work: &[Work],
         operands: &'a [&'a Mapping],
         copies: &[(u64, u64, u64)],

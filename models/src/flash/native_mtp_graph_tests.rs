@@ -806,7 +806,6 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                         &model, input, &bank, registry, storage, key, &batch, &maps, complete,
                     )
                     .unwrap();
-                assert_eq!(program.step(92, 0).unwrap().batch(), batch);
                 assert_eq!(mtp.work()[0].position, 7);
                 assert_eq!(
                     program.descriptor_bytes(),
@@ -858,7 +857,6 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                     )
                     .unwrap()
             };
-            assert_eq!(program.step(93, 0).unwrap().batch(), batch);
             assert_eq!(program.descriptor_bytes(), full_descriptors);
             assert_eq!(program.push_words(), full_push);
             drop(program);

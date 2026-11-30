@@ -532,7 +532,6 @@ pub(super) fn exercise(
                 )
                 .unwrap();
             assert_eq!(program.recording().kernels, if commit { 171 } else { 29 });
-            assert_eq!(program.step(7, 0).unwrap().batch(), &works);
         }
     }
     assert_eq!(native.version(0), version0);

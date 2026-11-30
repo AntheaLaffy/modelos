@@ -13,7 +13,7 @@ use modelos_core::{
         program::Storage,
     },
     memory::{self, Tier},
-    step::{Device, Status},
+    step::{Device, Node, Status, Step},
     Handle, Work,
 };
 use modelos_models::flash::{
@@ -247,6 +247,7 @@ fn drain_program(
     compiled: &flash::program::Program<'_, '_>,
     mappings: &[&Mapping],
     signal: &UnsafeCell<u32>,
+    batch: &[Work],
 ) {
     let submissions = [unsafe { compiled.submission(mappings) }.unwrap()];
     if compiled.recording().packets != 0 {
@@ -278,7 +279,16 @@ fn drain_program(
     let mut gpu = GpuDevice::new(channel, &submissions, &mut flights)
         .ok()
         .unwrap();
-    let mut step = compiled.step(1024, 0).unwrap();
+    let mut step = Step::<1>::new(
+        1024,
+        &[Node {
+            device: 0,
+            op: compiled.op(),
+            after: &[],
+        }],
+        batch,
+    )
+    .unwrap();
     assert_eq!(step.post_ready(&mut [&mut gpu]), Ok(1));
     assert_eq!(userd[35], 1);
     step.cancel();
@@ -909,7 +919,7 @@ fn composition_binding(
                 .push_words()
                 .ends_with(&gpu::dma::semaphore(program.release(), 91, false).unwrap()));
             assert!(unsafe { program.submission(&[&command_frame]) }.is_err());
-            drain_program(&program, &operands, &signal);
+            drain_program(&program, &operands, &signal, &work);
             drop(program);
             for (registry, operands) in [
                 (
@@ -1076,7 +1086,7 @@ fn composition_binding(
                     "full Expert {first}+{i} blob, independent of routing"
                 );
             }
-            drain_program(&program, &retained, &signal);
+            drain_program(&program, &retained, &signal, &work);
             scanned += count;
         }
         assert_eq!(
@@ -1209,7 +1219,7 @@ fn composition_binding(
                     !retained.iter().any(|&m| std::ptr::eq(m, &pool_b)),
                     "late publication does not change this Step's snapshot"
                 );
-                drain_program(&program, retained, &signal);
+                drain_program(&program, retained, &signal, &work);
                 drop(program);
                 let refreshed =
                     unsafe { composition.retain_mappings(&operands, published.get()) }.unwrap();
@@ -1369,7 +1379,7 @@ fn composition_binding(
             u64::from_le_bytes(args[0].1[..8].try_into().unwrap()),
             cache_map.virtual_address() + offsets[0]
         );
-        drain_program(&compiled, &cache_operands, &signal);
+        drain_program(&compiled, &cache_operands, &signal, &work);
         drop(compiled);
         drop(plans);
         drop(ops);
@@ -2554,7 +2564,7 @@ fn actual() {
                         let mut retained = prelude_operands.clone();
                         retained.extend(code.iter());
                         retained.extend([&frame, &local_map]);
-                        drain_program(&p, &retained, &signal);
+                        drain_program(&p, &retained, &signal, &work);
                         println!("composed Flash prelude slot{slot} rows{m}: embedding precedes layer 0; CPU only");
                         drop(p);
                         // The graph requires one token for every admitted row.
@@ -2606,7 +2616,7 @@ fn actual() {
                             .unwrap();
                         assert_eq!(p.recording().roots, 1);
                         assert!(p.recording().kernels > 1);
-                        drain_program(&p, &retained, &signal);
+                        drain_program(&p, &retained, &signal, &work);
                         drop(p);
                         owner.retire(input);
                     }
@@ -2679,7 +2689,7 @@ fn actual() {
                     }
                     let mut attention_retained = retained.clone();
                     attention_retained.push(&composed_arena);
-                    drain_program(&composed, &attention_retained, &signal);
+                    drain_program(&composed, &attention_retained, &signal, &work);
                     drop(composed);
                     assert!(model
                         .compile_graph(
@@ -2863,7 +2873,7 @@ fn actual() {
                         &routed_map,
                         &slots_map,
                     ]);
-                    drain_program(&routed, &route_retained, &signal);
+                    drain_program(&routed, &route_retained, &signal, &work);
                     drop(routed);
                     let at = |i: u32| {
                         MappedRange::new(
@@ -2929,7 +2939,7 @@ fn actual() {
                         let mut retained = composed_operands.clone();
                         retained.extend(code.iter());
                         retained.extend([&frame, &local_map]);
-                        drain_program(&p, &retained, &signal);
+                        drain_program(&p, &retained, &signal, &work);
                         println!("composed Flash output HC slot{slot} rows{m}: identical global mixer, no injection, separate HEAD segment; CPU only");
                     }
                     // Draft prompt: the recorded production kernels over
@@ -3282,7 +3292,7 @@ fn actual() {
                         let mut retained = operands.clone();
                         retained.extend(code.iter());
                         retained.extend([&frame_mtp, &local_map]);
-                        drain_program(&t, &retained, &signal);
+                        drain_program(&t, &retained, &signal, &work);
                         println!("composed Flash MTP slot{slot} rows{m}: original captured kernels, five declared cache pointers projected, raw residual/records, same Program/Step; canonical Rin/front scratch retained; GPU values emulated");
                         drop(t);
                         drop(retained);
@@ -3405,7 +3415,7 @@ fn actual() {
                         &slots_map,
                         &readback_map,
                     ]);
-                    drain_program(&compiled, &composed_retained, &signal);
+                    drain_program(&compiled, &composed_retained, &signal, &work);
                     println!("composed Flash Experts slot{slot} rows{m}: shared {shared_kernels} + combine {combine_kernels}; identical kernels and arguments, one root/Step/post; CPU only");
                     drop(compiled);
                     let last = g.layers - 1;
@@ -3457,7 +3467,7 @@ fn actual() {
                         u64::from_le_bytes(actual[1].1[0..8].try_into().unwrap()),
                         at(B::RESIDUAL).address()
                     );
-                    drain_program(&compiled, &composed_retained, &signal);
+                    drain_program(&compiled, &composed_retained, &signal, &work);
                     println!("composed Flash final Experts slot{slot} rows{m}: identical sum + HC write, one root/Step/post; CPU only");
                     drop(compiled);
                     // The graph uses exactly the original CPU exchange's CE
@@ -3776,7 +3786,7 @@ fn actual() {
                                 let copies = p.recording().copies;
                                 let mut retained = composed_retained.clone();
                                 retained.extend([&source, &ram, &ring, &group_map]);
-                                drain_program(&p, &retained, &signal);
+                                drain_program(&p, &retained, &signal, &work);
                                 (expected, copies)
                             };
                             let p = {
@@ -3883,7 +3893,7 @@ fn actual() {
                             assert_eq!(copies, if stream { 3 } else { 0 });
                             let mut retained = composed_retained.clone();
                             retained.extend([&source, &ram, &ring, &group_map]);
-                            drain_program(&p, &retained, &signal);
+                            drain_program(&p, &retained, &signal, &work);
                             println!("composed Flash groups stream{stream} slot{slot} rows{m}: identical quantize/gather/MMQ/hidden/combine and {copies} CE copies; CPU only");
                         }
                         // Two distinct Experts in one group: cache hit first,
@@ -4032,7 +4042,7 @@ fn actual() {
                             }
                             let mut retained = composed_retained.clone();
                             retained.extend([&source, &ram, &ring, &group_map]);
-                            drain_program(&compiled, &retained, &signal);
+                            drain_program(&compiled, &retained, &signal, &work);
                             drop(compiled);
                             if m == 1 && phase == Phase::GateUp {
                                 let alias = owner.alias(&source, 0xf500000000);
