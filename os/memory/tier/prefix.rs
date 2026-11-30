@@ -316,9 +316,6 @@ impl Shadows {
             Ok(&*(self.mapping.mapped.as_ref().ok_or(Error::State)?.mapping() as *const Mapping))
         }
     }
-    fn object(&self) -> Result<ObjectId> {
-        self.mapping.id.ok_or(Error::State)
-    }
     /// Where slot `slot` starts in the ring.
     fn at(&self, slot: usize) -> u64 {
         self.slot * slot as u64
@@ -1753,19 +1750,19 @@ impl Store {
                     &*(f.mapping.mapped.as_ref().ok_or(Error::State)?.mapping() as *const Mapping);
                 let shadows = self.shadows.as_ref().ok_or(Error::State)?;
                 let shadow = shadows.mapping()?;
-                let (from, from_at, to) = (
-                    shadows.object()?,
-                    shadows.at(op.ring),
-                    f.buffer.as_ref().ok_or(Error::State)?.object(),
-                );
-                let (bytes, at) = (f.layout.space.payload_bytes, f.frame.payload);
+                let from_at = shadow
+                    .object_offset()
+                    .checked_add(shadows.at(op.ring))
+                    .ok_or(Error::Capacity)?;
+                let to_at = map
+                    .object_offset()
+                    .checked_add(f.frame.payload)
+                    .ok_or(Error::Capacity)?;
+                let bytes = f.layout.space.payload_bytes;
+                // The shadow and frame keep these exact Mapping pins through
+                // the copy engine's fence.
                 let movement = objects::with_memory(|m| {
-                    let source = m.pin(from)?;
-                    let target = m.pin(to)?;
-                    let movement = m.copy_range(&source, &target, from_at, at, bytes);
-                    let _ = m.unpin(target);
-                    let _ = m.unpin(source);
-                    movement
+                    m.copy_range(shadow.owner(), map.owner(), from_at, to_at, bytes)
                 })
                 .map_err(|_| Error::Invalid)?;
                 f.movement = Some(movement);
