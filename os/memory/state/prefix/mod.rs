@@ -76,7 +76,6 @@ unsafe fn take(t: *mut Index) -> *mut Node {
     let n = (*t).free;
     if !n.is_null() {
         (*t).free = (*n).next;
-        ptr::write(n, Node::empty())
     }
     n
 }
