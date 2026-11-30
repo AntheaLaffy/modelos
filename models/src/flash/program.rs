@@ -1022,7 +1022,7 @@ impl<'image> Model<'image> {
     pub(super) fn record_sequence<'a>(
         &'a self,
         registry: Registry<'a>,
-        storage: Storage<'a>,
+        mut storage: Storage<'a>,
         key: Key,
         batch: &[Work],
         operands: &'a [&'a Mapping],
@@ -1061,16 +1061,7 @@ impl<'image> Model<'image> {
         if storage.descriptor_source.is_some() {
             return Err(gpu::Error::Unsupported);
         }
-        let mut sequence = Sequence::new(
-            storage.descriptor_bytes,
-            storage.descriptors.address(),
-            storage.push_words,
-            &storage.windows,
-            &storage.local,
-            storage.signal.address(),
-            storage.value,
-            storage.initialize_context,
-        )?;
+        let mut sequence = storage.record(None)?;
         encode(&mut sequence)?;
         let recording = sequence.finish()?;
         Ok(Program {

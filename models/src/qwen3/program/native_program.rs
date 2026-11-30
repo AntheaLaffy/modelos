@@ -264,30 +264,10 @@ impl<'image> Model<'image> {
         if let Some(input) = &upload {
             input.validate(storage, operands)?;
         }
-        let descriptors = storage.descriptors;
-        let push = storage.push;
-        let signal = storage.signal;
-        let descriptor_source = storage.descriptor_source;
+        let protected = storage.ranges();
         let timing = storage.timing;
-        let mut sequence = Sequence::new(
-            &mut *storage.descriptor_bytes,
-            descriptors.address(),
-            &mut *storage.push_words,
-            &storage.windows,
-            &storage.local,
-            signal.address(),
-            storage.value,
-            storage.initialize_context,
-        )?;
-        let readback = if let Some((relocations, readback)) = relocations {
-            sequence = sequence.with_relocations(relocations);
-            Some(readback)
-        } else {
-            None
-        };
-        if let Some(source) = descriptor_source {
-            sequence.upload_descriptors(source.address())?;
-        }
+        let (relocations, readback) = relocations.unzip();
+        let mut sequence = storage.record(relocations)?;
         if let Some(timing) = timing {
             sequence.time_interval(timing.range().address())?;
         }
@@ -350,10 +330,8 @@ impl<'image> Model<'image> {
                 let a = range(operands, source, bytes as u64)?;
                 let b = range(operands, destination, bytes as u64)?;
                 if a.overlaps(b)
-                    || [descriptors, push, signal]
-                        .into_iter()
-                        .chain(timing.map(|t| t.range()))
-                        .chain(descriptor_source)
+                    || protected
+                        .clone()
                         .any(|private| a.overlaps(private) || b.overlaps(private))
                 {
                     return Err(gpu::Error::Invalid);

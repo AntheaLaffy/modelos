@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Device Program staging borrowed from charged retained Mapping owners.
 //! No model facts, allocator, upload or submission loop.
+use super::{RelocationSlot, Sequence};
 use crate::gpu::{entry::DriverWindows, launch::LocalStorage, Error, Result};
 use crate::memory::state::transfer::MappedRange;
 use core::cell::UnsafeCell;
@@ -27,11 +28,36 @@ pub struct Storage<'a> {
     pub initialize_context: bool,
 }
 impl<'a> Storage<'a> {
-    pub(super) fn ranges(&self) -> impl Iterator<Item = MappedRange<'a>> + Clone {
+    /// Private mappings occupied by the Program, including optional staging and timing.
+    pub fn ranges(&self) -> impl Iterator<Item = MappedRange<'a>> + Clone {
         [self.descriptors, self.push, self.signal]
             .into_iter()
             .chain(self.descriptor_source)
             .chain(self.timing.map(|timing| timing.range()))
+    }
+
+    /// Begin recording into validated, unpublished Program storage.
+    pub fn record<'s>(
+        &'s mut self,
+        relocations: Option<&'s mut [RelocationSlot]>,
+    ) -> Result<Sequence<'s>> {
+        let mut sequence = Sequence::new(
+            self.descriptor_bytes,
+            self.descriptors.address(),
+            self.push_words,
+            &self.windows,
+            &self.local,
+            self.signal.address(),
+            self.value,
+            self.initialize_context,
+        )?;
+        if let Some(relocations) = relocations {
+            sequence = sequence.with_relocations(relocations);
+        }
+        if let Some(source) = self.descriptor_source {
+            sequence.upload_descriptors(source.address())?;
+        }
+        Ok(sequence)
     }
 
     pub fn validate(&self) -> Result<()> {

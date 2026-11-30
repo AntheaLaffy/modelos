@@ -431,29 +431,10 @@ impl<'image> Model<'image> {
         if let Some(data) = &upload {
             data.validate(storage, operands)?;
         }
-        let descriptors = storage.descriptors;
-        let push = storage.push;
-        let signal = storage.signal;
-        let descriptor_source = storage.descriptor_source;
+        let protected = storage.ranges();
         let timing = storage.timing.map(|timing| timing.range());
-        let mut sequence = Sequence::new(
-            &mut *storage.descriptor_bytes,
-            descriptors.address(),
-            &mut *storage.push_words,
-            &storage.windows,
-            &storage.local,
-            signal.address(),
-            storage.value,
-            storage.initialize_context,
-        )?;
-
         let retained = relocations.is_some();
-        if let Some(relocations) = relocations {
-            sequence = sequence.with_relocations(relocations);
-        }
-        if let Some(source) = descriptor_source {
-            sequence.upload_descriptors(source.address())?;
-        }
+        let mut sequence = storage.record(relocations)?;
         if let Some(timing) = timing {
             sequence.time_interval(timing.address())?;
         }
@@ -479,11 +460,7 @@ impl<'image> Model<'image> {
                 let a = retained_range(operands, source, bytes as u64)?;
                 let b = retained_range(operands, destination, bytes as u64)?;
                 if a.overlaps(b)
-                    || [descriptors, push, signal]
-                        .into_iter()
-                        .chain(descriptor_source)
-                        .chain(timing)
-                        .any(|p| a.overlaps(p) || b.overlaps(p))
+                    || protected.clone().any(|p| a.overlaps(p) || b.overlaps(p))
                 {
                     return Err(Error::Invalid);
                 }

@@ -120,11 +120,7 @@ impl InputUpload<'_> {
         }
         for data in [self.source, self.destination] {
             if !operands.iter().any(|m| core::ptr::eq(*m, data.mapping()))
-                || [storage.descriptors, storage.push, storage.signal]
-                    .into_iter()
-                    .chain(storage.descriptor_source)
-                    .chain(storage.timing.map(|t| t.range()))
-                    .any(|private| data.overlaps(private))
+                || storage.ranges().any(|private| data.overlaps(private))
             {
                 return Err(gpu::Error::Invalid);
             }
