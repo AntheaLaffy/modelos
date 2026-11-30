@@ -1055,7 +1055,8 @@ impl<'a> Sequence<'a> {
             reports: self.timing,
         };
         let descriptors = &self.stage[..recording.bytes];
-        let relocations = trace.finish(descriptors, addresses, recording)?;
+        let push_words = &self.push[..recording.words];
+        let relocations = trace.finish(descriptors, push_words, addresses, recording)?;
         Ok(RecordedProgram {
             addresses,
             layout: RecordedLayout {
@@ -1065,7 +1066,7 @@ impl<'a> Sequence<'a> {
             },
             recording,
             descriptors,
-            push_words: &self.push[..recording.words],
+            push_words,
             relocations,
         })
     }
@@ -1874,11 +1875,16 @@ mod encoding_tests {
     }
 
     #[test]
-    fn relocatable_finish_reports_trace_capacity_and_unsupported_context() {
+    fn relocatable_finish_rejects_short_trace_fresh_context_and_changed_root() {
         let op = op();
-        for (initialize, expected) in [(false, Error::Bounds), (true, Error::Unsupported)] {
+        for (initialize, capacity, changed_root, expected) in [
+            (false, 0, false, Error::Bounds),
+            (true, 0, false, Error::Unsupported),
+            (false, 8, true, Error::Invalid),
+        ] {
             let mut stage = Stage([0; 8192]);
             let mut push = [0; 128];
+            let mut sites = [RelocationSlot::EMPTY; 8];
             let mut sequence = Sequence::new(
                 &mut stage.0,
                 0x500000000,
@@ -1890,7 +1896,7 @@ mod encoding_tests {
                 initialize,
             )
             .unwrap()
-            .with_relocations(&mut []);
+            .with_relocations(&mut sites[..capacity]);
             sequence
                 .kernel(
                     &prototype(),
@@ -1902,6 +1908,12 @@ mod encoding_tests {
                     None,
                 )
                 .unwrap();
+            if changed_root {
+                sequence.flush(false).unwrap();
+                let root = launch::pushbuffer(sequence.first_root).unwrap();
+                assert_eq!(&sequence.push[..root.len()], &root);
+                sequence.push[7] ^= 1;
+            }
             assert!(matches!(sequence.finish_relocatable(), Err(error) if error == expected));
         }
     }

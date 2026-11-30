@@ -15,6 +15,30 @@ pub(super) enum RelocationSite {
     Report { words: usize, end: bool },
 }
 
+impl RelocationSite {
+    fn push_command(
+        self,
+        addresses: SlotAddresses,
+        emit: impl FnOnce(usize, &[u32]) -> Result<()>,
+    ) -> Result<()> {
+        match self {
+            Self::Root { words, descriptor } => {
+                emit(words, &launch::pushbuffer(addresses.descriptor(descriptor)?)?)
+            }
+            Self::Acquire { words, value } => {
+                emit(words, &launch::acquire_pushbuffer(addresses.signal, value)?)
+            }
+            Self::Release { words, value } => {
+                emit(words, &dma::semaphore(addresses.signal, value, false)?)
+            }
+            Self::Report { words, end } => {
+                emit(words, &dma::semaphore(addresses.report(end)?, 0, true)?)
+            }
+            _ => Err(Error::Invalid),
+        }
+    }
+}
+
 /// Caller-charged recording storage. Only Sequence fills entries.
 #[derive(Clone, Copy)]
 pub struct RelocationSlot(Option<RelocationSite>);
@@ -70,6 +94,7 @@ impl<'a> Trace<'a> {
     pub(super) fn finish(
         self,
         descriptors: &[u8],
+        push_words: &[u32],
         addresses: SlotAddresses,
         recording: Recording,
     ) -> Result<&'a [RelocationSlot]> {
@@ -79,9 +104,19 @@ impl<'a> Trace<'a> {
         let sites = &mut self.slots[..self.used];
         let mut kernels = 0;
         for slot in sites.iter_mut() {
-            if let Some(RelocationSite::Kernel(site)) = &mut slot.0 {
-                site.seal(descriptors, addresses.descriptors, addresses.signal)?;
-                kernels += 1;
+            match slot.0.as_mut().ok_or(Error::Invalid)? {
+                RelocationSite::Kernel(site) => {
+                    site.seal(descriptors, addresses.descriptors, addresses.signal)?;
+                    kernels += 1;
+                }
+                RelocationSite::Copy { .. } | RelocationSite::DescriptorUpload(_) => {}
+                command => command.push_command(addresses, |at, expected| {
+                    let end = at.checked_add(expected.len()).ok_or(Error::Bounds)?;
+                    if push_words.get(at..end) != Some(expected) {
+                        return Err(Error::Invalid);
+                    }
+                    Ok(())
+                })?,
             }
         }
         if kernels == 0 {
@@ -124,24 +159,6 @@ impl SlotAddresses {
         base.checked_add(if end { 16 } else { 0 })
             .ok_or(Error::Bounds)
     }
-}
-
-fn rewrite<const N: usize>(
-    original: &[u32],
-    words: &mut [u32],
-    at: usize,
-    expected: [u32; N],
-    updated: [u32; N],
-) -> Result<()> {
-    let end = at.checked_add(N).ok_or(Error::Bounds)?;
-    if original.get(at..end) != Some(&expected[..]) {
-        return Err(Error::Invalid);
-    }
-    words
-        .get_mut(at..end)
-        .ok_or(Error::Bounds)?
-        .copy_from_slice(&updated);
-    Ok(())
 }
 
 fn kernel(site: KernelSite, to: SlotAddresses, descriptors: &mut [u8]) -> Result<()> {
@@ -187,13 +204,6 @@ pub(super) fn apply(
     for site in sites(source.relocations) {
         match site {
             RelocationSite::Kernel(site) => kernel(site, new, target.descriptor_bytes)?,
-            RelocationSite::Root { words, descriptor } => rewrite(
-                original,
-                target.push_words,
-                words,
-                launch::pushbuffer(old.descriptor(descriptor)?)?,
-                launch::pushbuffer(new.descriptor(descriptor)?)?,
-            )?,
             RelocationSite::Copy { slot, operands } => {
                 let operands = match patch {
                     Some((patched, updated)) if patched == slot => updated,
@@ -223,27 +233,10 @@ pub(super) fn apply(
                     target.push_words,
                 )?;
             }
-            RelocationSite::Acquire { words, value } => rewrite(
-                original,
-                target.push_words,
-                words,
-                launch::acquire_pushbuffer(old.signal, value)?,
-                launch::acquire_pushbuffer(new.signal, value)?,
-            )?,
-            RelocationSite::Release { words, value } => rewrite(
-                original,
-                target.push_words,
-                words,
-                dma::semaphore(old.signal, value, false)?,
-                dma::semaphore(new.signal, value, false)?,
-            )?,
-            RelocationSite::Report { words, end } => rewrite(
-                original,
-                target.push_words,
-                words,
-                dma::semaphore(old.report(end)?, 0, true)?,
-                dma::semaphore(new.report(end)?, 0, true)?,
-            )?,
+            command => command.push_command(new, |at, words| {
+                target.push_words[at..at + words.len()].copy_from_slice(words);
+                Ok(())
+            })?,
         }
     }
     let mut recording = source.recording();
