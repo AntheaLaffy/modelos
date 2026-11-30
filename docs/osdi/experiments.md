@@ -138,9 +138,23 @@ figure from "off" to "on", as LithOS's feature breakdown:
 6. Motivation (quotes 446, 447): M2 and M3 now, on the CPU; M1 with RQ2's baseline
    runs (about 2 GPU-hours more); M4 beside RQ3's copy-engine microbenchmark.
 
-GPU time, one GPU in series: RQ1 about 22 h (three sweeps, six points, five systems),
-RQ2 4 h, RQ3 6 h, RQ4 18 h (long-context sessions, concurrency sweeps), RQ5 3 h:
-about 55 GPU-hours, three days without reruns.
+**Quote 565 (2026-11-30): "不应该这么多. 全部实验要确保 2h 内能跑玩".** All of the
+experiments above, M1 to RQ5 with the 27B and Flash in each, run as one suite on one
+GPU within 2 hours, from the first boot to the last receipt. Minutes per part:
+
+| Part | Minutes | How it fits |
+|---|---|---|
+| RQ1 | 45 | every count point and its fixed-share twin with short windows; the rate and SLO points as consecutive windows in one boot at eight models; each baseline that never ran, at one count |
+| RQ4 | 25 | one boot per model running all its closed-loop shapes; the five stratified AgentX requests on the 27B and on Flash |
+| RQ2 | 15 | three fresh guests per model for cold start; park and wake by stage from RQ1's logs; Flash at one, two and four sessions |
+| RQ3 | 15 | each mechanism off and on with short windows; the budget bar is RQ1's twins |
+| RQ5, M1 | 15 | the OS's counters read during RQ4; Linux sides and baseline stages from existing receipts, never-run ones once |
+| Margin | 5 | |
+
+Points and figures stay as above; a part that would not fit shortens its windows and
+repeats first. A baseline with a receipt is cited, not run again (quotes 496, 498).
+M2 and M3 run on the CPU; M4 has its receipt. One committed script runs the suite,
+and each part stops at its minutes and keeps what it measured.
 
 ## Risks
 
