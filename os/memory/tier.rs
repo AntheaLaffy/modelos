@@ -338,6 +338,10 @@ impl RamTier {
     pub fn ready(&self) -> bool {
         unsafe { (*self.pool.get())[0].is_some() }
     }
+    /// The slots the pool names in its tables: the last claimed slot plus
+    /// one, chunk rounded. This is the clock's addressable span and can be
+    /// larger than what adoption holds — for the held count, read the
+    /// chunk extents (`chunk`), or publish with `Sizing::slots_at`.
     pub fn slots(&self) -> u32 {
         self.pool_slots.get()
     }
@@ -1644,6 +1648,83 @@ mod shrink_tests {
             assert_eq!(u64::from(tier.available()), held);
             assert!(tier.slots() >= tier.available());
             tier.retire().unwrap();
+        }
+    }
+    #[test]
+    fn one_pool_cycles_adopt_shrink_and_rename() {
+        unsafe {
+            use crate::memory::{ObjectMemory, Range};
+            struct Restore(Option<ObjectMemory<{ objects::OBJECTS }, { objects::RANGES }>>);
+            impl Drop for Restore {
+                fn drop(&mut self) {
+                    unsafe {
+                        objects::with_memory(|m| *m = self.0.take().unwrap());
+                    }
+                }
+            }
+            let _serial = objects::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+            let mut backing = std::vec![0u64; (16 << 20) / 8].into_boxed_slice();
+            let _restore = Restore(Some(objects::with_memory(|m| {
+                core::mem::replace(m, ObjectMemory::new(objects::NAMESPACE))
+            })));
+            objects::add_ram(Range {
+                address: backing.as_mut_ptr() as u64,
+                bytes: (backing.len() * 8) as u64,
+            })
+            .unwrap();
+            let cpu = core::array::from_fn(|_| AtomicU64::new(0));
+            let gpu = core::array::from_fn(|_| AtomicU64::new(0));
+            let addresses = ChunkAddresses {
+                cpu: &cpu,
+                gpu: &gpu,
+            };
+            let sizing = Sizing {
+                stride: 4096,
+                layers: 4,
+                experts: 512,
+                minimum_slots: 1,
+            };
+            let tier = RamTier::new();
+            assert!(tier.held_objects().iter().all(Option::is_none));
+            assert_eq!(tier.available(), 0, "no pool, nothing to take");
+            let slots = tier.adopt(sizing, &mut [], &addresses).unwrap();
+
+            // The floor's own shape: one chunk of the room's slots and the
+            // tables. `slots()` is the clock's addressable span, which is
+            // chunk-rounded and so larger.
+            let (backings, used, _, _) = sizing.chunks_at(0).unwrap();
+            assert_eq!(used, 2, "one chunk and the tables");
+            let held = tier.held_objects();
+            assert_eq!(held[0].map(|o| o.bytes), Some(backings[0].bytes));
+            assert!(held[1..POOL_CHUNKS].iter().all(Option::is_none));
+            assert_eq!(
+                held[POOL_CHUNKS].map(|o| o.bytes),
+                Some(backings[1].bytes),
+                "the tables' own Object"
+            );
+            assert!(tier.slots() >= slots);
+
+            // A shrunk pool keeps naming what it holds: shrink to the floor
+            // and give back whatever it can, then the free count is exactly
+            // the slots held chunks own.
+            tier.minimum_slots.set(1);
+            if let Some(keep) = tier.surplus() {
+                for index in (keep..POOL_CHUNKS).rev() {
+                    if tier.chunk(index).is_some() && tier.detach(keep, &addresses) {
+                        assert!(tier.give_back(index).is_ok());
+                    }
+                }
+            }
+            let held_slots: u64 = (0..POOL_CHUNKS)
+                .map_while(|index| tier.chunk(index))
+                .map(|(_, bytes)| bytes / tier.stride())
+                .sum();
+            assert_eq!(u64::from(tier.available()), held_slots);
+            assert!(tier.held_objects()[0].is_some());
+
+            tier.retire().unwrap();
+            assert!(tier.held_objects().iter().all(Option::is_none));
+            assert_eq!(tier.available(), 0);
         }
     }
     #[test]
