@@ -73,22 +73,10 @@ pub struct ExpertRequirements<'a> {
     pub regions: &'a [Region],
 }
 
-impl Default for ExpertRequirements<'static> {
-    /// No expert demand and no backing, at generation 0: the value an Image
-    /// without an expert pool publishes.
-    fn default() -> Self {
-        Self {
-            generation: 0,
-            staging: 0,
-            slots: 0,
-            backings: &[],
-            regions: &[],
-        }
-    }
-}
 impl<'a> ExpertRequirements<'a> {
-    /// Bytes requested per tier, counting each shared backing once.
-    pub fn bytes(&self, tier: Tier) -> u64 {
+    /// Sum the declared backing bytes for geometry fixtures; C7 owns charging.
+    #[cfg(test)]
+    pub(crate) fn bytes(&self, tier: Tier) -> u64 {
         self.backings
             .iter()
             .filter(|b| b.tier == tier)
@@ -159,12 +147,6 @@ pub struct PoolGeometry {
 
 /// One RAM chunk per pool chunk, plus the tables' own backing.
 pub const POOL_BACKINGS: usize = crate::memory::tier::POOL_CHUNKS + 1;
-
-impl Default for PoolGeometry {
-    fn default() -> Self {
-        Self::NONE
-    }
-}
 
 impl PoolGeometry {
     /// The requirement an Image without an expert pool publishes.
