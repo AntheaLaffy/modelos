@@ -198,8 +198,7 @@ fn encode_captured(
     release_address: u64,
     release_value: u32,
     progress: Option<(u64, u32)>,
-    constant0: Option<&[u8]>,
-    rebind: impl FnOnce(&mut [u8]) -> Result<()>,
+    constant0: Option<(&[u8], &mut dyn FnMut(&mut [u8]) -> Result<()>)>,
 ) -> Result<()> {
     if device_va == 0 || device_va & 255 != 0 || stage.as_ptr() as usize & 3 != 0 {
         return Err(Error::Invalid);
@@ -208,7 +207,7 @@ fn encode_captured(
     let qmd = align(used, 256)?;
     let bank = qmd.checked_add(384).ok_or(Error::Bounds)?;
     let end = bank
-        .checked_add(constant0.map_or(0, <[u8]>::len))
+        .checked_add(constant0.as_ref().map_or(0, |(bytes, _)| bytes.len()))
         .ok_or(Error::Bounds)?;
     let qmd_va = device_va.checked_add(qmd as u64).ok_or(Error::Bounds)?;
     let count = list.count.checked_add(1).ok_or(Error::Bounds)?;
@@ -216,7 +215,8 @@ fn encode_captured(
         return Err(Error::Bounds);
     }
     if constant0
-        .is_some_and(|bytes| bytes.is_empty() || bytes.len() != (captured[43] >> 19) as usize * 16)
+        .as_ref()
+        .is_some_and(|(bytes, _)| bytes.is_empty() || bytes.len() != (captured[43] >> 19) as usize * 16)
     {
         return Err(Error::Invalid);
     }
@@ -234,7 +234,7 @@ fn encode_captured(
         Some(offset)
     };
     let mut words = launch::captured(captured, release_address, release_value, progress)?;
-    if let Some(bytes) = constant0 {
+    if let Some((bytes, rebind)) = constant0 {
         let address = device_va.checked_add(bank as u64).ok_or(Error::Bounds)?;
         if address >= 1 << 57 {
             return Err(Error::Bounds);
@@ -787,33 +787,14 @@ impl<'a> Sequence<'a> {
             Ok(())
         })
     }
-    /// Append one captured QMD (an Image's own launch) to the current
-    /// dependent run. Its code, constants and geometry are the Image's; only
-    /// its chain and release are this Program's (`launch::captured`), and
-    /// with `progress` it reports its ordinal there when it completes.
-    pub fn captured(&mut self, words: &[u32; 96], progress: Option<(u64, u32)>) -> Result<()> {
-        self.captured_constants(words, progress, None, |_| Ok(()))
-    }
-    /// Record the original launch with a complete caller-rebound CB0. The
-    /// architecture resolves declared operands in `rebind`; this recorder
-    /// neither discovers nor interprets pointers. The callback edits the copied
-    /// bank directly, without another scratch allocation. It lives with this
-    /// Program's descriptors until its accepted Step drains.
-    pub fn captured_with_constant0(
+    /// Record an Image's captured QMD with this Program's chain and release.
+    /// An optional complete CB0 is copied into this Program's descriptors and
+    /// its callback edits only that copy. Other captured operands stay intact.
+    pub fn captured(
         &mut self,
         words: &[u32; 96],
         progress: Option<(u64, u32)>,
-        constant0: &[u8],
-        rebind: impl FnOnce(&mut [u8]) -> Result<()>,
-    ) -> Result<()> {
-        self.captured_constants(words, progress, Some(constant0), rebind)
-    }
-    fn captured_constants(
-        &mut self,
-        words: &[u32; 96],
-        progress: Option<(u64, u32)>,
-        constant0: Option<&[u8]>,
-        rebind: impl FnOnce(&mut [u8]) -> Result<()>,
+        constant0: Option<(&[u8], &mut dyn FnMut(&mut [u8]) -> Result<()>)>,
     ) -> Result<()> {
         self.append(|sequence| {
             sequence.fixed_only();
@@ -831,7 +812,6 @@ impl<'a> Sequence<'a> {
                 sequence.run_value,
                 progress,
                 constant0,
-                rebind,
             )?;
             sequence.kernels = count;
             Ok(())
@@ -2136,15 +2116,21 @@ mod encoding_tests {
             true,
         )
         .unwrap();
-        sequence.captured(&original, None).unwrap();
+        sequence.captured(&original, None, None).unwrap();
         // The architecture's private recording scratch may immediately change.
         let mut constants = [0xa5; 2048];
-        constants[0x380..0x388].copy_from_slice(&0x740000200u64.to_le_bytes());
         sequence
-            .captured_with_constant0(&original, None, &constants, |_| Ok(()))
+            .captured(
+                &original,
+                None,
+                Some((&constants, &mut |bytes| {
+                    bytes[0x380..0x388].copy_from_slice(&0x740000200u64.to_le_bytes());
+                    Ok(())
+                })),
+            )
             .unwrap();
         constants.fill(0);
-        sequence.captured(&original, None).unwrap();
+        sequence.captured(&original, None, None).unwrap();
         let done = sequence.finish().unwrap();
         assert_eq!((done.kernels, done.roots), (3, 1));
         let first = read_qmd(&stage.0[..384]);
@@ -2181,7 +2167,6 @@ mod encoding_tests {
             1,
             None,
             None,
-            |_| Ok(()),
         )
         .unwrap();
         let kept = list;
@@ -2195,8 +2180,7 @@ mod encoding_tests {
                 op.release_address,
                 1,
                 None,
-                Some(&constants[..2047]),
-                |_| Ok(())
+                Some((&constants[..2047], &mut |_| Ok(()))),
             ),
             Err(Error::Invalid)
         );
@@ -2211,8 +2195,7 @@ mod encoding_tests {
                 op.release_address,
                 1,
                 None,
-                Some(&constants),
-                |_| Ok(())
+                Some((&constants, &mut |_| Ok(()))),
             ),
             Err(Error::Bounds)
         );
@@ -2227,8 +2210,7 @@ mod encoding_tests {
                 op.release_address,
                 1,
                 None,
-                Some(&constants),
-                |_| Err(Error::Unsupported),
+                Some((&constants, &mut |_| Err(Error::Unsupported))),
             ),
             Err(Error::Unsupported)
         );
@@ -2277,8 +2259,8 @@ mod encoding_tests {
             true,
         )
         .unwrap();
-        sequence.captured(&cfg, None).unwrap();
-        sequence.captured(&cfg, Some((0x600040000, 2))).unwrap();
+        sequence.captured(&cfg, None, None).unwrap();
+        sequence.captured(&cfg, Some((0x600040000, 2)), None).unwrap();
         let done = sequence.finish().unwrap();
         assert_eq!((done.kernels, done.roots), (2, 1));
         assert_eq!(done.bytes, 896);
@@ -2334,7 +2316,7 @@ mod encoding_tests {
             true,
         )
         .unwrap();
-        assert!(seq.captured(&bad, None).is_err());
+        assert!(seq.captured(&bad, None, None).is_err());
         assert!(seq.finish().is_err());
     }
     #[test]

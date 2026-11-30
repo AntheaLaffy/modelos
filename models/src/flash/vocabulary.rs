@@ -2218,21 +2218,16 @@ impl<'image> Model<'image> {
                             })
                     };
                     if let Some(append) = append {
-                        sequence.captured_with_constant0(
-                            &words,
-                            None,
-                            append.constants,
-                            |bytes| {
-                                for (i, range) in pool.iter().enumerate() {
-                                    let at = append.parameters as usize + i * 8;
-                                    bytes[at..at + 8]
-                                        .copy_from_slice(&range.address().to_le_bytes());
-                                }
-                                Ok(())
-                            },
-                        )?;
+                        let mut rebind = |bytes: &mut [u8]| {
+                            for (i, range) in pool.iter().enumerate() {
+                                let at = append.parameters as usize + i * 8;
+                                bytes[at..at + 8].copy_from_slice(&range.address().to_le_bytes());
+                            }
+                            Ok(())
+                        };
+                        sequence.captured(&words, None, Some((append.constants, &mut rebind)))?;
                     } else {
-                        sequence.captured(&words, None)?;
+                        sequence.captured(&words, None, None)?;
                     }
                 }
             }

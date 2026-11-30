@@ -1027,7 +1027,7 @@ impl<'image> Model<'image> {
                     } else {
                         Some((cell_va, ordinal))
                     };
-                    sequence.captured(&words, progress)?;
+                    sequence.captured(&words, progress, None)?;
                 }
                 if split == Some(local + 1) {
                     meet(sequence)?;
@@ -1055,7 +1055,7 @@ impl<'image> Model<'image> {
                             ordinal += 1;
                             let progress =
                                 (ordinal % PROGRESS_EVERY == 0).then_some((cell_va, ordinal));
-                            sequence.captured(&words, progress)?;
+                            sequence.captured(&words, progress, None)?;
                         }
                     }
                 }
