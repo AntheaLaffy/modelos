@@ -814,8 +814,10 @@ impl RamTier {
     }
     /// Slots a request may take right now, reading only the clock: unused
     /// and released slots, never one a profile keeps or another assignment
-    /// pins. C6 publishes this per Step; C7 holds the granted capacity and
-    /// never infers current free from it.
+    /// pins, and never the class-3 tail of the last chunk (a slot no chunk
+    /// allocates). At most `slots` and at most the held extents' sum.
+    /// C6 publishes this per Step; C7 holds the granted capacity and never
+    /// infers current free from it.
     pub fn available(&self) -> u32 {
         match self.tier() {
             Some((_, _, clock)) => clock[..self.pool_slots.get() as usize]
