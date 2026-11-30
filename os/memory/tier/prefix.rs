@@ -748,9 +748,9 @@ impl Store {
         if !self.enabled() || self.disk_busy() {
             return Ok(0);
         }
-        let mut held = self.ram_bytes();
+        let reclaim = self.ram_bytes().saturating_sub(target);
         let mut freed = 0u64;
-        while held > target {
+        while freed < reclaim {
             let busy = |slot: usize| {
                 self.pending.as_ref().is_some_and(|p| p.slot == slot)
                     || self.draining.iter().any(|d| d.slot == slot)
@@ -784,7 +784,6 @@ impl Store {
             unsafe { objects::retire_buffer(&mut f.buffer) }.map_err(|_| Error::Engine)?;
             f.snapshot = None;
             f.planned = false;
-            held = held.saturating_sub(bytes);
             freed = freed.saturating_add(bytes);
         }
         Ok(freed)
