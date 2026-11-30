@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: MIT
 extern crate std;
 use super::*;
-use crate::flash::{self, arch, linear::WeightId, native_hc, native_mmvq, program};
+use crate::flash::{
+    self, arch, linear::WeightId, native_hc, native_mmvq,
+    program::{self, Registry},
+};
 use core::cell::{RefCell, UnsafeCell};
-use modelos_core::gpu::{entry::DriverWindows, launch::LocalStorage};
+use modelos_core::{
+    Work,
+    gpu::{entry::DriverWindows, execution::Key, launch::LocalStorage},
+};
 use modelos_core::model::graph::{self, Graph, Places, Resolved, MAX_BUFFERS};
 use std::vec::Vec;
 #[path = "../../../tests/support/flash_catalogue.rs"]

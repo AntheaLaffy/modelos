@@ -2,13 +2,12 @@
 //! Original head mixer and greedy picker. Arithmetic stays in Strata's
 //! unchanged device modules; the final residual remains available to MTP.
 use super::{
-    program::{Arguments, Call, Program, Registry},
+    program::{Arguments, Call},
     Model,
 };
 use modelos_core::{
-    gpu::{execution::Key, page_tables::Mapping, program::Storage, Error, Result},
+    gpu::{page_tables::Mapping, Error, Result},
     memory::state::transfer::MappedRange,
-    Work,
 };
 
 pub const GREEDY_KEY: &str = "29sampler_greedy_cluster_kernelEPKfiPi";
@@ -67,25 +66,6 @@ pub struct Mix<'a> {
     pub scratch: MappedRange<'a>,
 }
 impl<'image> Model<'image> {
-    #[allow(clippy::too_many_arguments)]
-    pub fn compile_native_head_mix<'a>(
-        &'a self,
-        p: &Mix<'a>,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-    ) -> Result<Program<'a, 'image>> {
-        if self.validate_work(batch)? != p.rows {
-            return Err(Error::Invalid);
-        }
-        let private = [storage.descriptors, storage.push, storage.signal];
-        self.record(registry, storage, key, batch, operands, |sink| {
-            self.native_head_mix_calls(p, &private, operands, sink)
-        })
-    }
-
     pub(in crate::flash) fn native_head_mix_calls(
         &self,
         p: &Mix<'_>,
@@ -172,25 +152,6 @@ impl<'image> Model<'image> {
             })?;
         }
         Ok(())
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn compile_native_greedy<'a>(
-        &'a self,
-        p: &Pick<'a>,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-    ) -> Result<Program<'a, 'image>> {
-        if self.validate_work(batch)? != p.rows {
-            return Err(Error::Invalid);
-        }
-        let private = [storage.descriptors, storage.push, storage.signal];
-        self.record(registry, storage, key, batch, operands, |sink| {
-            self.native_greedy_calls(p, &private, operands, sink)
-        })
     }
 
     /// Architecture stages append this call to their existing recorder.
