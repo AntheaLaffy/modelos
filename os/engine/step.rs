@@ -11,7 +11,7 @@
 use crate::model::{
     program::{
         BoundProgram, LaunchOutcome, PreparedProgramStep, ProgramStepTicket, StepDeviceSet, StepId,
-        StepProgress, WithdrawnStep,
+        StepProgress, WithdrawnStep, PROGRAM_NODES,
     },
     runtime::{Binding, Native, ProgramInfo, Round, RoundStage},
 };
@@ -503,7 +503,7 @@ struct Placement {
     complete: bool,
     error: Option<Error>,
 }
-type WithdrawnProgramStep<'a> = WithdrawnStep<'a, (BoundProgram<'a, 'a, 'a>, ()), 1>;
+type WithdrawnProgramStep<'a> = WithdrawnStep<'a, (BoundProgram<'a, 'a, 'a>, ()), PROGRAM_NODES>;
 
 /// A round owns the GPU task slot from preparation through drainage.
 enum ActiveStep<'a> {
@@ -548,11 +548,11 @@ impl<'a> ProgramRound<'a> {
 
     /// The one native GPU adapter stays owned by the same Runtime until this
     /// Program drains, even if a host-side post or collection errors.
-    fn launch(&mut self, device: &mut dyn Device) -> Result<()> {
+    fn launch(&mut self, devices: &mut [&mut dyn Device]) -> Result<()> {
         let Some(ProgramPhase::Prepared(step)) = self.phase.take() else {
             unreachable!("only the prepared Program is launched")
         };
-        let (phase, result) = match unsafe { step.launch(&self.devices, &mut [device]) } {
+        let (phase, result) = match unsafe { step.launch(&self.devices, devices) } {
             LaunchOutcome::Busy(step) => (ProgramPhase::Prepared(step), Ok(())),
             LaunchOutcome::Rejected(error, step) => (
                 ProgramPhase::Withdrawn(step.withdraw(), Some(error)),
@@ -575,24 +575,19 @@ impl<'a> ProgramRound<'a> {
         output: &mut [u32],
         busy_ns: &mut u64,
     ) -> Result<bool> {
+        if matches!(self.phase, Some(ProgramPhase::Prepared(_))) {
+            with_program_devices(native, copy_pool, copy_loan, |devices| self.launch(devices))?;
+        }
         let (retired, rejection) = match self.phase.as_mut().ok_or(Error::State)? {
-            ProgramPhase::Prepared(_) => {
-                let mut gpu = unsafe {
-                    crate::gpu::copy::Device::new(native.device_mut(), copy_pool, copy_loan)
-                };
-                self.launch(&mut gpu)?;
-                return Ok(false);
-            }
+            ProgramPhase::Prepared(_) => return Ok(false),
             ProgramPhase::Withdrawn(step, reason) => {
                 (native.retire(&step.proof(), output, false), *reason)
             }
             ProgramPhase::Flight(ticket) => {
-                let progress = {
-                    let mut gpu = unsafe {
-                        crate::gpu::copy::Device::new(native.device_mut(), copy_pool, copy_loan)
-                    };
-                    unsafe { ticket.poll(&self.devices, &mut [&mut gpu]) }?
-                };
+                let progress = with_program_devices(native, copy_pool, copy_loan, |devices| {
+                    // The same Runtime owns this device table until retirement.
+                    unsafe { ticket.poll(&self.devices, devices) }
+                })?;
                 let retired = match progress {
                     StepProgress::Pending => return Ok(false),
                     StepProgress::Complete(done) => native.retire(&done, output, true),
@@ -619,6 +614,20 @@ impl<'a> ProgramRound<'a> {
             ProgramPhase::Prepared(_) => unreachable!("only drained Programs retire"),
         }
         rejection.map_or_else(|| retired.map(|()| true), Err)
+    }
+}
+
+fn with_program_devices<'a, R>(
+    native: &mut Native<'a>,
+    copy_pool: Option<&'a crate::gpu::copy::Pool<'a>>,
+    copy_loan: &mut Option<crate::gpu::copy::Loan<'a>>,
+    run: impl FnOnce(&mut [&mut dyn Device]) -> R,
+) -> R {
+    let (gpu, cpu) = native.devices_mut();
+    let mut gpu = unsafe { crate::gpu::copy::Device::new(gpu, copy_pool, copy_loan) };
+    match cpu {
+        Some(cpu) => run(&mut [&mut gpu, cpu]),
+        None => run(&mut [&mut gpu]),
     }
 }
 
@@ -979,14 +988,10 @@ impl<'a> Gpu<'a> {
                 phase: Some(ProgramPhase::Prepared(step)),
                 devices,
             };
-            let mut gpu = unsafe {
-                crate::gpu::copy::Device::new(
-                    native.device_mut(),
-                    self.copy_pool,
-                    &mut self.copy_loan,
-                )
-            };
-            let result = round.launch(&mut gpu);
+            let result =
+                with_program_devices(native, self.copy_pool, &mut self.copy_loan, |devices| {
+                    round.launch(devices)
+                });
             self.task = Some(ActiveStep::Program(round));
             return result.map(|_| false);
         }

@@ -524,9 +524,6 @@ impl<'a, 'slots> ProgramCacheView<'a, 'slots> {
         let areas = slot.storage();
         let relocated = !areas.same_ranges(record.recorded_slot);
         if relocated {
-            if !record.template.is_relocatable() {
-                return Err(Error::Stale);
-            }
             if areas
                 .ranges()
                 .any(|new| record.recorded_slot.ranges().any(|old| new.overlaps(old)))

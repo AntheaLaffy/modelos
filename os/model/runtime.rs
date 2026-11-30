@@ -312,7 +312,7 @@ pub trait Runtime<'a> {
     }
     /// Whether this model can compose mixed prefill/decode work.
     fn mixed(&self) -> bool;
-    /// Prepare one retained fixed Program with the owner's reserved StepId.
+    /// Prepare one retained Program and its declared peers with the owner's StepId.
     /// `None` leaves the binding idle and selects the ordinary `prepare` path.
     /// On success the returned Step owns the Program, its submission
     /// dependencies and the charged slot. Only the engine launches or polls

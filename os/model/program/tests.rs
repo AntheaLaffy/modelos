@@ -33,8 +33,11 @@ impl Device for Queue<'_> {
         if self.unknown {
             return Err(Error::Engine);
         }
-        Ok(self.ready.get().then(|| Completion {
-            ticket: self.ticket.take().unwrap(),
+        if !self.ready.get() {
+            return Ok(None);
+        }
+        Ok(self.ticket.take().map(|ticket| Completion {
+            ticket,
             result: Ok(()),
             busy_ns: 41,
         }))
@@ -148,6 +151,171 @@ fn busy_preserves_preparation_and_cancel_waits_for_exact_ticket() {
     assert!(slots.reserve().unwrap().is_some());
     assert_eq!(Rc::strong_count(&held), 1);
     assert_eq!(queue.accepts, 1);
+}
+
+#[test]
+fn declared_rendezvous_keeps_posting_a_busy_peer_after_cancel() {
+    use crate::{
+        gpu::program::CoherentFlag,
+        step::Rows,
+        worker::{CpuDevice, CpuKernels, CpuQueue},
+    };
+    use core::{
+        cell::UnsafeCell,
+        sync::atomic::{AtomicU32, Ordering},
+    };
+
+    struct BusyOnce<'a> {
+        cpu: CpuDevice<'a, 2>,
+        attempts: usize,
+    }
+    impl Device for BusyOnce<'_> {
+        fn post(&mut self, ticket: Ticket, op: &Op<'_>, batch: &[Work]) -> Result<Posted> {
+            self.attempts += 1;
+            if self.attempts == 1 {
+                return Ok(Posted::Busy);
+            }
+            self.cpu.post(ticket, op, batch)
+        }
+
+        fn poll(&mut self) -> Result<Option<Completion>> {
+            self.cpu.poll()
+        }
+    }
+
+    struct Kernel;
+    impl CpuKernels for Kernel {
+        fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> Result<()> {
+            assert_eq!((kernel, args, rows.first, rows.count), (1, 0, 0, 1));
+            Ok(())
+        }
+    }
+
+    let mut memory = test_support::Owner::new();
+    let ram = memory.map_in(crate::memory::Tier::Ram, 0x500000000, 4096);
+    let extra = memory.map_in(crate::memory::Tier::Ram, 0x500002000, 4096);
+    let mappings = [&ram];
+    let signal = UnsafeCell::new(0);
+    let routed = AtomicU32::new(0);
+    let staged = AtomicU32::new(0);
+    let flag_at = |offset, word| unsafe {
+        CoherentFlag::after_prepare(MappedRange::new(&ram, offset, 4).unwrap(), word, 7).unwrap()
+    };
+    let producer = flag_at(64, &routed);
+    let release = flag_at(68, &staged);
+    let command_word = AtomicU32::new(0);
+    let other_word = AtomicU32::new(0);
+    let bad = flag_at(0, &command_word);
+    let unretained = unsafe {
+        CoherentFlag::after_prepare(MappedRange::new(&extra, 0, 4).unwrap(), &other_word, 7)
+            .unwrap()
+    };
+    let key = Key {
+        program: 1,
+        segment: 0,
+        bindings: 2,
+    };
+    let submission =
+        unsafe { Submission::new(key, ram.virtual_address(), 4, &signal, 3, &mappings) }.unwrap();
+    let rows = Rows { first: 0, count: 1 };
+    for wrong in [&bad, &unretained, &producer] {
+        assert!(matches!(
+            unsafe { submission.worker_dependency(Some(&producer), Some(wrong), rows) },
+            Err(Error::Invalid)
+        ));
+    }
+    let ready =
+        unsafe { submission.worker_dependency(Some(&producer), Some(&release), rows) }.unwrap();
+
+    let nodes = [
+        Node {
+            device: 0,
+            op: Op::Gpu {
+                program: 1,
+                segment: 0,
+                bindings: 2,
+            },
+            after: &[],
+        },
+        Node {
+            device: 1,
+            op: Op::Cpu {
+                kernel: 1,
+                args: 0,
+                rows: ready.rows,
+                producer: ready.producer,
+                release: ready.release,
+            },
+            after: &[],
+        },
+    ];
+    let batch = [Work {
+        handle: crate::Handle {
+            slot: 0,
+            generation: 1,
+        },
+        request: 1,
+        position: 0,
+        token: 3,
+        count: 1,
+    }];
+    let compute_done = Cell::new(false);
+    let mut gpu = Queue {
+        ready: &compute_done,
+        accepts: 0,
+        busy_first: false,
+        unknown: false,
+        ticket: None,
+    };
+    let mut ring = CpuQueue::<2>::new();
+    let (cpu, mut worker) = ring.split().unwrap();
+    let mut cpu = BusyOnce { cpu, attempts: 0 };
+    let held = Rc::new(());
+    let set = StepDeviceSet::new().unwrap();
+    let id = StepId::reserve().unwrap();
+    let slot = BindingSlot::new(1, 0, 1).unwrap();
+    let prepared = unsafe {
+        PreparedStep::<_, 2>::new(
+            id,
+            slot,
+            &nodes,
+            &batch,
+            StepDeps {
+                resources: (Rc::clone(&held), producer, release),
+                output: None,
+            },
+        )
+        .unwrap()
+        .with_declared_rendezvous()
+    };
+    let mut flight = match unsafe { prepared.launch(&set, &mut [&mut gpu, &mut cpu]) } {
+        LaunchOutcome::Accepted(ticket) => ticket,
+        _ => panic!("the first device accepted"),
+    };
+    assert_eq!((gpu.accepts, cpu.attempts), (1, 1));
+    flight.cancel();
+    assert!(matches!(
+        unsafe { flight.poll(&set, &mut [&mut gpu, &mut cpu]) }.unwrap(),
+        StepProgress::Pending
+    ));
+    assert_eq!((gpu.accepts, cpu.attempts), (1, 2));
+    assert_eq!(staged.load(Ordering::Acquire), 0);
+    routed.store(7, Ordering::Release);
+    assert!(worker.run_one(&mut Kernel));
+    assert_eq!(staged.load(Ordering::Acquire), 7);
+    assert!(matches!(
+        unsafe { flight.poll(&set, &mut [&mut gpu, &mut cpu]) }.unwrap(),
+        StepProgress::Pending
+    ));
+    assert_eq!(Rc::strong_count(&held), 2);
+    compute_done.set(true);
+    match unsafe { flight.poll(&set, &mut [&mut gpu, &mut cpu]) }.unwrap() {
+        StepProgress::Drained(proof) => assert_eq!(proof.status(), Status::Cancelled),
+        _ => panic!("cancelled output must not be published"),
+    }
+    assert!(flight.device_busy_ns() >= 41);
+    drop(flight.retire().ok().unwrap());
+    assert_eq!(Rc::strong_count(&held), 1);
 }
 
 #[test]
@@ -860,7 +1028,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
         bindings: key_b.bindings,
     };
     let prepared_b: PreparedProgramStep<'_> = unsafe {
-        bound_b.prepare_step::<_, 1>(
+        bound_b.prepare_step::<_, { super::super::PROGRAM_NODES }>(
             StepId::reserve().unwrap(),
             &[Node { op: op_b, ..node }],
             &[],

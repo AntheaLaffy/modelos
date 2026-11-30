@@ -2,15 +2,16 @@
 //! One Engine GPU Op posts one already linked Program on an exclusive Channel.
 //! This adapter routes exact Step tickets. It does not build model graphs,
 //! publish Versions, wait, allocate, or turn several host posts into one post.
-use super::program::{Duration, Timing};
+use super::program::{CoherentFlag, Duration, Timing};
 use super::{
     channel::{Channel, Engine},
     page_tables::Mapping,
 };
 use crate::resources::{
-    Completion, Device, ExecutionError as Error, ExecutionResult as Result, Op, Posted, Ticket,
-    Work,
+    Completion, Device, ExecutionError as Error, ExecutionResult as Result, Op, Posted, Producer,
+    Release, Rows, Ticket, Work,
 };
+use crate::{memory::state::transfer::MappedRange, model::experts::ReadyDependency};
 use core::cell::UnsafeCell;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -92,6 +93,65 @@ impl<'a> Submission<'a> {
         s.needs_compute = false;
         Ok(s)
     }
+    /// Declare a worker's peers using the actual flags consumed by this
+    /// already recorded Program. Flag values order access; the Step still
+    /// collects the worker result independently.
+    /// # Safety
+    /// The flags are the Program's declared producer and consumer operands.
+    /// Keep their owners and the worker's data/source leases through the
+    /// enclosing Step. The worker is the only producer of `release`.
+    pub unsafe fn worker_dependency(
+        &self,
+        producer: Option<&CoherentFlag<'_>>,
+        release: Option<&CoherentFlag<'_>>,
+        rows: Rows,
+    ) -> Result<ReadyDependency> {
+        if rows.first.checked_add(rows.count).is_none() {
+            return Err(Error::Invalid);
+        }
+        let bytes = u64::from(self.words) * 4;
+        let push = self
+            ._mappings
+            .iter()
+            .find_map(|mapping| {
+                self.push
+                    .checked_sub(mapping.virtual_address())
+                    .and_then(|offset| MappedRange::new(mapping, offset, bytes).ok())
+            })
+            .ok_or(Error::Stale)?;
+        for flag in producer.into_iter().chain(release) {
+            let range = flag.range();
+            if !range.is_retained_by(self._mappings)
+                || range.overlaps(push)
+                || self
+                    .timing
+                    .is_some_and(|timing| range.overlaps(timing.range()))
+            {
+                return Err(Error::Invalid);
+            }
+        }
+        if producer
+            .zip(release)
+            .is_some_and(|(ready, done)| ready.range().overlaps(done.range()))
+        {
+            return Err(Error::Invalid);
+        }
+        let producer = producer.map_or(Ok(Producer::NONE), |flag| flag.cpu_producer())?;
+        let release = release.map_or(Ok(Release::NONE), |flag| flag.cpu_release())?;
+        let signal = self.release.get() as u64;
+        if producer.address == signal
+            || release.address == signal
+            || (!producer.is_none() && producer.address == release.address)
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(ReadyDependency {
+            producer,
+            release,
+            rows,
+        })
+    }
+
     /// Attach the original Program's two reports, never a timer-based fence.
     /// # Safety
     /// The SAME commands write both reports before their final SYS release.
@@ -305,7 +365,10 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
     /// valid report exists. Not an idle indication or a host-clock duration.
     /// Resolve a recorded Step node to the registered original engine role.
     pub fn requires_compute(&self, key: Key) -> Option<bool> {
-        self.prepared.iter().chain(self.copy.iter()).chain(self.submissions)
+        self.prepared
+            .iter()
+            .chain(self.copy.iter())
+            .chain(self.submissions)
             .find(|submission| submission.key == key)
             .map(Submission::requires_compute)
     }
