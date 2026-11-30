@@ -319,7 +319,7 @@ impl<'p, 's, 'i> SealedBatch<'p, 's, 'i> {
 /// request-identity query is available.
 pub fn prepare_known<'a>(intent: BatchIntent<'a>, slot: BindingSlot) -> Result<PendingStep<'a>> {
     validate_intent(&intent)?;
-    if slot.owner() != intent.epoch.instance {
+    if slot.owner() != intent.epoch.activation_generation {
         return Err(Error::Stale);
     }
     Ok(PendingStep { intent, slot })
@@ -345,8 +345,8 @@ pub fn seal<'p, 's, 'i>(
             slot: entry.request.slot,
             generation: entry.request.generation,
         };
-        let (version, _) = inputs
-            .for_work(handle, entry.request.request)
+        let input = inputs
+            .input_for_work(handle, entry.request.request)
             .map_err(|error| match error {
                 crate::memory::Error::Invalid => Error::Invalid,
                 crate::memory::Error::Stale => Error::Stale,
@@ -354,7 +354,7 @@ pub fn seal<'p, 's, 'i>(
                 crate::memory::Error::Busy => Error::State,
                 crate::memory::Error::Uncertain => Error::Quarantined,
             })?;
-        if version != entry.committed_version {
+        if input.version != entry.committed_version {
             return Err(Error::Stale);
         }
     }
@@ -1367,7 +1367,7 @@ mod tests {
             query_work: 11,
             proposals: 0,
         };
-        let slot = BindingSlot::new(epoch.instance, 1, 8).unwrap();
+        let slot = BindingSlot::new(epoch.activation_generation, 1, 8).unwrap();
 
         let work = crate::Work {
             handle,
@@ -1411,7 +1411,7 @@ mod tests {
             seal(
                 prepare_known(intent, slot).unwrap(),
                 epoch,
-                BindingSlot::new(epoch.instance, 0, slot.generation()).unwrap(),
+                BindingSlot::new(epoch.activation_generation, 0, slot.generation()).unwrap(),
                 &inputs,
             )
             .err(),
@@ -1511,7 +1511,7 @@ mod tests {
             .unwrap();
         let intent = planner.intent().unwrap();
         let entries = intent.entries.as_ptr();
-        let slot = BindingSlot::new(epoch.instance, 1, 8).unwrap();
+        let slot = BindingSlot::new(epoch.activation_generation, 1, 8).unwrap();
         let pending = prepare_known(intent, slot).unwrap();
         assert_eq!(pending.intent().entries.as_ptr(), entries);
         assert_eq!(pending.intent().passes[0].pass, 9);
@@ -1524,7 +1524,10 @@ mod tests {
             },
             slot
         ));
-        assert!(!pending.is_current(epoch, BindingSlot::new(epoch.instance, 0, 8).unwrap()));
+        assert!(!pending.is_current(
+            epoch,
+            BindingSlot::new(epoch.activation_generation, 0, 8).unwrap()
+        ));
     }
 
     #[test]
@@ -1575,7 +1578,7 @@ mod tests {
                     physical_rows: 2,
                     ..intent
                 },
-                BindingSlot::new(epoch.instance, 0, 1).unwrap()
+                BindingSlot::new(epoch.activation_generation, 0, 1).unwrap()
             )
             .err(),
             Some(Error::Invalid)
@@ -1591,7 +1594,7 @@ mod tests {
                     proposals: 0,
                     ..intent
                 },
-                BindingSlot::new(epoch.instance, 0, 1).unwrap()
+                BindingSlot::new(epoch.activation_generation, 0, 1).unwrap()
             )
             .err(),
             Some(Error::Invalid)
