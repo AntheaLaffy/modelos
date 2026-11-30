@@ -855,8 +855,7 @@ impl<'a> Sequence<'a> {
         let mut root = None;
         let mut body = None;
         let mut inline = true;
-        while at < words.len() {
-            let header = words[at];
+        while let Some(&header) = words.get(at) {
             if header == 0 {
                 at += 1;
                 continue;
@@ -869,23 +868,22 @@ impl<'a> Sequence<'a> {
                 }
                 break;
             }
-            let method = (header & 8191) * 4;
-            if root.is_none() && method == 0x2b4 && count == 1 {
-                if words[at + 1] == 0 {
-                    return Err(Error::Invalid);
+            match ((header & 8191) * 4, count) {
+                (0x2b4, 1) if root.is_none() => {
+                    if words[at + 1] == 0 {
+                        return Err(Error::Invalid);
+                    }
+                    root = Some(at + 1);
                 }
-                root = Some(at + 1);
-            }
-            if inline {
-                if method == 0x1b0 && count == 1 {
-                    inline = false;
-                } else if method == 0x318 && count == 98 {
+                (0x1b0, 1) => inline = false,
+                (0x318, 98) if inline => {
                     // The two address words precede the 96-word QMD.
                     let qmd = at + 3;
                     if (words[qmd + 14] >> 20) & 15 == 5 && words[qmd + 9] & 1 != 0 {
                         body = Some(qmd);
                     }
                 }
+                _ => {}
             }
             if root.is_some() && !inline {
                 break;
