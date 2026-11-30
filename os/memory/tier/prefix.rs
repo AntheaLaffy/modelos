@@ -548,8 +548,8 @@ impl Pending {
         adoption: Result<()>,
         busy_ns: u64,
     ) -> Result<bool> {
-        // A fenced copy no longer borrows the snapshot even if adoption of
-        // its Version failed. Report that failure after retiring the mapping.
+        // A withdrawn or fenced copy no longer borrows the snapshot.
+        // Report any adoption failure after retiring the mapping.
         self.release_prefix()?;
         if !frame.valid && !frame.entry.cache.is_null() {
             index::remove(frame.entry()).map_err(|_| Error::State)?;
@@ -1256,12 +1256,13 @@ impl Store {
                     && op.transfer.is_none()
                     && op.completion.is_none() =>
             {
-                if op.kind == Kind::Restore {
-                    unsafe { op.release_prefix() }?;
-                    op.cancelled = true;
-                }
                 f.planned = false;
-                op.done = true;
+                if op.kind == Kind::Restore {
+                    op.cancelled = true;
+                    unsafe { op.finish_restore(f, Ok(()), 0) }?;
+                } else {
+                    op.done = true;
+                }
                 Ok(false)
             }
             other => other,
@@ -1284,10 +1285,10 @@ impl Store {
                 return Ok(false);
             }
             if op.cancelled {
-                if op.kind == Kind::Restore {
-                    op.release_prefix()?;
-                }
                 f.planned = false;
+                if op.kind == Kind::Restore {
+                    return op.finish_restore(f, Ok(()), 0);
+                }
                 op.done = true;
                 return Ok(true);
             }
@@ -1300,11 +1301,10 @@ impl Store {
                 .is_some_and(|n| n <= self.limit);
             if !can_reserve || f.refs.try_reserve_exact(live.len() + 2).is_err() {
                 if op.kind == Kind::Restore {
-                    op.release_prefix()?;
                     op.cancelled = true;
-                } else {
-                    f.planned = false;
+                    return op.finish_restore(f, Ok(()), 0);
                 }
+                f.planned = false;
                 op.done = true;
                 return Ok(true);
             }
@@ -3152,10 +3152,16 @@ mod admission_tests {
                         store.frames[slot].entry.readers, 1,
                         "a fresh lookup still owns the original Snapshot"
                     );
+                    store.invalidate().unwrap();
+                    let frame = &mut store.frames[slot];
                     let op = store.pending.as_mut().unwrap();
-                    op.release_prefix().unwrap();
-                    op.done = true;
-                    op.cancelled = true;
+                    assert_eq!(frame.entry.readers, 1);
+                    assert_eq!(
+                        Store::mapping_admission(frame, op, Err(Error::Capacity)),
+                        Ok(false)
+                    );
+                    assert_eq!(frame.entry.readers, 0);
+                    assert!(frame.entry.cache.is_null());
                     assert_eq!(store.poll_restore(32), Ok(PrefixRestore::Miss));
                 } else {
                     assert_eq!(store.poll_save(31), Ok(PrefixPublish::Skipped));
