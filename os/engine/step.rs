@@ -550,7 +550,7 @@ pub struct PlacementRequest {
     pub ticket: u64,
     pub resident: bool,
 }
-struct Placement {
+pub(crate) struct Placement {
     request: PlacementRequest,
     complete: bool,
     error: Option<Error>,
@@ -691,7 +691,7 @@ pub struct Gpu<'a> {
     copy_pool: Option<&'a crate::gpu::copy::Pool<'a>>,
     pub(crate) copy_loan: Option<crate::gpu::copy::Loan<'a>>,
     pub(crate) prefix: crate::memory::tier::Store,
-    placement: Option<Placement>,
+    pub(crate) placement: Option<Placement>,
     /// The table the Instance's policy wrote last; the owner reads its
     /// `prefill` bit when it picks each Step's prompt round.
     pub(crate) table: crate::engine::policy::Placement,
@@ -716,13 +716,16 @@ pub struct Gpu<'a> {
     pub(crate) name: [u8; 256],
     pub(crate) image_key: u64,
     task: Option<ActiveStep<'a>>,
-    program_planner: Option<Planner>,
-    planned_slot: Option<SlotLease<'a, 'a>>,
+    pub(crate) program_planner: Option<Planner>,
+    pub(crate) planned_slot: Option<SlotLease<'a, 'a>>,
+    pub(crate) program_demands:
+        [crate::engine::policy::batch::PassDemand; crate::server::body::MAX_REQUESTS * 3],
+    pub(crate) program_limits: [crate::engine::policy::batch::PassLimit; 3],
     pub(crate) serial: u64,
     count: usize,
     pub(crate) quantum: u32,
     batch: *mut Work,
-    capacity: usize,
+    pub(crate) capacity: usize,
 }
 impl<'a> Gpu<'a> {
     /// An unbound `Gpu`: no model, no pending binding, no Step.
@@ -753,6 +756,26 @@ impl<'a> Gpu<'a> {
             task: None,
             program_planner: None,
             planned_slot: None,
+            program_demands: [crate::engine::policy::batch::PassDemand {
+                request: crate::engine::policy::batch::RequestKey {
+                    session: 0,
+                    request: 0,
+                    slot: 0,
+                    generation: 0,
+                },
+                pass: 0,
+                target_rows: 0,
+                target_query_work: 0,
+                proposal_rows: 0,
+                proposal_query_work: 0,
+            }; crate::server::body::MAX_REQUESTS * 3],
+            program_limits: [crate::engine::policy::batch::PassLimit {
+                pass: 0,
+                physical_rows: 0,
+                query_work: 0,
+                per_request_rows: 0,
+                proposal_rows: 0,
+            }; 3],
             serial: 0,
             count: 0,
             quantum: 0,
@@ -994,36 +1017,39 @@ impl<'a> Gpu<'a> {
     /// Freeze one planned batch in the Instance's reusable storage and hold
     /// its actual slot while the scheduler obtains the committed inputs.
     pub(crate) fn plan_program_batch(
-        &mut self,
+        native: &Native<'a>,
+        placement: &Option<Placement>,
+        program_planner: &mut Option<Planner>,
+        planned_slot: &mut Option<SlotLease<'a, 'a>>,
+        capacity: usize,
         ready: &ReadySnapshot<'_>,
         budget: TokenBudget<'_>,
         costs: &SpecCosts,
     ) -> Result<()> {
-        if self.planned_slot.is_some() || self.placement.is_some() {
+        if planned_slot.is_some() || placement.is_some() {
             return Err(Error::State);
         }
-        let native = self.native.as_ref().ok_or(Error::State)?;
         let slots = native.program_slots().ok_or(Error::State)?;
         if native.activation_id() != ready.epoch.activation_generation {
             return Err(Error::Stale);
         }
         let slot = slots.reserve()?.ok_or(Error::State)?;
-        let entries = self.capacity;
+        let entries = capacity;
         let passes = entries
             .checked_mul(budget.passes.len())
             .ok_or(Error::Capacity)?;
-        if self.program_planner.as_ref().is_none_or(|planner| {
+        if program_planner.as_ref().is_none_or(|planner| {
             let (old_entries, old_passes) = planner.capacity();
             old_entries < entries || old_passes < passes
         }) {
-            self.program_planner = Some(Planner::new(entries, passes)?);
+            *program_planner = Some(Planner::new(entries, passes)?);
         }
-        let planner = self.program_planner.as_mut().ok_or(Error::State)?;
+        let planner = program_planner.as_mut().ok_or(Error::State)?;
         let intent = planner.plan_next(ready, budget, costs)?;
         if intent.entries.is_empty() {
             return Err(Error::State);
         }
-        self.planned_slot = Some(slot);
+        *planned_slot = Some(slot);
         Ok(())
     }
 

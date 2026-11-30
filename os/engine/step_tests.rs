@@ -1447,7 +1447,17 @@ mod continuation {
         };
 
         let costs = SpecCosts::default();
-        gpu.plan_program_batch(&ready, budget, &costs).unwrap();
+        Gpu::plan_program_batch(
+            gpu.native.as_ref().unwrap(),
+            &gpu.placement,
+            &mut gpu.program_planner,
+            &mut gpu.planned_slot,
+            gpu.capacity,
+            &ready,
+            budget,
+            &costs,
+        )
+        .unwrap();
         ready.epoch
     }
 

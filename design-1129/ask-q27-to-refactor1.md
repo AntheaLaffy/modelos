@@ -112,3 +112,12 @@ from the real batch capacity and declared Program pass count, then lend the
 filled prefix to C4 `ReadySnapshot`. Do not allocate per Step and do not add a
 second facts wrapper. Q27 will fill the exact hybrid pass facts and consume the
 resulting `BatchIntent` once the retained MTP Program is recordable.
+
+## q27 outcome, 04:1x UTC
+
+The production owner now keeps three-pass fact storage in its retained `Gpu`
+frame and lends only `ready.len() * 3` demand entries plus the three limit
+entries to the existing direct `Runtime::program_facts` port. It performs no
+per-Step allocation and introduces no second facts wrapper. The dense one-pass
+producer continues to fill the first entries; C8 can now describe the declared
+target/prime/second MTP passes in the same production call.

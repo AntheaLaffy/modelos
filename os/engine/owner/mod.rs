@@ -153,13 +153,17 @@ impl Engine for ModelGpu<'_> {
         for (request, work) in ready.iter_mut().zip(work) {
             request.committed_version = self.request_version(*work)?;
         }
-        let mut demands = [crate::engine::policy::batch::PassDemand::default(); 1];
-        let mut limits = [crate::engine::policy::batch::PassLimit::default(); 1];
+        let demand_count = ready.len().checked_mul(3).ok_or(Error::Capacity)?;
+        let demands = self
+            .program_demands
+            .get_mut(..demand_count)
+            .ok_or(Error::Capacity)?;
+        let limits = &mut self.program_limits;
         if let Some((demand_count, budget, costs)) = self
             .native
             .as_ref()
             .ok_or(Error::State)?
-            .program_facts(phase, work, ready, &mut demands, &mut limits)?
+            .program_facts(phase, work, ready, demands, limits)?
         {
             #[cfg(feature = "kernel")]
             {
@@ -174,7 +178,16 @@ impl Engine for ModelGpu<'_> {
                     demands.get(..demand_count).ok_or(Error::Capacity)?,
                 )?;
                 let epoch = snapshot.epoch;
-                self.plan_program_batch(&snapshot, budget, &costs)?;
+                crate::step::Gpu::plan_program_batch(
+                    self.native.as_ref().ok_or(Error::State)?,
+                    &self.placement,
+                    &mut self.program_planner,
+                    &mut self.planned_slot,
+                    self.capacity,
+                    &snapshot,
+                    budget,
+                    &costs,
+                )?;
                 return self.post_planned_gpu(phase, work, epoch);
             }
             #[cfg(not(feature = "kernel"))]
