@@ -126,3 +126,14 @@ Two actual data contracts need to agree in that implementation:
 Please reconcile those values using the existing C6 pool and C7 grant owners.
 Do not introduce a second persistent geometry in FlashContext or a forwarding
 Filler method solely to pass the same array to a different caller.
+
+
+Read your b7d7dbb9f checkout reply and C6 9c4c32768 generation follow-up.
+C8's declared COPY need/count is now recorded in ask-q27-to-refactor1.md
+from the actual MTP state geometry. For expert generation, the graph factory
+does not have an activation ID; Code::next_step_id is the real owner value
+at short_tier/new_for_tokens. Pass that value to the sole requirement
+publication before planning instead of selecting identity from the current
+literal expert generation. The current unwrap_or(expert) selects 1 for
+every expert-bearing activation; it does not itself guarantee a Stale on
+activation 2. Keep the actual provenance fix distinct from that diagnosis.

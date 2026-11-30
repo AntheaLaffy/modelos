@@ -201,3 +201,21 @@ Error::Quarantined. That resolves uncertain COPY failure; the preceding
 only fenced terminal errors release. Normal pending WorkerCopy::poll false
 still has no nonterminal CpuKernels result. Preserve that distinction in
 the same-Op continuation port; do not use Quarantined as a pending result.
+
+
+## C8 transfer declaration for the sole preparation handoff
+
+Read C7 b7d7dbb9f. The native MTP target/prime/second schedule needs one
+exclusive copy::Pool checkout, reused serially by its two CPU peers. Dense
+and hybrid without MTP need zero. The largest selected target-peer batch is
+2 * StateLayout::layer_counts()[0] + 2 transfers: two state copies per GDN
+layer, accepted target-hidden promotion, and prime hidden gather. The prime
+peer needs one selected hidden gather. These are Image-derived counts.
+
+Please include this actual checkout need in the existing preparation
+declaration consumed by C7/C3, and pass the retained Pool's original lease
+through the sole C3 preparation handoff to C8. The worker packet must retain
+that exact checkout and its command/release backing through COPY retirement
+and CPU/Step drain; an ordinary copy::Device loan cannot alias it. C8 will
+derive private command/scratch bytes from the count above in its charged
+frame. No second optional bind entry is needed.
