@@ -24,11 +24,13 @@ pub(super) enum RelocationSite {
 }
 
 impl RelocationSite {
-    fn is_worker(self) -> bool {
-        matches!(
-            self,
-            Self::WorkerPublish { .. } | Self::WorkerAcquire { .. } | Self::WorkerCopy { .. }
-        )
+    fn worker_port(self) -> Option<usize> {
+        match self {
+            Self::WorkerPublish { port, .. }
+            | Self::WorkerAcquire { port, .. }
+            | Self::WorkerCopy { port, .. } => Some(port),
+            _ => None,
+        }
     }
 
     fn push_command(
@@ -131,12 +133,20 @@ impl<'a> Trace<'a> {
         if let Some(error) = self.error {
             return Err(error);
         }
-        let sites = &mut self.slots[..self.used];
+        let slots = &mut self.slots[..self.used];
         let mut kernels = 0;
         let mut worker_sites = 0;
-        for index in 0..sites.len() {
-            let site = sites[index].0.as_mut().ok_or(Error::Invalid)?;
-            let is_worker = site.is_worker();
+        for index in 0..slots.len() {
+            let (previous, remaining) = slots.split_at_mut(index);
+            let site = remaining[0].0.as_mut().ok_or(Error::Invalid)?;
+            let worker_port = site.worker_port();
+            // A GPU producer must be the first use of its epoch. Otherwise
+            // a prior GPU wait can block it, or another producer owns the word.
+            if matches!(site, RelocationSite::WorkerPublish { .. } | RelocationSite::WorkerCopy { .. })
+                && sites(&previous[..worker_sites]).any(|prior| prior.worker_port() == worker_port)
+            {
+                return Err(Error::Invalid);
+            }
             match site {
                 RelocationSite::Kernel(site) => {
                     site.seal(descriptors, addresses.descriptors, addresses.signal)?;
@@ -221,8 +231,8 @@ impl<'a> Trace<'a> {
                     Ok(())
                 })?,
             }
-            if is_worker {
-                sites.swap(worker_sites, index);
+            if worker_port.is_some() {
+                slots.swap(worker_sites, index);
                 worker_sites += 1;
             }
         }
@@ -232,7 +242,7 @@ impl<'a> Trace<'a> {
         if kernels != recording.kernels || recording.packets != 0 {
             return Err(Error::Invalid);
         }
-        Ok((sites, worker_sites))
+        Ok((slots, worker_sites))
     }
 }
 

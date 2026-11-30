@@ -1421,6 +1421,61 @@ mod encoding_tests {
     }
 
     #[test]
+    fn a_worker_epoch_rejects_two_publishers_or_a_wait_before_its_gpu_producer() {
+        use crate::memory::Tier;
+        use core::sync::atomic::AtomicU32;
+
+        let mut owner = test_support::Owner::new();
+        let flags = owner.map_in(Tier::Ram, 0x660000000, 4096);
+        let word = AtomicU32::new(0);
+        let ready = unsafe {
+            CoherentFlag::after_prepare(MappedRange::new(&flags, 0, 4).unwrap(), &word, 7)
+        }
+        .unwrap();
+        let workers = [&ready];
+        let op = op();
+        let emit = |sequence: &mut Sequence<'_>| {
+            sequence.kernel(
+                &prototype(),
+                &[0; 0x380 + 1144],
+                &[0; 1144],
+                op.grid,
+                op.block,
+                0,
+                None,
+            )
+        };
+        for wait_first in [false, true] {
+            let mut stage = Stage([0; 8192]);
+            let mut push = [0; 256];
+            let mut sites = [RelocationSlot::EMPTY; 16];
+            let mut sequence = Sequence::new(
+                &mut stage.0,
+                0x500000000,
+                &mut push,
+                &op.windows,
+                &op.local,
+                op.release_address,
+                91,
+                false,
+            )
+            .unwrap()
+            .with_relocations(&mut sites);
+            sequence.declare_worker_flags(&workers).unwrap();
+            emit(&mut sequence).unwrap();
+            if wait_first {
+                sequence.wait_external(&ready).unwrap();
+                sequence.copy(0x400000000, 0x700000000, 4096, Some(&ready)).unwrap();
+            } else {
+                sequence.publish(&ready).unwrap();
+                emit(&mut sequence).unwrap();
+                sequence.publish(&ready).unwrap();
+            }
+            assert!(matches!(sequence.finish_template(), Err(Error::Invalid)));
+        }
+    }
+
+    #[test]
     fn a_recorded_kernel_layout_names_the_original_parameter_banks() {
         let op = op();
         let mut stage = Stage([0; 8192]);
