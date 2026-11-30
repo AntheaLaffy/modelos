@@ -1061,7 +1061,13 @@ impl<'a> Gpu<'a> {
         }
         let native = self.native.as_ref().ok_or(Error::State)?;
         let slots = native.program_slots().ok_or(Error::State)?;
-        if native.activation_id() != ready.epoch.activation_generation {
+        let activation = native.activation_id();
+        if activation != ready.epoch.activation_generation {
+            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+            crate::log::note(
+                b"ROLE_ENGINE_ACTIVATION_STALE bound=",
+                &[(b"", activation), (b" ready=", ready.epoch.activation_generation)],
+            );
             return Err(Error::Stale);
         }
         let slot = slots.reserve()?.ok_or(Error::State)?;
@@ -1128,21 +1134,11 @@ impl<'a> Gpu<'a> {
         if work.is_empty() || work.len() > self.capacity || self.batch.is_null() {
             return Err(Error::Invalid);
         }
-        let native = match self.native.as_mut() {
-            Some(native) => native,
-            None => {
-                #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-                {
-                    use crate::log::{put, put_hex};
-                    let mut line = [0u8; 96];
-                    let mut at = put(&mut line, 0, b"ROLE_ENGINE_NONATIVE serial=");
-                    at = put_hex(&mut line, at, self.serial);
-                    at = put(&mut line, at, b"\n");
-                    unsafe { crate::log::write_bytes(&line[..at]) };
-                }
-                return Err(Error::State);
-            }
-        };
+        let native = self.native.as_mut().ok_or_else(|| {
+            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+            crate::log::note(b"ROLE_ENGINE_NONATIVE serial=", &[(b"", self.serial)]);
+            Error::State
+        })?;
         let previous_serial = self.serial;
         self.serial = self.serial.checked_add(1).ok_or(Error::Capacity)?;
         let plan = match reserved {
