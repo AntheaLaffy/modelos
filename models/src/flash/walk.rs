@@ -1377,6 +1377,7 @@ impl Filler {
     /// # Safety
     /// Called for this retained Filler's staged descriptor in the same Step;
     /// its buffers and reader stay owned until the real CPU completion drains.
+    #[cfg(test)]
     pub(crate) unsafe fn run_prompt_source(&self, args: u64) -> Result<()> {
         self.fills.source.run(&self.fills, args)
     }
