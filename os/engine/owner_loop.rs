@@ -1039,46 +1039,6 @@ impl Live {
         self.activation = Some(alloc::boxed::Box::new(move |now, _, _, _| turn(now)));
         Ok(())
     }
-    /// The boot owner supplies the same acknowledged channel schedule to this
-    /// pass before it dispatches any Instance. No second device loop or grant.
-    pub fn install_activation_with_runlists(
-        &mut self,
-        turn: alloc::boxed::Box<dyn FnMut(u64, &mut crate::gpu::runlist::Runlists) -> bool>,
-    ) -> core::result::Result<
-        (),
-        alloc::boxed::Box<dyn FnMut(u64, &mut crate::gpu::runlist::Runlists) -> bool>,
-    > {
-        if self.activation.is_some() {
-            return Err(turn);
-        }
-        let mut turn = turn;
-        self.activation = Some(alloc::boxed::Box::new(move |now, runlists, _, _| {
-            turn(now, runlists)
-        }));
-        Ok(())
-    }
-    /// The same boot owner also consumes the copy table before dispatch. The
-    /// table can disable new data-copy loans without revoking accepted work.
-    pub fn install_activation_with_copy(
-        &mut self,
-        turn: alloc::boxed::Box<
-            dyn FnMut(u64, &mut crate::gpu::runlist::Runlists, &crate::gpu::copy::Table) -> bool,
-        >,
-    ) -> core::result::Result<
-        (),
-        alloc::boxed::Box<
-            dyn FnMut(u64, &mut crate::gpu::runlist::Runlists, &crate::gpu::copy::Table) -> bool,
-        >,
-    > {
-        if self.activation.is_some() {
-            return Err(turn);
-        }
-        let mut turn = turn;
-        self.activation = Some(alloc::boxed::Box::new(move |now, runlists, copy, _| {
-            turn(now, runlists, copy)
-        }));
-        Ok(())
-    }
     /// The same activation owner consumes class/preemption policy before any binding.
     pub fn install_activation_with_scheduling(
         &mut self,
