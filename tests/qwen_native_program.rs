@@ -10,6 +10,7 @@ use modelos_core::{
         entry::DriverWindows,
         execution::Flight,
         launch::LocalStorage,
+        program::Storage,
     },
     image::{modules::Registry, MappedPart, NativeBinding, ProgramPayload},
     memory,
@@ -22,7 +23,6 @@ use modelos_core::{
 use modelos_models::qwen3::{
     self,
     native::model::{Forward, ForwardConfig, Layer, Op},
-    program::Storage,
 };
 use std::cell::UnsafeCell;
 #[path = "support/model_modules.rs"]

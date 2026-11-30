@@ -7,6 +7,7 @@ use modelos_core::{
         self,
         execution::{Key, Submission},
         page_tables::Mapping,
+        program::Storage,
     },
     image::modules::Registry,
     Work,
@@ -15,12 +16,10 @@ mod native_program;
 mod staging;
 type Result<T> = gpu::Result<T>;
 
-// Qwen and Flash borrow the same device staging owner.
-pub use modelos_core::gpu::program::Storage;
 /// A continuation chunk produces hidden state, while the final greedy plan
 /// produces token addresses. Neither represents CPU readback or KV Commit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Product {
+pub(crate) enum Product {
     Hidden(u64),
     Tokens(u64),
 }
@@ -79,7 +78,7 @@ impl<'a, 'image> Source<'a, 'image> {
 }
 /// Retains the admitted Image, all code/template entries and staging borrows.
 /// It describes a complete Program, not a chain of per-layer host submissions.
-pub struct Compiled<'a, 'image> {
+pub(crate) struct Compiled<'a, 'image> {
     encoding: Encoding<'a, 'image>,
     storage: Storage<'a>,
     key: Key,
@@ -202,40 +201,40 @@ impl<'a, 'image> Compiled<'a, 'image> {
     }
     /// Whether this round reuses its same compiler's drained decode encoding.
     /// The original descriptor upload and final completion still run.
-    pub fn encoding_reused(&self) -> bool {
+    pub(crate) fn encoding_reused(&self) -> bool {
         self.reused
     }
-    pub fn kernel_count(&self) -> u32 {
+    pub(crate) fn kernel_count(&self) -> u32 {
         self.encoding.kernels
     }
-    pub fn product(&self) -> Product {
+    pub(crate) fn product(&self) -> Product {
         self.encoding.product
     }
-    pub fn root_count(&self) -> u32 {
+    pub(crate) fn root_count(&self) -> u32 {
         self.encoding.roots
     }
-    pub fn copy_count(&self) -> u32 {
+    pub(crate) fn copy_count(&self) -> u32 {
         self.encoding.copies
     }
     /// Used descriptor bytes transferred from the retained CPU source by this
     /// same Program; zero when descriptors already have coherent CPU aliases.
-    pub fn descriptor_upload_bytes(&self) -> usize {
+    pub(crate) fn descriptor_upload_bytes(&self) -> usize {
         if self.storage.descriptor_source.is_some() {
             self.encoding.used
         } else {
             0
         }
     }
-    pub fn descriptor_bytes(&self) -> &[u8] {
+    pub(crate) fn descriptor_bytes(&self) -> &[u8] {
         &self.storage.descriptor_bytes[..self.encoding.used]
     }
-    pub fn push_words(&self) -> &[u32] {
+    pub(crate) fn push_words(&self) -> &[u32] {
         &self.storage.push_words[..self.encoding.words]
     }
     pub(crate) fn work(&self) -> &[Work] {
         self.batch
     }
-    pub fn key(&self) -> Key {
+    pub(crate) fn key(&self) -> Key {
         self.key
     }
     /// The one Engine owner keeps this Compiled in its current round until
