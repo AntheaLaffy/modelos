@@ -1174,27 +1174,12 @@ impl Store {
             if f.valid || !f.entry.cache.is_null() {
                 continue;
             }
-            if f.mapping.pending.is_some() {
-                let p = f.mapping.pending.take().unwrap();
-                match p.finish(space) {
-                    Ok(m) => f.mapping.mapped = Some(m),
-                    Err((memory::Error::Busy, p)) => {
-                        f.mapping.pending = Some(p);
-                        return Ok(false);
-                    }
-                    Err((_, p)) => {
-                        f.mapping.pending = Some(p);
-                        return Err(Error::Engine);
-                    }
-                }
-            }
             if f.mapping_retained() && !f.retire_mapping(space, serial)? {
                 return Ok(false);
             }
             if let Some(buffer) = f.buffer.take() {
-                if let Err((e, b)) = buffer.retire() {
+                if let Err((_, b)) = buffer.retire() {
                     f.buffer = Some(b);
-                    let _ = e;
                     return Err(Error::Engine);
                 }
             } else if let Some(snapshot) = f.snapshot.as_ref() {
