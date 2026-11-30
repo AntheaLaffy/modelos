@@ -337,12 +337,10 @@ impl<'a> Binding<'a> {
             if !matches!(model.facts().family, 0 | 1) {
                 return Err(Error::Invalid);
             }
-            let private = storage.ranges().chain([readback.range, inputs.range()]);
-            for required in private
-                .clone()
-                .map(|range| range.mapping())
-                .chain(model.mappings())
-                .chain(registry.code_mappings())
+            let ports = [readback.range, inputs.range()];
+            let private = ports.into_iter().chain(storage.ranges());
+            let read_only = || model.mappings().chain(registry.code_mappings());
+            for required in private.clone().map(|range| range.mapping()).chain(read_only())
             {
                 if !mappings.iter().any(|m| core::ptr::eq(*m, required)) {
                     return Err(Error::Invalid);
@@ -351,12 +349,10 @@ impl<'a> Binding<'a> {
             if inputs.sequence() != model.facts().sequence as usize {
                 return Err(Error::Invalid);
             }
-            for (i, writer) in private.clone().enumerate() {
-                if private.clone().take(i).any(|old| old.overlaps(writer))
-                    || model
-                        .mappings()
-                        .chain(registry.code_mappings())
-                        .any(|m| writer.overlaps(MappedRange::new(m, 0, m.bytes()).unwrap()))
+            // Storage::validate already compared the storage ranges with each other.
+            for (i, writer) in private.enumerate() {
+                if ports[..i.min(ports.len())].iter().any(|&port| port.overlaps(writer))
+                    || read_only().any(|m| writer.overlaps(MappedRange::new(m, 0, m.bytes()).unwrap()))
                 {
                     return Err(Error::Invalid);
                 }
