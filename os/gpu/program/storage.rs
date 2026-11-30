@@ -54,10 +54,9 @@ impl<'a> Storage<'a> {
             self.initialize_context,
         )?;
         if let Some(relocations) = relocations {
-            sequence = sequence.with_relocations(relocations);
-        }
-        if !workers.is_empty() {
-            sequence.declare_worker_flags(workers)?;
+            sequence = sequence.with_relocations(relocations, workers)?;
+        } else if !workers.is_empty() {
+            return Err(Error::Invalid);
         }
         if let Some(source) = self.descriptor_source {
             sequence.upload_descriptors(source.address())?;

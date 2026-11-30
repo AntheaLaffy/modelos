@@ -1022,7 +1022,8 @@ mod continuation {
             false,
         )
         .unwrap()
-        .with_relocations(RelocationSlot::initialize(&mut trace));
+        .with_relocations(RelocationSlot::initialize(&mut trace), &[])
+        .unwrap();
         recorder
             .upload_descriptors(area.descriptor_source.unwrap().address())
             .unwrap();

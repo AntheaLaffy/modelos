@@ -560,7 +560,8 @@ fn cache_install_refusal_returns_the_template_for_retry() {
         false,
     )
     .unwrap()
-    .with_relocations(RelocationSlot::initialize(&mut trace));
+    .with_relocations(RelocationSlot::initialize(&mut trace), &[])
+    .unwrap();
     recorder
         .upload_descriptors(area.descriptor_source.unwrap().address())
         .unwrap();
@@ -815,8 +816,8 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
         false,
     )
     .unwrap()
-    .with_relocations(RelocationSlot::initialize(&mut sites));
-    recorder.declare_worker_flags(&workers).unwrap();
+    .with_relocations(RelocationSlot::initialize(&mut sites), &workers)
+    .unwrap();
     recorder.time_interval(timing.range().address()).unwrap();
     let copy_slot = recorder
         .copy(area.rows.address(), metadata_port.address() + 4, 4, None)

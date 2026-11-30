@@ -557,33 +557,21 @@ impl<'a> Sequence<'a> {
         result
     }
 
-    /// Collect typed relocation sites while the original Sequence records.
-    /// `finish_template` checks that every required site was recorded.
-    pub fn with_relocations(mut self, slots: &'a mut [RelocationSlot]) -> Self {
-        let mut trace = RelocationTrace::new(slots);
-        if self.words != 0 || self.kernels != 0 || self.relocations.is_some() {
-            trace.unsupported();
+    /// Declare relocation storage and worker ports before emitting commands.
+    pub fn with_relocations(
+        mut self,
+        slots: &'a mut [RelocationSlot],
+        workers: &'a [&'a CoherentFlag<'a>],
+    ) -> Result<Self> {
+        if self.failed || worker_ports_alias(workers) {
+            return Err(Error::Invalid);
         }
-        self.relocations = Some(trace);
-        self
-    }
-
-    /// Declare the ordered flag ports that a later binding will supply.
-    /// Use one port per coherent flag word. Publishers and waits on the same
-    /// flag share that port and use the same descriptor.
-    pub fn declare_worker_flags(&mut self, workers: &'a [&'a CoherentFlag<'a>]) -> Result<()> {
-        self.append(|sequence| {
-            if sequence.relocations.is_none()
-                || sequence.words != 0
-                || sequence.kernels != 0
-                || !sequence.workers.is_empty()
-                || worker_ports_alias(workers)
-            {
-                return Err(Error::Invalid);
-            }
-            sequence.workers = workers;
-            Ok(())
-        })
+        if self.words != 0 || self.kernels != 0 || self.relocations.is_some() {
+            return Err(Error::Unsupported);
+        }
+        self.relocations = Some(RelocationTrace::new(slots));
+        self.workers = workers;
+        Ok(self)
     }
 
     fn note_relocation(&mut self, site: RelocationSite) {
@@ -1317,7 +1305,8 @@ mod encoding_tests {
             false,
         )
         .unwrap()
-        .with_relocations(&mut sites);
+        .with_relocations(&mut sites, &[])
+        .unwrap();
         let slot = sequence.copy(0x400000000, 0x700000000, 4096, None).unwrap();
         let second = sequence.copy(0x410000000, 0x710000000, 4096, None).unwrap();
         sequence
@@ -1392,8 +1381,8 @@ mod encoding_tests {
                 false,
             )
             .unwrap()
-            .with_relocations(&mut sites);
-            sequence.declare_worker_flags(&workers).unwrap();
+            .with_relocations(&mut sites, &workers)
+            .unwrap();
             emit(&mut sequence).unwrap();
             if wait_first {
                 sequence.wait_external(&ready).unwrap();
@@ -1424,7 +1413,8 @@ mod encoding_tests {
             false,
         )
         .unwrap()
-        .with_relocations(&mut sites);
+        .with_relocations(&mut sites, &[])
+        .unwrap();
         sequence
             .kernel(
                 &prototype(),
@@ -1498,7 +1488,11 @@ mod encoding_tests {
                 91,
                 false,
             ).unwrap();
-            let mut sequence = if traced { sequence.with_relocations(&mut sites) } else { sequence };
+            let mut sequence = if traced {
+                sequence.with_relocations(&mut sites, &[]).unwrap()
+            } else {
+                sequence
+            };
             sequence.kernel(
                 &prototype(), &[0; 0x380 + 1144], &[0; 1144], op.grid, op.block, 0, None,
             ).unwrap();
@@ -1538,7 +1532,8 @@ mod encoding_tests {
             false,
         )
         .unwrap()
-        .with_relocations(&mut trace);
+        .with_relocations(&mut trace, &[])
+        .unwrap();
         sequence
             .upload_descriptors(source.virtual_address())
             .unwrap();
@@ -1985,7 +1980,7 @@ mod encoding_tests {
         let mut sites = [MaybeUninit::uninit(); 64];
         let sites = RelocationSlot::initialize(&mut sites);
         {
-            let mut aliased = Sequence::new(
+            let aliased = Sequence::new(
                 storage.descriptor_bytes,
                 storage.descriptors.address(),
                 storage.push_words,
@@ -1996,8 +1991,8 @@ mod encoding_tests {
                 initialize,
             )
             .unwrap()
-            .with_relocations(sites);
-            assert_eq!(aliased.declare_worker_flags(&alias_workers), Err(Error::Invalid));
+            .with_relocations(sites, &alias_workers);
+            assert!(matches!(aliased, Err(Error::Invalid)));
         }
         let (recording, ports) = record(
             &mut storage, sites, &old_workers, old_copies, fixed_copy, argument, old_readback,
@@ -2263,7 +2258,8 @@ mod encoding_tests {
             false,
         )
         .unwrap()
-        .with_relocations(&mut patches);
+        .with_relocations(&mut patches, &[])
+        .unwrap();
         sequence.upload_descriptors(0x410000000).unwrap();
         sequence.time_interval(0x600030000).unwrap();
         sequence
@@ -2363,7 +2359,8 @@ mod encoding_tests {
                 initialize,
             )
             .unwrap()
-            .with_relocations(&mut sites[..capacity]);
+            .with_relocations(&mut sites[..capacity], &[])
+            .unwrap();
             sequence
                 .kernel(
                     &prototype(),
