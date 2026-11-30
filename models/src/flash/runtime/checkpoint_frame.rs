@@ -174,6 +174,7 @@ impl<'a> ConversationFrame<'a> {
     /// All prior users/immutable borrows of this slot have ended. The input
     /// does not overlap its destination. Retain these records and the frame
     /// through every consuming copy and retained checkpoint/restore.
+    #[cfg(test)]
     pub unsafe fn stage(&self, slot: usize, tokens: &[u32]) -> Result<()> {
         self.stage_parts(slot, tokens, &[])
     }

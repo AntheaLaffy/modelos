@@ -80,6 +80,7 @@ impl<'a> ConversationFrame<'a> {
     /// already fenced Version, not one derived from a request's frontier.
     /// The source state stays frozen until the caller's save copy completes.
     /// Retain the frame and mappings through every transfer/retained reader.
+    #[cfg(test)]
     pub unsafe fn prepare_save(
         &self,
         slot: usize,
