@@ -52,7 +52,6 @@ impl Run {
 /// Grid, block and
 /// parameters are data for this invocation, not model constants in the kernel.
 struct Invocation {
-    parameter_used: u32,
     grid: [u32; 3],
     block: [u32; 3],
     dynamic_shared: u32,
@@ -90,8 +89,7 @@ fn encode_kernel(
     parameters: &[u8],
     op: &Invocation,
 ) -> Result<KernelSite> {
-    if op.parameter_used > prototype.parameter_bytes
-        || prototype.parameter_bytes as usize > parameters.len()
+    if u32::try_from(parameters.len()).map_err(|_| Error::Bounds)? != prototype.parameter_bytes
         || prototype.constant0_bytes > template.len()
     {
         return Err(Error::Invalid);
@@ -108,7 +106,7 @@ fn encode_kernel(
         prototype,
         bank_va,
         &mut stage[bank..qmd],
-        &parameters[..prototype.parameter_bytes as usize],
+        parameters,
         &op.windows,
     )?;
     let config = launch::Launch {
@@ -753,7 +751,6 @@ impl<'a> Sequence<'a> {
                 sequence.run_value = sequence.value()?;
             }
             let count = sequence.kernels.checked_add(1).ok_or(Error::Bounds)?;
-            let used = u32::try_from(parameters.len()).map_err(|_| Error::Bounds)?;
             let arguments = encode_kernel(
                 &mut sequence.list,
                 sequence.stage,
@@ -762,7 +759,6 @@ impl<'a> Sequence<'a> {
                 template,
                 parameters,
                 &Invocation {
-                    parameter_used: used,
                     grid,
                     block,
                     dynamic_shared: shared,
@@ -1224,7 +1220,6 @@ mod encoding_tests {
     }
     fn op() -> Invocation {
         Invocation {
-            parameter_used: 1144,
             grid: [120, 2, 1],
             block: [256, 1, 1],
             dynamic_shared: 0,
@@ -3114,16 +3109,13 @@ mod encoding_tests {
         let template = [0; 0x380 + 1144];
         let parameters = [0; 1144];
         let base = 0x500000000;
-        assert!(encode_kernel(
-            &mut list,
-            &mut stage.0,
-            base,
-            &prototype,
-            &template,
-            &parameters[..1024],
-            &op
-        )
-        .is_err());
+        for invalid in [&parameters[..1024], &[0; 1145][..]] {
+            assert!(matches!(
+                encode_kernel(&mut list, &mut stage.0, base, &prototype, &template, invalid, &op),
+                Err(Error::Invalid)
+            ));
+        }
+        assert_eq!(list, Run::default());
         encode_kernel(
             &mut list,
             &mut stage.0,
