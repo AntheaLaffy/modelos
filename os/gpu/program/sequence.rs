@@ -622,10 +622,8 @@ impl<'a> Sequence<'a> {
     }
     fn words(&mut self, words: &[u32]) -> Result<()> {
         let end = self.words.checked_add(words.len()).ok_or(Error::Bounds)?;
-        if end > self.push.len() {
-            return Err(Error::Bounds);
-        }
-        self.push[self.words..end].copy_from_slice(words);
+        let target = self.push.get_mut(self.words..end).ok_or(Error::Bounds)?;
+        target.copy_from_slice(words);
         self.words = end;
         Ok(())
     }
