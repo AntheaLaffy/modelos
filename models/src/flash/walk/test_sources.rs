@@ -76,36 +76,4 @@ impl Filler {
             _serial: serial,
         }
     }
-    pub(crate) unsafe fn test_run_prompt_source(&self, args: u64) -> core::task::Poll<Result<()>> {
-        let fills = &self.fills;
-        let progress = fills.source.run(fills, args);
-        if progress.is_ready() || !self.ready() || fills.count.load(Ordering::Acquire) == 0 {
-            return progress;
-        }
-        let generation = fills.requested.load(Ordering::Acquire);
-        let layer = fills.layer.load(Ordering::Relaxed);
-        let count = fills.count.load(Ordering::Relaxed);
-        // Same real tier pinning; only the source payload I/O is emulated.
-        self.tier.reshuffle(generation);
-        let result = self.assign(layer, count);
-        if result.is_err() {
-            fills.failed.store(1, Ordering::Relaxed);
-        }
-        self.release(count, result.is_err());
-        fills.filled.store(generation, Ordering::Release);
-        fills.quiet.store(generation, Ordering::Release);
-        let completion = fills.source.run(fills, args);
-        assert!(completion.is_ready());
-        assert!(count > 0 && count <= self.tier.slots());
-        if result.is_ok() {
-            for i in 0..count as usize {
-                assert_eq!(
-                    self.tier
-                        .slot_of(layer, fills.entries[i].load(Ordering::Relaxed)),
-                    Some(fills.slots[i].load(Ordering::Relaxed))
-                );
-            }
-        }
-        completion
-    }
 }

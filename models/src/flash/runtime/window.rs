@@ -14,37 +14,6 @@ pub(super) struct NativeTail<'a> {
     pub(super) started: u64,
 }
 impl<'a> FlashSlot<'a> {
-    /// Record a native window body into the caller's existing open Step.
-    /// Its completion exposes the retained head/Commit inputs; the MTP and
-    /// accepted-prefix Commit tail must finish before the owner publishes.
-    /// This entry does not select native serving or publish a Request frontier.
-    ///
-    /// # Safety
-    /// The supplied frame belongs to this Model and exact admitted row map.
-    /// Its charged Objects/CPU aliases/mappings are fenced and retained through
-    /// this Step, including cancellation/recovery. All previous consumers drained.
-    /// The owner has staged the selected bank version and restores it on abort;
-    /// body completion alone neither commits nor rolls back its device writes.
-    #[cfg(test)]
-    pub(crate) unsafe fn prepare_native_body(
-        &mut self,
-        frame: NativeWindowFrame<'a>,
-        batch: &'a [Work],
-        serial: u64,
-        nodes: &mut [Node<'static>],
-    ) -> Result<usize> {
-        self.prepare_native_body_inner(frame, batch, serial, nodes, false)
-    }
-    pub(super) unsafe fn prepare_native_body_inner(
-        &mut self,
-        frame: NativeWindowFrame<'a>,
-        batch: &'a [Work],
-        serial: u64,
-        nodes: &mut [Node<'static>],
-        owned: bool,
-    ) -> Result<usize> {
-        self.prepare_native_body_grouped(frame, batch, serial, nodes, owned, None)
-    }
     pub(super) unsafe fn prepare_native_body_grouped(
         &mut self,
         frame: NativeWindowFrame<'a>,
@@ -187,28 +156,6 @@ impl<'a> FlashSlot<'a> {
         node(nodes, 1, source.op())?;
         Ok(1)
     }
-    /// Continue a native window through Commit and the supplied MTP graph on
-    /// the same open Step. The caller's between-Step table supplies drafts.
-    /// Completion retains results but deliberately does not publish a Version
-    /// or Request frontier: the state owner still supplies restore/publication.
-    /// # Safety
-    /// The body contract applies to every supplied frame. All charged storage,
-    /// code and bank mappings remain held through Commit/MTP and cancellation.
-    /// The selected bank is shadow state or recoverable from the owner's actual
-    /// pre-body snapshot; an aborted Step may not reuse it before restoration.
-    #[cfg(test)]
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) unsafe fn prepare_native_window(
-        &mut self,
-        window: NativeWindowFrame<'a>,
-        mtp: Option<NativeMtpFrame<'a>>,
-        drafts: u32,
-        batch: &'a [Work],
-        serial: u64,
-        nodes: &mut [Node<'static>],
-    ) -> Result<usize> {
-        self.prepare_native_window_inner(window, mtp, drafts, batch, serial, nodes, false)
-    }
     #[allow(clippy::too_many_arguments)]
     pub(super) unsafe fn prepare_native_window_inner(
         &mut self,
@@ -237,7 +184,7 @@ impl<'a> FlashSlot<'a> {
         {
             return Err(Error::Invalid);
         }
-        let n = self.prepare_native_body_inner(window, batch, serial, nodes, owned)?;
+        let n = self.prepare_native_body_grouped(window, batch, serial, nodes, owned, None)?;
         self.native.as_mut().ok_or(Error::State)?.native_tail = Some(NativeTail {
             frame: mtp,
             input: None,
@@ -337,35 +284,6 @@ impl<'a> FlashSlot<'a> {
             Phase::NativeDraft
         };
         self.prompt_program(r, u32::MAX, &[], nodes)
-    }
-    /// Fenced operation completion only; no Version publication receipt.
-    #[cfg(test)]
-    pub(crate) fn native_window_ready(&self) -> Option<(NativeWindowFrame<'a>, u32, u32)> {
-        let r = self.native.as_ref()?;
-        if r.phase != Phase::NativeComplete {
-            return None;
-        }
-        let tail = r.native_tail.as_ref()?;
-        Some((r.window?, tail.keep, tail.generated))
-    }
-    /// Borrow the retained draft frame only after all its producers drained.
-    /// Its output accessor still requires the owner's actual Step fence.
-    #[cfg(test)]
-    pub(crate) fn native_mtp_ready(&self) -> Option<&NativeMtpFrame<'a>> {
-        let r = self.native.as_ref()?;
-        if r.phase != Phase::NativeComplete {
-            return None;
-        }
-        r.native_tail.as_ref()?.frame.as_ref()
-    }
-    /// Only after the last body/head Program's actual completion. These are
-    /// still shadow-state views; this is no Commit or sampling receipt.
-    #[cfg(test)]
-    pub(crate) fn native_body_ready(&self) -> Option<NativeWindowFrame<'a>> {
-        let round = self.native.as_ref()?;
-        (round.phase == Phase::BodyComplete)
-            .then_some(round.window)
-            .flatten()
     }
     pub(super) fn native_group(
         &mut self,

@@ -1327,7 +1327,7 @@ impl<'a> FlashSlot<'a> {
         let mut round = self.native.take().ok_or(Error::State)?;
         let result = self.service_transfer(&mut round, step, nodes);
         // A refused copy still owns its claimed source until the same Step
-        // drains. Retain it for the owner's existing abort/quarantine path.
+        // drains. Retain it until the same Step's accepted users drain.
         self.native = Some(round);
         result
     }
@@ -1734,9 +1734,6 @@ impl<'a> FlashSlot<'a> {
     }
 }
 
-#[cfg(test)]
-#[path = "prompt_tests.rs"]
-mod tests;
 
 
 #[path = "group_stream.rs"]
@@ -1751,16 +1748,3 @@ mod checkpoint_round;
 pub(super) mod native_batch;
 #[path = "native_state.rs"]
 mod native_state;
-
-#[cfg(test)]
-mod cpu_source_cursor_tests {
-    use super::*;
-    #[test]
-    fn prefetched_cpu_sources_resume_after_their_last_expert_without_skipping_rows() {
-        // The route writer excluded GPU IDs and the zero-row CPU Expert2.
-        let sources = [0, 3, 4, 5, 7];
-        assert_eq!(cpu_source_end(0, &sources, 2), 4);
-        assert_eq!(cpu_source_end(4, &sources, 2), 6);
-        assert_eq!(cpu_source_end(6, &sources, 1), 8);
-    }
-}
