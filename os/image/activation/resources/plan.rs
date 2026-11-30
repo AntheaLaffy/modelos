@@ -4,11 +4,11 @@
 //! themselves: the existing activation owners remain the only mechanism
 //! that can reserve and release them.
 use crate::{
-    gpu::program::{RelocationSlot, StagingLayout},
+    gpu::program::RelocationSlot,
     memory::{
         self,
         state::layout::{StateBacking, StateRequirements},
-        Ask, Stats, Tier,
+        Ask, Tier,
     },
     model::{
         experts::ExpertRequirements as ModelExpertRequirements, PreparationLayout,
@@ -16,17 +16,19 @@ use crate::{
     },
     Error, Result,
 };
+#[cfg(test)]
+use crate::gpu::program::StagingLayout;
 
-pub const RAM_ROLES: usize = 7;
-pub const DEVICE_ROLES: usize = 3;
-pub const PREPARE_SLOTS: usize = 2;
-pub const PREPARE_BACKINGS: usize = 16;
-pub const SLOT_REGIONS: usize = 8;
+const RAM_ROLES: usize = 7;
+const DEVICE_ROLES: usize = 3;
+const PREPARE_SLOTS: usize = 2;
+pub(super) const PREPARE_BACKINGS: usize = 16;
+const SLOT_REGIONS: usize = 8;
 
 /// One physical backing charged once even when several disjoint logical
 /// regions share it.  C8 supplies this from its actual shape layout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BackingRequirement {
+pub(super) struct BackingRequirement {
     pub tier: Tier,
     pub ask: Ask,
     /// Existing charged backing retained by the activation owner.  `None`
@@ -65,7 +67,7 @@ impl BackingRequirement {
 /// coallocation explicit and lets admission reject overlapping aliases
 /// without counting their Object twice.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct RegionRequirement {
+pub(super) struct RegionRequirement {
     pub backing: u8,
     pub offset: u64,
     pub bytes: u64,
@@ -120,7 +122,8 @@ fn packed_backing(tier: Tier, bytes: u64, alignment: u64) -> Result<Option<Backi
 /// One caller-charged relocation table using the encoder's actual ABI and
 /// capacity rule. Template retention and slot recording call this separately;
 /// sharing a returned region is rejected by PrepareRequirements overlap checks.
-pub fn relocation_region(
+#[cfg(test)]
+fn relocation_region(
     backing: u8,
     offset: u64,
     staging: StagingLayout,
@@ -139,7 +142,7 @@ pub fn relocation_region(
 /// C3's writable regions for one known preparation slot.  `extra` covers the
 /// optional retained dependency/timing/worker region; zero bytes means absent.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct SlotRequirements {
+pub(super) struct SlotRequirements {
     pub rows: RegionRequirement,
     pub descriptor_source: RegionRequirement,
     pub descriptors: RegionRequirement,
@@ -169,7 +172,7 @@ impl SlotRequirements {
 /// Immutable template sources and one or two charged writable slots.  Region
 /// facts describe the C3 contract; `backings` alone describes physical room.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PrepareRequirements {
+pub(super) struct PrepareRequirements {
     pub template_descriptor_bytes: u64,
     pub template_push_words: u64,
     pub template_descriptors: RegionRequirement,
@@ -210,7 +213,7 @@ impl PrepareRequirements {
     /// backing and one device backing. Immutable sources, CPU-writable slot
     /// regions and relocation tables stay in RAM; device descriptor targets
     /// alone use VRAM. Every logical region remains separately borrowable.
-    pub fn from_layout(layout: PreparationLayout) -> Result<Self> {
+    pub(super) fn from_layout(layout: PreparationLayout) -> Result<Self> {
         const RAM: u8 = 0;
         const VRAM: u8 = 1;
         let (mut ram_bytes, mut ram_alignment) = (0, 0);
@@ -284,7 +287,7 @@ impl PrepareRequirements {
         )
     }
 
-    pub fn new(
+    fn new(
         template_descriptor_bytes: u64,
         template_push_words: u64,
         template_descriptors: RegionRequirement,
@@ -483,7 +486,7 @@ impl Requirements {
     /// Attach C5's state demand without acquiring its backing or lease.  One
     /// requirements generation names the whole C7 plan and the C5 layout it
     /// contains, so a later seal cannot mix generations.
-    pub fn with_state(mut self, state: StateRequirements) -> Result<Self> {
+    pub(super) fn with_state(mut self, state: StateRequirements) -> Result<Self> {
         if state.generation != self.identity.get() {
             return Err(Error::Stale);
         }
@@ -495,31 +498,24 @@ impl Requirements {
         self.identity
     }
 
-    pub const fn ram(&self) -> &[Ask; RAM_ROLES] {
-        &self.ram
-    }
-
-    pub const fn device(&self) -> &[Ask; DEVICE_ROLES] {
-        &self.device
-    }
-
-    pub const fn state(&self) -> Option<StateRequirements> {
+    #[cfg(test)]
+    const fn state(&self) -> Option<StateRequirements> {
         self.state
     }
 
-    pub fn with_prepare(mut self, prepare: PrepareRequirements) -> Self {
+    pub(super) fn with_prepare(mut self, prepare: PrepareRequirements) -> Self {
         self.prepare = Some(prepare);
         self
     }
 
-    pub const fn prepare(&self) -> Option<PrepareRequirements> {
+    pub(super) const fn prepare(&self) -> Option<PrepareRequirements> {
         self.prepare
     }
 
     /// Attach C6's retained expert geometry after checking its generation and
     /// every held Object against the canonical table. Requested backings stay
     /// allocation-free values; held backings are charged at their actual size.
-    pub fn with_experts_in<const O: usize, const R: usize>(
+    pub(super) fn with_experts_in<const O: usize, const R: usize>(
         mut self,
         expert: ModelExpertRequirements<'static>,
         memory: &memory::ObjectMemory<O, R>,
@@ -563,7 +559,7 @@ impl Requirements {
         Ok(self)
     }
 
-    pub const fn experts(&self) -> Option<ModelExpertRequirements<'static>> {
+    pub(super) const fn experts(&self) -> Option<ModelExpertRequirements<'static>> {
         match self.expert {
             Some(expert) => Some(expert.requirements),
             None => None,
@@ -667,9 +663,6 @@ impl Requirements {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RoomFacts {
     requirements: RequirementIdentity,
-    ram: Stats,
-    vram: Stats,
-    object_records: usize,
     short: Option<Tier>,
 }
 
@@ -693,9 +686,6 @@ impl RoomFacts {
         };
         Ok(Self {
             requirements: asks.identity,
-            ram: memory.stats(Tier::Ram),
-            vram: memory.stats(Tier::Vram),
-            object_records: memory.occupancy().1,
             short: if ram_short {
                 Some(Tier::Ram)
             } else if device_short {
@@ -706,21 +696,11 @@ impl RoomFacts {
         })
     }
 
-    pub const fn short_tier(&self) -> Option<Tier> {
+    #[cfg(test)]
+    const fn short_tier(&self) -> Option<Tier> {
         self.short
     }
 
-    pub const fn ram(&self) -> Stats {
-        self.ram
-    }
-
-    pub const fn vram(&self) -> Stats {
-        self.vram
-    }
-
-    pub const fn object_records(&self) -> usize {
-        self.object_records
-    }
 }
 
 /// Replaceable policy values.  `None` preserves the existing uncapped
@@ -751,7 +731,7 @@ pub struct ResourcePlanIdentity {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PlanState {
+pub(super) enum PlanState {
     Ready,
     NeedsRoom(Tier),
     DeferredByBudget,
@@ -763,31 +743,23 @@ pub enum PlanState {
 pub struct ResourcePlan {
     identity: ResourcePlanIdentity,
     requirements: Requirements,
-    room: RoomFacts,
     state: PlanState,
 }
 
 impl ResourcePlan {
-    pub const fn identity(&self) -> ResourcePlanIdentity {
+    #[cfg(test)]
+    const fn identity(&self) -> ResourcePlanIdentity {
         self.identity
     }
 
-    pub const fn requirements(&self) -> &Requirements {
-        &self.requirements
-    }
-
-    pub const fn room(&self) -> RoomFacts {
-        self.room
-    }
-
-    pub const fn state(&self) -> PlanState {
+    pub(super) const fn state(&self) -> PlanState {
         self.state
     }
 
     /// Seal this plan after rechecking its exact ordered geometry against the
     /// same budget generation. This reserves no Object by itself: the real
     /// Resources owner consumes the seal when it starts one activation.
-    pub(crate) fn reserve<const O: usize, const R: usize>(
+    pub fn reserve<const O: usize, const R: usize>(
         &self,
         memory: &memory::ObjectMemory<O, R>,
         table: &BudgetTable,
@@ -820,15 +792,12 @@ pub struct AdmissionReservation {
 }
 
 impl AdmissionReservation {
-    pub const fn plan(&self) -> ResourcePlanIdentity {
+    #[cfg(test)]
+    const fn plan(&self) -> ResourcePlanIdentity {
         self.plan
     }
 
-    pub const fn requirements(&self) -> &Requirements {
-        &self.requirements
-    }
-
-    pub(crate) fn activate(self, activation_generation: u64) -> Result<ActivationProgress> {
+    pub fn activate(self, activation_generation: u64) -> Result<ActivationProgress> {
         if activation_generation == 0 {
             return Err(Error::Invalid);
         }
@@ -862,7 +831,6 @@ pub fn resource_plan(
             budget_generation: table.generation,
         },
         requirements: *asks,
-        room: *facts,
         state,
     })
 }
@@ -924,7 +892,7 @@ impl ResourceGrant {
 /// `Ready` after retaining every Object/Map/Move proof, or to `Released` once
 /// those owners have actually retired.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ActivationStage {
+enum ActivationStage {
     Reserved,
     Ready,
     Released,
@@ -939,19 +907,12 @@ pub struct ActivationProgress {
 }
 
 impl ActivationProgress {
-    pub const fn activation_generation(&self) -> u64 {
-        self.activation_generation
-    }
-
-    pub const fn plan(&self) -> ResourcePlanIdentity {
-        self.plan
-    }
-
-    pub const fn stage(&self) -> ActivationStage {
+    #[cfg(test)]
+    const fn stage(&self) -> ActivationStage {
         self.stage
     }
 
-    pub(crate) const fn prepare_requirements(&self) -> Option<PrepareRequirements> {
+    pub(super) const fn prepare_requirements(&self) -> Option<PrepareRequirements> {
         self.requirements.prepare()
     }
 
