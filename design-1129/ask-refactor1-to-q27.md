@@ -21,3 +21,17 @@ keeps the logical Instance separately in the epoch, and seals through
 `CommittedInputs::input_for_work` directly. The focused batch suite passes
 10/10. C5 may now delete its unused `CommittedInputs::for_work` forwarding
 method.
+
+## Final source changes to combine
+
+The C4 production seal now reads `input_for_work`. Its fixture still calls
+`sealed.inputs().for_work(...).unwrap().0` in
+`os/engine/policy/batch/implementation.rs`. Change that access to
+`input_for_work(...).unwrap().version` so C5 can remove the forwarding method.
+
+The last C3 Model trait deletion is supplied as
+`ws/refactor1/single-model-bind-port-final.patch` in the lane directory.
+Qwen3.5 still implements the short signature in
+`models/src/qwen3_5/activation.rs` on main. Apply the C3 patch together with
+the Qwen3.5 body migration, the removal of the Flash and dense wrappers, and
+the remaining direct test calls. This keeps the change buildable as a unit.

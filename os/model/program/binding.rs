@@ -501,23 +501,6 @@ impl<'a, 'slots> ProgramCacheView<'a, 'slots> {
         Self { entries }
     }
 
-    /// Bind a template with CopySlot values and no changing CB0 fields.
-    /// # Safety
-    /// As for `bind_with_arguments`.
-    pub unsafe fn bind<'s, 'd>(
-        self,
-        program: ProgramRef,
-        key: BindingKey<'_>,
-        slot: SlotLease<'s, 'a>,
-        storage: Storage<'d>,
-        copies: &[CopyOperands],
-    ) -> Result<BoundProgram<'s, 'a, 'd>>
-    where
-        'slots: 's,
-    {
-        self.bind_with_arguments(program, key, slot, storage, copies, &[])
-    }
-
     /// Materialize the template in its original slot or in an independently
     /// charged slot supported by its relocation manifest. The key names the
     /// domain and this slot's actual ports. A slot-local rows
@@ -530,14 +513,13 @@ impl<'a, 'slots> ProgramCacheView<'a, 'slots> {
     /// all slot-local addresses in model arguments and data copies have
     /// declared patches. Remaining operands are stable in this binding domain.
     #[allow(clippy::too_many_arguments)]
-    pub unsafe fn bind_with_arguments<'s, 'd>(
+    pub unsafe fn bind<'s, 'd>(
         self,
         program: ProgramRef,
         key: BindingKey<'_>,
         slot: SlotLease<'s, 'a>,
         mut storage: Storage<'d>,
         copies: &[CopyOperands],
-        arguments: &[&[u8]],
     ) -> Result<BoundProgram<'s, 'a, 'd>>
     where
         'slots: 's,
@@ -583,13 +565,11 @@ impl<'a, 'slots> ProgramCacheView<'a, 'slots> {
         record.validate_copies(areas, relocated, copies)?;
 
         let recording = if relocated {
-            record
-                .template
-                .prepare_relocated(&mut storage, copies, arguments)
+            record.template.prepare_relocated(&mut storage, copies, &[])
         } else {
             record
                 .template
-                .prepare_fixed_with_arguments(&mut storage, copies, arguments)
+                .prepare_fixed_with_arguments(&mut storage, copies, &[])
         }
         .map_err(|_| Error::Invalid)?;
         let bindings = slot.identity().generation();
@@ -625,45 +605,13 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
         self.key
     }
 
-    pub fn recording(&self) -> Recording {
+    #[cfg(test)]
+    fn recording(&self) -> Recording {
         self.recording
     }
 
     pub fn slot(&self) -> BindingSlot {
         self.slot.identity()
-    }
-
-    /// Reuse the same drained command slot, updating only declared data.
-    /// # Safety
-    /// The original adapter has cleared this submission after actual drain.
-    /// No other producer wrote the private CPU command or descriptor source.
-    /// The current key and arguments meet the same owner and retained operand
-    /// requirements as `ProgramCacheView::bind_with_arguments`.
-    pub unsafe fn refresh(
-        mut self,
-        current: BindingKey<'_>,
-        copies: &[CopyOperands],
-        arguments: &[&[u8]],
-    ) -> Result<Self> {
-        let areas = self.slot.storage();
-        if !self.record.binding_matches(current, areas, self.relocated) {
-            return Err(Error::Stale);
-        }
-        self.record.validate_copies(areas, self.relocated, copies)?;
-        let generation = next_id()?;
-        if self.relocated {
-            self.record
-                .template
-                .refresh_relocated_slot(&mut self.storage, copies, arguments)
-        } else {
-            self.record
-                .template
-                .refresh_fixed_slot(&mut self.storage, copies, arguments)
-        }
-        .map_err(|_| Error::Invalid)?;
-        self.slot.identity.generation = generation;
-        self.key.bindings = generation;
-        Ok(self)
     }
 
     /// # Safety

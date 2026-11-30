@@ -16,3 +16,14 @@ One concrete identity mismatch needs C4 correction. Acceptance uses
 `activation_id` as `BindingSlot.owner`; the current seal checks the registry
 Instance ID. The exact activation generation and logical Instance must remain
 distinct.
+
+## C3 planner and slot port on main
+
+`22f7bb83f` provides `plan_program_batch`, `in_flight_program`, and
+`post_planned_gpu`. The owner retains the exact leased slot in its reusable
+planner storage. At bind it requires a freshly observed epoch and matches the
+actual normalized model Work to the selected rows. The fixture verifies
+release on an obsolete policy epoch and holds the same slot through its
+accepted Channel ticket. C4 still supplies the live Request snapshot and C8's
+pass declarations. C7 can supply the current grant from its real resource
+owner when those facts reach the production call.

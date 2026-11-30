@@ -726,15 +726,9 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
         parameter_bytes: 16,
         constants,
     };
-    let arguments = [recorder
+    recorder
         .kernel_with_arguments(&kernel, &[0; 0x390], &[27; 16], [1, 1, 1], [256, 1, 1], 0)
-        .unwrap()
-        .declare(crate::gpu::Parameter {
-            ordinal: 0,
-            offset: 0,
-            bytes: 16,
-        })
-        .unwrap()];
+        .unwrap();
     let (recorded, sites) = recorder.finish_relocatable().unwrap();
     let key = TemplateKey {
         image: a.object(),
@@ -757,8 +751,6 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
         },
     )
     .ok()
-    .unwrap()
-    .with_arguments(&arguments)
     .unwrap();
     let mut entries = [None];
     let mut cache = ProgramCache::new(&mut entries);
@@ -811,13 +803,12 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     let stale_slot = other_activation.reserve().unwrap().unwrap();
     assert!(matches!(
         unsafe {
-            view().bind_with_arguments(
+            view().bind(
                 reference,
                 binding,
                 stale_slot,
                 storage(area, &mut staged.0, &mut push, &signal, windows(), local()),
                 &[copy],
-                &[&[39; 16]],
             )
         },
         Err(Error::Stale)
@@ -837,13 +828,12 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     for copy in [protected, protected_alias, wrong_port] {
         let slot = slots.reserve().unwrap().unwrap();
         let bind = unsafe {
-            view().bind_with_arguments(
+            view().bind(
                 reference,
                 binding,
                 slot,
                 storage(area, &mut staged.0, &mut push, &signal, windows(), local()),
                 &[copy],
-                &[&[39; 16]],
             )
         };
         assert!(matches!(bind, Err(Error::Invalid)));
@@ -884,25 +874,19 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     let old = slots.reserve().unwrap().unwrap();
     assert!(old.identity().generation() > first_id.generation());
     let bound = unsafe {
-        view().bind_with_arguments(
+        view().bind(
             reference,
             binding,
             old,
             storage(area, &mut staged.0, &mut push, &signal, windows(), local()),
             &[copy],
-            &[&[39; 16]],
         )
     }
     .unwrap();
     let recording = bound.recording();
-    assert_eq!(bound.storage.descriptor_bytes[0x380..0x390], [39; 16]);
     assert_eq!(
-        &bound.storage.descriptor_bytes[..0x380],
-        &recorded.descriptors()[..0x380]
-    );
-    assert_eq!(
-        &bound.storage.descriptor_bytes[0x390..recording.bytes],
-        &recorded.descriptors()[0x390..]
+        &bound.storage.descriptor_bytes[..recording.bytes],
+        recorded.descriptors()
     );
     let mappings = [&a, &alias];
     let mappings_b = [&b, &alias];
@@ -948,7 +932,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
         ..binding
     };
     let old_key = unsafe {
-        view().bind_with_arguments(
+        view().bind(
             reference,
             binding,
             next,
@@ -961,14 +945,13 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
                 local(),
             ),
             &[copy_b],
-            &[&[47; 16]],
         )
     };
     assert!(matches!(old_key, Err(Error::Stale)));
     drop(old_key);
     let next = slots.reserve().unwrap().unwrap();
     let old_source = unsafe {
-        view().bind_with_arguments(
+        view().bind(
             reference,
             target_key,
             next,
@@ -981,7 +964,6 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
                 local(),
             ),
             &[copy],
-            &[&[47; 16]],
         )
     };
     assert!(matches!(old_source, Err(Error::Invalid)));
@@ -990,7 +972,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     let next = slots.reserve().unwrap().unwrap();
     assert_eq!(next.identity().index(), 1);
     let bound_b = unsafe {
-        view().bind_with_arguments(
+        view().bind(
             reference,
             target_key,
             next,
@@ -1003,7 +985,6 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
                 local(),
             ),
             &[copy_b],
-            &[&[47; 16]],
         )
     }
     .unwrap();
@@ -1012,7 +993,6 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
         recording_b.first_root - area_b.descriptors.address(),
         recording.first_root - area.descriptors.address()
     );
-    assert_eq!(bound_b.storage.descriptor_bytes[0x380..0x390], [47; 16]);
     assert_ne!(bound_b.key(), gpu_key);
     assert!(matches!(
         unsafe { flight.poll(&set, &mut devices) }.unwrap(),
@@ -1028,16 +1008,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     assert!(slots.reserve().unwrap().is_none());
     assert_eq!(gpu.channel().put(), 1);
     gpu.clear_prepared().unwrap();
-    assert_eq!(bound.storage.descriptor_bytes[0x380..0x390], [39; 16]);
-    let warm = unsafe { bound.refresh(binding, &[copy], &[&[49; 16]]) }.unwrap();
-    assert_eq!(warm.slot().index(), current.index());
-    assert!(warm.slot().generation() > current.generation());
-    assert_eq!(warm.storage.descriptor_bytes[0x380..0x390], [49; 16]);
-    assert_eq!(
-        &warm.storage.descriptor_bytes[0x390..recording.bytes],
-        &recorded.descriptors()[0x390..]
-    );
-    drop(warm);
+    drop(bound);
 
     gpu.prepare(unsafe { bound_b.submission(&mappings_b) }.unwrap())
         .unwrap();
@@ -1085,12 +1056,8 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     let (bound_b, ()) = flight_b.retire().ok().unwrap();
     assert_eq!(gpu.channel().put(), 0);
     gpu.clear_prepared().unwrap();
-    let warm_b = unsafe { bound_b.refresh(target_key, &[copy_b], &[&[51; 16]]) }.unwrap();
-    assert_eq!(warm_b.recording(), recording_b);
-    assert_eq!(warm_b.slot().index(), identity_b.index());
-    assert!(warm_b.slot().generation() > identity_b.generation());
-    assert_eq!(warm_b.storage.descriptor_bytes[0x380..0x390], [51; 16]);
-    drop(warm_b);
+    assert_eq!(bound_b.slot(), identity_b);
+    drop(bound_b);
 
     staged.0.fill(0xbe);
     push.fill(u32::MAX);
@@ -1098,25 +1065,19 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     assert_eq!(reused.identity().index(), current.index());
     assert!(reused.identity().generation() > current.generation());
     let bound = unsafe {
-        view().bind_with_arguments(
+        view().bind(
             reference,
             binding,
             reused,
             storage(area, &mut staged.0, &mut push, &signal, windows(), local()),
             &[copy],
-            &[&[57; 16]],
         )
     }
     .unwrap();
     assert_eq!(bound.recording(), recording);
-    assert_eq!(bound.storage.descriptor_bytes[0x380..0x390], [57; 16]);
     assert_eq!(
-        &bound.storage.descriptor_bytes[..0x380],
-        &recorded.descriptors()[..0x380]
-    );
-    assert_eq!(
-        &bound.storage.descriptor_bytes[0x390..recording.bytes],
-        &recorded.descriptors()[0x390..]
+        &bound.storage.descriptor_bytes[..recording.bytes],
+        recorded.descriptors()
     );
     drop(bound);
     let mut cache = ProgramCache::new(&mut entries);

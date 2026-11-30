@@ -1084,7 +1084,7 @@ impl<'a> Gpu<'a> {
         let rows = unsafe { core::slice::from_raw_parts_mut(self.batch, work.len()) };
         native.normalize(rows, self.quantum)?;
         let batch: &'a [Work] = rows;
-        if let Some((pending, _)) = &plan {
+        if let Some((pending, slot)) = plan {
             if pending
                 .intent()
                 .entries
@@ -1094,16 +1094,17 @@ impl<'a> Gpu<'a> {
             {
                 return Err(Error::Stale);
             }
-        }
-        let planned_slot = plan.as_ref().map(|(_, slot)| slot.identity());
-        let id = StepId::reserve_after(previous_serial)?;
-        let serial = id.get();
-        let devices = StepDeviceSet::new()?;
-        if let Some(step) = native.prepare_program_step(phase, batch, id, plan)? {
+            let planned_slot = slot.identity();
+            let id = StepId::reserve_after(previous_serial)?;
+            let serial = id.get();
+            let devices = StepDeviceSet::new()?;
+            let step = native
+                .prepare_program_step(phase, batch, id, Some((pending, slot)))?
+                .ok_or(Error::State)?;
             self.serial = serial;
             self.count = batch.len();
             self.device_busy_ns = 0;
-            if planned_slot.is_some_and(|slot| step.slot() != slot) {
+            if step.slot() != planned_slot {
                 self.task = Some(ActiveStep::Program(ProgramRound {
                     phase: Some(ProgramPhase::Withdrawn(step.withdraw(), Some(Error::Stale))),
                     devices,
@@ -1120,9 +1121,6 @@ impl<'a> Gpu<'a> {
                 });
             self.task = Some(ActiveStep::Program(round));
             return result.map(|_| false);
-        }
-        if planned_slot.is_some() {
-            return Err(Error::State);
         }
         // A native round fills one node; a graph round fills every Op its
         // stages emit. The buffer is at the model-visible bound, and only

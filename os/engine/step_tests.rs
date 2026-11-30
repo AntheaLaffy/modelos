@@ -1104,9 +1104,8 @@ mod continuation {
             let Some(frame) = self.retained.as_mut() else {
                 return Ok(None);
             };
-            let slot = match plan {
-                Some((_, slot)) => slot,
-                None => frame.slots.reserve()?.ok_or(Error::Capacity)?,
+            let Some((_, slot)) = plan else {
+                return Ok(None);
             };
             let storage = frame.storage.take().ok_or(Error::State)?;
             let bound = unsafe {
@@ -1394,22 +1393,20 @@ mod continuation {
         (gpu, counts)
     }
 
-    #[test]
-    fn frozen_program_plan_uses_its_slot_and_releases_it_if_stale() {
+    fn plan_retained(gpu: &mut Gpu<'_>, phase: Phase, row: Work) -> PlannerEpoch {
         use crate::engine::policy::{
             batch::{PassDemand, PassLimit, ReadyPhase, ReadyRequest},
             StepRound,
         };
 
-        let program = retained_fixture();
-        let slots = program.slots;
-        let signal = program.storage.as_ref().unwrap().signal_cpu;
-        let (mut gpu, _) = fixture_with_retained(false, Some(program));
-        let row = Work { count: 2, ..work() };
         let mut version = crate::memory::Version::default();
         assert_eq!(unsafe { crate::memory::initialize(&mut version) }, 0);
         let mut request = ReadyRequest {
-            phase: ReadyPhase::Prefill,
+            phase: if phase == Phase::Prefill {
+                ReadyPhase::Prefill
+            } else {
+                ReadyPhase::Decode
+            },
             remaining_prompt: 2,
             remaining_output: 2,
             ready_tokens: 1,
@@ -1438,7 +1435,11 @@ mod continuation {
             in_flight: &[],
         };
         let budget = TokenBudget {
-            round: StepRound::Prefill,
+            round: if phase == Phase::Prefill {
+                StepRound::Prefill
+            } else {
+                StepRound::Slots
+            },
             useful_tokens: 1,
             passes: &[PassLimit {
                 physical_rows: 1,
@@ -1456,10 +1457,21 @@ mod continuation {
             .unwrap()
             .unwrap();
         assert_eq!(intent.entries[0].request, key);
+        ready.epoch
+    }
+
+    #[test]
+    fn frozen_program_plan_uses_its_slot_and_releases_it_if_stale() {
+        let program = retained_fixture();
+        let slots = program.slots;
+        let signal = program.storage.as_ref().unwrap().signal_cpu;
+        let (mut gpu, _) = fixture_with_retained(false, Some(program));
+        let row = Work { count: 2, ..work() };
+        let epoch = plan_retained(&mut gpu, Phase::Prefill, row);
         assert!(slots.reserve().unwrap().is_none());
         let stale = PlannerEpoch {
             policy_epoch: 1,
-            ..ready.epoch
+            ..epoch
         };
         assert_eq!(
             gpu.post_planned_gpu(Phase::Prefill, &[row], stale),
@@ -1467,12 +1479,10 @@ mod continuation {
         );
         assert!(slots.reserve().unwrap().is_some());
 
-        gpu.plan_program_batch(&ready, budget, &costs)
-            .unwrap()
-            .unwrap();
+        let epoch = plan_retained(&mut gpu, Phase::Prefill, row);
         let slot = gpu.planned_slot.as_ref().unwrap().identity();
         assert_eq!(
-            gpu.post_planned_gpu(Phase::Prefill, &[row], ready.epoch),
+            gpu.post_planned_gpu(Phase::Prefill, &[row], epoch),
             Ok(false)
         );
         assert_eq!(gpu.in_flight_program(), Some((gpu.serial, slot)));
@@ -1490,7 +1500,11 @@ mod continuation {
         let (mut gpu, counts) = fixture_with_retained(false, Some(program));
         let floor = 4096;
         gpu.serial = floor;
-        assert_eq!(gpu.post_gpu(Phase::Decode, &[work()]), Ok(false));
+        let epoch = plan_retained(&mut gpu, Phase::Decode, work());
+        assert_eq!(
+            gpu.post_planned_gpu(Phase::Decode, &[work()], epoch),
+            Ok(false)
+        );
         assert!(gpu.serial > floor);
         assert!(matches!(gpu.task.as_ref(), Some(ActiveStep::Program(_))));
         assert!(slots.reserve().unwrap().is_none());
@@ -1519,7 +1533,11 @@ mod continuation {
         let slots = program.slots;
         let signal = program.storage.as_ref().unwrap().signal_cpu;
         let (mut gpu, counts) = fixture_with_retained(false, Some(program));
-        assert_eq!(gpu.post_gpu(Phase::Decode, &[work()]), Ok(false));
+        let epoch = plan_retained(&mut gpu, Phase::Decode, work());
+        assert_eq!(
+            gpu.post_planned_gpu(Phase::Decode, &[work()], epoch),
+            Ok(false)
+        );
         gpu.cancel_step().unwrap();
         assert_eq!(gpu.poll_gpu(&mut [0]), Ok(false));
         assert!(slots.reserve().unwrap().is_none());
