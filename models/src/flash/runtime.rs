@@ -2254,6 +2254,100 @@ impl<'a> FlashSlot<'a> {
                 return Err(Error::Invalid);
             }
         };
+        // The captured window's CPU walk is a declared peer of this exact
+        // Program: the device publishes `seq`, the worker publishes `flag`,
+        // and both words live in retained operand mappings. Build that
+        // dependency from the Submission before moving it into the device so
+        // the Program validates its mappings, pushbuffer exclusion and row
+        // scope instead of reconstructing raw Producer/Release values later.
+        let worker =
+            (|| -> Result<Option<(usize, modelos_core::model::experts::ReadyDependency)>> {
+                if nodes.is_empty() {
+                    return Err(Error::Capacity);
+                }
+                if self.cpu.is_none() {
+                    return Ok(None);
+                }
+                let live = self.model().live();
+                let template = self
+                    .model()
+                    .image()
+                    .graphs
+                    .get(index)
+                    .map_err(|_| Error::Invalid)?;
+                let steps = (0..template.waits())
+                    .filter(|&w| template.wait(w).is_ok_and(|w| w.flag == live.roles.flag.va))
+                    .count();
+                if steps > 0xffff || (steps != 0 && nodes.len() < 2) {
+                    return Err(Error::Capacity);
+                }
+                Ok(if steps == 0 {
+                    None
+                } else {
+                    let rows = if round.slots {
+                        MAX_SLOTS as u32
+                    } else {
+                        round.rows as u32
+                    };
+                    let mapped_flag = |va: u64| -> Result<_> {
+                        let range = self
+                            .mappings
+                            .iter()
+                            .find_map(|mapping| {
+                                let offset = va.checked_sub(mapping.virtual_address())?;
+                                modelos_core::memory::state::transfer::MappedRange::new(
+                                    mapping, offset, 4,
+                                )
+                                .ok()
+                            })
+                            .ok_or(Error::Invalid)?;
+                        // The flag's CPU alias is this same RAM Object, never
+                        // the initial-content staging copy of a VRAM bank.
+                        let cpu = unsafe {
+                            &*ram_view(self.mappings, va, 4)?
+                                .cast::<core::sync::atomic::AtomicU32>()
+                        };
+                        Ok((range, cpu))
+                    };
+                    let (producer_range, producer_cpu) = mapped_flag(live.roles.seq.va)?;
+                    let (release_range, release_cpu) = mapped_flag(live.roles.flag.va)?;
+                    let producer = unsafe {
+                        modelos_core::gpu::program::CoherentFlag::after_prepare(
+                            producer_range,
+                            producer_cpu,
+                            1,
+                        )
+                    }
+                    .map_err(|_| Error::Invalid)?;
+                    let release = unsafe {
+                        modelos_core::gpu::program::CoherentFlag::after_prepare(
+                            release_range,
+                            release_cpu,
+                            steps as u32,
+                        )
+                    }
+                    .map_err(|_| Error::Invalid)?;
+                    let dependency = unsafe {
+                        submission.worker_dependency(
+                            Some(&producer),
+                            Some(&release),
+                            modelos_core::resources::Rows {
+                                first: 0,
+                                count: rows,
+                            },
+                        )
+                    }
+                    .map_err(|_| Error::Invalid)?;
+                    Some((steps, dependency))
+                })
+            })();
+        let worker = match worker {
+            Ok(worker) => worker,
+            Err(error) => {
+                self.storage = self.program.take().map(Compiled::into_storage);
+                return Err(error);
+            }
+        };
         let prepared = match self.device.as_mut() {
             Some(device) => device.prepare(submission),
             None => Err(Error::State),
@@ -2286,11 +2380,6 @@ impl<'a> FlashSlot<'a> {
                 (b" works=", batch.len() as u64),
             ],
         );
-        let rows = if round.slots {
-            MAX_SLOTS as u32
-        } else {
-            round.rows as u32
-        };
         self.round = Some(round);
         self.serial = serial;
         self.passes = 0;
@@ -2307,31 +2396,8 @@ impl<'a> FlashSlot<'a> {
         // step order: it waits for the doorbell (`seq` reaches k + 1) and its
         // release raises `flag` to k + 1, which the step's wait kernel reads.
         // It runs the window's real rows (a slot window's, every slot's).
-        let Some(_) = self.cpu.as_ref() else {
+        let Some((steps, dependency)) = worker else {
             return Ok(1);
-        };
-        let live = self.model().live();
-        let template = self
-            .model()
-            .image()
-            .graphs
-            .get(index)
-            .map_err(|_| Error::Invalid)?;
-        let steps = (0..template.waits())
-            .filter(|&w| template.wait(w).is_ok_and(|w| w.flag == live.roles.flag.va))
-            .count();
-        if 2 > nodes.len() || steps > 0xffff {
-            return Err(Error::Capacity);
-        }
-        let seq = unsafe {
-            &*self
-                .port(live.roles.seq.va, 4)?
-                .cast::<core::sync::atomic::AtomicU32>()
-        };
-        let flag = unsafe {
-            &*self
-                .port(live.roles.flag.va, 4)?
-                .cast::<core::sync::atomic::AtomicU32>()
         };
         if let Some(filler) = self.filler {
             filler.open_round(!round.slots && !round.prompt, !round.prompt);
@@ -2341,31 +2407,23 @@ impl<'a> FlashSlot<'a> {
         // The round's walk is one Op: it waits for each step's doorbell and
         // raises `flag` itself (`walk::ROUND`); its own producer is the first
         // doorbell and its release the last step's `flag`.
-        if steps != 0 {
-            let producer = unsafe { modelos_core::resources::Producer::after_prepare(seq, 1) }?;
-            let release =
-                unsafe { modelos_core::resources::Release::after_prepare(flag, steps as u32) }?;
-            nodes[1] = Node {
-                device: 1,
-                op: Op::Cpu {
-                    kernel: super::walk::ROUND,
-                    args: round | steps as u64,
-                    rows: modelos_core::resources::Rows {
-                        first: 0,
-                        count: rows,
-                    },
-                    producer,
-                    release,
-                },
-                after: &[],
-            };
-        }
-        let walks = usize::from(steps != 0);
+        nodes[1] = Node {
+            device: 1,
+            op: Op::Cpu {
+                kernel: super::walk::ROUND,
+                args: round | steps as u64,
+                rows: dependency.rows,
+                producer: dependency.producer,
+                release: dependency.release,
+            },
+            after: &[],
+        };
+        let walks = 1;
         // One Op a helper, for the whole round: it computes the missed
         // Experts the walk puts on the board, from the first step to the
         // last, on its own AP.
         let helpers = self.cpu.as_ref().map_or(0, CpuRings::helpers);
-        if steps == 0 || helpers == 0 || 1 + walks + helpers > nodes.len() {
+        if helpers == 0 || 1 + walks + helpers > nodes.len() {
             return Ok(1 + walks);
         }
         for j in 0..helpers {
