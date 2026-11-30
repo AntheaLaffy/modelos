@@ -49,6 +49,19 @@ pub(crate) fn ready_batch(
         })
         .collect()
 }
+fn program_grant(step: &Step<'_, 1>) -> modelos_core::engine::policy::batch::PlannerEpoch {
+    use modelos_core::engine::policy::batch::PlannerEpoch;
+    let generation = step.id();
+    PlannerEpoch {
+        instance: 1,
+        instance_generation: 1,
+        activation_generation: generation,
+        resource_grant: generation,
+        requirements_generation: generation,
+        budget_generation: generation,
+        policy_epoch: 0,
+    }
+}
 pub fn activation() -> Step<'static, 1> {
     activation_with_id(9001)
 }
@@ -140,6 +153,8 @@ fn drive_observe<'a>(
     assert_eq!(Engine::load(&mut gpu, &invalid), Err(Error::Invalid));
     assert!(!gpu.is_native());
     Engine::load(&mut gpu, &image).unwrap();
+    // The fixture retains the mapped preparation storage across every Flight.
+    unsafe { gpu.publish_program_grant(program_grant(&activation())) };
     assert!(gpu.is_native());
     // Wrong architecture data is refused before any read of its payload or
     // mutation of the actual loaded compiler/channel. The next valid round
@@ -468,10 +483,9 @@ fn drive_instance<'a>(
     assert_eq!(instance.state(), InstanceState::Activating);
     assert_eq!(instance.available_admissions(), 0);
     // This fixture's completed CPU Step stands for EMULATED activation only.
-    instance
-        .bind_model_activation(binding, &activation())
-        .ok()
-        .unwrap();
+    let step = activation();
+    instance.bind_model_activation(binding, &step).ok().unwrap();
+    unsafe { instance.publish_program_grant(program_grant(&step)) };
     assert_eq!(instance.state(), InstanceState::Ready);
     if let Some(expected_wait) = pressure {
         drive_waiting_cohort(
@@ -1107,6 +1121,8 @@ pub fn drive_prefill_replays<'a>(
     let mut arena = vec![round.work[0]; image.bounds().max_batch];
     let mut gpu = ModelGpu::with_binding(binding);
     Engine::load(&mut gpu, &image).unwrap();
+    // The fixture retains the mapped preparation storage across every Flight.
+    unsafe { gpu.publish_program_grant(program_grant(&activation())) };
     unsafe { Engine::bind_batch_storage(&mut gpu, arena.as_mut_ptr(), arena.len()) };
     for (index, &count) in rows.iter().enumerate() {
         let work = Work {

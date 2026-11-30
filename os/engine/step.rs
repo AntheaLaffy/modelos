@@ -753,6 +753,7 @@ pub struct Gpu<'a> {
     task: Option<ActiveStep<'a>>,
     pub(crate) program_demands: Vec<PassDemand>,
     pub(crate) program_limits: Vec<PassLimit>,
+    pub(crate) program_grant: Option<PlannerEpoch>,
     program_planner: Option<Planner>,
     planned_slot: Option<SlotLease<'a, 'a>>,
     pub(crate) serial: u64,
@@ -790,6 +791,7 @@ impl<'a> Gpu<'a> {
             task: None,
             program_demands: Vec::new(),
             program_limits: Vec::new(),
+            program_grant: None,
             program_planner: None,
             planned_slot: None,
             serial: 0,
@@ -804,6 +806,15 @@ impl<'a> Gpu<'a> {
         let mut gpu = Self::new();
         gpu.pending = Some(binding.into());
         gpu
+    }
+    /// Publish the serialized resource owner's grant for this binding.
+    /// The next submission supplies its own policy epoch.
+    /// # Safety
+    /// The activation owner must retain the exact grant and mapped preparation
+    /// storage while this engine uses them, and invalidate the grant before
+    /// changing those resources or releasing the binding.
+    pub unsafe fn publish_program_grant(&mut self, grant: PlannerEpoch) {
+        self.program_grant = Some(grant);
     }
     /// Bind the one owner's original copy contexts before this Instance posts
     /// work. Repeating the SAME binding leaves accepted work untouched.
@@ -1484,6 +1495,7 @@ impl<'a> Gpu<'a> {
         match native.detach() {
             Ok(channel) => {
                 self.planned_slot = None;
+                self.program_grant = None;
                 self.mixed = false;
                 Ok(channel)
             }
@@ -1510,6 +1522,7 @@ impl<'a> Gpu<'a> {
             self.released = Some(self.detach_model()?);
         }
         self.pending = None;
+        self.program_grant = None;
         self.mixed = false;
         Ok(())
     }
@@ -1674,6 +1687,14 @@ impl<'a> crate::Instance<crate::engine::ModelGpu<'a>> {
         let table = self.restart_placement();
         crate::engine::objects::Engine::set_placement(&mut self.engine, table);
         Ok(())
+    }
+
+    /// Publish this Instance's fenced activation grant for retained Programs.
+    /// # Safety
+    /// The caller satisfies the resource lifetime contract of
+    /// [Gpu::publish_program_grant] for this Instance.
+    pub unsafe fn publish_program_grant(&mut self, grant: PlannerEpoch) {
+        self.engine.publish_program_grant(grant);
     }
 
     /// Queue original model arguments for the next scheduler-selected Step.

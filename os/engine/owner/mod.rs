@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Serialized Instance ports over the one runtime registry.
-use crate::engine::objects::*;
+use crate::engine::{objects::*, policy::batch::ReadySnapshot};
 /// The step engine a registered Instance drives.
 pub use crate::step::Gpu as ModelGpu;
 pub(crate) type RoleGpu = ModelGpu<'static>;
@@ -173,27 +173,18 @@ impl Engine for ModelGpu<'_> {
                 else {
                     return Ok(None);
                 };
-                #[cfg(feature = "kernel")]
-                {
-                    use crate::engine::policy::batch::ReadySnapshot;
-                    let resource = unsafe { crate::engine::owner::ready_facts(instance) }?;
-                    let requirements = resource.grant.ok_or(Error::Stale)?.requirements;
-                    let snapshot = ReadySnapshot::from_ready_facts(
-                        &resource,
-                        &requirements,
-                        self.serial.checked_add(1).ok_or(Error::Capacity)?,
-                        ready,
-                        demands.get(..demand_count).ok_or(Error::Capacity)?,
-                    )?;
-                    let epoch = snapshot.epoch;
-                    self.plan_program_batch(&snapshot, budget, &costs)?;
-                    Ok(Some(epoch))
+                let mut epoch = self.program_grant.ok_or(Error::State)?;
+                if epoch.instance != instance {
+                    return Err(Error::Stale);
                 }
-                #[cfg(not(feature = "kernel"))]
-                {
-                    let _ = (demand_count, budget, costs);
-                    Err(Error::State)
-                }
+                epoch.policy_epoch = self.serial.checked_add(1).ok_or(Error::Capacity)?;
+                let snapshot = ReadySnapshot {
+                    epoch,
+                    ready_requests: ready,
+                    pass_demands: demands.get(..demand_count).ok_or(Error::Capacity)?,
+                };
+                self.plan_program_batch(&snapshot, budget, &costs)?;
+                Ok(Some(epoch))
             })();
             self.program_demands = demands;
             self.program_limits = limits;
@@ -231,7 +222,6 @@ impl Engine for ModelGpu<'_> {
             }
         };
         native.plan_round(round);
-        let _ = instance;
         self.post_gpu(phase, work)
     }
     fn poll_batch(&mut self, output: &mut [u32]) -> Result<bool> {
@@ -407,27 +397,6 @@ pub unsafe fn set_instance_vram_share(id: u64, bytes: u64) -> Result<()> {
     registry::set_vram_share(id, bytes)
 }
 
-/// Allocation-free C7 facts for C4's ReadySnapshot.  This reads the same
-/// registered Instance and retained activation binding that the owner will
-/// launch; it does not enter or advance the activation state machine.
-///
-/// # Safety
-/// The serialized owner excludes registry retirement or rebind while the
-/// returned value is read.
-#[cfg(feature = "kernel")]
-pub unsafe fn ready_facts(
-    instance: u64,
-) -> crate::Result<crate::image::activation::resources::ReadyFacts> {
-    if registry::get(instance)?.state() != InstanceState::Ready {
-        return Err(Error::State);
-    }
-    let facts = registry::resource_facts(instance)?.ok_or(Error::State)?;
-    if facts.instance != instance || facts.grant.is_none() || !facts.unmet.is_empty() {
-        return Err(Error::Stale);
-    }
-    Ok(facts)
-}
-
 /// The header an Image is named from: a native Image's decoded envelope, or
 /// a graph Image's own header. They differ in `publishes_prefix` alone, so
 /// a native and a graph Image never satisfy each other's identity.
@@ -534,12 +503,7 @@ pub unsafe fn stop_for(instance: u64) -> Result<()> {
     if s.state() == InstanceState::Ready {
         s.quiesce()?;
     }
-    // A runtime can refuse while its AP acknowledges stop. Its grant and
-    // backing remain owned, so keep the facts until that same retire succeeds.
-    s.retire()?;
-    #[cfg(feature = "kernel")]
-    registry::publish_resource_facts(instance, None)?;
-    Ok(())
+    s.retire()
 }
 /// Flush every registered Instance's cached prefixes, which is what the
 /// SGLang dialect's `POST /flush_cache` means to a single-service boot.
@@ -624,12 +588,10 @@ pub fn manage(id: u64, action: Management) -> Result<registry::Info> {
                     if !instance.park_idle()? {
                         return Err(Error::State);
                     }
-                    #[cfg(feature = "kernel")]
-                    registry::publish_resource_facts(id, None)?;
+                    instance.engine.program_grant = None;
                 }
                 InstanceState::Drained => {
-                    #[cfg(feature = "kernel")]
-                    registry::publish_resource_facts(id, None)?;
+                    instance.engine.program_grant = None;
                     instance.park()?;
                 }
                 InstanceState::Parking | InstanceState::Retained => (),

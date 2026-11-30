@@ -66,11 +66,10 @@ fn image() -> Image {
     image
 }
 
-#[cfg(feature = "kernel")]
 #[test]
-fn resource_facts_follow_the_same_logical_instance_and_clear_without_state_change() {
+fn program_grant_is_cleared_only_when_the_instance_retires() {
     unsafe {
-        use crate::image::activation::resources::{Dependencies, ReadyFacts};
+        use crate::engine::policy::batch::PlannerEpoch;
 
         let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         provision();
@@ -80,30 +79,20 @@ fn resource_facts_follow_the_same_logical_instance_and_clear_without_state_chang
             Ok((1, img))
         })
         .unwrap();
-        let facts = ReadyFacts {
+        let grant = PlannerEpoch {
             instance: id,
             instance_generation: id,
             activation_generation: 9,
-            grant: None,
-            unmet: Dependencies::ACTIVATION,
+            resource_grant: 9,
+            ..PlannerEpoch::default()
         };
+        get(id).unwrap().publish_program_grant(grant);
         let before = get(id).unwrap().state();
-        assert_eq!(resource_facts(id), Ok(None));
-        assert_eq!(publish_resource_facts(id, Some(facts)), Ok(()));
-        assert_eq!(resource_facts(id), Ok(Some(facts)));
-        assert_eq!(get(id).unwrap().state(), before);
-
-        let wrong = ReadyFacts {
-            instance: id + 1,
-            ..facts
-        };
-        assert_eq!(publish_resource_facts(id, Some(wrong)), Err(Error::Stale));
-        assert_eq!(resource_facts(id), Ok(Some(facts)));
         // The same retirement refusal that can retain an AP's runtime must
         // retain its actual resource publication. It is still this Instance.
         assert_eq!(crate::engine::stop_for(id), Err(Error::State));
         assert_eq!(get(id).unwrap().state(), before);
-        assert_eq!(resource_facts(id), Ok(Some(facts)));
+        assert_eq!(get(id).unwrap().engine.program_grant, Some(grant));
 
         struct Fenced;
         impl crate::engine::objects::ActivationStep for Fenced {
@@ -120,7 +109,7 @@ fn resource_facts_follow_the_same_logical_instance_and_clear_without_state_chang
         get(id).unwrap().complete_activation(&Fenced).unwrap();
         crate::engine::stop_for(id).unwrap();
         assert_eq!(get(id).unwrap().state(), InstanceState::Retired);
-        assert_eq!(resource_facts(id), Ok(None));
+        assert_eq!(get(id).unwrap().engine.program_grant, None);
         destroy(id).unwrap();
     }
 }

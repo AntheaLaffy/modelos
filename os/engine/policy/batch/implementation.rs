@@ -92,32 +92,25 @@ pub struct ReadySnapshot<'a> {
 }
 
 #[cfg(feature = "kernel")]
-impl<'a> ReadySnapshot<'a> {
-    /// Build a planner view only from an exact, activation-owned resource
-    /// grant. No allocation or activation state transition happens here.
-    pub fn from_ready_facts(
-        admission: &'a crate::image::activation::resources::ReadyFacts,
+impl PlannerEpoch {
+    /// Project the exact grant at the activation handoff. The planner supplies
+    /// the policy epoch when it freezes a batch.
+    pub(crate) fn from_ready_facts(
+        admission: &crate::image::activation::resources::ReadyFacts,
         requirements: &crate::image::activation::resources::Requirements,
-        policy_epoch: u64,
-        ready_requests: &'a [ReadyRequest],
-        pass_demands: &'a [PassDemand],
     ) -> Result<Self> {
         if !admission.covers_requirements(requirements) {
             return Err(Error::Stale);
         }
         let grant = admission.grant.ok_or(Error::Stale)?;
         Ok(Self {
-            epoch: PlannerEpoch {
-                instance: admission.instance,
-                instance_generation: admission.instance_generation,
-                activation_generation: admission.activation_generation,
-                resource_grant: grant.identity,
-                requirements_generation: grant.plan.requirements.get(),
-                budget_generation: grant.plan.budget_generation,
-                policy_epoch,
-            },
-            ready_requests,
-            pass_demands,
+            instance: admission.instance,
+            instance_generation: admission.instance_generation,
+            activation_generation: admission.activation_generation,
+            resource_grant: grant.identity,
+            requirements_generation: grant.plan.requirements.get(),
+            budget_generation: grant.plan.budget_generation,
+            policy_epoch: 0,
         })
     }
 }
@@ -846,7 +839,7 @@ mod tests {
 
     #[cfg(feature = "kernel")]
     #[test]
-    fn a_snapshot_tracks_the_exact_resource_grant_and_budget_generation() {
+    fn planner_epoch_tracks_the_exact_resource_grant_and_budget_generation() {
         use crate::{
             image::activation::resources::{
                 Dependencies, ReadyFacts, RequirementIdentity, Requirements, ResourceGrant,
@@ -876,9 +869,8 @@ mod tests {
             }),
             unmet: Dependencies::NONE,
         };
-        let snapshot = ReadySnapshot::from_ready_facts(&ready, &requirements, 7, &[], &[]).unwrap();
         assert_eq!(
-            snapshot.epoch,
+            PlannerEpoch::from_ready_facts(&ready, &requirements).unwrap(),
             PlannerEpoch {
                 instance: 3,
                 instance_generation: 4,
@@ -886,7 +878,7 @@ mod tests {
                 resource_grant: 5,
                 requirements_generation: 9,
                 budget_generation: 6,
-                policy_epoch: 7,
+                policy_epoch: 0,
             }
         );
         let changed_requirements = Requirements::new(
@@ -894,9 +886,7 @@ mod tests {
             [EMPTY; 7],
             [EMPTY; 3],
         );
-        assert!(
-            ReadySnapshot::from_ready_facts(&ready, &changed_requirements, 7, &[], &[],).is_err()
-        );
+        assert!(PlannerEpoch::from_ready_facts(&ready, &changed_requirements).is_err());
     }
 
     #[test]

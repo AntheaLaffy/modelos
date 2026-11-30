@@ -247,18 +247,26 @@ pub(crate) fn bind_to(
     instance: &mut crate::Instance<super::ModelGpu<'static>>,
     prepared: crate::image::activation::registration::PreparedBinding<'_>,
 ) -> Result<()> {
+    use crate::engine::policy::batch::PlannerEpoch;
     let facts = prepared.resource_facts;
-    if facts.grant.is_none() || !facts.unmet.is_empty() {
-        return Err(crate::Error::State);
-    }
     let acceptance = prepared.acceptance;
+    if facts.instance != acceptance.instance() || facts.instance_generation != facts.instance
+        || facts.activation_generation != prepared.step.activation_id()
+    {
+        return Err(crate::Error::Stale);
+    }
+    let requirements = facts.grant.ok_or(crate::Error::State)?.requirements;
+    let grant = PlannerEpoch::from_ready_facts(&facts, &requirements)?;
     let binding = acceptance.take_binding()?;
     let result = match prepared.reactivation {
         Some(ticket) => instance.bind_model_reactivation(binding, prepared.step, ticket),
         None => instance.bind_model_activation(binding, prepared.step),
     };
     match result {
-        Ok(()) => Ok(()),
+        Ok(()) => {
+            instance.engine.program_grant = Some(grant);
+            Ok(())
+        }
         Err((error, binding)) => {
             acceptance.refuse_binding(error, binding);
             Err(error)
@@ -269,7 +277,6 @@ unsafe fn bind(
     prepared: crate::image::activation::registration::PreparedBinding<'_>,
 ) -> Result<()> {
     let id = prepared.acceptance.instance();
-    let resource_facts = prepared.resource_facts;
     let instance = super::owner::registry::get(id)?;
     bind_to(instance, prepared)?;
     // Publish prefixes at the real binding handoff, before first admission.
@@ -281,10 +288,9 @@ unsafe fn bind(
             instance.engine.image_key,
             instance.image().identity(),
         ) {
-            let _ = super::owner::registry::publish_resource_facts(id, None);
+            instance.engine.program_grant = None;
             return Err(error);
         }
     }
-    super::owner::registry::publish_resource_facts(id, Some(resource_facts))?;
     Ok(())
 }
