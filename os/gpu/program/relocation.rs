@@ -8,7 +8,7 @@ use core::mem::MaybeUninit;
 pub(super) enum RelocationSite {
     Kernel(KernelSite),
     Root { words: usize, descriptor: usize },
-    Copy(CopySlot),
+    Copy { slot: CopySlot, operands: CopyOperands },
     DescriptorUpload(CopySlot),
     Acquire { words: usize, value: u32 },
     Release { words: usize, value: u32 },
@@ -194,10 +194,10 @@ pub(super) fn apply(
                 launch::pushbuffer(old.descriptor(descriptor)?)?,
                 launch::pushbuffer(new.descriptor(descriptor)?)?,
             )?,
-            RelocationSite::Copy(slot) => {
+            RelocationSite::Copy { slot, operands } => {
                 let operands = match patch {
-                    Some((patched, operands)) if patched == slot => operands,
-                    _ => slot.recorded_operands(original)?,
+                    Some((patched, updated)) if patched == slot => updated,
+                    _ => operands,
                 };
                 slot.on_signal(new.signal)?
                     .write(operands, target.push_words)?;

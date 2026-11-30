@@ -979,21 +979,19 @@ impl<'a> Sequence<'a> {
                 value,
                 external: flag.is_some(),
             };
-            slot.write(
-                CopyOperands {
-                    source,
-                    destination,
-                    bytes,
-                },
-                sequence.push,
-            )?;
+            let operands = CopyOperands {
+                source,
+                destination,
+                bytes,
+            };
+            slot.write(operands, sequence.push)?;
             // The slot write checked the full copy and acquire extent.
             sequence.words += CopySlot::WORDS;
             sequence.copies = count;
             if slot.external {
                 sequence.fixed_only();
             } else {
-                sequence.note_relocation(RelocationSite::Copy(slot));
+                sequence.note_relocation(RelocationSite::Copy { slot, operands });
             }
             Ok(slot)
         })
@@ -1583,6 +1581,7 @@ mod encoding_tests {
             storage: &'a mut Storage<'_>,
             trace: &'a mut [RelocationSlot],
             copy: CopyOperands,
+            fixed_copy: CopyOperands,
             argument: [u8; 8],
         ) -> (RecordedProgram<'a>, CopySlot) {
             let mut sequence = Sequence::new(
@@ -1618,6 +1617,14 @@ mod encoding_tests {
                 .copy(copy.source, copy.destination, copy.bytes, None)
                 .unwrap();
             sequence
+                .copy(
+                    fixed_copy.source,
+                    fixed_copy.destination,
+                    fixed_copy.bytes,
+                    None,
+                )
+                .unwrap();
+            sequence
                 .kernel(&prepared, &constant, &[0x66; 1144], op.grid, op.block, 0, None)
                 .unwrap();
             (sequence.finish_relocatable().unwrap(), copy)
@@ -1646,6 +1653,11 @@ mod encoding_tests {
             bytes: 4096,
             ..old_copy
         };
+        let fixed_copy = CopyOperands {
+            destination: old_copy.destination + 4096,
+            bytes: 4096,
+            ..old_copy
+        };
         let argument = 0x1567_u64.to_le_bytes();
 
         let mut first = Slot::new();
@@ -1659,7 +1671,7 @@ mod encoding_tests {
         .unwrap();
         let mut sites = [MaybeUninit::uninit(); 64];
         let sites = RelocationSlot::initialize(&mut sites[..capacity]);
-        let (recording, copy) = record(&mut storage, sites, old_copy, argument);
+        let (recording, copy) = record(&mut storage, sites, old_copy, fixed_copy, argument);
         let mut source = [0; 8192];
         let mut commands = [0; 256];
         let mut retained = [MaybeUninit::uninit(); 64];
@@ -1751,8 +1763,14 @@ mod encoding_tests {
         let mut fresh = Slot::new();
         let mut fresh_storage = fresh.storage(&to);
         let mut fresh_sites = [RelocationSlot::EMPTY; 20];
-        let (fresh, _) = record(&mut fresh_storage, &mut fresh_sites, new_copy, argument);
-        assert_eq!((rebound.roots, rebound.kernels, rebound.copies), (2, 3, 2));
+        let (fresh, _) = record(
+            &mut fresh_storage,
+            &mut fresh_sites,
+            new_copy,
+            fixed_copy,
+            argument,
+        );
+        assert_eq!((rebound.roots, rebound.kernels, rebound.copies), (2, 3, 3));
         assert_eq!(rebound, fresh.recording());
         assert_eq!(
             &target.descriptor_bytes[..rebound.bytes],
@@ -1821,7 +1839,7 @@ mod encoding_tests {
         );
         assert_eq!(
             crate::gpu::program::relocation::sites(image.relocations)
-                .filter(|site| matches!(site, RelocationSite::Copy(_)))
+                .filter(|site| matches!(site, RelocationSite::Copy { .. }))
                 .count(),
             1
         );

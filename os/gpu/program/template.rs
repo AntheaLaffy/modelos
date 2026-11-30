@@ -38,13 +38,14 @@ impl<'a> ProgramTemplate<'a> {
         let validated = (|| {
             let copy = copy_slot
                 .map(|slot| {
-                    if !relocation::sites(recorded.relocations)
-                        .any(|site| matches!(site, RelocationSite::Copy(port) if port == slot))
-                    {
-                        return Err(Error::Invalid);
-                    }
-                    slot.recorded_operands(recorded.push_words())
-                        .map(|operands| (slot, operands))
+                    relocation::sites(recorded.relocations)
+                        .find_map(|site| match site {
+                            RelocationSite::Copy { slot: port, operands } if port == slot => {
+                                Some((port, operands))
+                            }
+                            _ => None,
+                        })
+                        .ok_or(Error::Invalid)
                 })
                 .transpose()?;
             recorded
