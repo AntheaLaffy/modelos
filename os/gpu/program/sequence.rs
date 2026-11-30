@@ -606,15 +606,12 @@ impl<'a> Sequence<'a> {
         })
     }
     fn start_timing(&mut self) -> Result<()> {
-        if self.kernels == 0 {
-            if let Some(address) = self.timing {
-                let value = self.value()?;
-                self.report(address, false)?;
-                // Timestamp payload is NOT a completion. The ordered CE SYS
-                // release/acquire establishes its report before compute.
-                self.release(value)?;
-                self.acquire(value)?;
-            }
+        if let Some(address) = self.timing.filter(|_| self.kernels == 0) {
+            let value = self.value()?;
+            self.report(address, false)?;
+            // The ordered CE SYS release/acquire fences the report before compute.
+            self.release(value)?;
+            self.acquire(value)?;
         }
         Ok(())
     }
@@ -715,6 +712,15 @@ impl<'a> Sequence<'a> {
         self.run_value = 0;
         Ok(())
     }
+
+    fn next_kernel(&mut self) -> Result<u32> {
+        self.start_timing()?;
+        if self.run_value == 0 {
+            self.run_value = self.value()?;
+        }
+        self.kernels.checked_add(1).ok_or(Error::Bounds)
+    }
+
     /// Append one original entry to the current dependent QMD run.
     /// Supply a cluster when the launch requires explicit GPC geometry.
     pub fn kernel(
@@ -728,11 +734,7 @@ impl<'a> Sequence<'a> {
         cluster: Option<launch::Cluster>,
     ) -> Result<()> {
         self.append(|sequence| {
-            sequence.start_timing()?;
-            if sequence.run_value == 0 {
-                sequence.run_value = sequence.value()?;
-            }
-            let count = sequence.kernels.checked_add(1).ok_or(Error::Bounds)?;
+            let count = sequence.next_kernel()?;
             let arguments = encode_kernel(
                 &mut sequence.list,
                 sequence.stage,
@@ -799,11 +801,7 @@ impl<'a> Sequence<'a> {
             if progress.is_some() {
                 sequence.fixed_only();
             }
-            sequence.start_timing()?;
-            if sequence.run_value == 0 {
-                sequence.run_value = sequence.value()?;
-            }
-            let count = sequence.kernels.checked_add(1).ok_or(Error::Bounds)?;
+            let count = sequence.next_kernel()?;
             let copied_bank = constant0.is_some();
             let qmd = encode_captured(
                 &mut sequence.list,
