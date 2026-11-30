@@ -434,7 +434,6 @@ impl<'image> Model<'image> {
                 _model: Source::Qwen(self),
                 registry,
                 signature,
-                root: done.first_root,
                 used: done.bytes,
                 words: done.words,
                 kernels: done.kernels,

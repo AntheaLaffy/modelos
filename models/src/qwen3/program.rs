@@ -93,7 +93,6 @@ struct Encoding<'a, 'image> {
     _model: Source<'a, 'image>,
     registry: Registry<'a>,
     signature: Option<native::model::ForwardConfig>,
-    root: u64,
     used: usize,
     words: usize,
     kernels: u32,
@@ -172,7 +171,6 @@ impl<'a, 'image> Compiled<'a, 'image> {
                 _model: source,
                 registry,
                 signature: None,
-                root: done.first_root,
                 used: done.bytes,
                 words: done.words,
                 kernels: done.kernels,
@@ -207,9 +205,6 @@ impl<'a, 'image> Compiled<'a, 'image> {
     /// The original descriptor upload and final completion still run.
     pub fn encoding_reused(&self) -> bool {
         self.reused
-    }
-    pub fn root(&self) -> u64 {
-        self.encoding.root
     }
     pub fn kernel_count(&self) -> u32 {
         self.encoding.kernels
