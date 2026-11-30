@@ -1252,6 +1252,12 @@ fn composition_binding(
         let f = model.experts().format(0).unwrap();
         let offsets = [128, ((f.bytes + 4095) & !4095) + 256];
         let cache_map = owner.map(model.live().plan.cache_base, offsets[1] + f.bytes);
+        let chunks = [modelos_core::model::CacheChunk {
+            first: 0,
+            slots: 2,
+            offset: 0,
+            bytes: cache_map.bytes(),
+        }];
         let mut cache_operands = operands.clone();
         cache_operands.push(&cache_map);
         let count = g.layers as usize * g.experts as usize;
@@ -1275,7 +1281,14 @@ fn composition_binding(
             table[18].get().write_volatile(2); // allocated VA is not a filled slot
         }
         let cache = unsafe {
-            ResidentSources::after_activation(model, table, &offsets, 2, &cache_operands)
+            ResidentSources::after_activation(
+                model,
+                table,
+                &offsets,
+                2,
+                &chunks,
+                &cache_operands,
+            )
         }
         .unwrap();
         assert_eq!(cache.slot(0, 17), Ok(Some(0)));
@@ -1374,13 +1387,27 @@ fn composition_binding(
             cache_map.virtual_address() + offsets[1]
         );
         let short = unsafe {
-            ResidentSources::after_activation(model, table, &offsets, 1, &cache_operands)
+            ResidentSources::after_activation(
+                model,
+                table,
+                &offsets,
+                1,
+                &chunks,
+                &cache_operands,
+            )
         }
         .unwrap();
         assert!(unsafe { short.blob(0, 42) }.unwrap().is_none());
         let invalid_offsets = [offsets[0], offsets[1] + f.bytes * 10];
         let invalid = unsafe {
-            ResidentSources::after_activation(model, table, &invalid_offsets, 2, &cache_operands)
+            ResidentSources::after_activation(
+                model,
+                table,
+                &invalid_offsets,
+                2,
+                &chunks,
+                &cache_operands,
+            )
         }
         .unwrap();
         assert!(unsafe { invalid.blob(0, 42) }.is_err());

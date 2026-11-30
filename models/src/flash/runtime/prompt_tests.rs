@@ -1884,9 +1884,23 @@ with patch.object(flash_image,'directory',configured):
     let schema = model.slot_schema(selected as u32).unwrap();
     let bank =
         unsafe { modelos_core::image::BankBinding::after_activation(schema, &mappings) }.unwrap();
-    let resident =
-        unsafe { ResidentSources::after_activation(&model, &table, &offsets, slots, &mappings) }
-            .unwrap();
+    let cache_chunks = [modelos_core::model::CacheChunk {
+        first: 0,
+        slots,
+        offset: 0,
+        bytes: u64::from(slots) * stride,
+    }];
+    let resident = unsafe {
+        ResidentSources::after_activation(
+            &model,
+            &table,
+            &offsets,
+            slots,
+            &cache_chunks,
+            &mappings,
+        )
+    }
+    .unwrap();
     let tape = std::fs::read(boot_paths::boot_asset("compiled/plan.bin")).unwrap();
     let contexts = Contexts::parse(&tape).unwrap();
     let copies: std::vec::Vec<_> = (0..contexts.len())

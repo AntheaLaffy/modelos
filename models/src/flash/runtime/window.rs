@@ -400,13 +400,21 @@ impl<'a> FlashSlot<'a> {
         // the existing full-blob Scan stage). The writer grants no readiness.
         unsafe { frame.write_group(model, blobs) }?;
         core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
-        let mut sources: [MaybeUninit<MappedRange<'a>>; GROUP] =
-            [const { MaybeUninit::uninit() }; GROUP];
-        for (source, blob) in sources.iter_mut().zip(blobs) {
-            source.write(blob.data());
-        }
+        let c = self.composition.as_ref().ok_or(Error::State)?;
+        let mut sources: [MaybeUninit<MappedRange<'a>>;
+            modelos_core::model::MAX_CACHE_CHUNKS + 1] =
+            [const { MaybeUninit::uninit() }; modelos_core::model::MAX_CACHE_CHUNKS + 1];
+        let resident = self
+            .resident
+            .as_ref()
+            .ok_or(Error::State)?
+            .fixed_ranges(&mut sources[..modelos_core::model::MAX_CACHE_CHUNKS])?;
+        sources[resident].write(c.stream_ring(round.ring)?);
         let sources = unsafe {
-            core::slice::from_raw_parts(sources.as_ptr().cast::<MappedRange<'a>>(), blobs.len())
+            core::slice::from_raw_parts(
+                sources.as_ptr().cast::<MappedRange<'a>>(),
+                resident + 1,
+            )
         };
         let groups = unsafe {
             crate::flash::native_moe::PublishedGroups::after_publication(
@@ -426,7 +434,6 @@ impl<'a> FlashSlot<'a> {
             groups: &groups,
             work,
         }];
-        let c = self.composition.as_ref().ok_or(Error::State)?;
         let plan = GroupPlan {
             layer: round.layer,
             table: c.host(HostBuffer::Bounds)?,
