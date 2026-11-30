@@ -10,7 +10,9 @@ use modelos_core::{
         self,
         execution::Key,
         page_tables::Mapping,
-        program::{CopySlot, RecordedProgram, RecordedRelocations, RelocationSlot, Sequence},
+        program::{
+            CopyOperands, CopySlot, RecordedProgram, RecordedRelocations, RelocationSlot, Sequence,
+        },
     },
     Work,
 };
@@ -109,11 +111,13 @@ impl<'image> Model<'image> {
             self.validate_native_plan(plan, last_rows, batch)?;
             storage.validate()?;
             if let (Some(slot), Some(input)) = (encoding.input, upload) {
-                slot.refresh(
-                    input.source.address(),
-                    input.destination.address(),
-                    input.bytes,
-                    &mut storage.push_words,
+                slot.patch(
+                    CopyOperands {
+                        source: input.source.address(),
+                        destination: input.destination.address(),
+                        bytes: input.bytes,
+                    },
+                    storage.push_words,
                 )?;
             }
             return Ok(Compiled {

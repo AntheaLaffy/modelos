@@ -447,28 +447,9 @@ pub struct CopySlot {
     external: bool,
 }
 impl CopySlot {
-    /// Update an existing copy in the same private pushbuffer after all
-    /// accepted readers drain. The caller retains the actual Mapping owners
-    /// and excludes physical aliases.
-    pub fn refresh(
-        &self,
-        source: u64,
-        destination: u64,
-        bytes: u32,
-        push: &mut [u32],
-    ) -> Result<()> {
-        self.patch(
-            CopyOperands {
-                source,
-                destination,
-                bytes,
-            },
-            push,
-        )
-    }
-
     /// Patch only source, destination and transfer size. Validate the
     /// recorded commands and their release/acquire before writing any data.
+    /// The owner drains accepted readers and retains disjoint Mapping ranges.
     pub fn patch(&self, operands: CopyOperands, push: &mut [u32]) -> Result<()> {
         let (copy, wait) = self.encode(operands)?;
         let out = self.words(push)?;
@@ -476,10 +457,6 @@ impl CopySlot {
         out[3..7].copy_from_slice(&copy[3..7]);
         out[8] = copy[8];
         Ok(())
-    }
-
-    pub(super) fn position(&self) -> usize {
-        self.at
     }
 
     pub(super) fn recorded_operands(&self, push: &[u32]) -> Result<CopyOperands> {

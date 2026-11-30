@@ -8,7 +8,7 @@ use modelos_core::{
     gpu::{
         entry::{DriverWindows, Prepared},
         launch::{self, ConstantBank, LocalStorage},
-        program::{CoherentFlag, Sequence},
+        program::{CoherentFlag, CopyOperands, Sequence},
         Error,
     },
     memory::{self, Tier},
@@ -425,8 +425,12 @@ fn refreshing_operand_copy_preserves_root_and_completion_dependency() {
     let done = seq.finish().unwrap();
     let commands = push;
     let descriptors = stage.0;
-    slot.refresh(0x400001000, 0x700002000, 8192, &mut push)
-        .unwrap();
+    let operands = CopyOperands {
+        source: 0x400001000,
+        destination: 0x700002000,
+        bytes: 8192,
+    };
+    slot.patch(operands, &mut push).unwrap();
     let expected = modelos_core::gpu::dma::DmaCopy {
         source: 0x400001000,
         destination: 0x700002000,
@@ -442,14 +446,17 @@ fn refreshing_operand_copy_preserves_root_and_completion_dependency() {
     assert_eq!((done.roots, done.copies), (1, 1));
     let updated = push;
     assert_eq!(
-        slot.refresh(0x400001000, 0x400001010, 8192, &mut push),
+        slot.patch(
+            CopyOperands {
+                destination: 0x400001010,
+                ..operands
+            },
+            &mut push,
+        ),
         Err(Error::Invalid)
     );
     assert_eq!(push, updated, "a refused update changes no command");
-    assert_eq!(
-        slot.refresh(0x400001000, 0x700002000, 8192, &mut push[..22]),
-        Err(Error::Bounds)
-    );
+    assert_eq!(slot.patch(operands, &mut push[..22]), Err(Error::Bounds));
     assert_eq!(push, updated);
 }
 
