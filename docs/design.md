@@ -188,8 +188,8 @@ compute submission.
   In native hybrid MTP, when the original kernels cannot consume the accepted
   keep count in the same Program, a worker advances the declared promotion
   Move using keep and next-input data in the same fence cycle. A shape without
-  that full chain records B as unmet and preserves the original MTP path
-  while meeting A first.
+  that full chain records B as unmet and uses the existing MTP operations
+  through the migrated interface to meet A.
 
 The shape capability table records A and B independently. For each Step record
 owner admission, owner round trips, compute submissions, Move/COPY and worker
@@ -225,14 +225,14 @@ of a current answer once the current answer has a proven state Commit and
 its remaining readers are held by the Flight.
 
 KV pages and published radix prefixes are objects in the same memory tiers.
-The binding presents the original kernel's page table or a compatible
+The binding presents the original kernel's page table or an equivalent
 contiguous virtual view over those objects. A radix entry references committed
 state under its Version. A private writer keeps its pages or copy-on-write
 state through the fence. Recurrent state and draft history have their own
 state groups and promotion rules. A successful Commit publishes kept rows
 from one completed Step. After failure, a restore publishes only proved
-restored state. If a retained legacy path has already overwritten its live
-state and cannot prove recovery, the affected owners remain quarantined.
+restored state. If a failed Step overwrote live state and recovery cannot
+be proved, the affected owners remain quarantined.
 
 Experts also use the object ledger. The policy uses measured source, PCIe and
 CPU costs to choose a split between available resident experts, transfers and
@@ -245,37 +245,32 @@ per-group graph reconstruction or a new compute launch.
 
 These contracts follow the supported-shape replay and CPU overlap of SGLang,
 the shared token planning, paging and load-sensitive speculation of vLLM,
-and the radix and expert source mechanisms above. The native dense path
-already provides the first complete Program. Model-specific compilation and
-encoding caches can be consolidated into the existing graph and recording
-paths as each shape moves. Flash currently stages router, source, expert and
-state work through repeated owner continuations. The existing hybrid MTP
-path reads target samples on the CPU and selects promotion operands before
-building later passes. Each shape keeps its current complete path until its
-production operations can express the full chain and preserve state. A
+and the radix and expert source mechanisms above. Dense, native hybrid MTP
+and Flash reuse their existing kernel and state operations. Dense
+consolidates the private encoding and binding cache.
+Hybrid MTP moves promotion behind declared dependencies where the existing
+kernels and worker can express the chain. Flash declares router, source,
+expert and state dependencies and records them into the Program. A
 reduction in host stages during migration is counted separately from one
 compute submission. `docs/design-status.md` tracks the current coverage.
 
 #### Component contracts and ownership
 
-The eight components below split the work across five owners. Only the
-listed owner changes a shared root. The compatibility interfaces land on
-`main` before dependent users move. The signatures describe the interface
-boundary and use the existing error, object and Mapping types.
+The eight components below are split across five lanes. The owner changes
+its component implementations and updates direct callers in the same
+change. The interfaces use existing error, Object and Mapping types.
 
-| Component | Files | Interface and prerequisites | Focused host evidence |
-|---|---|---|---|
-| C1 Architecture data | `os/model/graph.rs`, `os/model/graph/schema.rs`, `tools/arch/`, `os/model/graph_tests.rs`; owns `os/lib.rs` and `os/Cargo.toml` | `Graph::parse(bytes: &[u8]) -> Result<Graph<'_>>`; `Graph::shape_class(id: ShapeClassId) -> Result<ShapeClass>`. Exports `TemplateKey`, capacity and port declarations without a runtime dependency. | Existing MOSARC01 compatibility, shape and port witnesses, explicit unsupported generated operations. |
-| C2 Composition and recording | `os/model/graph/compose.rs`, `os/gpu/program.rs` and its leaves | `compose_program(graph: &Graph<'_>, class: ShapeClass, operands: &dyn ProgramOperands, arena: &mut ProgramArena) -> Result<ProgramTemplate>`; `import_captured(source: CapturedProgram<'_>, arena: &mut ProgramArena) -> Result<ProgramTemplate>`. Uses architecture data and registered production operations. | Compare real original and composed command operands, patch bounds and dependency slots over common fixtures. |
-| C3 Program binding and launch | `os/model/{mod,runtime,program}.rs`, `os/engine/{step,step_tests}.rs`, `os/gpu/{mod,execution}.rs` | `install(key: TemplateKey, template: ProgramTemplate) -> Result<ProgramRef>`. `bind(program: ProgramRef, key: BindingKey, slot: BindingSlot, deps: StepDeps<'_>) -> Result<PreparedStep>`; `launch(step: PreparedStep) -> Result<LaunchOutcome>`; `poll(ticket: &mut StepTicket) -> Result<StepProgress<'_>>`. Uses the recording contract. | One accepted compute launch, same template with multiple bindings, descriptor isolation, true ticket drainage, cancellation and invalidation. |
-| C4 Overlap and unified row policy | `os/engine/{mod,objects,owner_loop,policy}.rs`, `os/engine/owner/registry*.rs`, `os/engine/policy/{admission,batch,draft,loaded,schedule,speculation}.rs` | `plan_next(ready: &ReadySnapshot, budget: TokenBudget, costs: &SpecCosts) -> Result<BatchIntent>`; `prepare_known(intent: BatchIntent, slot: BindingSlot) -> Result<PendingStep>`; `seal(pending: PendingStep, input: &CommittedInputs<'_>) -> Result<PreparedStep>`. `speculate(cap: SpecCapacity, load: Load, out: &mut [ProposalAdvice])` provides advice. Consumes launch, state and resource facts. | N+1 preparation while N is pending, slot and writer separation, invalidated generation, per-pass capacity, and no-spare speculation. |
-| C5 KV, prefix and state | `os/memory/state/`, `os/memory/prefix/`, `os/memory/tier/prefix.rs` and its leaves, `os/memory/mod.rs` and the state layout leaf | `reserve(request: Handle, demand: KvDemand) -> Result<KvLease>`; `view(lease: &KvLease) -> Result<KvView>`. `acquire_prefix(tokens: &[u32], validity: StateValidity) -> Result<Option<PrefixLease>>`; `commit(done: &CompletedStep<'_>, writes: StepWrites<'_>, keep: &[KeptRows]) -> Result<CommittedState>`; `abort(drained: &DrainedProof<'_>, writes: StepWrites<'_>) -> Result<AbortState>`. Uses architecture state declarations and actual Flight proofs. | Original extent growth and contiguous VA, page and radix lifetime, private writes, real-fence Commit, restored or quarantined failure. |
-| C6 Expert objects and Flash binding | `os/memory/tier.rs` and non-prefix tier leaves, `os/model/{join,experts}.rs`, `os/engine/policy/{pcie,adapt,join}.rs`, `models/src/flash/` including `walk.rs` and its leaves, and Flash fixtures | `resolve(decl: JoinDeclaration, table: &JoinTable, keys: ExpertKeys<'_>) -> Result<ExpertPlan>`; `prepare_sources(plan: &ExpertPlan, leases: &mut SourceLeases) -> Result<ReadyDependency>`; `observe(done: &ExpertCompletion) -> Counters`. Publishes `ExpertRequirements` for C7 and a fixed table layout for C2. Uses C1 declarations, C3 launch and the C8 Factory adapter. | Fixed table offsets and layer order, real source leases and declared producer/consumer dependencies, CPU and COPY completion in either order, retained sources through cancel and drain, existing captured and composed paths. |
-| C7 Resource and activation lifecycle | `os/engine/image_activation/`, `os/image/activation/`, `os/engine/owner/{mod,loading,budget_tests}.rs` and owner README, `os/engine/policy/budget.rs` | `resource_plan(asks: &Requirements, facts: &RoomFacts, table: &BudgetTable) -> Result<ResourcePlan>`; `reserve(plan: &ResourcePlan) -> Result<AdmissionReservation>`. `activate(ticket: ActivationTicket, reserve: AdmissionReservation) -> Result<ActivationProgress>`. `ready_facts() -> ReadyFacts`. Consumes C5 state and C6 `ExpertRequirements` as values in `Requirements`, alongside C7 room facts and the budget table. Returns granted expert pool and staging capacity with the matching grant generation. | Check/reserve/release the same geometry, charge each held expert backing once, preserve suspended ticket and source, let a fitting Image proceed, drain accepted I/O and Move. |
-| C8 Native model binding and shared registration | `models/src/{lib,activation,verify}.rs`, `models/src/{qwen3,qwen3_5}/`, `models/Cargo.toml`, native model fixtures | Existing Factory and Model ports supply `execution_graph(class: ShapeClassId) -> Result<ModelGraphBinding<'_>>` and `state_contract() -> StateContract`. Uses the preceding contracts. Flash registers through this shared adapter. | Actual Image and original ABI binding, generated operand roles, output and Version contract, old working paths and per-shape availability. |
+| Component | Owner and module | Files | Interface and prerequisites | Focused host evidence |
+|---|---|---|---|---|
+| C1 Architecture data | C1/C2 owner · `modelos_core::model::graph` | `os/model/graph/{mod,schema,tests}.rs`, `tools/arch/`, `os/lib.rs`, `os/Cargo.toml` | `Graph::parse`, `Graph::shape_class` and `TemplateKey` describe architecture, shape capacity and ports. | MOSARC01 parsing, shape and port resolution, unsupported generated operations. |
+| C2 Composition and recording | C1/C2 owner · `modelos_core::gpu::program` | `os/model/graph/compose.rs`, `os/gpu/program/` | `compose_program` resolves graph operands and emits registered operations into one `Sequence`. `Sequence::import_captured` records original packets. `ProgramTemplate` retains recorded commands and their relocation sites. | Real original and composed command operands, patch bounds and dependency slots. |
+| C3 Program binding and launch | refactor1 · `modelos_core::model::program` | `os/model/{mod,runtime}.rs`, `os/model/program/`, `os/engine/{step,step_tests}.rs`, `os/gpu/{mod,execution}.rs` | `install(key: TemplateKey, template: ProgramTemplate) -> Result<ProgramRef>`. `bind(program: ProgramRef, key: BindingKey, slot: BindingSlot, deps: StepDeps<'_>) -> Result<PreparedStep>`; `launch(step: PreparedStep) -> Result<LaunchOutcome>`; `poll(ticket: &mut StepTicket) -> Result<StepProgress<'_>>`. Uses the recording contract. | One accepted compute launch, same template with multiple bindings, descriptor isolation, true ticket drainage, cancellation and invalidation. |
+| C4 Overlap and unified row policy | q27 · `modelos_core::engine::policy::batch` | `os/engine/{mod,objects,owner_loop,policy}.rs`, `os/engine/owner/registry*.rs`, `os/engine/policy/batch/`, `os/engine/policy/{admission,draft,loaded,schedule,speculation}.rs` | `plan_next(ready: &ReadySnapshot, budget: TokenBudget, costs: &SpecCosts) -> Result<BatchIntent>`; `prepare_known(intent: BatchIntent, slot: BindingSlot) -> Result<PendingStep>`; `seal(pending: PendingStep, input: &CommittedInputs<'_>) -> Result<PreparedStep>`. `speculate(cap: SpecCapacity, load: Load, out: &mut [ProposalAdvice])` provides advice. Consumes launch, state and resource facts. | N+1 preparation while N is pending, slot and writer separation, invalidated generation, per-pass capacity, and no-spare speculation. |
+| C5 KV, prefix and state | refactor1 · `modelos_core::memory::state` | `os/memory/state/`, `os/memory/prefix/`, `os/memory/tier/prefix.rs` and its leaves, `os/memory/mod.rs` and the state layout leaf | `reserve(request: Handle, demand: KvDemand) -> Result<KvLease>`; `view(lease: &KvLease) -> Result<KvView>`. `acquire_prefix(tokens: &[u32], validity: StateValidity) -> Result<Option<PrefixLease>>`; `commit(done: &CompletedStep<'_>, writes: StepWrites<'_>, keep: &[KeptRows]) -> Result<CommittedState>`; `abort(drained: &DrainedProof<'_>, writes: StepWrites<'_>) -> Result<AbortState>`. Uses architecture state declarations and actual Flight proofs. | Original extent growth and contiguous VA, page and radix lifetime, private writes, real-fence Commit, restored or quarantined failure. |
+| C6 Expert objects and Flash binding | flash · `modelos_core::model::experts`. refactor2 · `modelos_models::flash` | flash owns `os/memory/tier.rs` and non-prefix tier leaves, `os/model/{join,experts}.rs` and their leaves, and `os/engine/policy/{pcie,adapt,join}.rs`. refactor2 owns `models/src/flash/`, `tests/flash_*` and Flash's registration in the shared Factory. | The OS side owns expert residency, placement, PCIe and CPU assignment, source leases and completion counters. The model side declares Route, source, COPY and ready dependencies in the Program, using C1 declarations, C2 recording, C3 launch and the C8 Factory. | Fixed table offsets and layer order, CPU and COPY completion in either order, retained sources through cancel and drain, captured and composed Programs. |
+| C7 Resource and activation lifecycle | refactor2 · `modelos_core::image::activation::resources` | `os/engine/image_activation/`, `os/image/activation/`, `os/engine/owner/{mod,loading,budget_tests}.rs` and owner README, `os/engine/policy/budget.rs` | `resource_plan(asks: &Requirements, facts: &RoomFacts, table: &BudgetTable) -> Result<ResourcePlan>`; `reserve(plan: &ResourcePlan) -> Result<AdmissionReservation>`. `activate(ticket: ActivationTicket, reserve: AdmissionReservation) -> Result<ActivationProgress>`. `ready_facts() -> ReadyFacts`. Consumes C5 state and C6 `ExpertRequirements` as values in `Requirements`, alongside C7 room facts and the budget table. Returns granted expert pool and staging capacity with the matching grant generation. | Check/reserve/release the same geometry, charge each held expert backing once, preserve suspended ticket and source, let a fitting Image proceed, drain accepted I/O and Move. |
+| C8 Native model binding and shared registration | q27 · `modelos_models::activation` | `models/src/{lib,activation,verify}.rs`, `models/src/activation/`, `models/src/{qwen3,qwen3_5}/`, `models/Cargo.toml` and native fixtures. Flash's Factory registration belongs to C6's model owner. | Existing Factory and Model ports supply `execution_graph(class: ShapeClassId) -> Result<ModelGraphBinding<'_>>` and `state_contract() -> StateContract`. Uses the preceding contracts. Flash registers through this shared adapter under the C6 model owner. | Actual Image and original ABI binding, generated operand roles, output and Version contract, supported per-shape availability. |
 
-Architecture data and composition share one owner. Program binding and state
-share one owner. Overlap policy and native model binding share one owner.
 C6 describes actual expert pool and staging geometry before activation.
 `ExpertRequirements` carries the requirement generation, the admitted shape's
 staging slot count and the existing allocation asks by tier. Each backing
@@ -307,85 +302,68 @@ to check matching Step, Request generation and committed Version. A new
 Request uses its own leased input. `RetainedUnknown` retains the affected
 pins and cannot supply seal inputs.
 
-#### Migration checkpoints
+#### Migration and confirmation
 
-1. **R0, compatible interfaces.** Land compatible schema, recorder, launch proof and state ports. Extract
-   shared Mapping views from the current Flash adapter into the existing
-   range/transfer interface. Preserve the old entry points during handoff.
-   Move state-layout planning into a state leaf while the activation owner
-   retains `resources.rs` and the original ready and waiting stages. Run
-   affected parser, ABI and room fixtures. Existing scene paths remain usable.
-2. **R1, dense and overlap.** Bind the existing complete dense native Program to the launch and overlap
-   contract. Consolidate its private encoding cache only once the shared
-   binding protects the same descriptors and Mapping owners. Existing
-   short-request, B128, 8B and park/wake paths remain usable. Collect actual
-   launch count, overlap, cohort width, token latency and charged memory at
-   the batch checkpoint. Resource, state and expert owners can work on their
-   independent interfaces in the same batch.
-3. **R2, KV and native hybrid.** Connect KV and radix state, the per-pass proposal allocation and native
-   hybrid state. Keep existing delta growth, retained activation and the
-   current MTP path for shapes lacking a proven full dependency chain.
-   Exercise the existing hybrid B1/B16, long-context and shared-request
-   paths at the corresponding checkpoint. Record target/verify/draft counts,
-   actual kept rows, prefill position, state restore or quarantine and tier
-   bytes. Advance an answer separately from a future draft after Commit.
-4. **R3, expert dependencies.** Use the C6/C7 interfaces above. R0–R2
-   proceed independently. C6 can first delegate its duplicate range helpers
-   to the existing `MappedRange` operations and declare the expert values
-   without changing serving behavior. The policy root stays with C4. If
-   `join_split` moves into the C6 leaf, C4 retains its existing export.
-   C8 retains the shared Factory registration.
+Copy the existing implementation into its component module, adapt it to the
+new interface, switch its production and test callers, and delete the old
+code in the same change. No compatibility layers: callers move to the new
+interface in the same change and the old code is deleted. A module's
+`mod.rs` exposes its interface and keeps implementation leaves private.
+Remove forwarding layers and tests that only exercise them. Focused unit
+tests cover the principal behaviors and failure paths.
 
-   Consolidate resident-only Route/JoinRows/Tail first using the existing
-   device-written tables. Next cover Probe regions whose sources are known
-   before launch. Then handle dynamic Probe routing. Keep the route output,
-   group table and staging at fixed slots in the recorded Program. Its
-   declared CPU worker reads routed IDs, applies the Join table and writes the
-   order, bounds and counts. The worker drives source preparation and COPY,
-   then publishes readiness only when data and table writes are visible to
-   the consumer. Use the existing `Producer` and `Release` protocol and pair
-   each CPU alias with its actual GPU Mapping. The captured Walk provides the
-   worker protocol. C3 retains the source, staging and flag leases through
-   actual COPY, worker and compute drainage, including refusal and
-   cancellation. Owner continuations stay available for other shapes.
+- **Dense and overlap.** Bind the existing dense native Program to the new
+  launch and planner. Confirm descriptor and Mapping ownership, next-Step
+  preparation, actual launch count, cohort width and charged memory across
+  short requests, B128, 8B and park/wake.
+- **KV and native hybrid.** Wire KV and radix state, per-pass row planning
+  and MTP through the new interface. Preserve delta growth, retained
+  activation, kept rows and promotion semantics. Record target, verify and
+  draft counts, prefill position, state restoration or quarantine, and tier
+  bytes. Advance an answer separately from a future draft after Commit.
+- **Flash expert dependencies.** Record resident Route/JoinRows/Tail,
+  Probe with known sources and dynamic Probe routing using declared
+  dependencies. The worker reads routed IDs and the Join table, writes
+  order, bounds and counts, prepares sources, drives COPY and publishes
+  readiness after data and table writes are visible. C3 holds sources,
+  staging and flags through actual worker, COPY and compute drainage.
+  Keep route output, group tables and staging at declared Program slots.
+  A group of 16 experts can remain the unit of staging. One Program per layer
+  is intermediate progress toward one compute submission for the whole Step.
+  Preserve both capture and composition and the original numerical and
+  Commit behavior. Record F4's second PCIe table, F5's tail skip and F2's
+  landed replacements separately from owner replay and compute submissions.
+  Record owner round trips, COPY and worker drainage, source retention,
+  fill overlap, activation and charged bytes for each supported shape.
+- **Consolidation.** Remove duplicate phase construction, source lifecycle
+  helpers, private caches and duplicate resource calculations.
 
-   A group of 16 experts may remain a unit of staging. Consolidating to one
-   Program per layer is an intermediate result. B requires one compute
-   submission for the complete serving Step. Track F4's second PCIe table,
-   F5's tail skip and F2's landed replacement counters separately. A tested
-   layout using one table may meet A and B while F4 is still absent. Retain
-   original routed order, kernel results and commit semantics in each
-   migrated shape. Keep both existing Flash producers. At the existing Flash
-   function and shared lifecycle checkpoints, record coherence, owner round
-   trips, compute submits, COPY/worker drainage, source retention, fill
-   overlap, activation and charged bytes for each supported shape.
-5. **R4, consolidation.** Retire duplicate phase construction, source
-   lifecycle helpers, private caches and duplicate resource calculations as
-   their replacements cover the same supported cases. Keep both producers
-   and their production kernels.
+Each feature runs its focused host tests and affected feature combinations.
+The migration uses two or three full confirmation runs (538), including the
+final confirmation, with at most 30 minutes per run for the complete host
+suite, freestanding check and selected existing GPU scenes together. Only
+the C1/C2 owner starts these runs and records the run number, UTC start,
+commit, scope and outcome in `design-1129/test-runs.md`. Run the dense and
+27B confirmation after both use the new path. Confirm Flash once it uses
+the new path, combining that run with the final confirmation when feasible.
+Use `run20.sh` for GPU scenes. Check coherent output and compare latency and
+throughput with the prior receipts in `docs/numbers.md` and
+`results/index.jsonl`. Keep the existing scene settings and retain failed
+runs and partial results.
 
-Each increment runs its focused host checks and an affected compile check
-when needed. Batch confirmation runs the complete host suite, freestanding
-check and the necessary existing GPU scene on committed `main` only. The
-original settings, opponents' existing results and time limits govern the
-checks. Failed setup, missed deadlines and unobserved requests remain in the
-records. The five owners share one checkout on `main`, one canonical build, one
-image and one base. They read and draft changes outside `tree.lock`. Before
-editing, the owner signals `wants-tree`. One lock holder rebases on main,
-edits its files, runs focused checks, commits with `git commit --only` and
-pushes. On failure, remove only your own changes from this increment that
-have not been committed, touching only your files. Release the lock and
-clear the signal. Compile and run host suites when the node has no guest.
+Develop and confirm in separate temporary detached worktrees based on
+`origin/main` (532). Each lane commits only its feature paths, rebases onto
+`origin/main`, pushes the verified change to main and removes the worktree
+and its build output immediately after integration. Worktrees expire after
+three hours. Other lanes keep developing during full confirmation.
+The confirmation checkout stays at the recorded commit and takes
+`tree.lock` only to use the GPU. Run host checks and builds on a node with
+no guest. Keep one deployed image and base and retain original run data.
 
-For changes in another component, write an `ask-<requester>-to-<owner>.md`
-in the shared design discussion. Describe the change, reason and proposed
-interface. At the start of each round, the owner reads incoming requests.
-After handling one, the owner appends a line with the outcome. Consumers
-move once the compatible interface is on main. The push of the approved
-design is announced in `final-committed`. That marker starts the two new
-implementation lanes and releases R0 for the architecture and native
-owners. The expert owner submits the analysis before doing C6 preparation
-in its own files.
+Write cross-component requests in `ask-<requester>-to-<owner>.md` in the
+shared design discussion. When a change removes an interface, update its
+direct callers in that change and record the changed call sites for their
+owners. Read incoming requests at the start of each round.
 
 ## 6. The scene and the key models
 
@@ -412,11 +390,12 @@ in its own files.
   misleads, is removed at once (293, 304). The code is organized as the best
   open-source projects are, with mature kernels and no confusion (371, 386).
   The form is `docs/engineering.md`.
-- One system: one image, one source tree, one build, one test framework (105,
-  106). One Workspace and one working tree, `/workspaces/repository`, with no
-  other worktree or clone (143). No branch, stash or revert (321). Every step
-  is committed and pushed on its own (141).
-- The coordinator does the work itself, with no lanes (375).
+- One deployed image and base and one test framework (105, 106). The
+  execution-layer migration uses the temporary detached worktrees specified
+  above (532). No extra clone, branch, stash or revert (321). Every step is
+  committed and pushed on its own (141).
+- The coordinator does the design work itself (375). The execution-layer
+  migration follows the component ownership above.
 - The order: the design matches the operator's words first, with nothing
   measured until it does (370); then the algorithms match the best framework's
   (387); then every number gets its receipt; optimization comes last (366).

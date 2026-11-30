@@ -428,7 +428,7 @@ impl CopySlot {
     /// The owner drains accepted readers and retains disjoint Mapping ranges.
     pub fn patch(&self, operands: CopyOperands, push: &mut [u32]) -> Result<()> {
         let (copy, wait) = self.encode(operands)?;
-        let out = self.words(push)?;
+        let out = push.get_mut(self.packet_range()?).ok_or(Error::Bounds)?;
         Self::check_dependency(out, &copy, &wait)?;
         out[3..7].copy_from_slice(&copy[3..7]);
         out[8] = copy[8];
@@ -436,7 +436,7 @@ impl CopySlot {
     }
 
     pub(super) fn recorded_operands(&self, push: &[u32]) -> Result<CopyOperands> {
-        let out = self.packet(push)?;
+        let out = push.get(self.packet_range()?).ok_or(Error::Bounds)?;
         let operands = CopyOperands {
             source: (u64::from(out[3]) << 32) | u64::from(out[4]),
             destination: (u64::from(out[5]) << 32) | u64::from(out[6]),
@@ -459,9 +459,9 @@ impl CopySlot {
         Ok(())
     }
 
-    fn packet<'a>(&self, push: &'a [u32]) -> Result<&'a [u32]> {
+    fn packet_range(&self) -> Result<core::ops::Range<usize>> {
         let end = self.at.checked_add(23).ok_or(Error::Bounds)?;
-        push.get(self.at..end).ok_or(Error::Bounds)
+        Ok(self.at..end)
     }
 
     fn encode(&self, operands: CopyOperands) -> Result<([u32; 17], [u32; 6])> {
@@ -481,11 +481,6 @@ impl CopySlot {
         Ok((copy, wait))
     }
 
-    fn words<'a>(&self, push: &'a mut [u32]) -> Result<&'a mut [u32]> {
-        let end = self.at.checked_add(23).ok_or(Error::Bounds)?;
-        push.get_mut(self.at..end).ok_or(Error::Bounds)
-    }
-
     pub(super) fn on_signal(self, release: u64) -> Result<Self> {
         if self.external {
             return Err(Error::Unsupported);
@@ -495,7 +490,7 @@ impl CopySlot {
 
     pub(super) fn write(&self, operands: CopyOperands, push: &mut [u32]) -> Result<()> {
         let (copy, wait) = self.encode(operands)?;
-        let out = self.words(push)?;
+        let out = push.get_mut(self.packet_range()?).ok_or(Error::Bounds)?;
         out[..17].copy_from_slice(&copy);
         out[17..].copy_from_slice(&wait);
         Ok(())
