@@ -340,12 +340,8 @@ fn extent(address: u64, bytes: u64) -> Result<()> {
         Ok(())
     }
 }
-/// Resolve a VA range through `mappings`: one piece a Mapping it crosses,
-/// so a region across a KV's extents resolves through each extent's
-/// Mapping. Two Mappings holding one address are refused.
-fn locate<'m>(mappings: &[&'m Mapping], address: u64, bytes: u64) -> Result<Pieces> {
-    Pieces::of(mappings.iter().copied(), address, bytes)
-}
+const COPY_CHUNK_BYTES: u64 = 1 << 30;
+
 /// The canonical schema/page-map decoder supplies Regions. Before constructing
 /// this plan, the owner has fenced actual map readback, decoded it with the model's
 /// state codec, and projected the selected bank. Two dependent passes can extend
@@ -361,7 +357,6 @@ pub struct CopyPlan<'a> {
     transferred: u64,
     copies: usize,
     words: usize,
-    chunk: u64,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Encoded {
@@ -378,18 +373,7 @@ impl<'a> CopyPlan<'a> {
         snapshot: MappedRange<'a>,
         direction: Direction,
     ) -> Result<Self> {
-        Self::new_chunked(regions, live, snapshot, direction, 1 << 30)
-    }
-    /// Preserve the caller's existing CE chunk bound. This changes neither
-    /// storage nor Step ownership; every extent still uses actual map pins.
-    pub fn new_chunked(
-        regions: &'a [Region],
-        live: &'a [&'a Mapping],
-        snapshot: MappedRange<'a>,
-        direction: Direction,
-        chunk: u64,
-    ) -> Result<Self> {
-        if regions.is_empty() || chunk == 0 || chunk > u64::from(u32::MAX) {
+        if regions.is_empty() {
             return Err(Error::Invalid);
         }
         let mut payload = 0u64;
@@ -400,9 +384,9 @@ impl<'a> CopyPlan<'a> {
             if r.offset != payload || r.bytes == 0 {
                 return Err(Error::Invalid);
             }
-            let main = locate(live, r.address, r.bytes)?;
+            let main = Pieces::of(live.iter().copied(), r.address, r.bytes)?;
             let mirror = if r.mirror != 0 {
-                Some(locate(live, r.mirror, r.bytes)?)
+                Some(Pieces::of(live.iter().copied(), r.mirror, r.bytes)?)
             } else {
                 None
             };
@@ -411,9 +395,9 @@ impl<'a> CopyPlan<'a> {
                 return Err(Error::Invalid);
             }
             for old in &regions[..i] {
-                let a = locate(live, old.address, old.bytes)?;
+                let a = Pieces::of(live.iter().copied(), old.address, old.bytes)?;
                 let b = if old.mirror != 0 {
-                    Some(locate(live, old.mirror, old.bytes)?)
+                    Some(Pieces::of(live.iter().copied(), old.mirror, old.bytes)?)
                 } else {
                     None
                 };
@@ -429,7 +413,7 @@ impl<'a> CopyPlan<'a> {
             } else {
                 1
             };
-            let parts = r.bytes.div_ceil(chunk);
+            let parts = r.bytes.div_ceil(COPY_CHUNK_BYTES);
             copies = copies
                 .checked_add(usize::try_from(parts * mult).map_err(|_| Error::Bounds)?)
                 .ok_or(Error::Bounds)?;
@@ -455,7 +439,6 @@ impl<'a> CopyPlan<'a> {
             transferred,
             copies,
             words,
-            chunk,
         })
     }
     pub(super) fn restores(&self, object: ObjectId, offset: u64, bytes: u64) -> bool {
@@ -496,7 +479,7 @@ impl<'a> CopyPlan<'a> {
         for r in self.regions {
             let mut offset = 0;
             while offset < r.bytes {
-                let bytes = (r.bytes - offset).min(self.chunk) as u32;
+                let bytes = (r.bytes - offset).min(COPY_CHUNK_BYTES) as u32;
                 let frame = self.snapshot.address() + r.offset + offset;
                 let (source, destination) = match self.direction {
                     Direction::Save => (r.address + offset, frame),
@@ -541,8 +524,9 @@ impl<'a> CopyPlan<'a> {
             return Err(Error::Bounds);
         }
         for r in self.regions {
-            if signal.aliases(&locate(self.live, r.address, r.bytes)?)
-                || r.mirror != 0 && signal.aliases(&locate(self.live, r.mirror, r.bytes)?)
+            if signal.aliases(&Pieces::of(self.live.iter().copied(), r.address, r.bytes)?)
+                || r.mirror != 0
+                    && signal.aliases(&Pieces::of(self.live.iter().copied(), r.mirror, r.bytes)?)
             {
                 return Err(Error::Invalid);
             }
@@ -609,7 +593,10 @@ impl CommandLayout {
         // Every region can cross 1GiB boundaries; RESTORE may also write its
         // mirror. A GPFIFO entry carries fewer than 2^21 words. The actual
         // CopyPlan still checks its coalesced region count before encoding.
-        let worst_copies = mul(2, add(u64::from(regions), (largest - 1) / (1 << 30))?)?;
+        let worst_copies = mul(
+            2,
+            add(u64::from(regions), (largest - 1) / COPY_CHUNK_BYTES)?,
+        )?;
         let copies = worst_copies.min(((1u64 << 21) - 1 - 6) / 11);
         let words = add(mul(copies, 11)?, 6)?;
         let commands = align(mul(copies, core::mem::size_of::<DmaCopy>() as u64)?, 8)?;

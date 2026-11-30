@@ -238,12 +238,11 @@ fn state_save_and_restore_share_the_same_plan_and_require_the_original_step_fenc
     ];
     let expected: Vec<_> = memory[..3].iter().map(|(_, data)| data.clone()).collect();
     for (direction, id) in [(Direction::Save, 19), (Direction::Restore, 31)] {
-        let plan = CopyPlan::new_chunked(
+        let plan = CopyPlan::new(
             &regions,
             &refs,
             MappedRange::new(&snapshot, 0, 16384).unwrap(),
             direction,
-            2 << 20,
         )
         .unwrap();
         let mut copies = (0..plan.copy_count())
@@ -303,13 +302,26 @@ fn state_save_and_restore_share_the_same_plan_and_require_the_original_step_fenc
     }
 }
 #[test]
-fn native_chunks_preserve_geometry_and_fail_before_writing_unpublished_descriptors() {
+fn the_copy_limit_splits_large_regions_before_publishing_descriptors() {
     let mut world = World::new();
-    let bytes = (2 << 20) + 4096;
-    let a = world.map(0, bytes, Tier::Vram);
-    let b = world.map(1, 2 << 20, Tier::Vram);
-    let snapshot = world.map(2, bytes + (2 << 20), Tier::Ram);
-    let signal = world.map(3, 4096, Tier::Ram);
+    // These ranges add MMU metadata in the host fixture, with no payload allocation.
+    for tier in [Tier::Ram, Tier::Vram] {
+        world
+            .memory
+            .add_range(
+                tier,
+                Range {
+                    address: 2 << 30,
+                    bytes: 2 << 30,
+                },
+            )
+            .unwrap();
+    }
+    let bytes = COPY_CHUNK_BYTES + 4096;
+    let a = world.map_at(4 << 30, bytes, Tier::Vram);
+    let b = world.map_at(6 << 30, 2 << 20, Tier::Vram);
+    let snapshot = world.map_at(8 << 30, bytes + (2 << 20), Tier::Ram);
+    let signal = world.map_at(10 << 30, 4096, Tier::Ram);
     let regions = [
         Region {
             address: a.virtual_address(),
@@ -327,8 +339,8 @@ fn native_chunks_preserve_geometry_and_fail_before_writing_unpublished_descripto
     let live = [&a, &b];
     let payload = MappedRange::new(&snapshot, 0, bytes + (2 << 20)).unwrap();
     let release = MappedRange::new(&signal, 0, 4).unwrap();
-    let native = CopyPlan::new_chunked(&regions, &live, payload, Direction::Save, 2 << 20).unwrap();
-    assert_eq!(native.copy_count(), 3);
+    let plan = CopyPlan::new(&regions, &live, payload, Direction::Save).unwrap();
+    assert_eq!(plan.copy_count(), 3);
     let mut copies = (0..3)
         .map(|_| DmaCopy {
             source: 99,
@@ -339,31 +351,26 @@ fn native_chunks_preserve_geometry_and_fail_before_writing_unpublished_descripto
         })
         .collect::<Vec<_>>();
     assert_eq!(
-        native.descriptors(&mut copies[..2], release, 1),
+        plan.descriptors(&mut copies[..2], release, 1),
         Err(Error::Bounds)
     );
     assert!(copies.iter().all(|c| c.value == 99));
     assert_eq!(
-        native.descriptors(&mut copies, MappedRange::new(&snapshot, 0, 4).unwrap(), 1),
+        plan.descriptors(&mut copies, MappedRange::new(&snapshot, 0, 4).unwrap(), 1),
         Err(Error::Bounds)
     );
     assert!(copies.iter().all(|c| c.value == 99));
-    assert_eq!(native.descriptors(&mut copies, release, 1), Ok(3));
+    assert_eq!(plan.descriptors(&mut copies, release, 1), Ok(3));
     assert_eq!(
         copies.iter().map(|c| u64::from(c.bytes)).sum::<u64>(),
         bytes + (2 << 20)
     );
     assert_eq!(
         copies.iter().map(|c| c.bytes).collect::<Vec<_>>(),
-        vec![2 << 20, 4096, 2 << 20]
+        vec![COPY_CHUNK_BYTES as u32, 4096, 2 << 20]
     );
-    // Prefix callers keep their original1GiB chunks and pipelined encoding.
-    let prefix = CopyPlan::new(&regions, &live, payload, Direction::Save).unwrap();
-    assert_eq!(prefix.copy_count(), 2);
-    let mut commands = vec![0; prefix.word_count()];
-    assert!(prefix
-        .encode(&mut copies, &mut commands, release, 1)
-        .is_ok());
+    let mut commands = vec![0; plan.word_count()];
+    assert!(plan.encode(&mut copies, &mut commands, release, 1).is_ok());
     let overlapping = [Region {
         address: a.virtual_address(),
         bytes: 4096,
@@ -410,7 +417,7 @@ fn a_range_over_a_run_of_mappings_resolves_through_each_extent() {
     }];
     let live = [&a, &b];
     let frame = MappedRange::new(&snapshot, 0, 2 << 20).unwrap();
-    let plan = CopyPlan::new_chunked(&regions, &live, frame, Direction::Save, 2 << 20).unwrap();
+    let plan = CopyPlan::new(&regions, &live, frame, Direction::Save).unwrap();
     assert_eq!((plan.payload_bytes(), plan.copy_count()), (2 << 20, 1));
     assert!(matches!(
         CopyPlan::new(&regions, &[&a], frame, Direction::Save),
@@ -547,7 +554,7 @@ fn mixed_tier_range_copy_keeps_each_extent_aperture() {
     }];
     let live = [&a, &b];
     let frame = MappedRange::new(&snapshot, 0, 2 << 20).unwrap();
-    let plan = CopyPlan::new_chunked(&regions, &live, frame, Direction::Save, 2 << 20).unwrap();
+    let plan = CopyPlan::new(&regions, &live, frame, Direction::Save).unwrap();
     assert_eq!((plan.payload_bytes(), plan.copy_count()), (2 << 20, 1));
     let release_map = world.map(11, 4096, Tier::Ram);
     let release = MappedRange::new(&release_map, 0, 4).unwrap();
