@@ -845,7 +845,6 @@ impl Dependencies {
     pub const NONE: Self = Self(0);
     pub const ACTIVATION: Self = Self(1 << 0);
     pub const RESOURCES: Self = Self(1 << 1);
-    pub const STATE: Self = Self(1 << 2);
 
     pub const fn union(self, other: Self) -> Self {
         Self(self.0 | other.0)
@@ -1502,7 +1501,7 @@ mod tests {
         let exact = requirements(17, EMPTY);
         assert!(facts.covers_requirements(&exact));
         assert!(!facts.covers_requirements(&requirements(18, EMPTY)));
-        facts.unmet = Dependencies::STATE;
+        facts.unmet = Dependencies::RESOURCES;
         assert!(!facts.covers_requirements(&exact));
     }
 
