@@ -848,34 +848,25 @@ impl<'a> Sequence<'a> {
     ) -> Result<()> {
         self.append(|sequence| {
             sequence.fixed_only();
-            sequence.captured_inner(words, progress, constant0, rebind)
+            sequence.start_timing()?;
+            if sequence.run_value == 0 {
+                sequence.run_value = sequence.value()?;
+            }
+            let count = sequence.kernels.checked_add(1).ok_or(Error::Bounds)?;
+            encode_captured(
+                &mut sequence.list,
+                sequence.stage,
+                sequence.base,
+                words,
+                sequence.signal,
+                sequence.run_value,
+                progress,
+                constant0,
+                rebind,
+            )?;
+            sequence.kernels = count;
+            Ok(())
         })
-    }
-    fn captured_inner(
-        &mut self,
-        words: &[u32; 96],
-        progress: Option<(u64, u32)>,
-        constant0: Option<&[u8]>,
-        rebind: impl FnOnce(&mut [u8]) -> Result<()>,
-    ) -> Result<()> {
-        self.start_timing()?;
-        if self.run_value == 0 {
-            self.run_value = self.value()?;
-        }
-        let count = self.kernels.checked_add(1).ok_or(Error::Bounds)?;
-        encode_captured(
-            &mut self.list,
-            self.stage,
-            self.base,
-            words,
-            self.signal,
-            self.run_value,
-            progress,
-            constant0,
-            rebind,
-        )?;
-        self.kernels = count;
-        Ok(())
     }
     /// Source/destination must be retained actual mappings; callers must also
     /// exclude physical aliases and all command/release storage. This method
@@ -986,9 +977,7 @@ impl<'a> Sequence<'a> {
         // boot does not hold — so the launch waits on a QMD that will never
         // fire. Measured: `seq=0`, `completed=0`, `flight=1`.
         body[10] &= 0x7f << 23;
-        for (i, word) in body.iter().enumerate() {
-            self.stage[qmd + 4 * i..qmd + 4 * i + 4].copy_from_slice(&word.to_le_bytes());
-        }
+        write_qmd(&mut self.stage[qmd..end], &body);
         self.list.used = end as u64;
         words[root_argument] = (address >> 8) as u32;
         Ok(address)
@@ -2044,6 +2033,8 @@ mod encoding_tests {
         packet[9] = 0xface;
         packet[12] = 3;
         packet[17] = 5 << 20;
+        packet[45] = 0x6432_1000;
+        packet[46] = 0x0048_0040;
         packet[99..].copy_from_slice(&[0x200120ad, 0x24, 0x200120b0, 0]);
         let mut raw = [0; 103 * 4];
         for (bytes, word) in raw.as_chunks_mut::<4>().0.iter_mut().zip(packet) {
@@ -2070,7 +2061,10 @@ mod encoding_tests {
             .unwrap();
         let done = sequence.finish().unwrap();
         assert_eq!(done.first_root, base);
-        assert_eq!(read_qmd(&stage.0[..done.bytes])[6], 0xface);
+        let mut descriptor: [u32; 96] = packet[3..99].try_into().unwrap();
+        descriptor[9] |= 0x8;
+        descriptor[10] &= 0x7f << 23;
+        assert_eq!(read_qmd(&stage.0[..done.bytes]), descriptor);
 
         packet[100] = (base >> 8) as u32;
         assert!(push[..done.words]
