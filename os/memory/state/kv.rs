@@ -470,7 +470,6 @@ impl ReservationWait {
 #[must_use = "Retire or retain the actual KV Object owner; dropping is not a device fence"]
 pub struct KvPool<const R: usize> {
     extents: Extents,
-    bytes: u64,
     tokens: u32,
     granule: u32,
     ranges: AddressReservations<R>,
@@ -496,7 +495,6 @@ impl<const R: usize> KvPool<R> {
         }
         Ok(Self {
             extents: backing.extents,
-            bytes: backing.extents.bytes(),
             tokens: backing.tokens,
             granule: backing.granule,
             ranges,
@@ -530,7 +528,7 @@ impl<const R: usize> KvPool<R> {
     }
     /// Physical byte footprint held by this owner, over every extent.
     pub fn bytes(&self) -> u64 {
-        self.bytes
+        self.extents.bytes()
     }
     /// Usable logical tokens, excluding native slot-zero sentinel.
     pub fn tokens(&self) -> u32 {
