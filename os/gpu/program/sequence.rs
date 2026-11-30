@@ -1241,17 +1241,10 @@ impl<'a> Sequence<'a> {
     /// Record through the same copy path and retain its operand update slot.
     /// Only unpublished/drained command storage may later be refreshed.
     pub fn copy_slot(&mut self, source: u64, destination: u64, bytes: u32) -> Result<CopySlot> {
-        if self.failed {
-            return Err(Error::Invalid);
-        }
-        let result = (|| {
-            let value = self.value()?;
-            self.copy_released(source, destination, bytes, self.signal, value, false)
-        })();
-        if result.is_err() {
-            self.failed = true;
-        }
-        result
+        self.append(|sequence| {
+            let value = sequence.value()?;
+            sequence.copy_released(source, destination, bytes, sequence.signal, value, false)
+        })
     }
     fn copy_released(
         &mut self,
@@ -1287,7 +1280,7 @@ impl<'a> Sequence<'a> {
         }
         Ok(slot)
     }
-    fn flag(&self, flag: &CoherentFlag<'_>) -> Result<()> {
+    fn check_flag(&self, flag: &CoherentFlag<'_>) -> Result<()> {
         let address = flag.range().address();
         // As with copy(), the owner also excludes physical aliases, private
         // pushbuffer/local storage and code. This recorder knows staging VA.
@@ -1296,7 +1289,6 @@ impl<'a> Sequence<'a> {
         {
             return Err(Error::Invalid);
         }
-        launch::acquire_external_pushbuffer(address, flag.value())?;
         Ok(())
     }
     /// Publish a CPU-visible H flag from the current compute run's real SYS
@@ -1304,44 +1296,30 @@ impl<'a> Sequence<'a> {
     /// past its intended producer. Only finish() can release the Step ticket.
     /// Retain this flag and all data writers/readers through actual drainage.
     pub fn publish(&mut self, flag: &CoherentFlag<'_>) -> Result<()> {
-        self.fixed_only();
-        if self.failed {
-            return Err(Error::Invalid);
-        }
-        let result = (|| {
-            self.flag(flag)?;
-            let at = usize::try_from(self.list.last.ok_or(Error::Invalid)?)
+        self.append(|sequence| {
+            sequence.fixed_only();
+            sequence.check_flag(flag)?;
+            let at = usize::try_from(sequence.list.last.ok_or(Error::Invalid)?)
                 .map_err(|_| Error::Bounds)?;
-            let tail = self.stage.get_mut(at..at + 384).ok_or(Error::Bounds)?;
+            let tail = sequence.stage.get_mut(at..at + 384).ok_or(Error::Bounds)?;
             let mut q = read_qmd(tail);
             dma::secondary_release(&mut q, flag.range().address(), flag.value(), false)?;
             write_qmd(tail, &q);
-            self.flush(true)
-        })();
-        if result.is_err() {
-            self.failed = true;
-        }
-        result
+            sequence.flush(true)
+        })
     }
     /// Wait for a cooperating external CPU/CE producer's X flag in this SAME
     /// pushbuffer. A new compute root after the wait retains the QMD SYS input
     /// barrier and data invalidations; a semaphore packet alone is insufficient.
     /// Producer success remains the enclosing Step's separate result.
     pub fn wait_external(&mut self, flag: &CoherentFlag<'_>) -> Result<()> {
-        self.fixed_only();
-        if self.failed {
-            return Err(Error::Invalid);
-        }
-        let result = (|| {
-            self.flag(flag)?;
+        self.append(|sequence| {
+            sequence.fixed_only();
+            sequence.check_flag(flag)?;
             let wait = launch::acquire_external_pushbuffer(flag.range().address(), flag.value())?;
-            self.flush(true)?;
-            self.words(&wait)
-        })();
-        if result.is_err() {
-            self.failed = true;
-        }
-        result
+            sequence.flush(true)?;
+            sequence.words(&wait)
+        })
     }
     /// Copy data and publish its real SYS-flushing CE completion as H. The
     /// existing CAB5 encoder serves RAM inputs and streaming weights alike;
@@ -1354,25 +1332,18 @@ impl<'a> Sequence<'a> {
         bytes: u32,
         flag: &CoherentFlag<'_>,
     ) -> Result<()> {
-        if self.failed {
-            return Err(Error::Invalid);
-        }
-        let result = (|| {
-            self.flag(flag)?;
-            self.copy_released(
+        self.append(|sequence| {
+            sequence.check_flag(flag)?;
+            sequence.copy_released(
                 source,
                 destination,
                 bytes,
                 flag.range().address(),
                 flag.value(),
                 true,
-            )
-            .map(|_| ())
-        })();
-        if result.is_err() {
-            self.failed = true;
-        }
-        result
+            )?;
+            Ok(())
+        })
     }
     /// A nonempty source plan ends in compute or an acquired copy. On any prior failure, no Recording
     /// is returned even if a caller ignored the earlier error. Unused private
