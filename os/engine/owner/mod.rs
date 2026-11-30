@@ -99,15 +99,14 @@ impl Engine for ModelGpu<'_> {
             .native
             .as_ref()
             .map_or(crate::engine::policy::Shape::OPEN, |native| native.shape());
-        let plan = crate::engine::policy::batch::legacy_step(
+        let plan = crate::engine::policy::step_plan(
             self.table,
             shape,
             live,
             prompts,
             decodes,
             left,
-        )
-        .plan;
+        );
         self.plan = Some(plan);
         if let Some(native) = self.native.as_mut() {
             native.plan_round(plan.round);

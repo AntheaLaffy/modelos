@@ -11,6 +11,3 @@ pub use implementation::{
     PendingStep, PlanEntry, Planner, PlannerEpoch, ReadyPhase, ReadyRequest, ReadySnapshot,
     SealedBatch, SpecCosts, TokenBudget,
 };
-
-// Removed with the C7 caller recorded in design-1129/ask-q27-to-refactor2.md.
-pub(crate) use implementation::legacy_step;

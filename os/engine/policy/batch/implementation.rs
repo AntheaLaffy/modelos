@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Serving batch planning from ready requests to committed Step inputs.
 
-use super::super::{Placement, Shape, StepPlan, StepRound};
+use super::super::StepRound;
 use crate::{
     memory::state::{CommittedInputs, Version},
     model::program::BindingSlot,
@@ -788,26 +788,6 @@ fn checked_sum<T>(entries: &[T], value: impl Fn(&T) -> u64) -> Result<u64> {
         .iter()
         .try_fold(0u64, |sum, entry| sum.checked_add(value(entry)))
         .ok_or(Error::Capacity)
-}
-
-/// Minimal bridge for the remaining owner call while C3 installs the planner
-/// lifetime port recorded in `design-1129/ask-refactor2-to-refactor1.md`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct LegacyStepIntent {
-    pub(crate) plan: StepPlan,
-}
-
-pub(crate) fn legacy_step(
-    table: Placement,
-    shape: Shape,
-    live: u32,
-    prompts: u32,
-    decodes: u32,
-    left: u32,
-) -> LegacyStepIntent {
-    LegacyStepIntent {
-        plan: super::super::step_plan(table, shape, live, prompts, decodes, left),
-    }
 }
 
 #[cfg(test)]
