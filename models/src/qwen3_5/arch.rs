@@ -10,9 +10,9 @@ use modelos_core::{
     Error, Result,
 };
 
-pub const GRAPH_BYTES: usize = 16 << 10;
-pub const HYBRID_GRAPH_VERSION: u64 = 1;
-pub const HYBRID_VOCABULARY_ABI: u32 = 1;
+pub(crate) const GRAPH_BYTES: usize = 16 << 10;
+pub(crate) const HYBRID_GRAPH_VERSION: u64 = 1;
+pub(crate) const HYBRID_VOCABULARY_ABI: u32 = 1;
 pub const HYBRID_DECODE_CLASS: ShapeClassId = ShapeClassId(1);
 const HYBRID_DECODE_PASSES: [PassShape; 1] = [PassShape {
     id: 0,
@@ -24,10 +24,10 @@ const HYBRID_SHAPES: [ShapeClass<'static>; 1] = [ShapeClass {
     passes: &HYBRID_DECODE_PASSES,
 }];
 
-pub fn hybrid_shapes() -> &'static [ShapeClass<'static>] {
+pub(crate) fn hybrid_shapes() -> &'static [ShapeClass<'static>] {
     &HYBRID_SHAPES
 }
-pub const OPERATIONS: [&str; 7] = [
+pub(crate) const OPERATIONS: [&str; 7] = [
     "embedding",
     "input_norm",
     "gated_delta",
