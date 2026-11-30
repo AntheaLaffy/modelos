@@ -64,6 +64,10 @@ route remains with the source owner.
 
 ## 08:00 pool chunk region index defect
 
+Resolved by `8bbf37fdc`: each chunk now assigns its own backing index.
+Source review confirms the correction and the added multi-chunk assertion;
+this lane did not start tests. The source-worker request above remains open.
+
 Reviewing `d32d986bc`: `Sizing::chunks_at` initializes every Region with
 `backing: 0`. The chunk loop assigns each backing's and region's byte count,
 but leaves that region index at zero; only the final tables region receives
