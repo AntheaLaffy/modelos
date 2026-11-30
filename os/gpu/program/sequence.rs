@@ -3,8 +3,9 @@
 //! Owns QMD run encoding, root, acquire and CAB5 sequencing. No allocation,
 //! upload, polling, device submission, model policy or alternate owner loop.
 use super::{
-    relocation::{SlotAddresses, Trace as RelocationTrace}, CoherentFlag, KernelSite,
-    RelocationSite, RelocationSlot, TemplateStorage,
+    layout::{descriptor_offsets, StagingLayout},
+    relocation::{SlotAddresses, Trace as RelocationTrace},
+    CoherentFlag, KernelSite, RelocationSite, RelocationSlot, TemplateStorage,
 };
 use crate::gpu::{
     cubin::align,
@@ -87,13 +88,7 @@ fn encode_kernel(
         return Err(Error::Invalid);
     }
     let used = usize::try_from(list.used).map_err(|_| Error::Bounds)?;
-    let bank = align(used, 256)?;
-    let qmd = align(
-        bank.checked_add(prototype.constant0_bytes)
-            .ok_or(Error::Bounds)?,
-        256,
-    )?;
-    let end = qmd.checked_add(384).ok_or(Error::Bounds)?;
+    let (bank, qmd, end) = descriptor_offsets(used, prototype.constant0_bytes)?;
     let qmd_va = device_va.checked_add(qmd as u64).ok_or(Error::Bounds)?;
     let bank_va = device_va.checked_add(bank as u64).ok_or(Error::Bounds)?;
     let count = list.count.checked_add(1).ok_or(Error::Bounds)?;
@@ -307,6 +302,19 @@ fn local_layout(local: &LocalStorage) -> (u64, u64, u32, u32) {
 impl RecordedProgram<'_> {
     pub fn recording(&self) -> Recording {
         self.recording
+    }
+
+    /// Actual immutable-template and writable-slot command extents.
+    /// Descriptors use 256-byte alignment; push words and sites use their element alignment.
+    pub fn command_extents(&self) -> (StagingLayout, usize) {
+        (
+            StagingLayout {
+                descriptors: self.descriptors.len(),
+                push_words: self.push_words.len(),
+                kernels: self.recording.kernels as usize,
+            },
+            self.relocations.len(),
+        )
     }
 
     #[cfg(test)]
@@ -1886,6 +1894,15 @@ mod encoding_tests {
         let mut sites = [MaybeUninit::uninit(); 64];
         let sites = RelocationSlot::initialize(&mut sites[..capacity]);
         let (recording, copy) = record(&mut storage, sites, &old_workers, old_copy, fixed_copy, argument);
+        let planned = StagingLayout::for_composition(
+            [prototype().constant0_bytes; 3],
+            2,
+            4,
+            3,
+            4,
+            1,
+        ).unwrap();
+        assert_eq!(recording.command_extents(), planned);
         let mut source = [0; 8192];
         let mut commands = [0; 256];
         let mut retained = [MaybeUninit::uninit(); 64];

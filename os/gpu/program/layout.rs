@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 use super::{CopySlot, Timing};
-use crate::gpu::{Error, Result};
+use crate::gpu::{cubin::align, Error, Result};
 
 /// One retained descriptor arena and one hardware-bounded pushbuffer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,6 +50,43 @@ impl StagingLayout {
         })
     }
 
+    /// Exact inherited-context command geometry for a complete native composition.
+    /// Give one CB0 size per kernel, including clustered launches. Count each
+    /// emitted root, each separate native or worker acquire, every COPY
+    /// including descriptor upload, and every standalone CE release or report.
+    /// A worker publication occupies a QMD field and one relocation site.
+    /// The returned site count also covers retaining the same recording.
+    pub fn for_composition(
+        banks: impl IntoIterator<Item = usize>,
+        roots: usize,
+        acquires: usize,
+        copies: usize,
+        semaphores: usize,
+        worker_publications: usize,
+    ) -> Result<(Self, usize)> {
+        let mut descriptors = 0;
+        let mut kernels = 0usize;
+        for bank in banks {
+            (_, _, descriptors) = descriptor_offsets(descriptors, bank)?;
+            kernels = kernels.checked_add(1).ok_or(Error::Bounds)?;
+        }
+        if roots == 0 || roots > kernels || worker_publications > roots {
+            return Err(Error::Invalid);
+        }
+        let mut push_words = 0usize;
+        let mut sites = kernels.checked_add(worker_publications).ok_or(Error::Bounds)?;
+        for (count, words) in [(roots, 10), (acquires, 6), (copies, CopySlot::WORDS), (semaphores, 8)] {
+            push_words = count.checked_mul(words)
+                .and_then(|extent| push_words.checked_add(extent))
+                .ok_or(Error::Bounds)?;
+            sites = sites.checked_add(count).ok_or(Error::Bounds)?;
+        }
+        if push_words >= 1 << 21 || descriptors > isize::MAX as usize {
+            return Err(Error::Bounds);
+        }
+        Ok((Self { descriptors, push_words, kernels }, sites))
+    }
+
     /// Bound the caller-owned relocation sites for recording and retaining
     /// this layout. Each native kernel adds one site in its descriptors.
     /// Every other site occupies a distinct span of at least six push words
@@ -60,4 +97,12 @@ impl StagingLayout {
             .checked_add(self.push_words / 6)
             .ok_or(Error::Bounds)
     }
+}
+
+/// The aligned constant bank, QMD and end used by the one native encoder.
+pub(super) fn descriptor_offsets(used: usize, bank_bytes: usize) -> Result<(usize, usize, usize)> {
+    let bank = align(used, 256)?;
+    let qmd = align(bank.checked_add(bank_bytes).ok_or(Error::Bounds)?, 256)?;
+    let end = qmd.checked_add(384).ok_or(Error::Bounds)?;
+    Ok((bank, qmd, end))
 }
