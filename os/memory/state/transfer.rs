@@ -4,7 +4,7 @@
 //! gpu::execution::GpuDevice and routes its exact completion to Memory.
 use super::{abi::FrameLayout, checked::va_end};
 use crate::gpu::{
-    dma::{self, DmaCopy},
+    dma::{self, DmaCopy, COPY_CHUNK_BYTES},
     page_tables::Mapping,
     Error, Result,
 };
@@ -217,7 +217,6 @@ fn aliases(a: Backing, b: Backing) -> bool {
 fn contains(m: &Mapping, address: u64) -> bool {
     address >= m.virtual_address() && address - m.virtual_address() < m.bytes()
 }
-const COPY_CHUNK_BYTES: u64 = 1 << 30;
 
 /// The canonical schema/page-map decoder supplies Regions. Before constructing
 /// this plan, the owner has fenced actual map readback, decoded it with the model's

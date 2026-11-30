@@ -65,8 +65,6 @@ pub enum HostBuffer {
     Tokens,
     /// E-9 graph bytes, one retained Work and four coherent bound integers.
     MtpBatch,
-    /// Source Region descriptors for the independently backed expert copy.
-    CopyRegions,
     /// Original transfer descriptors, commands and their own release word.
     CopyCommands,
 }
@@ -85,7 +83,7 @@ pub struct CompositionLayout {
     pub staging: StagingLayout,
     copy: CommandLayout,
     device: [Span; 13],
-    host: [Span; 25],
+    host: [Span; 24],
 }
 fn append(layout: &mut Layout, bytes: u64) -> Result<Span> {
     let part = Layout::from_size_align(usize::try_from(bytes).map_err(|_| Error::Capacity)?, 256)
@@ -169,7 +167,7 @@ impl CompositionLayout {
             *slot = append(&mut device_layout, size)?;
         }
         let mut frame = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
-        let mut host = [Span::default(); 25];
+        let mut host = [Span::default(); 24];
         let copy = modelos_core::memory::state::transfer::CommandLayout::for_regions(
             super::super::walk::prompt::GROUP as u32,
             bytes(&[blob, super::super::walk::prompt::GROUP as u64])?,
@@ -222,10 +220,6 @@ impl CompositionLayout {
             super::super::arch::GRAPH_BYTES as u64
                 + core::mem::size_of::<modelos_core::Work>() as u64
                 + 16,
-            bytes(&[
-                super::super::walk::prompt::GROUP as u64,
-                core::mem::size_of::<modelos_core::memory::Region>() as u64,
-            ])?,
             copy.bytes,
         ]) {
             *slot = append(&mut frame, size)?;
@@ -522,17 +516,15 @@ impl<'a> Composition<'a> {
         let bytes = ring.bytes() / 2;
         subrange(ring, interval as u64 * bytes, bytes)
     }
-    /// Record an independently backed transfer through the original OS copy
-    /// planner. The same Device retains its commands beside the primary bank.
+    /// Encode the retained group sources into the original COPY command bank.
     /// # Safety
     /// Serialized owner after the sources' successful initialization fences.
     /// Operands include this frame and every source/destination in this Space,
     /// retained through the enclosing Step, including cancellation/recovery.
-    /// The destination's preceding readers have fenced; it is disjoint from
-    /// live compute inputs. Consumers depend on this copy's completion, and
-    /// their own fences must complete before the same interval is written again.
-    /// No other writer touches the command/region bank or the destination until
-    /// its accepted copy ticket is collected and clear_copy succeeds.
+    /// The destination covers the concatenated source bytes. Its preceding
+    /// readers have fenced. Consumers only acquire after the COPY fence and
+    /// must finish before the next write. Keep the commands and destination
+    /// exclusive until the GPU ticket is collected and cleared.
     pub unsafe fn prepare_copy(
         &self,
         device: &mut modelos_core::gpu::execution::GpuDevice<'a, '_>,
@@ -542,39 +534,15 @@ impl<'a> Composition<'a> {
         key: modelos_core::gpu::execution::Key,
         value: u32,
     ) -> Result<modelos_core::resources::Op<'static>> {
-        use modelos_core::{
-            gpu::{dma::DmaCopy, execution::Submission},
-            memory::{
-                state::transfer::{CopyPlan, Direction},
-                Region,
-            },
+        use modelos_core::gpu::{
+            dma::{self, DmaCopy, COPY_CHUNK_BYTES},
+            execution::Submission,
         };
         // Check the retained bank BEFORE writing even an unposted replacement.
         // Its original borrower is returned only through clear_copy.
         if device.copy_prepared().is_some() {
             return Err(Error::State);
         }
-        let regions = self.host(HostBuffer::CopyRegions)?;
-        let capacity = regions.bytes() as usize / core::mem::size_of::<Region>();
-        if sources.len() > capacity {
-            return Err(Error::Capacity);
-        }
-        let regions = core::slice::from_raw_parts_mut(
-            self.host_pointer(HostBuffer::CopyRegions).cast::<Region>(),
-            sources.len(),
-        );
-        let mut offset = 0u64;
-        for (out, source) in regions.iter_mut().zip(sources) {
-            *out = Region {
-                address: source.address(),
-                bytes: source.bytes(),
-                offset,
-                ..Region::default()
-            };
-            offset = offset.checked_add(source.bytes()).ok_or(Error::Capacity)?;
-        }
-        let plan = CopyPlan::new(regions, destination, Direction::Save)
-            .map_err(|_| Error::Invalid)?;
         let layout = self.frame.layout.copy;
         let frame = self.host(HostBuffer::CopyCommands)?;
         let pointer = self.host_pointer(HostBuffer::CopyCommands);
@@ -586,9 +554,23 @@ impl<'a> Composition<'a> {
             pointer.add(layout.commands as usize).cast::<u32>(),
             layout.command_capacity as usize,
         );
-        let release = subrange(frame, layout.release, 4)?;
-        let words = plan
-            .encode(copies, commands, release, value)
+        let release = frame.address() + layout.release;
+        let mut at = destination.address();
+        let mut count = 0;
+        for source in sources {
+            for offset in (0..source.bytes()).step_by(COPY_CHUNK_BYTES as usize) {
+                *copies.get_mut(count).ok_or(Error::Capacity)? = DmaCopy {
+                    source: source.address() + offset,
+                    destination: at + offset,
+                    release,
+                    value,
+                    bytes: (source.bytes() - offset).min(COPY_CHUNK_BYTES) as u32,
+                };
+                count += 1;
+            }
+            at += source.bytes();
+        }
+        let words = dma::encode_batch(copies[..count].iter().copied(), true, commands)
             .map_err(|_| Error::Invalid)?;
         core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
         let submission = Submission::copy(

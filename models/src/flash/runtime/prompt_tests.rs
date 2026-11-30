@@ -792,6 +792,16 @@ fn complete_prompt_prefix_retires_only_after_all_layers_and_mtp_fence() {
             whole_prefix(true, false, false, true);
             whole_prefix(true, true, false, true);
             whole_prefix(true, false, true, true);
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+#[test]
+fn composed_resident_first_group_keeps_later_probe_sources_without_an_empty_copy() {
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
             prefix_body_sources(
                 true, false, false, true, 0, None, None, false, true, false,
                 SourceCase::MmqProbe,
@@ -938,7 +948,7 @@ fn prefix_body_sources(
     use std::vec::Vec;
     let mut data = super::super::tests::physical_parts().expect("Workspace Flash parts");
     let mut model = Model::parse(&data).unwrap();
-    let fallback_rows = if sources == SourceCase::MmqProbe { 2 } else { model.mtp_group_rows().max(2) };
+    let fallback_rows = if sources == SourceCase::MmqProbe { 5 } else { model.mtp_group_rows().max(2) };
     if native_rows.is_some() {
         model.prompt = crate::flash::Prompt::parse(catalogue::load()).unwrap();
     }
@@ -1341,6 +1351,9 @@ with patch.object(flash_image,'directory',configured):
         fallback_rows
     };
     let members = native_rows.unwrap_or(fallback_rows) * g.top_k;
+    if sources == SourceCase::MmqProbe {
+        assert!(members > GROUP as u32);
+    }
     if draft_rows > 0 {
         assert!(
             model.prompt().weights().draft_options().is_some(),
@@ -1425,7 +1438,9 @@ with patch.object(flash_image,'directory',configured):
     // Five-row coverage leaves whole resident groups between Probe groups;
     // one/three-row coverage keeps the original alternating membership.
     let grouped_probes = native_rows == Some(5);
-    let probe_member = |e: u32| mixed_native && if grouped_probes {
+    let probe_member = |e: u32| mixed_native && if sources == SourceCase::MmqProbe {
+        e == GROUP as u32
+    } else if grouped_probes {
         (e as usize / GROUP) % 2 != 0
     } else {
         e % 2 != 0
@@ -3040,6 +3055,9 @@ with patch.object(flash_image,'directory',configured):
                         1
                     )
                 );
+            }
+            if sources == SourceCase::MmqProbe {
+                assert_eq!(copy_stages, g.layers as usize);
             }
             if scan_join {
                 assert_eq!(scan_stages, if service_copies { 0 } else { copy_stages });

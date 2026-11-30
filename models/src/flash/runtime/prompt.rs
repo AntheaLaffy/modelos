@@ -1033,7 +1033,7 @@ impl<'a> FlashSlot<'a> {
         if round.group < summary.groups() {
             let rows = self.route_sources()?.groups[round.group].ok_or(Error::State)?;
             round.group_rows = Some(rows);
-            let missing = self.group_sources(round.group)?.len();
+            let missing = self.group_sources(round.group)?;
             if round.staged {
                 return self.native_group_after_stage(round, nodes);
             }
@@ -1047,7 +1047,7 @@ impl<'a> FlashSlot<'a> {
             }
             // No empty source Op or pool claim for a resident-only interval.
             // Keep the original shared Expert, even without a source peer.
-            if missing == 0
+            if missing.is_empty()
                 && (round.window.is_some() || self.route_sources()?.gpu_sources == 0)
             {
                 if round.window.is_some() && !round.shared_issued {
@@ -1061,11 +1061,11 @@ impl<'a> FlashSlot<'a> {
             // A resident layer's fill is claimed once, at its first group;
             // every later group names its own Experts in that same fill.
             if round.window.is_none() && round.fill.is_some() {
-                if missing == 0 {
+                if missing.is_empty() {
                     return self.native_group_after_stage(round, nodes);
                 }
                 round.phase = Phase::GroupSource;
-                return self.prepare_transfer(round, round.ring, missing, true, nodes);
+                return self.prepare_transfer(round, round.ring, Some(missing), nodes);
             }
             if let Some(source) = round.source {
                 round.fill = Some(unsafe { filler.claim_prompt_source(source) }?);
@@ -1091,7 +1091,7 @@ impl<'a> FlashSlot<'a> {
                     filler.prepare_prompt_source(
                         model,
                         round.layer,
-                        self.group_sources(round.group)?,
+                        missing,
                         round.rows,
                     )
                 }?

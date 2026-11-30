@@ -59,43 +59,39 @@ impl<'a> FlashSlot<'a> {
         let fill = unsafe { filler.claim_prompt_source(source) }?;
         round.source = None;
         round.fill = Some(fill);
-        let exact_group = round.phase == Phase::GroupSource;
-        let count = if exact_group {
-            self.group_sources(round.group)?.len()
-        } else {
-            fill.count()
-        };
-        let stage = self.prepare_transfer(round, ring, count, exact_group, nodes)?;
-        Ok(stage.nodes)
+        let experts = (round.phase == Phase::GroupSource)
+            .then(|| self.group_sources(round.group))
+            .transpose()?;
+        // The composed fill may belong to later groups while this group
+        // already has all its weights in VRAM. Keep that fill claimed.
+        if experts.is_some_and(|experts| experts.is_empty()) {
+            return Ok(0);
+        }
+        Ok(self.prepare_transfer(round, ring, experts, nodes)?.nodes)
     }
 
     pub(super) fn prepare_transfer(
         &mut self,
         round: &mut PromptRound<'a>,
         ring: usize,
-        count: usize,
-        exact_group: bool,
+        experts: Option<&[u32]>,
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
         let model = self.model();
         let filler = self.filler.ok_or(Error::State)?;
         let fill = round.fill.ok_or(Error::State)?;
         let c = self.composition.ok_or(Error::State)?;
+        let count = experts.map_or(fill.count(), <[u32]>::len);
         let mut inputs: [MaybeUninit<MappedRange<'a>>; GROUP] =
             [const { MaybeUninit::uninit() }; GROUP];
         let mut bytes = 0u64;
         for (i, out) in inputs[..count].iter_mut().enumerate() {
-            let blob = if exact_group {
-                unsafe {
-                    filler.prompt_blob_of(
-                        model, fill, self.group_sources(round.group)?[i], round.operands,
-                    )
-                }?
-            } else {
-                // Scan and streaming prefetch requests are already ordered as
-                // the exact interval they stage.
-                unsafe { filler.prompt_blob(model, fill, i, round.operands) }?
-            };
+            let blob = unsafe {
+                match experts {
+                    Some(experts) => filler.prompt_blob_of(model, fill, experts[i], round.operands),
+                    None => filler.prompt_blob(model, fill, i, round.operands),
+                }
+            }?;
             let data = blob.weights.data();
             bytes = bytes.checked_add(data.bytes()).ok_or(Error::Capacity)?;
             out.write(data);

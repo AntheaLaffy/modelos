@@ -41,7 +41,7 @@ impl<'a> FlashSlot<'a> {
         round.source = None;
         round.fill = Some(fill);
         round.phase = Phase::ScanStage;
-        self.prepare_transfer(round, round.ring, fill.count(), false, nodes)
+        self.prepare_transfer(round, round.ring, None, nodes)
     }
     pub(super) fn prompt_scan_after_stage(
         &mut self,

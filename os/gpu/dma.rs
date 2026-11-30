@@ -87,6 +87,9 @@ impl DmaCopy {
     }
 }
 
+/// Largest linear chunk used by the mapped batch writers.
+pub const COPY_CHUNK_BYTES: u64 = 1 << 30;
+
 const TRANSFER_WORDS: usize = 11;
 const RELEASE_WORDS: usize = 6;
 pub(crate) const MAX_BATCH_COPIES: usize =
@@ -110,7 +113,7 @@ pub fn batch(copies: &[DmaCopy], out: &mut [u32]) -> Result<usize> {
 }
 
 /// A pipelined tail is valid only for transfers independent of each other.
-pub(crate) fn encode_batch(
+pub fn encode_batch(
     mut copies: impl ExactSizeIterator<Item = DmaCopy> + DoubleEndedIterator,
     pipelined_tail: bool,
     out: &mut [u32],
