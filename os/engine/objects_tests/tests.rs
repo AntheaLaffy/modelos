@@ -77,6 +77,7 @@ pub(super) fn drive_step<E: Engine>(
 #[derive(Default)]
 pub(crate) struct Cpu {
     fail: bool,
+    unload_error: Option<Error>,
     /// Placement posts the owner asked for, counted by `resident`: 0 copied,
     /// 1 resident. Empty means the trait default, which refuses.
     placement: [u32; 2],
@@ -199,7 +200,7 @@ impl Engine for Cpu {
         }
     }
     fn unload(&mut self) -> Result<()> {
-        Ok(())
+        self.unload_error.map_or(Ok(()), Err)
     }
     fn join_policy(&self) -> Option<crate::model::join::Bank<'_>> {
         if self.join_layers == 0 {
@@ -1114,6 +1115,14 @@ fn activate_resumes_a_retired_instance_through_the_same_placement() {
         InstanceState::Drained,
         "quiesce closes admission and drains to Drained"
     );
+    let charged = c.accounting();
+    let image_state = c.image.state();
+    c.engine.unload_error = Some(Error::State);
+    assert_eq!(c.retire(), Err(Error::State));
+    assert_eq!(c.state(), InstanceState::Drained);
+    assert_eq!(c.image.state(), image_state);
+    assert_eq!((c.accounting().host, c.accounting().device), (charged.host, charged.device));
+    c.engine.unload_error = None;
     c.retire().unwrap();
     assert_eq!(c.state(), InstanceState::Retired);
     c.activate().unwrap();

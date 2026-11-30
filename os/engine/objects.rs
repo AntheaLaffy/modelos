@@ -3117,21 +3117,28 @@ impl<E: Engine> Instance<E> {
     }
     /// Release the prefix reservation and unload the engine, publishing `Retired`
     /// for the Instance and its Image. Legal only from `Drained` or `Retained`, so
-    /// every Request must be acknowledged and every Step fenced first.
+    /// every Request must be acknowledged and every Step fenced first. A State
+    /// refusal keeps the same drained Instance for a later retirement attempt.
     pub fn retire(&mut self) -> Result<()> {
         if !matches!(self.state, InstanceState::Drained | InstanceState::Retained) {
             return Err(Error::State);
         }
+        match self.engine.unload() {
+            Ok(()) => {}
+            // The idle runtime may still own its worker while the stop is
+            // acknowledged. Keep this Instance and its reservations retryable.
+            Err(Error::State) => return Err(Error::State),
+            Err(_) => {
+                self.fail_at(
+                    b"ROLE_INSTANCE_FAILED step=retire image_layout=",
+                    Error::Quarantined,
+                );
+                return Err(Error::Quarantined);
+            }
+        }
         if let Some(cache) = self.prefix.take() {
             self.accounting.host -= cache.host;
             self.accounting.device -= cache.device;
-        }
-        if self.engine.unload().is_err() {
-            self.fail_at(
-                b"ROLE_INSTANCE_FAILED step=retire image_layout=",
-                Error::Quarantined,
-            );
-            return Err(Error::Quarantined);
         }
         self.state = InstanceState::Retired;
         self.image.state = ImageState::Retired;
