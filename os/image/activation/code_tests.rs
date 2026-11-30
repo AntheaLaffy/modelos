@@ -441,7 +441,7 @@ fn code_ram_refusal_returns_every_unposted_piece_then_retries_after_reclaim() {
     );
     assert!(memory
         .borrow()
-        .needs_room_for(Tier::Ram, asks.into_iter().map(Ok))
+        .needs_room_for_asks(Tier::Ram, asks.into_iter().map(|request| Ok(request.into())))
         .unwrap());
     let mut held = [None, None, None];
     let reserve = |held: &mut [Option<memory::ObjectId>; 3]| {
@@ -476,7 +476,7 @@ fn code_ram_refusal_returns_every_unposted_piece_then_retries_after_reclaim() {
     memory.borrow_mut().free(neighbour).unwrap();
     assert!(!memory
         .borrow()
-        .needs_room_for(Tier::Ram, asks.into_iter().map(Ok))
+        .needs_room_for_asks(Tier::Ram, asks.into_iter().map(|request| Ok(request.into())))
         .unwrap());
     assert!(reserve(&mut held).unwrap());
     for (owner, ask) in held.into_iter().map(Option::unwrap).zip(asks) {

@@ -154,9 +154,11 @@ impl Acceptance {
         memory: &crate::memory::ObjectMemory<O, R>,
     ) -> Result<bool> {
         let device_room = memory
-            .needs_room_for(
+            .needs_room_for_asks(
                 Tier::Vram,
-                Self::device_bytes(execution)?.into_iter().map(Ok),
+                Self::device_bytes(execution)?
+                    .into_iter()
+                    .map(|request| Ok(request.into())),
             )
             .map_err(|_| Error::Capacity)?;
         // prepare also retains metadata, descriptor source and push/signal RAM.

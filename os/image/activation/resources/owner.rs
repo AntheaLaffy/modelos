@@ -613,7 +613,7 @@ mod pressure_tests {
         // As one extent the KV fits nowhere; as its reservation's pieces it
         // fits, with local storage and metadata after it.
         assert!(memory
-            .needs_room_for(Tier::Vram, [Ok((20 << 20, ZERO_BYTES))])
+            .needs_room_for_asks(Tier::Vram, [Ok((20 << 20, ZERO_BYTES).into())])
             .unwrap());
         assert!(!Resources::needs_room_in(state.into(), ZERO_BYTES, false, &memory).unwrap());
         assert_eq!(memory.stats(Tier::Vram), before);

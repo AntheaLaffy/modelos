@@ -1028,27 +1028,10 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
     pub fn stats(&self, tier: Tier) -> Stats {
         self.pools[tier as usize].stats()
     }
-    /// Read-only ordered allocation query over the original range ledger and
-    /// Object records shared by all tiers, for extents of (bytes, alignment).
-    /// A non-owning numerical snapshot uses the SAME take implementation:
-    /// first-fit KV can fragment the extent a later local allocation needs.
-    /// This issues no ObjectIds, physical grants, mappings or reservations.
-    /// Actual calls still admit their Objects against the live ledger.
-    /// Zero bytes describe an absent role, not a physical allocation.
-    pub fn needs_room_for(
-        &self,
-        tier: Tier,
-        requests: impl IntoIterator<Item = Result<(u64, u64)>>,
-    ) -> Result<bool> {
-        self.needs_room_for_asks(
-            tier,
-            requests.into_iter().map(|request| request.map(Ask::from)),
-        )
-    }
-    /// `needs_room_for` over `Ask`s: an unreserved KV (`Ask::kv`) counts as
-    /// the extents its reservation takes, one or pieces (`state::kv::split`),
-    /// each taking a record, so a KV no single free extent holds still fits
-    /// when its pieces do.
+    /// Read-only ordered allocation query over the tier's range ledger and
+    /// the Object records shared across tiers. The snapshot uses the same
+    /// first-fit and split rule as reservation. Each unreserved KV extent
+    /// uses one record, and zero bytes describe an absent allocation.
     pub fn needs_room_for_asks(
         &self,
         tier: Tier,
@@ -2062,13 +2045,17 @@ mod tests {
             .unwrap();
         let before = memory.stats(Tier::Vram).free_bytes;
         assert_eq!(
-            memory.needs_room_for(Tier::Vram, [Ok((4096, 4096)); 3]),
+            memory.needs_room_for_asks(Tier::Vram, [Ok(Ask::from((4096, 4096))); 3]),
             Ok(true)
         );
         assert_eq!(
-            memory.needs_room_for(
+            memory.needs_room_for_asks(
                 Tier::Vram,
-                [Ok((0, 4096)), Ok((4096, 4096)), Ok((4096, 4096))]
+                [
+                    Ok(Ask::from((0, 4096))),
+                    Ok(Ask::from((4096, 4096))),
+                    Ok(Ask::from((4096, 4096))),
+                ]
             ),
             Ok(false)
         );
@@ -2081,16 +2068,16 @@ mod tests {
             .allocate(Kind::Tensor, Tier::Ram, 4096, 4096)
             .unwrap();
         assert_eq!(
-            memory.needs_room_for(Tier::Vram, [Ok((4096, 4096))]),
+            memory.needs_room_for_asks(Tier::Vram, [Ok(Ask::from((4096, 4096)))]),
             Ok(true)
         );
         assert_eq!(
-            memory.needs_room_for(Tier::Vram, [Ok((0, 4096))]),
+            memory.needs_room_for_asks(Tier::Vram, [Ok(Ask::from((0, 4096)))]),
             Ok(false)
         );
         memory.free(ram).unwrap();
         assert_eq!(
-            memory.needs_room_for(Tier::Vram, [Ok((4096, 4096))]),
+            memory.needs_room_for_asks(Tier::Vram, [Ok(Ask::from((4096, 4096)))]),
             Ok(false)
         );
         assert_eq!(memory.get(vram).unwrap().location.tier, Tier::Vram);

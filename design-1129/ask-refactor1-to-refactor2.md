@@ -41,3 +41,5 @@ their original ObjectIds to the constructor in the same change.
 02:33 UTC（C5）：`os/image/activation/retirement.rs::allocate_extents` 随同 C5 `split` 签名迁移，直接传原可容纳 grant 的 `charge.ids.len()`。成功结果读原 charge 的实际项数。
 
 02:41 UTC（C5）：删 `KvPool::allocate` 的同一笔中，`os/image/activation/resources/owner.rs` 的直接冷启动调用改成 `KvBacking::reserve` 后接 `Pool::from_backing`，同 tier，建池失败仍退回新 backing。
+
+02:57 UTC（C5）：删除 `ObjectMemory::needs_room_for` 元组转接，`acceptance.rs`、`body.rs`、`code_tests.rs`、`resources/owner.rs` 的直接查询和夹具统一传原 `Ask`，保留原查询顺序和错误。

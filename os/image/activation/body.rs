@@ -491,12 +491,12 @@ impl Body {
         let asks = self.graph_ram_asks()?;
         unsafe {
             objects::with_memory(|memory| {
-                memory.needs_room_for(
+                memory.needs_room_for_asks(
                     Tier::Ram,
                     graph_arena_order(&asks)
                         .into_iter()
                         .chain(core::iter::once(3))
-                        .map(|i| Ok(asks[i])),
+                        .map(|i| Ok(asks[i].into())),
                 )
             })
         }
@@ -1877,12 +1877,12 @@ impl Body {
             graph_ram_requests(self.arenas.each_ref().map(|a| a.bytes), planned as usize)?;
         let order = graph_arena_order(&requests);
         let room = objects::with_memory(|m| {
-            m.needs_room_for(
+            m.needs_room_for_asks(
                 Tier::Ram,
                 order
                     .into_iter()
                     .chain(core::iter::once(3))
-                    .map(|index| Ok(requests[index])),
+                    .map(|index| Ok(requests[index].into())),
             )
         })
         .map_err(|error| {
@@ -3330,12 +3330,12 @@ mod tests {
             assert_eq!(resident.wanted_chunks(), 50);
             let order = super::graph_arena_order(&requests);
             assert!(memory
-                .needs_room_for(
+                .needs_room_for_asks(
                     Tier::Ram,
                     order
                         .into_iter()
                         .chain(core::iter::once(3))
-                        .map(|i| Ok(requests[i]))
+                        .map(|i| Ok(requests[i].into()))
                 )
                 .unwrap());
             assert_eq!(
@@ -3352,12 +3352,12 @@ mod tests {
         super::graph_cache_layout(&mut resident, 50, chunk).unwrap();
         let order = super::graph_arena_order(&requests);
         assert!(!memory
-            .needs_room_for(
+            .needs_room_for_asks(
                 Tier::Ram,
                 order
                     .into_iter()
                     .chain(core::iter::once(3))
-                    .map(|i| Ok(requests[i]))
+                    .map(|i| Ok(requests[i].into()))
             )
             .unwrap());
         let mut targets = alloc::vec::Vec::new();
@@ -3404,7 +3404,7 @@ mod tests {
         let before = memory.stats(Tier::Ram);
         for _ in 0..3 {
             assert!(memory
-                .needs_room_for(Tier::Ram, plan.into_iter().map(Ok))
+                .needs_room_for_asks(Tier::Ram, plan.into_iter().map(|request| Ok(request.into())))
                 .unwrap());
             assert_eq!(
                 memory.stats(Tier::Ram),
@@ -3418,7 +3418,7 @@ mod tests {
         );
         memory.free(victim).unwrap();
         assert!(!memory
-            .needs_room_for(Tier::Ram, plan.into_iter().map(Ok))
+            .needs_room_for_asks(Tier::Ram, plan.into_iter().map(|request| Ok(request.into())))
             .unwrap());
         let mut objects = alloc::vec::Vec::new();
         for (bytes, alignment) in plan {
@@ -3469,7 +3469,7 @@ mod tests {
         // The old program-first order consumes the only tensor-sized gap,
         // although another gap can hold all of the smaller class arenas.
         assert!(memory
-            .needs_room_for(Tier::Ram, requests.into_iter().map(Ok))
+            .needs_room_for_asks(Tier::Ram, requests.into_iter().map(|request| Ok(request.into())))
             .unwrap());
         let program = memory
             .allocate(Kind::Program, Tier::Ram, requests[0].0, L)
@@ -3483,12 +3483,12 @@ mod tests {
         assert_eq!(order, [1, 0, 2]);
         let before = memory.stats(Tier::Ram);
         assert!(!memory
-            .needs_room_for(
+            .needs_room_for_asks(
                 Tier::Ram,
                 order
                     .into_iter()
                     .chain(core::iter::once(3))
-                    .map(|index| Ok(requests[index]))
+                    .map(|index| Ok(requests[index].into()))
             )
             .unwrap());
         assert_eq!(memory.stats(Tier::Ram), before);
