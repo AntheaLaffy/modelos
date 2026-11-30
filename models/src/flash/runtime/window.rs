@@ -385,8 +385,26 @@ impl<'a> FlashSlot<'a> {
         blobs: &[ExpertBlob<'a, 'a>],
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
-        let window = round.window.ok_or(Error::State)?;
-        let frame = window.layer(round.layer)?;
+        let serial = self.serial;
+        let layer = round.layer;
+        let group = round.group;
+        let failed = |site: u64, error: &Error| {
+            note(
+                b"ROLE_GRAPH_COMPOSED group_handoff_error serial=",
+                &[
+                    (b"", serial),
+                    (b" layer=", u64::from(layer)),
+                    (b" group=", group as u64),
+                    (b" site=", site),
+                    (b" code=", *error as u64),
+                ],
+            );
+        };
+        let window = round
+            .window
+            .ok_or(Error::State)
+            .inspect_err(|e| failed(1, e))?;
+        let frame = window.layer(round.layer).inspect_err(|e| failed(2, e))?;
         let model = self.model();
         let g = model
             .prompt()
@@ -398,23 +416,25 @@ impl<'a> FlashSlot<'a> {
         }
         // These are real fenced raw sources (resident, claimed RAM pool, or
         // the existing full-blob Scan stage). The writer grants no readiness.
-        unsafe { frame.write_group(model, blobs) }?;
+        unsafe { frame.write_group(model, blobs) }.inspect_err(|e| failed(3, e))?;
         core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
-        let c = self.composition.as_ref().ok_or(Error::State)?;
-        let mut sources: [MaybeUninit<MappedRange<'a>>;
-            modelos_core::model::MAX_CACHE_CHUNKS + 1] =
+        let c = self
+            .composition
+            .as_ref()
+            .ok_or(Error::State)
+            .inspect_err(|e| failed(4, e))?;
+        let mut sources: [MaybeUninit<MappedRange<'a>>; modelos_core::model::MAX_CACHE_CHUNKS + 1] =
             [const { MaybeUninit::uninit() }; modelos_core::model::MAX_CACHE_CHUNKS + 1];
         let resident = self
             .resident
             .as_ref()
-            .ok_or(Error::State)?
-            .fixed_ranges(&mut sources[..modelos_core::model::MAX_CACHE_CHUNKS])?;
-        sources[resident].write(c.stream_ring(round.ring)?);
+            .ok_or(Error::State)
+            .inspect_err(|e| failed(5, e))?
+            .fixed_ranges(&mut sources[..modelos_core::model::MAX_CACHE_CHUNKS])
+            .inspect_err(|e| failed(6, e))?;
+        sources[resident].write(c.stream_ring(round.ring).inspect_err(|e| failed(7, e))?);
         let sources = unsafe {
-            core::slice::from_raw_parts(
-                sources.as_ptr().cast::<MappedRange<'a>>(),
-                resident + 1,
-            )
+            core::slice::from_raw_parts(sources.as_ptr().cast::<MappedRange<'a>>(), resident + 1)
         };
         let groups = unsafe {
             crate::flash::native_moe::PublishedGroups::after_publication(
@@ -429,7 +449,9 @@ impl<'a> FlashSlot<'a> {
         .map_err(|_| Error::Invalid)?;
         // Unchanged portable GU entry and the source's ordinary sub16 down.
         // This is a declared original binding, not a measured variant selector.
-        let work = frame.group_work(blobs.len() as u32, false, true)?;
+        let work = frame
+            .group_work(blobs.len() as u32, false, true)
+            .inspect_err(|e| failed(8, e))?;
         let ops = [ExpertOp::Native {
             groups: &groups,
             work,
@@ -441,8 +463,9 @@ impl<'a> FlashSlot<'a> {
             slots: c.host(HostBuffer::Slots)?,
             ops: &ops,
             exchange: None,
-            join: Some(self.layer_policy(round)?),
+            join: Some(self.layer_policy(round).inspect_err(|e| failed(9, e))?),
         };
         self.prompt_program(round, 1 << S::GROUPS, &[plan], nodes)
+            .inspect_err(|e| failed(10, e))
     }
 }
