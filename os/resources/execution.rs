@@ -119,20 +119,7 @@ impl Release {
     /// Same shape the acquire packet requires: aligned, in SYS memory,
     /// non-zero and below 2^31.
     pub fn validate(&self) -> Result<()> {
-        if self.is_none() {
-            return Ok(());
-        }
-        // The address is the word's CPU alias: canonical, which in the guest
-        // is the kernel's direct map in the upper half (0xffff_8880_...).
-        if self.address == 0
-            || self.address & 3 != 0
-            || !matches!(self.address >> 47, 0 | 0x1_ffff)
-            || self.value == 0
-            || self.value >= 1 << 31
-        {
-            return Err(Error::Invalid);
-        }
-        Ok(())
+        validate_cpu_flag(self.address, self.value)
     }
 }
 impl Producer {
@@ -174,21 +161,20 @@ impl Producer {
     /// SYS-memory limit, and non-zero - the acquire packet's circular GEQ
     /// compares against a consumed value, so zero means "no publish".
     pub fn validate(&self) -> Result<()> {
-        if self.is_none() {
-            return Ok(());
-        }
-        // The address is the word's CPU alias: canonical, which in the guest
-        // is the kernel's direct map in the upper half (0xffff_8880_...).
-        if self.address == 0
-            || self.address & 3 != 0
-            || !matches!(self.address >> 47, 0 | 0x1_ffff)
-            || self.value == 0
-            || self.value >= 1 << 31
-        {
-            return Err(Error::Invalid);
-        }
-        Ok(())
+        validate_cpu_flag(self.address, self.value)
     }
+}
+fn validate_cpu_flag(address: u64, value: u32) -> Result<()> {
+    if address == 0 && value == 0 {
+        return Ok(());
+    }
+    // These are canonical CPU aliases, including the guest's upper-half direct map.
+    if address == 0 || address & 3 != 0 || !matches!(address >> 47, 0 | 0x1_ffff)
+        || value == 0 || value >= 1 << 31
+    {
+        return Err(Error::Invalid);
+    }
+    Ok(())
 }
 /// One network frame: the address the selected device queue reads or writes,
 /// and its byte length.
