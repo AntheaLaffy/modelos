@@ -1489,12 +1489,10 @@ mod continuation {
         assert!(slots.reserve().unwrap().is_some());
 
         let epoch = plan_retained(&mut gpu, Phase::Prefill, row);
-        let slot = gpu.planned_slot.as_ref().unwrap().identity();
         assert_eq!(
             gpu.post_planned_gpu(Phase::Prefill, &[row], epoch),
             Ok(false)
         );
-        assert_eq!(gpu.in_flight_program(), Some((gpu.serial, slot)));
         assert!(slots.reserve().unwrap().is_none());
         unsafe { signal.get().write_volatile(91) };
         assert_eq!(gpu.poll_gpu(&mut [0]), Ok(true));
@@ -1514,7 +1512,6 @@ mod continuation {
             gpu.post_planned_gpu(Phase::Decode, &[row], epoch),
             Ok(false)
         );
-        assert_eq!(gpu.in_flight_program(), None);
         assert_eq!(gpu.native.as_mut().unwrap().device_mut().channel().put(), 0);
         assert!(slots.reserve().unwrap().is_none());
 

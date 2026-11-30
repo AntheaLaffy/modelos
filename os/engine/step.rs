@@ -13,7 +13,7 @@ use crate::engine::policy::batch::{
 };
 use crate::model::{
     program::{
-        BindingSlot, BoundProgram, LaunchOutcome, PreparedProgramStep, SlotLease, StepDeviceSet,
+        BoundProgram, LaunchOutcome, PreparedProgramStep, SlotLease, StepDeviceSet,
         StepId, StepTicket, WithdrawnStep, PROGRAM_NODES,
     },
     runtime::{Binding, Native, ProgramInfo, Round, RoundStage},
@@ -987,17 +987,6 @@ impl<'a> Gpu<'a> {
         }
         Ok(quantum)
     }
-    /// The submitted Program's Step and charged slot, including an uncertain post.
-    pub(crate) fn in_flight_program(&self) -> Option<(u64, BindingSlot)> {
-        let ActiveStep::Program(round) = self.task.as_ref()? else {
-            return None;
-        };
-        let ProgramPhase::Flight(ticket) = round.phase.as_ref()? else {
-            return None;
-        };
-        Some((ticket.id(), ticket.slot()))
-    }
-
     /// Freeze one planned batch in the Instance's reusable storage and hold
     /// its actual slot while the scheduler obtains the committed inputs.
     pub(crate) fn plan_program_batch(
