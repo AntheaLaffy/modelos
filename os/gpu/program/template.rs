@@ -61,24 +61,16 @@ impl<'a> ProgramTemplate<'a> {
         self.key
     }
 
-    fn copy_ports(
-        &self,
-    ) -> impl Iterator<Item = (usize, CopySlot, CopyOperands, Option<usize>)> + '_ {
-        relocation::sites(&self.original.relocations[..self.patch_end]).filter_map(|site| match site {
-            RelocationSite::Copy { slot, operands, patch: Some(index), worker } => {
-                Some((index, slot, operands, worker))
-            }
-            _ => None,
-        })
-    }
-
     pub(crate) fn copy_count(&self) -> usize {
         self.copy_count
     }
 
     /// Original data ranges and their indices in the declared COPY list.
     pub(crate) fn recorded_copies(&self) -> impl Iterator<Item = (usize, CopyOperands)> + '_ {
-        self.copy_ports().map(|(index, _, operands, _)| (index, operands))
+        relocation::sites(&self.original.relocations[..self.patch_end]).filter_map(|site| match site {
+            RelocationSite::Copy { operands, patch: Some(index), .. } => Some((index, operands)),
+            _ => None,
+        })
     }
 
     /// Data transfers whose operand addresses cannot change across bindings.
@@ -146,10 +138,10 @@ impl<'a> ProgramTemplate<'a> {
             _ => return Err(Error::Invalid),
         };
         let relocations = self.original.relocations;
-        relocation::validate_worker_copies(&relocations[..self.original.data_sites], workers, copies)?;
-        for (index, slot, _, worker) in self.copy_ports() {
-            slot.bind(storage.signal.address(), worker, workers)?.encode(copies[index])?;
-        }
+        let preflight_end = if workers.is_empty() { self.patch_end } else { self.original.data_sites };
+        relocation::validate_copies(
+            &relocations[..preflight_end], workers, copies, storage.signal.address(),
+        )?;
         let addresses = self.original.restore(storage, relocated)?;
         // The same-slot prefix contains only worker sites and patchable COPY sites.
         relocation::apply(

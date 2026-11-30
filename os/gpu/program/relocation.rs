@@ -411,24 +411,28 @@ pub(super) fn validate_copy_workers(
     Ok(())
 }
 
-pub(super) fn validate_worker_copies(
+pub(super) fn validate_copies(
     data_sites: &[RelocationSlot],
     workers: &[&CoherentFlag<'_>],
     copies: &[CopyOperands],
+    signal: u64,
 ) -> Result<()> {
-    if workers.is_empty() {
-        return Ok(());
-    }
+    // A worker alias takes precedence over a replacement encoding error.
+    let mut encoding = Ok(());
     for site in sites(data_sites) {
-        let operands = match site {
-            RelocationSite::Copy { operands, patch, .. } => {
-                patch.map_or(operands, |port| copies[port])
-            }
-            _ => continue,
+        let RelocationSite::Copy { slot, operands, patch, worker } = site else {
+            continue;
         };
+        let operands = patch.map_or(operands, |port| copies[port]);
         validate_copy_workers(operands, workers)?;
+        if patch.is_some() && encoding.is_ok() {
+            encoding = slot
+                .bind(signal, worker, workers)
+                .and_then(|slot| slot.encode(operands))
+                .map(drop);
+        }
     }
-    Ok(())
+    encoding
 }
 
 pub(super) fn apply(
