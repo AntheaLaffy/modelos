@@ -749,7 +749,6 @@ impl ResourcePlan {
         &self,
         memory: &memory::ObjectMemory<O, R>,
         table: &BudgetTable,
-        activation_generation: u64,
     ) -> Result<ActivationProgress> {
         if table.generation != self.identity.budget_generation {
             return Err(Error::Stale);
@@ -761,11 +760,7 @@ impl ResourcePlan {
         }
         match current.state {
             PlanState::Ready => {
-                if activation_generation == 0 {
-                    return Err(Error::Invalid);
-                }
                 Ok(ActivationProgress {
-                    activation_generation,
                     plan: current.identity,
                     requirements: current.requirements,
                     stage: ActivationStage::Reserved,
@@ -861,7 +856,6 @@ enum ActivationStage {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct ActivationProgress {
-    activation_generation: u64,
     plan: ResourcePlanIdentity,
     requirements: Requirements,
     stage: ActivationStage,
@@ -946,15 +940,20 @@ impl ActivationProgress {
         self.stage = ActivationStage::Released;
     }
 
-    pub const fn ready_facts(&self, instance: u64, instance_generation: u64) -> ReadyFacts {
-        let ready = matches!(self.stage, ActivationStage::Ready);
+    pub const fn ready_facts(
+        &self,
+        instance: u64,
+        instance_generation: u64,
+        activation_generation: u64,
+    ) -> ReadyFacts {
+        let ready = activation_generation != 0 && matches!(self.stage, ActivationStage::Ready);
         ReadyFacts {
             instance,
             instance_generation,
-            activation_generation: self.activation_generation,
+            activation_generation,
             grant: if ready {
                 Some(ResourceGrant {
-                    identity: self.activation_generation,
+                    identity: activation_generation,
                     plan: self.plan,
                     requirements: self.requirements,
                 })
@@ -1100,10 +1099,10 @@ mod tests {
         };
         let plan = resource_plan(&asks, &facts, &budget).unwrap();
         assert_eq!(plan.state(), PlanState::Ready);
-        let mut progress = plan.begin_activation(&memory, &budget, 11).unwrap();
+        let mut progress = plan.begin_activation(&memory, &budget).unwrap();
         progress.mark_ready().unwrap();
         assert_eq!(
-            progress.ready_facts(3, 3).expert_capacity(),
+            progress.ready_facts(3, 3, 11).expert_capacity(),
             Some(ExpertCapacity {
                 generation: 9,
                 pool_slots: 8,
@@ -1154,8 +1153,8 @@ mod tests {
         let asks = requirements(31, EMPTY).with_experts_in(declared, &memory).unwrap();
         let budget = BudgetTable { generation: 23, ram_bytes: u64::MAX, vram_bytes: 0 };
         let plan = resource_plan(&asks, &RoomFacts::inspect(&asks, &memory).unwrap(), &budget).unwrap();
-        let mut progress = plan.begin_activation(&memory, &budget, 31).unwrap();
-        assert!(progress.ready_facts(3, 3).grant.is_none());
+        let mut progress = plan.begin_activation(&memory, &budget).unwrap();
+        assert!(progress.ready_facts(3, 3, 31).grant.is_none());
         let chunk = memory.allocate(Kind::Expert, Tier::Ram, 4 * 4096, 2 * MIB).unwrap();
         let tables = memory.allocate(Kind::Program, Tier::Ram, cold.backings[1].bytes, 4096).unwrap();
         let mut held = [None; POOL_BACKINGS];
@@ -1171,11 +1170,11 @@ mod tests {
         assert_eq!(progress.realize_experts(exact, &memory, &BudgetTable {
             ram_bytes: exact.bytes(Tier::Ram) - 1, ..budget
         }), Err(Error::Capacity));
-        assert!(progress.ready_facts(3, 3).grant.is_none());
+        assert!(progress.ready_facts(3, 3, 31).grant.is_none());
         progress.realize_experts(exact, &memory, &budget).unwrap();
-        assert!(progress.ready_facts(3, 3).grant.is_none(), "realization is not a completion fence");
+        assert!(progress.ready_facts(3, 3, 31).grant.is_none(), "realization is not a completion fence");
         progress.mark_ready().unwrap();
-        let ready = progress.ready_facts(3, 3);
+        let ready = progress.ready_facts(3, 3, 31);
         assert_eq!(ready.expert_capacity().unwrap().pool_slots, 4);
         assert!(!ready.covers_requirements(&asks), "the unnamed floor is not the adopted grant");
         assert_eq!(ready.grant.unwrap().requirements.experts(), Some(exact));
@@ -1189,16 +1188,16 @@ mod tests {
         let next_plan = resource_plan(
             &next_asks, &RoomFacts::inspect(&next_asks, &memory).unwrap(), &budget,
         ).unwrap();
-        let mut next = next_plan.begin_activation(&memory, &budget, 32).unwrap();
+        let mut next = next_plan.begin_activation(&memory, &budget).unwrap();
         assert_eq!(next.realize_experts(exact, &memory, &budget), Err(Error::Stale));
-        assert!(next.ready_facts(3, 3).grant.is_none());
+        assert!(next.ready_facts(3, 3, 32).grant.is_none());
         let next_actual = Box::leak(Box::new(super::super::experts::HeldExperts::read(
             cold, RequirementIdentity::new(32).unwrap(), |index| Ok(held[index]),
         ).unwrap()));
         next.realize_experts(next_actual.requirements(), &memory, &budget).unwrap();
         next.mark_ready().unwrap();
         assert_eq!(ready.expert_capacity().unwrap().generation, 31);
-        assert_eq!(next.ready_facts(3, 3).expert_capacity().unwrap().generation, 32);
+        assert_eq!(next.ready_facts(3, 3, 32).expert_capacity().unwrap().generation, 32);
         assert!(!ready.covers_requirements(&next_asks));
         assert_eq!(cold.generation, 17);
     }
@@ -1616,25 +1615,26 @@ mod tests {
         };
         let facts = RoomFacts::inspect(&asks, &memory).unwrap();
         let plan = resource_plan(&asks, &facts, &table).unwrap();
-        let mut progress = plan.begin_activation(&memory, &table, 33).unwrap();
+        let mut progress = plan.begin_activation(&memory, &table).unwrap();
         assert_eq!(progress.plan, plan.identity());
-        assert!(matches!(plan.begin_activation(&memory, &table, 0), Err(Error::Invalid)));
         assert_eq!(progress.stage(), ActivationStage::Reserved);
-        assert!(!progress.ready_facts(9, 9).covers_requirements(&asks));
+        assert!(!progress.ready_facts(9, 9, 33).covers_requirements(&asks));
         progress.mark_ready().unwrap();
-        assert!(progress.ready_facts(9, 9).covers_requirements(&asks));
+        assert!(progress.ready_facts(9, 9, 0).grant.is_none());
+        assert!(!progress.ready_facts(9, 9, 0).unmet.is_empty());
+        assert!(progress.ready_facts(9, 9, 33).covers_requirements(&asks));
         progress.release();
-        assert!(!progress.ready_facts(9, 9).covers_requirements(&asks));
+        assert!(!progress.ready_facts(9, 9, 33).covers_requirements(&asks));
 
         let changed = BudgetTable {
             generation: 6,
             ..table
         };
-        assert!(matches!(plan.begin_activation(&memory, &changed, 33), Err(Error::Stale)));
+        assert!(matches!(plan.begin_activation(&memory, &changed), Err(Error::Stale)));
         let held = memory
             .allocate(Kind::Tensor, Tier::Ram, 12 * MIB, 2 * MIB)
             .unwrap();
-        assert!(matches!(plan.begin_activation(&memory, &table, 33), Err(Error::Capacity)));
+        assert!(matches!(plan.begin_activation(&memory, &table), Err(Error::Capacity)));
         memory.free(held).unwrap();
     }
 
@@ -1714,9 +1714,9 @@ mod tests {
             vram_bytes: u64::MAX,
         };
         let plan = resource_plan(&asks, &facts, &table).unwrap();
-        let mut progress = plan.begin_activation(&memory, &table, 41).unwrap();
+        let mut progress = plan.begin_activation(&memory, &table).unwrap();
         progress.mark_ready().unwrap();
-        let ready = progress.ready_facts(11, 11);
+        let ready = progress.ready_facts(11, 11, 41);
         assert!(ready.covers_requirements(&asks));
 
         let changed = requirements(25, EMPTY);
@@ -1880,7 +1880,7 @@ mod tests {
         let facts = RoomFacts::inspect(&requested, &memory).unwrap();
         let mut owner_progress = resource_plan(&requested, &facts, &table)
             .unwrap()
-            .begin_activation(&memory, &table, 42)
+            .begin_activation(&memory, &table)
             .unwrap();
         let tight = BudgetTable {
             generation: 11,
@@ -1889,7 +1889,7 @@ mod tests {
         };
         let mut tight_progress = resource_plan(&requested, &facts, &tight)
             .unwrap()
-            .begin_activation(&memory, &tight, 41)
+            .begin_activation(&memory, &tight)
             .unwrap();
         let object_id = memory
             .allocate(Kind::Program, Tier::Ram, 16 * 1024, 4096)
@@ -1910,7 +1910,7 @@ mod tests {
         );
         let exact = owner_progress.requirements;
         owner_progress.mark_ready().unwrap();
-        let ready = owner_progress.ready_facts(13, 13);
+        let ready = owner_progress.ready_facts(13, 13, 42);
         assert!(ready.covers_requirements(&exact));
         assert!(!ready.covers_requirements(&requested));
 

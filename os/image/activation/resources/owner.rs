@@ -1831,7 +1831,6 @@ impl<'c> Resources<'c> {
         let uploaded = code.uploaded().map_err(|e| (e, None))?;
         let upstream = code.mappings().map_err(|e| (e, None))?;
         let layout = uploaded.layout();
-        let templates_bytes = layout.template_bytes;
         let (kv, local_thread, local_bytes) =
             Self::device_layout(code, tokens, reserved).map_err(|e| (e, None))?;
         let state = kv.state;
@@ -1874,13 +1873,12 @@ impl<'c> Resources<'c> {
             .as_ref()
             .and_then(|held| held.backing.as_ref())
             .map_or(Tier::Vram, KvBacking::tier);
-        let input_bytes = state.input_bytes;
         let native_bytes = state.metadata_bytes;
         let identity = RequirementIdentity::new(id).ok_or((Error::Invalid, None))?;
         let plan = Self::resource_plan(code, tokens, reserved, identity, &budget, prepare, experts)
             .map_err(|e| (e, None))?;
         let resource_progress =
-            objects::with_memory(|memory| plan.begin_activation(memory, &budget, id))
+            objects::with_memory(|memory| plan.begin_activation(memory, &budget))
                 .map_err(|e| (e, None))?;
         let copy_count = local_bytes
             .div_ceil(ZERO_BYTES)
@@ -1893,8 +1891,6 @@ impl<'c> Resources<'c> {
                     .map_err(|_| (Error::Capacity, None))?,
             )
             .ok_or((Error::Capacity, None))?;
-        let tensors = code.tensors();
-        let instance = code.instance();
         // A joined native Code left the channel's copy engine in the body's
         // activation Step: the initial copy follows Code's node there.
         let joined = code.joined();
@@ -1938,7 +1934,7 @@ impl<'c> Resources<'c> {
             tail: None,
             #[cfg(feature = "demand-faults")]
             tail_buffer: None,
-            input_bytes,
+            input_bytes: state.input_bytes,
             native_bytes,
             windows: [None, None],
             slots: ptr::null_mut(),
@@ -1950,10 +1946,10 @@ impl<'c> Resources<'c> {
             model,
             uploaded,
             upstream,
-            tensors,
+            tensors: code.tensors(),
             entry_count: 0,
             function_count: 0,
-            templates_bytes,
+            templates_bytes: layout.template_bytes,
             local_thread,
             local_bytes,
             local_extents: [0; LOCAL_EXTENTS],
@@ -1972,7 +1968,7 @@ impl<'c> Resources<'c> {
             resource_progress,
             resource_budget: budget,
             prepare_backings: None,
-            instance,
+            instance: code.instance(),
             queue,
             rm_handle,
             compute,
@@ -3578,11 +3574,7 @@ impl<'c> Resources<'c> {
     /// grant users and C7 retains this metadata until they retire.
     pub(crate) unsafe fn realize_experts(&mut self) -> Result<()> {
         if self.held_experts.is_null()
-            || self
-                .resource_progress
-                .ready_facts(self.instance, self.instance)
-                .grant
-                .is_some()
+            || self.ready_facts().grant.is_some()
         {
             return Ok(());
         }
@@ -3612,8 +3604,13 @@ impl<'c> Resources<'c> {
     /// Snapshot readiness from this still-live owner. The returned value is
     /// not an owner; a later seal must call this owner again and compare it.
     pub fn ready_facts(&self) -> ReadyFacts {
+        let generation = match self.completed_step() {
+            Ok(step) if step.activation_batch_empty()
+                && step.activation_state() == crate::ActivationState::Complete => step.activation_id(),
+            _ => 0,
+        };
         self.resource_progress
-            .ready_facts(self.instance, self.instance)
+            .ready_facts(self.instance, self.instance, generation)
     }
     /// Borrow the fixed preparation storage after every actual Mapping and
     /// initialization fence. Models without fixed preparation return `None`.
