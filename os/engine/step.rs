@@ -633,6 +633,8 @@ impl<'a> ProgramRound<'a> {
         if matches!(self.phase, Some(ProgramPhase::Prepared(_))) {
             with_program_devices(native, copy_pool, copy_loan, |devices| self.launch(devices))?;
         }
+        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+        let mut fenced = None;
         let (retired, rejection) = match self.phase.as_mut().ok_or(Error::State)? {
             ProgramPhase::Prepared(_) => return Ok(false),
             ProgramPhase::Withdrawn(step, reason) => {
@@ -646,6 +648,10 @@ impl<'a> ProgramRound<'a> {
                 else {
                     return Ok(false);
                 };
+                #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+                {
+                    fenced = proof.as_ref().ok().map(|done| done.id());
+                }
                 let retired = native.retire(proof, output);
                 *busy_ns = ticket.device_busy_ns();
                 (retired, None)
@@ -666,6 +672,17 @@ impl<'a> ProgramRound<'a> {
                 }
             },
             ProgramPhase::Prepared(_) => unreachable!("only drained Programs retire"),
+        }
+        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+        if let (Some(serial), Ok(())) = (fenced, &retired) {
+            use crate::log::{put, put_hex, ring};
+            // BoundProgram requires exactly one compute Op. A successful
+            // proof covers every accepted Op, including that compute fence.
+            let mut line = [0u8; 96];
+            let mut at = put(&mut line, 0, b"ROLE_ENGINE_PROGRAM fenced serial=");
+            at = put_hex(&mut line, at, serial);
+            at = put(&mut line, at, b" compute_submissions=1\n");
+            ring::record(&line[..at]);
         }
         rejection.map_or_else(|| retired.map(|()| true), Err)
     }
