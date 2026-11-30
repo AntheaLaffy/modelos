@@ -401,7 +401,7 @@ mod tests {
     use super::*;
     use crate::{
         memory::{KvBacking, KvPool, ObjectMemory, Range, Tier},
-        model::program::{BindingSlot, LaunchOutcome, PreparedStep, StepDeviceSet},
+        model::program::{BindingSlot, LaunchOutcome, PreparedStep},
         step::{Completion, Node, Op, Posted, Ticket},
         Device,
     };
@@ -517,13 +517,12 @@ mod tests {
             ticket: None,
             result: Ok(()),
         };
-        let set = StepDeviceSet::new().unwrap();
         let mut devices: [&mut dyn Device; 1] = [&mut queue];
-        let mut flight = match unsafe { prepared.launch(&set, &mut devices) } {
+        let mut flight = match unsafe { prepared.launch(&mut devices) } {
             LaunchOutcome::Accepted(flight) => flight,
             _ => panic!("expected acceptance"),
         };
-        let Some(Ok(done)) = unsafe { flight.poll(&set, &mut devices) }.unwrap() else {
+        let Some(Ok(done)) = unsafe { flight.poll(&mut devices) }.unwrap() else {
             panic!("the device delivered the exact success fence");
         };
         // The successful verify keeps the original input and one proposal.
@@ -682,13 +681,12 @@ mod tests {
             ticket: None,
             result: Err(crate::Error::Engine),
         };
-        let set = StepDeviceSet::new().unwrap();
         let mut failed_devices: [&mut dyn Device; 1] = [&mut failed];
-        let mut failed_flight = match unsafe { prepared.launch(&set, &mut failed_devices) } {
+        let mut failed_flight = match unsafe { prepared.launch(&mut failed_devices) } {
             LaunchOutcome::Accepted(flight) => flight,
             _ => panic!("expected acceptance"),
         };
-        let Some(Err(drained)) = unsafe { failed_flight.poll(&set, &mut failed_devices) }.unwrap()
+        let Some(Err(drained)) = unsafe { failed_flight.poll(&mut failed_devices) }.unwrap()
         else {
             panic!("an error completion fenced the device");
         };

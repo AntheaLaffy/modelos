@@ -13,7 +13,7 @@ use modelos_core::{
         },
         Error, ObjectMemory, Range, Tier,
     },
-    model::program::{BindingSlot, LaunchOutcome, PreparedStep, StepDeviceSet, StepId},
+    model::program::{BindingSlot, LaunchOutcome, PreparedStep, StepId},
     resources::Handle,
     step::{Node, Op, Producer, Release, Rows, Status},
 };
@@ -116,7 +116,6 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
         token: 0,
     }];
     let slot = BindingSlot::new(1, 0, 1).unwrap();
-    let set = StepDeviceSet::new().unwrap();
     let id = StepId::reserve_after(0).unwrap();
     let serial = id.get();
     let consumed = [10, 11, 12];
@@ -133,15 +132,15 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
         .unwrap();
     let mut queue = CpuQueue::<1>::new();
     let (mut device, mut worker) = queue.split().unwrap();
-    let LaunchOutcome::Accepted(mut ticket) = (unsafe { ready.launch(&set, &mut [&mut device]) })
+    let LaunchOutcome::Accepted(mut ticket) = (unsafe { ready.launch(&mut [&mut device]) })
     else {
         panic!("the worker must accept the prepared Step");
     };
-    assert!(unsafe { ticket.poll(&set, &mut [&mut device]) }.unwrap().is_none());
+    assert!(unsafe { ticket.poll(&mut [&mut device]) }.unwrap().is_none());
     assert_eq!(r.version(), initial);
     assert_eq!(r.writer(), Some(serial));
     assert!(worker.run_one(&mut Kernel));
-    let Some(Ok(done)) = (unsafe { ticket.poll(&set, &mut [&mut device]) }).unwrap() else {
+    let Some(Ok(done)) = (unsafe { ticket.poll(&mut [&mut device]) }).unwrap() else {
         panic!("the original worker must return the completion");
     };
     assert_eq!(
@@ -199,16 +198,16 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
     let mut cancel_writes = StepWrites::begin(&cancel_id, &cancel_intents).unwrap();
     let ready = unsafe { PreparedStep::<_, 1>::new(cancel_id, slot, &nodes, &cancel_work, (), None) }
         .unwrap();
-    let LaunchOutcome::Accepted(mut ticket) = (unsafe { ready.launch(&set, &mut [&mut device]) })
+    let LaunchOutcome::Accepted(mut ticket) = (unsafe { ready.launch(&mut [&mut device]) })
     else {
         panic!("the worker must accept before cancellation");
     };
     ticket.cancel();
-    assert!(unsafe { ticket.poll(&set, &mut [&mut device]) }.unwrap().is_none());
+    assert!(unsafe { ticket.poll(&mut [&mut device]) }.unwrap().is_none());
     assert_eq!(r.version(), before);
     assert_eq!(r.writer(), Some(cancel_serial));
     assert!(worker.run_one(&mut Kernel));
-    let Some(Err(drained)) = (unsafe { ticket.poll(&set, &mut [&mut device]) }).unwrap() else {
+    let Some(Err(drained)) = (unsafe { ticket.poll(&mut [&mut device]) }).unwrap() else {
         panic!("the cancelled worker must drain without a publication proof");
     };
     assert_eq!(drained.status(), Status::Cancelled);

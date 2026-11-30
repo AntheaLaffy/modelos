@@ -2,7 +2,7 @@
 use super::*;
 use crate::gpu::{execution::GpuDevice, program::TemplateStorage};
 use crate::model::program::{
-    test_support, LaunchOutcome, PreparedProgramStep, PreparedStep, StepDeviceSet, StepId,
+    test_support, LaunchOutcome, PreparedProgramStep, PreparedStep, StepId,
 };
 use crate::step::{Completion, Op, Posted, Ticket};
 use crate::step::{Node, Status};
@@ -79,7 +79,6 @@ fn busy_preserves_preparation_and_cancel_waits_for_exact_ticket() {
         unknown: false,
         ticket: None,
     };
-    let set = StepDeviceSet::new().unwrap();
     let mut devices: [&mut dyn Device; 1] = [&mut queue];
     let held = Rc::new(());
     let mut memory = test_support::Owner::new();
@@ -97,34 +96,33 @@ fn busy_preserves_preparation_and_cancel_waits_for_exact_ticket() {
     ));
     let slot_id = slot.identity();
     let prepared = prepare(serial, slot_id, (slot, Rc::clone(&held)));
-    let prepared = match unsafe { prepared.launch(&set, &mut devices) } {
+    let prepared = match unsafe { prepared.launch(&mut devices) } {
         LaunchOutcome::Busy(prepared) => prepared,
         _ => panic!("Busy must return the preparation"),
     };
     assert!(slots.reserve().unwrap().is_none());
-    let mut flight = match unsafe { prepared.launch(&set, &mut devices) } {
+    let mut flight = match unsafe { prepared.launch(&mut devices) } {
         LaunchOutcome::Accepted(flight) => flight,
         _ => panic!("the same Program should accept on retry"),
     };
     assert!(matches!(
-        unsafe { flight.poll(&set, &mut devices) }.unwrap(),
+        unsafe { flight.poll(&mut devices) }.unwrap(),
         None
     ));
     assert_eq!(flight.device_busy_ns(), 0);
     flight.cancel();
     assert!(matches!(
-        unsafe { flight.poll(&set, &mut devices) }.unwrap(),
+        unsafe { flight.poll(&mut devices) }.unwrap(),
         None
     ));
     assert_eq!(Rc::strong_count(&held), 2);
     ready.set(true);
-    let stale_set = StepDeviceSet::new().unwrap();
     assert!(matches!(
-        unsafe { flight.poll(&stale_set, &mut devices) },
+        unsafe { flight.poll(&mut []) },
         Err(Error::Stale)
     ));
     let mut devices: [&mut dyn Device; 1] = [&mut queue];
-    match unsafe { flight.poll(&set, &mut devices) }.unwrap() {
+    match unsafe { flight.poll(&mut devices) }.unwrap() {
         Some(Err(proof)) => {
             assert_eq!(proof.id(), id);
             assert_eq!(proof.status(), Status::Cancelled);
@@ -135,7 +133,7 @@ fn busy_preserves_preparation_and_cancel_waits_for_exact_ticket() {
     assert!(slots.reserve().unwrap().is_none());
     assert_eq!(flight.device_busy_ns(), 41);
     assert!(matches!(
-        unsafe { flight.poll(&set, &mut devices) }.unwrap(),
+        unsafe { flight.poll(&mut devices) }.unwrap(),
         Some(Err(_))
     ));
     assert_eq!(flight.device_busy_ns(), 41);
@@ -267,7 +265,6 @@ fn declared_rendezvous_keeps_posting_a_busy_peer_after_cancel() {
     let (cpu, mut worker) = ring.split().unwrap();
     let mut cpu = BusyOnce { cpu, attempts: 0 };
     let held = Rc::new(());
-    let set = StepDeviceSet::new().unwrap();
     let id = StepId::reserve_after(0).unwrap();
     let slot = BindingSlot::new(1, 0, 1).unwrap();
     let prepared = unsafe {
@@ -281,14 +278,14 @@ fn declared_rendezvous_keeps_posting_a_busy_peer_after_cancel() {
         )
         .unwrap()
     };
-    let mut flight = match unsafe { prepared.launch(&set, &mut [&mut gpu, &mut cpu]) } {
+    let mut flight = match unsafe { prepared.launch(&mut [&mut gpu, &mut cpu]) } {
         LaunchOutcome::Accepted(ticket) => ticket,
         _ => panic!("the first device accepted"),
     };
     assert_eq!((gpu.accepts, cpu.attempts), (1, 1));
     flight.cancel();
     assert!(matches!(
-        unsafe { flight.poll(&set, &mut [&mut gpu, &mut cpu]) }.unwrap(),
+        unsafe { flight.poll(&mut [&mut gpu, &mut cpu]) }.unwrap(),
         None
     ));
     assert_eq!((gpu.accepts, cpu.attempts), (1, 2));
@@ -299,12 +296,12 @@ fn declared_rendezvous_keeps_posting_a_busy_peer_after_cancel() {
     assert!(worker.run_one(&mut Kernel));
     assert_eq!(staged.load(Ordering::Acquire), 7);
     assert!(matches!(
-        unsafe { flight.poll(&set, &mut [&mut gpu, &mut cpu]) }.unwrap(),
+        unsafe { flight.poll(&mut [&mut gpu, &mut cpu]) }.unwrap(),
         None
     ));
     assert_eq!(Rc::strong_count(&held), 2);
     compute_done.set(true);
-    match unsafe { flight.poll(&set, &mut [&mut gpu, &mut cpu]) }.unwrap() {
+    match unsafe { flight.poll(&mut [&mut gpu, &mut cpu]) }.unwrap() {
         Some(Err(proof)) => assert_eq!(proof.status(), Status::Cancelled),
         _ => panic!("cancelled output must not be published"),
     }
@@ -350,7 +347,6 @@ fn failed_peer_drains_the_accepted_consumer_without_posting_its_dependents() {
         after: &[],
     };
     let nodes = [node(0, &[]), worker_node, node(2, &[]), node(2, &[1])];
-    let set = StepDeviceSet::new().unwrap();
     let prepared = unsafe {
         PreparedStep::<_, 4>::new(
             StepId::reserve_after(0).unwrap(),
@@ -363,19 +359,19 @@ fn failed_peer_drains_the_accepted_consumer_without_posting_its_dependents() {
         .unwrap()
     };
     let LaunchOutcome::Accepted(mut flight) =
-        (unsafe { prepared.launch(&set, &mut [&mut compute, &mut worker, &mut copy]) })
+        (unsafe { prepared.launch(&mut [&mut compute, &mut worker, &mut copy]) })
     else {
         panic!("the compute and its worker must post");
     };
 
     assert!(matches!(
-        unsafe { flight.poll(&set, &mut [&mut compute, &mut worker, &mut copy]) }.unwrap(),
+        unsafe { flight.poll(&mut [&mut compute, &mut worker, &mut copy]) }.unwrap(),
         None
     ));
     assert!(worker.ticket.is_none());
     assert_eq!(copy.accepts, 0);
     assert!(matches!(
-        unsafe { flight.poll(&set, &mut [&mut compute, &mut worker, &mut copy]) }.unwrap(),
+        unsafe { flight.poll(&mut [&mut compute, &mut worker, &mut copy]) }.unwrap(),
         None
     ));
     assert_eq!(copy.accepts, 1);
@@ -383,7 +379,7 @@ fn failed_peer_drains_the_accepted_consumer_without_posting_its_dependents() {
 
     compute_done.set(true);
     let Some(Err(proof)) =
-        (unsafe { flight.poll(&set, &mut [&mut compute, &mut worker, &mut copy]) }.unwrap())
+        (unsafe { flight.poll(&mut [&mut compute, &mut worker, &mut copy]) }.unwrap())
     else {
         panic!("the accepted consumer has drained");
     };
@@ -410,16 +406,15 @@ fn device_error_without_completion_retains_the_owners() {
         }
     }
     let released = Cell::new(false);
-    let set = StepDeviceSet::new().unwrap();
     let mut devices: [&mut dyn Device; 1] = [&mut queue];
     let slot = BindingSlot::new(1, 0, 1).unwrap();
     let preparation = prepare(StepId::reserve_after(0).unwrap(), slot, Pin(&released));
-    let mut flight = match unsafe { preparation.launch(&set, &mut devices) } {
+    let mut flight = match unsafe { preparation.launch(&mut devices) } {
         LaunchOutcome::Accepted(flight) => flight,
         _ => panic!("the device accepted before its fence became uncertain"),
     };
     assert!(matches!(
-        unsafe { flight.poll(&set, &mut devices) },
+        unsafe { flight.poll(&mut devices) },
         Err(Error::Quarantined)
     ));
     drop(flight.retire().err().unwrap());
@@ -1010,9 +1005,8 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     let prepared = unsafe { bound.prepare_step::<_, 1>(id, &[node], &[], &[Some(&gpu)], resources, None) }
         .ok()
         .unwrap();
-    let set = StepDeviceSet::new().unwrap();
     let mut devices: [&mut dyn Device; 1] = [&mut gpu];
-    let LaunchOutcome::Accepted(mut flight) = (unsafe { prepared.launch(&set, &mut devices) })
+    let LaunchOutcome::Accepted(mut flight) = (unsafe { prepared.launch(&mut devices) })
     else {
         panic!("the bound compute Program must post");
     };
@@ -1115,7 +1109,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     );
     assert_ne!(bound_b.key(), gpu_key);
     assert!(matches!(
-        unsafe { flight.poll(&set, &mut devices) }.unwrap(),
+        unsafe { flight.poll(&mut devices) }.unwrap(),
         None
     ));
     unsafe {
@@ -1125,7 +1119,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
         signal.get().write_volatile(91);
     }
     assert!(matches!(
-        unsafe { flight.poll(&set, &mut devices) }.unwrap(),
+        unsafe { flight.poll(&mut devices) }.unwrap(),
         Some(Ok(_))
     ));
     assert!(slots.reserve().unwrap().is_none());
@@ -1161,12 +1155,12 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     .ok()
     .unwrap();
     let mut devices: [&mut dyn Device; 1] = [&mut gpu];
-    let LaunchOutcome::Accepted(mut flight_b) = (unsafe { prepared_b.launch(&set, &mut devices) })
+    let LaunchOutcome::Accepted(mut flight_b) = (unsafe { prepared_b.launch(&mut devices) })
     else {
         panic!("relocated slot should launch its own compute");
     };
     assert!(matches!(
-        unsafe { flight_b.poll(&set, &mut devices) }.unwrap(),
+        unsafe { flight_b.poll(&mut devices) }.unwrap(),
         None
     ));
     unsafe {
@@ -1175,7 +1169,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
         reports_b.0[3].get().write_volatile(133);
         signal_b.get().write_volatile(91);
     }
-    let Some(Ok(done)) = unsafe { flight_b.poll(&set, &mut devices) }.unwrap() else {
+    let Some(Ok(done)) = unsafe { flight_b.poll(&mut devices) }.unwrap() else {
         panic!("the second slot's device release was visible");
     };
     assert_eq!(done.id(), id_b);

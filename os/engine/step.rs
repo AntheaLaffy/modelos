@@ -13,8 +13,8 @@ use crate::engine::policy::batch::{
 };
 use crate::model::{
     program::{
-        BoundProgram, LaunchOutcome, PreparedProgramStep, SlotLease, StepDeviceSet,
-        StepId, StepTicket, WithdrawnStep, PROGRAM_NODES,
+        BoundProgram, LaunchOutcome, PreparedProgramStep, SlotLease, StepId, StepTicket,
+        WithdrawnStep, PROGRAM_NODES,
     },
     runtime::{Binding, Native, ProgramInfo, Round, RoundStage},
 };
@@ -584,7 +584,6 @@ enum ProgramPhase<'a> {
 
 struct ProgramRound<'a> {
     phase: Option<ProgramPhase<'a>>,
-    devices: StepDeviceSet,
 }
 
 impl<'a> ProgramRound<'a> {
@@ -607,7 +606,7 @@ impl<'a> ProgramRound<'a> {
         let Some(ProgramPhase::Prepared(step)) = self.phase.take() else {
             unreachable!("only the prepared Program is launched")
         };
-        let (phase, result) = match unsafe { step.launch(&self.devices, devices) } {
+        let (phase, result) = match unsafe { step.launch(devices) } {
             LaunchOutcome::Busy(step) => (ProgramPhase::Prepared(step), Ok(())),
             LaunchOutcome::Rejected(error, step) => (
                 ProgramPhase::Withdrawn(step.withdraw(), Some(error)),
@@ -643,7 +642,7 @@ impl<'a> ProgramRound<'a> {
             ProgramPhase::Flight(ticket) => {
                 let Some(proof) = with_program_devices(native, copy_pool, copy_loan, |devices| {
                     // The same Runtime owns this device table until retirement.
-                    unsafe { ticket.poll(&self.devices, devices) }
+                    unsafe { ticket.poll(devices) }
                 })?
                 else {
                     return Ok(false);
@@ -1168,7 +1167,6 @@ impl<'a> Gpu<'a> {
             let planned_slot = slot.identity();
             let id = StepId::reserve_after(previous_serial)?;
             let serial = id.get();
-            let devices = StepDeviceSet::new()?;
             let step = native.prepare_program_step(phase, batch, id, (pending, slot))?;
             self.serial = serial;
             self.count = batch.len();
@@ -1176,13 +1174,11 @@ impl<'a> Gpu<'a> {
             if !step.matches_plan(serial, planned_slot, batch) {
                 self.task = Some(ActiveStep::Program(ProgramRound {
                     phase: Some(ProgramPhase::Withdrawn(step.withdraw(), Some(Error::Stale))),
-                    devices,
                 }));
                 return Ok(false);
             }
             let mut round = ProgramRound {
                 phase: Some(ProgramPhase::Prepared(step)),
-                devices,
             };
             let result =
                 with_program_devices(native, self.copy_pool, &mut self.copy_loan, |devices| {

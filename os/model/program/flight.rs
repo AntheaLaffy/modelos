@@ -106,17 +106,6 @@ impl StepId {
     }
 }
 
-/// Identifies the original adapters of one live execution binding. Keep
-/// this value across owner passes, and use a new set when replacing the
-/// Space/Context/Channel. Device wrappers may be reconstructed per pass.
-pub struct StepDeviceSet(u64);
-
-impl StepDeviceSet {
-    pub fn new() -> Result<Self> {
-        next_id(0).map(Self)
-    }
-}
-
 /// Sealed once over immutable Work and a complete dependency list.
 #[must_use]
 pub struct PreparedStep<'a, R, const N: usize = { crate::step::ROUND_NODES }> {
@@ -171,12 +160,11 @@ impl<'a, R, const N: usize> PreparedStep<'a, R, N> {
     }
 
     /// # Safety
-    /// The set names these actual, exclusively held adapters in device-index
-    /// order. Their queues contain no unrelated flight. They honor the Device
-    /// fence contract including after cancel and error.
+    /// These are the actual, exclusively held adapters in device-index order.
+    /// Their queues contain no unrelated flight. They honor the Device fence
+    /// contract including after cancel and error.
     pub unsafe fn launch(
         mut self,
-        set: &StepDeviceSet,
         devices: &mut [&mut dyn Device],
     ) -> LaunchOutcome<'a, R, N> {
         let posted = self.step.post_ready(devices);
@@ -189,7 +177,6 @@ impl<'a, R, const N: usize> PreparedStep<'a, R, N> {
                 let uncertain = posted.is_err();
                 let ticket = StepTicket {
                     flight: ManuallyDrop::new(self),
-                    device_set: set.0,
                     device_count: devices.len(),
                     busy_ns: 0,
                 };
@@ -230,11 +217,10 @@ pub enum LaunchOutcome<'a, R, const N: usize> {
 
 /// Owns the same preparation after the first accepted Op. The owner
 /// reborrows its device adapters on each pass while this ticket retains the
-/// accepted storage and the set identity.
+/// accepted storage.
 #[must_use]
 pub struct StepTicket<'a, R, const N: usize = { crate::step::ROUND_NODES }> {
     flight: ManuallyDrop<PreparedStep<'a, R, N>>,
-    device_set: u64,
     device_count: usize,
     busy_ns: u64,
 }
@@ -253,14 +239,13 @@ impl<R, const N: usize> StepTicket<'_, R, N> {
 
     /// # Safety
     /// These are the same underlying adapters, in the same index order,
-    /// that accepted the Step. The set has remained exclusive to their
-    /// original queues; the caller collects no completions outside this poll.
+    /// that accepted the Step. Their queues remain exclusive to the owner;
+    /// the caller collects no completions outside this poll.
     pub unsafe fn poll(
         &mut self,
-        set: &StepDeviceSet,
         devices: &mut [&mut dyn Device],
     ) -> Result<Option<RetiredStep<'_>>> {
-        if set.0 != self.device_set || devices.len() != self.device_count {
+        if devices.len() != self.device_count {
             return Err(Error::Stale);
         }
         let flight = &mut *self.flight;

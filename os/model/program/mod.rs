@@ -10,7 +10,7 @@ pub use binding::{
 pub(crate) use flight::PROGRAM_NODES;
 pub use flight::{
     CompletedStep, DrainedProof, LaunchOutcome, PreparedProgramStep, PreparedStep, RetiredStep,
-    StepDeviceSet, StepId, StepTicket, WithdrawnStep,
+    StepId, StepTicket, WithdrawnStep,
 };
 
 #[cfg(test)]
