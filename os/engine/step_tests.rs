@@ -1468,12 +1468,20 @@ mod continuation {
     }
 
     #[test]
-    fn frozen_program_plan_uses_its_slot_and_releases_it_if_stale() {
+    fn frozen_program_plan_releases_its_slot_on_rejection_or_retirement() {
         let program = retained_fixture();
         let slots = program.slots;
         let signal = program.storage.as_ref().unwrap().signal_cpu;
         let (mut gpu, _) = fixture_with_retained(false, Some(program));
         let row = Work { count: 2, ..work() };
+        let epoch = plan_retained(&mut gpu, Phase::Prefill, row);
+        assert!(slots.reserve().unwrap().is_none());
+        assert_eq!(
+            gpu.post_planned_gpu(Phase::Prefill, &[], epoch),
+            Err(Error::Invalid)
+        );
+        assert!(slots.reserve().unwrap().is_some());
+
         let epoch = plan_retained(&mut gpu, Phase::Prefill, row);
         assert!(slots.reserve().unwrap().is_none());
         let stale = PlannerEpoch {

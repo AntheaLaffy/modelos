@@ -960,7 +960,7 @@ impl<'a> Gpu<'a> {
     /// recovery. No borrow of the caller's reusable scheduler batch survives.
     pub(crate) unsafe fn bind_batch_storage(&mut self, batch: *mut Work, capacity: usize) {
         debug_assert!(self.task.is_none());
-        self.discard_program_plan();
+        self.planned_slot = None;
         self.batch = batch;
         self.capacity = capacity;
     }
@@ -1050,11 +1050,6 @@ impl<'a> Gpu<'a> {
         Ok(())
     }
 
-    /// Withdraw a plan whose slot has never been handed to a device.
-    pub(crate) fn discard_program_plan(&mut self) {
-        self.planned_slot = None;
-    }
-
     /// Bind the frozen plan against the current activation and policy epoch.
     pub(crate) fn post_planned_gpu(
         &mut self,
@@ -1089,6 +1084,13 @@ impl<'a> Gpu<'a> {
             }
             return Err(Error::State);
         }
+        // Once an idle owner tries this plan, every early failure must give
+        // back its unposted slot. An outstanding Step can still defer it.
+        let reserved = match epoch {
+            Some(epoch) => Some((epoch, self.planned_slot.take().ok_or(Error::State)?)),
+            None if self.planned_slot.is_none() => None,
+            None => return Err(Error::State),
+        };
         if work.is_empty() || work.len() > self.capacity || self.batch.is_null() {
             return Err(Error::Invalid);
         }
@@ -1109,9 +1111,8 @@ impl<'a> Gpu<'a> {
         };
         let previous_serial = self.serial;
         self.serial = self.serial.checked_add(1).ok_or(Error::Capacity)?;
-        let plan = match epoch {
-            Some(epoch) => {
-                let slot = self.planned_slot.take().ok_or(Error::State)?;
+        let plan = match reserved {
+            Some((epoch, slot)) => {
                 let planner = self.program_planner.as_ref().ok_or(Error::State)?;
                 let pending = prepare_known(planner.intent()?, slot.identity())?;
                 let intent = pending.intent();
@@ -1129,8 +1130,7 @@ impl<'a> Gpu<'a> {
                 native.plan_round(intent.round);
                 Some((pending, slot))
             }
-            None if self.planned_slot.is_none() => None,
-            None => return Err(Error::State),
+            None => None,
         };
         unsafe {
             core::ptr::copy_nonoverlapping(work.as_ptr(), self.batch, work.len());
@@ -1485,7 +1485,7 @@ impl<'a> Gpu<'a> {
         if self.task.is_some() {
             return Err(Error::State);
         }
-        self.discard_program_plan();
+        self.planned_slot = None;
         let native = self.native.take().ok_or(Error::State)?;
         match native.detach() {
             Ok(channel) => {
