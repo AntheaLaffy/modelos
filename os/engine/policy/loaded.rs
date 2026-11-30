@@ -569,6 +569,7 @@ pub(crate) struct Inputs {
 
 impl Inputs {
     /// No observation.
+    #[cfg(test)]
     pub(crate) fn none() -> Self {
         Self {
             kv: None,
