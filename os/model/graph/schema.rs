@@ -575,7 +575,7 @@ impl<'a> Graph<'a> {
 impl StageSpec {
     /// Whether this stage runs at `layer` (a layer-free stage runs at
     /// `first`, once).
-    pub fn applies(&self, layer: u32) -> bool {
+    pub(super) fn applies(&self, layer: u32) -> bool {
         if layer < self.first || layer > self.last {
             return false;
         }
