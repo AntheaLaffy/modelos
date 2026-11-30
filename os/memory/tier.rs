@@ -182,7 +182,6 @@ impl Sizing {
             bytes: 0,
             alignment: 2 << 20,
             object: None,
-            version: 0,
         };
         let mut backings = [blobs; POOL_CHUNKS + 1];
         let count = want.div_ceil(POOL_CHUNK);

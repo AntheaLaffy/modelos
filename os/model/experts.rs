@@ -36,8 +36,6 @@ pub struct Backing {
     /// The already charged Object, when the activation holds one; `None`
     /// for a requirement still to be reserved.
     pub object: Option<ObjectId>,
-    /// The Object placement version the requirement was measured against.
-    pub version: u64,
 }
 
 /// The expert geometry C7 charges before activation. C6 retains the actual
@@ -94,7 +92,6 @@ impl PoolGeometry {
             bytes: 0,
             alignment: 0,
             object: None,
-            version: 0,
         }; POOL_BACKINGS],
         len: 0,
     };

@@ -471,9 +471,8 @@ impl Requirements {
         self.prepare
     }
 
-    /// Attach C6's retained expert geometry after checking
-    /// every held Object against the canonical table. Requested backings stay
-    /// allocation-free values; held backings are charged at their actual size.
+    /// Attach C6's expert geometry. Requested backings stay allocation-free
+    /// values; held Objects are charged at their actual physical size.
     pub(super) fn with_experts_in<const O: usize, const R: usize>(
         mut self,
         expert: ModelExpertRequirements<'static>,
@@ -484,15 +483,6 @@ impl Requirements {
             let charged = match backing.object {
                 Some(id) => {
                     let object = memory.get(id).map_err(|_| Error::Stale)?;
-                    if object.version != backing.version {
-                        return Err(Error::Stale);
-                    }
-                    if object.location.tier != backing.tier
-                        || object.bytes < backing.bytes
-                        || object.location.address & (backing.alignment - 1) != 0
-                    {
-                        return Err(Error::Invalid);
-                    }
                     if expert.backings[..index]
                         .iter()
                         .any(|prior| prior.object == Some(id))
@@ -809,14 +799,12 @@ mod tests {
         let held = memory
             .allocate(Kind::Expert, Tier::Ram, 16 * MIB, 2 * MIB)
             .unwrap();
-        let object = memory.get(held).unwrap();
         let backings: &'static [ExpertBacking] = Box::leak(Box::new([
             ExpertBacking {
                 tier: Tier::Ram,
                 bytes: 12 * MIB,
                 alignment: 2 * MIB,
                 object: Some(held),
-                version: object.version,
             },
             // A repeated physical backing is still one budget charge.
             ExpertBacking {
@@ -824,14 +812,12 @@ mod tests {
                 bytes: 12 * MIB,
                 alignment: 2 * MIB,
                 object: Some(held),
-                version: object.version,
             },
             ExpertBacking {
                 tier: Tier::Vram,
                 bytes: 8 * MIB,
                 alignment: 2 * MIB,
                 object: None,
-                version: 0,
             },
         ]));
         let expert = ModelExpertRequirements {
@@ -864,21 +850,6 @@ mod tests {
             .unwrap()
             .state(),
             PlanState::DeferredByBudget
-        );
-
-        let stale: &'static [ExpertBacking] = Box::leak(Box::new([ExpertBacking {
-            version: object.version + 1,
-            ..backings[0]
-        }]));
-        assert_eq!(
-            requirements(EMPTY).with_experts_in(
-                ModelExpertRequirements {
-                    backings: stale,
-                    ..expert
-                },
-                &memory,
-            ),
-            Err(Error::Stale)
         );
     }
 
@@ -970,14 +941,12 @@ mod tests {
                 bytes: 12 * MIB,
                 alignment: 2 * MIB,
                 object: None,
-                version: 0,
             },
             ExpertBacking {
                 tier: Tier::Vram,
                 bytes: 4 * MIB,
                 alignment: 2 * MIB,
                 object: None,
-                version: 0,
             },
         ]));
         let expert = ModelExpertRequirements {

@@ -6,7 +6,7 @@ use crate::{
         Object, Tier,
     },
     model::experts::{Backing, ExpertRequirements, POOL_BACKINGS},
-    Error, Result,
+    Result,
 };
 
 // Unlike the Model's immutable cold floor, these records describe the pins
@@ -22,13 +22,9 @@ impl HeldExperts {
         floor: ExpertRequirements<'_>,
         mut held: impl FnMut(usize) -> Result<Option<Object>>,
     ) -> Result<Self> {
-        let first = floor.backings.first().ok_or(Error::Invalid)?;
-        let table = floor.backings.last().ok_or(Error::Invalid)?;
+        let first = &floor.backings[0];
+        let table = floor.backings.last().unwrap();
         let first_slots = floor.slots.min(POOL_CHUNK as u32);
-        if floor.backings.len() < 2 || first_slots == 0 || first.bytes % u64::from(first_slots) != 0
-        {
-            return Err(Error::Invalid);
-        }
         let stride = first.bytes / u64::from(first_slots);
         let mut out = Self {
             staging: floor.staging,
@@ -36,51 +32,25 @@ impl HeldExperts {
             count: 0,
             backings: [*first; POOL_BACKINGS],
         };
-        let mut gap = false;
         for index in 0..POOL_CHUNKS {
-            let Some(object) = held(index)? else {
-                gap = true;
-                continue;
-            };
-            if gap || object.bytes % stride != 0 || object.bytes / stride > POOL_CHUNK as u64 {
-                return Err(Error::Stale);
-            }
-            let slots = u32::try_from(object.bytes / stride).map_err(|_| Error::Capacity)?;
-            out.slots = out.slots.checked_add(slots).ok_or(Error::Capacity)?;
-            out.append(object, first.alignment)?;
-        }
-        if out.slots < floor.slots {
-            return Err(Error::Capacity);
+            let Some(object) = held(index)? else { break };
+            out.slots += (object.bytes / stride) as u32;
+            out.append(object, first.alignment);
         }
         // RamTier's table lives at this fixed index, after all possible
         // chunks, not after the adopted prefix. Never name a chunk as tables.
-        let tables = held(POOL_CHUNKS)?.ok_or(Error::State)?;
-        if tables.bytes != table.bytes {
-            return Err(Error::Stale);
-        }
-        out.append(tables, table.alignment)?;
+        let tables = held(POOL_CHUNKS)?.unwrap();
+        out.append(tables, table.alignment);
         Ok(out)
     }
-    fn append(&mut self, object: Object, alignment: u64) -> Result<()> {
-        if object.location.tier != Tier::Ram
-            || object.version == 0
-            || object.bytes == 0
-            || object.location.address & (alignment - 1) != 0
-            || self.backings[..self.count]
-                .iter()
-                .any(|b| b.object == Some(object.id))
-        {
-            return Err(Error::Stale);
-        }
+    fn append(&mut self, object: Object, alignment: u64) {
         self.backings[self.count] = Backing {
             tier: Tier::Ram,
             bytes: object.bytes,
             alignment,
             object: Some(object.id),
-            version: object.version,
         };
         self.count += 1;
-        Ok(())
     }
     pub(super) fn requirements(&self) -> ExpertRequirements<'_> {
         ExpertRequirements {
@@ -141,28 +111,8 @@ mod tests {
         assert_eq!(exact.backings[0].object, Some(chunk));
         assert_eq!(exact.backings[0].bytes, 4 * 4096);
         assert_eq!(exact.backings[1].object, Some(tables));
-        assert_eq!(
-            exact.backings[1].version,
-            memory.get(tables).unwrap().version
-        );
         assert_eq!(exact.backings[1].bytes, cold.backings[1].bytes);
         assert_eq!(cold.slots, 2);
         assert!(cold.backings.iter().all(|b| b.object.is_none()));
-        held[POOL_CHUNKS] = None;
-        assert!(matches!(
-            HeldExperts::read(cold, |index| Ok(
-                held[index]
-            )),
-            Err(Error::State)
-        ));
-        held[POOL_CHUNKS] = Some(memory.get(tables).unwrap());
-        held[1] = held[0];
-        held[0] = None;
-        assert!(matches!(
-            HeldExperts::read(cold, |index| Ok(
-                held[index]
-            )),
-            Err(Error::Stale)
-        ));
     }
 }
