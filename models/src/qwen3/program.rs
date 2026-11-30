@@ -10,6 +10,7 @@ use modelos_core::{
         program::Storage,
     },
     image::modules::Registry,
+    memory::state::transfer::MappedRange,
     Work,
 };
 mod native_program;
@@ -105,12 +106,16 @@ struct Encoding<'a, 'image> {
 /// It is neither a tier Move nor an Op completion; the enclosing GPU Program
 /// initializes this separate operand before any kernel consumes it.
 pub(crate) struct InputUpload<'a> {
-    pub source: modelos_core::memory::state::transfer::MappedRange<'a>,
-    pub destination: modelos_core::memory::state::transfer::MappedRange<'a>,
+    pub source: MappedRange<'a>,
+    pub destination: MappedRange<'a>,
     pub bytes: u32,
 }
 impl InputUpload<'_> {
-    pub(crate) fn validate(&self, storage: &Storage<'_>, operands: &[&Mapping]) -> Result<()> {
+    pub(crate) fn validate<'a>(
+        &self,
+        protected: impl Iterator<Item = MappedRange<'a>> + Clone,
+        operands: &[&Mapping],
+    ) -> Result<()> {
         if self.bytes == 0
             || u64::from(self.bytes) > self.source.bytes()
             || u64::from(self.bytes) > self.destination.bytes()
@@ -120,7 +125,7 @@ impl InputUpload<'_> {
         }
         for data in [self.source, self.destination] {
             if !operands.iter().any(|m| core::ptr::eq(*m, data.mapping()))
-                || storage.ranges().any(|private| data.overlaps(private))
+                || protected.clone().any(|private| data.overlaps(private))
             {
                 return Err(gpu::Error::Invalid);
             }

@@ -328,21 +328,9 @@ impl<'image> Model<'image> {
                 return Err(Error::Missing);
             }
         }
-        if let Some(data) = &upload {
-            if data.bytes == 0
-                || u64::from(data.bytes) > data.source.bytes()
-                || u64::from(data.bytes) > data.destination.bytes()
-                || data.source.overlaps(data.destination)
-                || [data.source, data.destination].iter().any(|data| {
-                    !operands.iter().any(|m| core::ptr::eq(*m, data.mapping()))
-                        || protected.clone().any(|private| data.overlaps(private))
-                })
-            {
-                return Err(Error::Invalid);
-            }
-        }
         let mut copy_count = 0;
         if let Some(data) = upload {
+            data.validate(protected.clone(), operands)?;
             let copy = sequence.copy(
                 data.source.address(),
                 data.destination.address(),

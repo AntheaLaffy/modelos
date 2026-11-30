@@ -57,7 +57,7 @@ impl<'image> Model<'image> {
             encoding,
         } = idle;
         if let Some(input) = &upload {
-            input.validate(&storage, operands)?;
+            input.validate(storage.ranges(), operands)?;
         }
         if let Some(encoding) = encoding.filter(|e| {
             sample
@@ -261,10 +261,10 @@ impl<'image> Model<'image> {
         self.validate_native_plan(plan, last_rows, batch)?;
         self.validate_registry(registry)?;
         storage.validate()?;
-        if let Some(input) = &upload {
-            input.validate(storage, operands)?;
-        }
         let protected = storage.ranges();
+        if let Some(input) = &upload {
+            input.validate(protected.clone(), operands)?;
+        }
         let timing = storage.timing;
         let (relocations, readback) = relocations.unzip();
         let mut sequence = storage.record(relocations, &[])?;
