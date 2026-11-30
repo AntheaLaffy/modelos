@@ -983,58 +983,47 @@ impl<'a> Sequence<'a> {
         })
     }
 
-    /// Publish an already-encoded push packet verbatim: the words a template
-    /// recorded, which name their own sources and lengths. The recorder only
-    /// bounds them against this Program's push storage.
-    pub fn packet(&mut self, words: &mut [u32]) -> Result<()> {
+    fn packet(&mut self, words: &mut [u32]) -> Result<()> {
         self.fixed_only();
-        if self.failed {
-            return Err(Error::Invalid);
+        let root_argument = Self::packet_root_argument(words)?;
+        self.flush(true)?;
+        // A packet names its own launches (`0x2b4`) but, as captured, no
+        // root: the capture's driver appended it to a stream whose root
+        // it had already published. Replaying it needs one *before* its
+        // words, or nothing rings the channel's doorbell — a round posts
+        // and never fences. The run is rooted here, at the first packet.
+        // The packet's root names the capture's own descriptor
+        // staging (`0x600`, `0x3a00`, `0x1f000`, … — a per-publication
+        // slide of a buffer this boot does not map), while the
+        // descriptor itself travels inline in the packet. Place that
+        // descriptor in this recorder's staging and point the root at
+        // it, which is what `encode_captured` does for a window launch.
+        let root = self.stage_packet_qmd(words, root_argument)?;
+        // Every packet names a root of its own, and its words follow
+        // that root's descriptor entry in the same push buffer. Rooting
+        // only the first packet left packets 1..n published with no root
+        // entry at all: `flush` resets the list, nothing re-added to it,
+        // so the run rang the doorbell once and the device never advanced
+        // a later publication (`roots=1`, `completed=0` over 65,536
+        // passes, `reads = written`).
+        self.list.root = root;
+        self.list.count = 1;
+        if self.packets == 0 {
+            self.run_value = self.value()?;
+            self.start_timing()?;
         }
-        let result = Self::packet_root_argument(words).and_then(|root_argument| {
-            self.flush(true)?;
-            // A packet names its own launches (`0x2b4`) but, as captured, no
-            // root: the capture's driver appended it to a stream whose root
-            // it had already published. Replaying it needs one *before* its
-            // words, or nothing rings the channel's doorbell — a round posts
-            // and never fences. The run is rooted here, at the first packet.
-            // The packet's root names the capture's own descriptor
-            // staging (`0x600`, `0x3a00`, `0x1f000`, … — a per-publication
-            // slide of a buffer this boot does not map), while the
-            // descriptor itself travels inline in the packet. Place that
-            // descriptor in this recorder's staging and point the root at
-            // it, which is what `encode_captured` does for a window launch.
-            let root = self.stage_packet_qmd(words, root_argument)?;
-            // Every packet names a root of its own, and its words follow
-            // that root's descriptor entry in the same push buffer. Rooting
-            // only the first packet left packets 1..n published with no root
-            // entry at all: `flush` resets the list, nothing re-added to it,
-            // so the run rang the doorbell once and the device never advanced
-            // a later publication (`roots=1`, `completed=0` over 65,536
-            // passes, `reads = written`).
-            self.list.root = root;
-            self.list.count = 1;
-            if self.packets == 0 {
-                self.run_value = self.value()?;
-                self.start_timing()?;
-            }
-            // The first packet's run waits on the Program's own signal; a
-            // later one must not, or it waits for the value `finish` writes
-            // after the whole stream (`semaphore(self.signal, final_value)`),
-            // which no packet's release reaches: a deadlock that leaves
-            // `flight=1`, `seq=0` for 65,536 passes. A packet's own `0x2c0`
-            // join orders it against the publication before it, as the
-            // capture's driver had it.
-            self.flush(self.packets == 0)?;
-            self.words(words)?;
-            self.packets = self.packets.checked_add(1).ok_or(Error::Bounds)?;
-            self.kernels = self.kernels.checked_add(1).ok_or(Error::Bounds)?;
-            Ok(())
-        });
-        if result.is_err() {
-            self.failed = true;
-        }
-        result
+        // The first packet's run waits on the Program's own signal; a
+        // later one must not, or it waits for the value `finish` writes
+        // after the whole stream (`semaphore(self.signal, final_value)`),
+        // which no packet's release reaches: a deadlock that leaves
+        // `flight=1`, `seq=0` for 65,536 passes. A packet's own `0x2c0`
+        // join orders it against the publication before it, as the
+        // capture's driver had it.
+        self.flush(self.packets == 0)?;
+        self.words(words)?;
+        self.packets = self.packets.checked_add(1).ok_or(Error::Bounds)?;
+        self.kernels = self.kernels.checked_add(1).ok_or(Error::Bounds)?;
+        Ok(())
     }
     /// Place a replayed packet's inline descriptor in this recorder's staging
     /// and return the address its root must name.

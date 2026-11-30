@@ -946,69 +946,32 @@ impl<'image> Model<'image> {
                     let mut packet_words = 0usize;
                     for p in first_packet..first_packet.saturating_add(packet_count) {
                         let push = template.push(p).map_err(|_| gpu::Error::Invalid)?;
-                        let n = push.bytes.len() / 4;
-                        if push.bytes.len() % 4 != 0 || n > words.len() {
-                            return Err(gpu::Error::Bounds);
-                        }
-                        for (w, b) in words[..n].iter_mut().zip(push.bytes.chunks_exact(4)) {
-                            *w = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
-                        }
                         let row = (p % rows.count.max(1)) as u64;
-                        row_source(&mut words[..n], rows.at + 4 * row, rows.wait_at).inspect_err(
-                            |e| {
+                        let mut step: &[u8] = b"packet";
+                        sequence
+                            .import_captured(push.bytes, &mut words, |packet| {
+                                step = b"row";
+                                row_source(packet, rows.at + 4 * row, rows.wait_at)?;
+                                // A source shift made the captured slot's picks zero.
+                                const SHIFT_COPY_SOURCES: bool = false;
+                                if SHIFT_COPY_SOURCES {
+                                    copy_sources(packet, capture_delta);
+                                }
+                                // The pre-staged rows supply the capture's publication count.
+                                step = b"wait";
+                                row_wait(packet, rows.wait_at, reached)?;
+                                step = b"qmd";
+                                row_inline_qmd(packet)?;
+                                step = b"packet";
+                                Ok(())
+                            })
+                            .inspect_err(|error| {
                                 crate::flash::runtime::layout_note(
                                     b"ROLE_GRAPH_PACKET_REFUSE step=",
-                                    &[(b"row", *e as u64), (b" packet=", p as u64)],
+                                    &[(step, *error as u64), (b" packet=", p as u64)],
                                 )
-                            },
-                        )?;
-                        // The publication's own copies from the capture's
-                        // constant region move to the base this Image maps.
-                        // Measured: with this shift on, a slot round's pick is 0
-                        // where the build before it (`2484d7bd`, "Pack decode
-                        // rows") produced real token ids (`picks=c8ecc8eec8ee02df`,
-                        // streams `uniq` 33). Off until a measurement says
-                        // otherwise; the function stays for that experiment.
-                        const SHIFT_COPY_SOURCES: bool = false;
-                        if SHIFT_COPY_SOURCES {
-                            copy_sources(&mut words[..n], capture_delta);
-                        }
-                        // The packet's last four words wait on the driver's own
-                        // work-completion count for its publication. In the
-                        // capture that word is a host address the Image does not
-                        // map, so it is rewritten to the round's own word, which
-                        // the runtime raises to the run's highest count before
-                        // posting: the whole run's rows are staged by then.
-                        // Every row of the run is staged before it posts, so
-                        // one value satisfies all of them: the run's own copy
-                        // count, which is what the programs's copies reach.
-                        row_wait(&mut words[..n], rows.wait_at, reached).inspect_err(|e| {
-                            crate::flash::runtime::layout_note(
-                                b"ROLE_GRAPH_PACKET_REFUSE step=",
-                                &[(b"wait", *e as u64), (b" packet=", p as u64)],
-                            )
-                        })?;
-                        // The packet's inline QMD is replayed verbatim, so it
-                        // keeps the capture's own `q[9]` (0x3, no SYS membar) and
-                        // its QMD-scope dependency word. `launch::captured` runs
-                        // `immutable_inputs` on a staged QMD for exactly this;
-                        // the packet path did not, and the prefill round's
-                        // release was never ordered against its writes
-                        // (`rel=0x13f00000001`, `completed=0`).
-                        if let Err(error) = row_inline_qmd(&mut words[..n]) {
-                            crate::flash::runtime::layout_note(
-                                b"ROLE_GRAPH_PACKET_REFUSE step=",
-                                &[(b"qmd", error as u64), (b" packet=", p as u64)],
-                            );
-                            return Err(error);
-                        }
-                        packet_words += n;
-                        sequence.packet(&mut words[..n]).inspect_err(|e| {
-                            crate::flash::runtime::layout_note(
-                                b"ROLE_GRAPH_PACKET_REFUSE step=",
-                                &[(b"packet", *e as u64), (b" packet=", p as u64)],
-                            )
-                        })?;
+                            })?;
+                        packet_words += push.bytes.len() / 4;
                     }
                     {
                         // The packet's own words at publish time: the first
