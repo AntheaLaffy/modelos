@@ -228,9 +228,6 @@ impl<'a, 'image> Compiled<'a, 'image> {
     pub(crate) fn descriptor_bytes(&self) -> &[u8] {
         &self.storage.descriptor_bytes[..self.encoding.used]
     }
-    pub(crate) fn push_words(&self) -> &[u32] {
-        &self.storage.push_words[..self.encoding.words]
-    }
     pub(crate) fn work(&self) -> &[Work] {
         self.batch
     }
