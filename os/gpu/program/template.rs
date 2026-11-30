@@ -68,50 +68,27 @@ impl<'a> ProgramTemplate<'a> {
             .map(|slot| slot.recorded_operands(self.original.push_words()))
     }
 
-    /// Restore a private destination from the CPU source, then update the
-    /// declared copy operands. An error leaves the destination unpublished.
-    /// A retry always starts from the same retained source. Actual Mapping
-    /// identities and internal/external Step dependencies stay with the
-    /// owner, even when all the encoded addresses compare equal here.
-    pub(crate) fn prepare_original(
+    /// Restore the CPU recording into a charged slot and update its COPY port.
+    /// The bind owner establishes whether the slot's Mapping identities changed.
+    /// A refused preparation leaves the slot unpublished.
+    pub(crate) fn prepare(
         &self,
         storage: &mut Storage<'_>,
         copies: &[CopyOperands],
+        relocated: bool,
     ) -> Result<Recording> {
-        self.check_copy_count(copies)?;
-        self.original.restore(storage)?;
-        self.patch_copies(storage, copies)?;
-        Ok(self.original.recording())
-    }
-
-    /// Prepare the same command topology in a different charged slot.
-    /// The owner verifies the same Image, code, context and non-slot Mapping
-    /// lifetimes and supplies slot-relative COPY operands. Errors leave the
-    /// slot unpublished and retry always starts from the retained CPU source.
-    pub(crate) fn prepare_relocated(
-        &self,
-        storage: &mut Storage<'_>,
-        copies: &[CopyOperands],
-    ) -> Result<Recording> {
-        self.check_copy_count(copies)?;
-        self.original.restore_relocated(storage)?;
-        // Match data ports to their original command before replacing its
-        // CB0 and release addresses with those of the new slot.
-        self.patch_copies(storage, copies)?;
-        relocation::apply(self.relocations, &self.original, storage)
-    }
-
-    fn check_copy_count(&self, copies: &[CopyOperands]) -> Result<()> {
         if copies.len() != usize::from(self.copy_slot.is_some()) {
             return Err(Error::Invalid);
         }
-        Ok(())
-    }
-
-    fn patch_copies(&self, storage: &mut Storage<'_>, copies: &[CopyOperands]) -> Result<()> {
+        self.original.restore(storage, relocated)?;
+        // COPY patching validates the original release before relocation rewrites it.
         for (slot, operands) in self.copy_slot.iter().zip(copies) {
             slot.patch(*operands, storage.push_words)?;
         }
-        Ok(())
+        if relocated {
+            relocation::apply(self.relocations, &self.original, storage)
+        } else {
+            Ok(self.original.recording())
+        }
     }
 }

@@ -477,12 +477,10 @@ pub unsafe fn bind<'s, 'a, 'd>(
     }
     record.validate_copies(areas, relocated, copies)?;
 
-    let recording = if relocated {
-        record.template.prepare_relocated(&mut storage, copies)
-    } else {
-        record.template.prepare_original(&mut storage, copies)
-    }
-    .map_err(|_| Error::Invalid)?;
+    let recording = record
+        .template
+        .prepare(&mut storage, copies, relocated)
+        .map_err(|_| Error::Invalid)?;
     let bindings = slot.identity().generation();
     Ok(BoundProgram {
         record,

@@ -354,28 +354,6 @@ impl RecordedProgram<'_> {
         }
     }
 
-    pub(super) fn restore_relocated(&self, storage: &mut super::Storage<'_>) -> Result<()> {
-        self.check_relocation_storage(storage)?;
-        self.copy_into(storage.descriptor_bytes, storage.push_words);
-        Ok(())
-    }
-
-    pub(super) fn check_relocation_storage(&self, storage: &super::Storage<'_>) -> Result<()> {
-        storage.validate()?;
-        let layout = self.layout;
-        if layout.initialize
-            || storage.initialize_context
-            || layout.release_value != storage.value
-            || layout.windows != (storage.windows.local, storage.windows.shared)
-            || layout.local != local_layout(&storage.local)
-            || layout.descriptor_source.is_some() != storage.descriptor_source.is_some()
-            || layout.timing.is_some() != storage.timing.is_some()
-        {
-            return Err(Error::Invalid);
-        }
-        self.check_retained_capacity(storage.descriptor_bytes.len(), storage.push_words.len())
-    }
-
     pub(super) fn check_retained_capacity(
         &self,
         descriptors: usize,
@@ -405,27 +383,39 @@ impl RecordedProgram<'_> {
         }
     }
 
-    pub(super) fn restore(&self, storage: &mut super::Storage<'_>) -> Result<()> {
-        self.check_storage(storage)?;
-        self.copy_into(storage.descriptor_bytes, storage.push_words);
-        Ok(())
-    }
-
-    pub(super) fn check_storage(&self, storage: &super::Storage<'_>) -> Result<()> {
+    pub(super) fn restore(
+        &self,
+        storage: &mut super::Storage<'_>,
+        relocated: bool,
+    ) -> Result<()> {
         storage.validate()?;
         let layout = self.layout;
-        if layout.descriptor_va != storage.descriptors.address()
-            || layout.descriptor_source != storage.descriptor_source.map(|source| source.address())
-            || layout.signal != storage.signal.address()
-            || layout.release_value != storage.value
+        let source = storage.descriptor_source.map(|range| range.address());
+        let timing = storage.timing.map(|timing| timing.range().address());
+        if layout.release_value != storage.value
             || layout.windows != (storage.windows.local, storage.windows.shared)
             || layout.local != local_layout(&storage.local)
-            || layout.timing != storage.timing.map(|timing| timing.range().address())
-            || layout.initialize != storage.initialize_context
         {
             return Err(Error::Invalid);
         }
-        self.check_retained_capacity(storage.descriptor_bytes.len(), storage.push_words.len())
+        let ports_match = if relocated {
+            !layout.initialize
+                && !storage.initialize_context
+                && layout.descriptor_source.is_some() == source.is_some()
+                && layout.timing.is_some() == timing.is_some()
+        } else {
+            layout.descriptor_va == storage.descriptors.address()
+                && layout.descriptor_source == source
+                && layout.signal == storage.signal.address()
+                && layout.timing == timing
+                && layout.initialize == storage.initialize_context
+        };
+        if !ports_match {
+            return Err(Error::Invalid);
+        }
+        self.check_retained_capacity(storage.descriptor_bytes.len(), storage.push_words.len())?;
+        self.copy_into(storage.descriptor_bytes, storage.push_words);
+        Ok(())
     }
 }
 
@@ -1662,18 +1652,18 @@ mod encoding_tests {
             bytes: 8192,
         }];
         assert_eq!(
-            template.prepare_original(&mut storage, &operands),
+            template.prepare(&mut storage, &operands, false),
             Err(Error::Invalid)
         );
         assert_eq!(storage.push_words[0], 0xffffffff);
         storage.value = 91;
         assert_eq!(
-            template.prepare_original(&mut storage, &[]),
+            template.prepare(&mut storage, &[], false),
             Err(Error::Invalid)
         );
         assert_eq!(storage.push_words[0], 0xffffffff);
         let done = template
-            .prepare_original(&mut storage, &operands)
+            .prepare(&mut storage, &operands, false)
             .unwrap();
         assert_eq!(template.key(), key);
         let mut recorded_copies = template.recorded_copies();
@@ -1898,18 +1888,18 @@ mod encoding_tests {
         let mut second = Slot::new();
         let mut target = second.storage(&to);
         assert_eq!(
-            template.prepare_original(&mut target, &[new_copy]),
+            template.prepare(&mut target, &[new_copy], false),
             Err(Error::Invalid),
         );
         target.value = 92;
         assert_eq!(
-            template.prepare_relocated(&mut target, &[new_copy]),
+            template.prepare(&mut target, &[new_copy], true),
             Err(Error::Invalid),
         );
         assert_eq!(target.push_words[0], 0);
         target.value = 91;
         let rebound = template
-            .prepare_relocated(&mut target, &[new_copy])
+            .prepare(&mut target, &[new_copy], true)
             .unwrap();
 
         let mut fresh = Slot::new();
