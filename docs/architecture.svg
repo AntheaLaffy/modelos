@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 626" width="960" height="626" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 650" width="960" height="650" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0,0 L10,5 L0,10 z" fill="#475569"/>
@@ -6,7 +6,7 @@
   </defs>
 
   <!-- canvas: opaque so the figure reads on light and dark pages -->
-  <rect x="0" y="0" width="960" height="626" rx="16" fill="#ffffff"/>
+  <rect x="0" y="0" width="960" height="650" rx="16" fill="#ffffff"/>
 
   <text x="480" y="38" text-anchor="middle" font-size="22" font-weight="700" fill="#0f172a">ModelOS</text>
 
@@ -109,4 +109,5 @@
     <rect x="770" y="538" width="140" height="40" rx="8" fill="#e2e8f0" stroke="#64748b"/><text x="840" y="563">NIC</text>
   </g>
   <text x="480" y="608" text-anchor="middle" font-size="13" fill="#475569">bare metal, or a KVM guest with the GPU through VFIO</text>
+  <text x="480" y="632" text-anchor="middle" font-size="13" fill="#475569">built to change fast: ~230k lines of Rust · host tests and null-GPU replay · one module per component</text>
 </svg>

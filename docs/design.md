@@ -21,6 +21,11 @@ from this file, this file holds.
   the algorithms match theirs (387).
 - One configuration and one shape a model, on real agent traffic, never
   synthetic fixed inputs alone (383). The 0.6B and 8B are not continued (383).
+- Fast to change, so that agents can iterate the OS themselves, an OS-level
+  self-improvement loop (541): one Rust code base, the OS library tested on the
+  host, recorded Steps replayed on a null GPU (`eval/replay/`), one module per
+  execution component behind one interface, and seconds from boot to the first
+  token. Build and check time are measured and kept short like serving time.
 
 ## 2. The thesis
 
