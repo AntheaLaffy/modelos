@@ -113,11 +113,10 @@ pub struct InFlightFact<S> {
 
 /// One Instance's immutable planner input for an owner pass.
 ///
-/// `A` is C7's `ReadyFacts`; `S` is C3's `BindingSlot`. Keeping both values
-/// generic lets their owners define their proof without a second copy here.
+/// `S` is C3's binding-slot identity. C7's grant is validated into `epoch` at
+/// construction and is not retained as a second pass-through value.
 #[derive(Clone, Copy, Debug)]
-pub struct ReadySnapshot<'a, A, S> {
-    pub admission: &'a A,
+pub struct ReadySnapshot<'a, S> {
     pub epoch: PlannerEpoch,
     pub ready_requests: &'a [ReadyRequest],
     /// Per-pass costs for the ready actions above.
@@ -125,7 +124,7 @@ pub struct ReadySnapshot<'a, A, S> {
     pub in_flight: &'a [InFlightFact<S>],
 }
 
-impl<A, S> ReadySnapshot<'_, A, S> {
+impl<S> ReadySnapshot<'_, S> {
     /// Whether a later seal still observes the generations this snapshot did.
     pub fn is_current(&self, current: PlannerEpoch) -> bool {
         self.epoch == current
@@ -133,7 +132,7 @@ impl<A, S> ReadySnapshot<'_, A, S> {
 }
 
 #[cfg(feature = "kernel")]
-impl<'a, S> ReadySnapshot<'a, crate::image::activation::resources::ReadyFacts, S> {
+impl<'a, S> ReadySnapshot<'a, S> {
     /// Build a planner view only from an exact, activation-owned resource
     /// grant. No allocation or activation state transition happens here.
     pub fn from_ready_facts(
@@ -145,7 +144,6 @@ impl<'a, S> ReadySnapshot<'a, crate::image::activation::resources::ReadyFacts, S
         in_flight: &'a [InFlightFact<S>],
     ) -> Result<Self> {
         Ok(Self {
-            admission,
             epoch: PlannerEpoch::from_ready_facts(admission, requirements, policy_epoch)?,
             ready_requests,
             pass_demands,
@@ -490,9 +488,9 @@ impl Planner {
     /// Select exact ready actions under independent useful-token and per-pass
     /// limits. The snapshot order is the owner's SLO order. No model geometry
     /// is inferred here and no execution or state owner is advanced.
-    pub fn plan_next<'a, A, S>(
+    pub fn plan_next<'a, S>(
         &'a mut self,
-        ready: &ReadySnapshot<'_, A, S>,
+        ready: &ReadySnapshot<'_, S>,
         budget: TokenBudget<'_>,
         costs: &SpecCosts,
     ) -> Result<BatchIntent<'a>> {
@@ -663,10 +661,7 @@ impl Planner {
     }
 }
 
-fn validate_snapshot<A, S>(
-    ready: &ReadySnapshot<'_, A, S>,
-    budget: &TokenBudget<'_>,
-) -> Result<()> {
+fn validate_snapshot<S>(ready: &ReadySnapshot<'_, S>, budget: &TokenBudget<'_>) -> Result<()> {
     if ready.epoch.instance == 0
         || budget.passes.is_empty()
         || (budget.round == StepRound::Slots && budget.batch_slots == 0)
@@ -725,8 +720,8 @@ fn pass_limit<'a>(budget: &'a TokenBudget<'_>, pass: u16) -> Option<&'a PassLimi
     budget.passes.iter().find(|limit| limit.pass == pass)
 }
 
-fn ready_request<'a, A, S>(
-    ready: &'a ReadySnapshot<'_, A, S>,
+fn ready_request<'a, S>(
+    ready: &'a ReadySnapshot<'_, S>,
     key: RequestKey,
 ) -> Option<&'a ReadyRequest> {
     ready
@@ -841,68 +836,6 @@ mod tests {
         assert_eq!(budget.passes[0].query_work, 256);
     }
 
-    #[test]
-    fn a_snapshot_borrows_the_other_components_facts_without_copying_them() {
-        #[derive(Debug, PartialEq, Eq)]
-        struct Admission(u64);
-        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-        struct Slot(u8);
-        let admission = Admission(9);
-        let epoch = PlannerEpoch {
-            instance: 3,
-            instance_generation: 4,
-            activation_generation: 5,
-            policy_epoch: 6,
-            ..PlannerEpoch::default()
-        };
-        let requests = [ReadyRequest {
-            key: RequestKey {
-                session: 10,
-                request: 11,
-                slot: 1,
-                generation: 2,
-            },
-            phase: ReadyPhase::Decode,
-            committed_version: Version {
-                epoch: 12,
-                position: 7,
-                history: [5, 6],
-                valid: 1,
-                reserved: 0,
-            },
-            ..ReadyRequest::default()
-        }];
-        let demands = [PassDemand {
-            request: requests[0].key,
-            pass: 2,
-            target_rows: 1,
-            target_query_work: 7,
-            ..PassDemand::default()
-        }];
-        let flights = [InFlightFact {
-            step: 13,
-            slot: Slot(1),
-            instance_generation: 4,
-            writer_version: 12,
-        }];
-        let snapshot = ReadySnapshot {
-            admission: &admission,
-            epoch,
-            ready_requests: &requests,
-            pass_demands: &demands,
-            in_flight: &flights,
-        };
-        assert!(snapshot.is_current(epoch));
-        assert_eq!(snapshot.admission, &Admission(9));
-        assert_eq!(snapshot.ready_requests[0].key, requests[0].key);
-        assert_eq!(snapshot.pass_demands, demands);
-        assert_eq!(snapshot.in_flight[0].slot, Slot(1));
-        assert!(!snapshot.is_current(PlannerEpoch {
-            policy_epoch: 7,
-            ..epoch
-        }));
-    }
-
     #[cfg(feature = "kernel")]
     #[test]
     fn a_snapshot_tracks_the_exact_resource_grant_and_budget_generation() {
@@ -935,7 +868,7 @@ mod tests {
             }),
             unmet: Dependencies::NONE,
         };
-        let snapshot: ReadySnapshot<'_, ReadyFacts, u8> =
+        let snapshot: ReadySnapshot<'_, u8> =
             ReadySnapshot::from_ready_facts(&ready, &requirements, 7, &[], &[], &[]).unwrap();
         assert_eq!(
             snapshot.epoch,
@@ -969,7 +902,7 @@ mod tests {
             [EMPTY; 7],
             [EMPTY; 3],
         );
-        assert!(ReadySnapshot::<ReadyFacts, u8>::from_ready_facts(
+        assert!(ReadySnapshot::<u8>::from_ready_facts(
             &ready,
             &changed_requirements,
             7,
@@ -1182,7 +1115,6 @@ mod tests {
             proposal_query_work: 1,
         });
         let ready = ReadySnapshot {
-            admission: &(),
             epoch: PlannerEpoch {
                 instance: 1,
                 instance_generation: 1,
@@ -1233,7 +1165,6 @@ mod tests {
             proposal_query_work: 1,
         });
         let ready = ReadySnapshot {
-            admission: &(),
             epoch: PlannerEpoch {
                 instance: 1,
                 instance_generation: 1,
@@ -1325,7 +1256,6 @@ mod tests {
             },
         ];
         let ready = ReadySnapshot {
-            admission: &(),
             epoch: PlannerEpoch {
                 instance: 1,
                 instance_generation: 1,
