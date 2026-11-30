@@ -129,13 +129,18 @@ fn model_schema_and_exact_step_completion_preserve_save_and_restore() {
         assert_eq!(m.free(id), Err(MemoryError::Busy));
         assert_eq!(prefix, raw(&schema));
         let (error, save) = save
-            .finish(&mut m, completion(Ticket { step: 8, ..ticket }), v, v)
+            .finish(&mut m, completion(Ticket { step: 8, ..ticket }), v, Some(v))
             .err()
             .unwrap();
         assert_eq!(error, Error::Stale);
-        let (error, save) = save.discard(&mut m).err().unwrap();
-        assert_eq!(error, Error::InFlight);
-        let snapshot = save.finish(&mut m, completion(ticket), v, v).ok().unwrap();
+        assert_eq!(m.free(id), Err(MemoryError::Busy));
+        let RetiredTransfer::Copied(snapshot) = save
+            .finish(&mut m, completion(ticket), v, Some(v))
+            .ok()
+            .unwrap()
+        else {
+            panic!("the original copy must retire successfully");
+        };
         let bad_owner = ObjectId {
             generation: 3,
             ..owner
@@ -150,13 +155,19 @@ fn model_schema_and_exact_step_completion_preserve_save_and_restore() {
             .ok()
             .unwrap();
         assert_eq!(m.free(id), Err(MemoryError::Busy));
-        let snapshot = restore.finish(&mut m, completion(ticket), v).ok().unwrap();
+        let RetiredTransfer::Copied(snapshot) = restore
+            .finish(&mut m, completion(ticket), v, None)
+            .ok()
+            .unwrap()
+        else {
+            panic!("the original copy must retire successfully");
+        };
         assert_eq!(snapshot.version(), v);
         m.free(snapshot.into_object()).unwrap();
     }
 }
 #[test]
-fn frozen_commit_mismatch_is_terminal_and_keeps_the_lease_until_drained_discard() {
+fn fenced_save_releases_its_pin_without_overwriting_a_terminal_mismatch() {
     unsafe {
         let (mut m, id, owner, v, schema, mut prefix, ticket) = setup();
         let save = Snapshot::prepare_save(
@@ -171,16 +182,19 @@ fn frozen_commit_mismatch_is_terminal_and_keeps_the_lease_until_drained_discard(
             ticket,
         )
         .unwrap();
+        let mut foreign = ObjectMemory::<8, 16>::new(99);
         let (error, save) = save
-            .finish(&mut m, completion(ticket), v, Version { epoch: 6, ..v })
+            .finish(&mut foreign, completion(ticket), v, Some(Version { epoch: 6, ..v }))
             .err()
             .unwrap();
-        assert_eq!(error, Error::Stale);
+        assert_eq!(error, Error::Storage(MemoryError::Stale));
         assert_eq!(m.free(id), Err(MemoryError::Busy));
-        let (error, save) = save.finish(&mut m, completion(ticket), v, v).err().unwrap();
-        assert_eq!(error, Error::Stale);
-        let object = save.discard(&mut m).ok().unwrap();
-        m.free(object).unwrap();
+        let retired = save
+            .finish(&mut m, completion(ticket), v, Some(v))
+            .ok()
+            .unwrap();
+        assert!(matches!(retired, RetiredTransfer::SaveFailed(object, Error::Stale) if object == id));
+        m.free(id).unwrap();
     }
 }
 #[test]
@@ -199,7 +213,13 @@ fn schema_mismatch_and_disk_frame_cannot_start_a_restore_or_lose_ownership() {
             ticket,
         )
         .unwrap();
-        let snapshot = save.finish(&mut m, completion(ticket), v, v).ok().unwrap();
+        let RetiredTransfer::Copied(snapshot) = save
+            .finish(&mut m, completion(ticket), v, Some(v))
+            .ok()
+            .unwrap()
+        else {
+            panic!("the original copy must retire successfully");
+        };
         prefix[8] ^= 1;
         let (error, snapshot) = snapshot
             .prepare_restore(&mut m, owner, raw(&schema), &prefix, ticket)
@@ -207,6 +227,20 @@ fn schema_mismatch_and_disk_frame_cannot_start_a_restore_or_lose_ownership() {
             .unwrap();
         assert_eq!(error, Error::Stale);
         prefix[8] ^= 1;
+        let restore = snapshot
+            .prepare_restore(&mut m, owner, raw(&schema), &prefix, ticket)
+            .ok()
+            .unwrap();
+        let failed = Completion {
+            result: Err(modelos_core::Error::Engine),
+            ..completion(ticket)
+        };
+        let RetiredTransfer::RestoreFailed(snapshot, Error::Device(modelos_core::Error::Engine)) =
+            restore.finish(&mut m, failed, v, None).ok().unwrap()
+        else {
+            panic!("a failed restore must return its original source");
+        };
+        assert_eq!(snapshot.version(), v);
         m.add_range(
             Tier::Disk,
             Range {

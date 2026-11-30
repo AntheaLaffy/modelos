@@ -762,7 +762,7 @@ fn kv_pages_keep_slots_and_pins_over_the_original_contiguous_va() {
 fn retained_writer_releases_only_after_the_exact_restore_copy_fence() {
     use crate::{
         memory::{
-            state::prefix::snapshot::Snapshot,
+            state::prefix::snapshot::{RetiredTransfer, Snapshot},
             state::{
                 abort, AbortState, RecoverySource, SchemaWorkspace, StateRecovery, StepWrites,
                 WriteIntent, WriteKind,
@@ -869,10 +869,13 @@ fn retained_writer_releases_only_after_the_exact_restore_copy_fence() {
     };
     save_queue.post(save_ticket, &node.op, &[]).unwrap();
     let copied = save_queue.poll().unwrap().unwrap();
-    let snapshot = save
-        .finish(&mut world.memory, copied, saved, saved)
+    let RetiredTransfer::Copied(snapshot) = save
+        .finish(&mut world.memory, copied, saved, Some(saved))
         .ok()
-        .unwrap();
+        .unwrap()
+    else {
+        panic!("the original copy must retire successfully");
+    };
     bytes[0].1.fill(99);
 
     struct WriterQueue(Option<Ticket>);

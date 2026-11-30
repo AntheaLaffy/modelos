@@ -7,7 +7,7 @@ use modelos_core::{
     gpu::dma::DmaCopy,
     memory::{
         self,
-        state::prefix::snapshot::Snapshot,
+        state::prefix::snapshot::{RetiredTransfer, Snapshot},
         state::{kv::{KvBacking, KvPool}, Region},
         Tier,
     },
@@ -147,7 +147,7 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_and_copy_plan(
                 busy_ns: 0,
             },
             version,
-            version,
+            Some(version),
         )
         .err()
         .unwrap();
@@ -156,7 +156,7 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_and_copy_plan(
         owner.memory.free(frame_map.object()),
         Err(memory::Error::Busy)
     );
-    let snapshot = save
+    let RetiredTransfer::Copied(snapshot) = save
         .finish(
             &mut owner.memory,
             Completion {
@@ -165,10 +165,13 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_and_copy_plan(
                 busy_ns: 0,
             },
             version,
-            version,
+            Some(version),
         )
         .ok()
-        .unwrap();
+        .unwrap()
+    else {
+        panic!("the original copy must retire successfully");
+    };
     let target_view = KvCheckpoint::new(
         range,
         &layers,
@@ -226,7 +229,7 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_and_copy_plan(
         0,
         "bytes alone publish no consumed-input Version"
     );
-    let snapshot = restore
+    let RetiredTransfer::Copied(snapshot) = restore
         .finish(
             &mut owner.memory,
             Completion {
@@ -235,9 +238,13 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_and_copy_plan(
                 busy_ns: 0,
             },
             version,
+            None,
         )
         .ok()
-        .unwrap();
+        .unwrap()
+    else {
+        panic!("the original copy must retire successfully");
+    };
     unsafe {
         target.restore_after_fence(&snapshot.version()).unwrap();
     }
@@ -355,7 +362,7 @@ fn an_append_selection_freezes_the_source_but_saves_only_the_reusable_prefix() {
         )
     }
     .unwrap();
-    let snapshot = save
+    let RetiredTransfer::Copied(snapshot) = save
         .finish(
             &mut owner.memory,
             Completion {
@@ -364,10 +371,13 @@ fn an_append_selection_freezes_the_source_but_saves_only_the_reusable_prefix() {
                 busy_ns: 0,
             },
             layout.version,
-            source.version(),
+            Some(source.version()),
         )
         .ok()
-        .unwrap();
+        .unwrap()
+    else {
+        panic!("the original copy must retire successfully");
+    };
     assert_eq!(snapshot.version().position, 127);
     owner.memory.free(snapshot.into_object()).unwrap();
     drop(view);

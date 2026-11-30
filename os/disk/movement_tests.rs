@@ -575,7 +575,7 @@ fn an_unknown_flush_after_pin_handoff_retains_the_original_move_owners() {
 // The same original BlockQueue fixture above drives Memory's joined
 // radix/ObjectMove owner. Payload/flush completion remain CPU emulation.
 use crate::{
-    memory::state::prefix::{self as radix, snapshot::Snapshot},
+    memory::state::prefix::{self as radix, snapshot::{RetiredTransfer, Snapshot}},
     memory::tier::Migration,
     resources::{Completion, Ticket},
 };
@@ -648,7 +648,7 @@ impl Cached {
         )
         .unwrap();
         queue.0.borrow_mut().ram[..32].copy_from_slice(&prefix);
-        let snapshot = save
+        let RetiredTransfer::Copied(snapshot) = save
             .finish(
                 &mut memory,
                 Completion {
@@ -657,10 +657,13 @@ impl Cached {
                     busy_ns: 0,
                 },
                 version,
-                version,
+                Some(version),
             )
             .ok()
-            .unwrap();
+            .unwrap()
+        else {
+            panic!("the original copy must retire successfully");
+        };
         let mut cache = Box::new(core::mem::zeroed());
         let mut entry = Box::new(core::mem::zeroed());
         let mut nodes: Box<[radix::Node; 2]> = Box::new(core::mem::zeroed());
@@ -845,7 +848,7 @@ fn cache_radix_and_snapshot_follow_the_same_frame_through_flush_and_different_ra
             .prepare_restore(&mut c.memory, c.owner, &[19; 32], &prefix, ticket)
             .ok()
             .unwrap();
-        let snapshot = restore
+        let RetiredTransfer::Copied(snapshot) = restore
             .finish(
                 &mut c.memory,
                 Completion {
@@ -854,9 +857,13 @@ fn cache_radix_and_snapshot_follow_the_same_frame_through_flush_and_different_ra
                     busy_ns: 0,
                 },
                 version,
+                None,
             )
             .ok()
-            .unwrap();
+            .unwrap()
+        else {
+            panic!("the original copy must retire successfully");
+        };
         assert_eq!(snapshot.version(), version);
         assert_eq!(snapshot.object(), id);
     }

@@ -8,7 +8,7 @@ use modelos_core::{
     image::NativeHeader,
     memory::{
         self,
-        state::prefix::snapshot::Snapshot,
+        state::prefix::snapshot::{RetiredTransfer, Snapshot},
         state::{kv::KvPool, Region},
         Tier,
     },
@@ -324,12 +324,12 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
                     busy_ns: 0,
                 },
                 version,
-                version,
+                Some(version),
             )
             .err()
             .unwrap();
         assert_eq!(error, memory::state::prefix::snapshot::Error::Stale);
-        let snapshot = save
+        let RetiredTransfer::Copied(snapshot) = save
             .finish(
                 &mut owner.memory,
                 Completion {
@@ -338,10 +338,13 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
                     busy_ns: 0,
                 },
                 version,
-                version,
+                Some(version),
             )
             .ok()
-            .unwrap();
+            .unwrap()
+        else {
+            panic!("the original copy must retire successfully");
+        };
         saved[..prefix.len()].copy_from_slice(&prefix);
         let (snapshot, frame_map, saved) = if disk {
             snapshot_disk::roundtrip(&mut owner, snapshot, frame_map, saved)
@@ -404,7 +407,7 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
         }
         println!("snapshot_payload_bytes={} CPU_EMULATED_byte_mismatches={mismatches}; actual original Snapshot/CopyPlan, no GPU transfer",l.space.payload_bytes);
         assert_eq!(target.version().position, 0);
-        let snapshot = transfer
+        let RetiredTransfer::Copied(snapshot) = transfer
             .finish(
                 &mut owner.memory,
                 Completion {
@@ -413,9 +416,13 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
                     busy_ns: 0,
                 },
                 version,
+                None,
             )
             .ok()
-            .unwrap();
+            .unwrap()
+        else {
+            panic!("the original copy must retire successfully");
+        };
         unsafe { target.restore_after_fence(&snapshot.version()) }.unwrap();
         assert_eq!(target.version(), version);
         assert_eq!(snapshot.into_object(), frame_map.object());

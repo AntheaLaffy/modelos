@@ -9,7 +9,6 @@ use state::abi::{FrameLayout, Version};
 pub enum Error {
     Invalid,
     Stale,
-    InFlight,
     Storage(MemoryError),
     Codec(i32),
     Device(ExecutionError),
@@ -24,18 +23,24 @@ pub struct Snapshot {
     frame: FrameLayout,
     schema_bytes: usize,
 }
-struct Transfer {
+/// Owns the frame pin until the exact copy's completion is collected.
+#[must_use = "Retain the frame pin through the exact copy fence"]
+pub struct Transfer {
     snapshot: Snapshot,
-    frozen: Version,
-    lease: Option<Lease>,
+    frozen: Option<Version>,
+    lease: Lease,
     ticket: Ticket,
-    drained: bool,
-    failed: Option<Error>,
+    completion: Option<Result<(), Error>>,
 }
-#[must_use = "Drain the exact transfer; dropping metadata does not release its Object pin"]
-pub struct Save(Transfer);
-#[must_use = "Retain the source Object pin through the exact restore completion"]
-pub struct Restore(Transfer);
+
+pub enum RetiredTransfer {
+    Copied(Snapshot),
+    /// No Snapshot was produced, but the frame backing is free to retire.
+    SaveFailed(ObjectId, Error),
+    /// The failed copy leaves the original Snapshot available for retry.
+    RestoreFailed(Snapshot, Error),
+}
+
 fn valid(owner: ObjectId, ticket: Ticket) -> bool {
     owner.namespace != 0 && owner.generation != 0 && ticket.step != 0
 }
@@ -57,7 +62,7 @@ impl Snapshot {
         frame: FrameLayout,
         prefix: &mut [u8],
         ticket: Ticket,
-    ) -> Result<Save, Error> {
+    ) -> Result<Transfer, Error> {
         version.checkpoint().map_err(Error::Codec)?;
         frozen.checkpoint().map_err(Error::Codec)?;
         if version.epoch != frozen.epoch || version.position > frozen.position {
@@ -76,7 +81,7 @@ impl Snapshot {
         }
         let lease = memory.pin(object).map_err(Error::Storage)?;
         prefix[..schema.len()].copy_from_slice(schema);
-        Ok(Save(Transfer {
+        Ok(Transfer {
             snapshot: Snapshot {
                 object,
                 owner,
@@ -84,12 +89,11 @@ impl Snapshot {
                 frame,
                 schema_bytes: schema.len(),
             },
-            frozen,
-            lease: Some(lease),
+            frozen: Some(frozen),
+            lease,
             ticket,
-            drained: false,
-            failed: None,
-        }))
+            completion: None,
+        })
     }
     pub fn object(&self) -> ObjectId {
         self.object
@@ -112,7 +116,7 @@ impl Snapshot {
         schema: &[u8],
         prefix: &[u8],
         ticket: Ticket,
-    ) -> Result<Restore, (Error, Self)> {
+    ) -> Result<Transfer, (Error, Self)> {
         if !valid(owner, ticket)
             || owner != self.owner
             || schema.len() != self.schema_bytes
@@ -131,15 +135,13 @@ impl Snapshot {
             Ok(l) => l,
             Err(e) => return Err((Error::Storage(e), self)),
         };
-        let frozen = self.version;
-        Ok(Restore(Transfer {
+        Ok(Transfer {
             snapshot: self,
-            frozen,
-            lease: Some(lease),
+            frozen: None,
+            lease,
             ticket,
-            drained: false,
-            failed: None,
-        }))
+            completion: None,
+        })
     }
     /// No free happens here. The owner first removes the original radix entry
     /// and retires every mapping/reader, then returns the Object to Memory.
@@ -148,103 +150,32 @@ impl Snapshot {
     }
 }
 impl Transfer {
-    fn complete(
-        &mut self,
+    /// Settle the frame pin using the actual copy's completion. A SAVE must
+    /// also supply the current producer Version it kept frozen. The caller
+    /// publishes a copied frame only after its enclosing Step succeeds.
+    pub fn finish<const O: usize, const R: usize>(
+        mut self,
+        memory: &mut ObjectMemory<O, R>,
         c: Completion,
         copied: Version,
         current: Option<Version>,
-    ) -> Result<(), Error> {
-        if self.drained {
-            return Err(self.failed.unwrap_or(Error::Stale));
-        }
+    ) -> Result<RetiredTransfer, (Error, Self)> {
         if c.ticket != self.ticket {
-            return Err(Error::Stale);
+            return Err((Error::Stale, self));
         }
-        self.drained = true;
-        let error = if let Err(e) = c.result {
-            Some(Error::Device(e))
-        } else if copied != self.snapshot.version || current.is_some_and(|v| v != self.frozen) {
-            Some(Error::Stale)
-        } else {
-            None
-        };
-        self.failed = error;
-        error.map_or(Ok(()), Err)
-    }
-    fn release<const O: usize, const R: usize>(
-        &mut self,
-        memory: &mut ObjectMemory<O, R>,
-    ) -> Result<(), Error> {
-        let Some(lease) = self.lease.take() else {
-            return Err(Error::Stale);
-        };
-        match memory.try_unpin(lease) {
+        let completion = *self.completion.get_or_insert_with(|| match c.result {
+            Err(error) => Err(Error::Device(error)),
+            Ok(()) if copied != self.snapshot.version || current != self.frozen => Err(Error::Stale),
             Ok(()) => Ok(()),
-            Err((e, lease)) => {
-                self.lease = Some(lease);
-                Err(Error::Storage(e))
-            }
+        });
+        if let Err((error, lease)) = memory.try_unpin(self.lease) {
+            self.lease = lease;
+            return Err((Error::Storage(error), self));
         }
-    }
-}
-impl Save {
-    /// The Engine suppresses publication for cancelled/failed Steps. A successful
-    /// device completion alone does not express the owning Step's cancellation.
-    pub fn finish<const O: usize, const R: usize>(
-        mut self,
-        memory: &mut ObjectMemory<O, R>,
-        c: Completion,
-        copied: Version,
-        current: Version,
-    ) -> Result<Snapshot, (Error, Self)> {
-        if let Err(e) = self.0.complete(c, copied, Some(current)) {
-            return Err((e, self));
-        }
-        if let Err(e) = self.0.release(memory) {
-            return Err((e, self));
-        }
-        Ok(self.0.snapshot)
-    }
-    pub fn discard<const O: usize, const R: usize>(
-        mut self,
-        memory: &mut ObjectMemory<O, R>,
-    ) -> Result<ObjectId, (Error, Self)> {
-        if !self.0.drained {
-            return Err((Error::InFlight, self));
-        }
-        if let Err(e) = self.0.release(memory) {
-            return Err((e, self));
-        }
-        Ok(self.0.snapshot.object)
-    }
-}
-impl Restore {
-    /// The Engine suppresses publication for cancelled/failed Steps. A successful
-    /// device completion alone does not express the owning Step's cancellation.
-    pub fn finish<const O: usize, const R: usize>(
-        mut self,
-        memory: &mut ObjectMemory<O, R>,
-        c: Completion,
-        copied: Version,
-    ) -> Result<Snapshot, (Error, Self)> {
-        if let Err(e) = self.0.complete(c, copied, None) {
-            return Err((e, self));
-        }
-        if let Err(e) = self.0.release(memory) {
-            return Err((e, self));
-        }
-        Ok(self.0.snapshot)
-    }
-    pub fn discard<const O: usize, const R: usize>(
-        mut self,
-        memory: &mut ObjectMemory<O, R>,
-    ) -> Result<Snapshot, (Error, Self)> {
-        if !self.0.drained {
-            return Err((Error::InFlight, self));
-        }
-        if let Err(e) = self.0.release(memory) {
-            return Err((e, self));
-        }
-        Ok(self.0.snapshot)
+        Ok(match (completion, self.frozen) {
+            (Ok(()), _) => RetiredTransfer::Copied(self.snapshot),
+            (Err(error), Some(_)) => RetiredTransfer::SaveFailed(self.snapshot.object, error),
+            (Err(error), None) => RetiredTransfer::RestoreFailed(self.snapshot, error),
+        })
     }
 }

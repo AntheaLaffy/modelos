@@ -13,7 +13,7 @@ use crate::{
         state::{
             prefix::{
                 self as index,
-                snapshot::{Restore, Save, Snapshot},
+                snapshot::{Snapshot, Transfer},
                 PrefixPublish, PrefixReceipt, PrefixRestore,
             },
             transfer::{CopyPlan, Direction, MappedRange},
@@ -38,6 +38,8 @@ use crate::{
     image::activation::retirement::{Allocation, Retirement},
 };
 
+#[cfg(any(feature = "kernel", test))]
+use crate::memory::state::prefix::snapshot::RetiredTransfer;
 use crate::platform::envelope::now_ns as clock;
 struct Frame {
     scope: usize,
@@ -424,10 +426,6 @@ impl Arena {
         *slot = Some(arena);
         Ok(false)
     }
-}
-enum Transfer {
-    Save(Save),
-    Restore(Restore),
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -1490,7 +1488,7 @@ impl Store {
                             return Err(Error::Engine);
                         }
                     };
-                    Transfer::Save(save)
+                    save
                 } else {
                     let snapshot = f.snapshot.take().unwrap();
                     let restore = match objects::with_memory(|m| {
@@ -1502,7 +1500,7 @@ impl Store {
                             return Err(Error::Stale);
                         }
                     };
-                    Transfer::Restore(restore)
+                    restore
                 };
                 Ok((step, transfer))
             })();
@@ -1558,33 +1556,41 @@ impl Store {
             }
             Self::finish_save(f, op, completion, current, complete)?;
         } else {
-            match op.transfer.take().ok_or(Error::State)? {
-                Transfer::Save(_) => return Err(Error::State),
-                Transfer::Restore(restore) => {
-                    let saved = f.layout.version;
-                    match objects::with_memory(|m| restore.finish(m, completion, saved)) {
-                        Ok(snapshot) => f.snapshot = Some(snapshot),
-                        Err((_, restore)) => {
-                            op.transfer = Some(Transfer::Restore(restore));
-                            return Err(Error::Engine);
-                        }
-                    }
-                    if !op.cancelled && step.status() == Status::Complete {
-                        native.restore(op.work, &saved, step)?;
-                        Self::record(
-                            b"restored",
-                            op.work,
-                            saved.position,
-                            f.frame.space.payload_bytes,
-                        );
-                    } else {
-                        op.cancelled = true;
-                    }
-                    op.release_prefix()?;
-                    if !f.valid && !f.entry.cache.is_null() {
-                        index::remove(f.entry()).map_err(|_| Error::State)?;
-                    }
+            let restore = op.transfer.take().ok_or(Error::State)?;
+            let saved = f.layout.version;
+            let restored = match objects::with_memory(|m| restore.finish(m, completion, saved, None)) {
+                Ok(RetiredTransfer::Copied(snapshot)) => {
+                    f.snapshot = Some(snapshot);
+                    true
                 }
+                Ok(RetiredTransfer::RestoreFailed(snapshot, _)) => {
+                    f.snapshot = Some(snapshot);
+                    false
+                }
+                Ok(RetiredTransfer::SaveFailed(_, _)) => return Err(Error::State),
+                Err((_, restore)) => {
+                    op.transfer = Some(restore);
+                    return Err(Error::Engine);
+                }
+            };
+            if restored && !op.cancelled && complete {
+                native.restore(op.work, &saved, step)?;
+                Self::record(
+                    b"restored",
+                    op.work,
+                    saved.position,
+                    f.frame.space.payload_bytes,
+                );
+            } else {
+                op.cancelled = true;
+            }
+            op.release_prefix()?;
+            if !f.valid && !f.entry.cache.is_null() {
+                index::remove(f.entry()).map_err(|_| Error::State)?;
+            }
+            if !restored {
+                op.done = true;
+                return Err(Error::Engine);
             }
         }
         op.copied = clock();
@@ -1602,21 +1608,25 @@ impl Store {
         current: memory::Version,
         complete: bool,
     ) -> Result<()> {
-        let save = match op.transfer.take() {
-            Some(Transfer::Save(save)) => save,
-            other => {
-                op.transfer = other;
+        let save = op.transfer.take().ok_or(Error::State)?;
+        let copied = match objects::with_memory(|m| {
+            save.finish(m, completion, f.layout.version, Some(current))
+        }) {
+            Ok(RetiredTransfer::Copied(snapshot)) => {
+                f.snapshot = Some(snapshot);
+                true
+            }
+            Ok(RetiredTransfer::SaveFailed(_, _)) => false,
+            Ok(RetiredTransfer::RestoreFailed(snapshot, _)) => {
+                f.snapshot = Some(snapshot);
                 return Err(Error::State);
             }
-        };
-        match objects::with_memory(|m| save.finish(m, completion, f.layout.version, current)) {
-            Ok(snapshot) => f.snapshot = Some(snapshot),
             Err((_, save)) => {
-                op.transfer = Some(Transfer::Save(save));
+                op.transfer = Some(save);
                 return Err(Error::Engine);
             }
-        }
-        let published = complete && !op.cancelled;
+        };
+        let published = copied && complete && !op.cancelled;
         index::finish_save(f.entry(), published).map_err(|_| Error::Engine)?;
         f.valid = published;
         op.published = f.valid;
@@ -1626,6 +1636,10 @@ impl Store {
             f.layout.version.position,
             f.frame.space.payload_bytes,
         );
+        if !copied {
+            op.done = true;
+            return Err(Error::Engine);
+        }
         Ok(())
     }
     /// A failed owner settles nothing further, but its accepted Move still
@@ -2318,7 +2332,7 @@ mod tests {
                 ticket,
             )
             .unwrap();
-            let snapshot = save
+            let RetiredTransfer::Copied(snapshot) = save
                 .finish(
                     memory,
                     Completion {
@@ -2327,10 +2341,13 @@ mod tests {
                         busy_ns: 0,
                     },
                     version,
-                    version,
+                    Some(version),
                 )
                 .ok()
-                .unwrap();
+                .unwrap()
+            else {
+                panic!("the original copy must retire successfully");
+            };
             let mut f = Box::new(Frame {
                 scope,
                 key: alloc::vec![9, 10],
