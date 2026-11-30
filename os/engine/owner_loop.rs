@@ -1024,21 +1024,6 @@ impl Live {
         }
         self.training.take()
     }
-    /// Transfer the startup/runtime owner's bounded turn into this same pass.
-    /// The callback retains its owners and runs only under `pass_once`'s
-    /// single-core serialization. Its bool reports progress, never a fenced
-    /// ActivationStep receipt. A second installation returns its owner intact.
-    pub fn install_activation(
-        &mut self,
-        turn: alloc::boxed::Box<dyn FnMut(u64) -> bool>,
-    ) -> core::result::Result<(), alloc::boxed::Box<dyn FnMut(u64) -> bool>> {
-        if self.activation.is_some() {
-            return Err(turn);
-        }
-        let mut turn = turn;
-        self.activation = Some(alloc::boxed::Box::new(move |now, _, _, _| turn(now)));
-        Ok(())
-    }
     /// The same activation owner consumes class/preemption policy before any binding.
     pub fn install_activation_with_scheduling(
         &mut self,

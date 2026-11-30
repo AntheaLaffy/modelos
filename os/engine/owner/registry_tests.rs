@@ -187,8 +187,9 @@ fn activation_uses_the_model_owner_pass_and_preserves_its_ready_instances() {
             }))
             .is_ok());
         // A replacement cannot discard the owner of an accepted activation.
+        let mut replacement = activation(id, turns.clone());
         let rejected = live
-            .install_activation(activation(id, turns.clone()))
+            .install_activation_with_scheduling(Box::new(move |now, _, _, _| replacement(now)))
             .err()
             .unwrap();
         drop(rejected);
