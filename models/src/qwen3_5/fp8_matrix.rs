@@ -256,7 +256,7 @@ impl Call {
         if entry.resources().parameter_bytes as usize != PARAMETER_BYTES {
             return Err(Error::Arguments);
         }
-        sequence.copy(self.reset.source, self.reset.destination, self.reset.bytes)?;
+        sequence.copy(self.reset.source, self.reset.destination, self.reset.bytes, None)?;
         self.invocation.record(entry, sequence)
     }
 }

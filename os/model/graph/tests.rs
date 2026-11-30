@@ -754,7 +754,7 @@ fn regions_bind_distinct_operands_in_one_program_and_failure_prevents_sealing() 
     let sink = 0x710000000;
     let emit = |sequence: &mut Sequence<'_>, _op: &str, _, _, operands: &[Resolved]| {
         let operand = operands[0];
-        sequence.copy(operand.value, sink, operand.bytes as u32)?;
+        sequence.copy(operand.value, sink, operand.bytes as u32, None)?;
         Ok(())
     };
     let regions: [(&dyn Places, u32); 3] = [(&Fixed, 1), (&Group(32), 1), (&Fixed, 2)];
@@ -765,7 +765,7 @@ fn regions_bind_distinct_operands_in_one_program_and_failure_prevents_sealing() 
         );
     }
     for source in [0x2000_0004, 0x2000_0024, 0x2000_000c] {
-        direct.copy(source, sink, 4).unwrap();
+        direct.copy(source, sink, 4, None).unwrap();
     }
     let program = sequence.finish().unwrap();
     let original = direct.finish().unwrap();
@@ -775,7 +775,7 @@ fn regions_bind_distinct_operands_in_one_program_and_failure_prevents_sealing() 
     let mut failed_desc = [0; 256];
     let mut failed_push = [0; 128];
     let mut sequence = start(&mut failed_desc, &mut failed_push, &windows, &local);
-    sequence.copy(0x2000_0004, sink, 4).unwrap();
+    sequence.copy(0x2000_0004, sink, 4, None).unwrap();
     assert_eq!(
         compose_program(
             &mut sequence,
@@ -786,7 +786,7 @@ fn regions_bind_distinct_operands_in_one_program_and_failure_prevents_sealing() 
             8,
             0,
             |sequence, _, _, _, operands| {
-                sequence.copy(operands[0].value, sink, 4)?;
+                sequence.copy(operands[0].value, sink, 4, None)?;
                 Err(gpu::Error::Unsupported)
             },
         ),

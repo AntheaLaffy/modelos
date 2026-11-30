@@ -965,49 +965,50 @@ impl<'a> Sequence<'a> {
         }
         Ok((root.ok_or(Error::Missing)?, body))
     }
-    /// Record a CE copy between retained mappings and return its patch site.
-    /// The caller excludes physical aliases and private command storage.
-    /// Patch only unpublished or drained command storage.
-    pub fn copy(&mut self, source: u64, destination: u64, bytes: u32) -> Result<CopySlot> {
-        self.append(|sequence| {
-            let value = sequence.value()?;
-            sequence.copy_released(source, destination, bytes, sequence.signal, value, false)
-        })
-    }
-    fn copy_released(
+    /// Record an acquired CE copy and return its unpublished command slot.
+    /// An external flag, when supplied, receives the copy's SYS completion.
+    /// The caller retains the mappings and excludes physical aliases.
+    pub fn copy(
         &mut self,
         source: u64,
         destination: u64,
         bytes: u32,
-        release: u64,
-        value: u32,
-        external: bool,
+        flag: Option<&CoherentFlag<'_>>,
     ) -> Result<CopySlot> {
-        let count = self.copies.checked_add(1).ok_or(Error::Bounds)?;
-        self.flush(true)?;
-        let slot = CopySlot {
-            at: self.words,
-            release,
-            value,
-            external,
-        };
-        slot.write(
-            CopyOperands {
-                source,
-                destination,
-                bytes,
-            },
-            self.push,
-        )?;
-        // The slot write checked the full copy and acquire extent.
-        self.words += CopySlot::WORDS;
-        self.copies = count;
-        if external {
-            self.fixed_only();
-        } else {
-            self.note_relocation(RelocationSite::Copy(slot));
-        }
-        Ok(slot)
+        self.append(|sequence| {
+            let (release, value) = match flag {
+                Some(flag) => {
+                    sequence.check_flag(flag)?;
+                    (flag.range().address(), flag.value())
+                }
+                None => (sequence.signal, sequence.value()?),
+            };
+            let count = sequence.copies.checked_add(1).ok_or(Error::Bounds)?;
+            sequence.flush(true)?;
+            let slot = CopySlot {
+                at: sequence.words,
+                release,
+                value,
+                external: flag.is_some(),
+            };
+            slot.write(
+                CopyOperands {
+                    source,
+                    destination,
+                    bytes,
+                },
+                sequence.push,
+            )?;
+            // The slot write checked the full copy and acquire extent.
+            sequence.words += CopySlot::WORDS;
+            sequence.copies = count;
+            if slot.external {
+                sequence.fixed_only();
+            } else {
+                sequence.note_relocation(RelocationSite::Copy(slot));
+            }
+            Ok(slot)
+        })
     }
     fn check_flag(&self, flag: &CoherentFlag<'_>) -> Result<()> {
         let address = flag.range().address();
@@ -1048,30 +1049,6 @@ impl<'a> Sequence<'a> {
             let wait = launch::acquire_external_pushbuffer(flag.range().address(), flag.value())?;
             sequence.flush(true)?;
             sequence.words(&wait)
-        })
-    }
-    /// Copy data and publish its real SYS-flushing CE completion as H. The
-    /// existing CAB5 encoder serves RAM inputs and streaming weights alike;
-    /// there is no second transport. Consumer data/flag aliases and lifetime
-    /// remain the owner's responsibility, exactly as for copy()/publish().
-    pub fn copy_publish(
-        &mut self,
-        source: u64,
-        destination: u64,
-        bytes: u32,
-        flag: &CoherentFlag<'_>,
-    ) -> Result<()> {
-        self.append(|sequence| {
-            sequence.check_flag(flag)?;
-            sequence.copy_released(
-                source,
-                destination,
-                bytes,
-                flag.range().address(),
-                flag.value(),
-                true,
-            )?;
-            Ok(())
         })
     }
     /// A nonempty source plan ends in compute or an acquired copy. On any prior failure, no Recording
@@ -1317,7 +1294,7 @@ mod encoding_tests {
             false,
         )
         .unwrap();
-        let slot = sequence.copy(0x400000000, 0x700000000, 4096).unwrap();
+        let slot = sequence.copy(0x400000000, 0x700000000, 4096, None).unwrap();
         sequence.finish().unwrap();
         let operands = CopyOperands {
             source: 0x400010000,
@@ -1432,7 +1409,7 @@ mod encoding_tests {
         sequence
             .upload_descriptors(source.virtual_address())
             .unwrap();
-        let copy = sequence.copy(0x420000000, 0x710000000, 4096).unwrap();
+        let copy = sequence.copy(0x420000000, 0x710000000, 4096, None).unwrap();
         sequence
             .kernel(
                 &prototype(),
@@ -1615,7 +1592,7 @@ mod encoding_tests {
                 .kernel(&prepared, &constant, &[0x55; 1144], op.grid, op.block, 0, None)
                 .unwrap();
             let copy = sequence
-                .copy(copy.source, copy.destination, copy.bytes)
+                .copy(copy.source, copy.destination, copy.bytes, None)
                 .unwrap();
             sequence
                 .kernel(&prepared, &constant, &[0x66; 1144], op.grid, op.block, 0, None)
@@ -1776,7 +1753,7 @@ mod encoding_tests {
                 None,
             )
             .unwrap();
-        sequence.copy(0x420000000, 0x710000000, 4096).unwrap();
+        sequence.copy(0x420000000, 0x710000000, 4096, None).unwrap();
         sequence
             .kernel(
                 &prototype(),
@@ -1888,7 +1865,7 @@ mod encoding_tests {
             false,
         )
         .unwrap();
-        sequence.copy(0x400000000, 0x710000000, 4096).unwrap();
+        sequence.copy(0x400000000, 0x710000000, 4096, None).unwrap();
         let mut scratch = [0; 1];
         assert_eq!(
             sequence.import_captured(&[1, 2, 3], &mut scratch, |_| unreachable!()),
@@ -2057,9 +2034,9 @@ mod encoding_tests {
             .import_captured(&raw, &mut [0; 8], |_| Ok(()))
             .unwrap();
         let first = kernel(&mut sequence).unwrap();
-        sequence.copy(0x700000000, 0x710000000, 4096).unwrap();
+        sequence.copy(0x700000000, 0x710000000, 4096, None).unwrap();
         let second = kernel(&mut sequence).unwrap();
-        sequence.copy(0x700000000, 0x710000000, 4096).unwrap();
+        sequence.copy(0x700000000, 0x710000000, 4096, None).unwrap();
         let tail = kernel(&mut sequence).unwrap();
 
         let recording = sequence.finish().unwrap();
@@ -2350,7 +2327,7 @@ mod encoding_tests {
                             .kernel(&p, &[0; 0x380 + 1144], &[0; 1144], op.grid, op.block, 0, None)
                             .unwrap();
                     }
-                    sequence.copy(0x600020000, 0x600030000, 4096).unwrap();
+                    sequence.copy(0x600020000, 0x600030000, 4096, None).unwrap();
                     let done = sequence.finish();
                     if !compute && uploaded {
                         // No descriptor bytes exist for this requested upload.
@@ -2454,7 +2431,7 @@ mod encoding_tests {
                 None,
             )
             .unwrap();
-        sequence.copy(0x600020000, 0x600030000, 4096).unwrap();
+        sequence.copy(0x600020000, 0x600030000, 4096, None).unwrap();
         sequence
             .kernel(
                 &p,
@@ -2505,7 +2482,7 @@ mod encoding_tests {
             None,
         )
         .unwrap();
-        seq.copy(0x600020000, 0x600030000, 4096).unwrap();
+        seq.copy(0x600020000, 0x600030000, 4096, None).unwrap();
         seq.kernel(
             &p,
             &template,
@@ -2545,7 +2522,7 @@ mod encoding_tests {
             None,
         )
         .unwrap();
-        assert!(seq.copy(0x600020000, 0x600020000, 4096).is_err());
+        assert!(seq.copy(0x600020000, 0x600020000, 4096, None).is_err());
         assert!(seq.finish().is_err());
     }
     #[test]

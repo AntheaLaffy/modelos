@@ -173,7 +173,7 @@ fn copy_h_uses_actual_ce_sys_release_and_invalid_recipes_never_finish() {
     .unwrap();
     seq.kernel(&p, &template, &[0; 8], [1, 1, 1], [256, 1, 1], 0, None)
         .unwrap();
-    seq.copy_publish(0x600020000, 0x600030000, 4096, &flag)
+    seq.copy(0x600020000, 0x600030000, 4096, Some(&flag))
         .unwrap();
     seq.kernel(&p, &template, &[0; 8], [1, 1, 1], [256, 1, 1], 0, None)
         .unwrap();
@@ -217,11 +217,11 @@ fn copy_h_uses_actual_ce_sys_release_and_invalid_recipes_never_finish() {
             } // Same for final FE wait.
             2 => {
                 assert!(seq
-                    .copy_publish(flag.range().address(), 0x600030000, 4, &flag)
+                    .copy(flag.range().address(), 0x600030000, 4, Some(&flag))
                     .is_err());
             }
             3 => {
-                seq.copy_publish(0x600020000, 0x600030000, 4096, &flag)
+                seq.copy(0x600020000, 0x600030000, 4096, Some(&flag))
                     .unwrap();
             }
             _ => {
@@ -238,7 +238,7 @@ fn copy_h_uses_actual_ce_sys_release_and_invalid_recipes_never_finish() {
         }
         // 7b857101 changed this guard from `list.count == 0` to `kernels == 0`:
         // a staged kernel run that publish()/wait_external() terminated, or that
-        // copy_publish() closed, is a complete Program. Only a run left with no
+        // an acquired COPY closed, is a complete Program. A run left with no
         // kernel, packet or copy, and a state a hook already failed, is unterminated.
         let terminated = matches!(case, 0 | 1 | 3);
         assert_eq!(seq.finish().is_err(), !terminated, "case {case}");
@@ -420,7 +420,7 @@ fn refreshing_operand_copy_preserves_root_and_completion_dependency() {
         true,
     )
     .unwrap();
-    let slot = seq.copy(0x400000000, 0x700000000, 4096).unwrap();
+    let slot = seq.copy(0x400000000, 0x700000000, 4096, None).unwrap();
     seq.kernel(&p, &[0; 0x388], &[0; 8], [1, 1, 1], [256, 1, 1], 0, None)
         .unwrap();
     let done = seq.finish().unwrap();

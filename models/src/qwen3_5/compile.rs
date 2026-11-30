@@ -431,6 +431,7 @@ impl<'image> Model<'image> {
                 data.source.address(),
                 data.destination.address(),
                 data.bytes,
+                None,
             )?;
         }
         let mut sink = |command: Command<'_>| -> Result<()> {

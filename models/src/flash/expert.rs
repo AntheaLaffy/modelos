@@ -369,12 +369,13 @@ impl<'image> Model<'image> {
         let input = view(source, bytes)?;
         let control = self.exchange_control(rows, cpu, registry, private, operands)?;
         mmq::aliases(&[input], &control, private, operands)?;
-        sequence.copy_publish(
+        sequence.copy(
             input.address(),
             control[0].address(),
             u32::try_from(bytes).map_err(|_| gpu::Error::Bounds)?,
-            cpu.h,
-        )
+            Some(cpu.h),
+        )?;
+        Ok(())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -876,6 +877,7 @@ impl<'image> Model<'image> {
                     from + offset,
                     to + offset,
                     u32::try_from(bytes).map_err(|_| gpu::Error::Bounds)?,
+                    None,
                 )
                 .map(drop)
             };

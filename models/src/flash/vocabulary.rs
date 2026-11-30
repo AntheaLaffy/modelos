@@ -2197,6 +2197,7 @@ impl<'image> Model<'image> {
                     source,
                     destination,
                     u32::try_from(bytes).map_err(|_| gpu::Error::Bounds)?,
+                    None,
                 )?;
             }
             for rank in 0..template.qmds() {

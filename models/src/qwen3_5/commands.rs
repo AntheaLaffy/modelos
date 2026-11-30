@@ -37,7 +37,7 @@ impl Command<'_> {
                 destination,
                 bytes,
             } => {
-                sequence.copy(*source, *destination, *bytes)?;
+                sequence.copy(*source, *destination, *bytes, None)?;
                 Ok(())
             }
             Self::Kernel(k) => {

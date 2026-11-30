@@ -570,6 +570,7 @@ pub(super) fn copy_range<'a>(
         source.address(),
         destination.address(),
         u32::try_from(source.bytes()).map_err(|_| gpu::Error::Bounds)?,
+        None,
     )?;
     Ok(())
 }
@@ -897,6 +898,7 @@ impl<'image> Model<'image> {
                         source,
                         destination,
                         u32::try_from(bytes).map_err(|_| gpu::Error::Bounds)?,
+                        None,
                     )?;
                 }
                 if let Some(rows) = rows.filter(|_| publishing) {

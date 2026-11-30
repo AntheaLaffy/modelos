@@ -290,6 +290,7 @@ impl<'image> Model<'image> {
                     data.source.address(),
                     data.destination.address(),
                     data.bytes,
+                    None,
                 )
             })
             .transpose()?;
@@ -342,7 +343,7 @@ impl<'image> Model<'image> {
                 {
                     return Err(gpu::Error::Invalid);
                 }
-                sequence.copy(source, destination, bytes)?;
+                sequence.copy(source, destination, bytes, None)?;
                 Ok(())
             }
             // No current inference builder emits host writes. They cannot be silently
