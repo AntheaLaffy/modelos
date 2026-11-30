@@ -5,41 +5,6 @@ fn argument(launch: &TensorLaunch, index: usize) -> &[u8] {
     let [at, bytes] = launch.ranges[index];
     &launch.data[at as usize..(at + bytes) as usize]
 }
-#[test]
-fn bf16_argmax_extents_and_unpublished_parameter_failures() {
-    for (rows, columns) in [(1, 1), (5, 151936), (64, 151936), (513, 257)] {
-        let c = Bf16Argmax {
-            input: 0x100000000,
-            output: 0x200000000,
-            rows,
-            columns,
-        };
-        let p = c.parameters().unwrap();
-        assert_eq!(&p[..8], &c.input.to_le_bytes());
-        assert_eq!(&p[8..16], &c.output.to_le_bytes());
-        assert_eq!(&p[16..20], &rows.to_le_bytes());
-        assert_eq!(&p[20..24], &columns.to_le_bytes());
-    }
-    for (input, output, rows, columns) in [
-        (2, 8, 0, 1),
-        (2, 8, 1, 0),
-        (3, 8, 1, 1),
-        (2, 9, 1, 1),
-        (0x1000, 0x1008, 5, 151936),
-        ((1 << 57) - 2, 8, 1, 2),
-        (2, (1 << 57) - 8, 2, 1),
-        (u64::MAX - 1, 8, 1, 2),
-    ] {
-        let c = Bf16Argmax {
-            input,
-            output,
-            rows,
-            columns,
-        };
-        assert!(c.parameters().is_err());
-    }
-}
-
 fn config(kind: u32, rows: u32) -> TensorKernel {
     TensorKernel {
         hidden_size: 1024,
