@@ -836,14 +836,55 @@ impl KvPage<'_> {
 }
 
 impl KvReservation {
+    /// Borrow the exact ordered Mappings of this reservation's held extents.
+    /// The supplied range retains the original VA, including sparse tails.
     pub fn view<'lease, 'mapping>(
         &'lease self,
-        mappings: &'mapping [&'mapping crate::gpu::page_tables::Mapping],
+        range: super::transfer::MappedRange<'mapping>,
     ) -> crate::gpu::Result<KvView<'lease, 'mapping>> {
-        Ok(KvView {
-            lease: self,
-            range: super::transfer::MappedRange::of_kv(mappings, self)?,
-        })
+        if !self.extents().eq(range.mappings().map(|mapping| mapping.object())) {
+            return Err(crate::gpu::Error::Invalid);
+        }
+        Ok(KvView { lease: self, range })
+    }
+
+    /// Locate this pool in the runtime's retained Mapping table. A copy uses
+    /// one contiguous VA range and refuses ambiguous aliases.
+    pub fn mapped_range<'a>(
+        &self,
+        live: &'a [&'a crate::gpu::page_tables::Mapping],
+    ) -> crate::gpu::Result<super::transfer::MappedRange<'a>> {
+        use crate::gpu::{Error, Result};
+        let only = |id: ObjectId| -> Result<usize> {
+            let mut found = None;
+            for (i, m) in live.iter().enumerate() {
+                if m.object() == id {
+                    if found.is_some() {
+                        return Err(Error::Invalid);
+                    }
+                    found = Some(i);
+                }
+            }
+            found.ok_or(Error::Missing)
+        };
+        let mut extents = self.extents();
+        let first = live[only(extents.next().ok_or(Error::Missing)?)?];
+        let mut more: &'a [&'a crate::gpu::page_tables::Mapping] = &[];
+        if let Some(second) = extents.next() {
+            let start = only(second)?;
+            let mut stop = start + 1;
+            for id in extents {
+                if only(id)? != stop {
+                    return Err(Error::Missing);
+                }
+                stop += 1;
+            }
+            more = &live[start..stop];
+        }
+        let bytes = more.iter().try_fold(first.bytes(), |sum, m| {
+            sum.checked_add(m.bytes()).ok_or(Error::Bounds)
+        })?;
+        super::transfer::MappedRange::over(first, more, 0, bytes)
     }
 
     /// The pool's first extent, which names it; every extent is pinned.

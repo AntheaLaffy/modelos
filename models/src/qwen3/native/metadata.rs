@@ -26,17 +26,8 @@ impl<'a> KvAssignment<'a> {
         slots: &'a [u32],
         kv: MappedRange<'a>,
     ) -> Result<Self> {
-        let mut extents = reservation.extents();
-        let mut mapped = kv.mappings();
-        let held = loop {
-            match (extents.next(), mapped.next()) {
-                (None, None) => break true,
-                (Some(extent), Some(m)) if m.object() == extent => {}
-                _ => break false,
-            }
-        };
-        if !held || slots.len() != reservation.capacity() as usize || reservation.writer().is_some()
-        {
+        let kv = reservation.view(kv).map_err(|_| Error::Invalid)?.range();
+        if slots.len() != reservation.capacity() as usize || reservation.writer().is_some() {
             return Err(Error::Invalid);
         }
         reservation

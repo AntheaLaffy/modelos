@@ -179,45 +179,6 @@ impl<'a> MappedRange<'a> {
             })
         })
     }
-    /// The whole KV range of `reservation`'s pool as `live` holds its
-    /// extents' Mappings: the first extent's anywhere, the others one after
-    /// another in VA order (`Resources::mappings`). Two Mappings of one
-    /// extent are refused (Invalid) rather than guessing a live bank.
-    pub(super) fn of_kv(
-        live: &'a [&'a Mapping],
-        reservation: &crate::memory::KvReservation,
-    ) -> Result<Self> {
-        let only = |id: ObjectId| -> Result<usize> {
-            let mut found = None;
-            for (i, m) in live.iter().enumerate() {
-                if m.object() == id {
-                    if found.is_some() {
-                        return Err(Error::Invalid);
-                    }
-                    found = Some(i);
-                }
-            }
-            found.ok_or(Error::Missing)
-        };
-        let mut extents = reservation.extents();
-        let first = live[only(extents.next().ok_or(Error::Missing)?)?];
-        let mut more: &'a [&'a Mapping] = &[];
-        if let Some(second) = extents.next() {
-            let start = only(second)?;
-            let mut stop = start + 1;
-            for id in extents {
-                if only(id)? != stop {
-                    return Err(Error::Missing);
-                }
-                stop += 1;
-            }
-            more = &live[start..stop];
-        }
-        let bytes = more.iter().try_fold(first.bytes(), |sum, m| {
-            sum.checked_add(m.bytes()).ok_or(Error::Bounds)
-        })?;
-        Self::over(first, more, 0, bytes)
-    }
     fn pieces(&self) -> Result<Pieces> {
         Pieces::of(self.mappings(), self.address(), self.bytes)
     }

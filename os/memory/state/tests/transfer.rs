@@ -494,14 +494,14 @@ fn a_kv_reservation_ranges_over_its_extents_as_live_holds_them() {
     let other = world.map(8, 4096, Tier::Ram);
     // The first extent's Mapping anywhere, the others one after another.
     let live = [&maps[0], &other, &maps[1], &maps[2]];
-    let kv = reservation.view(&live).unwrap().range();
+    let kv = reservation.mapped_range(&live).unwrap();
     assert_eq!((kv.address(), kv.bytes()), (4 << 30, 40 << 20));
     let apart = [&maps[0], &maps[1], &other, &maps[2]];
-    assert!(matches!(reservation.view(&apart), Err(Error::Missing)));
+    assert!(matches!(reservation.mapped_range(&apart), Err(Error::Missing)));
     let twice = [&maps[0], &maps[0], &maps[1], &maps[2]];
-    assert!(matches!(reservation.view(&twice), Err(Error::Invalid)));
+    assert!(matches!(reservation.mapped_range(&twice), Err(Error::Invalid)));
     let none = [&other];
-    assert!(matches!(reservation.view(&none), Err(Error::Missing)));
+    assert!(matches!(reservation.mapped_range(&none), Err(Error::Missing)));
     pool.release(&mut world.memory, reservation).ok().unwrap();
     assert_eq!(kv.more().len(), 2);
 }
@@ -696,8 +696,11 @@ fn kv_pages_keep_slots_and_pins_over_the_original_contiguous_va() {
         generation: 1,
     };
     let lease = pool.reserve(&mut world.memory, handle, 1, 5, 2).unwrap();
-    let mappings = [&first, &second];
-    let view = lease.view(&mappings).unwrap();
+    let missing = MappedRange::new(&first, 0, 4096).unwrap();
+    assert!(matches!(lease.view(missing), Err(Error::Invalid)));
+    let remaining = [&second];
+    let range = MappedRange::over(&first, &remaining, 0, 8192).unwrap();
+    let view = lease.view(range).unwrap();
     assert_eq!(view.range().bytes(), 8192);
     assert_eq!(view.range().sub(4088, 16).unwrap().mappings().count(), 2);
     assert_eq!(lease.reserved_tokens(), 8);

@@ -216,8 +216,7 @@ pub(crate) fn mapping<'a>(
     reservation: &KvReservation,
 ) -> Result<MappedRange<'a>> {
     reservation
-        .view(live)
-        .map(|view| view.range())
+        .mapped_range(live)
         .map_err(|error| match error {
             modelos_core::gpu::Error::Missing => Error::State,
             _ => Error::Invalid,
