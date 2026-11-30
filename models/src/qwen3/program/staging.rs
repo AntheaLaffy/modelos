@@ -14,12 +14,7 @@ impl Model<'_> {
     /// Actual emitters still validate and report used extents before posting.
     pub fn native_staging_layout(&self, registry: Registry<'_>) -> Result<StagingLayout> {
         self.validate_registry(registry)?;
-        let bank = registry
-            .entries
-            .iter()
-            .map(|e| e.resources().constant0_bytes)
-            .max()
-            .ok_or(Error::Missing)?;
+        let bank = registry.largest_constant_bank().ok_or(Error::Missing)?;
         self.native_staging_layout_for_bank(bank)
     }
     /// The same native bound before Code publishes a Registry. `bank` is the

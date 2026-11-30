@@ -230,3 +230,13 @@ pub struct Registry<'a> {
     /// Original callable dependencies retained through the same Program.
     pub functions: &'a [Function<'a>],
 }
+
+impl Registry<'_> {
+    /// Largest constant bank among the dispatchable entries.
+    pub fn largest_constant_bank(&self) -> Option<usize> {
+        self.entries
+            .iter()
+            .map(|entry| entry.resources().constant0_bytes)
+            .max()
+    }
+}

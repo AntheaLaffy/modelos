@@ -1460,11 +1460,7 @@ with patch.object(flash_image,'directory',configured):
     let mut graph_bytes = std::vec![0; crate::flash::arch::GRAPH_BYTES];
     let n = crate::flash::arch::prompt_pass(&model, &mut graph_bytes).unwrap();
     let graph = Graph::parse(&graph_bytes[..n]).unwrap();
-    let bank_bytes = entries
-        .iter()
-        .map(|e| e.resources().constant0_bytes)
-        .max()
-        .unwrap();
+    let bank_bytes = registry.largest_constant_bank().unwrap();
     let layout = CompositionLayout::new(&model, &graph, 170, bank_bytes).unwrap();
     let execution_layout = owned.then(|| NativeExecutionLayout::new(&model, layout).unwrap());
     if owned && tail_case.is_some_and(|t| t.known) {

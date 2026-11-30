@@ -80,24 +80,20 @@ impl Model<'_> {
     /// padding and conservative cold-state clears for every retained row.
     pub fn staging_layout(&self, registry: Registry<'_>) -> Result<StagingLayout> {
         self.validate_registry(registry)?;
-        let bank = registry
-            .entries
-            .iter()
-            .map(|e| e.resources().constant0_bytes)
-            .max()
-            .ok_or(Error::Missing)?;
+        let bank = registry.largest_constant_bank().ok_or(Error::Missing)?;
         self.staging_layout_for_bank(bank)
     }
 
     pub(crate) fn staging_layout_for_bank(&self, bank: usize) -> Result<StagingLayout> {
         let f = self.facts();
-        let counts = super::state::Layout::for_tokens(self.schema(), 1)?.layer_counts();
+        let state = super::state::Layout::for_tokens(self.schema(), 1)?;
+        let counts = state.layer_counts();
         let kernels = (counts[0] as usize)
             .checked_mul(24)
             .and_then(|n| (counts[1] as usize).checked_mul(20)?.checked_add(n))
             .and_then(|n| n.checked_add(6))
             .ok_or(Error::Bounds)?;
-        let [conv, recurrent] = super::state::Layout::for_tokens(self.schema(), 1)?.cell_bytes();
+        let [conv, recurrent] = state.cell_bytes();
         let copies_for = |n: u64| -> Result<usize> {
             let mut covered = n.min(4096);
             let mut count = 1usize;

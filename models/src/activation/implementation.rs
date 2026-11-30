@@ -611,12 +611,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
                 kernels = kernels.checked_add(qmds).ok_or(Error::Capacity)?;
             }
         }
-        let bank = registry
-            .entries
-            .iter()
-            .map(|e| e.resources().constant0_bytes)
-            .max()
-            .ok_or(Error::Invalid)?;
+        let bank = registry.largest_constant_bank().ok_or(Error::Invalid)?;
         // A prefill round's push stream is its replayed packets plus the
         // recorder's own tail (the local pushbuffer, each run's root, the
         // descriptor publication and the timer). `for_launches` sizes a
@@ -682,12 +677,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         let graph = modelos_core::model::graph::Graph::parse(
             &self.architecture[..self.architecture_bytes],
         )?;
-        let bank = registry
-            .entries
-            .iter()
-            .map(|e| e.resources().constant0_bytes)
-            .max()
-            .ok_or(Error::Invalid)?;
+        let bank = registry.largest_constant_bank().ok_or(Error::Invalid)?;
         let composition = flash::runtime::CompositionLayout::new(&self.model, &graph, units, bank)?;
         let native = flash::runtime::NativeExecutionLayout::new(&self.model, composition)?;
         let mut execution = captured.unwrap_or(modelos_core::model::ExecutionLayout {
