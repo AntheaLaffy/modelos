@@ -59,7 +59,6 @@ struct Compiler<'a> {
     mappings: &'a [&'a Mapping],
     automatic: Option<NativeRounds<'a>>,
     hybrid: Option<crate::qwen3_5::rounds::Rounds<'a>>,
-    hybrid_backing: &'a [MappedRange<'a>],
     stable_preparation: &'a preparation::ProgramPreparation<'a>,
     mtp_worker: Option<&'a mtp::MtpWorker<'a>>,
     inputs: Inputs<'a>,
@@ -98,7 +97,6 @@ impl<'a> Binding<'a> {
         mappings: &'a [&'a Mapping],
         inputs: Inputs<'a>,
         preparation: &'a preparation::ProgramPreparation<'a>,
-        backing: &'a [MappedRange<'a>],
     ) -> core::result::Result<Self, (Error, Channel<'a>)> {
         let mut binding = Self::after_model_activation(
             activation,
@@ -142,7 +140,6 @@ impl<'a> Binding<'a> {
                 .unwrap_or_else(|_| unreachable!("new hybrid device has no accepted work"));
             return Err((e, channel));
         }
-        binding.compiler.hybrid_backing = backing;
         binding.compiler.hybrid = Some(rounds);
         Ok(binding)
     }
@@ -291,7 +288,6 @@ impl<'a> Binding<'a> {
                 mappings,
                 automatic: None,
                 hybrid: None,
-                hybrid_backing: &[],
                 stable_preparation: preparation,
                 mtp_worker: None,
                 inputs,

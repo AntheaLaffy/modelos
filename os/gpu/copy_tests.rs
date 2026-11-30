@@ -78,7 +78,7 @@ fn node(key: Key) -> Node<'static> {
 }
 
 #[test]
-fn worker_selected_copy_respects_protected_aliases_and_drains_its_ticket() {
+fn worker_selected_copy_drains_its_ticket() {
     use crate::{
         gpu::{
             dma::{self, DmaCopy},
@@ -89,14 +89,10 @@ fn worker_selected_copy_respects_protected_aliases_and_drains_its_ticket() {
 
     let mut owner = support::Owner::new();
     let commands = owner.map_in(Tier::Ram, 0x10000, 4096);
-    let mirror = owner.alias(&commands, 0x20000);
     let state = owner.map(0x30000, 4096);
     let data = MappedRange::new(&state, 0, 4096).unwrap();
     let push = MappedRange::new(&commands, 0, 192).unwrap();
     let signal = MappedRange::new(&commands, 256, 4).unwrap();
-    let external = MappedRange::new(&commands, 512, 4).unwrap();
-    let backings = [data, MappedRange::new(&mirror, 0, 4096).unwrap()];
-    let protected = [external];
     let done = UnsafeCell::new(0);
     let mut words = [u32::MAX; 48];
     let original = words.as_ptr();
@@ -104,30 +100,6 @@ fn worker_selected_copy_respects_protected_aliases_and_drains_its_ticket() {
     let mut lease = unsafe { pool.take(false) }.unwrap();
     let id = lease.id();
     let taken = lease.take().unwrap();
-    let max_copies = 2;
-    let short = dma::batch_words(max_copies).unwrap() - 1;
-    let (error, taken, refused_words) = unsafe {
-        WorkerCopy::bind(
-            taken,
-            (push, &mut words[..short]),
-            (signal, &done),
-            &backings,
-            &protected,
-            max_copies,
-        )
-    }
-    .err()
-    .unwrap();
-    assert_eq!(error, crate::gpu::Error::Bounds);
-    assert_eq!(
-        (refused_words.as_ptr(), refused_words.len()),
-        (original, short)
-    );
-    assert_eq!(taken.id, id);
-    assert_eq!(taken.channel.put(), 0);
-    assert_eq!(unsafe { done.get().read_volatile() }, 0);
-    assert_eq!(words, [u32::MAX; 48]);
-
     let selected = CopyOperands {
         source: data.address() + 256,
         destination: data.address() + 768,
@@ -140,28 +112,7 @@ fn worker_selected_copy_respects_protected_aliases_and_drains_its_ticket() {
     };
     let copies = [selected, gather];
     let (taken, words) = {
-        let mut peer = unsafe {
-            WorkerCopy::bind(
-                taken,
-                (push, &mut words),
-                (signal, &done),
-                &backings,
-                &protected,
-                max_copies,
-            )
-        }
-        .ok()
-        .unwrap();
-        let alias = CopyOperands {
-            destination: mirror.virtual_address() + 512,
-            bytes: 4,
-            ..selected
-        };
-        assert_eq!(peer.post(&[selected; 3]), Err(crate::gpu::Error::Bounds));
-        assert_eq!(
-            peer.post(&[selected, alias]),
-            Err(crate::gpu::Error::Invalid)
-        );
+        let mut peer = unsafe { WorkerCopy::bind(taken, (push, &mut words), (signal, &done)) };
         assert_eq!(peer.poll(), Poll::Ready(Err(crate::Error::State)));
         assert_eq!(unsafe { done.get().read_volatile() }, 0);
         peer.post(&copies).unwrap();

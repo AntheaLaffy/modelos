@@ -343,42 +343,6 @@ fn kernel(site: KernelSite, to: SlotAddresses, descriptors: &mut [u8]) -> Result
     Ok(())
 }
 
-/// Worker flags are synchronization words, outside every CE data transfer.
-pub(super) fn validate_copy_workers(
-    operands: CopyOperands,
-    workers: &[&CoherentFlag<'_>],
-) -> Result<()> {
-    if workers
-        .iter()
-        .any(|flag| operands.overlaps_address(flag.range().address(), flag.range().bytes()))
-    {
-        return Err(Error::Invalid);
-    }
-    Ok(())
-}
-
-pub(super) fn validate_copies(
-    data_sites: &[RelocationSlot],
-    workers: &[&CoherentFlag<'_>],
-    copies: &[CopyOperands],
-    signal: u64,
-    relocated: bool,
-) -> Result<()> {
-    // A worker alias takes precedence over a replacement encoding error.
-    let mut encoding = Ok(());
-    for site in sites(data_sites) {
-        let RelocationSite::Copy { slot, operands, patch, worker } = site else {
-            continue;
-        };
-        let operands = patch.map_or(operands, |port| copies[port]);
-        validate_copy_workers(operands, workers)?;
-        if (relocated || patch.is_some() || worker.is_some()) && encoding.is_ok() {
-            encoding = slot.bind(signal, worker.map(|port| workers[port])).check_operands(operands);
-        }
-    }
-    encoding
-}
-
 pub(super) fn apply(
     source: &RecordedProgram<'_>,
     target: &mut Storage<'_>,
@@ -400,7 +364,7 @@ pub(super) fn apply(
             }
             RelocationSite::Copy { slot, operands, worker, patch } => {
                 slot.bind(new.signal, worker.map(|port| workers[port]))
-                    .write_checked(patch.map_or(operands, |port| copies[port]), target.push_words);
+                    .write(patch.map_or(operands, |port| copies[port]), target.push_words)?;
             }
             RelocationSite::Readback { parameter, offset } => {
                 let address = readback.ok_or(Error::Invalid)? + offset;

@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
 //! Immutable command sources and declared relocation for dense bindings.
 use super::{
-    flag::worker_ports_alias, relocation, CoherentFlag, CopyOperands, CopySlot, RecordedProgram, Recording, RelocationSite,
-    RelocationSlot,
-    Storage, WorkerEvent,
+    flag::worker_ports_alias, relocation, CoherentFlag, CopyOperands, CopySlot, RecordedProgram,
+    Recording, RelocationSlot, Storage, WorkerEvent,
 };
+#[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+use super::RelocationSite;
 use crate::{
     gpu::{Error, Result},
     memory::state::transfer::MappedRange,
@@ -20,8 +21,7 @@ pub struct TemplateStorage<'a> {
 
 /// A shape's finished command bytes retained in independent CPU storage.
 /// A manifest records the embedded addresses that may move to another slot.
-/// The Step owner validates identities, excludes live readers and
-/// holds all Mapping and producer leases when it publishes a preparation.
+/// The Step owner excludes live readers and retains the Mapping and producer leases.
 pub struct ProgramTemplate<'a> {
     key: TemplateKey,
     original: RecordedProgram<'a>,
@@ -58,29 +58,6 @@ impl<'a> ProgramTemplate<'a> {
         self.key
     }
 
-    pub(crate) fn copy_count(&self) -> usize {
-        self.copy_count
-    }
-
-    /// Original data ranges and their indices in the declared COPY list.
-    pub(crate) fn recorded_copies(&self) -> impl Iterator<Item = (usize, CopyOperands)> + '_ {
-        relocation::sites(&self.original.relocations[..self.patch_end]).filter_map(|site| match site {
-            RelocationSite::Copy { operands, patch: Some(index), .. } => Some((index, operands)),
-            _ => None,
-        })
-    }
-
-    /// Data transfers whose operand addresses cannot change across bindings.
-    pub(crate) fn fixed_copies(&self) -> impl Iterator<Item = CopyOperands> + '_ {
-        let slots = self.original.relocations;
-        let workers = self.original.worker_sites;
-        let fixed = &slots[self.patch_end..self.original.data_sites];
-        relocation::sites(&slots[..workers]).chain(relocation::sites(fixed)).filter_map(|site| match site {
-            RelocationSite::Copy { operands, patch: None, .. } => Some(operands),
-            _ => None,
-        })
-    }
-
     /// Borrow dependency events in recording order. A worker COPY publishes
     /// its port before its own in-stream acquire, so it contributes only Publish.
     pub(crate) fn worker_events(&self) -> impl ExactSizeIterator<Item = WorkerEvent> + '_ {
@@ -111,7 +88,7 @@ impl<'a> ProgramTemplate<'a> {
         }
         for flag in workers {
             if !flag.pending()
-                || storage.ranges().any(|range| range.overlaps(flag.range()))
+                || storage.command_ranges().any(|range| range.overlaps(flag.range()))
             {
                 return Err(Error::Invalid);
             }
@@ -131,10 +108,6 @@ impl<'a> ProgramTemplate<'a> {
             _ => return Err(Error::Invalid),
         };
         let relocations = self.original.relocations;
-        let preflight_end = if relocated || !workers.is_empty() { self.original.data_sites } else { self.patch_end };
-        relocation::validate_copies(
-            &relocations[..preflight_end], workers, copies, storage.signal.address(), relocated,
-        )?;
         let addresses = self.original.restore(storage, relocated)?;
         // The same-slot prefix contains only worker sites and patchable COPY sites.
         let recording = relocation::apply(

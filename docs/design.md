@@ -201,15 +201,14 @@ consolidation may reduce staging without satisfying B.
 The template is built once for an Image, graph version, supported shape class
 and vocabulary ABI. Instance binding resolves its declared patch points in
 the active Space and Context. Binding borrows the original channel, Mapping objects and exclusive slot.
-Subsequent Steps supply row data and the committed Version. The CPU copy of descriptors remains stable if the device modifies
-its copy. Capture continues to supply supported templates during and after
+Subsequent Steps supply row data. The CPU copy of descriptors stays stable when
+the device writes its copy. Capture continues to supply supported templates during and after
 the migration.
 
 While Step N runs, the owner prepares the known part of N+1 in a separate
 binding slot. This includes candidate Requests, row capacities and immutable
 Program references. The slot does not own N's scratch or writer. The owner
-seals N+1 after observing the actual predecessor result and state Commit,
-then compares the planned Version with the current committed Version.
+seals N+1 after observing the predecessor completion and committing its state.
 Both slots are charged to the existing ledger. If there is room for one,
 the same prepare, seal and launch interface can run serially. An accepted
 submission retains its slot and leases through its actual device fence.
@@ -289,18 +288,15 @@ the grant. `ReadyDependency` identifies the declared producer, release and
 retained row scope. A completion must carry the source and worker outcome
 before `observe` credits an adaptive replacement.
 
-**Execution validity (557).** C5's committed Version tracks request state and
-C3's Step ticket identifies accepted work until the one completion record.
-C1/C2 check declarations and packet operands on input and retain the encoder's
-relocation sites. Binding checks actual Mapping views, exclusive slots and
-writer leases once. The device adapter checks the ticket and actual release
-when collecting the result. During the migration, refactor1 (C3/C5) removes
-duplicate binding identities and merges the completion and drain proofs;
-q27 (C4/C8) removes planner epochs and repeated dispatch checks; refactor2
-(C7 and Flash model), flashprefill and flash (C6) remove repeated grant and
-source checks at their actual handoffs. C7 still owns physical backing and
-outstanding I/O. Uncertain accepted device work retains its leased storage
-until drainage. Request handles still identify transport requests.
+**Execution validity (560).** The owner invalidates or rebuilds affected
+prepared Steps, bindings and plans in the same turn that parks, wakes, moves
+or cancels an Instance or Request. The GPU and declared workers return one
+Step ticket, their fence and one completion record with the outcome and
+outputs. Version identifies published KV and prefix state. Internal layouts
+and COPY operands follow from construction. Remove activation generations,
+planner epochs, duplicate binding identities and runtime Stale checks;
+transport handles still identify requests. A device failure resets the
+affected Instance through the existing path after collecting accepted work.
 
 #### Migration and confirmation
 

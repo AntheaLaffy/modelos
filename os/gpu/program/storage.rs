@@ -28,11 +28,14 @@ pub struct Storage<'a> {
     pub initialize_context: bool,
 }
 impl<'a> Storage<'a> {
-    /// Private mappings occupied by the Program, including optional staging and timing.
+    /// Mappings retained by the owner, including the descriptor upload source.
     pub fn ranges(&self) -> impl Iterator<Item = MappedRange<'a>> + Clone {
+        self.command_ranges().chain(self.descriptor_source)
+    }
+
+    pub(super) fn command_ranges(&self) -> impl Iterator<Item = MappedRange<'a>> + Clone {
         [self.descriptors, self.push, self.signal]
             .into_iter()
-            .chain(self.descriptor_source)
             .chain(self.timing.map(|timing| timing.range()))
     }
 
@@ -75,11 +78,10 @@ impl<'a> Storage<'a> {
             || self.signal.bytes() != 4
             || self.signal.address() & 3 != 0
             || self.value == 0
-            || self.descriptor_source.is_some_and(|source| descriptor_bytes > source.bytes())
         {
             return Err(Error::Invalid);
         }
-        let mut ranges = self.ranges();
+        let mut ranges = self.command_ranges();
         while let Some(range) = ranges.next() {
             if ranges.clone().any(|other| range.overlaps(other)) {
                 return Err(Error::Invalid);

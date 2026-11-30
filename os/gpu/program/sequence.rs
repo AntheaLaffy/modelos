@@ -5,7 +5,7 @@
 use super::{
     flag::worker_ports_alias,
     layout::{emit_root, DescriptorLayout},
-    relocation::{validate_copy_workers, SlotAddresses, Trace as RelocationTrace},
+    relocation::{SlotAddresses, Trace as RelocationTrace},
     CoherentFlag, KernelSite, RelocationSite, RelocationSlot, TemplateStorage, Timing,
 };
 use crate::gpu::{
@@ -310,13 +310,6 @@ impl CopyOperands {
         let Self { source, destination, bytes } = self;
         DmaCopy { source, destination, bytes, release, value }
     }
-
-    pub(crate) fn overlaps_address(self, address: u64, bytes: u64) -> bool {
-        let range = (address, address.saturating_add(bytes));
-        [self.source, self.destination].into_iter().any(|start| {
-            dma::overlap(range, (start, start.saturating_add(u64::from(self.bytes))))
-        })
-    }
 }
 
 /// One encoded CE copy/acquire in an unpublished Program. It is command
@@ -332,36 +325,21 @@ impl CopySlot {
     pub(super) const WORDS: usize = 17 + 6;
 
     /// Rebind only the data fields of previously recorded COPY slots.
-    /// Every dependency and replacement is validated before any field is
-    /// written. The owner drains accepted readers and retains disjoint
-    /// Mapping ranges for the new operands.
+    /// The owner supplies the recording's original command storage and
+    /// retains its new operands through the Step fence.
     pub fn patch(patches: &[(Self, CopyOperands)], push: &mut [u32]) -> Result<()> {
-        for (index, (slot, operands)) in patches.iter().enumerate() {
-            slot.check_operands(*operands)?;
-            let (copy, wait) = slot.packets(*operands);
-            let packet = push.get(slot.packet_range()).ok_or(Error::Bounds)?;
-            let (command, acquire) = packet.split_at(copy.len());
-            // Addresses at words 3–6 and transfer size at word 8 are data.
-            if command[..3] != copy[..3]
-                || command[7] != copy[7]
-                || command[9..] != copy[9..]
-                || acquire != wait
-                || patches[..index]
-                    .iter()
-                    .any(|(prior, _)| prior.at.abs_diff(slot.at) < Self::WORDS)
-            {
-                return Err(Error::Invalid);
-            }
+        if patches.iter().any(|(slot, _)| slot.packet_range().end > push.len()) {
+            return Err(Error::Bounds);
         }
         for (slot, operands) in patches {
-            let at = slot.at;
-            push[at + 3..at + 7].copy_from_slice(&[
+            let command = &mut push[slot.packet_range()];
+            command[3..7].copy_from_slice(&[
                 (operands.source >> 32) as u32,
                 operands.source as u32,
                 (operands.destination >> 32) as u32,
                 operands.destination as u32,
             ]);
-            push[at + 8] = operands.bytes;
+            command[8] = operands.bytes;
         }
         Ok(())
     }
@@ -374,11 +352,6 @@ impl CopySlot {
 
     fn packet_range(&self) -> core::ops::Range<usize> {
         self.at..self.at + Self::WORDS
-    }
-
-    pub(super) fn check_operands(&self, operands: CopyOperands) -> Result<()> {
-        operands.with_release(self.release, self.value).validate(self.release)?;
-        launch::validate_acquire(self.release, self.value, self.external)
     }
 
     fn packets(&self, operands: CopyOperands) -> ([u32; 17], [u32; 6]) {
@@ -396,19 +369,12 @@ impl CopySlot {
     }
 
     pub(super) fn write(&self, operands: CopyOperands, push: &mut [u32]) -> Result<()> {
-        self.check_operands(operands)?;
-        push.get(self.packet_range()).ok_or(Error::Bounds)?;
-        self.write_checked(operands, push);
-        Ok(())
-    }
-
-    // Retained packets already occupy this extent, and binding checks all
-    // replacement ranges and release operands before restoring the recording.
-    pub(super) fn write_checked(&self, operands: CopyOperands, push: &mut [u32]) {
         let (copy, wait) = self.packets(operands);
-        let (command, acquire) = push[self.packet_range()].split_at_mut(copy.len());
+        let packet = push.get_mut(self.packet_range()).ok_or(Error::Bounds)?;
+        let (command, acquire) = packet.split_at_mut(copy.len());
         command.copy_from_slice(&copy);
         acquire.copy_from_slice(&wait);
+        Ok(())
     }
 }
 
@@ -567,15 +533,7 @@ impl<'a> Sequence<'a> {
     /// retains both mappings until the final Step fence. No host post or wait.
     pub fn upload_descriptors(&mut self, source: u64) -> Result<()> {
         self.append(|sequence| {
-            let bytes = sequence.stage.len() as u64;
-            let destination = (sequence.base, sequence.base + bytes);
-            if sequence.words != 0
-                || sequence.kernels != 0
-                || source == 0
-                || source.checked_add(bytes).is_none_or(|end| {
-                    end > 1 << 57 || dma::overlap((source, end), destination)
-                })
-            {
+            if sequence.words != 0 || sequence.kernels != 0 {
                 return Err(Error::Invalid);
             }
             let value = sequence.value()?;
@@ -914,7 +872,6 @@ impl<'a> Sequence<'a> {
                 destination,
                 bytes,
             };
-            validate_copy_workers(operands, sequence.workers)?;
             slot.write(operands, sequence.push)?;
             // The slot write checked the full copy and acquire extent.
             sequence.words += CopySlot::WORDS;
@@ -1031,6 +988,9 @@ impl<'a> Sequence<'a> {
             return Err(Error::Invalid);
         }
         if let Some((_, value)) = self.descriptor_upload {
+            if self.list.used == 0 {
+                return Err(Error::Invalid);
+            }
             let slot = CopySlot {
                 at: 0,
                 release: self.signal,
@@ -1202,46 +1162,6 @@ mod encoding_tests {
         assert_eq!(list, state);
         assert_eq!(stage.0, before);
     }
-    #[test]
-    fn patching_copy_slots_requires_intact_acquires() {
-        let op = op();
-        let mut stage = Stage([0; 8192]);
-        let mut push = [0; 128];
-        let mut sites = [RelocationSlot::EMPTY; 8];
-        let mut sequence = Sequence::new(
-            &mut stage.0,
-            0x500000000,
-            &mut push,
-            &op.windows,
-            &op.local,
-            op.release_address,
-            91,
-            false,
-        )
-        .unwrap()
-        .with_relocations(&mut sites, &[])
-        .unwrap();
-        let slot = sequence.copy(0x400000000, 0x700000000, 4096, None).unwrap();
-        let second = sequence.copy(0x410000000, 0x710000000, 4096, None).unwrap();
-        sequence.push[second.at + 17 + 3] ^= 1;
-        let before = <[u32; 128]>::try_from(&*sequence.push).unwrap();
-        let operands = CopyOperands {
-            source: 0x420000000,
-            destination: 0x720000000,
-            bytes: 256,
-        };
-        assert_eq!(
-            CopySlot::patch(&[(slot, operands), (second, operands)], sequence.push),
-            Err(Error::Invalid)
-        );
-        assert_eq!(sequence.push, &before);
-        let mut intact = before;
-        intact[second.at + 17 + 3] ^= 1;
-        CopySlot::patch(&[(slot, operands), (second, operands)], &mut intact).unwrap();
-        slot.assert_written(operands, &intact);
-        second.assert_written(operands, &intact);
-    }
-
     #[test]
     fn a_worker_epoch_rejects_two_publishers_or_a_wait_before_its_gpu_producer() {
         use crate::memory::Tier;
@@ -1552,14 +1472,6 @@ mod encoding_tests {
             .prepare(&mut storage, &[operands], false, &[], None)
             .unwrap();
         assert_eq!(template.key(), key);
-        assert_eq!(
-            template.recorded_copies().map(|(_, operands)| operands).next(),
-            Some(CopyOperands {
-                source: 0x420000000,
-                destination: 0x710000000,
-                bytes: 4096,
-            })
-        );
         assert_eq!(&storage.descriptor_bytes[..done.bytes], &before[..done.bytes]);
         assert_eq!(storage.push_words[23 + 4], operands.source as u32);
         assert_eq!(storage.push_words[23 + 8], operands.bytes);
@@ -1821,29 +1733,6 @@ mod encoding_tests {
 
         let input = owner.map_in(Tier::Ram, 0x460000000, 8192);
         let destination = owner.map(0x710000000, 8192);
-        let overlap_word = AtomicU32::new(0);
-        let overlapping_flag = unsafe {
-            CoherentFlag::after_prepare(
-                MappedRange::new(&input, 0, 4).unwrap(),
-                &overlap_word,
-                9,
-            )
-        }
-        .unwrap();
-        let patch_overlap_word = AtomicU32::new(0);
-        let patch_overlap_flag = unsafe {
-            CoherentFlag::after_prepare(
-                MappedRange::new(&input, 4096, 4).unwrap(),
-                &patch_overlap_word,
-                9,
-            )
-        }
-        .unwrap();
-        let overlapping_workers = [
-            [&new_h, &new_x, &overlapping_flag],
-            [&new_h, &overlapping_flag, &new_copy_h],
-            [&new_h, &patch_overlap_flag, &new_copy_h],
-        ];
         let old_copy = CopyOperands {
             source: input.virtual_address(),
             destination: destination.virtual_address(),
@@ -1959,34 +1848,11 @@ mod encoding_tests {
             Ok(template) => template,
             Err((error, _)) => panic!("retry with sufficient storage failed: {error:?}"),
         };
-        assert!(template.recorded_copies().eq(old_copies.into_iter().enumerate()));
-        assert!(template.fixed_copies().eq([fixed_copy; 2]));
-        assert!(fixed_copy.overlaps_address(input.virtual_address(), 4));
-        assert!(!fixed_copy.overlaps_address(input.virtual_address() + 4096, 4));
         use crate::gpu::program::WorkerEvent::{Publish, Wait};
         assert!(template.worker_events().eq([Publish(0), Wait(1), Publish(2)]));
 
         let mut reused = Slot::new();
         let mut original_slot = reused.storage(&from, initialize);
-        let invalid_copy = CopyOperands {
-            source: original_slot.signal.address(),
-            bytes: 4,
-            ..new_copy
-        };
-        assert_eq!(
-            template.prepare(&mut original_slot, &[new_copy, invalid_copy], false, &workers, same_readback),
-            Err(Error::Invalid),
-        );
-        assert!(original_slot.descriptor_bytes.iter().all(|&byte| byte == 0));
-        assert!(original_slot.push_words.iter().all(|&word| word == 0));
-        for workers in &overlapping_workers {
-            assert_eq!(
-                template.prepare(&mut original_slot, &new_copies, false, workers, same_readback),
-                Err(Error::Invalid),
-            );
-            assert!(original_slot.descriptor_bytes.iter().all(|&byte| byte == 0));
-            assert!(original_slot.push_words.iter().all(|&word| word == 0));
-        }
         let replayed = template
             .prepare(&mut original_slot, &new_copies, false, &workers, same_readback)
             .unwrap();
@@ -2034,29 +1900,10 @@ mod encoding_tests {
             Err(Error::Invalid),
         );
         assert_eq!(target.push_words[0], 0);
-        let aliases_release = CopyOperands {
-            source: target.signal.address(),
-            bytes: 4,
-            ..new_copy
-        };
-        assert_eq!(
-            template.prepare(&mut target, &[aliases_release, new_copies[1]], true, &workers, moved_readback),
-            Err(Error::Invalid)
-        );
-        assert!(target.descriptor_bytes.iter().all(|&byte| byte == 0));
-        assert!(target.push_words.iter().all(|&word| word == 0));
         assert_eq!(
             template.prepare(&mut target, &new_copies, true, &[], moved_readback),
             Err(Error::Invalid)
         );
-        for workers in &overlapping_workers {
-            assert_eq!(
-                template.prepare(&mut target, &new_copies, true, workers, moved_readback),
-                Err(Error::Invalid),
-            );
-            assert!(target.descriptor_bytes.iter().all(|&byte| byte == 0));
-            assert!(target.push_words.iter().all(|&word| word == 0));
-        }
         for readback in [
             None,
             Some((new_readback, new_readback)),
@@ -2119,10 +1966,6 @@ mod encoding_tests {
         )
         .ok()
         .unwrap();
-        assert!(worker_template.recorded_copies().eq([(1, fixed_copy), (0, second_copy)]));
-        assert_eq!(worker_template.fixed_copies().count(), 2);
-        assert!(worker_template.fixed_copies().any(|copy| copy == fixed_copy));
-        assert!(worker_template.fixed_copies().any(|copy| copy == old_copy));
         assert!(worker_template.worker_events().eq([Publish(0), Wait(1), Publish(2)]));
         let worker_data = CopyOperands {
             source: fixed_copy.source + 32,
@@ -2921,30 +2764,7 @@ mod encoding_tests {
             &push[23..29],
             &launch::acquire_pushbuffer(op.release_address, 2).unwrap()
         );
-        // An ignored invalid transfer must not publish an incomplete plan.
-        let mut seq = Sequence::new(
-            &mut stage.0,
-            base,
-            &mut push,
-            &op.windows,
-            &op.local,
-            op.release_address,
-            91,
-            false,
-        )
-        .unwrap();
-        seq.kernel(
-            &p,
-            &template,
-            &parameters,
-            op.grid,
-            op.block,
-            op.dynamic_shared,
-            None,
-        )
-        .unwrap();
-        assert!(seq.copy(0x600020000, 0x600020000, 4096, None).is_err());
-        assert!(seq.finish().is_err());
+
     }
     #[test]
     fn invalid_abi_never_advances_or_rewrites_existing_entries() {

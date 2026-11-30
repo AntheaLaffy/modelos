@@ -363,7 +363,6 @@ pub(crate) struct MtpWorker<'a> {
     published: Cell<bool>,
     flags: UnsafeCell<[MaybeUninit<CoherentFlag<'a>>; FLAGS]>,
     flag_refs: UnsafeCell<[MaybeUninit<&'a CoherentFlag<'a>>; FLAGS]>,
-    protected: UnsafeCell<[MaybeUninit<MappedRange<'a>>; 8]>,
 }
 struct MtpKernel<'a> {
     mailbox: &'a UnsafeCell<Option<Flight<'a>>>,
@@ -428,7 +427,6 @@ impl<'a> MtpWorker<'a> {
             published: Cell::new(false),
             flags: UnsafeCell::new([const { MaybeUninit::uninit() }; FLAGS]),
             flag_refs: UnsafeCell::new([const { MaybeUninit::uninit() }; FLAGS]),
-            protected: UnsafeCell::new([const { MaybeUninit::uninit() }; 8]),
         }
     }
     pub(crate) unsafe fn bind(&'a self) -> Result<modelos_core::engine::CpuDevice<'a, 1>> {
@@ -966,40 +964,12 @@ impl<'a> Native<'a> {
         let receipt =
             core::slice::from_raw_parts(cpu.as_ptr().cast::<UnsafeCell<i64>>(), batch.len());
         let worker = worker.ok_or(Error::State)?;
-        let areas = slot.storage();
         let mut lease = None;
         let copy = if stage_count > 1 {
-            let ranges = [
-                areas.descriptors,
-                areas.push,
-                areas.signal,
-                areas.descriptor_source.ok_or(Error::State)?,
-                extra.head(32).map_err(invalid)?,
-                extra
-                    .sub(layout.flags as u64, (4 * capacity * 4) as u64)
-                    .map_err(invalid)?,
-                extra
-                    .sub(
-                        layout.nodes as u64,
-                        ((1 + 2 * capacity) * core::mem::size_of::<Node>()) as u64,
-                    )
-                    .map_err(invalid)?,
-                extra
-                    .sub(layout.scratch as u64, layout.scratch_bytes as u64)
-                    .map_err(invalid)?,
-            ];
-            for (i, range) in ranges.into_iter().enumerate() {
-                (*worker.protected.get())[i].write(range);
-            }
-            let protected =
-                core::slice::from_raw_parts(worker.protected.get().cast::<MappedRange>(), 8);
             let words = core::slice::from_raw_parts_mut(
                 extra_cpu.add(layout.commands).cast::<u32>(),
                 layout.command_words,
             );
-            // Derive every fallible span before acquiring the channel. After
-            // take(), bind either installs the mailbox or returns that exact
-            // Taken, with no intervening error path that could lose it.
             let commands = extra
                 .sub(layout.commands as u64, (layout.command_words * 4) as u64)
                 .map_err(invalid)?;
@@ -1010,26 +980,7 @@ impl<'a> Native<'a> {
             let taken = loan
                 .take()
                 .unwrap_or_else(|| unreachable!("fresh COPY checkout"));
-            match WorkerCopy::bind(
-                taken,
-                (commands, words),
-                (release, release_cpu),
-                self.compiler.hybrid_backing,
-                protected,
-                max_copies,
-            ) {
-                Ok(copy) => Some(copy),
-                Err((error, taken, _)) => {
-                    loan.restore(taken)
-                        .unwrap_or_else(|_| unreachable!("original refused COPY checkout"));
-                    if let Some(lease) = lease.take() {
-                        lease
-                            .release()
-                            .unwrap_or_else(|_| unreachable!("idle unposted COPY checkout"));
-                    }
-                    return Err(invalid(error));
-                }
-            }
+            Some(WorkerCopy::bind(taken, (commands, words), (release, release_cpu)))
         } else {
             None
         };
@@ -1051,7 +1002,7 @@ impl<'a> Native<'a> {
             copy_bytes: 0,
         });
         #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-        let diagnostic_slot = (slot.identity().index() as usize, areas);
+        let diagnostic_slot = (slot.identity().index() as usize, slot.storage());
         let bound = preparation.bind_program(
             program,
             slot,
