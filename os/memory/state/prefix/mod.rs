@@ -231,18 +231,15 @@ unsafe fn remove_key(t: *mut Index, key: *const u32, length: u64) {
     while n != root {
         let parent = (*n).parent;
         if (*n).value.is_null() && ((*n).child.is_null() || (*(*n).child).next.is_null()) {
-            let mut link = ptr::addr_of_mut!((*parent).child);
-            while *link != n {
-                link = ptr::addr_of_mut!((**link).next)
-            }
+            let link = edge(parent, ptr::read(key.add((*parent).length as usize))).cast_mut();
             let child = (*n).child;
-            if !child.is_null() {
+            *link = if child.is_null() {
+                (*n).next
+            } else {
                 (*child).parent = parent;
                 (*child).next = (*n).next;
-                *link = child
-            } else {
-                *link = (*n).next
-            }
+                child
+            };
             give(t, n);
         } else if (*n).value.is_null() {
             (*n).key = (*(*n).child).key
