@@ -32,7 +32,7 @@ use modelos_core::{
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Geometry {
-    Dense(model::ForwardConfig, [u32; 16], bool),
+    Dense(model::ForwardConfig, bool),
     Hybrid(u32, [u64; 16]),
 }
 
@@ -496,14 +496,14 @@ impl<'a> ProgramPreparation<'a> {
         }
         let mut config = plan.config;
         config.tokens = 0; // The explicit readback relocation is a binding, not geometry.
-        let mut last = [0; 16];
-        if last_rows.len() > last.len() {
-            return Err(Error::Capacity);
-        }
-        last[..last_rows.len()].copy_from_slice(last_rows);
-        let geometry = Geometry::Dense(config, last, sampled);
-        if let Some(program) = self.cached(geometry) {
-            return Ok(program);
+        let geometry = Geometry::Dense(config, sampled);
+        // Decode and single-output rows are canonical; hidden passes do not
+        // gather. Multi-output prefill embeds its exact last-row Copy walk,
+        // so record that layout anew without imposing a cache-size limit.
+        if config.phase == 1 || config.outputs == 1 || !sampled {
+            if let Some(program) = self.cached(geometry) {
+                return Ok(program);
+            }
         }
         let mut architecture = [0; crate::qwen3::arch::GRAPH_BYTES];
         let used =
