@@ -13,7 +13,7 @@ pub struct Timing<'a> {
 impl<'a> Timing<'a> {
     pub const BYTES: u64 = 32;
     /// Start report+release+acquire, then final acquire+report+release.
-    pub const PUSH_WORDS: usize = 44;
+    pub(super) const PUSH_WORDS: usize = 44;
     /// # Safety
     /// cpu aliases these exact 32 coherent bytes after their real MMU fence.
     /// They are initialized, private and retained through the SAME Program's

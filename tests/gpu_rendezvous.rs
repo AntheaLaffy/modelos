@@ -397,7 +397,8 @@ fn descriptor_source_checks_actual_object_alias_and_extent() {
         }
         .unwrap(),
     );
-    let words = 44 + modelos_core::gpu::program::Timing::PUSH_WORDS;
+    // Context setup, final release, descriptor COPY/acquire, and two timing groups.
+    let words = 13 + 8 + (17 + 6) + 2 * (8 + 8 + 6);
     storage.push_words = &mut storage.push_words[..words];
     assert_eq!(storage.validate(), Ok(()));
     storage.push_words = &mut storage.push_words[..words - 1];
@@ -484,10 +485,8 @@ fn timestamp_reports_are_fenced_by_the_same_single_root_program() {
         .unwrap();
     let done = seq.finish().unwrap();
     assert_eq!((done.roots, done.kernels, done.copies), (1, 1, 0));
-    assert_eq!(
-        done.words,
-        10 + modelos_core::gpu::program::Timing::PUSH_WORDS
-    );
+    // One compute root, plus report, release and acquire on each side.
+    assert_eq!(done.words, 10 + 2 * (8 + 8 + 6));
     let tail = qmd(&stage, (done.first_root - 0x500000000) as usize);
     assert_ne!(
         tail[17], 91,
