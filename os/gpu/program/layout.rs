@@ -98,7 +98,8 @@ impl StagingLayout {
     /// including descriptor upload, and every standalone CE release or report.
     /// A worker publication occupies a QMD field and one relocation site.
     /// Include context setup when the first root programs local storage and
-    /// address-space windows. The returned site count also covers retention.
+    /// address-space windows. Add a relocation slot to the returned site
+    /// count for each explicit `Sequence::readback_argument` declaration.
     pub fn for_composition(
         launches: impl IntoIterator<Item = DescriptorLayout>,
         roots: usize,
@@ -139,7 +140,8 @@ impl StagingLayout {
     /// Bound relocation sites in an ordinary recording without QMD worker
     /// publications. Each kernel has one site in descriptors. Pushbuffer
     /// sites occupy at least six words each. For compositions with worker
-    /// publications, charge the exact site count from `for_composition`.
+    /// publications, charge the exact command site count from `for_composition`.
+    /// Add a slot for each explicit `Sequence::readback_argument` declaration.
     pub fn relocation_slots(self) -> Result<usize> {
         self.kernels
             .checked_add(self.push_words / 6)
