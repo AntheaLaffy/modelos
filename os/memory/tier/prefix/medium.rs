@@ -138,7 +138,7 @@ impl<Q: BlockQueue> Medium<Q> {
         if status == MoveStatus::Committed {
             record_move(self.instance, object, bytes, readback, started);
         }
-        if !matches!(status, MoveStatus::Pending | MoveStatus::Quarantined) {
+        if store.moving.is_none() {
             self.active = None;
         }
         Ok(status)
@@ -660,9 +660,9 @@ impl Store {
                 medium.cancel(self)?;
             }
             let slot = self.moving.as_ref().ok_or(Error::State)?.slot;
-            let status = crate::platform::objects::with_memory(|m| medium.poll(self, m))?;
+            crate::platform::objects::with_memory(|m| medium.poll(self, m))?;
             pass.progress = true;
-            if matches!(status, MoveStatus::Pending | MoveStatus::Quarantined) {
+            if medium.active.is_some() {
                 pass.blocked = true;
                 return Ok(pass);
             }
