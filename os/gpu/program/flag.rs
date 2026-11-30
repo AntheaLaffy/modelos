@@ -56,3 +56,12 @@ impl<'a> CoherentFlag<'a> {
         self.value
     }
 }
+
+/// Two ports cannot use the same flag word while the Program is live.
+pub(super) fn worker_ports_alias(workers: &[&CoherentFlag<'_>]) -> bool {
+    workers.iter().enumerate().any(|(index, flag)| {
+        workers[..index]
+            .iter()
+            .any(|other| flag.range().overlaps(other.range()))
+    })
+}

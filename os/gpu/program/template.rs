@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Immutable command sources and declared relocation for dense bindings.
 use super::{
-    relocation, CoherentFlag, CopyOperands, CopySlot, RecordedProgram, Recording, RelocationSite,
+    flag::worker_ports_alias, relocation, CoherentFlag, CopyOperands, CopySlot, RecordedProgram, Recording, RelocationSite,
     RelocationSlot,
     Storage,
 };
@@ -79,7 +79,10 @@ impl<'a> ProgramTemplate<'a> {
         relocated: bool,
         workers: &[&CoherentFlag<'_>],
     ) -> Result<Recording> {
-        if copy.is_some() != self.copy.is_some() || workers.len() != self.original.worker_count {
+        if copy.is_some() != self.copy.is_some()
+            || workers.len() != self.original.worker_count
+            || worker_ports_alias(workers)
+        {
             return Err(Error::Invalid);
         }
         for flag in workers {

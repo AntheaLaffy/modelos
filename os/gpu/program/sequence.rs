@@ -3,6 +3,7 @@
 //! Owns QMD run encoding, root, acquire and CAB5 sequencing. No allocation,
 //! upload, polling, device submission, model policy or alternate owner loop.
 use super::{
+    flag::worker_ports_alias,
     layout::{context_root, DescriptorLayout, StagingLayout},
     relocation::{SlotAddresses, Trace as RelocationTrace},
     CoherentFlag, KernelSite, RelocationSite, RelocationSlot, TemplateStorage,
@@ -617,13 +618,15 @@ impl<'a> Sequence<'a> {
     }
 
     /// Declare the ordered flag ports that a later binding will supply.
-    /// Use the same flag descriptors in this recording's publishers and waits.
+    /// Use one port per coherent flag word. Publishers and waits on the same
+    /// flag share that port and use the same descriptor.
     pub fn declare_worker_flags(&mut self, workers: &'a [&'a CoherentFlag<'a>]) -> Result<()> {
         self.append(|sequence| {
             if sequence.relocations.is_none()
                 || sequence.words != 0
                 || sequence.kernels != 0
                 || !sequence.workers.is_empty()
+                || worker_ports_alias(workers)
             {
                 return Err(Error::Invalid);
             }
@@ -1927,6 +1930,16 @@ mod encoding_tests {
         }.unwrap();
         let old_workers = [&old_h, &old_x, &old_copy_h];
         let workers = [&new_h, &new_x, &new_copy_h];
+        let alias_map = owner.alias(&rebound_flags, 0x6a0000000);
+        let alias_h = unsafe {
+            CoherentFlag::after_prepare(
+                MappedRange::new(&alias_map, 8, 4).unwrap(),
+                &rebound_h,
+                10,
+            )
+        }
+        .unwrap();
+        let alias_workers = [&new_h, &alias_h, &new_copy_h];
 
         let input = owner.map_in(Tier::Ram, 0x460000000, 8192);
         let destination = owner.map(0x710000000, 8192);
@@ -1966,6 +1979,21 @@ mod encoding_tests {
         let mut storage = first.storage(&from, initialize, layout);
         let mut sites = [MaybeUninit::uninit(); 64];
         let sites = RelocationSlot::initialize(&mut sites[..capacity]);
+        {
+            let mut aliased = Sequence::new(
+                storage.descriptor_bytes,
+                storage.descriptors.address(),
+                storage.push_words,
+                &storage.windows,
+                &storage.local,
+                storage.signal.address(),
+                storage.value,
+                initialize,
+            )
+            .unwrap()
+            .with_relocations(sites);
+            assert_eq!(aliased.declare_worker_flags(&alias_workers), Err(Error::Invalid));
+        }
         let (recording, copy) = record(
             &mut storage, sites, &old_workers, old_copy, fixed_copy, argument,
         );
@@ -2074,6 +2102,11 @@ mod encoding_tests {
         );
         assert_eq!(target.push_words[0], 0);
         target.initialize_context = initialize;
+        assert_eq!(
+            template.prepare(&mut target, Some(new_copy), true, &alias_workers),
+            Err(Error::Invalid),
+        );
+        assert_eq!(target.push_words[0], 0);
         let aliases_release = CopyOperands {
             source: target.signal.address(),
             bytes: 4,
