@@ -964,12 +964,20 @@ fn retained_writer_releases_only_after_the_exact_restore_copy_fence() {
     let mut append_retry = StepWrites::begin(&append_step, &intents[1..]).unwrap();
 
     let restore_plan = CopyPlan::new(&regions, &mappings, payload, Direction::Restore).unwrap();
-    assert!(!save_plan.restores(snapshot.object(), frame_layout.payload, 4096));
     assert!(!restore_plan.restores(snapshot.object(), frame_layout.payload + 4, 4096));
     restore_plan
         .descriptors(&mut descriptors, release, 2)
         .unwrap();
     let restore_id = StepId::reserve().unwrap();
+    let wrong_direction = [RecoverySource {
+        handle,
+        snapshot: &snapshot,
+        copies: &save_plan,
+    }];
+    assert!(matches!(
+        unsafe { StateRecovery::prepare(&restore_id, &writes, &wrong_direction) },
+        Err(crate::memory::Error::Stale)
+    ));
     let sources = [RecoverySource {
         handle,
         snapshot: &snapshot,

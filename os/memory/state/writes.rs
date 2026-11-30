@@ -295,27 +295,16 @@ impl<'a> StateRecovery<'a> {
         if writes.status != WriteStatus::Unknown || id.get() == writes.step {
             return Err(Error::Stale);
         }
-        let proof = Self {
-            failed: writes.step,
-            restore: id.get(),
-            writes: writes.intents,
-            sources,
-        };
-        proof.check_sources()?;
-        Ok(proof)
-    }
-
-    fn check_sources(&self) -> Result<()> {
-        let mut sources = self.sources.iter();
-        for intent in self
-            .writes
+        let mut retained = sources.iter();
+        for intent in writes
+            .intents
             .iter()
             .filter(|intent| intent.kind == WriteKind::InPlace)
         {
-            if intent.lease.writer() != Some(self.failed) {
+            if intent.lease.writer() != Some(writes.step) {
                 return Err(Error::Stale);
             }
-            let source = sources.next().ok_or(Error::Invalid)?;
+            let source = retained.next().ok_or(Error::Invalid)?;
             let snapshot = source.snapshot;
             let frame = snapshot.frame();
             if source.handle != intent.work.handle
@@ -329,10 +318,15 @@ impl<'a> StateRecovery<'a> {
                 return Err(Error::Stale);
             }
         }
-        if sources.next().is_some() {
+        if retained.next().is_some() {
             return Err(Error::Invalid);
         }
-        Ok(())
+        Ok(Self {
+            failed: writes.step,
+            restore: id.get(),
+            writes: writes.intents,
+            sources,
+        })
     }
 
     /// Return the same recovery on refusal so the owner can still apply
@@ -349,8 +343,19 @@ impl<'a> StateRecovery<'a> {
         {
             return Err((Error::Stale, self));
         }
-        if let Err(error) = self.check_sources() {
-            return Err((error, self));
+        // The retained snapshots and plans are immutable. Recheck the
+        // actual writer and Version before returning any of their pins.
+        for (intent, source) in self
+            .writes
+            .iter()
+            .filter(|intent| intent.kind == WriteKind::InPlace)
+            .zip(self.sources)
+        {
+            if intent.lease.writer() != Some(self.failed)
+                || intent.lease.version() != source.snapshot.version()
+            {
+                return Err((Error::Stale, self));
+            }
         }
         writes.release_writers(|kind| kind == WriteKind::InPlace);
         writes.status = WriteStatus::Settled;
