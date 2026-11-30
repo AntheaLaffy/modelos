@@ -231,12 +231,6 @@ impl<'a> Bank<'a> {
     pub fn strategies(&self) -> &'a [UnsafeCell<u32>] {
         self.strategies
     }
-    pub fn targets(&self) -> &'a [UnsafeCell<u32>] {
-        self.targets
-    }
-    pub fn publication(&self) -> &'a UnsafeCell<u64> {
-        self.version
-    }
     /// # Safety
     /// Only read after publication and while no owner writes this bank.
     pub unsafe fn version(&self) -> u64 {
