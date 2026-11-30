@@ -528,10 +528,6 @@ impl<const R: usize> KvPool<R> {
     pub fn bytes(&self) -> u64 {
         self.extents.bytes()
     }
-    /// Usable logical tokens, excluding native slot-zero sentinel.
-    pub fn tokens(&self) -> u32 {
-        self.token_stats().total_bytes as u32
-    }
     /// Logical token accounting; this is NOT physical byte accounting.
     pub fn token_stats(&self) -> Stats {
         self.ranges.stats()
@@ -1058,7 +1054,7 @@ mod extent_tests {
         // It is the one pool the wake builds from.
         let pool = KvPool::<32>::from_backing(&memory, grown).ok().unwrap();
         assert_eq!(
-            (pool.bytes(), pool.tokens(), pool.extents().len()),
+            (pool.bytes(), pool.token_stats().total_bytes, pool.extents().len()),
             (16 * MIB, 16384, 2)
         );
         pool.retire(&mut memory).ok().unwrap();

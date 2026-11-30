@@ -4966,7 +4966,7 @@ mod cold_tests {
                 .ok()
                 .unwrap();
                 assert_eq!(pool.extents()[0].id, held[0]);
-                assert_eq!(pool.tokens(), 16384);
+                assert_eq!(pool.token_stats().total_bytes, 16384);
                 let mut extra_maps = vec![map(zero.object())];
                 for extent in pool.extents() {
                     core::ptr::write_bytes(

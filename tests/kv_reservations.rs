@@ -419,7 +419,7 @@ fn growth_backing_is_charged_before_old_users_drain_and_becomes_the_same_pool() 
     let charge = m.stats(Tier::Vram).allocated_bytes;
     let mut grown = KvPool::<8>::from_backing(&m, backing).ok().unwrap();
     assert_eq!(grown.object(), new_id);
-    assert_eq!(grown.tokens(), 128);
+    assert_eq!(grown.token_stats().total_bytes, 128);
     assert_eq!(
         m.stats(Tier::Vram).allocated_bytes,
         charge,

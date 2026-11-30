@@ -1110,7 +1110,7 @@ mod kv_layout_tests {
             Pool::from_backing(&*memory, backing).ok().unwrap()
         };
         let mut pool = reserve(&mut memory);
-        assert_eq!((pool.bytes(), pool.tokens()), (2 * MIB, 4095));
+        assert_eq!((pool.bytes(), pool.token_stats().total_bytes), (2 * MIB, 4095));
         let mut tail = declare(pool.extents().len());
         let map = |tail: &mut Tail<TAIL_WORDS>,
                    pool: &Pool,
