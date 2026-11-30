@@ -638,7 +638,6 @@ impl<const R: usize> KvPool<R> {
             );
         }
         Ok(KvReservation {
-            object: self.object(),
             span,
             pins,
             handle,
@@ -656,7 +655,7 @@ impl<const R: usize> KvPool<R> {
         mut reservation: KvReservation,
     ) -> core::result::Result<(), (Error, KvReservation)> {
         let valid = (|| {
-            if reservation.object != self.object() || !reservation.pins.held() {
+            if !reservation.pins.held() || reservation.object() != self.object() {
                 return Err(Error::Stale);
             }
             if reservation.writer.get().is_some() {
@@ -708,7 +707,6 @@ struct Writer {
 /// accepted user drains.
 #[must_use = "Return these exact pins to KvPool only after all accepted users drain"]
 pub struct KvReservation {
-    object: ObjectId,
     span: AddressLease,
     pins: Pins,
     handle: Handle,
@@ -803,7 +801,10 @@ impl KvReservation {
 
     /// The pool's first extent, which names it; every extent is pinned.
     pub fn object(&self) -> ObjectId {
-        self.object
+        self.pins.leases[0]
+            .as_ref()
+            .expect("a live reservation holds its first extent")
+            .object()
     }
     /// The pool's extents in VA order, each pinned by this reservation; the
     /// first names the pool.
