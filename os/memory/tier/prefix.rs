@@ -439,6 +439,7 @@ struct Pending {
     ticket: u64,
     cancelled: bool,
     done: bool,
+    restore_error: Option<Error>,
     published: bool,
     source: Tier,
     started: u64,
@@ -472,6 +473,26 @@ impl Pending {
             .map_err(|_| Error::Engine)?;
         self.lease = None;
         Ok(())
+    }
+
+    #[cfg(any(feature = "kernel", test))]
+    unsafe fn finish_restore(
+        &mut self,
+        frame: &mut Frame,
+        adoption: Result<()>,
+        busy_ns: u64,
+    ) -> Result<bool> {
+        // A fenced copy no longer borrows the snapshot even if adoption of
+        // its Version failed. Report that failure after retiring the mapping.
+        self.release_prefix()?;
+        if !frame.valid && !frame.entry.cache.is_null() {
+            index::remove(frame.entry()).map_err(|_| Error::State)?;
+        }
+        self.restore_error = adoption.err();
+        self.copied = clock();
+        self.device_ns = busy_ns;
+        self.done = true;
+        Ok(true)
     }
 }
 /// The copy engine a committed checkpoint's shadow moves to RAM on: one
@@ -857,6 +878,7 @@ impl Store {
                     ticket,
                     cancelled: false,
                     done: false,
+                    restore_error: None,
                     published: false,
                     source: Tier::Ram,
                     started: clock(),
@@ -934,6 +956,7 @@ impl Store {
             ticket,
             cancelled: false,
             done: false,
+            restore_error: None,
             published: false,
             source,
             started: clock(),
@@ -1026,6 +1049,10 @@ impl Store {
             .ok_or(Error::Stale)?;
         if !op.done || self.frames[op.slot].mapping_retained() {
             return Ok(PrefixRestore::Pending(ticket));
+        }
+        if let Some(error) = op.restore_error {
+            self.pending = None;
+            return Err(error);
         }
         if !op.cancelled {
             Self::record_timing(op);
@@ -1574,25 +1601,22 @@ impl Store {
                 }
             };
             // The retained Store owns the exact copy and its collected fence.
-            if let (true, false, Some(Ok(done))) = (restored, op.cancelled, step.retirement()) {
-                native.restore(op.work, &saved, &done)?;
-                Self::record(
-                    b"restored",
-                    op.work,
-                    saved.position,
-                    f.frame.space.payload_bytes,
-                );
-            } else {
-                op.cancelled = true;
-            }
-            op.release_prefix()?;
-            if !f.valid && !f.entry.cache.is_null() {
-                index::remove(f.entry()).map_err(|_| Error::State)?;
-            }
-            if !restored {
-                op.done = true;
-                return Err(Error::Engine);
-            }
+            let adoption = match (restored, op.cancelled, step.retirement()) {
+                (false, _, _) => Err(Error::Engine),
+                (true, true, _) => Ok(()),
+                (true, false, Some(Ok(done))) => {
+                    native.restore(op.work, &saved, &done).map(|()| {
+                        Self::record(
+                            b"restored",
+                            op.work,
+                            saved.position,
+                            f.frame.space.payload_bytes,
+                        );
+                    })
+                }
+                _ => Err(Error::State),
+            };
+            return op.finish_restore(f, adoption, completion.busy_ns);
         }
         op.copied = clock();
         op.device_ns = completion.busy_ns;
@@ -2465,6 +2489,30 @@ mod tests {
         );
     }
     #[test]
+    fn refused_version_after_restore_fence_returns_the_reader_and_request_error() {
+        unsafe {
+            let (mut store, mut memory, slot) = saved();
+            let entry = store.frames[slot].entry();
+            assert_eq!(
+                store.start_restore(work(), &[9, 10, 11], 7, 21),
+                Ok(PrefixRestore::Pending(21))
+            );
+            assert_eq!((*entry).readers, 1);
+            // The copy is fenced but the runtime rejects its Version.
+            store.pending.as_mut().unwrap()
+                .finish_restore(&mut store.frames[slot], Err(Error::Stale), 5)
+                .unwrap();
+            assert_eq!((*entry).readers, 0);
+            assert_eq!(store.poll_restore(21), Err(Error::Stale));
+            assert!(store.is_idle());
+            store.invalidate().unwrap();
+            memory.free(store.frames[slot].snapshot.take().unwrap().into_object())
+                  .unwrap();
+            memory.free(store.owner).unwrap();
+        }
+    }
+
+    #[test]
     fn serving_radix_lookup_keeps_its_reader_through_cancel_and_owner_growth() {
         unsafe {
             use crate::Engine as _;
@@ -2859,6 +2907,7 @@ mod admission_tests {
                 ticket: 92,
                 cancelled: false,
                 done: false,
+                restore_error: None,
                 published: false,
                 source: Tier::Ram,
                 started: clock(),
@@ -2978,6 +3027,7 @@ mod admission_tests {
                         ticket: 31,
                         cancelled: false,
                         done: false,
+                        restore_error: None,
                         published: false,
                         source: Tier::Ram,
                         started: clock(),
@@ -3042,6 +3092,7 @@ mod admission_tests {
                     ticket: 33,
                     cancelled: false,
                     done: false,
+                    restore_error: None,
                     published: false,
                     source: Tier::Ram,
                     started: clock(),
@@ -3111,6 +3162,7 @@ mod mapping_lifetime_tests {
                         ticket: 41,
                         cancelled: false,
                         done: true,
+                        restore_error: None,
                         published: true,
                         source: Tier::Ram,
                         started: clock(),
