@@ -519,21 +519,6 @@ impl<'image> Model<'image> {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub fn compile_shared_expert<'a>(
-        &'a self,
-        p: &Shared<'a>,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-    ) -> Result<Program<'a, 'image>> {
-        let private = [storage.descriptors, storage.push, storage.signal];
-        self.record(registry, storage, key, batch, operands, |sink| {
-            self.shared_calls(p, &private, batch, operands, sink)
-        })
-    }
     pub(super) fn shared_calls(
         &self,
         p: &Shared<'_>,

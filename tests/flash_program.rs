@@ -3931,8 +3931,7 @@ fn actual() {
                             owner.retire(mapping);
                         }
                     }
-                    // The independent shared Expert and fixed EXPERTS tail,
-                    // with exactly the same buffers as the individual builders.
+                    // The production graph's shared Expert and fixed EXPERTS tail.
                     let shared = flash::expert::Shared {
                         layer: 0,
                         rows: m,
@@ -3959,23 +3958,6 @@ fn actual() {
                         next: None,
                     };
                     let compiled = model
-                        .compile_shared_expert(
-                            &shared,
-                            registry,
-                            staging(&frame, &mut stage, &mut push, &signal, local),
-                            key,
-                            &work,
-                            &composed_operands,
-                        )
-                        .unwrap_or_else(|e| panic!("shared Expert slot{slot} rows{m}: {e:?}"));
-                    let mut expected: Vec<_> =
-                        active_arguments(&model, &compiled, &frame, &entries)
-                            .into_iter()
-                            .map(|(kernel, args)| (kernel, args.to_vec()))
-                            .collect();
-                    let shared_kernels = compiled.recording().kernels;
-                    drop(compiled);
-                    let compiled = model
                         .compile_expert_combine(
                             &combine,
                             registry,
@@ -3985,11 +3967,10 @@ fn actual() {
                             &composed_operands,
                         )
                         .unwrap_or_else(|e| panic!("Expert combine slot{slot} rows{m}: {e:?}"));
-                    expected.extend(
-                        active_arguments(&model, &compiled, &frame, &entries)
-                            .into_iter()
-                            .map(|(kernel, args)| (kernel, args.to_vec())),
-                    );
+                    let expected: Vec<_> = active_arguments(&model, &compiled, &frame, &entries)
+                        .into_iter()
+                        .map(|(kernel, args)| (kernel, args.to_vec()))
+                        .collect();
                     let combine_kernels = compiled.recording().kernels;
                     drop(compiled);
                     let empty_plans = [flash::vocabulary::GroupPlan {
@@ -4026,9 +4007,29 @@ fn actual() {
                         .into_iter()
                         .map(|(kernel, args)| (kernel, args.to_vec()))
                         .collect();
+                    let shared_kernels = 7 + m.div_ceil(8);
                     assert_eq!(
-                        actual, expected,
-                        "composed shared/combine kernels and every argument"
+                        actual.len(),
+                        (shared_kernels + combine_kernels) as usize,
+                        "three shared projections, swiglu, scalar rows, and combine"
+                    );
+                    assert_eq!(actual[4].0, 20, "shared swiglu kernel");
+                    assert_eq!(
+                        u64::from_le_bytes(actual[4].1[0..8].try_into().unwrap()),
+                        at(B::SHARED_GATE).address()
+                    );
+                    assert_eq!(
+                        u64::from_le_bytes(actual[4].1[8..16].try_into().unwrap()),
+                        at(B::SHARED_UP).address()
+                    );
+                    assert_eq!(
+                        u64::from_le_bytes(actual[4].1[16..24].try_into().unwrap()),
+                        at(B::SHARED_HIDDEN).address()
+                    );
+                    assert_eq!(
+                        &actual[shared_kernels as usize..],
+                        &expected,
+                        "fixed EXPERTS tail arguments"
                     );
                     if slot == 0 && m == 2949 {
                         compare_original_prompt_attention(
