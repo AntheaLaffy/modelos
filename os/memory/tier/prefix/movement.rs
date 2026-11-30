@@ -356,7 +356,7 @@ mod tests {
             store.invalidate().unwrap();
             memory.free(blocker).unwrap();
             memory
-                .free(store.frames[slot].snapshot.take().unwrap().into_object())
+                .free(store.frames[slot].snapshot.take().unwrap().object())
                 .unwrap();
             memory.free(store.owner).unwrap();
         }
@@ -428,7 +428,7 @@ mod tests {
             assert_eq!(store.poll_restore(81), Ok(PrefixRestore::Miss));
             store.invalidate().unwrap();
             memory
-                .free(store.frames[slot].snapshot.take().unwrap().into_object())
+                .free(store.frames[slot].snapshot.take().unwrap().object())
                 .unwrap();
             memory.free(store.owner).unwrap();
         }

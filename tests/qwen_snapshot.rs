@@ -373,7 +373,7 @@ fn an_append_selection_freezes_the_source_but_saves_only_the_reusable_prefix() {
         panic!("the original copy must retire successfully");
     };
     assert_eq!(snapshot.version().position, 127);
-    owner.memory.free(snapshot.into_object()).unwrap();
+    owner.memory.free(snapshot.object()).unwrap();
     drop(view);
     owner.unmap(mapped);
     pool.release(&mut owner.memory, source).ok().unwrap();

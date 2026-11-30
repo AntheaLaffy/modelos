@@ -163,7 +163,7 @@ fn model_schema_and_exact_step_completion_preserve_save_and_restore() {
             panic!("the original copy must retire successfully");
         };
         assert_eq!(snapshot.version(), v);
-        m.free(snapshot.into_object()).unwrap();
+        m.free(snapshot.object()).unwrap();
     }
 }
 #[test]
@@ -256,7 +256,7 @@ fn schema_mismatch_and_disk_frame_cannot_start_a_restore_or_lose_ownership() {
             .err()
             .unwrap();
         assert_eq!(error, Error::Invalid);
-        m.free(snapshot.into_object()).unwrap();
+        m.free(snapshot.object()).unwrap();
     }
 }
 

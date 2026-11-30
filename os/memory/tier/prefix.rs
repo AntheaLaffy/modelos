@@ -2453,7 +2453,7 @@ mod tests {
             assert_eq!(store.poll_restore(21), Err(Error::Stale));
             assert!(store.is_idle());
             store.invalidate().unwrap();
-            memory.free(store.frames[slot].snapshot.take().unwrap().into_object())
+            memory.free(store.frames[slot].snapshot.take().unwrap().object())
                   .unwrap();
             memory.free(store.owner).unwrap();
         }
@@ -2561,7 +2561,7 @@ mod tests {
                 gpu.start_prefix_restore(work(), &[9, 10, 11], 7),
                 Ok(PrefixRestore::Miss)
             );
-            m.free(gpu.prefix.frames[slot].snapshot.take().unwrap().into_object())
+            m.free(gpu.prefix.frames[slot].snapshot.take().unwrap().object())
                 .unwrap();
             m.free(gpu.prefix.owner).unwrap();
         }
@@ -2597,7 +2597,7 @@ mod tests {
 
             store.draining.clear();
             store.invalidate().unwrap();
-            memory.free(store.frames[slot].snapshot.take().unwrap().into_object()).unwrap();
+            memory.free(store.frames[slot].snapshot.take().unwrap().object()).unwrap();
             memory.free(store.owner).unwrap();
         }
     }
@@ -2631,7 +2631,7 @@ mod tests {
             );
             s.invalidate().unwrap();
             assert!((*entry).cache.is_null());
-            m.free(s.frames[slot].snapshot.take().unwrap().into_object())
+            m.free(s.frames[slot].snapshot.take().unwrap().object())
                 .unwrap();
             m.free(s.owner).unwrap();
         }
@@ -2780,7 +2780,7 @@ mod admission_tests {
             store.invalidate().unwrap();
             for slot in [slot, shorter] {
                 memory
-                    .free(store.frames[slot].snapshot.take().unwrap().into_object())
+                    .free(store.frames[slot].snapshot.take().unwrap().object())
                     .unwrap();
             }
             memory.free(store.owner).unwrap();
@@ -2981,7 +2981,7 @@ mod admission_tests {
             reader.invalidate().unwrap();
             for store in [&mut reader, &mut writer] {
                 memory
-                    .free(store.frames[0].snapshot.take().unwrap().into_object())
+                    .free(store.frames[0].snapshot.take().unwrap().object())
                     .unwrap();
                 memory.free(store.owner).unwrap();
             }

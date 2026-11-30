@@ -142,11 +142,6 @@ impl Snapshot {
             Err(error) => Err((Error::Storage(error), self)),
         }
     }
-    /// No free happens here. The owner first removes the original radix entry
-    /// and retires every mapping/reader, then returns the Object to Memory.
-    pub fn into_object(self) -> ObjectId {
-        self.object
-    }
 }
 impl Transfer {
     /// Settle the frame pin using the actual copy's completion. A SAVE must

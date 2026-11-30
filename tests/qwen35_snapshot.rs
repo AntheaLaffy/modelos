@@ -418,7 +418,7 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
         let done = unsafe { step.retirement() }.unwrap().ok().unwrap();
         unsafe { target.restore_after_fence(&done, &snapshot.version()) }.unwrap();
         assert_eq!(target.version(), version);
-        assert_eq!(snapshot.into_object(), frame_map.object());
+        assert_eq!(snapshot.object(), frame_map.object());
         owner.retire(frame_map);
         owner.memory.free(logical_owner).unwrap();
     }
