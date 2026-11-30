@@ -224,9 +224,13 @@ def run_job(item, cfg, out, deadline, build):
     child = multiprocessing.get_context("fork").Process(target=submit)
     child.start()
     termed = False
+    client_gone = False
     try:
         while child.is_alive() or processes(job):
             now = time.monotonic()
+            if not child.is_alive() and not client_gone:
+                client_gone = True
+                end = min(end, now+70)  # run20: 60 s for a detached job after its client exits.
             if now >= end-10 and not termed:
                 termed = True
                 pids = processes(job)
