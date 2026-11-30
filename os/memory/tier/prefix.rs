@@ -111,24 +111,8 @@ impl Frame {
         }
         // Cancellation can precede the first copy but follow a map post.
         // Join that exact MMU ticket before attempting its unmap.
-        if let Some(pending) = self.mapping.pending.take() {
-            match pending.finish(space) {
-                Ok(mapped) => self.mapping.mapped = Some(mapped),
-                Err((memory::Error::Busy, pending)) => {
-                    self.mapping.pending = Some(pending);
-                    return Ok(false);
-                }
-                Err((error, pending)) => {
-                    self.mapping.pending = Some(pending);
-                    crate::image::activation::retirement::refusal(
-                        c"prefix_retire_map_finish",
-                        error,
-                        self.mapping.id,
-                        self.frame.bytes,
-                    );
-                    return Err(Error::Engine);
-                }
-            }
+        if self.mapping.pending.is_some() && !self.finish_mapping(space, c"prefix_retire_map_finish")? {
+            return Ok(false);
         }
         if self.mapping.mapped.is_some() {
             *serial = serial.checked_add(1).ok_or(Error::Capacity)?;
@@ -196,13 +180,14 @@ impl Frame {
     #[cfg(feature = "kernel")]
     unsafe fn mapped(&mut self, space: &mut Space<'_>) -> Result<bool> {
         self.backed()?;
-        self.mapping.id = Some(self.buffer.as_ref().unwrap().object());
+        let buffer = self.buffer.as_ref().ok_or(Error::State)?;
+        let object = buffer.object();
+        self.mapping.id = Some(object);
         if self.mapping.mapped.is_some() {
             return Ok(true);
         }
         if self.mapping.pending.is_none() {
             if self.mapping.reservation.is_none() {
-                let buffer = self.buffer.as_ref().unwrap();
                 let alignment = if self.frame.bytes >= 2 << 20
                     && buffer.physical().address & ((2 << 20) - 1) == 0
                 {
@@ -212,18 +197,18 @@ impl Frame {
                 };
                 self.mapping.reservation = Some(
                     space
-                        .reserve_object(buffer.object(), alignment)
+                        .reserve_object(object, alignment)
                         .map_err(|error| Self::admission_error(error, space.domain().is_ok()))?,
                 );
             }
             let r = self.mapping.reservation.take().unwrap();
-            match space.map(self.buffer.as_ref().unwrap().object(), r) {
+            match space.map(object, r) {
                 Ok(p) => self.mapping.pending = Some(p),
                 Err((error, r)) => {
                     crate::image::activation::retirement::refusal(
                         c"prefix_map",
                         error,
-                        Some(self.buffer.as_ref().unwrap().object()),
+                        self.mapping.id,
                         self.frame.bytes,
                     );
                     self.mapping.reservation = Some(r);
@@ -231,7 +216,12 @@ impl Frame {
                 }
             }
         }
-        let p = self.mapping.pending.take().unwrap();
+        self.finish_mapping(space, c"prefix_map_finish")
+    }
+
+    #[cfg(feature = "kernel")]
+    unsafe fn finish_mapping(&mut self, space: &mut Space<'_>, operation: &core::ffi::CStr) -> Result<bool> {
+        let p = self.mapping.pending.take().ok_or(Error::State)?;
         match p.finish(space) {
             Ok(m) => {
                 self.mapping.mapped = Some(m);
@@ -243,9 +233,9 @@ impl Frame {
             }
             Err((error, p)) => {
                 crate::image::activation::retirement::refusal(
-                    c"prefix_map_finish",
+                    operation,
                     error,
-                    Some(self.buffer.as_ref().unwrap().object()),
+                    self.mapping.id,
                     self.frame.bytes,
                 );
                 self.mapping.pending = Some(p);
