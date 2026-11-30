@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Routed native groups reuse the Scan ring and its fenced source lifetime.
 use super::*;
-use crate::flash::expert::ScanBatch;
 use modelos_core::model::join::Target;
 
 impl<'a> FlashSlot<'a> {
@@ -9,7 +8,7 @@ impl<'a> FlashSlot<'a> {
         round.source?;
         let experts = self.model().experts().experts();
         let (ring, count) = match round.phase {
-            Phase::GroupSource if round.window.is_some() => (round.ring, round.missing),
+            Phase::GroupSource => (round.ring, round.missing),
             Phase::GroupGpu
                 if round.window.is_some() && round.group + 1 < round.summary.groups() =>
             {
@@ -59,21 +58,42 @@ impl<'a> FlashSlot<'a> {
         if !collected {
             return Ok(0);
         }
-        let model = self.model();
         let filler = self.filler.ok_or(Error::State)?;
         let fill = unsafe { filler.claim_prompt_source(source) }?;
         round.source = None;
         round.fill = Some(fill);
+        let exact_group = round.phase == Phase::GroupSource;
+        let stage = self.prepare_transfer(round, ring, count, exact_group, nodes)?;
+        Ok(stage.nodes)
+    }
+
+    fn prepare_transfer(
+        &mut self,
+        round: &mut PromptRound<'a>,
+        ring: usize,
+        count: usize,
+        exact_group: bool,
+        nodes: &mut [Node<'static>],
+    ) -> Result<RoundStage> {
+        if round.transfer.is_some() || count == 0 {
+            return Err(Error::State);
+        }
+        let model = self.model();
+        let filler = self.filler.ok_or(Error::State)?;
+        let fill = round.fill.ok_or(Error::State)?;
         let c = self.composition.as_ref().ok_or(Error::State)?;
         let mut inputs: [MaybeUninit<MappedRange<'a>>; GROUP] =
             [const { MaybeUninit::uninit() }; GROUP];
         let mut bytes = 0u64;
-        // This request is exactly this group's (or its prefetch's) misses,
-        // so its own entry order is that order.
         for (i, out) in inputs[..count].iter_mut().enumerate() {
-            let data = unsafe { filler.prompt_blob(model, fill, i, round.operands) }?
-                .weights
-                .data();
+            let blob = if exact_group {
+                unsafe { filler.prompt_blob_of(model, fill, round.misses[i], round.operands) }?
+            } else {
+                // Scan and streaming prefetch requests are already ordered as
+                // the exact interval they stage.
+                unsafe { filler.prompt_blob(model, fill, i, round.operands) }?
+            };
+            let data = blob.weights.data();
             bytes = bytes.checked_add(data.bytes()).ok_or(Error::Capacity)?;
             out.write(data);
         }
@@ -96,9 +116,20 @@ impl<'a> FlashSlot<'a> {
                 1,
             )
         }?;
-        node(nodes, 0, op)?;
         round.transfer = Some(Transfer { ring, count });
-        Ok(1)
+        node(nodes, 0, op)
+    }
+
+    pub(super) fn prepare_group_transfer(
+        &mut self,
+        round: &mut PromptRound<'a>,
+        nodes: &mut [Node<'static>],
+    ) -> Result<RoundStage> {
+        if round.window.is_some() || round.source.is_some() || round.fill.is_none() {
+            return Err(Error::State);
+        }
+        round.phase = Phase::GroupSource;
+        self.prepare_transfer(round, round.ring, round.missing, true, nodes)
     }
 
     /// Called only by the existing fully fenced prefix continuation. An issued
@@ -108,74 +139,22 @@ impl<'a> FlashSlot<'a> {
             return Ok(self.copy_target(round).is_none());
         };
         self.device.as_mut().ok_or(Error::State)?.clear_copy()?;
-        unsafe {
-            self.filler
-                .ok_or(Error::State)?
-                .end_prompt(round.fill.ok_or(Error::State)?)
-        }?;
-        round.fill = None;
+        // A composed prompt claims every Probe source of the layer once. Its
+        // later groups select their own entries from the same fill, so only
+        // the final GroupGpu fence releases it. Streaming and Scan requests
+        // remain one-fill-per-transfer.
+        if round.window.is_some() || round.phase != Phase::GroupSource {
+            unsafe {
+                self.filler
+                    .ok_or(Error::State)?
+                    .end_prompt(round.fill.ok_or(Error::State)?)
+            }?;
+            round.fill = None;
+        }
         round.transfer = None;
         round.ring = transfer.ring;
         round.staged = Some(transfer.count);
         Ok(true)
-    }
-
-    pub(super) fn native_group_stage(
-        &mut self,
-        round: &mut PromptRound<'a>,
-        nodes: &mut [Node<'static>],
-    ) -> Result<RoundStage> {
-        if round.staged.is_some() || round.missing == 0 {
-            return self.native_group_after_stage(round, nodes);
-        }
-        let model = self.model();
-        let c = self.composition.as_ref().ok_or(Error::State)?;
-        let filler = self.filler.ok_or(Error::State)?;
-        let fill = round.fill.ok_or(Error::State)?;
-        let ring = c.stream_ring(round.ring)?;
-        let bytes = model
-            .experts()
-            .format(round.layer)
-            .map_err(|_| Error::Invalid)?
-            .bytes;
-        let mut sources: [MaybeUninit<ExpertBlob<'a, 'a>>; GROUP] =
-            [const { MaybeUninit::uninit() }; GROUP];
-        for (i, out) in sources[..round.missing].iter_mut().enumerate() {
-            out.write(unsafe { filler.prompt_blob(model, fill, i, round.operands) }?.weights);
-        }
-        let sources = unsafe {
-            core::slice::from_raw_parts(
-                sources.as_ptr().cast::<ExpertBlob<'a, 'a>>(),
-                round.missing,
-            )
-        };
-        let mut ops: [MaybeUninit<ExpertOp<'_, 'a, 'a>>; GROUP] =
-            [const { MaybeUninit::uninit() }; GROUP];
-        for (i, source) in sources.iter().enumerate() {
-            // A one-expert Scan interval keeps the original copy builder's
-            // identity checks while routed group IDs need not be contiguous.
-            ops[i].write(ExpertOp::ScanStage(ScanBatch {
-                layer: round.layer,
-                first: source.expert(),
-                sources: core::slice::from_ref(source),
-                ring: view(ring, i as u64 * bytes, bytes)?,
-            }));
-        }
-        let ops = unsafe {
-            core::slice::from_raw_parts(ops.as_ptr().cast::<ExpertOp<'_, 'a, 'a>>(), round.missing)
-        };
-        let window = round.window.ok_or(Error::State)?;
-        let plan = GroupPlan {
-            layer: round.layer,
-            table: c.host(HostBuffer::Bounds)?,
-            routed: window.layer(round.layer)?.host(NativeHost::Routed)?,
-            slots: c.host(HostBuffer::Slots)?,
-            ops,
-            exchange: None,
-            join: Some(self.layer_policy(round)?),
-        };
-        round.phase = Phase::GroupStage;
-        self.prompt_program(round, 1 << S::GROUPS, &[plan], nodes)
     }
 
     fn next_native_source(
@@ -237,6 +216,8 @@ impl<'a> FlashSlot<'a> {
             if count != round.missing {
                 return Err(Error::State);
             }
+        } else if round.missing != 0 {
+            return Err(Error::State);
         } else if round.window.is_some() {
             unsafe {
                 self.filler

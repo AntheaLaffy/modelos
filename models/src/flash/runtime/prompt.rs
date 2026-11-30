@@ -5,7 +5,7 @@
 use super::*;
 use crate::flash::{
     arch::segment as S,
-    expert::{ExpertBlob, GroupInput, MixedGroup, StreamInput},
+    expert::{ExpertBlob, GroupInput, MixedGroup},
     mmq,
     vocabulary::{ExpertOp, GroupPlan, JoinPolicy, MtpRows},
     walk::{
@@ -36,7 +36,6 @@ enum Phase {
     ScanStage,
     ScanCompute,
     GroupSource,
-    GroupStage,
     GroupGpu,
     CpuSource,
     CpuCompute,
@@ -935,7 +934,7 @@ impl<'a> FlashSlot<'a> {
                 }
             }
             if round.staged.is_some() {
-                return self.native_group_stage(round, nodes);
+                return self.native_group_after_stage(round, nodes);
             }
             if round.window.is_none()
                 && round.group == 0
@@ -958,13 +957,15 @@ impl<'a> FlashSlot<'a> {
             // A resident layer's fill is claimed once, at its first group;
             // every later group names its own Experts in that same fill.
             if round.window.is_none() && round.fill.is_some() {
-                round.phase = Phase::GroupSource;
-                return self.prompt_gpu_group(round, nodes);
+                if round.missing == 0 {
+                    return self.native_group_after_stage(round, nodes);
+                }
+                return self.prepare_group_transfer(round, nodes);
             }
             if let Some(source) = round.source {
                 round.fill = Some(unsafe { filler.claim_prompt_source(source) }?);
                 round.source = None;
-                return self.native_group_stage(round, nodes);
+                return self.native_group_after_stage(round, nodes);
             }
             // A streaming layer prefetches its next group while the current
             // one computes (`next_native_source`); its fill stays per group.
@@ -1310,117 +1311,6 @@ impl<'a> FlashSlot<'a> {
         round.phase = Phase::GroupGpu;
         self.prompt_program(round, 1 << S::GROUPS, &[plan], nodes)
     }
-    fn prompt_gpu_group(
-        &mut self,
-        round: &mut PromptRound<'a>,
-        nodes: &mut [Node<'static>],
-    ) -> Result<RoundStage> {
-        let c = self.composition.as_ref().ok_or(Error::State)?;
-        let model = self.model();
-        let filler = self.filler.ok_or(Error::State)?;
-        let fill = round.fill.ok_or(Error::State)?;
-        let rows = round.group_rows.ok_or(Error::State)?;
-        let policy = self.layer_policy(round)?;
-        let mut blobs: [MaybeUninit<ExpertBlob<'a, 'a>>; GROUP] =
-            [const { MaybeUninit::uninit() }; GROUP];
-        for (i, &expert) in round.members[..rows.experts].iter().enumerate() {
-            let blob = match policy.table.target(expert)? {
-                modelos_core::model::join::Target::Resident => unsafe {
-                    self.resident
-                        .as_ref()
-                        .ok_or(Error::State)?
-                        .blob(round.layer, expert)
-                }?
-                .ok_or(Error::State)?,
-                modelos_core::model::join::Target::Probe => {
-                    unsafe { filler.prompt_blob_of(model, fill, expert, round.operands)? }.weights
-                }
-                modelos_core::model::join::Target::Cpu => return Err(Error::State),
-            };
-            blobs[i].write(blob);
-        }
-        // These plan records own no resources; every element of the exposed
-        // prefix is initialized, and only its retained Mapping escapes record.
-        let blobs = unsafe {
-            core::slice::from_raw_parts(blobs.as_ptr().cast::<ExpertBlob<'a, 'a>>(), rows.experts)
-        };
-        if round.window.is_some() {
-            let targets: [modelos_core::model::join::Target; GROUP] = core::array::from_fn(|i| {
-                if i < rows.experts && round.misses[..round.missing].contains(&blobs[i].expert()) {
-                    modelos_core::model::join::Target::Probe
-                } else {
-                    modelos_core::model::join::Target::Resident
-                }
-            });
-            round.phase = Phase::GroupGpu;
-            return self.native_group(round, blobs, &targets[..rows.experts], nodes);
-        }
-        let mut inputs: [MaybeUninit<GroupInput<'_, 'a, 'a>>; GROUP] =
-            [const { MaybeUninit::uninit() }; GROUP];
-        let f = model
-            .experts()
-            .format(round.layer)
-            .map_err(|_| Error::Invalid)?;
-        let ring = c.device(DeviceBuffer::StreamRing)?;
-        for (i, blob) in blobs.iter().enumerate() {
-            let input = if round.misses[..round.missing].contains(&blob.expert()) {
-                GroupInput::Streamed(StreamInput {
-                    source: blob,
-                    destination: view(ring, i as u64 * f.bytes, f.bytes)?,
-                })
-            } else {
-                GroupInput::Resident(blob)
-            };
-            inputs[i].write(input);
-        }
-        let inputs = unsafe {
-            core::slice::from_raw_parts(
-                inputs.as_ptr().cast::<GroupInput<'_, 'a, 'a>>(),
-                rows.experts,
-            )
-        };
-        let buffers = c.expert_group(model, round.layer, round.rows, rows)?;
-        let gate_up = c.device(DeviceBuffer::GateUpWeights)?;
-        let down = c.device(DeviceBuffer::DownWeights)?;
-        let mixed = |phase, product| MixedGroup {
-            layer: round.layer,
-            phase,
-            inputs,
-            gate_up,
-            down,
-            product,
-        };
-        let mut ops: [MaybeUninit<ExpertOp<'_, 'a, 'a>>; 4] = [const { MaybeUninit::uninit() }; 4];
-        let mut count = 0;
-        if round.group == 0 {
-            ops[count].write(ExpertOp::Quantize(c.expert_input(round.layer, round.rows)?));
-            count += 1;
-        }
-        ops[count].write(ExpertOp::Mixed(mixed(mmq::Phase::GateUp, buffers.gate_up)));
-        count += 1;
-        ops[count].write(ExpertOp::Hidden(buffers.hidden));
-        count += 1;
-        ops[count].write(ExpertOp::Mixed(mixed(mmq::Phase::Down, buffers.down)));
-        count += 1;
-        let ops = unsafe {
-            core::slice::from_raw_parts(ops.as_ptr().cast::<ExpertOp<'_, 'a, 'a>>(), count)
-        };
-        let plan = GroupPlan {
-            layer: round.layer,
-            table: c.host(HostBuffer::Bounds)?,
-            routed: if let Some(window) = round.window {
-                window.layer(round.layer)?.host(NativeHost::Routed)?
-            } else {
-                c.host(HostBuffer::Routed)?
-            },
-            slots: c.host(HostBuffer::Slots)?,
-            ops,
-            exchange: None,
-            join: Some(policy),
-        };
-        round.phase = Phase::GroupGpu;
-        self.prompt_program(round, 1 << S::GROUPS, &[plan], nodes)
-    }
     pub(super) fn service_prompt(
         &mut self,
         step: &dyn os_model::RoundStep,
@@ -1590,13 +1480,8 @@ impl<'a> FlashSlot<'a> {
                         }?);
                         r.source = None;
                     }
-                    if r.window.is_some() {
-                        self.native_group_stage(&mut r, nodes)
-                    } else {
-                        self.prompt_gpu_group(&mut r, nodes)
-                    }
+                    self.native_group_after_stage(&mut r, nodes)
                 }
-                Phase::GroupStage => self.native_group_after_stage(&mut r, nodes),
                 Phase::GroupGpu => {
                     r.group += 1;
                     // A streaming group's fill ended at its own copy fence

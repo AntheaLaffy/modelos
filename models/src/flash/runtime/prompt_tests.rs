@@ -2293,8 +2293,8 @@ with patch.object(flash_image,'directory',configured):
             None
         ];
         if mixed_native {
-            cancellations.insert(1, Some(super::Phase::GroupStage));
-            cancellations.insert(2, Some(super::Phase::GroupStage));
+            cancellations.insert(1, Some(super::Phase::GroupSource));
+            cancellations.insert(2, Some(super::Phase::GroupSource));
         }
         if scan_join {
             cancellations = std::vec![
@@ -2386,7 +2386,7 @@ with patch.object(flash_image,'directory',configured):
         copy_pool.set_table(copy::Table {
             independent: matches!(
                 cancel_at,
-                Some(super::Phase::GroupStage | super::Phase::ScanStage)
+                Some(super::Phase::GroupSource | super::Phase::ScanStage)
             ) || mode % 3 != 1,
             preferred: Some(2 + mode % 2),
         });
@@ -2515,7 +2515,7 @@ with patch.object(flash_image,'directory',configured):
         let (mut cpu_device, mut worker) = queue.split().unwrap();
         let mut completed = 0;
         let mut current_nodes = 1;
-        let (mut scan_stages, mut group_stages, mut overlaps, mut shared_sources) = (0, 0, 0, 0);
+        let (mut scan_stages, mut overlaps, mut shared_sources) = (0, 0, 0);
         let mut copy_stages = 0;
         let (mut routes, mut joins, mut groups, mut tails, mut mtp) = (0, 0, 0, 0, 0);
         let (mut commits, mut catchups, mut drafts) = (0, 0, 0);
@@ -2525,25 +2525,34 @@ with patch.object(flash_image,'directory',configured):
             let mut copies = 0;
             let mut cancel_copy = false;
             if let Some(submission) = slot.device.as_ref().unwrap().prepared() {
-                match slot.native.as_ref().unwrap().phase {
-                    super::Phase::GroupStage
-                    | super::Phase::ScanStage
-                    | super::Phase::NativeReset
-                    | super::Phase::NativeSave
-                    | super::Phase::NativeRestore
-                    | super::Phase::ConversationSave => {
-                        assert!(
-                            !submission.requires_compute(),
-                            "the actual controller publishes transfers for either engine role"
-                        );
+                let round = slot.native.as_ref().unwrap();
+                if round.transfer.is_some() {
+                    assert!(
+                        !submission.requires_compute(),
+                        "the accepted source transfer uses only the copy engine"
+                    );
+                } else {
+                    match round.phase {
+                        super::Phase::ScanStage
+                        | super::Phase::NativeReset
+                        | super::Phase::NativeSave
+                        | super::Phase::NativeRestore
+                        | super::Phase::ConversationSave => {
+                            assert!(
+                                !submission.requires_compute(),
+                                "the actual controller publishes transfers for either engine role"
+                            );
+                        }
+                        super::Phase::Route
+                        | super::Phase::GroupGpu
+                        | super::Phase::ScanCompute => {
+                            assert!(
+                                submission.requires_compute(),
+                                "routing and Expert kernels retain their compute requirement"
+                            );
+                        }
+                        _ => {}
                     }
-                    super::Phase::Route | super::Phase::GroupGpu | super::Phase::ScanCompute => {
-                        assert!(
-                            submission.requires_compute(),
-                            "routing and Expert kernels retain their compute requirement"
-                        );
-                    }
-                    _ => {}
                 }
             }
             assert_eq!(
@@ -2631,7 +2640,7 @@ with patch.object(flash_image,'directory',configured):
                     cancel_copy = copies != 0
                         && matches!(
                             cancel_at,
-                            Some(super::Phase::GroupStage | super::Phase::ScanStage)
+                            Some(super::Phase::GroupSource | super::Phase::ScanStage)
                         );
                     if cancel_copy {
                         step.cancel();
@@ -2686,7 +2695,7 @@ with patch.object(flash_image,'directory',configured):
                 cancel_copy = copies != 0
                     && matches!(
                         cancel_at,
-                        Some(super::Phase::GroupStage | super::Phase::ScanStage)
+                        Some(super::Phase::GroupSource | super::Phase::ScanStage)
                     );
                 if cancel_copy {
                     step.cancel();
@@ -2786,20 +2795,6 @@ with patch.object(flash_image,'directory',configured):
                     super::Phase::ScanStage => {
                         scan_stages += 1;
                         assert_eq!(slot.program.as_ref().unwrap().recording().copies, 16);
-                    }
-                    super::Phase::GroupStage => {
-                        group_stages += 1;
-                        let round = slot.native.as_ref().unwrap();
-                        assert!(round.fill.is_some());
-                        assert!(
-                            round.source.is_none(),
-                            "next fill must wait for staging fence"
-                        );
-                        assert_eq!(slot.program.as_ref().unwrap().recording().kernels, 0);
-                        assert_eq!(
-                            slot.program.as_ref().unwrap().recording().copies as usize,
-                            round.missing
-                        );
                     }
                     super::Phase::ScanCompute | super::Phase::GroupGpu => groups += 1,
                     super::Phase::Tail => tails += 1,
@@ -2927,7 +2922,7 @@ with patch.object(flash_image,'directory',configured):
                 cancel_copy = copies != 0
                     && matches!(
                         cancel_at,
-                        Some(super::Phase::GroupStage | super::Phase::ScanStage)
+                        Some(super::Phase::GroupSource | super::Phase::ScanStage)
                     );
                 if cancel_copy {
                     step.cancel();
@@ -3034,8 +3029,8 @@ with patch.object(flash_image,'directory',configured):
             assert!(round.fill.is_none());
             assert!(round.source.is_some());
             assert_eq!(
-                (routes, shared_sources, overlaps, groups, group_stages),
-                (1, 1, 1, 0, 0)
+                (routes, shared_sources, overlaps, groups),
+                (1, 1, 1, 0)
             );
             // The layer's whole CPU share is one request, every routed
             // Expert in id order, read together as the walk's step is.
@@ -3054,8 +3049,8 @@ with patch.object(flash_image,'directory',configured):
             assert_eq!(round.summary.experts, members as usize - 1);
             assert_eq!(round.summary.cpu_rows, 1);
             assert_eq!(
-                (routes, shared_sources, overlaps, groups, group_stages),
-                (1, 1, 2, 1, 0)
+                (routes, shared_sources, overlaps, groups),
+                (1, 1, 2, 1)
             );
             assert_eq!(filler.state().count, 1);
         }
@@ -3194,7 +3189,6 @@ with patch.object(flash_image,'directory',configured):
                 "{times:?}"
             );
             if !scan_join && !resident_join && mixed_native {
-                assert_eq!(group_stages, 0);
                 assert_eq!(copy_stages, groups as usize);
             }
             assert_eq!(routes, g.layers);
