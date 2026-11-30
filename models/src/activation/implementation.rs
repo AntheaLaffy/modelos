@@ -255,7 +255,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             slots: self.cache_named.get(),
         })
     }
-    /// The pool's geometry, published at the activation's own generation:
+    /// The pool's geometry, charged at activation:
     /// C7 seals the grant at this identity and C6 keeps slots, victims and
     /// I/O. No slot is reserved by answering.
     fn expert_requirements(
@@ -1079,7 +1079,6 @@ impl modelos_core::model::Factory for Models {
         // captured Image that names no residency grid keeps the empty value.
         let pool_geometry = match model.pool_sizing() {
             Ok(sizing) => modelos_core::model::experts::PoolGeometry::new(
-                1,
                 model.live().plan.staging_cap,
                 &sizing,
                 0,

@@ -53,8 +53,6 @@ pub(crate) struct Failure {
 pub(crate) struct PreparedBinding<'a> {
     pub acceptance: &'a mut super::acceptance::Acceptance,
     pub step: &'a dyn crate::ActivationStep,
-    /// Exact C7 facts sampled from the live Resources owner at this handoff.
-    pub resource_facts: super::resources::ReadyFacts,
     pub reactivation: Option<u64>,
 }
 impl<'a> PreparedBinding<'a> {
@@ -69,7 +67,6 @@ impl<'a> PreparedBinding<'a> {
         Ok(Self {
             acceptance,
             step: resources.completed_step()?,
-            resource_facts: resources.ready_facts(),
             reactivation,
         })
     }

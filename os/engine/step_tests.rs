@@ -1945,9 +1945,7 @@ mod continuation {
                     bind, storage, maps, scratch,
                 );
                 assert_eq!(joined.resources.completed_id().unwrap(), 8);
-                let facts = joined.resources.ready_facts();
-                assert_eq!(facts.activation_generation, 7);
-                assert_eq!(facts.grant.unwrap().plan.budget_generation, 8);
+                assert_eq!(joined.resources.completed_step().unwrap().activation_id(), 7);
                 assert!(joined.acceptance.is_prepared());
                 let binding = joined.acceptance.take_binding().unwrap();
                 let mut gpu = Gpu::new();

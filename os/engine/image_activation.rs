@@ -247,13 +247,7 @@ pub(crate) fn bind_to(
     instance: &mut crate::Instance<super::ModelGpu<'static>>,
     prepared: crate::image::activation::registration::PreparedBinding<'_>,
 ) -> Result<()> {
-    let facts = prepared.resource_facts;
     let acceptance = prepared.acceptance;
-    if facts.instance != acceptance.instance() || facts.instance_generation != facts.instance
-        || facts.activation_generation != prepared.step.activation_id()
-    {
-        return Err(crate::Error::Stale);
-    }
     let binding = acceptance.take_binding()?;
     let result = match prepared.reactivation {
         Some(ticket) => instance.bind_model_reactivation(binding, prepared.step, ticket),

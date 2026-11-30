@@ -7,7 +7,7 @@ use super::{
     experts::HeldExperts,
     plan::{
         resource_plan, ActivationProgress, BudgetTable, PlanState, PrepareRequirements,
-        ReadyFacts, RequirementIdentity, Requirements, ResourcePlan, RoomFacts, PREPARE_BACKINGS,
+        Requirements, ResourcePlan, PREPARE_BACKINGS,
     },
     prepare,
     retirement::Allocation,
@@ -1452,7 +1452,7 @@ pub(crate) struct Resources<'c> {
     depth: usize,
     id: u64,
     resource_progress: ActivationProgress,
-    /// The exact policy generation and limits that admitted this progress.
+    /// The policy limits used to charge the actual retained backing.
     /// Actual prepare Objects are rechecked against this same table.
     resource_budget: BudgetTable,
     /// Fixed compiler preparation storage when the model declares it.
@@ -1596,7 +1596,6 @@ impl<'c> Resources<'c> {
         code: &Code<'c>,
         tokens: u32,
         reserved: &Option<ReservedState>,
-        identity: RequirementIdentity,
         prepare: Option<PrepareRequirements>,
     ) -> Result<Requirements> {
         let (kv, _, local) = Self::device_layout(code, tokens, reserved)?;
@@ -1604,13 +1603,12 @@ impl<'c> Resources<'c> {
             Some(reserved) => Some(reserved.backing.as_ref().ok_or(Error::State)?),
             None => None,
         };
-        let state = kv.requirements(identity.get(), Tier::Vram, held)?;
+        let state = kv.requirements(Tier::Vram, held)?;
         let requirements = Requirements::new(
-            identity,
             Self::ram_asks(code, tokens, reserved)?,
             Self::device_bytes(kv, local, reserved.is_some())?,
         )
-        .with_state(state)?;
+        .with_state(state);
         Ok(match prepare {
             Some(prepare) => requirements.with_prepare(prepare),
             None => requirements,
@@ -1621,28 +1619,18 @@ impl<'c> Resources<'c> {
         code: &Code<'c>,
         tokens: u32,
         reserved: &Option<ReservedState>,
-        identity: RequirementIdentity,
         table: &BudgetTable,
         prepare: Option<PrepareRequirements>,
         experts: Option<crate::model::experts::ExpertRequirements<'static>>,
     ) -> Result<ResourcePlan> {
-        let asks = Self::requirements(code, tokens, reserved, identity, prepare)?;
+        let asks = Self::requirements(code, tokens, reserved, prepare)?;
         unsafe {
             objects::with_memory(|memory| {
                 let asks = match experts {
-                    Some(geometry) => asks.with_experts_in(
-                        crate::model::experts::ExpertRequirements {
-                            // This is the first C7 publication, before sealing.
-                            // The factory supplies geometry, not an owner epoch.
-                            generation: identity.get(),
-                            ..geometry
-                        },
-                        memory,
-                    )?,
+                    Some(geometry) => asks.with_experts_in(geometry, memory)?,
                     None => asks,
                 };
-                let facts = RoomFacts::inspect(&asks, memory)?;
-                resource_plan(&asks, &facts, table)
+                resource_plan(&asks, memory, table)
             })
         }
     }
@@ -1659,17 +1647,14 @@ impl<'c> Resources<'c> {
         reserved: &Option<ReservedState>,
     ) -> Result<Option<Tier>> {
         let experts = code.model()?.expert_requirements()?;
-        let activation_generation = code.next_step_id()?;
-        let identity = RequirementIdentity::new(activation_generation).ok_or(Error::Invalid)?;
         let prepare = Self::preparation_layout(code, tokens, reserved)?
             .map(PrepareRequirements::from_layout)
             .transpose()?;
         let budget = BudgetTable {
-            generation: activation_generation,
             ram_bytes: u64::MAX,
             vram_bytes: u64::MAX,
         };
-        match Self::resource_plan(code, tokens, reserved, identity, &budget, prepare, experts)?
+        match Self::resource_plan(code, tokens, reserved, &budget, prepare, experts)?
             .state()
         {
             PlanState::Ready => Ok(None),
@@ -1831,7 +1816,6 @@ impl<'c> Resources<'c> {
             .map_err(|error| (error, None))?;
         let id = code.next_step_id().map_err(|error| (error, None))?;
         let budget = BudgetTable {
-            generation: id,
             ram_bytes: u64::MAX,
             vram_bytes: u64::MAX,
         };
@@ -1882,12 +1866,9 @@ impl<'c> Resources<'c> {
             .and_then(|held| held.backing.as_ref())
             .map_or(Tier::Vram, KvBacking::tier);
         let native_bytes = state.metadata_bytes;
-        let identity = RequirementIdentity::new(id).ok_or((Error::Invalid, None))?;
-        let plan = Self::resource_plan(code, tokens, reserved, identity, &budget, prepare, experts)
+        let plan = Self::resource_plan(code, tokens, reserved, &budget, prepare, experts)
             .map_err(|e| (e, None))?;
-        let resource_progress =
-            objects::with_memory(|memory| plan.begin_activation(memory, &budget))
-                .map_err(|e| (e, None))?;
+        let resource_progress = plan.begin_activation().map_err(|e| (e, None))?;
         let copy_count = local_bytes
             .div_ceil(ZERO_BYTES)
             .checked_add(kv.zero_copies().map_err(|e| (e, None))?)
@@ -3566,7 +3547,7 @@ impl<'c> Resources<'c> {
     /// grant users and C7 retains this metadata until they retire.
     pub(crate) unsafe fn realize_experts(&mut self) -> Result<()> {
         if self.held_experts.is_null()
-            || self.ready_facts().grant.is_some()
+            || self.resource_progress.is_ready()
         {
             return Ok(());
         }
@@ -3574,8 +3555,7 @@ impl<'c> Resources<'c> {
             return Err(Error::State);
         }
         let floor = self.model.expert_requirements()?.ok_or(Error::State)?;
-        let generation = RequirementIdentity::new(self.id).ok_or(Error::State)?;
-        let actual = HeldExperts::read(floor, generation, |index| {
+        let actual = HeldExperts::read(floor, |index| {
             let Some((id, bytes)) = self.model.ram_tier_chunk(index) else {
                 return Ok(None);
             };
@@ -3592,17 +3572,6 @@ impl<'c> Resources<'c> {
                 .realize_experts(exact, memory, &self.resource_budget)
         })?;
         self.resource_progress.mark_ready()
-    }
-    /// Snapshot readiness from this still-live owner. The returned value is
-    /// not an owner; a later seal must call this owner again and compare it.
-    pub fn ready_facts(&self) -> ReadyFacts {
-        let generation = match self.completed_step() {
-            Ok(step) if step.activation_batch_empty()
-                && step.activation_state() == crate::ActivationState::Complete => step.activation_id(),
-            _ => 0,
-        };
-        self.resource_progress
-            .ready_facts(self.instance, self.instance, generation)
     }
     /// Borrow the fixed preparation storage after every actual Mapping and
     /// initialization fence. Models without fixed preparation return `None`.
@@ -4015,19 +3984,16 @@ impl Resources<'static> {
         let memory = memory::ObjectMemory::<8, 8>::new(998);
         let empty = Ask::from((0, 1));
         let asks = Requirements::new(
-            RequirementIdentity::new(id).unwrap(),
             [empty; 6],
             [empty; 3],
         );
         let budget = BudgetTable {
-            generation: id,
             ram_bytes: u64::MAX,
             vram_bytes: u64::MAX,
         };
-        let facts = RoomFacts::inspect(&asks, &memory).unwrap();
-        let mut progress = resource_plan(&asks, &facts, &budget)
+        let mut progress = resource_plan(&asks, &memory, &budget)
             .unwrap()
-            .begin_activation(&memory, &budget)
+            .begin_activation()
             .unwrap();
         progress.mark_ready().unwrap();
         Self {

@@ -52,17 +52,13 @@ pub struct Region {
     pub bytes: u64,
 }
 
-/// The requirement C6 publishes to C7 before activation: a generation, the
-/// admitted shape's staging slot count, and allocation asks by tier. It is a
-/// value, not a reservation; C7 answers with the same generation's granted
-/// capacity and C6 keeps assignment, victims, I/O and release.
+/// The expert geometry C7 charges before activation. C6 retains the actual
+/// pool pins and owns assignment, victims, I/O and release.
 ///
 /// `backings` is small and fixed (the pool's RAM and VRAM extents plus the
 /// tables), so a slice keeps it copyable without an allocator.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ExpertRequirements<'a> {
-    /// Requirement generation; a grant is usable only at this generation.
-    pub generation: u64,
     /// Staging slots the admitted shape may use (`staging_cap`).
     pub staging: u32,
     /// Pool slots the admitted shape may hold.
@@ -135,7 +131,6 @@ impl<'a> ExpertRequirements<'a> {
 /// wants a slot's range reads the same geometry the allocator used.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PoolGeometry {
-    generation: u64,
     staging: u32,
     slots: u32,
     backings: [Backing; POOL_BACKINGS],
@@ -149,7 +144,6 @@ pub const POOL_BACKINGS: usize = crate::memory::tier::POOL_CHUNKS + 1;
 impl PoolGeometry {
     /// The requirement an Image without an expert pool publishes.
     pub const NONE: Self = Self {
-        generation: 0,
         staging: 0,
         slots: 0,
         backings: [Backing {
@@ -169,13 +163,9 @@ impl PoolGeometry {
     /// Describe the pool `sizing` adopts from `room`: the chunks it takes and
     /// its tables, as separate Objects. Nothing is allocated; the value
     /// states the shape the activation will hold.
-    pub fn new(generation: u64, staging: u32, sizing: &Sizing, room: u64) -> Result<Self> {
-        if generation == 0 {
-            return Err(Error::Invalid);
-        }
+    pub fn new(staging: u32, sizing: &Sizing, room: u64) -> Result<Self> {
         let (backings, regions, len) = sizing.chunks_at(room)?;
         let pool = Self {
-            generation,
             staging,
             slots: sizing.slots_at(room),
             backings,
@@ -189,7 +179,6 @@ impl PoolGeometry {
     /// value, which the Model keeps charged for the grant's life.
     pub fn requirements(&self) -> ExpertRequirements<'_> {
         ExpertRequirements {
-            generation: self.generation,
             staging: self.staging,
             slots: self.slots,
             backings: &self.backings[..self.len],
@@ -216,9 +205,9 @@ mod tests {
             minimum_slots: 16,
         };
         // Room for exactly the floor: one chunk of 16 slots, no second.
-        let pool = PoolGeometry::new(7, 6, &sizing, 16 * 4096).unwrap();
+        let pool = PoolGeometry::new(6, &sizing, 16 * 4096).unwrap();
         let requirements = pool.requirements();
-        assert_eq!((requirements.generation, requirements.slots), (7, 16));
+        assert_eq!(requirements.slots, 16);
         assert_eq!(requirements.staging, 6);
         assert_eq!(requirements.backings.len(), 2, "one chunk and the tables");
         assert_eq!(requirements.regions.len(), 2);
@@ -249,7 +238,7 @@ mod tests {
             experts: 8,
             minimum_slots: 1,
         };
-        let pool = PoolGeometry::new(1, 1, &sizing, 600 * 4096).unwrap();
+        let pool = PoolGeometry::new(1, &sizing, 600 * 4096).unwrap();
         let requirements = pool.requirements();
         assert_eq!(requirements.slots, 600);
         assert_eq!(
@@ -276,7 +265,7 @@ mod tests {
             experts: 8,
             minimum_slots: 1,
         };
-        let pool = PoolGeometry::new(1, 1, &sizing, 300 * 4096).unwrap();
+        let pool = PoolGeometry::new(1, &sizing, 300 * 4096).unwrap();
         let id = ObjectId {
             namespace: 7,
             slot: 3,
@@ -296,7 +285,6 @@ mod tests {
         }];
         assert_eq!(
             ExpertRequirements {
-                generation: 1,
                 staging: 1,
                 slots: 300,
                 backings: &one,
@@ -315,7 +303,6 @@ mod tests {
             ExpertRequirements {
                 backings: &version_only,
                 ..ExpertRequirements {
-                    generation: 1,
                     staging: 1,
                     slots: 300,
                     backings: &one,
@@ -344,7 +331,6 @@ mod tests {
             },
         ];
         let requirements = ExpertRequirements {
-            generation: 1,
             staging: 1,
             slots: 300,
             backings: &two,
@@ -356,14 +342,7 @@ mod tests {
     fn an_image_without_a_pool_publishes_the_empty_requirement() {
         let requirements = PoolGeometry::NONE.requirements();
         assert!(!PoolGeometry::NONE.is_pooled());
-        assert_eq!(
-            (
-                requirements.generation,
-                requirements.staging,
-                requirements.slots
-            ),
-            (0, 0, 0)
-        );
+        assert_eq!((requirements.staging, requirements.slots), (0, 0));
         assert!(requirements.backings.is_empty());
         assert!(requirements.regions.is_empty());
         requirements.check().unwrap();
@@ -378,7 +357,7 @@ mod tests {
             minimum_slots: 1,
         };
         assert_eq!(
-            PoolGeometry::new(1, 1, &sizing, 1 << 20),
+            PoolGeometry::new(1, &sizing, 1 << 20),
             Err(Error::Invalid)
         );
         let sizing = Sizing {
@@ -387,13 +366,9 @@ mod tests {
             experts: 1,
             minimum_slots: 1,
         };
-        assert_eq!(
-            PoolGeometry::new(0, 1, &sizing, 1 << 20),
-            Err(Error::Invalid)
-        );
         // No room still gives the one-slot floor, never an empty pool.
         assert_eq!(
-            PoolGeometry::new(1, 1, &sizing, 0)
+            PoolGeometry::new(1, &sizing, 0)
                 .unwrap()
                 .requirements()
                 .slots,

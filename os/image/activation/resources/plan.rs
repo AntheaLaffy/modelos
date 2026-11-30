@@ -32,7 +32,7 @@ pub(super) struct BackingRequirement {
     pub tier: Tier,
     pub ask: Ask,
     /// Existing charged backing retained by the activation owner.  `None`
-    /// asks RoomFacts for a new Object; `Some` keeps the exact Object/version
+    /// asks the allocator for a new Object; `Some` keeps the exact Object/version
     /// in the grant and only charges its actual bytes to the policy budget.
     pub held: Option<memory::Object>,
 }
@@ -421,22 +421,6 @@ impl PrepareRequirements {
     }
 }
 
-/// Version of the complete resource demand.  It is assigned by the owner
-/// when state, expert or preparation demand changes; it is deliberately not
-/// derived from addresses or a digest.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RequirementIdentity(u64);
-
-impl RequirementIdentity {
-    pub const fn new(value: u64) -> Option<Self> {
-        if value == 0 { None } else { Some(Self(value)) }
-    }
-
-    pub const fn get(self) -> u64 {
-        self.0
-    }
-}
-
 /// C6's retained expert declaration together with the exact bytes C7 charges
 /// after validating every already-held Object/version. The declaration's
 /// slices remain owned by the activation/model context for the grant's life.
@@ -446,21 +430,11 @@ struct ExpertCharge {
     bytes: [u64; memory::TIERS],
 }
 
-/// Expert pool and staging capacity admitted with this resource generation.
-/// C6 still owns current free slots, assignment, victims, I/O and release.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ExpertCapacity {
-    pub generation: u64,
-    pub pool_slots: u32,
-    pub staging_slots: u32,
-}
-
 /// Exact ordered geometry consumed by the existing Resources stage.  RAM
 /// roles are checked first, then device roles, just as construction allocates
 /// them.  A zero-byte role remains absent and consumes no Object record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Requirements {
-    identity: RequirementIdentity,
     ram: [Ask; RAM_ROLES],
     device: [Ask; DEVICE_ROLES],
     state: Option<StateRequirements>,
@@ -470,12 +444,10 @@ pub struct Requirements {
 
 impl Requirements {
     pub const fn new(
-        identity: RequirementIdentity,
         ram: [Ask; RAM_ROLES],
         device: [Ask; DEVICE_ROLES],
     ) -> Self {
         Self {
-            identity,
             ram,
             device,
             state: None,
@@ -484,24 +456,10 @@ impl Requirements {
         }
     }
 
-    /// Attach C5's state demand without acquiring its backing or lease.  One
-    /// requirements generation names the whole C7 plan and the C5 layout it
-    /// contains, so a later seal cannot mix generations.
-    pub(super) fn with_state(mut self, state: StateRequirements) -> Result<Self> {
-        if state.generation != self.identity.get() {
-            return Err(Error::Stale);
-        }
+    /// Include the actual state layout in this owner's allocation demand.
+    pub(super) fn with_state(mut self, state: StateRequirements) -> Self {
         self.state = Some(state);
-        Ok(self)
-    }
-
-    pub const fn identity(&self) -> RequirementIdentity {
-        self.identity
-    }
-
-    #[cfg(test)]
-    const fn state(&self) -> Option<StateRequirements> {
-        self.state
+        self
     }
 
     pub(super) fn with_prepare(mut self, prepare: PrepareRequirements) -> Self {
@@ -513,7 +471,7 @@ impl Requirements {
         self.prepare
     }
 
-    /// Attach C6's retained expert geometry after checking its generation and
+    /// Attach C6's retained expert geometry after checking
     /// every held Object against the canonical table. Requested backings stay
     /// allocation-free values; held backings are charged at their actual size.
     pub(super) fn with_experts_in<const O: usize, const R: usize>(
@@ -521,9 +479,6 @@ impl Requirements {
         expert: ModelExpertRequirements<'static>,
         memory: &memory::ObjectMemory<O, R>,
     ) -> Result<Self> {
-        if expert.generation != self.identity.get() {
-            return Err(Error::Stale);
-        }
         expert.check()?;
         let mut bytes = [0u64; memory::TIERS];
         for (index, backing) in expert.backings.iter().enumerate() {
@@ -648,56 +603,12 @@ impl Requirements {
     }
 }
 
-/// Read-only physical facts for one exact Requirements version.  `inspect`
-/// uses ObjectMemory's original ordered first-fit/split simulation, so total
-/// free bytes do not hide a missing aligned contiguous hole.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RoomFacts {
-    requirements: RequirementIdentity,
-    short: Option<Tier>,
-}
-
-impl RoomFacts {
-    pub(crate) fn inspect<const O: usize, const R: usize>(
-        asks: &Requirements,
-        memory: &memory::ObjectMemory<O, R>,
-    ) -> Result<Self> {
-        let ram_short = memory
-            .needs_room_for_tiered_asks(0, asks.ram_room_asks())
-            .map_err(|_| Error::Capacity)?;
-        let device_short = if ram_short {
-            false
-        } else {
-            memory
-                .needs_room_for_tiered_asks(0, asks.ram_room_asks().chain(asks.device_room_asks()))
-                .map_err(|_| Error::Capacity)?
-        };
-        Ok(Self {
-            requirements: asks.identity,
-            short: if ram_short {
-                Some(Tier::Ram)
-            } else if device_short {
-                Some(Tier::Vram)
-            } else {
-                None
-            },
-        })
-    }
-
-    #[cfg(test)]
-    const fn short_tier(&self) -> Option<Tier> {
-        self.short
-    }
-
-}
-
 /// Replaceable policy values. The tier totals include preparation buffers and
 /// object backing together; the table never changes the physical fitting
-/// result in RoomFacts. An owner that imposes no finite policy limit writes
+/// allocation result. An owner that imposes no finite policy limit writes
 /// `u64::MAX` explicitly.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BudgetTable {
-    pub generation: u64,
     pub ram_bytes: u64,
     pub vram_bytes: u64,
 }
@@ -711,12 +622,6 @@ impl BudgetTable {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ResourcePlanIdentity {
-    pub requirements: RequirementIdentity,
-    pub budget_generation: u64,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum PlanState {
     Ready,
     NeedsRoom(Tier),
@@ -724,123 +629,54 @@ pub(super) enum PlanState {
 }
 
 /// One decision over immutable demand, physical fit and a replaceable policy
-/// table.  It is still only a value: activation creates the actual grant.
+/// table. The serialized owner consumes it before allocating the actual backing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ResourcePlan {
-    identity: ResourcePlanIdentity,
     requirements: Requirements,
     state: PlanState,
 }
 
 impl ResourcePlan {
-    #[cfg(test)]
-    const fn identity(&self) -> ResourcePlanIdentity {
-        self.identity
-    }
-
     pub(super) const fn state(&self) -> PlanState {
         self.state
     }
 
-    /// Recheck the exact ordered geometry and budget generation, then start
-    /// this activation owner's progress. The owner still allocates and retains
-    /// the actual Objects and publishes readiness only after their fences.
-    pub fn begin_activation<const O: usize, const R: usize>(
-        &self,
-        memory: &memory::ObjectMemory<O, R>,
-        table: &BudgetTable,
-    ) -> Result<ActivationProgress> {
-        if table.generation != self.identity.budget_generation {
-            return Err(Error::Stale);
-        }
-        let facts = RoomFacts::inspect(&self.requirements, memory)?;
-        let current = resource_plan(&self.requirements, &facts, table)?;
-        if current.identity != self.identity {
-            return Err(Error::Stale);
-        }
-        match current.state {
-            PlanState::Ready => {
-                Ok(ActivationProgress {
-                    plan: current.identity,
-                    requirements: current.requirements,
-                    stage: ActivationStage::Reserved,
-                })
-            }
+    /// Consume the admission decision in the same serialized owner turn.
+    /// Actual allocations still return their own refusal and retain partial
+    /// owners for drainage; a plan is never an allocation or a fence.
+    pub fn begin_activation(self) -> Result<ActivationProgress> {
+        match self.state {
+            PlanState::Ready => Ok(ActivationProgress {
+                requirements: self.requirements,
+                stage: ActivationStage::Reserved,
+            }),
             PlanState::NeedsRoom(_) | PlanState::DeferredByBudget => Err(Error::Capacity),
         }
     }
 }
 
-pub fn resource_plan(
+/// Inspect the actual ordered asks and current memory once at admission.
+pub fn resource_plan<const O: usize, const R: usize>(
     asks: &Requirements,
-    facts: &RoomFacts,
+    memory: &memory::ObjectMemory<O, R>,
     table: &BudgetTable,
 ) -> Result<ResourcePlan> {
-    if table.generation == 0 {
-        return Err(Error::Invalid);
-    }
-    if facts.requirements != asks.identity {
-        return Err(Error::Stale);
-    }
     let state = if !table.allows(asks)? {
         PlanState::DeferredByBudget
-    } else if let Some(tier) = facts.short {
-        PlanState::NeedsRoom(tier)
+    } else if memory
+        .needs_room_for_tiered_asks(0, asks.ram_room_asks())
+        .map_err(|_| Error::Capacity)?
+    {
+        PlanState::NeedsRoom(Tier::Ram)
+    } else if memory
+        .needs_room_for_tiered_asks(0, asks.ram_room_asks().chain(asks.device_room_asks()))
+        .map_err(|_| Error::Capacity)?
+    {
+        PlanState::NeedsRoom(Tier::Vram)
     } else {
         PlanState::Ready
     };
-    Ok(ResourcePlan {
-        identity: ResourcePlanIdentity {
-            requirements: asks.identity,
-            budget_generation: table.generation,
-        },
-        requirements: *asks,
-        state,
-    })
-}
-
-/// Dependencies that still prevent a Request from entering C4's ready
-/// snapshot.  More than one may be present; no allocation is required.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Dependencies(u32);
-
-impl Dependencies {
-    pub const NONE: Self = Self(0);
-    pub const ACTIVATION: Self = Self(1 << 0);
-    pub const RESOURCES: Self = Self(1 << 1);
-
-    pub const fn union(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-
-    pub const fn is_empty(self) -> bool {
-        self.0 == 0
-    }
-}
-
-/// Identity of an actual activation-owned reservation.  Creating this value
-/// never substitutes for the owner retaining the Objects and release proof.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ResourceGrant {
-    pub identity: u64,
-    pub plan: ResourcePlanIdentity,
-    /// Exact demand sealed by the real Resources owner.
-    pub requirements: Requirements,
-}
-
-impl ResourceGrant {
-    /// Static capacity sealed by this activation grant. Current free slots
-    /// remain C6 state and are never inferred from this value.
-    pub const fn expert_capacity(&self) -> Option<ExpertCapacity> {
-        match self.requirements.experts() {
-            Some(expert) => Some(ExpertCapacity {
-                generation: expert.generation,
-                pool_slots: expert.slots,
-                staging_slots: expert.staging,
-            }),
-            None => None,
-        }
-    }
+    Ok(ResourcePlan { requirements: *asks, state })
 }
 
 /// Progress of the real Resources owner for one sealed plan.  `Reserved`
@@ -856,17 +692,11 @@ enum ActivationStage {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct ActivationProgress {
-    plan: ResourcePlanIdentity,
     requirements: Requirements,
     stage: ActivationStage,
 }
 
 impl ActivationProgress {
-    #[cfg(test)]
-    const fn stage(&self) -> ActivationStage {
-        self.stage
-    }
-
     pub(super) const fn prepare_requirements(&self) -> Option<PrepareRequirements> {
         self.requirements.prepare()
     }
@@ -882,9 +712,6 @@ impl ActivationProgress {
         if self.stage != ActivationStage::Reserved {
             return Err(Error::State);
         }
-        if table.generation != self.plan.budget_generation {
-            return Err(Error::Stale);
-        }
         let mut exact = self.requirements;
         let prepare = exact.prepare.ok_or(Error::State)?;
         exact.prepare = Some(prepare.realize(objects)?);
@@ -896,7 +723,7 @@ impl ActivationProgress {
     }
 
     /// Replace the cold expert demand with actual retained pool Objects.
-    /// Before first publication, the same generation acquires its exact
+    /// Before first publication, the owner acquires its exact
     /// charged geometry, just as fixed preparation realizes its own pins.
     pub(super) fn realize_experts<const O: usize, const R: usize>(
         &mut self,
@@ -906,9 +733,6 @@ impl ActivationProgress {
     ) -> Result<()> {
         if self.stage != ActivationStage::Reserved {
             return Err(Error::State);
-        }
-        if table.generation != self.plan.budget_generation {
-            return Err(Error::Stale);
         }
         let floor = self.requirements.experts().ok_or(Error::State)?;
         if expert.slots < floor.slots
@@ -940,73 +764,8 @@ impl ActivationProgress {
         self.stage = ActivationStage::Released;
     }
 
-    pub const fn ready_facts(
-        &self,
-        instance: u64,
-        instance_generation: u64,
-        activation_generation: u64,
-    ) -> ReadyFacts {
-        let ready = activation_generation != 0 && matches!(self.stage, ActivationStage::Ready);
-        ReadyFacts {
-            instance,
-            instance_generation,
-            activation_generation,
-            grant: if ready {
-                Some(ResourceGrant {
-                    identity: activation_generation,
-                    plan: self.plan,
-                    requirements: self.requirements,
-                })
-            } else {
-                None
-            },
-            unmet: if ready {
-                Dependencies::NONE
-            } else {
-                Dependencies::ACTIVATION.union(Dependencies::RESOURCES)
-            },
-        }
-    }
-}
-
-/// Borrow-free readiness view consumed by C4.  The registry's logical
-/// Instance ID is never reused; `instance_generation` records that identity
-/// epoch separately from the activation generation that may change on wake.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ReadyFacts {
-    pub instance: u64,
-    pub instance_generation: u64,
-    pub activation_generation: u64,
-    pub grant: Option<ResourceGrant>,
-    pub unmet: Dependencies,
-}
-
-impl ReadyFacts {
-    /// Exact C7 coverage check for C8's template and charged slot geometry.
-    pub fn covers_requirements(&self, requirements: &Requirements) -> bool {
-        self.instance != 0
-            && self.instance_generation != 0
-            && self.activation_generation != 0
-            && self.unmet.is_empty()
-            && matches!(
-                self.grant,
-                Some(grant) if grant.identity != 0
-                    && grant.identity == self.activation_generation
-                    && grant.plan.requirements == requirements.identity
-                    && grant.requirements == *requirements
-            )
-    }
-
-    /// Expert capacity from the exact ready grant. This is deliberately not
-    /// named `free`: C6 alone tracks leases and current availability.
-    pub const fn expert_capacity(&self) -> Option<ExpertCapacity> {
-        if !self.unmet.is_empty() {
-            return None;
-        }
-        match self.grant {
-            Some(grant) => grant.expert_capacity(),
-            None => None,
-        }
+    pub(super) const fn is_ready(&self) -> bool {
+        matches!(self.stage, ActivationStage::Ready)
     }
 }
 
@@ -1025,18 +784,17 @@ mod tests {
         pieces: false,
     };
 
-    fn requirements(identity: u64, ram: Ask) -> Requirements {
+    fn requirements(ram: Ask) -> Requirements {
         let mut asks = [EMPTY; RAM_ROLES];
         asks[0] = ram;
         Requirements::new(
-            RequirementIdentity::new(identity).unwrap(),
             asks,
             [EMPTY; DEVICE_ROLES],
         )
     }
 
     #[test]
-    fn expert_backings_share_the_resource_grant_and_charge_held_objects_once() {
+    fn expert_backings_charge_held_objects_once() {
         let mut memory = memory::ObjectMemory::<16, 32>::new(98);
         for tier in [Tier::Ram, Tier::Vram] {
             memory
@@ -1080,39 +838,28 @@ mod tests {
             },
         ]));
         let expert = ModelExpertRequirements {
-            generation: 9,
             staging: 4,
             slots: 8,
             backings,
             regions: &[],
         };
-        let asks = requirements(9, EMPTY)
+        let asks = requirements(EMPTY)
             .with_experts_in(expert, &memory)
             .unwrap();
         assert_eq!(asks.experts(), Some(expert));
-        let facts = RoomFacts::inspect(&asks, &memory).unwrap();
-        assert_eq!(facts.short_tier(), None, "held RAM asks no second room");
+
         let budget = BudgetTable {
-            generation: 7,
             ram_bytes: 16 * MIB,
             vram_bytes: 8 * MIB,
         };
-        let plan = resource_plan(&asks, &facts, &budget).unwrap();
+        let plan = resource_plan(&asks, &memory, &budget).unwrap();
         assert_eq!(plan.state(), PlanState::Ready);
-        let mut progress = plan.begin_activation(&memory, &budget).unwrap();
+        let mut progress = plan.begin_activation().unwrap();
         progress.mark_ready().unwrap();
-        assert_eq!(
-            progress.ready_facts(3, 3, 11).expert_capacity(),
-            Some(ExpertCapacity {
-                generation: 9,
-                pool_slots: 8,
-                staging_slots: 4,
-            })
-        );
         assert_eq!(
             resource_plan(
                 &asks,
-                &facts,
+                &memory,
                 &BudgetTable {
                     ram_bytes: 16 * MIB - 1,
                     ..budget
@@ -1128,7 +875,7 @@ mod tests {
             ..backings[0]
         }]));
         assert_eq!(
-            requirements(9, EMPTY).with_experts_in(
+            requirements(EMPTY).with_experts_in(
                 ModelExpertRequirements {
                     backings: stale,
                     ..expert
@@ -1145,61 +892,35 @@ mod tests {
         use crate::model::experts::{PoolGeometry, POOL_BACKINGS};
         let mut memory = memory::ObjectMemory::<8, 8>::new(97);
         memory.add_range(Tier::Ram, Range { address: 2 * MIB, bytes: 8 * MIB }).unwrap();
-        let floor = Box::leak(Box::new(PoolGeometry::new(17, 2, &Sizing {
+        let floor = Box::leak(Box::new(PoolGeometry::new(2, &Sizing {
             stride: 4096, layers: 2, experts: 8, minimum_slots: 2,
         }, 0).unwrap()));
         let cold = floor.requirements();
-        let declared = ModelExpertRequirements { generation: 31, ..cold };
-        let asks = requirements(31, EMPTY).with_experts_in(declared, &memory).unwrap();
-        let budget = BudgetTable { generation: 23, ram_bytes: u64::MAX, vram_bytes: 0 };
-        let plan = resource_plan(&asks, &RoomFacts::inspect(&asks, &memory).unwrap(), &budget).unwrap();
-        let mut progress = plan.begin_activation(&memory, &budget).unwrap();
-        assert!(progress.ready_facts(3, 3, 31).grant.is_none());
+        let asks = requirements(EMPTY).with_experts_in(cold, &memory).unwrap();
+        let budget = BudgetTable { ram_bytes: u64::MAX, vram_bytes: 0 };
+        let plan = resource_plan(&asks, &memory, &budget).unwrap();
+        let mut progress = plan.begin_activation().unwrap();
+        assert!(!progress.is_ready());
         let chunk = memory.allocate(Kind::Expert, Tier::Ram, 4 * 4096, 2 * MIB).unwrap();
         let tables = memory.allocate(Kind::Program, Tier::Ram, cold.backings[1].bytes, 4096).unwrap();
         let mut held = [None; POOL_BACKINGS];
         held[0] = Some(memory.get(chunk).unwrap());
         held[POOL_CHUNKS] = Some(memory.get(tables).unwrap());
         let actual = Box::leak(Box::new(super::super::experts::HeldExperts::read(
-            cold, RequirementIdentity::new(31).unwrap(), |index| Ok(held[index]),
+            cold, |index| Ok(held[index]),
         ).unwrap()));
         let exact = actual.requirements();
         assert_eq!(progress.realize_experts(exact, &memory, &BudgetTable {
-            generation: budget.generation + 1, ..budget
-        }), Err(Error::Stale));
-        assert_eq!(progress.realize_experts(exact, &memory, &BudgetTable {
             ram_bytes: exact.bytes(Tier::Ram) - 1, ..budget
         }), Err(Error::Capacity));
-        assert!(progress.ready_facts(3, 3, 31).grant.is_none());
+        assert!(!progress.is_ready());
         progress.realize_experts(exact, &memory, &budget).unwrap();
-        assert!(progress.ready_facts(3, 3, 31).grant.is_none(), "realization is not a completion fence");
+        assert!(!progress.is_ready(), "realization is not a completion fence");
         progress.mark_ready().unwrap();
-        let ready = progress.ready_facts(3, 3, 31);
-        assert_eq!(ready.expert_capacity().unwrap().pool_slots, 4);
-        assert!(!ready.covers_requirements(&asks), "the unnamed floor is not the adopted grant");
-        assert_eq!(ready.grant.unwrap().requirements.experts(), Some(exact));
+        assert!(progress.is_ready());
+        assert_eq!(progress.requirements.experts(), Some(exact));
         assert_eq!(progress.realize_experts(exact, &memory, &budget), Err(Error::State));
-
-        // A wake may retain the same pool and Model floor, but it is a new
-        // activation. Its owner epoch must reject the old realized snapshot.
-        let next_asks = requirements(32, EMPTY).with_experts_in(
-            ModelExpertRequirements { generation: 32, ..cold }, &memory,
-        ).unwrap();
-        let next_plan = resource_plan(
-            &next_asks, &RoomFacts::inspect(&next_asks, &memory).unwrap(), &budget,
-        ).unwrap();
-        let mut next = next_plan.begin_activation(&memory, &budget).unwrap();
-        assert_eq!(next.realize_experts(exact, &memory, &budget), Err(Error::Stale));
-        assert!(next.ready_facts(3, 3, 32).grant.is_none());
-        let next_actual = Box::leak(Box::new(super::super::experts::HeldExperts::read(
-            cold, RequirementIdentity::new(32).unwrap(), |index| Ok(held[index]),
-        ).unwrap()));
-        next.realize_experts(next_actual.requirements(), &memory, &budget).unwrap();
-        next.mark_ready().unwrap();
-        assert_eq!(ready.expert_capacity().unwrap().generation, 31);
-        assert_eq!(next.ready_facts(3, 3, 32).expert_capacity().unwrap().generation, 32);
-        assert!(!ready.covers_requirements(&next_asks));
-        assert_eq!(cold.generation, 17);
+        assert_eq!(cold.slots, 2, "the immutable floor remains unchanged");
     }
 
     #[test]
@@ -1264,21 +985,21 @@ mod tests {
             },
         ]));
         let expert = ModelExpertRequirements {
-            generation: 31,
             staging: 1,
             slots: 1,
             backings,
             regions: &[],
         };
-        let asks = requirements(31, EMPTY)
+        let asks = requirements(EMPTY)
             .with_experts_in(expert, &memory)
             .unwrap();
+        let budget = BudgetTable { ram_bytes: u64::MAX, vram_bytes: u64::MAX };
         // Two 8 MiB holes cannot hold the pool's single 12 MiB Object.
         assert_eq!(
-            RoomFacts::inspect(&asks, &memory).unwrap().short_tier(),
-            Some(Tier::Ram)
+            resource_plan(&asks, &memory, &budget).unwrap().state(),
+            PlanState::NeedsRoom(Tier::Ram)
         );
-        let kv_asks = requirements(31, Ask::kv(12 * MIB, 2 * MIB))
+        let kv_asks = requirements(Ask::kv(12 * MIB, 2 * MIB))
             .with_experts_in(
                 ModelExpertRequirements {
                     backings: &backings[1..],
@@ -1290,22 +1011,22 @@ mod tests {
         // KV may consume both holes and their Object records. That leaves
         // no record for the requested VRAM Object until an owner retires.
         assert_eq!(
-            RoomFacts::inspect(&kv_asks, &memory).unwrap().short_tier(),
-            Some(Tier::Vram)
+            resource_plan(&kv_asks, &memory, &budget).unwrap().state(),
+            PlanState::NeedsRoom(Tier::Vram)
         );
         memory.free(vram[0]).unwrap();
         assert_eq!(
-            RoomFacts::inspect(&kv_asks, &memory).unwrap().short_tier(),
-            None
+            resource_plan(&kv_asks, &memory, &budget).unwrap().state(),
+            PlanState::Ready
         );
         assert_eq!(
-            RoomFacts::inspect(&asks, &memory).unwrap().short_tier(),
-            Some(Tier::Ram)
+            resource_plan(&asks, &memory, &budget).unwrap().state(),
+            PlanState::NeedsRoom(Tier::Ram)
         );
         memory.free(ram[1]).unwrap();
         assert_eq!(
-            RoomFacts::inspect(&asks, &memory).unwrap().short_tier(),
-            None,
+            resource_plan(&asks, &memory, &budget).unwrap().state(),
+            PlanState::Ready,
             "the joined RAM hole now holds the physical expert backing"
         );
         memory.free(vram[1]).unwrap();
@@ -1396,15 +1117,13 @@ mod tests {
         assert_eq!(memory.stats(Tier::Ram).free_bytes, 16 * MIB);
         assert_eq!(memory.stats(Tier::Ram).largest_free, 8 * MIB);
 
-        let asks = requirements(7, Ask::from((12 * MIB, 2 * MIB)));
-        let facts = RoomFacts::inspect(&asks, &memory).unwrap();
-        assert_eq!(facts.short_tier(), Some(Tier::Ram));
+        let asks = requirements(Ask::from((12 * MIB, 2 * MIB)));
+
         assert_eq!(
             resource_plan(
                 &asks,
-                &facts,
+                &memory,
                 &BudgetTable {
-                    generation: 1,
                     ram_bytes: u64::MAX,
                     vram_bytes: u64::MAX,
                 },
@@ -1414,14 +1133,13 @@ mod tests {
             PlanState::NeedsRoom(Tier::Ram)
         );
 
-        let smaller = requirements(8, Ask::from((8 * MIB, 2 * MIB)));
-        let facts = RoomFacts::inspect(&smaller, &memory).unwrap();
+        let smaller = requirements(Ask::from((8 * MIB, 2 * MIB)));
+
         assert_eq!(
             resource_plan(
                 &smaller,
-                &facts,
+                &memory,
                 &BudgetTable {
-                    generation: 1,
                     ram_bytes: u64::MAX,
                     vram_bytes: u64::MAX,
                 },
@@ -1433,7 +1151,7 @@ mod tests {
     }
 
     #[test]
-    fn policy_and_physical_fit_are_separate_and_stale_facts_are_rejected() {
+    fn policy_and_physical_fit_are_separate() {
         let mut memory = memory::ObjectMemory::<8, 8>::new(43);
         memory
             .add_range(
@@ -1444,23 +1162,19 @@ mod tests {
                 },
             )
             .unwrap();
-        let asks = requirements(11, Ask::from((8 * MIB, 2 * MIB)));
-        let facts = RoomFacts::inspect(&asks, &memory).unwrap();
-        assert_eq!(facts.short_tier(), None);
+        let asks = requirements(Ask::from((8 * MIB, 2 * MIB)));
+
         let budget = BudgetTable {
-            generation: 9,
             ram_bytes: 4 * MIB,
             vram_bytes: u64::MAX,
         };
-        let plan = resource_plan(&asks, &facts, &budget).unwrap();
+        let plan = resource_plan(&asks, &memory, &budget).unwrap();
         assert_eq!(plan.state(), PlanState::DeferredByBudget);
-        assert_eq!(plan.identity().budget_generation, 9);
         assert_eq!(
             resource_plan(
                 &asks,
-                &facts,
+                &memory,
                 &BudgetTable {
-                    generation: 10,
                     ram_bytes: 0,
                     vram_bytes: u64::MAX,
                 },
@@ -1472,9 +1186,8 @@ mod tests {
         assert_eq!(
             resource_plan(
                 &asks,
-                &facts,
+                &memory,
                 &BudgetTable {
-                    generation: 11,
                     ram_bytes: u64::MAX,
                     vram_bytes: u64::MAX,
                 },
@@ -1484,28 +1197,6 @@ mod tests {
             PlanState::Ready
         );
 
-        let changed = requirements(12, Ask::from((8 * MIB, 2 * MIB)));
-        assert_eq!(resource_plan(&changed, &facts, &budget), Err(Error::Stale));
-    }
-
-    #[test]
-    fn c5_state_requirements_share_the_resource_plan_generation() {
-        let asks = requirements(13, Ask::from((8 * MIB, 2 * MIB)));
-        let state = StateRequirements {
-            generation: 13,
-            tokens: 8192,
-            page_tokens: 16,
-            va_bytes: 16 * MIB,
-            backing_bytes: 8 * MIB,
-            alignment: 2 * MIB,
-            backing: StateBacking::Requested(Tier::Vram),
-        };
-        let asks = asks.with_state(state).unwrap();
-        assert_eq!(asks.state(), Some(state));
-        assert_eq!(
-            requirements(14, Ask::from((8 * MIB, 2 * MIB))).with_state(state),
-            Err(Error::Stale)
-        );
     }
 
     #[test]
@@ -1526,25 +1217,21 @@ mod tests {
         let held = memory.get(held_id).unwrap();
         let mut extents = [None; crate::memory::state::kv::KV_EXTENTS];
         extents[0] = Some(held);
-        let asks = requirements(15, EMPTY)
+        let asks = requirements(EMPTY)
             .with_state(StateRequirements {
-                generation: 15,
                 tokens: 8192,
                 page_tokens: 16,
                 va_bytes: 8 * MIB,
                 backing_bytes: 8 * MIB,
                 alignment: 2 * MIB,
                 backing: StateBacking::Held(extents),
-            })
-            .unwrap();
-        let facts = RoomFacts::inspect(&asks, &memory).unwrap();
-        assert_eq!(facts.short_tier(), None);
+            });
+
         assert_eq!(
             resource_plan(
                 &asks,
-                &facts,
+                &memory,
                 &BudgetTable {
-                    generation: 3,
                     ram_bytes: 2 * MIB,
                     vram_bytes: u64::MAX,
                 },
@@ -1556,9 +1243,8 @@ mod tests {
         assert_eq!(
             resource_plan(
                 &asks,
-                &facts,
+                &memory,
                 &BudgetTable {
-                    generation: 4,
                     ram_bytes: 2 * MIB - 1,
                     vram_bytes: u64::MAX,
                 },
@@ -1571,75 +1257,7 @@ mod tests {
     }
 
     #[test]
-    fn ready_facts_require_the_same_granted_plan_and_no_waiting_dependency() {
-        let requirement = RequirementIdentity::new(17).unwrap();
-        let plan = ResourcePlanIdentity {
-            requirements: requirement,
-            budget_generation: 3,
-        };
-        let mut facts = ReadyFacts {
-            instance: 4,
-            instance_generation: 4,
-            activation_generation: 29,
-            grant: Some(ResourceGrant {
-                identity: 29,
-                plan,
-                requirements: requirements(17, EMPTY),
-            }),
-            unmet: Dependencies::NONE,
-        };
-        let exact = requirements(17, EMPTY);
-        assert!(facts.covers_requirements(&exact));
-        assert!(!facts.covers_requirements(&requirements(18, EMPTY)));
-        facts.unmet = Dependencies::RESOURCES;
-        assert!(!facts.covers_requirements(&exact));
-    }
-
-    #[test]
-    fn activation_rechecks_the_same_geometry_before_the_owner_publishes_a_grant() {
-        let mut memory = memory::ObjectMemory::<8, 8>::new(47);
-        memory
-            .add_range(
-                Tier::Ram,
-                Range {
-                    address: 2 * MIB,
-                    bytes: 16 * MIB,
-                },
-            )
-            .unwrap();
-        let asks = requirements(21, Ask::from((8 * MIB, 2 * MIB)));
-        let table = BudgetTable {
-            generation: 5,
-            ram_bytes: u64::MAX,
-            vram_bytes: u64::MAX,
-        };
-        let facts = RoomFacts::inspect(&asks, &memory).unwrap();
-        let plan = resource_plan(&asks, &facts, &table).unwrap();
-        let mut progress = plan.begin_activation(&memory, &table).unwrap();
-        assert_eq!(progress.plan, plan.identity());
-        assert_eq!(progress.stage(), ActivationStage::Reserved);
-        assert!(!progress.ready_facts(9, 9, 33).covers_requirements(&asks));
-        progress.mark_ready().unwrap();
-        assert!(progress.ready_facts(9, 9, 0).grant.is_none());
-        assert!(!progress.ready_facts(9, 9, 0).unmet.is_empty());
-        assert!(progress.ready_facts(9, 9, 33).covers_requirements(&asks));
-        progress.release();
-        assert!(!progress.ready_facts(9, 9, 33).covers_requirements(&asks));
-
-        let changed = BudgetTable {
-            generation: 6,
-            ..table
-        };
-        assert!(matches!(plan.begin_activation(&memory, &changed), Err(Error::Stale)));
-        let held = memory
-            .allocate(Kind::Tensor, Tier::Ram, 12 * MIB, 2 * MIB)
-            .unwrap();
-        assert!(matches!(plan.begin_activation(&memory, &table), Err(Error::Capacity)));
-        memory.free(held).unwrap();
-    }
-
-    #[test]
-    fn prepare_regions_share_charged_backings_and_exact_grants_cover_their_geometry() {
+    fn prepare_regions_share_charged_backings_and_budget_their_geometry() {
         let region = |backing, offset, bytes, alignment| RegionRequirement {
             backing,
             offset,
@@ -1694,7 +1312,7 @@ mod tests {
             relocation_layout.align() as u64
         );
         assert_ne!(template_relocations, slot_relocations);
-        let asks = requirements(25, EMPTY).with_prepare(prepare);
+        let asks = requirements(EMPTY).with_prepare(prepare);
         assert_eq!(asks.bytes(Tier::Ram), Ok(20 * 1024));
 
         let mut memory = memory::ObjectMemory::<8, 8>::new(49);
@@ -1707,24 +1325,19 @@ mod tests {
                 },
             )
             .unwrap();
-        let facts = RoomFacts::inspect(&asks, &memory).unwrap();
+
         let table = BudgetTable {
-            generation: 7,
             ram_bytes: 20 * 1024,
             vram_bytes: u64::MAX,
         };
-        let plan = resource_plan(&asks, &facts, &table).unwrap();
-        let mut progress = plan.begin_activation(&memory, &table).unwrap();
+        let plan = resource_plan(&asks, &memory, &table).unwrap();
+        let mut progress = plan.begin_activation().unwrap();
         progress.mark_ready().unwrap();
-        let ready = progress.ready_facts(11, 11, 41);
-        assert!(ready.covers_requirements(&asks));
-
-        let changed = requirements(25, EMPTY);
-        assert!(!ready.covers_requirements(&changed));
+        assert!(progress.is_ready());
         assert_eq!(
             resource_plan(
                 &asks,
-                &facts,
+                &memory,
                 &BudgetTable {
                     ram_bytes: 20 * 1024 - 1,
                     ..table
@@ -1781,16 +1394,14 @@ mod tests {
             backings,
         )
         .unwrap();
-        let asks = requirements(27, EMPTY).with_prepare(prepare);
+        let asks = requirements(EMPTY).with_prepare(prepare);
         assert_eq!(asks.bytes(Tier::Ram), Ok(16 * 1024));
-        let facts = RoomFacts::inspect(&asks, &memory).unwrap();
-        assert_eq!(facts.short_tier(), None);
+
         assert_eq!(
             resource_plan(
                 &asks,
-                &facts,
+                &memory,
                 &BudgetTable {
-                    generation: 8,
                     ram_bytes: 16 * 1024,
                     vram_bytes: u64::MAX,
                 },
@@ -1802,9 +1413,8 @@ mod tests {
         assert_eq!(
             resource_plan(
                 &asks,
-                &facts,
+                &memory,
                 &BudgetTable {
-                    generation: 9,
                     ram_bytes: 16 * 1024 - 1,
                     vram_bytes: u64::MAX,
                 },
@@ -1871,25 +1481,23 @@ mod tests {
             backings,
         )
         .unwrap();
-        let requested = requirements(29, EMPTY).with_prepare(prepare);
+        let requested = requirements(EMPTY).with_prepare(prepare);
         let table = BudgetTable {
-            generation: 10,
             ram_bytes: 16 * 1024,
             vram_bytes: u64::MAX,
         };
-        let facts = RoomFacts::inspect(&requested, &memory).unwrap();
-        let mut owner_progress = resource_plan(&requested, &facts, &table)
+
+        let mut owner_progress = resource_plan(&requested, &memory, &table)
             .unwrap()
-            .begin_activation(&memory, &table)
+            .begin_activation()
             .unwrap();
         let tight = BudgetTable {
-            generation: 11,
             ram_bytes: 12 * 1024,
             vram_bytes: u64::MAX,
         };
-        let mut tight_progress = resource_plan(&requested, &facts, &tight)
+        let mut tight_progress = resource_plan(&requested, &memory, &tight)
             .unwrap()
-            .begin_activation(&memory, &tight)
+            .begin_activation()
             .unwrap();
         let object_id = memory
             .allocate(Kind::Program, Tier::Ram, 16 * 1024, 4096)
@@ -1908,11 +1516,8 @@ mod tests {
                 .held,
             Some(object)
         );
-        let exact = owner_progress.requirements;
         owner_progress.mark_ready().unwrap();
-        let ready = owner_progress.ready_facts(13, 13, 42);
-        assert!(ready.covers_requirements(&exact));
-        assert!(!ready.covers_requirements(&requested));
+        assert!(owner_progress.is_ready());
 
         let mut stale = object;
         stale.version += 1;

@@ -159,7 +159,6 @@ pub enum StateBacking {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StateRequirements {
-    pub generation: u64,
     pub tokens: u32,
     pub page_tokens: u32,
     pub va_bytes: u64,
@@ -171,14 +170,10 @@ pub struct StateRequirements {
 impl KvLayout {
     pub fn requirements(
         &self,
-        generation: u64,
         preferred: Tier,
         held: Option<&KvBacking>,
     ) -> Result<StateRequirements> {
         let backing_bytes = self.backing()?;
-        if generation == 0 {
-            return Err(Error::Invalid);
-        }
         let backing = if let Some(held) = held {
             let mut extents = [None; KV_EXTENTS];
             for (slot, extent) in extents.iter_mut().zip(held.extents()) {
@@ -189,7 +184,6 @@ impl KvLayout {
             StateBacking::Requested(preferred)
         };
         Ok(StateRequirements {
-            generation,
             tokens: self.state.kv_tokens,
             page_tokens: self.state.page_tokens,
             va_bytes: self.va_bytes()?,
@@ -241,7 +235,7 @@ mod tests {
         let layout = KvLayout::from(planes(8191));
         let delta = KvBacking::reserve_extension(&mut memory, Tier::Ram, ZERO_BYTES, ZERO_BYTES, 1)
             .unwrap();
-        let requirements = layout.requirements(1, Tier::Vram, Some(&delta)).unwrap();
+        let requirements = layout.requirements(Tier::Vram, Some(&delta)).unwrap();
         assert_eq!(requirements.tokens, 8191);
         assert_eq!(requirements.backing_bytes, 2 * ZERO_BYTES);
         let StateBacking::Held(extents) = requirements.backing else {
@@ -266,7 +260,7 @@ mod tests {
             1,
         )
         .unwrap();
-        let requirements = layout.requirements(1, Tier::Vram, Some(&backing)).unwrap();
+        let requirements = layout.requirements(Tier::Vram, Some(&backing)).unwrap();
         assert_eq!(requirements.tokens, 4095);
         assert_eq!(layout.backed_tokens(), 63);
         assert!(matches!(requirements.backing, StateBacking::Held(_)));
