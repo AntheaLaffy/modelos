@@ -99,8 +99,11 @@ fn resource_facts_follow_the_same_logical_instance_and_clear_without_state_chang
         };
         assert_eq!(publish_resource_facts(id, Some(wrong)), Err(Error::Stale));
         assert_eq!(resource_facts(id), Ok(Some(facts)));
-        assert_eq!(publish_resource_facts(id, None), Ok(()));
-        assert_eq!(resource_facts(id), Ok(None));
+        // The same retirement refusal that can retain an AP's runtime must
+        // retain its actual resource publication. It is still this Instance.
+        assert_eq!(crate::engine::stop_for(id), Err(Error::State));
+        assert_eq!(get(id).unwrap().state(), before);
+        assert_eq!(resource_facts(id), Ok(Some(facts)));
 
         struct Fenced;
         impl crate::engine::objects::ActivationStep for Fenced {
@@ -115,8 +118,9 @@ fn resource_facts_follow_the_same_logical_instance_and_clear_without_state_chang
             }
         }
         get(id).unwrap().complete_activation(&Fenced).unwrap();
-        get(id).unwrap().quiesce().unwrap();
-        get(id).unwrap().retire().unwrap();
+        crate::engine::stop_for(id).unwrap();
+        assert_eq!(get(id).unwrap().state(), InstanceState::Retired);
+        assert_eq!(resource_facts(id), Ok(None));
         destroy(id).unwrap();
     }
 }

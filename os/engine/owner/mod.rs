@@ -529,9 +529,12 @@ pub unsafe fn stop_for(instance: u64) -> Result<()> {
     if s.state() == InstanceState::Ready {
         s.quiesce()?;
     }
+    // A runtime can refuse while its AP acknowledges stop. Its grant and
+    // backing remain owned, so keep the facts until that same retire succeeds.
+    s.retire()?;
     #[cfg(feature = "kernel")]
     registry::publish_resource_facts(instance, None)?;
-    s.retire()
+    Ok(())
 }
 /// Flush every registered Instance's cached prefixes, which is what the
 /// SGLang dialect's `POST /flush_cache` means to a single-service boot.
