@@ -417,9 +417,11 @@ fn original_tma_quantizer_sparse_parameters_encode_with_fresh_tensor_views() {
                 &blobs[i],
                 programs[i].1,
                 &code[i],
+                0,
                 &mut bank,
                 constants.virtual_address() + i as u64 * 4096,
                 &windows,
+                entry::template,
             )
         }
         .unwrap();

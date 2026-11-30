@@ -3,7 +3,7 @@
 //! The owner supplies upload-fenced code and private charged template storage;
 //! this module neither uploads nor submits work or establishes a new fence.
 use crate::gpu::{
-    entry::{self, DriverWindows, Prepared},
+    entry::{DriverWindows, Prepared},
     page_tables::Mapping,
     Cubin, Error, Result,
 };
@@ -11,93 +11,22 @@ use crate::gpu::{
 /// An original full module, entry resources and its retained constant template.
 /// Models retain their own source identity around this common device binding.
 pub struct KernelBinding<'a> {
-    _module: &'a [u8],
-    _name: &'a str,
     code: &'a Mapping,
     resources: Prepared,
     template: &'a [u8],
 }
 impl<'a> KernelBinding<'a> {
-    /// Bind the exact original entry and construct its initial constant template.
-    /// This performs the same loader/entry admission for every model adapter.
+    /// Bind an uploaded module at its offset using the entry's upload layout.
     ///
     /// # Safety
-    /// The owner uploaded this exact complete module, with all its relocations,
-    /// to `code` and observed the real upload and MMU fences. The owner retains
-    /// code, the original bytes, constant windows and the charged template's
-    /// actual CPU/VA aliases through every accepted reader, including recovery.
-    /// Template storage is private and no device reader can race this write.
-    pub unsafe fn after_module_upload(
-        module: &'a [u8],
-        name: &'a str,
-        code: &'a Mapping,
-        template: &'a mut [u8],
-        template_va: u64,
-        windows: &DriverWindows,
-    ) -> Result<Self> {
-        unsafe { Self::at_offset(module, name, code, 0, template, template_va, windows) }
-    }
-    /// The same admission for a module that sits at `offset` inside `code`.
-    ///
-    /// A native Image maps a staging object that holds exactly one module, so
-    /// the code base is the mapping's own VA. A graph Image reads a whole
-    /// class of banks into one object and maps it once, so a module is at some
-    /// offset inside that mapping - and that offset is part of the address the
-    /// descriptor must carry.
-    ///
-    /// # Safety
-    /// As for `after_module_upload`; the module additionally begins at
-    /// `offset` inside the mapped object.
+    /// The owner observed the upload and MMU fences for this complete module
+    /// at this offset. The entry description must match the uploaded layout.
+    /// The owner retains the code Mapping and constant windows through every
+    /// accepted reader, and no device reader may race the template write.
     #[allow(clippy::too_many_arguments)]
-    pub unsafe fn at_offset(
-        module: &'a [u8],
-        name: &'a str,
-        code: &'a Mapping,
-        offset: u64,
-        template: &'a mut [u8],
-        template_va: u64,
-        windows: &DriverWindows,
-    ) -> Result<Self> {
-        Self::at_offset_described(
-            module,
-            name,
-            code,
-            offset,
-            template,
-            template_va,
-            windows,
-            entry::template,
-        )
-    }
-    /// As for `at_offset`, over a module bound where it lies: the arena
-    /// holds the module's own file bytes, so the descriptor carries file
-    /// offsets rather than a loaded image's layout.
-    ///
-    /// # Safety
-    /// As for `at_offset`.
-    pub unsafe fn at_offset_in_place(
-        module: &'a [u8],
-        name: &'a str,
-        code: &'a Mapping,
-        offset: u64,
-        template: &'a mut [u8],
-        template_va: u64,
-        windows: &DriverWindows,
-    ) -> Result<Self> {
-        Self::at_offset_described(
-            module,
-            name,
-            code,
-            offset,
-            template,
-            template_va,
-            windows,
-            entry::template_in_place,
-        )
-    }
-    pub(crate) unsafe fn at_offset_described(
-        module: &'a [u8],
-        name: &'a str,
+    pub unsafe fn after_module_upload(
+        module: &[u8],
+        name: &str,
         code: &'a Mapping,
         offset: u64,
         template: &'a mut [u8],
@@ -110,7 +39,7 @@ impl<'a> KernelBinding<'a> {
             u64,
             &mut [u8],
             &DriverWindows,
-        ) -> Result<entry::Prepared>,
+        ) -> Result<Prepared>,
     ) -> Result<Self> {
         let cubin = Cubin::parse(module)?;
         let end = offset
@@ -126,8 +55,6 @@ impl<'a> KernelBinding<'a> {
         let resources = describe(cubin, name, base, template_va, template, windows)?;
         let template = &template[..resources.constant0_bytes];
         Ok(Self {
-            _module: module,
-            _name: name,
             code,
             resources,
             template,

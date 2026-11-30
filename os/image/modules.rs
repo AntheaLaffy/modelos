@@ -120,7 +120,7 @@ impl<'a> Entry<'a> {
         }
         let bytes = payload.module(source).map_err(|_| gpu::Error::Invalid)?;
         let name = str::from_utf8(source.entry).map_err(|_| gpu::Error::Invalid)?;
-        let kernel = KernelBinding::at_offset_described(
+        let kernel = KernelBinding::after_module_upload(
             bytes,
             name,
             code,

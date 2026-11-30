@@ -177,9 +177,11 @@ fn original_nvjet_calls_encode_through_the_common_sequence_with_fresh_cb0_bases(
                 &blobs[i],
                 programs[i].1,
                 &code[i],
+                0,
                 &mut bank,
                 constants.virtual_address() + i as u64 * 2048,
                 &windows,
+                entry::template,
             )
         }
         .unwrap();
