@@ -451,8 +451,6 @@ struct Pending {
     step: Option<Step<'static, 1>>,
     completion: Option<Completion>,
     shadowed: bool,
-    /// Whether the Engine received the result of the save into the VRAM shadow.
-    answered: bool,
     /// The Version sampled after the save to the VRAM shadow fenced.
     shadow_version: Option<memory::Version>,
     /// Its slot in the Store's shadows.
@@ -485,7 +483,6 @@ impl Pending {
             completion: None,
             shadowed: false,
             ring: 0,
-            answered: false,
             shadow_version: None,
             #[cfg(feature = "kernel")]
             mover: None,
@@ -1007,27 +1004,24 @@ impl Store {
         }
         Ok(())
     }
-    /// Consume only this transfer ticket after all original fences drain.
+    /// A direct save answers after its mapping retires. Consuming a shadow
+    /// save's fenced receipt hands that same SAVE to the background RAM Move.
     pub fn poll_save(&mut self, ticket: u64) -> Result<PrefixPublish> {
-        // A save committed into its VRAM shadow is answered: the Request may
-        // go on while the copy engine moves the shadow to RAM.
-        if let Some(op) = self
-            .draining
-            .iter_mut()
-            .find(|p| p.ticket == ticket && p.kind == Kind::Save && !p.answered)
-        {
-            op.answered = true;
-            return Ok(if op.cancelled {
-                PrefixPublish::Skipped
-            } else {
-                PrefixPublish::Published
-            });
-        }
         let op = self
             .pending
             .as_ref()
             .filter(|p| p.ticket == ticket && p.kind == Kind::Save)
             .ok_or(Error::Stale)?;
+        if op.shadow_version.is_some() {
+            let op = self.pending.take().unwrap();
+            let result = if op.cancelled {
+                PrefixPublish::Skipped
+            } else {
+                PrefixPublish::Published
+            };
+            self.draining.push(op);
+            return Ok(result);
+        }
         if !op.done || self.frames[op.slot].mapping_retained() {
             return Ok(PrefixPublish::Pending(ticket));
         }
@@ -1143,7 +1137,15 @@ impl Store {
             .drain(space, serial, copy)
             .map_err(|error| self.service_error(b"drain", error))?;
         if let Some(mut op) = self.pending.take() {
-            let result = if op.done {
+            let result = if op.shadow_version.is_some() {
+                if retired {
+                    // Retirement has cancelled the request. The background
+                    // path still returns the original shadow and radix key.
+                    self.draining.push(op);
+                    return Ok(true);
+                }
+                Ok(false)
+            } else if op.done {
                 let frame = &mut self.frames[op.slot];
                 if frame.mapping_retained() {
                     frame.retire_mapping(space, serial).map(|_| true)
@@ -1162,11 +1164,7 @@ impl Store {
             } else {
                 Ok(false)
             };
-            if op.shadow_version.is_some() && !op.done {
-                self.draining.push(op);
-            } else {
-                self.pending = Some(op);
-            }
+            self.pending = Some(op);
             return result
                 .map(|progress| progress || disk.progress || drained)
                 .map_err(|error| self.service_error(b"pending", error));
@@ -1573,8 +1571,8 @@ impl Store {
         if op.kind == Kind::Save {
             let current = native.version(op.work)?;
             if op.shadowed && complete && !op.cancelled {
-                // The frozen state is in the shadow: the model may go on
-                // while the copy engine moves it to RAM (`drain`).
+                // The frozen state is in the shadow. The pending SAVE owns
+                // its receipt until poll_save hands it to the copy engine.
                 op.shadow_version = Some(current);
                 op.step = None;
                 return Ok(true);
@@ -2661,7 +2659,10 @@ mod tests {
             save.release_prefix().unwrap();
             save.kind = Kind::Save;
             save.shadow_version = Some(store.frames[slot].layout.version);
-            save.step = Some(Step::new(
+            store.pending = Some(save);
+            assert!(store.draining.is_empty());
+            assert_eq!(store.poll_save(ticket), Ok(PrefixPublish::Published));
+            store.draining[0].step = Some(Step::new(
                 ticket,
                 &[Node {
                     device: 0,
@@ -2670,13 +2671,12 @@ mod tests {
                 }],
                 &[],
             ).unwrap());
-            store.draining.push(save);
 
             store.cancel(ticket).unwrap();
             let step = store.draining[0].step.as_ref().unwrap();
             assert_eq!(step.status(), Status::Cancelled);
             assert!(!step.has_posted_work());
-            assert_eq!(store.poll_save(ticket), Ok(PrefixPublish::Skipped));
+            assert_eq!(store.poll_save(ticket), Err(Error::Stale));
 
             store.draining.clear();
             store.invalidate().unwrap();
@@ -2803,10 +2803,13 @@ mod admission_tests {
                 .ok()
                 .unwrap();
             let mut save = Pending::new(Kind::Save, slot, super::tests::work(), 40);
-            save.done = true;
             save.shadow_version = Some(version);
-            store.draining.push(save);
+            store.pending = Some(save);
+            assert_eq!(store.poll_save(41), Err(Error::Stale));
+            assert!(store.draining.is_empty());
             assert_eq!(store.poll_save(40), Ok(PrefixPublish::Published));
+            assert_eq!(store.draining[0].ticket, 40);
+            store.draining[0].done = true;
             let last_used = (*entry).last_used;
             assert_eq!(memory.free(original), Err(memory::Error::Busy));
             hw.held = true;
@@ -3010,7 +3013,6 @@ mod admission_tests {
                 completion: None,
                 shadowed: false,
                 ring: 0,
-                answered: false,
                 shadow_version: None,
                 mover: None,
                 lent: None,
@@ -3129,7 +3131,6 @@ mod admission_tests {
                         completion: None,
                         shadowed: false,
                         ring: 0,
-                        answered: false,
                         shadow_version: None,
                         #[cfg(feature = "kernel")]
                         mover: None,
@@ -3199,7 +3200,6 @@ mod admission_tests {
                     completion: None,
                     shadowed: false,
                     ring: 0,
-                    answered: false,
                     shadow_version: None,
                     #[cfg(feature = "kernel")]
                     mover: None,
@@ -3268,7 +3268,6 @@ mod mapping_lifetime_tests {
                         completion: None,
                         shadowed: false,
                         ring: 0,
-                        answered: false,
                         shadow_version: None,
                         #[cfg(feature = "kernel")]
                         mover: None,

@@ -23,8 +23,10 @@ pub enum PrefixRestore {
     Pending(u64),
     Restored(PrefixReceipt),
 }
-/// The producing Step and its state stay borrowed through Pending's exact
-/// nonzero ticket. Published follows all snapshot data/mapping fences.
+/// Pending retains the producing Step and state under its exact nonzero
+/// ticket. Published acknowledges either a retired direct save or a fenced
+/// shadow save handed to the background RAM Move. Radix lookup sees the
+/// shadow's snapshot after the RAM copy and its temporary mapping retire.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PrefixPublish {
     Skipped,
