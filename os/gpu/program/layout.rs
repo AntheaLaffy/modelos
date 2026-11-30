@@ -16,13 +16,6 @@ pub(super) enum DescriptorLayout {
 }
 
 impl DescriptorLayout {
-    pub(super) fn aligned_offsets(self, stage: &[u8], base: u64, used: usize) -> Result<(usize, usize, usize)> {
-        if stage.as_ptr() as usize & 3 != 0 {
-            return Err(Error::Invalid);
-        }
-        self.offsets(stage.len(), base, used)
-    }
-
     pub(super) fn offsets(self, capacity: usize, base: u64, used: usize) -> Result<(usize, usize, usize)> {
         if base == 0 || base & 255 != 0 {
             return Err(Error::Invalid);

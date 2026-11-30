@@ -106,7 +106,7 @@ fn encode_kernel(
     }
     let (bank, qmd, end) = DescriptorLayout::Native {
         constant0_bytes: prototype.constant0_bytes,
-    }.aligned_offsets(stage, device_va, list.used)?;
+    }.offsets(stage.len(), device_va, list.used)?;
     let bank_va = device_va + bank as u64;
     let constants = &mut stage[bank..qmd];
     let template = &template[..prototype.constant0_bytes];
@@ -168,7 +168,7 @@ fn encode_captured(
     let constant0_bytes = constant0.as_ref().map(|(bytes, _)| bytes.len());
     let (bank, qmd, end) = DescriptorLayout::Captured {
         constant0_bytes: constant0_bytes.unwrap_or(0),
-    }.aligned_offsets(stage, device_va, list.used)?;
+    }.offsets(stage.len(), device_va, list.used)?;
     let captured_bytes = (captured[43] >> 19) as usize * 16;
     if constant0_bytes.is_some_and(|bytes| bytes == 0 || bytes != captured_bytes) {
         return Err(Error::Invalid);
@@ -2175,7 +2175,7 @@ mod encoding_tests {
         let mut push = [0; 256];
         let mut patches = [RelocationSlot::EMPTY; 16];
         let mut sequence = Sequence::new(
-            &mut stage.0,
+            &mut stage.0[1..],
             0x500000000,
             &mut push,
             &op.windows,
@@ -2543,11 +2543,11 @@ mod encoding_tests {
             release_value: 6,
         };
         let original = launch::qmd_with_local(&config, &op.local).unwrap();
-        let mut stage = Stage([0; 8192]);
+        let stage = &mut Stage([0; 8192]).0[1..];
         let mut push = [0u32; 128];
         let base = 0x500000000;
         let mut sequence = Sequence::new(
-            &mut stage.0,
+            stage,
             base,
             &mut push,
             &op.windows,
@@ -2574,9 +2574,9 @@ mod encoding_tests {
         sequence.captured(&original, None, None).unwrap();
         let done = sequence.finish().unwrap();
         assert_eq!((done.kernels, done.roots), (3, 1));
-        let first = read_qmd(&stage.0[..384]);
-        let rebound = read_qmd(&stage.0[512..896]);
-        let last = read_qmd(&stage.0[3072..3456]);
+        let first = read_qmd(&stage[..384]);
+        let rebound = read_qmd(&stage[512..896]);
+        let last = read_qmd(&stage[3072..3456]);
         assert_eq!(done.bytes, 3456);
         assert_eq!((first[42], first[43]), (original[42], original[43]));
         assert_eq!((last[42], last[43]), (original[42], original[43]));
@@ -2584,11 +2584,11 @@ mod encoding_tests {
         assert_eq!(bank, base + 896);
         assert_eq!(rebound[43] >> 19, original[43] >> 19);
         assert_eq!(
-            &stage.0[896 + 0x380..896 + 0x388],
+            &stage[896 + 0x380..896 + 0x388],
             &0x740000200u64.to_le_bytes()
         );
-        assert!(stage.0[896..896 + 0x380].iter().all(|&b| b == 0xa5));
-        assert!(stage.0[896 + 0x388..2944].iter().all(|&b| b == 0xa5));
+        assert!(stage[896..896 + 0x380].iter().all(|&b| b == 0xa5));
+        assert!(stage[896 + 0x388..2944].iter().all(|&b| b == 0xa5));
         for i in (32..42).chain(44..62) {
             assert_eq!(rebound[i], original[i], "captured field {i}");
         }
