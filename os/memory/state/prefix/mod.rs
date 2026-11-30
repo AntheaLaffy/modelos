@@ -646,5 +646,4 @@ pub struct Reservation {
     pub max_prompt: u32,
     pub host: u64,
     pub device: u64,
-    pub publishes: u64,
 }

@@ -619,11 +619,6 @@ pub trait Engine {
     fn prefix_restore_serializes_steps(&self) -> bool {
         false
     }
-    /// Provider publications inside a producing Step, already fenced before
-    /// it completes. Core-owned publication counters cover the other engines.
-    fn prefix_publications(&self) -> u64 {
-        0
-    }
     fn poll_prefix_restore(&mut self, _ticket: u64) -> Result<PrefixRestore> {
         Err(Error::State)
     }
@@ -1193,7 +1188,6 @@ impl<E: Engine> Instance<E> {
             max_prompt,
             host: host_bytes,
             device: device_bytes,
-            publishes: 0,
         });
         Ok(())
     }
@@ -1216,17 +1210,9 @@ impl<E: Engine> Instance<E> {
         }
         Ok(())
     }
-    /// Cache hits, publications and skipped input tokens accumulated so far,
-    /// including the engine's own publication count.
+    /// Cache hits, publications and skipped input tokens accumulated so far.
     pub fn prefix_stats(&self) -> PrefixStats {
-        PrefixStats {
-            publishes: self
-                .restored
-                .publishes
-                .saturating_add(self.prefix.as_ref().map_or(0, |c| c.publishes))
-                .saturating_add(self.engine.prefix_publications()),
-            ..self.restored
-        }
+        self.restored
     }
     /// Skipped main input tokens by the restored checkpoint's physical tier.
     /// Candidates and pending/cancelled copies never enter these counters.
@@ -2850,11 +2836,7 @@ impl<E: Engine> Instance<E> {
                     return Ok(false);
                 }
                 Ok(PrefixPublish::Published) => {
-                    if let Some(cache) = self.prefix.as_mut() {
-                        cache.publishes += 1;
-                    } else {
-                        self.restored.publishes = self.restored.publishes.saturating_add(1);
-                    }
+                    self.restored.publishes = self.restored.publishes.saturating_add(1);
                 }
                 Ok(PrefixPublish::Skipped) => {}
                 _ => return Err(self.quarantine_batch(flight.count)),

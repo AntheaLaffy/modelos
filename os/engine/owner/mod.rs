@@ -290,9 +290,6 @@ impl Engine for ModelGpu<'_> {
     fn invalidate_prefix(&mut self) -> Result<()> {
         self.prefix.invalidate()
     }
-    fn prefix_publications(&self) -> u64 {
-        0
-    }
     fn prefix_restore_serializes_steps(&self) -> bool {
         self.prefix.enabled() || !self.publishes_prefix
     }
