@@ -3,17 +3,6 @@
 use crate::gpu::{Error, Result};
 use crate::memory::state::transfer::MappedRange;
 use core::cell::UnsafeCell;
-/// Device-clock interval, not CPU wall time or SM-active cycles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Duration {
-    pub start_ns: u64,
-    pub end_ns: u64,
-}
-impl Duration {
-    pub fn elapsed_ns(self) -> u64 {
-        self.end_ns.saturating_sub(self.start_ns)
-    }
-}
 /// Each NVIDIA timestamp report writes 16 bytes; its second u64 is time in ns.
 /// The payload is unspecified and never used as a completion condition.
 #[derive(Clone, Copy)]
@@ -47,9 +36,12 @@ impl<'a> Timing<'a> {
     }
     /// Only the final Program fence grants CPU access. Reports alone neither
     /// complete an Op nor authorize staging/Mapping reuse.
-    pub(crate) unsafe fn after_fence(self) -> Option<Duration> {
+    pub(crate) unsafe fn elapsed_ns_after_fence(self) -> Option<u64> {
         let start_ns = core::ptr::read_volatile(self.cpu[1].get());
         let end_ns = core::ptr::read_volatile(self.cpu[3].get());
-        (start_ns != 0 && end_ns >= start_ns).then_some(Duration { start_ns, end_ns })
+        if start_ns == 0 {
+            return None;
+        }
+        end_ns.checked_sub(start_ns)
     }
 }

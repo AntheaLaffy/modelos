@@ -1354,7 +1354,7 @@ impl<'a> Native<'a> {
             at = put_hex(
                 &mut line,
                 at,
-                self.device.last_duration().map_or(0, |d| d.elapsed_ns()),
+                self.device.last_duration_ns().unwrap_or(0),
             );
             at = put(&mut line, at, b" cpu_ns=");
             at = put_hex(&mut line, at, cpu_elapsed);

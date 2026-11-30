@@ -23,4 +23,4 @@ pub use relocation::{RecordedRelocations, RelocationSlot};
 pub use sequence::{CopyOperands, CopySlot, RecordedProgram, Recording, Sequence};
 pub use storage::{overlap, Storage};
 pub use template::{ProgramTemplate, TemplateStorage};
-pub use timing::{Duration, Timing};
+pub use timing::Timing;

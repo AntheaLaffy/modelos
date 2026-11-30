@@ -811,14 +811,14 @@ fn device_duration_is_observed_only_after_original_fence_and_never_gates_complet
         Ok(None),
         "valid time reports are not an Op fence"
     );
-    assert_eq!(device.last_duration(), None);
+    assert_eq!(device.last_duration_ns(), None);
     unsafe { release(&signal, 1) };
     let first = device.poll().unwrap().unwrap();
     assert_eq!(
         (first.ticket, first.busy_ns, first.result),
         (Ticket { step: 201, op: 0 }, 250, Ok(()))
     );
-    assert_eq!(device.last_duration().unwrap().start_ns, 100);
+    assert_eq!(device.last_duration_ns(), Some(250));
     assert_eq!(
         device.post(Ticket { step: 202, op: 0 }, &op(1), &[]),
         Ok(Posted::Accepted)
@@ -834,7 +834,7 @@ fn device_duration_is_observed_only_after_original_fence_and_never_gates_complet
         (Ticket { step: 202, op: 0 }, 0, Ok(()))
     );
     assert_eq!(
-        device.last_duration(),
+        device.last_duration_ns(),
         None,
         "missing/regressing time is an observation, not a failure"
     );

@@ -2,7 +2,7 @@
 //! One Engine GPU Op posts one already linked Program on an exclusive Channel.
 //! This adapter routes exact Step tickets. It does not build model graphs,
 //! publish Versions, wait, allocate, or turn several host posts into one post.
-use super::program::{CoherentFlag, Duration, Timing};
+use super::program::{CoherentFlag, Timing};
 use super::{
     channel::{Channel, Engine},
     page_tables::Mapping,
@@ -206,7 +206,7 @@ impl Flight {
 /// Operation metadata ('a) and the original Channel resources ('c) have
 /// independent borrows. Admission failure and hand-back preserve 'c exactly.
 pub struct GpuDevice<'a, 'c> {
-    last_duration: Option<Duration>,
+    last_duration_ns: Option<u64>,
     channel: Channel<'c>,
     submissions: &'a [Submission<'a>],
     prepared: Option<Submission<'a>>,
@@ -237,7 +237,7 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
         }
         flights.fill(Flight::FREE);
         Ok(Self {
-            last_duration: None,
+            last_duration_ns: None,
             channel,
             submissions,
             prepared: None,
@@ -361,8 +361,6 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
         self.prepared = None;
         Ok(())
     }
-    /// The last actually fenced Op's device-clock interval, or None if no
-    /// valid report exists. Not an idle indication or a host-clock duration.
     /// Resolve a recorded Step node to the registered original engine role.
     pub fn requires_compute(&self, key: Key) -> Option<bool> {
         self.prepared
@@ -373,8 +371,9 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
             .map(Submission::requires_compute)
     }
 
-    pub fn last_duration(&self) -> Option<Duration> {
-        self.last_duration
+    /// Device-clock duration from the last fenced Op's valid reports.
+    pub fn last_duration_ns(&self) -> Option<u64> {
+        self.last_duration_ns
     }
     pub fn depth(&self) -> usize {
         self.flights.len()
@@ -555,10 +554,10 @@ impl Device for GpuDevice<'_, '_> {
                         Source::Prepared => self.prepared.as_ref(),
                         Source::Copy => self.copy.as_ref(),
                     };
-                    self.last_duration = submission
+                    self.last_duration_ns = submission
                         .and_then(|s| s.timing)
-                        .and_then(|t| unsafe { t.after_fence() });
-                    let busy_ns = self.last_duration.map_or(0, Duration::elapsed_ns);
+                        .and_then(|t| unsafe { t.elapsed_ns_after_fence() });
+                    let busy_ns = self.last_duration_ns.unwrap_or(0);
                     *flight = Flight::FREE;
                     return Ok(Some(Completion {
                         ticket,
