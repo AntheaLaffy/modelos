@@ -489,7 +489,11 @@ fn drive_mtp_case_with_kv(
             };
             let destination = gpu.request_version(*w).unwrap();
             // Original restore port; CPU-fenced fixture stands only for the emulated transfer.
-            unsafe { gpu.restore_request_prefix(*w, &restored, &model_owner::activation()) }
+            let copy = model_owner::activation();
+            let Some(Ok(done)) = (unsafe { copy.retirement() }) else {
+                panic!("the emulated restore must fence");
+            };
+            unsafe { gpu.restore_request_prefix(*w, &restored, &done) }
                 .unwrap();
             // copy_version retains consumed history and advances this destination's own epoch.
             let mut expected = restored;

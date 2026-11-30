@@ -8,7 +8,7 @@ use modelos_core::{
     memory::Version,
     model::{self as os_model, ProgramInfo, Runtime},
     step::Node,
-    ActivationStep, Error, Image, Phase, Result, Work,
+    Error, Image, Phase, Result, Work,
 };
 
 /// The schema of copied immutable Qwen round arguments across the OS port.
@@ -252,8 +252,13 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
     fn retire(&mut self, proof: os_model::program::RetiredStep<'_>, out: &mut [u32]) -> Result<()> {
         self.native_mut().retire(proof, out)
     }
-    unsafe fn restore(&self, w: Work, v: &Version, s: &dyn ActivationStep) -> Result<()> {
-        self.native().restore(w, v, s)
+    unsafe fn restore(
+        &self,
+        work: Work,
+        version: &Version,
+        done: &os_model::program::CompletedStep<'_>,
+    ) -> Result<()> {
+        self.native().restore(work, version, done)
     }
     fn version(&self, w: Work) -> Result<Version> {
         self.native().version(w)

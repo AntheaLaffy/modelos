@@ -1364,13 +1364,12 @@ impl<'a> Native<'a> {
         &self,
         work: Work,
         version: &modelos_core::memory::Version,
-        step: &dyn ActivationStep,
+        done: &modelos_core::model::program::CompletedStep<'_>,
     ) -> Result<()> {
         if !self.is_idle()
             || self.compiler.queued.is_some()
-            || step.activation_id() == 0
-            || !step.activation_batch_empty()
-            || step.activation_state() != ActivationState::Complete
+            || done.id() == 0
+            || !done.batch().is_empty()
         {
             return Err(Error::State);
         }

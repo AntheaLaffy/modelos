@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Model-independent compiler/device ports. Bindings borrow retained model
 //! storage; the engine owns scheduling, its Step and completion publication.
-use super::program::{BindingSlots, PreparedProgramStep, RetiredStep, SlotLease, StepId};
+use super::program::{BindingSlots, CompletedStep, PreparedProgramStep, RetiredStep, SlotLease, StepId};
 use crate::{
     engine::policy::batch::{
         PassDemand, PassLimit, PendingStep, ReadyRequest, SpecCosts, TokenBudget,
@@ -12,7 +12,7 @@ use crate::{
     memory::Version,
     resources::Status,
     step::Node,
-    ActivationStep, Error, Image, Phase, Result, Work,
+    Error, Image, Phase, Result, Work,
 };
 use core::{
     any::TypeId,
@@ -374,7 +374,7 @@ pub trait Runtime<'a> {
         &self,
         work: Work,
         version: &Version,
-        step: &dyn ActivationStep,
+        done: &CompletedStep<'_>,
     ) -> Result<()>;
     /// Observe the canonical private consumed-input Version.
     fn version(&self, work: Work) -> Result<Version>;

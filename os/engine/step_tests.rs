@@ -722,7 +722,7 @@ fn unload_keeps_the_channel_it_detaches_for_the_rebuild() {
             &self,
             _: Work,
             _: &crate::memory::Version,
-            _: &dyn ActivationStep,
+            _: &crate::model::program::CompletedStep<'_>,
         ) -> Result<()> {
             Err(Error::State)
         }
@@ -1271,7 +1271,7 @@ mod continuation {
             &self,
             _: Work,
             _: &crate::memory::Version,
-            _: &dyn ActivationStep,
+            _: &crate::model::program::CompletedStep<'_>,
         ) -> Result<()> {
             Err(Error::State)
         }

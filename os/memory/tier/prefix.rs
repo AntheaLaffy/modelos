@@ -1573,8 +1573,9 @@ impl Store {
                     return Err(Error::Engine);
                 }
             };
-            if restored && !op.cancelled && complete {
-                native.restore(op.work, &saved, step)?;
+            // The retained Store owns the exact copy and its collected fence.
+            if let (true, false, Some(Ok(done))) = (restored, op.cancelled, step.retirement()) {
+                native.restore(op.work, &saved, &done)?;
                 Self::record(
                     b"restored",
                     op.work,
@@ -2464,72 +2465,80 @@ mod tests {
         );
     }
     #[test]
-    fn original_radix_lease_survives_owner_vector_growth_and_never_crosses_scope() {
+    fn serving_radix_lookup_keeps_its_reader_through_cancel_and_owner_growth() {
         unsafe {
-            let (mut s, mut m, slot) = saved();
-            let entry = s.frames[slot].entry();
-            assert!(s.is_idle());
+            use crate::Engine as _;
+            let (store, mut m, slot) = saved();
+            let mut gpu = crate::step::Gpu::new();
+            gpu.prefix = store;
+            gpu.serial = 20;
+            let entry = gpu.prefix.frames[slot].entry();
+            assert!(gpu.prefix.is_idle());
             assert_eq!(
-                s.start_restore(work(), &[9, 10, 11], 8, 21),
+                gpu.start_prefix_restore(work(), &[9, 10, 11], 8),
                 Ok(PrefixRestore::Miss)
             );
             assert_eq!(
-                s.start_restore(work(), &[9, 12, 11], 7, 21),
+                gpu.start_prefix_restore(work(), &[9, 12, 11], 7),
                 Ok(PrefixRestore::Miss)
             );
-            let identity = s.identity.unwrap();
-            s.enable(
-                s.owner,
-                s.image,
-                Identity {
-                    adapter: identity.adapter + 1,
-                    ..identity
-                },
-            )
-            .unwrap();
+            let identity = gpu.prefix.identity.unwrap();
+            gpu.prefix
+                .enable(
+                    gpu.prefix.owner,
+                    gpu.prefix.image,
+                    Identity {
+                        adapter: identity.adapter + 1,
+                        ..identity
+                    },
+                )
+                .unwrap();
             assert_eq!(
-                s.start_restore(work(), &[9, 10, 11], 7, 21),
+                gpu.start_prefix_restore(work(), &[9, 10, 11], 7),
                 Ok(PrefixRestore::Miss)
             );
             assert_eq!((*entry).readers, 0);
-            assert_ne!(s.scope(7).unwrap(), s.frames[slot].scope);
-            s.enable(s.owner, s.image, identity).unwrap();
+            assert_eq!(gpu.serial, 20, "misses consume no copy ticket");
+            assert_ne!(gpu.prefix.scope(7).unwrap(), gpu.prefix.frames[slot].scope);
+            gpu.prefix
+                .enable(gpu.prefix.owner, gpu.prefix.image, identity)
+                .unwrap();
             assert_eq!(
-                s.start_restore(work(), &[9, 10, 11], 7, 21),
+                gpu.start_prefix_restore(work(), &[9, 10, 11], 7),
                 Ok(PrefixRestore::Pending(21))
             );
             assert!(
-                !s.is_idle(),
+                !gpu.prefix.is_idle(),
                 "pressure cannot detach the model of this exact reader"
             );
-            s.frames.reserve(128);
-            assert_eq!(s.frames[slot].entry(), entry);
+            gpu.prefix.frames.reserve(128);
+            assert_eq!(gpu.prefix.frames[slot].entry(), entry);
             assert_eq!((*entry).readers, 1);
-            assert_eq!(s.poll_restore(22), Err(Error::Stale));
-            assert_eq!(s.poll_restore(21), Ok(PrefixRestore::Pending(21)));
-            s.cancel(21).unwrap();
+            assert_eq!(gpu.poll_prefix_restore(22), Err(Error::Stale));
+            assert_eq!(gpu.poll_prefix_restore(21), Ok(PrefixRestore::Pending(21)));
+            gpu.cancel_prefix_restore(21).unwrap();
             assert_eq!((*entry).readers, 1);
-            assert_eq!(s.poll_restore(21), Ok(PrefixRestore::Pending(21)));
-            assert!(!s.is_idle(), "cancellation is not a transfer fence");
+            assert_eq!(gpu.poll_prefix_restore(21), Ok(PrefixRestore::Pending(21)));
+            assert!(!gpu.prefix.is_idle(), "cancellation is not a transfer fence");
             // Emulate the external transfer's drainage, not a real Device fence.
-            let p = s.pending.as_mut().unwrap();
+            let p = gpu.prefix.pending.as_mut().unwrap();
             p.release_prefix().unwrap();
             p.done = true;
-            assert_eq!(s.poll_restore(21), Ok(PrefixRestore::Miss));
+            assert_eq!(gpu.poll_prefix_restore(21), Ok(PrefixRestore::Miss));
             assert_eq!((*entry).readers, 0);
             assert!(
-                s.is_idle(),
+                gpu.prefix.is_idle(),
                 "only the drained original lookup may yield to pressure"
             );
-            s.invalidate().unwrap();
+            gpu.prefix.invalidate().unwrap();
             assert!((*entry).cache.is_null());
             assert_eq!(
-                s.start_restore(work(), &[9, 10, 11], 7, 23),
+                gpu.start_prefix_restore(work(), &[9, 10, 11], 7),
                 Ok(PrefixRestore::Miss)
             );
-            m.free(s.frames[slot].snapshot.take().unwrap().into_object())
+            m.free(gpu.prefix.frames[slot].snapshot.take().unwrap().into_object())
                 .unwrap();
-            m.free(s.owner).unwrap();
+            m.free(gpu.prefix.owner).unwrap();
         }
     }
     #[test]

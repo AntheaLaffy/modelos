@@ -22,7 +22,7 @@ use modelos_core::{
     model::{self as os_model, program::RetiredStep, ProgramInfo, Runtime},
     step::ROUND_NODES,
     step::{Node, Op},
-    ActivationStep, Error, Image, Phase, Result, Work,
+    Error, Image, Phase, Result, Work,
 };
 
 mod checkpoint_runtime;
@@ -3483,9 +3483,9 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         &self,
         _work: Work,
         _version: &Version,
-        _step: &dyn ActivationStep,
+        _done: &os_model::program::CompletedStep<'_>,
     ) -> Result<()> {
-        Ok(())
+        Err(Error::State)
     }
     fn version(&self, work: Work) -> Result<Version> {
         let index = self.slot(work)?;

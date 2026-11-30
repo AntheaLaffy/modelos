@@ -924,7 +924,7 @@ impl<'a> Gpu<'a> {
         &mut self,
         work: Work,
         version: &crate::memory::Version,
-        step: &dyn crate::ActivationStep,
+        done: &crate::model::program::CompletedStep<'_>,
     ) -> Result<()> {
         if self.task.is_some() {
             return Err(Error::State);
@@ -932,7 +932,7 @@ impl<'a> Gpu<'a> {
         self.native
             .as_ref()
             .ok_or(Error::State)?
-            .restore(work, version, step)
+            .restore(work, version, done)
     }
     /// Cancel the WHOLE current Step logically; accepted device work still drains.
     pub fn cancel_step(&mut self) -> Result<()> {

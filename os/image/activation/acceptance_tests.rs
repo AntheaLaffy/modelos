@@ -343,7 +343,12 @@ impl<'a> Runtime<'a> for Port<'_> {
     fn retire(&mut self, _: crate::model::program::RetiredStep<'_>, _: &mut [u32]) -> Result<()> {
         Err(Error::State)
     }
-    unsafe fn restore(&self, _: Work, _: &Version, _: &dyn ActivationStep) -> Result<()> {
+    unsafe fn restore(
+        &self,
+        _: Work,
+        _: &Version,
+        _: &crate::model::program::CompletedStep<'_>,
+    ) -> Result<()> {
         Err(Error::State)
     }
     fn version(&self, _: Work) -> Result<Version> {

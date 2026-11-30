@@ -186,7 +186,11 @@ fn drive_observe<'a>(
             };
             // Explicit simulated restore of prior KV rows; metadata never stands
             // in for a physical copy or the actual copy/MMU visibility fence.
-            unsafe { gpu.restore_request_prefix(*w, &version, &activation()) }.unwrap();
+            let copy = activation();
+            let Some(Ok(done)) = (unsafe { copy.retirement() }) else {
+                panic!("the emulated restore must fence");
+            };
+            unsafe { gpu.restore_request_prefix(*w, &version, &done) }.unwrap();
         }
     }
 
