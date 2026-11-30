@@ -4,7 +4,6 @@ use modelos_core::{
     image::{MappedPart, NativeBinding, NativeHeader},
     memory::state::transfer::MappedRange,
 };
-use modelos_models::qwen3;
 use modelos_models::qwen3_5::{
     commands::Command,
     forward::{Inputs, Tables, Wave},
@@ -23,10 +22,10 @@ mod model_modules;
 #[path = "support/gpu_program.rs"]
 mod support;
 use hybrid_input::input;
-fn build_all(record: bool, cold: bool, bridge: bool) {
-    build_modes(record, cold, bridge, false)
+fn build_all(record: bool, cold: bool) {
+    build_modes(record, cold, false)
 }
-fn build_modes(record: bool, cold: bool, bridge: bool, verify: bool) {
+fn build_modes(record: bool, cold: bool, verify: bool) {
     let (p, d, s) = input();
     let bytes = u64::from_le_bytes(p[16..24].try_into().unwrap());
     let h = NativeHeader::parse(&p, bytes).unwrap();
@@ -289,9 +288,7 @@ fn build_modes(record: bool, cold: bool, bridge: bool, verify: bool) {
             0
         };
         let staging = if record {
-            Some(if bridge {
-                model.staging_layout(registry).unwrap()
-            } else {
+            Some(
                 modelos_core::gpu::program::StagingLayout::for_launches(
                     entries
                         .iter()
@@ -302,15 +299,15 @@ fn build_modes(record: bool, cold: bool, bridge: bool, verify: bool) {
                     1046,
                     (if cold { 12417 } else { 129 }) + observation_copies,
                 )
-                .unwrap()
-            })
+                .unwrap(),
+            )
         } else {
             None
         };
         let descriptor_map = staging.map(|l| owner.map(0x7000000000, l.descriptors as u64));
         let mut descriptors = vec![0; staging.map_or(0, |l| l.descriptors)];
         let mut push = vec![0; staging.map_or(0, |l| l.push_words)];
-        let mut sequence = descriptor_map.as_ref().filter(|_| !bridge).map(|m| {
+        let mut sequence = descriptor_map.as_ref().map(|m| {
             modelos_core::gpu::program::Sequence::new(
                 &mut descriptors,
                 m.virtual_address(),
@@ -580,104 +577,6 @@ fn build_modes(record: bool, cold: bool, bridge: bool, verify: bool) {
             zeros
         )
         .is_err());
-        if bridge {
-            let l = staging.unwrap();
-            let push_offset = (l.descriptors as u64 + 255) & !255;
-            let signal_offset = push_offset + l.push_words as u64 * 4;
-            let cpu_frame = owner.map_in(
-                modelos_core::memory::Tier::Ram,
-                0x7100000000,
-                signal_offset + 4,
-            );
-            let signal = std::cell::UnsafeCell::new(0u32);
-            let mut operands = vec![
-                &weights,
-                &rotary,
-                &state,
-                &metadata,
-                &workspace,
-                descriptor_map.as_ref().unwrap(),
-                &cpu_frame,
-                local_map.as_ref().unwrap(),
-            ];
-            operands.extend(code_refs.iter().copied());
-            let work: Vec<_> = (0..if verify { 1 } else { rows })
-                .map(|i| modelos_core::Work {
-                    handle: modelos_core::Handle {
-                        slot: if verify { 2 } else { i },
-                        generation: 1,
-                    },
-                    request: i + 1,
-                    position: if cold { 0 } else { 2 },
-                    count: 1,
-                    token: 17,
-                })
-                .collect();
-            for (sample, serial) in [(true, 1001), (false, 1002)] {
-                let storage = modelos_core::gpu::program::Storage {
-                    timing: None,
-                    descriptors: MappedRange::new(
-                        descriptor_map.as_ref().unwrap(),
-                        0,
-                        l.descriptors as u64,
-                    )
-                    .unwrap(),
-                    descriptor_source: Some(
-                        MappedRange::new(&cpu_frame, 0, l.descriptors as u64).unwrap(),
-                    ),
-                    descriptor_bytes: &mut descriptors,
-                    push: MappedRange::new(&cpu_frame, push_offset, l.push_words as u64 * 4)
-                        .unwrap(),
-                    push_words: &mut push,
-                    signal: MappedRange::new(&cpu_frame, signal_offset, 4).unwrap(),
-                    signal_cpu: &signal,
-                    value: 91,
-                    windows: modelos_core::gpu::entry::DriverWindows {
-                        shared: windows.shared,
-                        local: windows.local,
-                    },
-                    local: modelos_core::gpu::launch::LocalStorage {
-                        address: local.address,
-                        bytes: local.bytes,
-                        bytes_per_thread: local.bytes_per_thread,
-                        tpc_slots: local.tpc_slots,
-                    },
-                    initialize_context: true,
-                };
-                let key = modelos_core::gpu::execution::Key {
-                    program: model.facts().key,
-                    segment: 1,
-                    bindings: serial,
-                };
-                let compiled = model
-                    .compile_wave(&wave, registry, storage, key, &work, &operands, sample)
-                    .unwrap();
-                assert_eq!(
-                    compiled.kernel_count(),
-                    kernels as u32 - if sample { 0 } else { 4 }
-                );
-                assert_eq!(
-                    compiled.copy_count(),
-                    copies.len() as u32 + if sample { 1 } else { 0 }
-                );
-                assert_eq!(
-                    compiled.product(),
-                    if sample {
-                        qwen3::program::Product::Tokens(
-                            wave.scratch.get(B::Tokens).unwrap().address(),
-                        )
-                    } else {
-                        qwen3::program::Product::Hidden(
-                            wave.scratch.get(B::Hidden).unwrap().address(),
-                        )
-                    }
-                );
-                assert!(compiled.descriptor_upload_bytes() > 0);
-                println!("rows={rows} sample={sample} common_compiled_kernels={} copies={} descriptor_bytes={} roots={}",compiled.kernel_count(),compiled.copy_count(),compiled.descriptor_upload_bytes(),compiled.root_count());
-            }
-            drop(operands);
-            owner.retire(cpu_frame);
-        }
         let mut emitted = 0;
         let short = Wave {
             state: MappedRange::new(&state, 0, 4096).unwrap(),
@@ -722,7 +621,7 @@ fn build_modes(record: bool, cold: bool, bridge: bool, verify: bool) {
 fn original_b1_and_b16_whole_model_waves_preserve_source_classes_and_dependencies() {
     std::thread::Builder::new()
         .stack_size(16 << 20)
-        .spawn(|| build_all(false, false, false))
+        .spawn(|| build_all(false, false))
         .unwrap()
         .join()
         .unwrap();
@@ -732,7 +631,7 @@ fn original_b1_and_b16_whole_model_waves_preserve_source_classes_and_dependencie
 fn original_whole_model_waves_encode_through_the_common_sequence() {
     std::thread::Builder::new()
         .stack_size(16 << 20)
-        .spawn(|| build_all(true, false, false))
+        .spawn(|| build_all(true, false))
         .unwrap()
         .join()
         .unwrap();
@@ -742,26 +641,15 @@ fn original_whole_model_waves_encode_through_the_common_sequence() {
 fn original_cold_waves_encode_state_initialization_before_any_gdn_reader() {
     std::thread::Builder::new()
         .stack_size(16 << 20)
-        .spawn(|| build_all(true, true, false))
+        .spawn(|| build_all(true, true))
         .unwrap()
         .join()
         .unwrap();
 }
-#[test]
-#[ignore = "set MODELOS_HYBRID_PREVIEW and MODELOS_QWEN35_IMAGE; original modules, EMULATED aliases/upload/tail"]
-fn hybrid_recipes_encode_through_the_common_compiler() {
-    std::thread::Builder::new()
-        .stack_size(16 << 20)
-        .spawn(|| build_all(true, true, true))
-        .unwrap()
-        .join()
-        .unwrap();
-}
-
 #[test]
 #[ignore = "set MODELOS_HYBRID_PREVIEW to the MTP Image metadata"]
 fn three_candidate_rows_use_saved_gdn_histories_and_causal_attention() {
-    build_modes(false, false, false, true);
+    build_modes(false, false, true);
 }
 
 #[test]
@@ -796,15 +684,4 @@ fn true_target_rows_keep_their_workspace_offset_across_draft_shape_changes() {
         }
     }
     owner.retire(map);
-}
-
-#[test]
-#[ignore = "set MODELOS_HYBRID_PREVIEW and MODELOS_QWEN35_IMAGE; original modules, EMULATED device fences"]
-fn verification_compiles_one_request_with_three_queries_through_the_common_step() {
-    std::thread::Builder::new()
-        .stack_size(16 << 20)
-        .spawn(|| build_modes(true, false, true, true))
-        .unwrap()
-        .join()
-        .unwrap();
 }

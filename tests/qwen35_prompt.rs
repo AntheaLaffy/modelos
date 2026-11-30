@@ -5,7 +5,6 @@ use modelos_core::{
     gpu::Error,
     image::{MappedPart, NativeBinding, NativeHeader},
 };
-use modelos_models::qwen3;
 use modelos_models::qwen3_5::{
     binding::Mixing,
     commands::Command,
@@ -763,112 +762,14 @@ fn exercise(record: bool, whole: bool) {
                 Err(Error::Invalid)
             );
             assert_eq!(staged, 0);
-            let full = prompt::Wave { plan, ..wrong };
+            prompt::Wave { plan, ..wrong }
+                .build(|_| {
+                    staged += 1;
+                    Ok(())
+                })
+                .unwrap();
+            assert!(staged > 0);
             println!("whole_prompt tokens={tokens} physical_rows={rows} requests={requests} kernels={kernels} copies={copies} attention_blocks={} original_parallel_layers={prefill_layers} original_TMA_quantizers={tma_quantizers}; metadata/math EMULATED",summary.blocks);
-            if record {
-                let l = model.staging_layout(registry).unwrap();
-                let dm = owner.map(0x7200000000, l.descriptors as u64);
-                let push_offset = (l.descriptors as u64 + 255) & !255;
-                let signal_offset = push_offset + l.push_words as u64 * 4;
-                let cpu = owner.map_in(
-                    modelos_core::memory::Tier::Ram,
-                    0x7300000000,
-                    signal_offset + 4,
-                );
-                let mut descriptors = vec![0; l.descriptors];
-                let mut push = vec![0; l.push_words];
-                let signal = std::cell::UnsafeCell::new(0u32);
-                let work: Vec<_> = req
-                    .iter()
-                    .zip(&positions)
-                    .enumerate()
-                    .map(|(i, (r, &position))| modelos_core::Work {
-                        handle: modelos_core::Handle {
-                            slot: r.slot,
-                            generation: 1,
-                        },
-                        request: i as u32 + 1,
-                        position,
-                        count: r.tokens,
-                        token: 17,
-                    })
-                    .collect();
-                let mut operands = vec![
-                    &weights,
-                    &rotary,
-                    &state,
-                    &metadata,
-                    &workspace,
-                    &dm,
-                    &cpu,
-                    local_map.as_ref().unwrap(),
-                ];
-                operands.extend(refs.iter().copied());
-                let mut wrong = work.clone();
-                wrong[0].count -= 1;
-                for (sample, serial, batch) in [
-                    (true, 1100, wrong.as_slice()),
-                    (true, 1101, work.as_slice()),
-                    (false, 1102, work.as_slice()),
-                ] {
-                    unsafe {
-                        *signal.get() = 0;
-                    }
-                    let storage = modelos_core::gpu::program::Storage {
-                        timing: None,
-                        descriptors: MappedRange::new(&dm, 0, l.descriptors as u64).unwrap(),
-                        descriptor_source: Some(
-                            MappedRange::new(&cpu, 0, l.descriptors as u64).unwrap(),
-                        ),
-                        descriptor_bytes: &mut descriptors,
-                        push: MappedRange::new(&cpu, push_offset, l.push_words as u64 * 4).unwrap(),
-                        push_words: &mut push,
-                        signal: MappedRange::new(&cpu, signal_offset, 4).unwrap(),
-                        signal_cpu: &signal,
-                        value: 91,
-                        windows: modelos_core::gpu::entry::DriverWindows {
-                            shared: windows.shared,
-                            local: windows.local,
-                        },
-                        local: modelos_core::gpu::launch::LocalStorage {
-                            address: local.address,
-                            bytes: local.bytes,
-                            bytes_per_thread: local.bytes_per_thread,
-                            tpc_slots: local.tpc_slots,
-                        },
-                        initialize_context: true,
-                    };
-                    let key = modelos_core::gpu::execution::Key {
-                        program: model.facts().key,
-                        segment: 1,
-                        bindings: serial,
-                    };
-                    let result = model
-                        .compile_prompt(&full, registry, storage, key, batch, &operands, sample);
-                    if serial == 1100 {
-                        assert_eq!(result.err(), Some(Error::Invalid));
-                        continue;
-                    }
-                    let compiled = result.unwrap();
-                    assert_eq!(compiled.kernel_count(), if sample { 1462 } else { 1458 });
-                    assert_eq!(
-                        compiled.product(),
-                        if sample {
-                            qwen3::program::Product::Tokens(
-                                full.wave.scratch.get(B::Tokens).unwrap().address(),
-                            )
-                        } else {
-                            qwen3::program::Product::Hidden(
-                                full.wave.scratch.get(B::Hidden).unwrap().address(),
-                            )
-                        }
-                    );
-                    println!("whole_prompt tokens={tokens} requests={requests} sample={sample} common_Compiled_kernels={} copies={} bytes={} roots={}",compiled.kernel_count(),compiled.copy_count(),compiled.descriptor_upload_bytes(),compiled.root_count());
-                }
-                drop(operands);
-                owner.retire(cpu);
-                owner.retire(dm);
-            }
         }
     }
     // Ragged live rows gather actual sequence tails and clear the thirteen
@@ -989,16 +890,6 @@ fn original_parallel_whole_prompt_uses_actual_varlen_rows_and_one_tail_head() {
     std::thread::Builder::new()
         .stack_size(16 << 20)
         .spawn(|| exercise(false, true))
-        .unwrap()
-        .join()
-        .unwrap();
-}
-#[test]
-#[ignore = "original modules through the common compiler; EMULATED data/tails"]
-fn original_parallel_whole_prompt_uses_the_common_compiler() {
-    std::thread::Builder::new()
-        .stack_size(16 << 20)
-        .spawn(|| exercise(true, true))
         .unwrap()
         .join()
         .unwrap();

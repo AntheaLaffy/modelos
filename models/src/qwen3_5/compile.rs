@@ -141,32 +141,6 @@ impl Model<'_> {
     }
 }
 impl<'image> Model<'image> {
-    /// Compile current known operands only. The owner retains real initialized
-    /// code/data and the exact immutable Work through the final GPU fence.
-    /// Sampling=false is a prompt continuation; it produces hidden state only.
-    #[allow(clippy::too_many_arguments)]
-    pub fn compile_wave<'a>(
-        &'a self,
-        wave: &Wave<'_, 'a>,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-        sample: bool,
-    ) -> Result<Compiled<'a, 'image>> {
-        self.compile_mode(
-            Recipe::Decode(wave),
-            registry,
-            storage,
-            key,
-            batch,
-            batch,
-            operands,
-            sample,
-            None,
-        )
-    }
     /// Reuse the same fenced Step's recorder for shifted MTP inputs. The
     /// optional gather preserves true/preceding hidden rows across shapes;
     /// selected state copies precede drafting and the final Memory Commit.
@@ -219,32 +193,6 @@ impl<'image> Model<'image> {
             operands,
             sample,
             upload,
-        )
-    }
-    /// Parallel known prompt operands lowered to the SAME retained Program.
-    /// The caller holds actual reservations for all Work::count tokens; the
-    /// staged plan or command bytes confer no writer/Version ownership.
-    #[allow(clippy::too_many_arguments)]
-    pub fn compile_prompt<'a>(
-        &'a self,
-        wave: &prompt::Wave<'_, 'a>,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-        sample: bool,
-    ) -> Result<Compiled<'a, 'image>> {
-        self.compile_mode(
-            Recipe::Prompt(wave),
-            registry,
-            storage,
-            key,
-            batch,
-            batch,
-            operands,
-            sample,
-            None,
         )
     }
     #[allow(clippy::too_many_arguments)]
