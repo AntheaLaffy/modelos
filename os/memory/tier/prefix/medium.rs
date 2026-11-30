@@ -84,18 +84,18 @@ impl<Q: BlockQueue> Medium<Q> {
     /// # Safety
     /// The same original Store/Snapshot/Entry and memory table stay live and
     /// serialized with all model users until the terminal Move/reset.
-    pub unsafe fn spill<const O: usize, const R: usize>(
+    pub(super) unsafe fn spill<const O: usize, const R: usize>(
         &mut self,
         store: &mut Store,
         memory: &mut ObjectMemory<O, R>,
-        object: ObjectId,
+        slot: usize,
         pin: &mut Option<Lease>,
         step: u64,
     ) -> Result<()> {
         self.available()?;
         store.disk_budget(self.namespace.bytes);
         let started = move_now_ns();
-        let result = store.begin_spill(self.io.as_mut(), memory, object, pin, self.namespace, step);
+        let result = store.begin_spill(self.io.as_mut(), memory, slot, pin, self.namespace, step);
         if store.moving.is_some() {
             self.active = Some(store.owner);
             self.started_ns = Some(started);
@@ -312,7 +312,7 @@ mod tests {
             let mut pin = Some(memory.pin(object).unwrap());
             assert!(medium.can_lend(&store));
             medium
-                .spill(&mut store, &mut memory, object, &mut pin, 71)
+                .spill(&mut store, &mut memory, slot, &mut pin, 71)
                 .unwrap();
             assert!(pin.is_none());
             assert!(!medium.can_lend(&store));
@@ -328,7 +328,7 @@ mod tests {
             let mut other_pin = Some(memory.pin(other_owner).unwrap());
             let count = polls.get();
             assert_eq!(
-                medium.spill(&mut other, &mut memory, other_owner, &mut other_pin, 72),
+                medium.spill(&mut other, &mut memory, 0, &mut other_pin, 72),
                 Err(Error::State)
             );
             assert!(other_pin.is_some());
@@ -458,11 +458,11 @@ mod tests {
             .unwrap();
             let address = &*medium.io as *const _ as usize;
             let mut locations = Vec::new();
-            for (store, object) in [(&mut first, objects[0]), (&mut second, objects[1])] {
+            for (store, slot, object) in [(&mut first, a, objects[0]), (&mut second, b, objects[1])] {
                 assert!(medium.can_lend(store));
                 let mut pin = Some(memory.pin(object).unwrap());
                 medium
-                    .spill(store, &mut memory, object, &mut pin, 71)
+                    .spill(store, &mut memory, slot, &mut pin, 71)
                     .unwrap();
                 for _ in 0..32 {
                     if medium.poll(store, &mut memory) == Ok(MoveStatus::Committed) {
@@ -556,7 +556,7 @@ mod tests {
             let object = store.frames[slot].snapshot.as_ref().unwrap().object();
             let mut pin = Some(memory.pin(object).unwrap());
             assert_eq!(
-                medium.spill(&mut store, &mut memory, object, &mut pin, 71),
+                medium.spill(&mut store, &mut memory, slot, &mut pin, 71),
                 Err(Error::Capacity)
             );
             assert_eq!(memory.pinned(pin.as_ref().unwrap()).unwrap().id, object);
@@ -565,7 +565,7 @@ mod tests {
             assert_eq!(polls.get(), 0);
             memory.free(blocker).unwrap();
             medium
-                .spill(&mut store, &mut memory, object, &mut pin, 72)
+                .spill(&mut store, &mut memory, slot, &mut pin, 72)
                 .unwrap();
             assert!(pin.is_none());
             medium.cancel(&store).unwrap();
@@ -751,7 +751,7 @@ impl Store {
         let mut pin = Some(self.take_spill_pin(slot)?);
         *serial = step;
         let result = crate::platform::objects::with_memory(|m| {
-            medium.spill(self, m, object, &mut pin, step)
+            medium.spill(self, m, slot, &mut pin, step)
         });
         if let Some(pin) = pin {
             let frame = &mut self.frames[slot];

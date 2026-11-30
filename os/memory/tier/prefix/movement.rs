@@ -47,11 +47,11 @@ impl Store {
     /// Retain Store, Snapshot/Entry and pinned Migration through drainage or
     /// reset. The one owner excludes all old CPU/GPU users and services this
     /// same disk Step before poll() can access the relocated frame again.
-    pub unsafe fn begin_spill<Q: BlockQueue, const O: usize, const R: usize>(
+    pub(super) unsafe fn begin_spill<Q: BlockQueue, const O: usize, const R: usize>(
         &mut self,
         mut io: Pin<&mut Migration<Q>>,
         memory: &mut ObjectMemory<O, R>,
-        object: ObjectId,
+        slot: usize,
         source: &mut Option<Lease>,
         namespace: Range,
         step: u64,
@@ -59,26 +59,21 @@ impl Store {
         if self.pending.is_some() || self.disk_busy() {
             return Err(Error::State);
         }
-        let slot = self.snapshot_slot(object)?;
-        let f = &mut *self.frames[slot];
-        if !f.valid || f.buffer.is_some() || !f.refs.is_empty() {
-            return Err(Error::State);
-        }
-        #[cfg(feature = "kernel")]
-        if f.mapping_retained() {
+        let f = self.frames.get_mut(slot).ok_or(Error::Stale)?;
+        let snapshot = f.snapshot.as_ref().ok_or(Error::Stale)?;
+        if !f.valid || f.buffer.is_some() || !f.refs.is_empty() || f.mapping_retained() {
             return Err(Error::State);
         }
         f.planned = true; // The detached original pin still consumes RAM.
-        let entry = f.entry();
         let result = io.as_mut().begin(
             memory,
-            f.snapshot.as_ref().unwrap(),
-            entry,
+            snapshot,
+            &mut f.entry,
             source,
             Tier::Disk,
             Some(namespace),
             4096,
-            backing(object, Tier::Disk),
+            backing(snapshot.object(), Tier::Disk),
             step,
         );
         if result.is_ok() || io.status() == Some(MoveStatus::Quarantined) {
@@ -298,7 +293,7 @@ mod tests {
             let mut pin = Some(memory.pin(object).unwrap());
             assert_eq!(store.spill_candidate(), Some(object));
             store
-                .begin_spill(io.as_mut(), &mut memory, object, &mut pin, namespace, 71)
+                .begin_spill(io.as_mut(), &mut memory, slot, &mut pin, namespace, 71)
                 .unwrap();
             assert!(pin.is_none());
             assert!(store.spill_candidate().is_none());
@@ -413,7 +408,7 @@ mod tests {
             let object = store.frames[slot].snapshot.as_ref().unwrap().object();
             let mut pin = Some(memory.pin(object).unwrap());
             store
-                .begin_spill(io.as_mut(), &mut memory, object, &mut pin, namespace, 71)
+                .begin_spill(io.as_mut(), &mut memory, slot, &mut pin, namespace, 71)
                 .unwrap();
             loop {
                 if store.poll_migration(io.as_mut(), &mut memory).unwrap() == MoveStatus::Committed
