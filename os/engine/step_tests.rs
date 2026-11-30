@@ -1417,7 +1417,7 @@ mod continuation {
         }];
         let ready = ReadySnapshot {
             epoch: PlannerEpoch {
-                instance: 7,
+                instance: 11,
                 activation_generation: 7,
                 ..Default::default()
             },
