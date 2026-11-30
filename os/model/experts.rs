@@ -96,12 +96,25 @@ impl<'a> ExpertRequirements<'a> {
             .sum()
     }
     /// The geometry check C6 makes before publishing: every region names a
-    /// backing whose extent covers it, and no backing is empty.
+    /// backing whose extent covers it, no backing is empty, and two backings
+    /// that name one Object agree on its size, tier and version (one physical
+    /// backing is charged once).
     pub fn check(&self) -> Result<u64> {
         let mut total = 0u64;
-        for backing in self.backings {
+        for (index, backing) in self.backings.iter().enumerate() {
             if backing.bytes == 0 || !backing.alignment.is_power_of_two() {
                 return Err(Error::Invalid);
+            }
+            if let Some(object) = backing.object {
+                for earlier in &self.backings[..index] {
+                    if earlier.object == Some(object)
+                        && (earlier.bytes != backing.bytes
+                            || earlier.tier != backing.tier
+                            || earlier.version != backing.version)
+                    {
+                        return Err(Error::Invalid);
+                    }
+                }
             }
             total = total.checked_add(backing.bytes).ok_or(Error::Capacity)?;
         }
@@ -368,6 +381,67 @@ mod tests {
         zero.version = 0;
         held[0] = Some(zero);
         assert_eq!(pool.naming(&held).unwrap_err(), Error::Stale);
+    }
+    #[test]
+    fn one_object_named_at_two_extents_is_refused() {
+        let sizing = Sizing {
+            stride: 4096,
+            layers: 4,
+            experts: 8,
+            minimum_slots: 1,
+        };
+        let pool = PoolGeometry::new(1, 1, &sizing, 300 * 4096).unwrap();
+        let id = ObjectId {
+            namespace: 7,
+            slot: 3,
+            generation: 2,
+        };
+        // Chunk 0 is 256 slots, chunk 1 the remaining 44.
+        let bytes = pool.requirements().backings[0].bytes;
+        assert_ne!(bytes, pool.requirements().backings[1].bytes);
+        let mut held = [None; super::POOL_BACKINGS];
+        for entry in held.iter_mut().take(2) {
+            *entry = Some(Object {
+                id,
+                kind: crate::resources::Kind::Tensor,
+                bytes,
+                location: crate::resources::Location {
+                    tier: Tier::Ram,
+                    address: 0x1000,
+                },
+                version: 9,
+            });
+        }
+        assert_eq!(
+            pool.naming(&held).unwrap_err(),
+            Error::Stale,
+            "one Object cannot stand for two chunk extents"
+        );
+        // And a hand-built requirement that states it twice is refused too.
+        let two = [
+            Backing {
+                tier: Tier::Ram,
+                bytes,
+                alignment: 4096,
+                object: Some(id),
+                version: 9,
+            },
+            Backing {
+                tier: Tier::Ram,
+                bytes: bytes - 4096,
+                alignment: 4096,
+                object: Some(id),
+                version: 9,
+            },
+        ];
+        let requirements = ExpertRequirements {
+            generation: 1,
+            staging: 1,
+            slots: 300,
+            backings: &two,
+            regions: &[],
+        };
+        assert_eq!(requirements.check().unwrap_err(), Error::Invalid);
     }
     #[test]
     fn an_image_without_a_pool_publishes_the_empty_requirement() {
