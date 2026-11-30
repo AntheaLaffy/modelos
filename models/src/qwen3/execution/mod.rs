@@ -844,7 +844,7 @@ impl<'a> Native<'a> {
         {
             return Err(Error::Stale);
         }
-        if batch.len() != 1
+        if batch.is_empty()
             || self.compiler.model.hybrid()
             || self.current.is_some()
             || self.retained.is_some()
@@ -893,9 +893,15 @@ impl<'a> Native<'a> {
             return Err(Error::Capacity);
         }
         prepared.config.tokens = output_range.address();
+        let rows = batch
+            .iter()
+            .try_fold(0u32, |rows, work| rows.checked_add(work.count))
+            .ok_or(Error::Capacity)?;
         if prepared.config.phase != u32::from(phase == Phase::Decode)
-            || prepared.config.rows != batch[0].count
-            || prepared.config.outputs != 1
+            || prepared.config.rows != rows
+            || prepared.config.outputs as usize != batch.len()
+            || (phase == Phase::Prefill && batch.len() != 1)
+            || (phase == Phase::Decode && batch.iter().any(|work| work.count != 1))
         {
             unsafe { self.compiler.inputs.clear_assignments() };
             return Err(Error::Invalid);
@@ -925,7 +931,7 @@ impl<'a> Native<'a> {
                     let mut architecture = [0; qwen3::arch::GRAPH_BYTES];
                     let used = qwen3::arch::forward(
                         &prepared.config,
-                        1,
+                        prepared.config.outputs,
                         &mut architecture,
                     )?;
                     let graph = modelos_core::model::graph::Graph::parse(&architecture[..used])?

@@ -375,13 +375,21 @@ impl<'a> ProgramPreparation<'a> {
         windows: DriverWindows,
         local: LocalStorage,
     ) -> Result<ProgramRef> {
+        let mut rows = 0u32;
+        for (index, work) in batch.iter().enumerate() {
+            rows = rows.checked_add(work.count).ok_or(Error::Capacity)?;
+            if last_rows.get(index).copied() != Some(rows - 1) {
+                return Err(Error::Invalid);
+            }
+        }
         if shape != crate::qwen3::arch::DENSE_SAMPLE_CLASS
             || plan.config.phase > 1
             || plan.config.rows == 0
-            || plan.config.outputs != 1
-            || batch.len() != 1
-            || batch[0].count != plan.config.rows
-            || last_rows != [plan.config.rows - 1]
+            || plan.config.rows != rows
+            || plan.config.outputs as usize != batch.len()
+            || last_rows.len() != batch.len()
+            || (plan.config.phase == 0 && batch.len() != 1)
+            || (plan.config.phase == 1 && batch.iter().any(|work| work.count != 1))
         {
             return Err(Error::Invalid);
         }

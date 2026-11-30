@@ -174,47 +174,67 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
             let Some(preparation) = native.compiler.stable_preparation else {
                 return Ok(None);
             };
-            if native.compiler.model.hybrid() || work.len() != 1 || ready.len() != 1 {
+            if native.compiler.model.hybrid()
+                || work.is_empty()
+                || work.len() != ready.len()
+                || work.len() > native.compiler.model.facts().batch as usize
+            {
                 return Ok(None);
             }
-            let prompt = work[0].position < work[0].count;
-            if prompt != (phase == Phase::Prefill)
-                || ready[0].key.slot != work[0].handle.slot
-                || ready[0].key.generation != work[0].handle.generation
-                || ready[0].key.request != work[0].request
-            {
-                return Err(Error::Stale);
+            let prompt = phase == Phase::Prefill;
+            if prompt && work.len() != 1 {
+                return Ok(None);
+            }
+            for (item, request) in work.iter().zip(ready.iter()) {
+                if (item.position < item.count) != prompt
+                    || request.key.slot != item.handle.slot
+                    || request.key.generation != item.handle.generation
+                    || request.key.request != item.request
+                {
+                    return Err(Error::Stale);
+                }
             }
             let rows = if prompt {
                 ready[0].ready_tokens
             } else {
-                ready[0].ready_tokens = 1;
-                1
+                u32::try_from(work.len()).map_err(|_| Error::Capacity)?
             };
             if !preparation.supports_dense(phase, rows) {
                 return Ok(None);
             }
             let query_work = u64::from(rows);
-            let demand = demands.first_mut().ok_or(Error::Capacity)?;
+            if demands.len() < work.len() {
+                return Err(Error::Capacity);
+            }
             let limit = limits.first_mut().ok_or(Error::Capacity)?;
-            ready[0].max_proposals = 0;
-            *demand = modelos_core::engine::policy::batch::PassDemand {
-                request: ready[0].key,
-                pass: 0,
-                target_rows: rows,
-                target_query_work: query_work,
-                proposal_rows: 0,
-                proposal_query_work: 0,
-            };
+            for ((item, request), demand) in work
+                .iter()
+                .zip(ready.iter_mut())
+                .zip(demands.iter_mut())
+            {
+                let request_rows = if prompt { item.count } else { 1 };
+                if !prompt {
+                    request.ready_tokens = 1;
+                }
+                request.max_proposals = 0;
+                *demand = modelos_core::engine::policy::batch::PassDemand {
+                    request: request.key,
+                    pass: 0,
+                    target_rows: request_rows,
+                    target_query_work: u64::from(request_rows),
+                    proposal_rows: 0,
+                    proposal_query_work: 0,
+                };
+            }
             *limit = modelos_core::engine::policy::batch::PassLimit {
                 pass: 0,
                 physical_rows: rows,
                 query_work,
-                per_request_rows: rows,
+                per_request_rows: if prompt { rows } else { 1 },
                 proposal_rows: 0,
             };
             Ok(Some((
-                1,
+                work.len(),
                 modelos_core::engine::policy::batch::TokenBudget {
                     round: if prompt {
                         modelos_core::engine::policy::StepRound::Prefill
@@ -223,8 +243,8 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
                     },
                     useful_tokens: u64::from(rows),
                     passes: &limits[..1],
-                    prefill_quantum: rows,
-                    batch_slots: 1,
+                    prefill_quantum: if prompt { rows } else { 1 },
+                    batch_slots: work.len() as u32,
                 },
                 modelos_core::engine::policy::batch::SpecCosts::default(),
             )))
