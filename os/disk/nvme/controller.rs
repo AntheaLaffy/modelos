@@ -42,7 +42,7 @@ pub struct Controller<'a, R: ControllerRegisters> {
     registers: R,
     admin: Queue<'a>,
     io: Queue<'a>,
-    identify: DmaRegion<u8>,
+    identify: MemoryRegion<CoherentRam>,
     namespace_id: u32,
     access: Access,
     stage: Stage,
@@ -63,7 +63,7 @@ impl<'a, R: ControllerRegisters> Controller<'a, R> {
         registers: R,
         admin: Queue<'a>,
         io: Queue<'a>,
-        identify: DmaRegion<u8>,
+        identify: MemoryRegion<CoherentRam>,
         namespace_id: u32,
         access: Access,
     ) -> Result<Self> {
@@ -71,46 +71,12 @@ impl<'a, R: ControllerRegisters> Controller<'a, R> {
             || io.qid == 0
             || admin.active() != 0
             || io.active() != 0
-            || !identify.valid()
-            || identify.entries < 4096
-            || identify.bus & 4095 != 0
+            || identify.bytes() < 4096
+            || identify.address() & 4095 != 0
             || namespace_id == 0
             || namespace_id == u32::MAX
         {
             return Err(Error::Invalid);
-        }
-        let dma = [
-            (admin.sq.bus, admin.sq.entries as u64 * 64),
-            (admin.cq.bus, admin.cq.entries as u64 * 16),
-            (io.sq.bus, io.sq.entries as u64 * 64),
-            (io.cq.bus, io.cq.entries as u64 * 16),
-            (identify.bus, identify.entries as u64),
-        ];
-        for i in 0..dma.len() {
-            for j in 0..i {
-                if dma[i].0 < dma[j].0 + dma[j].1 && dma[j].0 < dma[i].0 + dma[i].1 {
-                    return Err(Error::Invalid);
-                }
-            }
-        }
-        let cpu = [
-            (admin.sq.cpu as usize, admin.sq.entries * 64),
-            (admin.cq.cpu as usize, admin.cq.entries * 16),
-            (
-                admin.slots.as_ptr() as usize,
-                core::mem::size_of_val(admin.slots),
-            ),
-            (io.sq.cpu as usize, io.sq.entries * 64),
-            (io.cq.cpu as usize, io.cq.entries * 16),
-            (io.slots.as_ptr() as usize, core::mem::size_of_val(io.slots)),
-            (identify.cpu as usize, identify.entries),
-        ];
-        for i in 0..cpu.len() {
-            for j in 0..i {
-                if cpu[i].0 < cpu[j].0 + cpu[j].1 && cpu[j].0 < cpu[i].0 + cpu[i].1 {
-                    return Err(Error::Invalid);
-                }
-            }
         }
         Ok(Self {
             registers,
@@ -220,7 +186,7 @@ impl<'a, R: ControllerRegisters> Controller<'a, R> {
         }
     }
     fn byte(&self, offset: usize) -> u8 {
-        unsafe { ptr::read_volatile(self.identify.cpu.add(offset)) }
+        unsafe { ptr::read_volatile(self.identify.cpu().add(offset)) }
     }
     fn namespace_data(&self) -> Result<Namespace> {
         let mut blocks = [0u8; 8];
@@ -294,11 +260,11 @@ impl<'a, R: ControllerRegisters> Controller<'a, R> {
                     || self.admin.depth() as u64 > limit
                     || self.io.depth() as u64 > limit
                     || self.page_shift > 12 + ((self.cap >> 52) & 15) as u8
-                    || self.identify.bus & (page - 1) != 0
-                    || self.admin.sq.bus & (page - 1) != 0
-                    || self.admin.cq.bus & (page - 1) != 0
-                    || self.io.sq.bus & (page - 1) != 0
-                    || self.io.cq.bus & (page - 1) != 0
+                    || self.identify.address() & (page - 1) != 0
+                    || self.admin.sq.address() & (page - 1) != 0
+                    || self.admin.cq.address() & (page - 1) != 0
+                    || self.io.sq.address() & (page - 1) != 0
+                    || self.io.cq.address() & (page - 1) != 0
                     || self.admin.sq_doorbell != 0x1000
                     || self.admin.cq_doorbell != 0x1000 + stride as u64
                     || self.io.sq_doorbell != 0x1000 + self.io.qid as u64 * 2 * stride as u64
@@ -330,7 +296,7 @@ impl<'a, R: ControllerRegisters> Controller<'a, R> {
                 return self.post_admin(
                     Command {
                         opcode: 6,
-                        prp1: self.identify.bus,
+                        prp1: self.identify.address(),
                         words: [1, 0, 0, 0, 0, 0],
                         ..Command::default()
                     },
@@ -358,7 +324,7 @@ impl<'a, R: ControllerRegisters> Controller<'a, R> {
                     Command {
                         opcode: 6,
                         namespace: self.namespace_id,
-                        prp1: self.identify.bus,
+                        prp1: self.identify.address(),
                         ..Command::default()
                     },
                     Stage::NamespacePoll,
@@ -458,7 +424,7 @@ impl<'a, R: ControllerRegisters> Controller<'a, R> {
         self.poll()
     }
     /// Only this successful platform drain releases the device resource borrow.
-    pub fn release(self) -> core::result::Result<(R, Queue<'a>, Queue<'a>, DmaRegion<u8>), Self> {
+    pub fn release(self) -> core::result::Result<(R, Queue<'a>, Queue<'a>, MemoryRegion<CoherentRam>), Self> {
         if self.stage != Stage::Stopped {
             return Err(self);
         }

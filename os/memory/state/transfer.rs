@@ -27,6 +27,32 @@ pub struct MappedRange<'a> {
     bytes: u64,
 }
 impl<'a> MappedRange<'a> {
+    pub(crate) fn from_region(region: &crate::memory::MemoryRegion<&'a Mapping>) -> Self {
+        let mapping = region.mapping();
+        Self {
+            mapping,
+            more: &[],
+            offset: region.address() - mapping.virtual_address(),
+            bytes: region.bytes(),
+        }
+    }
+
+    /// Command packets occupy one mapped extent.
+    pub fn commands(
+        &self,
+        offset: u64,
+        words: usize,
+    ) -> Result<crate::memory::MemoryRegion<&'a Mapping>> {
+        let bytes = (words as u64).checked_mul(4).ok_or(Error::Bounds)?;
+        if offset > self.bytes || bytes > self.bytes - offset {
+            return Err(Error::Bounds);
+        }
+        let address = self.address() + offset;
+        let mapping = self.mapping_at(address).ok_or(Error::Bounds)?;
+        crate::memory::MemoryRegion::mapped(mapping, address - mapping.virtual_address(), bytes)
+            .map_err(|_| Error::Bounds)
+    }
+
     pub fn new(mapping: &'a Mapping, offset: u64, bytes: u64) -> Result<Self> {
         Self::over(mapping, &[], offset, bytes)
     }

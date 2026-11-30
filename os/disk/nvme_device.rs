@@ -14,9 +14,10 @@
 
 use super::Refusal;
 use crate::disk::nvme::{
-    self, Access, Controller, ControllerRegisters, DmaRegion, Mmio, PrpLists, Queue,
+    self, Access, Controller, ControllerRegisters, Mmio, PrpLists, Queue,
 };
 use crate::disk::{BlockQueue, DmaTransfer, NvmeBlockQueue};
+use crate::memory::{CoherentRam, MemoryRegion};
 use crate::pci;
 use crate::platform::boot::{ImageSource, PAGE_BYTES};
 use crate::platform::objects;
@@ -85,73 +86,21 @@ impl DmaAddress for Ram {
     }
 }
 
-/// One object from the pool, held as its physical address and CPU pointer.
-struct Buffer {
-    held: objects::RamBuffer,
-    bus: u64,
-    cpu: *mut u8,
-    bytes: u64,
-}
-
-impl Buffer {
-    /// A zeroed object of `bytes`, aligned to `alignment`.
-    unsafe fn new(bytes: u64, alignment: u64) -> Option<Self> {
-        let held = objects::RamBuffer::allocate(4, bytes, alignment).ok()?;
-        let (cpu, bus) = (held.pointer(), held.physical().address);
-        for at in 0..bytes as usize {
-            cpu.add(at).write_volatile(0);
-        }
-        Some(Self {
-            held,
-            bus,
-            cpu,
-            bytes,
-        })
-    }
-    unsafe fn retire(self) -> core::result::Result<(), (crate::resources::Error, Self)> {
-        let Self {
-            held,
-            bus,
-            cpu,
-            bytes,
-        } = self;
-        held.retire().map_err(|(e, held)| {
-            (
-                e,
-                Self {
-                    held,
-                    bus,
-                    cpu,
-                    bytes,
-                },
-            )
-        })
-    }
-    fn region<T>(&self) -> DmaRegion<T> {
-        DmaRegion {
-            cpu: self.cpu.cast::<T>(),
-            bus: self.bus,
-            entries: (self.bytes as usize) / core::mem::size_of::<T>(),
-        }
-    }
-    fn slot<T>(&self) -> &'static mut [T] {
-        unsafe {
-            core::slice::from_raw_parts_mut(
-                self.cpu.cast::<T>(),
-                (self.bytes as usize) / core::mem::size_of::<T>(),
-            )
-        }
-    }
+// These CPU-only metadata slices are embedded in the controller or block
+// queue. Disk retains the matching allocator region for that entire life.
+unsafe fn slots<T>(region: &mut MemoryRegion<CoherentRam>) -> &'static mut [T] {
+    core::slice::from_raw_parts_mut(
+        region.cpu().cast(),
+        region.bytes() as usize / core::mem::size_of::<T>(),
+    )
 }
 
 /// The disk the boot reads its Image from: one controller, one queue.
 pub struct Disk {
     queue: NvmeBlockQueue<'static, Bar, Ram>,
-    /// The objects the controller's DMA regions are made of; they must outlive
-    /// the queue, which is why they are retained rather than dropped after
-    /// bring-up.
-    _held: [Buffer; 9],
-    staging: Option<Buffer>,
+    /// Original CPU-only queue/transfer metadata borrowed by the queue.
+    _held: [MemoryRegion<CoherentRam>; 3],
+    staging: Option<MemoryRegion<CoherentRam>>,
     namespace_bytes: u64,
     block_bytes: u32,
 }
@@ -160,7 +109,8 @@ pub struct Disk {
 /// creation are pending. A deadline/error retains every accepted DMA owner.
 pub struct Startup {
     controller: Option<Controller<'static, Bar>>,
-    held: Option<[Buffer; 9]>,
+    held: Option<[MemoryRegion<CoherentRam>; 3]>,
+    prps: Option<MemoryRegion<CoherentRam>>,
     started: u64,
     failed: bool,
 }
@@ -205,18 +155,20 @@ impl Startup {
         let namespace = c.namespace().ok_or(Refusal::Io)?;
         let namespace_bytes = namespace.capacity();
         let block_bytes = namespace.alignment() as u32;
-        let held = self.held.as_ref().ok_or(Refusal::Invalid)?;
-        let prps =
-            PrpLists::bind(held[7].region::<u64>(), c.page_bytes(), DEPTH).map_err(|_| {
-                self.failed = true;
-                report("prp_storage", Refusal::Invalid);
-                Refusal::Invalid
-            })?;
-        let transfers = held[8].slot::<DmaTransfer>();
+        let held = self.held.as_mut().ok_or(Refusal::Invalid)?;
+        let prp_region = self.prps.take().ok_or(Refusal::Invalid)?;
+        let prps = PrpLists::bind(prp_region, c.page_bytes(), DEPTH).map_err(|(_, region)| {
+            self.prps = Some(region);
+            self.failed = true;
+            report("prp_storage", Refusal::Invalid);
+            Refusal::Invalid
+        })?;
+        let transfers = slots::<DmaTransfer>(&mut held[2]);
         let controller = self.controller.take().ok_or(Refusal::Invalid)?;
         let queue = match NvmeBlockQueue::new(controller, prps, Ram, transfers) {
             Ok(queue) => queue,
-            Err((_, controller, _, _, _)) => {
+            Err((_, controller, prps, _, _)) => {
+                self.prps = Some(prps.into_region());
                 self.controller = Some(controller);
                 self.failed = true;
                 report("block_queue", Refusal::Invalid);
@@ -319,32 +271,32 @@ impl Disk {
 
         // Admin and I/O queue pairs, one Identify region and one PRP list
         // region: every one an object, and every one retained to the end.
-        let admin_sq = Buffer::new(DEPTH as u64 * 64, page_bytes).ok_or(Refusal::Capacity)?;
-        let admin_cq = Buffer::new(DEPTH as u64 * 16, page_bytes).ok_or(Refusal::Capacity)?;
-        let admin_slots = Buffer::new(DEPTH as u64 * core::mem::size_of::<nvme::Slot>() as u64, 64)
-            .ok_or(Refusal::Capacity)?;
-        let io_sq = Buffer::new(DEPTH as u64 * 64, page_bytes).ok_or(Refusal::Capacity)?;
-        let io_cq = Buffer::new(DEPTH as u64 * 16, page_bytes).ok_or(Refusal::Capacity)?;
-        let io_slots = Buffer::new(DEPTH as u64 * core::mem::size_of::<nvme::Slot>() as u64, 64)
-            .ok_or(Refusal::Capacity)?;
-        let identify = Buffer::new(4096, page_bytes).ok_or(Refusal::Capacity)?;
+        let admin_sq = MemoryRegion::allocate_ram(4, DEPTH as u64 * 64, page_bytes)
+            .map_err(|_| Refusal::Capacity)?;
+        let admin_cq = MemoryRegion::allocate_ram(4, DEPTH as u64 * 16, page_bytes)
+            .map_err(|_| Refusal::Capacity)?;
+        let mut admin_slots =
+            MemoryRegion::allocate_ram(4, DEPTH as u64 * core::mem::size_of::<nvme::Slot>() as u64, 64)
+                .map_err(|_| Refusal::Capacity)?;
+        let io_sq = MemoryRegion::allocate_ram(4, DEPTH as u64 * 64, page_bytes)
+            .map_err(|_| Refusal::Capacity)?;
+        let io_cq = MemoryRegion::allocate_ram(4, DEPTH as u64 * 16, page_bytes)
+            .map_err(|_| Refusal::Capacity)?;
+        let mut io_slots =
+            MemoryRegion::allocate_ram(4, DEPTH as u64 * core::mem::size_of::<nvme::Slot>() as u64, 64)
+                .map_err(|_| Refusal::Capacity)?;
+        let identify = MemoryRegion::allocate_ram(4, 4096, page_bytes)
+            .map_err(|_| Refusal::Capacity)?;
         let prp_bytes = PrpLists::storage_bytes(page_bytes, DEPTH).map_err(|_| Refusal::Invalid)?;
-        let prps = Buffer::new(prp_bytes, page_bytes).ok_or(Refusal::Capacity)?;
+        let prps = MemoryRegion::allocate_ram(4, prp_bytes, page_bytes)
+            .map_err(|_| Refusal::Capacity)?;
 
         let stride = 4u32 << ((cap >> 32) & 15);
         let admin = Queue::bind(
             0,
-            DmaRegion {
-                cpu: admin_sq.cpu.cast(),
-                bus: admin_sq.bus,
-                entries: DEPTH,
-            },
-            DmaRegion {
-                cpu: admin_cq.cpu.cast(),
-                bus: admin_cq.bus,
-                entries: DEPTH,
-            },
-            admin_slots.slot(),
+            admin_sq,
+            admin_cq,
+            slots(&mut admin_slots),
             stride,
         )
         .map_err(|_| {
@@ -353,61 +305,40 @@ impl Disk {
         })?;
         let io = Queue::bind(
             1,
-            DmaRegion {
-                cpu: io_sq.cpu.cast(),
-                bus: io_sq.bus,
-                entries: DEPTH,
-            },
-            DmaRegion {
-                cpu: io_cq.cpu.cast(),
-                bus: io_cq.bus,
-                entries: DEPTH,
-            },
-            io_slots.slot(),
+            io_sq,
+            io_cq,
+            slots(&mut io_slots),
             stride,
         )
         .map_err(|_| {
             report("io_queue", Refusal::Invalid);
             Refusal::Invalid
         })?;
-        let identify_region = DmaRegion {
-            cpu: identify.cpu,
-            bus: identify.bus,
-            entries: 4096,
-        };
         let controller =
-            Controller::bind(bar, admin, io, identify_region, NAMESPACE, Access::ReadOnly)
+            Controller::bind(bar, admin, io, identify, NAMESPACE, Access::ReadOnly)
                 .map_err(|_| {
                     report("controller_bind", Refusal::Invalid);
                     Refusal::Invalid
                 })?;
-        let commands = Buffer::new(
+        let commands = MemoryRegion::allocate_ram(
+            4,
             DEPTH as u64 * core::mem::size_of::<DmaTransfer>() as u64,
             64,
         )
-        .ok_or(Refusal::Capacity)?;
+        .map_err(|_| Refusal::Capacity)?;
         // Rust command metadata is initialized as its actual type, not by
         // assuming all-zero bytes are the Option/Result representation.
         for at in 0..DEPTH {
             commands
-                .cpu
+                .cpu()
                 .cast::<DmaTransfer>()
                 .add(at)
                 .write(DmaTransfer::empty());
         }
         Ok(Startup {
             controller: Some(controller),
-            held: Some([
-                admin_sq,
-                admin_cq,
-                admin_slots,
-                io_sq,
-                io_cq,
-                io_slots,
-                identify,
-                prps,
-                commands,
-            ]),
+            held: Some([admin_slots, io_slots, commands]),
+            prps: Some(prps),
             started: now,
             failed: false,
         })
@@ -432,10 +363,12 @@ impl Disk {
         if self.staging.is_some() {
             return Err(Refusal::Busy);
         }
-        self.staging = Some(unsafe { Buffer::new(bytes, 4096) }.ok_or(Refusal::Capacity)?);
+        let staging =
+            unsafe { MemoryRegion::allocate_ram(4, bytes, 4096) }.map_err(|_| Refusal::Capacity)?;
+        self.staging = Some(staging);
         let location = Location {
             tier: Tier::Ram,
-            address: self.staging.as_ref().unwrap().bus,
+            address: self.staging.as_ref().unwrap().address(),
         };
         match self.queue.post_to(offset, location, bytes as u32) {
             Ok(Posted::Accepted) => {}
@@ -485,7 +418,7 @@ impl Disk {
         }
         let staging = self.staging.take().unwrap();
         unsafe {
-            core::ptr::copy_nonoverlapping(staging.cpu, out.as_mut_ptr(), bytes as usize);
+            core::ptr::copy_nonoverlapping(staging.cpu(), out.as_mut_ptr(), bytes as usize);
         }
         if let Err((_, staging)) = unsafe { staging.retire() } {
             self.staging = Some(staging);

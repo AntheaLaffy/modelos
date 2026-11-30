@@ -176,8 +176,7 @@ fn both_copy_roles_follow_actual_tickets_and_ablation_keeps_compute_fallback() {
                 unsafe {
                     Submission::copy(
                         keys[i],
-                        0x10000 + i as u64 * 64,
-                        8,
+                        crate::memory::MemoryRegion::mapped(&map, i as u64 * 64, 32).unwrap(),
                         &signals[i],
                         11,
                         &mappings,
@@ -340,8 +339,11 @@ fn a_separate_transfer_posts_beside_compute_and_returns_its_own_copy_context() {
                 .ok()
                 .unwrap();
             gpu.prepare(
-                unsafe { Submission::new(keys[0], 0x10000, 8, &signals[0], 11, &mappings) }
-                    .unwrap(),
+                unsafe {
+                    let push = crate::memory::MemoryRegion::mapped(&map, 0, 32).unwrap();
+                    Submission::new(keys[0], push, &signals[0], 11, &mappings)
+                }
+                .unwrap(),
             )
             .unwrap();
             let mut loan = None;
@@ -357,7 +359,10 @@ fn a_separate_transfer_posts_beside_compute_and_returns_its_own_copy_context() {
             assert_eq!(gpu.channel().put(), 1);
             assert_eq!(pool.observed.get(), 0);
             gpu.prepare_copy(
-                unsafe { Submission::copy(keys[1], 0x10040, 8, &signals[1], 17, &mappings) }
+                unsafe {
+                    let push = crate::memory::MemoryRegion::mapped(&map, 64, 32).unwrap();
+                    Submission::copy(keys[1], push, &signals[1], 17, &mappings)
+                }
                     .unwrap(),
             )
             .unwrap();

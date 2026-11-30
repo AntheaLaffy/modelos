@@ -2,9 +2,10 @@
 //! Polled NVMe PCIe queue pairs. DMA storage belongs to model Objects, never a
 //! driver heap. Each controller has its own queues, CIDs and register owner.
 //! A completion phase is a DMA fence; an unknown completion retains all leases.
+use crate::memory::{CoherentRam, MemoryRegion};
 use core::{
     marker::PhantomData,
-    mem::{align_of, size_of},
+    mem::size_of,
     ptr,
     sync::atomic::{fence, Ordering},
 };
@@ -112,32 +113,12 @@ impl Completed {
         self.status & 0x0ffe == 0
     }
 }
-/// CPU and bus addresses are independent. A peer BAR DMA address must come
-/// from the actual fenced peer mapping; it is never guessed from a GPU PA.
-#[derive(Clone, Copy)]
-pub struct DmaRegion<T> {
-    pub cpu: *mut T,
-    pub bus: u64,
-    pub entries: usize,
-}
-impl<T> DmaRegion<T> {
-    fn valid(&self) -> bool {
-        self.entries != 0
-            && !self.cpu.is_null()
-            && (self.cpu as usize) % align_of::<T>() == 0
-            && self.entries.checked_mul(size_of::<T>()).is_some_and(|n| {
-                n <= isize::MAX as usize
-                    && self.bus.checked_add(n as u64).is_some()
-                    && (self.cpu as usize).checked_add(n).is_some()
-            })
-    }
-}
 /// Stable DMA SQ/CQ storage and CPU-only live-command metadata. The creator
 /// holds the original Object leases until controller disable/reset is fenced.
 /// There is deliberately no Drop/free after uncertain device publication.
 pub struct Queue<'a> {
-    sq: DmaRegion<Command>,
-    cq: DmaRegion<Completion>,
+    sq: MemoryRegion<CoherentRam>,
+    cq: MemoryRegion<CoherentRam>,
     slots: &'a mut [Slot],
     depth: usize,
     qid: u16,
@@ -149,7 +130,6 @@ pub struct Queue<'a> {
     sq_doorbell: u64,
     cq_doorbell: u64,
     uncertain: bool,
-    _dma: PhantomData<&'a mut [Command]>,
 }
 impl<'a> Queue<'a> {
     /// # Safety
@@ -158,48 +138,29 @@ impl<'a> Queue<'a> {
     /// their actual completions, or through reset/recovery on an unknown error.
     pub unsafe fn bind(
         qid: u16,
-        sq: DmaRegion<Command>,
-        cq: DmaRegion<Completion>,
+        sq: MemoryRegion<CoherentRam>,
+        cq: MemoryRegion<CoherentRam>,
         slots: &'a mut [Slot],
         stride: u32,
     ) -> Result<Self> {
-        if size_of::<Command>() != 64
-            || size_of::<Completion>() != 16
-            || !sq.valid()
-            || !cq.valid()
-            || sq.bus & 4095 != 0
-            || cq.bus & 4095 != 0
+        if sq.address() & 4095 != 0
+            || cq.address() & 4095 != 0
             || stride < 4
             || !stride.is_power_of_two()
         {
             return Err(Error::Invalid);
         }
-        let depth = sq.entries.min(cq.entries).min(slots.len());
+        let depth = (sq.bytes() as usize / size_of::<Command>())
+            .min(cq.bytes() as usize / size_of::<Completion>())
+            .min(slots.len());
         if !(2..=65536).contains(&depth) {
             return Err(Error::Capacity);
-        }
-        let sq_begin = sq.cpu as usize;
-        let sq_end = sq_begin + sq.entries * 64;
-        let cq_begin = cq.cpu as usize;
-        let cq_end = cq_begin + cq.entries * 16;
-        let metadata = slots.as_ptr() as usize;
-        let metadata_end = metadata + core::mem::size_of_val(slots);
-        if (sq_begin < cq_end && cq_begin < sq_end)
-            || (sq_begin < metadata_end && metadata < sq_end)
-            || (cq_begin < metadata_end && metadata < cq_end)
-        {
-            return Err(Error::Invalid);
-        }
-        let sq_bus_end = sq.bus + sq.entries as u64 * 64;
-        let cq_bus_end = cq.bus + cq.entries as u64 * 16;
-        if sq.bus < cq_bus_end && cq.bus < sq_bus_end {
-            return Err(Error::Invalid);
         }
         let sq_doorbell = 0x1000 + (qid as u64 * 2) * stride as u64;
         let cq_doorbell = sq_doorbell + stride as u64;
         for i in 0..depth {
-            ptr::write(sq.cpu.add(i), Command::default());
-            ptr::write(cq.cpu.add(i), Completion::default());
+            ptr::write(sq.cpu().cast::<Command>().add(i), Command::default());
+            ptr::write(cq.cpu().cast::<Completion>().add(i), Completion::default());
             slots[i] = Slot::default();
         }
         Ok(Self {
@@ -216,7 +177,6 @@ impl<'a> Queue<'a> {
             sq_doorbell,
             cq_doorbell,
             uncertain: false,
-            _dma: PhantomData,
         })
     }
     pub fn depth(&self) -> usize {
@@ -229,10 +189,10 @@ impl<'a> Queue<'a> {
         self.uncertain
     }
     pub fn submission_bus(&self) -> u64 {
-        self.sq.bus
+        self.sq.address()
     }
     pub fn completion_bus(&self) -> u64 {
-        self.cq.bus
+        self.cq.address()
     }
     /// prepare receives the private metadata slot, independent of the wire CID.
     /// It runs only before accepting any data DMA.
@@ -260,7 +220,7 @@ impl<'a> Queue<'a> {
         }
         if self.active == 0 {
             let status =
-                unsafe { ptr::read_volatile(ptr::addr_of!((*self.cq.cpu.add(self.head)).status)) };
+                unsafe { ptr::read_volatile(ptr::addr_of!((*self.cq.cpu().cast::<Completion>().add(self.head)).status)) };
             if status & 1 == self.phase {
                 self.uncertain = true;
                 return Err(Error::Uncertain);
@@ -287,7 +247,7 @@ impl<'a> Queue<'a> {
         };
         self.active += 1;
         unsafe {
-            ptr::write_volatile(self.sq.cpu.add(self.tail), command);
+            ptr::write_volatile(self.sq.cpu().cast::<Command>().add(self.tail), command);
         }
         fence(Ordering::Release);
         self.tail = (self.tail + 1) % self.depth;
@@ -307,7 +267,7 @@ impl<'a> Queue<'a> {
         if self.active == 0 {
             return Ok(None);
         }
-        let at = unsafe { self.cq.cpu.add(self.head) };
+        let at = unsafe { self.cq.cpu().cast::<Completion>().add(self.head) };
         let status = unsafe { ptr::read_volatile(ptr::addr_of!((*at).status)) };
         if status & 1 != self.phase {
             return Ok(None);
@@ -452,13 +412,12 @@ pub struct Prp {
 /// One physical PRP-list page per live CID; list bytes are supplied by the
 /// same charged DMA owner. This implements a bounded list, not chained lists.
 /// The transport advertises its actual geometry instead of truncating an I/O.
-pub struct PrpLists<'a> {
-    region: DmaRegion<u64>,
+pub struct PrpLists {
+    region: MemoryRegion<CoherentRam>,
     page: u64,
     slots: usize,
-    _owner: PhantomData<&'a mut [u64]>,
 }
-impl<'a> PrpLists<'a> {
+impl PrpLists {
     /// Exact charged list storage: one controller page per live metadata slot.
     /// Used by allocation and admission so their byte geometry cannot diverge.
     pub fn storage_bytes(page: u64, slots: usize) -> Result<u64> {
@@ -476,17 +435,26 @@ impl<'a> PrpLists<'a> {
     /// # Safety
     /// Exclusive coherent contiguous DMA list pages, disjoint from SQ/CQ/data;
     /// held through every accepted command, including uncertain completions.
-    pub unsafe fn bind(region: DmaRegion<u64>, page: u64, slots: usize) -> Result<Self> {
-        let bytes = Self::storage_bytes(page, slots)?;
-        if !region.valid() || region.bus & (page - 1) != 0 || bytes / 8 > region.entries as u64 {
-            return Err(Error::Invalid);
+    pub unsafe fn bind(
+        region: MemoryRegion<CoherentRam>,
+        page: u64,
+        slots: usize,
+    ) -> core::result::Result<Self, (Error, MemoryRegion<CoherentRam>)> {
+        let bytes = match Self::storage_bytes(page, slots) {
+            Ok(bytes) => bytes,
+            Err(error) => return Err((error, region)),
+        };
+        if region.address() & (page - 1) != 0 || bytes > region.bytes() {
+            return Err((Error::Invalid, region));
         }
         Ok(Self {
             region,
             page,
             slots,
-            _owner: PhantomData,
         })
+    }
+    pub(super) fn into_region(self) -> MemoryRegion<CoherentRam> {
+        self.region
     }
     pub fn slots(&self) -> usize {
         self.slots
@@ -525,16 +493,18 @@ impl<'a> PrpLists<'a> {
             });
         }
         let entries = remaining.div_ceil(self.page);
-        let start = cid as usize * (self.page / 8) as usize;
+        let mut list = self
+            .region
+            .slice_mut(cid as u64 * self.page, self.page)
+            .map_err(|_| Error::Invalid)?;
+        let cpu = list.cpu_mut().cast::<u64>();
         for i in 0..entries as usize {
-            unsafe {
-                ptr::write_volatile(self.region.cpu.add(start + i), next + i as u64 * self.page);
-            }
+            unsafe { ptr::write_volatile(cpu.add(i), next + i as u64 * self.page) };
         }
         fence(Ordering::Release);
         Ok(Prp {
             first: bus,
-            second: self.region.bus + cid as u64 * self.page,
+            second: list.address(),
         })
     }
 }

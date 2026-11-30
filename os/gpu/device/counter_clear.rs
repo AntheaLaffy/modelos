@@ -231,7 +231,10 @@ impl Clear {
         }
         let maps: &'static [&'static Mapping] =
             core::slice::from_raw_parts(cpu.add(4096 + depth * size_of::<Flight>()).cast(), 1);
-        let submission = Submission::copy(KEY, va, words.len() as u32, signal, 1, maps)?;
+        let offset = va - maps[0].virtual_address();
+        let push = crate::memory::MemoryRegion::mapped(maps[0], offset, (words.len() as u64) * 4)
+            .map_err(|_| Error::Invalid)?;
+        let submission = Submission::copy(KEY, push, signal, 1, maps)?;
         self.device.as_mut().unwrap().prepare(submission)?;
         self.sequence = self.sequence.checked_add(1).ok_or(Error::Capacity)?;
         self.version = Some(version);

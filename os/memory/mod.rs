@@ -15,6 +15,8 @@ pub use crate::resources::{
 };
 
 pub mod access;
+mod region;
+pub use region::{CoherentRam, MemoryRegion, RegionWrite};
 /// Coalescing byte allocations over retained original RAM Objects.
 pub mod heap;
 pub mod tier;

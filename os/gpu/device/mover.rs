@@ -12,7 +12,7 @@ use crate::{
         execution::{GpuDevice, Key, Submission},
         page_tables::Mapping,
     },
-    memory::Location,
+    memory::{Location, MemoryRegion},
     platform::objects,
     resources::{
         Completion, Device, ExecutionError as Error, ExecutionResult as Result, Op, Posted, Ticket,
@@ -28,7 +28,7 @@ pub struct Mover<'a, 'c> {
     /// (Resources' restore spans), beside the creator's own.
     extra: &'a [&'a Mapping],
     commands: &'a mut [u32],
-    push: u64,
+    push: MemoryRegion<&'a Mapping>,
     signal: &'a UnsafeCell<u32>,
     release: u64,
     copies: &'a mut [DmaCopy],
@@ -69,6 +69,12 @@ impl<'a, 'c> Mover<'a, 'c> {
         {
             return Err((Error::Invalid, device));
         }
+        let Some(push) = live.iter().find_map(|map| {
+            let offset = push.checked_sub(map.virtual_address())?;
+            MemoryRegion::mapped(map, offset, (commands.len() as u64) * 4).ok()
+        }) else {
+            return Err((Error::Invalid, device));
+        };
         Ok(Self {
             device,
             live,
@@ -118,7 +124,7 @@ impl<'a, 'c> Mover<'a, 'c> {
     }
     /// The VA of `location..+bytes` through the first mapping whose object
     /// holds all of it.
-    fn address(&self, location: Location, bytes: u64) -> Result<u64> {
+    fn region(&self, location: Location, bytes: u64) -> Result<MemoryRegion<&'a Mapping>> {
         for map in self.live.iter().chain(self.extra.iter()) {
             // Serialized owner: the object table is read between its own posts.
             let Ok(object) = (unsafe { objects::with_memory(|m| m.get(map.object())) }) else {
@@ -133,8 +139,8 @@ impl<'a, 'c> Mover<'a, 'c> {
             let Some(inside) = offset.checked_sub(map.object_offset()) else {
                 continue;
             };
-            if inside < map.bytes() && bytes <= map.bytes() - inside {
-                return Ok(map.virtual_address() + inside);
+            if let Ok(region) = MemoryRegion::mapped(map, inside, bytes) {
+                return Ok(region);
             }
         }
         Err(Error::Invalid)
@@ -165,14 +171,14 @@ impl Device for Mover<'_, '_> {
             _ => return Err(Error::Invalid),
         };
         let object = plan.object();
-        let source = self.address(object.location, object.bytes)?;
-        let destination = self.address(plan.destination(), object.bytes)?;
+        let source = self.region(object.location, object.bytes)?;
+        let destination = self.region(plan.destination(), object.bytes)?;
         let (mut count, mut offset) = (0usize, 0u64);
         while offset < object.bytes {
             let bytes = (object.bytes - offset).min(self.chunk) as u32;
             *self.copies.get_mut(count).ok_or(Error::Capacity)? = DmaCopy {
-                source: source + offset,
-                destination: destination + offset,
+                source: source.address() + offset,
+                destination: destination.address() + offset,
                 release: self.release,
                 bytes,
                 value: 1,
@@ -187,9 +193,13 @@ impl Device for Mover<'_, '_> {
             dma::batch(&self.copies[..count], self.commands).map_err(|_| Error::Capacity)?;
         // The release word is ours until this Move's fence (`new`'s contract).
         unsafe { ptr::write_volatile(self.signal.get(), 0) };
-        let submission = unsafe {
-            Submission::copy(self.key, self.push, words as u32, self.signal, 1, self.live)?
-        };
+        let push = MemoryRegion::mapped(
+            self.push.mapping(),
+            self.push.address() - self.push.mapping().virtual_address(),
+            (words as u64) * 4,
+        )
+        .map_err(|_| Error::Invalid)?;
+        let submission = unsafe { Submission::copy(self.key, push, self.signal, 1, self.live)? };
         self.device.prepare(submission)?;
         let op = Op::Gpu {
             program: self.key.program,

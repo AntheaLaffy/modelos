@@ -207,8 +207,8 @@ fn declared_rendezvous_keeps_posting_a_busy_peer_after_cancel() {
         segment: 0,
         bindings: 2,
     };
-    let submission =
-        unsafe { Submission::new(key, ram.virtual_address(), 4, &signal, 3, &mappings) }.unwrap();
+    let push = crate::memory::MemoryRegion::mapped(&ram, 0, 16).unwrap();
+    let submission = unsafe { Submission::new(key, push, &signal, 3, &mappings) }.unwrap();
     let rows = Rows { first: 0, count: 1 };
     for wrong in [&bad, &unretained, &producer] {
         assert!(matches!(

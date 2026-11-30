@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Real Step/Channel/ObjectMemory/PTE adapters, CPU-emulated GPU releases only.
+use modelos_core::memory::MemoryRegion;
 use modelos_core::memory::state::transfer::{CopyPlan, Direction, MappedRange};
 use modelos_core::{
     engine::{Device, Node, Op, Posted, Status, Step, Ticket},
@@ -210,7 +211,7 @@ fn exact_step_tickets_fifo_credit_and_wrap_follow_only_program_release() {
     let words: [UnsafeCell<u32>; 4] = std::array::from_fn(|_| UnsafeCell::new(7));
     let submissions: Vec<_> = (0..4)
         .map(|i| {
-            unsafe { Submission::new(key(i), 0x10000 + i as u64 * 32, 8, &words[i], 7, &mappings) }
+            unsafe { Submission::new(key(i), MemoryRegion::mapped(&mapping, i as u64 * 32, 32).unwrap(), &words[i], 7, &mappings) }
                 .unwrap()
         })
         .collect();
@@ -278,7 +279,7 @@ fn cancellation_keeps_accepted_program_and_refuses_unposted_success() {
     let words = [UnsafeCell::new(0), UnsafeCell::new(0)];
     let submissions: Vec<_> = (0..2)
         .map(|i| {
-            unsafe { Submission::new(key(i), 0x10000 + i as u64 * 32, 8, &words[i], 11, &mappings) }
+            unsafe { Submission::new(key(i), MemoryRegion::mapped(&mapping, i as u64 * 32, 32).unwrap(), &words[i], 11, &mappings) }
                 .unwrap()
         })
         .collect();
@@ -330,11 +331,11 @@ fn admission_preserves_original_channel_and_never_guesses_a_program_mapping() {
     let mapping = owner.map();
     let mappings = [&mapping];
     let word = UnsafeCell::new(0);
-    assert!(unsafe { Submission::new(key(0), 0x11000, 8, &word, 1, &mappings) }.is_err());
-    assert!(unsafe { Submission::new(key(0), 0x10ffc, 2, &word, 1, &mappings) }.is_err());
-    assert!(unsafe { Submission::new(key(0), 0x10000, 0, &word, 1, &mappings) }.is_err());
-    let a = unsafe { Submission::new(key(0), 0x10000, 8, &word, 1, &mappings) }.unwrap();
-    let b = unsafe { Submission::new(key(0), 0x10040, 8, &word, 1, &mappings) }.unwrap();
+    assert!(MemoryRegion::mapped(&mapping, 4096, 32).is_err());
+    assert!(MemoryRegion::mapped(&mapping, 4092, 8).is_err());
+    assert!(MemoryRegion::mapped(&mapping, 0, 0).is_err());
+    let a = unsafe { Submission::new(key(0), MemoryRegion::mapped(&mapping, 0, 32).unwrap(), &word, 1, &mappings) }.unwrap();
+    let b = unsafe { Submission::new(key(0), MemoryRegion::mapped(&mapping, 64, 32).unwrap(), &word, 1, &mappings) }.unwrap();
     let registers = Registers::new();
     let mut flights = [Flight::FREE; 3];
     let channel = unsafe { registers.inherit() };
@@ -347,7 +348,7 @@ fn admission_preserves_original_channel_and_never_guesses_a_program_mapping() {
         .unwrap();
     assert_eq!(error, Error::Invalid);
     let submissions =
-        [unsafe { Submission::new(key(0), 0x10000, 8, &word, 1, &mappings) }.unwrap()];
+        [unsafe { Submission::new(key(0), MemoryRegion::mapped(&mapping, 0, 32).unwrap(), &word, 1, &mappings) }.unwrap()];
     let mut device = GpuDevice::new(channel, &submissions, &mut flights)
         .ok()
         .unwrap();
@@ -457,8 +458,7 @@ fn checkpoint_restore_mirror_is_one_program_and_cancellation_drains_the_same_ste
     let submissions = [unsafe {
         Submission::new(
             key(0),
-            0x50000,
-            words as u32,
+            MemoryRegion::mapped(&push, 0, (words as u64) * 4).unwrap(),
             &release_word,
             9,
             &operands,
@@ -603,7 +603,11 @@ fn piecewise_copy_reuses_command_and_signal_only_after_actual_step_drain() {
     let mut device = GpuDevice::new(channel, &[], &mut flights).ok().unwrap();
     for piece in 0..3 {
         let submission =
-            unsafe { Submission::copy(key(piece), 0x10000, 8, &word, 1, &mappings) }.unwrap();
+            unsafe {
+                let push = MemoryRegion::mapped(&mapping, 0, 32).unwrap();
+                Submission::copy(key(piece), push, &word, 1, &mappings)
+            }
+            .unwrap();
         device.prepare(submission).unwrap();
         let mut step = Step::<1>::new(
             101 + piece as u64,
@@ -654,9 +658,9 @@ fn separately_backed_copy_keeps_its_own_prepared_program_and_step_fence() {
             .ok()
             .unwrap();
         let compute =
-            || unsafe { Submission::new(key(0), 0x10000, 8, &words[0], 17, &mappings).unwrap() };
-        let copy =
-            || unsafe { Submission::copy(key(1), 0x10040, 8, &words[1], 29, &mappings).unwrap() };
+            || unsafe { Submission::new(key(0), MemoryRegion::mapped(&mapping, 0, 32).unwrap(), &words[0], 17, &mappings).unwrap() };
+        let push = || MemoryRegion::mapped(&mapping, 64, 32).unwrap();
+        let copy = || unsafe { Submission::copy(key(1), push(), &words[1], 29, &mappings).unwrap() };
         device.prepare(compute()).unwrap();
         let mut step = Step::<2>::open(117, &[]).unwrap();
         step.append(Node {
@@ -671,7 +675,7 @@ fn separately_backed_copy_keeps_its_own_prepared_program_and_step_fence() {
         // transfer frame is recorded while they are in flight.
         assert_eq!(device.prepare_copy(compute()), Err(Error::Invalid));
         let collision =
-            unsafe { Submission::copy(key(0), 0x10040, 8, &words[1], 29, &mappings).unwrap() };
+            unsafe { Submission::copy(key(0), push(), &words[1], 29, &mappings).unwrap() };
         assert_eq!(device.prepare_copy(collision), Err(Error::Invalid));
         device.prepare_copy(copy()).unwrap();
         assert_eq!(device.prepared().unwrap().key(), key(0));
@@ -747,7 +751,8 @@ fn device_duration_is_observed_only_after_original_fence_and_never_gates_complet
     let submissions: Vec<_> = (0..2)
         .map(|i| {
             unsafe {
-                Submission::copy(key(i), 0x10000, 8, &signal, 1, &mappings)
+                let push = MemoryRegion::mapped(&mapping, 0, 32).unwrap();
+                Submission::copy(key(i), push, &signal, 1, &mappings)
                     .unwrap()
                     .with_timing(timing)
             }

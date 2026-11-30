@@ -11,7 +11,10 @@ use crate::resources::{
     Completion, Device, ExecutionError as Error, ExecutionResult as Result, Op, Posted, Producer,
     Release, Rows, Ticket, Work,
 };
-use crate::{memory::state::transfer::MappedRange, model::experts::ReadyDependency};
+use crate::{
+    memory::{state::transfer::MappedRange, MemoryRegion},
+    model::experts::ReadyDependency,
+};
 use core::cell::UnsafeCell;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,8 +30,7 @@ pub struct Submission<'a> {
     timing: Option<Timing<'a>>,
     key: Key,
     needs_compute: bool,
-    push: u64,
-    words: u32,
+    push: MemoryRegion<&'a Mapping>,
     release: &'a UnsafeCell<u32>,
     value: u32,
     _mappings: &'a [&'a Mapping],
@@ -50,49 +52,54 @@ impl<'a> Submission<'a> {
     /// quarantine or dropping the adapter. A timeout is not a release fence.
     pub unsafe fn new(
         key: Key,
-        push: u64,
-        words: u32,
+        push: MemoryRegion<&'a Mapping>,
         release: &'a UnsafeCell<u32>,
         value: u32,
         mappings: &'a [&'a Mapping],
     ) -> Result<Self> {
-        let end = push.checked_add(words as u64 * 4).ok_or(Error::Invalid)?;
-        if push & 3 != 0
-            || words == 0
-            || words >= PUSH_WORD_LIMIT
-            || end > 1 << 40
-            || !mappings.iter().any(|m| {
-                push >= m.virtual_address() && end <= m.virtual_address().saturating_add(m.bytes())
-            })
+        Self::commands(key, true, push, release, value, mappings)
+    }
+
+    /// An original transfer or host-control Program may run on either inherited engine role.
+    /// # Safety
+    /// The command and operand owners, visibility, and final release satisfy
+    /// new()'s contract. The command words contain no compute methods/QMDs.
+    pub unsafe fn copy(
+        key: Key,
+        push: MemoryRegion<&'a Mapping>,
+        release: &'a UnsafeCell<u32>,
+        value: u32,
+        mappings: &'a [&'a Mapping],
+    ) -> Result<Self> {
+        Self::commands(key, false, push, release, value, mappings)
+    }
+
+    fn commands(
+        key: Key,
+        needs_compute: bool,
+        push: MemoryRegion<&'a Mapping>,
+        release: &'a UnsafeCell<u32>,
+        value: u32,
+        mappings: &'a [&'a Mapping],
+    ) -> Result<Self> {
+        let bytes = push.bytes();
+        if (push.address() | bytes) & 3 != 0
+            || bytes >= u64::from(PUSH_WORD_LIMIT) * 4
+            || push.address() + bytes > 1 << 40
         {
             return Err(Error::Invalid);
         }
         Ok(Self {
             timing: None,
             key,
-            needs_compute: true,
+            needs_compute,
             push,
-            words,
             release,
             value,
             _mappings: mappings,
         })
     }
-    /// An original transfer or host-control Program may run on either inherited engine role.
-    /// # Safety
-    /// All new() contracts hold, and commands contain no compute methods/QMDs.
-    pub unsafe fn copy(
-        key: Key,
-        push: u64,
-        words: u32,
-        release: &'a UnsafeCell<u32>,
-        value: u32,
-        mappings: &'a [&'a Mapping],
-    ) -> Result<Self> {
-        let mut s = Self::new(key, push, words, release, value, mappings)?;
-        s.needs_compute = false;
-        Ok(s)
-    }
+
     /// Declare a worker's peers using the actual flags consumed by this
     /// already recorded Program. Flag values order access; the Step still
     /// collects the worker result independently.
@@ -109,16 +116,7 @@ impl<'a> Submission<'a> {
         if rows.first.checked_add(rows.count).is_none() {
             return Err(Error::Invalid);
         }
-        let bytes = u64::from(self.words) * 4;
-        let push = self
-            ._mappings
-            .iter()
-            .find_map(|mapping| {
-                self.push
-                    .checked_sub(mapping.virtual_address())
-                    .and_then(|offset| MappedRange::new(mapping, offset, bytes).ok())
-            })
-            .ok_or(Error::Stale)?;
+        let push = MappedRange::from_region(&self.push);
         for flag in producer.into_iter().chain(release) {
             let range = flag.range();
             if !range.is_retained_by(self._mappings)
@@ -163,8 +161,8 @@ impl<'a> Submission<'a> {
             ._mappings
             .iter()
             .any(|m| core::ptr::eq(*m, range.mapping()))
-            || range.address() < self.push + self.words as u64 * 4
-                && self.push < range.address() + range.bytes()
+            || range.address() < self.push.address() + self.push.bytes()
+                && self.push.address() < range.address() + range.bytes()
         {
             return Err(Error::Invalid);
         }
@@ -475,10 +473,11 @@ impl Device for GpuDevice<'_, '_> {
             return Ok(Posted::Busy);
         };
         // Post errors precede device visibility. Accepted tickets retire at the final release.
+        let words = (submission.push.bytes() / 4) as u32;
         let native = match unsafe {
             channel.post(
-                submission.push,
-                submission.words,
+                submission.push.address(),
+                words,
                 submission.release.get(),
                 submission.value,
             )
@@ -489,8 +488,8 @@ impl Device for GpuDevice<'_, '_> {
                 #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
                 crate::log::note(b"ROLE_GPU_POST code=", &[
                     (b"", _error as u64),
-                    (b" push=", submission.push),
-                    (b" words=", u64::from(submission.words)),
+                    (b" push=", submission.push.address()),
+                    (b" words=", u64::from(words)),
                 ]);
                 return Err(Error::Engine);
             }

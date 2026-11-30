@@ -122,32 +122,16 @@ impl Buffers {
         }));
         let admin = Queue::bind(
             0,
-            DmaRegion {
-                cpu: self.asq.as_mut_ptr(),
-                bus: 0x10000,
-                entries: 2,
-            },
-            DmaRegion {
-                cpu: self.acq.as_mut_ptr(),
-                bus: 0x20000,
-                entries: 2,
-            },
+            MemoryRegion::fixture(self.asq.as_mut_ptr(), 0x10000, 2),
+            MemoryRegion::fixture(self.acq.as_mut_ptr(), 0x20000, 2),
             &mut self.am,
             4,
         )
         .unwrap();
         let io = Queue::bind(
             1,
-            DmaRegion {
-                cpu: self.sq.as_mut_ptr(),
-                bus: 0x30000,
-                entries: 3,
-            },
-            DmaRegion {
-                cpu: self.cq.as_mut_ptr(),
-                bus: 0x40000,
-                entries: 3,
-            },
+            MemoryRegion::fixture(self.sq.as_mut_ptr(), 0x30000, 3),
+            MemoryRegion::fixture(self.cq.as_mut_ptr(), 0x40000, 3),
             &mut self.m,
             4,
         )
@@ -157,11 +141,7 @@ impl Buffers {
                 Port(hardware.clone()),
                 admin,
                 io,
-                DmaRegion {
-                    cpu: self.data.as_mut_ptr(),
-                    bus: 0x50000,
-                    entries: 4096,
-                },
+                MemoryRegion::fixture(self.data.as_mut_ptr(), 0x50000, 4096),
                 17,
                 Access::ExclusiveCache,
             )

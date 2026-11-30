@@ -383,8 +383,8 @@ impl<'a, 'image> Program<'a, 'image> {
         };
         publish(
             self.key,
-            self.storage.push.address(),
-            self.recording.words as u32,
+            self.storage.push.commands(0, self.recording.words)
+                .map_err(|_| modelos_core::Error::Invalid)?,
             self.storage.signal_cpu,
             self.storage.value,
             mappings,

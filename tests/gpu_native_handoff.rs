@@ -212,8 +212,8 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
     let ordinary = [unsafe {
         Submission::new(
             key,
-            context.arena().address + 12288,
-            packet.len() as u32,
+            modelos_core::memory::MemoryRegion::mapped(&arena_map, 12288, (packet.len() as u64) * 4)
+                .unwrap(),
             release,
             17,
             &mappings,
@@ -230,8 +230,8 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
     let submissions = [unsafe {
         Submission::copy(
             key,
-            context.arena().address + 12288,
-            packet.len() as u32,
+            modelos_core::memory::MemoryRegion::mapped(&arena_map, 12288, (packet.len() as u64) * 4)
+                .unwrap(),
             release,
             17,
             &mappings,
@@ -246,8 +246,8 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
             unsafe {
                 Submission::new(
                     key,
-                    context.arena().address + 12288,
-                    packet.len() as u32,
+                    modelos_core::memory::MemoryRegion::mapped(&arena_map, 12288, (packet.len() as u64) * 4)
+                        .unwrap(),
                     release,
                     17,
                     &mappings,
@@ -307,8 +307,8 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
             unsafe {
                 Submission::copy(
                     key,
-                    context.arena().address + 12288,
-                    clear.len() as u32,
+                    modelos_core::memory::MemoryRegion::mapped(&arena_map, 12288, (clear.len() as u64) * 4)
+                        .unwrap(),
                     release,
                     23,
                     &mappings,
@@ -381,8 +381,8 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
         };
         make(
             loan_key,
-            context.arena().address + 12288,
-            clear.len() as u32,
+            modelos_core::memory::MemoryRegion::mapped(&arena_map, 12288, (clear.len() as u64) * 4)
+                .unwrap(),
             release,
             23,
             &mappings,

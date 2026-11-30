@@ -2972,8 +2972,9 @@ impl<'c> Resources<'c> {
             segment: 0,
             bindings: self.id,
         };
-        let submission =
-            Submission::copy(key, maps[own + 3].virtual_address(), words, signal, 1, maps)?;
+        let push = crate::memory::MemoryRegion::mapped(maps[own + 3], 0, u64::from(words) * 4)
+            .map_err(|_| Error::Invalid)?;
+        let submission = Submission::copy(key, push, signal, 1, maps)?;
         if self.joined {
             let body = body.ok_or(Error::State)?;
             body.prepare_gpu(submission)?;

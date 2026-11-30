@@ -461,8 +461,8 @@ impl<'a, 'image, 's> Prepared<'a, 'image, 's> {
         unsafe {
             Submission::copy(
                 self.key,
-                self.storage.push.address(),
-                self.modules.layout.push_words as u32,
+                self.storage.push.commands(0, self.modules.layout.push_words)
+                    .map_err(|_| crate::Error::Invalid)?,
                 self.storage.signal_cpu,
                 self.storage.value,
                 self.retained,

@@ -56,7 +56,7 @@ impl DmaTransfer {
 pub struct NvmeBlockQueue<'a, R: ControllerRegisters, A: DmaAddress> {
     controller: Controller<'a, R>,
     namespace: Namespace,
-    prps: PrpLists<'a>,
+    prps: PrpLists,
     address: A,
     commands: &'a mut [DmaTransfer],
     next: u64,
@@ -74,7 +74,7 @@ impl<'a, R: ControllerRegisters, A: DmaAddress> NvmeBlockQueue<'a, R, A> {
     /// Failed admission returns every owner, including the live controller.
     pub fn new(
         controller: Controller<'a, R>,
-        prps: PrpLists<'a>,
+        prps: PrpLists,
         address: A,
         commands: &'a mut [DmaTransfer],
     ) -> core::result::Result<
@@ -82,7 +82,7 @@ impl<'a, R: ControllerRegisters, A: DmaAddress> NvmeBlockQueue<'a, R, A> {
         (
             Error,
             Controller<'a, R>,
-            PrpLists<'a>,
+            PrpLists,
             A,
             &'a mut [DmaTransfer],
         ),
@@ -109,7 +109,7 @@ impl<'a, R: ControllerRegisters, A: DmaAddress> NvmeBlockQueue<'a, R, A> {
     }
     /// Every accepted/uncertain DMA and GPU visibility operation remains owned.
     /// The caller must explicitly stop and drain them before recycling storage.
-    pub fn into_parts(self) -> (Controller<'a, R>, PrpLists<'a>, A, &'a mut [DmaTransfer]) {
+    pub fn into_parts(self) -> (Controller<'a, R>, PrpLists, A, &'a mut [DmaTransfer]) {
         (self.controller, self.prps, self.address, self.commands)
     }
     pub fn active(&self) -> usize {

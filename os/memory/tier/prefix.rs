@@ -1386,8 +1386,8 @@ impl Store {
                 };
                 let submission = Submission::copy(
                     key,
-                    cmd_map.virtual_address() + commands_at,
-                    words as u32,
+                    crate::memory::MemoryRegion::mapped(cmd_map, commands_at, (words as u64) * 4)
+                        .map_err(|_| Error::Invalid)?,
                     signal,
                     1,
                     refs,

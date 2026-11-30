@@ -753,8 +753,7 @@ impl<'a> Composition<'a> {
         core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
         let submission = Submission::copy(
             key,
-            frame.address() + layout.commands,
-            words as u32,
+            frame.commands(layout.commands, words).map_err(|_| Error::Invalid)?,
             &*pointer
                 .add(layout.release as usize)
                 .cast::<UnsafeCell<u32>>(),

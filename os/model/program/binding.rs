@@ -542,11 +542,9 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
         if self.recording.kernels == 0 && self.recording.packets == 0 {
             return Err(Error::Invalid);
         }
-        let words = u32::try_from(self.recording.words).map_err(|_| Error::Capacity)?;
         let mut submission = Submission::new(
             self.key(),
-            self.storage.push.address(),
-            words,
+            self.storage.push.commands(0, self.recording.words).map_err(|_| Error::Invalid)?,
             self.storage.signal_cpu,
             self.storage.value,
             mappings,
