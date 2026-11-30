@@ -226,7 +226,7 @@ struct Lookup {
 const MAX_PROMPT: usize = 8192;
 /// The policy owner registers this writer between rounds. The mechanism
 /// supplies source eligibility and only consumes the returned split table.
-pub type JoinWriter = fn(
+pub(crate) type JoinWriter = fn(
     &[i32],
     &[bool],
     &[bool],
