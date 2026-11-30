@@ -13,14 +13,18 @@ pub(super) enum RelocationSite {
     Readback { parameter: usize, offset: u64 },
     Captured { qmd: usize, copied_bank: bool, next: Option<NonZeroUsize> },
     Root { words: usize, descriptor: usize, initialize: bool },
-    Copy { slot: CopySlot, operands: CopyOperands, patch: Option<usize> },
+    Copy {
+        slot: CopySlot,
+        operands: CopyOperands,
+        worker: Option<usize>,
+        patch: Option<usize>,
+    },
     DescriptorUpload(CopySlot),
     Acquire { words: usize, value: u32 },
     Release { words: usize, value: u32 },
     Report { words: usize, end: bool },
     WorkerPublish { qmd: usize, port: usize },
     WorkerAcquire { words: usize, port: usize },
-    WorkerCopy { words: usize, port: usize, operands: CopyOperands },
 }
 
 /// One dependency event in pushbuffer order, indexed by the declared flag port.
@@ -41,7 +45,7 @@ impl WorkerEvent {
 impl RelocationSite {
     fn worker_event(self) -> Option<WorkerEvent> {
         match self {
-            Self::WorkerPublish { port, .. } | Self::WorkerCopy { port, .. } => {
+            Self::WorkerPublish { port, .. } | Self::Copy { worker: Some(port), .. } => {
                 Some(WorkerEvent::Publish(port))
             }
             Self::WorkerAcquire { port, .. } => Some(WorkerEvent::Wait(port)),
@@ -111,33 +115,40 @@ pub(super) fn retain_sites(
     original: &[RelocationSlot],
     worker_sites: usize,
     patch_slots: &[CopySlot],
-) -> usize {
+) -> (usize, usize) {
     retained.copy_from_slice(original);
-    // Keep the worker prefix and place declared COPY ports after it. A
-    // same-slot bind then touches only the fields that actually change.
+    // The worker events stay in order even when a worker COPY is patchable.
+    let mut patch_end = worker_sites;
     for (index, declared) in patch_slots.iter().enumerate() {
-        let start = worker_sites + index;
-        let offset = sites(&retained[start..])
+        let found = sites(retained)
             .position(|site| {
                 matches!(site, RelocationSite::Copy { slot, .. } if slot == *declared)
             })
             .expect("validated COPY slot");
-        retained.swap(start, start + offset);
-        if let Some(RelocationSite::Copy { patch, .. }) = &mut retained[start].0 {
-            *patch = Some(index);
-        }
+        let offset = if found < worker_sites {
+            found
+        } else {
+            retained.swap(patch_end, found);
+            patch_end += 1;
+            patch_end - 1
+        };
+        let Some(RelocationSite::Copy { patch, .. }) = &mut retained[offset].0 else {
+            unreachable!("validated COPY slot");
+        };
+        *patch = Some(index);
     }
-    // Data validation walks only the worker and COPY entries. The hardware
-    // command order lives in the pushbuffer and is unaffected by this layout.
-    let mut end = worker_sites + patch_slots.len();
-    for index in end..retained.len() {
+
+    // A relocated binding validates only the worker and COPY entries.
+    let mut data_end = patch_end;
+    for index in patch_end..retained.len() {
         if matches!(retained[index].0, Some(RelocationSite::Copy { patch: None, .. })) {
-            retained.swap(end, index);
-            end += 1;
+            retained.swap(data_end, index);
+            data_end += 1;
         }
     }
-    end
+    (patch_end, data_end)
 }
+
 
 pub(super) struct Trace<'a> {
     slots: &'a mut [RelocationSlot],
@@ -250,8 +261,9 @@ impl<'a> Trace<'a> {
                     *next = successor;
                     kernels += 1;
                 }
-                RelocationSite::Copy { slot, operands, .. } => {
-                    slot.validate(*operands, push_words)?;
+                RelocationSite::Copy { slot, operands, worker, .. } => {
+                    slot.bind(addresses.signal, *worker, workers)?
+                        .validate(*operands, push_words)?;
                 }
                 RelocationSite::DescriptorUpload(slot) => {
                     slot.validate(
@@ -278,10 +290,6 @@ impl<'a> Trace<'a> {
                     {
                         return Err(Error::Invalid);
                     }
-                }
-                RelocationSite::WorkerCopy { words, port, operands } => {
-                    let flag = workers.get(*port).ok_or(Error::Invalid)?;
-                    CopySlot::worker(*words, flag).validate(*operands, push_words)?;
                 }
                 RelocationSite::WorkerAcquire { words, port } => {
                     let flag = workers.get(*port).ok_or(Error::Invalid)?;
@@ -418,7 +426,6 @@ pub(super) fn validate_worker_copies(
             RelocationSite::Copy { operands, patch, .. } => {
                 patch.map_or(operands, |port| copies[port])
             }
-            RelocationSite::WorkerCopy { operands, .. } => operands,
             _ => continue,
         };
         validate_copy_workers(operands, workers)?;
@@ -431,17 +438,12 @@ pub(super) fn apply(
     target: &mut Storage<'_>,
     new: SlotAddresses,
     copies: &[CopyOperands],
+    relocations: &[RelocationSlot],
     workers: &[&CoherentFlag<'_>],
     relocated: bool,
     readback: Option<u64>,
 ) -> Result<Recording> {
     let old = source.addresses;
-    // A reused slot only refreshes the declared COPY and worker fields.
-    let relocations = if relocated {
-        source.relocations
-    } else {
-        &source.relocations[..source.worker_sites + copies.len()]
-    };
     for site in sites(relocations) {
         match site {
             RelocationSite::WorkerPublish { qmd, port } => {
@@ -457,11 +459,9 @@ pub(super) fn apply(
                 )?;
                 target.push_words[words..words + packet.len()].copy_from_slice(&packet);
             }
-            RelocationSite::WorkerCopy { words, port, operands } => {
-                CopySlot::worker(words, workers[port]).write(operands, target.push_words)?;
-            }
-            RelocationSite::Copy { slot, patch: Some(port), .. } => {
-                slot.on_signal(new.signal)?.write(copies[port], target.push_words)?;
+            RelocationSite::Copy { slot, operands, worker, patch } => {
+                let copy = slot.bind(new.signal, worker, workers)?;
+                copy.write(patch.map_or(operands, |port| copies[port]), target.push_words)?;
             }
             _ if !relocated => {}
             RelocationSite::Readback { parameter, offset } => {
@@ -473,9 +473,6 @@ pub(super) fn apply(
             RelocationSite::Captured { qmd, copied_bank, next } => {
                 let bank = copied_bank.then(|| new.descriptor(qmd + 384)).transpose()?;
                 patch_qmd(target.descriptor_bytes, qmd, new, bank, next)?;
-            }
-            RelocationSite::Copy { slot, operands, .. } => {
-                slot.on_signal(new.signal)?.write(operands, target.push_words)?;
             }
             RelocationSite::DescriptorUpload(slot) => {
                 let bytes = u32::try_from(source.recording().bytes).map_err(|_| Error::Bounds)?;

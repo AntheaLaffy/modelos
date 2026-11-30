@@ -335,7 +335,7 @@ impl RecordedProgram<'_> {
         &self,
         storage: TemplateStorage<'a>,
         copy_slots: &[CopySlot],
-    ) -> core::result::Result<(RecordedProgram<'a>, usize), (Error, TemplateStorage<'a>)> {
+    ) -> core::result::Result<(RecordedProgram<'a>, (usize, usize)), (Error, TemplateStorage<'a>)> {
         if self
             .check_retained_capacity(storage.descriptors.len(), storage.push_words.len())
             .is_err()
@@ -490,13 +490,21 @@ impl CopySlot {
         Ok((copy, wait))
     }
 
-    pub(super) fn worker(at: usize, flag: &CoherentFlag<'_>) -> Self {
-        Self {
-            at,
+    pub(super) fn bind(
+        self,
+        signal: u64,
+        worker: Option<usize>,
+        workers: &[&CoherentFlag<'_>],
+    ) -> Result<Self> {
+        let Some(port) = worker else {
+            return self.on_signal(signal);
+        };
+        let flag = workers.get(port).ok_or(Error::Invalid)?;
+        Ok(Self {
             release: flag.range().address(),
             value: flag.value(),
-            external: true,
-        }
+            ..self
+        })
     }
 
     pub(super) fn on_signal(self, release: u64) -> Result<Self> {
@@ -1085,10 +1093,10 @@ impl<'a> Sequence<'a> {
             // The slot write checked the full copy and acquire extent.
             sequence.words += CopySlot::WORDS;
             sequence.copies = count;
-            if let Some(port) = port {
-                sequence.note_relocation(RelocationSite::WorkerCopy { words: slot.at, port, operands });
-            } else if !slot.external {
-                sequence.note_relocation(RelocationSite::Copy { slot, operands, patch: None });
+            if port.is_some() || !slot.external {
+                sequence.note_relocation(RelocationSite::Copy {
+                    slot, operands, worker: port, patch: None,
+                });
             }
             Ok(slot)
         })
@@ -1816,7 +1824,7 @@ mod encoding_tests {
             .unwrap();
         assert_eq!(template.key(), key);
         assert_eq!(
-            template.recorded_copies().next(),
+            template.recorded_copies().map(|(_, operands)| operands).next(),
             Some(CopyOperands {
                 source: 0x420000000,
                 destination: 0x710000000,
@@ -1925,7 +1933,7 @@ mod encoding_tests {
             fixed_copy: CopyOperands,
             argument: [u8; 8],
             readback: MappedRange<'_>,
-        ) -> (RecordedProgram<'a>, [CopySlot; 2]) {
+        ) -> (RecordedProgram<'a>, [CopySlot; 3]) {
             let mut sequence = Sequence::new(
                 storage.descriptor_bytes,
                 storage.descriptors.address(),
@@ -2007,13 +2015,13 @@ mod encoding_tests {
             sequence.captured(&captured, None, None).unwrap();
             sequence.publish(workers[0]).unwrap();
             sequence.wait_external(workers[1]).unwrap();
-            let copy_ports = copies.map(|copy| {
+            let [first_copy, second_copy] = copies.map(|copy| {
                 sequence.copy(copy.source, copy.destination, copy.bytes, None).unwrap()
             });
             sequence
                 .copy(fixed_copy.source, fixed_copy.destination, fixed_copy.bytes, None)
                 .unwrap();
-            sequence
+            let worker_copy = sequence
                 .copy(
                     fixed_copy.source,
                     fixed_copy.destination,
@@ -2035,7 +2043,7 @@ mod encoding_tests {
                 compose_program(&mut sequence, &graph, &ports, 0..1, 2, 1, 0, emit),
                 Ok(1)
             );
-            (sequence.finish_template().unwrap(), copy_ports)
+            (sequence.finish_template().unwrap(), [first_copy, second_copy, worker_copy])
         }
 
         let mut owner = test_support::Owner::new();
@@ -2226,7 +2234,7 @@ mod encoding_tests {
             let refused = match ProgramTemplate::retain(
                 key,
                 &recording,
-                &ports,
+                &ports[..2],
                 storage,
             ) {
                 Err((Error::Bounds, storage)) => storage,
@@ -2249,13 +2257,13 @@ mod encoding_tests {
         let template = match ProgramTemplate::retain(
             key,
             &recording,
-            &ports,
+            &ports[..2],
             storage,
         ) {
             Ok(template) => template,
             Err((error, _)) => panic!("retry with sufficient storage failed: {error:?}"),
         };
-        assert!(template.recorded_copies().eq(old_copies));
+        assert!(template.recorded_copies().eq(old_copies.into_iter().enumerate()));
         assert!(template.fixed_copies().eq([fixed_copy; 2]));
         assert!(fixed_copy.overlaps_address(input.virtual_address(), 4));
         assert!(!fixed_copy.overlaps_address(input.virtual_address() + 4096, 4));
@@ -2394,6 +2402,44 @@ mod encoding_tests {
             fresh.descriptors()
         );
         assert_eq!(&target.push_words[..rebound.words], fresh.push_words());
+
+        // An ordinary port and a worker port may be patched together, in
+        // declared order independent of the worker event's recording order.
+        let mut worker_descriptors = [0; 8192];
+        let mut worker_commands = [0; 256];
+        let mut worker_sites = [RelocationSlot::EMPTY; 22];
+        let worker_template = ProgramTemplate::retain(
+            key,
+            &recording,
+            &[ports[1], ports[2]],
+            TemplateStorage {
+                descriptors: &mut worker_descriptors,
+                push_words: &mut worker_commands,
+                relocations: &mut worker_sites[..capacity],
+            },
+        )
+        .ok()
+        .unwrap();
+        assert!(worker_template.recorded_copies().eq([(1, fixed_copy), (0, second_copy)]));
+        assert_eq!(worker_template.fixed_copies().count(), 2);
+        assert!(worker_template.fixed_copies().any(|copy| copy == fixed_copy));
+        assert!(worker_template.fixed_copies().any(|copy| copy == old_copy));
+        assert!(worker_template.worker_events().eq([Publish(0), Wait(1), Publish(2)]));
+        let worker_data = CopyOperands {
+            source: fixed_copy.source + 32,
+            bytes: fixed_copy.bytes - 32,
+            ..fixed_copy
+        };
+        let mut worker_slot = Slot::new();
+        let mut worker_target = worker_slot.storage(&to, initialize, layout);
+        let moved = worker_template
+            .prepare(&mut worker_target, &[new_copies[1], worker_data], true, &workers, moved_readback)
+            .unwrap();
+        let push = &worker_target.push_words[..moved.words];
+        ports[2].bind(worker_target.signal.address(), Some(2), &workers)
+            .unwrap().validate(worker_data, push).unwrap();
+        ports[1].on_signal(worker_target.signal.address())
+            .unwrap().validate(new_copies[1], push).unwrap();
     }
 
     #[test]

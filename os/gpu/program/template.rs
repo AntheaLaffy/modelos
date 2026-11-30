@@ -26,12 +26,13 @@ pub struct ProgramTemplate<'a> {
     key: TemplateKey,
     original: RecordedProgram<'a>,
     copy_count: usize,
-    data_sites: usize,
+    patch_end: usize,
+    data_end: usize,
 }
 
 impl<'a> ProgramTemplate<'a> {
     /// Retain sealed commands and their declared patch sites.
-    /// The order of copy_slots defines the order of operands for subsequent binds.
+    /// Ordinary and worker COPY slots share the operand order given by copy_slots.
     /// On refusal all three exclusive slices return unwritten.
     pub fn retain(
         key: TemplateKey,
@@ -48,12 +49,13 @@ impl<'a> ProgramTemplate<'a> {
                 return Err((Error::Invalid, storage));
             }
         }
-        let (original, data_sites) = recorded.retain(storage, copy_slots)?;
+        let (original, (patch_end, data_end)) = recorded.retain(storage, copy_slots)?;
         Ok(Self {
             key,
             original,
             copy_count: copy_slots.len(),
-            data_sites,
+            patch_end,
+            data_end,
         })
     }
 
@@ -61,28 +63,33 @@ impl<'a> ProgramTemplate<'a> {
         self.key
     }
 
-    fn copy_ports(&self) -> impl ExactSizeIterator<Item = (CopySlot, CopyOperands)> + '_ {
-        let start = self.original.worker_sites;
-        let copies = &self.original.relocations[start..start + self.copy_count];
-        relocation::sites(copies).map(|site| match site {
-            RelocationSite::Copy { slot, operands, patch: Some(_) } => (slot, operands),
-            _ => unreachable!("sealed COPY port"),
+    fn copy_ports(
+        &self,
+    ) -> impl Iterator<Item = (usize, CopySlot, CopyOperands, Option<usize>)> + '_ {
+        relocation::sites(&self.original.relocations[..self.patch_end]).filter_map(|site| match site {
+            RelocationSite::Copy { slot, operands, patch: Some(index), worker } => {
+                Some((index, slot, operands, worker))
+            }
+            _ => None,
         })
     }
 
-    /// Original data ranges in the order declared at retention.
-    pub(crate) fn recorded_copies(&self) -> impl ExactSizeIterator<Item = CopyOperands> + '_ {
-        self.copy_ports().map(|(_, operands)| operands)
+    pub(crate) fn copy_count(&self) -> usize {
+        self.copy_count
+    }
+
+    /// Original data ranges and their indices in the declared COPY list.
+    pub(crate) fn recorded_copies(&self) -> impl Iterator<Item = (usize, CopyOperands)> + '_ {
+        self.copy_ports().map(|(index, _, operands, _)| (index, operands))
     }
 
     /// Data transfers whose operand addresses cannot change across bindings.
     pub(crate) fn fixed_copies(&self) -> impl Iterator<Item = CopyOperands> + '_ {
         let slots = self.original.relocations;
         let workers = self.original.worker_sites;
-        let fixed = &slots[workers + self.copy_count..self.data_sites];
+        let fixed = &slots[self.patch_end..self.data_end];
         relocation::sites(&slots[..workers]).chain(relocation::sites(fixed)).filter_map(|site| match site {
-            RelocationSite::Copy { operands, patch: None, .. }
-            | RelocationSite::WorkerCopy { operands, .. } => Some(operands),
+            RelocationSite::Copy { operands, patch: None, .. } => Some(operands),
             _ => None,
         })
     }
@@ -140,9 +147,10 @@ impl<'a> ProgramTemplate<'a> {
             }
             _ => return Err(Error::Invalid),
         };
-        relocation::validate_worker_copies(&self.original.relocations[..self.data_sites], workers, copies)?;
-        for ((slot, _), &copy) in self.copy_ports().zip(copies) {
-            slot.on_signal(storage.signal.address())?.encode(copy)?;
+        let relocations = self.original.relocations;
+        relocation::validate_worker_copies(&relocations[..self.data_end], workers, copies)?;
+        for (index, slot, _, worker) in self.copy_ports() {
+            slot.bind(storage.signal.address(), worker, workers)?.encode(copies[index])?;
         }
         let addresses = self.original.restore(storage, relocated)?;
         if relocated || !copies.is_empty() || !workers.is_empty() {
@@ -151,6 +159,7 @@ impl<'a> ProgramTemplate<'a> {
                 storage,
                 addresses,
                 copies,
+                if relocated { relocations } else { &relocations[..self.patch_end] },
                 workers,
                 relocated,
                 readback,

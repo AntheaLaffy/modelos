@@ -634,7 +634,7 @@ fn cache_install_refusal_returns_the_template_for_retry() {
         .unwrap();
     assert_eq!(error, Error::Invalid);
     assert_eq!(template.key(), key);
-    assert_eq!(template.recorded_copies().next().unwrap().bytes, 4);
+    assert_eq!(template.recorded_copies().next().unwrap().1.bytes, 4);
     let alias = owner.alias(&map, 0x700000000);
     let aliased_readback = MappedRange::new(&alias, 24576, 4).unwrap();
     let alias_key = BindingKey {

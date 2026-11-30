@@ -510,12 +510,11 @@ pub unsafe fn bind<'s, 'a, 'd>(
     {
         return Err(Error::Invalid);
     }
-    let originals = record.template.recorded_copies();
-    if copies.len() != originals.len() {
+    if copies.len() != record.template.copy_count() {
         return Err(Error::Invalid);
     }
-    for (original, &copy) in originals.zip(copies) {
-        record.validate_copy(areas, relocated, original, copy)?;
+    for (index, original) in record.template.recorded_copies() {
+        record.validate_copy(areas, relocated, original, copies[index])?;
     }
     // These pairs already passed the exact original/target BindingKey and
     // Mapping checks above. Only the declared slot-local readback may move.
