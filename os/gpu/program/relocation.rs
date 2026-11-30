@@ -34,38 +34,26 @@ impl RelocationSlot {
     }
 }
 
-/// Sites from an original, fully sealed Program in the supported dense form.
-pub struct RecordedRelocations<'a> {
-    slots: &'a [RelocationSlot],
-    original: RecordedProgram<'a>,
+pub(super) fn sites(slots: &[RelocationSlot]) -> impl ExactSizeIterator<Item = RelocationSite> + '_ {
+    // A sealed trace contains only the prefix written by Trace::note.
+    slots.iter().map(|slot| slot.0.unwrap())
 }
 
-impl RecordedRelocations<'_> {
-    pub(super) fn check_retained_source(
-        &self,
-        source: &RecordedProgram<'_>,
-        capacity: usize,
-    ) -> Result<()> {
-        if !self.original.same_recording(source) {
-            return Err(Error::Invalid);
+pub(super) fn validate(image: &RecordedProgram<'_>) -> Result<()> {
+    let mut kernels = 0;
+    for site in sites(image.relocations) {
+        if let RelocationSite::Kernel(arguments) = site {
+            image.kernel_layout(arguments)?;
+            kernels += 1;
         }
-        if capacity < self.slots.len() {
-            return Err(Error::Bounds);
-        }
-        Ok(())
     }
-
-    /// Copy the manifest after its provenance and target length are validated.
-    pub(super) fn copy_into<'a>(&self, slots: &'a mut [RelocationSlot]) -> &'a [RelocationSlot] {
-        let target = &mut slots[..self.slots.len()];
-        target.copy_from_slice(self.slots);
-        target
+    if kernels == 0 {
+        return Err(Error::Unsupported);
     }
-
-    pub(super) fn sites(&self) -> impl ExactSizeIterator<Item = RelocationSite> + '_ {
-        // A sealed trace contains only the prefix written by Trace::note.
-        self.slots.iter().map(|slot| slot.0.unwrap())
+    if kernels != image.recording().kernels || image.recording().packets != 0 {
+        return Err(Error::Invalid);
     }
+    Ok(())
 }
 
 pub(super) struct Trace<'a> {
@@ -98,31 +86,11 @@ impl<'a> Trace<'a> {
         }
     }
 
-    pub(super) fn finish(
-        self,
-        image: &RecordedProgram<'a>,
-    ) -> Result<RecordedRelocations<'a>> {
+    pub(super) fn finish(self) -> Result<&'a [RelocationSlot]> {
         if let Some(error) = self.error {
             return Err(error);
         }
-        let recorded = RecordedRelocations {
-            slots: &self.slots[..self.used],
-            original: *image,
-        };
-        let mut kernels = 0;
-        for site in recorded.sites() {
-            if let RelocationSite::Kernel(arguments) = site {
-                image.kernel_layout(arguments)?;
-                kernels += 1;
-            }
-        }
-        if kernels == 0 {
-            return Err(Error::Unsupported);
-        }
-        if kernels != image.recording().kernels || image.recording().packets != 0 {
-            return Err(Error::Invalid);
-        }
-        Ok(recorded)
+        Ok(&self.slots[..self.used])
     }
 }
 
@@ -208,14 +176,13 @@ fn kernel(view: KernelLayout, to: SlotAddresses, descriptors: &mut [u8]) -> Resu
 }
 
 pub(super) fn apply(
-    sites: &[RelocationSlot],
     source: &RecordedProgram<'_>,
     target: &mut Storage<'_>,
 ) -> Result<Recording> {
     let old = source.slot_addresses();
     let new = SlotAddresses::for_storage(target);
     let original = source.push_words();
-    for site in sites {
+    for site in source.relocations {
         match site.0.ok_or(Error::Invalid)? {
             RelocationSite::Kernel(arguments) => {
                 kernel(

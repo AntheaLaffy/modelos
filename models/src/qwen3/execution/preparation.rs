@@ -13,7 +13,7 @@ use modelos_core::{
         launch::LocalStorage,
         page_tables::Mapping,
         program::{
-            CopyOperands, CopySlot, ProgramTemplate, RecordedProgram, RecordedRelocations,
+            CopyOperands, CopySlot, ProgramTemplate, RecordedProgram,
             RelocationSlot, Storage, TemplateStorage, Timing,
         },
     },
@@ -266,7 +266,7 @@ impl<'a> ProgramPreparation<'a> {
     /// successful install publishes an entry.
     ///
     /// # Safety
-    /// The caller is the exclusive idle owner. `recorded`, `relocations`, the
+    /// The caller is the exclusive idle owner. `recorded`, the
     /// optional COPY port, `slot` and `metadata_destination` describe the same
     /// completed recording. No cache entry, pending template or template-alias
     /// borrow from this frame is live.
@@ -276,7 +276,6 @@ impl<'a> ProgramPreparation<'a> {
         graph: &Graph<'_>,
         shape: ShapeClassId,
         recorded: &RecordedProgram<'_>,
-        relocations: &RecordedRelocations<'_>,
         copy_slot: Option<CopySlot>,
         slot: &SlotLease<'_, 'a>,
         metadata_destination: MappedRange<'a>,
@@ -291,7 +290,6 @@ impl<'a> ProgramPreparation<'a> {
         let template = match ProgramTemplate::retain_relocatable(
             key,
             recorded,
-            relocations,
             copy_slot,
             aliases.into_storage(),
         ) {
@@ -389,7 +387,7 @@ impl<'a> ProgramPreparation<'a> {
             destination: metadata_destination,
             bytes: metadata_bytes,
         };
-        let (recorded, manifest, copy_slot) = model
+        let (recorded, copy_slot) = model
             .record_native_relocatable(
                 plan,
                 last_rows,
@@ -405,7 +403,6 @@ impl<'a> ProgramPreparation<'a> {
             graph,
             shape,
             &recorded,
-            &manifest,
             Some(copy_slot),
             slot,
             metadata_destination,

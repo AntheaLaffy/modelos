@@ -19,7 +19,7 @@ pub use flag::CoherentFlag;
 pub use kernel::KernelBinding;
 pub use layout::StagingLayout;
 use relocation::RelocationSite;
-pub use relocation::{RecordedRelocations, RelocationSlot};
+pub use relocation::RelocationSlot;
 pub use sequence::{CopyOperands, CopySlot, RecordedProgram, Recording, Sequence};
 pub use storage::Storage;
 pub use template::{ProgramTemplate, TemplateStorage};

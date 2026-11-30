@@ -975,7 +975,7 @@ mod continuation {
         recorder
             .kernel(&ready, &[0; 0x390], &[0; 16], [1; 3], [256, 1, 1], 0)
             .unwrap();
-        let (recorded, trace) = recorder.finish_relocatable().unwrap();
+        let recorded = recorder.finish_relocatable().unwrap();
         let key = TemplateKey {
             image: mapping.object(),
             graph_version: 1,
@@ -990,7 +990,6 @@ mod continuation {
         let template = ProgramTemplate::retain_relocatable(
             key,
             &recorded,
-            &trace,
             None,
             TemplateStorage {
                 descriptors: Box::leak(Box::new([0; 4096])),

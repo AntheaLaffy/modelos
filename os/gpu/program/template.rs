@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Immutable command sources and declared relocation for dense bindings.
-use super::{
-    relocation, CopyOperands, CopySlot, RecordedProgram, RecordedRelocations,
-    Recording, RelocationSlot, Storage,
-};
+use super::{relocation, CopyOperands, CopySlot, RecordedProgram, Recording, RelocationSlot, Storage};
 use crate::{
     gpu::{Error, Result},
     model::graph::TemplateKey,
@@ -24,7 +21,6 @@ pub struct ProgramTemplate<'a> {
     key: TemplateKey,
     original: RecordedProgram<'a>,
     copy_slot: Option<CopySlot>,
-    relocations: &'a [RelocationSlot],
 }
 
 impl<'a> ProgramTemplate<'a> {
@@ -33,7 +29,6 @@ impl<'a> ProgramTemplate<'a> {
     pub fn retain_relocatable(
         key: TemplateKey,
         recorded: &RecordedProgram<'_>,
-        manifest: &RecordedRelocations<'_>,
         copy_slot: Option<CopySlot>,
         storage: TemplateStorage<'a>,
     ) -> core::result::Result<Self, (Error, TemplateStorage<'a>)> {
@@ -43,16 +38,18 @@ impl<'a> ProgramTemplate<'a> {
             }
             recorded
                 .check_retained_capacity(storage.descriptors.len(), storage.push_words.len())?;
-            manifest.check_retained_source(recorded, storage.relocations.len())
+            if storage.relocations.len() < recorded.relocations.len() {
+                return Err(Error::Bounds);
+            }
+            Ok(())
         })();
         if let Err(error) = validated {
             return Err((error, storage));
         }
         Ok(Self {
             key,
-            original: recorded.copy_into(storage.descriptors, storage.push_words),
+            original: recorded.retain(storage),
             copy_slot,
-            relocations: manifest.copy_into(storage.relocations),
         })
     }
 
@@ -85,7 +82,7 @@ impl<'a> ProgramTemplate<'a> {
             slot.patch(operands, storage.push_words)?;
         }
         if relocated {
-            relocation::apply(self.relocations, &self.original, storage)
+            relocation::apply(&self.original, storage)
         } else {
             Ok(self.original.recording())
         }

@@ -4,7 +4,7 @@
 //! upload, polling, device submission, model policy or alternate owner loop.
 use super::{
     relocation::Trace as RelocationTrace, CoherentFlag, KernelArguments, KernelLayout,
-    RecordedRelocations, RelocationSite, RelocationSlot,
+    RelocationSite, RelocationSlot, TemplateStorage,
 };
 use crate::gpu::{
     cubin::align,
@@ -283,18 +283,18 @@ pub struct Recording {
     pub packets: u32,
 }
 
-/// The private host bytes of a finished recording. Address operands still
+/// The private host bytes and relocation sites of a finished recording. Address operands still
 /// name this recording's binding. A consumer installing a reusable template
 /// must preserve that binding or patch the declared locations before use.
-#[derive(Clone, Copy)]
 pub struct RecordedProgram<'a> {
     layout: RecordedLayout,
     recording: Recording,
     descriptors: &'a [u8],
     push_words: &'a [u32],
+    pub(super) relocations: &'a [RelocationSlot],
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy)]
 struct RecordedLayout {
     descriptor_va: u64,
     descriptor_source: Option<u64>,
@@ -338,13 +338,6 @@ impl RecordedProgram<'_> {
         )
     }
 
-    pub(super) fn same_recording(&self, other: &RecordedProgram<'_>) -> bool {
-        self.layout == other.layout
-            && self.recording == other.recording
-            && self.descriptors == other.descriptors
-            && self.push_words == other.push_words
-    }
-
     pub(super) fn slot_addresses(&self) -> super::relocation::SlotAddresses {
         super::relocation::SlotAddresses {
             descriptors: self.layout.descriptor_va,
@@ -366,21 +359,29 @@ impl RecordedProgram<'_> {
     }
 
     /// Copy into storage whose lengths were validated before the transaction.
-    pub(super) fn copy_into<'a>(
-        &self,
-        descriptors: &'a mut [u8],
-        push_words: &'a mut [u32],
-    ) -> RecordedProgram<'a> {
-        let descriptors = &mut descriptors[..self.recording.bytes];
-        let push_words = &mut push_words[..self.recording.words];
-        descriptors.copy_from_slice(self.descriptors);
-        push_words.copy_from_slice(self.push_words);
+    pub(super) fn retain<'a>(&self, storage: TemplateStorage<'a>) -> RecordedProgram<'a> {
+        let (descriptors, push_words) = self.copy_commands(storage.descriptors, storage.push_words);
+        let relocations = &mut storage.relocations[..self.relocations.len()];
+        relocations.copy_from_slice(self.relocations);
         RecordedProgram {
             layout: self.layout,
             recording: self.recording,
             descriptors,
             push_words,
+            relocations,
         }
+    }
+
+    fn copy_commands<'a>(
+        &self,
+        descriptors: &'a mut [u8],
+        push_words: &'a mut [u32],
+    ) -> (&'a [u8], &'a [u32]) {
+        let descriptors = &mut descriptors[..self.recording.bytes];
+        let push_words = &mut push_words[..self.recording.words];
+        descriptors.copy_from_slice(self.descriptors);
+        push_words.copy_from_slice(self.push_words);
+        (descriptors, push_words)
     }
 
     pub(super) fn restore(
@@ -414,7 +415,7 @@ impl RecordedProgram<'_> {
             return Err(Error::Invalid);
         }
         self.check_retained_capacity(storage.descriptor_bytes.len(), storage.push_words.len())?;
-        self.copy_into(storage.descriptor_bytes, storage.push_words);
+        self.copy_commands(storage.descriptor_bytes, storage.push_words);
         Ok(())
     }
 }
@@ -1241,9 +1242,7 @@ impl<'a> Sequence<'a> {
     }
 
     /// Finish a Program and require a complete relocation manifest.
-    pub fn finish_relocatable(
-        mut self,
-    ) -> Result<(RecordedProgram<'a>, RecordedRelocations<'a>)> {
+    pub fn finish_relocatable(mut self) -> Result<RecordedProgram<'a>> {
         let recording = self.finish_recording()?;
         let trace = self.relocations.take().ok_or(Error::Unsupported)?;
         let image = RecordedProgram {
@@ -1260,9 +1259,10 @@ impl<'a> Sequence<'a> {
             recording,
             descriptors: &self.stage[..recording.bytes],
             push_words: &self.push[..recording.words],
+            relocations: trace.finish()?,
         };
-        let relocations = trace.finish(&image)?;
-        Ok((image, relocations))
+        super::relocation::validate(&image)?;
+        Ok(image)
     }
 
     fn finish_recording(&mut self) -> Result<Recording> {
@@ -1546,7 +1546,7 @@ mod encoding_tests {
                 None,
             )
             .unwrap();
-        let (image, _) = sequence.finish_relocatable().unwrap();
+        let image = sequence.finish_relocatable().unwrap();
         let first_layout = image.kernel_layout(arguments).unwrap();
         let second_layout = image.kernel_layout(second).unwrap();
         assert_eq!(first_layout.qmd, 2048);
@@ -1603,7 +1603,7 @@ mod encoding_tests {
                 0,
             )
             .unwrap();
-        let (recorded, manifest) = sequence.finish_relocatable().unwrap();
+        let recorded = sequence.finish_relocatable().unwrap();
         let mut saved_stage = [0; 8192];
         let mut saved_push = [0; 128];
         let mut relocations = [RelocationSlot::EMPTY; 16];
@@ -1616,7 +1616,6 @@ mod encoding_tests {
         let template = ProgramTemplate::retain_relocatable(
             key,
             &recorded,
-            &manifest,
             Some(copy),
             TemplateStorage {
                 descriptors: &mut saved_stage,
@@ -1744,11 +1743,7 @@ mod encoding_tests {
             trace: &'a mut [RelocationSlot],
             copy: CopyOperands,
             argument: [u8; 8],
-        ) -> (
-            RecordedProgram<'a>,
-            RecordedRelocations<'a>,
-            CopySlot,
-        ) {
+        ) -> (RecordedProgram<'a>, CopySlot) {
             let mut sequence = Sequence::new(
                 storage.descriptor_bytes,
                 storage.descriptors.address(),
@@ -1784,8 +1779,7 @@ mod encoding_tests {
             sequence
                 .kernel(&prepared, &constant, &[0x66; 1144], op.grid, op.block, 0)
                 .unwrap();
-            let (image, sites) = sequence.finish_relocatable().unwrap();
-            (image, sites, copy)
+            (sequence.finish_relocatable().unwrap(), copy)
         }
 
         let mut owner = test_support::Owner::new();
@@ -1824,7 +1818,7 @@ mod encoding_tests {
         .unwrap();
         let mut sites = [MaybeUninit::uninit(); 64];
         let sites = RelocationSlot::initialize(&mut sites[..capacity]);
-        let (recording, manifest, copy) = record(&mut storage, sites, old_copy, argument);
+        let (recording, copy) = record(&mut storage, sites, old_copy, argument);
         let mut source = [0; 8192];
         let mut commands = [0; 256];
         let mut retained = [MaybeUninit::uninit(); 64];
@@ -1835,7 +1829,7 @@ mod encoding_tests {
             shape: ShapeClassId(3),
             vocabulary_abi: 1,
         };
-        let (short_trace, remaining) = retained.split_at_mut(manifest.sites().len() - 1);
+        let (short_trace, remaining) = retained.split_at_mut(recording.relocations.len() - 1);
         let storage = TemplateStorage {
             descriptors: &mut source,
             push_words: &mut commands,
@@ -1849,7 +1843,6 @@ mod encoding_tests {
         let refused = match ProgramTemplate::retain_relocatable(
             key,
             &recording,
-            &manifest,
             Some(copy),
             storage,
         ) {
@@ -1861,7 +1854,7 @@ mod encoding_tests {
         assert_eq!(refused.relocations.as_ptr(), trace);
         assert_eq!(refused.descriptors.len(), 8192);
         assert_eq!(refused.push_words.len(), 256);
-        assert_eq!(refused.relocations.len(), manifest.sites().len() - 1);
+        assert_eq!(refused.relocations.len(), recording.relocations.len() - 1);
         assert!(refused.descriptors.iter().all(|&byte| byte == 0));
         assert!(refused.push_words.iter().all(|&word| word == 0));
 
@@ -1873,7 +1866,6 @@ mod encoding_tests {
         let template = match ProgramTemplate::retain_relocatable(
             key,
             &recording,
-            &manifest,
             Some(copy),
             storage,
         ) {
@@ -1902,7 +1894,7 @@ mod encoding_tests {
         let mut fresh = Slot::new();
         let mut fresh_storage = fresh.storage(&to);
         let mut fresh_sites = [RelocationSlot::EMPTY; 20];
-        let (fresh, _, _) = record(&mut fresh_storage, &mut fresh_sites, new_copy, argument);
+        let (fresh, _) = record(&mut fresh_storage, &mut fresh_sites, new_copy, argument);
         assert_eq!((rebound.roots, rebound.kernels, rebound.copies), (2, 3, 2));
         assert_eq!(rebound, fresh.recording());
         assert_eq!(
@@ -1953,42 +1945,38 @@ mod encoding_tests {
                 0,
             )
             .unwrap();
-        let (image, manifest) = sequence.finish_relocatable().unwrap();
+        let image = sequence.finish_relocatable().unwrap();
         let rec = image.recording();
         assert_eq!((rec.roots, rec.kernels, rec.copies), (2, 2, 2));
         assert_eq!(
-            manifest
-                .sites()
+            crate::gpu::program::relocation::sites(image.relocations)
                 .filter(|site| matches!(site, RelocationSite::Kernel(_)))
                 .count(),
             2
         );
         assert_eq!(
-            manifest
-                .sites()
+            crate::gpu::program::relocation::sites(image.relocations)
                 .filter(|site| matches!(site, RelocationSite::Root { .. }))
                 .count(),
             2
         );
         assert_eq!(
-            manifest
-                .sites()
+            crate::gpu::program::relocation::sites(image.relocations)
                 .filter(|site| matches!(site, RelocationSite::Copy(_)))
                 .count(),
             1
         );
         assert_eq!(
-            manifest
-                .sites()
+            crate::gpu::program::relocation::sites(image.relocations)
                 .filter(|site| matches!(site, RelocationSite::DescriptorUpload(_)))
                 .count(),
             1
         );
-        let last = manifest.sites().last().unwrap();
+        let last = crate::gpu::program::relocation::sites(image.relocations).last().unwrap();
         assert!(
             matches!(last, RelocationSite::Release { words, value: 91 } if words + 8 == rec.words)
         );
-        for site in manifest.sites() {
+        for site in crate::gpu::program::relocation::sites(image.relocations) {
             match site {
                 RelocationSite::Root { words, descriptor } => {
                     assert_eq!(

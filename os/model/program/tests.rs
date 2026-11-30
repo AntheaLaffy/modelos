@@ -607,7 +607,7 @@ fn cache_install_refusal_returns_the_template_for_retry() {
     recorder
         .kernel(&kernel, &[0; 0x390], &[0; 16], [1; 3], [256, 1, 1], 0)
         .unwrap();
-    let (recorded, trace) = recorder.finish_relocatable().unwrap();
+    let recorded = recorder.finish_relocatable().unwrap();
     let key = TemplateKey {
         image: map.object(),
         graph_version: 1,
@@ -620,7 +620,6 @@ fn cache_install_refusal_returns_the_template_for_retry() {
     let template = ProgramTemplate::retain_relocatable(
         key,
         &recorded,
-        &trace,
         Some(copy),
         TemplateStorage {
             descriptors: &mut cpu_source,
@@ -789,7 +788,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     recorder
         .kernel(&kernel, &[0; 0x390], &[27; 16], [1, 1, 1], [256, 1, 1], 0)
         .unwrap();
-    let (recorded, sites) = recorder.finish_relocatable().unwrap();
+    let recorded = recorder.finish_relocatable().unwrap();
     let key = TemplateKey {
         image: a.object(),
         graph_version: 1,
@@ -802,7 +801,6 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     let template = ProgramTemplate::retain_relocatable(
         key,
         &recorded,
-        &sites,
         Some(copy_slot),
         TemplateStorage {
             descriptors: &mut cpu_source.0,

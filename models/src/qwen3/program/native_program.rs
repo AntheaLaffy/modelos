@@ -11,7 +11,7 @@ use modelos_core::{
         execution::Key,
         page_tables::Mapping,
         program::{
-            CopyOperands, CopySlot, RecordedProgram, RecordedRelocations, RelocationSlot, Sequence,
+            CopyOperands, CopySlot, RecordedProgram, RelocationSlot, Sequence,
         },
     },
     Work,
@@ -262,8 +262,8 @@ impl<'image> Model<'image> {
         operands: &[&Mapping],
         upload: InputUpload<'_>,
         relocations: &'s mut [RelocationSlot],
-    ) -> Result<(RecordedProgram<'s>, RecordedRelocations<'s>, CopySlot)> {
-        let ((recorded, relocation), input) = self.encode_native_sequence(
+    ) -> Result<(RecordedProgram<'s>, CopySlot)> {
+        let (recorded, input) = self.encode_native_sequence(
             plan,
             last_rows,
             registry,
@@ -275,11 +275,7 @@ impl<'image> Model<'image> {
             Some(relocations),
             Sequence::finish_relocatable,
         )?;
-        Ok((
-            recorded,
-            relocation,
-            input.ok_or(gpu::Error::Invalid)?,
-        ))
+        Ok((recorded, input.ok_or(gpu::Error::Invalid)?))
     }
 
     #[allow(clippy::too_many_arguments)]
