@@ -119,6 +119,36 @@ impl Frame {
         }
         self.mapping.retire(space, serial, &mut self.last)
     }
+    /// Settle the original copy, keeping the Snapshot on a failed restore.
+    #[cfg(feature = "kernel")]
+    unsafe fn finish_transfer(
+        &mut self,
+        transfer: &mut Option<Transfer>,
+        completion: Completion,
+        current: Option<memory::Version>,
+    ) -> Result<bool> {
+        let copy = transfer.take().ok_or(Error::State)?;
+        match objects::with_memory(|m| copy.finish(m, completion, self.layout.version, current)) {
+            Ok(RetiredTransfer::Copied(snapshot)) => {
+                self.snapshot = Some(snapshot);
+                Ok(true)
+            }
+            Ok(RetiredTransfer::SaveFailed(_, _)) if current.is_some() => Ok(false),
+            Ok(RetiredTransfer::RestoreFailed(snapshot, _)) => {
+                self.snapshot = Some(snapshot);
+                if current.is_none() {
+                    Ok(false)
+                } else {
+                    Err(Error::State)
+                }
+            }
+            Ok(RetiredTransfer::SaveFailed(_, _)) => Err(Error::State),
+            Err((_, copy)) => {
+                *transfer = Some(copy);
+                Err(Error::Engine)
+            }
+        }
+    }
     // Admission may fail before PageTables publishes any hardware reference.
     // The existing Space live check distinguishes this from an uncertain MMU.
     #[cfg(feature = "kernel")]
@@ -1521,23 +1551,8 @@ impl Store {
             }
             Self::finish_save(f, op, completion, current, complete)?;
         } else {
-            let restore = op.transfer.take().ok_or(Error::State)?;
             let saved = f.layout.version;
-            let restored = match objects::with_memory(|m| restore.finish(m, completion, saved, None)) {
-                Ok(RetiredTransfer::Copied(snapshot)) => {
-                    f.snapshot = Some(snapshot);
-                    true
-                }
-                Ok(RetiredTransfer::RestoreFailed(snapshot, _)) => {
-                    f.snapshot = Some(snapshot);
-                    false
-                }
-                Ok(RetiredTransfer::SaveFailed(_, _)) => return Err(Error::State),
-                Err((_, restore)) => {
-                    op.transfer = Some(restore);
-                    return Err(Error::Engine);
-                }
-            };
+            let restored = f.finish_transfer(&mut op.transfer, completion, None)?;
             // The retained Store owns the exact copy and its collected fence.
             let adoption = match (restored, op.cancelled, step.retirement()) {
                 (false, _, _) => Err(Error::Engine),
@@ -1571,24 +1586,7 @@ impl Store {
         current: memory::Version,
         complete: bool,
     ) -> Result<()> {
-        let save = op.transfer.take().ok_or(Error::State)?;
-        let copied = match objects::with_memory(|m| {
-            save.finish(m, completion, f.layout.version, Some(current))
-        }) {
-            Ok(RetiredTransfer::Copied(snapshot)) => {
-                f.snapshot = Some(snapshot);
-                true
-            }
-            Ok(RetiredTransfer::SaveFailed(_, _)) => false,
-            Ok(RetiredTransfer::RestoreFailed(snapshot, _)) => {
-                f.snapshot = Some(snapshot);
-                return Err(Error::State);
-            }
-            Err((_, save)) => {
-                op.transfer = Some(save);
-                return Err(Error::Engine);
-            }
-        };
+        let copied = f.finish_transfer(&mut op.transfer, completion, Some(current))?;
         let published = copied && complete && !op.cancelled;
         if !published || op.shadow_version.is_none() {
             Self::finish_radix_save(f, op, published)?;
