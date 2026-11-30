@@ -2,7 +2,7 @@
 use super::*;
 use crate::gpu::{execution::GpuDevice, program::TemplateStorage};
 use crate::model::program::{
-    test_support, LaunchOutcome, PreparedProgramStep, PreparedStep, StepDeps, StepDeviceSet, StepId,
+    test_support, LaunchOutcome, PreparedProgramStep, PreparedStep, StepDeviceSet, StepId,
 };
 use crate::step::{Completion, Op, Posted, Ticket};
 use crate::step::{Node, Status};
@@ -61,10 +61,8 @@ fn prepare<R>(id: StepId, slot: BindingSlot, resources: R) -> PreparedStep<'stat
             slot,
             &[node],
             &[],
-            StepDeps {
-                resources,
-                output: None,
-            },
+            resources,
+            None,
         )
         .unwrap()
     }
@@ -283,10 +281,8 @@ fn declared_rendezvous_keeps_posting_a_busy_peer_after_cancel() {
             slot,
             &nodes,
             &batch,
-            StepDeps {
-                resources: (Rc::clone(&held), producer, release),
-                output: None,
-            },
+            (Rc::clone(&held), producer, release),
+            None,
         )
         .unwrap()
         .with_declared_rendezvous()
@@ -362,10 +358,8 @@ fn failed_peer_drains_the_accepted_consumer_without_posting_its_dependents() {
             BindingSlot::new(1, 0, 1).unwrap(),
             &nodes,
             &[],
-            StepDeps {
-                resources: (),
-                output: None,
-            },
+            (),
+            None,
         )
         .unwrap()
         .with_declared_rendezvous()
@@ -962,16 +956,12 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
         after: &[],
     };
     let id = StepId::reserve().unwrap();
-    let deps = StepDeps {
-        resources: (),
-        output: None,
-    };
     let doubled =
-        unsafe { bound.prepare_step::<_, 2>(id, &[node, node], &[], &[Some(&gpu)], deps) };
-    let (error, id, bound, deps) = doubled.err().unwrap();
+        unsafe { bound.prepare_step::<_, 2>(id, &[node, node], &[], &[Some(&gpu)], (), None) };
+    let (error, id, bound, resources) = doubled.err().unwrap();
     assert_eq!(error, Error::Invalid);
     assert_eq!(gpu.channel().put(), 0);
-    let prepared = unsafe { bound.prepare_step::<_, 1>(id, &[node], &[], &[Some(&gpu)], deps) }
+    let prepared = unsafe { bound.prepare_step::<_, 1>(id, &[node], &[], &[Some(&gpu)], resources, None) }
         .ok()
         .unwrap();
     let set = StepDeviceSet::new().unwrap();
@@ -1086,10 +1076,8 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
             &[Node { op: op_b, ..node }],
             &[],
             &[Some(&gpu)],
-            StepDeps {
-                resources: (),
-                output: None,
-            },
+            (),
+            None,
         )
     }
     .ok()

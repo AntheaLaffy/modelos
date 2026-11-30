@@ -33,3 +33,5 @@ owner when those facts reach the production call.
 C3 removes BindingGeneration and validates all four owners in
 BindingDomain::new. The Acceptance call and its identity fixture pass
 their original ObjectIds to the constructor in the same change.
+
+02:17 UTC（C3）：下一次 Flash binder 直接调用 `prepare_step(..., resources, output)`。`output` 仍为实际 `Option<&[UnsafeCell<i64>]>`，同一 C3 Flight 保留 resources 到排空。

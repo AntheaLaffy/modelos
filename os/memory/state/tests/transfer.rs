@@ -763,7 +763,7 @@ fn retained_writer_releases_only_after_the_exact_restore_copy_fence() {
             KvPool,
         },
         model::program::{
-            BindingSlot, LaunchOutcome, PreparedStep, StepDeps, StepDeviceSet, StepId,
+            BindingSlot, LaunchOutcome, PreparedStep, StepDeviceSet, StepId,
         },
         Handle, Work,
     };
@@ -923,10 +923,8 @@ fn retained_writer_releases_only_after_the_exact_restore_copy_fence() {
             slot,
             &[node],
             &batch,
-            StepDeps {
-                resources: (),
-                output: Some(&output),
-            },
+            (),
+            Some(&output),
         )
     }
     .unwrap();
@@ -972,10 +970,8 @@ fn retained_writer_releases_only_after_the_exact_restore_copy_fence() {
             slot,
             &[node],
             &[],
-            StepDeps {
-                resources: &restore_plan,
-                output: None,
-            },
+            &restore_plan,
+            None,
         )
     }
     .unwrap();

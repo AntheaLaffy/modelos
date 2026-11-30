@@ -915,27 +915,17 @@ impl<'a> Native<'a> {
             }
         };
         let product = Product::Tokens(prepared.config.tokens);
-        let first = match prepared
-            .config
-            .tokens
-            .checked_sub(self.compiler.readback.range.address())
+        let output = match self
+            .compiler
+            .readback
+            .cells(prepared.config.tokens, batch.len())
         {
-            Some(first) => first,
-            None => {
+            Ok(output) => output,
+            Err(error) => {
                 unsafe { self.compiler.inputs.clear_assignments() };
-                return Err(Error::Invalid);
+                return Err(error);
             }
         };
-        if first & 7 != 0
-            || first > self.compiler.readback.range.bytes()
-            || 8 > self.compiler.readback.range.bytes() - first
-            || usize::try_from(first / 8)
-                .ok()
-                .is_none_or(|index| index >= self.compiler.readback.cpu.len())
-        {
-            unsafe { self.compiler.inputs.clear_assignments() };
-            return Err(Error::Invalid);
-        }
         let submission = match unsafe { bound.submission(self.compiler.mappings) } {
             Ok(submission) => submission,
             Err(error) => {
@@ -979,19 +969,13 @@ impl<'a> Native<'a> {
             after: &[],
         }];
         let prepared_step: modelos_core::model::program::PreparedProgramStep<'a> = match unsafe {
-            let output = self
-                .compiler
-                .readback
-                .cells(prepared.config.tokens, batch.len())?;
             bound.prepare_step(
                 id,
                 &nodes,
                 batch,
                 &[Some(&self.device)],
-                modelos_core::model::program::StepDeps {
-                    resources: (),
-                    output: Some(output),
-                },
+                (),
+                Some(output),
             )
         } {
             Ok(step) => step,

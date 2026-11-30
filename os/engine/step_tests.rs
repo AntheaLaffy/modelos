@@ -1110,7 +1110,7 @@ mod continuation {
                 SlotLease<'static, 'static>,
             ),
         ) -> Result<PreparedProgramStep<'static>> {
-            use crate::model::program::{bind, StepDeps};
+            use crate::model::program::bind;
 
             let frame = self.retained.as_mut().ok_or(Error::State)?;
             let (_, slot) = plan;
@@ -1151,10 +1151,8 @@ mod continuation {
                     &nodes,
                     batch,
                     &[Some(&self.device)],
-                    StepDeps {
-                        resources: (),
-                        output: None,
-                    },
+                    (),
+                    None,
                 )
             }
             .map_err(|(error, ..)| error)

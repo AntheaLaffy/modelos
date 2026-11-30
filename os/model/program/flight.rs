@@ -26,9 +26,9 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
         nodes: &[Node<'d>],
         batch: &'d [Work],
         gpu_ports: &[Option<&GpuDevice<'_, '_>>],
-        deps: StepDeps<'d, R>,
-    ) -> core::result::Result<PreparedStep<'d, (Self, R), N>, (Error, StepId, Self, StepDeps<'d, R>)>
-    {
+        resources: R,
+        output: Option<&'d [UnsafeCell<i64>]>,
+    ) -> core::result::Result<PreparedStep<'d, (Self, R), N>, (Error, StepId, Self, R)> {
         let validated = (|| {
             let mut compute = false;
             for node in nodes {
@@ -65,12 +65,10 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
             Ok(step) => Ok(PreparedStep {
                 step,
                 slot: self.slot(),
-                deps: StepDeps {
-                    resources: (self, deps.resources),
-                    output: deps.output,
-                },
+                resources: (self, resources),
+                output,
             }),
-            Err(error) => Err((error, id, self, deps)),
+            Err(error) => Err((error, id, self, resources)),
         }
     }
 }
@@ -114,15 +112,6 @@ impl StepId {
     }
 }
 
-/// Resource ownership supplied by the binder. Includes every slot, mapping,
-/// writer and staging pin a posted Op can use.
-pub struct StepDeps<'a, R> {
-    pub resources: R,
-    /// SYS-coherent token cells in Work order, read only after completion.
-    /// A negative cell or an absent row represents no output token.
-    pub output: Option<&'a [UnsafeCell<i64>]>,
-}
-
 /// Identifies the original adapters of one live execution binding. Keep
 /// this value across owner passes, and use a new set when replacing the
 /// Space/Context/Channel. Device wrappers may be reconstructed per pass.
@@ -139,13 +128,14 @@ impl StepDeviceSet {
 pub struct PreparedStep<'a, R, const N: usize = { crate::step::ROUND_NODES }> {
     step: Step<'a, N>,
     slot: BindingSlot,
-    deps: StepDeps<'a, R>,
+    resources: R,
+    output: Option<&'a [UnsafeCell<i64>]>,
 }
 
 impl<'a, R, const N: usize> PreparedStep<'a, R, N> {
     /// # Safety
     /// The binder retains the exact initialized operands and outputs in
-    /// `deps.resources`, including allocations named by borrowed or raw
+    /// `resources`, including allocations named by borrowed or raw
     /// node metadata. Those owners must pin their storage independently of
     /// this value's lifetime when ownership is uncertain. `output` may read
     /// only this Step's actual completed readback, in batch order. State writes
@@ -156,7 +146,8 @@ impl<'a, R, const N: usize> PreparedStep<'a, R, N> {
         slot: BindingSlot,
         nodes: &[Node<'a>],
         batch: &'a [Work],
-        deps: StepDeps<'a, R>,
+        resources: R,
+        output: Option<&'a [UnsafeCell<i64>]>,
     ) -> Result<Self> {
         if nodes.is_empty() {
             return Err(Error::Invalid);
@@ -164,7 +155,8 @@ impl<'a, R, const N: usize> PreparedStep<'a, R, N> {
         Ok(Self {
             step: Step::new(id.0, nodes, batch)?,
             slot,
-            deps,
+            resources,
+            output,
         })
     }
 
@@ -237,7 +229,7 @@ impl<R, const N: usize> WithdrawnStep<'_, R, N> {
     }
 
     pub fn retire(self) -> R {
-        self.0.deps.resources
+        self.0.resources
     }
 }
 
@@ -328,7 +320,7 @@ impl<R, const N: usize> StepTicket<'_, R, N> {
                 }
             }
         }
-        Ok(flight.step.retirement(flight.deps.output))
+        Ok(flight.step.retirement(flight.output))
     }
 
     /// Return the retained owners after collection proves no accepted users
@@ -338,9 +330,7 @@ impl<R, const N: usize> StepTicket<'_, R, N> {
             return Err(self);
         }
         let mut ticket = ManuallyDrop::new(self);
-        Ok(unsafe { ManuallyDrop::take(&mut ticket.flight) }
-            .deps
-            .resources)
+        Ok(unsafe { ManuallyDrop::take(&mut ticket.flight) }.resources)
     }
 }
 

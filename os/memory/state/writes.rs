@@ -479,7 +479,7 @@ mod tests {
     use super::*;
     use crate::{
         memory::{KvPool, ObjectMemory, Range, Tier},
-        model::program::{BindingSlot, LaunchOutcome, PreparedStep, StepDeps, StepDeviceSet},
+        model::program::{BindingSlot, LaunchOutcome, PreparedStep, StepDeviceSet},
         step::{Completion, Node, Op, Posted, Ticket},
         Device,
     };
@@ -585,10 +585,8 @@ mod tests {
                 slot,
                 &[node],
                 &batch,
-                StepDeps {
-                    resources: (),
-                    output: Some(&output),
-                },
+                (),
+                Some(&output),
             )
         }
         .unwrap();
@@ -720,10 +718,8 @@ mod tests {
                 slot,
                 &[node],
                 &mixed_batch,
-                StepDeps {
-                    resources: (),
-                    output: None,
-                },
+                (),
+                None,
             )
             .unwrap()
             .with_declared_rendezvous()
@@ -760,10 +756,8 @@ mod tests {
                 slot,
                 &[node],
                 &next_batch,
-                StepDeps {
-                    resources: (),
-                    output: None,
-                },
+                (),
+                None,
             )
         }
         .unwrap();
