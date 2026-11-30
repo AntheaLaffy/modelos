@@ -325,11 +325,7 @@ impl<'a> Model<'a> {
     pub fn name(&self) -> modelos_core::image::Result<&'a [u8]> {
         self.binding.directory().name()
     }
-    pub(crate) fn mappings(
-        &self,
-    ) -> impl Iterator<Item = &'a modelos_core::gpu::page_tables::Mapping> + '_ {
-        self.binding.mappings()
-    }
+
     pub(crate) fn directory(&self) -> modelos_core::image::NativeDirectory<'a> {
         *self.binding.directory()
     }

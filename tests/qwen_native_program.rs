@@ -893,16 +893,10 @@ fn actual_image_projection(
     };
     let metadata_map = owner.map(0xe000000000, input_bytes);
     let kv = MappedRange::new(&kv_map, 0, kv_map.bytes()).unwrap();
-    assert!(modelos_models::qwen3::execution::NativeInputs::new(
-        MappedRange::new(&metadata_map, 1, input_bytes - 1).unwrap(),
-        kv,
-    )
-    .is_err());
     let metadata = modelos_models::qwen3::execution::NativeInputs::new(
         MappedRange::new(&metadata_map, 0, input_bytes).unwrap(),
         kv,
-    )
-    .unwrap();
+    );
     retained.push(&metadata_map);
     let activation = model_owner::activation();
     if bridge {

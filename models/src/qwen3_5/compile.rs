@@ -2,11 +2,10 @@
 //! Hybrid recipes produce the same retained native Program/Submission/Step.
 //! No channel, queue, Memory owner, execution loop or GPU kernel is added.
 use super::{commands::Command, forward::Wave, prompt, workspace::Buffer, Model};
-use crate::qwen3::program::{retained_range, InputUpload};
+use crate::qwen3::program::InputUpload;
 use core::mem::MaybeUninit;
 use modelos_core::{
     gpu::{
-        page_tables::Mapping,
         program::{CopySlot, Sequence, StagingLayout},
         Error, Result,
     },
@@ -207,11 +206,9 @@ impl<'image> Model<'image> {
         sequence: &mut Sequence<'_>,
         batch: &[Work],
         work: &[Work],
-        operands: &[&Mapping],
         sample: bool,
         upload: Option<InputUpload<'_>>,
         retained: bool,
-        protected: impl Iterator<Item = modelos_core::memory::state::transfer::MappedRange<'a>> + Clone,
         readback: modelos_core::memory::state::transfer::MappedRange<'a>,
         copies: &mut [MaybeUninit<CopySlot>],
         tail: Option<&modelos_core::gpu::program::CoherentFlag<'_>>,
@@ -276,60 +273,8 @@ impl<'image> Model<'image> {
             return Err(Error::Invalid);
         }
         self.validate_registry(registry)?;
-        for required in self
-            .mappings()
-            .chain([
-                wave.state.mapping(),
-                wave.scratch.range().mapping(),
-                wave.scratch.get(Buffer::Zeros)?.mapping(),
-                wave.scratch.get(Buffer::Tokens)?.mapping(),
-                wave.inputs.ids.mapping(),
-                wave.inputs.positions.mapping(),
-                wave.inputs.gdn_indices.mapping(),
-                wave.inputs.store_indices.mapping(),
-                wave.inputs.expert_mask.mapping(),
-                wave.inputs.tables.query_indptr.mapping(),
-                wave.inputs.tables.kv_indptr.mapping(),
-                wave.inputs.tables.indices.mapping(),
-                wave.inputs.tables.last_page.mapping(),
-                wave.inputs.tables.requests.mapping(),
-                wave.inputs.tables.query_tiles.mapping(),
-                wave.inputs.tables.kv_tiles.mapping(),
-                wave.inputs.tables.merge_indptr.mapping(),
-                wave.inputs.tables.output_indptr.mapping(),
-                wave.inputs.tables.valid.mapping(),
-                wave.inputs.tables.chunk_size.mapping(),
-                wave.inputs.tables.total_rows.mapping(),
-            ])
-            .chain(prompt.into_iter().flat_map(|p| {
-                [
-                    p.tables.indices.mapping(),
-                    p.tables.has_initial.mapping(),
-                    p.tables.indptr.mapping(),
-                    p.tables.chunk_indices.mapping(),
-                    p.tables.chunk_offsets.mapping(),
-                ]
-            }))
-            .chain(wave.inputs.verification.into_iter().flat_map(|v| {
-                [
-                    v.state_indices.mapping(),
-                    v.cu_seqlens.mapping(),
-                    v.accepted.mapping(),
-                ]
-            }))
-            .chain(
-                draft
-                    .into_iter()
-                    .flat_map(|d| [d.ids.mapping(), d.hidden.mapping()]),
-            )
-        {
-            if !operands.iter().any(|m| core::ptr::eq(*m, required)) {
-                return Err(Error::Missing);
-            }
-        }
         let mut copy_count = 0;
         if let Some(data) = upload {
-            data.validate(protected.clone(), operands)?;
             let copy = sequence.copy(
                 data.source.address(),
                 data.destination.address(),
@@ -353,18 +298,6 @@ impl<'image> Model<'image> {
             work.len()
         };
         let mut sink = |command: Command<'_>| -> Result<()> {
-            if let Command::Copy {
-                source,
-                destination,
-                bytes,
-            } = command
-            {
-                let a = retained_range(operands, source, bytes as u64)?;
-                let b = retained_range(operands, destination, bytes as u64)?;
-                if a.overlaps(b) || protected.clone().any(|p| a.overlaps(p) || b.overlaps(p)) {
-                    return Err(Error::Invalid);
-                }
-            }
             let history = if let Command::Copy {
                 source,
                 destination,

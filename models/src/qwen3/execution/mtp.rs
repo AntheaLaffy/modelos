@@ -803,7 +803,6 @@ impl<'a> Native<'a> {
                 preparation.recycle_template();
                 let (mut storage, relocations) =
                     preparation.slot_recording_storage(&slot, &self.compiler.storage)?;
-                let protected = storage.ranges();
                 let timing = storage.timing;
                 let mut sequence = storage.record(Some(relocations), flags).map_err(invalid)?;
                 if let Some(timing) = timing {
@@ -824,7 +823,6 @@ impl<'a> Native<'a> {
                         &mut sequence,
                         batch,
                         &round.work[..batch.len()],
-                        self.compiler.mappings,
                         round.sampled,
                         Some(InputUpload {
                             source: upload.source,
@@ -832,7 +830,6 @@ impl<'a> Native<'a> {
                             bytes: metadata_bytes,
                         }),
                         true,
-                        protected.clone(),
                         readback,
                         &mut ports,
                         if !round.sampled && !flags.is_empty() {
@@ -898,7 +895,6 @@ impl<'a> Native<'a> {
                             &mut sequence,
                             batch,
                             core::slice::from_ref(&input),
-                            self.compiler.mappings,
                             sample,
                             (!rounds
                                 .metadata
@@ -910,7 +906,6 @@ impl<'a> Native<'a> {
                                 bytes: metadata_bytes,
                             }),
                             true,
-                            protected.clone(),
                             readback,
                             &mut [],
                             None,

@@ -9,7 +9,6 @@ use core::cell::{Cell, UnsafeCell};
 use modelos_core::{
     gpu::{
         self,
-        page_tables::Mapping,
         program::{
             CopyOperands, CopySlot, ProgramTemplate, RecordedProgram, RelocationSlot, Storage,
             TemplateStorage, Timing,
@@ -329,7 +328,6 @@ impl<'a> ProgramPreparation<'a> {
             local: context.local,
             initialize_context: context.initialize_context,
         };
-        storage.validate().map_err(retention_error)?;
         Ok((storage, aliases.relocations))
     }
 
@@ -444,7 +442,7 @@ impl<'a> ProgramPreparation<'a> {
     ///
     /// # Safety
     /// The caller is the exclusive idle owner. `model`, `plan`, Registry,
-    /// operands, metadata ranges and `slot` are the same live binding; every
+    /// metadata ranges and `slot` are the same live binding; every
     /// backing remains retained through cache removal and all later Flights.
     #[allow(clippy::too_many_arguments)]
     pub(crate) unsafe fn record_dense(
@@ -455,7 +453,6 @@ impl<'a> ProgramPreparation<'a> {
         registry: Registry<'a>,
         slot: &SlotLease<'_, 'a>,
         batch: &[Work],
-        operands: &[&Mapping],
         upload: &InputUpload<'a>,
         context: &Storage<'a>,
         sampled: bool,
@@ -518,7 +515,6 @@ impl<'a> ProgramPreparation<'a> {
                 registry,
                 &mut storage,
                 batch,
-                operands,
                 InputUpload { ..*upload },
                 (relocations, slot.storage().readback),
                 sampled,

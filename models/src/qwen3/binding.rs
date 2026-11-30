@@ -131,11 +131,7 @@ impl<'a> Model<'a> {
     pub fn name(&self) -> Result<&'a [u8]> {
         self.binding.directory().name()
     }
-    pub(crate) fn mappings(
-        &self,
-    ) -> impl Iterator<Item = &'a modelos_core::gpu::page_tables::Mapping> + '_ {
-        self.binding.mappings()
-    }
+
 
     pub fn embedding(&self) -> Result<BoundTensor<'a>> {
         self.binding.tensor_named(b"model.embed_tokens.weight")

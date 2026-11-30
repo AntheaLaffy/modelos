@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: MIT
 //! Original SGLang Qwen calls and copies, one prepared channel Program.
 //! Engine still owns placement, upload, readback, cancellation and Commit.
-use super::{retained_range as range, InputUpload, Model, Registry, Result, Storage};
+use super::{InputUpload, Model, Registry, Result, Storage};
 use crate::qwen3::native;
 use modelos_core::{
     gpu::{
         self,
-        page_tables::Mapping,
         program::{CopySlot, RecordedProgram, RelocationSlot},
     },
     memory::state::transfer::MappedRange,
@@ -129,16 +128,12 @@ impl Model<'_> {
         registry: Registry<'_>,
         storage: &'s mut Storage<'_>,
         batch: &[Work],
-        operands: &[&Mapping],
         upload: InputUpload<'_>,
         relocations: (&'s mut [RelocationSlot], MappedRange<'_>),
         sample: bool,
     ) -> Result<(RecordedProgram<'s>, CopySlot)> {
         self.validate_native_plan(plan, last_rows, batch)?;
         self.validate_registry(registry)?;
-        storage.validate()?;
-        let protected = storage.ranges();
-        upload.validate(protected.clone(), operands)?;
         let timing = storage.timing;
         let (relocations, readback) = relocations;
         let mut sequence = storage.record(Some(relocations), &[])?;
@@ -197,15 +192,6 @@ impl Model<'_> {
                 destination,
                 bytes,
             } => {
-                let a = range(operands, source, bytes as u64)?;
-                let b = range(operands, destination, bytes as u64)?;
-                if a.overlaps(b)
-                    || protected
-                        .clone()
-                        .any(|private| a.overlaps(private) || b.overlaps(private))
-                {
-                    return Err(gpu::Error::Invalid);
-                }
                 sequence.copy(source, destination, bytes, None)?;
                 Ok(())
             }

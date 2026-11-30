@@ -3,7 +3,7 @@
 //! No allocator, device submission, alternate owner loop or new GPU arithmetic.
 use super::Model;
 use modelos_core::{
-    gpu::{self, page_tables::Mapping, program::Storage},
+    gpu::{self, program::Storage},
     image::modules::Registry,
     memory::state::transfer::MappedRange,
 };
@@ -47,20 +47,6 @@ impl Source<'_, '_> {
         }
     }
 }
-impl<'a, 'image> Source<'a, 'image> {
-    pub(crate) fn mappings(self) -> impl Iterator<Item = &'image Mapping> + 'a
-    where
-        'image: 'a,
-    {
-        let (q, h) = match self {
-            Self::Qwen(m) => (Some(m), None),
-            Self::Hybrid(m) => (None, Some(m)),
-        };
-        q.into_iter()
-            .flat_map(|m| m.mappings())
-            .chain(h.into_iter().flat_map(|m| m.mappings()))
-    }
-}
 /// Current metadata publication, borrowed from the original input owners.
 /// It is neither a tier Move nor an Op completion; the enclosing GPU Program
 /// initializes this separate operand before any kernel consumes it.
@@ -69,33 +55,6 @@ pub(crate) struct InputUpload<'a> {
     pub destination: MappedRange<'a>,
     pub bytes: u32,
 }
-impl InputUpload<'_> {
-    pub(crate) fn validate<'a>(
-        &self,
-        protected: impl Iterator<Item = MappedRange<'a>> + Clone,
-        operands: &[&Mapping],
-    ) -> Result<()> {
-        if self.bytes == 0
-            || u64::from(self.bytes) > self.source.bytes()
-            || u64::from(self.bytes) > self.destination.bytes()
-            || self.source.overlaps(self.destination)
-        {
-            return Err(gpu::Error::Invalid);
-        }
-        for data in [self.source, self.destination] {
-            if !operands.iter().any(|m| core::ptr::eq(*m, data.mapping()))
-                || protected.clone().any(|private| data.overlaps(private))
-            {
-                return Err(gpu::Error::Invalid);
-            }
-        }
-        Ok(())
-    }
-}
-/// Retained Mapping lookup for copy operands, shared by native recipes: the
-/// bank binding's own resolution, so a copy across a KV's extents resolves
-/// through each extent's Mapping.
-pub(crate) use modelos_core::image::retained_range;
 impl Model<'_> {
     pub(crate) fn validate_registry(&self, registry: Registry<'_>) -> Result<()> {
         // An uploaded kernel can call any callable-only module admitted by

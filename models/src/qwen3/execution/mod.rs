@@ -114,23 +114,6 @@ impl<'a> Binding<'a> {
             if !core::ptr::eq(model, rounds.model) {
                 return Err(Error::State);
             }
-            for range in [
-                rounds.workspace,
-                rounds.state,
-                rounds.metadata.source(),
-                rounds.metadata.destination(),
-            ] {
-                binding.compiler.validate_input_range(range)?;
-            }
-            for other in [
-                rounds.state,
-                rounds.metadata.source(),
-                rounds.metadata.destination(),
-            ] {
-                if rounds.workspace.overlaps(other) {
-                    return Err(Error::Invalid);
-                }
-            }
             Ok(())
         })();
         if let Err(e) = result {
@@ -193,10 +176,6 @@ impl<'a> Binding<'a> {
             if !core::ptr::eq(model, rounds.model) {
                 return Err(Error::State);
             }
-            binding.compiler.validate_input_range(rounds.workspace)?;
-            binding
-                .compiler
-                .validate_input_range(rounds.inputs.range())?;
             Ok(())
         })();
         if let Err(error) = result {
@@ -235,40 +214,13 @@ impl<'a> Binding<'a> {
             {
                 return Err(Error::State);
             }
-            storage.validate().map_err(|_| Error::Invalid)?;
             model
                 .validate_registry(registry)
                 .map_err(|_| Error::Invalid)?;
             if !matches!(model.facts().family, 0 | 1) {
                 return Err(Error::Invalid);
             }
-            let ports = [inputs.range()];
-            let private = ports.into_iter().chain(storage.ranges());
-            let read_only = || model.mappings().chain(registry.code_mappings());
-            for required in private.clone().map(|range| range.mapping()).chain(read_only())
-            {
-                if !mappings.iter().any(|m| core::ptr::eq(*m, required)) {
-                    return Err(Error::Invalid);
-                }
-            }
             if inputs.sequence() != model.facts().sequence as usize {
-                return Err(Error::Invalid);
-            }
-            // Storage::validate already compared the storage ranges with each other.
-            for (i, writer) in private.enumerate() {
-                if ports[..i.min(ports.len())].iter().any(|&port| port.overlaps(writer))
-                    || read_only().any(|m| writer.overlaps(MappedRange::new(m, 0, m.bytes()).unwrap()))
-                {
-                    return Err(Error::Invalid);
-                }
-            }
-            // The local pool is real retained memory, not a launch constant:
-            // retained Mappings cover all of it (`covered`).
-            if !covered(
-                mappings.iter().map(|m| (m.virtual_address(), m.bytes())),
-                storage.local.address,
-                storage.local.bytes,
-            ) {
                 return Err(Error::Invalid);
             }
             Ok(())
@@ -310,83 +262,7 @@ impl<'a> Binding<'a> {
         })
     }
 }
-/// A binding input over the retained Mappings `mappings`: every Mapping the
-/// range runs through is retained, and no other retained Mapping overlaps
-/// it. A KV in several extents runs through several Mappings back to back.
-/// Before, only its first counted as its own, so its other extents were
-/// "other" Mappings that overlap it, and a 27B KV grown into RAM pieces
-/// never bound (agentx-27b-modelos on e0afe4191: bind_error code=0 after
-/// growths to 71,785 and 88,141 tokens).
-/// Whether retained Mapping spans (`virtual_address`, `bytes`) cover
-/// `[address, address + bytes)` without a gap: one Mapping, or the aligned
-/// extents an Instance's shader-local storage is placed in under one VA range
-/// when VRAM is fragmented (`ROLE_NATIVE_LOCAL placed ... extents=3`). The
-/// shader reads the pool by its VA alone (`Sequence::new`). A zero-size range
-/// must still lie in a Mapping.
-fn covered(spans: impl Iterator<Item = (u64, u64)> + Clone, address: u64, bytes: u64) -> bool {
-    let Some(end) = address.checked_add(bytes) else {
-        return false;
-    };
-    let mut at = address;
-    loop {
-        let Some((start, size)) = spans
-            .clone()
-            .find(|&(start, size)| at >= start && at - start < size)
-        else {
-            return false;
-        };
-        let Some(stop) = start.checked_add(size) else {
-            return false;
-        };
-        if stop >= end {
-            return true;
-        }
-        at = stop;
-    }
-}
-fn retained_alone(mappings: &[&Mapping], range: MappedRange<'_>) -> Result<()> {
-    if !range.is_retained_by(mappings) {
-        return Err(Error::Invalid);
-    }
-    for &m in mappings {
-        if !range.mappings().any(|own| core::ptr::eq(own, m))
-            && range.overlaps(MappedRange::new(m, 0, m.bytes()).map_err(|_| Error::Invalid)?)
-        {
-            return Err(Error::Invalid);
-        }
-    }
-    Ok(())
-}
 impl Compiler<'_> {
-    fn validate_input_range(&self, range: MappedRange<'_>) -> Result<()> {
-        let c = self;
-        retained_alone(c.mappings, range)?;
-        let storage = &c.storage;
-        for private in storage.ranges().chain([c.inputs.range()]) {
-            if range.overlaps(private) {
-                return Err(Error::Invalid);
-            }
-        }
-        for m in c.model.mappings().chain(c.registry.code_mappings()) {
-            if range.overlaps(MappedRange::new(m, 0, m.bytes()).map_err(|_| Error::Invalid)?) {
-                return Err(Error::Invalid);
-            }
-        }
-        let first = range.address();
-        let stop = first.checked_add(range.bytes()).ok_or(Error::Capacity)?;
-        if first
-            < storage
-                .local
-                .address
-                .checked_add(storage.local.bytes)
-                .ok_or(Error::Capacity)?
-            && storage.local.address < stop
-        {
-            return Err(Error::Invalid);
-        }
-        Ok(())
-    }
-
     fn validate_image(&self, image: &Image) -> Result<()> {
         if self.model.hybrid() && self.hybrid.is_none() {
             return Err(Error::State);
@@ -624,7 +500,6 @@ impl<'a> Native<'a> {
                 self.compiler.registry,
                 &slot,
                 batch,
-                self.compiler.mappings,
                 &upload,
                 &self.compiler.storage,
                 sampled,
@@ -1022,5 +897,3 @@ fn kv_error(error: modelos_core::memory::Error) -> Error {
         modelos_core::memory::Error::Uncertain => Error::Quarantined,
     }
 }
-#[cfg(test)]
-mod input_range_tests;

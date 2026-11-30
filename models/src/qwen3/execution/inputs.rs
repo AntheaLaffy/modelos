@@ -91,7 +91,8 @@ impl InputsLayout {
 }
 /// Stable private arena and the one actual Memory reservation source.
 pub struct Inputs<'a> {
-    range: MappedRange<'a>,
+    // Retain this arena's MMU-fenced Mapping borrow through its readers.
+    _range: MappedRange<'a>,
     cpu: *mut u8,
     layout: InputsLayout,
     source: &'a mut dyn ReservationSource,
@@ -134,7 +135,7 @@ impl<'a> Inputs<'a> {
                 .write(InputSlot::EMPTY);
         }
         Ok(Self {
-            range,
+            _range: range,
             cpu,
             layout,
             source,
@@ -180,9 +181,7 @@ impl<'a> Inputs<'a> {
             work.count as usize,
         ))
     }
-    pub(super) fn range(&self) -> MappedRange<'a> {
-        self.range
-    }
+
     pub(super) fn capacity(&self) -> usize {
         self.layout.count
     }

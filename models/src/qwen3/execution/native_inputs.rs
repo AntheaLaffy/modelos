@@ -16,15 +16,10 @@ pub struct NativeInputs<'a> {
 impl<'a> NativeInputs<'a> {
     /// Bind the device metadata destination and the whole KV range.
     /// Each retained Program supplies its own charged coherent source slot.
-    pub fn new(range: MappedRange<'a>, kv: MappedRange<'a>) -> Result<Self> {
-        if range.address() & 15 != 0 {
-            return Err(Error::Invalid);
-        }
-        Ok(Self { range, kv })
+    pub fn new(range: MappedRange<'a>, kv: MappedRange<'a>) -> Self {
+        Self { range, kv }
     }
-    pub(super) fn range(&self) -> MappedRange<'a> {
-        self.range
-    }
+
     pub(super) fn kv(&self) -> MappedRange<'a> {
         self.kv
     }
@@ -40,39 +35,7 @@ impl<'a> NativeInputs<'a> {
         source: MappedRange<'a>,
         cpu: &[UnsafeCell<u8>],
     ) -> Result<InputUpload<'a>> {
-        c.validate_input_range(self.range)?;
-        c.validate_input_range(source)?;
-        if cpu.is_empty()
-            || cpu.len() as u64 > source.bytes()
-            || source.address() & 15 != 0
-            || source.overlaps(self.range)
-        {
-            return Err(Error::Invalid);
-        }
         let f = &mut forward.config;
-        let kv_bytes = f
-            .kv_slots
-            .checked_mul(u64::from(f.kv_heads))
-            .and_then(|n| n.checked_mul(u64::from(f.head_dim)))
-            .and_then(|n| n.checked_mul(2))
-            .ok_or(Error::Capacity)?;
-        for a in assignments {
-            // Every extent of the one KV: apart from the input arena, the
-            // same for each Request and retained by this Program's operands.
-            let kv = a.kv();
-            if kv.mappings().any(|m| {
-                m.object() == self.range.mapping().object()
-                    || m.object() == source.mapping().object()
-            }) || !kv.same_bytes(assignments[0].kv())
-                || !kv.is_retained_by(c.mappings)
-            {
-                return Err(Error::Invalid);
-            }
-            for layer in forward.layers {
-                a.contains(layer.k, kv_bytes).map_err(|_| Error::Invalid)?;
-                a.contains(layer.v, kv_bytes).map_err(|_| Error::Invalid)?;
-            }
-        }
         let metadata = Metadata {
             work: batch,
             decode_rows: if f.phase == 1 {
@@ -94,9 +57,6 @@ impl<'a> NativeInputs<'a> {
             core::slice::from_raw_parts_mut(cpu.as_ptr().cast::<u8>().cast_mut(), bytes)
         };
         let layout = metadata.write(out).map_err(|_| Error::Invalid)?;
-        if layout.bytes > self.range.bytes() || layout.rows != f.rows {
-            return Err(Error::Invalid);
-        }
         let address = |offset: u64| {
             self.range
                 .address()

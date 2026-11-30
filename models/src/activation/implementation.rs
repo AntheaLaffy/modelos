@@ -1329,7 +1329,7 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         if source.is_some() {
             return Err(Error::Invalid);
         }
-        *self.metadata.get() = Some(qwen::NativeInputs::new(destination, kv)?);
+        *self.metadata.get() = Some(qwen::NativeInputs::new(destination, kv));
         Ok(())
     }
     unsafe fn initialize_arguments(
