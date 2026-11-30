@@ -334,6 +334,7 @@ impl RecordedProgram<'_> {
     pub(super) fn retain<'a>(
         &self,
         storage: TemplateStorage<'a>,
+        copy_slots: &[CopySlot],
     ) -> core::result::Result<RecordedProgram<'a>, (Error, TemplateStorage<'a>)> {
         if self
             .check_retained_capacity(storage.descriptors.len(), storage.push_words.len())
@@ -344,7 +345,9 @@ impl RecordedProgram<'_> {
         }
         let (descriptors, push_words) = self.copy_commands(storage.descriptors, storage.push_words);
         let relocations = &mut storage.relocations[..self.relocations.len()];
-        relocations.copy_from_slice(self.relocations);
+        super::relocation::retain_sites(
+            relocations, self.relocations, self.worker_sites, copy_slots,
+        );
         Ok(RecordedProgram {
             layout: self.layout,
             addresses: self.addresses,
@@ -1075,7 +1078,7 @@ impl<'a> Sequence<'a> {
             if let Some(port) = port {
                 sequence.note_relocation(RelocationSite::WorkerCopy { words: slot.at, port, operands });
             } else if !slot.external {
-                sequence.note_relocation(RelocationSite::Copy { slot, operands });
+                sequence.note_relocation(RelocationSite::Copy { slot, operands, patch: None });
             }
             Ok(slot)
         })
@@ -1615,7 +1618,7 @@ mod encoding_tests {
             let template = ProgramTemplate::retain(
                 key,
                 &recorded,
-                None,
+                &[],
                 TemplateStorage {
                     descriptors: &mut saved_stage,
                     push_words: &mut saved_push,
@@ -1643,11 +1646,11 @@ mod encoding_tests {
                 timing: None,
                 initialize_context: false,
             };
-            assert_eq!(template.prepare(&mut replacement, None, true, &[], None), Err(Error::Unsupported));
-            assert_eq!(template.prepare(&mut replacement, None, false, &[], None), Err(Error::Invalid));
+            assert_eq!(template.prepare(&mut replacement, &[], true, &[], None), Err(Error::Unsupported));
+            assert_eq!(template.prepare(&mut replacement, &[], false, &[], None), Err(Error::Invalid));
             assert_eq!(replacement.push_words[0], u32::MAX);
             replacement.signal = signal;
-            assert_eq!(template.prepare(&mut replacement, None, false, &[], None), Ok(expected));
+            assert_eq!(template.prepare(&mut replacement, &[], false, &[], None), Ok(expected));
             assert_eq!(expected.kernels, 2);
             assert_eq!(&replacement.descriptor_bytes[..expected.bytes], recorded.descriptors());
             assert_eq!(&replacement.push_words[..expected.words], recorded.push_words());
@@ -1731,7 +1734,7 @@ mod encoding_tests {
         let refused = match ProgramTemplate::retain(
             key,
             &recorded,
-            Some(upload),
+            &[upload],
             TemplateStorage {
                 descriptors: &mut saved_stage,
                 push_words: &mut saved_push,
@@ -1746,7 +1749,7 @@ mod encoding_tests {
         let template = ProgramTemplate::retain(
             key,
             &recorded,
-            Some(copy),
+            &[copy],
             TemplateStorage {
                 descriptors: &mut saved_stage,
                 push_words: &mut saved_push,
@@ -1781,29 +1784,29 @@ mod encoding_tests {
             bytes: 8192,
         };
         assert_eq!(
-            template.prepare(&mut storage, Some(operands), false, &[], None),
+            template.prepare(&mut storage, &[operands], false, &[], None),
             Err(Error::Invalid)
         );
         assert_eq!(storage.push_words[0], 0xffffffff);
         storage.value = 91;
         storage.initialize_context = true;
         assert_eq!(
-            template.prepare(&mut storage, Some(operands), false, &[], None),
+            template.prepare(&mut storage, &[operands], false, &[], None),
             Err(Error::Invalid)
         );
         assert_eq!(storage.push_words[0], 0xffffffff);
         storage.initialize_context = false;
         assert_eq!(
-            template.prepare(&mut storage, None, false, &[], None),
+            template.prepare(&mut storage, &[], false, &[], None),
             Err(Error::Invalid)
         );
         assert_eq!(storage.push_words[0], 0xffffffff);
         let done = template
-            .prepare(&mut storage, Some(operands), false, &[], None)
+            .prepare(&mut storage, &[operands], false, &[], None)
             .unwrap();
         assert_eq!(template.key(), key);
         assert_eq!(
-            template.recorded_copy(),
+            template.recorded_copies().next(),
             Some(CopyOperands {
                 source: 0x420000000,
                 destination: 0x710000000,
@@ -1908,11 +1911,11 @@ mod encoding_tests {
             storage: &'a mut Storage<'_>,
             trace: &'a mut [RelocationSlot],
             workers: &'a [&'a CoherentFlag<'a>],
-            copy: CopyOperands,
+            copies: [CopyOperands; 2],
             fixed_copy: CopyOperands,
             argument: [u8; 8],
             readback: MappedRange<'_>,
-        ) -> (RecordedProgram<'a>, CopySlot) {
+        ) -> (RecordedProgram<'a>, [CopySlot; 2]) {
             let mut sequence = Sequence::new(
                 storage.descriptor_bytes,
                 storage.descriptors.address(),
@@ -1994,9 +1997,9 @@ mod encoding_tests {
             sequence.captured(&captured, None, None).unwrap();
             sequence.publish(workers[0]).unwrap();
             sequence.wait_external(workers[1]).unwrap();
-            let copy = sequence
-                .copy(copy.source, copy.destination, copy.bytes, None)
-                .unwrap();
+            let copy_ports = copies.map(|copy| {
+                sequence.copy(copy.source, copy.destination, copy.bytes, None).unwrap()
+            });
             sequence
                 .copy(
                     fixed_copy.source,
@@ -2019,7 +2022,7 @@ mod encoding_tests {
                 compose_program(&mut sequence, &graph, &ports, 0..1, 2, 1, 0, emit),
                 Ok(1)
             );
-            (sequence.finish_template().unwrap(), copy)
+            (sequence.finish_template().unwrap(), copy_ports)
         }
 
         let mut owner = test_support::Owner::new();
@@ -2127,7 +2130,17 @@ mod encoding_tests {
         let same_readback = Some((old_readback, old_readback));
         let moved_readback = Some((old_readback, new_readback));
 
-        let copies = 2 + usize::from(upload);
+        let second_copy = CopyOperands {
+            source: old_copy.source + 4096,
+            destination: old_copy.destination + 4096,
+            bytes: 4096,
+        };
+        let old_copies = [old_copy, second_copy];
+        let new_copies = [
+            new_copy,
+            CopyOperands { source: second_copy.source + 1024, bytes: 2048, ..second_copy },
+        ];
+        let copies = 3 + usize::from(upload);
         let (layout, command_sites) = StagingLayout::for_composition(
             [
                 DescriptorLayout::Native { constant0_bytes: prototype().constant0_bytes },
@@ -2162,8 +2175,8 @@ mod encoding_tests {
             .with_relocations(sites);
             assert_eq!(aliased.declare_worker_flags(&alias_workers), Err(Error::Invalid));
         }
-        let (recording, copy) = record(
-            &mut storage, sites, &old_workers, old_copy, fixed_copy, argument, old_readback,
+        let (recording, ports) = record(
+            &mut storage, sites, &old_workers, old_copies, fixed_copy, argument, old_readback,
         );
         assert_eq!(recording.descriptors.len(), layout.descriptors);
         assert_eq!(recording.push_words.len(), layout.push_words);
@@ -2200,7 +2213,7 @@ mod encoding_tests {
             let refused = match ProgramTemplate::retain(
                 key,
                 &recording,
-                Some(copy),
+                &ports,
                 storage,
             ) {
                 Err((Error::Bounds, storage)) => storage,
@@ -2223,13 +2236,13 @@ mod encoding_tests {
         let template = match ProgramTemplate::retain(
             key,
             &recording,
-            Some(copy),
+            &ports,
             storage,
         ) {
             Ok(template) => template,
             Err((error, _)) => panic!("retry with sufficient storage failed: {error:?}"),
         };
-        assert_eq!(template.recorded_copy(), Some(old_copy));
+        assert!(template.recorded_copies().eq(old_copies));
 
         let mut reused = Slot::new();
         let mut original_slot = reused.storage(&from, initialize, layout);
@@ -2239,30 +2252,30 @@ mod encoding_tests {
             ..new_copy
         };
         assert_eq!(
-            template.prepare(&mut original_slot, Some(invalid_copy), false, &workers, same_readback),
+            template.prepare(&mut original_slot, &[new_copy, invalid_copy], false, &workers, same_readback),
             Err(Error::Invalid),
         );
         assert!(original_slot.descriptor_bytes.iter().all(|&byte| byte == 0));
         assert!(original_slot.push_words.iter().all(|&word| word == 0));
         for workers in &overlapping_workers {
             assert_eq!(
-                template.prepare(&mut original_slot, Some(new_copy), false, workers, same_readback),
+                template.prepare(&mut original_slot, &new_copies, false, workers, same_readback),
                 Err(Error::Invalid),
             );
             assert!(original_slot.descriptor_bytes.iter().all(|&byte| byte == 0));
             assert!(original_slot.push_words.iter().all(|&word| word == 0));
         }
         let replayed = template
-            .prepare(&mut original_slot, Some(new_copy), false, &workers, same_readback)
+            .prepare(&mut original_slot, &new_copies, false, &workers, same_readback)
             .unwrap();
         let mut direct = Slot::new();
         let mut direct_slot = direct.storage(&from, initialize, layout);
-        let mut direct_sites = [RelocationSlot::EMPTY; 20];
+        let mut direct_sites = [RelocationSlot::EMPTY; 21];
         let (direct, _) = record(
             &mut direct_slot,
             &mut direct_sites[..capacity],
             &workers,
-            new_copy,
+            new_copies,
             fixed_copy,
             argument,
             old_readback,
@@ -2277,25 +2290,25 @@ mod encoding_tests {
         let mut second = Slot::new();
         let mut target = second.storage(&to, initialize, layout);
         assert_eq!(
-            template.prepare(&mut target, Some(new_copy), false, &workers, same_readback),
+            template.prepare(&mut target, &new_copies, false, &workers, same_readback),
             Err(Error::Invalid),
         );
         target.value = 92;
         assert_eq!(
-            template.prepare(&mut target, Some(new_copy), true, &workers, moved_readback),
+            template.prepare(&mut target, &new_copies, true, &workers, moved_readback),
             Err(Error::Invalid),
         );
         assert_eq!(target.push_words[0], 0);
         target.value = 91;
         target.initialize_context = !initialize;
         assert_eq!(
-            template.prepare(&mut target, Some(new_copy), true, &workers, moved_readback),
+            template.prepare(&mut target, &new_copies, true, &workers, moved_readback),
             Err(Error::Invalid)
         );
         assert_eq!(target.push_words[0], 0);
         target.initialize_context = initialize;
         assert_eq!(
-            template.prepare(&mut target, Some(new_copy), true, &alias_workers, moved_readback),
+            template.prepare(&mut target, &new_copies, true, &alias_workers, moved_readback),
             Err(Error::Invalid),
         );
         assert_eq!(target.push_words[0], 0);
@@ -2305,18 +2318,18 @@ mod encoding_tests {
             ..new_copy
         };
         assert_eq!(
-            template.prepare(&mut target, Some(aliases_release), true, &workers, moved_readback),
+            template.prepare(&mut target, &[aliases_release, new_copies[1]], true, &workers, moved_readback),
             Err(Error::Invalid)
         );
         assert!(target.descriptor_bytes.iter().all(|&byte| byte == 0));
         assert!(target.push_words.iter().all(|&word| word == 0));
         assert_eq!(
-            template.prepare(&mut target, Some(new_copy), true, &[], moved_readback),
+            template.prepare(&mut target, &new_copies, true, &[], moved_readback),
             Err(Error::Invalid)
         );
         for workers in &overlapping_workers {
             assert_eq!(
-                template.prepare(&mut target, Some(new_copy), true, workers, moved_readback),
+                template.prepare(&mut target, &new_copies, true, workers, moved_readback),
                 Err(Error::Invalid),
             );
             assert!(target.descriptor_bytes.iter().all(|&byte| byte == 0));
@@ -2328,7 +2341,7 @@ mod encoding_tests {
             Some((old_readback, new_readback.head(8).unwrap())),
         ] {
             assert_eq!(
-                template.prepare(&mut target, Some(new_copy), true, &workers, readback),
+                template.prepare(&mut target, &new_copies, true, &workers, readback),
                 Err(Error::Invalid),
             );
             assert!(target.descriptor_bytes.iter().all(|&byte| byte == 0));
@@ -2336,22 +2349,22 @@ mod encoding_tests {
         }
         rebound_x.store(9, Ordering::Release);
         assert_eq!(
-            template.prepare(&mut target, Some(new_copy), true, &workers, moved_readback),
+            template.prepare(&mut target, &new_copies, true, &workers, moved_readback),
             Err(Error::Invalid)
         );
         rebound_x.store(0, Ordering::Release);
         let rebound = template
-            .prepare(&mut target, Some(new_copy), true, &workers, moved_readback)
+            .prepare(&mut target, &new_copies, true, &workers, moved_readback)
             .unwrap();
 
         let mut fresh = Slot::new();
         let mut fresh_storage = fresh.storage(&to, initialize, layout);
-        let mut fresh_sites = [RelocationSlot::EMPTY; 20];
+        let mut fresh_sites = [RelocationSlot::EMPTY; 21];
         let (fresh, _) = record(
             &mut fresh_storage,
             &mut fresh_sites[..capacity],
             &workers,
-            new_copy,
+            new_copies,
             fixed_copy,
             argument,
             new_readback,

@@ -602,7 +602,7 @@ fn cache_install_refusal_returns_the_template_for_retry() {
     let template = ProgramTemplate::retain(
         key,
         &recorded,
-        Some(copy),
+        &[copy],
         TemplateStorage {
             descriptors: &mut cpu_source,
             push_words: &mut cpu_push,
@@ -611,7 +611,7 @@ fn cache_install_refusal_returns_the_template_for_retry() {
     )
     .ok()
     .unwrap();
-    let (error, template) = unsafe { install(&mut [], key, template, binding, area) }
+    let (error, template) = unsafe { install(&mut [], key, template, binding, area, &[]) }
         .err()
         .unwrap();
     assert_eq!(error, Error::Capacity);
@@ -621,7 +621,7 @@ fn cache_install_refusal_returns_the_template_for_retry() {
         graph_version: key.graph_version + 1,
         ..key
     };
-    let (error, template) = unsafe { install(&mut entries, stale, template, binding, area) }
+    let (error, template) = unsafe { install(&mut entries, stale, template, binding, area, &[]) }
         .err()
         .unwrap();
     assert_eq!(error, Error::Invalid);
@@ -629,23 +629,23 @@ fn cache_install_refusal_returns_the_template_for_retry() {
         rows: area.push,
         ..area
     };
-    let (error, template) = unsafe { install(&mut entries, key, template, binding, overlapping) }
+    let (error, template) = unsafe { install(&mut entries, key, template, binding, overlapping, &[]) }
         .err()
         .unwrap();
     assert_eq!(error, Error::Invalid);
     assert_eq!(template.key(), key);
-    assert_eq!(template.recorded_copy().unwrap().bytes, 4);
+    assert_eq!(template.recorded_copies().next().unwrap().bytes, 4);
     let alias = owner.alias(&map, 0x700000000);
     let aliased_readback = MappedRange::new(&alias, 24576, 4).unwrap();
     let alias_key = BindingKey {
         operands: [Some(area.rows), Some(aliased_readback), None],
         ..binding
     };
-    let (error, template) = unsafe { install(&mut entries, key, template, alias_key, area) }
+    let (error, template) = unsafe { install(&mut entries, key, template, alias_key, area, &[]) }
         .err()
         .unwrap();
     assert_eq!(error, Error::Invalid);
-    let reference = unsafe { install(&mut entries, key, template, binding, area) }
+    let reference = unsafe { install(&mut entries, key, template, binding, area, &[]) }
         .ok()
         .unwrap();
     assert_eq!(entries[0].as_ref().unwrap().reference, reference);
@@ -860,7 +860,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     let template = ProgramTemplate::retain(
         key,
         &recorded,
-        Some(copy_slot),
+        &[copy_slot],
         TemplateStorage {
             descriptors: &mut cpu_source.0,
             push_words: &mut cpu_push,
@@ -870,7 +870,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     .ok()
     .unwrap();
     let mut entries = [None];
-    let reference = unsafe { install(&mut entries, key, template, binding, area) }
+    let reference = unsafe { install(&mut entries, key, template, binding, area, &[]) }
         .ok()
         .unwrap();
 
@@ -911,7 +911,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
                 other_binding,
                 first,
                 storage(area, &mut staged.0, &mut push, &signal, timing, windows(), local()),
-                None,
+                &[],
                 &workers,
             )
         },
@@ -927,7 +927,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
                 binding,
                 stale_slot,
                 storage(area, &mut staged.0, &mut push, &signal, timing, windows(), local()),
-                Some(copy),
+                &[copy],
                 &workers,
             )
         },
@@ -937,7 +937,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     let mut mismatched = storage(area, &mut staged.0, &mut push, &signal, timing, windows(), local());
     mismatched.descriptor_source = areas(&a).descriptor_source;
     assert!(matches!(
-        unsafe { bind(&entries, reference, binding, slot, mismatched, Some(copy), &workers) },
+        unsafe { bind(&entries, reference, binding, slot, mismatched, &[copy], &workers) },
         Err(Error::Invalid)
     ));
     let protected = CopyOperands {
@@ -961,7 +961,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
                 binding,
                 slot,
                 storage(area, &mut staged.0, &mut push, &signal, timing, windows(), local()),
-                Some(copy),
+                &[copy],
                 &workers,
             )
         };
@@ -1009,7 +1009,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
             binding,
             old,
             storage(area, &mut staged.0, &mut push, &signal, timing, windows(), local()),
-            Some(copy),
+            &[copy],
             &workers,
         )
     }
@@ -1073,7 +1073,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
                 windows(),
                 local(),
             ),
-            Some(copy_b),
+            &[copy_b],
             &workers_b,
         )
     };
@@ -1095,7 +1095,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
                 windows(),
                 local(),
             ),
-            Some(copy),
+            &[copy],
             &workers_b,
         )
     };
@@ -1113,7 +1113,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
                 storage(
                     area_b, &mut staged_b.0, &mut push_b, &signal_b, timing_b, windows(), local(),
                 ),
-                Some(copy_b),
+                &[copy_b],
                 &workers,
             )
         },
@@ -1136,7 +1136,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
                 windows(),
                 local(),
             ),
-            Some(copy_b),
+            &[copy_b],
             &workers_b,
         )
     }
@@ -1313,7 +1313,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
             binding,
             reused,
             storage(area, &mut staged.0, &mut push, &signal, timing, windows(), local()),
-            Some(copy),
+            &[copy],
             &next_workers,
         )
     }

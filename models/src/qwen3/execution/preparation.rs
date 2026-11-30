@@ -312,7 +312,7 @@ impl<'a> ProgramPreparation<'a> {
         graph: &Graph<'_>,
         shape: ShapeClassId,
         recorded: &RecordedProgram<'_>,
-        copy_slot: Option<CopySlot>,
+        copy_slot: CopySlot,
         slot: &SlotLease<'_, 'a>,
         metadata_destination: MappedRange<'a>,
         dense_geometry: (u32, u32),
@@ -327,7 +327,7 @@ impl<'a> ProgramPreparation<'a> {
         let template = match ProgramTemplate::retain(
             key,
             recorded,
-            copy_slot,
+            &[copy_slot],
             aliases.into_storage(),
         ) {
             Ok(template) => template,
@@ -336,7 +336,7 @@ impl<'a> ProgramPreparation<'a> {
                 return Err(retention_error(error));
             }
         };
-        match install(&mut *self.entries.get(), key, template, binding, recorded_slot) {
+        match install(&mut *self.entries.get(), key, template, binding, recorded_slot, &[]) {
             Ok(reference) => {
                 self.dense_geometry.set(Some(dense_geometry));
                 self.program.set(Some(reference));
@@ -415,7 +415,7 @@ impl<'a> ProgramPreparation<'a> {
             graph,
             shape,
             &recorded,
-            Some(copy_slot),
+            copy_slot,
             slot,
             metadata_destination,
             (plan.config.phase, plan.config.rows),
@@ -454,7 +454,7 @@ impl<'a> ProgramPreparation<'a> {
         ).map_err(retention_error)?;
         self.retain_and_install(
             &graph, crate::qwen3_5::arch::HYBRID_FULL_TARGET_CLASS,
-            &recorded, Some(copy), slot, destination,
+            &recorded, copy, slot, destination,
             (1, crate::qwen3_5::arch::MTP_TARGET_ROWS),
         )
     }
@@ -487,7 +487,7 @@ impl<'a> ProgramPreparation<'a> {
             destination: metadata_destination.address(),
             bytes: metadata_bytes,
         };
-        bind(&*self.entries.get(), program, binding, slot, storage, Some(copy), &[])
+        bind(&*self.entries.get(), program, binding, slot, storage, &[copy], &[])
     }
 
 }

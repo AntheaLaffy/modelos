@@ -898,7 +898,7 @@ mod continuation {
         let template = ProgramTemplate::retain(
             key,
             &recorded,
-            None,
+            &[],
             TemplateStorage {
                 descriptors: Box::leak(Box::new([0; 4096])),
                 push_words: Box::leak(Box::new([0; 256])),
@@ -910,7 +910,7 @@ mod continuation {
         .ok()
         .unwrap();
         let entries = Box::leak(Box::new([None]));
-        let reference = unsafe { install(entries, key, template, binding, area) }
+        let reference = unsafe { install(entries, key, template, binding, area, &[]) }
             .ok()
             .unwrap();
         RetainedFixture {
@@ -1032,7 +1032,7 @@ mod continuation {
                     frame.key,
                     slot,
                     storage,
-                    None,
+                    &[],
                     &[],
                 )
             }?;

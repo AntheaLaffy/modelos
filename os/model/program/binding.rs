@@ -292,6 +292,7 @@ pub struct InstalledProgram<'a> {
     template: ProgramTemplate<'a>,
     recorded_for: BindingKey<'a>,
     recorded_slot: SlotStorage<'a>,
+    copy_backings: &'a [MappedRange<'a>],
 }
 
 impl<'a> InstalledProgram<'a> {
@@ -337,14 +338,9 @@ impl<'a> InstalledProgram<'a> {
         &self,
         areas: SlotStorage<'a>,
         relocated: bool,
-        copy: Option<CopyOperands>,
+        recorded: CopyOperands,
+        copy: CopyOperands,
     ) -> Result<()> {
-        let recorded = self.template.recorded_copy();
-        let (recorded, copy) = match (recorded, copy) {
-            (None, None) => return Ok(()),
-            (Some(recorded), Some(copy)) => (recorded, copy),
-            _ => return Err(Error::Invalid),
-        };
         let original_slot = self.recorded_slot;
         let port = |address: u64, bytes: u32| {
             let range = self
@@ -352,6 +348,7 @@ impl<'a> InstalledProgram<'a> {
                 .operands
                 .iter()
                 .flatten()
+                .chain(self.copy_backings)
                 .copied()
                 .find(|&range| Self::copy_range(range, address, bytes).is_some())?;
             if relocated {
@@ -386,6 +383,7 @@ impl<'a> InstalledProgram<'a> {
 /// retained template for retry or retirement and leaves the cache intact.
 /// # Safety
 /// The key, slot and Mapping ranges are the recorder's original operands.
+/// Include stable COPY endpoint ranges outside the BindingKey in copy_backings.
 /// Their owners and the template's private buffers stay live through use.
 pub unsafe fn install<'a>(
     entries: &mut [Option<InstalledProgram<'a>>],
@@ -393,6 +391,7 @@ pub unsafe fn install<'a>(
     template: ProgramTemplate<'a>,
     recorded_for: BindingKey<'a>,
     recorded_slot: SlotStorage<'a>,
+    copy_backings: &'a [MappedRange<'a>],
 ) -> core::result::Result<ProgramRef, (Error, ProgramTemplate<'a>)> {
     let validated = (|| {
         if key != template.key() || key.image.generation == 0 {
@@ -406,6 +405,12 @@ pub unsafe fn install<'a>(
             .position(Option::is_none)
             .ok_or(Error::Capacity)?;
         recorded_slot.validate()?;
+        if copy_backings
+            .iter()
+            .any(|&range| recorded_slot.ranges().any(|area| area.overlaps(range)))
+        {
+            return Err(Error::Invalid);
+        }
         if recorded_for.operands.iter().flatten().any(|&range| {
             recorded_slot.data_offset(range).is_none()
                 && recorded_slot.ranges().any(|area| area.overlaps(range))
@@ -423,6 +428,7 @@ pub unsafe fn install<'a>(
         template,
         recorded_for,
         recorded_slot,
+        copy_backings,
     });
     Ok(reference)
 }
@@ -446,7 +452,7 @@ pub unsafe fn bind<'s, 'a, 'd>(
     key: BindingKey<'_>,
     slot: SlotLease<'s, 'a>,
     mut storage: Storage<'d>,
-    copy: Option<CopyOperands>,
+    copies: &[CopyOperands],
     workers: &'d [&'d CoherentFlag<'d>],
 ) -> Result<BoundProgram<'s, 'a, 'd>> {
     let record = entries
@@ -493,7 +499,13 @@ pub unsafe fn bind<'s, 'a, 'd>(
     {
         return Err(Error::Invalid);
     }
-    record.validate_copy(areas, relocated, copy)?;
+    let originals = record.template.recorded_copies();
+    if copies.len() != originals.len() {
+        return Err(Error::Invalid);
+    }
+    for (original, &copy) in originals.zip(copies) {
+        record.validate_copy(areas, relocated, original, copy)?;
+    }
     // These pairs already passed the exact original/target BindingKey and
     // Mapping checks above. Only the declared slot-local readback may move.
     let readback = record
@@ -508,7 +520,7 @@ pub unsafe fn bind<'s, 'a, 'd>(
 
     let recording = record
         .template
-        .prepare(&mut storage, copy, relocated, workers, readback)
+        .prepare(&mut storage, copies, relocated, workers, readback)
         .map_err(|_| Error::Invalid)?;
     Ok(BoundProgram {
         record,
@@ -576,6 +588,7 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
                 .storage()
                 .ranges()
                 .chain(operands)
+                .chain(self.record.copy_backings.iter().copied())
                 .all(|r| r.is_retained_by(mappings))
         {
             return Err(Error::Invalid);

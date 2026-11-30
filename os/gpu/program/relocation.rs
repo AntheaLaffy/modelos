@@ -13,7 +13,7 @@ pub(super) enum RelocationSite {
     Readback { parameter: usize, offset: u64 },
     Captured { qmd: usize, copied_bank: bool, next: Option<NonZeroUsize> },
     Root { words: usize, descriptor: usize, initialize: bool },
-    Copy { slot: CopySlot, operands: CopyOperands },
+    Copy { slot: CopySlot, operands: CopyOperands, patch: Option<usize> },
     DescriptorUpload(CopySlot),
     Acquire { words: usize, value: u32 },
     Release { words: usize, value: u32 },
@@ -82,6 +82,29 @@ impl RelocationSlot {
 pub(super) fn sites(slots: &[RelocationSlot]) -> impl ExactSizeIterator<Item = RelocationSite> + '_ {
     // A sealed trace contains only the prefix written by Trace::note.
     slots.iter().map(|slot| slot.0.unwrap())
+}
+
+pub(super) fn retain_sites(
+    retained: &mut [RelocationSlot],
+    original: &[RelocationSlot],
+    worker_sites: usize,
+    patch_slots: &[CopySlot],
+) {
+    retained.copy_from_slice(original);
+    // Keep the worker prefix and place declared COPY ports after it. A
+    // same-slot bind then touches only the fields that actually change.
+    for (index, declared) in patch_slots.iter().enumerate() {
+        let start = worker_sites + index;
+        let offset = sites(&retained[start..])
+            .position(|site| {
+                matches!(site, RelocationSite::Copy { slot, .. } if slot == *declared)
+            })
+            .expect("validated COPY slot");
+        retained.swap(start, start + offset);
+        if let Some(RelocationSite::Copy { patch, .. }) = &mut retained[start].0 {
+            *patch = Some(index);
+        }
+    }
 }
 
 pub(super) struct Trace<'a> {
@@ -195,7 +218,7 @@ impl<'a> Trace<'a> {
                     *next = successor;
                     kernels += 1;
                 }
-                RelocationSite::Copy { slot, operands } => {
+                RelocationSite::Copy { slot, operands, .. } => {
                     slot.validate(*operands, push_words)?;
                 }
                 RelocationSite::DescriptorUpload(slot) => {
@@ -355,17 +378,16 @@ pub(super) fn validate_copy_workers(
 pub(super) fn validate_worker_copies(
     source: &RecordedProgram<'_>,
     workers: &[&CoherentFlag<'_>],
-    patch: Option<(CopySlot, CopyOperands)>,
+    copies: &[CopyOperands],
 ) -> Result<()> {
     if workers.is_empty() {
         return Ok(());
     }
     for site in sites(source.relocations) {
         let operands = match site {
-            RelocationSite::Copy { slot, operands } => match patch {
-                Some((patched, replacement)) if patched == slot => replacement,
-                _ => operands,
-            },
+            RelocationSite::Copy { operands, patch, .. } => {
+                patch.map_or(operands, |port| copies[port])
+            }
             RelocationSite::WorkerCopy { operands, .. } => operands,
             _ => continue,
         };
@@ -378,18 +400,17 @@ pub(super) fn apply(
     source: &RecordedProgram<'_>,
     target: &mut Storage<'_>,
     new: SlotAddresses,
-    patched: Option<CopySlot>,
+    copies: &[CopyOperands],
     workers: &[&CoherentFlag<'_>],
     relocated: bool,
     readback: Option<u64>,
 ) -> Result<Recording> {
     let old = source.addresses;
-    // The original slot only needs new worker epochs. Their fields are
-    // disjoint from regular relocation fields and grouped at seal time.
+    // A reused slot only refreshes the declared COPY and worker fields.
     let relocations = if relocated {
         source.relocations
     } else {
-        &source.relocations[..source.worker_sites]
+        &source.relocations[..source.worker_sites + copies.len()]
     };
     for site in sites(relocations) {
         match site {
@@ -409,6 +430,10 @@ pub(super) fn apply(
             RelocationSite::WorkerCopy { words, port, operands } => {
                 CopySlot::worker(words, workers[port]).write(operands, target.push_words)?;
             }
+            RelocationSite::Copy { slot, patch: Some(port), .. } => {
+                slot.on_signal(new.signal)?.write(copies[port], target.push_words)?;
+            }
+            _ if !relocated => {}
             RelocationSite::Readback { parameter, offset } => {
                 let address = readback.ok_or(Error::Invalid)? + offset;
                 target.descriptor_bytes[parameter..parameter + 8]
@@ -419,10 +444,8 @@ pub(super) fn apply(
                 let bank = copied_bank.then(|| new.descriptor(qmd + 384)).transpose()?;
                 patch_qmd(target.descriptor_bytes, qmd, new, bank, next)?;
             }
-            RelocationSite::Copy { slot, operands } => {
-                if patched != Some(slot) {
-                    slot.on_signal(new.signal)?.write(operands, target.push_words)?;
-                }
+            RelocationSite::Copy { slot, operands, .. } => {
+                slot.on_signal(new.signal)?.write(operands, target.push_words)?;
             }
             RelocationSite::DescriptorUpload(slot) => {
                 let bytes = u32::try_from(source.recording().bytes).map_err(|_| Error::Bounds)?;

@@ -25,39 +25,32 @@ pub struct TemplateStorage<'a> {
 pub struct ProgramTemplate<'a> {
     key: TemplateKey,
     original: RecordedProgram<'a>,
-    copy: Option<(CopySlot, CopyOperands)>,
+    copy_count: usize,
 }
 
 impl<'a> ProgramTemplate<'a> {
     /// Retain sealed commands and their declared patch sites.
-    /// A fixed recording uses no relocation storage and has no mutable COPY port.
+    /// The order of copy_slots defines the order of operands for subsequent binds.
     /// On refusal all three exclusive slices return unwritten.
     pub fn retain(
         key: TemplateKey,
         recorded: &RecordedProgram<'_>,
-        copy_slot: Option<CopySlot>,
+        copy_slots: &[CopySlot],
         storage: TemplateStorage<'a>,
     ) -> core::result::Result<Self, (Error, TemplateStorage<'a>)> {
-        let copy = copy_slot
-            .map(|slot| {
-                relocation::sites(recorded.relocations)
-                    .find_map(|site| match site {
-                        RelocationSite::Copy { slot: port, operands } if port == slot => {
-                            Some((port, operands))
-                        }
-                        _ => None,
-                    })
-                    .ok_or(Error::Invalid)
-            })
-            .transpose();
-        let copy = match copy {
-            Ok(copy) => copy,
-            Err(error) => return Err((error, storage)),
-        };
+        for (index, slot) in copy_slots.iter().enumerate() {
+            if copy_slots[..index].contains(slot)
+                || !relocation::sites(recorded.relocations).any(|site| {
+                    matches!(site, RelocationSite::Copy { slot: recorded, .. } if recorded == *slot)
+                })
+            {
+                return Err((Error::Invalid, storage));
+            }
+        }
         Ok(Self {
             key,
-            original: recorded.retain(storage)?,
-            copy,
+            original: recorded.retain(storage, copy_slots)?,
+            copy_count: copy_slots.len(),
         })
     }
 
@@ -65,9 +58,18 @@ impl<'a> ProgramTemplate<'a> {
         self.key
     }
 
-    /// The recorded COPY operands for checking the patch's retained Mapping owners.
-    pub(crate) fn recorded_copy(&self) -> Option<CopyOperands> {
-        self.copy.map(|(_, operands)| operands)
+    fn copy_ports(&self) -> impl ExactSizeIterator<Item = (CopySlot, CopyOperands)> + '_ {
+        let start = self.original.worker_sites;
+        let copies = &self.original.relocations[start..start + self.copy_count];
+        relocation::sites(copies).map(|site| match site {
+            RelocationSite::Copy { slot, operands, patch: Some(_) } => (slot, operands),
+            _ => unreachable!("sealed COPY port"),
+        })
+    }
+
+    /// Original data ranges in the order declared at retention.
+    pub(crate) fn recorded_copies(&self) -> impl ExactSizeIterator<Item = CopyOperands> + '_ {
+        self.copy_ports().map(|(_, operands)| operands)
     }
 
     /// Whether this port is published by the recorded compute or copy stream.
@@ -87,12 +89,12 @@ impl<'a> ProgramTemplate<'a> {
     pub(crate) fn prepare(
         &self,
         storage: &mut Storage<'_>,
-        copy: Option<CopyOperands>,
+        copies: &[CopyOperands],
         relocated: bool,
         workers: &[&CoherentFlag<'_>],
         readback: Option<(MappedRange<'_>, MappedRange<'_>)>,
     ) -> Result<Recording> {
-        if copy.is_some() != self.copy.is_some()
+        if copies.len() != self.copy_count
             || workers.len() != self.original.worker_count
             || worker_ports_alias(workers)
         {
@@ -123,24 +125,17 @@ impl<'a> ProgramTemplate<'a> {
             }
             _ => return Err(Error::Invalid),
         };
-        let copy = self.copy.zip(copy).map(|((slot, _), operands)| (slot, operands));
-        relocation::validate_worker_copies(&self.original, workers, copy)?;
-        let patch = copy
-            .map(|(slot, operands)| {
-                let command = slot.on_signal(storage.signal.address())?.encode(operands)?;
-                Ok::<_, Error>((slot, command))
-            })
-            .transpose()?;
-        let addresses = self.original.restore(storage, relocated)?;
-        if let Some((slot, command)) = patch {
-            slot.write_encoded(command, storage.push_words)?;
+        relocation::validate_worker_copies(&self.original, workers, copies)?;
+        for ((slot, _), &copy) in self.copy_ports().zip(copies) {
+            slot.on_signal(storage.signal.address())?.encode(copy)?;
         }
-        if relocated || !workers.is_empty() {
+        let addresses = self.original.restore(storage, relocated)?;
+        if relocated || !copies.is_empty() || !workers.is_empty() {
             return relocation::apply(
                 &self.original,
                 storage,
                 addresses,
-                patch.map(|(slot, _)| slot),
+                copies,
                 workers,
                 relocated,
                 readback,
