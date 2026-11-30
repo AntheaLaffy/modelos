@@ -5,7 +5,7 @@ use core::ops::Range;
 
 /// The parameter area emitted by the existing kernel recorder.
 #[derive(Clone, Copy)]
-pub(crate) struct KernelArguments {
+pub(super) struct KernelArguments {
     pub(super) bank: usize,
     pub(super) bank_bytes: usize,
     pub(super) start: usize,

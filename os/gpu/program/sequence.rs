@@ -782,7 +782,6 @@ impl<'a> Sequence<'a> {
         shared: u32,
     ) -> Result<()> {
         self.kernel_configured(entry, template, parameters, grid, block, shared, None)
-            .map(|_| ())
     }
 
     /// Append an original kernel with CUDA's explicit GPC cluster geometry.
@@ -805,7 +804,6 @@ impl<'a> Sequence<'a> {
             shared,
             Some(cluster),
         )
-        .map(|_| ())
     }
     fn kernel_configured(
         &mut self,
@@ -816,53 +814,41 @@ impl<'a> Sequence<'a> {
         block: [u32; 3],
         shared: u32,
         cluster: Option<launch::Cluster>,
-    ) -> Result<KernelArguments> {
+    ) -> Result<()> {
         self.append(|sequence| {
-            sequence.kernel_inner(entry, template, parameters, grid, block, shared, cluster)
-        })
-    }
-    fn kernel_inner(
-        &mut self,
-        entry: &Prepared,
-        template: &[u8],
-        parameters: &[u8],
-        grid: [u32; 3],
-        block: [u32; 3],
-        shared: u32,
-        cluster: Option<launch::Cluster>,
-    ) -> Result<KernelArguments> {
-        self.start_timing()?;
-        if self.run_value == 0 {
-            self.run_value = self.value()?;
-        }
-        let count = self.kernels.checked_add(1).ok_or(Error::Bounds)?;
-        let used = u32::try_from(parameters.len()).map_err(|_| Error::Bounds)?;
-        let arguments = encode_kernel(
-            &mut self.list,
-            self.stage,
-            self.base,
-            entry,
-            template,
-            parameters,
-            &Invocation {
-                parameter_used: used,
-                grid,
-                block,
-                dynamic_shared: shared,
-                cluster,
-                windows: DriverWindows {
-                    local: self.windows.local,
-                    shared: self.windows.shared,
+            sequence.start_timing()?;
+            if sequence.run_value == 0 {
+                sequence.run_value = sequence.value()?;
+            }
+            let count = sequence.kernels.checked_add(1).ok_or(Error::Bounds)?;
+            let used = u32::try_from(parameters.len()).map_err(|_| Error::Bounds)?;
+            let arguments = encode_kernel(
+                &mut sequence.list,
+                sequence.stage,
+                sequence.base,
+                entry,
+                template,
+                parameters,
+                &Invocation {
+                    parameter_used: used,
+                    grid,
+                    block,
+                    dynamic_shared: shared,
+                    cluster,
+                    windows: DriverWindows {
+                        local: sequence.windows.local,
+                        shared: sequence.windows.shared,
+                    },
+                    local: *sequence.local,
+                    release_address: sequence.signal,
+                    release_value: sequence.run_value,
+                    first_root: 1,
                 },
-                local: *self.local,
-                release_address: self.signal,
-                release_value: self.run_value,
-                first_root: 1,
-            },
-        )?;
-        self.kernels = count;
-        self.note_relocation(RelocationSite::Kernel(arguments));
-        Ok(arguments)
+            )?;
+            sequence.kernels = count;
+            sequence.note_relocation(RelocationSite::Kernel(arguments));
+            Ok(())
+        })
     }
     /// Append one captured QMD (an Image's own launch) to the current
     /// dependent run. Its code, constants and geometry are the Image's; only
@@ -1507,29 +1493,35 @@ mod encoding_tests {
         )
         .unwrap()
         .with_relocations(&mut sites);
-        let arguments = sequence
-            .kernel_configured(
+        sequence
+            .kernel(
                 &prototype(),
                 &[0; 0x380 + 1144],
                 &[0x44; 1144],
                 op.grid,
                 op.block,
                 0,
-                None,
             )
             .unwrap();
-        let second = sequence
-            .kernel_configured(
+        sequence
+            .kernel(
                 &prototype(),
                 &[0; 0x380 + 1144],
                 &[0x55; 1144],
                 op.grid,
                 op.block,
                 0,
-                None,
             )
             .unwrap();
         let image = sequence.finish_relocatable().unwrap();
+        let mut kernels = crate::gpu::program::relocation::sites(image.relocations)
+            .filter_map(|site| match site {
+                RelocationSite::Kernel(arguments) => Some(arguments),
+                _ => None,
+            });
+        let arguments = kernels.next().unwrap();
+        let second = kernels.next().unwrap();
+        assert!(kernels.next().is_none());
         let first_layout = image.kernel_layout(arguments).unwrap();
         let second_layout = image.kernel_layout(second).unwrap();
         assert_eq!(first_layout.qmd, 2048);
@@ -2160,15 +2152,15 @@ mod encoding_tests {
         let parameters = [0; 1144];
         let constants = [0; 0x380 + 1144];
         let kernel = |sequence: &mut Sequence<'_>| {
-            sequence.kernel_configured(
+            sequence.kernel(
                 &prototype(),
                 &constants,
                 &parameters,
                 op.grid,
                 op.block,
                 0,
-                None,
-            )
+            )?;
+            Ok::<_, Error>(sequence.list.root)
         };
         kernel(&mut sequence).unwrap();
         let packet = [
@@ -2200,8 +2192,9 @@ mod encoding_tests {
             (5, 5, 1)
         );
         assert_eq!(recording.first_root, base + 2048);
-        let release = |kernel: KernelArguments| {
-            read_qmd(&stage[kernel.qmd..kernel.qmd + 384])[17]
+        let release = |root| {
+            let offset = usize::try_from(root - base).unwrap();
+            read_qmd(&stage[offset..offset + 384])[17]
         };
         assert!(release(first) < release(second));
         for kernel in [first, second] {
@@ -2211,7 +2204,7 @@ mod encoding_tests {
                 .any(|words| words == acquire));
         }
         assert_eq!(release(tail), 91);
-        let root = launch::pushbuffer(base + tail.qmd as u64).unwrap();
+        let root = launch::pushbuffer(tail).unwrap();
         assert!(push[..recording.words].ends_with(&root));
     }
 
