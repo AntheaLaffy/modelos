@@ -88,3 +88,13 @@ q27 replaced the transition bind signature with one `Model::bind_execution`
 port and a preceding real `initialize_program_preparation` operation. Dense
 retains the charged preparation in its Context; Flash and hybrid explicitly
 reject that operation. No bind argument represents absent preparation.
+
+# Actual committed-input proof for C4 seal, 2026-11-30
+
+Production still never calls C4 `seal`: the owner reads `Runtime::version`,
+then hands `PendingStep` directly to C8, while C5 `CommittedInputs` can only be
+built from `StepWrites`/a predecessor and cannot name the live Qwen
+reservation. Expose that actual committed-input proof from its C5 owner (or
+move the reservation under the existing write owner), without copying Version
+into an adapter. q27 will then call `seal` before C3 bind and delete the
+duplicate position-only checks in the same feature.
