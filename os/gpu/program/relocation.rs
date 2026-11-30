@@ -179,10 +179,10 @@ fn kernel(view: KernelLayout, to: SlotAddresses, descriptors: &mut [u8]) -> Resu
 pub(super) fn apply(
     source: &RecordedProgram<'_>,
     target: &mut Storage<'_>,
+    new: SlotAddresses,
     patch: Option<(CopySlot, CopyOperands)>,
 ) -> Result<Recording> {
     let old = source.addresses;
-    let new = SlotAddresses::for_storage(target);
     let original = source.push_words();
     for site in sites(source.relocations) {
         match site {

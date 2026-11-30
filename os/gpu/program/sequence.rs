@@ -370,7 +370,7 @@ impl RecordedProgram<'_> {
         &self,
         storage: &mut super::Storage<'_>,
         relocated: bool,
-    ) -> Result<()> {
+    ) -> Result<SlotAddresses> {
         storage.validate()?;
         let layout = self.layout;
         let addresses = SlotAddresses::for_storage(storage);
@@ -393,7 +393,7 @@ impl RecordedProgram<'_> {
         }
         self.check_retained_capacity(storage.descriptor_bytes.len(), storage.push_words.len())?;
         self.copy_commands(storage.descriptor_bytes, storage.push_words);
-        Ok(())
+        Ok(addresses)
     }
 }
 

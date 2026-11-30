@@ -86,13 +86,13 @@ impl<'a> ProgramTemplate<'a> {
         if copy.is_some() != self.copy.is_some() {
             return Err(Error::Invalid);
         }
-        self.original.restore(storage, relocated)?;
+        let addresses = self.original.restore(storage, relocated)?;
         let patch = self
             .copy
             .zip(copy)
             .map(|((slot, _), operands)| (slot, operands));
         if relocated {
-            return relocation::apply(&self.original, storage, patch);
+            return relocation::apply(&self.original, storage, addresses, patch);
         }
         if let Some((slot, operands)) = patch {
             slot.patch(operands, storage.push_words)?;
