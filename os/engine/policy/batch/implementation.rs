@@ -1,12 +1,7 @@
 // SPDX-License-Identifier: MIT
-//! Value boundary for the serving batch planner.
-//!
-//! R0 keeps both existing policy decisions intact: admission is still
-//! `policy::plan`, while a physical Step is still `policy::step_plan`.  The
-//! wrappers here name which decision a caller asks for, so later planners do
-//! not confuse an output-token allowance with a device-row shape.
+//! Serving batch planning from ready requests to committed Step inputs.
 
-use super::{Placement, Plan, Queue, Request, Shape, StepPlan, StepRound};
+use super::super::{Placement, Shape, StepPlan, StepRound};
 use crate::{
     memory::state::{CommittedInputs, Version},
     model::program::BindingSlot,
@@ -214,7 +209,7 @@ pub struct SpecCosts {
 impl SpecCosts {
     /// Whether one accepted proposal is cheaper than one target row under the
     /// same measured cost model.  Zero is unknown, never free.
-    pub(super) fn profitable(&self) -> bool {
+    pub(crate) fn profitable(&self) -> bool {
         if self.target_ns_per_row == 0
             || self.draft_ns_per_row == 0
             || self.verify_ns_per_query == 0
@@ -814,19 +809,6 @@ pub struct LegacyStepIntent {
     pub left: u32,
 }
 
-/// Compatibility entry for the old admission planner.
-///
-/// Loaded-policy precedence remains at `Instance::plan`; this is the
-/// compiled-in fallback it already calls.
-pub fn legacy_admission(
-    queue: &Queue,
-    request: &Request,
-    budget: u64,
-    chunk_capacity: u64,
-) -> Plan {
-    super::plan(queue, request, budget, chunk_capacity)
-}
-
 /// Compatibility entry for the old physical Step planner.
 pub fn legacy_step(
     table: Placement,
@@ -837,7 +819,7 @@ pub fn legacy_step(
     left: u32,
 ) -> LegacyStepIntent {
     LegacyStepIntent {
-        plan: super::step_plan(table, shape, live, prompts, decodes, left),
+        plan: super::super::step_plan(table, shape, live, prompts, decodes, left),
         live,
         prompts,
         decodes,
@@ -848,48 +830,6 @@ pub fn legacy_step(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn legacy_admission_is_the_existing_plan_field_for_field() {
-        let queues = [
-            Queue::default(),
-            Queue {
-                waiting: 4,
-                rows: 12,
-                capacity: 6,
-            },
-            Queue {
-                waiting: 9,
-                rows: 99,
-                capacity: 0,
-            },
-        ];
-        let requests = [
-            Request::default(),
-            Request {
-                request: 7,
-                instance: 3,
-                deadline: 11,
-                work: 0,
-            },
-            Request {
-                request: 8,
-                instance: 3,
-                deadline: 12,
-                work: 32,
-            },
-        ];
-        for queue in queues {
-            for request in requests {
-                for (budget, chunk) in [(0, 0), (8, 64), (64, 8)] {
-                    assert_eq!(
-                        legacy_admission(&queue, &request, budget, chunk),
-                        super::super::plan(&queue, &request, budget, chunk)
-                    );
-                }
-            }
-        }
-    }
 
     #[test]
     fn legacy_step_is_the_existing_round_plan_field_for_field() {
@@ -912,7 +852,7 @@ mod tests {
             let intent = legacy_step(table, shape, live, prompts, decodes, left);
             assert_eq!(
                 intent.plan,
-                super::super::step_plan(table, shape, live, prompts, decodes, left)
+                super::super::super::step_plan(table, shape, live, prompts, decodes, left)
             );
             assert_eq!(
                 (intent.live, intent.prompts, intent.decodes, intent.left),
