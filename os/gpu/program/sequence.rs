@@ -924,23 +924,16 @@ impl<'a> Sequence<'a> {
         if address & 255 != 0 || address >= 1 << 40 {
             return Err(Error::Invalid);
         }
-        let mut body = [0u32; QMD_WORDS];
-        body.copy_from_slice(&words[start..start + QMD_WORDS]);
-        // The captured descriptor releases with `q[9] = 3`: release0 enabled,
-        // no system-scope membar. `launch::captured` — the window path —
-        // writes 11, which is what makes the release visible to the Channel
-        // that waits on it. Without it the flight never completes: `seq=0`,
-        // `completed=0`, `flight=1` over 65,536 passes.
-        body[9] |= 0x8;
-        // `launch::captured` keeps only `q[10] & (0x7f << 23)` at word 10,
-        // clearing the dependent-QMD bits (16 and 24) a capture set to chain
-        // its own publications. Every replayed publication carries them
-        // (`q[10] = 0x09090000` on all of the first 2,000 packets of the
-        // 505-row template), naming a predecessor at a capture address this
-        // boot does not hold — so the launch waits on a QMD that will never
-        // fire. Measured: `seq=0`, `completed=0`, `flight=1`.
-        body[10] &= 0x7f << 23;
-        write_qmd(&mut self.stage[qmd..end], &body);
+        let body = words
+            .get(start..)
+            .and_then(|tail| tail.first_chunk::<QMD_WORDS>())
+            .ok_or(Error::Bounds)?;
+        let output = &mut self.stage[qmd..end];
+        write_qmd(output, body);
+        // Release at system scope so the Channel can observe completion.
+        output[9 * 4] |= 0x8;
+        // Drop the captured dependency controls and keep the QMD layout bits.
+        output[10 * 4..11 * 4].copy_from_slice(&(body[10] & (0x7f << 23)).to_le_bytes());
         self.list.used = end as u64;
         words[root_argument] = (address >> 8) as u32;
         Ok(address)
@@ -1993,6 +1986,7 @@ mod encoding_tests {
         packet[8] = 0x200120ad;
         packet[9] = 0xface;
         packet[12] = 3;
+        packet[13] = 0x29bb_c055;
         packet[17] = 5 << 20;
         packet[45] = 0x6432_1000;
         packet[46] = 0x0048_0040;
