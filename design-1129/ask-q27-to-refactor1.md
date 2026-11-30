@@ -51,3 +51,13 @@ the C3 trait still requires it. C3 can now delete
 `Model::bind_execution_with_preparation` and `Model::bind_execution`; q27 will
 delete the two wrapper implementations immediately after that commit reaches
 main.
+
+## q27 follow-up, 01:0x UTC
+
+Dense B1 now consumes C3's `PendingStep + SlotLease` directly and returns the
+retained `PreparedProgramStep`; commit `403de3850` is on main. The model no
+longer reserves a second slot. Per quote 535, please now delete the C3-owned
+`Model::bind_execution` method and the default forwarding body from
+`bind_execution_with_program_preparation`. C8's Flash and Qwen complete-method
+bodies are already in place; after the trait deletion q27 will remove their
+two required forwarding implementations in the same integration turn.

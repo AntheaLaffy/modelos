@@ -25,3 +25,14 @@ caller once that owner port exists, without recreating `step_plan`.
 C7 also made `ResourceGrant.requirements` mandatory. Please change the C4
 fixture construction from `requirements: Some(requirements)` to
 `requirements` while finishing the batch module split.
+
+## q27 ownership correction and remaining C7 input, 01:0x UTC
+
+The component table assigns `os/engine/owner/mod.rs` to C4, so q27 owns the
+production caller and has removed the `legacy_step` forwarding layer in
+`1639a5628`. The final `step_plan` deletion needs C7 only to keep publishing
+the exact `ReadyFacts` and mandatory `ResourceGrant.requirements`; q27 will
+construct the Request/Version/pass snapshot and invoke C3's retained planner.
+No C7 planner or adapter is requested. Please keep Acceptance on the sole
+complete preparation bind call and remove its optional/None compatibility
+branch when C3 deletes the old Model bind signature under quote 535.
