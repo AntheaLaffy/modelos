@@ -318,51 +318,22 @@ impl<'b, 'op, 'channel> Device<'b, 'op, 'channel> {
             return Ok(());
         };
         let taken = lease.take().ok_or(Error::State)?;
-        if parallel {
-            return match unsafe { self.gpu.attach_copy_channel(taken.channel) } {
-                Ok(()) => {
-                    *self.loan = Some(Loan {
-                        lease,
-                        compute: None,
-                        parallel: true,
-                    });
-                    Ok(())
-                }
-                Err((error, channel)) => {
-                    lease.taken = Some(lease.returned(channel));
-                    if let Err(lease) = unsafe { lease.release() } {
-                        *self.loan = Some(Loan {
-                            lease,
-                            compute: None,
-                            parallel: false,
-                        });
-                    }
-                    Err(error)
-                }
-            };
-        }
-        match unsafe { self.gpu.replace_channel(taken.channel) } {
-            Ok(compute) => {
-                *self.loan = Some(Loan {
-                    lease,
-                    compute: Some(compute),
-                    parallel: false,
-                })
-            }
+        let attached = if parallel {
+            unsafe { self.gpu.attach_copy_channel(taken.channel) }.map(|()| None)
+        } else {
+            unsafe { self.gpu.replace_channel(taken.channel) }.map(Some)
+        };
+        let compute = match attached {
+            Ok(compute) => compute,
             Err((error, channel)) => {
                 lease.taken = Some(lease.returned(channel));
-                // The incoming context was drained at checkout. Even an
-                // uncertain model Device cannot manufacture a copy flight.
-                if let Err(lease) = unsafe { lease.release() } {
-                    *self.loan = Some(Loan {
-                        lease,
-                        compute: None,
-                        parallel: false,
-                    });
-                }
+                *self.loan = Some(Loan { lease, compute: None, parallel: false });
+                // With no channel installed, hand_back only returns this lease.
+                let _ = self.hand_back();
                 return Err(error);
             }
-        }
+        };
+        *self.loan = Some(Loan { lease, compute, parallel });
         Ok(())
     }
     fn hand_back(&mut self) -> Result<()> {
