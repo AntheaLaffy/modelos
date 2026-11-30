@@ -82,5 +82,9 @@ self.geometry = self.geometry.naming(&unsafe { self.tier.held_objects() })?;
 
 `RamTier::available() -> u32`：只读 clock 的当前可用 slot（`KEPT == 0 && CLASS < 2`），未 adopt 时 0；
 `detach` 后的 slot 读 3（unavailable），不计入。`claimable_prefix` 已改用它，两处不会分歧。
+
+**`available() <= slots()`，且可能严格小于**：`slots()` 是池名义上的 slot 数（floor 决定），
+但 adopt 的最后一个 chunk 里尾部 slot 不属于任何 held 范围，`available()` 不计它们。
+所以 C7 不要用 `slots()` 当 free 上限；两者之差是 adopt 尾部，不是漏计。
 Step 期请由 C6 侧在核对 `ReadyFacts::expert_capacity().generation` 与 `pool_slots` 后发布该值；
 C7 仍只持有 granted capacity，不推断 free。

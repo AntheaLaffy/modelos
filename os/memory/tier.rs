@@ -1595,6 +1595,58 @@ mod shrink_tests {
         }
     }
     #[test]
+    fn a_grown_pool_takes_exactly_the_slots_its_chunks_hold() {
+        unsafe {
+            use crate::memory::{ObjectMemory, Range};
+            struct Restore(Option<ObjectMemory<{ objects::OBJECTS }, { objects::RANGES }>>);
+            impl Drop for Restore {
+                fn drop(&mut self) {
+                    unsafe {
+                        objects::with_memory(|m| *m = self.0.take().unwrap());
+                    }
+                }
+            }
+            let _serial = objects::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+            let mut backing = std::vec![0u64; (16 << 20) / 8].into_boxed_slice();
+            let _restore = Restore(Some(objects::with_memory(|m| {
+                core::mem::replace(m, ObjectMemory::new(objects::NAMESPACE))
+            })));
+            objects::add_ram(Range {
+                address: backing.as_mut_ptr() as u64,
+                bytes: (backing.len() * 8) as u64,
+            })
+            .unwrap();
+            let cpu = core::array::from_fn(|_| AtomicU64::new(0));
+            let gpu = core::array::from_fn(|_| AtomicU64::new(0));
+            let addresses = ChunkAddresses {
+                cpu: &cpu,
+                gpu: &gpu,
+            };
+            let sizing = Sizing {
+                stride: 4096,
+                layers: 4,
+                experts: 512,
+                minimum_slots: 1,
+            };
+            let tier = RamTier::new();
+            let first = tier.adopt(sizing, &mut [], &addresses).unwrap();
+            // Force the floor up so `grow` takes whole chunks from the RAM
+            // that is actually free, whatever the reserve leaves.
+            tier.minimum_slots
+                .set(first as usize + 3 * (POOL_CHUNK - 1));
+            assert!(tier.grow(&addresses) > 0, "three chunks must fit");
+            // Every slot a request may take is a slot some held chunk owns:
+            // the adopt chunk's own remainder is unavailable, not free RAM.
+            let held: u64 = (0..POOL_CHUNKS)
+                .map_while(|index| tier.chunk(index))
+                .map(|(_, bytes)| bytes / tier.stride())
+                .sum();
+            assert_eq!(u64::from(tier.available()), held);
+            assert!(tier.slots() >= tier.available());
+            tier.retire().unwrap();
+        }
+    }
+    #[test]
     fn a_mapped_chunk_stays_until_its_mapping_retires_and_holds_come_off_free_ram() {
         unsafe {
             use crate::memory::{Breach, ObjectMemory, Range};
