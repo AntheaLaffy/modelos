@@ -1458,14 +1458,11 @@ impl<E: Engine> Instance<E> {
         let join = self
             .engine
             .join_policy()
-            .map(|bank| crate::engine::policy::loaded::BankJoin::new(&self.engine, bank));
+            .map(|bank| (&self.engine as &dyn Engine, bank));
         let Some(object) = self.attached.as_mut() else {
             return;
         };
         let table = self.placement.table();
-        let join = join
-            .as_ref()
-            .map(|join| join as &dyn crate::engine::policy::loaded::JoinTable);
         if let Some(next) = object.place(
             table,
             counters,

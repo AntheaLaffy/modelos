@@ -25,49 +25,47 @@
 /// GPU alias), `pcie_num` is the placement table's captured share (0 to 256;
 /// 256 keeps every miss's chance at the GPU), `room` bounds how many misses
 /// may actually take it, and `out` is one destination per Expert, which is
-/// the split table's own length.
+/// the split table's own length. `priority` carries already eligible adaptive
+/// fetches in their original order; they take room before the same miss suffix.
 pub fn join_split(
+    _strategy: crate::model::join::Strategy,
     keys: &[i32],
     resident: &[bool],
     probe: &[bool],
     pcie_num: u32,
     room: usize,
+    priority: &[u32],
     out: &mut [u32],
 ) -> crate::Result<crate::model::join::Strategy> {
-    let entries = out.len();
-    if entries > super::adapt::MAX_EXPERTS
-        || pcie_num > 256
-        || resident.len() < entries
-        || probe.len() < entries
-    {
-        return Err(crate::Error::Invalid);
-    }
     // First occurrence orders the misses; duplicates keep the first one's
     // place and never count twice.
     let mut misses = [0u32; super::adapt::MAX_EXPERTS];
     let mut count = 0usize;
-    out.fill(crate::model::join::Target::Resident as u32);
+    let mut seen = [false; super::adapt::MAX_EXPERTS];
+    for (expert, target) in out.iter_mut().enumerate() {
+        *target = if resident[expert] { crate::model::join::Target::Resident }
+            else { crate::model::join::Target::Cpu } as u32;
+    }
     for &key in keys {
-        let expert = usize::try_from(key).map_err(|_| crate::Error::Invalid)?;
-        if expert >= entries {
-            return Err(crate::Error::Invalid);
-        }
-        if resident[expert] || out[expert] == crate::model::join::Target::Cpu as u32 {
+        let expert = key as usize;
+        if resident[expert] || seen[expert] {
             continue;
         }
+        seen[expert] = true;
         misses[count] = expert as u32;
         count += 1;
-        out[expert] = crate::model::join::Target::Cpu as u32;
     }
     // The table's share of the misses, in the order they first routed, is
     // the set a warm probe source may take; `room` caps how many do.
     let share = count * pcie_num as usize >> 8;
     let mut chosen = 0usize;
-    for &expert in &misses[count - share..count] {
+    for &expert in priority.iter().filter(|e| misses[..count].contains(e))
+        .chain(misses[count - share..count].iter()) {
+
         if chosen == room {
             break;
         }
-        if probe[expert as usize] {
+        if probe[expert as usize] && out[expert as usize] != crate::model::join::Target::Probe as u32 {
             out[expert as usize] = crate::model::join::Target::Probe as u32;
             chosen += 1;
         }

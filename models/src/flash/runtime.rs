@@ -191,23 +191,11 @@ struct Lookup {
 /// Inline storage for captured/device-less requests. Native requests use
 /// context-sized slices in the activation's charged argument Object.
 const MAX_PROMPT: usize = 8192;
-/// The policy owner registers this writer between rounds. The mechanism
-/// supplies source eligibility and only consumes the returned split table.
-pub(crate) type JoinWriter = fn(
-    &[i32],
-    &[bool],
-    &[bool],
-    u32,
-    usize,
-    &mut [u32],
-) -> Result<modelos_core::model::join::Strategy>;
-
 /// Flash's model-owned runtime, retained in the charged argument frame.
 pub(crate) struct FlashSlot<'a> {
     activation_id: u64,
     composition: Option<&'a Composition<'a>>,
     native_execution: Option<&'a NativeExecutionFrame<'a>>,
-    join_writer: JoinWriter,
     state_banks: [Option<&'a modelos_core::image::BankBinding<'a>>; MAX_REQUESTS],
     resident: Option<ResidentSources<'a, 'a>>,
     /// The context's own parsed model, borrowed: one parse of the Image
@@ -553,8 +541,7 @@ impl<'a> FlashSlot<'a> {
         cpu: Option<CpuRings<'a>>,
         workers: &'a crate::activation::FlashContext<'a>,
         filler: Option<&'a super::walk::Filler>,
-        join_writer: JoinWriter,
-        composition: &'a Composition<'a>,
+            composition: &'a Composition<'a>,
         native_execution: &'a NativeExecutionFrame<'a>,
         resident: ResidentSources<'a, 'a>,
         pool_mappings: &'a core::cell::Cell<&'a [&'a Mapping]>,
@@ -565,7 +552,6 @@ impl<'a> FlashSlot<'a> {
             activation_id,
             composition: Some(composition),
             native_execution: Some(native_execution),
-            join_writer,
             state_banks,
             resident: Some(resident),
             model: Some(model),
@@ -2184,7 +2170,6 @@ impl<'a> FlashSlot<'a> {
             activation_id,
             composition: None,
             native_execution: None,
-            join_writer: modelos_core::engine::policy::join_split,
             state_banks: [None; MAX_REQUESTS],
             resident: None,
             model: Some(model),
@@ -2603,7 +2588,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         }
     }
     fn join_policy(&self) -> Option<modelos_core::model::join::Bank<'_>> {
-        self.composition?.join_bank().ok()
+        self.composition.map(|c| c.join_bank())
     }
     fn access_view(
         &self,

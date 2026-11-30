@@ -1,16 +1,13 @@
 // SPDX-License-Identifier: MIT
-//! Captured Probe's original group/claim ordering. A prepared policy bank
-//! supplies membership; compatibility mode keeps Strata's existing suffix.
-use super::WindowJoin;
+//! Captured Probe's original adaptive emission and first-occurrence claims.
+//! The route publisher has already selected every destination.
 use crate::flash::walk::{Pending, MAX_MISSES, PENDING_LANDED};
 use core::sync::atomic::{AtomicU64, Ordering};
-use modelos_core::{model::join::Target, Error, Result};
+use modelos_core::{model::join::{Table, Target}, Error, Result};
 pub(in crate::flash::walk) struct ProbeRows<'a> {
     pub layer: u32,
     pub misses: &'a mut [u32],
-    pub share: usize,
     pub room: usize,
-    pub mapped: bool,
     pub pending: &'a [AtomicU64],
     pub cache_base: u64,
     pub cache_offsets: &'a [u64],
@@ -22,18 +19,14 @@ pub(in crate::flash::walk) struct ProbeRows<'a> {
 /// lookup returns this owner's already-held warm pool aliases. Emit writes only
 /// the original plan arrays, held until the same Step's accepted readers drain.
 pub(in crate::flash::walk) unsafe fn probe_rows(
-    join: &WindowJoin,
+    join: Table<'_>,
     p: ProbeRows<'_>,
     mut source: impl FnMut(u32) -> Option<u64>,
     mut emit: impl FnMut(usize, u32, u64, u64) -> Result<()>,
 ) -> Result<(usize, usize)> {
     let missed = p.misses.len();
-    if missed > MAX_MISSES || p.share > missed {
-        return Err(Error::Capacity);
-    }
-    let prepared = join.prepared();
     let (mut cpu, mut fetches) = (missed, 0);
-    if p.mapped && missed != 0 {
+    if missed != 0 {
         let mut picked = [false; MAX_MISSES];
         // Adaptive fetches retain their original priority and VRAM destination.
         for entry in p.pending {
@@ -56,7 +49,7 @@ pub(in crate::flash::walk) unsafe fn probe_rows(
             if (p.routes)(swap.outgoing) {
                 continue;
             }
-            if prepared && join.target(swap.incoming)? != Target::Probe {
+            if join.target(swap.incoming)? != Target::Probe {
                 continue;
             }
             let Some(k) = p.misses.iter().position(|&e| e == swap.incoming) else {
@@ -69,17 +62,13 @@ pub(in crate::flash::walk) unsafe fn probe_rows(
                 + p.cache_offsets
                     .get(swap.slot as usize)
                     .ok_or(Error::State)?;
-            if !prepared {
-                join.set_probe(swap.incoming)?;
-            }
             emit(fetches, swap.incoming, blob, into)?;
             entry.store(word | PENDING_LANDED, Ordering::Release);
             picked[k] = true;
             fetches += 1;
         }
-        let first = if prepared { 0 } else { missed - p.share };
-        for k in first..missed {
-            if prepared && join.target(p.misses[k])? != Target::Probe {
+        for k in 0..missed {
+            if join.target(p.misses[k])? != Target::Probe {
                 continue;
             }
             if fetches == p.room {
@@ -91,9 +80,6 @@ pub(in crate::flash::walk) unsafe fn probe_rows(
             let Some(blob) = source(p.misses[k]) else {
                 continue;
             };
-            if !prepared {
-                join.set_probe(p.misses[k])?;
-            }
             emit(fetches, p.misses[k], blob, 0)?;
             picked[k] = true;
             fetches += 1;
@@ -132,60 +118,31 @@ pub(in crate::flash::walk) unsafe fn probe_rows(
 mod tests {
     extern crate std;
     use super::*;
-    use crate::flash::walk::join::*;
     use core::cell::UnsafeCell;
-    use modelos_core::model::{
-        graph::{Operand, Resolved},
-        join::{Declaration, Strategy},
-    };
+    use modelos_core::model::join::{Bank, Strategy, Writer};
     #[test]
     fn probe_tables_preserve_adaptive_emit_order_and_first_occurrence_claims() {
-        for prepared in [false, true] {
+        for loaded in [false, true] {
             let keys = [5, 2, 7, 1];
             let mut strategy = Strategy::Probe as u32;
             let mut targets = [Target::Cpu as u32; 8];
-            let version = UnsafeCell::new(0u64);
-            let port = |value, bytes| Resolved {
-                kind: Operand::LIVE,
-                value,
-                bytes,
-            };
-            let mut join = WindowJoin {
-                declaration: Declaration {
-                    group: 0,
-                    layer: 0,
-                    rows: 4,
-                    top_k: 1,
-                    entries: 8,
-                    keys: port(0x1000, 16),
-                    strategy: port(0x2000, 4),
-                    table: port(0x3000, 32),
-                },
-                layers: 1,
-                keys: keys.as_ptr(),
-                strategy: &mut strategy,
-                targets: targets.as_mut_ptr(),
-                version: 0,
-                layer: 0,
-                policy_version: version.get(),
-            };
-            unsafe {
-                join.publish(17, 0, 4, |_, targets| {
-                    targets.fill(Target::Cpu as u32);
-                    Ok(Strategy::Probe)
-                })
-            }
-            .unwrap();
-            if prepared {
-                // The policy chooses2+7, overriding the legacy suffix7+1.
+            let writer = UnsafeCell::new(
+                modelos_core::engine::policy::join_split as Writer);
+            let bank = unsafe { Bank::from_coherent(
+                1, 8,
+                core::slice::from_raw_parts((&strategy as *const u32).cast(), 1),
+                core::slice::from_raw_parts(targets.as_ptr().cast(), 8),
+                &writer,
+            ) };
+            if loaded {
                 targets[2] = Target::Probe as u32;
                 targets[7] = Target::Probe as u32;
-                unsafe {
-                    version.get().write_volatile(23);
-                    join.publish(0, 0, 4, |_, _| panic!("late writer"))
-                }
-                .unwrap();
+                let selected = targets;
+                unsafe { bank.publish(&[Strategy::Probe as u32], &selected, 8) }.unwrap();
             }
+            let mut warm = [false; 8];
+            for e in [1,2,7] { warm[e]=true; }
+            let join = unsafe { bank.route(0, &keys, &[false;8], &warm, 128, 4, &[7]) }.unwrap();
             let pending = [AtomicU64::new(
                 Pending {
                     layer: 0,
@@ -200,13 +157,11 @@ mod tests {
             let mut emitted = std::vec::Vec::new();
             let summary = unsafe {
                 probe_rows(
-                    &join,
+                    join,
                     ProbeRows {
                         layer: 0,
                         misses: &mut misses,
-                        share: 2,
                         room: 4,
-                        mapped: true,
                         pending: &pending,
                         cache_base: 0x100000,
                         cache_offsets: &[128, 4096],
@@ -225,7 +180,7 @@ mod tests {
             }
             .unwrap();
             assert_eq!(summary, (2, 2));
-            let other = if prepared { 2 } else { 1 };
+            let other = if loaded { 2 } else { 1 };
             assert_eq!(
                 emitted,
                 std::vec![
@@ -233,7 +188,7 @@ mod tests {
                     (1, other, 0x200000 + u64::from(other) * 4096, 0)
                 ]
             );
-            assert_eq!(misses, if prepared { [2, 7, 5, 1] } else { [7, 1, 5, 2] });
+            assert_eq!(misses, if loaded { [2, 7, 5, 1] } else { [7, 1, 5, 2] });
             assert!(
                 Pending::unpack(pending[0].load(Ordering::Acquire))
                     .unwrap()
@@ -258,13 +213,11 @@ mod tests {
             let mut held = std::vec::Vec::new();
             let summary = unsafe {
                 probe_rows(
-                    &join,
+                    join,
                     ProbeRows {
                         layer: 0,
                         misses: &mut routed,
-                        share: 2,
                         room: 4,
-                        mapped: true,
                         pending: &pending,
                         cache_base: 0x100000,
                         cache_offsets: &[128, 4096],
@@ -290,7 +243,7 @@ mod tests {
                     .unwrap()
                     .landed
             );
-            if prepared {
+            if loaded {
                 assert_eq!(targets[1], Target::Cpu as u32);
                 // A published GPU target with no warm mapped source must not
                 // silently become a CPU target or mark its swap landed.
@@ -309,13 +262,11 @@ mod tests {
                 assert_eq!(
                     unsafe {
                         probe_rows(
-                            &join,
+                            join,
                             ProbeRows {
                                 layer: 0,
                                 misses: &mut missing,
-                                share: 2,
                                 room: 4,
-                                mapped: false,
                                 pending: &pending,
                                 cache_base: 0x100000,
                                 cache_offsets: &[128, 4096],

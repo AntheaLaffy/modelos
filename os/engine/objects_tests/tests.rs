@@ -101,7 +101,7 @@ pub(crate) struct Cpu {
     join_entries: u32,
     join_strategy: self::std::vec::Vec<core::cell::UnsafeCell<u32>>,
     join_targets: self::std::vec::Vec<core::cell::UnsafeCell<u32>>,
-    join_version: core::cell::UnsafeCell<u64>,
+    join_writer: Option<core::cell::UnsafeCell<crate::model::join::Writer>>,
     join_resident: self::std::vec::Vec<bool>,
     join_probe: self::std::vec::Vec<bool>,
 }
@@ -216,14 +216,13 @@ impl Engine for Cpu {
         // Safety: the test engine is the owner of these cells and hands them
         // out only to a between-Steps round.
         unsafe {
-            crate::model::join::Bank::from_coherent(
+            Some(crate::model::join::Bank::from_coherent(
                 self.join_layers,
                 self.join_entries,
                 &self.join_strategy,
                 &self.join_targets,
-                &self.join_version,
-            )
-            .ok()
+                self.join_writer.as_ref()?,
+            ))
         }
     }
     fn join_source(&self, layer: u32, key: u32) -> Result<crate::model::join::Eligibility> {
@@ -321,7 +320,7 @@ pub(crate) fn join_instance(
                 .map(|_| core::cell::UnsafeCell::new(0))
                 .collect(),
             join_targets: (0..cells).map(|_| core::cell::UnsafeCell::new(0)).collect(),
-            join_version: core::cell::UnsafeCell::new(0),
+            join_writer: Some(core::cell::UnsafeCell::new(crate::engine::policy::join_split as crate::model::join::Writer)),
             join_resident: facts.clone(),
             join_probe: facts,
             ..Cpu::default()
@@ -2114,9 +2113,8 @@ fn a_round_publishes_the_join_table_the_object_wrote() {
     // Safety: the attachment ran its round, and no Flight is in progress.
     unsafe {
         let bank = joined.join_policy().unwrap();
-        assert!(bank.version() > 0, "the round published a version");
         for layer in 0..2 {
-            let table = bank.layer(layer).unwrap().expect("a published layer");
+            let table = bank.layer(layer);
             assert_eq!(
                 table.strategy,
                 crate::model::join::Strategy::Scan,

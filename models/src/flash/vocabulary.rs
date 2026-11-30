@@ -201,30 +201,9 @@ pub const NATIVE_TARGET_IDS: u32 = 71;
 #[derive(Clone, Copy)]
 pub struct JoinPolicy<'a> {
     pub table: modelos_core::model::join::Table<'a>,
-    strategy: MappedRange<'a>,
-    targets: MappedRange<'a>,
+    pub(crate) strategy: MappedRange<'a>,
+    pub(crate) targets: MappedRange<'a>,
 }
-impl<'a> JoinPolicy<'a> {
-    /// # Safety
-    /// The table borrows the exact initialized CPU aliases of these ranges.
-    /// Policy publication and MMU fences completed; the owner excludes writers
-    /// through recording, and keeps derived row/source tables through drainage.
-    pub unsafe fn after_policy(
-        table: modelos_core::model::join::Table<'a>,
-        strategy: MappedRange<'a>,
-        targets: MappedRange<'a>,
-    ) -> gpu::Result<Self> {
-        if strategy.bytes() < 4 || table.entries() as u64 * 4 > targets.bytes() {
-            return Err(gpu::Error::Bounds);
-        }
-        Ok(Self {
-            table,
-            strategy,
-            targets,
-        })
-    }
-}
-
 /// The captured draft prompt consumes raw final multi-stream residuals.
 /// Its metadata records and actual Rin_ mapping are supplied by the owner.
 pub struct MtpPrompt<'a> {

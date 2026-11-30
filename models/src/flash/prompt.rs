@@ -482,21 +482,35 @@ mod capacity_tests {
                         )
                         .unwrap();
                     let keys = vec![0; (capacity * layout.top_k) as usize];
-                    unsafe { c.import_routes(capacity, &keys) }.unwrap();
+                    unsafe { c.import_routes(capacity, &keys) };
+                    let resident = vec![false; layout.experts as usize];
                     let policy = unsafe {
-                        c.publish_join(0, capacity, 7, |seen, table| {
-                            assert_eq!(seen, &keys);
-                            table.fill(2);
-                            Ok(Strategy::Probe)
-                        })
+                        c.publish_join(0, capacity, &resident, &resident, 0, 0, &[])
+                    }.unwrap();
+                    assert_eq!(policy.table.strategy, Strategy::Probe);
+                    for loaded in [false, true] {
+                        if loaded {
+                            let strategies = vec![Strategy::Resident as u32; layout.layers as usize];
+                            let targets = vec![2u32; layout.layers as usize * layout.experts as usize];
+                            unsafe { c.join_bank().publish(&strategies, &targets, layout.experts as usize) }.unwrap();
+                        }
+                        unsafe { c.host_pointer(HostBuffer::RouteIds).cast::<i32>().write(-1); }
+                        assert!(matches!(
+                            unsafe { c.publish_join(0, capacity, &resident, &resident, 0, 0, &[]) },
+                            Err(Error::Invalid)
+                        ));
+                        unsafe { c.host_pointer(HostBuffer::RouteIds).cast::<i32>().write(layout.experts as i32); }
+                        assert!(matches!(
+                            unsafe { c.publish_join(0, capacity, &resident, &resident, 0, 0, &[]) },
+                            Err(Error::Invalid)
+                        ));
+                        unsafe { c.host_pointer(HostBuffer::RouteIds).cast::<i32>().write(0); }
                     }
-                    .unwrap();
-                    assert_eq!(policy.table.version, 7);
+
                     let (seen, tables) =
                         unsafe { c.routing(capacity, layout.top_k, layout.experts) }.unwrap();
                     assert_eq!(seen, &keys);
                     assert_eq!(tables.slots.len(), keys.len());
-                    assert!(unsafe { c.import_routes(capacity + 1, &keys) }.is_err());
                     let filler = Filler::new();
                     let rows = vec![0; capacity as usize * crate::flash::ple::HEADS];
                     let mut output = vec![0.; rows.len() * crate::flash::ple::HEAD_DIM];

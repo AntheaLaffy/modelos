@@ -4,7 +4,7 @@
 use super::super::{expert::Hidden, mmq, walk::prompt::GroupRows, Model};
 use core::{
     alloc::Layout,
-    cell::{Cell, UnsafeCell},
+    cell::UnsafeCell,
 };
 use modelos_core::{
     gpu::{page_tables::Mapping, program::StagingLayout},
@@ -60,7 +60,7 @@ pub enum HostBuffer {
     JoinStrategy,
     JoinTable,
     JoinSeed,
-    JoinPolicyVersion,
+    JoinWriter,
     StateCounts,
     Tokens,
     /// E-9 graph bytes, one retained Work and four coherent bound integers.
@@ -297,6 +297,11 @@ impl<'a> CompositionFrame<'a> {
             return Err(Error::Invalid);
         }
         core::ptr::write_bytes(cpu.as_mut_ptr(), 0, cpu.len());
+        cpu.as_mut_ptr()
+            .add(layout.host(HostBuffer::JoinWriter).offset as usize)
+            .cast::<modelos_core::model::join::Writer>()
+            .write(modelos_core::engine::policy::join_split);
+
         let counts = layout.host(HostBuffer::StateCounts);
         let count = counts.bytes as usize
             / core::mem::size_of::<modelos_core::memory::access::StateCounter>();
@@ -361,7 +366,6 @@ impl<'a> CompositionFrame<'a> {
             arena,
             frame: self,
             mapped: self.mapped.ok_or(Error::State)?,
-            join_memo: Cell::new(None),
         })
     }
 }
@@ -400,12 +404,7 @@ pub struct Composition<'a> {
     pub arena: MappedRange<'a>,
     frame: CompositionFrame<'a>,
     mapped: MappedRange<'a>,
-    /// The last `join_declaration` result and its `(layer, rows)` key. The
-    /// declaration depends only on the graph and those two, both fixed for a
-    /// round, while the owner asks for it once a stage (route, every group,
-    /// tail) on the same layer; recomposing the JOIN segment each time is
-    /// repeated work, not new information.
-    join_memo: Cell<Option<(u32, u32, modelos_core::model::join::Declaration)>>,
+
 }
 impl<'a> Composition<'a> {
     pub fn layout(&self) -> CompositionLayout {
@@ -413,80 +412,6 @@ impl<'a> Composition<'a> {
     }
     pub fn state_counts(&self) -> modelos_core::memory::access::StateCounters<'a> {
         self.frame.state_counts()
-    }
-    /// Bind the captured routing-key port and the Image-declared Join to this
-    /// same activation-owned coherent frame, before publishing its CPU worker.
-    /// # Safety
-    /// All mappings and their CPU aliases are initialized/MMU-fenced and held
-    /// until the Walk and all accepted source/CPU/GPU readers retire.
-    /// `keys_cpu` is the exact coherent CPU alias of Live.roles.ids.
-    pub(crate) unsafe fn window_join(
-        &self,
-        model: &Model<'_>,
-        mappings: &[&Mapping],
-        keys_cpu: *const i32,
-    ) -> Result<super::super::walk::WindowJoin> {
-        use modelos_core::model::{graph::Places, join};
-        struct Window<'p, 'a> {
-            composition: &'p Composition<'a>,
-            keys: MappedRange<'a>,
-        }
-        impl Places for Window<'_, '_> {
-            fn weight(&self, l: u32, r: u32) -> Result<(u64, u64)> {
-                self.composition.weight(l, r)
-            }
-            fn state(&self, g: u32) -> Result<(u64, u64)> {
-                self.composition.state(g)
-            }
-            fn live(&self, l: u32, r: u32) -> Result<(u64, u64)> {
-                if r == super::super::vocabulary::WINDOW_KEYS {
-                    Ok((self.keys.address(), self.keys.bytes()))
-                } else {
-                    self.composition.live(l, r)
-                }
-            }
-        }
-        let live = model.live();
-        let bytes = u64::from(live.plan.cap) * 4;
-        let keys = super::super::program::locate(mappings, live.roles.ids.va, bytes)
-            .map_err(|_| Error::Invalid)?;
-        let places = Window {
-            composition: self,
-            keys,
-        };
-        let rows = live
-            .plan
-            .cap
-            .checked_div(live.top_k)
-            .ok_or(Error::Invalid)?;
-        let mut declaration = None;
-        join::resolve(
-            &self.graph,
-            &places,
-            0..1,
-            super::super::arch::segment::WINDOW_JOIN,
-            rows,
-            |d| {
-                if d.group != super::super::arch::EXPERT_GROUP || declaration.is_some() {
-                    return Err(Error::Invalid);
-                }
-                declaration = Some(d);
-                Ok(())
-            },
-        )?;
-        super::super::walk::WindowJoin::after_mapping(
-            declaration.ok_or(Error::Invalid)?,
-            live.residency.layers,
-            [
-                keys,
-                self.host(HostBuffer::JoinStrategy)?,
-                self.host(HostBuffer::JoinTable)?,
-            ],
-            keys_cpu,
-            self.host_pointer(HostBuffer::JoinStrategy).cast(),
-            self.host_pointer(HostBuffer::JoinTable).cast(),
-            self.host_pointer(HostBuffer::JoinPolicyVersion).cast(),
-        )
     }
     /// One Image-declared layer's strategy and split in the charged frame.
     pub fn join_ranges(&self, layer: u32) -> Result<(MappedRange<'a>, MappedRange<'a>)> {
@@ -508,7 +433,7 @@ impl<'a> Composition<'a> {
         ))
     }
     /// Borrow the generic OS policy-bank port over this charged frame.
-    pub fn join_bank(&self) -> Result<modelos_core::model::join::Bank<'a>> {
+    pub fn join_bank(&self) -> modelos_core::model::join::Bank<'a> {
         let layout = self.frame.layout;
         unsafe {
             modelos_core::model::join::Bank::from_coherent(
@@ -525,72 +450,21 @@ impl<'a> Composition<'a> {
                     layout.layers as usize * layout.experts as usize,
                 ),
                 &*self
-                    .host_pointer(HostBuffer::JoinPolicyVersion)
-                    .cast::<UnsafeCell<u64>>(),
+                    .host_pointer(HostBuffer::JoinWriter)
+                    .cast::<UnsafeCell<modelos_core::model::join::Writer>>(),
             )
         }
-    }
-    unsafe fn join_version(&self) -> u64 {
-        self.join_bank().unwrap().version()
-    }
-    fn join_declaration(
-        &self,
-        layer: u32,
-        rows: u32,
-    ) -> Result<modelos_core::model::join::Declaration> {
-        if let Some((memo_layer, memo_rows, declaration)) = self.join_memo.get() {
-            if (memo_layer, memo_rows) == (layer, rows) {
-                return Ok(declaration);
-            }
-        }
-        use modelos_core::model::join;
-        let mut declaration = None;
-        join::resolve(
-            &self.graph,
-            self,
-            layer..layer.checked_add(1).ok_or(Error::Capacity)?,
-            super::super::arch::segment::JOIN,
-            rows,
-            |join| {
-                if join.group != super::super::arch::EXPERT_GROUP || declaration.is_some() {
-                    return Err(Error::Invalid);
-                }
-                declaration = Some(join);
-                Ok(())
-            },
-        )?;
-        let declaration = declaration.ok_or(Error::Invalid)?;
-        let (strategy, table) = self.join_ranges(layer)?;
-        for (declared, bound) in [
-            (declaration.keys, self.host(HostBuffer::RouteIds)?),
-            (declaration.strategy, strategy),
-            (declaration.table, table),
-        ] {
-            if (declared.value, declared.bytes) != (bound.address(), bound.bytes()) {
-                return Err(Error::Invalid);
-            }
-        }
-        self.join_memo.set(Some((layer, rows, declaration)));
-        Ok(declaration)
     }
     /// Import a native frame's fenced keys into the existing charged Join
     /// metadata. No membership, policy or placement is computed here.
     /// # Safety
     /// The producer fenced and all previous policy/row readers drained. Keep
     /// the source and this metadata pinned through their accepted consumers.
-    pub(crate) unsafe fn import_routes(&self, rows: u32, keys: &[i32]) -> Result<()> {
-        let count = rows
-            .checked_mul(self.frame.layout.top_k)
-            .ok_or(Error::Capacity)? as usize;
-        if rows == 0 || rows > self.frame.layout.capacity || keys.len() != count {
-            return Err(Error::Invalid);
-        }
-        let out = core::slice::from_raw_parts_mut(
-            self.host_pointer(HostBuffer::RouteIds).cast::<i32>(),
-            count,
+    pub(crate) unsafe fn import_routes(&self, rows: u32, keys: &[i32]) {
+        core::ptr::copy_nonoverlapping(
+            keys.as_ptr(), self.host_pointer(HostBuffer::RouteIds).cast::<i32>(),
+            (rows * self.frame.layout.top_k) as usize,
         );
-        out.copy_from_slice(keys);
-        Ok(())
     }
     /// Publish a policy writer's output at the graph's declared Join point.
     /// # Safety
@@ -601,69 +475,35 @@ impl<'a> Composition<'a> {
         &self,
         layer: u32,
         rows: u32,
-        version: u64,
-        write: impl FnOnce(&[i32], &mut [u32]) -> Result<modelos_core::model::join::Strategy>,
+        resident: &[bool],
+        probe: &[bool],
+        pcie: u32,
+        room: usize,
+        priority: &[u32],
     ) -> Result<super::super::vocabulary::JoinPolicy<'a>> {
-        let declaration = self.join_declaration(layer, rows)?;
-        if self.join_version() != 0 {
-            return self.join_policy(layer, rows, version);
-        }
+        let layout = self.frame.layout;
         let keys = core::slice::from_raw_parts(
             self.host_pointer(HostBuffer::RouteIds).cast::<i32>(),
-            rows as usize * declaration.top_k as usize,
+            rows as usize * layout.top_k as usize,
         );
-        let split = core::slice::from_raw_parts_mut(
-            self.host_pointer(HostBuffer::JoinTable)
-                .cast::<u32>()
-                .add(layer as usize * declaration.entries as usize),
-            declaration.entries as usize,
-        );
-        let strategy = write(keys, split)?;
-        self.host_pointer(HostBuffer::JoinStrategy)
-            .cast::<u32>()
-            .add(layer as usize)
-            .write_volatile(strategy as u32);
-        core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
-        self.join_policy(layer, rows, version)
+        // Routing ids come from the GPU, independently of the selected policy.
+        if keys.iter().any(|&key| key < 0 || key as u32 >= layout.experts) {
+            return Err(Error::Invalid);
+        }
+        self.join_bank().route(layer, keys, resident, probe, pcie, room, priority)?;
+        self.join_policy(layer)
     }
     /// Borrow the actual CPU aliases of the declared policy ports for recording.
     /// # Safety
     /// Policy publication and route completion fenced, and no writer can change
     /// these views during recording. Existing derived GPU/CPU rows remain pinned.
     pub unsafe fn join_policy(
-        &self,
-        layer: u32,
-        rows: u32,
-        version: u64,
+        &self, layer: u32,
     ) -> Result<super::super::vocabulary::JoinPolicy<'a>> {
-        use modelos_core::model::join::{Strategy, Table};
-        let declaration = self.join_declaration(layer, rows)?;
-        let strategy: Strategy = self
-            .host_pointer(HostBuffer::JoinStrategy)
-            .cast::<u32>()
-            .add(layer as usize)
-            .read_volatile()
-            .try_into()?;
-        let split = core::slice::from_raw_parts(
-            self.host_pointer(HostBuffer::JoinTable)
-                .cast::<u32>()
-                .add(layer as usize * declaration.entries as usize),
-            declaration.entries as usize,
-        );
-        super::super::vocabulary::JoinPolicy::after_policy(
-            Table::from_policy(
-                strategy,
-                if self.join_version() == 0 {
-                    version
-                } else {
-                    self.join_version()
-                },
-                split,
-            ),
-            self.join_ranges(layer)?.0,
-            self.join_ranges(layer)?.1,
-        )
-        .map_err(|_| Error::Invalid)
+        let (strategy, targets) = self.join_ranges(layer)?;
+        Ok(super::super::vocabulary::JoinPolicy {
+            table: self.join_bank().layer(layer), strategy, targets,
+        })
     }
     pub fn device(&self, id: DeviceBuffer) -> Result<MappedRange<'a>> {
         let span = self.frame.layout.device(id);

@@ -151,11 +151,13 @@ std::thread_local! {
     static JOIN_WRITES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 fn published_probe_join(
+    strategy: modelos_core::model::join::Strategy,
     keys: &[i32],
     resident: &[bool],
     probe: &[bool],
     pcie: u32,
     room: usize,
+    priority: &[u32],
     out: &mut [u32],
 ) -> Result<modelos_core::model::join::Strategy> {
     assert_eq!(resident.len(), probe.len());
@@ -167,16 +169,18 @@ fn published_probe_join(
         );
     }
     let strategy =
-        modelos_core::engine::policy::join_split(keys, resident, probe, pcie, room, out)?;
+        modelos_core::engine::policy::join_split(strategy, keys, resident, probe, pcie, room, priority, out)?;
     JOIN_WRITES.with(|n| n.set(n.get() + 1));
     Ok(strategy)
 }
 fn published_resident_join(
+    _strategy: modelos_core::model::join::Strategy,
     _: &[i32],
     resident: &[bool],
     _: &[bool],
     _: u32,
     _: usize,
+    _priority: &[u32],
     out: &mut [u32],
 ) -> Result<modelos_core::model::join::Strategy> {
     use modelos_core::model::join::{Strategy, Target};
@@ -193,26 +197,18 @@ fn published_resident_join(
     Ok(Strategy::Resident)
 }
 fn published_scan_join(
+    _strategy: modelos_core::model::join::Strategy,
     _: &[i32],
     _: &[bool],
     _: &[bool],
     _: u32,
     _: usize,
+    _priority: &[u32],
     out: &mut [u32],
 ) -> Result<modelos_core::model::join::Strategy> {
     out.fill(modelos_core::model::join::Target::Probe as u32);
     JOIN_WRITES.with(|n| n.set(n.get() + 1));
     Ok(modelos_core::model::join::Strategy::Scan)
-}
-fn forbidden_late_join(
-    _: &[i32],
-    _: &[bool],
-    _: &[bool],
-    _: u32,
-    _: usize,
-    _: &mut [u32],
-) -> Result<modelos_core::model::join::Strategy> {
-    panic!("prepared policy must not call a writer inside its Step")
 }
 impl CpuKernels for Source<'_> {
     fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> core::task::Poll<Result<()>> {
@@ -1693,51 +1689,41 @@ with patch.object(flash_image,'directory',configured):
     assert_eq!(filler.state().held, before.held);
 
     if prepublished {
-        unsafe {
-            Runtime::join_policy(&slot)
-                .unwrap()
-                .publish(188, |layer, targets| {
-                    use modelos_core::model::join::{Strategy, Target};
-                    if scan_join {
-                        targets.fill(Target::Probe as u32);
-                        return Ok(Strategy::Scan);
-                    }
-                    targets.fill(Target::Cpu as u32);
-                    if cpu_only {
-                        return Ok(Strategy::Probe);
-                    }
-                    for (e, target) in targets.iter_mut().enumerate() {
-                        let source = Runtime::join_source(&slot, layer, e as u32)?;
-                        *target = if cpu_tail && e + 1 == members as usize {
-                            Target::Cpu
-                        } else if probe_member(e as u32) && source.resident {
-                            Target::Probe
-                        } else if source.resident {
-                            Target::Resident
-                        } else {
-                            Target::Cpu
-                        } as u32;
-                    }
-                    Ok(if resident_join {
-                        Strategy::Resident
-                    } else {
-                        Strategy::Probe
-                    })
-                })
+        use modelos_core::model::join::{Strategy, Target};
+        let mode = if scan_join { Strategy::Scan } else if resident_join {
+            Strategy::Resident
+        } else { Strategy::Probe };
+        let strategies = std::vec![mode as u32; g.layers as usize];
+        let mut targets = std::vec![Target::Cpu as u32; g.layers as usize * g.experts as usize];
+        for layer in 0..g.layers {
+            for e in 0..g.experts {
+                let source = Runtime::join_source(&slot, layer, e).unwrap();
+                targets[(layer * g.experts + e) as usize] = if scan_join {
+                    Target::Probe
+                } else if cpu_only || cpu_tail && e + 1 == members {
+                    Target::Cpu
+                } else if probe_member(e) && source.resident {
+                    Target::Probe
+                } else if source.resident {
+                    Target::Resident
+                } else { Target::Cpu } as u32;
+            }
         }
-        .unwrap();
+        unsafe {
+            Runtime::join_policy(&slot).unwrap().publish(
+                &strategies, &targets, g.experts as usize)
+        }.unwrap();
     }
-
     if other_bank {
-        slot.join_writer = if prepublished {
-            forbidden_late_join
-        } else if scan_join {
-            published_scan_join
-        } else if resident_join {
-            published_resident_join
-        } else {
-            published_probe_join
-        };
+        if !prepublished {
+            let writer: modelos_core::model::join::Writer = if scan_join {
+                published_scan_join
+            } else if resident_join {
+                published_resident_join
+            } else { published_probe_join };
+            unsafe { composition.host_pointer(HostBuffer::JoinWriter)
+                .cast::<modelos_core::model::join::Writer>().write(writer) };
+        }
         JOIN_WRITES.with(|n| n.set(0));
     }
     let second_bank = banked.then(|| {
@@ -2310,24 +2296,12 @@ with patch.object(flash_image,'directory',configured):
                 let published = unsafe {
                     slot.composition.unwrap().join_policy(
                         slot.native.as_ref().unwrap().layer,
-                        batch[0].count,
-                        serial,
                     )
                 }
                 .unwrap();
                 assert_eq!(
-                    published.table.version,
-                    if prepublished { 188 } else { serial }
-                );
-                assert_eq!(
                     published.table.target(g.experts - 1),
-                    Ok(if prepublished || resident_join {
-                        modelos_core::model::join::Target::Cpu
-                    } else {
-                        // join_split leaves unrouted dictionary entries at
-                        // its own default. They grant no resident source.
-                        modelos_core::model::join::Target::Resident
-                    })
+                    Ok(modelos_core::model::join::Target::Cpu)
                 );
             }
             let cancel_phase = cancel_at == Some(phase)
@@ -3095,8 +3069,7 @@ with patch.object(flash_image,'directory',configured):
             use modelos_core::model::join::{Strategy, Target};
             let c = slot.composition.unwrap();
             for layer in 0..g.layers {
-                let policy = unsafe { c.join_policy(layer, 1, serial) }.unwrap();
-                assert_eq!(policy.table.version, 188);
+                let policy = unsafe { c.join_policy(layer) }.unwrap();
                 assert_eq!(
                     policy.table.strategy,
                     if scan_join {

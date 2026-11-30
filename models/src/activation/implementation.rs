@@ -81,7 +81,7 @@ pub struct FlashContext<'a> {
     /// The walk at index zero and its helpers share one charged owner bank.
     /// Each AP retains its queue, Walk and pinned registration until stop.
     queues: [UnsafeCell<modelos_core::engine::CpuQueue<1>>; 1 + flash::walk::MAX_HELPERS],
-    walks: [UnsafeCell<Option<flash::walk::Walk>>; 1 + flash::walk::MAX_HELPERS],
+    walks: [UnsafeCell<Option<flash::walk::Walk<'a>>>; 1 + flash::walk::MAX_HELPERS],
     assignments: [
         UnsafeCell<Option<modelos_core::engine::cpu::dispatch::Assignment<'a, 'a>>>;
         1 + flash::walk::MAX_HELPERS
@@ -114,7 +114,7 @@ impl<'a> FlashContext<'a> {
     unsafe fn start_walks(
         &'a self,
         mappings: &'a [&'a modelos_core::gpu::page_tables::Mapping],
-        join: flash::walk::WindowJoin,
+        join: modelos_core::model::join::Bank<'a>,
     ) -> Result<flash::runtime::CpuRings<'a>> {
         if (*self.assignments[0].get()).is_some() {
             return Err(Error::State);
@@ -956,24 +956,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         }
         // The per-layer walks run on the last AP, on a ring this context
         // owns, published and woken before the round can post to it.
-        let join = match (|| {
-            let role = self.model.live().roles.ids;
-            let keys = match native.port_host(role)? {
-                Some(pointer) => pointer,
-                None => flash::runtime::host_view(
-                    &self.model,
-                    mappings,
-                    role.va,
-                    u64::from(self.model.live().plan.cap) * 4,
-                )?,
-            };
-            composition.window_join(&self.model, mappings, keys.cast())
-        })() {
-            Ok(join) => join,
-            Err(error) => {
-                return Err(BindFailure::Channel(error, channel));
-            }
-        };
+        let join = composition.join_bank();
         let device = match modelos_core::gpu::execution::GpuDevice::new(channel, &[], flights) {
             Ok(device) => device,
             Err((error, channel)) => {
@@ -1007,7 +990,6 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             cpu,
             self,
             Some(&self.filler),
-            modelos_core::engine::policy::join_split,
             composition,
             native,
             resident,

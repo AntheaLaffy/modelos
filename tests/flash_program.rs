@@ -596,16 +596,14 @@ fn composition_binding(
                 Target::Probe as u32,
                 Target::Cpu as u32,
             ]);
+            let strategies = vec![mode as u32; g.layers as usize];
+            let targets = split.repeat(g.layers as usize);
+            unsafe { composition.join_bank().publish(&strategies, &targets, g.experts as usize) }.unwrap();
             let policy = unsafe {
-                composition.publish_join(layer, rows, 73, |published_keys, output| {
-                    assert_eq!(published_keys, keys);
-                    output.copy_from_slice(&split);
-                    Ok(mode)
-                })
-            }
-            .unwrap();
+                composition.publish_join(layer, rows, &[], &[], 0, 0, &[])
+            }.unwrap();
             split.fill(Target::Cpu as u32);
-            assert_eq!((policy.table.strategy, policy.table.version), (mode, 73));
+            assert_eq!(policy.table.strategy, mode);
             let mut observed = 0;
             assert_eq!(
                 join::resolve(
@@ -687,7 +685,7 @@ fn composition_binding(
         H::JoinStrategy,
         H::JoinTable,
         H::JoinSeed,
-        H::JoinPolicyVersion,
+        H::JoinWriter,
         H::StateCounts,
         H::Tokens,
     ] {
@@ -983,13 +981,11 @@ fn composition_binding(
             token: 7,
             count: 2,
         }];
-        let policy = unsafe {
-            composition.publish_join(0, 2, 74, |_, out| {
-                out.fill(modelos_core::model::join::Target::Probe as u32);
-                Ok(modelos_core::model::join::Strategy::Scan)
-            })
-        }
-        .unwrap();
+        let strategies = vec![modelos_core::model::join::Strategy::Scan as u32; g.layers as usize];
+        let targets = vec![modelos_core::model::join::Target::Probe as u32;
+            g.layers as usize * g.experts as usize];
+        unsafe { composition.join_bank().publish(&strategies, &targets, g.experts as usize) }.unwrap();
+        let policy = unsafe { composition.publish_join(0, 2, &[], &[], 0, 0, &[]) }.unwrap();
         let mut scanned = 0;
         for first in (0..g.experts).step_by(16) {
             let count = (g.experts - first).min(16) as usize;

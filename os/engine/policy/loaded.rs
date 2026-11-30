@@ -224,9 +224,6 @@ pub struct Policy {
     /// the policy's destinations out. Boxed because it is the largest table
     /// the ABI carries, and retained because a round runs once a Step.
     join: Box<abi::Join>,
-    /// The next version a published Join table is given; identity only, so a
-    /// reader can tell one publication from the next.
-    join_version: u64,
 }
 
 impl Policy {
@@ -240,7 +237,6 @@ impl Policy {
             object,
             swaps: unsafe { swaps.assume_init() },
             join: unsafe { join.assume_init() },
-            join_version: 0,
         })
     }
     /// The ABI version the object was built for.
@@ -263,7 +259,7 @@ impl Policy {
         link: u64,
         table: Option<&dyn crate::engine::policy::SwapTable>,
         inputs: &Inputs,
-        join: Option<&dyn JoinTable>,
+        join: Option<(&dyn crate::Engine, crate::model::join::Bank<'_>)>,
     ) -> Option<crate::engine::policy::Placement> {
         let mut context = abi::Context {
             placement: to_abi(placement),
@@ -301,7 +297,7 @@ impl Policy {
             apply(&self.swaps, table);
         }
         if let Some(join) = join {
-            self.publish_join(join);
+            self.publish_join(join.1);
         }
         let next = from_abi(context.placement_out);
         (next != placement).then_some(next)
@@ -312,8 +308,8 @@ impl Policy {
     /// and a key past its dictionary stay zero. `false` means the model's
     /// geometry is larger than the ABI's, so the round runs without the
     /// hook rather than with a table a policy would read as whole.
-    fn fill_join(&mut self, join: &dyn JoinTable) -> bool {
-        let (layers, entries) = join.geometry();
+    fn fill_join(&mut self, (engine, bank): (&dyn crate::Engine, crate::model::join::Bank<'_>)) -> bool {
+        let (layers, entries) = (bank.layers(), bank.entries());
         if layers as usize > abi::JOIN_LAYERS || entries as usize > abi::JOIN_ENTRIES {
             return false;
         }
@@ -324,16 +320,17 @@ impl Policy {
         join_out.probe = [0; abi::JOIN_BITS];
         join_out.publish = 0;
         for layer in 0..layers as usize {
-            join_out.strategy[layer] = join.strategy(layer as u32);
+            join_out.strategy[layer] = unsafe { bank.strategies()[layer].get().read_volatile() };
             // The ABI's targets are layer-major at `JOIN_ENTRIES`, so a
             // model with a narrower dictionary still names its own keys
             // last-layer-first-wins and no stale row survives.
             let at = layer * abi::JOIN_ENTRIES;
             for key in 0..entries as usize {
-                if join.resident(layer as u32, key as u32) {
+                let facts = engine.join_source(layer as u32, key as u32).unwrap_or_default();
+                if facts.resident {
                     abi::Join::set_fact(&mut join_out.resident, layer as u32, key as u32, true);
                 }
-                if join.probe(layer as u32, key as u32) {
+                if facts.probe {
                     abi::Join::set_fact(&mut join_out.probe, layer as u32, key as u32, true);
                 }
                 join_out.targets[at + key] = 0;
@@ -341,34 +338,18 @@ impl Policy {
         }
         true
     }
-    /// Publish what the object wrote at the Join hook, once.
-    ///
-    /// A round that leaves `publish` at 0 changes nothing: the model's own
-    /// compatibility writer stays in charge, exactly as an object with no
-    /// Join hook. A published table is one version, and its strategies are
-    /// the object's (a value outside `Resident/Probe/Scan` refuses the whole
-    /// publication, which `Bank::publish` does after clearing).
-    fn publish_join(&mut self, join: &dyn JoinTable) {
-        if self.join.publish == 0 {
-            return;
-        }
-        let (layers, entries) = (self.join.layers as usize, self.join.entries as usize);
-        if layers == 0
-            || layers > abi::JOIN_LAYERS
-            || entries > abi::JOIN_ENTRIES
-            || self.join.strategy[..layers]
-                .iter()
-                .any(|s| crate::model::join::Strategy::try_from(*s).is_err())
+    /// Publish incoming policy output only as a complete valid bank.
+    fn publish_join(&mut self, bank: crate::model::join::Bank<'_>) {
+        if self.join.publish == 0
+            || self.join.layers != bank.layers() || self.join.entries != bank.entries()
         {
             return;
         }
-        let version = join.version().max(self.join_version) + 1;
-        let targets = &self.join.targets;
-        if join
-            .publish(version, &self.join.strategy[..layers], targets)
-            .is_ok()
-        {
-            self.join_version = version;
+        // The object is an external input. Bank validates every target and
+        // strategy before changing any cell or installing its actual writer.
+        unsafe {
+            let _ = bank.publish(&self.join.strategy[..bank.layers() as usize],
+                &self.join.targets, abi::JOIN_ENTRIES);
         }
     }
     /// The `plan` hook: how much of the queue one Step takes, and how far a
@@ -614,92 +595,6 @@ impl Inputs {
         Self {
             kv,
             states: states.into_boxed_slice(),
-        }
-    }
-}
-
-/// The facts a Join round reads for one key, and where its destinations go.
-///
-/// This is the mechanism's own bank (`model::join::Bank`) plus its current
-/// per-key source facts (`Instance::join_source`); the loader copies the
-/// facts in, runs the object, and publishes what it wrote.
-pub(crate) trait JoinTable {
-    /// Layers, and entries a layer.
-    fn geometry(&self) -> (u32, u32);
-    /// The strategy each layer's dispatch follows now.
-    fn strategy(&self, layer: u32) -> u32;
-    /// The version of the tables published now; 0 means the model's own
-    /// compatibility writer is in charge and no policy table is live.
-    fn version(&self) -> u64;
-    /// Whether the key is in VRAM now.
-    fn resident(&self, layer: u32, key: u32) -> bool;
-    /// Whether a warm RAM-tier copy of the key has a retained GPU alias now.
-    fn probe(&self, layer: u32, key: u32) -> bool;
-    /// Publish the policy's tables as one version: one strategy per layer
-    /// and one destination per (layer, key), in the ABI's own layer-major
-    /// layout (`targets[layer * JOIN_ENTRIES + key]`). A version of 0
-    /// selects the model's own compatibility writer, so it is never
-    /// published here.
-    fn publish(&self, version: u64, strategy: &[u32], targets: &[u32]) -> crate::Result<()>;
-}
-
-/// The mechanism's Join bank and its per-key source facts, as one
-/// `JoinTable` for a policy round.
-///
-/// The bank is the Instance's own charged coherent frame; the facts come
-/// from `Engine::join_source`, which reads the model's current cache and
-/// RAM-tier views. Neither grants a policy a source: what it publishes is
-/// destinations, and a consumer still claims the real one.
-pub(crate) struct BankJoin<'a, E: crate::Engine + ?Sized> {
-    engine: &'a E,
-    bank: crate::model::join::Bank<'a>,
-}
-
-impl<'a, E: crate::Engine + ?Sized> BankJoin<'a, E> {
-    pub(crate) fn new(engine: &'a E, bank: crate::model::join::Bank<'a>) -> Self {
-        Self { engine, bank }
-    }
-}
-
-impl<E: crate::Engine + ?Sized> JoinTable for BankJoin<'_, E> {
-    fn geometry(&self) -> (u32, u32) {
-        (self.bank.layers(), self.bank.entries())
-    }
-    fn strategy(&self, layer: u32) -> u32 {
-        match self.bank.strategies().get(layer as usize) {
-            // Safety: a between-Steps round, every accepted reader drained.
-            Some(cell) => unsafe { cell.get().read_volatile() },
-            None => 0,
-        }
-    }
-    fn version(&self) -> u64 {
-        // Safety: a between-Steps round, with every accepted reader drained.
-        unsafe { self.bank.version() }
-    }
-    fn resident(&self, layer: u32, key: u32) -> bool {
-        self.engine
-            .join_source(layer, key)
-            .is_ok_and(|facts| facts.resident)
-    }
-    fn probe(&self, layer: u32, key: u32) -> bool {
-        self.engine
-            .join_source(layer, key)
-            .is_ok_and(|facts| facts.probe)
-    }
-    fn publish(&self, version: u64, strategy: &[u32], targets: &[u32]) -> crate::Result<()> {
-        let layers = self.bank.layers() as usize;
-        let entries = self.bank.entries() as usize;
-        if strategy.len() < layers || targets.len() < layers * abi::JOIN_ENTRIES {
-            return Err(crate::Error::Invalid);
-        }
-        // Safety: the caller of a between-Steps round holds the bank's
-        // exclusive publication slot, every accepted reader drained.
-        unsafe {
-            self.bank.publish(version, |layer, out| {
-                let at = layer as usize * abi::JOIN_ENTRIES;
-                out.copy_from_slice(&targets[at..at + entries]);
-                crate::model::join::Strategy::try_from(strategy[layer as usize])
-            })
         }
     }
 }

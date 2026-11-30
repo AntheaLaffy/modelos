@@ -832,7 +832,7 @@ mod join_tests {
         room: usize,
     ) -> (Strategy, std::vec::Vec<u32>) {
         let mut out = std::vec![0u32; resident.len()];
-        let strategy = join_split(keys, resident, probe, pcie, room, &mut out).unwrap();
+        let strategy = join_split(Strategy::Probe, keys, resident, probe, pcie, room, &[], &mut out).unwrap();
         (strategy, out)
     }
 
@@ -861,6 +861,10 @@ mod join_tests {
         let (_, out) = split(&[0, 1, 2, 3], &resident, &probe, 64, 4);
         assert_eq!(out[3], Target::Probe as u32);
         assert_eq!(out[2], Target::Cpu as u32, "outside the share");
+        let mut out = [0; 4];
+        join_split(Strategy::Probe, &[0, 1, 2, 3], &resident, &[true; 4],
+            64, 1, &[1, 1], &mut out).unwrap();
+        assert_eq!(out, [2, 1, 2, 2], "adaptive priority takes room before the suffix");
         // The share is over the misses only: a resident Expert never takes a
         // place in it, and a share of 0 leaves every miss on the CPU.
         let resident = [true, false, false, false];
@@ -881,29 +885,12 @@ mod join_tests {
         let (_, out) = split(&[1, 0], &resident, &[true, true], 256, 1);
         assert_eq!(out[0], Target::Cpu as u32, "the last-routed miss");
         assert_eq!(out[1], Target::Probe as u32);
+        let (_, out) = split(&[1], &[false; 3], &[true; 3], 256, 1);
+        assert_eq!(out, std::vec![2, 1, 2], "excluded nonresident keys stay Cpu");
     }
 
-    #[test]
-    fn a_key_outside_the_table_and_a_share_above_256_are_refused() {
-        let mut out = [0u32; 2];
-        assert_eq!(
-            join_split(&[2], &[false; 2], &[false; 2], 0, 0, &mut out).err(),
-            Some(crate::Error::Invalid)
-        );
-        assert_eq!(
-            join_split(&[-1], &[false; 2], &[false; 2], 0, 0, &mut out).err(),
-            Some(crate::Error::Invalid)
-        );
-        assert_eq!(
-            join_split(&[0], &[false; 2], &[false; 2], 257, 0, &mut out).err(),
-            Some(crate::Error::Invalid)
-        );
-        // Facts shorter than the table cannot answer for its last key.
-        assert_eq!(
-            join_split(&[1], &[false; 1], &[false; 2], 0, 0, &mut out).err(),
-            Some(crate::Error::Invalid)
-        );
-    }
+
+
 }
 
 #[cfg(test)]

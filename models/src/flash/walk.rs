@@ -35,7 +35,7 @@
 //! immutable offset table, not the largest blob's stride.
 mod compute;
 mod join;
-pub(crate) use join::WindowJoin;
+use modelos_core::model::join::Bank;
 pub mod prompt;
 mod source;
 pub(crate) use compute::{PromptCompute, PromptRows};
@@ -2010,8 +2010,8 @@ pub(crate) struct Scratch {
 }
 
 #[derive(Clone)]
-pub(crate) struct Walk {
-    join: WindowJoin,
+pub(crate) struct Walk<'a> {
+    join: Bank<'a>,
     ids: *const i32,
     residency: *const i32,
     counts: *mut i32,
@@ -2090,7 +2090,7 @@ pub(crate) fn mark_misses(
     Ok(())
 }
 
-impl Walk {
+impl<'a> Walk<'a> {
     /// The walk over the Live ports of `model`, each a RAM bank the
     /// activation mapped in place (`mappings`).
     /// `filled` cache slots hold their Experts (the activation read them from
@@ -2103,7 +2103,7 @@ impl Walk {
         cache_offsets: &[u64],
         filler: &Filler,
         scratch: *mut Scratch,
-        join: WindowJoin,
+        join: Bank<'a>,
     ) -> Result<Self> {
         if filled as usize > cache_offsets.len() {
             return Err(Error::Invalid);
@@ -2195,12 +2195,6 @@ impl Walk {
             staging_cap: plan.staging_cap as usize,
             waiting_since: 0,
         };
-        if walk.join.keys() != walk.ids
-            || walk.join.declaration().entries != walk.experts
-            || walk.join.declaration().top_k != walk.top_k
-        {
-            return Err(Error::Invalid);
-        }
         super::runtime::note(
             b"ROLE_GRAPH_PCIE mode=",
             &[
@@ -2435,7 +2429,7 @@ impl Walk {
     }
 }
 
-impl CpuKernels for Walk {
+impl CpuKernels for Walk<'_> {
     /// A dispatch turn of the accepted source, arithmetic or round Op.
     fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> core::task::Poll<Result<()>> {
         if kernel == ASSIST {
@@ -2485,7 +2479,7 @@ impl CpuKernels for Walk {
     }
 }
 
-impl Walk {
+impl Walk<'_> {
     /// Where the walk is: `step << 16 | phase << 8 | slot`.
     fn mark(&self, step: u32, phase: u32, slot: usize) {
         unsafe { &*self.fills }.progress.store(
@@ -2572,29 +2566,61 @@ impl Walk {
         {
             fills.bad_x.store(step + 1, Ordering::Relaxed);
         }
-        let residency = self.residency;
-        let experts = self.experts;
-        let slots = self.cache_slots;
-        unsafe {
-            self.join.publish(args, step, rows.count, |_, split| {
-                for (expert, target) in split.iter_mut().enumerate() {
-                    let slot = residency
-                        .add(step as usize * experts as usize + expert as usize)
-                        .read_volatile();
-                    *target = if slot >= 0 && (slot as u32) < slots {
-                        Target::Resident
-                    } else {
-                        Target::Cpu
-                    } as u32;
-                }
-                Ok(Strategy::Probe)
-            })
-        }?;
         let id = |i: usize| unsafe { self.ids.add(i).read_volatile() };
+        let fills = unsafe { &*self.fills };
+        let tail = fills.round_tail.load(Ordering::Relaxed) as usize;
+        let pcie = match fills.round_pcie.load(Ordering::Relaxed) {
+            PCIE_IMAGE => self.pcie_num,
+            num => num,
+        };
+        let mut resident = [false; MAX_MISSES];
+        let mut probe = [false; MAX_MISSES];
+        let mut keys = [0i32; MAX_MISSES];
+        let mut count = 0;
+        for expert in 0..self.experts as usize {
+            let slot = unsafe { self.residency.add(step as usize * self.experts as usize + expert).read_volatile() };
+            resident[expert] = slot >= 0 && (slot as u32) < self.cache_slots;
+        }
+        for i in 0..n {
+            let expert = id(i);
+            // These keys are the GPU route result, not an owner identity.
+            if expert < 0 || expert as usize >= self.experts as usize {
+                return Err(Error::Invalid);
+            }
+            if keys[..count].contains(&expert) {
+                continue;
+            }
+            if !resident[expert as usize] && tail != 0 && self.tail_eligible
+                && routes_only_at_tail(id, n, self.top_k as usize, expert, tail)
+            {
+                continue;
+            }
+            keys[count] = expert;
+            count += 1;
+            probe[expert as usize] = self.pool_gpu(step, expert as u32).is_some();
+        }
+        let mut priority = [0u32; MAX_MISSES];
+        let mut priorities = 0;
+        for pending in &fills.pending {
+            let Some(swap) = Pending::unpack(pending.load(Ordering::Acquire)) else { continue };
+            if swap.layer == step && !swap.landed
+                && keys[..count].contains(&(swap.incoming as i32))
+                && !(0..n).any(|i| id(i) == swap.outgoing as i32)
+                && probe[swap.incoming as usize]
+            {
+                priority[priorities] = swap.incoming;
+                priorities += 1;
+            }
+        }
+        let policy = unsafe {
+            self.join.route(step, &keys[..count],
+                &resident[..self.experts as usize], &probe[..self.experts as usize],
+                pcie, self.staging_cap.min(64), &priority[..priorities])
+        }?;
         let mut misses = [0u32; MAX_MISSES];
         let (groups, mut entries, mut missed) = unsafe {
             join::resident_rows(
-                &self.join,
+                policy,
                 join::ResidentRows {
                     ids: core::slice::from_raw_parts(self.ids, n),
                     top_k: self.top_k,
@@ -2635,7 +2661,6 @@ impl Walk {
         // neither read nor computed. Its rows stay zero, so it adds nothing,
         // and the other Experts keep the weights the router gave them (no
         // renormalisation).
-        let tail = fills.round_tail.load(Ordering::Relaxed) as usize;
         if tail != 0 && self.tail_eligible && missed != 0 {
             let top_k = self.top_k as usize;
             let mut kept = 0usize;
@@ -2671,25 +2696,16 @@ impl Walk {
         // request claims those slots before any read it makes picks a victim.
         // A slot is not reused before the next step's fill, which the GPU's
         // next doorbell precedes.
-        let pcie_num = match fills.round_pcie.load(Ordering::Relaxed) {
-            PCIE_IMAGE => self.pcie_num,
-            num => num,
-        } as usize;
         unsafe {
             self.start.add(groups).write_volatile(entries as i32);
         }
         let (cpu, fetches) = unsafe {
             join::probe_rows(
-                &self.join,
+                policy,
                 join::ProbeRows {
                     layer: step,
                     misses: &mut misses[..missed],
-                    share: (missed * pcie_num) >> 8,
                     room: self.staging_cap.min(64),
-                    mapped: fills
-                        .gpu_chunks
-                        .iter()
-                        .any(|c| c.load(Ordering::Acquire) != 0),
                     pending: &fills.pending,
                     cache_base: self.cache_base,
                     cache_offsets: core::slice::from_raw_parts(

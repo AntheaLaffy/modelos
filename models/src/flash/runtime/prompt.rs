@@ -121,14 +121,12 @@ fn view<'a>(range: MappedRange<'a>, offset: u64, bytes: u64) -> Result<MappedRan
 struct RoutePlan<'a> {
     composition: &'a Composition<'a>,
     native_ids: Option<*const i32>,
-    writer: JoinWriter,
     resident: [bool; EXPERTS],
     probe: [bool; EXPERTS],
     pcie: u32,
     room: usize,
     layer: u32,
     rows: u32,
-    serial: u64,
     policy: Option<JoinPolicy<'a>>,
     summary: Summary,
     on_cpu: [bool; EXPERTS],
@@ -160,54 +158,28 @@ impl Composition<'_> {
     /// scratch/model aliases remain exclusive and pinned until CPU completion.
     pub(crate) unsafe fn run_prompt_route(
         args: u64,
-        rows: modelos_core::resources::Rows,
+        _rows: modelos_core::resources::Rows,
     ) -> Result<()> {
         use modelos_core::model::join::{Strategy, Target};
         let task = &mut *(args as *mut RoutePlan<'_>);
-        if rows.first != 0 || rows.count != task.rows {
-            return Err(Error::Invalid);
-        }
         let c = task.composition;
         let g = c.layout();
         let policy = if let Some(policy) = task.policy {
             // This second accepted call follows the actual JOIN_ROWS fence.
-            if policy.table.strategy != Strategy::Resident {
-                return Err(Error::State);
-            }
             task.summary = c.device_routing(task.rows)?.0;
             policy
         } else {
             if let Some(ids) = task.native_ids {
                 let ids = core::slice::from_raw_parts(ids, task.rows as usize * g.top_k as usize);
-                c.import_routes(task.rows, ids)?;
+                c.import_routes(task.rows, ids);
             }
             let resident = &task.resident;
             let probe = &task.probe;
-            let writer = task.writer;
-            let policy = unsafe {
-                c.publish_join(task.layer, task.rows, task.serial, |ids, out| {
-                    let result = writer(
-                        ids,
-                        &resident[..g.experts as usize],
-                        &probe[..g.experts as usize],
-                        task.pcie,
-                        task.room,
-                        out,
-                    );
-                    if let Err(error) = result {
-                        note(
-                            b"ROLE_GRAPH_COMPOSED join_error layer=",
-                            &[
-                                (b"", u64::from(task.layer)),
-                                (b" code=", error as u64),
-                                (b" first_id=", ids.first().copied().unwrap_or(-1) as u64),
-                                (b" last_id=", ids.last().copied().unwrap_or(-1) as u64),
-                            ],
-                        );
-                    }
-                    result
-                })
-            }?;
+            let policy = c.publish_join(
+                task.layer, task.rows,
+                &resident[..g.experts as usize], &probe[..g.experts as usize],
+                task.pcie, task.room, &[],
+            )?;
             task.policy = Some(policy);
             if policy.table.strategy == Strategy::Resident {
                 return Ok(());
@@ -1026,14 +998,12 @@ impl<'a> FlashSlot<'a> {
             pointer.write(RoutePlan {
                 composition: c,
                 native_ids,
-                writer: self.join_writer,
                 resident,
                 probe,
                 pcie: filler.prompt_pcie(),
                 room: (model.live().plan.staging_cap as usize).min(64),
                 layer: round.layer,
                 rows: round.rows,
-                serial: self.serial,
                 policy: None,
                 summary: Summary { experts: 0, gpu_rows: 0, cpu_rows: 0 },
                 on_cpu: [false; EXPERTS],
