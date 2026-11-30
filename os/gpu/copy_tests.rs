@@ -148,6 +148,7 @@ fn worker_selected_copy_respects_protected_aliases_and_drains_its_ticket() {
             ..selected
         };
         assert_eq!(peer.post(&[alias]), Err(crate::gpu::Error::Invalid));
+        assert_eq!(peer.poll(), Err(crate::Error::State));
         assert_eq!(unsafe { done.get().read_volatile() }, 0);
         peer.post(&[selected]).unwrap();
         assert_eq!(peer.poll(), Ok(false));
@@ -155,6 +156,7 @@ fn worker_selected_copy_respects_protected_aliases_and_drains_its_ticket() {
         let completion = !unsafe { done.get().read_volatile() };
         unsafe { done.get().write_volatile(completion) };
         assert_eq!(peer.poll(), Ok(true));
+        assert_eq!(peer.poll(), Err(crate::Error::State));
     }
     assert!(!channel.in_flight());
     assert_eq!(channel.put(), 1);

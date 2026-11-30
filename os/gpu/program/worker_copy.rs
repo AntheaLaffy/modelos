@@ -149,14 +149,17 @@ impl<'a, 'channel> WorkerCopy<'a, 'channel> {
         Ok(range)
     }
 
-    /// True once the accepted ticket has retired, or when there is no work
-    /// outstanding. The peer may publish X only after successful retirement
-    /// of its posted batch. Pending or a failed poll leaves the ticket owned.
-    pub fn poll(&mut self) -> Result<bool> {
-        let Some(ticket) = self.ticket else {
-            return Ok(true);
-        };
-        if !self.channel.poll(ticket)? {
+    /// Collect the accepted COPY. True proves this exact batch retired;
+    /// false keeps the CPU peer pending. Polling without a posted batch is
+    /// a state error, not a completion. An uncertain device result retains
+    /// the ticket and quarantines the CPU peer without releasing its consumer.
+    pub fn poll(&mut self) -> crate::Result<bool> {
+        let ticket = self.ticket.ok_or(crate::Error::State)?;
+        if !self
+            .channel
+            .poll(ticket)
+            .map_err(|_| crate::Error::Quarantined)?
+        {
             return Ok(false);
         }
         self.ticket = None;
