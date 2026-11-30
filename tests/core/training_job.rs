@@ -164,8 +164,7 @@ fn failed_admission_rolls_back_and_foreign_finish_keeps_lease() {
     memory.free(parameters[0].weight).unwrap();
 }
 
-/// A device that accepts a post and hands back its completion on the next
-/// poll, so one `owner_loop::turn` can post and the next can drain.
+/// A device that accepts a post and hands back its completion on the next poll.
 struct Latch(Vec<Ticket>, Option<Ticket>);
 impl Device for Latch {
     fn post(
@@ -204,21 +203,12 @@ fn the_owner_loop_posts_and_drains_a_training_round() {
             training.round().unwrap().append(gpu(&[])).unwrap();
             // The Round is open, so the loop sees one ready unit and posts it.
             let mut events = [None; 4];
-            let posted = owner_loop::turn(&mut training, &mut events, 0).unwrap();
-            assert_eq!(
-                posted,
-                owner_loop::Turn {
-                    polled: 0,
-                    posted: 1
-                }
-            );
+            assert_eq!(owner_loop::poll(&mut training, &mut events, 0).unwrap(), 0);
+            assert_eq!(owner_loop::post(&mut training, 0).unwrap(), 1);
             // The device has not completed yet: the Step is still in flight.
             assert!(training.in_flight());
-            let polled = owner_loop::turn(&mut training, &mut events, 1).unwrap();
-            assert_eq!(
-                polled.posted, 0,
-                "a Step with a fence outstanding blocks the next"
-            );
+            owner_loop::poll(&mut training, &mut events, 1).unwrap();
+            assert_eq!(owner_loop::post(&mut training, 1).unwrap(), 0);
             assert!(!training.in_flight(), "the completion drained the Step");
             assert_eq!(training.finish().unwrap(), Status::Complete);
             assert_eq!(training.fenced_updates(), 1);

@@ -816,29 +816,6 @@ mod turn {
         assert_eq!(poll(&mut fake, &mut events, 0), Ok(2));
         assert_eq!(fake.acks, 2, "each event is acknowledged after its token");
     }
-
-    #[test]
-    fn a_turn_polls_before_it_posts() {
-        // The fence that says a Step finished is what frees the channel its next
-        // Step needs. Posting first would cost every Instance a turn per token.
-        let mut fake = Fake::new(Ready {
-            prefill: 0,
-            decode: 1,
-        });
-        fake.in_flight = true;
-        fake.pending_events = 1;
-        let mut events = [None];
-        let turn = turn(&mut fake, &mut events, 0).unwrap();
-        assert_eq!(turn.polled, 1);
-        assert_eq!(turn.posted, 1, "the polled Step freed the channel");
-        assert_eq!(
-            turn,
-            Turn {
-                polled: 1,
-                posted: 1
-            }
-        );
-    }
 }
 // ---- drive ----
 mod drive {

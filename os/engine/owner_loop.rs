@@ -564,27 +564,6 @@ pub fn poll<I: Instance + ?Sized>(
     Ok(count)
 }
 
-/// One Instance's whole turn: poll what fenced, then post what may start.
-///
-/// In this order, because a Step that fenced frees the channel its next Step
-/// needs; posting first would make every Instance wait one turn per token.
-pub fn turn<I: Instance + ?Sized>(
-    instance: &mut I,
-    events: &mut [Option<Event>],
-    now: u64,
-) -> Result<Turn> {
-    let polled = poll(instance, events, now)?;
-    let posted = post(instance, now)?;
-    Ok(Turn { polled, posted })
-}
-
-/// One turn's counts: events observed and Steps posted.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Turn {
-    pub polled: usize,
-    pub posted: usize,
-}
-
 // ---- Which Instance posts next --------------------------------------------
 
 // SPDX-License-Identifier: MIT
