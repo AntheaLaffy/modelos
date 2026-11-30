@@ -305,12 +305,11 @@ pub fn write_mtp_records(
 /// owner's, retained until the Program drains.
 pub enum ExpertOp<'plan, 'a, 'image> {
     Quantize(Quantize<'a>),
-    Resident(Group<'plan, 'a, 'image>),
+    /// Original gather/MMQ over actual fenced source views.
+    Group(Group<'plan, 'a, 'image>),
     /// Full contiguous id interval into a held ring. Scan includes unrouted
     /// Experts; a routed Probe group stages each noncontiguous ID separately.
     ScanStage(ScanBatch<'plan, 'a, 'image>),
-    /// Original gather/MMQ reading the ring after ScanStage's actual fence.
-    ScanGroup(Group<'plan, 'a, 'image>),
     Streamed(StreamGroup<'plan, 'a, 'image>),
     Mixed(MixedGroup<'plan, 'a, 'image>),
     /// Original fused GU/Q81 + down over the owner's already-published tables.
@@ -1752,64 +1751,6 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     mmq::aliases(&[join.strategy, join.targets], &[], private, self.operands)?;
                 }
                 for op in p.ops {
-                    if let Some(join) = p.join {
-                        use modelos_core::model::join::Target;
-                        let target = |expert, expected| {
-                            if join.table.target(expert).map_err(|_| gpu::Error::Invalid)?
-                                == expected
-                            {
-                                Ok(())
-                            } else {
-                                Err(gpu::Error::Invalid)
-                            }
-                        };
-                        match op {
-                            ExpertOp::ScanStage(p) => match join.table.strategy {
-                                modelos_core::model::join::Strategy::Scan => {}
-                                modelos_core::model::join::Strategy::Probe => {
-                                    for b in p.sources {
-                                        target(b.expert(), Target::Probe)?;
-                                    }
-                                }
-                                modelos_core::model::join::Strategy::Resident => {
-                                    return Err(gpu::Error::Invalid);
-                                }
-                            },
-                            ExpertOp::ScanGroup(g) => {
-                                if join.table.strategy != modelos_core::model::join::Strategy::Scan
-                                {
-                                    return Err(gpu::Error::Invalid);
-                                }
-                                for b in g.gather.blobs {
-                                    target(b.expert(), Target::Probe)?;
-                                }
-                            }
-                            ExpertOp::Resident(g) => {
-                                for b in g.gather.blobs {
-                                    target(b.expert(), Target::Resident)?;
-                                }
-                            }
-                            ExpertOp::Streamed(g) => {
-                                for i in g.inputs {
-                                    target(i.source.expert(), Target::Probe)?;
-                                }
-                            }
-                            ExpertOp::Mixed(g) => {
-                                for i in g.inputs {
-                                    match i {
-                                        super::expert::GroupInput::Resident(b) => {
-                                            target(b.expert(), Target::Resident)?
-                                        }
-                                        super::expert::GroupInput::Streamed(i) => {
-                                            target(i.source.expert(), Target::Probe)?
-                                        }
-                                    }
-                                }
-                            }
-                            ExpertOp::Native { .. } => {}
-                            _ => {}
-                        }
-                    }
                     match op {
                         ExpertOp::Native { groups, work, .. }
                             if groups.layer() == layer && groups.rows() == rows =>
@@ -1834,11 +1775,6 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                                 &mut *sequence,
                             )?
                         }
-                        ExpertOp::ScanGroup(p) if p.gather.layer == layer => self
-                            .model
-                            .group_calls(p, private, self.batch, self.operands, &mut |call| {
-                                self.model.record_call(self.registry, &mut *sequence, call)
-                            })?,
                         ExpertOp::Quantize(p) if p.layer == layer => self.model.quantize_calls(
                             p,
                             private,
@@ -1846,7 +1782,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                             self.operands,
                             &mut |call| self.model.record_call(self.registry, &mut *sequence, call),
                         )?,
-                        ExpertOp::Resident(p) if p.gather.layer == layer => self
+                        ExpertOp::Group(p) if p.gather.layer == layer => self
                             .model
                             .group_calls(p, private, self.batch, self.operands, &mut |call| {
                                 self.model.record_call(self.registry, &mut *sequence, call)

@@ -796,6 +796,10 @@ fn complete_prompt_prefix_retires_only_after_all_layers_and_mtp_fence() {
             whole_prefix(true, false, false, true);
             whole_prefix(true, true, false, true);
             whole_prefix(true, false, true, true);
+            prefix_body_sources(
+                true, false, false, true, 0, None, None, false, true, false,
+                SourceCase::MmqProbe,
+            );
         })
         .unwrap()
         .join()
@@ -886,6 +890,7 @@ enum SourceCase {
     Default,
     CpuOnly,
     CpuTail,
+    MmqProbe,
 }
 fn prefix_body_configured(
     other_bank: bool,
@@ -937,7 +942,7 @@ fn prefix_body_sources(
     use std::vec::Vec;
     let mut data = super::super::tests::physical_parts().expect("Workspace Flash parts");
     let mut model = Model::parse(&data).unwrap();
-    let fallback_rows = model.mtp_group_rows().max(2);
+    let fallback_rows = if sources == SourceCase::MmqProbe { 2 } else { model.mtp_group_rows().max(2) };
     if native_rows.is_some() {
         model.prompt = crate::flash::Prompt::parse(catalogue::load()).unwrap();
     }
@@ -1419,7 +1424,8 @@ with patch.object(flash_image,'directory',configured):
     } else {
         pair
     };
-    let mixed_native = native_rows.is_some() && prepublished && !resident_join && !scan_join;
+    let mixed_native = (native_rows.is_some() || sources == SourceCase::MmqProbe)
+        && prepublished && !resident_join && !scan_join;
     // Five-row coverage leaves whole resident groups between Probe groups;
     // one/three-row coverage keeps the original alternating membership.
     let grouped_probes = native_rows == Some(5);
@@ -2449,10 +2455,9 @@ with patch.object(flash_image,'directory',configured):
                 if cancel_copy {
                     step.cancel();
                 }
-            } else if phase == super::Phase::ScanStage
+            } else if matches!(phase, super::Phase::ScanStage | super::Phase::GroupSource)
                 && slot.native.as_ref().unwrap().transfer.is_some()
             {
-                assert_eq!(phase, super::Phase::ScanStage);
                 assert!(!slot.device.as_ref().unwrap().copy_prepared().unwrap().requires_compute());
                 assert!(slot.native.as_ref().unwrap().fill.is_some());
                 assert!(!slot.native.as_ref().unwrap().staged);
@@ -2461,7 +2466,7 @@ with patch.object(flash_image,'directory',configured):
                 assert!(slot.native.as_ref().unwrap().fill.is_some());
                 assert!(!slot.native.as_ref().unwrap().staged);
                 copies += 1;
-                scan_stages += 1;
+                scan_stages += usize::from(phase == super::Phase::ScanStage);
             } else {
                 assert!(slot.device.as_mut().unwrap().poll().unwrap().is_none());
                 // Only completion/readback metadata is emulated. No residual,

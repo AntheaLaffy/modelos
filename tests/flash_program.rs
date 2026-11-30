@@ -1310,7 +1310,7 @@ fn composition_binding(
                 },
             )
             .unwrap();
-        let ops = [ExpertOp::Resident(Group {
+        let ops = [ExpertOp::Group(Group {
             gather: Gather {
                 layer: 0,
                 phase: flash::mmq::Phase::GateUp,
@@ -3664,7 +3664,7 @@ fn actual() {
                                         product,
                                     })
                                 } else {
-                                    ExpertOp::Resident(Group {
+                                    ExpertOp::Group(Group {
                                         gather: Gather {
                                             layer: 0,
                                             phase,
@@ -3794,7 +3794,7 @@ fn actual() {
                                 let mut local_ops = ops;
                                 for op in &mut local_ops {
                                     match op {
-                                        ExpertOp::Resident(p) => p.gather.blobs = &local_resident,
+                                        ExpertOp::Group(p) => p.gather.blobs = &local_resident,
                                         ExpertOp::Streamed(p) => p.inputs = &local_inputs,
                                         ExpertOp::Mixed(p) => p.inputs = &local_mixed,
                                         _ => {}

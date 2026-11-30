@@ -2,7 +2,6 @@
 //! Whole-layer id-order streaming. RAM sources end at the staging CE fence;
 //! their next generation can fill while original kernels read the held ring.
 use super::*;
-use crate::flash::expert::{Gather, Group};
 
 impl<'a> FlashSlot<'a> {
     fn scan_source(&self, round: &PromptRound<'a>, first: u32) -> Result<PromptSource> {
@@ -118,63 +117,13 @@ impl<'a> FlashSlot<'a> {
         let blobs = unsafe {
             core::slice::from_raw_parts(blobs.as_ptr().cast::<ExpertBlob<'a, 'a>>(), group.experts)
         };
-        if round.window.is_some() {
-            round.group_rows = Some(group);
-            round.phase = Phase::ScanCompute;
-            let mut stage = self.native_group(round, blobs, nodes)?;
-            if let Some(source) = round.source {
-                node(&mut nodes[1..], 1, source.op())?;
-                stage.nodes = 2;
-            }
-            return Ok(stage);
-        }
-        let buffers = c.expert_group(model, round.layer, round.rows, group)?;
-        let gate_up = c.device(DeviceBuffer::GateUpWeights)?;
-        let down = c.device(DeviceBuffer::DownWeights)?;
-        let gather = |phase| Gather {
-            layer: round.layer,
-            phase,
-            blobs,
-            gate_up,
-            down,
-        };
-        let mut ops: [MaybeUninit<ExpertOp<'_, 'a, 'a>>; 4] = [const { MaybeUninit::uninit() }; 4];
-        let mut used = 0;
-        if !round.scan_quantized {
-            ops[used].write(ExpertOp::Quantize(c.expert_input(round.layer, round.rows)?));
-            used += 1;
-        }
-        ops[used].write(ExpertOp::ScanGroup(Group {
-            gather: gather(mmq::Phase::GateUp),
-            product: buffers.gate_up,
-        }));
-        used += 1;
-        ops[used].write(ExpertOp::Hidden(buffers.hidden));
-        used += 1;
-        ops[used].write(ExpertOp::ScanGroup(Group {
-            gather: gather(mmq::Phase::Down),
-            product: buffers.down,
-        }));
-        used += 1;
-        let ops = unsafe {
-            core::slice::from_raw_parts(ops.as_ptr().cast::<ExpertOp<'_, 'a, 'a>>(), used)
-        };
-        let plans = [GroupPlan {
-            layer: round.layer,
-            table: c.host(HostBuffer::Bounds)?,
-            routed: if let Some(window) = round.window {
-                window.layer(round.layer)?.host(NativeHost::Routed)?
-            } else {
-                c.host(HostBuffer::Routed)?
-            },
-            slots: c.host(HostBuffer::Slots)?,
-            ops,
-            exchange: None,
-            join: Some(self.layer_policy()?),
-        }];
+        round.group_rows = Some(group);
         round.phase = Phase::ScanCompute;
-        let mut stage = self.prompt_program(round, 1 << S::GROUPS, &plans, nodes)?;
-        round.scan_quantized = true;
+        let mut stage = if round.window.is_some() {
+            self.native_group(round, blobs, nodes)?
+        } else {
+            self.mmq_group(round, blobs, nodes)?
+        };
         if let Some(source) = round.source {
             node(&mut nodes[1..], 1, source.op())?;
             stage.nodes = 2;

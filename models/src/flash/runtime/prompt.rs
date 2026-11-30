@@ -5,7 +5,7 @@
 use super::*;
 use crate::flash::{
     arch::segment as S,
-    expert::{ExpertBlob, GroupInput, MixedGroup},
+    expert::{ExpertBlob, Gather, Group},
     mmq,
     vocabulary::{ExpertOp, GroupPlan, JoinPolicy, MtpRows},
     walk::{
@@ -89,7 +89,7 @@ pub(super) struct PromptRound<'a> {
     compute: Option<PromptCompute>,
     sequence: u32,
     scan_first: u32,
-    scan_quantized: bool,
+    quantized: bool,
     /// The next chunk row the MTP phase drafts, the end of the current MTP
     /// Program, and Strata's `first_needed` for this prompt.
     mtp: u32,
@@ -444,7 +444,7 @@ impl<'a> FlashSlot<'a> {
             compute: None,
             sequence: 0,
             scan_first: 0,
-            scan_quantized: false,
+            quantized: false,
             mtp: 0,
             mtp_end: 0,
             first_needed: 0,
@@ -1309,8 +1309,6 @@ impl<'a> FlashSlot<'a> {
         let down = c.device(DeviceBuffer::DownWeights)?;
         let mut ops: [MaybeUninit<ExpertOp<'_, 'a, 'a>>; 1 + 3 * GROUPS_MAX] =
             [const { MaybeUninit::uninit() }; 1 + 3 * GROUPS_MAX];
-        let mut inputs: [[MaybeUninit<GroupInput<'_, 'a, 'a>>; GROUP]; GROUPS_MAX] =
-            unsafe { MaybeUninit::uninit().assume_init() };
         let mut blobs: [[MaybeUninit<ExpertBlob<'a, 'a>>; GROUP]; GROUPS_MAX] =
             unsafe { MaybeUninit::uninit().assume_init() };
         ops[0].write(ExpertOp::Quantize(c.expert_input(round.layer, round.rows)?));
@@ -1327,23 +1325,17 @@ impl<'a> FlashSlot<'a> {
                         self.resident.as_ref().ok_or(Error::State)?.blob(round.layer, expert)
                     }?.ok_or(Error::State)?;
                     blobs[group][i].write(blob);
-                    inputs[group][i].write(GroupInput::Resident(unsafe { &*blobs[group][i].as_ptr() }));
                 }
             }
             let b = c.expert_group(model, round.layer, round.rows, rows)?;
-            let group_inputs = unsafe {
+            let group_blobs = unsafe {
                 core::slice::from_raw_parts(
-                    inputs[group].as_ptr().cast::<GroupInput<'_, 'a, 'a>>(),
-                    rows.experts,
+                    blobs[group].as_ptr().cast::<ExpertBlob<'a, 'a>>(), rows.experts,
                 )
             };
             for (phase, product) in [(mmq::Phase::GateUp, b.gate_up), (mmq::Phase::Down, b.down)] {
-                ops[used].write(ExpertOp::Mixed(MixedGroup {
-                    layer: round.layer,
-                    phase,
-                    inputs: group_inputs,
-                    gate_up,
-                    down,
+                ops[used].write(ExpertOp::Group(Group {
+                    gather: Gather { layer: round.layer, phase, blobs: group_blobs, gate_up, down },
                     product,
                 }));
                 used += 1;
@@ -1531,7 +1523,7 @@ impl<'a> FlashSlot<'a> {
                     r.group = 0;
                     r.cpu = 0;
                     r.scan_first = 0;
-                    r.scan_quantized = false;
+                    r.quantized = false;
                     r.group_rows = None;
                     match policy.table.strategy {
                         modelos_core::model::join::Strategy::Resident if phase == Phase::RoutePlan => {

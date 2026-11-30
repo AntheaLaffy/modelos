@@ -230,11 +230,54 @@ impl<'a> FlashSlot<'a> {
             None
         };
         round.phase = Phase::GroupGpu;
-        let mut stage = self.native_group(round, blobs, nodes)?;
+        let mut stage = if round.window.is_some() {
+            self.native_group(round, blobs, nodes)?
+        } else {
+            self.mmq_group(round, blobs, nodes)?
+        };
         if let Some(source) = round.source {
             node(&mut nodes[1..], 1, source.op())?;
             stage.nodes = 2;
         }
         Ok(stage)
     }
+
+    /// The original gather/MMQ chain over already-fenced GPU blobs. Probe
+    /// groups and physical Scan intervals differ only in their source views.
+    pub(super) fn mmq_group(
+        &mut self,
+        round: &mut PromptRound<'a>,
+        blobs: &[ExpertBlob<'a, 'a>],
+        nodes: &mut [Node<'static>],
+    ) -> Result<RoundStage> {
+        let model = self.model();
+        let c = self.composition.ok_or(Error::State)?;
+        let buffers = c.expert_group(model, round.layer, round.rows, round.group_rows.ok_or(Error::State)?)?;
+        let gate_up = c.device(DeviceBuffer::GateUpWeights)?;
+        let down = c.device(DeviceBuffer::DownWeights)?;
+        let gather = |phase| Gather { layer: round.layer, phase, blobs, gate_up, down };
+        let mut ops: [MaybeUninit<ExpertOp<'_, 'a, 'a>>; 4] = [const { MaybeUninit::uninit() }; 4];
+        let mut used = 0;
+        if !round.quantized {
+            ops[used].write(ExpertOp::Quantize(c.expert_input(round.layer, round.rows)?));
+            used += 1;
+        }
+        ops[used].write(ExpertOp::Group(Group { gather: gather(mmq::Phase::GateUp), product: buffers.gate_up }));
+        ops[used + 1].write(ExpertOp::Hidden(buffers.hidden));
+        ops[used + 2].write(ExpertOp::Group(Group { gather: gather(mmq::Phase::Down), product: buffers.down }));
+        let ops = unsafe { core::slice::from_raw_parts(ops.as_ptr().cast::<ExpertOp<'_, 'a, 'a>>(), used + 3) };
+        let plans = [GroupPlan {
+            layer: round.layer,
+            table: c.host(HostBuffer::Bounds)?,
+            routed: c.host(HostBuffer::Routed)?,
+            slots: c.host(HostBuffer::Slots)?,
+            ops,
+            exchange: None,
+            join: Some(self.layer_policy()?),
+        }];
+        let stage = self.prompt_program(round, 1 << S::GROUPS, &plans, nodes)?;
+        round.quantized = true;
+        Ok(stage)
+    }
+
 }
