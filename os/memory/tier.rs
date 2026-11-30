@@ -922,6 +922,44 @@ mod sizing_tests {
     }
 
     #[test]
+    fn the_published_chunks_are_exactly_the_slots_adopt_takes() {
+        for (stride, minimum, room) in [
+            (4096u64, 16u32, 0u64),
+            (4096, 16, (16 + 403) * 4096),
+            (4096, 1, 600 * 4096),
+            (256 * 4096, 1, 1000 * 4096),
+        ] {
+            let sizing = Sizing {
+                stride,
+                layers: 4,
+                experts: 8,
+                minimum_slots: minimum,
+            };
+            let (backings, used, regions, regions_used) = sizing.chunks_at(room).unwrap();
+            assert_eq!(used, regions_used, "one range per backing");
+            let slots = sizing.slots_at(room) as usize;
+            let chunk_bytes: u64 = backings[..used - 1].iter().map(|b| b.bytes).sum();
+            let slots_declared: u64 = backings[..used - 1]
+                .iter()
+                .map(|b| b.bytes / (stride.div_ceil(4096) * 4096))
+                .sum();
+            assert_eq!(slots_declared, slots as u64, "the chunks are the slots");
+            assert_eq!(chunk_bytes, slots as u64 * stride.div_ceil(4096) * 4096);
+            // Every chunk is exactly `POOL_CHUNK` slots but a last partial one.
+            for (index, backing) in backings[..used - 1].iter().enumerate() {
+                let count = backing.bytes / (stride.div_ceil(4096) * 4096);
+                if index + 1 < used - 1 {
+                    assert_eq!(count, POOL_CHUNK as u64, "a whole chunk");
+                }
+            }
+            for (index, region) in regions[..regions_used].iter().enumerate() {
+                assert_eq!(region.backing as usize, index);
+                assert_eq!(region.bytes, backings[index].bytes);
+            }
+        }
+    }
+
+    #[test]
     fn a_minimum_past_the_address_tables_is_bounded_by_them() {
         let sizing = Sizing {
             stride: 4096,
