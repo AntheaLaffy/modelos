@@ -52,7 +52,7 @@ impl<'image> Model<'image> {
         fixed_prefill: bool,
     ) -> Result<Compiled<'a, 'image>> {
         let Idle {
-            mut storage,
+            storage,
             encoding,
         } = idle;
         if let Some(input) = &upload {
