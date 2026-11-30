@@ -230,7 +230,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
             } else {
                 u32::try_from(work.len()).map_err(|_| Error::Capacity)?
             };
-            if !preparation.supports_dense(phase, rows) {
+            if rows == 0 {
                 return Ok(None);
             }
             let query_work = u64::from(rows);

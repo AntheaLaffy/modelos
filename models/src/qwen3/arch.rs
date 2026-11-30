@@ -11,10 +11,9 @@ pub(crate) const GRAPH_BYTES: usize = 8 << 10;
 pub(crate) const DENSE_GRAPH_VERSION: u64 = 1;
 /// Revision of the Qwen token/head/sample ABI consumed by the dense graph.
 pub(crate) const DENSE_VOCABULARY_ABI: u32 = 1;
-/// One complete dense sampled round. The retained command stream is fixed to
-/// the first admitted phase and row geometry; decode B1 and a single-output
-/// prompt wave therefore use the same charged shape class without sharing
-/// incompatible recordings.
+/// One complete dense sampled round. Each immutable recording has exact
+/// phase/row geometry. After its last ticket retires, the same charged cache
+/// can record another geometry; incompatible recordings are never rebound.
 pub const DENSE_SAMPLE_CLASS: ShapeClassId = ShapeClassId(1);
 const DENSE_SAMPLE_PASSES: [PassShape; 1] = [PassShape {
     id: 0,

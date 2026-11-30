@@ -39,6 +39,9 @@ pub struct ProgramPreparation<'a> {
     owner: u64,
     identity: ProgramBindingIdentity,
     template: UnsafeCell<Option<TemplateAliases<'a>>>,
+    // The original charged CPU arenas. Only the exclusive owner reborrows
+    // them after every installed template reader and Step ticket is gone.
+    template_memory: (*mut [u8], *mut [u32], *mut [RelocationSlot]),
     slots: BindingSlots<'a>,
     aliases: [UnsafeCell<Option<SlotAliases<'a>>>; PREPARATION_SLOTS],
     entries: UnsafeCell<[Option<InstalledProgram<'a>>; 1]>,
@@ -55,6 +58,11 @@ impl<'a> ProgramPreparation<'a> {
         let (_, descriptors) = required(descriptors)?;
         let (_, push) = required(push)?;
         let (_, relocations) = required(relocations)?;
+        let template_memory = (
+            core::ptr::slice_from_raw_parts_mut(descriptors.as_mut_ptr(), descriptors.len()),
+            core::ptr::slice_from_raw_parts_mut(push.as_mut_ptr(), push.len()),
+            core::ptr::slice_from_raw_parts_mut(relocations.as_mut_ptr(), relocations.len()),
+        );
         let template = TemplateAliases {
             descriptors,
             push,
@@ -98,6 +106,7 @@ impl<'a> ProgramPreparation<'a> {
             owner,
             identity,
             template: UnsafeCell::new(Some(template)),
+            template_memory,
             slots,
             aliases: aliases.map(|alias| UnsafeCell::new(alias)),
             entries: UnsafeCell::new([None]),
@@ -136,23 +145,38 @@ impl<'a> ProgramPreparation<'a> {
         &self.slots
     }
 
-    pub(crate) fn supports_dense(&self, phase: Phase, rows: u32) -> bool {
-        rows != 0
-            && self
-                .dense_geometry
-                .get()
-                .is_none_or(|geometry| geometry == (u32::from(phase == Phase::Decode), rows))
-    }
-
     pub(crate) fn dense_program(&self, phase: Phase, rows: u32) -> Result<Option<ProgramRef>> {
-        if !self.supports_dense(phase, rows) {
+        if rows == 0 {
             return Err(Error::Invalid);
         }
         match (self.program.get(), self.dense_geometry.get()) {
             (None, None) => Ok(None),
-            (Some(program), Some(_)) => Ok(Some(program)),
+            (Some(program), Some(geometry))
+                if geometry == (u32::from(phase == Phase::Decode), rows) => Ok(Some(program)),
+            // A different admitted shape is a cold recording, not permission
+            // to call a second execution path. The old ticket must retire
+            // before the caller can replace this immutable cache entry.
+            (Some(_), Some(_)) => Ok(None),
             _ => Err(Error::State),
         }
+    }
+
+    /// # Safety
+    /// The owner has retired every ticket and dropped every BoundProgram
+    /// borrowing this cache. A current unbound slot lease may remain held.
+    /// Device idleness alone does not discharge an accepted reader.
+    unsafe fn recycle_template(&self) {
+        *self.entries.get() = [None];
+        *self.pending.get() = None;
+        *self.template.get() = None;
+        self.program.set(None);
+        self.dense_geometry.set(None);
+        let (descriptors, push, relocations) = self.template_memory;
+        *self.template.get() = Some(TemplateAliases {
+            descriptors: &mut *descriptors,
+            push: &mut *push,
+            relocations: &mut *relocations,
+        });
     }
 
     /// Move the immutable template aliases into the one-time recorder.
@@ -395,6 +419,11 @@ impl<'a> ProgramPreparation<'a> {
             || (plan.config.phase == 1 && batch.iter().any(|work| work.count != 1))
         {
             return Err(Error::Invalid);
+        }
+        // prepare_program_step retains the preceding cache until its actual
+        // ticket retires. Only this now-idle owner can reuse its CPU arenas.
+        if self.program.get().is_some() || (&*self.pending.get()).is_some() {
+            self.recycle_template();
         }
         let (mut storage, relocations) = self.slot_recording_storage(slot, windows, local, initialize_context)?;
         let upload = InputUpload {
