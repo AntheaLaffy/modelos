@@ -372,6 +372,14 @@ mod tests {
         // identity.
         assert_eq!(requirements.backings[1].object, None);
         assert_eq!(requirements.backings[1].version, 0);
+        // A pool holding fewer chunks than the geometry names (after a
+        // shrink) names the prefix it holds and leaves the rest to be
+        // reserved, so C7 asks room for exactly those.
+        let fewer = [held[0], None, None, None];
+        let shorter = pool.naming(&fewer).unwrap();
+        let named = shorter.requirements();
+        assert_eq!(named.backings[0].object, Some(id));
+        assert!(named.backings[1..].iter().all(|b| b.object.is_none()));
         // A hole before a held chunk is a state no adopted pool has.
         let mut gap = [None; super::POOL_BACKINGS];
         gap[1] = held[0];
