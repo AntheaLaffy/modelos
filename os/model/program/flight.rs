@@ -154,7 +154,7 @@ impl<'a, R, const N: usize> PreparedStep<'a, R, N> {
 
     /// Cancel a preparation that has never been accepted. The returned
     /// receipt only proves that its resources were never given to a device.
-    pub fn withdraw(mut self) -> WithdrawnStep<'a, R, N> {
+    pub(crate) fn withdraw(mut self) -> WithdrawnStep<'a, R, N> {
         self.step.cancel();
         WithdrawnStep(self)
     }
@@ -191,10 +191,10 @@ impl<'a, R, const N: usize> PreparedStep<'a, R, N> {
 }
 
 #[must_use]
-pub struct WithdrawnStep<'a, R, const N: usize>(PreparedStep<'a, R, N>);
+pub(crate) struct WithdrawnStep<'a, R, const N: usize>(PreparedStep<'a, R, N>);
 
 impl<R, const N: usize> WithdrawnStep<'_, R, N> {
-    pub fn proof(&self) -> DrainedProof<'_> {
+    pub(crate) fn proof(&self) -> DrainedProof<'_> {
         // A withdrawn preparation never gave descriptors to a device.
         match unsafe { self.0.step.retirement() } {
             Some(Err(proof)) => proof,
@@ -202,7 +202,7 @@ impl<R, const N: usize> WithdrawnStep<'_, R, N> {
         }
     }
 
-    pub fn retire(self) -> R {
+    pub(crate) fn retire(self) -> R {
         self.0.resources
     }
 }
