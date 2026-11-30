@@ -610,7 +610,7 @@ pub(crate) struct Store {
     #[cfg(feature = "kernel")]
     cache: Option<Medium<crate::disk::virtio_blk::ModelDisk>>,
     #[cfg(feature = "kernel")]
-    detaching: Option<ObjectId>,
+    detaching: Option<usize>,
 }
 impl Store {
     /// Construct metadata only; Image enables it after the real binding.
@@ -641,12 +641,6 @@ impl Store {
             #[cfg(feature = "kernel")]
             shadows: None,
         }
-    }
-    fn snapshot_slot(&self, object: ObjectId) -> Result<usize> {
-        self.frames
-            .iter()
-            .position(|frame| frame.snapshot.as_ref().map(Snapshot::object) == Some(object))
-            .ok_or(Error::Stale)
     }
     fn disk_busy(&self) -> bool {
         if self.moving.is_some() {

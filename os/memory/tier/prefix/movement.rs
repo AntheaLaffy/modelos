@@ -25,21 +25,20 @@ impl Store {
     pub fn disk_budget(&mut self, bytes: u64) {
         self.set_capacity(Tier::Disk, bytes);
     }
-    /// One unleased RAM Snapshot eligible for the owner's placement decision.
-    pub fn spill_candidate(&self) -> Option<ObjectId> {
+    /// Slot of an unleased RAM Snapshot eligible for the owner's placement decision.
+    pub(super) fn spill_candidate(&self) -> Option<usize> {
         if self.pending.is_some() || self.disk_busy() {
             return None;
         }
         self.frames
             .iter()
-            .find(|f| {
+            .position(|f| {
                 f.valid
                     && !f.entry.cache.is_null()
                     && f.entry.readers == 0
                     && f.entry.backing.tier == Tier::Ram as u32
                     && f.snapshot.is_some()
             })
-            .and_then(|f| f.snapshot.as_ref().map(Snapshot::object))
     }
     /// Reserve the physical Move and radix transition together. `source` is
     /// the original RamBuffer's pin, already detached from every GPU mapping.
@@ -291,7 +290,7 @@ mod tests {
             };
             let entry = store.frames[slot].entry();
             let mut pin = Some(memory.pin(object).unwrap());
-            assert_eq!(store.spill_candidate(), Some(object));
+            assert_eq!(store.spill_candidate(), Some(slot));
             store
                 .begin_spill(io.as_mut(), &mut memory, slot, &mut pin, namespace, 71)
                 .unwrap();

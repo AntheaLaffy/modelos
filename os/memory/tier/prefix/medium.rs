@@ -644,10 +644,10 @@ impl Store {
         self.select_spill()?;
         Ok(())
     }
-    fn select_spill(&mut self) -> Result<ObjectId> {
-        let object = self.spill_candidate().ok_or(Error::State)?;
-        self.detaching = Some(object);
-        Ok(object)
+    fn select_spill(&mut self) -> Result<usize> {
+        let slot = self.spill_candidate().ok_or(Error::State)?;
+        self.detaching = Some(slot);
+        Ok(slot)
     }
     pub(super) unsafe fn service_cache(
         &mut self,
@@ -720,11 +720,11 @@ impl Store {
         }
         // A pressure-selected frame stays unavailable to new lookup while
         // its original MMU retirement spans owner passes.
-        let object = match self.detaching {
-            Some(object) => object,
+        let slot = match self.detaching {
+            Some(slot) => slot,
             None if self.pending.is_none() && self.bytes() > self.ram_capacity() => {
-                let Ok(object) = self.select_spill() else { return Ok(pass) };
-                object
+                let Ok(slot) = self.select_spill() else { return Ok(pass) };
+                slot
             }
             None => return Ok(pass),
         };
@@ -732,8 +732,7 @@ impl Store {
         if self.pending.is_some() || self.moving.is_some() {
             return Err(Error::State);
         }
-        let slot = self.snapshot_slot(object)?;
-        let frame = &mut self.frames[slot];
+        let frame = self.frames.get_mut(slot).filter(|f| f.snapshot.is_some()).ok_or(Error::Stale)?;
         if !frame.valid || frame.entry.readers != 0 || !frame.refs.is_empty() {
             return Err(Error::State);
         }
@@ -757,7 +756,7 @@ impl Store {
             let frame = &mut self.frames[slot];
             match super::RamBuffer::from_lease(pin) {
                 Ok(buffer) => {
-                    frame.mapping.id = Some(object);
+                    frame.mapping.id = Some(buffer.object());
                     frame.buffer = Some(buffer);
                 }
                 Err((_, pin)) => {
@@ -809,7 +808,7 @@ mod detach_tests {
             Ok(()),
             "selection may queue while another Store owns the medium"
         );
-        assert_eq!(store.detaching, Some(object));
+        assert_eq!(store.detaching, Some(slot));
         assert!(store.needs_cache());
         assert!(store.spill_candidate().is_none());
         assert_eq!(
