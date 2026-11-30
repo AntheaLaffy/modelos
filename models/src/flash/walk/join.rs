@@ -72,27 +72,7 @@ impl WindowJoin {
     pub(super) fn keys(&self) -> *const i32 {
         self.keys
     }
-    /// Compatibility publication of the current placement's resident entries.
-    /// This is the old writer; group/source mechanisms below read the table.
-    pub(super) unsafe fn publish_residency(
-        &mut self,
-        version: u64,
-        layer: u32,
-        rows: u32,
-        mut resident: impl FnMut(u32) -> bool,
-    ) -> Result<()> {
-        self.publish(version, layer, rows, |_, split| {
-            for (e, target) in split.iter_mut().enumerate() {
-                *target = if resident(e as u32) {
-                    Target::Resident
-                } else {
-                    Target::Cpu
-                } as u32;
-            }
-            Ok(Strategy::Probe)
-        })
-    }
-    /// Select the already-published bank; otherwise publish compatibility data
+    /// Select the already-published bank; otherwise publish placement data
     /// into the captured Join's actual strategy/target CPU aliases.
     /// # Safety
     /// The captured route producer fenced. One owner excludes policy/row
@@ -296,7 +276,19 @@ mod tests {
             output,
             [0., 0., 17., 17., 0., 0., 17., 17., 17., 17., 17., 17.]
         );
-        unsafe { join.publish_residency(92, 1, 3, |e| [0, 2].contains(&e)) }.unwrap();
+        unsafe {
+            join.publish(92, 1, 3, |_, split| {
+                for (expert, target) in split.iter_mut().enumerate() {
+                    *target = if [0, 2].contains(&expert) {
+                        Target::Resident
+                    } else {
+                        Target::Cpu
+                    } as u32;
+                }
+                Ok(Strategy::Probe)
+            })
+        }
+        .unwrap();
         assert_eq!(unsafe { join.target(0) }, Ok(Target::Resident));
         assert_eq!(unsafe { join.target(1) }, Ok(Target::Cpu));
         unsafe { join.set_probe(1) }.unwrap();

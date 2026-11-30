@@ -51,6 +51,7 @@ use modelos_core::WeightReader;
 use modelos_core::image::FileRange;
 use modelos_core::{
     engine::CpuKernels, gpu::page_tables::Mapping, platform::objects::RamBuffer, resources::Rows,
+    model::join::{Strategy, Target},
     Error, Result,
 };
 
@@ -2577,13 +2578,19 @@ impl Walk {
         let experts = self.experts;
         let slots = self.cache_slots;
         unsafe {
-            self.join
-                .publish_residency(args, step, rows.count, |expert| {
+            self.join.publish(args, step, rows.count, |_, split| {
+                for (expert, target) in split.iter_mut().enumerate() {
                     let slot = residency
                         .add(step as usize * experts as usize + expert as usize)
                         .read_volatile();
-                    slot >= 0 && (slot as u32) < slots
-                })
+                    *target = if slot >= 0 && (slot as u32) < slots {
+                        Target::Resident
+                    } else {
+                        Target::Cpu
+                    } as u32;
+                }
+                Ok(Strategy::Probe)
+            })
         }?;
         let id = |i: usize| unsafe { self.ids.add(i).read_volatile() };
         let mut misses = [0u32; MAX_MISSES];

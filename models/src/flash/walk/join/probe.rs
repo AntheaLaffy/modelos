@@ -169,7 +169,13 @@ mod tests {
                 layer: 0,
                 policy_version: version.get(),
             };
-            unsafe { join.publish_residency(17, 0, 4, |_| false) }.unwrap();
+            unsafe {
+                join.publish(17, 0, 4, |_, targets| {
+                    targets.fill(Target::Cpu as u32);
+                    Ok(Strategy::Probe)
+                })
+            }
+            .unwrap();
             if prepared {
                 // The policy chooses2+7, overriding the legacy suffix7+1.
                 targets[2] = Target::Probe as u32;
