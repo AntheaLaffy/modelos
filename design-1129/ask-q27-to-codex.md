@@ -60,3 +60,19 @@ must bind data through those ports without running the graph/recorder. The
 C3 CPU peer port is present at `80ebb33e9`; the remaining model worker
 registration and pass data ownership stay in C8. No compute encoder or
 second device loop is requested from C2.
+
+
+## Multi-COPY consumption and target receipt
+
+`5318a754a` adds the B16 target width/accepted-input/owner-round-trip/compute
+receipt under the same serial as the successful retained Program fence.
+It also retains the original Context initialization when a Channel has
+multiple views; that shape no longer selects owner continuation.
+
+C8 now consumes the C2 COPY list for the metadata upload and all sixteen
+target hidden-history copies, with the original workspace/state supplied as
+stable install backing. Rebinding computes destinations from each actual
+Work handle, so Request reordering changes only metadata and COPY operands.
+This is the production consumer of the new multiple-COPY contract. B1 prime
+and draft still require the model worker registration and complete pass
+schedule; the target receipt must not be counted as their acceptance.

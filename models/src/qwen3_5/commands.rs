@@ -3,7 +3,7 @@
 //! No upload, scheduling, queue, polling, Work ownership or execution loop.
 use super::{Invocation, Op};
 use modelos_core::{
-    gpu::{program::Sequence, Error, Result},
+    gpu::{program::{CopySlot, Sequence}, Error, Result},
     image::{modules::Registry, NativeDirectory},
 };
 pub struct Kernel<'a> {
@@ -30,15 +30,14 @@ impl Command<'_> {
         directory: NativeDirectory<'_>,
         registry: Registry<'_>,
         sequence: &mut Sequence<'_>,
-    ) -> Result<()> {
+    ) -> Result<Option<CopySlot>> {
         match self {
             Self::Copy {
                 source,
                 destination,
                 bytes,
             } => {
-                sequence.copy(*source, *destination, *bytes, None)?;
-                Ok(())
+                sequence.copy(*source, *destination, *bytes, None).map(Some)
             }
             Self::Kernel(k) => {
                 let source = directory.program(k.program).map_err(|_| Error::Invalid)?;
@@ -58,7 +57,7 @@ impl Command<'_> {
                     k.block,
                     k.shared,
                     None,
-                )
+                ).map(|()| None)
             }
         }
     }

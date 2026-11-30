@@ -3,6 +3,7 @@
 //! No channel, queue, Memory owner, execution loop or GPU kernel is added.
 use super::{commands::Command, forward::Wave, prompt, workspace::Buffer, Model};
 use crate::qwen3::program::{retained_range, Compiled, Idle, InputUpload, Product, Source};
+use core::mem::MaybeUninit;
 use modelos_core::{
     gpu::{
         execution::Key,
@@ -264,7 +265,7 @@ impl<'image> Model<'image> {
         let mut storage = storage;
         let (done, product, _) = self.encode_sequence(
             recipe, registry, &mut storage, batch, work, operands,
-            sample, upload, None, Sequence::finish,
+            sample, upload, None, &mut [], Sequence::finish,
         )?;
         Ok(Compiled::from_recording(
             Source::Hybrid(self), registry, storage, key, batch, operands, done, product,
@@ -284,12 +285,15 @@ impl<'image> Model<'image> {
         operands: &[&Mapping],
         upload: InputUpload<'_>,
         relocations: &'s mut [RelocationSlot],
-    ) -> Result<(RecordedProgram<'s>, CopySlot)> {
-        let (recorded, _, copy) = self.encode_sequence(
+        copies: &mut [MaybeUninit<CopySlot>],
+    ) -> Result<(RecordedProgram<'s>, usize)> {
+        if copies.len() < batch.len() + 1 { return Err(Error::Bounds); }
+        let (recorded, _, count) = self.encode_sequence(
             Recipe::Decode(wave), registry, storage, batch, batch,
-            operands, true, Some(upload), Some(relocations), Sequence::finish_template,
+            operands, true, Some(upload), Some(relocations), copies, Sequence::finish_template,
         )?;
-        Ok((recorded, copy.ok_or(Error::Invalid)?))
+        if count != batch.len() + 1 { return Err(Error::Invalid); }
+        Ok((recorded, count))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -304,8 +308,9 @@ impl<'image> Model<'image> {
         sample: bool,
         upload: Option<InputUpload<'_>>,
         relocations: Option<&'s mut [RelocationSlot]>,
+        copies: &mut [MaybeUninit<CopySlot>],
         finish: impl FnOnce(Sequence<'s>) -> Result<T>,
-    ) -> Result<(T, Product, Option<CopySlot>)> {
+    ) -> Result<(T, Product, usize)> {
         let wave = recipe.wave();
         let prompt = recipe.prompt();
         let draft = recipe.draft();
@@ -452,16 +457,18 @@ impl<'image> Model<'image> {
         if let Some(timing) = timing {
             sequence.time_interval(timing.address())?;
         }
-        let input = if let Some(data) = upload {
-            Some(sequence.copy(
-                data.source.address(),
-                data.destination.address(),
-                data.bytes,
-                None,
-            )?)
-        } else {
-            None
-        };
+        let mut copy_count = 0;
+        if let Some(data) = upload {
+            let copy = sequence.copy(
+                data.source.address(), data.destination.address(), data.bytes, None,
+            )?;
+            if let Some(port) = copies.first_mut() {
+                port.write(copy);
+                copy_count = 1;
+            }
+        }
+        let histories = if copies.is_empty() { None } else { Some(wave.scratch.get(Buffer::MtpTarget)?) };
+        let hidden_bytes = wave.state_layout.hidden_row_bytes();
         let mut sink = |command: Command<'_>| -> Result<()> {
             if let Command::Copy {
                 source,
@@ -481,7 +488,20 @@ impl<'image> Model<'image> {
                     return Err(Error::Invalid);
                 }
             }
-            command.record(self.directory(), registry, &mut sequence)?;
+            let copied = command.record(self.directory(), registry, &mut sequence)?;
+            if let Command::Copy { source, destination, bytes } = command {
+                if histories.is_some_and(|range| {
+                    destination >= wave.state.address()
+                        && destination.checked_add(u64::from(bytes)).is_some_and(|end| end <= wave.state.address() + wave.state.bytes())
+                        && source >= range.address()
+                        && source.checked_add(u64::from(bytes)).is_some_and(|end| end <= range.address() + range.bytes())
+                        && u64::from(bytes) == hidden_bytes
+                }) {
+                    copies.get_mut(copy_count).ok_or(Error::Bounds)?
+                        .write(copied.ok_or(Error::Invalid)?);
+                    copy_count += 1;
+                }
+            }
             if let Command::Kernel(kernel) = command {
                 if retained && kernel.op == super::Op::ArgMax {
                     let output = wave.scratch.get(Buffer::Tokens)?;
@@ -528,6 +548,6 @@ impl<'image> Model<'image> {
         } else {
             Product::Hidden(wave.scratch.get(Buffer::Hidden)?.address())
         };
-        Ok((done, product, input))
+        Ok((done, product, copy_count))
     }
 }

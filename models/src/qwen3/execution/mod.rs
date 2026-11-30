@@ -1001,12 +1001,35 @@ impl<'a> Native<'a> {
         local_window: u64,
         local: modelos_core::gpu::launch::LocalStorage,
     ) -> Result<modelos_core::model::program::PreparedProgramStep<'a>> {
+        let metadata = modelos_core::gpu::program::CopyOperands {
+            source: slot.storage().rows.address(), destination: upload.destination.address(), bytes: upload.bytes,
+        };
+        let mut copies = [metadata; crate::qwen3_5::arch::MTP_TARGET_ROWS as usize + 1];
+        let copy_count = if let Some(rounds) = self.compiler.hybrid {
+            let layout = crate::qwen3_5::workspace::Layout::for_rows(rounds.model.schema(), batch.len() as u32)
+                .map_err(|_| Error::Invalid)?;
+            let target = layout.view(rounds.workspace, crate::qwen3_5::workspace::Buffer::MtpTarget)
+                .map_err(|_| Error::Invalid)?;
+            let geometry = rounds.geometry();
+            let bytes = u32::try_from(geometry.hidden_row_bytes()).map_err(|_| Error::Capacity)?;
+            for (index, work) in batch.iter().enumerate() {
+                let destination = geometry.mtp_row(
+                    rounds.model.schema(), rounds.state, work.handle.slot, 0,
+                    crate::qwen3_5::state::MtpField::TargetHidden,
+                ).map_err(|_| Error::Invalid)?;
+                copies[index + 1] = modelos_core::gpu::program::CopyOperands {
+                    source: target.address() + index as u64 * u64::from(bytes),
+                    destination: destination.address(), bytes,
+                };
+            }
+            batch.len() + 1
+        } else { 1 };
         let bound = match unsafe {
             preparation.bind_dense(
                 program,
                 slot,
                 upload.destination,
-                upload.bytes,
+                &copies[..copy_count],
                 modelos_core::gpu::entry::DriverWindows {
                     shared,
                     local: local_window,
@@ -1104,8 +1127,8 @@ impl<'a> Native<'a> {
         {
             return Ok(false);
         }
-        for (slot, &input) in batch.iter().enumerate() {
-            if input.handle.slot as usize != slot || input.position == 0
+        for &input in batch {
+            if input.position == 0
                 || (input.position as usize) < self.compiler.inputs.prompt(input)?.len()
             {
                 return Ok(false);

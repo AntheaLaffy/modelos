@@ -5,7 +5,7 @@
 //! corresponding Mapping values, not references to these wrapper values, so
 //! moving this adapter does not create a self-reference.
 use crate::qwen3::{native::model, program::InputUpload, Model};
-use core::cell::{Cell, UnsafeCell};
+use core::{cell::{Cell, UnsafeCell}, mem::MaybeUninit};
 use modelos_core::{
     gpu::{
         self,
@@ -45,6 +45,8 @@ pub struct ProgramPreparation<'a> {
     pending: UnsafeCell<Option<ProgramTemplate<'a>>>,
     program: Cell<Option<ProgramRef>>,
     dense_geometry: Cell<Option<(u32, u32)>>,
+    // Actual stable workspace and state backing for the declared history ports.
+    history_backing: UnsafeCell<Option<[MappedRange<'a>; 2]>>,
 }
 
 impl<'a> ProgramPreparation<'a> {
@@ -104,6 +106,7 @@ impl<'a> ProgramPreparation<'a> {
             pending: UnsafeCell::new(None),
             program: Cell::new(None),
             dense_geometry: Cell::new(None),
+            history_backing: UnsafeCell::new(None),
         })
     }
 
@@ -313,7 +316,8 @@ impl<'a> ProgramPreparation<'a> {
         graph: &Graph<'_>,
         shape: ShapeClassId,
         recorded: &RecordedProgram<'_>,
-        copy_slot: CopySlot,
+        copy_slots: &[CopySlot],
+        backing: &'a [MappedRange<'a>],
         slot: &SlotLease<'_, 'a>,
         metadata_destination: MappedRange<'a>,
         dense_geometry: (u32, u32),
@@ -328,7 +332,7 @@ impl<'a> ProgramPreparation<'a> {
         let template = match ProgramTemplate::retain(
             key,
             recorded,
-            &[copy_slot],
+            copy_slots,
             aliases.into_storage(),
         ) {
             Ok(template) => template,
@@ -337,7 +341,7 @@ impl<'a> ProgramPreparation<'a> {
                 return Err(retention_error(error));
             }
         };
-        match install(&mut *self.entries.get(), key, template, binding, recorded_slot, &[]) {
+        match install(&mut *self.entries.get(), key, template, binding, recorded_slot, backing) {
             Ok(reference) => {
                 self.dense_geometry.set(Some(dense_geometry));
                 self.program.set(Some(reference));
@@ -417,19 +421,20 @@ impl<'a> ProgramPreparation<'a> {
             graph,
             shape,
             &recorded,
-            copy_slot,
+            &[copy_slot],
+            &[],
             slot,
             metadata_destination,
             (plan.config.phase, plan.config.rows),
         )
     }
 
-    /// Retain the full-occupancy hybrid target. All Request slots are in
-    /// canonical order, so state copies and the fixed split-attention launch
-    /// keep their recorded addresses while metadata changes between Steps.
+    /// Retain the full-occupancy hybrid target. The temporal-history
+    /// destinations are declared COPY ports, so a new Request order changes
+    /// only metadata and the bound operand list, never the recorded graph.
     #[allow(clippy::too_many_arguments)]
     pub(crate) unsafe fn record_hybrid_target(
-        &self,
+        &'a self,
         model: &crate::qwen3_5::Model<'a>,
         wave: &crate::qwen3_5::forward::Wave<'_, 'a>,
         registry: Registry<'a>,
@@ -452,12 +457,22 @@ impl<'a> ProgramPreparation<'a> {
         )?;
         let destination = upload.destination;
         let (mut storage, relocations) = self.slot_recording_storage(slot, windows, local, initialize_context)?;
-        let (recorded, copy) = model.record_target_relocatable(
-            wave, registry, &mut storage, batch, operands, upload, relocations,
+        let mut copies = [MaybeUninit::uninit(); crate::qwen3_5::arch::MTP_TARGET_ROWS as usize + 1];
+        let (recorded, count) = model.record_target_relocatable(
+            wave, registry, &mut storage, batch, operands, upload, relocations, &mut copies,
         ).map_err(retention_error)?;
+        // The encoder initialized only this returned prefix in operation order.
+        let copies = core::slice::from_raw_parts(copies.as_ptr().cast::<CopySlot>(), count);
+        let backing = [wave.scratch.range(), wave.state];
+        let stable = &mut *self.history_backing.get();
+        if stable.as_ref().is_some_and(|old| old.iter().zip(backing).any(|(old, new)| !old.same_bytes(new))) {
+            return Err(Error::Stale);
+        }
+        *stable = Some(backing);
+        let backing: &'a [MappedRange<'a>] = (&*self.history_backing.get()).as_ref().ok_or(Error::State)?;
         self.retain_and_install(
             &graph, crate::qwen3_5::arch::HYBRID_FULL_TARGET_CLASS,
-            &recorded, copy, slot, destination,
+            &recorded, copies, backing, slot, destination,
             (1, crate::qwen3_5::arch::MTP_TARGET_ROWS),
         )
     }
@@ -475,7 +490,7 @@ impl<'a> ProgramPreparation<'a> {
         program: ProgramRef,
         slot: SlotLease<'s, 'a>,
         metadata_destination: MappedRange<'a>,
-        metadata_bytes: u32,
+        copies: &[CopyOperands],
         windows: DriverWindows,
         local: LocalStorage,
         initialize_context: bool,
@@ -484,14 +499,8 @@ impl<'a> ProgramPreparation<'a> {
         'a: 's,
     {
         let binding = self.binding_key(&slot, metadata_destination)?;
-        let source = slot.storage().rows;
         let (storage, _) = self.slot_recording_storage(&slot, windows, local, initialize_context)?;
-        let copy = CopyOperands {
-            source: source.address(),
-            destination: metadata_destination.address(),
-            bytes: metadata_bytes,
-        };
-        bind(&*self.entries.get(), program, binding, slot, storage, &[copy], &[])
+        bind(&*self.entries.get(), program, binding, slot, storage, copies, &[])
     }
 
 }

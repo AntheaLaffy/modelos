@@ -114,9 +114,7 @@ impl<'a> Rounds<'a> {
     ) -> Result<Prepared<'a>> {
         if work.len() != super::arch::MTP_TARGET_ROWS as usize
             || self.model.facts().batch != super::arch::MTP_TARGET_ROWS
-            || work.iter().enumerate().any(|(slot, w)| {
-                w.handle.slot as usize != slot || w.count != 1 || w.position == 0
-            })
+            || work.iter().any(|w| w.count != 1 || w.position == 0)
         {
             return Err(Error::Unsupported);
         }
