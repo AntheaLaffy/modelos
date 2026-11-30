@@ -142,9 +142,10 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
             let queue = core::slice::from_raw_parts_mut(fifo, nodes.len());
             let mut step = Step::new_in(
                 id.0, nodes, core::slice::from_raw_parts_mut(states, nodes.len()), batch,
+                !self.workers.is_empty(),
             )?;
             // Without a rendezvous, the validated predecessor indices establish the order.
-            if step.bind_declared_peers(!self.workers.is_empty()) {
+            if step.has_declared_peers() {
                 self.validate_worker_order(nodes, compute, step.states_mut(), queue)?;
             }
             Ok(step)
@@ -229,9 +230,7 @@ impl<'a, R, const N: usize> PreparedStep<'a, R, N> {
         if nodes.is_empty() {
             return Err(Error::Invalid);
         }
-        let mut step = Step::new(id.0, nodes, batch)?;
-        step.bind_declared_peers(false);
-        Ok(Self { step, resources, output })
+        Ok(Self { step: Step::new(id.0, nodes, batch)?, resources, output })
     }
 
     /// Cancel an unsubmitted preparation and borrow its drain proof.

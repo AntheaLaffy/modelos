@@ -56,7 +56,7 @@ impl<'a> Node<'a> {
         })
     }
 
-    fn validate(self, index: usize) -> Result<()> {
+    fn validate(self, index: usize) -> Result<bool> {
         if self.after.iter().any(|p| *p as usize >= index) {
             return Err(Error::Invalid);
         }
@@ -74,8 +74,9 @@ impl<'a> Node<'a> {
             // flag can never reach the worker's wait or its publish.
             producer.validate()?;
             release.validate()?;
+            return Ok(!producer.is_none() || !release.is_none());
         }
-        Ok(())
+        Ok(false)
     }
 }
 
@@ -208,7 +209,7 @@ impl<'a, const N: usize> Step<'a, N> {
         if self.charged.is_some() || self.count == N || self.first + self.count > u16::MAX as usize {
             return Err(Error::Capacity);
         }
-        node.validate(self.first + self.count)?;
+        self.declared_peers |= node.validate(self.first + self.count)?;
         let at = self.count;
         self.nodes[at] = Some(node);
         self.count += 1;
@@ -241,9 +242,11 @@ impl<'a, const N: usize> Step<'a, N> {
         if self.sealed || self.cancelled || self.failure.is_some() || self.quarantined {
             return Err(Error::State);
         }
+        let mut declared_peers = !reclaim && self.declared_peers;
         for (index, node) in nodes.iter().enumerate() {
-            node.validate(first_new + index)?;
+            declared_peers |= node.validate(first_new + index)?;
         }
+        self.declared_peers = declared_peers;
         if reclaim {
             self.nodes[..self.count].fill(None);
             self.states[..self.count].fill(State::Pending);
@@ -345,10 +348,7 @@ impl<'a, const N: usize> Step<'a, N> {
         if self.quarantined {
             Status::Quarantined
         } else if self.cancelled || self.failure.is_some() {
-            let incomplete_cancel = self.declared_peers
-                && self.has_posted_work()
-                && self.failure.is_none()
-                && self.done < self.count;
+            let incomplete_cancel = self.draining_peers() && self.done < self.count;
             if self.flight != 0 || incomplete_cancel {
                 Status::Draining
             } else if let Some(error) = self.failure {
@@ -376,16 +376,13 @@ impl<'a, const N: usize> Step<'a, N> {
         self.cancelled = true;
     }
 
-    pub(crate) fn bind_declared_peers(&mut self, recorded_workers: bool) -> bool {
-        debug_assert!(self.sealed);
-        self.declared_peers = recorded_workers
-            || (0..self.count).filter_map(|i| self.node(i)).any(|node| {
-                matches!(
-                    node.op,
-                    Op::Cpu { producer, release, .. } if !producer.is_none() || !release.is_none()
-                )
-            });
+    pub(crate) fn has_declared_peers(&self) -> bool {
         self.declared_peers
+    }
+
+    fn draining_peers(&self) -> bool {
+        self.declared_peers
+            && (self.flight != 0 || self.sealed && self.done != 0 && self.failure.is_none())
     }
 
     fn node(&self, i: usize) -> Option<&Node<'a>> {
@@ -425,9 +422,7 @@ impl<'a, const N: usize> Step<'a, N> {
         if self.quarantined {
             return Err(Error::Quarantined);
         }
-        if (self.cancelled && (!self.declared_peers || !self.has_posted_work()))
-            || (self.failure.is_some() && (!self.declared_peers || self.flight == 0))
-        {
+        if (self.cancelled || self.failure.is_some()) && !self.draining_peers() {
             return Ok(0);
         }
         if (0..self.count).filter_map(|i| self.node(i)).any(|n| n.device >= devices.len())
@@ -506,13 +501,15 @@ impl<'a> Step<'a, 0> {
         nodes: &'a [Node<'a>],
         states: &'a mut [State],
         batch: &'a [Work],
+        recorded_workers: bool,
     ) -> Result<Self> {
         if nodes.len() != states.len() || nodes.len() > usize::from(u16::MAX) + 1 {
             return Err(Error::Capacity);
         }
         let mut step = Self::open(id, batch)?;
+        step.declared_peers = recorded_workers;
         for (i, node) in nodes.iter().enumerate() {
-            node.validate(i)?;
+            step.declared_peers |= node.validate(i)?;
         }
         step.count = nodes.len();
         step.charged = Some((nodes, states));

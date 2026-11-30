@@ -9,10 +9,12 @@ struct Queue {
     fail: bool,
 }
 #[test]
-fn round_service_view_exposes_a_fenced_source_beside_live_compute() {
+fn round_service_binds_a_busy_peer_before_cancel_drains_compute() {
     use crate::model::runtime::RoundStep;
     // Queue emulates completion routing only, with no GPU packet or payload.
-    for copy_first in [false, true] {
+    let release = core::sync::atomic::AtomicU32::new(0);
+    let release = unsafe { Release::after_prepare(&release, 1) }.unwrap();
+    for peer_first in [false, true] {
         let mut step = Step::<3>::open(82, &[]).unwrap();
         step.append(Node {
             device: 0,
@@ -38,9 +40,9 @@ fn round_service_view_exposes_a_fenced_source_beside_live_compute() {
         .unwrap();
         let mut compute = Queue::default();
         let mut cpu = Queue::default();
-        let mut copy = Queue::default();
+        let mut peer = Queue { busy: true, ..Queue::default() };
         assert_eq!(
-            step.post_ready(&mut [&mut compute, &mut cpu, &mut copy]),
+            step.post_ready(&mut [&mut compute, &mut cpu, &mut peer]),
             Ok(2)
         );
         let view: &dyn RoundStep = &step;
@@ -63,41 +65,34 @@ fn round_service_view_exposes_a_fenced_source_beside_live_compute() {
             assert_eq!(nodes.len(), 1, "live readers keep their descriptor slots");
             nodes[0] = Node {
                 device: 2,
-                op: Op::Gpu {
-                    program: 3,
-                    segment: 0,
-                    bindings: 0,
+                op: Op::Cpu {
+                    kernel: 3,
+                    args: 0,
+                    rows: Rows { first: 0, count: 1 },
+                    producer: Producer::NONE,
+                    release,
                 },
-                after: &[],
+                after: &[1],
             };
             Ok(1)
         })
         .unwrap();
-        assert_eq!(
-            step.post_ready(&mut [&mut compute, &mut cpu, &mut copy]),
-            Ok(1)
-        );
-        assert!(
-            compute.ticket.is_some(),
-            "original compute still owns its ticket"
-        );
-        assert!(
-            copy.ticket.is_some(),
-            "dependent copy posts after the source fence"
-        );
-        // These are graph/device tickets, not simulated GPU DMA or payloads.
+        assert_eq!(step.post_ready(&mut [&mut compute, &mut cpu, &mut peer]), Ok(0));
         step.cancel();
         assert_eq!(step.status(), Status::Draining);
-        if copy_first {
-            step.complete(2, copy.poll().unwrap().unwrap()).unwrap();
+        peer.busy = false;
+        assert_eq!(step.post_ready(&mut [&mut compute, &mut cpu, &mut peer]), Ok(1));
+        assert_eq!(peer.ticket.unwrap().op, 2);
+        if peer_first {
+            step.complete(2, peer.poll().unwrap().unwrap()).unwrap();
         } else {
             step.complete(0, compute.poll().unwrap().unwrap()).unwrap();
         }
         assert_eq!(step.status(), Status::Draining);
-        if copy_first {
+        if peer_first {
             step.complete(0, compute.poll().unwrap().unwrap()).unwrap();
         } else {
-            step.complete(2, copy.poll().unwrap().unwrap()).unwrap();
+            step.complete(2, peer.poll().unwrap().unwrap()).unwrap();
         }
         assert_eq!(step.status(), Status::Cancelled);
         assert!(step.is_drained());
@@ -363,8 +358,7 @@ fn a_ready_cpu_waiter_cannot_block_its_pending_fifo_producer() {
         Node { after: &[3], ..gate(0) },
     ];
     let mut states = [State::Pending; 5];
-    let mut step = Step::new_in(31, &nodes, &mut states, &[]).unwrap();
-    step.bind_declared_peers(false);
+    let mut step = Step::new_in(31, &nodes, &mut states, &[], false).unwrap();
     let mut slow = Queue::default();
     let mut fast = Queue::default();
     let mut cpu = Queue::default();
