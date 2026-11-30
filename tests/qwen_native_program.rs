@@ -880,8 +880,12 @@ fn actual_image_projection(
         assert!(copies > 0);
     }
     assert_eq!(
-        compiled.tokens_address(),
-        if sample { Some(f.tokens) } else { None }
+        compiled.product(),
+        if sample {
+            qwen3::program::Product::Tokens(f.tokens)
+        } else {
+            qwen3::program::Product::Hidden(f.hidden)
+        }
     );
     assert_eq!(
         compiled.push_words().len(),
@@ -893,12 +897,6 @@ fn actual_image_projection(
                 0
             }
     );
-    if !sample {
-        assert_eq!(
-            compiled.product(),
-            qwen3::program::Product::Hidden(f.hidden)
-        );
-    }
     let mut retained = vec![
         &weights, &rotary, &frame, &resident, &local_map, &work_map, &token_map, &kv_map,
     ];

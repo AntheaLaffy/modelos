@@ -851,11 +851,15 @@ fn exercise(record: bool, whole: bool) {
                     let compiled = result.unwrap();
                     assert_eq!(compiled.kernel_count(), if sample { 1462 } else { 1458 });
                     assert_eq!(
-                        compiled.tokens_address(),
+                        compiled.product(),
                         if sample {
-                            Some(full.wave.scratch.get(B::Tokens).unwrap().address())
+                            qwen3::program::Product::Tokens(
+                                full.wave.scratch.get(B::Tokens).unwrap().address(),
+                            )
                         } else {
-                            None
+                            qwen3::program::Product::Hidden(
+                                full.wave.scratch.get(B::Hidden).unwrap().address(),
+                            )
                         }
                     );
                     drive_compiled(&compiled, &operands, &signal, serial);

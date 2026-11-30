@@ -707,11 +707,15 @@ fn build_modes(record: bool, cold: bool, bridge: bool, verify: bool) {
                     copies.len() as u32 + if sample { 1 } else { 0 }
                 );
                 assert_eq!(
-                    compiled.tokens_address(),
+                    compiled.product(),
                     if sample {
-                        Some(wave.scratch.get(B::Tokens).unwrap().address())
+                        qwen3::program::Product::Tokens(
+                            wave.scratch.get(B::Tokens).unwrap().address(),
+                        )
                     } else {
-                        None
+                        qwen3::program::Product::Hidden(
+                            wave.scratch.get(B::Hidden).unwrap().address(),
+                        )
                     }
                 );
                 assert!(compiled.descriptor_upload_bytes() > 0);

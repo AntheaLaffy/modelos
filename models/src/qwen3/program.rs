@@ -218,13 +218,6 @@ impl<'a, 'image> Compiled<'a, 'image> {
     pub fn copy_count(&self) -> u32 {
         self.encoding.copies
     }
-    pub fn tokens_address(&self) -> Option<u64> {
-        if let Product::Tokens(address) = self.encoding.product {
-            Some(address)
-        } else {
-            None
-        }
-    }
     /// Used descriptor bytes transferred from the retained CPU source by this
     /// same Program; zero when descriptors already have coherent CPU aliases.
     pub fn descriptor_upload_bytes(&self) -> usize {
