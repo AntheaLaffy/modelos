@@ -3595,11 +3595,6 @@ impl<'c> Resources<'c> {
     pub fn instance(&self) -> u64 {
         self.instance
     }
-    /// The resource plan sealed before construction and advanced only by
-    /// this owner after its real initialization fence or final retirement.
-    pub fn activation_progress(&self) -> &ActivationProgress {
-        &self.resource_progress
-    }
     /// Snapshot readiness from this still-live owner. The returned value is
     /// not an owner; a later seal must call this owner again and compare it.
     pub fn ready_facts(&self) -> ReadyFacts {
