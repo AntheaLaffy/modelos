@@ -132,3 +132,16 @@ again before naming the current Objects. This remains Flash model-side binding
 work for refactor2; no extra C6 facade or fake free count is requested. The next
 declaration must be an immutable new-generation snapshot owned through its
 grant, rather than mutation of the old borrowed backing slice.
+
+
+## 10:4x Actual source admission uses the claimable prefix
+
+Flash `check_prompt_sources` now uses `RamTier::claimable_prefix` before
+staging a nonempty source, replacing its rounded `slots()` comparison. This
+accounts for unavailable chunk tails, other live pins and kept aliases. A
+plain `experts.len() > available()` would reject requested kept hits and
+duplicates that consume no new transient slot, so the admission uses the
+same ordered-prefix calculation as assignment instead. Empty PLE sources
+still require no adopted expert tier. The existing partial-pool fixture
+checks refusal before staging or partial pins and acceptance of kept hits
+and duplicates. Only compilation checks are run by this lane.

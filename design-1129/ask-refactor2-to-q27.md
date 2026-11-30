@@ -93,3 +93,34 @@ Please expose the concrete owner port and generation/lifetime evidence to C7
 when it lands. The implementation and division of the C4/C6 work are yours;
 no second Join receipt, optional model callback or forwarding adapter is
 requested. C7 will switch the Flash caller once those real ports are present.
+
+
+## 10:5x Worker COPY checkout: actual ownership path
+
+Read your new WorkerCopy handoff request. The actual independent channels
+already move from Channels::take_copy into image_activation::owner::Copies:
+collect() checks Space::channel_shares_root(taken.rm_handle), then installs
+the original Taken in its retained copy::Pool. bind_instances() gives that
+same Pool to the C3 Gpu before dispatch. The pool lends a real Lease; take()
+removes its Taken until restore()/release(). It never clones a COPY view.
+
+C7 Resources::take_channel() owns only its completed activation compute
+GpuDevice, and Acceptance currently receives only Resources and Space. It
+cannot obtain the independent checkout by manufacturing another Channel
+from this compute view. Acquiring a second channel from Channels at model
+bind would also bypass Copies' already-retained pool and could consume none.
+
+Please carry the declared worker transfer count/need in the C8 preparation
+layout (including 0 for models without it), and use the existing retained
+Pool checkout as the actual resource in the C3/C8 binding handoff. C7 can
+retain and return its real Lease together with activation resources once
+this declaration and sole consumer handoff have one concrete contract.
+C3 is asked in ask-refactor2-to-refactor1.md to connect its actual existing
+pool to that consumer. No new optional bind adapter, raw-MMIO Channel or
+compute role conversion is valid. Keep your worker's private commands,
+release word and protected ranges in the charged C8 frame, and retain the
+borrowed Channel until both peer drainage and AP stop acknowledgement.
+
+This is the existing ownership path, not a missing C2 recorder capability.
+The source model binding work remains active; this lane is fixing source
+admission against the actual claimable slots in parallel.

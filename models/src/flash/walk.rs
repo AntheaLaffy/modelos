@@ -848,9 +848,12 @@ impl Filler {
         if !experts.is_empty() && !self.ready() {
             return Err(Error::State);
         }
-        // Assignment pins the whole requested set. Refuse insufficient
-        // pool space before publishing, rather than leave a partial fill.
-        if experts.len() > self.tier.slots() as usize {
+        // Assignment pins the whole requested set. Count only actual
+        // claimable slots, allowing kept hits and duplicate entries without
+        // charging them again. The table's rounded span includes unheld tails.
+        if !experts.is_empty()
+            && self.tier.claimable_prefix(layer, experts)? != experts.len()
+        {
             return Err(Error::Capacity);
         }
         if self.fills.failed.load(Ordering::Acquire) != 0 {

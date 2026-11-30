@@ -501,6 +501,25 @@ fn cpu_source_prefix_preserves_kept_other_layer_blobs_when_the_full_share_cannot
             assert_eq!(filler.prompt_source_prefix(1, &entries), Ok(2));
             assert_eq!(filler.tier.slot_of(0, 0), Some(hot));
             assert!(filler.tier.kept(hot));
+            assert_eq!(filler.tier.available(), 2);
+            assert!(filler.tier.slots() > 3, "rounded table span includes unheld slots");
+            let requested = filler.fills.requested.load(Ordering::Acquire);
+            assert_eq!(
+                filler.prepare_prompt_source(&model, 1, &entries, 1),
+                Err(Error::Capacity),
+                "reject before staging a request that cannot hold all its sources"
+            );
+            assert!(filler.fills.source.idle());
+            assert_eq!(filler.fills.requested.load(Ordering::Acquire), requested);
+            assert_eq!(filler.tier.available(), 2, "refusal claims no partial pins");
+            // Kept hits and repeated names need no extra transient slots.
+            // A free-slot count alone would incorrectly reject this source.
+            let source = filler
+                .prepare_prompt_source(&model, 0, &[1, 0, 0, 2], 1)
+                .unwrap();
+            filler.abandon_prompt_source(source).unwrap();
+            assert!(filler.fills.source.idle());
+            assert_eq!(filler.tier.available(), 2);
             // Former whole-share request fits total slot count but cannot
             // replace the kept alias. Retain its real partial assignment pins.
             assert_eq!(
