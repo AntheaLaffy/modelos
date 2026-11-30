@@ -1678,8 +1678,12 @@ impl<'c> Resources<'c> {
         tokens: u32,
         reserved: &Option<ReservedState>,
     ) -> Result<Option<Tier>> {
+        let experts = code.model()?.expert_requirements()?;
         let activation_generation = code.next_step_id()?;
-        let identity = Self::requirement_identity(activation_generation, None)?;
+        let identity = Self::requirement_identity(
+            activation_generation,
+            experts.map(|requirements| requirements.generation),
+        )?;
         let prepare = Self::preparation_layout(code, tokens, reserved)?
             .map(PrepareRequirements::from_layout)
             .transpose()?;
@@ -1691,7 +1695,7 @@ impl<'c> Resources<'c> {
             identity,
             &budget,
             prepare,
-            None,
+            experts,
         )?
             .state()
         {
@@ -1838,6 +1842,10 @@ impl<'c> Resources<'c> {
         tokens: u32,
         reserved: &mut Option<ReservedState>,
     ) -> core::result::Result<Self, (Error, Option<Self>)> {
+        let experts = code
+            .model()
+            .and_then(Model::expert_requirements)
+            .map_err(|error| (error, None))?;
         let prepare = Self::preparation_layout(code, tokens, reserved)
             .map_err(|error| (error, None))?
             .map(PrepareRequirements::from_layout)
@@ -1850,7 +1858,7 @@ impl<'c> Resources<'c> {
             tokens,
             reserved,
             prepare,
-            None,
+            experts,
             BudgetTable::default(),
         )
     }
