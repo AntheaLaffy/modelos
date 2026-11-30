@@ -432,17 +432,7 @@ pub fn pushbuffer_with_windows(qmd_address: u64, local: u64, shared: u64) -> Res
 /// It orders GPU Ops without a CPU round trip. The final real release
 /// remains the Channel ticket's completion; an acquire is not a completion.
 pub fn acquire_pushbuffer(address: u64, value: u32) -> Result<[u32; 6]> {
-    if address == 0 || address & 3 != 0 || address >= 1 << 40 || value == 0 {
-        return Err(Error::Invalid);
-    }
-    Ok([
-        0x20050017,
-        address as u32,
-        (address >> 32) as u32,
-        value,
-        0,
-        0, // ACQUIRE_EQUAL, ACQUIRE_SWITCH_TSG disabled
-    ])
+    acquire(address, value, false)
 }
 
 /// External CPU/CE flag wait with a TSG scheduling-switch request.
@@ -454,17 +444,20 @@ pub fn acquire_pushbuffer(address: u64, value: u32) -> Result<[u32; 6]> {
 /// Retain the flag's mapping and producer borrow until the real final fence.
 /// This packet does not supply a consumer QMD's SYS memory/cache barrier.
 pub fn acquire_external_pushbuffer(address: u64, value: u32) -> Result<[u32; 6]> {
-    if address == 0 || address & 3 != 0 || address >= 1 << 57 || value == 0 || value >= 1 << 31 {
+    acquire(address, value, true)
+}
+
+pub(super) fn acquire(address: u64, value: u32, external: bool) -> Result<[u32; 6]> {
+    let (address_limit, control) = if external { (1 << 57, 3 | (1 << 12)) } else { (1 << 40, 0) };
+    if address == 0
+        || address & 3 != 0
+        || address >= address_limit
+        || value == 0
+        || external && value >= 1 << 31
+    {
         return Err(Error::Invalid);
     }
-    Ok([
-        0x20050017,
-        address as u32,
-        (address >> 32) as u32,
-        value,
-        0,
-        3 | (1 << 12), // ACQ_CIRC_GEQ, ACQUIRE_SWITCH_TSG, 32-bit payload
-    ])
+    Ok([0x20050017, address as u32, (address >> 32) as u32, value, 0, control])
 }
 
 /// CUDA-13 builtins load blockDim at 0x360 and gridDim at 0x370, independently

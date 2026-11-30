@@ -452,11 +452,7 @@ impl CopySlot {
             value: self.value,
         }
         .build()?;
-        let wait = if self.external {
-            launch::acquire_external_pushbuffer(self.release, self.value)?
-        } else {
-            launch::acquire_pushbuffer(self.release, self.value)?
-        };
+        let wait = launch::acquire(self.release, self.value, self.external)?;
         Ok((copy, wait))
     }
 

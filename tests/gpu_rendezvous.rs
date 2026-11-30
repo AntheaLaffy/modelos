@@ -128,6 +128,9 @@ fn compute_h_external_x_and_tail_ticket_are_distinct_in_one_pushbuffer() {
         &push[45..51],
         &launch::acquire_external_pushbuffer(x.range().address(), 9).unwrap()
     );
+    assert_eq!((push[28], push[50]), (0, 3 | (1 << 12)));
+    assert!(launch::acquire_pushbuffer(0x60000a000, 1 << 31).is_ok());
+    assert!(launch::acquire_external_pushbuffer(x.range().address(), 1 << 31).is_err());
     assert_eq!(&push[51..61], &launch::pushbuffer(0x500001000).unwrap());
     // New roots retain SYS CWD barriers and data invalidations after waits.
     for q in [first, middle, tail] {
