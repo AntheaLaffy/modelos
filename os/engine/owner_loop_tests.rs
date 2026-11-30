@@ -867,10 +867,17 @@ mod drive {
         let mut all = [instance(1, 0, 0), instance(2, 1, 0)];
         let mut cursor = 0;
         let mut posted = std::vec::Vec::new();
-        let count = post_rotating(&mut all, &mut cursor, |id| {
-            posted.push(id);
-            Ok(1)
-        })
+        let count = post_ranked(
+            &mut all,
+            &mut cursor,
+            |_| None,
+            |_| 0,
+            |_, _| false,
+            |id| {
+                posted.push(id);
+                Ok(1)
+            },
+        )
         .unwrap();
         assert_eq!(count, 2, "both Steps start; the device time-slices them");
         assert_eq!(posted, [1, 2]);
@@ -918,12 +925,15 @@ mod drive {
     #[test]
     fn only_postable_states_may_start_a_step() {
         for state in 0..5u8 {
-            let all = [instance(1, 0, 0)];
-            let mut candidate = all[0];
-            candidate.state = state;
+            let mut all = [Candidate {
+                state,
+                ..instance(1, 0, 0)
+            }];
+            let posted =
+                post_ranked(&mut all, &mut 0, |_| None, |_| 0, |_, _| false, |_| Ok(1)).unwrap();
             assert_eq!(
-                candidate.may_post(&all),
-                state == 1 || state == 2,
+                posted,
+                usize::from(state == 1 || state == 2),
                 "state {state}"
             );
         }
@@ -934,10 +944,17 @@ mod drive {
         let mut all = [instance(1, 0, 0), instance(2, 1, 0), instance(3, 2, 0)];
         let mut cursor = 1;
         let mut posted = std::vec::Vec::new();
-        post_rotating(&mut all, &mut cursor, |id| {
-            posted.push(id);
-            Ok(1)
-        })
+        post_ranked(
+            &mut all,
+            &mut cursor,
+            |_| None,
+            |_| 0,
+            |_, _| false,
+            |id| {
+                posted.push(id);
+                Ok(1)
+            },
+        )
         .unwrap();
         // Cursor 1 means start at 2, then wrap to 1.
         assert_eq!(posted, [2, 3, 1]);
@@ -945,10 +962,18 @@ mod drive {
 
     #[test]
     fn a_step_that_posts_nothing_does_not_move_the_cursor() {
-        let mut all = [instance(1, 0, 1)];
-        let mut cursor = 1;
-        post_rotating(&mut all, &mut cursor, |_| Ok(1)).unwrap();
-        assert_eq!(cursor, 1, "nothing posted, nothing to rotate past");
+        let mut all = [instance(1, 0, 0)];
+        let mut cursor = 0;
+        post_ranked(
+            &mut all,
+            &mut cursor,
+            |_| None,
+            |_| 0,
+            |_, _| false,
+            |_| Ok(0),
+        )
+        .unwrap();
+        assert_eq!(cursor, 0, "nothing posted, nothing to rotate past");
     }
 
     #[test]
@@ -958,10 +983,17 @@ mod drive {
         let mut all = [instance(1, 0, 0), instance(2, 0, 0), instance(3, 0, 0)];
         let mut cursor = 0;
         let mut posted = std::vec::Vec::new();
-        let count = post_rotating(&mut all, &mut cursor, |id| {
-            posted.push(id);
-            Ok(1)
-        })
+        let count = post_ranked(
+            &mut all,
+            &mut cursor,
+            |_| None,
+            |_| 0,
+            |_, _| false,
+            |id| {
+                posted.push(id);
+                Ok(1)
+            },
+        )
         .unwrap();
         assert_eq!(count, 1);
         assert_eq!(posted, [1]);
@@ -972,7 +1004,14 @@ mod drive {
     fn a_failed_post_ends_the_pass() {
         let mut all = [instance(1, 0, 0), instance(2, 1, 0)];
         let mut cursor = 0;
-        let result = post_rotating(&mut all, &mut cursor, |_| Err(crate::Error::Invalid));
+        let result = post_ranked(
+            &mut all,
+            &mut cursor,
+            |_| None,
+            |_| 0,
+            |_, _| false,
+            |_| Err(crate::Error::Invalid),
+        );
         assert_eq!(result, Err(crate::Error::Invalid));
     }
 

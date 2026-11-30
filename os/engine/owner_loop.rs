@@ -627,14 +627,6 @@ pub struct Candidate {
 pub const POSTABLE: [u8; 2] = [1, 2];
 
 impl Candidate {
-    /// Whether a Step of this Instance may be posted now, given every other
-    /// Instance in the set.
-    pub fn may_post(&self, all: &[Self]) -> bool {
-        if !POSTABLE.contains(&self.state) {
-            return false;
-        }
-        self.channel_free(all)
-    }
     /// Whether this Instance's channel is clear of every *other* Step in
     /// flight. This Instance's own in-flight Step does not block it; its
     /// engine refuses the post, because one Step per Step is its rule.
@@ -646,47 +638,6 @@ impl Candidate {
                 && (self.channel < 0 || other.channel < 0 || self.channel == other.channel)
         })
     }
-}
-
-/// Rotate from `cursor` and post every Instance whose Step may start, telling
-/// `post_one` to post it. Returns how many Steps were posted, and moves
-/// `cursor` to the last Instance that posted so the next call starts after it.
-///
-/// One pass only: the rotation stops when it comes back to the Instance it
-/// started at, so a set that all collides on one channel cannot spin.
-pub fn post_rotating(
-    all: &mut [Candidate],
-    cursor: &mut u64,
-    mut post_one: impl FnMut(u64) -> Result<u64>,
-) -> Result<usize> {
-    if all.is_empty() {
-        return Ok(0);
-    }
-    let start = all
-        .iter()
-        .position(|candidate| candidate.id == *cursor)
-        .map(|index| (index + 1) % all.len())
-        .unwrap_or(0);
-    let mut posted = 0;
-    for step in 0..all.len() {
-        let index = (start + step) % all.len();
-        // Both are re-read every turn: an earlier post may have taken the
-        // channel this Instance needs, or changed its own state.
-        if !all[index].may_post(all) {
-            continue;
-        }
-        let id = all[index].id;
-        let count = post_one(id)?;
-        if count > 0 {
-            let in_flight = all[index]
-                .in_flight
-                .saturating_add(count.min(u32::MAX as u64) as u32);
-            all[index].in_flight = in_flight;
-            *cursor = id;
-            posted += count as usize;
-        }
-    }
-    Ok(posted)
 }
 
 /// Whether Instance `at` holds its next Step back this pass: another Instance
