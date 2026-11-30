@@ -635,7 +635,7 @@ impl Store {
         // Boot offers the same queue's capacity to every enabled Store. A
         // queued selection may wait for its current owner to drain; it does
         // not acquire write authority until the actual Medium arrives.
-        if self.disk_limit == 0 {
+        if self.capacity[crate::memory::Tier::Disk as usize] == 0 {
             return Err(Error::State);
         }
         if let Some(medium) = self.cache.as_ref() {

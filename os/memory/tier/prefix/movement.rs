@@ -23,10 +23,7 @@ impl Store {
     /// Accounting for the caller's admitted cache medium. This number grants
     /// no write authority; CacheQueue and the original ObjectMemory do that.
     pub fn disk_budget(&mut self, bytes: u64) {
-        self.disk_limit = bytes;
-        for cache in &mut self.scopes {
-            cache.capacity[Tier::Disk as usize] = bytes;
-        }
+        self.set_capacity(Tier::Disk, bytes);
     }
     /// One unleased RAM Snapshot eligible for the owner's placement decision.
     pub fn spill_candidate(&self) -> Option<ObjectId> {

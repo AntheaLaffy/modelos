@@ -18,7 +18,7 @@ use crate::{
             },
             transfer::{CopyPlan, Direction, MappedRange},
         },
-        ObjectId, Tier,
+        ObjectId, Tier, TIERS,
     },
     model::{runtime::Native, CheckpointLayout, StateCopy},
     platform::objects::{self, RamBuffer},
@@ -587,10 +587,9 @@ pub(crate) struct Store {
     owner: ObjectId,
     image: u64,
     identity: Option<Identity>,
-    limit: u64,
+    capacity: [u64; TIERS],
     /// What its Instance's RAM share leaves this Store (`share`).
     share: u64,
-    disk_limit: u64,
     // A radix Entry retains its Cache's stable address.
     scopes: Vec<Box<index::Cache>>,
     // Append-only until retirement. Published radix entries name these slots.
@@ -624,9 +623,8 @@ impl Store {
             },
             image: 0,
             identity: None,
-            limit: 0,
+            capacity: [0; TIERS],
             share: u64::MAX,
-            disk_limit: 0,
             scopes: Vec::new(),
             frames: Vec::new(),
             pending: None,
@@ -684,8 +682,7 @@ impl Store {
     }
     /// Update total provider headroom after active Request charges.
     pub fn budget(&mut self, bytes: u64) {
-        self.limit = bytes;
-        self.set_capacity();
+        self.set_capacity(Tier::Ram, bytes);
     }
     /// The RAM its Instance's RAM share leaves this Store, written each
     /// pass from the one ledger (`ObjectMemory::cache_room` plus the RAM
@@ -703,7 +700,7 @@ impl Store {
     /// The RAM a save may bring the Store to: its Instance's headroom
     /// (`budget`) within its RAM share (`share`).
     fn ram_capacity(&self) -> u64 {
-        self.limit.min(self.share)
+        self.capacity[Tier::Ram as usize].min(self.share)
     }
     /// Whether a save of `estimate` more bytes stays within that capacity.
     fn admits(&self, estimate: u64) -> bool {
@@ -711,10 +708,13 @@ impl Store {
             .checked_add(estimate)
             .is_some_and(|bytes| bytes <= self.ram_capacity())
     }
-    fn set_capacity(&mut self) {
-        let bytes = self.limit;
-        for cache in &mut self.scopes {
-            cache.capacity[Tier::Ram as usize] = bytes;
+    fn set_capacity(&mut self, tier: Tier, bytes: u64) {
+        let tier = tier as usize;
+        if self.capacity[tier] != bytes {
+            self.capacity[tier] = bytes;
+            for cache in &mut self.scopes {
+                cache.capacity[tier] = bytes;
+            }
         }
     }
     /// Reserved and retained host bytes, including stable radix metadata.
@@ -807,10 +807,7 @@ impl Store {
         }
         self.scopes.try_reserve(1).map_err(|_| Error::Capacity)?;
         let mut cache: Box<index::Cache> = Box::new(unsafe { core::mem::zeroed() });
-        let mut capacity = [0; crate::memory::TIERS];
-        capacity[Tier::Ram as usize] = self.limit;
-        capacity[Tier::Disk as usize] = self.disk_limit;
-        unsafe { index::initialize(&mut *cache, &mut [], validity, capacity) }
+        unsafe { index::initialize(&mut *cache, &mut [], validity, self.capacity) }
             .map_err(|_| Error::Capacity)?;
         self.scopes.push(cache);
         Ok(self.scopes.len() - 1)
@@ -1267,7 +1264,7 @@ impl Store {
                 .saturating_sub(f.refs.capacity());
             let can_reserve = charged
                 .checked_add((more * size_of::<&Mapping>()) as u64)
-                .is_some_and(|n| n <= self.limit);
+                .is_some_and(|n| n <= self.capacity[Tier::Ram as usize]);
             if !can_reserve || f.refs.try_reserve_exact(live.len() + 2).is_err() {
                 if op.kind == Kind::Restore {
                     op.cancelled = true;
@@ -2116,7 +2113,7 @@ impl Store {
                 },
             )?;
         }
-        if self.limit == 0 {
+        if self.capacity[Tier::Ram as usize] == 0 {
             self.budget(u64::MAX);
         }
         let scope = self.scope(7)?;
