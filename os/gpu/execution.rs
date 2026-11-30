@@ -274,11 +274,7 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
         if self.quarantined {
             return Err(Error::Quarantined);
         }
-        if self
-            .flights
-            .iter()
-            .any(|f| f.step.is_some() && matches!(f.source, Source::Copy))
-        {
+        if self.copy_flights().next().is_some() {
             return Err(Error::State);
         }
         if submission.needs_compute
@@ -299,11 +295,7 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
         if self.quarantined {
             return Err(Error::Quarantined);
         }
-        if self
-            .flights
-            .iter()
-            .any(|f| f.step.is_some() && matches!(f.source, Source::Copy))
-        {
+        if self.copy_flights().next().is_some() {
             return Err(Error::State);
         }
         self.copy = None;
@@ -313,11 +305,13 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
     pub fn copy_prepared(&self) -> Option<&Submission<'a>> {
         self.copy.as_ref()
     }
-    pub(super) fn copy_in_flight(&self) -> usize {
+    fn copy_flights(&self) -> impl Iterator<Item = &Flight> {
         self.flights
             .iter()
             .filter(|f| f.step.is_some() && matches!(f.source, Source::Copy))
-            .count()
+    }
+    pub(super) fn copy_in_flight(&self) -> usize {
+        self.copy_flights().count()
     }
     /// The copy-pool adapter retains the original lease and proves the same
     /// private space, exactly as for replace_channel. Compute may remain live.
@@ -327,7 +321,10 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
     ) -> core::result::Result<(), (Error, Channel<'c>)> {
         let error = if self.quarantined {
             Some(Error::Quarantined)
-        } else if self.copy_channel.is_some() || self.copy_in_flight() != 0 || channel.in_flight() {
+        } else if self.copy_channel.is_some()
+            || self.copy_flights().next().is_some()
+            || channel.in_flight()
+        {
             Some(Error::State)
         } else if channel.engine() != Engine::Copy {
             Some(Error::Invalid)
@@ -344,7 +341,9 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
         if self.quarantined {
             return Err(Error::Quarantined);
         }
-        if self.copy_in_flight() != 0 || self.copy_channel.as_ref().is_some_and(|c| c.in_flight()) {
+        if self.copy_flights().next().is_some()
+            || self.copy_channel.as_ref().is_some_and(|c| c.in_flight())
+        {
             return Err(Error::State);
         }
         self.copy_channel.take().ok_or(Error::State)
