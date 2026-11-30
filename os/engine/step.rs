@@ -453,14 +453,6 @@ impl<'a, const N: usize> Step<'a, N> {
                 op: (self.first + i) as u16,
             };
             let result = devices[node.device].post(ticket, &node.op, self.batch());
-            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-            if matches!(result, Ok(Posted::Accepted))
-                && self.charged.is_some()
-                && matches!(node.op, Op::Gpu { .. })
-                && self.batch.iter().any(|work| work.position == 0)
-            {
-                crate::log::note(b"ROLE_ENGINE_PROGRAM compute_accepted serial=", &[(b"", ticket.step)]);
-            }
             if matches!(result, Ok(Posted::Busy)) {
                 continue;
             }
@@ -479,15 +471,21 @@ impl<'a, const N: usize> Step<'a, N> {
     /// The owner routes the completion from this device's ring. Completions
     /// for other Steps and duplicate/stale tickets never advance the DAG.
     pub fn complete(&mut self, device: usize, completion: Completion) -> Result<()> {
-        let i = (completion.ticket.op as usize)
-            .checked_sub(self.first)
-            .ok_or(Error::Stale)?;
-        if completion.ticket.step != self.id
-            || i >= self.count
-            || self.node(i).is_none_or(|node| node.device != device)
-            || self.states()[i] != State::Posted
-        {
+        let Ticket { step, op } = completion.ticket;
+        let i = usize::from(op).checked_sub(self.first).ok_or(Error::Stale)?;
+        let node = self.node(i).filter(|_| i < self.count).ok_or(Error::Stale)?;
+        if step != self.id || node.device != device || self.states()[i] != State::Posted {
             return Err(Error::Stale);
+        }
+        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+        if completion.result.is_ok()
+            && self.charged.is_some()
+            && matches!(node.op, Op::Gpu { .. })
+            && self.batch.iter().any(|work| work.position == 0)
+        {
+            crate::log::note(b"ROLE_ENGINE_PROGRAM gpu_collected serial=", &[
+                (b"", step), (b" op=", u64::from(op)),
+            ]);
         }
         self.flight -= 1;
         self.done += 1;
