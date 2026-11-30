@@ -42,22 +42,21 @@ impl<'a> KernelBinding<'a> {
         ) -> Result<Prepared>,
     ) -> Result<Self> {
         let cubin = Cubin::parse(module)?;
-        let end = offset
+        offset
             .checked_add(cubin.image_bytes()? as u64)
+            .filter(|&end| end <= code.bytes())
             .ok_or(Error::Bounds)?;
-        if end > code.bytes() {
-            return Err(Error::Bounds);
-        }
         let base = code
             .virtual_address()
             .checked_add(offset)
             .ok_or(Error::Bounds)?;
         let resources = describe(cubin, name, base, template_va, template, windows)?;
-        let template = &template[..resources.constant0_bytes];
         Ok(Self {
             code,
             resources,
-            template,
+            template: template
+                .get(..resources.constant0_bytes)
+                .ok_or(Error::Bounds)?,
         })
     }
     /// Exact uploaded code owner, including its Object generation and MMU pin.
