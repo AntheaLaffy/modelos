@@ -147,11 +147,9 @@ impl<const F: usize, const B: usize, const S: usize, const N: usize> Writer<F, B
         }
         let at = self.name_bytes;
         let end = at + name.len() + 1;
-        if end > self.names.len() {
-            return Err(Error::Capacity);
-        }
-        self.names[at..end - 1].copy_from_slice(name);
-        self.names[end - 1] = 0;
+        let output = self.names.get_mut(at..end).ok_or(Error::Capacity)?;
+        output[..name.len()].copy_from_slice(name);
+        output[name.len()] = 0;
         self.name_bytes = end;
         Ok(at as u32)
     }
