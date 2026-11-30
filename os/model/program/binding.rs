@@ -493,10 +493,21 @@ pub unsafe fn bind<'s, 'a, 'd>(
         return Err(Error::Invalid);
     }
     record.validate_copy(areas, relocated, copy)?;
+    // These pairs already passed the exact original/target BindingKey and
+    // Mapping checks above. Only the declared slot-local readback may move.
+    let readback = record
+        .recorded_for
+        .operands
+        .into_iter()
+        .flatten()
+        .zip(key.operands.into_iter().flatten())
+        .find(|&(original, _)| {
+            SlotStorage::port_offset(record.recorded_slot.readback, original).is_some()
+        });
 
     let recording = record
         .template
-        .prepare(&mut storage, copy, relocated, workers)
+        .prepare(&mut storage, copy, relocated, workers, readback)
         .map_err(|_| Error::Invalid)?;
     let bindings = slot.identity().generation();
     Ok(BoundProgram {

@@ -45,7 +45,11 @@ pub(crate) fn preparation_layout(
     let descriptors = u64::try_from(staging.descriptors).map_err(|_| Error::Capacity)?;
     let push_words = u64::try_from(staging.push_words).map_err(|_| Error::Capacity)?;
     let push = push_words.checked_mul(4).ok_or(Error::Capacity)?;
-    let relocation_count = staging.relocation_slots().map_err(|_| Error::Capacity)?;
+    let relocation_count = staging
+        .relocation_slots()
+        .map_err(|_| Error::Capacity)?
+        .checked_add(1)
+        .ok_or(Error::Capacity)?;
     let relocations =
         Layout::array::<RelocationSlot>(relocation_count).map_err(|_| Error::Capacity)?;
     let relocation_bytes = u64::try_from(relocations.size()).map_err(|_| Error::Capacity)?;
@@ -325,7 +329,7 @@ mod tests {
         };
         let layout = preparation_layout(staging, 65_536, Timing::BYTES).unwrap();
         let relocation_bytes = u64::try_from(
-            Layout::array::<RelocationSlot>(staging.relocation_slots().unwrap())
+            Layout::array::<RelocationSlot>(staging.relocation_slots().unwrap() + 1)
                 .unwrap()
                 .size(),
         )

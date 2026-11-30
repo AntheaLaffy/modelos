@@ -400,7 +400,7 @@ impl<'a> ProgramPreparation<'a> {
                 batch,
                 operands,
                 upload,
-                relocations,
+                (relocations, slot.storage().readback),
             )
             .map_err(retention_error)?;
         self.retain_and_install(

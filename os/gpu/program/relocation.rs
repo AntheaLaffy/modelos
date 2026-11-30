@@ -10,6 +10,7 @@ use core::{mem::MaybeUninit, num::NonZeroUsize};
 #[derive(Clone, Copy)]
 pub(super) enum RelocationSite {
     Kernel(KernelSite),
+    Readback { parameter: usize, offset: u64 },
     Captured { qmd: usize, copied_bank: bool, next: Option<NonZeroUsize> },
     Root { words: usize, descriptor: usize, initialize: bool },
     Copy { slot: CopySlot, operands: CopyOperands },
@@ -96,6 +97,13 @@ impl<'a> Trace<'a> {
         }
     }
 
+    pub(super) fn last_kernel(&self) -> Option<KernelSite> {
+        match self.slots.get(self.used.checked_sub(1)?)?.0? {
+            RelocationSite::Kernel(kernel) => Some(kernel),
+            _ => None,
+        }
+    }
+
     pub(super) fn unsupported(&mut self) {
         self.error.get_or_insert(Error::Unsupported);
     }
@@ -133,6 +141,13 @@ impl<'a> Trace<'a> {
                 RelocationSite::Kernel(site) => {
                     site.seal(descriptors, addresses.descriptors, addresses.signal)?;
                     kernels += 1;
+                }
+                RelocationSite::Readback { parameter, offset } => {
+                    let (base, _) = layout.readback.ok_or(Error::Invalid)?;
+                    let address = base.checked_add(*offset).ok_or(Error::Bounds)?;
+                    if descriptors.get(*parameter..*parameter + 8) != Some(&address.to_le_bytes()) {
+                        return Err(Error::Invalid);
+                    }
                 }
                 RelocationSite::Captured { qmd, copied_bank, next } => {
                     let (words, successor) = seal_qmd(
@@ -323,6 +338,7 @@ pub(super) fn apply(
     patched: Option<CopySlot>,
     workers: &[&CoherentFlag<'_>],
     relocated: bool,
+    readback: Option<u64>,
 ) -> Result<Recording> {
     let old = source.addresses;
     // The original slot only needs new worker epochs. Their fields are
@@ -349,6 +365,11 @@ pub(super) fn apply(
             }
             RelocationSite::WorkerCopy { words, port, operands } => {
                 CopySlot::worker(words, workers[port]).write(operands, target.push_words)?;
+            }
+            RelocationSite::Readback { parameter, offset } => {
+                let address = readback.ok_or(Error::Invalid)? + offset;
+                target.descriptor_bytes[parameter..parameter + 8]
+                    .copy_from_slice(&address.to_le_bytes());
             }
             RelocationSite::Kernel(site) => kernel(site, new, target.descriptor_bytes)?,
             RelocationSite::Captured { qmd, copied_bank, next } => {

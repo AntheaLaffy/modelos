@@ -14,6 +14,7 @@ use modelos_core::{
             CopyOperands, CopySlot, RecordedProgram, RelocationSlot, Sequence,
         },
     },
+    memory::state::transfer::MappedRange,
     Work,
 };
 
@@ -223,7 +224,7 @@ impl<'image> Model<'image> {
         batch: &[Work],
         operands: &[&Mapping],
         upload: InputUpload<'_>,
-        relocations: &'s mut [RelocationSlot],
+        relocations: (&'s mut [RelocationSlot], MappedRange<'_>),
     ) -> Result<(RecordedProgram<'s>, CopySlot)> {
         let (recorded, input) = self.encode_native_sequence(
             plan,
@@ -251,7 +252,7 @@ impl<'image> Model<'image> {
         operands: &[&Mapping],
         sample: bool,
         upload: Option<InputUpload<'_>>,
-        relocations: Option<&'s mut [RelocationSlot]>,
+        relocations: Option<(&'s mut [RelocationSlot], MappedRange<'_>)>,
         finish: impl FnOnce(Sequence<'s>) -> Result<T>,
     ) -> Result<(T, Option<CopySlot>)> {
         self.validate_native_plan(plan, last_rows, batch)?;
@@ -275,9 +276,12 @@ impl<'image> Model<'image> {
             storage.value,
             storage.initialize_context,
         )?;
-        if let Some(relocations) = relocations {
+        let readback = if let Some((relocations, readback)) = relocations {
             sequence = sequence.with_relocations(relocations);
-        }
+            Some(readback)
+        } else {
+            None
+        };
         if let Some(source) = descriptor_source {
             sequence.upload_descriptors(source.address())?;
         }
@@ -325,7 +329,15 @@ impl<'image> Model<'image> {
                     call.block,
                     shared,
                     None,
-                )
+                )?;
+                if let Some(readback) = readback.filter(|_| call.role == native::model::Role::Argmax) {
+                    sequence.readback_argument(
+                        native::tensor::ARGMAX_OUTPUT_OFFSET,
+                        readback,
+                        u64::from(plan.config.outputs) * 8,
+                    )?;
+                }
+                Ok(())
             }
             native::model::Op::Copy {
                 source,

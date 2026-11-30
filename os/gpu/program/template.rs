@@ -7,6 +7,7 @@ use super::{
 };
 use crate::{
     gpu::{Error, Result},
+    memory::state::transfer::MappedRange,
     model::graph::TemplateKey,
 };
 
@@ -69,7 +70,7 @@ impl<'a> ProgramTemplate<'a> {
         self.copy.map(|(_, operands)| operands)
     }
 
-    /// Restore the CPU recording into a charged slot and update its COPY port.
+    /// Restore the recording and bind its declared COPY and readback ports.
     /// The bind owner establishes whether the slot's Mapping identities changed.
     /// A refused preparation leaves the slot unpublished.
     pub(crate) fn prepare(
@@ -78,6 +79,7 @@ impl<'a> ProgramTemplate<'a> {
         copy: Option<CopyOperands>,
         relocated: bool,
         workers: &[&CoherentFlag<'_>],
+        readback: Option<(MappedRange<'_>, MappedRange<'_>)>,
     ) -> Result<Recording> {
         if copy.is_some() != self.copy.is_some()
             || workers.len() != self.original.worker_count
@@ -96,6 +98,20 @@ impl<'a> ProgramTemplate<'a> {
                 return Err(Error::Invalid);
             }
         }
+        let readback = match (self.original.layout.readback, readback) {
+            (None, None) => None,
+            (Some((base, bytes)), Some((original, target)))
+                if original.address() == base
+                    && original.bytes() == bytes
+                    && target.bytes() == bytes
+                    && (relocated || target.address() == base) =>
+            {
+                original.head(bytes)?;
+                target.head(bytes)?;
+                Some(target.address())
+            }
+            _ => return Err(Error::Invalid),
+        };
         relocation::validate_worker_copies(&self.original, workers)?;
         let patch = self
             .copy
@@ -117,6 +133,7 @@ impl<'a> ProgramTemplate<'a> {
                 patch.map(|(slot, _)| slot),
                 workers,
                 relocated,
+                readback,
             );
         }
         Ok(self.original.recording())

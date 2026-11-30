@@ -6,6 +6,7 @@ use crate::qwen3::native::{Error, Result};
 pub const EMBEDDING: u32 = 0;
 pub const CAST_LOGITS: u32 = 1;
 pub const ARGMAX: u32 = 2;
+pub(crate) const ARGMAX_OUTPUT_OFFSET: usize = 1008;
 /// Original PyTorch IntDivider<uint32_t>, whose dividend is <= INT32_MAX.
 pub(crate) fn integer_divider(d: u32) -> Result<[u32; 3]> {
     if d == 0 || d > i32::MAX as u32 {
@@ -211,7 +212,7 @@ impl TensorKernel {
                 l.word(796, 8);
                 l.word(800, self.vocab_size * 4);
                 l.wide(1000, self.input);
-                l.wide(1008, self.output);
+                l.wide(ARGMAX_OUTPUT_OFFSET, self.output);
                 if splits > 1 {
                     l.wide(1032, self.workspace);
                     l.wide(1040, self.semaphores);

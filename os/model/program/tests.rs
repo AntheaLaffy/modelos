@@ -815,8 +815,13 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
         parameter_bytes: 16,
         constants,
     };
+    let mut parameters = [27; 16];
+    parameters[..8].copy_from_slice(&area.readback.address().to_le_bytes());
     recorder
-        .kernel(&kernel, &[0; 0x390], &[27; 16], [1, 1, 1], [256, 1, 1], 0, None)
+        .kernel(&kernel, &[0; 0x390], &parameters, [1, 1, 1], [256, 1, 1], 0, None)
+        .unwrap();
+    recorder
+        .readback_argument(0, area.readback, area.readback.bytes())
         .unwrap();
     recorder.publish(&flag).unwrap();
     let recorded = recorder.finish_template().unwrap();
@@ -1112,6 +1117,14 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
         )
     }
     .unwrap();
+    assert_eq!(
+        &bound_b.storage.descriptor_bytes[0x380..0x388],
+        &area_b.readback.address().to_le_bytes()
+    );
+    assert_eq!(
+        &bound_b.storage.descriptor_bytes[0x388..0x390],
+        &parameters[8..]
+    );
     let recording_b = bound_b.recording();
     assert_eq!(
         recording_b.first_root - area_b.descriptors.address(),

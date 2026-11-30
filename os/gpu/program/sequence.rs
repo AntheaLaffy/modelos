@@ -15,6 +15,7 @@ use crate::gpu::{
     launch::{self, LocalStorage},
     Error, Result,
 };
+use crate::memory::state::transfer::MappedRange;
 
 // Private state for the current dependent compute run. Only Sequence owns
 // its lifetime and may combine it with copy/wait operations.
@@ -290,6 +291,7 @@ pub(super) struct RecordedLayout {
     release_value: u32,
     pub(super) windows: (u64, u64),
     pub(super) local: LocalStorage,
+    pub(super) readback: Option<(u64, u64)>,
     initialize_context: bool,
 }
 
@@ -544,6 +546,7 @@ pub struct Sequence<'a> {
     live_worker_flags: bool,
     workers: &'a [&'a CoherentFlag<'a>],
     descriptor_upload: Option<(u64, u32)>,
+    readback: Option<(u64, u64)>,
     relocations: Option<RelocationTrace<'a>>,
 }
 impl<'a> Sequence<'a> {
@@ -598,6 +601,7 @@ impl<'a> Sequence<'a> {
             live_worker_flags: false,
             workers: &[],
             descriptor_upload: None,
+            readback: None,
             relocations: None,
         })
     }
@@ -832,6 +836,38 @@ impl<'a> Sequence<'a> {
             )?;
             sequence.kernels = count;
             sequence.note_relocation(RelocationSite::Kernel(arguments));
+            Ok(())
+        })
+    }
+    /// Declare the slot-local output address in the preceding native kernel.
+    /// The offset is relative to that kernel's parameter payload. The model
+    /// supplies the full byte footprint written through the encoded address.
+    /// Each declaration uses one entry in the charged relocation table.
+    pub fn readback_argument(
+        &mut self,
+        parameter_offset: usize,
+        range: MappedRange<'_>,
+        bytes: u64,
+    ) -> Result<()> {
+        self.append(|sequence| {
+            let port = (range.address(), range.bytes());
+            if sequence.readback.is_some_and(|previous| previous != port) {
+                return Err(Error::Invalid);
+            }
+            let trace = sequence.relocations.as_mut().ok_or(Error::Invalid)?;
+            let kernel = trace.last_kernel().ok_or(Error::Invalid)?;
+            let end = parameter_offset.checked_add(8).ok_or(Error::Bounds)?;
+            if end > kernel.bytes {
+                return Err(Error::Bounds);
+            }
+            let parameter = kernel.start + parameter_offset;
+            let address = u64::from_le_bytes(
+                sequence.stage[parameter..parameter + 8].try_into().unwrap(),
+            );
+            let offset = address.checked_sub(range.address()).ok_or(Error::Bounds)?;
+            range.sub(offset, bytes)?;
+            trace.note(RelocationSite::Readback { parameter, offset });
+            sequence.readback = Some(port);
             Ok(())
         })
     }
@@ -1147,6 +1183,7 @@ impl<'a> Sequence<'a> {
             release_value: self.final_value,
             windows: (self.windows.local, self.windows.shared),
             local: *self.local,
+            readback: self.readback,
             initialize_context: self.initialize,
         };
         let (relocations, worker_sites) = match self.relocations {
@@ -1566,11 +1603,11 @@ mod encoding_tests {
                 timing: None,
                 initialize_context: false,
             };
-            assert_eq!(template.prepare(&mut replacement, None, true, &[]), Err(Error::Unsupported));
-            assert_eq!(template.prepare(&mut replacement, None, false, &[]), Err(Error::Invalid));
+            assert_eq!(template.prepare(&mut replacement, None, true, &[], None), Err(Error::Unsupported));
+            assert_eq!(template.prepare(&mut replacement, None, false, &[], None), Err(Error::Invalid));
             assert_eq!(replacement.push_words[0], u32::MAX);
             replacement.signal = signal;
-            assert_eq!(template.prepare(&mut replacement, None, false, &[]), Ok(expected));
+            assert_eq!(template.prepare(&mut replacement, None, false, &[], None), Ok(expected));
             assert_eq!(expected.kernels, 2);
             assert_eq!(&replacement.descriptor_bytes[..expected.bytes], recorded.descriptors());
             assert_eq!(&replacement.push_words[..expected.words], recorded.push_words());
@@ -1703,25 +1740,25 @@ mod encoding_tests {
             bytes: 8192,
         };
         assert_eq!(
-            template.prepare(&mut storage, Some(operands), false, &[]),
+            template.prepare(&mut storage, Some(operands), false, &[], None),
             Err(Error::Invalid)
         );
         assert_eq!(storage.push_words[0], 0xffffffff);
         storage.value = 91;
         storage.initialize_context = true;
         assert_eq!(
-            template.prepare(&mut storage, Some(operands), false, &[]),
+            template.prepare(&mut storage, Some(operands), false, &[], None),
             Err(Error::Invalid)
         );
         assert_eq!(storage.push_words[0], 0xffffffff);
         storage.initialize_context = false;
         assert_eq!(
-            template.prepare(&mut storage, None, false, &[]),
+            template.prepare(&mut storage, None, false, &[], None),
             Err(Error::Invalid)
         );
         assert_eq!(storage.push_words[0], 0xffffffff);
         let done = template
-            .prepare(&mut storage, Some(operands), false, &[])
+            .prepare(&mut storage, Some(operands), false, &[], None)
             .unwrap();
         assert_eq!(template.key(), key);
         assert_eq!(
@@ -1833,6 +1870,7 @@ mod encoding_tests {
             copy: CopyOperands,
             fixed_copy: CopyOperands,
             argument: [u8; 8],
+            readback: MappedRange<'_>,
         ) -> (RecordedProgram<'a>, CopySlot) {
             let mut sequence = Sequence::new(
                 storage.descriptor_bytes,
@@ -1881,7 +1919,14 @@ mod encoding_tests {
                     (Operand::LIVE, ports.0, 8),
                 );
                 params[..8].copy_from_slice(&operands[0].value.to_le_bytes());
-                sequence.kernel(&prepared, &constant, &params, op.grid, op.block, 0, None)
+                if name == "tail" {
+                    params[1008..1016].copy_from_slice(&(readback.address() + 8).to_le_bytes());
+                }
+                sequence.kernel(&prepared, &constant, &params, op.grid, op.block, 0, None)?;
+                if name == "tail" {
+                    sequence.readback_argument(1008, readback, 8)?;
+                }
+                Ok(())
             };
             assert_eq!(
                 compose_program(&mut sequence, &graph, &ports, 0..1, 1, 1, 0, &mut emit),
@@ -2021,9 +2066,13 @@ mod encoding_tests {
             ..old_copy
         };
         let argument = input.virtual_address().to_le_bytes();
+        let old_readback = MappedRange::new(&from.2, 1088, 16).unwrap();
+        let new_readback = MappedRange::new(&to.2, 1104, 16).unwrap();
+        let same_readback = Some((old_readback, old_readback));
+        let moved_readback = Some((old_readback, new_readback));
 
         let copies = 2 + usize::from(upload);
-        let planned = StagingLayout::for_composition(
+        let (layout, command_sites) = StagingLayout::for_composition(
             [
                 DescriptorLayout::Native { constant0_bytes: prototype().constant0_bytes },
                 DescriptorLayout::Captured { constant0_bytes: 0 },
@@ -2037,7 +2086,8 @@ mod encoding_tests {
             1,
             initialize,
         ).unwrap();
-        let (layout, capacity) = planned;
+        let capacity = command_sites + 1; // Sampler output declaration.
+        let planned = (layout, capacity);
         let mut first = Slot::new();
         let mut storage = first.storage(&from, initialize, layout);
         let mut sites = [MaybeUninit::uninit(); 64];
@@ -2058,7 +2108,7 @@ mod encoding_tests {
             assert_eq!(aliased.declare_worker_flags(&alias_workers), Err(Error::Invalid));
         }
         let (recording, copy) = record(
-            &mut storage, sites, &old_workers, old_copy, fixed_copy, argument,
+            &mut storage, sites, &old_workers, old_copy, fixed_copy, argument, old_readback,
         );
         assert_eq!(recording.command_extents(), planned);
         let mut source = [0; 8192];
@@ -2130,19 +2180,19 @@ mod encoding_tests {
             ..new_copy
         };
         assert_eq!(
-            template.prepare(&mut original_slot, Some(invalid_copy), false, &workers),
+            template.prepare(&mut original_slot, Some(invalid_copy), false, &workers, same_readback),
             Err(Error::Invalid),
         );
         assert!(original_slot.descriptor_bytes.iter().all(|&byte| byte == 0));
         assert!(original_slot.push_words.iter().all(|&word| word == 0));
         assert_eq!(
-            template.prepare(&mut original_slot, Some(new_copy), false, &overlapping_workers),
+            template.prepare(&mut original_slot, Some(new_copy), false, &overlapping_workers, same_readback),
             Err(Error::Invalid),
         );
         assert!(original_slot.descriptor_bytes.iter().all(|&byte| byte == 0));
         assert!(original_slot.push_words.iter().all(|&word| word == 0));
         let replayed = template
-            .prepare(&mut original_slot, Some(new_copy), false, &workers)
+            .prepare(&mut original_slot, Some(new_copy), false, &workers, same_readback)
             .unwrap();
         let mut direct = Slot::new();
         let mut direct_slot = direct.storage(&from, initialize, layout);
@@ -2154,6 +2204,7 @@ mod encoding_tests {
             new_copy,
             fixed_copy,
             argument,
+            old_readback,
         );
         assert_eq!(replayed, direct.recording());
         assert_eq!(
@@ -2165,25 +2216,25 @@ mod encoding_tests {
         let mut second = Slot::new();
         let mut target = second.storage(&to, initialize, layout);
         assert_eq!(
-            template.prepare(&mut target, Some(new_copy), false, &workers),
+            template.prepare(&mut target, Some(new_copy), false, &workers, same_readback),
             Err(Error::Invalid),
         );
         target.value = 92;
         assert_eq!(
-            template.prepare(&mut target, Some(new_copy), true, &workers),
+            template.prepare(&mut target, Some(new_copy), true, &workers, moved_readback),
             Err(Error::Invalid),
         );
         assert_eq!(target.push_words[0], 0);
         target.value = 91;
         target.initialize_context = !initialize;
         assert_eq!(
-            template.prepare(&mut target, Some(new_copy), true, &workers),
+            template.prepare(&mut target, Some(new_copy), true, &workers, moved_readback),
             Err(Error::Invalid)
         );
         assert_eq!(target.push_words[0], 0);
         target.initialize_context = initialize;
         assert_eq!(
-            template.prepare(&mut target, Some(new_copy), true, &alias_workers),
+            template.prepare(&mut target, Some(new_copy), true, &alias_workers, moved_readback),
             Err(Error::Invalid),
         );
         assert_eq!(target.push_words[0], 0);
@@ -2193,29 +2244,41 @@ mod encoding_tests {
             ..new_copy
         };
         assert_eq!(
-            template.prepare(&mut target, Some(aliases_release), true, &workers),
+            template.prepare(&mut target, Some(aliases_release), true, &workers, moved_readback),
             Err(Error::Invalid)
         );
         assert!(target.descriptor_bytes.iter().all(|&byte| byte == 0));
         assert!(target.push_words.iter().all(|&word| word == 0));
         assert_eq!(
-            template.prepare(&mut target, Some(new_copy), true, &[]),
+            template.prepare(&mut target, Some(new_copy), true, &[], moved_readback),
             Err(Error::Invalid)
         );
         assert_eq!(
-            template.prepare(&mut target, Some(new_copy), true, &overlapping_workers),
+            template.prepare(&mut target, Some(new_copy), true, &overlapping_workers, moved_readback),
             Err(Error::Invalid),
         );
         assert!(target.descriptor_bytes.iter().all(|&byte| byte == 0));
         assert!(target.push_words.iter().all(|&word| word == 0));
+        for readback in [
+            None,
+            Some((new_readback, new_readback)),
+            Some((old_readback, new_readback.head(8).unwrap())),
+        ] {
+            assert_eq!(
+                template.prepare(&mut target, Some(new_copy), true, &workers, readback),
+                Err(Error::Invalid),
+            );
+            assert!(target.descriptor_bytes.iter().all(|&byte| byte == 0));
+            assert!(target.push_words.iter().all(|&word| word == 0));
+        }
         rebound_x.store(9, Ordering::Release);
         assert_eq!(
-            template.prepare(&mut target, Some(new_copy), true, &workers),
+            template.prepare(&mut target, Some(new_copy), true, &workers, moved_readback),
             Err(Error::Invalid)
         );
         rebound_x.store(0, Ordering::Release);
         let rebound = template
-            .prepare(&mut target, Some(new_copy), true, &workers)
+            .prepare(&mut target, Some(new_copy), true, &workers, moved_readback)
             .unwrap();
 
         let mut fresh = Slot::new();
@@ -2228,6 +2291,7 @@ mod encoding_tests {
             new_copy,
             fixed_copy,
             argument,
+            new_readback,
         );
         assert_eq!((rebound.roots, rebound.kernels, rebound.copies), (2, 4, copies as u32));
         assert_eq!(rebound, fresh.recording());
