@@ -433,23 +433,19 @@ impl<'a, const N: usize> Step<'a, N> {
                 step: self.id,
                 op: (self.first + i) as u16,
             };
-            match devices[node.device].post(ticket, &node.op, self.batch()) {
-                Ok(Posted::Busy) => {}
-                Ok(Posted::Accepted) => {
-                    self.states[i] = State::Posted;
-                    self.flight += 1;
-                    posted += 1;
-                }
-                Err(error) => {
-                    // No fence: do not reuse this Op's memory, even if the
-                    // adapter failed after ringing its doorbell.
-                    self.states[i] = State::Posted;
-                    self.flight += 1;
-                    self.failure = Some(error);
-                    self.quarantine();
-                    return Err(Error::Quarantined);
-                }
+            let result = devices[node.device].post(ticket, &node.op, self.batch());
+            if matches!(result, Ok(Posted::Busy)) {
+                continue;
             }
+            self.states[i] = State::Posted;
+            self.flight += 1;
+            if let Err(error) = result {
+                // The device may have accepted the Op. Retain its memory.
+                self.failure = Some(error);
+                self.quarantine();
+                return Err(Error::Quarantined);
+            }
+            posted += 1;
         }
         Ok(posted)
     }
