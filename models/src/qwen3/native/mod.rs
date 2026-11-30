@@ -11,7 +11,6 @@ pub mod helpers;
 pub mod model;
 pub mod tensor;
 pub mod tensor_gemm;
-pub mod unsplit;
 
 /// Known-input and Memory-reserved KV token metadata for the native family.
 pub mod metadata;
