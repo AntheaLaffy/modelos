@@ -111,6 +111,7 @@ impl<'a> NativeInputFrame<'a> {
     /// is its charged prelude frame, all MMU-fenced. Prior users have drained.
     /// Hold the Objects, mappings and immutable records through every accepted
     /// reader, including cancellation/error. This performs no upload or launch.
+    #[cfg(test)]
     pub unsafe fn initialize(
         layout: NativeInputLayout,
         model: &Model<'_>,
@@ -129,6 +130,7 @@ impl<'a> NativeInputFrame<'a> {
     /// remain the batch state owner's responsibility.
     /// # Safety
     /// Same exclusive, fenced storage and retention contract as initialize.
+    #[cfg(test)]
     pub unsafe fn initialize_rows(
         layout: NativeInputLayout,
         model: &Model<'_>,
