@@ -244,6 +244,13 @@ impl Pieces {
         }
         pieces.ok_or(Error::Bounds)
     }
+    fn region(live: &[&Mapping], region: &Region) -> Result<(Self, Option<Self>)> {
+        let resolve = |address| Self::of(live.iter().copied(), address, region.bytes);
+        Ok((
+            resolve(region.address)?,
+            (region.mirror != 0).then(|| resolve(region.mirror)).transpose()?,
+        ))
+    }
     fn aliases(&self, other: &Self) -> bool {
         self.items[..self.count]
             .iter()
@@ -285,24 +292,17 @@ impl<'a> CopyPlan<'a> {
         let mut payload = 0u64;
         let mut copies = 0usize;
         let frame = snapshot.pieces()?;
-        let resolve = |r: &Region| -> Result<_> {
-            let pieces = |address| Pieces::of(live.iter().copied(), address, r.bytes);
-            Ok((
-                pieces(r.address)?,
-                (r.mirror != 0).then(|| pieces(r.mirror)).transpose()?,
-            ))
-        };
         for (i, r) in regions.iter().enumerate() {
             if r.offset != payload || r.bytes == 0 {
                 return Err(Error::Invalid);
             }
-            let (main, mirror) = resolve(r)?;
+            let (main, mirror) = Pieces::region(live, r)?;
             if main.aliases(&frame) || mirror.is_some_and(|b| b.aliases(&frame) || b.aliases(&main))
             {
                 return Err(Error::Invalid);
             }
             for old in &regions[..i] {
-                let (a, b) = resolve(old)?;
+                let (a, b) = Pieces::region(live, old)?;
                 if main.aliases(&a)
                     || b.is_some_and(|b| main.aliases(&b))
                     || mirror.is_some_and(|m| m.aliases(&a) || b.is_some_and(|b| m.aliases(&b)))
@@ -310,11 +310,7 @@ impl<'a> CopyPlan<'a> {
                     return Err(Error::Invalid);
                 }
             }
-            let mult = if direction == Direction::Restore && mirror.is_some() {
-                2
-            } else {
-                1
-            };
+            let mult = 1 + u64::from(direction == Direction::Restore && mirror.is_some());
             let parts = r.bytes.div_ceil(COPY_CHUNK_BYTES);
             copies = copies
                 .checked_add(usize::try_from(parts * mult).map_err(|_| Error::Bounds)?)
@@ -394,10 +390,8 @@ impl<'a> CopyPlan<'a> {
             return Err(Error::Bounds);
         }
         for r in self.regions {
-            if signal.aliases(&Pieces::of(self.live.iter().copied(), r.address, r.bytes)?)
-                || r.mirror != 0
-                    && signal.aliases(&Pieces::of(self.live.iter().copied(), r.mirror, r.bytes)?)
-            {
+            let (main, mirror) = Pieces::region(self.live, r)?;
+            if signal.aliases(&main) || mirror.is_some_and(|pieces| signal.aliases(&pieces)) {
                 return Err(Error::Invalid);
             }
         }
