@@ -74,7 +74,7 @@ fn descriptor_alignment(bytes: usize) -> usize {
 /// Retains every command Object, mapping and refused Binding through recovery.
 /// A successful bind transfers the original Channel and compiler to Core only.
 #[must_use = "Keep command and Mapping owners through the last accepted reader or actual reset"]
-pub struct Acceptance {
+pub(crate) struct Acceptance {
     metadata: Option<RamBuffer>,
     arguments: usize,
     arenas: [Option<RamBuffer>; MAPS],

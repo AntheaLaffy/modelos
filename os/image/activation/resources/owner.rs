@@ -1396,7 +1396,7 @@ pub(crate) enum Growth {
 /// Charged immutable templates/registry and actual initialized local mapping.
 /// Windows are leased VA apertures, not fabricated physical Mapping objects.
 #[must_use = "Retain original model resources through every reader or actual reset"]
-pub struct Resources<'c> {
+pub(crate) struct Resources<'c> {
     metadata: Option<RamBuffer>,
     templates: Option<RamBuffer>,
     zero: Option<RamBuffer>,

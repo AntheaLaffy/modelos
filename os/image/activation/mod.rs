@@ -724,7 +724,7 @@ pub mod code;
 pub mod resources;
 
 /// Fenced coherent command storage and same-Instance native binding.
-pub mod acceptance;
+pub(crate) mod acceptance;
 
 pub(crate) mod registration;
 

@@ -10,8 +10,7 @@ mod owner;
 mod plan;
 mod prepare;
 
-pub use owner::Resources;
-pub(crate) use owner::{mapping_progress, Growth, KvLayout, ReservedState};
+pub(crate) use owner::{mapping_progress, Growth, KvLayout, ReservedState, Resources};
 pub use plan::{
     resource_plan, ActivationProgress, AdmissionReservation, BudgetTable, Dependencies,
     ExpertCapacity, ReadyFacts, RequirementIdentity, Requirements, ResourceGrant, ResourcePlan,

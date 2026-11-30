@@ -344,27 +344,6 @@ pub unsafe fn ready_facts(
     Ok(facts)
 }
 
-/// Sum the free host/device request memory of every live Instance.
-pub unsafe fn request_memory_headroom() -> [u64; 2] {
-    let mut total = [0u64; 2];
-    let mut after = 0;
-    loop {
-        let info = match registry::next(after) {
-            Ok(Some(v)) => v,
-            Ok(None) => break,
-            Err(_) => break,
-        };
-        let Ok(s) = registry::get(info.id) else {
-            after = info.id;
-            continue;
-        };
-        let free = s.request_memory_headroom();
-        total[0] += free[0];
-        total[1] += free[1];
-        after = info.id;
-    }
-    total
-}
 /// The header an Image is named from: a native Image's decoded envelope, or
 /// a graph Image's own header. They differ in `publishes_prefix` alone, so
 /// a native and a graph Image never satisfy each other's identity.
@@ -389,20 +368,6 @@ pub unsafe fn create_from_image(
     policy: Policy,
 ) -> Result<u64> {
     create_from_image_kind(header, name, weights, policy, false)
-}
-/// Explicit class at registration, before activation can acquire a channel.
-/// # Safety
-/// Same serialized registration/resource ownership as create_from_image.
-pub unsafe fn create_from_image_classified(
-    header: Header<'_>,
-    name: &[u8],
-    weights: u64,
-    policy: Policy,
-    class: crate::engine::policy::schedule::Class,
-) -> Result<u64> {
-    let id = create_from_image(header, name, weights, policy)?;
-    registry::set_workload_class(id, class)?;
-    Ok(id)
 }
 unsafe fn create_from_image_kind(
     header: Header<'_>,

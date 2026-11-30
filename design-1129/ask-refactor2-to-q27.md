@@ -64,3 +64,11 @@ The other required same-feature deletion remains the C4 production snapshot:
 construct real ready requests, committed Versions and pass demands before
 selection, switch the C7 caller to C3's retained planner/slot, and delete
 `legacy_step` plus the old `step_plan` path. No intermediate adapter is valid.
+
+## 2026-11-30 unused request-headroom API
+
+C7 deleted its uncalled public `owner::request_memory_headroom` aggregation.
+The only method it called, `Instance::request_memory_headroom` in C4-owned
+`os/engine/objects.rs`, now has no caller anywhere. Delete that public method;
+if the production C4 snapshot needs capacity, consume C7 `ReadyFacts` and its
+real budget inputs instead of restoring the duplicate headroom API.
