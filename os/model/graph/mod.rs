@@ -22,5 +22,4 @@ pub use schema::{
 };
 
 #[cfg(test)]
-#[path = "graph_tests.rs"]
 mod tests;

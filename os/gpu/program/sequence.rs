@@ -2,8 +2,6 @@
 //! Record ordered compute runs and CE transfers in ONE channel pushbuffer.
 //! Owns QMD run encoding, root, acquire and CAB5 sequencing. No allocation,
 //! upload, polling, device submission, model policy or alternate owner loop.
-#[cfg(test)]
-use super::root;
 use super::{
     relocation::Trace as RelocationTrace, CoherentFlag, KernelArguments, KernelLayout,
     RecordedRelocations, RelocationSite, RelocationSlot,
@@ -845,7 +843,7 @@ impl<'a> Sequence<'a> {
             )?)?;
         } else {
             let words = self.words;
-            self.words(&super::root(root, true)?)?;
+            self.words(&launch::pushbuffer(root)?)?;
             if let Some(descriptor) = root
                 .checked_sub(self.base)
                 .and_then(|n| usize::try_from(n).ok())
@@ -1658,8 +1656,7 @@ mod encoding_tests {
         assert_eq!(later[14] & (63 << 24), 15 << 24);
         assert_eq!(later[19] >> 16 & 3, 3);
         assert_eq!(later[17], 92);
-        assert_eq!(root(list.root, true).unwrap()[5], 0x1011);
-        assert_eq!(root(list.root, false).unwrap()[5], 0x10);
+        assert_eq!(launch::pushbuffer(list.root).unwrap()[5], 0x1011);
         let before = stage.0;
         let state = list;
         assert!(encode_kernel(
@@ -2350,7 +2347,7 @@ mod encoding_tests {
                 RelocationSite::Root { words, descriptor } => {
                     assert_eq!(
                         &image.push_words()[words..words + 10],
-                        &super::super::root(0x500000000 + descriptor as u64, true).unwrap()
+                        &launch::pushbuffer(0x500000000 + descriptor as u64).unwrap()
                     );
                 }
                 RelocationSite::Report { words, end } => {
@@ -2855,7 +2852,7 @@ mod encoding_tests {
             &push[46..52],
             &launch::acquire_pushbuffer(op.release_address, 2).unwrap()
         );
-        assert_eq!(&push[52..62], &root(base + 4608, true).unwrap());
+        assert_eq!(&push[52..62], &launch::pushbuffer(base + 4608).unwrap());
         // A caller may choose 1 as the final ticket value. Intermediate
         // producers must skip it (and its initialized complement).
         let mut seq = Sequence::new(

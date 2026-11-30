@@ -1,26 +1,6 @@
 // SPDX-License-Identifier: MIT
-//! Owner-built Programs from original entry templates and live argument data.
-//! Staging is unpublished until LIST upload and the final native channel fence.
-mod kernel;
-pub use kernel::KernelBinding;
-mod timing;
-pub use timing::{Duration, Timing};
-mod storage;
-pub use storage::overlap;
-pub use storage::Storage;
-mod flag;
-pub use flag::CoherentFlag;
-mod sequence;
-pub use sequence::{CopyOperands, CopySlot, RecordedProgram, Recording, Sequence};
-mod template;
-pub use template::{ProgramTemplate, TemplateStorage};
-
-mod arguments;
-pub use arguments::{ArgumentSlot, KernelArguments, KernelLayout};
-mod relocation;
-pub use relocation::{RecordedRelocations, RelocationSite, RelocationSlot};
-
-use super::{launch, Result};
+use super::Timing;
+use crate::gpu::{Error, Result};
 
 /// One retained descriptor arena and one hardware-bounded pushbuffer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,7 +24,6 @@ impl StagingLayout {
     /// context setup adds 13 words; descriptor and causal-input publication
     /// are two more copies; the device timer adds its own words.
     pub fn for_launches(bank: usize, kernels: usize, round: usize, copies: usize) -> Result<Self> {
-        use super::Error;
         if round == 0 || round > kernels {
             return Err(Error::Invalid);
         }
@@ -79,16 +58,6 @@ impl StagingLayout {
     pub fn relocation_slots(self) -> Result<usize> {
         self.kernels
             .checked_add(self.push_words / 6)
-            .ok_or(super::Error::Bounds)
+            .ok_or(Error::Bounds)
     }
-}
-
-/// Publish a root for already uploaded immutable descriptors. The first root
-/// keeps global instruction/constant/data refresh; later roots keep data.
-pub fn root(address: u64, first: bool) -> Result<[u32; 10]> {
-    let mut words = launch::pushbuffer(address)?;
-    if !first {
-        words[5] &= !((1 << 0) | (1 << 12));
-    }
-    Ok(words)
 }

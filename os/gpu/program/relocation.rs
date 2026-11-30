@@ -237,8 +237,8 @@ pub(super) fn apply(
                 original,
                 target.push_words,
                 words,
-                super::root(old.descriptor(descriptor)?, true)?,
-                super::root(new.descriptor(descriptor)?, true)?,
+                launch::pushbuffer(old.descriptor(descriptor)?)?,
+                launch::pushbuffer(new.descriptor(descriptor)?)?,
             )?,
             RelocationSite::Copy(slot) => {
                 let operands = slot.recorded_operands(target.push_words)?;
