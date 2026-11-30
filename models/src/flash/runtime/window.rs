@@ -26,6 +26,7 @@ impl<'a> FlashSlot<'a> {
     /// this Step, including cancellation/recovery. All previous consumers drained.
     /// The owner has staged the selected bank version and restores it on abort;
     /// body completion alone neither commits nor rolls back its device writes.
+    #[cfg(test)]
     pub(crate) unsafe fn prepare_native_body(
         &mut self,
         frame: NativeWindowFrame<'a>,
@@ -208,6 +209,7 @@ impl<'a> FlashSlot<'a> {
     /// code and bank mappings remain held through Commit/MTP and cancellation.
     /// The selected bank is shadow state or recoverable from the owner's actual
     /// pre-body snapshot; an aborted Step may not reuse it before restoration.
+    #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
     pub(crate) unsafe fn prepare_native_window(
         &mut self,
@@ -350,6 +352,7 @@ impl<'a> FlashSlot<'a> {
         self.prompt_program(r, u32::MAX, &[], nodes)
     }
     /// Fenced operation completion only; no Version publication receipt.
+    #[cfg(test)]
     pub(crate) fn native_window_ready(&self) -> Option<(NativeWindowFrame<'a>, u32, u32)> {
         let r = self.native.as_ref()?;
         if r.phase != Phase::NativeComplete {
@@ -360,6 +363,7 @@ impl<'a> FlashSlot<'a> {
     }
     /// Borrow the retained draft frame only after all its producers drained.
     /// Its output accessor still requires the owner's actual Step fence.
+    #[cfg(test)]
     pub(crate) fn native_mtp_ready(&self) -> Option<&NativeMtpFrame<'a>> {
         let r = self.native.as_ref()?;
         if r.phase != Phase::NativeComplete {
@@ -369,6 +373,7 @@ impl<'a> FlashSlot<'a> {
     }
     /// Only after the last body/head Program's actual completion. These are
     /// still shadow-state views; this is no Commit or sampling receipt.
+    #[cfg(test)]
     pub(crate) fn native_body_ready(&self) -> Option<NativeWindowFrame<'a>> {
         let round = self.native.as_ref()?;
         (round.phase == Phase::BodyComplete)
