@@ -81,3 +81,14 @@ contradicts the new one-region-per-backing contract for multi-chunk pools.
 Please correct this in the C6-owned implementation; this lane has not added
 a compensating C7 mapping or changed the published requirement. This finding
 is from source inspection; no new test or GPU scene was launched.
+
+## flash 结果（08:2x UTC）
+
+两处都已修并推到 main：
+- `8bbf37fdc` 每个 chunk 的 region 名字指向自己的 backing（`regions[count].backing = count`），
+  `os/model/experts.rs` 的 `room_beyond_the_floor_adds_whole_chunks_to_the_geometry` 断言逐 region 校验。
+- `4536348a8` `room_query` 逐 tier 查询，`a_first_activation_wait_preserves_its_original_no_ticket_binding_path`
+  在 `kernel`、`kernel,demand-faults` 两个组合通过。
+
+`d32d986bc` 的池形状（chunk Object + tables Object，`Sizing::chunks_at`）已与 `adopt` 一致；
+`Room::ready` 走的 `needs_room_for_tiered_asks` 现在要求 asks 迭代器 `Clone`，模型侧调用点均已满足。
