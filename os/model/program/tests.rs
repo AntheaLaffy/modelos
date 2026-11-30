@@ -658,7 +658,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
             entry::{DriverWindows, Prepared},
             execution::Flight,
             launch::{ConstantBank, LocalStorage},
-            program::{RelocationSlot, Sequence},
+            program::{RelocationSlot, Sequence, Timing},
         },
         memory::Tier,
         model::graph::ShapeClassId,
@@ -670,8 +670,26 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     let b = owner.map_in(Tier::Ram, 0x600000000, 32768);
     let alias = owner.alias(&a, 0x700000000);
     assert!(BindingSlots::new(1, areas(&a), Some(areas(&alias))).is_err());
-    let area = areas(&a);
-    let area_b = areas(&b);
+    let area = SlotStorage {
+        extra: Some(MappedRange::new(&a, 25088, 64).unwrap()),
+        ..areas(&a)
+    };
+    let area_b = SlotStorage {
+        extra: Some(MappedRange::new(&b, 25088, 64).unwrap()),
+        ..areas(&b)
+    };
+    #[repr(align(16))]
+    struct Reports([UnsafeCell<u64>; 4]);
+    let reports = Reports([const { UnsafeCell::new(0) }; 4]);
+    let reports_b = Reports([const { UnsafeCell::new(0) }; 4]);
+    let timing = unsafe {
+        Timing::after_mapping(area.extra.unwrap().sub(32, Timing::BYTES).unwrap(), &reports.0)
+    }
+    .unwrap();
+    let timing_b = unsafe {
+        Timing::after_mapping(area_b.extra.unwrap().sub(32, Timing::BYTES).unwrap(), &reports_b.0)
+    }
+    .unwrap();
     let aliased_reports = SlotStorage {
         extra: Some(MappedRange::new(&alias, 25088, 32).unwrap()),
         ..area_b
@@ -750,6 +768,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     recorder
         .upload_descriptors(area.descriptor_source.address())
         .unwrap();
+    recorder.time_interval(timing.range().address()).unwrap();
     let copy_slot = recorder
         .copy(area.rows.address(), metadata_port.address() + 4, 4, None)
         .unwrap();
@@ -812,11 +831,12 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
         descriptor_bytes: &'a mut [u8],
         push_words: &'a mut [u32],
         signal: &'a UnsafeCell<u32>,
+        timing: Timing<'a>,
         windows: DriverWindows,
         local: LocalStorage,
     ) -> Storage<'a> {
         Storage {
-            timing: None,
+            timing: Some(timing),
             descriptors: area.descriptors,
             descriptor_source: Some(area.descriptor_source),
             descriptor_bytes,
@@ -841,7 +861,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
                 reference,
                 other_binding,
                 first,
-                storage(area, &mut staged.0, &mut push, &signal, windows(), local()),
+                storage(area, &mut staged.0, &mut push, &signal, timing, windows(), local()),
                 None,
                 &[],
             )
@@ -857,7 +877,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
                 reference,
                 binding,
                 stale_slot,
-                storage(area, &mut staged.0, &mut push, &signal, windows(), local()),
+                storage(area, &mut staged.0, &mut push, &signal, timing, windows(), local()),
                 Some(copy),
                 &[],
             )
@@ -884,7 +904,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
                 reference,
                 binding,
                 slot,
-                storage(area, &mut staged.0, &mut push, &signal, windows(), local()),
+                storage(area, &mut staged.0, &mut push, &signal, timing, windows(), local()),
                 Some(copy),
                 &[],
             )
@@ -932,7 +952,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
             reference,
             binding,
             old,
-            storage(area, &mut staged.0, &mut push, &signal, windows(), local()),
+            storage(area, &mut staged.0, &mut push, &signal, timing, windows(), local()),
             Some(copy),
             &[],
         )
@@ -993,6 +1013,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
                 &mut staged_b.0,
                 &mut push_b,
                 &signal_b,
+                timing_b,
                 windows(),
                 local(),
             ),
@@ -1014,6 +1035,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
                 &mut staged_b.0,
                 &mut push_b,
                 &signal_b,
+                timing_b,
                 windows(),
                 local(),
             ),
@@ -1037,6 +1059,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
                 &mut staged_b.0,
                 &mut push_b,
                 &signal_b,
+                timing_b,
                 windows(),
                 local(),
             ),
@@ -1055,12 +1078,17 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
         unsafe { flight.poll(&set, &mut devices) }.unwrap(),
         None
     ));
-    unsafe { signal.get().write_volatile(91) };
+    unsafe {
+        reports.0[1].get().write_volatile(13);
+        reports.0[3].get().write_volatile(54);
+        signal.get().write_volatile(91);
+    }
     assert!(matches!(
         unsafe { flight.poll(&set, &mut devices) }.unwrap(),
         Some(Ok(_))
     ));
     assert!(slots.reserve().unwrap().is_none());
+    assert_eq!(flight.device_busy_ns(), 41);
     let (bound, ()) = flight.retire().ok().unwrap();
     assert_eq!(bound.slot(), current);
     assert!(slots.reserve().unwrap().is_none());
@@ -1100,12 +1128,17 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
         unsafe { flight_b.poll(&set, &mut devices) }.unwrap(),
         None
     ));
-    unsafe { signal_b.get().write_volatile(91) };
+    unsafe {
+        reports_b.0[1].get().write_volatile(60);
+        reports_b.0[3].get().write_volatile(133);
+        signal_b.get().write_volatile(91);
+    }
     let Some(Ok(done)) = unsafe { flight_b.poll(&set, &mut devices) }.unwrap() else {
         panic!("the second slot's device release was visible");
     };
     assert_eq!(done.id(), id_b);
     assert!(done.batch().is_empty());
+    assert_eq!(flight_b.device_busy_ns(), 73);
     let (bound_b, ()) = flight_b.retire().ok().unwrap();
     assert_eq!(gpu.channel().put(), 0);
     gpu.clear_prepared().unwrap();
@@ -1123,7 +1156,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
             reference,
             binding,
             reused,
-            storage(area, &mut staged.0, &mut push, &signal, windows(), local()),
+            storage(area, &mut staged.0, &mut push, &signal, timing, windows(), local()),
             Some(copy),
             &[],
         )

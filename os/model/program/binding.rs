@@ -471,9 +471,12 @@ pub unsafe fn bind<'s, 'a, 'd>(
             .is_some_and(|s| areas.descriptor_source.same_bytes(s))
         || !areas.push.same_bytes(storage.push)
         || !areas.signal.same_bytes(storage.signal)
-        || storage
-            .timing
-            .is_some_and(|t| !areas.extra.is_some_and(|range| range.same_bytes(t.range())))
+        || storage.timing.is_some_and(|timing| {
+            areas
+                .extra
+                .and_then(|extra| SlotStorage::port_offset(extra, timing.range()))
+                .is_none()
+        })
     {
         return Err(Error::Invalid);
     }
