@@ -557,17 +557,18 @@ unsafe fn erase(e: *mut Entry) {
     ptr::write_bytes(e, 0, 1);
 }
 /// # Safety
-/// result is a terminal real save fence, never an uncertain transfer result.
-pub unsafe fn mos_prefix_save_finish(e: *mut Entry, result: i32) -> i32 {
-    if !storage(e, 1) || (*e).cache.is_null() || (*e).phase != SAVING || result > 0 {
-        return INVALID;
+/// All accepted users have fenced. A refused preparation may be erased only
+/// before the original frame is visible to a device.
+pub unsafe fn finish_save(e: *mut Entry, published: bool) -> Result<()> {
+    if !storage(e, 1) || (*e).cache.is_null() || (*e).phase != SAVING {
+        return Err(Error::Invalid);
     }
-    if result != 0 {
+    if published {
+        (*e).phase = READY;
+    } else {
         erase(e);
-        return result;
     }
-    (*e).phase = READY;
-    0
+    Ok(())
 }
 /// Acquire the existing longest valid radix prefix for this state identity.
 /// # Safety

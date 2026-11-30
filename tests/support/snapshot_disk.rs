@@ -197,7 +197,7 @@ pub fn roundtrip(
             ),
             0
         );
-        assert_eq!(radix::mos_prefix_save_finish(&mut *entry, 0), 0);
+        radix::finish_save(&mut *entry, true).unwrap();
         let queue = CacheQueue::admit(
             q.clone(),
             Range {

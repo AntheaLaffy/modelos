@@ -1420,7 +1420,7 @@ impl Store {
                 if rc != 0 {
                     return Err(Error::Capacity);
                 }
-                let save = objects::with_memory(|m| {
+                let save = match objects::with_memory(|m| {
                     Snapshot::prepare_save_selected(
                         m,
                         object,
@@ -1432,8 +1432,13 @@ impl Store {
                         prefix,
                         ticket,
                     )
-                })
-                .map_err(|_| Error::Engine)?;
+                }) {
+                    Ok(save) => save,
+                    Err(_) => {
+                        index::finish_save(f.entry(), false).map_err(|_| Error::Engine)?;
+                        return Err(Error::Engine);
+                    }
+                };
                 op.transfer = Some(Transfer::Save(save));
             } else {
                 let snapshot = f.snapshot.take().unwrap();
@@ -1618,12 +1623,9 @@ impl Store {
                 return Err(Error::Engine);
             }
         }
-        let code = if op.cancelled || !complete { -125 } else { 0 };
-        let rc = index::mos_prefix_save_finish(f.entry(), code);
-        if rc != code {
-            return Err(Error::Engine);
-        }
-        f.valid = code == 0;
+        let published = complete && !op.cancelled;
+        index::finish_save(f.entry(), published).map_err(|_| Error::Engine)?;
+        f.valid = published;
         op.published = f.valid;
         Self::record(
             if f.valid { b"saved" } else { b"save_cancelled" },
@@ -2163,7 +2165,7 @@ impl Store {
                 tier: Tier::Ram as u32,
             },
         );
-        if rc != 0 || index::mos_prefix_save_finish(f.entry(), 0) != 0 {
+        if rc != 0 || index::finish_save(f.entry(), true).is_err() {
             return Err(Error::Capacity);
         }
         self.frames.push(f);
@@ -2380,7 +2382,7 @@ mod tests {
                 },
             );
             assert_eq!(rc, 0);
-            assert_eq!(index::mos_prefix_save_finish(f.entry(), 0), 0);
+            index::finish_save(f.entry(), true).unwrap();
             store.frames.push(f);
             (store, 0)
         }
@@ -2395,6 +2397,30 @@ mod tests {
             position: 0,
             count: 3,
             token: 0,
+        }
+    }
+    #[test]
+    fn a_refused_save_returns_its_radix_key_and_capacity() {
+        let (mut store, _memory, slot) = saved();
+        let frame = &mut store.frames[slot];
+        let cache = &mut *store.scopes[frame.scope].cache as *mut index::Cache;
+        let backing = frame.entry.backing;
+        unsafe {
+            assert_eq!(index::mos_prefix_remove(frame.entry()), 0);
+            let baseline = (*cache).used;
+            let identity = (*cache).identity;
+            let key = frame.key.as_ptr();
+            let entry = frame.entry();
+            for _ in 0..2 {
+                assert_eq!(
+                    index::mos_prefix_save_begin(cache, entry, &identity, key, 2, 8, 2, 16, backing),
+                    0
+                );
+                assert_ne!((*cache).used, baseline);
+                index::finish_save(entry, false).unwrap();
+                assert_eq!((*cache).used, baseline);
+                assert!((*entry).cache.is_null());
+            }
         }
     }
     #[test]
