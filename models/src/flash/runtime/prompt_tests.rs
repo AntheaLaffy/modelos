@@ -263,7 +263,7 @@ fn append_prompt_copy<'a, const N: usize>(
         "recording does not publish a new interval"
     );
     assert!(round.staged.is_none());
-    let composition = slot.composition.as_ref().unwrap();
+    let composition = slot.composition.unwrap();
     let first = composition.stream_ring(0).unwrap();
     let second = composition.stream_ring(1).unwrap();
     assert_eq!(first.bytes(), second.bytes());
@@ -754,14 +754,12 @@ fn prompt_inputs_retire_on_the_same_step_without_publishing_an_unfinished_prefix
                 frame.bind_mapping(MappedRange::new(&host, 0, layout.frame.size() as u64).unwrap())
             }
             .unwrap();
-            let mut composition = Some(
-                frame
-                    .finish(
-                        graph,
-                        MappedRange::new(&arena, 0, layout.arena_bytes).unwrap(),
-                    )
-                    .unwrap(),
-            );
+            let composition = frame
+                .finish(
+                    graph,
+                    MappedRange::new(&arena, 0, layout.arena_bytes).unwrap(),
+                )
+                .unwrap();
             let schema = model.slot_schema(0).unwrap();
             let maps: std::vec::Vec<_> = if schema.ranges() == 0 {
                 let mut state = std::vec::Vec::new();
@@ -818,7 +816,7 @@ fn prompt_inputs_retire_on_the_same_step_without_publishing_an_unfinished_prefix
                 let mut slot = FlashSlot::device_less(73, &model);
                 slot.filler = Some(&filler);
                 unsafe { slot.bind_pool_mappings(&published) };
-                slot.bind_composition(composition.take().unwrap());
+                slot.bind_composition(&composition);
                 let mut banks = [None; MAX_REQUESTS];
                 banks[0] = Some(&bank);
                 slot.bind_state_banks(banks);
@@ -1002,14 +1000,13 @@ fn prompt_inputs_retire_on_the_same_step_without_publishing_an_unfinished_prefix
                 assert!(!slot.round_open());
                 published.set(&[]);
                 // The same input mailbox can be used after actual drainage.
-                let c = slot.composition.as_ref().unwrap();
+                let c = slot.composition.unwrap();
                 let inputs = unsafe { c.prompt_inputs(&model, &[7, 8, 9, 10], 1, 1) }.unwrap();
                 let source = unsafe {
                     filler.prepare_prompt_inputs(&model, inputs.ple_rows, inputs.ple_output)
                 }
                 .unwrap();
                 unsafe { filler.abandon_prompt_source(source) }.unwrap();
-                composition = slot.composition.take();
             }
             drop(composition);
             drop(bank);
@@ -1963,7 +1960,7 @@ with patch.object(flash_image,'directory',configured):
     slot.registry = Some(registry);
     slot.mappings = &mappings;
     slot.filler = Some(&filler);
-    slot.bind_composition(composition);
+    slot.bind_composition(&composition);
     slot.bind_resident_sources(resident);
     let before = filler.state();
     assert_eq!(
@@ -2087,7 +2084,7 @@ with patch.object(flash_image,'directory',configured):
         request.frontier = start;
         slot.uploaded.set(true);
     }
-    if let Some(frame) = native_execution {
+    if let Some(frame) = native_execution.as_ref() {
         // Host control fixture only: the prior one-input state/fence is
         // emulated just as above; Version uses the real common mechanism.
         if other_bank {
@@ -2219,13 +2216,11 @@ with patch.object(flash_image,'directory',configured):
         );
         assert!(slot
             .native_execution
-            .as_ref()
             .unwrap()
             .saved_for(0)
             .is_some());
         assert!(slot
             .native_execution
-            .as_ref()
             .unwrap()
             .saved_for(1)
             .is_some());
@@ -2599,7 +2594,7 @@ with patch.object(flash_image,'directory',configured):
             let phase = slot.native.as_ref().unwrap().phase;
             if other_bank && !scan_join && phase == super::Phase::GroupGpu {
                 let published = unsafe {
-                    slot.composition.as_ref().unwrap().join_policy(
+                    slot.composition.unwrap().join_policy(
                         slot.native.as_ref().unwrap().layer,
                         batch[0].count,
                         serial,
@@ -2777,7 +2772,7 @@ with patch.object(flash_image,'directory',configured):
                 match phase {
                     super::Phase::Route => {
                         routes += 1;
-                        let c = slot.composition.as_ref().unwrap();
+                        let c = slot.composition.unwrap();
                         unsafe {
                             let ids = if let Some(window) = slot.native.as_ref().unwrap().window {
                                 window
@@ -2796,7 +2791,7 @@ with patch.object(flash_image,'directory',configured):
                         joins += 1;
                         assert!(resident_join);
                         assert_eq!(slot.program.as_ref().unwrap().recording().copies, 6);
-                        let c = slot.composition.as_ref().unwrap();
+                        let c = slot.composition.unwrap();
                         // Frozen integer readback for route ids0..20: one row
                         // per owned Expert. No GPU arithmetic/CE is executed.
                         unsafe {
@@ -2869,7 +2864,7 @@ with patch.object(flash_image,'directory',configured):
                                 // or reference text is provided by this fixture.
                                 let window = slot.native.as_ref().unwrap().window.unwrap();
                                 let (address, n) = window
-                                    .head_places(slot.composition.as_ref().unwrap())
+                                    .head_places(slot.composition.unwrap())
                                     .live(0, crate::flash::vocabulary::NATIVE_TARGET_IDS)
                                     .unwrap();
                                 assert_eq!(n, u64::from(rows) * 4);
@@ -3097,7 +3092,6 @@ with patch.object(flash_image,'directory',configured):
         if owned && cancel_at.is_none() {
             let v = unsafe {
                 slot.native_execution
-                    .as_ref()
                     .unwrap()
                     .version_record(selected as u32)
                     .unwrap()
@@ -3113,7 +3107,6 @@ with patch.object(flash_image,'directory',configured):
             assert_eq!(
                 unsafe {
                     slot.native_execution
-                        .as_ref()
                         .unwrap()
                         .version_record(selected as u32)
                         .unwrap()
@@ -3164,7 +3157,7 @@ with patch.object(flash_image,'directory',configured):
             assert_eq!(slot.requests[0].as_ref().unwrap().frontier, start);
             assert_eq!(slot.requests[0].as_ref().unwrap().bank, prior_bank);
             if owned {
-                let f = slot.native_execution.as_ref().unwrap();
+                let f = slot.native_execution.unwrap();
                 let v = unsafe { f.version_record(selected as u32).unwrap().read() };
                 assert_eq!(v.position, u64::from(start));
                 if v.valid != 0 {
@@ -3232,7 +3225,7 @@ with patch.object(flash_image,'directory',configured):
                 slot.requests[0].as_ref().unwrap().draft_count,
                 expected.drafts as usize
             );
-            assert!(slot.native_execution.as_ref().unwrap().saved().is_none());
+            assert!(slot.native_execution.unwrap().saved().is_none());
             let consumed = slot.consumed(batch[0]).unwrap();
             assert_eq!(consumed.len(), (start + expected.keep) as usize);
             assert_eq!(
@@ -3366,7 +3359,7 @@ with patch.object(flash_image,'directory',configured):
         }
         if prepublished {
             use modelos_core::model::join::{Strategy, Target};
-            let c = slot.composition.as_ref().unwrap();
+            let c = slot.composition.unwrap();
             for layer in 0..g.layers {
                 let policy = unsafe { c.join_policy(layer, 1, serial) }.unwrap();
                 assert_eq!(policy.table.version, 188);
@@ -3985,7 +3978,7 @@ fn drive_banked<'a>(
                 }
                 super::Phase::Route => {
                     routes += 1;
-                    let c = slot.composition.as_ref().unwrap();
+                    let c = slot.composition.unwrap();
                     let experts = slot.model().experts().experts() as usize;
                     unsafe {
                         for i in 0..experts {
@@ -4018,7 +4011,7 @@ fn drive_banked<'a>(
                     let r = slot.native.as_ref().unwrap();
                     let window = r.window.unwrap();
                     let (address, bytes) = window
-                        .head_places(slot.composition.as_ref().unwrap())
+                        .head_places(slot.composition.unwrap())
                         .live(0, crate::flash::vocabulary::NATIVE_TARGET_IDS)
                         .unwrap();
                     assert_eq!(bytes, u64::from(expected_rows) * 4);
@@ -4140,7 +4133,6 @@ fn drive_banked<'a>(
         assert_eq!(
             unsafe {
                 slot.native_execution
-                    .as_ref()
                     .unwrap()
                     .conversation()
                     .tokens(key.slot)
@@ -4149,7 +4141,7 @@ fn drive_banked<'a>(
             &[21]
         );
         assert_eq!(output, if reuse { [12, 777] } else { [12, 22] });
-        let frame = slot.native_execution.as_ref().unwrap();
+        let frame = slot.native_execution.unwrap();
         assert!(frame.saved().is_none());
         assert_eq!(frame.version(0).unwrap().position, 1);
         assert_eq!(
@@ -4210,10 +4202,9 @@ fn drive_banked_restore<'a>(
     assert_eq!(slot.resumed(batch[0]), 1);
     let key = slot.restore_needed.unwrap();
     assert_eq!((key.bank, key.version.position), (1, 1));
-    let sibling = slot.native_execution.as_ref().unwrap().version(0);
+    let sibling = slot.native_execution.unwrap().version(0);
     let before = unsafe {
         slot.native_execution
-            .as_ref()
             .unwrap()
             .version_record(1)
             .unwrap()
@@ -4256,7 +4247,6 @@ fn drive_banked_restore<'a>(
             assert_eq!(
                 unsafe {
                     slot.native_execution
-                        .as_ref()
                         .unwrap()
                         .version_record(1)
                         .unwrap()
@@ -4268,7 +4258,7 @@ fn drive_banked_restore<'a>(
             let stage = slot.continue_round(serial, 1, &mut nodes).unwrap();
             assert_eq!((stage.nodes, stage.sealed), (1, false));
             assert_eq!(slot.restore_needed, None);
-            let current = slot.native_execution.as_ref().unwrap().version(1).unwrap();
+            let current = slot.native_execution.unwrap().version(1).unwrap();
             assert_eq!(
                 (current.position, current.history, current.epoch),
                 (1, [-1, 21], before.epoch + 1)
@@ -4280,7 +4270,7 @@ fn drive_banked_restore<'a>(
             assert!(step.is_drained());
             slot.retire(unsafe { step.retirement() }.unwrap(), &mut [0]).unwrap();
         }
-        assert_eq!(slot.native_execution.as_ref().unwrap().version(0), sibling);
+        assert_eq!(slot.native_execution.unwrap().version(0), sibling);
         assert!(slot
             .conversation
             .as_ref()

@@ -75,7 +75,7 @@ impl<'a> FlashSlot<'a> {
             }?;
             round.fill = None;
         }
-        let c = self.composition.as_mut().ok_or(Error::State)?;
+        let c = self.composition.ok_or(Error::State)?;
         let (_, mut tables) = unsafe { c.routing(round.rows, g.top_k, g.experts) }?;
         let group = tables.scan_group(round.summary, round.scan_first, count)?;
         if round.scan_first + count < g.experts {
@@ -93,7 +93,7 @@ impl<'a> FlashSlot<'a> {
             return Err(Error::Capacity);
         }
         let model = self.model();
-        let c = self.composition.as_mut().ok_or(Error::State)?;
+        let c = self.composition.ok_or(Error::State)?;
         let (_, tables) = unsafe { c.routing(round.rows, g.top_k, g.experts) }?;
         round.members[..group.experts]
             .copy_from_slice(&tables.order[group.first..group.first + group.experts]);

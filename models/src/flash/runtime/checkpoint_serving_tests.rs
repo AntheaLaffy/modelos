@@ -133,8 +133,8 @@ pub(super) fn checkpoint_serving(
     let (cpu_device, _) = queue.split().unwrap();
     let filler = crate::flash::walk::Filler::new();
     let mut slot = FlashSlot::device_less(6, model);
-    slot.bind_composition(composition);
-    slot.bind_native_execution(native);
+    slot.bind_composition(&composition);
+    slot.bind_native_execution(&native);
     slot.state_banks[0] = Some(bank);
     slot.registry = Some(crate::flash::program::Registry {
         entries: &entries,
@@ -145,7 +145,7 @@ pub(super) fn checkpoint_serving(
     slot.mappings = &mappings;
     slot.cpu = Some(crate::flash::runtime::CpuRings::new(cpu_device, [const { None }; crate::flash::walk::MAX_HELPERS]));
     slot.filler = Some(&filler);
-    let record = unsafe { slot.native_execution().unwrap().version_record(0) }.unwrap();
+    let record = unsafe { slot.native_execution.unwrap().version_record(0) }.unwrap();
     assert_eq!(unsafe { state::initialize(record) }, 0);
     let initial = unsafe { record.read() };
     let turn = crate::flash::runtime::CheckpointBoundaries::TURN_TOKEN;

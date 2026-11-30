@@ -76,7 +76,7 @@ with patch.object(flash_image,'directory',configured):
         unsafe { arguments.bind_mapping(full(&host)) }.unwrap();
         let (_,frame)=arguments.finish(graph,full(&device)).unwrap();
         let mut slot=super::super::FlashSlot::device_less(6,&model);
-        slot.bind_native_execution(frame);
+        slot.bind_native_execution(&frame);
         slot.load(&modelos_core::Image::graph(&model.facts(),0).unwrap()).unwrap();
         let work=|id| Work { handle:modelos_core::resources::Handle {slot:id,generation:1},request:id,position:0,token:17,count:1 };
         let mut first:Vec<_>=(0..32767).map(|i|17+i%97).collect();
@@ -92,12 +92,12 @@ with patch.object(flash_image,'directory',configured):
         assert!(slot.reserve(work(3),&first,1).is_err());
         // A committed consumed prefix and its retained key extend beyond the
         // old inline limit. No state tensor or GPU completion is emulated.
-        let record=unsafe { slot.native_execution().unwrap().version_record(0) }.unwrap();
+        let record=unsafe { slot.native_execution.unwrap().version_record(0) }.unwrap();
         assert_eq!(unsafe { modelos_core::memory::state::initialize(record) },0);
         let inputs:Vec<_>=slot.prompt(work(1)).unwrap()[..16384].iter().map(|&t|t as i32).collect();
         let commit=modelos_core::memory::state::Commit {version:record,tokens:inputs.as_ptr(),rows:16384,keep:16384,position:0};
         assert_eq!(unsafe { modelos_core::memory::state::commit_batch(&commit,1) },0);
-        slot.native_execution().unwrap().published(0);
+        slot.native_execution.unwrap().published(0);
         let request=slot.requests[0].as_mut().unwrap();
         request.bank=Some(0);request.frontier=16384;
         assert!(!request.checkpoints.after_chunk(16383));
@@ -117,8 +117,8 @@ with patch.object(flash_image,'directory',configured):
         assert_eq!(slot.resumed(work(4)),16384);
         assert_eq!(slot.consumed(work(4)).unwrap(),expected);
         slot.release(work(4)).unwrap();
-        let native=slot.native_execution.take().unwrap();
         drop(slot);
+        let native=frame;
         // Each selected bank has its own real transfer regions and snapshot
         // extent. Payload bytes and device completion remain unexecuted here.
         let state_layout=crate::flash::state::allocation::StateLayout::for_model(&model).unwrap();
@@ -182,7 +182,7 @@ with patch.object(flash_image,'directory',configured):
         banked_gdn(&mut owner,&model,&banks,&maps);
         banked_qsa(&mut owner,&model,&banks,&maps);
         banked_commit::exercise(&mut owner,&model,&banks,&maps,&native);
-        crate::flash::runtime::prompt::native_batch::tests::exercise(&model,native,&banks,&maps,cpu,host.virtual_address());
+        crate::flash::runtime::prompt::native_batch::tests::exercise(&model,&native,&banks,&maps,cpu,host.virtual_address());
         drop(banks);unsafe { model.release_native_state(); }
         owner.retire(state_kv);owner.retire(state_device);owner.retire(state_host);
         unsafe { dealloc(state_cpu,state_layout.metadata); }
@@ -791,8 +791,7 @@ fn native_activation_views_share_charged_objects_without_initializing_state() {
             );
             assert_eq!(unsafe { cpu.add(sentinel).read() }, 0xa7);
             assert_eq!(unsafe { cpu.add(conversation_sentinel).read() }, 0x3c);
-            let native =
-                finished_request_live_key_resumes_only_the_same_idle_committed_bank(&model, native);
+            finished_request_live_key_resumes_only_the_same_idle_committed_bank(&model, &native);
             checkpoint_serving(
                 &mut owner,
                 &model,
@@ -821,8 +820,8 @@ fn native_activation_views_share_charged_objects_without_initializing_state() {
 
 fn finished_request_live_key_resumes_only_the_same_idle_committed_bank<'a>(
     model: &'a Model<'a>,
-    native: NativeExecutionFrame<'a>,
-) -> NativeExecutionFrame<'a> {
+    native: &'a NativeExecutionFrame<'a>,
+) {
     use modelos_core::{
         memory::state::{self, Commit},
         model::Runtime as _,
@@ -910,7 +909,6 @@ fn finished_request_live_key_resumes_only_the_same_idle_committed_bank<'a>(
         "untracked state has no canonical live receipt"
     );
     slot.release(stale).unwrap();
-    slot.native_execution.take().unwrap()
 }
 
 #[path = "checkpoint_serving_tests.rs"]

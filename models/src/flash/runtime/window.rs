@@ -102,7 +102,7 @@ impl<'a> FlashSlot<'a> {
         }
         self.state_bank(bank).ok_or(Error::State)?;
         self.resident.as_ref().ok_or(Error::State)?;
-        let c = self.composition.as_ref().ok_or(Error::State)?;
+        let c = self.composition.ok_or(Error::State)?;
         let operands = c.retain_mappings(
             self.mappings,
             self.pool_mappings.map_or(&[], |maps| maps.get()),
@@ -420,7 +420,6 @@ impl<'a> FlashSlot<'a> {
         core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
         let c = self
             .composition
-            .as_ref()
             .ok_or(Error::State)
             .inspect_err(|e| failed(4, e))?;
         let mut sources: [MaybeUninit<MappedRange<'a>>; modelos_core::model::MAX_CACHE_CHUNKS + 1] =

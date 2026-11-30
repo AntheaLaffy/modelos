@@ -213,8 +213,8 @@ pub(crate) type JoinWriter = fn(
 /// Flash's model-owned runtime, retained in the charged argument frame.
 pub(crate) struct FlashSlot<'a> {
     activation_id: u64,
-    composition: Option<Composition<'a>>,
-    native_execution: Option<NativeExecutionFrame<'a>>,
+    composition: Option<&'a Composition<'a>>,
+    native_execution: Option<&'a NativeExecutionFrame<'a>>,
     join_writer: JoinWriter,
     state_banks: [Option<&'a modelos_core::image::BankBinding<'a>>; MAX_REQUESTS],
     resident: Option<ResidentSources<'a, 'a>>,
@@ -555,8 +555,8 @@ impl<'a> FlashSlot<'a> {
         workers: &'a crate::activation::FlashContext<'a>,
         filler: Option<&'a super::walk::Filler>,
         join_writer: JoinWriter,
-        composition: Composition<'a>,
-        native_execution: NativeExecutionFrame<'a>,
+        composition: &'a Composition<'a>,
+        native_execution: &'a NativeExecutionFrame<'a>,
         resident: ResidentSources<'a, 'a>,
         pool_mappings: &'a core::cell::Cell<&'a [&'a Mapping]>,
         state_banks: [Option<&'a modelos_core::image::BankBinding<'a>>; MAX_REQUESTS],
@@ -603,16 +603,13 @@ impl<'a> FlashSlot<'a> {
         }
     }
     #[cfg(test)]
-    pub(crate) fn bind_composition(&mut self, composition: Composition<'a>) {
+    pub(crate) fn bind_composition(&mut self, composition: &'a Composition<'a>) {
         self.composition = Some(composition);
     }
     #[cfg(test)]
-    pub(crate) fn bind_native_execution(&mut self, frame: NativeExecutionFrame<'a>) {
+    pub(crate) fn bind_native_execution(&mut self, frame: &'a NativeExecutionFrame<'a>) {
         self.conversation = Some(frame.conversation().cache());
         self.native_execution = Some(frame);
-    }
-    pub(crate) fn native_execution(&self) -> Option<&NativeExecutionFrame<'a>> {
-        self.native_execution.as_ref()
     }
     #[cfg(test)]
     pub(crate) fn bind_resident_sources(&mut self, resident: ResidentSources<'a, 'a>) {
@@ -757,7 +754,6 @@ impl<'a> FlashSlot<'a> {
         let port = u32::try_from(model.live().roles.tok.bytes / 4).unwrap_or(0);
         let native = self
             .native_execution
-            .as_ref()
             .map_or(0, |f| f.layout().window.capacity);
         let mut rows = native;
         let mut window = native;
@@ -794,7 +790,6 @@ impl<'a> FlashSlot<'a> {
         let graphs = &model.image().graphs;
         let mut rows = self
             .native_execution
-            .as_ref()
             .map_or(0, |f| f.layout().window.capacity);
         for index in 0..graphs.count() {
             let template = graphs.get(index).map_err(|_| Error::Invalid)?;
@@ -2479,11 +2474,9 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         let slots = usize::try_from(live.slots.count).map_or(usize::MAX, |n| n);
         let capacity = self
             .native_execution
-            .as_ref()
             .map_or(MAX_PROMPT, NativeExecutionFrame::sequence_capacity);
         let banks = self
             .native_execution
-            .as_ref()
             .map_or(MAX_SLOTS, |frame| frame.layout().banks as usize);
         if longest > capacity || slots > MAX_REQUESTS || slots > banks {
             return Err(Error::Capacity);
@@ -2567,7 +2560,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         // native charged slice or the captured/device-less inline fallback.
         let capacity = self
             .native_execution
-            .as_ref()
             .map_or(MAX_PROMPT, NativeExecutionFrame::sequence_capacity);
         if prompt.is_empty()
             || prompt.len() > capacity
@@ -2608,7 +2600,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             .ok_or(Error::Capacity)?;
         // The entry is vacant; every other retained Request owns a disjoint
         // sequence. Release drops that borrow before this entry is reused.
-        let mut copy = match self.native_execution.as_ref() {
+        let mut copy = match self.native_execution {
             Some(frame) => match unsafe { frame.request_sequence(index) }? {
                 Some(tokens) => RequestTokens::Charged(tokens),
                 None => RequestTokens::Inline([0; MAX_PROMPT]),
@@ -2658,7 +2650,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         let request = self.requests[self.slot(work)?]
             .as_ref()
             .ok_or(Error::State)?;
-        if let (Some(frame), Some(bank)) = (self.native_execution.as_ref(), request.bank) {
+        if let (Some(frame), Some(bank)) = (self.native_execution, request.bank) {
             if let Some(version) = frame.version(bank as u32) {
                 let end = usize::try_from(version.position).map_err(|_| Error::Capacity)?;
                 if end > request.frontier as usize {
@@ -2691,10 +2683,10 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         {
             return Ok(None);
         }
-        let version = self.native_execution.as_ref().and_then(|frame| {
+        let version = self.native_execution.and_then(|frame| {
             request.bank.and_then(|bank| frame.version(bank as u32))
         });
-        if self.native_execution.as_ref().is_some_and(|frame| {
+        if self.native_execution.is_some_and(|frame| {
             request.bank.is_some_and(|bank| frame.saved_for(bank as u32).is_some())
         }) {
             return Ok(None);
@@ -2741,7 +2733,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             },
             slots: self
                 .native_execution
-                .as_ref()
                 .map_or(MAX_SLOTS as u32, |f| f.layout().banks),
         }
     }
@@ -2760,7 +2751,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         }
     }
     fn join_policy(&self) -> Option<modelos_core::model::join::Bank<'_>> {
-        self.composition.as_ref()?.join_bank().ok()
+        self.composition?.join_bank().ok()
     }
     fn access_view(
         &self,
@@ -2807,7 +2798,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 bank: slot as u32,
                 role: region.role,
                 layer: region.layer,
-                counter: self.composition.as_ref().and_then(|composition| {
+                counter: self.composition.and_then(|composition| {
                     let count = super::state::access_region_count(raw).ok()?;
                     composition
                         .state_counts()
@@ -2818,7 +2809,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         Ok(None)
     }
     fn state_counts(&self) -> Option<modelos_core::memory::access::StateCounters<'_>> {
-        self.composition.as_ref().map(Composition::state_counts)
+        self.composition.map(Composition::state_counts)
     }
     fn join_source(&self, layer: u32, key: u32) -> Result<modelos_core::model::join::Eligibility> {
         let model = self.model();
@@ -3276,7 +3267,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         {
             return Ok(Version::default());
         }
-        if let (Some(frame), Some(bank)) = (self.native_execution.as_ref(), request.bank) {
+        if let (Some(frame), Some(bank)) = (self.native_execution, request.bank) {
             if let Some(version) = frame.version(bank as u32) {
                 return Ok(version);
             }

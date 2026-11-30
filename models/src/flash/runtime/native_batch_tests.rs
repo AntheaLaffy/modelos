@@ -64,7 +64,7 @@ fn round<'a>(
 
 pub(in crate::flash::runtime) fn exercise(
     model: &Model<'_>,
-    native: NativeExecutionFrame<'_>,
+    native: &NativeExecutionFrame<'_>,
     banks: &[BankBinding<'_>],
     maps: &[&Mapping],
     cpu: *mut u8,
@@ -118,7 +118,7 @@ pub(in crate::flash::runtime) fn exercise(
         .all(|r| r.bank.is_none() && r.frontier == 0));
     slot.conversation_writing(0, 0, 0).unwrap();
     slot.conversation_inputs(1, 1, 0).unwrap();
-    let frame = slot.native_execution.as_ref().unwrap();
+    let frame = slot.native_execution.unwrap();
     let window =
         unsafe { frame.window_rows(model, &plan.tokens[..3], &plan.positions[..3], false, false) }
             .unwrap();
@@ -175,7 +175,7 @@ pub(in crate::flash::runtime) fn exercise(
     assert_eq!(output, [0xdeadbeef; 2]);
     assert_eq!(slot.conversation.as_ref().unwrap().live_version(0), None);
     assert_eq!(slot.conversation.as_ref().unwrap().live_version(1), None);
-    let frame = slot.native_execution.as_ref().unwrap();
+    let frame = slot.native_execution.unwrap();
     assert_eq!(unsafe { frame.version_record(0).unwrap().read() }, first);
     assert!(frame.saved_for(0).is_some() && frame.saved_for(1).is_some());
     unsafe {
@@ -189,7 +189,6 @@ pub(in crate::flash::runtime) fn exercise(
     assert_eq!(
         unsafe {
             slot.native_execution
-                .as_ref()
                 .unwrap()
                 .version_record(0)
                 .unwrap()
@@ -202,7 +201,7 @@ pub(in crate::flash::runtime) fn exercise(
     assert_eq!(output, [13, 22]);
     assert_eq!(slot.requests[0].as_ref().unwrap().frontier, 2);
     assert_eq!(slot.requests[1].as_ref().unwrap().frontier, 1);
-    let frame = slot.native_execution.as_ref().unwrap();
+    let frame = slot.native_execution.unwrap();
     assert_eq!(frame.version(0).unwrap().history, [11, 12]);
     assert_eq!(frame.version(1).unwrap().history, [-1, 21]);
     assert!(frame.saved().is_none());
@@ -223,14 +222,14 @@ pub(in crate::flash::runtime) fn exercise(
         slot.conversation_resume(&[11, 12, 13, 14]).is_none(),
         "an active bank is not a reuse source"
     );
-    let frame = slot.native_execution.as_ref().unwrap();
+    let frame = slot.native_execution.unwrap();
     frame.remember(1, frame.version(1).unwrap()).unwrap();
     assert!(
         slot.conversation_resume(&[21, 22]).is_none(),
         "a pending recovery is not live state"
     );
     assert_eq!(slot.conversation.as_ref().unwrap().live_version(1), None);
-    let frame = slot.native_execution.as_ref().unwrap();
+    let frame = slot.native_execution.unwrap();
     frame.release_saved(1);
     frame.published(1);
     let version = frame.version(1).unwrap();
@@ -259,7 +258,7 @@ pub(in crate::flash::runtime) fn exercise(
     assert_eq!(plan.groups[0].unwrap().bank, 1);
     assert_eq!(plan.groups[0].unwrap().index, 1);
     slot.conversation_inputs(1, 1, 1).unwrap();
-    let frame = slot.native_execution.as_ref().unwrap();
+    let frame = slot.native_execution.unwrap();
     let unchanged = frame.version(0).unwrap();
     let window =
         unsafe { frame.window_rows(model, &plan.tokens[..1], &plan.positions[..1], false, false) }
@@ -282,7 +281,7 @@ pub(in crate::flash::runtime) fn exercise(
     slot.reserve(replacement, &[91, 92, 93], 1).unwrap();
     slot.publish_native_batch(&mut output).unwrap();
     assert_eq!(output, [13, 777]);
-    let frame = slot.native_execution.as_ref().unwrap();
+    let frame = slot.native_execution.unwrap();
     assert_eq!(frame.version(0), Some(unchanged));
     assert_eq!(frame.version(1).unwrap().position, 2);
     assert_eq!(frame.version(1).unwrap().history, [21, 22]);
@@ -321,7 +320,7 @@ pub(in crate::flash::runtime) fn exercise(
     );
     slot.release(continued).unwrap();
     let sequence = [11u32, 12, 13, 14, 15];
-    let frame = slot.native_execution.as_ref().unwrap();
+    let frame = slot.native_execution.unwrap();
     let record = unsafe { frame.version_record(1) }.unwrap();
     assert_eq!(unsafe { state::initialize(record) }, 0);
     let commit = state::Commit {
@@ -346,7 +345,7 @@ pub(in crate::flash::runtime) fn exercise(
     assert_eq!(unsafe { state::copy_version(record, &version) }, 0);
     assert_eq!(slot.conversation_resume(&sequence).unwrap().0, 0);
     assert_eq!(slot.conversation.as_ref().unwrap().live_version(1), None);
-    let version = slot.native_execution.as_ref().unwrap().version(1).unwrap();
+    let version = slot.native_execution.unwrap().version(1).unwrap();
     unsafe {
         slot.conversation
             .as_mut()

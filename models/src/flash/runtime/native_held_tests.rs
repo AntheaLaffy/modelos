@@ -73,7 +73,7 @@ with patch.object(flash_image,'directory',configured):
         }
         let mut slot=FlashSlot::device_less(6,&model);
         assert_eq!(slot.load(&Image::graph(&model.facts(),0).unwrap()),Err(Error::Capacity));
-        slot.bind_native_execution(frame);
+        slot.bind_native_execution(&frame);
         slot.load(&Image::graph(&model.facts(),0).unwrap()).unwrap();
         assert_eq!(slot.request_capacity,8);
         slot.registry=Some(Registry {entries:&[],functions:&[]});
@@ -89,7 +89,7 @@ with patch.object(flash_image,'directory',configured):
             request.bank=Some(i);
             // Exercise the canonical metadata owner only. No tensor payload
             // or hardware completion is inferred from this control fixture.
-            let frame=slot.native_execution.as_ref().unwrap();
+            let frame=slot.native_execution.unwrap();
             let record=unsafe {frame.version_record(i as u32)}.unwrap();
             assert_eq!(unsafe {modelos_core::memory::state::initialize(record)},0);
             let request=slot.requests[i].as_ref().unwrap();
@@ -111,7 +111,7 @@ with patch.object(flash_image,'directory',configured):
             assert_eq!(slot.committed_output(Work {count:2,..work}),Ok(None));
             assert_eq!(slot.committed_output(Work {request:99,..work}),Err(Error::Stale));
         }
-        let frame=slot.native_execution.as_ref().unwrap();
+        let frame=slot.native_execution.unwrap();
         frame.resetting(4);
         assert_eq!(slot.committed_output(batch[4]),Ok(None));
         frame.published(4);

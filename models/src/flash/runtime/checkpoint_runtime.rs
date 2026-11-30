@@ -26,7 +26,7 @@ impl<'a> FlashSlot<'a> {
         if !self.conversation_idle() || self.restore_needed.is_some() {
             return None;
         }
-        let native = self.native_execution.as_ref()?;
+        let native = self.native_execution?;
         let cache = self.conversation.as_mut()?;
         let mut best = None;
         for bank in 0..native.layout().banks {
@@ -79,7 +79,6 @@ impl<'a> FlashSlot<'a> {
         };
         let Some(version) = self
             .native_execution
-            .as_ref()
             .and_then(|f| f.version(bank as u32))
         else {
             return Ok(());
@@ -99,7 +98,6 @@ impl<'a> FlashSlot<'a> {
         if let Some(cache) = self.conversation.as_mut() {
             for bank in 0..self
                 .native_execution
-                .as_ref()
                 .map_or(0, |f| f.layout().banks)
             {
                 cache.invalidate(bank);
@@ -145,7 +143,7 @@ impl<'a> FlashSlot<'a> {
             return Err(Error::State);
         }
         let key = self.restore_needed.ok_or(Error::State)?;
-        let native = self.native_execution.as_ref().ok_or(Error::State)?;
+        let native = self.native_execution.ok_or(Error::State)?;
         let frame = native.conversation();
         // A cancelled restore retains this exact slot. Prune only after its
         // dependency key, even if the next Step belongs to another request.
@@ -254,7 +252,7 @@ impl<'a> FlashSlot<'a> {
         }
         self.reclaim_prompt_program()?;
         let restored = self.restore_step.take().ok_or(Error::State)?;
-        let native = self.native_execution.as_ref().ok_or(Error::State)?;
+        let native = self.native_execution.ok_or(Error::State)?;
         // The exact copy-only Program drained at entry; its successful actual
         // data/MMU fence authorizes Memory's canonical Version rebase.
         if unsafe {

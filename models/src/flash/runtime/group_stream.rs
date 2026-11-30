@@ -81,7 +81,7 @@ impl<'a> FlashSlot<'a> {
         let model = self.model();
         let filler = self.filler.ok_or(Error::State)?;
         let fill = round.fill.ok_or(Error::State)?;
-        let c = self.composition.as_ref().ok_or(Error::State)?;
+        let c = self.composition.ok_or(Error::State)?;
         let mut inputs: [MaybeUninit<MappedRange<'a>>; GROUP] =
             [const { MaybeUninit::uninit() }; GROUP];
         let mut bytes = 0u64;
@@ -170,7 +170,7 @@ impl<'a> FlashSlot<'a> {
         let mut missing = 0;
         if round.group + 1 < round.summary.groups() {
             let policy = self.layer_policy(round)?;
-            let c = self.composition.as_mut().ok_or(Error::State)?;
+            let c = self.composition.ok_or(Error::State)?;
             let (_, tables) = unsafe { c.routing(round.rows, g.top_k, g.experts) }?;
             let next = round.summary.group(&tables, round.group + 1)?;
             for &expert in &tables.order[next.first..next.first + next.experts] {
@@ -226,7 +226,7 @@ impl<'a> FlashSlot<'a> {
             round.fill = None;
         }
         let model = self.model();
-        let c = self.composition.as_ref().ok_or(Error::State)?;
+        let c = self.composition.ok_or(Error::State)?;
         let ring = c.stream_ring(round.ring)?;
         let bytes = model
             .experts()

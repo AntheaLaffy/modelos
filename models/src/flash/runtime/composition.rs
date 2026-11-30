@@ -1054,7 +1054,7 @@ impl<'a> Composition<'a> {
     /// The route readback has fenced. No GPU/CPU Op accesses these tables
     /// until their borrows end and the owner publishes the next Program.
     pub unsafe fn routing(
-        &mut self,
+        &self,
         rows: u32,
         top_k: u32,
         experts: u32,
@@ -1108,7 +1108,7 @@ impl<'a> Composition<'a> {
     /// The owner excludes every table writer/reader until these derived views
     /// are ready, then retains them through all accepted Expert consumers.
     pub(crate) unsafe fn device_routing<'t>(
-        &'t mut self,
+        &'t self,
         rows: u32,
     ) -> Result<(super::super::walk::prompt::Summary, &'t [u32])> {
         let experts = self.frame.layout.experts;

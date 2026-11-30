@@ -45,7 +45,7 @@ impl<'a> FlashSlot<'a> {
         &self,
         batch: &[Work],
     ) -> Result<Option<NativeBatch>> {
-        let Some(_) = self.native_execution.as_ref() else {
+        let Some(_) = self.native_execution else {
             return Ok(None);
         };
         if batch.is_empty()
@@ -71,7 +71,7 @@ impl<'a> FlashSlot<'a> {
     // Planning reads retained inputs only; execution readiness is checked by
     // native_batch_plan before the ordinary controller enters this path.
     fn native_row_plan(&self, batch: &[Work]) -> Result<Option<NativeBatch>> {
-        let frame = self.native_execution.as_ref().ok_or(Error::State)?;
+        let frame = self.native_execution.ok_or(Error::State)?;
         if batch.is_empty() || batch.len() > MAX_REQUESTS {
             return Err(Error::Invalid);
         }
@@ -215,7 +215,7 @@ impl<'a> FlashSlot<'a> {
                 self.conversation_inputs(g.request, g.bank, g.work.position)?;
             }
         }
-        let frame = self.native_execution.as_ref().ok_or(Error::State)?;
+        let frame = self.native_execution.ok_or(Error::State)?;
         let window = unsafe {
             frame.window_rows(
                 self.model(),
@@ -239,7 +239,7 @@ impl<'a> FlashSlot<'a> {
         r: &mut PromptRound<'a>,
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
-        let frame = self.native_execution.as_ref().ok_or(Error::State)?;
+        let frame = self.native_execution.ok_or(Error::State)?;
         let mut plan = r.banked.ok_or(Error::State)?;
         let group = plan.groups[plan.cursor].unwrap();
         let version = unsafe { frame.version_record(group.bank as u32)?.read() };
@@ -287,7 +287,6 @@ impl<'a> FlashSlot<'a> {
                 Some(frame) => Some(frame),
                 None => unsafe {
                     self.native_execution
-                        .as_ref()
                         .ok_or(Error::State)?
                         .mtp(self.model(), group.work)
                 }?,
@@ -347,7 +346,7 @@ impl<'a> FlashSlot<'a> {
         let r = self.native.as_ref().ok_or(Error::State)?;
         let plan = r.banked.ok_or(Error::State)?;
         let window = r.window.ok_or(Error::State)?;
-        let frame = self.native_execution.as_ref().ok_or(Error::State)?;
+        let frame = self.native_execution.ok_or(Error::State)?;
         if out.len() != r.batch.len() {
             return Err(Error::State);
         }

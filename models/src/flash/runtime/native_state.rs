@@ -27,7 +27,7 @@ impl<'a> FlashSlot<'a> {
         {
             return Ok(None);
         }
-        let Some(frame) = self.native_execution.as_ref() else {
+        let Some(frame) = self.native_execution else {
             return Ok(None);
         };
         let work = batch[0];
@@ -161,7 +161,7 @@ impl<'a> FlashSlot<'a> {
         let request = self.slot(work)?;
         let r = self.requests[request].as_ref().ok_or(Error::State)?;
         let bank = r.bank.unwrap_or(0);
-        let frame = self.native_execution.as_ref().ok_or(Error::State)?;
+        let frame = self.native_execution.ok_or(Error::State)?;
         let end = work
             .position
             .checked_add(u32::try_from(tokens.len()).map_err(|_| Error::Capacity)?)
@@ -197,7 +197,7 @@ impl<'a> FlashSlot<'a> {
             return Err(Error::State);
         }
         self.conversation_writing(request, bank, work.position)?;
-        let frame = self.native_execution.as_ref().ok_or(Error::State)?;
+        let frame = self.native_execution.ok_or(Error::State)?;
         let window = frame.window(self.model(), tokens, work.position, tokens.len() == 1, true)?;
         // Catch up accepted rows even when this plan asks for no new drafts.
         let mtp = frame.mtp(self.model(), Work { count: 1, ..work })?;
@@ -209,7 +209,7 @@ impl<'a> FlashSlot<'a> {
         if self.restore_needed.is_some() {
             return Err(Error::State);
         }
-        if let Some(frame) = self.native_execution.as_ref() {
+        if let Some(frame) = self.native_execution {
             frame.untracked()?;
         }
         self.invalidate_conversation();
@@ -220,7 +220,7 @@ impl<'a> FlashSlot<'a> {
         r: &mut PromptRound<'a>,
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
-        let frame = self.native_execution.as_ref().ok_or(Error::State)?;
+        let frame = self.native_execution.ok_or(Error::State)?;
         if let Some(saved) = frame.saved() {
             r.copied = unsafe {
                 frame.recovery_copies(
@@ -245,7 +245,6 @@ impl<'a> FlashSlot<'a> {
         // CPU in-place reset is deferred until the old recovery completed too.
         r.copied = if r.reset {
             self.native_execution
-                .as_ref()
                 .ok_or(Error::State)?
                 .resetting(r.bank as u32);
             if self.model().native_state().is_some() {
@@ -280,7 +279,7 @@ impl<'a> FlashSlot<'a> {
         r: &mut PromptRound<'a>,
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
-        let frame = self.native_execution.as_ref().ok_or(Error::State)?;
+        let frame = self.native_execution.ok_or(Error::State)?;
         let saved = frame.saved().ok_or(Error::State)?;
         // Exact restore Program reclaimed at entry; metadata follows its fence.
         unsafe { frame.restore_version_after_fence(saved.bank) }?;
@@ -292,7 +291,7 @@ impl<'a> FlashSlot<'a> {
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
         self.uploaded.set(true);
-        let frame = self.native_execution.as_ref().ok_or(Error::State)?;
+        let frame = self.native_execution.ok_or(Error::State)?;
         let record = unsafe { frame.version_record(r.bank as u32) }?;
         if r.reset && unsafe { state::initialize(record) } != 0 {
             return Err(Error::Invalid);
@@ -324,7 +323,7 @@ impl<'a> FlashSlot<'a> {
         if r.banked.is_some() {
             return self.native_batch_saved(r, nodes);
         }
-        let frame = self.native_execution.as_ref().ok_or(Error::State)?;
+        let frame = self.native_execution.ok_or(Error::State)?;
         let version = unsafe { frame.version_record(r.bank as u32)?.read() };
         version.checkpoint().map_err(|_| Error::State)?;
         // Keep the real saved payload until publication OR a later restore.

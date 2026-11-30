@@ -13,7 +13,7 @@ impl<'a> FlashSlot<'a> {
             let index = r.conversation_next;
             r.conversation_next += 1;
             let group = r.banked.as_ref().map(|p| p.groups[index].unwrap());
-            let native = self.native_execution.as_ref().ok_or(Error::State)?;
+            let native = self.native_execution.ok_or(Error::State)?;
             let save = if let Some(g) = group {
                 if !g.checkpoint {
                     continue;
@@ -125,13 +125,13 @@ impl<'a> FlashSlot<'a> {
         let bank = self.requests[request].as_ref().unwrap().bank.unwrap_or(0);
         self.conversation_writing(request, bank, work.position)?;
         let r = self.requests[request].as_ref().unwrap();
-        let inputs = self.composition.as_ref().unwrap().prompt_inputs(
+        let inputs = self.composition.unwrap().prompt_inputs(
             self.model(),
             &r.prompt[..r.count],
             work.position,
             work.count,
         )?;
-        let native = self.native_execution.as_ref().unwrap();
+        let native = self.native_execution.unwrap();
         let version = native.version_record(bank as u32)?.read();
         native.remember(bank as u32, version)?;
         let window_frame = if window {
@@ -152,7 +152,7 @@ impl<'a> FlashSlot<'a> {
                 .weights()
                 .draft_options()
                 .ok_or(Error::State)?;
-            let draft = self.composition.as_ref().unwrap().draft_round(
+            let draft = self.composition.unwrap().draft_round(
                 self.model(),
                 work,
                 0,

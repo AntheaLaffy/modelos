@@ -195,7 +195,7 @@ impl<'a> FlashSlot<'a> {
             .composed_for(&[work], modelos_core::engine::policy::StepRound::Prefill)
             .unwrap_or(false)
         {
-            self.composition.as_ref().unwrap().layout().rows
+            self.composition.unwrap().layout().rows
         } else {
             0
         }
@@ -246,7 +246,7 @@ impl<'a> FlashSlot<'a> {
             && r.packet_cursor == 0
             && work.position == r.frontier
             && work.count != 0
-            && work.count <= self.composition.as_ref().unwrap().layout().rows
+            && work.count <= self.composition.unwrap().layout().rows
             && (r.frontier as usize)
                 .checked_add(work.count as usize)
                 .is_some_and(|end| end < r.count))
@@ -273,7 +273,7 @@ impl<'a> FlashSlot<'a> {
         if reset && r.frontier != 0 {
             return Err(Error::State);
         }
-        let owned = self.native_execution.as_ref().is_some_and(|frame| {
+        let owned = self.native_execution.is_some_and(|frame| {
             reset
                 || frame
                     .saved_for(bank as u32)
@@ -299,7 +299,7 @@ impl<'a> FlashSlot<'a> {
         if work.position != r.frontier || end >= r.count {
             return Err(Error::Invalid);
         }
-        let c = self.composition.as_ref().ok_or(Error::State)?;
+        let c = self.composition.ok_or(Error::State)?;
         let operands = unsafe {
             c.retain_mappings(
                 self.mappings,
@@ -424,7 +424,7 @@ impl<'a> FlashSlot<'a> {
         if self.program.is_some() {
             self.device.as_mut().ok_or(Error::State)?.clear_prepared()?;
             let pass = self.native.as_ref().and_then(|round| {
-                self.native_execution.as_ref()?.layout().mtp?;
+                self.native_execution?.layout().mtp?;
                 match round.phase {
                     Phase::NativeFront => Some(0),
                     Phase::NativeDraft => Some(1),
@@ -448,7 +448,7 @@ impl<'a> FlashSlot<'a> {
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
         round.sequence = round.sequence.checked_add(1).ok_or(Error::Capacity)?;
-        let pass = self.native_execution.as_ref().and_then(|frame| {
+        let pass = self.native_execution.and_then(|frame| {
             frame.layout().mtp?;
             match round.phase {
                 Phase::NativeFront => Some(0),
@@ -500,7 +500,7 @@ impl<'a> FlashSlot<'a> {
                 .map_err(|_| Error::Invalid)?;
             }
         } else {
-            let c = self.composition.as_ref().ok_or(Error::State)?;
+            let c = self.composition.ok_or(Error::State)?;
             let key = Key {
                 program: self.serial.max(1),
                 segment: round.sequence,
@@ -520,7 +520,6 @@ impl<'a> FlashSlot<'a> {
                     }
                     None => unsafe {
                         self.native_execution
-                            .as_ref()
                             .ok_or(Error::State)?
                             .mtp_storage(pass, self.storage.as_ref().ok_or(Error::State)?)
                     }?,
@@ -949,7 +948,7 @@ impl<'a> FlashSlot<'a> {
             resident[e] = cache.slot(round.layer, e as u32)?.is_some();
             probe[e] = filler.prompt_gpu_source(round.layer, e as u32, round.operands);
         }
-        let c = self.composition.as_mut().ok_or(Error::State)?;
+        let c = self.composition.ok_or(Error::State)?;
         if let Some(window) = round.window {
             let frame = window.layer(round.layer)?;
             let ids = unsafe {
@@ -1024,7 +1023,7 @@ impl<'a> FlashSlot<'a> {
         let filler = self.filler.ok_or(Error::State)?;
         if round.group < round.summary.groups() {
             let policy = self.layer_policy(round)?;
-            let c = self.composition.as_mut().ok_or(Error::State)?;
+            let c = self.composition.ok_or(Error::State)?;
             let (_, tables) = unsafe { c.routing(round.rows, g.top_k, g.experts) }?;
             let rows = round.summary.group(&tables, round.group)?;
             round.members[..rows.experts]
@@ -1122,7 +1121,7 @@ impl<'a> FlashSlot<'a> {
         if round.cpu < g.experts as usize {
             if let Some(source) = round.source {
                 let fill = unsafe { filler.claim_prompt_source(source) }?;
-                let c = self.composition.as_mut().ok_or(Error::State)?;
+                let c = self.composition.ok_or(Error::State)?;
                 let (_, tables) = unsafe { c.routing(round.rows, g.top_k, g.experts) }?;
                 round.cpu = cpu_source_end(
                     round.cpu,
@@ -1162,7 +1161,7 @@ impl<'a> FlashSlot<'a> {
             .weights()
             .geometry()
             .map_err(|_| Error::Invalid)?;
-        let c = self.composition.as_mut().ok_or(Error::State)?;
+        let c = self.composition.ok_or(Error::State)?;
         let (_, tables) = unsafe { c.routing(round.rows, g.top_k, g.experts) }?;
         let mut share = [0u32; EXPERTS];
         let mut count = 0;
@@ -1190,7 +1189,7 @@ impl<'a> FlashSlot<'a> {
         round: &mut PromptRound<'a>,
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
-        let c = self.composition.as_ref().ok_or(Error::State)?;
+        let c = self.composition.ok_or(Error::State)?;
         let task = unsafe {
             self.filler.ok_or(Error::State)?.prepare_prompt_compute(
                 self.model(),
@@ -1253,7 +1252,7 @@ impl<'a> FlashSlot<'a> {
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
         let policy = self.layer_policy(round)?;
-        let c = self.composition.as_ref().ok_or(Error::State)?;
+        let c = self.composition.ok_or(Error::State)?;
         round.phase = Phase::Tail;
         let plan = GroupPlan {
             layer: round.layer,
@@ -1298,7 +1297,7 @@ impl<'a> FlashSlot<'a> {
             return Err(Error::Invalid);
         }
         let policy = self.layer_policy(round)?;
-        let c = self.composition.as_mut().ok_or(Error::State)?;
+        let c = self.composition.ok_or(Error::State)?;
         let gate_up = c.device(DeviceBuffer::GateUpWeights)?;
         let down = c.device(DeviceBuffer::DownWeights)?;
         let mut ops: [MaybeUninit<ExpertOp<'_, 'a, 'a>>; 1 + 3 * GROUPS_MAX] =
@@ -1541,7 +1540,7 @@ impl<'a> FlashSlot<'a> {
                 }
                 Phase::JoinRows => {
                     let policy = self.layer_policy(&r)?;
-                    let c = self.composition.as_mut().ok_or(Error::State)?;
+                    let c = self.composition.ok_or(Error::State)?;
                     let (summary, order) = unsafe { c.device_routing(r.rows) }?;
                     r.summary = summary;
                     // Resident requires the device's entire routed set to be
@@ -1651,7 +1650,7 @@ impl<'a> FlashSlot<'a> {
                             // pool. Streamed rings need the original host mirror
                             // operands and continue to use the captured fallback.
                             if pool.physical_slots >= pool.logical_pages {
-                                let c = self.composition.as_ref().ok_or(Error::State)?;
+                                let c = self.composition.ok_or(Error::State)?;
                                 match unsafe {
                                     c.draft_round(
                                         self.model(),
@@ -1770,7 +1769,7 @@ impl<'a> FlashSlot<'a> {
             self.publish_native_batch(out)?;
         } else if publish && r.owned {
             let pending_key = if let Some(cache) = self.conversation.as_ref() {
-                let frame = self.native_execution.as_ref().ok_or(Error::State)?;
+                let frame = self.native_execution.ok_or(Error::State)?;
                 let before = frame.saved_for(r.bank as u32).ok_or(Error::State)?.version;
                 let tokens = if let Some(window) = r.window {
                     let keep = r.native_tail.as_ref().ok_or(Error::State)?.keep;
@@ -1785,7 +1784,7 @@ impl<'a> FlashSlot<'a> {
             native_state::publish(
                 r,
                 self.requests[r.request].as_mut().ok_or(Error::State)?,
-                self.native_execution.as_ref().ok_or(Error::State)?,
+                self.native_execution.ok_or(Error::State)?,
                 self.model.ok_or(Error::State)?.image().description().vocab,
                 out,
             )?;

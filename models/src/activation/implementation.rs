@@ -67,6 +67,11 @@ pub struct FlashContext<'a> {
     execution_shape: modelos_core::model::graph::ShapeClass<'a>,
     composition_layout: core::cell::Cell<Option<flash::runtime::NativeExecutionLayout>>,
     composition_frame: UnsafeCell<Option<flash::runtime::NativeExecutionArguments<'a>>>,
+    // Shared views stay beside the mutable runtime, at the charged owner's
+    // stable address until every accepted reader and AP registration drains.
+    execution: UnsafeCell<
+        Option<(flash::runtime::Composition<'a>, flash::runtime::NativeExecutionFrame<'a>)>,
+    >,
     state_banks:
         UnsafeCell<[Option<modelos_core::image::BankBinding<'a>>; flash::runtime::MAX_REQUESTS]>,
     pool_mappings: core::cell::Cell<&'a [&'a Mapping]>,
@@ -820,16 +825,14 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         assert!(self.assignments.iter().all(|slot| {
             (&*slot.get()).as_ref().is_none_or(|assignment| assignment.is_stopped())
         }), "Flash AP registrations still own their buffers");
-        if let Some(native) = (&*self.slot.get())
-            .as_ref()
-            .and_then(|s| s.native_execution())
-        {
+        if let Some((_, native)) = (&*self.execution.get()).as_ref() {
             let _ = native.retain_cache_entries(
                 &self.model,
                 &mut (&mut *self.cache_index.get())[..self.cache_named.get() as usize],
             );
         }
         *self.slot.get() = None;
+        *self.execution.get() = None;
         *self.state_banks.get() = [const { None }; flash::runtime::MAX_REQUESTS];
         for i in 0..self.assignments.len() {
             *self.assignments[i].get() = None;
@@ -950,7 +953,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         // A second bind without a detach is a state error, and the channel
         // goes back untouched because no device has been built from it yet.
         let slot: &'a mut Option<flash::runtime::FlashSlot<'a>> = &mut *self.slot.get();
-        if slot.is_some() {
+        if slot.is_some() || (*self.execution.get()).is_some() {
             return Err(BindFailure::Channel(Error::State, channel));
         }
         // Composition borrows the actual state assignment the activation
@@ -1001,6 +1004,11 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
                 return Err(BindFailure::Channel(error, channel));
             }
         };
+        let execution: &'a mut Option<(
+            flash::runtime::Composition<'a>,
+            flash::runtime::NativeExecutionFrame<'a>,
+        )> = &mut *self.execution.get();
+        let (composition, native) = &*execution.insert((composition, native));
         let (cpu, refused) = match self.start_walks(mappings, join) {
             Ok(cpu) => (Some(cpu), None),
             Err(error) => (None, Some(error)),
@@ -1120,6 +1128,7 @@ impl modelos_core::model::Factory for Models {
             },
             composition_layout: core::cell::Cell::new(None),
             composition_frame: UnsafeCell::new(None),
+            execution: UnsafeCell::new(None),
             state_banks: UnsafeCell::new([const { None }; flash::runtime::MAX_REQUESTS]),
             pool_mappings: core::cell::Cell::new(&[]),
             output: UnsafeCell::new(None),
