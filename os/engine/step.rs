@@ -14,7 +14,7 @@ use crate::engine::policy::batch::{
 use crate::model::{
     program::{
         BoundProgram, LaunchOutcome, PreparedProgramStep, SlotLease, StepId, StepTicket,
-        WithdrawnStep, PROGRAM_NODES,
+        PROGRAM_NODES,
     },
     runtime::{Binding, Native, ProgramInfo, Round, RoundStage},
 };
@@ -553,10 +553,7 @@ impl<'a> ActiveStep<'a> {
 
 enum ProgramRound<'a> {
     Prepared(PreparedProgramStep<'a>),
-    Withdrawn(
-        WithdrawnStep<'a, (BoundProgram<'a, 'a, 'a>, ()), PROGRAM_NODES>,
-        Option<Error>,
-    ),
+    Withdrawn(PreparedProgramStep<'a>, Option<Error>),
     Flight(StepTicket<'a, (BoundProgram<'a, 'a, 'a>, ()), PROGRAM_NODES>),
     Retired,
 }
@@ -568,7 +565,7 @@ impl<'a> ProgramRound<'a> {
                 let Self::Prepared(step) = core::mem::replace(self, Self::Retired) else {
                     unreachable!("matched the preparation")
                 };
-                *self = Self::Withdrawn(step.withdraw(), None);
+                *self = Self::Withdrawn(step, None);
             }
             Self::Flight(ticket) => ticket.cancel(),
             Self::Withdrawn(..) | Self::Retired => {}
@@ -584,7 +581,7 @@ impl<'a> ProgramRound<'a> {
         let (phase, result) = match unsafe { step.launch(devices) } {
             LaunchOutcome::Busy(step) => (Self::Prepared(step), Ok(())),
             LaunchOutcome::Rejected(error, step) => {
-                (Self::Withdrawn(step.withdraw(), Some(error)), Ok(()))
+                (Self::Withdrawn(step, Some(error)), Ok(()))
             }
             LaunchOutcome::Accepted(ticket) => (Self::Flight(ticket), Ok(())),
             LaunchOutcome::Quarantined(ticket) => (Self::Flight(ticket), Err(Error::Quarantined)),
@@ -608,7 +605,7 @@ impl<'a> ProgramRound<'a> {
         let mut fenced = None;
         let (retired, rejection) = match self {
             Self::Prepared(_) => return Ok(false),
-            Self::Withdrawn(step, reason) => (native.retire(Err(step.proof()), output), *reason),
+            Self::Withdrawn(step, reason) => (native.retire(Err(step.withdraw()), output), *reason),
             Self::Flight(ticket) => {
                 let Some(proof) = with_round_devices(native, copy_pool, copy_loan, |devices| {
                     // The same Runtime owns this device table until retirement.
@@ -639,7 +636,7 @@ impl<'a> ProgramRound<'a> {
         // A model can report a request error after aborting its writes and
         // clearing its submission. At idle it no longer needs the storage.
         match core::mem::replace(self, Self::Retired) {
-            Self::Withdrawn(step, _) => drop(step.retire()),
+            Self::Withdrawn(step, _) => drop(step),
             Self::Flight(ticket) => match ticket.retire() {
                 Ok(owners) => drop(owners),
                 Err(ticket) => {
@@ -1167,7 +1164,7 @@ impl<'a> Gpu<'a> {
             self.device_busy_ns = 0;
             if !step.matches_plan(serial, planned_slot, batch) {
                 self.task = Some(ActiveStep::Program(ProgramRound::Withdrawn(
-                    step.withdraw(),
+                    step,
                     Some(Error::Stale),
                 )));
                 return Ok(false);

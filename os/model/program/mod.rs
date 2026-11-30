@@ -7,7 +7,7 @@ pub use binding::{
     bind, install, BindingDomain, BindingKey, BindingSlot, BindingSlots, BoundProgram,
     InstalledProgram, ProgramRef, SlotLease, SlotStorage,
 };
-pub(crate) use flight::{WithdrawnStep, PROGRAM_NODES};
+pub(crate) use flight::PROGRAM_NODES;
 pub use flight::{
     CompletedStep, DrainedProof, LaunchOutcome, PreparedProgramStep, PreparedStep, RetiredStep,
     StepId, StepTicket,

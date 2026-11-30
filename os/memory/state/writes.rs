@@ -551,7 +551,7 @@ mod tests {
             WriteIntent { ..new_intents[0] },
         ];
         let mut next_writes = StepWrites::begin(&next_id, &mixed_intents).unwrap();
-        let cancelled = unsafe {
+        let mut unposted = unsafe {
             PreparedStep::<_, 1>::new(
                 next_id,
                 &[node],
@@ -560,9 +560,8 @@ mod tests {
                 None,
             )
             .unwrap()
-        }
-        .withdraw();
-        let drained = cancelled.proof();
+        };
+        let drained = unposted.withdraw();
         assert!(!drained.was_accepted());
         assert_eq!(
             abort(&drained, &mut next_writes),
