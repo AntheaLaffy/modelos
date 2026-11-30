@@ -284,6 +284,7 @@ pub struct RecordedProgram<'a> {
     pub(super) relocations: &'a [RelocationSlot],
     pub(super) worker_count: usize,
     pub(super) worker_sites: usize,
+    pub(super) data_sites: usize,
 }
 
 #[derive(Clone, Copy)]
@@ -335,7 +336,7 @@ impl RecordedProgram<'_> {
         &self,
         storage: TemplateStorage<'a>,
         copy_slots: &[CopySlot],
-    ) -> core::result::Result<(RecordedProgram<'a>, (usize, usize)), (Error, TemplateStorage<'a>)> {
+    ) -> core::result::Result<(RecordedProgram<'a>, usize), (Error, TemplateStorage<'a>)> {
         if self
             .check_retained_capacity(storage.descriptors.len(), storage.push_words.len())
             .is_err()
@@ -345,8 +346,8 @@ impl RecordedProgram<'_> {
         }
         let (descriptors, push_words) = self.copy_commands(storage.descriptors, storage.push_words);
         let relocations = &mut storage.relocations[..self.relocations.len()];
-        let data_sites = super::relocation::retain_sites(
-            relocations, self.relocations, self.worker_sites, copy_slots,
+        let patch_end = super::relocation::retain_sites(
+            relocations, self.relocations, self.worker_sites, self.data_sites, copy_slots,
         );
         let recorded = RecordedProgram {
             layout: self.layout,
@@ -357,8 +358,9 @@ impl RecordedProgram<'_> {
             relocations,
             worker_count: self.worker_count,
             worker_sites: self.worker_sites,
+            data_sites: self.data_sites,
         };
-        Ok((recorded, data_sites))
+        Ok((recorded, patch_end))
     }
 
     fn copy_commands<'a>(
@@ -1191,11 +1193,11 @@ impl<'a> Sequence<'a> {
             readback: self.readback,
             initialize_context: self.initialize,
         };
-        let (relocations, worker_sites) = match self.relocations {
+        let (relocations, worker_sites, data_sites) = match self.relocations {
             Some(trace) => trace.finish(
                 descriptors, push_words, addresses, recording, self.workers, layout,
             )?,
-            None => (&[][..], 0),
+            None => (&[][..], 0, 0),
         };
         Ok(RecordedProgram {
             addresses,
@@ -1206,6 +1208,7 @@ impl<'a> Sequence<'a> {
             relocations,
             worker_count: self.workers.len(),
             worker_sites,
+            data_sites,
         })
     }
 

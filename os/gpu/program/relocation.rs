@@ -114,13 +114,14 @@ pub(super) fn retain_sites(
     retained: &mut [RelocationSlot],
     original: &[RelocationSlot],
     worker_sites: usize,
+    data_sites: usize,
     patch_slots: &[CopySlot],
-) -> (usize, usize) {
+) -> usize {
     retained.copy_from_slice(original);
     // The worker events stay in order even when a worker COPY is patchable.
     let mut patch_end = worker_sites;
     for (index, declared) in patch_slots.iter().enumerate() {
-        let found = sites(retained)
+        let found = sites(&retained[..data_sites])
             .position(|site| {
                 matches!(site, RelocationSite::Copy { slot, .. } if slot == *declared)
             })
@@ -138,17 +139,8 @@ pub(super) fn retain_sites(
         *patch = Some(index);
     }
 
-    // A relocated binding validates only the worker and COPY entries.
-    let mut data_end = patch_end;
-    for index in patch_end..retained.len() {
-        if matches!(retained[index].0, Some(RelocationSite::Copy { patch: None, .. })) {
-            retained.swap(data_end, index);
-            data_end += 1;
-        }
-    }
-    (patch_end, data_end)
+    patch_end
 }
-
 
 pub(super) struct Trace<'a> {
     slots: &'a mut [RelocationSlot],
@@ -209,7 +201,7 @@ impl<'a> Trace<'a> {
         recording: Recording,
         workers: &[&CoherentFlag<'_>],
         layout: RecordedLayout,
-    ) -> Result<(&'a [RelocationSlot], usize)> {
+    ) -> Result<(&'a [RelocationSlot], usize, usize)> {
         if let Some(error) = self.error {
             return Err(error);
         }
@@ -319,7 +311,16 @@ impl<'a> Trace<'a> {
         if kernels != recording.kernels || recording.packets != 0 {
             return Err(Error::Invalid);
         }
-        Ok((slots, worker_sites))
+        // Keep ordinary data copies next to the ordered worker sites. The
+        // fixed upload, kernel and root entries never become COPY ports.
+        let mut data_sites = worker_sites;
+        for index in worker_sites..slots.len() {
+            if matches!(slots[index].0, Some(RelocationSite::Copy { .. })) {
+                slots.swap(data_sites, index);
+                data_sites += 1;
+            }
+        }
+        Ok((slots, worker_sites, data_sites))
     }
 }
 

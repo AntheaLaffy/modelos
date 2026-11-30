@@ -27,7 +27,6 @@ pub struct ProgramTemplate<'a> {
     original: RecordedProgram<'a>,
     copy_count: usize,
     patch_end: usize,
-    data_end: usize,
 }
 
 impl<'a> ProgramTemplate<'a> {
@@ -42,20 +41,19 @@ impl<'a> ProgramTemplate<'a> {
     ) -> core::result::Result<Self, (Error, TemplateStorage<'a>)> {
         for (index, slot) in copy_slots.iter().enumerate() {
             if copy_slots[..index].contains(slot)
-                || !relocation::sites(recorded.relocations).any(|site| {
+                || !relocation::sites(&recorded.relocations[..recorded.data_sites]).any(|site| {
                     matches!(site, RelocationSite::Copy { slot: recorded, .. } if recorded == *slot)
                 })
             {
                 return Err((Error::Invalid, storage));
             }
         }
-        let (original, (patch_end, data_end)) = recorded.retain(storage, copy_slots)?;
+        let (original, patch_end) = recorded.retain(storage, copy_slots)?;
         Ok(Self {
             key,
             original,
             copy_count: copy_slots.len(),
             patch_end,
-            data_end,
         })
     }
 
@@ -87,7 +85,7 @@ impl<'a> ProgramTemplate<'a> {
     pub(crate) fn fixed_copies(&self) -> impl Iterator<Item = CopyOperands> + '_ {
         let slots = self.original.relocations;
         let workers = self.original.worker_sites;
-        let fixed = &slots[self.patch_end..self.data_end];
+        let fixed = &slots[self.patch_end..self.original.data_sites];
         relocation::sites(&slots[..workers]).chain(relocation::sites(fixed)).filter_map(|site| match site {
             RelocationSite::Copy { operands, patch: None, .. } => Some(operands),
             _ => None,
@@ -148,7 +146,7 @@ impl<'a> ProgramTemplate<'a> {
             _ => return Err(Error::Invalid),
         };
         let relocations = self.original.relocations;
-        relocation::validate_worker_copies(&relocations[..self.data_end], workers, copies)?;
+        relocation::validate_worker_copies(&relocations[..self.original.data_sites], workers, copies)?;
         for (index, slot, _, worker) in self.copy_ports() {
             slot.bind(storage.signal.address(), worker, workers)?.encode(copies[index])?;
         }
