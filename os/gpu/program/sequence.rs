@@ -281,6 +281,7 @@ pub struct RecordedProgram<'a> {
     push_words: &'a [u32],
     pub(super) relocations: &'a [RelocationSlot],
     pub(super) worker_count: usize,
+    pub(super) worker_sites: usize,
 }
 
 #[derive(Clone, Copy)]
@@ -361,6 +362,7 @@ impl RecordedProgram<'_> {
             push_words,
             relocations,
             worker_count: self.worker_count,
+            worker_sites: self.worker_sites,
         })
     }
 
@@ -1133,9 +1135,9 @@ impl<'a> Sequence<'a> {
         };
         let descriptors = &self.stage[..recording.bytes];
         let push_words = &self.push[..recording.words];
-        let relocations = match self.relocations {
+        let (relocations, worker_sites) = match self.relocations {
             Some(trace) => trace.finish(descriptors, push_words, addresses, recording, self.workers)?,
-            None => &[],
+            None => (&[][..], 0),
         };
         Ok(RecordedProgram {
             addresses,
@@ -1149,6 +1151,7 @@ impl<'a> Sequence<'a> {
             push_words,
             relocations,
             worker_count: self.workers.len(),
+            worker_sites,
         })
     }
 
@@ -2017,6 +2020,29 @@ mod encoding_tests {
             Err((error, _)) => panic!("retry with sufficient storage failed: {error:?}"),
         };
         assert_eq!(template.recorded_copy(), Some(old_copy));
+
+        let mut reused = Slot::new();
+        let mut original_slot = reused.storage(&from);
+        let replayed = template
+            .prepare(&mut original_slot, Some(new_copy), false, &workers)
+            .unwrap();
+        let mut direct = Slot::new();
+        let mut direct_slot = direct.storage(&from);
+        let mut direct_sites = [RelocationSlot::EMPTY; 20];
+        let (direct, _) = record(
+            &mut direct_slot,
+            &mut direct_sites,
+            &workers,
+            new_copy,
+            fixed_copy,
+            argument,
+        );
+        assert_eq!(replayed, direct.recording());
+        assert_eq!(
+            &original_slot.descriptor_bytes[..replayed.bytes],
+            direct.descriptors()
+        );
+        assert_eq!(&original_slot.push_words[..replayed.words], direct.push_words());
 
         let mut second = Slot::new();
         let mut target = second.storage(&to);

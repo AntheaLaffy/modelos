@@ -23,6 +23,13 @@ pub(super) enum RelocationSite {
 }
 
 impl RelocationSite {
+    fn is_worker(self) -> bool {
+        matches!(
+            self,
+            Self::WorkerPublish { .. } | Self::WorkerAcquire { .. } | Self::WorkerCopy { .. }
+        )
+    }
+
     fn push_command(
         self,
         addresses: SlotAddresses,
@@ -105,14 +112,17 @@ impl<'a> Trace<'a> {
         addresses: SlotAddresses,
         recording: Recording,
         workers: &[&CoherentFlag<'_>],
-    ) -> Result<&'a [RelocationSlot]> {
+    ) -> Result<(&'a [RelocationSlot], usize)> {
         if let Some(error) = self.error {
             return Err(error);
         }
         let sites = &mut self.slots[..self.used];
         let mut kernels = 0;
-        for slot in sites.iter_mut() {
-            match slot.0.as_mut().ok_or(Error::Invalid)? {
+        let mut worker_sites = 0;
+        for index in 0..sites.len() {
+            let site = sites[index].0.as_mut().ok_or(Error::Invalid)?;
+            let is_worker = site.is_worker();
+            match site {
                 RelocationSite::Kernel(site) => {
                     site.seal(descriptors, addresses.descriptors, addresses.signal)?;
                     kernels += 1;
@@ -187,6 +197,10 @@ impl<'a> Trace<'a> {
                     Ok(())
                 })?,
             }
+            if is_worker {
+                sites.swap(worker_sites, index);
+                worker_sites += 1;
+            }
         }
         if kernels == 0 {
             return Err(Error::Unsupported);
@@ -194,7 +208,7 @@ impl<'a> Trace<'a> {
         if kernels != recording.kernels || recording.packets != 0 {
             return Err(Error::Invalid);
         }
-        Ok(sites)
+        Ok((sites, worker_sites))
     }
 }
 
@@ -283,7 +297,14 @@ pub(super) fn apply(
     relocated: bool,
 ) -> Result<Recording> {
     let old = source.addresses;
-    for site in sites(source.relocations) {
+    // The original slot only needs new worker epochs. Their fields are
+    // disjoint from regular relocation fields and grouped at seal time.
+    let relocations = if relocated {
+        source.relocations
+    } else {
+        &source.relocations[..source.worker_sites]
+    };
+    for site in sites(relocations) {
         match site {
             RelocationSite::WorkerPublish { qmd, port } => {
                 let flag = workers[port];
@@ -301,7 +322,6 @@ pub(super) fn apply(
             RelocationSite::WorkerCopy { words, port, operands } => {
                 CopySlot::worker(words, workers[port]).write(operands, target.push_words)?;
             }
-            _ if !relocated => {}
             RelocationSite::Kernel(site) => kernel(site, new, target.descriptor_bytes)?,
             RelocationSite::Captured { qmd, copied_bank, next } => {
                 let bank = copied_bank.then(|| new.descriptor(qmd + 384)).transpose()?;
