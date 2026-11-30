@@ -225,13 +225,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     ) -> modelos_core::gpu::Result<modelos_core::model::ModelGraphBinding<'_>> {
         let graph =
             modelos_core::model::graph::Graph::parse(&self.architecture[..self.architecture_bytes])
-                .and_then(|graph| {
-                    graph.with_shape_classes(
-                        core::slice::from_ref(&self.execution_shape),
-                        flash::arch::EXECUTION_GRAPH_VERSION,
-                        flash::arch::EXECUTION_VOCABULARY_ABI,
-                    )
-                })
+                .map(|graph| graph.with_shape_classes(core::slice::from_ref(&self.execution_shape)))
                 .map_err(|_| modelos_core::gpu::Error::Invalid)?;
         modelos_core::model::ModelGraphBinding::new(graph, shape)
     }
@@ -1191,13 +1185,7 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
     ) -> modelos_core::gpu::Result<modelos_core::model::ModelGraphBinding<'_>> {
         let graph =
             modelos_core::model::graph::Graph::parse(&self.architecture[..self.architecture_bytes])
-                .and_then(|graph| {
-                    graph.with_shape_classes(
-                        qwen3::arch::dense_shapes(),
-                        qwen3::arch::DENSE_GRAPH_VERSION,
-                        qwen3::arch::DENSE_VOCABULARY_ABI,
-                    )
-                })
+                .map(|graph| graph.with_shape_classes(qwen3::arch::dense_shapes()))
                 .map_err(|_| modelos_core::gpu::Error::Invalid)?;
         modelos_core::model::ModelGraphBinding::new(graph, shape)
     }

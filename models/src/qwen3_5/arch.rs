@@ -11,8 +11,6 @@ use modelos_core::{
 };
 
 pub(crate) const GRAPH_BYTES: usize = 16 << 10;
-pub(crate) const HYBRID_GRAPH_VERSION: u64 = 3;
-pub(crate) const HYBRID_VOCABULARY_ABI: u32 = 1;
 pub const HYBRID_DECODE_CLASS: ShapeClassId = ShapeClassId(1);
 pub(crate) const HYBRID_FULL_TARGET_CLASS: ShapeClassId = ShapeClassId(2);
 pub(crate) const HYBRID_PREFILL_CLASS: ShapeClassId = ShapeClassId(3);

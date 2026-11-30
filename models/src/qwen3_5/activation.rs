@@ -252,15 +252,11 @@ impl<'a> port::Model<'a> for Context<'a> {
     ) -> modelos_core::gpu::Result<modelos_core::model::ModelGraphBinding<'_>> {
         let graph =
             modelos_core::model::graph::Graph::parse(&self.architecture[..self.architecture_bytes])
-                .and_then(|graph| {
-                    graph.with_shape_classes(
-                        super::arch::hybrid_shapes(matches!(
-                            self.state_contract.draft,
-                            port::HistoryWrites::Shadowed
-                        )),
-                        super::arch::HYBRID_GRAPH_VERSION,
-                        super::arch::HYBRID_VOCABULARY_ABI,
-                    )
+                .map(|graph| {
+                    graph.with_shape_classes(super::arch::hybrid_shapes(matches!(
+                        self.state_contract.draft,
+                        port::HistoryWrites::Shadowed
+                    )))
                 })
                 .map_err(|_| modelos_core::gpu::Error::Invalid)?;
         modelos_core::model::ModelGraphBinding::new(graph, shape)

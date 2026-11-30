@@ -899,11 +899,7 @@ impl<'a> Native<'a> {
                     &mut architecture,
                 )?;
                 let graph = modelos_core::model::graph::Graph::parse(&architecture[..used])?
-                    .with_shape_classes(
-                        qwen3_5::arch::hybrid_shapes(mtp),
-                        qwen3_5::arch::HYBRID_GRAPH_VERSION,
-                        qwen3_5::arch::HYBRID_VOCABULARY_ABI,
-                    )?;
+                    .with_shape_classes(qwen3_5::arch::hybrid_shapes(mtp));
                 let ports = core::slice::from_raw_parts(ports.as_ptr().cast::<CopySlot>(), count);
                 let reference = preparation.retain_and_install(
                     &graph,

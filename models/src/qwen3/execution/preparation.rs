@@ -496,11 +496,7 @@ impl<'a> ProgramPreparation<'a> {
             id: crate::qwen3::arch::DENSE_SAMPLE_CLASS,
             passes: &passes,
         }];
-        let graph = Graph::parse(&architecture[..used])?.with_shape_classes(
-            &shapes,
-            crate::qwen3::arch::DENSE_GRAPH_VERSION,
-            crate::qwen3::arch::DENSE_VOCABULARY_ABI,
-        )?;
+        let graph = Graph::parse(&architecture[..used])?.with_shape_classes(&shapes);
         // prepare_program_step retains the preceding cache until its actual
         // ticket retires. Only this now-idle owner can reuse its CPU arenas.
         if self.cache.get().is_some() || (&*self.pending.get()).is_some() {

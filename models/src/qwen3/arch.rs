@@ -7,10 +7,6 @@ use modelos_core::{
 };
 
 pub(crate) const GRAPH_BYTES: usize = 8 << 10;
-/// Revision of the dense graph contract used to retain a recorded Program.
-pub(crate) const DENSE_GRAPH_VERSION: u64 = 1;
-/// Revision of the Qwen token/head/sample ABI consumed by the dense graph.
-pub(crate) const DENSE_VOCABULARY_ABI: u32 = 1;
 /// One complete dense sampled round. Each immutable recording has exact
 /// phase/row geometry. After its last ticket retires, the same charged cache
 /// can record another geometry; incompatible recordings are never rebound.
@@ -235,8 +231,7 @@ mod tests {
         let used = dense_decode(32, 4096, 11_008, 32, 8, 128, &mut bytes).unwrap();
         let graph = Graph::parse(&bytes[..used])
             .unwrap()
-            .with_shape_classes(dense_shapes(), DENSE_GRAPH_VERSION, DENSE_VOCABULARY_ABI)
-            .unwrap();
+            .with_shape_classes(dense_shapes());
         let shape = graph.shape_class(DENSE_SAMPLE_CLASS).unwrap();
         assert_eq!(shape.passes, &DENSE_SAMPLE_PASSES);
         assert_eq!(graph.stages(), Op::ALL.len() as u32);
@@ -246,8 +241,7 @@ mod tests {
             generation: 11,
         };
         let key = graph.template_key(image, DENSE_SAMPLE_CLASS, None).unwrap();
-        assert_eq!(key.graph_version, DENSE_GRAPH_VERSION);
-        assert_eq!(key.vocabulary_abi, DENSE_VOCABULARY_ABI);
+        assert_eq!((key.image, key.shape, key.pass), (image, DENSE_SAMPLE_CLASS, None));
 
     }
 }

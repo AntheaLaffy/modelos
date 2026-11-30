@@ -332,10 +332,8 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     let recorded = recorder.finish_template().unwrap();
     let key = TemplateKey {
         image: a.object(),
-        graph_version: 1,
         shape: ShapeClassId(1),
         pass: None,
-        vocabulary_abi: 1,
     };
     let mut cpu_source = Descriptors([0; 8192]);
     let mut cpu_push = [0; 256];

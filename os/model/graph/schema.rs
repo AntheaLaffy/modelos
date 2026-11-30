@@ -330,12 +330,9 @@ pub struct ShapeClass<'a> {
 pub struct TemplateKey {
     /// The Image-owned object in whose lifetime the template is installed.
     pub image: ObjectId,
-    /// Producer's graph revision, independent of the MOSARC01 wire version.
-    pub graph_version: u64,
     pub shape: ShapeClassId,
     /// A declared pass within the shape, or the complete shape when absent.
     pub pass: Option<u16>,
-    pub vocabulary_abi: u32,
 }
 
 /// A parsed graph, borrowed from the Image's bytes.
@@ -346,8 +343,6 @@ pub struct Graph<'a> {
     stages: &'a [[u8; size_of::<StageSpec>()]],
     names: &'a [u8],
     shapes: &'a [ShapeClass<'a>],
-    graph_version: u64,
-    vocabulary_abi: u32,
 }
 
 fn read<T: Copy, const WIDTH: usize>(record: &[u8; WIDTH]) -> T {
@@ -384,8 +379,6 @@ impl<'a> Graph<'a> {
             stages,
             names,
             shapes: &[],
-            graph_version: 0,
-            vocabulary_abi: 0,
         };
         // Every name, term and operand is checked once here, so a walk over
         // the graph meets no malformed record.
@@ -421,34 +414,10 @@ impl<'a> Graph<'a> {
         }
         Ok(graph)
     }
-    /// Declare the supported shapes and the producer's graph and vocabulary
-    /// revisions. These revisions identify generated Programs independently
-    /// of the MOSARC01 wire version.
-    pub fn with_shape_classes(
-        mut self,
-        shapes: &'a [ShapeClass<'a>],
-        graph_version: u64,
-        vocabulary_abi: u32,
-    ) -> Result<Self> {
-        if graph_version == 0 || vocabulary_abi == 0 {
-            return Err(Error::Invalid);
-        }
-        for (index, shape) in shapes.iter().enumerate() {
-            if shape.passes.is_empty()
-                || shapes[..index].iter().any(|prior| prior.id == shape.id)
-                || shape.passes.iter().enumerate().any(|(index, pass)| {
-                    pass.rows == 0
-                        || pass.segments == 0
-                        || shape.passes[..index].iter().any(|prior| prior.id == pass.id)
-                })
-            {
-                return Err(Error::Invalid);
-            }
-        }
+    /// Attach the model's declared shape and pass geometry to this Image.
+    pub fn with_shape_classes(mut self, shapes: &'a [ShapeClass<'a>]) -> Self {
         self.shapes = shapes;
-        self.graph_version = graph_version;
-        self.vocabulary_abi = vocabulary_abi;
-        Ok(self)
+        self
     }
 
     /// Key a declared shape or one of its passes with the Image owner's ObjectId.
@@ -464,10 +433,8 @@ impl<'a> Graph<'a> {
         }
         Some(TemplateKey {
             image,
-            graph_version: self.graph_version,
             shape,
             pass,
-            vocabulary_abi: self.vocabulary_abi,
         })
     }
 
