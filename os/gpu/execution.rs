@@ -186,7 +186,6 @@ pub struct Flight {
     step: Option<Ticket>,
     native: u64,
     source: Source,
-    independent: bool,
 }
 #[derive(Clone, Copy)]
 enum Source {
@@ -199,7 +198,6 @@ impl Flight {
         step: None,
         native: 0,
         source: Source::Prepared,
-        independent: false,
     };
 }
 
@@ -482,11 +480,9 @@ impl Device for GpuDevice<'_, '_> {
         };
         // A drained Device can borrow another inherited engine role. Check
         // the actual selected Program again before any device-visible store.
-        let independent = matches!(source, Source::Copy) && self.copy_channel.is_some();
-        let channel = if independent {
-            self.copy_channel.as_mut().unwrap()
-        } else {
-            &mut self.channel
+        let channel = match (source, self.copy_channel.as_mut()) {
+            (Source::Copy, Some(channel)) => channel,
+            _ => &mut self.channel,
         };
         if submission.needs_compute && channel.engine() != Engine::Compute {
             return Err(Error::Invalid);
@@ -529,7 +525,6 @@ impl Device for GpuDevice<'_, '_> {
             step: Some(ticket),
             native,
             source,
-            independent,
         };
         Ok(Posted::Accepted)
     }
@@ -539,10 +534,11 @@ impl Device for GpuDevice<'_, '_> {
         }
         for flight in self.flights.iter_mut() {
             let Some(ticket) = flight.step else { continue };
-            let channel = if flight.independent {
-                self.copy_channel.as_mut().ok_or(Error::State)?
-            } else {
-                &mut self.channel
+            // While a Copy flight exists, the copy channel cannot be
+            // attached or returned. Other flights always use the main channel.
+            let channel = match (flight.source, self.copy_channel.as_mut()) {
+                (Source::Copy, Some(channel)) => channel,
+                _ => &mut self.channel,
             };
             match channel.poll(flight.native) {
                 Ok(false) => {}
