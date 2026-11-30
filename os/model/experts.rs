@@ -291,6 +291,11 @@ mod tests {
         assert_eq!(requirements.backings[0].bytes, 256 * 4096);
         assert_eq!(requirements.backings[1].bytes, 256 * 4096);
         assert_eq!(requirements.backings[2].bytes, 88 * 4096);
+        // Each chunk's range names its own backing, never a shared one.
+        for (index, region) in requirements.regions.iter().enumerate() {
+            assert_eq!(region.backing as usize, index);
+            assert_eq!(region.bytes, requirements.backings[index].bytes);
+        }
         requirements.check().unwrap();
     }
 

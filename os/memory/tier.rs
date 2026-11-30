@@ -236,6 +236,7 @@ impl Sizing {
                 .checked_mul(slots as u64)
                 .ok_or(crate::Error::Capacity)?;
             backings[count].bytes = bytes;
+            regions[count].backing = count as u32;
             regions[count].bytes = bytes;
             have += slots;
             count += 1;
