@@ -22,36 +22,30 @@ use crate::memory::state::transfer::MappedRange;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Run {
     used: u64,
-    root: u64,
-    count: u32,
-    last: Option<u64>,
+    root: Option<u64>,
+    last: Option<usize>,
 }
 impl Run {
     fn tail_offset(&self, base: u64) -> Result<Option<usize>> {
-        if self.count == 0 {
-            return (self.last.is_none() && self.root == 0)
-                .then_some(None)
-                .ok_or(Error::Invalid);
-        }
+        let Some(root) = self.root else {
+            return self.last.is_none().then_some(None).ok_or(Error::Invalid);
+        };
         let tail = self.last.ok_or(Error::Invalid)?;
-        let root = self.root.checked_sub(base).ok_or(Error::Invalid)?;
+        let root = root.checked_sub(base).ok_or(Error::Invalid)?;
         if tail & 255 != 0
-            || tail.checked_add(384).is_none_or(|end| end > self.used)
+            || tail.checked_add(384).is_none_or(|end| end as u64 > self.used)
             || root & 255 != 0
             || root >= self.used
         {
             return Err(Error::Invalid);
         }
-        Ok(Some(usize::try_from(tail).map_err(|_| Error::Invalid)?))
+        Ok(Some(tail))
     }
 
-    fn record(&mut self, qmd: usize, address: u64, end: usize, count: u32) {
-        if self.count == 0 {
-            self.root = address;
-        }
+    fn record(&mut self, qmd: usize, address: u64, end: usize) {
+        self.root.get_or_insert(address);
         self.used = end as u64;
-        self.count = count;
-        self.last = Some(qmd as u64);
+        self.last = Some(qmd);
     }
 }
 
@@ -109,7 +103,6 @@ fn encode_kernel(
     }.offsets(stage, device_va, list.used)?;
     let qmd_va = device_va + qmd as u64;
     let bank_va = device_va + bank as u64;
-    let count = list.count.checked_add(1).ok_or(Error::Bounds)?;
     let previous = list.tail_offset(device_va)?;
     stage[bank..bank + prototype.constant0_bytes]
         .copy_from_slice(&template[..prototype.constant0_bytes]);
@@ -161,7 +154,7 @@ fn encode_kernel(
         launch::immutable_inputs(&mut words, false)?;
     }
     write_qmd(&mut stage[qmd..end], &words);
-    list.record(qmd, qmd_va, end, count);
+    list.record(qmd, qmd_va, end);
     Ok(KernelSite {
         bank,
         bank_bytes: prototype.constant0_bytes,
@@ -191,7 +184,6 @@ fn encode_captured(
         constant0_bytes: constant0.as_ref().map_or(0, |(bytes, _)| bytes.len()),
     }.offsets(stage, device_va, list.used)?;
     let qmd_va = device_va + qmd as u64;
-    let count = list.count.checked_add(1).ok_or(Error::Bounds)?;
     if constant0
         .as_ref()
         .is_some_and(|(bytes, _)| bytes.is_empty() || bytes.len() != (captured[43] >> 19) as usize * 16)
@@ -217,7 +209,7 @@ fn encode_captured(
         write_qmd(&mut stage[offset..offset + 384], &parent);
     }
     write_qmd(&mut stage[qmd..bank], &words);
-    list.record(qmd, qmd_va, end, count);
+    list.record(qmd, qmd_va, end);
     Ok(qmd)
 }
 
@@ -729,10 +721,9 @@ impl<'a> Sequence<'a> {
     }
 
     fn flush(&mut self, wait: bool) -> Result<()> {
-        if self.list.count == 0 {
+        let Some(root) = self.list.root else {
             return Ok(());
-        }
-        let root = self.list.root;
+        };
         let words = self.words;
         let initialize = self.roots == 0 && self.initialize;
         if initialize {
@@ -921,8 +912,7 @@ impl<'a> Sequence<'a> {
         // so the run rang the doorbell once and the device never advanced
         // a later publication (`roots=1`, `completed=0` over 65,536
         // passes, `reads = written`).
-        self.list.root = root;
-        self.list.count = 1;
+        self.list.root = Some(root);
         if self.packets == 0 {
             self.run_value = self.value()?;
             self.start_timing()?;
@@ -1094,8 +1084,7 @@ impl<'a> Sequence<'a> {
     pub fn publish(&mut self, flag: &CoherentFlag<'_>) -> Result<()> {
         self.append(|sequence| {
             let port = sequence.worker_port(flag)?;
-            let at = usize::try_from(sequence.list.last.ok_or(Error::Invalid)?)
-                .map_err(|_| Error::Bounds)?;
+            let at = sequence.list.last.ok_or(Error::Invalid)?;
             let tail = sequence.stage.get_mut(at..at + 384).ok_or(Error::Bounds)?;
             let mut q = read_qmd(tail);
             dma::secondary_release(&mut q, flag.range().address(), flag.value(), false)?;
@@ -1189,9 +1178,8 @@ impl<'a> Sequence<'a> {
             )?;
             self.note_relocation(RelocationSite::DescriptorUpload(slot));
         }
-        if self.list.count != 0 {
-            let at = usize::try_from(self.list.last.ok_or(Error::Invalid)?)
-                .map_err(|_| Error::Bounds)?;
+        if self.list.root.is_some() {
+            let at = self.list.last.ok_or(Error::Invalid)?;
             let tail = self.stage.get_mut(at..at + 384).ok_or(Error::Bounds)?;
             let mut q = read_qmd(tail);
             if q[9] & 1 == 0 || q[17] != self.run_value {
@@ -1300,7 +1288,7 @@ mod encoding_tests {
         )
         .unwrap();
         assert_eq!(&stage.0[0x380..0x380 + 1144], &parameters);
-        assert_eq!(list.root, base + 2048);
+        assert_eq!(list.root, Some(base + 2048));
         assert_eq!(list.used, 2432);
         let mut first = read_qmd(&stage.0[2048..2432]);
         assert_eq!(first[14] & (63 << 24), 63 << 24);
@@ -1319,17 +1307,15 @@ mod encoding_tests {
         .unwrap();
         let parent = read_qmd(&stage.0[2048..2432]);
         let child = read_qmd(&stage.0[4608..4992]);
-        assert_eq!(list.count, 2);
-        assert_eq!(list.root, base + 2048);
+        assert_eq!(list.last, Some(4608));
+        assert_eq!(list.root, Some(base + 2048));
         assert_eq!(parent[9] & 1, 0);
         assert_eq!(child[9] & 1, 1);
         assert_eq!(&parent[24..28], &first[24..28]);
         assert_eq!(parent[12], ((base + 4608) >> 8) as u32);
         assert_eq!(child[14] & (63 << 24), 15 << 24);
         assert_eq!(child[19] >> 16 & 3, 3);
-        list.count = 0;
-        list.root = 0;
-        list.last = None;
+        list = Run { used: list.used, ..Run::default() };
         op.first_root = 0;
         op.release_value = 92;
         encode_kernel(
@@ -1346,7 +1332,7 @@ mod encoding_tests {
         assert_eq!(later[14] & (63 << 24), 15 << 24);
         assert_eq!(later[19] >> 16 & 3, 3);
         assert_eq!(later[17], 92);
-        assert_eq!(launch::pushbuffer(list.root).unwrap()[5], 0x1011);
+        assert_eq!(launch::pushbuffer(list.root.unwrap()).unwrap()[5], 0x1011);
         let before = stage.0;
         let state = list;
         assert!(encode_kernel(
@@ -2633,7 +2619,7 @@ mod encoding_tests {
                 0,
                 None,
             )?;
-            Ok::<_, Error>(sequence.list.root)
+            sequence.list.root.ok_or(Error::Missing)
         };
         kernel(&mut sequence).unwrap();
         let packet = [
