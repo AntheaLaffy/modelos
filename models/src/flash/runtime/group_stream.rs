@@ -132,17 +132,16 @@ impl<'a> FlashSlot<'a> {
         self.prepare_transfer(round, round.ring, round.missing, true, nodes)
     }
 
-    /// Called only by the existing fully fenced prefix continuation. An issued
-    /// copy alone never makes its destination a compute input.
+    /// Collect a COPY at its fenced prefix before admitting its consumers.
     pub(super) fn finish_transfer(&mut self, round: &mut PromptRound<'a>) -> Result<bool> {
         let Some(transfer) = round.transfer else {
-            return Ok(self.copy_target(round).is_none());
+            // Scan can stage directly from its already-fenced source Op.
+            return Ok(matches!(round.phase, Phase::ScanSource | Phase::ScanCompute)
+                || self.copy_target(round).is_none());
         };
         self.device.as_mut().ok_or(Error::State)?.clear_copy()?;
-        // A composed prompt claims every Probe source of the layer once. Its
-        // later groups select their own entries from the same fill, so only
-        // the final GroupGpu fence releases it. Streaming and Scan requests
-        // remain one-fill-per-transfer.
+        // Composed groups retain their shared layer fill until final compute.
+        // Streaming and scan release each fill at its actual COPY fence.
         if round.window.is_some() || round.phase != Phase::GroupSource {
             unsafe {
                 self.filler
