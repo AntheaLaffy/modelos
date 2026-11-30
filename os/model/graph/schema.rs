@@ -300,25 +300,21 @@ impl<const F: usize, const B: usize, const S: usize, const N: usize> Writer<F, B
             out[at..end].copy_from_slice(bytes);
             at = end;
         };
-        put(bytes_of(&header));
+        put(record_bytes(core::slice::from_ref(&header)));
         for fact in &self.facts {
             put(&fact.to_le_bytes());
         }
-        for buffer in buffers {
-            put(bytes_of(buffer));
-        }
-        for stage in stages {
-            put(bytes_of(stage));
-        }
+        put(record_bytes(buffers));
+        put(record_bytes(stages));
         put(&self.names[..self.name_bytes]);
         put(&[0; 3][..names - self.name_bytes]);
         Ok(at)
     }
 }
 
-fn bytes_of<T: Copy>(v: &T) -> &[u8] {
-    // Safety: a plain `repr(C)` record of integers viewed as its own bytes.
-    unsafe { core::slice::from_raw_parts((v as *const T).cast::<u8>(), core::mem::size_of::<T>()) }
+fn record_bytes<T: Copy>(records: &[T]) -> &[u8] {
+    // Safety: callers pass initialized, padding-free repr(C) graph records.
+    unsafe { core::slice::from_raw_parts(records.as_ptr().cast::<u8>(), size_of_val(records)) }
 }
 
 /// Selects a shape declared by this Image's graph producer.
