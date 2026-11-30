@@ -2,7 +2,6 @@
 //! Native body adapter for the existing composed-round controller. Sources,
 //! Join, CPU Ops, recording storage and drainage stay on the same open Step.
 use super::*;
-use modelos_core::model::join::Target;
 pub(super) struct NativeTail<'a> {
     pub(super) frame: Option<NativeMtpFrame<'a>>,
     pub(super) input: Option<NativeMtpInput<'a>>,
@@ -384,7 +383,6 @@ impl<'a> FlashSlot<'a> {
         &mut self,
         round: &mut PromptRound<'a>,
         blobs: &[ExpertBlob<'a, 'a>],
-        targets: &[Target],
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
         let window = round.window.ok_or(Error::State)?;
@@ -395,17 +393,28 @@ impl<'a> FlashSlot<'a> {
             .weights()
             .geometry()
             .map_err(|_| Error::Invalid)?;
+        if blobs.len() > GROUP {
+            return Err(Error::Capacity);
+        }
         // These are real fenced raw sources (resident, claimed RAM pool, or
         // the existing full-blob Scan stage). The writer grants no readiness.
         unsafe { frame.write_group(model, blobs) }?;
         core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
+        let mut sources: [MaybeUninit<MappedRange<'a>>; GROUP] =
+            [const { MaybeUninit::uninit() }; GROUP];
+        for (source, blob) in sources.iter_mut().zip(blobs) {
+            source.write(blob.data());
+        }
+        let sources = unsafe {
+            core::slice::from_raw_parts(sources.as_ptr().cast::<MappedRange<'a>>(), blobs.len())
+        };
         let groups = unsafe {
             crate::flash::native_moe::PublishedGroups::after_publication(
                 model,
                 round.layer,
                 round.rows,
                 round.rows.checked_mul(g.top_k).ok_or(Error::Capacity)?,
-                blobs,
+                sources,
                 frame.group_tables()?,
             )
         }
@@ -416,7 +425,6 @@ impl<'a> FlashSlot<'a> {
         let ops = [ExpertOp::Native {
             groups: &groups,
             work,
-            targets,
         }];
         let c = self.composition.as_ref().ok_or(Error::State)?;
         let plan = GroupPlan {

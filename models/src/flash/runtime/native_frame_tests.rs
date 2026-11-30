@@ -404,13 +404,14 @@ fn native_group_tables_reuse_original_expert_row_order_and_actual_blob_views() {
                 );
                 // Emulate the common owner's table publication; the writer itself
                 // returned only counts, never a source lease or readiness receipt.
+                let source_ranges: Vec<_> = blobs.iter().map(|blob| blob.data()).collect();
                 let groups = unsafe {
                     PublishedGroups::after_publication(
                         &model,
                         0,
                         3,
                         30,
-                        &blobs,
+                        &source_ranges,
                         frame.group_tables().unwrap(),
                     )
                 }

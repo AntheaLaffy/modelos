@@ -317,7 +317,6 @@ pub enum ExpertOp<'plan, 'a, 'image> {
     Native {
         groups: &'plan super::native_moe::PublishedGroups<'plan, 'a, 'image>,
         work: super::native_moe::GroupWork<'a>,
-        targets: &'plan [modelos_core::model::join::Target],
     },
     Hidden(Hidden<'a>),
 }
@@ -1788,19 +1787,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                                     }
                                 }
                             }
-                            ExpertOp::Native {
-                                groups, targets, ..
-                            } => {
-                                if targets.len() != groups.blobs().len() {
-                                    return Err(gpu::Error::Invalid);
-                                }
-                                for (b, &expected) in groups.blobs().iter().zip(*targets) {
-                                    if expected == Target::Cpu {
-                                        return Err(gpu::Error::Invalid);
-                                    }
-                                    target(b.expert(), expected)?;
-                                }
-                            }
+                            ExpertOp::Native { .. } => {}
                             _ => {}
                         }
                     }

@@ -159,8 +159,7 @@ impl<'a> FlashSlot<'a> {
         };
         if round.window.is_some() {
             round.phase = Phase::ScanCompute;
-            let targets = [modelos_core::model::join::Target::Probe; GROUP];
-            let mut stage = self.native_group(round, blobs, &targets[..group.experts], nodes)?;
+            let mut stage = self.native_group(round, blobs, nodes)?;
             if let Some(source) = round.source {
                 node(&mut nodes[1..], 1, source.op())?;
                 stage.nodes = 2;

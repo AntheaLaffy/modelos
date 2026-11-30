@@ -284,7 +284,7 @@ impl<'a> FlashSlot<'a> {
             return Err(Error::Capacity);
         }
         round.phase = Phase::GroupGpu;
-        let mut stage = self.native_group(round, blobs, &targets[..rows.experts], nodes)?;
+        let mut stage = self.native_group(round, blobs, nodes)?;
         if let Some(source) = round.source {
             node(&mut nodes[1..], 1, source.op())?;
             stage.nodes = 2;

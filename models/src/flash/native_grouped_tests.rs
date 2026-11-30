@@ -150,7 +150,7 @@ fn original_grouped_argument_data_retains_layout_and_both_entry_maps() {
 }
 
 #[test]
-fn mapped_grouped_calls_retain_blobs_tables_and_original_two_launch_dataflow() {
+fn mapped_grouped_calls_retain_source_ranges_tables_and_original_two_launch_dataflow() {
     std::thread::Builder::new()
         .stack_size(16 << 20)
         .spawn(|| {
@@ -179,17 +179,9 @@ fn mapped_grouped_calls_retain_blobs_tables_and_original_two_launch_dataflow() {
             for layer in 0..model.experts().layers() {
                 let f = model.experts().format(layer).unwrap();
                 let blob_map = owner.map(0xc900000000 + u64::from(layer) * (16 << 20), f.bytes);
-                // CPU fixture only: the owner contract is represented, not a GPU
-                // publication or receipt that mock memory contains an Expert.
-                let blobs = [unsafe {
-                    crate::flash::expert::ExpertBlob::after_transfer(
-                        &model,
-                        layer,
-                        0,
-                        full(&blob_map),
-                    )
-                    .unwrap()
-                }];
+                // CPU fixture only: the worker's fixed source extent is
+                // retained; its route-dependent pointer table is not read.
+                let sources = [full(&blob_map)];
                 let maps = [
                     &tables_map,
                     &mixed_map,
@@ -205,7 +197,7 @@ fn mapped_grouped_calls_retain_blobs_tables_and_original_two_launch_dataflow() {
                             layer,
                             rows,
                             rows * 10,
-                            &blobs,
+                            &sources,
                             tables,
                         )
                         .unwrap()

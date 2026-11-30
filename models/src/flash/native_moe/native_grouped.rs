@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-//! Borrowed original grouped tables and fenced blobs; no placement or upload.
+//! Borrowed grouped tables and retained worker source ranges; no placement or upload.
 use super::*;
-use crate::flash::{expert::ExpertBlob, program::Call, Model};
+use crate::flash::{program::Call, Model};
 
 #[derive(Clone, Copy)]
 pub struct GroupTables<'a> {
@@ -11,14 +11,14 @@ pub struct GroupTables<'a> {
     pub(crate) tokens: MappedRange<'a>,
     pub(crate) destinations: MappedRange<'a>,
 }
-/// The existing owner publishes these device-produced tables and retains the
-/// actual Expert assignments. This declaration adds no publication operation.
+/// The worker publishes these device-produced tables and retains every source
+/// range they address. This declaration adds no publication operation.
 pub struct PublishedGroups<'plan, 'a, 'image> {
     model: &'a Model<'image>,
     layer: u32,
     rows: u32,
     capacity: u32,
-    blobs: &'plan [ExpertBlob<'a, 'image>],
+    sources: &'plan [MappedRange<'a>],
     tables: GroupTables<'a>,
 }
 impl<'plan, 'a, 'image> PublishedGroups<'plan, 'a, 'image> {
@@ -28,14 +28,12 @@ impl<'plan, 'a, 'image> PublishedGroups<'plan, 'a, 'image> {
     pub(crate) fn rows(&self) -> u32 {
         self.rows
     }
-    pub(crate) fn blobs(&self) -> &[ExpertBlob<'a, 'image>] {
-        self.blobs
-    }
     /// # Safety
     /// The owner's existing publication orders all table writers before these
     /// readers. The count is in 0..=capacity; starts are monotone within
-    /// 0..=rows*10 (a PCIe subset may start later). Every group pointer names a
-    /// retained blob below;
+    /// 0..=rows*10 (a PCIe subset may start later). Every group pointer names
+    /// one of the retained source ranges below, and each range contains the
+    /// layer's complete Expert format;
     /// tokens are below rows and distinct destinations below rows*10. Tables
     /// and assignments stay immutable until every reader drains, including
     /// cancellation/error. This does not infer readiness from Image residency.
@@ -44,7 +42,7 @@ impl<'plan, 'a, 'image> PublishedGroups<'plan, 'a, 'image> {
         layer: u32,
         rows: u32,
         capacity: u32,
-        blobs: &'plan [ExpertBlob<'a, 'image>],
+        sources: &'plan [MappedRange<'a>],
         tables: GroupTables<'a>,
     ) -> Result<Self> {
         router_key(rows)?;
@@ -56,15 +54,16 @@ impl<'plan, 'a, 'image> PublishedGroups<'plan, 'a, 'image> {
         if (g.experts, g.top_k) != (512, 10) {
             return Err(Error::Unsupported);
         }
-        if capacity == 0 || capacity > model.experts().experts() || blobs.is_empty() {
+        if capacity == 0 || capacity > model.experts().experts() || sources.is_empty() {
             return Err(Error::Invalid);
         }
-        for blob in blobs {
-            if !blob.belongs_to(model, layer) {
+        let f = model.experts().format(layer).map_err(|_| Error::Invalid)?;
+        for source in sources {
+            if source.bytes() < f.bytes || source.address() & 15 != 0 {
                 return Err(Error::Invalid);
             }
         }
-        ExpertLayout::from_format(&model.experts().format(layer).map_err(|_| Error::Invalid)?)?;
+        ExpertLayout::from_format(&f)?;
         let entries = u64::from(rows) * 10;
         let tables = GroupTables {
             pointers: view(tables.pointers, u64::from(capacity) * 8)?,
@@ -90,7 +89,7 @@ impl<'plan, 'a, 'image> PublishedGroups<'plan, 'a, 'image> {
             layer,
             rows,
             capacity,
-            blobs,
+            sources,
             tables,
         })
     }
@@ -156,13 +155,8 @@ impl<'image> Model<'image> {
             mixed,
         ];
         super::super::mmq::aliases(&reads, &[hidden, output], private, operands)?;
-        for blob in groups.blobs {
-            super::super::mmq::aliases(
-                &[view(blob.data(), f.bytes)?],
-                &[hidden, output],
-                private,
-                operands,
-            )?;
+        for source in groups.sources {
+            super::super::mmq::aliases(&[*source], &[hidden, output], private, operands)?;
         }
         let args = Grouped {
             pointers: t.pointers.address(),
