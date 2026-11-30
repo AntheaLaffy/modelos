@@ -4,17 +4,12 @@
 use super::{
     linear::{Input, Projection, WeightId},
     mmq,
-    program::{self, Arguments as Args, Call, Program, Registry},
+    program::{self, Arguments as Args, Call},
     state, Model,
 };
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
-    gpu::{
-        self,
-        execution::Key,
-        page_tables::Mapping,
-        program::Storage,
-    },
+    gpu::{self, page_tables::Mapping},
     image::BankBinding,
     Work,
 };
@@ -155,21 +150,6 @@ impl<'image> Model<'image> {
         a.word(g.hc);
         sink(a.call_with(role, [wide.div_ceil(256), rows, 1], [256, 1, 1], 0))
     }
-    #[allow(clippy::too_many_arguments)]
-    pub fn compile_embedding<'a>(
-        &'a self,
-        p: &Embedding<'_>,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-    ) -> Result<Program<'a, 'image>> {
-        let private = [storage.descriptors, storage.push, storage.signal];
-        self.record(registry, storage, key, batch, operands, |sink| {
-            self.embedding_calls(p, &private, batch, operands, sink)
-        })
-    }
     pub(super) fn embedding_calls(
         &self,
         p: &Embedding<'_>,
@@ -244,22 +224,6 @@ impl<'image> Model<'image> {
                 ],
             ),
         )
-    }
-    #[allow(clippy::too_many_arguments)]
-    pub fn compile_ple<'a>(
-        &'a self,
-        p: &Ple<'a>,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-    ) -> Result<Program<'a, 'image>> {
-        let private = [storage.descriptors, storage.push, storage.signal];
-        self.record(registry, storage, key, batch, operands, |sink| {
-            self.ple_calls(p, &private, batch, operands, sink)
-        })
-        .map(|program| program.with_bank(p.bank))
     }
     pub(super) fn ple_calls(
         &self,
