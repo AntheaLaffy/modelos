@@ -406,7 +406,7 @@ fn drive_mtp_case_with_kv(
     }
     .unwrap();
     let binding = unsafe {
-        model.bind_execution_with_program_preparation(
+        model.bind_execution(
             &model_owner::activation(),
             channel,
             37,
@@ -417,7 +417,6 @@ fn drive_mtp_case_with_kv(
             MappedRange::new(&workspace, 0, execution.workspace_bytes).unwrap(),
             state.kv_tokens + 1,
             170,
-            None,
         )
     }
     .unwrap_or_else(|e| match e {

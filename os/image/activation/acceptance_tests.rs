@@ -31,6 +31,7 @@ fn preparation_fixture(started: u64) -> Acceptance {
         compute_units: 0,
         mapped: 0,
         prepare_mappings: 0,
+        preparation_initialized: false,
         upstream: &[],
         layout,
         execution: ExecutionLayout {
@@ -444,6 +445,7 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
         compute_units: 0,
         mapped: 0,
         prepare_mappings: 0,
+        preparation_initialized: false,
         upstream: &[],
         layout,
         execution: ExecutionLayout {

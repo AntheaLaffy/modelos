@@ -146,50 +146,58 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
             modelos_core::engine::policy::batch::SpecCosts,
         )>,
     > {
-        let native = self.native();
-        let Some(_preparation) = native.compiler.stable_preparation else {
-            return Ok(None);
-        };
-        if native.compiler.model.hybrid()
-            || phase != Phase::Decode
-            || work.len() != 1
-            || ready.len() != 1
+        #[cfg(not(feature = "kernel"))]
         {
+            let _ = (phase, work, ready, demands, limits);
             return Ok(None);
         }
-        let demand = demands.first_mut().ok_or(Error::Capacity)?;
-        let limit = limits.first_mut().ok_or(Error::Capacity)?;
-        if work[0].position < work[0].count || ready[0].key.slot != work[0].handle.slot {
-            return Err(Error::Stale);
+        #[cfg(feature = "kernel")]
+        {
+            let native = self.native();
+            let Some(_preparation) = native.compiler.stable_preparation else {
+                return Ok(None);
+            };
+            if native.compiler.model.hybrid()
+                || phase != Phase::Decode
+                || work.len() != 1
+                || ready.len() != 1
+            {
+                return Ok(None);
+            }
+            let demand = demands.first_mut().ok_or(Error::Capacity)?;
+            let limit = limits.first_mut().ok_or(Error::Capacity)?;
+            if work[0].position < work[0].count || ready[0].key.slot != work[0].handle.slot {
+                return Err(Error::Stale);
+            }
+            ready[0].ready_tokens = 1;
+            ready[0].max_proposals = 0;
+            *demand = modelos_core::engine::policy::batch::PassDemand {
+                request: ready[0].key,
+                pass: 0,
+                target_rows: 1,
+                target_query_work: 1,
+                proposal_rows: 0,
+                proposal_query_work: 0,
+            };
+            *limit = modelos_core::engine::policy::batch::PassLimit {
+                pass: 0,
+                physical_rows: 1,
+                query_work: 1,
+                per_request_rows: 1,
+                proposal_rows: 0,
+            };
+            Ok(Some((
+                1,
+                modelos_core::engine::policy::batch::TokenBudget {
+                    round: modelos_core::engine::policy::StepRound::Window,
+                    useful_tokens: 1,
+                    passes: &limits[..1],
+                    prefill_quantum: 1,
+                    batch_slots: 1,
+                },
+                modelos_core::engine::policy::batch::SpecCosts::default(),
+            )))
         }
-        ready[0].ready_tokens = 1;
-        ready[0].max_proposals = 0;
-        *demand = modelos_core::engine::policy::batch::PassDemand {
-            request: ready[0].key,
-            pass: 0,
-            target_rows: 1,
-            target_query_work: 1,
-            proposal_rows: 0,
-            proposal_query_work: 0,
-        };
-        *limit = modelos_core::engine::policy::batch::PassLimit {
-            pass: 0,
-            physical_rows: 1,
-            query_work: 1,
-            per_request_rows: 1,
-            proposal_rows: 0,
-        };
-        Ok(Some((
-            1,
-            modelos_core::engine::policy::batch::TokenBudget {
-                round: modelos_core::engine::policy::StepRound::Window,
-                useful_tokens: 1,
-                passes: &limits[..1],
-                prefill_quantum: 1,
-                batch_slots: 1,
-            },
-            modelos_core::engine::policy::batch::SpecCosts::default(),
-        )))
     }
     fn program_slots(&self) -> Option<&'a os_model::program::BindingSlots<'a>> {
         let native = self.native();

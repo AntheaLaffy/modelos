@@ -302,6 +302,129 @@ fn staging<'a>(
         initialize_context: true,
     }
 }
+
+fn preparation_capacity(layout: PreparationLayout) -> u64 {
+    let mut total = 0u64;
+    let mut add = |region: PreparationRegion| {
+        total = total
+            .checked_add(region.bytes)
+            .and_then(|bytes| bytes.checked_add(region.alignment.max(1)))
+            .unwrap();
+    };
+    add(layout.template_descriptors);
+    add(layout.template_push);
+    add(layout.template_relocations);
+    for slot in layout.slots.into_iter().flatten() {
+        add(slot.rows);
+        add(slot.descriptor_source);
+        add(slot.descriptors);
+        add(slot.push);
+        add(slot.readback);
+        add(slot.signal);
+        add(slot.relocations);
+        add(slot.extra);
+    }
+    total.max(4096)
+}
+
+fn preparation_alignment(layout: PreparationLayout) -> usize {
+    let mut alignment = 1u64;
+    let mut add = |region: PreparationRegion| alignment = alignment.max(region.alignment);
+    add(layout.template_descriptors);
+    add(layout.template_push);
+    add(layout.template_relocations);
+    for slot in layout.slots.into_iter().flatten() {
+        add(slot.rows);
+        add(slot.descriptor_source);
+        add(slot.descriptors);
+        add(slot.push);
+        add(slot.readback);
+        add(slot.signal);
+        add(slot.relocations);
+        add(slot.extra);
+    }
+    usize::try_from(alignment).unwrap()
+}
+
+unsafe fn preparation_alias<'a, T>(
+    mapping: &'a Mapping,
+    cpu: *mut u8,
+    cursor: &mut u64,
+    region: PreparationRegion,
+) -> PreparationAlias<'a, T> {
+    let alignment = region.alignment.max(core::mem::align_of::<T>() as u64);
+    *cursor = cursor.checked_add(alignment - 1).unwrap() & !(alignment - 1);
+    let offset = *cursor;
+    *cursor = cursor.checked_add(region.bytes).unwrap();
+    assert_eq!(region.bytes % core::mem::size_of::<T>() as u64, 0);
+    let range = if region.bytes == 0 {
+        None
+    } else {
+        Some(MappedRange::new(mapping, offset, region.bytes).unwrap())
+    };
+    let values = core::slice::from_raw_parts_mut(
+        cpu.add(offset as usize).cast::<T>(),
+        region.bytes as usize / core::mem::size_of::<T>(),
+    );
+    PreparationAlias::from_parts(range, values).unwrap()
+}
+
+unsafe fn preparation_range<'a>(
+    mapping: &'a Mapping,
+    cursor: &mut u64,
+    region: PreparationRegion,
+) -> Option<MappedRange<'a>> {
+    let alignment = region.alignment.max(1);
+    *cursor = cursor.checked_add(alignment - 1).unwrap() & !(alignment - 1);
+    let offset = *cursor;
+    *cursor = cursor.checked_add(region.bytes).unwrap();
+    (region.bytes != 0).then(|| MappedRange::new(mapping, offset, region.bytes).unwrap())
+}
+
+unsafe fn preparation_binding<'a>(
+    layout: PreparationLayout,
+    mapping: &'a Mapping,
+    cpu: &'a mut [u8],
+    identity: modelos_core::model::ProgramBindingIdentity,
+) -> modelos_core::model::PreparationBinding<'a> {
+    use modelos_core::gpu::program::RelocationSlot;
+
+    let alignment = preparation_alignment(layout);
+    let address = cpu.as_mut_ptr() as usize;
+    let aligned = address.checked_add(alignment - 1).unwrap() & !(alignment - 1);
+    assert!(aligned + mapping.bytes() as usize <= address + cpu.len());
+    let pointer = aligned as *mut u8;
+    let mut cursor = 0u64;
+    let template = PreparationTemplate::new(
+        preparation_alias::<u8>(mapping, pointer, &mut cursor, layout.template_descriptors),
+        preparation_alias::<u32>(mapping, pointer, &mut cursor, layout.template_push),
+        preparation_alias::<RelocationSlot>(
+            mapping,
+            pointer,
+            &mut cursor,
+            layout.template_relocations,
+        ),
+    );
+    let mut slots = [None, None];
+    for (out, slot) in slots.iter_mut().zip(layout.slots) {
+        let Some(slot) = slot else { continue };
+        *out = Some(PreparationSlot::new(
+            preparation_alias::<UnsafeCell<u8>>(mapping, pointer, &mut cursor, slot.rows),
+            preparation_alias::<u8>(mapping, pointer, &mut cursor, slot.descriptor_source),
+            preparation_range(mapping, &mut cursor, slot.descriptors),
+            preparation_alias::<u32>(mapping, pointer, &mut cursor, slot.push),
+            preparation_alias::<UnsafeCell<i64>>(mapping, pointer, &mut cursor, slot.readback),
+            preparation_alias::<UnsafeCell<u32>>(mapping, pointer, &mut cursor, slot.signal),
+            preparation_alias::<RelocationSlot>(mapping, pointer, &mut cursor, slot.relocations),
+            preparation_alias::<UnsafeCell<u64>>(mapping, pointer, &mut cursor, slot.extra),
+        ));
+    }
+    assert!(cursor <= mapping.bytes());
+    modelos_core::model::PreparationBinding::new(
+        PreparationHandoff::new(layout, template, slots).unwrap(),
+        identity,
+    )
+}
 fn actual(counts: &[u32], sample: bool, automatic: bool, bridge: bool) {
     actual_image(
         &paths::present(paths::native_image("0.6b")),
@@ -1188,10 +1311,67 @@ fn actual_image_projection(
     });
     // Synthetic geometry exercises the owner port; this is not a live SM count.
     let simulated_compute_units = 11;
+    let preparation_layout = modelos_core::model::activation::Model::preparation_layout(
+        os_model,
+        qwen3::arch::DENSE_DECODE_CLASS,
+        registry,
+        limit,
+        simulated_compute_units,
+    )
+    .unwrap()
+    .expect("dense Factory declares its fixed Program preparation");
+    let preparation_mapping = owner.map_in(
+        memory::Tier::Ram,
+        0x1a000000000,
+        preparation_capacity(preparation_layout),
+    );
+    let mut preparation_cpu = vec![
+        0u8;
+        preparation_mapping.bytes() as usize + preparation_alignment(preparation_layout)
+    ];
+    use modelos_core::model::{program::BindingDomain, ProgramBindingIdentity};
+    let owner_id = modelos_core::ActivationStep::activation_id(&activation);
+    let domain = BindingDomain::new(
+        owner_id,
+        prompt_map.object(),
+        work_map.object(),
+        frame.object(),
+        resident.object(),
+    )
+    .unwrap();
+    let identity = ProgramBindingIdentity::new(weights.object(), domain).unwrap();
+    retained.push(&preparation_mapping);
+    let preparation = unsafe {
+        preparation_binding(
+            preparation_layout,
+            &preparation_mapping,
+            &mut preparation_cpu,
+            identity,
+        )
+    };
+    let manual_preparation = if bridge {
+        unsafe {
+            modelos_core::model::activation::Model::initialize_program_preparation(
+                os_model,
+                owner_id,
+                preparation,
+            )
+        }
+        .unwrap();
+        None
+    } else {
+        Some(
+            modelos_models::qwen3::execution::preparation::ProgramPreparation::new(
+                owner_id,
+                preparation,
+            )
+            .unwrap(),
+        )
+    };
     let mut manual_runtime = std::mem::MaybeUninit::uninit();
     let binding = if bridge {
         unsafe {
-            modelos_core::model::activation::Model::bind_execution_with_program_preparation(
+            modelos_core::model::activation::Model::bind_execution(
                 os_model,
                 &activation,
                 channel_for_owner(),
@@ -1205,7 +1385,6 @@ fn actual_image_projection(
                 MappedRange::new(&work_map, 0, work_map.bytes()).unwrap(),
                 kv_slots as u32,
                 simulated_compute_units,
-                None,
             )
         }
         .ok()
@@ -1236,6 +1415,7 @@ fn actual_image_projection(
                 &retained,
                 readback.unwrap(),
                 inputs.unwrap(),
+                manual_preparation.as_ref().unwrap(),
             )
         }
         .ok()
@@ -1264,6 +1444,7 @@ fn actual_image_projection(
                         &retained,
                         readback.unwrap(),
                         inputs.unwrap(),
+                        manual_preparation.as_ref().unwrap(),
                     )
                 }
                 .ok()

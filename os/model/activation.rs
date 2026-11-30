@@ -252,39 +252,33 @@ pub trait Model<'a> {
     }
     /// Shape-specific immutable-template and writable-slot geometry. The
     /// supplied state is the owner's already selected logical capacity; this
-    /// query cannot allocate it or publish readiness. `None` keeps the shape
-    /// on its established preparation path.
+    /// query cannot allocate it or publish readiness. `None` means this model
+    /// has no fixed Program preparation for the shape.
     fn preparation_layout(
         &self,
         _shape: crate::model::graph::ShapeClassId,
         _registry: Registry<'_>,
         _state: StateLayout,
         _compute_units: u32,
-    ) -> Result<Option<PreparationLayout>> {
-        Ok(None)
-    }
+    ) -> Result<Option<PreparationLayout>>;
     /// The same preparation geometry before Code can expose a Registry. The
     /// caller supplies the largest admitted constant bank from Code's actual
     /// entries. Implementations must share their staging formula with
-    /// `preparation_layout`; `None` leaves room admission on the old path.
+    /// `preparation_layout`; `None` means there is no fixed preparation.
     fn preparation_layout_before_code(
         &self,
         _shape: crate::model::graph::ShapeClassId,
         _state: StateLayout,
         _bank: usize,
         _compute_units: u32,
-    ) -> Result<Option<PreparationLayout>> {
-        Ok(None)
-    }
+    ) -> Result<Option<PreparationLayout>>;
     /// One fixed shape this admitted model chooses to prepare before its first
     /// binding becomes Ready. This is a model/graph declaration, not a C7
     /// inference from a name or from the scheduler's unrelated capacity
-    /// summary. `None` keeps activation on the established path. Selecting
+    /// summary. `None` declares that this model has no eager fixed shape. Selecting
     /// among several shapes from queued work requires a later pre-activation
     /// C4 intent rather than reusing the post-Ready Step plan.
-    fn eager_preparation_shape(&self) -> Option<crate::model::graph::ShapeClassId> {
-        None
-    }
+    fn eager_preparation_shape(&self) -> Option<crate::model::graph::ShapeClassId>;
     /// # Safety
     /// `words` is the exact exclusive coherent alias of the fenced `range`;
     /// retain it and the original reservation source through every reader.
@@ -501,13 +495,25 @@ pub trait Model<'a> {
     fn release_weights(&self) -> Result<Option<crate::WeightReader>> {
         Ok(None)
     }
-    /// Transfer the execution binding with any charged Program preparation
-    /// and the live capabilities used by its cache.
+    /// Retain the charged Program preparation before execution binds. Models
+    /// that do not declare fixed preparation reject this operation.
+    /// A second initialization is a state error; a refused bind reuses the
+    /// preparation already retained by the model.
+    /// # Safety
+    /// The handoff aliases the activation owner's fenced preparation storage.
+    /// Its backing and every identity capability remain live through retire.
+    unsafe fn initialize_program_preparation(
+        &self,
+        owner: u64,
+        preparation: crate::model::PreparationBinding<'a>,
+    ) -> Result<()>;
+    /// Transfer the execution binding and the live capabilities used by its
+    /// cache. Fixed Program preparation was retained before this operation.
     /// # Safety
     /// The same resource, fence and exclusion contract applies. Every identity
     /// belongs to this activation and remains live through the returned Binding.
     #[allow(clippy::too_many_arguments)]
-    unsafe fn bind_execution_with_program_preparation(
+    unsafe fn bind_execution(
         &'a self,
         activation: &dyn ActivationStep,
         channel: Channel<'a>,
@@ -519,6 +525,5 @@ pub trait Model<'a> {
         scratch: MappedRange<'a>,
         kv_slots: u32,
         compute_units: u32,
-        preparation: Option<crate::model::PreparationBinding<'a>>,
     ) -> core::result::Result<Binding<'a>, BindFailure<'a>>;
 }

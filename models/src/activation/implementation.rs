@@ -684,6 +684,27 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             workspace_bytes: native.workspace.size() as u64,
         }))
     }
+    fn preparation_layout(
+        &self,
+        _: modelos_core::model::graph::ShapeClassId,
+        _: Registry<'_>,
+        _: modelos_core::model::StateLayout,
+        _: u32,
+    ) -> Result<Option<modelos_core::model::PreparationLayout>> {
+        Ok(None)
+    }
+    fn preparation_layout_before_code(
+        &self,
+        _: modelos_core::model::graph::ShapeClassId,
+        _: modelos_core::model::StateLayout,
+        _: usize,
+        _: u32,
+    ) -> Result<Option<modelos_core::model::PreparationLayout>> {
+        Ok(None)
+    }
+    fn eager_preparation_shape(&self) -> Option<modelos_core::model::graph::ShapeClassId> {
+        None
+    }
     unsafe fn initialize_inputs(
         &self,
         _: MappedRange<'a>,
@@ -804,7 +825,14 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     /// The graph device is the one the activation already took: same channel,
     /// same queue, same flights. Flash's programs are the Image's own, so no
     /// operand view beyond the channel and its flights is bound here.
-    unsafe fn bind_execution_with_program_preparation(
+    unsafe fn initialize_program_preparation(
+        &self,
+        _: u64,
+        _: modelos_core::model::PreparationBinding<'a>,
+    ) -> Result<()> {
+        Err(Error::Invalid)
+    }
+    unsafe fn bind_execution(
         &'a self,
         activation: &dyn ActivationStep,
         channel: Channel<'a>,
@@ -816,13 +844,9 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         workspace: MappedRange<'a>,
         _: u32,
         units: u32,
-        preparation: Option<modelos_core::model::PreparationBinding<'a>>,
     ) -> core::result::Result<modelos_core::model::Binding<'a>, modelos_core::model::BindFailure<'a>>
     {
         use modelos_core::model::BindFailure;
-        if preparation.is_some() {
-            return Err(BindFailure::Channel(Error::Invalid, channel));
-        }
         let admitted = (|| {
             if queue_id > i32::MAX as u32
                 || channel.engine() != modelos_core::gpu::channel::Engine::Compute
@@ -1314,7 +1338,19 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         *self.output.get() = None;
         *self.qwen.get() = None;
     }
-    unsafe fn bind_execution_with_program_preparation(
+    unsafe fn initialize_program_preparation(
+        &self,
+        owner: u64,
+        binding: modelos_core::model::PreparationBinding<'a>,
+    ) -> Result<()> {
+        let retained = &mut *self.preparation.get();
+        if retained.is_some() {
+            return Err(Error::State);
+        }
+        *retained = Some(qwen::preparation::ProgramPreparation::new(owner, binding)?);
+        Ok(())
+    }
+    unsafe fn bind_execution(
         &'a self,
         activation: &dyn ActivationStep,
         channel: Channel<'a>,
@@ -1326,13 +1362,16 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         scratch: MappedRange<'a>,
         kv_slots: u32,
         compute_units: u32,
-        preparation: Option<modelos_core::model::PreparationBinding<'a>>,
     ) -> core::result::Result<modelos_core::model::Binding<'a>, modelos_core::model::BindFailure<'a>>
     {
         use modelos_core::model::BindFailure;
         let qwen = match self.live() {
             Ok(q) => q,
             Err(e) => return Err(BindFailure::Channel(e, channel)),
+        };
+        let preparation = match (&*self.preparation.get()).as_ref() {
+            Some(preparation) => preparation,
+            None => return Err(BindFailure::Channel(Error::State, channel)),
         };
         let prepared = (|| {
             let metadata = (&*self.metadata.get()).as_ref().ok_or(Error::State)?;
@@ -1362,41 +1401,9 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         };
         let binding = qwen::Binding::after_activation(
             activation, channel, queue_id, flights, qwen, registry, storage, mappings, pair.1,
-            pair.0,
+            pair.0, preparation,
         )
         .map_err(|(e, c)| BindFailure::Channel(e, c))?;
-        let mut preparation_error = None;
-        let binding = if let Some(program_preparation) = preparation {
-            if (&*self.preparation.get()).is_some() {
-                preparation_error = Some(Error::State);
-                binding
-            } else {
-                match qwen::preparation::ProgramPreparation::new(
-                    activation.activation_id(),
-                    program_preparation,
-                ) {
-                    Ok(preparation) => {
-                        *self.preparation.get() = Some(preparation);
-                        let preparation = (&*self.preparation.get())
-                            .as_ref()
-                            .expect("a just-retained Program preparation");
-                        match binding.with_stable_preparation(preparation) {
-                            Ok(binding) => binding,
-                            Err((error, binding)) => {
-                                preparation_error = Some(error);
-                                binding
-                            }
-                        }
-                    }
-                    Err(error) => {
-                        preparation_error = Some(error);
-                        binding
-                    }
-                }
-            }
-        } else {
-            binding
-        };
         let result = binding.with_native_rounds(rounds);
         let (binding, round_error) = match result {
             Ok(binding) => (binding, None),
@@ -1410,7 +1417,7 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
             .expect("a just-retained runtime")
             .binding()
             .expect("initial runtime binding");
-        match preparation_error.or(round_error) {
+        match round_error {
             Some(error) => Err(BindFailure::Binding(error, retained)),
             None => Ok(retained),
         }

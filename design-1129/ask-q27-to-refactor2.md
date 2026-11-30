@@ -48,3 +48,10 @@ still named `policy::step_plan`; no Flash behavior changed.
 C4 removed the transition-only `Engine::prefix_uses_request_slot` switch and
 always places prefix metadata after the Request table. The same change removes
 the now-unused C7 `ModelGpu` override; no other owner behavior changed.
+
+# Acceptance preparation call site, 2026-11-30
+
+q27 changed C7 Acceptance in the same feature as the Model port: charged
+preparation is initialized before the channel is bound, and the sole
+`bind_execution` call carries no optional preparation. A refused bind reuses
+the already-retained preparation without recreating mutable aliases.

@@ -81,3 +81,10 @@ change removes the transition-only `Option` argument/result from
 `Runtime::prepare_program_step`; C3 now receives the already-selected
 `(PendingStep, SlotLease)` and returns one `PreparedProgramStep`. Updated the
 C3 step owner and its direct fixtures accordingly.
+
+# Model preparation initialization, 2026-11-30
+
+q27 replaced the transition bind signature with one `Model::bind_execution`
+port and a preceding real `initialize_program_preparation` operation. Dense
+retains the charged preparation in its Context; Flash and hybrid explicitly
+reject that operation. No bind argument represents absent preparation.

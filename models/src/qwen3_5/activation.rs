@@ -254,6 +254,27 @@ impl<'a> port::Model<'a> for Context<'a> {
                 .bytes(),
         })
     }
+    fn preparation_layout(
+        &self,
+        _: modelos_core::model::graph::ShapeClassId,
+        _: Registry<'_>,
+        _: port::StateLayout,
+        _: u32,
+    ) -> Result<Option<port::PreparationLayout>> {
+        Ok(None)
+    }
+    fn preparation_layout_before_code(
+        &self,
+        _: modelos_core::model::graph::ShapeClassId,
+        _: port::StateLayout,
+        _: usize,
+        _: u32,
+    ) -> Result<Option<port::PreparationLayout>> {
+        Ok(None)
+    }
+    fn eager_preparation_shape(&self) -> Option<modelos_core::model::graph::ShapeClassId> {
+        None
+    }
     unsafe fn initialize_inputs(
         &self,
         range: MappedRange<'a>,
@@ -327,7 +348,14 @@ impl<'a> port::Model<'a> for Context<'a> {
         *self.output.get() = None;
         *self.model.get() = None;
     }
-    unsafe fn bind_execution_with_program_preparation(
+    unsafe fn initialize_program_preparation(
+        &self,
+        _: u64,
+        _: modelos_core::model::PreparationBinding<'a>,
+    ) -> Result<()> {
+        Err(Error::Invalid)
+    }
+    unsafe fn bind_execution(
         &'a self,
         activation: &dyn ActivationStep,
         channel: Channel<'a>,
@@ -339,12 +367,8 @@ impl<'a> port::Model<'a> for Context<'a> {
         scratch: MappedRange<'a>,
         kv_slots: u32,
         compute_units: u32,
-        preparation: Option<modelos_core::model::PreparationBinding<'a>>,
     ) -> core::result::Result<port::Binding<'a>, port::BindFailure<'a>> {
         use port::BindFailure;
-        if preparation.is_some() {
-            return Err(BindFailure::Channel(Error::Invalid, channel));
-        }
         let prepared = (|| {
             let m = self.live()?;
             let args = (&mut *self.arguments.get()).take().ok_or(Error::State)?;

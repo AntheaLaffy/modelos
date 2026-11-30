@@ -156,19 +156,6 @@ struct RetainedRound<'a> {
     product: Product,
 }
 impl<'a> Binding<'a> {
-    /// Borrow the preparation from the activation Context's stable owner
-    /// frame.  The compiler can move between Binding and Native without moving
-    /// the slots or cache metadata that later Program leases borrow.
-    pub fn with_stable_preparation(
-        mut self,
-        preparation: &'a preparation::ProgramPreparation<'a>,
-    ) -> core::result::Result<Self, (Error, Self)> {
-        if self.compiler.stable_preparation.is_some() {
-            return Err((Error::State, self));
-        }
-        self.compiler.stable_preparation = Some(preparation);
-        Ok(self)
-    }
     /// Attach only hybrid argument data to the same compiler, before load.
     /// Refusal preserves the original Binding and Channel for recovery.
     pub fn with_hybrid_rounds(
@@ -239,8 +226,9 @@ impl<'a> Binding<'a> {
         mappings: &'a [&'a Mapping],
         readback: Readback<'a>,
         inputs: Inputs<'a>,
+        preparation: &'a preparation::ProgramPreparation<'a>,
     ) -> core::result::Result<Self, (Error, Channel<'a>)> {
-        Self::after_model_activation(
+        let mut binding = Self::after_model_activation(
             activation,
             channel,
             queue_id,
@@ -251,7 +239,9 @@ impl<'a> Binding<'a> {
             mappings,
             readback,
             inputs,
-        )
+        )?;
+        binding.compiler.stable_preparation = Some(preparation);
+        Ok(binding)
     }
     #[allow(clippy::too_many_arguments)]
     pub(crate) unsafe fn after_model_activation(

@@ -85,6 +85,7 @@ pub(crate) struct Acceptance {
     compute_units: u32,
     mapped: usize,
     prepare_mappings: usize,
+    preparation_initialized: bool,
     upstream: &'static [&'static Mapping],
     layout: StagingLayout,
     execution: ExecutionLayout,
@@ -210,6 +211,7 @@ impl Acceptance {
             compute_units,
             mapped: 0,
             prepare_mappings,
+            preparation_initialized: false,
             upstream,
             layout,
             execution,
@@ -542,7 +544,11 @@ impl Acceptance {
         let activation_id = crate::ActivationStep::activation_id(resources.completed_step()?);
         let space_object = space.metadata_object();
         self.bind_step = c"preparation_handoff";
-        let preparation = resources.preparation_handoff()?;
+        let preparation = if self.preparation_initialized {
+            None
+        } else {
+            resources.preparation_handoff()?
+        };
         self.bind_step = c"take_channel";
         let Taken {
             id,
@@ -550,43 +556,52 @@ impl Acceptance {
             compute,
             channel,
         } = resources.take_channel()?;
-        let preparation = match preparation {
-            None => None,
-            Some(handoff) => {
-                let (context_object, channel_object) = match channel.binding_objects() {
-                    Some(objects) => objects,
-                    None => {
-                        self.refused_channel = Some(Taken {
-                            id,
-                            rm_handle,
-                            compute,
-                            channel,
-                        });
-                        return Err(Error::State);
-                    }
-                };
-                let identity = match self.program_binding_identity(
-                    activation_id,
-                    space_object,
-                    context_object,
-                    channel_object,
-                ) {
-                    Ok(identity) => identity,
-                    Err(error) => {
-                        self.refused_channel = Some(Taken {
-                            id,
-                            rm_handle,
-                            compute,
-                            channel,
-                        });
-                        return Err(error);
-                    }
-                };
-                Some(crate::model::PreparationBinding::new(handoff, identity))
+        if let Some(handoff) = preparation {
+            let (context_object, channel_object) = match channel.binding_objects() {
+                Some(objects) => objects,
+                None => {
+                    self.refused_channel = Some(Taken {
+                        id,
+                        rm_handle,
+                        compute,
+                        channel,
+                    });
+                    return Err(Error::State);
+                }
+            };
+            let identity = match self.program_binding_identity(
+                activation_id,
+                space_object,
+                context_object,
+                channel_object,
+            ) {
+                Ok(identity) => identity,
+                Err(error) => {
+                    self.refused_channel = Some(Taken {
+                        id,
+                        rm_handle,
+                        compute,
+                        channel,
+                    });
+                    return Err(error);
+                }
+            };
+            if let Err(error) = model.initialize_program_preparation(
+                activation_id,
+                crate::model::PreparationBinding::new(handoff, identity),
+            ) {
+                self.refused_channel = Some(Taken {
+                    id,
+                    rm_handle,
+                    compute,
+                    channel,
+                });
+                return Err(error);
             }
-        };
+            self.preparation_initialized = true;
+        }
         self.bind_step = c"model_bind";
-        let binding = match model.bind_execution_with_program_preparation(
+        let binding = match model.bind_execution(
             resources.completed_step()?,
             channel,
             id,
@@ -597,7 +612,6 @@ impl Acceptance {
             scratch,
             kv_slots,
             self.compute_units,
-            preparation,
         ) {
             Ok(b) => b,
             Err(BindFailure::Channel(e, channel)) => {
