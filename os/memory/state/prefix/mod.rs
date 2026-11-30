@@ -520,17 +520,16 @@ pub unsafe fn acquire_prefix(
         return Ok(None);
     }
     let mut n = longest(ptr::addr_of!((*c).index), tokens.as_ptr(), length);
-    let mut best: *mut Entry = ptr::null_mut();
-    while !n.is_null() {
-        if !(*n).value.is_null() {
-            let e = (*n).value;
-            if (*e).phase == READY
-                && (*e).consumed > 0
-                && (*e).consumed < length
-                && (best.is_null() || (*e).consumed > (*best).consumed)
-            {
-                best = e;
-            }
+    let mut best = ptr::null_mut();
+    let mut consumed = 0;
+    // A shorter key cannot hold state beyond its own length.
+    while !n.is_null() && (*n).length > consumed {
+        let entry = (*n).value;
+        if !entry.is_null() && (*entry).phase == READY
+            && (*entry).consumed > consumed && (*entry).consumed < length
+        {
+            best = entry;
+            consumed = (*entry).consumed;
         }
         n = (*n).parent;
     }
