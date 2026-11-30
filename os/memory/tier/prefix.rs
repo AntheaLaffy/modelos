@@ -2976,7 +2976,7 @@ mod admission_tests {
                     Some(physical)
                 );
                 assert_eq!(memory.free(original), Err(memory::Error::Busy));
-                assert!(reader.enabled);
+                assert!(reader.enabled());
             }
             writer.invalidate().unwrap();
             let mut op = Pending {
@@ -3012,7 +3012,7 @@ mod admission_tests {
             assert!(op.done && !op.published && op.step.is_none());
             writer.pending = Some(op);
             assert_eq!(writer.poll_save(92), Ok(PrefixPublish::Skipped));
-            assert!(writer.enabled && reader.enabled);
+            assert!(writer.enabled() && reader.enabled());
             assert_eq!(reader.frames[reader_slot].entry.readers, 1);
             // A real finish refusal or uncertain transaction remains owned;
             // no Skipped/Miss or completion is invented for it.
