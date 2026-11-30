@@ -213,9 +213,7 @@ impl<const F: usize, const B: usize, const S: usize, const N: usize> Writer<F, B
         bindings: &[(Operand, Operand)],
         buffers: &mut [Operand],
     ) -> Result<()> {
-        if buffers.len() < graph.buffers() as usize {
-            return Err(Error::Capacity);
-        }
+        let buffers = buffers.get_mut(..graph.buffers() as usize).ok_or(Error::Capacity)?;
         let before = (self.buffer_count, self.stage_count, self.name_bytes);
         let result = (|| {
             let binding = |source: Operand| {
@@ -224,15 +222,12 @@ impl<const F: usize, const B: usize, const S: usize, const N: usize> Writer<F, B
                     .find(|(from, _)| *from == source)
                     .map(|(_, to)| *to)
             };
-            for i in 0..graph.buffers() {
-                let source = Operand {
-                    kind: Operand::BUFFER,
-                    index: i,
-                };
-                buffers[i as usize] = if let Some(destination) = binding(source) {
+            for (index, buffer) in buffers.iter_mut().enumerate() {
+                let source = Operand { kind: Operand::BUFFER, index: index as u32 };
+                *buffer = if let Some(destination) = binding(source) {
                     destination
                 } else {
-                    let mut spec = graph.buffer(i)?;
+                    let mut spec = graph.buffer(source.index)?;
                     for term in &mut spec.dims {
                         if term.kind == Term::FACT {
                             *term = Term::constant(graph.fact(term.value)?);
@@ -240,10 +235,7 @@ impl<const F: usize, const B: usize, const S: usize, const N: usize> Writer<F, B
                     }
                     let index = self.buffer_count as u32;
                     self.buffer(index, graph.name(spec.name)?, spec.element, spec.dims)?;
-                    Operand {
-                        kind: Operand::BUFFER,
-                        index,
-                    }
+                    Operand { index, ..source }
                 };
             }
             for i in 0..graph.stages() {
