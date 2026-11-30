@@ -419,16 +419,13 @@ impl CopySlot {
         Ok(())
     }
 
-    pub(super) fn recorded_operands(&self, push: &[u32]) -> Result<CopyOperands> {
-        let out = push.get(self.packet_range()?).ok_or(Error::Bounds)?;
-        let operands = CopyOperands {
-            source: (u64::from(out[3]) << 32) | u64::from(out[4]),
-            destination: (u64::from(out[5]) << 32) | u64::from(out[6]),
-            bytes: out[8],
-        };
+    pub(super) fn validate(&self, operands: CopyOperands, push: &[u32]) -> Result<()> {
         let (copy, wait) = self.encode(operands)?;
-        Self::check_dependency(out, &copy, &wait)?;
-        Ok(operands)
+        let packet = push.get(self.packet_range()?).ok_or(Error::Bounds)?;
+        if packet[..copy.len()] != copy || packet[copy.len()..] != wait {
+            return Err(Error::Invalid);
+        }
+        Ok(())
     }
 
     fn check_dependency(out: &[u32], copy: &[u32; 17], wait: &[u32; 6]) -> Result<()> {
@@ -1431,7 +1428,16 @@ mod encoding_tests {
                 _ => None,
             })
             .unwrap();
-        assert!(upload.recorded_operands(recorded.push_words()).is_ok());
+        upload
+            .validate(
+                CopyOperands {
+                    source: source.virtual_address(),
+                    destination: target.virtual_address(),
+                    bytes: recorded.recording().bytes as u32,
+                },
+                recorded.push_words(),
+            )
+            .unwrap();
         let refused = match ProgramTemplate::retain_relocatable(
             key,
             &recorded,

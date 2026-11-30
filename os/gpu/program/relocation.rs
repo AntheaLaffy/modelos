@@ -111,13 +111,14 @@ impl<'a> Trace<'a> {
                 }
                 RelocationSite::Copy { .. } => {}
                 RelocationSite::DescriptorUpload(slot) => {
-                    let operands = slot.recorded_operands(push_words)?;
-                    if operands.source != addresses.descriptor_source.ok_or(Error::Invalid)?
-                        || operands.destination != addresses.descriptors
-                        || operands.bytes as usize != descriptors.len()
-                    {
-                        return Err(Error::Invalid);
-                    }
+                    slot.validate(
+                        CopyOperands {
+                            source: addresses.descriptor_source.ok_or(Error::Invalid)?,
+                            destination: addresses.descriptors,
+                            bytes: u32::try_from(descriptors.len()).map_err(|_| Error::Bounds)?,
+                        },
+                        push_words,
+                    )?;
                 }
                 command => command.push_command(addresses, |at, expected| {
                     let end = at.checked_add(expected.len()).ok_or(Error::Bounds)?;
