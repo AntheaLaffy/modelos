@@ -862,6 +862,38 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
             assert_eq!(program.descriptor_bytes(), full_descriptors);
             assert_eq!(program.push_words(), full_push);
             drop(program);
+            // A retained graph view must survive selecting another output
+            // slot and updating the chain's Work/row records.
+            let original = *mtp.graph();
+            let stages: Vec<_> = (0..original.stages())
+                .map(|index| original.stage(index).unwrap())
+                .collect();
+            let mtp = unsafe {
+                mtp.advance(
+                    &model,
+                    Work {
+                        position: work.position + 1,
+                        ..work
+                    },
+                    1,
+                )
+            }
+            .unwrap();
+            assert_eq!(mtp.work()[0].position, work.position + 1);
+            assert_eq!(
+                (0..original.stages())
+                    .map(|index| original.stage(index).unwrap())
+                    .collect::<Vec<_>>(),
+                stages,
+                "advance must not rewrite any retained pass graph"
+            );
+            let mtp = unsafe { mtp.advance(&model, work, 3) }.unwrap();
+            assert_eq!(
+                (0..mtp.graph().stages())
+                    .map(|index| mtp.graph().stage(index).unwrap())
+                    .collect::<Vec<_>>(),
+                stages
+            );
             drop(mtp);
             drop(maps);
             owner.retire(mtp_device);
