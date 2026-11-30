@@ -8,7 +8,7 @@ use modelos_core::{
         self,
         channel::{Aliases, Channel, Pending},
         entry::DriverWindows,
-        execution::{Flight, Key},
+        execution::Flight,
         launch::LocalStorage,
     },
     image::{modules::Registry, MappedPart, NativeBinding, ProgramPayload},
@@ -750,12 +750,6 @@ fn actual_image_projection(
     } else {
         None
     };
-    let key = Key {
-        program: 19,
-        segment: 0,
-        bindings: 7,
-    };
-    let operands = [&work_map, &token_map, &kv_map];
     let mut reference = Vec::new();
     f.build_reference(&last, None, None, sample, |op| {
         reference.push(native_commands::own(&op));
@@ -763,7 +757,7 @@ fn actual_image_projection(
     })
     .unwrap();
     let mut composed = Vec::new();
-    let (mut kernels, mut copies) = (0, 0);
+    let mut kernels = 0;
     let mut sink = |op: Op<'_>| {
         composed.push(native_commands::own(&op));
         match op {
@@ -780,7 +774,7 @@ fn actual_image_projection(
                     call.role.name()
                 );
             }
-            Op::Copy { .. } => copies += 1,
+            Op::Copy { .. } => {}
             Op::Write { .. } => panic!("unexpected write"),
         };
         Ok(())
@@ -791,140 +785,14 @@ fn actual_image_projection(
         f.build_hidden(&last, &mut sink).unwrap();
     }
     assert_eq!(composed, reference, "dense graph and original command walk");
-    macro_rules! compile {
-        ($plan:expr,$last:expr,$registry:expr,$storage:expr,$work:expr,$operands:expr$(,)?) => {
-            if sample {
-                model.compile_native($plan, $last, $registry, $storage, key, $work, $operands)
-            } else {
-                model.compile_native_forward(
-                    $plan, $last, $registry, $storage, key, $work, $operands,
-                )
-            }
-        };
-    }
     let registry = Registry {
         entries: &entries,
         functions: &functions,
     };
-    let mut wrong_last = last.clone();
-    wrong_last[0] = rows;
-    assert!(compile!(
-        &f,
-        &wrong_last,
-        registry,
-        staging(&frame, &resident, &mut stage, &mut push, &signal, local, timing),
-        &work,
-        &operands
-    )
-    .is_err());
-    if copies != 0 {
-        assert!(compile!(
-            &f,
-            &last,
-            registry,
-            staging(&frame, &resident, &mut stage, &mut push, &signal, local, timing),
-            &work,
-            &[]
-        )
-        .is_err());
-    }
-    if phase == 0 && f.max_extend > 1 {
-        let truncated = Forward {
-            config: ForwardConfig {
-                max_extend: 1,
-                ..f.config
-            },
-            layers: &layers,
-        };
-        assert!(compile!(
-            &truncated,
-            &last,
-            registry,
-            staging(&frame, &resident, &mut stage, &mut push, &signal, local, timing),
-            &work,
-            &operands
-        )
-        .is_err());
-    }
-    let compiled = compile!(
-        &f,
-        &last,
-        registry,
-        staging(&frame, &resident, &mut stage, &mut push, &signal, local, timing),
-        &work,
-        &operands,
-    )
-    .unwrap();
-    assert_eq!(compiled.kernel_count(), kernels);
-    let capacity = model.native_staging_layout(registry).unwrap();
-    assert!(compiled.kernel_count() as usize <= capacity.kernels);
-    assert!(compiled.descriptor_bytes().len() <= capacity.descriptors);
-    assert!(compiled.push_words().len() <= capacity.push_words);
-    assert_eq!(compiled.copy_count(), copies + 1);
-    if sample && contiguous {
-        assert_eq!(
-            compiled.root_count(),
-            1,
-            "original dependent forward stays one compute root"
-        );
-        assert!(
-            copies <= 1,
-            "only a required independent sampler-counter copy remains"
-        );
-    }
-    if !sample {
-        assert_eq!(copies, 0);
-    }
-    if sample && !contiguous {
-        assert!(copies > 0);
-    }
-    assert_eq!(
-        compiled.product(),
-        if sample {
-            qwen3::program::Product::Tokens(f.tokens)
-        } else {
-            qwen3::program::Product::Hidden(f.hidden)
-        }
-    );
-    assert_eq!(
-        compiled.push_words().len(),
-        23 + ((compiled.root_count() - 1) as usize) * 16
-            + (copies as usize + 1) * 23
-            + if timing.is_some() {
-                modelos_core::gpu::program::Timing::PUSH_WORDS
-            } else {
-                0
-            }
-    );
     let mut retained = vec![
         &weights, &rotary, &frame, &resident, &local_map, &work_map, &token_map, &kv_map,
     ];
     retained.extend(code.iter());
-    println!("actual native model key={} {counts:?}: {rows}rows/{outputs}Requests -> {} kernels/{} CE copies/{}roots/{}words, {}B workspace, one Step/post; CPU only",facts.key,kernels,copies,compiled.root_count(),compiled.push_words().len(),scratch.used);
-    drop(compiled);
-    if sample {
-        let alias = owner.alias(&work_map, 0xa000000000);
-        let aliased = Forward {
-            config: ForwardConfig {
-                selected: alias.virtual_address()
-                    + (f.hidden - work_map.virtual_address())
-                    + u64::from(last[0]) * hidden * 2,
-                ..f.config
-            },
-            layers: &layers,
-        };
-        let aliased_operands = [&work_map, &alias];
-        assert!(compile!(
-            &aliased,
-            &last,
-            registry,
-            staging(&frame, &resident, &mut stage, &mut push, &signal, local, timing),
-            &work,
-            &aliased_operands
-        )
-        .is_err());
-        owner.unmap(alias);
-    }
     let mut fifo_for_owner = [0u64; 4];
     let mut userd_for_owner = [0u32; 36];
     let mut bell_for_owner = [0u32; 37];

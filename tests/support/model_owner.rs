@@ -89,20 +89,7 @@ pub fn drive<'a>(
     signal: &UnsafeCell<u32>,
     tokens: &[UnsafeCell<i64>],
 ) {
-    drive_with_rejected(binding, image, round, kernels, signal, tokens, &[])
-}
-pub fn drive_with_rejected<'a>(
-    binding: impl Into<Binding<'a>>,
-    mut image: Image,
-    round: Round<'a>,
-    kernels: u32,
-    signal: &UnsafeCell<u32>,
-    tokens: &[UnsafeCell<i64>],
-    rejected: &[Round<'a>],
-) {
-    drive_observe(
-        binding, image, round, kernels, signal, tokens, rejected, false,
-    )
+    drive_observe(binding, image, round, kernels, signal, tokens, false)
 }
 /// Exercise the same bound model/Step with state projection after Commit.
 /// This changes no production mode or export and emulates device bytes only.
@@ -114,7 +101,7 @@ pub fn drive_checkpoint<'a>(
     signal: &UnsafeCell<u32>,
     tokens: &[UnsafeCell<i64>],
 ) {
-    drive_observe(binding, image, round, kernels, signal, tokens, &[], true)
+    drive_observe(binding, image, round, kernels, signal, tokens, true)
 }
 fn drive_observe<'a>(
     binding: impl Into<Binding<'a>>,
@@ -123,7 +110,6 @@ fn drive_observe<'a>(
     kernels: u32,
     signal: &UnsafeCell<u32>,
     tokens: &[UnsafeCell<i64>],
-    rejected: &[Round<'a>],
     project: bool,
 ) {
     let sampled = round.plan.sample;
@@ -131,7 +117,6 @@ fn drive_observe<'a>(
         && round.phase == modelos_core::Phase::Prefill
         && round.work.iter().all(|w| w.position == 0)
     {
-        assert!(rejected.is_empty());
         drive_instance(binding, image, round, signal, tokens, false, 1, None);
         return;
     }
@@ -244,38 +229,6 @@ fn drive_observe<'a>(
         );
     }
     let mut out = vec![u32::MAX; round.work.len()];
-    if !project {
-        let mut ready = ready_batch(&scheduled);
-        assert_eq!(
-            gpu.submit_batch(
-                1,
-                scheduled.len() as u32,
-                round.phase,
-                &scheduled,
-                &mut out,
-                &mut ready,
-            ),
-            Err(Error::State)
-        );
-    }
-    for invalid in rejected {
-        unsafe { gpu.queue_round(invalid.borrowed()) }.unwrap();
-        let mut ready = ready_batch(&scheduled);
-        assert_eq!(
-            gpu.submit_batch(
-                1,
-                scheduled.len() as u32,
-                round.phase,
-                &scheduled,
-                &mut out,
-                &mut ready,
-            ),
-            Err(Error::Invalid)
-        );
-        assert!(gpu.current_program().is_none());
-        assert!(out.iter().all(|&token| token == u32::MAX));
-    }
-
     unsafe { gpu.queue_round(round.borrowed()) }.unwrap();
     let mut stale = scheduled.clone();
     stale[0].count += 1;

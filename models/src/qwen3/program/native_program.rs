@@ -34,44 +34,6 @@ fn reusable_shape(
 }
 
 impl<'image> Model<'image> {
-    /// Compile the original backend's entire forward, gather and sampling plan.
-    /// Copy operands use actual Mapping identity and remain borrowed along with
-    /// code, staging, Image and the exact original Work. No CE/compute boundary
-    /// returns to the CPU, posts a second Op, or produces an intermediate Commit.
-    /// All input metadata contents and full kernel operands must be prepared and
-    /// owned before the unsafe Submission admission, through the same original Program lifetime.
-    #[allow(clippy::too_many_arguments)]
-    pub fn compile_native<'a>(
-        &'a self,
-        plan: &native::model::Forward<'_>,
-        last_rows: &[u32],
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-    ) -> Result<Compiled<'a, 'image>> {
-        self.compile_native_mode(
-            plan, last_rows, registry, storage, key, batch, operands, true, None, false,
-        )
-    }
-    /// Same complete native forward without sampling for a continuation chunk.
-    /// This returns the hidden address, never an invented generated token.
-    #[allow(clippy::too_many_arguments)]
-    pub fn compile_native_forward<'a>(
-        &'a self,
-        plan: &native::model::Forward<'_>,
-        last_rows: &[u32],
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-    ) -> Result<Compiled<'a, 'image>> {
-        self.compile_native_mode(
-            plan, last_rows, registry, storage, key, batch, operands, false, None, false,
-        )
-    }
     // Retaining an encoding never retains earlier Work or bypasses current
     // Work/geometry/weight validation. Registry/Mapping identities are the
     // same immutable owners as the successfully compiled recipe.
