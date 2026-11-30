@@ -579,7 +579,7 @@ impl<'a> ProgramRound<'a> {
         busy_ns: &mut u64,
     ) -> Result<bool> {
         if matches!(self, Self::Prepared(_)) {
-            with_program_devices(native, copy_pool, copy_loan, |devices| self.launch(devices))?;
+            with_round_devices(native, copy_pool, copy_loan, |devices| self.launch(devices))?;
         }
         #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
         let mut fenced = None;
@@ -587,7 +587,7 @@ impl<'a> ProgramRound<'a> {
             Self::Prepared(_) => return Ok(false),
             Self::Withdrawn(step, reason) => (native.retire(Err(step.proof()), output), *reason),
             Self::Flight(ticket) => {
-                let Some(proof) = with_program_devices(native, copy_pool, copy_loan, |devices| {
+                let Some(proof) = with_round_devices(native, copy_pool, copy_loan, |devices| {
                     // The same Runtime owns this device table until retirement.
                     unsafe { ticket.poll(devices) }
                 })?
@@ -657,7 +657,8 @@ impl<'a> ProgramRound<'a> {
     }
 }
 
-fn with_program_devices<'a, R>(
+/// The GPU is device 0. A runtime with a CPU ring uses it as device 1.
+fn with_round_devices<'a, R>(
     native: &mut Native<'a>,
     copy_pool: Option<&'a crate::gpu::copy::Pool<'a>>,
     copy_loan: &mut Option<crate::gpu::copy::Loan<'a>>,
@@ -1150,7 +1151,7 @@ impl<'a> Gpu<'a> {
             }
             let mut round = ProgramRound::Prepared(step);
             let result =
-                with_program_devices(native, self.copy_pool, &mut self.copy_loan, |devices| {
+                with_round_devices(native, self.copy_pool, &mut self.copy_loan, |devices| {
                     round.launch(devices)
                 });
             self.task = Some(ActiveStep::Program(round));
@@ -1194,42 +1195,21 @@ impl<'a> Gpu<'a> {
         let ActiveStep::Incremental(task) = active else {
             unreachable!("stored the incremental Step")
         };
-        match native.devices_mut() {
-            (gpu, Some(cpu)) => {
-                let mut gpu = unsafe {
-                    crate::gpu::copy::Device::new(gpu, self.copy_pool, &mut self.copy_loan)
-                };
-                if let Err(error) = task.post_ready(&mut [&mut gpu, cpu]) {
-                    #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-                    {
-                        use crate::log::{put, put_hex};
-                        let mut line = [0u8; 96];
-                        let mut at = put(&mut line, 0, b"ROLE_ENGINE_POST_READY code=");
-                        at = put_hex(&mut line, at, error as u64);
-                        at = put(&mut line, at, b"\n");
-                        unsafe { crate::log::write_bytes(&line[..at]) };
-                    }
-                    return Err(error);
-                }
+        let result = with_round_devices(native, self.copy_pool, &mut self.copy_loan, |devices| {
+            task.post_ready(devices)
+        });
+        if let Err(error) = result {
+            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+            {
+                use crate::log::{put, put_hex};
+                let mut line = [0u8; 96];
+                let mut at = put(&mut line, 0, b"ROLE_ENGINE_POST_READY code=");
+                at = put_hex(&mut line, at, error as u64);
+                at = put(&mut line, at, b"\n");
+                unsafe { crate::log::write_bytes(&line[..at]) };
             }
-            (gpu, None) => {
-                let mut gpu = unsafe {
-                    crate::gpu::copy::Device::new(gpu, self.copy_pool, &mut self.copy_loan)
-                };
-                if let Err(error) = task.post_ready(&mut [&mut gpu]) {
-                    #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-                    {
-                        use crate::log::{put, put_hex};
-                        let mut line = [0u8; 96];
-                        let mut at = put(&mut line, 0, b"ROLE_ENGINE_POST_READY code=");
-                        at = put_hex(&mut line, at, error as u64);
-                        at = put(&mut line, at, b"\n");
-                        unsafe { crate::log::write_bytes(&line[..at]) };
-                    }
-                    return Err(error);
-                }
-            }
-        };
+            return Err(error);
+        }
         Ok(false)
     }
     /// Drain the current Step into `output`. Returns whether it completed; a
@@ -1295,61 +1275,27 @@ impl<'a> Gpu<'a> {
             task.quarantine();
             return Err(Error::Quarantined);
         }
-        // The GPU is device 0 and a CPU ring, when the runtime has one, is
-        // device 1: the indices its round's nodes name.
-        let (gpu, mut cpu) = native.devices_mut();
-        let mut gpu =
-            unsafe { crate::gpu::copy::Device::new(gpu, self.copy_pool, &mut self.copy_loan) };
-        match cpu.as_mut() {
-            Some(cpu) => task.post_ready(&mut [&mut gpu, &mut **cpu])?,
-            None => task.post_ready(&mut [&mut gpu])?,
-        };
-        if !task.is_drained() {
-            match gpu.poll() {
-                Ok(Some(completion)) => {
-                    self.device_busy_ns = self.device_busy_ns.saturating_add(completion.busy_ns);
-                    if let Err(error) = task.complete(0, completion) {
-                        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-                        {
-                            use crate::log::{put, put_hex};
-                            let mut line = [0u8; 96];
-                            let mut at = put(&mut line, 0, b"ROLE_ENGINE_TASK_COMPLETE code=");
-                            at = put_hex(&mut line, at, error as u64);
-                            at = put(&mut line, at, b"\n");
-                            unsafe { crate::log::write_bytes(&line[..at]) };
-                        }
-                        return Err(error);
-                    }
-                }
-                Ok(None) => {}
-                Err(_error) => {
-                    #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-                    {
-                        use crate::log::{put, put_hex};
-                        let mut line = [0u8; 96];
-                        let mut at = put(&mut line, 0, b"ROLE_ENGINE_GPU_POLL code=");
-                        at = put_hex(&mut line, at, _error as u64);
-                        at = put(&mut line, at, b"\n");
-                        unsafe { crate::log::write_bytes(&line[..at]) };
-                    }
-                    task.quarantine();
-                    return Err(Error::Quarantined);
-                }
+        with_round_devices(native, self.copy_pool, &mut self.copy_loan, |devices| {
+            task.post_ready(devices)?;
+            if task.is_drained() {
+                return Ok(());
             }
-            if let Some(cpu) = cpu.as_mut() {
-                match cpu.poll() {
+            for (index, device) in devices.iter_mut().enumerate() {
+                match device.poll() {
                     Ok(Some(completion)) => {
-                        // The CPU ring's occupancy is the Step's too: reading
-                        // only device 0 leaves a CPU-only round reporting a
-                        // zero, which a policy reads as "the device was idle".
                         self.device_busy_ns =
                             self.device_busy_ns.saturating_add(completion.busy_ns);
-                        if let Err(error) = task.complete(1, completion) {
+                        if let Err(error) = task.complete(index, completion) {
                             #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
                             {
                                 use crate::log::{put, put_hex};
                                 let mut line = [0u8; 96];
-                                let mut at = put(&mut line, 0, b"ROLE_ENGINE_CPU_COMPLETE code=");
+                                let label = if index == 0 {
+                                    b"ROLE_ENGINE_TASK_COMPLETE code=".as_slice()
+                                } else {
+                                    b"ROLE_ENGINE_CPU_COMPLETE code=".as_slice()
+                                };
+                                let mut at = put(&mut line, 0, label);
                                 at = put_hex(&mut line, at, error as u64);
                                 at = put(&mut line, at, b"\n");
                                 unsafe { crate::log::write_bytes(&line[..at]) };
@@ -1363,7 +1309,12 @@ impl<'a> Gpu<'a> {
                         {
                             use crate::log::{put, put_hex};
                             let mut line = [0u8; 96];
-                            let mut at = put(&mut line, 0, b"ROLE_ENGINE_CPU_POLL code=");
+                            let label = if index == 0 {
+                                b"ROLE_ENGINE_GPU_POLL code=".as_slice()
+                            } else {
+                                b"ROLE_ENGINE_CPU_POLL code=".as_slice()
+                            };
+                            let mut at = put(&mut line, 0, label);
                             at = put_hex(&mut line, at, _error as u64);
                             at = put(&mut line, at, b"\n");
                             unsafe { crate::log::write_bytes(&line[..at]) };
@@ -1373,7 +1324,8 @@ impl<'a> Gpu<'a> {
                     }
                 }
             }
-        }
+            Ok(())
+        })?;
         // A route fence finishes its current nodes, not the round. The
         // runtime builds the next part after devices have returned the exact
         // completions, and the next owner pass posts those new nodes.
