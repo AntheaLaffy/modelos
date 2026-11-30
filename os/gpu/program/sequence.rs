@@ -733,8 +733,6 @@ impl<'a> Sequence<'a> {
             .and_then(|n| usize::try_from(n).ok())
         {
             self.note_relocation(RelocationSite::Root { words, descriptor, initialize });
-        } else {
-            self.fixed_only();
         }
         if wait {
             self.acquire(self.run_value)?;

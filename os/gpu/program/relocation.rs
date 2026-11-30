@@ -274,12 +274,9 @@ impl<'a> Trace<'a> {
                         .get(*qmd..*qmd + 384)
                         .ok_or(Error::Bounds)?
                         .as_chunks::<4>().0;
-                    let address = flag.range().address();
+                    let release = dma::secondary_release_words(flag.range().address(), flag.value());
                     if u32::from_le_bytes(words[9]) >> 16 != 11
-                        || words[24] != (address as u32).to_le_bytes()
-                        || words[25] != ((address >> 32) as u32).to_le_bytes()
-                        || words[26] != flag.value().to_le_bytes()
-                        || words[27] != [0; 4]
+                        || words[24..28] != release.map(u32::to_le_bytes)
                     {
                         return Err(Error::Invalid);
                     }
@@ -450,9 +447,9 @@ pub(super) fn apply(
         match site {
             RelocationSite::WorkerPublish { qmd, port } => {
                 let flag = workers[port];
-                let fields = &mut target.descriptor_bytes[qmd + 24 * 4..qmd + 27 * 4];
-                fields[..8].copy_from_slice(&flag.range().address().to_le_bytes());
-                fields[8..].copy_from_slice(&flag.value().to_le_bytes());
+                let words = target.descriptor_bytes[qmd..qmd + 384].as_chunks_mut::<4>().0;
+                let release = dma::secondary_release_words(flag.range().address(), flag.value());
+                words[24..28].copy_from_slice(&release.map(u32::to_le_bytes));
             }
             RelocationSite::Copy { slot, operands, worker, patch } => {
                 let copy = slot.bind(new.signal, worker, workers)?;

@@ -177,8 +177,12 @@ pub fn secondary_release(
         return Err(Error::Invalid);
     }
     qmd[9] = (qmd[9] & 0xffff) | ((if timestamp { 9 } else { 11 }) << 16);
-    qmd[24..28].copy_from_slice(&[address as u32, (address >> 32) as u32, value, 0]);
+    qmd[24..28].copy_from_slice(&secondary_release_words(address, value));
     Ok(())
+}
+
+pub(super) fn secondary_release_words(address: u64, value: u32) -> [u32; 4] {
+    [address as u32, (address >> 32) as u32, value, 0]
 }
 
 #[cfg(test)]
