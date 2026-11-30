@@ -2,7 +2,7 @@
 //! Whole-layer id-order streaming. RAM sources end at the staging CE fence;
 //! their next generation can fill while original kernels read the held ring.
 use super::*;
-use crate::flash::expert::{Gather, Group, ScanBatch};
+use crate::flash::expert::{Gather, Group};
 
 impl<'a> FlashSlot<'a> {
     fn scan_source(&self, round: &PromptRound<'a>, first: u32) -> Result<PromptSource> {
@@ -44,38 +44,10 @@ impl<'a> FlashSlot<'a> {
         let fill = unsafe { filler.claim_prompt_source(round.source.ok_or(Error::State)?) }?;
         round.source = None;
         round.fill = Some(fill);
-        let model = self.model();
-        let count = (model.experts().experts() - round.scan_first).min(GROUP as u32) as usize;
-        let c = self.composition.as_ref().ok_or(Error::State)?;
-        let mut sources: [MaybeUninit<ExpertBlob<'a, 'a>>; GROUP] =
-            [const { MaybeUninit::uninit() }; GROUP];
-        for (i, out) in sources[..count].iter_mut().enumerate() {
-            out.write(unsafe { filler.prompt_blob(model, fill, i, round.operands) }?.weights);
-        }
-        let sources = unsafe {
-            core::slice::from_raw_parts(sources.as_ptr().cast::<ExpertBlob<'a, 'a>>(), count)
-        };
-        let ops = [ExpertOp::ScanStage(ScanBatch {
-            layer: round.layer,
-            first: round.scan_first,
-            sources,
-            ring: c.stream_ring(round.ring)?,
-        })];
-        let plans = [GroupPlan {
-            layer: round.layer,
-            table: c.host(HostBuffer::Bounds)?,
-            routed: if let Some(window) = round.window {
-                window.layer(round.layer)?.host(NativeHost::Routed)?
-            } else {
-                c.host(HostBuffer::Routed)?
-            },
-            slots: c.host(HostBuffer::Slots)?,
-            ops: &ops,
-            exchange: None,
-            join: Some(self.layer_policy(round)?),
-        }];
+        let count = (self.model().experts().experts() - round.scan_first)
+            .min(GROUP as u32) as usize;
         round.phase = Phase::ScanStage;
-        self.prompt_program(round, 1 << S::GROUPS, &plans, nodes)
+        self.prepare_transfer(round, round.ring, count, false, nodes)
     }
     pub(super) fn prompt_scan_after_stage(
         &mut self,

@@ -67,7 +67,7 @@ impl<'a> FlashSlot<'a> {
         Ok(stage.nodes)
     }
 
-    fn prepare_transfer(
+    pub(super) fn prepare_transfer(
         &mut self,
         round: &mut PromptRound<'a>,
         ring: usize,

@@ -2398,6 +2398,9 @@ with patch.object(flash_image,'directory',configured):
         scenarios.clear();
     }
     for (mode, (tail_case, mut cancel_at)) in scenarios.into_iter().enumerate() {
+        // Exercise both service-time prefetch and the fenced-source COPY
+        // path, including cancellation before its transfer ticket completes.
+        let service_copies = !scan_join || mode == 0;
         copy_pool.set_table(copy::Table {
             independent: matches!(
                 cancel_at,
@@ -2636,7 +2639,7 @@ with patch.object(flash_image,'directory',configured):
             }
             let cpu_first = sources == SourceCase::Default || mode != 1;
             assert_eq!(
-                append_prompt_copy(&mut slot, &mut step, &mut cpu_device, &mut copy_port),
+                if service_copies { append_prompt_copy(&mut slot, &mut step, &mut cpu_device, &mut copy_port) } else { 0 },
                 0,
                 "a posted source without its collected ticket cannot publish a copy"
             );
@@ -2665,7 +2668,7 @@ with patch.object(flash_image,'directory',configured):
                 if cpu_first {
                     assert!(worker.run_one(&mut Source(&filler)));
                     assert_eq!(
-                        append_prompt_copy(&mut slot, &mut step, &mut cpu_device, &mut copy_port),
+                        if service_copies { append_prompt_copy(&mut slot, &mut step, &mut cpu_device, &mut copy_port) } else { 0 },
                         0,
                         "a finished mailbox without its collected Step ticket grants no copy"
                     );
@@ -2676,7 +2679,7 @@ with patch.object(flash_image,'directory',configured):
                     assert!(unsafe { step.retirement() }.is_none());
                     assert_eq!(slot.native.as_ref().unwrap().phase, phase);
                     copies +=
-                        append_prompt_copy(&mut slot, &mut step, &mut cpu_device, &mut copy_port);
+                        if service_copies { append_prompt_copy(&mut slot, &mut step, &mut cpu_device, &mut copy_port) } else { 0 };
                     cancel_copy = copies != 0
                         && matches!(
                             cancel_at,
@@ -2726,12 +2729,12 @@ with patch.object(flash_image,'directory',configured):
             if nodes[0].device == 1 {
                 assert!(worker.run_one(&mut Source(&filler)));
                 assert_eq!(
-                    append_prompt_copy(&mut slot, &mut step, &mut cpu_device, &mut copy_port),
+                    if service_copies { append_prompt_copy(&mut slot, &mut step, &mut cpu_device, &mut copy_port) } else { 0 },
                     0
                 );
                 step.complete(1, cpu_device.poll().unwrap().unwrap())
                     .unwrap();
-                copies += append_prompt_copy(&mut slot, &mut step, &mut cpu_device, &mut copy_port);
+                copies += if service_copies { append_prompt_copy(&mut slot, &mut step, &mut cpu_device, &mut copy_port) } else { 0 };
                 cancel_copy = copies != 0
                     && matches!(
                         cancel_at,
@@ -2740,6 +2743,19 @@ with patch.object(flash_image,'directory',configured):
                 if cancel_copy {
                     step.cancel();
                 }
+            } else if slot.native.as_ref().unwrap().transfer.is_some()
+                && slot.program.is_none()
+            {
+                assert_eq!(phase, super::Phase::ScanStage);
+                assert!(!slot.device.as_ref().unwrap().copy_prepared().unwrap().requires_compute());
+                assert!(slot.native.as_ref().unwrap().fill.is_some());
+                assert!(slot.native.as_ref().unwrap().staged.is_none());
+                assert!(slot.device.as_mut().unwrap().poll().unwrap().is_none());
+                copy_port.complete(&mut slot, &mut step);
+                assert!(slot.native.as_ref().unwrap().fill.is_some());
+                assert!(slot.native.as_ref().unwrap().staged.is_none());
+                copies += 1;
+                scan_stages += 1;
             } else {
                 assert!(slot.device.as_mut().unwrap().poll().unwrap().is_none());
                 // Only completion/readback metadata is emulated. No residual,
@@ -2824,10 +2840,6 @@ with patch.object(flash_image,'directory',configured):
                         assert!(round.shared_issued);
                         assert_eq!(current_nodes, 2);
                         assert!(slot.program.as_ref().unwrap().recording().kernels > 0);
-                    }
-                    super::Phase::ScanStage => {
-                        scan_stages += 1;
-                        assert_eq!(slot.program.as_ref().unwrap().recording().copies, 16);
                     }
                     super::Phase::ScanCompute | super::Phase::GroupGpu => groups += 1,
                     super::Phase::Tail => tails += 1,
@@ -2985,12 +2997,12 @@ with patch.object(flash_image,'directory',configured):
                 assert!(unsafe { step.retirement() }.is_none());
                 assert!(worker.run_one(&mut Source(&filler)));
                 assert_eq!(
-                    append_prompt_copy(&mut slot, &mut step, &mut cpu_device, &mut copy_port),
+                    if service_copies { append_prompt_copy(&mut slot, &mut step, &mut cpu_device, &mut copy_port) } else { 0 },
                     0
                 );
                 step.complete(1, cpu_device.poll().unwrap().unwrap())
                     .unwrap();
-                copies += append_prompt_copy(&mut slot, &mut step, &mut cpu_device, &mut copy_port);
+                copies += if service_copies { append_prompt_copy(&mut slot, &mut step, &mut cpu_device, &mut copy_port) } else { 0 };
                 cancel_copy = copies != 0
                     && matches!(
                         cancel_at,
@@ -3311,7 +3323,7 @@ with patch.object(flash_image,'directory',configured):
                 );
             }
             if scan_join {
-                assert_eq!(scan_stages, 0);
+                assert_eq!(scan_stages, if service_copies { 0 } else { copy_stages });
                 assert_eq!(copy_stages, (g.layers * g.experts.div_ceil(16)) as usize);
                 assert_eq!(
                     overlaps, groups,
