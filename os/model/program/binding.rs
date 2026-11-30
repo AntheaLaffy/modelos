@@ -145,24 +145,6 @@ fn same_operand(a: MappedRange<'_>, b: MappedRange<'_>) -> bool {
             .all(|(x, y)| core::ptr::eq(x, y))
 }
 
-/// Private dependency or timing ranges in a charged preparation slot.
-#[derive(Clone, Copy)]
-pub enum SlotExtras<'a> {
-    /// Fixed layouts carry their optional range without borrowing a separate list.
-    Inline(Option<MappedRange<'a>>),
-    /// Layouts with multiple regions can retain their original owner's list.
-    Borrowed(&'a [MappedRange<'a>]),
-}
-
-impl<'a> SlotExtras<'a> {
-    fn as_slice(&self) -> &[MappedRange<'a>] {
-        match self {
-            Self::Inline(range) => range.as_slice(),
-            Self::Borrowed(ranges) => ranges,
-        }
-    }
-}
-
 /// Small writable regions separately reserved for each known preparation.
 /// Descriptor source lives in an independent CPU-written staging range.
 /// Optional private dependency flags and timing reports share the same slot.
@@ -174,7 +156,7 @@ pub struct SlotStorage<'a> {
     pub push: MappedRange<'a>,
     pub readback: MappedRange<'a>,
     pub signal: MappedRange<'a>,
-    pub extra: SlotExtras<'a>,
+    pub extra: Option<MappedRange<'a>>,
 }
 
 impl<'a> SlotStorage<'a> {
@@ -188,7 +170,7 @@ impl<'a> SlotStorage<'a> {
             self.signal,
         ]
         .into_iter()
-        .chain(self.extra.as_slice().iter().copied())
+        .chain(self.extra)
     }
 
     fn validate(self) -> Result<()> {
@@ -222,7 +204,7 @@ impl<'a> SlotStorage<'a> {
     }
 
     fn same_ranges(self, other: SlotStorage<'_>) -> bool {
-        self.extra.as_slice().len() == other.extra.as_slice().len()
+        self.extra.is_some() == other.extra.is_some()
             && self
                 .ranges()
                 .zip(other.ranges())
@@ -542,13 +524,9 @@ impl<'a, 'slots> ProgramCacheView<'a, 'slots> {
                 .is_some_and(|s| areas.descriptor_source.same_bytes(s))
             || !areas.push.same_bytes(storage.push)
             || !areas.signal.same_bytes(storage.signal)
-            || storage.timing.is_some_and(|t| {
-                !areas
-                    .extra
-                    .as_slice()
-                    .iter()
-                    .any(|a| a.same_bytes(t.range()))
-            })
+            || storage
+                .timing
+                .is_some_and(|t| !areas.extra.is_some_and(|range| range.same_bytes(t.range())))
         {
             return Err(Error::Invalid);
         }

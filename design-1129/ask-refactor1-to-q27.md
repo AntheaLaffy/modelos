@@ -67,3 +67,6 @@ C5 switches the Qwen checkpoint range lookup to `reservation.view(live)`.
 The returned range borrows its actual MMU Mapping pins independently of
 the short-lived reservation view. The snapshot fixtures use the encoder's
 returned word count and the plan's existing byte counts.
+
+C3 removes SlotExtras in this change. The native preparation and its
+fixture access the original optional timing Mapping directly.

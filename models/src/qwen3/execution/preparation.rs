@@ -23,7 +23,7 @@ use modelos_core::{
         graph::{Graph, ShapeClassId, TemplateKey},
         program::{
             BindingKey, BindingOperands, BindingSlots, BoundProgram, InstalledProgram,
-            ProgramCache, ProgramCacheView, ProgramRef, SlotExtras, SlotLease, SlotStorage,
+            ProgramCache, ProgramCacheView, ProgramRef, SlotLease, SlotStorage,
         },
         PreparationAlias, PreparationBinding, ProgramBindingIdentity, PREPARATION_SLOTS,
     },
@@ -88,7 +88,7 @@ impl<'a> ProgramPreparation<'a> {
                 push: push_range,
                 readback: readback_range,
                 signal: signal_range,
-                extra: SlotExtras::Inline(extra_range),
+                extra: extra_range,
             });
             aliases[index] = Some(SlotAliases {
                 rows,
@@ -237,10 +237,7 @@ impl<'a> ProgramPreparation<'a> {
         {
             return Err(Error::Invalid);
         }
-        let timing_range = match areas.extra {
-            SlotExtras::Inline(Some(range)) => range,
-            SlotExtras::Inline(None) | SlotExtras::Borrowed(_) => return Err(Error::Invalid),
-        };
+        let timing_range = areas.extra.ok_or(Error::Invalid)?;
         let timing_cpu: &[UnsafeCell<u64>; 4] =
             (&*aliases.extra).try_into().map_err(|_| Error::Invalid)?;
         let timing = Timing::after_mapping(timing_range, timing_cpu).map_err(retention_error)?;

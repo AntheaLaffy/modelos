@@ -503,7 +503,7 @@ fn areas(map: &Mapping) -> SlotStorage<'_> {
         push: range(20480, 4096),
         readback: range(24576, 4),
         signal: range(24580, 4),
-        extra: SlotExtras::Inline(Some(range(25088, 32))),
+        extra: Some(range(25088, 32)),
     }
 }
 
@@ -679,7 +679,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     let area = areas(&a);
     let area_b = areas(&b);
     let aliased_reports = SlotStorage {
-        extra: SlotExtras::Inline(Some(MappedRange::new(&alias, 25088, 32).unwrap())),
+        extra: Some(MappedRange::new(&alias, 25088, 32).unwrap()),
         ..area_b
     };
     assert!(BindingSlots::new(1, area, Some(aliased_reports)).is_err());

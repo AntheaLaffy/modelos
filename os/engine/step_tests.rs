@@ -894,7 +894,7 @@ mod continuation {
                 graph::{ShapeClassId, TemplateKey},
                 program::{
                     test_support::Owner, BindingDomain, BindingGeneration, BindingKey,
-                    BindingOperands, BindingSlots, ProgramCache, SlotExtras, SlotStorage,
+                    BindingOperands, BindingSlots, ProgramCache, SlotStorage,
                 },
             },
         };
@@ -911,7 +911,7 @@ mod continuation {
             push: range(12288, 4096),
             readback: range(16384, 4),
             signal: range(16388, 4),
-            extra: SlotExtras::Inline(None),
+            extra: None,
         };
         let slots = Box::leak(Box::new(BindingSlots::new(7, area, None).unwrap()));
         let windows = DriverWindows {

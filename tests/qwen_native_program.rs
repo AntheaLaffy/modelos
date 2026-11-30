@@ -226,10 +226,7 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
             .timing
             .unwrap()
             .range()
-            .same_bytes(match first.storage().extra {
-                modelos_core::model::program::SlotExtras::Inline(Some(range)) => range,
-                _ => panic!("expected one inline timing range"),
-            }));
+            .same_bytes(first.storage().extra.unwrap()));
         assert_eq!(storage.value, 1);
         assert!(!storage.initialize_context);
         assert_eq!(relocations.len(), 2);
