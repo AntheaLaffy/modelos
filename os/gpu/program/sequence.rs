@@ -3,7 +3,7 @@
 //! Owns QMD run encoding, root, acquire and CAB5 sequencing. No allocation,
 //! upload, polling, device submission, model policy or alternate owner loop.
 use super::{
-    relocation::Trace as RelocationTrace, CoherentFlag, KernelArguments, KernelLayout,
+    relocation::{SlotAddresses, Trace as RelocationTrace}, CoherentFlag, KernelArguments, KernelLayout,
     RelocationSite, RelocationSlot, TemplateStorage,
 };
 use crate::gpu::{
@@ -288,6 +288,7 @@ pub struct Recording {
 /// must preserve that binding or patch the declared locations before use.
 pub struct RecordedProgram<'a> {
     layout: RecordedLayout,
+    pub(super) addresses: SlotAddresses,
     recording: Recording,
     descriptors: &'a [u8],
     push_words: &'a [u32],
@@ -296,13 +297,9 @@ pub struct RecordedProgram<'a> {
 
 #[derive(Clone, Copy)]
 struct RecordedLayout {
-    descriptor_va: u64,
-    descriptor_source: Option<u64>,
-    signal: u64,
     release_value: u32,
     windows: (u64, u64),
     local: (u64, u64, u32, u32),
-    timing: Option<u64>,
     initialize: bool,
 }
 
@@ -333,18 +330,9 @@ impl RecordedProgram<'_> {
     pub(super) fn kernel_layout(&self, arguments: KernelArguments) -> Result<KernelLayout> {
         arguments.layout(
             self.descriptors,
-            self.layout.descriptor_va,
-            self.layout.signal,
+            self.addresses.descriptors,
+            self.addresses.signal,
         )
-    }
-
-    pub(super) fn slot_addresses(&self) -> super::relocation::SlotAddresses {
-        super::relocation::SlotAddresses {
-            descriptors: self.layout.descriptor_va,
-            descriptor_source: self.layout.descriptor_source,
-            signal: self.layout.signal,
-            reports: self.layout.timing,
-        }
     }
 
     pub(super) fn check_retained_capacity(
@@ -365,6 +353,7 @@ impl RecordedProgram<'_> {
         relocations.copy_from_slice(self.relocations);
         RecordedProgram {
             layout: self.layout,
+            addresses: self.addresses,
             recording: self.recording,
             descriptors,
             push_words,
@@ -391,8 +380,7 @@ impl RecordedProgram<'_> {
     ) -> Result<()> {
         storage.validate()?;
         let layout = self.layout;
-        let source = storage.descriptor_source.map(|range| range.address());
-        let timing = storage.timing.map(|timing| timing.range().address());
+        let addresses = SlotAddresses::for_storage(storage);
         if layout.release_value != storage.value
             || layout.windows != (storage.windows.local, storage.windows.shared)
             || layout.local != local_layout(&storage.local)
@@ -402,14 +390,10 @@ impl RecordedProgram<'_> {
         let ports_match = if relocated {
             !layout.initialize
                 && !storage.initialize_context
-                && layout.descriptor_source.is_some() == source.is_some()
-                && layout.timing.is_some() == timing.is_some()
+                && self.addresses.descriptor_source.is_some() == addresses.descriptor_source.is_some()
+                && self.addresses.reports.is_some() == addresses.reports.is_some()
         } else {
-            layout.descriptor_va == storage.descriptors.address()
-                && layout.descriptor_source == source
-                && layout.signal == storage.signal.address()
-                && layout.timing == timing
-                && layout.initialize == storage.initialize_context
+            self.addresses == addresses && layout.initialize == storage.initialize_context
         };
         if !ports_match {
             return Err(Error::Invalid);
@@ -1215,14 +1199,16 @@ impl<'a> Sequence<'a> {
         let recording = self.finish_recording()?;
         let trace = self.relocations.take().ok_or(Error::Unsupported)?;
         let image = RecordedProgram {
-            layout: RecordedLayout {
-                descriptor_va: self.base,
+            addresses: SlotAddresses {
+                descriptors: self.base,
                 descriptor_source: self.descriptor_upload.map(|(source, _)| source),
                 signal: self.signal,
+                reports: self.timing,
+            },
+            layout: RecordedLayout {
                 release_value: self.final_value,
                 windows: (self.windows.local, self.windows.shared),
                 local: local_layout(self.local),
-                timing: self.timing,
                 initialize: self.initialize,
             },
             recording,

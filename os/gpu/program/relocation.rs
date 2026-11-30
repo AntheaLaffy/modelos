@@ -94,7 +94,7 @@ impl<'a> Trace<'a> {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct SlotAddresses {
     pub descriptors: u64,
     pub descriptor_source: Option<u64>,
@@ -179,7 +179,7 @@ pub(super) fn apply(
     source: &RecordedProgram<'_>,
     target: &mut Storage<'_>,
 ) -> Result<Recording> {
-    let old = source.slot_addresses();
+    let old = source.addresses;
     let new = SlotAddresses::for_storage(target);
     let original = source.push_words();
     for site in source.relocations {
