@@ -352,7 +352,7 @@ mod tests {
         assert_eq!(first.readback, region(128, 8));
         assert_eq!(first.signal, region(4, 4));
         assert_eq!(first.relocations.bytes, relocation_bytes);
-        assert_eq!(first.extra, region(Timing::BYTES, 16));
+        assert_eq!(first.extra, region(128, 16));
     }
 
     #[test]
