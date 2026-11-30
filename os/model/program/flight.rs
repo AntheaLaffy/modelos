@@ -229,10 +229,8 @@ impl<'a, R, const N: usize> PreparedStep<'a, R, N> {
         if nodes.is_empty() {
             return Err(Error::Invalid);
         }
-        let mut step = Step::new(id.0, nodes, batch)?;
-        step.bind_declared_peers(false);
         Ok(Self {
-            step,
+            step: Step::new(id.0, nodes, batch)?,
             resources,
             output,
         })

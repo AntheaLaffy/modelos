@@ -1146,7 +1146,7 @@ impl<'a> Gpu<'a> {
                 let planner = self.program_planner.as_ref().ok_or(Error::State)?;
                 let pending = prepare_known(planner.intent()?, slot.identity())?;
                 let intent = pending.intent();
-                if !pending.is_current(epoch, slot.identity())
+                if intent.epoch != epoch
                     || intent.entries.len() != work.len()
                     || intent.entries.iter().zip(work).any(|(entry, work)| {
                         entry.request.slot != work.handle.slot
