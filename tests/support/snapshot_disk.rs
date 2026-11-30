@@ -6,7 +6,7 @@ use modelos_core::{
     disk::{BlockQueue, CacheQueue, MoveStatus},
     memory::{
         self,
-        prefix::{self as radix, snapshot::Snapshot},
+        state::prefix::{self as radix, snapshot::Snapshot},
         tier::Migration,
         Range, Tier,
     },

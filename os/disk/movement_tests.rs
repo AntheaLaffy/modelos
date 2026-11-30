@@ -575,7 +575,7 @@ fn an_unknown_flush_after_pin_handoff_retains_the_original_move_owners() {
 // The same original BlockQueue fixture above drives Memory's joined
 // radix/ObjectMove owner. Payload/flush completion remain CPU emulation.
 use crate::{
-    memory::prefix::{self as radix, snapshot::Snapshot},
+    memory::state::prefix::{self as radix, snapshot::Snapshot},
     memory::tier::Migration,
     resources::{Completion, Ticket},
 };

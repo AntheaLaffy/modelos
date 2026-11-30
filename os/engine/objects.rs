@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Allocation-free model ownership; the caller serializes core entry.
-use crate::memory::prefix::Reservation as PrefixReservation;
-pub use crate::memory::prefix::{
-    PrefixOp, PrefixPublish, PrefixReceipt, PrefixRestore, PrefixSource, PrefixStats,
+use crate::memory::state::prefix::Reservation as PrefixReservation;
+pub use crate::memory::state::prefix::{
+    PrefixOp, PrefixPublish, PrefixReceipt, PrefixRestore, PrefixStats,
 };
 use crate::memory::table::Table;
 pub use crate::resources::{ExecutionError as Error, ExecutionResult as Result, Work};
@@ -2293,9 +2293,9 @@ impl<E: Engine> Instance<E> {
                         .skipped_tokens
                         .saturating_add(receipt.consumed as u64);
                     let tier = match receipt.source {
-                        PrefixSource::Vram => 0,
-                        PrefixSource::Ram => 1,
-                        PrefixSource::Disk => 2,
+                        crate::memory::Tier::Vram => 0,
+                        crate::memory::Tier::Ram => 1,
+                        crate::memory::Tier::Disk => 2,
                     };
                     self.prefix_sources[tier] =
                         self.prefix_sources[tier].saturating_add(receipt.consumed as u64);

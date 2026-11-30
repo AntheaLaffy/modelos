@@ -2,6 +2,7 @@
 extern crate std;
 use self::std::{collections::VecDeque, vec, vec::Vec};
 use super::*;
+use crate::memory::Tier;
 struct AsyncPrefix {
     cpu: Cpu,
     start: Result<PrefixRestore>,
@@ -94,7 +95,7 @@ fn owner(start: Result<PrefixRestore>) -> TestInstance<AsyncPrefix> {
     )
     .unwrap()
 }
-fn ready(consumed: u32, source: PrefixSource) -> PrefixRestore {
+fn ready(consumed: u32, source: Tier) -> PrefixRestore {
     PrefixRestore::Restored(PrefixReceipt { consumed, source })
 }
 #[test]
@@ -120,7 +121,7 @@ fn pending_restore_excludes_only_its_request_and_counts_after_all_fences() {
     assert_eq!(drive_step(&mut c, &mut events), Ok(1));
     assert_eq!(events[0].unwrap().handle, other);
     assert!(c.engine.steps.iter().flatten().all(|w| w.handle != h));
-    c.engine.polls.push_back(Ok(ready(3, PrefixSource::Disk)));
+    c.engine.polls.push_back(Ok(ready(3, Tier::Disk)));
     c.poll_step(&mut events).unwrap();
     assert_eq!(c.requests[h.slot as usize].unwrap().position, 3);
     assert_eq!(c.prefix_stats().hits, 1);
@@ -159,7 +160,7 @@ fn cancellation_retains_all_backing_until_terminal_poll_and_then_transport_ack()
     assert_eq!(c.acknowledge(1, h, 0), Err(Error::State));
     assert_eq!(c.engine.released, 0);
     assert_eq!(c.accounting().live, 1);
-    c.engine.polls.push_back(Ok(ready(3, PrefixSource::Ram)));
+    c.engine.polls.push_back(Ok(ready(3, Tier::Ram)));
     assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
     assert!(events[0].unwrap().cancelled);
     assert_eq!(c.engine.released, 0);
@@ -173,9 +174,9 @@ fn cancellation_retains_all_backing_until_terminal_poll_and_then_transport_ack()
 #[test]
 fn invalid_terminal_positions_or_changed_tickets_quarantine_without_freeing() {
     for result in [
-        ready(0, PrefixSource::Vram),
-        ready(4, PrefixSource::Ram),
-        ready(5, PrefixSource::Disk),
+        ready(0, Tier::Vram),
+        ready(4, Tier::Ram),
+        ready(5, Tier::Disk),
         PrefixRestore::Pending(8),
     ] {
         let mut c = owner(Ok(PrefixRestore::Pending(7)));
@@ -208,7 +209,7 @@ fn uncertain_start_or_poll_preserves_image_and_destination_reservations() {
 }
 #[test]
 fn synchronous_provider_uses_the_same_consumed_receipt_and_origin_accounting() {
-    let mut c = owner(Ok(ready(3, PrefixSource::Ram)));
+    let mut c = owner(Ok(ready(3, Tier::Ram)));
     let h = c.admit(admission(1, 1), &[1, 2, 3, 4]).unwrap();
     assert_eq!(c.request_state(1, h), Ok(RequestState::Prefill));
     assert_eq!(c.prefix_stats().skipped_tokens, 3);
@@ -235,7 +236,7 @@ fn exclusive_bank_restore_holds_other_step_writers_until_its_fence() {
     c.admit(other, &[8, 9]).unwrap();
     assert!(!c.submit_step().unwrap());
     assert!(c.engine.steps.is_empty());
-    c.engine.polls.push_back(Ok(ready(3, PrefixSource::Ram)));
+    c.engine.polls.push_back(Ok(ready(3, Tier::Ram)));
     c.poll_step(&mut [None; TEST_ROWS]).unwrap();
     assert_eq!(c.requests[restored.slot as usize].unwrap().position, 3);
     assert!(c.submit_step().unwrap());
@@ -279,7 +280,7 @@ fn the_production_owner_pass_polls_restore_admissions_before_a_compute_step_exis
     );
     assert_eq!(c.request_state(1, h), Ok(RequestState::Restoring));
     assert_eq!(c.prefix_stats().hits, 0);
-    c.engine.polls.push_back(Ok(ready(3, PrefixSource::Ram)));
+    c.engine.polls.push_back(Ok(ready(3, Tier::Ram)));
     let pass = owner_loop::pass(
         &mut candidates,
         &mut c,

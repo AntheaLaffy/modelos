@@ -7,7 +7,7 @@ use modelos_core::{
     image::NativeHeader,
     memory::{
         self,
-        prefix::snapshot::Snapshot,
+        state::prefix::snapshot::Snapshot,
         state::{kv::KvPool, Region},
         Tier,
     },
@@ -323,7 +323,7 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
             )
             .err()
             .unwrap();
-        assert_eq!(error, memory::prefix::snapshot::Error::Stale);
+        assert_eq!(error, memory::state::prefix::snapshot::Error::Stale);
         let snapshot = save
             .finish(
                 &mut owner.memory,
@@ -359,7 +359,7 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
         }
         .err()
         .unwrap();
-        assert_eq!(error, memory::prefix::snapshot::Error::Stale);
+        assert_eq!(error, memory::state::prefix::snapshot::Error::Stale);
         let transfer = unsafe {
             snapshot.prepare_restore(
                 &mut owner.memory,

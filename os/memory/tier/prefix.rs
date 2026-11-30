@@ -8,13 +8,15 @@ use crate::{
         execution::{Key, Submission},
         page_tables::Mapping,
     },
-    memory::state::transfer::{CopyPlan, Direction, MappedRange},
     memory::{
         self,
-        prefix::{
-            self as index,
-            snapshot::{Restore, Save, Snapshot},
-            PrefixPublish, PrefixReceipt, PrefixRestore,
+        state::{
+            prefix::{
+                self as index,
+                snapshot::{Restore, Save, Snapshot},
+                PrefixPublish, PrefixReceipt, PrefixRestore,
+            },
+            transfer::{CopyPlan, Direction, MappedRange},
         },
         ObjectId, Tier,
     },

@@ -224,7 +224,7 @@ mod tests {
     use super::*;
     use crate::{
         memory::{
-            prefix::{self as index, PrefixRestore},
+            state::prefix::{self as index, PrefixRestore},
             Kind as ObjectKind, Tier,
         },
         step::Posted,
@@ -821,7 +821,7 @@ mod detach_tests {
         assert!(store.spill_candidate().is_none());
         assert_eq!(
             store.start_restore(work, &[9, 10, 11], 7, 81),
-            Ok(crate::memory::prefix::PrefixRestore::Miss)
+            Ok(crate::memory::state::prefix::PrefixRestore::Miss)
         );
         assert!(store.pending.is_none());
         assert_eq!(store.invalidate(), Err(Error::State));

@@ -6,7 +6,7 @@ use crate::{
     disk::{BlockQueue, MoveStatus, ObjectMove},
     memory::{
         self,
-        prefix::{snapshot::Snapshot, Backing, Entry, Lease as Reader, MoveItem, MoveOp},
+        state::prefix::{snapshot::Snapshot, Backing, Entry, Lease as Reader, MoveItem, MoveOp},
         Lease, ObjectMemory, Range, Tier,
     },
     Error, Result,
@@ -160,7 +160,7 @@ impl<Q: BlockQueue> Migration<Q> {
         if entry.is_null() || (*entry).cache.is_null() || (*entry).epoch != lease.epoch {
             return Err(Error::Stale);
         }
-        if (*entry).phase != crate::memory::prefix::READY || (*entry).readers != 1 {
+        if (*entry).phase != crate::memory::state::prefix::READY || (*entry).readers != 1 {
             return Err(Error::State);
         }
         if (*entry).backing.tier != Tier::Disk as u32 {
@@ -229,7 +229,7 @@ impl<Q: BlockQueue> Migration<Q> {
             }
             if let Some(reader) = j.reader.as_mut() {
                 let entry = reader.entry;
-                if (*entry).phase != crate::memory::prefix::READY || (*entry).readers != 0 {
+                if (*entry).phase != crate::memory::state::prefix::READY || (*entry).readers != 0 {
                     j.status = Some(MoveStatus::Quarantined);
                     return Err(Error::State);
                 }

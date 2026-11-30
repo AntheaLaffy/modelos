@@ -6,7 +6,7 @@ use modelos_core::{
     gpu::dma::DmaCopy,
     memory::{
         self,
-        prefix::snapshot::Snapshot,
+        state::prefix::snapshot::Snapshot,
         state::{kv::KvPool, Region},
         Tier,
     },
@@ -147,7 +147,7 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_and_copy_plan(
         )
         .err()
         .unwrap();
-    assert_eq!(error, memory::prefix::snapshot::Error::Stale);
+    assert_eq!(error, memory::state::prefix::snapshot::Error::Stale);
     assert_eq!(
         owner.memory.free(frame_map.object()),
         Err(memory::Error::Busy)

@@ -199,7 +199,7 @@ impl Engine for Cpu {
             self.prefix(PrefixOp::Restore, work)?;
             Ok(PrefixRestore::Restored(PrefixReceipt {
                 consumed,
-                source: PrefixSource::Vram,
+                source: crate::memory::Tier::Vram,
             }))
         } else {
             Ok(PrefixRestore::Miss)

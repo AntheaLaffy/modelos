@@ -60,3 +60,5 @@ the port, the model's exact shape facts and the planner caller in one change.
 Use Tier directly where C4 imports or matches PrefixSource, including its
 object fixtures. C6 and the shared snapshot fixtures have their own callers
 to change before the prefix module can move.
+
+C5 switches the C4 and C8 direct callers listed above in the module change.

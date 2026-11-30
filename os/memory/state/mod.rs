@@ -6,6 +6,7 @@ mod banks;
 mod checked;
 mod commit;
 pub mod layout;
+pub mod prefix;
 mod writes;
 
 pub use abi::{Region, SchemaWorkspace};

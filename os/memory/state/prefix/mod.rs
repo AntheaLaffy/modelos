@@ -2,7 +2,7 @@
 //! Exact-token checkpoint metadata. Storage, writer leases and actual CE/NVMe
 //! fences belong to the provider; these functions never perform a byte move.
 //! Keys describe every state dependency, independently of main consumed position.
-use super::{Tier, TIERS};
+use crate::memory::{Error, Result, Tier, TIERS};
 #[derive(Clone, Copy, Debug)]
 #[repr(u32)]
 pub enum PrefixOp {
@@ -19,12 +19,11 @@ pub struct PrefixStats {
     pub skipped_tokens: u64,
 }
 /// A receipt is valid only after ALL running/KV/fixup/mapping fences.
-pub use super::Tier as PrefixSource;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PrefixReceipt {
     /// Main consumed INPUT position, independent of dependency key length.
     pub consumed: u32,
-    pub source: PrefixSource,
+    pub source: Tier,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PrefixRestore {
@@ -54,7 +53,7 @@ const STALE: i32 = -116;
 const RAM: usize = Tier::Ram as usize;
 const EMPTY: u32 = 0;
 const SAVING: u32 = 1;
-pub(super) const READY: u32 = 2;
+pub(in crate::memory) const READY: u32 = 2;
 const MOVING: u32 = 3;
 const INVALIDATED: u32 = 4;
 fn storage<T>(p: *const T, n: u64) -> bool {
@@ -387,11 +386,11 @@ impl PrefixLease {
     /// # Safety
     /// The cache arena is live. All users of this prefix have fenced or were
     /// never posted. Releasing too early permits eviction of their state.
-    pub unsafe fn release_after_fence(&mut self) -> super::Result<()> {
+    pub unsafe fn release_after_fence(&mut self) -> Result<()> {
         if mos_prefix_release(&mut self.raw) == 0 {
             Ok(())
         } else {
-            Err(super::Error::Stale)
+            Err(Error::Stale)
         }
     }
 }
@@ -404,7 +403,7 @@ pub unsafe fn acquire_prefix(
     cache: *mut Cache,
     tokens: &[u32],
     validity: Identity,
-) -> super::Result<Option<PrefixLease>> {
+) -> Result<Option<PrefixLease>> {
     let mut raw = Lease {
         entry: ptr::null_mut(),
         epoch: 0,
@@ -412,9 +411,9 @@ pub unsafe fn acquire_prefix(
     match mos_prefix_acquire(cache, &validity, tokens.as_ptr(), tokens.len() as u64, &mut raw) {
         0 => Ok(None),
         1 => Ok(Some(PrefixLease { raw })),
-        STALE => Err(super::Error::Stale),
-        OVERFLOW => Err(super::Error::Capacity),
-        _ => Err(super::Error::Invalid),
+        STALE => Err(Error::Stale),
+        OVERFLOW => Err(Error::Capacity),
+        _ => Err(Error::Invalid),
     }
 }
 fn fits(c: &Cache, tier: usize, bytes: u64) -> bool {
@@ -481,15 +480,15 @@ pub(crate) unsafe fn extend_nodes(
     c: *mut Cache,
     nodes: *mut Node,
     count: u32,
-) -> super::Result<()> {
+) -> Result<()> {
     if !storage(c, 1) || !storage(nodes, u64::from(count)) || count == 0 {
-        return Err(super::Error::Invalid);
+        return Err(Error::Invalid);
     }
     let bytes = u64::from(count)
         .checked_mul(size_of::<Node>() as u64)
-        .ok_or(super::Error::Invalid)?;
+        .ok_or(Error::Invalid)?;
     if !fits(&*c, RAM, bytes) {
-        return Err(super::Error::NoSpace);
+        return Err(Error::NoSpace);
     }
     for i in 0..count {
         give(ptr::addr_of_mut!((*c).index), nodes.add(i as usize));
@@ -680,12 +679,12 @@ pub unsafe fn mos_prefix_release(lease: *mut Lease) -> i32 {
 /// or reusing its radix value. Removal remains illegal until its last reader.
 /// # Safety
 /// One owner, same stable Entry and backing; no Move or SAVE is in flight.
-pub(crate) unsafe fn invalidate_entry(e: *mut Entry) -> super::Result<()> {
+pub(crate) unsafe fn invalidate_entry(e: *mut Entry) -> Result<()> {
     if !storage(e, 1) || (*e).cache.is_null() {
-        return Err(super::Error::Stale);
+        return Err(Error::Stale);
     }
     if (*e).phase != READY && (*e).phase != INVALIDATED {
-        return Err(super::Error::Busy);
+        return Err(Error::Busy);
     }
     (*e).phase = INVALIDATED;
     Ok(())
@@ -730,14 +729,14 @@ impl MoveOp {
     /// # Safety
     /// Items, entries and backings are disjoint stationary owner storage and
     /// remain retained through finish or recovery from uncertainty.
-    pub unsafe fn begin(&mut self, items: &[MoveItem]) -> super::Result<()> {
+    pub unsafe fn begin(&mut self, items: &[MoveItem]) -> Result<()> {
         match mos_prefix_move_begin(self, items.as_ptr(), items.len() as u64) {
             0 => Ok(()),
-            BUSY => Err(super::Error::Busy),
-            SPACE => Err(super::Error::NoSpace),
-            OVERFLOW => Err(super::Error::Capacity),
-            STALE => Err(super::Error::Stale),
-            _ => Err(super::Error::Invalid),
+            BUSY => Err(Error::Busy),
+            SPACE => Err(Error::NoSpace),
+            OVERFLOW => Err(Error::Capacity),
+            STALE => Err(Error::Stale),
+            _ => Err(Error::Invalid),
         }
     }
     /// Publish destination accounting only at the actual complete fence;
@@ -745,12 +744,12 @@ impl MoveOp {
     /// # Safety
     /// Every accepted item has actually drained. Unknown ownership is never
     /// passed here; both backings and this active metadata remain retained.
-    pub unsafe fn finish(&mut self, committed: bool) -> super::Result<()> {
+    pub unsafe fn finish(&mut self, committed: bool) -> Result<()> {
         let result = if committed { 0 } else { -125 };
         if mos_prefix_move_finish(self, result) == result {
             Ok(())
         } else {
-            Err(super::Error::Stale)
+            Err(Error::Stale)
         }
     }
 }

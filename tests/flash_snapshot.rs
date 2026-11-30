@@ -2,7 +2,7 @@
 extern crate std;
 #[path = "support/paths.rs"]
 mod paths;
-use modelos_core::memory::prefix::snapshot::*;
+use modelos_core::memory::state::prefix::snapshot::*;
 use modelos_core::memory::{Kind, Range, Tier};
 use modelos_core::{
     memory::{state::Version, Error as MemoryError, ObjectId, ObjectMemory},

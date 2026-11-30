@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
 //! Fenced state publication over the existing private KV writer and Version ABI.
-use super::{commit_batch, kv::KvReservation, transfer::CopyPlan, Commit, Version};
+use super::{
+    commit_batch, kv::KvReservation, prefix::snapshot::Snapshot, transfer::CopyPlan, Commit, Version,
+};
 use crate::{
-    memory::{prefix::snapshot::Snapshot, Error, Result},
+    memory::{Error, Result},
     model::program::{CompletedStep, DrainedProof, StepId},
     Handle, Work,
 };

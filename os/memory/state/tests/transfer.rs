@@ -764,7 +764,7 @@ fn kv_pages_keep_slots_and_pins_over_the_original_contiguous_va() {
 fn retained_writer_releases_only_after_the_exact_restore_copy_fence() {
     use crate::{
         memory::{
-            prefix::snapshot::Snapshot,
+            state::prefix::snapshot::Snapshot,
             state::{
                 abort, AbortState, RecoverySource, SchemaWorkspace, StateRecovery, StepWrites,
                 WriteIntent, WriteKind,

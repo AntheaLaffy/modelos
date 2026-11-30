@@ -2,7 +2,7 @@
 //! Snapshot metadata participates in the Engine's actual Step. There is no
 //! provider loop, allocator, transport, opaque model pointer or function table.
 //! Keys and tier accounting remain in the sole radix in the parent module.
-use super::super::{state, Error as MemoryError, Lease, ObjectId, ObjectMemory, Tier};
+use crate::memory::{state, Error as MemoryError, Lease, ObjectId, ObjectMemory, Tier};
 use crate::resources::{Completion, ExecutionError, Ticket};
 use state::abi::{FrameLayout, Version};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

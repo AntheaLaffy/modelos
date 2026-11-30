@@ -2417,9 +2417,6 @@ mod tests {
     }
 }
 
-#[path = "state/prefix/mod.rs"]
-pub mod prefix;
-
 pub mod state;
 pub use state::kv::{
     KvBacking, KvPool, KvReservation, PoolSource, ReservationSource,
