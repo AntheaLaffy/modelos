@@ -1,11 +1,20 @@
 // SPDX-License-Identifier: MIT
 //! Real ObjectMemory/range/pin and canonical Commit lifecycle; device data and
 //! fences are simulated. No physical KV, COW sharing, GPU or serving evidence.
+use core::cell::UnsafeCell;
 use modelos_core::{
     engine::{CpuKernels, CpuQueue},
-    memory::{state::kv::{KvBacking, KvPool}, Error, ObjectMemory, Range, Tier},
+    memory::{
+        state::{
+            abort, commit,
+            kv::{KvBacking, KvPool},
+            AbortState, KeptRows, StepWrites, WriteIntent, WriteKind,
+        },
+        Error, ObjectMemory, Range, Tier,
+    },
+    model::program::{BindingSlot, LaunchOutcome, PreparedStep, StepDeviceSet, StepId},
     resources::Handle,
-    step::{Device, Node, Op, Producer, Release, Rows, Status, Step},
+    step::{Node, Op, Producer, Release, Rows, Status},
 };
 fn memory() -> ObjectMemory<16, 32> {
     let mut m = ObjectMemory::new(71);
@@ -89,12 +98,6 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
     // EMULATED initial data/MMU fence. This is no physical initialization proof.
     unsafe { r.initialize_after_fence() }.unwrap();
     let initial = r.version();
-    r.begin_write(81, 0, 3).unwrap();
-    assert_eq!(r.version(), initial);
-    assert_eq!(r.begin_write(82, 0, 3), Err(Error::Busy));
-    let (error, r) = pool.release(&mut m, r).err().unwrap();
-    assert_eq!(error, Error::Busy);
-    assert_eq!(r.writer(), Some(81));
     let nodes = [Node {
         device: 0,
         op: Op::Cpu {
@@ -113,76 +116,101 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
         count: 3,
         token: 0,
     }];
-    let mut step = Step::<1>::new(81, &nodes, &work).unwrap();
+    let slot = BindingSlot::new(1, 0, 1).unwrap();
+    let set = StepDeviceSet::new().unwrap();
+    let id = StepId::reserve().unwrap();
+    let serial = id.get();
+    let consumed = [10, 11, 12];
+    let intents = [WriteIntent {
+        work: work[0],
+        lease: &r,
+        tokens: &consumed,
+        kind: WriteKind::Private,
+    }];
+    let mut writes = StepWrites::begin(&id, &intents).unwrap();
+    assert_eq!(r.begin_write(serial + 1, 0, 3), Err(Error::Busy));
+    let output = [UnsafeCell::new(99)];
+    let ready = unsafe { PreparedStep::<_, 1>::new(id, slot, &nodes, &work, (), Some(&output)) }
+        .unwrap();
     let mut queue = CpuQueue::<1>::new();
     let (mut device, mut worker) = queue.split().unwrap();
-    assert_eq!(step.post_ready(&mut [&mut device]), Ok(1));
-    assert_eq!(step.status(), Status::Running);
+    let LaunchOutcome::Accepted(mut ticket) = (unsafe { ready.launch(&set, &mut [&mut device]) })
+    else {
+        panic!("the worker must accept the prepared Step");
+    };
+    assert!(unsafe { ticket.poll(&set, &mut [&mut device]) }.unwrap().is_none());
     assert_eq!(r.version(), initial);
-    assert_eq!(
-        unsafe {
-            modelos_models::qwen3::execution::commit_kv_for_step(&step, &r, &[10, 11, 12], 2)
-        },
-        Err(modelos_core::Error::State)
-    );
-    assert_eq!(r.version(), initial);
-    assert_eq!(r.writer(), Some(81));
+    assert_eq!(r.writer(), Some(serial));
     assert!(worker.run_one(&mut Kernel));
-    step.complete(0, device.poll().unwrap().unwrap()).unwrap();
-    assert_eq!(step.status(), Status::Complete);
+    let Some(Ok(done)) = (unsafe { ticket.poll(&set, &mut [&mut device]) }).unwrap() else {
+        panic!("the original worker must return the completion");
+    };
     assert_eq!(
-        unsafe { r.commit_after_fence(999, &[10, 11, 12], 3) },
+        unsafe { r.commit_after_fence(serial + 1, &consumed, 3) },
         Err(Error::Stale)
     );
-    assert_eq!(r.version(), initial);
     assert_eq!(
-        unsafe { r.commit_after_fence(81, &[10, -1, 12], 3) },
+        unsafe { r.commit_after_fence(serial, &[10, -1, 12], 3) },
         Err(Error::Invalid)
     );
     assert_eq!(r.version(), initial);
-    assert_eq!(r.writer(), Some(81));
-    unsafe { modelos_models::qwen3::execution::commit_kv_for_step(&step, &r, &[10, 11, 12], 2) }
-        .unwrap();
+    assert_eq!(done.token(0), Some(99));
+    commit(
+        &done,
+        &mut writes,
+        &[KeptRows {
+            handle: r.handle(),
+            count: 2,
+        }],
+    )
+    .unwrap();
+    ticket.retire().ok().unwrap();
     assert_eq!((r.version().position, r.version().history), (2, [10, 11]));
-    assert_eq!(r.begin_write(82, 3, 1), Err(Error::Stale));
-    r.begin_write(82, 2, 1).unwrap();
+
+    let keep_zero = StepId::reserve().unwrap().get();
+    assert_eq!(r.begin_write(keep_zero, 3, 1), Err(Error::Stale));
+    r.begin_write(keep_zero, 2, 1).unwrap();
     let before = r.version();
-    unsafe { r.commit_after_fence(82, &[12], 0) }.unwrap();
+    unsafe { r.commit_after_fence(keep_zero, &[12], 0) }.unwrap();
     assert_eq!(
         (r.version().position, r.version().history),
         (before.position, before.history)
     );
     assert!(r.version().epoch > before.epoch);
-    r.begin_write(83, 2, 2).unwrap();
     let before = r.version();
     let cancel_work = [modelos_core::Work {
         position: 2,
         count: 2,
         ..work[0]
     }];
-    let mut cancelled = Step::<1>::new(83, &nodes, &cancel_work).unwrap();
-    assert_eq!(cancelled.post_ready(&mut [&mut device]), Ok(1));
-    cancelled.cancel();
-    assert_eq!(
-        unsafe { modelos_models::qwen3::execution::abort_kv_for_step(&cancelled, &r) },
-        Err(modelos_core::Error::State)
-    );
-    assert_eq!(r.version(), before);
-    assert_eq!(r.writer(), Some(83));
-    assert!(worker.run_one(&mut Kernel));
-    cancelled
-        .complete(0, device.poll().unwrap().unwrap())
+    let cancel_id = StepId::reserve().unwrap();
+    let cancel_serial = cancel_id.get();
+    let cancel_intents = [WriteIntent {
+        work: cancel_work[0],
+        lease: &r,
+        tokens: &[12, 13],
+        kind: WriteKind::Private,
+    }];
+    let mut cancel_writes = StepWrites::begin(&cancel_id, &cancel_intents).unwrap();
+    let ready = unsafe { PreparedStep::<_, 1>::new(cancel_id, slot, &nodes, &cancel_work, (), None) }
         .unwrap();
-    assert_eq!(cancelled.status(), Status::Cancelled);
-    assert_eq!(
-        unsafe {
-            modelos_models::qwen3::execution::commit_kv_for_step(&cancelled, &r, &[12, 13], 2)
-        },
-        Err(modelos_core::Error::State)
-    );
-    unsafe { modelos_models::qwen3::execution::abort_kv_for_step(&cancelled, &r) }.unwrap();
+    let LaunchOutcome::Accepted(mut ticket) = (unsafe { ready.launch(&set, &mut [&mut device]) })
+    else {
+        panic!("the worker must accept before cancellation");
+    };
+    ticket.cancel();
+    assert!(unsafe { ticket.poll(&set, &mut [&mut device]) }.unwrap().is_none());
     assert_eq!(r.version(), before);
-    assert_eq!(unsafe { r.release_writer_after_fence(83) }, Err(Error::Stale));
+    assert_eq!(r.writer(), Some(cancel_serial));
+    assert!(worker.run_one(&mut Kernel));
+    let Some(Err(drained)) = (unsafe { ticket.poll(&set, &mut [&mut device]) }).unwrap() else {
+        panic!("the cancelled worker must drain without a publication proof");
+    };
+    assert_eq!(drained.status(), Status::Cancelled);
+    assert_eq!(abort(&drained, &mut cancel_writes), Ok(AbortState::Unchanged));
+    ticket.retire().ok().unwrap();
+    assert_eq!(r.version(), before);
+    assert_eq!(r.writer(), None);
     pool.release(&mut m, r).ok().unwrap();
     pool.retire(&mut m).ok().unwrap();
 }
