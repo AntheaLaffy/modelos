@@ -34,7 +34,7 @@ enum Backend<'queue, 'buffers> {
     Model(&'queue mut dyn CpuKernels),
 }
 impl CpuKernels for Backend<'_, '_> {
-    fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> Result<()> {
+    fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> core::task::Poll<Result<()>> {
         match self {
             Self::Production(kernels) => kernels.run(kernel, args, rows),
             Self::Model(kernels) => kernels.run(kernel, args, rows),
@@ -274,9 +274,9 @@ mod tests {
         use crate::step::{Device, Op, Posted, Producer, Release, Ticket};
         struct Count;
         impl CpuKernels for Count {
-            fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> Result<()> {
+            fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> core::task::Poll<Result<()>> {
                 assert_eq!((kernel, args, rows.first, rows.count), (7, 19, 0, 1));
-                Ok(())
+                core::task::Poll::Ready(Ok(()))
             }
         }
         let core = 2;

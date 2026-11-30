@@ -405,14 +405,17 @@ pub(crate) unsafe fn gathered(
             job.set_routed_tokens(1)?;
         }
         let mut jobs = [job];
-        ProductionKernels::new(&mut jobs).run(
+        let core::task::Poll::Ready(result) = ProductionKernels::new(&mut jobs).run(
             Kernel::Expert as u64,
             0,
             Rows {
                 first: 0,
                 count: k as u32,
             },
-        )?;
+        ) else {
+            return Err(Error::State);
+        };
+        result?;
         for (r, &output) in outputs[..k].iter().enumerate() {
             core::ptr::copy_nonoverlapping(
                 jobs[0].output().as_ptr().add(r * window.width),
@@ -489,11 +492,11 @@ mod tests {
         calls: std::vec::Vec<(u64, u32)>,
     }
     impl CpuKernels for Recorder {
-        fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> Result<()> {
+        fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> core::task::Poll<Result<()>> {
             assert_eq!(kernel, Kernel::Expert as u64);
             assert_eq!(rows.count, 1);
             self.calls.push((args, rows.first));
-            Ok(())
+            core::task::Poll::Ready(Ok(()))
         }
     }
     #[test]

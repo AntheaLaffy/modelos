@@ -386,7 +386,7 @@ impl<'a, 'buffers> ProductionKernels<'a, 'buffers> {
     }
 }
 impl CpuKernels for ProductionKernels<'_, '_> {
-    fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> Result<()> {
+    fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> core::task::Poll<Result<()>> {
         let job = self
             .experts
             .get_mut(usize::try_from(args).map_err(|_| Error::Invalid)?)
@@ -404,10 +404,10 @@ impl CpuKernels for ProductionKernels<'_, '_> {
             {
                 job.tokens
             }
-            _ => return Err(Error::Invalid),
+            _ => return core::task::Poll::Ready(Err(Error::Invalid)),
         };
         if end > limit {
-            return Err(Error::Invalid);
+            return core::task::Poll::Ready(Err(Error::Invalid));
         }
         match kernel {
             x if x == Kernel::QuantizeInput as u64 => job.quantize(false, first, end),
@@ -425,7 +425,7 @@ impl CpuKernels for ProductionKernels<'_, '_> {
                 job.project(true, first, end, 0, job.format.input as i32);
             }
         }
-        Ok(())
+        core::task::Poll::Ready(Ok(()))
     }
 }
 

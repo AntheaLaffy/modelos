@@ -47,9 +47,9 @@ pub fn activation() -> Step<'static, 1> {
 fn activation_with_id(id: u64) -> Step<'static, 1> {
     struct Init;
     impl CpuKernels for Init {
-        fn run(&mut self, k: u64, a: u64, r: Rows) -> modelos_core::Result<()> {
+        fn run(&mut self, k: u64, a: u64, r: Rows) -> core::task::Poll<modelos_core::Result<()>> {
             assert_eq!((k, a, r.first, r.count), (91, 19, 0, 1));
-            Ok(())
+            core::task::Poll::Ready(Ok(()))
         }
     }
     let nodes = [Node {

@@ -2,7 +2,7 @@
 //! MTP passes on the existing native Step and GPU device. No post/poll loop.
 //! The engine Work stays fixed; candidate rows are metadata over its leases.
 use super::{kv_error, Native};
-use core::cell::UnsafeCell;
+use core::{cell::UnsafeCell, task::Poll};
 use crate::{
     qwen3::program::Product,
     qwen3_5::{self, rounds::Recipe, workspace::Buffer},
@@ -429,7 +429,7 @@ struct MtpKernel<'a> {
     vocab: u32,
 }
 impl modelos_core::engine::CpuKernels for MtpKernel<'_> {
-    fn run(&mut self, kernel: u64, args: u64, rows: modelos_core::step::Rows) -> Result<()> {
+    fn run(&mut self, kernel: u64, args: u64, rows: modelos_core::step::Rows) -> Poll<Result<()>> {
         // Only the AP accesses round data between this descriptor's post and
         // completion. Its producer is the same Step's collected target Op.
         let (round, output) = unsafe { (&mut *self.mailbox.get()).as_mut() }.ok_or(Error::State)?;
@@ -440,16 +440,13 @@ impl modelos_core::engine::CpuKernels for MtpKernel<'_> {
             || output.len() != round.active
             || round.pass != Pass::Target
         {
-            return Err(Error::Stale);
+            return Poll::Ready(Err(Error::Stale));
         }
         super::Readback::validate_cells(output, self.vocab)?;
         let mut samples = [0; 16];
         super::Readback::read_cells(output, &mut samples[..round.active]);
         round.accept_target(&samples)?;
-        if round.pass != Pass::Done {
-            return Err(Error::State);
-        }
-        Ok(())
+        Poll::Ready(if round.pass == Pass::Done { Ok(()) } else { Err(Error::State) })
     }
 }
 impl<'a> MtpWorker<'a> {
@@ -1159,7 +1156,7 @@ mod round_rows_tests {
     fn target_peer_checks_its_step_and_accepts_the_fenced_samples() {
         // Host arithmetic fixture; these cells emulate data after a target
         // fence and do not establish a GPU or AP publication receipt.
-        use super::{MtpKernel, MtpRound, Pass};
+        use super::{MtpKernel, MtpRound, Pass, Poll};
         use core::cell::UnsafeCell;
         use modelos_core::{engine::CpuKernels, step::Rows, Error, Phase};
         let batch = core::array::from_fn::<_, ROUND_ROWS, _>(|i| modelos_core::Work {
@@ -1178,11 +1175,11 @@ mod round_rows_tests {
         let mailbox = UnsafeCell::new(Some((round, &output[..])));
         let mut kernel = MtpKernel { mailbox: &mailbox, vocab: 100 };
         let rows = Rows { first: 0, count: ROUND_ROWS as u32 };
-        assert_eq!(kernel.run(1, 8, rows), Err(Error::Stale));
+        assert_eq!(kernel.run(1, 8, rows), Poll::Ready(Err(Error::Stale)));
         unsafe { *output[0].get() = -1; }
-        assert_eq!(kernel.run(1, 7, rows), Err(Error::Engine));
+        assert_eq!(kernel.run(1, 7, rows), Poll::Ready(Err(Error::Engine)));
         unsafe { *output[0].get() = 10; }
-        assert_eq!(kernel.run(1, 7, rows), Ok(()));
+        assert_eq!(kernel.run(1, 7, rows), Poll::Ready(Ok(())));
         let (round, _) = unsafe { (&*mailbox.get()).as_ref().unwrap() };
         assert_eq!(round.pass, Pass::Done);
         assert_eq!(round.whole_keep, [1; ROUND_ROWS]);
@@ -1191,7 +1188,7 @@ mod round_rows_tests {
             assert_eq!(round.speculation[i].draft_count, 0);
             assert_eq!(round.speculation[i].previous, 0);
         }
-        assert_eq!(kernel.run(1, 7, rows), Err(Error::Stale));
+        assert_eq!(kernel.run(1, 7, rows), Poll::Ready(Err(Error::Stale)));
     }
 
     #[test]

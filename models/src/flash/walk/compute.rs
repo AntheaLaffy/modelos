@@ -249,10 +249,10 @@ mod tests {
         slots: usize,
     }
     impl CpuKernels for Control<'_> {
-        fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> Result<()> {
+        fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> core::task::Poll<Result<()>> {
             assert_eq!(kernel, PROMPT_COMPUTE);
             assert_eq!((rows.first, rows.count), (0, 512));
-            self.filler.fills.compute.run_with(args, |d, expert, blob| {
+            core::task::Poll::Ready(self.filler.fills.compute.run_with(args, |d, expert, blob| {
                 // Record descriptor dispatch only. Host control tests do
                 // not substitute any arithmetic for the production kernels.
                 assert_eq!((expert, d.rows, d.top_k, d.count), (7, 512, 8, 1));
@@ -274,7 +274,7 @@ mod tests {
                 } else {
                     Ok(())
                 }
-            })
+            }))
         }
     }
     #[test]

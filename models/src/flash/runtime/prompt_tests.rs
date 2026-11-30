@@ -215,9 +215,9 @@ fn forbidden_late_join(
     panic!("prepared policy must not call a writer inside its Step")
 }
 impl CpuKernels for Source<'_> {
-    fn run(&mut self, kernel: u64, args: u64, _: Rows) -> Result<()> {
+    fn run(&mut self, kernel: u64, args: u64, _: Rows) -> core::task::Poll<Result<()>> {
         if kernel == crate::flash::walk::HELD {
-            return Ok(());
+            return core::task::Poll::Ready(Ok(()));
         }
         assert_eq!(kernel, crate::flash::walk::PROMPT_SOURCE);
         // Same mailbox executed by Walk::run; no PLE payload, Expert

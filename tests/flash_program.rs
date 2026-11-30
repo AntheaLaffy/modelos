@@ -325,18 +325,18 @@ fn drain_exchange(
         calls: u32,
     }
     impl CpuKernels for Producer<'_> {
-        fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> modelos_core::Result<()> {
+        fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> core::task::Poll<modelos_core::Result<()>> {
             assert_eq!(
                 (kernel, args, rows.first, rows.count),
                 (71, 19, 0, self.rows)
             );
             assert_eq!(self.h_cpu.load(Ordering::Acquire), EXCHANGE_VALUE);
             self.calls += 1;
-            if self.fail {
+            core::task::Poll::Ready(if self.fail {
                 Err(modelos_core::Error::Engine)
             } else {
                 Ok(())
-            }
+            })
         }
     }
     let submissions = [unsafe { compiled.submission(mappings) }.unwrap()];

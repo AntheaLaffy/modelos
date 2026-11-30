@@ -323,9 +323,7 @@ impl Fills {
         }
         Ok(true)
     }
-    /// The one way a step's missed blobs are asked for and waited on, by the
-    /// graph walk's step (`Walk::fill`) and by a composed round's source Op
-    /// (`source::Task::run`) alike: one request naming all of them, which
+    /// The captured walk asks for its missed blobs in one request, which
     /// the owner's pass reads on every free lane of the weight reader
     /// (`Filler::serve_request`), then the wait until no read of it is left
     /// (a failed read can leave other lanes writing). The wait is the
@@ -1360,14 +1358,6 @@ impl Filler {
     pub(crate) fn prompt_source_prefix(&self, layer: u32, experts: &[u32]) -> Result<usize> {
         self.tier.claimable_prefix(layer, experts)
     }
-    /// Execute the accepted source Op on its provisioned CPU worker.
-    /// # Safety
-    /// Called for this retained Filler's staged descriptor in the same Step;
-    /// its buffers and reader stay owned until the real CPU completion drains.
-    #[cfg(test)]
-    pub(crate) unsafe fn run_prompt_source(&self, args: u64) -> Result<()> {
-        self.fills.source.run(&self.fills, args)
-    }
     /// Actual pool backing: chunk indices are the GPU-mappable prefix;
     /// POOL_CHUNKS names its CPU tables for C7's charged grant snapshot.
     #[cfg(feature = "kernel")]
@@ -2385,8 +2375,7 @@ impl Walk {
     }
 
     /// Ask the owner for the step's missed blobs and wait until they are in
-    /// the pool: the one request a composed round's source Op makes too
-    /// (`Fills::fill`), which also takes the round's fill time.
+    /// the pool, timed through the same begin/complete source protocol.
     fn fill(&mut self, step: u32, misses: &[u32]) -> Result<()> {
         let fills = unsafe { &*self.fills };
         self.mark(step, 3, misses.len());
@@ -2459,13 +2448,16 @@ impl Walk {
 
 impl CpuKernels for Walk {
     /// `args` is the step (the MoE layer), `rows.count` the window's tokens.
-    fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> Result<()> {
+    fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> core::task::Poll<Result<()>> {
         if kernel == ASSIST {
-            return self.assist(args);
+            return core::task::Poll::Ready(self.assist(args));
         }
         let result = if kernel == PROMPT_SOURCE {
             let fills = unsafe { &*self.fills };
-            fills.source.run(fills, args)
+            let core::task::Poll::Ready(result) = fills.source.run(fills, args) else {
+                return core::task::Poll::Pending;
+            };
+            result
         } else if kernel == PROMPT_COMPUTE {
             let fills = unsafe { &*self.fills };
             let scratch = self.scratch;
@@ -2484,7 +2476,7 @@ impl CpuKernels for Walk {
                 Ordering::Relaxed,
             );
         }
-        result
+        core::task::Poll::Ready(result)
     }
 }
 

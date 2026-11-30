@@ -177,9 +177,9 @@ fn declared_rendezvous_keeps_posting_a_busy_peer_after_cancel() {
 
     struct Kernel;
     impl CpuKernels for Kernel {
-        fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> Result<()> {
+        fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> core::task::Poll<Result<()>> {
             assert_eq!((kernel, args, rows.first, rows.count), (1, 0, 0, 1));
-            Ok(())
+            core::task::Poll::Ready(Ok(()))
         }
     }
 
@@ -1343,10 +1343,10 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
 
     struct Advance(u64);
     impl CpuKernels for Advance {
-        fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> Result<()> {
+        fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> core::task::Poll<Result<()>> {
             assert_eq!((kernel, args, rows.first, rows.count), (self.0 + 1, kernel * 100, 0, 1));
             self.0 = kernel;
-            Ok(())
+            core::task::Poll::Ready(Ok(()))
         }
         fn move_object(&mut self, object: Object, destination: Location) -> Result<()> {
             assert_eq!(self.0, 2);

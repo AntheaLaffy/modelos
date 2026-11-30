@@ -83,8 +83,8 @@ fn actual_pool_object_private_spans_and_exact_pin_reuse() {
 fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inputs() {
     struct Kernel;
     impl CpuKernels for Kernel {
-        fn run(&mut self, _: u64, _: u64, _: Rows) -> modelos_core::Result<()> {
-            Ok(())
+        fn run(&mut self, _: u64, _: u64, _: Rows) -> core::task::Poll<modelos_core::Result<()>> {
+            core::task::Poll::Ready(Ok(()))
         }
     }
     let mut m = memory();

@@ -263,47 +263,37 @@ impl Filler {
             _serial: serial,
         }
     }
-    pub(crate) unsafe fn test_run_prompt_source(&self, args: u64) -> Result<()> {
-        if !self.ready() || self.fills.source.ple_staged() {
-            return self.run_prompt_source(args);
-        }
+    pub(crate) unsafe fn test_run_prompt_source(&self, args: u64) -> core::task::Poll<Result<()>> {
         let fills = &self.fills;
-        let before = fills.requested.load(Ordering::Acquire);
-        std::thread::scope(|scope| {
-            let worker = scope.spawn(|| fills.source.run(fills, args));
-            while fills.requested.load(Ordering::Acquire) == before {
-                if worker.is_finished() {
-                    return worker.join().unwrap();
-                }
-                std::thread::yield_now();
-            }
-            let generation = fills.requested.load(Ordering::Acquire);
-            let layer = fills.layer.load(Ordering::Relaxed);
-            let count = fills.count.load(Ordering::Relaxed);
-            // Same assignment sequence as the original owner reader. Only
-            // payload I/O is emulated, after the real tier pins its slots.
-            self.tier.reshuffle(generation);
-            let result = self.assign(layer, count);
-            if result.is_err() {
-                fills.failed.store(1, Ordering::Relaxed);
-            }
-            self.release(count, result.is_err());
-            fills.filled.store(generation, Ordering::Release);
-            fills.quiet.store(generation, Ordering::Release);
-            let completion = worker.join().unwrap();
-            // Validate only after the worker drained, including fixture errors.
-            assert!(count > 0 && count <= self.tier.slots());
+        let progress = fills.source.run(fills, args);
+        if progress.is_ready() || !self.ready() || fills.count.load(Ordering::Acquire) == 0 {
+            return progress;
+        }
+        let generation = fills.requested.load(Ordering::Acquire);
+        let layer = fills.layer.load(Ordering::Relaxed);
+        let count = fills.count.load(Ordering::Relaxed);
+        // Same real tier pinning; only the source payload I/O is emulated.
+        self.tier.reshuffle(generation);
+        let result = self.assign(layer, count);
+        if result.is_err() {
+            fills.failed.store(1, Ordering::Relaxed);
+        }
+        self.release(count, result.is_err());
+        fills.filled.store(generation, Ordering::Release);
+        fills.quiet.store(generation, Ordering::Release);
+        let completion = fills.source.run(fills, args);
+        assert!(completion.is_ready());
+        assert!(count > 0 && count <= self.tier.slots());
+        if result.is_ok() {
             for i in 0..count as usize {
-                let expert = fills.entries[i].load(Ordering::Relaxed);
-                if result.is_ok() {
-                    assert_eq!(
-                        self.tier.slot_of(layer, expert),
-                        Some(fills.slots[i].load(Ordering::Relaxed))
-                    );
-                }
+                assert_eq!(
+                    self.tier
+                        .slot_of(layer, fills.entries[i].load(Ordering::Relaxed)),
+                    Some(fills.slots[i].load(Ordering::Relaxed))
+                );
             }
-            completion
-        })
+        }
+        completion
     }
 }
 

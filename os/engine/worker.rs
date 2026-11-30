@@ -10,6 +10,7 @@ use crate::{
 use core::cell::UnsafeCell;
 use core::mem::MaybeUninit;
 use core::sync::atomic::{AtomicU32, Ordering};
+use core::task::Poll;
 
 /// One-time role bootstrap for production AVX2/FMA/F16C CPU code.
 ///
@@ -146,6 +147,7 @@ impl<const N: usize> CpuQueue<N> {
             Worker {
                 queue: self,
                 next: 0,
+                busy_ns: 0,
             },
         ))
     }
@@ -275,7 +277,8 @@ impl<const N: usize> Device for CpuDevice<'_, N> {
 /// Return `Error::Quarantined` if accepted device work has no proved fence.
 /// The ring will report an uncertain poll and withhold the consumer's release.
 pub trait CpuKernels {
-    fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> Result<()>;
+    /// Pending keeps this ticket and calls the same kernel and arguments on a later AP turn.
+    fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> Poll<Result<()>>;
     /// Bind to an existing production memcpy/DMA entry. The descriptor carries
     /// the owner-reserved object version and both physical RAM locations.
     fn move_object(&mut self, _: Object, _: Location) -> Result<()> {
@@ -286,6 +289,7 @@ pub trait CpuKernels {
 pub struct Worker<'a, const N: usize> {
     queue: &'a CpuQueue<N>,
     next: usize,
+    busy_ns: u64,
 }
 impl<const N: usize> Worker<'_, N> {
     /// Run the next ready slot. A quarantined head stays owned for recovery.
@@ -320,7 +324,7 @@ impl<const N: usize> Worker<'_, N> {
         // busy, not the owner's queue wait. A core with no calibrated clock
         // reads 0 at both ends and reports 0, which is "unknown".
         let started = unsafe { crate::platform::envelope::role_now_ns() };
-        let (result, release) = match d.work {
+        let (progress, release) = match d.work {
             CpuWork::Kernel {
                 kernel,
                 args,
@@ -331,7 +335,12 @@ impl<const N: usize> Worker<'_, N> {
             CpuWork::Move {
                 object,
                 destination,
-            } => (kernels.move_object(object, destination), Release::NONE),
+            } => (Poll::Ready(kernels.move_object(object, destination)), Release::NONE),
+        };
+        let ended = unsafe { crate::platform::envelope::role_now_ns() };
+        self.busy_ns = self.busy_ns.saturating_add(ended.saturating_sub(started));
+        let Poll::Ready(result) = progress else {
+            return false;
         };
         if result == Err(Error::Quarantined) {
             slot.state.store(QUARANTINED, Ordering::Release);
@@ -343,7 +352,7 @@ impl<const N: usize> Worker<'_, N> {
         let completion = Completion {
             ticket: d.ticket,
             result,
-            busy_ns: unsafe { crate::platform::envelope::role_now_ns() }.saturating_sub(started),
+            busy_ns: core::mem::take(&mut self.busy_ns),
         };
         unsafe {
             (*slot.completion.get()).write(completion);
@@ -412,17 +421,17 @@ mod tests {
         calls: u32,
     }
     impl CpuKernels for Kernels {
-        fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> Result<()> {
+        fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> Poll<Result<()>> {
             assert_eq!(
                 (kernel, args, rows.first, rows.count),
                 (4, 8192, self.calls, 1)
             );
             self.calls += 1;
-            if rows.first == 1 {
+            Poll::Ready(if rows.first == 1 {
                 Err(Error::Engine)
             } else {
                 Ok(())
-            }
+            })
         }
     }
     #[test]
@@ -458,12 +467,12 @@ mod tests {
         // tick above, so the loop below is well over one ns.
         struct Spin;
         impl CpuKernels for Spin {
-            fn run(&mut self, _: u64, _: u64, _: Rows) -> Result<()> {
+            fn run(&mut self, _: u64, _: u64, _: Rows) -> Poll<Result<()>> {
                 let until = crate::platform::envelope::tsc() + 1_000;
                 while crate::platform::envelope::tsc() < until {
                     core::hint::spin_loop();
                 }
-                Ok(())
+                Poll::Ready(Ok(()))
             }
         }
         let op = Op::Cpu {
@@ -548,9 +557,9 @@ mod tests {
         // Ops run and each completion keeps its own ticket.
         struct Count(u32);
         impl CpuKernels for Count {
-            fn run(&mut self, _kernel: u64, _args: u64, _rows: Rows) -> Result<()> {
+            fn run(&mut self, _kernel: u64, _args: u64, _rows: Rows) -> Poll<Result<()>> {
                 self.0 += 1;
-                Ok(())
+                Poll::Ready(Ok(()))
             }
         }
         let mut a = CpuQueue::<1>::new();

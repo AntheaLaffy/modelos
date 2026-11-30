@@ -17,10 +17,10 @@ use std::cell::UnsafeCell;
 fn cpu_only(id: u64) -> Step<'static, 1> {
     struct Count(u32);
     impl modelos_core::engine::CpuKernels for Count {
-        fn run(&mut self, k: u64, a: u64, r: Rows) -> modelos_core::Result<()> {
+        fn run(&mut self, k: u64, a: u64, r: Rows) -> core::task::Poll<modelos_core::Result<()>> {
             assert_eq!((k, a, r.count), (19, 11, 1));
             self.0 += 1;
-            Ok(())
+            core::task::Poll::Ready(Ok(()))
         }
     }
     let mut step = Step::new(

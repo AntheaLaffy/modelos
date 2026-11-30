@@ -275,9 +275,9 @@ pub(super) fn checkpoint_serving(
     retry.post_ready(&mut [gpu_device, cpu_device]).unwrap();
     struct Held;
     impl CpuKernels for Held {
-        fn run(&mut self, kernel: u64, _: u64, _: Rows) -> modelos_core::Result<()> {
+        fn run(&mut self, kernel: u64, _: u64, _: Rows) -> core::task::Poll<modelos_core::Result<()>> {
             assert_eq!(kernel, crate::flash::walk::HELD);
-            Ok(())
+            core::task::Poll::Ready(Ok(()))
         }
     }
     assert!(worker.run_one(&mut Held));

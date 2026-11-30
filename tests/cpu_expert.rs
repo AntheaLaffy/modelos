@@ -181,19 +181,17 @@ fn main() {
     }
     drop(submit);
     assert_eq!(partitions, 6);
-    assert!(kernels
-        .run(Kernel::Down as u64, 1, Rows { first: 0, count: 1 })
-        .is_err());
-    assert!(kernels
-        .run(
-            Kernel::Down as u64,
-            0,
-            Rows {
-                first: format.input as u32,
-                count: 1
-            }
-        )
-        .is_err());
+    let refused = kernels.run(Kernel::Down as u64, 1, Rows { first: 0, count: 1 });
+    assert!(matches!(refused, core::task::Poll::Ready(Err(_))));
+    let refused = kernels.run(
+        Kernel::Down as u64,
+        0,
+        Rows {
+            first: format.input as u32,
+            count: 1,
+        },
+    );
+    assert!(matches!(refused, core::task::Poll::Ready(Err(_))));
     drop(kernels);
     drop(jobs);
     assert_eq!(raw(&hidden), full_hidden, "gate/up row partition");
