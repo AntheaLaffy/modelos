@@ -846,15 +846,7 @@ impl<'a> Sequence<'a> {
             used: self.list.used,
             ..Run::default()
         };
-        // `run_value` is the value a root's acquire waits for; the caller
-        // re-reads it when a new run starts. Within a packet stream the
-        // first packet reads it and the rest reuse it, so every packet's
-        // acquire names a value a previous packet's release has already
-        // written — the acquire/release pair the window path forms
-        // (`encode_kernel` takes `run_value` for both).
-        if self.packets == 0 {
-            self.run_value = 0;
-        }
+        self.run_value = 0;
         Ok(())
     }
     /// Append one original entry to the current dependent QMD run. Changing
@@ -1108,10 +1100,8 @@ impl<'a> Sequence<'a> {
             // passes, `reads = written`).
             self.list.root = root;
             self.list.count = 1;
-            if self.run_value == 0 {
-                self.run_value = self.value()?;
-            }
             if self.packets == 0 {
+                self.run_value = self.value()?;
                 self.start_timing()?;
             }
             // The first packet's run waits on the Program's own signal; a
@@ -2443,11 +2433,11 @@ mod encoding_tests {
     #[test]
     fn importing_a_packet_preserves_the_compute_runs_on_both_sides() {
         let op = op();
-        let mut stage = Stage([0; 8192]);
-        let mut push = [0u32; 128];
+        let mut stage = [0; 16 * 1024];
+        let mut push = [0; 256];
         let base = 0x500000000;
         let mut sequence = Sequence::new(
-            &mut stage.0,
+            &mut stage,
             base,
             &mut push,
             &op.windows,
@@ -2460,7 +2450,14 @@ mod encoding_tests {
         let parameters = [0; 1144];
         let constants = [0; 0x380 + 1144];
         let kernel = |sequence: &mut Sequence<'_>| {
-            sequence.kernel(&prototype(), &constants, &parameters, op.grid, op.block, 0)
+            sequence.kernel_with_arguments(
+                &prototype(),
+                &constants,
+                &parameters,
+                op.grid,
+                op.block,
+                0,
+            )
         };
         kernel(&mut sequence).unwrap();
         let packet = [
@@ -2480,20 +2477,33 @@ mod encoding_tests {
         sequence
             .import_captured(&raw, &mut [0; 8], |_| Ok(()))
             .unwrap();
-        kernel(&mut sequence).unwrap();
+        let first = kernel(&mut sequence).unwrap();
+        sequence.copy(0x700000000, 0x710000000, 4096).unwrap();
+        let second = kernel(&mut sequence).unwrap();
+        sequence.copy(0x700000000, 0x710000000, 4096).unwrap();
+        let tail = kernel(&mut sequence).unwrap();
 
         let program = sequence.finish_image().unwrap();
         let recording = program.recording();
         assert_eq!(
             (recording.kernels, recording.roots, recording.packets),
-            (3, 3, 1)
+            (5, 5, 1)
         );
         assert_eq!(recording.first_root, base + 2048);
-        let tail = &program.descriptors()[recording.bytes - 384..];
-        assert_eq!(read_qmd(tail)[17], 91);
-        assert!(program
-            .push_words()
-            .ends_with(&launch::pushbuffer(base + (recording.bytes - 384) as u64).unwrap()));
+        let release = |kernel: KernelArguments| {
+            read_qmd(&program.descriptors()[kernel.qmd..kernel.qmd + 384])[17]
+        };
+        assert!(release(first) < release(second));
+        for kernel in [first, second] {
+            let acquire = launch::acquire_pushbuffer(op.release_address, release(kernel)).unwrap();
+            assert!(program
+                .push_words()
+                .windows(acquire.len())
+                .any(|words| words == acquire));
+        }
+        assert_eq!(release(tail), 91);
+        let root = launch::pushbuffer(base + tail.qmd as u64).unwrap();
+        assert!(program.push_words().ends_with(&root));
     }
 
     #[test]
