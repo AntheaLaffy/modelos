@@ -152,16 +152,6 @@ pub fn roundtrip(
         let mut entry: Box<radix::Entry> = Box::new(core::mem::zeroed());
         let mut nodes: [radix::Node; 2] = core::mem::zeroed();
         let key = [10u32, 11, 12];
-        let identity = radix::StateValidity {
-            image: 4,
-            model_generation: 1,
-            storage_owner: 1,
-            storage_generation: 1,
-            layout: 4,
-            tokenizer: 4,
-            adapter: 0,
-            scope: 7,
-        };
         let metadata = 12
             + core::mem::size_of::<radix::Entry>() as u64
             + core::mem::size_of::<radix::Cache>() as u64
@@ -169,11 +159,10 @@ pub fn roundtrip(
         let mut capacity = [0; memory::TIERS];
         capacity[Tier::Ram as usize] = original.bytes + metadata;
         capacity[Tier::Disk as usize] = original.bytes;
-        radix::initialize(&mut *cache, &mut nodes, identity, capacity).unwrap();
+        radix::initialize(&mut *cache, &mut nodes, 7, capacity).unwrap();
         radix::begin_save(
             &mut *cache,
             &mut *entry,
-            identity,
             &key[..],
             version.position,
             snapshot.payload_bytes(),
@@ -233,7 +222,7 @@ pub fn roundtrip(
         assert_eq!(entry.backing.tier, Tier::Ram as u32);
         assert_eq!(cache.used[Tier::Disk as usize], original.bytes);
         let prompt = [10u32, 11, 12, 13];
-        assert!(radix::acquire_prefix(&mut *cache, &prompt, identity)
+        assert!(radix::acquire_prefix(&mut *cache, &prompt)
             .unwrap()
             .is_none());
         q.0.borrow_mut().flush_ready = true;
@@ -263,7 +252,7 @@ pub fn roundtrip(
         q.0.borrow_mut()
             .ram
             .insert(destination, vec![0xcc; original.bytes as usize]);
-        let mut reader = radix::acquire_prefix(&mut *cache, &prompt, identity).unwrap();
+        let mut reader = radix::acquire_prefix(&mut *cache, &prompt).unwrap();
         assert!(reader.is_some());
         movement
             .as_mut()

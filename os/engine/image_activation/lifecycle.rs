@@ -525,7 +525,6 @@ impl Completed {
         let prefix_progress = match instance.engine.service_prefix(
             space,
             maps,
-            crate::engine::owner::registry::object(self.instance)?,
             self.pressure || instance.state() == crate::InstanceState::Retired,
             copy,
         ) {

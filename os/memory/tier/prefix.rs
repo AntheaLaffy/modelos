@@ -688,10 +688,18 @@ impl Store {
             self.disk_busy(),
         )
     }
-    /// Bind the original logical owner, retained across physical reactivation.
+    /// Bind the logical owner. A model change hides its previous prefixes now.
     pub fn enable(&mut self, owner: ObjectId, image: u64, identity: Identity) -> Result<()> {
-        if self.enabled() && self.owner != owner {
-            return Err(Error::Stale);
+        if let Some(current) = self.identity {
+            if self.owner != owner {
+                return Err(Error::State);
+            }
+            if self.image != image || current != identity {
+                if !self.is_idle() {
+                    return Err(Error::State);
+                }
+                self.invalidate()?;
+            }
         }
         self.owner = owner;
         self.image = image;
@@ -794,27 +802,13 @@ impl Store {
         }
         Ok(freed)
     }
-    fn state_validity(&self, scope: u64) -> Result<index::StateValidity> {
-        let id = self.identity.ok_or(Error::State)?;
-        Ok(index::StateValidity {
-            image: self.image,
-            model_generation: u64::from(self.owner.generation),
-            storage_owner: u64::from(self.owner.slot) + 1,
-            storage_generation: u64::from(self.owner.generation),
-            layout: id.layout,
-            tokenizer: self.image,
-            adapter: id.adapter,
-            scope,
-        })
-    }
     fn scope(&mut self, scope: u64) -> Result<usize> {
-        let validity = self.state_validity(scope)?;
-        if let Some(i) = self.scopes.iter().position(|cache| cache.identity == validity) {
+        if let Some(i) = self.scopes.iter().position(|cache| cache.scope == scope) {
             return Ok(i);
         }
         self.scopes.try_reserve(1).map_err(|_| Error::Capacity)?;
         let mut cache = Box::<index::Cache>::new_uninit();
-        unsafe { index::initialize(cache.as_mut_ptr(), &mut [], validity, self.capacity) }
+        unsafe { index::initialize(cache.as_mut_ptr(), &mut [], scope, self.capacity) }
             .map_err(|_| Error::Capacity)?;
         self.scopes.push(unsafe { cache.assume_init() });
         Ok(self.scopes.len() - 1)
@@ -965,12 +959,11 @@ impl Store {
         if !self.enabled() || scope == 0 || self.pending.is_some() || self.disk_busy() {
             return Ok(PrefixRestore::Miss);
         }
-        let validity = self.state_validity(scope)?;
-        let Some(cache) = self.scopes.iter_mut().find(|cache| cache.identity == validity) else {
+        let Some(cache) = self.scopes.iter_mut().find(|cache| cache.scope == scope) else {
             return Ok(PrefixRestore::Miss);
         };
         let Some(mut lease) =
-            (unsafe { index::acquire_prefix(&mut **cache, prompt, validity) })
+            (unsafe { index::acquire_prefix(&mut **cache, prompt) })
                 .map_err(|_| Error::Engine)?
         else {
             return Ok(PrefixRestore::Miss);
@@ -1432,7 +1425,6 @@ impl Store {
                     index::begin_save(
                         c,
                         f.entry(),
-                        c.identity,
                         &f.key,
                         f.layout.version.position,
                         f.frame.space.payload_bytes,
@@ -2096,11 +2088,9 @@ impl Store {
         let c = &mut *self.scopes[scope];
         index::extend_nodes(c, f.nodes.as_mut_ptr(), 2).map_err(|_| Error::Capacity)?;
         f.registered = true;
-        let identity = c.identity;
         index::begin_save(
             c,
             f.entry(),
-            identity,
             &f.key,
             2,
             payload,
@@ -2327,11 +2317,9 @@ mod tests {
             let c = &mut *store.scopes[scope];
             index::extend_nodes(c, f.nodes.as_mut_ptr(), 2).unwrap();
             f.registered = true;
-            let identity = c.identity;
             index::begin_save(
                 c,
                 f.entry(),
-                identity,
                 &f.key,
                 version.position,
                 16,
@@ -2370,11 +2358,10 @@ mod tests {
         unsafe {
             index::remove(frame.entry()).unwrap();
             let baseline = (*cache).used;
-            let identity = (*cache).identity;
             let entry = frame.entry();
             let key = &frame.key;
             for _ in 0..2 {
-                index::begin_save(cache, entry, identity, key, 2, 16, backing).unwrap();
+                index::begin_save(cache, entry, key, 2, 16, backing).unwrap();
                 assert_ne!((*cache).used, baseline);
                 index::finish_save(entry, false).unwrap();
                 assert_eq!((*cache).used, baseline);
@@ -2461,27 +2448,7 @@ mod tests {
                 gpu.start_prefix_restore(work(), &[9, 12, 11], 7),
                 Ok(PrefixRestore::Miss)
             );
-            let identity = gpu.prefix.identity.unwrap();
-            gpu.prefix
-                .enable(
-                    gpu.prefix.owner,
-                    gpu.prefix.image,
-                    Identity {
-                        adapter: identity.adapter + 1,
-                        ..identity
-                    },
-                )
-                .unwrap();
-            assert_eq!(
-                gpu.start_prefix_restore(work(), &[9, 10, 11], 7),
-                Ok(PrefixRestore::Miss)
-            );
-            assert_eq!((*entry).readers, 0);
             assert_eq!(gpu.serial, 20, "misses consume no copy ticket");
-            assert_ne!(gpu.prefix.scope(7).unwrap(), gpu.prefix.frames[slot].scope);
-            gpu.prefix
-                .enable(gpu.prefix.owner, gpu.prefix.image, identity)
-                .unwrap();
             assert_eq!(
                 gpu.start_prefix_restore(work(), &[9, 10, 11], 7),
                 Ok(PrefixRestore::Pending(21))
@@ -2539,8 +2506,13 @@ mod tests {
                 gpu.prefix.is_idle(),
                 "only the drained original lookup may yield to pressure"
             );
-            gpu.prefix.invalidate().unwrap();
+            let identity = gpu.prefix.identity.unwrap();
+            let replacement = Identity { adapter: identity.adapter + 1, ..identity };
+            let scope = gpu.prefix.frames[slot].scope;
+            gpu.prefix.enable(gpu.prefix.owner, gpu.prefix.image, replacement).unwrap();
             assert!((*entry).cache.is_null());
+            assert_eq!(gpu.prefix.scope(7).unwrap(), scope);
+            gpu.prefix.enable(gpu.prefix.owner, gpu.prefix.image, identity).unwrap();
             assert_eq!(
                 gpu.start_prefix_restore(work(), &[9, 10, 11], 7),
                 Ok(PrefixRestore::Miss)

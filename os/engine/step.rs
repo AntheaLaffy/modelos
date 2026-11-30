@@ -880,15 +880,9 @@ impl<'a> Gpu<'a> {
         &mut self,
         space: &mut crate::gpu::device::space::Space<'_>,
         live: &'static [&'static crate::gpu::page_tables::Mapping],
-        owner: crate::memory::ObjectId,
         retired: bool,
         copy: &mut crate::memory::tier::CopyEngine,
     ) -> Result<bool> {
-        if let Some(identity) = self.identity {
-            if !retired {
-                self.prefix.enable(owner, self.image_key, identity)?;
-            }
-        }
         if self.task.is_some() {
             return Ok(false);
         }

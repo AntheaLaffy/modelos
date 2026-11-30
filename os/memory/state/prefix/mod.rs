@@ -241,19 +241,6 @@ unsafe fn remove_key(t: *mut Index, key: *const u32, length: u64) {
         n = parent;
     }
 }
-/// Model, storage, layout and Request scope that make a saved prefix usable.
-#[repr(C)]
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub struct StateValidity {
-    pub image: u64,
-    pub model_generation: u64,
-    pub storage_owner: u64,
-    pub storage_generation: u64,
-    pub layout: u64,
-    pub tokenizer: u64,
-    pub adapter: u64,
-    pub scope: u64,
-}
 #[repr(C)]
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub struct Backing {
@@ -280,7 +267,7 @@ pub struct Entry {
 #[repr(C)]
 pub struct Cache {
     index: Index,
-    pub identity: StateValidity,
+    pub(crate) scope: u64,
     pub capacity: [u64; TIERS],
     pub used: [u64; TIERS],
     pub epoch: u64,
@@ -334,7 +321,7 @@ fn backing_ok(b: Backing, bytes: u64) -> bool {
 pub unsafe fn initialize(
     c: *mut Cache,
     nodes: &mut [Node],
-    identity: StateValidity,
+    scope: u64,
     capacity: [u64; TIERS],
 ) -> Result<()> {
     if storage(c, 1).is_err() {
@@ -353,7 +340,7 @@ pub unsafe fn initialize(
                 root: Node::empty(),
                 free: ptr::null_mut(),
             },
-            identity,
+            scope,
             capacity,
             used: {
                 let mut used = [0; TIERS];
@@ -410,7 +397,6 @@ pub(crate) unsafe fn extend_nodes(
 pub unsafe fn begin_save(
     c: *mut Cache,
     e: *mut Entry,
-    identity: StateValidity,
     key: &[u32],
     consumed: u64,
     payload: u64,
@@ -426,9 +412,6 @@ pub unsafe fn begin_save(
         || !backing_ok(b, payload)
     {
         return Err(Error::Invalid);
-    }
-    if (*c).identity != identity {
-        return Err(Error::Stale);
     }
     if !(*e).cache.is_null() || (*e).phase != EMPTY {
         return Err(Error::Busy);
@@ -492,20 +475,16 @@ pub unsafe fn finish_save(e: *mut Entry, published: bool) -> Result<()> {
     }
     Ok(())
 }
-/// Acquire the existing longest valid radix prefix for this state identity.
+/// Acquire the longest published prefix from the owner-selected radix.
 /// # Safety
 /// The caller owns and serializes this cache. Its nodes, entries, keys and
 /// backing storage stay live through every outstanding PrefixLease.
 pub unsafe fn acquire_prefix(
     c: *mut Cache,
     tokens: &[u32],
-    validity: StateValidity,
 ) -> Result<Option<PrefixLease>> {
     if storage(c, 1).is_err() {
         return Err(Error::Invalid);
-    }
-    if (*c).identity != validity {
-        return Err(Error::Stale);
     }
     let length = tokens.len() as u64;
     if length < 2 {

@@ -668,24 +668,13 @@ impl Cached {
         let mut entry = Box::new(core::mem::zeroed());
         let mut nodes: Box<[radix::Node; 2]> = Box::new(core::mem::zeroed());
         let key = Box::new([7, 8, 9]);
-        let identity = radix::StateValidity {
-            image: 7,
-            model_generation: 1,
-            storage_owner: 1,
-            storage_generation: 1,
-            layout: 3,
-            tokenizer: 7,
-            adapter: 0,
-            scope: 1,
-        };
         let mut capacity = [0; 3];
         capacity[Tier::Ram as usize] = 32768;
         capacity[Tier::Disk as usize] = 32768;
-        radix::initialize(&mut *cache, &mut nodes[..], identity, capacity).unwrap();
+        radix::initialize(&mut *cache, &mut nodes[..], 1, capacity).unwrap();
         radix::begin_save(
             &mut *cache,
             &mut *entry,
-            identity,
             &key[..],
             3,
             512,
@@ -718,9 +707,8 @@ impl Cached {
         )
     }
     unsafe fn acquire(&mut self) -> Option<radix::PrefixLease> {
-        let identity = self.cache.identity;
         let prompt = [7, 8, 9, 10];
-        radix::acquire_prefix(&mut *self.cache, &prompt, identity).unwrap()
+        radix::acquire_prefix(&mut *self.cache, &prompt).unwrap()
     }
     unsafe fn drain(&mut self, op: &mut Pin<Box<Migration<CacheQueue<Queue>>>>) -> MoveStatus {
         for _ in 0..128 {
