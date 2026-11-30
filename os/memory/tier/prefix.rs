@@ -80,6 +80,18 @@ impl Frame {
     fn entry(&mut self) -> *mut index::Entry {
         &mut self.entry
     }
+    /// Hide a ready entry, retaining its radix key while readers still hold it.
+    /// The owner has excluded active saves and moves.
+    unsafe fn invalidate_entry(&mut self) -> Result<()> {
+        if !self.entry.cache.is_null() {
+            let entry = self.entry();
+            index::invalidate_entry(entry).map_err(|_| Error::State)?;
+            if (*entry).readers == 0 {
+                index::remove(entry).map_err(|_| Error::State)?;
+            }
+        }
+        Ok(())
+    }
     fn mapping_retained(&self) -> bool {
         #[cfg(feature = "kernel")]
         {
@@ -759,10 +771,7 @@ impl Store {
             let f = &mut self.frames[slot];
             // SAFETY: the one owner; the entry is idle, so no lease, save or
             // Move borrows it or its backing.
-            unsafe {
-                index::invalidate_entry(f.entry()).map_err(|_| Error::State)?;
-                index::remove(f.entry()).map_err(|_| Error::State)?;
-            }
+            unsafe { f.invalidate_entry()? };
             f.valid = false;
             let buffer = f.buffer.take().ok_or(Error::State)?;
             let bytes = buffer.physical().bytes;
@@ -994,14 +1003,7 @@ impl Store {
             let f = &mut self.frames[op.slot];
             f.valid = false;
             op.published = false;
-            unsafe {
-                if !f.entry.cache.is_null() {
-                    index::invalidate_entry(f.entry()).map_err(|_| Error::State)?;
-                    if f.entry.readers == 0 {
-                        index::remove(f.entry()).map_err(|_| Error::State)?;
-                    }
-                }
-            }
+            unsafe { f.invalidate_entry()? };
         }
         Ok(())
     }
@@ -1075,32 +1077,24 @@ impl Store {
         if self.disk_busy() {
             return Err(Error::State);
         }
-        let pending = self.pending.as_mut().filter(|p| !p.done).map(|p| {
-            if p.kind == Kind::Save {
+        let saving = self
+            .pending
+            .as_mut()
+            .filter(|p| !p.done && p.kind == Kind::Save)
+            .map(|p| {
                 p.cancel();
-            }
-            p.slot
-        });
+                p.slot
+            });
         for save in &mut self.draining {
             save.cancel();
         }
         for (index, f) in self.frames.iter_mut().enumerate() {
             f.valid = false;
-            if !f.entry.cache.is_null() {
-                if (Some(index) != pending
-                    || self
-                        .pending
-                        .as_ref()
-                        .is_some_and(|p| p.kind == Kind::Restore))
-                    && !self.draining.iter().any(|d| d.slot == index)
-                {
-                    unsafe {
-                        index::invalidate_entry(f.entry()).map_err(|_| Error::State)?;
-                    }
-                    if f.entry.readers == 0 {
-                        unsafe { index::remove(f.entry()) }.map_err(|_| Error::State)?;
-                    }
-                }
+            if !f.entry.cache.is_null()
+                && Some(index) != saving
+                && !self.draining.iter().any(|d| d.slot == index)
+            {
+                unsafe { f.invalidate_entry()? };
             }
         }
         Ok(())
