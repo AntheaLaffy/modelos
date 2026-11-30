@@ -300,7 +300,13 @@ fn declared_rendezvous_keeps_posting_a_busy_peer_after_cancel() {
     ));
     assert_eq!((gpu.accepts, cpu.attempts), (1, 2));
     assert_eq!(staged.load(Ordering::Acquire), 0);
-    routed.store(7, Ordering::Release);
+    flight
+        .service(|step| {
+            assert_eq!(step.node_range(), 0..2);
+            routed.store(7, Ordering::Release);
+            Ok(0)
+        })
+        .unwrap();
     assert!(worker.run_one(&mut Kernel));
     assert_eq!(staged.load(Ordering::Acquire), 7);
     assert!(matches!(
@@ -314,6 +320,9 @@ fn declared_rendezvous_keeps_posting_a_busy_peer_after_cancel() {
         _ => panic!("cancelled output must not be published"),
     }
     assert!(flight.device_busy_ns() >= 41);
+    flight
+        .service(|_| panic!("a drained Program needs no more source service"))
+        .unwrap();
     drop(flight.retire().ok().unwrap());
     assert_eq!(Rc::strong_count(&held), 1);
 }

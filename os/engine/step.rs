@@ -587,6 +587,7 @@ impl<'a> ProgramRound<'a> {
                 (native.retire(&step.proof(), output, false), *reason)
             }
             ProgramPhase::Flight(ticket) => {
+                ticket.service(|step| native.service(step, &mut []))?;
                 let progress = with_program_devices(native, copy_pool, copy_loan, |devices| {
                     // The same Runtime owns this device table until retirement.
                     unsafe { ticket.poll(&self.devices, devices) }

@@ -3,7 +3,7 @@
 use super::binding::{BindingSlot, BoundProgram};
 use crate::{
     gpu::execution::{GpuDevice, Key},
-    model::runtime::DrainedStep,
+    model::runtime::{DrainedStep, RoundStep},
     step::{Node, Status, Step},
     Device, Error, Result, Work,
 };
@@ -300,6 +300,23 @@ impl<R, const N: usize> StepTicket<'_, R, N> {
         } else {
             self.flight.step.cancel();
         }
+    }
+
+    /// Progress the model's declared source service while its peers own work.
+    /// The sealed declaration already contains every node the Step will post.
+    pub(crate) fn service(
+        &mut self,
+        run: impl FnOnce(&dyn RoundStep) -> Result<usize>,
+    ) -> Result<()> {
+        let flight = &mut *self.flight;
+        if !flight.rendezvous || flight.step.is_drained() {
+            return Ok(());
+        }
+        if flight.step.status() == Status::Quarantined || !matches!(run(&flight.step), Ok(0)) {
+            flight.step.quarantine();
+            return Err(Error::Quarantined);
+        }
+        Ok(())
     }
 
     /// # Safety

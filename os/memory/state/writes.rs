@@ -165,10 +165,6 @@ pub struct CommittedState<'a> {
 }
 
 impl CommittedState<'_> {
-    pub fn step(&self) -> u64 {
-        self.step
-    }
-
     pub fn version(&self, handle: Handle) -> Result<Version> {
         let row = self
             .rows
