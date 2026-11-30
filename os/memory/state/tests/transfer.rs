@@ -736,8 +736,7 @@ fn kv_view_keeps_private_slots_over_the_original_contiguous_va() {
     let later_alias = MappedRange::sparse(&first, &aliases[1..], alias + 8192 - base).unwrap();
     assert!(matches!(lease.view(later_alias), Err(Error::Invalid)));
     let range = MappedRange::over(&first, &remaining, 0, 16384).unwrap();
-    let view = lease.view(range).unwrap();
-    let range = view.range();
+    let range = lease.view(range).unwrap();
     assert_eq!(range.bytes(), 16384);
     assert_eq!(range.sub(8184, 16).unwrap().mappings().count(), 2);
     assert_eq!(lease.slot(0), Ok(1));

@@ -26,7 +26,7 @@ impl<'a> KvAssignment<'a> {
         slots: &'a [u32],
         kv: MappedRange<'a>,
     ) -> Result<Self> {
-        let kv = reservation.view(kv).map_err(|_| Error::Invalid)?.range();
+        let kv = reservation.view(kv).map_err(|_| Error::Invalid)?;
         if slots.len() != reservation.capacity() as usize || reservation.writer().is_some() {
             return Err(Error::Invalid);
         }

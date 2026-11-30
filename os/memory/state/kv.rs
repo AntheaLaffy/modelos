@@ -712,22 +712,13 @@ impl KvDemand {
 
 /// Request token slots and the original contiguous VA over the held
 /// allocations. Physical extent boundaries do not renumber kernel slots.
-/// Validated KV mapping over the Object pins of a private reservation.
-pub struct KvView<'a>(super::transfer::MappedRange<'a>);
-
-impl<'a> KvView<'a> {
-    pub fn range(self) -> super::transfer::MappedRange<'a> {
-        self.0
-    }
-}
-
 impl KvReservation {
     /// Borrow the exact ordered Mappings of this reservation's held extents.
     /// The supplied range retains the original VA, including sparse tails.
     pub fn view<'a>(
         &'a self,
         range: super::transfer::MappedRange<'a>,
-    ) -> crate::gpu::Result<KvView<'a>> {
+    ) -> crate::gpu::Result<super::transfer::MappedRange<'a>> {
         let end = range.address() + range.bytes();
         if range.address() != range.mapping().virtual_address()
             || range.mappings().any(|mapping| {
@@ -741,7 +732,7 @@ impl KvReservation {
         {
             return Err(crate::gpu::Error::Invalid);
         }
-        Ok(KvView(range))
+        Ok(range)
     }
 
     /// Locate this pool in the runtime's retained Mapping table. A copy uses
