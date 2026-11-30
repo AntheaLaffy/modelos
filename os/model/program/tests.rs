@@ -841,6 +841,9 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
         .unwrap();
     recorder.publish(&flag).unwrap();
     recorder.wait_external(&handoff[0]).unwrap();
+    recorder
+        .kernel(&kernel, &[0; 0x390], &[0; 16], [2, 1, 1], [256, 1, 1], 0, None)
+        .unwrap();
     recorder.publish(&handoff[1]).unwrap();
     recorder.wait_external(&handoff[2]).unwrap();
     let recorded = recorder.finish_template().unwrap();
@@ -1012,6 +1015,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     }
     .unwrap();
     let recording = bound.recording();
+    assert_eq!((recording.kernels, recording.roots), (2, 2));
     assert_eq!(
         &bound.storage.descriptor_bytes[..recording.bytes],
         recorded.descriptors()
@@ -1157,6 +1161,9 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     ));
     unsafe {
         flag_word.store(7, Ordering::Release);
+        for handoff in &handoff_words {
+            handoff.store(7, Ordering::Release);
+        }
         reports.0[1].get().write_volatile(13);
         reports.0[3].get().write_volatile(54);
         signal.get().write_volatile(91);
@@ -1280,7 +1287,10 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
         CoherentFlag::after_prepare(area.extra.unwrap().head(4).unwrap(), &flag_word, 13)
     }
     .unwrap();
-    let next_workers = [&next_flag, &handoff[0], &handoff[1], &handoff[2]];
+    let next_handoff = [0, 1, 2].map(|i| unsafe {
+        CoherentFlag::after_prepare(handoff[i].range(), &handoff_words[i], 13).unwrap()
+    });
+    let next_workers = [&next_flag, &next_handoff[0], &next_handoff[1], &next_handoff[2]];
     let bound = unsafe {
         bind(
             &entries,
