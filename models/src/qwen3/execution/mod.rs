@@ -628,6 +628,11 @@ impl<'a> Native<'a> {
         {
             return Err(Error::Stale);
         }
+        for (entry, work) in pending.intent().entries.iter().zip(batch) {
+            if self.compiler.inputs.reservation(*work)?.version() != entry.committed_version {
+                return Err(Error::Stale);
+            }
+        }
         if self.compiler.model.hybrid() {
             return self.prepare_hybrid_program(phase, batch, id, (pending, slot), checkout);
         }
