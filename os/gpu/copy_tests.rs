@@ -9,7 +9,7 @@ use crate::{
     },
     step::{Node, Status, Step},
 };
-use core::cell::UnsafeCell;
+use core::{cell::UnsafeCell, task::Poll};
 use std::boxed::Box;
 #[path = "../../tests/support/gpu_program.rs"]
 mod support;
@@ -151,15 +151,15 @@ fn worker_selected_copy_respects_protected_aliases_and_drains_its_ticket() {
             peer.post(&[selected, alias]),
             Err(crate::gpu::Error::Invalid)
         );
-        assert_eq!(peer.poll(), Err(crate::Error::State));
+        assert_eq!(peer.poll(), Poll::Ready(Err(crate::Error::State)));
         assert_eq!(unsafe { done.get().read_volatile() }, 0);
         peer.post(&copies).unwrap();
-        assert_eq!(peer.poll(), Ok(false));
+        assert_eq!(peer.poll(), Poll::Pending);
         assert_eq!(peer.post(&copies), Err(crate::gpu::Error::Busy));
         let completion = !unsafe { done.get().read_volatile() };
         unsafe { done.get().write_volatile(completion) };
-        assert_eq!(peer.poll(), Ok(true));
-        assert_eq!(peer.poll(), Err(crate::Error::State));
+        assert_eq!(peer.poll(), Poll::Ready(Ok(())));
+        assert_eq!(peer.poll(), Poll::Ready(Err(crate::Error::State)));
     }
     assert!(!channel.in_flight());
     assert_eq!(channel.put(), 1);

@@ -7,7 +7,7 @@ use crate::gpu::{
     Error, Result,
 };
 use crate::memory::state::transfer::MappedRange;
-use core::cell::UnsafeCell;
+use core::{cell::UnsafeCell, task::Poll};
 
 /// An independent COPY channel and the private staging of one declared CPU
 /// peer. The Step owner retains these resources until every peer drains.
@@ -148,20 +148,20 @@ impl<'a, 'channel> WorkerCopy<'a, 'channel> {
         Ok(range)
     }
 
-    /// Collect the accepted COPY. True proves this exact batch retired;
-    /// false keeps the CPU peer pending. Polling without a posted batch is
-    /// a state error, not a completion. An uncertain device result retains
-    /// the ticket and quarantines the CPU peer without releasing its consumer.
-    pub fn poll(&mut self) -> crate::Result<bool> {
+    /// Collect the accepted COPY. Ready(Ok(())) proves this exact batch
+    /// retired. Pending keeps the CPU peer and its ticket live. Polling
+    /// without a posted batch yields State; an uncertain device result
+    /// retains the ticket and yields Quarantined so X stays unpublished.
+    pub fn poll(&mut self) -> Poll<crate::Result<()>> {
         let ticket = self.ticket.ok_or(crate::Error::State)?;
         if !self
             .channel
             .poll(ticket)
             .map_err(|_| crate::Error::Quarantined)?
         {
-            return Ok(false);
+            return Poll::Pending;
         }
         self.ticket = None;
-        Ok(true)
+        Poll::Ready(Ok(()))
     }
 }
