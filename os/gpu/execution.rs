@@ -245,17 +245,22 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
             quarantined: false,
         })
     }
+    fn require_drained(&self) -> Result<()> {
+        if self.quarantined {
+            return Err(Error::Quarantined);
+        }
+        if self.flights.iter().any(|flight| flight.step.is_some()) || self.channel.in_flight() {
+            return Err(Error::State);
+        }
+        Ok(())
+    }
+
     /// Install the current owner-built Program on this SAME Device. A new
     /// round cannot replace accepted work or an uncertain Channel's resources.
     /// The unsafe Submission publisher retains its model/compiler/storage until
     /// clear_prepared succeeds after the actual final fence.
     pub fn prepare(&mut self, submission: Submission<'a>) -> Result<()> {
-        if self.quarantined {
-            return Err(Error::Quarantined);
-        }
-        if self.in_flight() != 0 || self.channel.in_flight() {
-            return Err(Error::State);
-        }
+        self.require_drained()?;
         if submission.needs_compute && self.channel.engine() != Engine::Compute {
             return Err(Error::Invalid);
         }
@@ -349,12 +354,7 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
         self.copy_channel.take().ok_or(Error::State)
     }
     pub fn clear_prepared(&mut self) -> Result<()> {
-        if self.quarantined {
-            return Err(Error::Quarantined);
-        }
-        if self.in_flight() != 0 || self.channel.in_flight() {
-            return Err(Error::State);
-        }
+        self.require_drained()?;
         self.prepared = None;
         Ok(())
     }
@@ -421,32 +421,25 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
         &mut self,
         channel: Channel<'c>,
     ) -> core::result::Result<Channel<'c>, (Error, Channel<'c>)> {
-        let error = if self.quarantined {
-            Some(Error::Quarantined)
-        } else if self.in_flight() != 0 || self.channel.in_flight() || channel.in_flight() {
-            Some(Error::State)
-        } else if self
+        if let Err(error) = self.require_drained() {
+            return Err((error, channel));
+        }
+        if channel.in_flight() {
+            return Err((Error::State, channel));
+        }
+        if self
             .prepared
             .as_ref()
             .is_some_and(|s| s.needs_compute && channel.engine() != Engine::Compute)
         {
-            Some(Error::Invalid)
-        } else {
-            None
-        };
-        if let Some(error) = error {
-            return Err((error, channel));
+            return Err((Error::Invalid, channel));
         }
         Ok(core::mem::replace(&mut self.channel, channel))
     }
     /// Only actual completion permits returning the Channel to another owner.
     /// An uncertain device still owns every operand; recovery is outside Step.
     pub fn into_channel(self) -> core::result::Result<Channel<'c>, Self> {
-        if self.quarantined
-            || self.in_flight() != 0
-            || self.channel.in_flight()
-            || self.copy_channel.is_some()
-        {
+        if self.require_drained().is_err() || self.copy_channel.is_some() {
             Err(self)
         } else {
             Ok(self.channel)
