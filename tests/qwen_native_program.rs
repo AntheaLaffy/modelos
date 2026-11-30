@@ -46,6 +46,7 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
         PreparationBinding, ProgramBindingIdentity,
     };
     use modelos_models::qwen3::execution::preparation::ProgramPreparation;
+    use std::mem::MaybeUninit;
 
     const ROWS: u64 = 64;
     const DESCRIPTORS: u64 = 256;
@@ -78,7 +79,7 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
         push: Vec<u32>,
         readback: Vec<UnsafeCell<i64>>,
         signal: Vec<UnsafeCell<u32>>,
-        relocations: Vec<RelocationSlot>,
+        relocations: [MaybeUninit<RelocationSlot>; 2],
         extra: Vec<UnsafeCell<u64>>,
     }
     impl SlotCpu {
@@ -89,7 +90,7 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
                 push: vec![0; (PUSH / 4) as usize],
                 readback: (0..READBACK / 8).map(|_| UnsafeCell::new(0)).collect(),
                 signal: (0..SIGNAL / 4).map(|_| UnsafeCell::new(0)).collect(),
-                relocations: vec![RelocationSlot::EMPTY; 2],
+                relocations: [MaybeUninit::uninit(); 2],
                 extra: (0..EXTRA / 8).map(|_| UnsafeCell::new(0)).collect(),
             }
         }
@@ -107,8 +108,11 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
                 PreparationAlias::from_parts(Some(range(1280, READBACK)), &mut self.readback)
                     .unwrap(),
                 PreparationAlias::from_parts(Some(range(1296, SIGNAL)), &mut self.signal).unwrap(),
-                PreparationAlias::from_parts(Some(range(1312, RELOCATIONS)), &mut self.relocations)
-                    .unwrap(),
+                PreparationAlias::from_parts(
+                    Some(range(1312, RELOCATIONS)),
+                    RelocationSlot::initialize(&mut self.relocations),
+                )
+                .unwrap(),
                 PreparationAlias::from_parts(Some(range(1536, EXTRA)), &mut self.extra).unwrap(),
             )
         }
@@ -120,7 +124,7 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
     let slot_b_map = owner.map_in(memory::Tier::Ram, 0xe000400000, 4096);
     let mut template_descriptors = vec![0; DESCRIPTORS as usize];
     let mut template_push = vec![0u32; (PUSH / 4) as usize];
-    let mut template_relocations = vec![RelocationSlot::EMPTY; 2];
+    let mut template_relocations = [MaybeUninit::uninit(); 2];
     let range = |offset, bytes| MappedRange::new(&template_map, offset, bytes).unwrap();
     let template = PreparationTemplate::new(
         unsafe {
@@ -131,8 +135,11 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
             PreparationAlias::from_parts(Some(range(256, PUSH)), &mut template_push).unwrap()
         },
         unsafe {
-            PreparationAlias::from_parts(Some(range(768, RELOCATIONS)), &mut template_relocations)
-                .unwrap()
+            PreparationAlias::from_parts(
+                Some(range(768, RELOCATIONS)),
+                RelocationSlot::initialize(&mut template_relocations),
+            )
+            .unwrap()
         },
     );
     let mut slot_a = SlotCpu::new();

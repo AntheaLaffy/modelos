@@ -44,7 +44,7 @@ impl RelocationSite {
 pub struct RelocationSlot(Option<RelocationSite>);
 
 impl RelocationSlot {
-    pub const EMPTY: Self = Self(None);
+    pub(super) const EMPTY: Self = Self(None);
 
     /// Initialize a newly leased table in caller-owned storage before
     /// borrowing the entries for recording or retaining a manifest.

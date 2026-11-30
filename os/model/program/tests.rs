@@ -8,7 +8,7 @@ use crate::step::{Completion, Op, Posted, Ticket};
 use crate::step::{Node, Status};
 use crate::{Device, Work};
 use alloc::rc::Rc;
-use core::cell::Cell;
+use core::{cell::Cell, mem::MaybeUninit};
 
 struct Queue<'a> {
     ready: &'a Cell<bool>,
@@ -556,7 +556,7 @@ fn cache_install_refusal_returns_the_template_for_retry() {
     };
     let mut descriptors = [0u8; 4096];
     let mut words = [0u32; 128];
-    let mut trace = [RelocationSlot::EMPTY; 8];
+    let mut trace = [MaybeUninit::uninit(); 8];
     let mut recorder = Sequence::new(
         &mut descriptors,
         area.descriptors.address(),
@@ -568,7 +568,7 @@ fn cache_install_refusal_returns_the_template_for_retry() {
         false,
     )
     .unwrap()
-    .with_relocations(&mut trace);
+    .with_relocations(RelocationSlot::initialize(&mut trace));
     recorder
         .upload_descriptors(area.descriptor_source.address())
         .unwrap();
@@ -605,7 +605,7 @@ fn cache_install_refusal_returns_the_template_for_retry() {
     };
     let mut cpu_source = [0u8; 4096];
     let mut cpu_push = [0u32; 128];
-    let mut relocations = [RelocationSlot::EMPTY; 8];
+    let mut relocations = [MaybeUninit::uninit(); 8];
     let template = ProgramTemplate::retain_relocatable(
         key,
         &recorded,
@@ -613,7 +613,7 @@ fn cache_install_refusal_returns_the_template_for_retry() {
         TemplateStorage {
             descriptors: &mut cpu_source,
             push_words: &mut cpu_push,
-            relocations: &mut relocations,
+            relocations: RelocationSlot::initialize(&mut relocations),
         },
     )
     .ok()
@@ -732,7 +732,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     let mut recorded_push = [0u32; 256];
     let record_windows = windows();
     let record_local = local();
-    let mut sites = [RelocationSlot::EMPTY; 16];
+    let mut sites = [MaybeUninit::uninit(); 16];
     let mut recorder = Sequence::new(
         &mut recorded_descriptors.0,
         area.descriptors.address(),
@@ -744,7 +744,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
         false,
     )
     .unwrap()
-    .with_relocations(&mut sites);
+    .with_relocations(RelocationSlot::initialize(&mut sites));
     recorder
         .upload_descriptors(area.descriptor_source.address())
         .unwrap();
@@ -786,7 +786,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     };
     let mut cpu_source = Descriptors([0; 8192]);
     let mut cpu_push = [0; 256];
-    let mut retained_sites = [RelocationSlot::EMPTY; 16];
+    let mut retained_sites = [MaybeUninit::uninit(); 16];
     let template = ProgramTemplate::retain_relocatable(
         key,
         &recorded,
@@ -794,7 +794,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
         TemplateStorage {
             descriptors: &mut cpu_source.0,
             push_words: &mut cpu_push,
-            relocations: &mut retained_sites,
+            relocations: RelocationSlot::initialize(&mut retained_sites),
         },
     )
     .ok()

@@ -894,7 +894,7 @@ mod continuation {
                 },
             },
         };
-        use core::cell::UnsafeCell;
+        use core::{cell::UnsafeCell, mem::MaybeUninit};
 
         let owner = Box::leak(Box::new(Owner::new()));
         let mapping: &'static crate::gpu::page_tables::Mapping =
@@ -940,7 +940,7 @@ mod continuation {
         };
         let mut descriptors = [0; 4096];
         let mut words = [0; 256];
-        let mut trace = [RelocationSlot::EMPTY; 16];
+        let mut trace = [MaybeUninit::uninit(); 16];
         let mut recorder = Sequence::new(
             &mut descriptors,
             area.descriptors.address(),
@@ -952,7 +952,7 @@ mod continuation {
             false,
         )
         .unwrap()
-        .with_relocations(&mut trace);
+        .with_relocations(RelocationSlot::initialize(&mut trace));
         recorder
             .upload_descriptors(area.descriptor_source.address())
             .unwrap();
@@ -978,7 +978,9 @@ mod continuation {
             TemplateStorage {
                 descriptors: Box::leak(Box::new([0; 4096])),
                 push_words: Box::leak(Box::new([0; 256])),
-                relocations: Box::leak(Box::new([RelocationSlot::EMPTY; 16])),
+                relocations: RelocationSlot::initialize(Box::leak(Box::new([
+                    MaybeUninit::uninit(); 16
+                ]))),
             },
         )
         .ok()
