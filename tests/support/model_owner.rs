@@ -502,27 +502,14 @@ fn drive_instance<'a>(
                 connection.instance, 0,
                 "start with unresolved/default route identity"
             );
-            let mut requests = [body::Request {
-                id: 0,
-                tokens: 0,
-                budget: 0,
-                prompt: &[],
-            }; 1];
             let mut aligned = vec![0u32; input.len().div_ceil(4)];
-            let mut admitted = [modelos_core::Handle {
-                slot: 0,
-                generation: 0,
-            }];
             assert_eq!(
                 serve::admit_body(
                     (9, &mut instance),
-                    41,
                     0,
                     &mut connection,
                     &mut input,
-                    &mut requests,
-                    &mut aligned,
-                    &mut admitted
+                    &mut aligned
                 ),
                 Ok((1, 0))
             );
@@ -530,7 +517,8 @@ fn drive_instance<'a>(
                 connection.instance, 9,
                 "registry owner differs from both Image key and default ordinal0"
             );
-            admitted[0]
+            assert!(instance.request_state(41, w.handle).is_ok());
+            w.handle
         } else {
             instance
                 .admit(
@@ -940,17 +928,7 @@ fn drive_waiting_cohort<'a>(
         inputs.push(input);
     }
     let original = inputs.clone();
-    let mut requests = [body::Request {
-        id: 0,
-        tokens: 0,
-        budget: 0,
-        prompt: &[],
-    }; 1];
     let mut scratch = vec![0u32; work.iter().map(|w| w.count as usize + 7).max().unwrap()];
-    let mut handles = [modelos_core::Handle {
-        slot: 0,
-        generation: 0,
-    }; 1];
     let mut candidates = [Candidate {
         id: 1,
         state: 1,
@@ -978,13 +956,10 @@ fn drive_waiting_cohort<'a>(
             scratch.fill(0xdeadbeef);
             let (n, refused) = serve::admit_body(
                 (1, instance),
-                connections[index].session,
                 now,
                 &mut connections[index],
                 &mut inputs[index],
-                &mut requests,
                 &mut scratch,
-                &mut handles,
             )
             .unwrap();
             admitted += n;

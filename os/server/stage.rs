@@ -140,11 +140,11 @@ pub struct Connection {
     pub arrival: u64,
     pub deadline: u64,
     /// The request's own deadline on the owner clock, from its
-    /// `X-Deadline-Ms` (`request_deadline`); 0 when it carries none.
+    /// `X-Deadline-Ms`. Zero means the request carries no deadline.
     /// `deadline` above is when an idle connection closes.
     pub request_deadline: u64,
     /// The request's own token interval in ns, from its
-    /// `X-Token-Interval-Ms` (`token_interval`); 0 when it carries none.
+    /// `X-Token-Interval-Ms`. Zero means the request carries no interval.
     pub token_interval: u64,
     /// Instance the route named; 0 is the default Image.
     pub instance: u64,
@@ -189,8 +189,6 @@ pub struct Connection {
     /// Nonzero while this JSON body owns text decoders. Each Event.request
     /// names its own row decoder; this first ID is only the adoption marker.
     pub text_id: u32,
-    /// Held this admission pass, so a Model's waiters keep arrival order.
-    pub held: u64,
     pub control: Option<ControlResponse>,
     /// Terminal events stay here through transport flush and Request release.
     pub terminal_rows: [Option<crate::Event>; crate::server::body::MAX_REQUESTS],
@@ -256,7 +254,6 @@ impl Connection {
         gone: false,
         cancelled: false,
         text_id: 0,
-        held: 0,
         control: None,
         terminal_rows: [None; crate::server::body::MAX_REQUESTS],
         refused: 0,
@@ -283,8 +280,6 @@ impl Connection {
 /// The longest model name a control path may carry. The catalogue's longest is
 /// 27 bytes; the registry's field is 256.
 pub const NAMED_BYTES: usize = 64;
-/// Requests one connection may pipeline in one body.
-pub const BATCH: usize = 64;
 /// Connections the owner keeps open; sized from the Image's batch at start.
 pub const MIN_CONNECTIONS: usize = 32;
 /// The most connections the owner grows to under open-loop pressure.
@@ -292,92 +287,6 @@ pub const MIN_CONNECTIONS: usize = 32;
 pub const MAX_CONNECTIONS: usize = 1024;
 /// An idle connection is closed after this long.
 pub const DEADLINE_NS: u64 = 30_000_000_000;
-
-/// The deadline a request's head carries, on the owner clock: `now` plus
-/// its `X-Deadline-Ms` (`http::deadline_ms`), or 0 when it carries none.
-pub fn request_deadline(head: &[u8], now: u64) -> u64 {
-    crate::server::http::deadline_ms(head).map_or(0, |ms| {
-        now.saturating_add(ms.saturating_mul(1_000_000)).max(1)
-    })
-}
-
-/// The token interval a request's head carries, in ns: its
-/// `X-Token-Interval-Ms` (`http::token_interval_ms`), or 0 when it carries
-/// none or names 0.
-pub fn token_interval(head: &[u8]) -> u64 {
-    crate::server::http::token_interval_ms(head).map_or(0, |ms| ms.saturating_mul(1_000_000))
-}
-
-/// The ordering the owner enforces on one round's admission.
-///
-/// A Model admits its oldest ready waiter first, and a waiter that does not
-/// fit holds its Model's younger waiters for this pass. That is what makes a
-/// freed entry go to the longest wait rather than the lowest connection.
-pub fn next_adopter(connections: &[Connection], pass: u64, model: Option<u64>) -> Option<usize> {
-    let mut oldest: Option<usize> = None;
-    for (index, connection) in connections.iter().enumerate() {
-        if !connection.used || connection.phase != Phase::Adopt || connection.held == pass {
-            continue;
-        }
-        if let Some(wanted) = model {
-            if connection.instance != wanted {
-                continue;
-            }
-        }
-        match oldest {
-            Some(best) if connections[best].arrival <= connection.arrival => {}
-            _ => oldest = Some(index),
-        }
-    }
-    oldest
-}
-
-/// Mark a Model's younger waiters held for this pass, leaving `kept` free.
-/// A waiter that did not fit blocks the ones behind it in the same Model.
-pub fn hold_behind(
-    connections: &mut [Connection],
-    pass: u64,
-    model: u64,
-    kept: Option<usize>,
-    arrival: u64,
-) {
-    for (index, connection) in connections.iter_mut().enumerate() {
-        if Some(index) == kept || conn_skip(connection, model) {
-            continue;
-        }
-        if connection.used
-            && connection.phase == Phase::Adopt
-            && connection.instance == model
-            && connection.arrival > arrival
-        {
-            connection.held = pass;
-        }
-    }
-}
-
-/// A connection that is not in this Model's adoption set.
-#[inline]
-fn conn_skip(connection: &Connection, model: u64) -> bool {
-    !connection.used || connection.phase != Phase::Adopt || connection.instance != model
-}
-
-/// Whether a request may be admitted now: its Model has a free slot and is
-/// not draining or placing. `capacity` is the Instance's admission limit.
-pub fn can_admit(available: usize, pending: usize) -> bool {
-    pending < available
-}
-
-/// How many connections the owner keeps, from the Image's batch size. The
-/// port stays open for one waiting batch and for control clients.
-pub fn connections_for(batch: usize) -> usize {
-    core::cmp::max(batch.saturating_mul(2).saturating_add(1), MIN_CONNECTIONS)
-}
-
-/// The SSE budget of a request body: the number of output tokens plus one
-/// terminal event.
-pub fn frames(budget: u32) -> u32 {
-    budget.saturating_add(1)
-}
 
 /// The buffers the serving stage keeps between passes.
 ///
@@ -391,11 +300,9 @@ pub struct Live {
     /// from. Growth retains existing sessions and partial input.
     connections: Vec<Connection>,
     input: Vec<Vec<u8>>,
-    requests: [crate::server::body::Request<'static>; crate::server::body::MAX_REQUESTS],
     /// The body's words, aligned: a body follows a variable-length head, so
     /// it cannot be read as words in place.
     words: Vec<u32>,
-    handles: [crate::Handle; crate::server::body::MAX_REQUESTS],
     output: Vec<u8>,
     /// Per connection, the framed bytes its transport has not taken yet
     /// (`serve::drain`); they leave before any later frame.
@@ -413,17 +320,7 @@ impl Live {
             engine: crate::engine::OwnerLive::new(),
             connections: vec![Connection::EMPTY; MIN_CONNECTIONS],
             input: vec![Vec::new(); MIN_CONNECTIONS],
-            requests: [crate::server::body::Request {
-                id: 0,
-                tokens: 0,
-                budget: 0,
-                prompt: &[],
-            }; crate::server::body::MAX_REQUESTS],
             words: vec![0; crate::server::http::BODY_BYTES / 4],
-            handles: [crate::Handle {
-                slot: 0,
-                generation: 0,
-            }; crate::server::body::MAX_REQUESTS],
             output: vec![0; OUTPUT_BYTES],
             unsent: vec![Vec::new(); MIN_CONNECTIONS],
             session: 1,
@@ -540,16 +437,10 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> bool {
     }
     #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
     let timing_capacity = crate::platform::envelope::role_now_ns();
-    let served = serve(
-        &mut live.connections,
-        &mut live.input,
-        &mut live.requests,
-        &mut live.words,
-        &mut live.handles,
-        &mut live.output,
-        &mut live.session,
-        now,
-    );
+    #[cfg(all(feature = "kernel", not(test)))]
+    let served = serve(live, now);
+    #[cfg(not(all(feature = "kernel", not(test))))]
+    let served = false;
     #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
     let timing_network = crate::platform::envelope::role_now_ns();
     let pass = crate::engine::pass_once(&mut live.engine, now);
@@ -692,16 +583,8 @@ pub const OUTPUT_BYTES: usize = 8 << 10;
 /// the serving stage is tested through `server::serve`'s own transport. One
 /// implementation, so a boot and a test run the same code.
 #[cfg(all(feature = "kernel", not(test)))]
-pub fn serve(
-    connections: &mut [Connection],
-    input: &mut [Vec<u8>],
-    requests: &mut [crate::server::body::Request<'static>],
-    words: &mut [u32],
-    handles: &mut [crate::Handle],
-    output: &mut [u8],
-    session: &mut u64,
-    now: u64,
-) -> bool {
+fn serve(live: &mut Live, now: u64) -> bool {
+    let Live { connections, input, words, output, session, .. } = live;
     // The device and the stack come up on the first pass, because only then
     // is the object pool ready and the clock known.
     static mut UP: bool = false;
@@ -761,7 +644,7 @@ pub fn serve(
     });
     moved += crate::server::serve::control_reply(&mut net, connections, input, output).unwrap_or(0);
     moved += crate::server::serve::refusal_reply(&mut net, connections, output).unwrap_or(0);
-    moved += admit_ready(connections, input, requests, words, handles, now);
+    moved += admit_ready(connections, input, words, now);
     moved += crate::server::serve::retire_connections(
         connections,
         |index, reset| {
@@ -872,9 +755,7 @@ pub fn end_refused(connections: &mut [Connection]) -> usize {
 pub fn admit_ready(
     connections: &mut [Connection],
     input: &mut [Vec<u8>],
-    requests: &mut [crate::server::body::Request<'static>],
     words: &mut [u32],
-    handles: &mut [crate::Handle],
     now: u64,
 ) -> usize {
     // A growth nothing could make room for ends its largest waiting request.
@@ -979,19 +860,15 @@ pub fn admit_ready(
         if instance.state() != crate::InstanceState::Ready {
             instance.note_waiting_deadline(connections[index].request_deadline);
         }
-        let session = connections[index].session;
         let Some(own) = input.get_mut(index) else {
             continue;
         };
         let outcome = crate::server::serve::admit_body(
             (id, instance),
-            session,
             now,
             &mut connections[index],
             own,
-            requests,
             words,
-            handles,
         );
         match outcome {
             Ok((admitted, _)) => {
@@ -1039,25 +916,6 @@ pub fn admit_ready(
         })
     };
     moved
-}
-
-/// The lib's serving stub: no NIC exists outside the kernel build, so a
-/// `not(kernel)` build reports no progress and the real `server::serve` is
-/// exercised through its own tests.
-#[cfg(any(not(feature = "kernel"), test))]
-pub fn serve(
-    _connections: &mut [Connection],
-    _input: &mut [Vec<u8>],
-    _requests: &mut [crate::server::body::Request<'static>],
-    _words: &mut [u32],
-    _handles: &mut [crate::Handle],
-    _output: &mut [u8],
-    _session: &mut u64,
-    _now: u64,
-) -> bool {
-    // The lib has no NIC; `server::serve` is exercised through its own
-    // transport in its tests.
-    false
 }
 
 #[cfg(test)]

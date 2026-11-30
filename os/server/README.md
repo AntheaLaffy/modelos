@@ -7,11 +7,10 @@ decoding, admission into an Instance, and the text path.
 
 ## Public interface
 
-`server/mod.rs` exports `http` (request line and head, `Route`, `BODY_BYTES`),
-`body` (`Request`, `decode`, `decode_words`, `align`, `MAX_REQUESTS`,
-`MAGIC`, `VERSION`), `serve` (`Transport`, `accept`, `read`, `admit_body`,
-`frame`), `admit` (`admit`), and `event` (the SSE frames a Step's completion
-publishes).
+`server/mod.rs` exports the HTTP head parser and route types, the binary body
+decoder, and the serving functions the owner calls to accept, read, admit
+and drain connections. The head parser reads framing, the model name and the
+optional scheduling headers in one pass.
 
 - `serve::Transport` is the one seam to the network. The kernel build's
   implementation is `os::net` over the NIC ABI; a test supplies its own,
@@ -24,12 +23,10 @@ publishes).
 - `serve::body_range` gates admission using the parsed header extent and
   declared Content-Length. It selects that exact slice even when a TCP read
   also carries bytes of the next request. Partial bodies stay unadmitted.
-- `body::decode` reads a body as words; a body follows a variable-length head,
-  so it is **not** word-aligned and `body::align` copies it into caller words
-  first. Both entry points stay.
-- `admit(instance, session, now, requests, handles)` maps each decoded Request
-  through `sched::admit` to `Instance::admit`, reporting the index of the one
-  that was refused and keeping the ones already admitted.
+- `body::align` copies binary HTTP body bytes into the owner's shared words.
+  The text component emits the same word format. `body::decode` validates the
+  complete request body before `serve::admit_body` submits rows in order to the
+  Instance. A refusal retains the pending suffix on the connection.
 
 Core's last successful Event contains the final token. Drain feeds that token
 to the retained decoder, then emits its final JSON and the normal DONE/zero
@@ -47,7 +44,7 @@ cancelled, and its socket is reset once they release.
 
 ## Depends on
 
-`os::engine` (Instance, `sched`), `os::net` (kernel build only).
+`os::engine` (Instance, `admit_paced`), `os::net` (kernel build only).
 
 ## Test
 

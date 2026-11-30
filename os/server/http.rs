@@ -149,7 +149,7 @@ impl Route {
 
 /// What one pass over a connection's buffered bytes concluded.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Progress {
+pub enum Progress<'a> {
     /// More bytes are needed; the connection keeps reading.
     Pending,
     /// A complete head was parsed. `used` bytes belong to it, so the owner can
@@ -158,6 +158,9 @@ pub enum Progress {
         route: Route,
         used: usize,
         body: usize,
+        name: &'a [u8],
+        deadline_ms: Option<u64>,
+        token_interval_ms: Option<u64>,
     },
     /// The head is malformed, or too long to complete.
     Invalid,
@@ -167,98 +170,10 @@ pub enum Progress {
 /// more than this is refused, the way one longer than `HEAD_BYTES` is.
 const HEADERS: usize = 64;
 
-/// The method and path `httparse` tokenizes from a request line. A line with
-/// no head after it is a partial parse, and both fields are set before that.
-fn request_line(line: &[u8]) -> Option<(&str, &str)> {
-    let mut headers: [httparse::Header<'_>; 0] = [];
-    let mut request = httparse::Request::new(&mut headers);
-    match request.parse(line) {
-        // A head with more headers than the array holds still names both.
-        Ok(_) | Err(httparse::Error::TooManyHeaders) => {}
-        Err(_) => return None,
-    }
-    Some((request.method?, request.path?))
-}
-
 /// Parse one decimal ordinal, as `/generate/<instance>` carries it.
 pub fn ordinal(text: &[u8]) -> Option<u64> {
     let (value, used) = atoi::FromRadix10Checked::from_radix_10_checked(text);
     (used == text.len() && !text.is_empty()).then_some(value?)
-}
-
-/// The `Content-Length` a parsed head declares. A request with no such
-/// header has no body, which is what every control route needs. A second
-/// length header, a non-numeric value, or `Transfer-Encoding` is a framing
-/// conflict the owner answers 400 to.
-fn framing(request: &httparse::Request<'_, '_>) -> Result<usize, ()> {
-    let mut value = None;
-    for header in request.headers.iter() {
-        if header.name.eq_ignore_ascii_case("transfer-encoding") {
-            return Err(());
-        }
-        if header.name.eq_ignore_ascii_case("content-length") {
-            if value.is_some() || header.value.is_empty() || header.value.len() > 19 {
-                return Err(());
-            }
-            let (held, used) = atoi::FromRadix10Checked::from_radix_10_checked(header.value);
-            let held = held.ok_or(())?;
-            if used != header.value.len() {
-                return Err(());
-            }
-            value = Some(held);
-        }
-    }
-    Ok(value.unwrap_or(0))
-}
-
-/// The `Content-Length` of a complete head.
-pub fn body_length(head: &[u8]) -> Result<usize, ()> {
-    let mut headers = [httparse::EMPTY_HEADER; HEADERS];
-    let mut request = httparse::Request::new(&mut headers);
-    match request.parse(head).map_err(|_| ())? {
-        httparse::Status::Complete(_) => framing(&request),
-        httparse::Status::Partial => Ok(0),
-    }
-}
-
-/// The deadline a complete head carries: `X-Deadline-Ms`, the milliseconds
-/// after the request arrives by which its first token is due (its TTFT SLO,
-/// experiments.md RQ1). A head without one, with two, or with a value that is
-/// not one decimal number carries none.
-pub fn deadline_ms(head: &[u8]) -> Option<u64> {
-    number_header(head, "x-deadline-ms")
-}
-
-/// The token interval a complete head carries: `X-Token-Interval-Ms`, the
-/// milliseconds each further output token is due after the one before (its
-/// TPOT SLO, experiments.md RQ1), under the same rules as `deadline_ms`.
-pub fn token_interval_ms(head: &[u8]) -> Option<u64> {
-    number_header(head, "x-token-interval-ms")
-}
-
-/// The one decimal value of header `name` (lower case) in a complete head.
-fn number_header(head: &[u8], name: &str) -> Option<u64> {
-    let mut headers = [httparse::EMPTY_HEADER; HEADERS];
-    let mut request = httparse::Request::new(&mut headers);
-    match request.parse(head) {
-        Ok(httparse::Status::Complete(_)) => {}
-        _ => return None,
-    }
-    let mut found = None;
-    for header in request.headers.iter() {
-        if header.name.eq_ignore_ascii_case(name) {
-            if found.is_some() || header.value.is_empty() || header.value.len() > 19 {
-                return None;
-            }
-            let (value, used): (Option<u64>, usize) =
-                atoi::FromRadix10Checked::from_radix_10_checked(header.value);
-            if used != header.value.len() {
-                return None;
-            }
-            found = Some(value?);
-        }
-    }
-    found
 }
 
 /// The route a method and path name.
@@ -495,33 +410,18 @@ fn get_route(path: &str) -> Route {
     }
 }
 
-/// Classify a request line, from the method through the version.
-pub fn route(line: &[u8]) -> Route {
-    match request_line(line) {
-        Some((method, path)) => route_of(method, path),
-        None => Route::Unknown,
+#[cfg(test)]
+pub(crate) fn route(line: &[u8]) -> Route {
+    let head_bytes = [line, b"\r\n\r\n"].concat();
+    match head(&head_bytes, head_bytes.len(), HEAD_BYTES) {
+        Progress::Complete { route, .. } => route,
+        _ => Route::Unknown,
     }
-}
-
-/// The model name a lifecycle request line carries, or empty when the route
-/// named a number. `route` already decided that it is a name, so this reads
-/// the path's last segment.
-pub fn named_key(line: &[u8]) -> &[u8] {
-    let Some((_, path)) = request_line(line) else {
-        return &[];
-    };
-    let Some(at) = path.rfind('/') else {
-        return &[];
-    };
-    let tail = &path[at + 1..];
-    // The path is a slice of `line`, so the tail is too.
-    let from = tail.as_ptr() as usize - line.as_ptr() as usize;
-    line.get(from..from + tail.len()).unwrap_or(&[])
 }
 
 /// Progress one connection's buffered head. `have` is how many bytes are
 /// buffered; `capacity` is the head buffer's size.
-pub fn head(bytes: &[u8], have: usize, capacity: usize) -> Progress {
+pub fn head(bytes: &[u8], have: usize, capacity: usize) -> Progress<'_> {
     let have = have.min(bytes.len());
     let buffered = &bytes[..have];
     let mut headers = [httparse::EMPTY_HEADER; HEADERS];
@@ -531,13 +431,51 @@ pub fn head(bytes: &[u8], have: usize, capacity: usize) -> Progress {
             let (Some(method), Some(path)) = (request.method, request.path) else {
                 return Progress::Invalid;
             };
-            match framing(&request) {
-                Ok(body) => Progress::Complete {
-                    route: route_of(method, path),
-                    used,
-                    body,
-                },
-                Err(()) => Progress::Invalid,
+            let route = route_of(method, path);
+            let name = match route {
+                Route::Park(Name::Key)
+                | Route::Activate(Name::Key)
+                | Route::Instance(Name::Key)
+                | Route::PrefixFlush(Name::Key)
+                | Route::PrefixSpill(Name::Key)
+                | Route::Load(Name::Key)
+                | Route::Unload(Name::Key) => {
+                    path.rsplit('/').next().unwrap_or_default().as_bytes()
+                }
+                _ => &[],
+            };
+            let (mut body, mut deadline, mut interval) = (None, None, None);
+            for header in request.headers {
+                let name = header.name;
+                if name.eq_ignore_ascii_case("transfer-encoding") {
+                    return Progress::Invalid;
+                }
+                let slot = if name.eq_ignore_ascii_case("content-length") {
+                    &mut body
+                } else if name.eq_ignore_ascii_case("x-deadline-ms") {
+                    &mut deadline
+                } else if name.eq_ignore_ascii_case("x-token-interval-ms") {
+                    &mut interval
+                } else {
+                    continue;
+                };
+                *slot = if slot.is_none() && header.value.len() <= 19 {
+                    Some(ordinal(header.value))
+                } else {
+                    Some(None)
+                };
+            }
+            let body = match body.unwrap_or(Some(0)).and_then(|n| usize::try_from(n).ok()) {
+                Some(body) => body,
+                None => return Progress::Invalid,
+            };
+            Progress::Complete {
+                route,
+                used,
+                body,
+                name,
+                deadline_ms: deadline.flatten(),
+                token_interval_ms: interval.flatten(),
             }
         }
         Ok(httparse::Status::Partial) if have < capacity => Progress::Pending,
@@ -579,11 +517,13 @@ pub fn content_length(status: &[u8], value: usize, out: &mut [u8]) -> Option<usi
 pub const SSE_HEAD: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\
 Transfer-Encoding: chunked\r\nConnection: keep-alive\r\n\r\n";
 
-/// The chunk delimiter before a frame and the empty chunk after it.
-pub const CHUNK_TAIL: &[u8] = b"\r\n";
+/// The terminal SSE event and the HTTP zero chunk.
+pub(crate) const SSE_END: &[u8] = b"e\r\ndata: [DONE]\n\n\r\n0\r\n\r\n";
 
-/// A terminal chunk, which ends a chunked body without closing the connection.
-pub const CHUNK_END: &[u8] = b"0\r\n\r\n";
+pub(crate) fn terminal(out: &mut [u8]) -> Option<usize> {
+    out.get_mut(..SSE_END.len())?.copy_from_slice(SSE_END);
+    Some(SSE_END.len())
+}
 
 /// Write one SSE event frame into `out` as a single chunk. Returns the bytes
 /// written: header, payload, then the chunk delimiter. The payload is the

@@ -46,59 +46,17 @@ pub struct Request<'a> {
     pub prompt: &'a [u32],
 }
 
-/// A body's Requests, borrowing the body's own words.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Body<'a> {
-    pub requests: &'a [Request<'a>],
-    /// The words the body occupied, for a caller that keeps the raw bytes.
-    pub words: usize,
-}
-
-/// The body as words. A length that is not a multiple of four cannot be a
-/// valid body, because every field is a word.
-pub fn words(body: &[u8]) -> Result<&[u32]> {
-    if body.len() < HEADER_WORDS * 4 || body.len() % 4 != 0 {
-        return Err(Error::Invalid);
-    }
-    // Safety: alignment is handled by reading bytes; length is a multiple of
-    // four and the source is at least that long. The result borrows `body`.
-    let address = body.as_ptr() as usize;
-    if address % 4 != 0 {
-        // A body copied into an unaligned buffer is still decodable, just not
-        // as a slice; the caller's buffers are words, so refuse the odd case
-        // rather than allocate in a no-alloc runtime.
-        return Err(Error::Invalid);
-    }
-    Ok(unsafe { core::slice::from_raw_parts(body.as_ptr() as *const u32, body.len() / 4) })
-}
-
-/// Decode and validate a body. `batch` is the Instance's admission capacity,
-/// which bounds `count`; `storage` holds the decoded Requests and must have
-/// room for `count`. The runtime has no allocator, so the caller brings it.
+/// Decode a complete word-aligned request before the owner admits any row.
 pub fn decode<'a>(
-    body: &'a [u8],
-    batch: usize,
-    storage: &'a mut [Request<'a>],
-) -> Result<Body<'a>> {
-    decode_words(words(body)?, body, batch, storage)
-}
-
-/// The same validation over words the caller already has aligned.
-///
-/// `body` is the bytes those words came from, for the payload bound; the
-/// words may be a copy, which is what a body after an unaligned HTTP head
-/// needs. `decode` is this function plus `words`.
-pub fn decode_words<'a>(
     raw: &'a [u32],
-    body: &[u8],
     batch: usize,
     storage: &'a mut [Request<'a>],
-) -> Result<Body<'a>> {
-    if raw[0] != MAGIC || raw[1] != VERSION {
-        return Err(Error::Invalid);
-    }
-    // The payload word counts everything after the 16-byte header.
-    if raw[2] as usize != body.len() - HEADER_WORDS * 4 {
+) -> Result<&'a [Request<'a>]> {
+    if raw.len() < HEADER_WORDS
+        || raw[0] != MAGIC
+        || raw[1] != VERSION
+        || raw[2] as usize != (raw.len() - HEADER_WORDS) * size_of::<u32>()
+    {
         return Err(Error::Invalid);
     }
     let count = raw[3] as usize;
@@ -147,10 +105,7 @@ pub fn decode_words<'a>(
     if at != raw.len() {
         return Err(Error::Invalid);
     }
-    Ok(Body {
-        requests: &storage[..count],
-        words: raw.len(),
-    })
+    Ok(&storage[..count])
 }
 
 /// The body's bytes as words, copied into the caller's storage.

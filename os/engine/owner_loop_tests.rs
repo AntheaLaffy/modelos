@@ -570,26 +570,13 @@ fn a_whole_generate_body_reaches_the_instance_through_the_loop() {
     connections[0].length = head.len();
     connections[0].body = body_words.len() * 4;
     connections[0].session = 5;
-    let mut requests: [crate::server::body::Request<'static>; 2] = [crate::server::body::Request {
-        id: 0,
-        tokens: 0,
-        budget: 0,
-        prompt: &[],
-    }; 2];
     let mut words = std::vec![0u32; crate::server::http::BODY_BYTES / 4];
-    let mut handles = [Handle {
-        slot: 0,
-        generation: 0,
-    }; 2];
     let (admitted, refused) = crate::server::serve::admit_body(
         (19, &mut instance),
-        5,
         10,
         &mut connections[0],
         &mut input,
-        &mut requests,
         &mut words,
-        &mut handles,
     )
     .unwrap();
     assert_eq!(

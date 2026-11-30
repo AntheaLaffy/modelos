@@ -18,7 +18,7 @@ fn a_generate_head_completes_only_at_the_blank_line() {
         http::Progress::Pending
     );
     match http::head(&full, have, http::HEAD_BYTES) {
-        http::Progress::Complete { route, used, body } => {
+        http::Progress::Complete { route, used, body, .. } => {
             assert_eq!(route, http::Route::Generate(0));
             assert_eq!(used, have);
             assert_eq!(body, 7);
@@ -28,60 +28,21 @@ fn a_generate_head_completes_only_at_the_blank_line() {
 }
 
 #[test]
-fn a_generate_head_may_carry_its_deadline() {
-    assert_eq!(
-        http::deadline_ms(
-            b"POST /generate/3 HTTP/1.1\r\nContent-Length: 4\r\nX-Deadline-Ms: 250\r\n\r\n"
-        ),
-        Some(250)
-    );
-    assert_eq!(
-        http::deadline_ms(b"POST /generate HTTP/1.1\r\nx-deadline-ms: 0\r\n\r\n"),
-        Some(0)
-    );
-    for head in [
-        b"POST /generate HTTP/1.1\r\nContent-Length: 4\r\n\r\n".as_slice(),
-        b"POST /generate HTTP/1.1\r\nX-Deadline-Ms: soon\r\n\r\n",
-        b"POST /generate HTTP/1.1\r\nX-Deadline-Ms: 1\r\nX-Deadline-Ms: 2\r\n\r\n",
-        b"POST /generate HTTP/1.1\r\nX-Deadline-Ms: 18446744073709551616\r\n\r\n",
-        b"POST /generate HTTP/1.1\r\nX-Deadline-Ms: 25",
+fn a_complete_generate_head_carries_the_two_scheduling_headers() {
+    for (headers, deadline, interval) in [
+        ("X-Deadline-Ms: 2000\r\nX-Token-Interval-Ms: 100\r\n", Some(2000), Some(100)),
+        ("x-deadline-ms: 0\r\n", Some(0), None),
+        ("", None, None),
+        ("X-Deadline-Ms: soon\r\nX-Token-Interval-Ms: fast\r\n", None, None),
+        ("X-Deadline-Ms: 1\r\nX-Deadline-Ms: 2\r\n", None, None),
+        ("X-Token-Interval-Ms: 1\r\nX-Token-Interval-Ms: 2\r\n", None, None),
+        ("X-Deadline-Ms: 18446744073709551616\r\n", None, None),
     ] {
-        assert_eq!(http::deadline_ms(head), None);
+        let (bytes, have) = head(&std::format!("POST /generate/3 HTTP/1.1\r\n{headers}\r\n"));
+        let http::Progress::Complete { deadline_ms, token_interval_ms, .. } =
+            http::head(&bytes, have, http::HEAD_BYTES) else { panic!("complete HTTP head") };
+        assert_eq!((deadline_ms, token_interval_ms), (deadline, interval));
     }
-}
-
-#[test]
-fn a_generate_head_may_carry_its_token_interval() {
-    assert_eq!(
-        http::token_interval_ms(
-            b"POST /generate/3 HTTP/1.1\r\nX-Deadline-Ms: 2000\r\nX-Token-Interval-Ms: 100\r\n\r\n"
-        ),
-        Some(100)
-    );
-    assert_eq!(
-        http::deadline_ms(
-            b"POST /generate/3 HTTP/1.1\r\nX-Deadline-Ms: 2000\r\nX-Token-Interval-Ms: 100\r\n\r\n"
-        ),
-        Some(2000),
-        "each header is its own"
-    );
-    for head in [
-        b"POST /generate HTTP/1.1\r\nX-Deadline-Ms: 250\r\n\r\n".as_slice(),
-        b"POST /generate HTTP/1.1\r\nX-Token-Interval-Ms: fast\r\n\r\n",
-        b"POST /generate HTTP/1.1\r\nX-Token-Interval-Ms: 1\r\nX-Token-Interval-Ms: 2\r\n\r\n",
-    ] {
-        assert_eq!(http::token_interval_ms(head), None);
-    }
-    assert_eq!(
-        crate::server::stage::token_interval(
-            b"POST /generate HTTP/1.1\r\nX-Token-Interval-Ms: 100\r\n\r\n"
-        ),
-        100_000_000
-    );
-    assert_eq!(
-        crate::server::stage::token_interval(b"POST /generate HTTP/1.1\r\n\r\n"),
-        0
-    );
 }
 
 #[test]
@@ -336,14 +297,16 @@ fn lifecycle_routes_take_a_model_name_or_the_one_instance() {
             core::str::from_utf8(line).unwrap()
         );
     }
-    assert_eq!(
-        http::named_key(b"POST /modelos/control/park/Qwen3.8-Flash-Next HTTP/1.1"),
-        b"Qwen3.8-Flash-Next"
-    );
-    assert_eq!(
-        http::named_key(b"GET /modelos/control/state/x HTTP/1.1"),
-        b"x"
-    );
+    for (line, expected) in [
+        ("POST /modelos/control/park/Qwen3.8-Flash-Next HTTP/1.1", "Qwen3.8-Flash-Next"),
+        ("GET /modelos/control/state/x HTTP/1.1", "x"),
+        ("POST /modelos/control/park/7 HTTP/1.1", ""),
+    ] {
+        let (bytes, have) = head(&std::format!("{line}\r\n\r\n"));
+        let http::Progress::Complete { name, .. } = http::head(&bytes, have, http::HEAD_BYTES)
+            else { panic!("complete HTTP head") };
+        assert_eq!(name, expected.as_bytes());
+    }
 }
 
 #[test]

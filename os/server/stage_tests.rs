@@ -20,84 +20,6 @@ fn waiting(instance: u64, arrival: u64) -> Connection {
 }
 
 #[test]
-fn a_freed_slot_goes_to_the_longest_wait_not_the_lowest_connection() {
-    // Connection 0 arrived last, so it is the *shortest* wait. If the owner
-    // walked the array it would serve 0; it must serve 2.
-    let mut connections = [waiting(1, 300), waiting(1, 100), waiting(1, 200)];
-    assert_eq!(next_adopter(&connections, 1, Some(1)), Some(1));
-    connections[1].held = 1;
-    assert_eq!(next_adopter(&connections, 1, Some(1)), Some(2));
-    connections[2].held = 1;
-    assert_eq!(next_adopter(&connections, 1, Some(1)), Some(0));
-    connections[0].held = 1;
-    assert_eq!(next_adopter(&connections, 1, Some(1)), None);
-}
-
-#[test]
-fn a_waiter_that_does_not_fit_holds_its_models_younger_waiters_only() {
-    // The oldest waiter of model 1 does not fit this pass. Its younger
-    // waiters are held, so the entry cannot go to a shorter wait; model 2's
-    // waiters are untouched.
-    let mut connections = [waiting(1, 100), waiting(1, 200), waiting(2, 150)];
-    hold_behind(&mut connections, 7, 1, None, 100);
-    assert_eq!(
-        connections[0].held, 0,
-        "the waiter that did not fit stays ready"
-    );
-    assert_eq!(
-        connections[1].held, 7,
-        "a younger waiter of the same model is held"
-    );
-    assert_eq!(connections[2].held, 0, "another model's waiter is free");
-    assert_eq!(next_adopter(&connections, 7, Some(1)), Some(0));
-    assert_eq!(next_adopter(&connections, 7, Some(2)), Some(2));
-}
-
-#[test]
-fn an_older_waiter_is_not_held_by_a_younger_one() {
-    // Only waiters arriving after the one that did not fit are held.
-    let mut connections = [waiting(1, 50), waiting(1, 100)];
-    hold_behind(&mut connections, 3, 1, None, 100);
-    assert_eq!(connections[0].held, 0);
-    assert_eq!(connections[1].held, 0);
-}
-
-#[test]
-fn a_model_filter_keeps_other_models_out_of_its_pass() {
-    let connections = [waiting(1, 10), waiting(2, 20)];
-    assert_eq!(next_adopter(&connections, 1, Some(2)), Some(1));
-    assert_eq!(next_adopter(&connections, 1, Some(1)), Some(0));
-    assert_eq!(next_adopter(&connections, 1, Some(3)), None);
-}
-
-#[test]
-fn adoption_skips_connections_that_are_not_waiting() {
-    let mut streaming = waiting(1, 1);
-    streaming.phase = Phase::Stream;
-    let mut lost = waiting(1, 2);
-    lost.phase = Phase::Lost;
-    let mut idle = waiting(1, 3);
-    idle.used = false;
-    let connections = [streaming, lost, idle, waiting(1, 4)];
-    assert_eq!(next_adopter(&connections, 1, Some(1)), Some(3));
-}
-
-#[test]
-fn an_absent_slot_is_backpressure_not_a_refusal() {
-    assert!(can_admit(2, 1));
-    assert!(!can_admit(2, 2));
-    assert!(!can_admit(0, 0), "a full Model admits nothing");
-}
-
-#[test]
-fn connections_follow_the_image_batch_and_keep_a_floor() {
-    // One batch runs while one waits, plus the control port.
-    assert_eq!(connections_for(16), 33);
-    assert_eq!(connections_for(2), MIN_CONNECTIONS);
-    assert_eq!(connections_for(0), MIN_CONNECTIONS);
-}
-
-#[test]
 fn a_deferred_syn_grows_the_table_to_admit_the_burst() {
     // The table an Image's batch sizes is 33; an open-loop trace offers
     // hundreds of arrivals in the same second. Each deferred SYN is one
@@ -147,13 +69,6 @@ fn a_served_connection_keeps_its_session_and_deadline_on_restart() {
         connection.instance, 0,
         "the route is re-read, not carried over"
     );
-}
-
-#[test]
-fn a_request_owes_one_frame_per_token_and_one_terminal() {
-    assert_eq!(frames(0), 1);
-    assert_eq!(frames(128), 129);
-    assert_eq!(frames(u32::MAX), u32::MAX);
 }
 
 #[test]

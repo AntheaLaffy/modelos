@@ -272,27 +272,15 @@ mod tests {
     }
     #[test]
     fn an_older_missed_deadline_gets_the_next_real_request_slot_before_a_new_arrival() {
-        use crate::server::{admit::admit, body::Request};
         let mut instance = crate::engine::objects::tests::instance(crate::Policy::Deadline, 4);
         let prompt = [1u32];
+        let queue = instance.queue();
         let mut id = 1;
         while instance.available_admissions() > 1 {
-            let request = [Request {
-                id,
-                tokens: 1,
-                budget: 1,
-                prompt: &prompt,
-            }];
-            let mut handles = [crate::Handle {
-                slot: 0,
-                generation: 0,
-            }];
-            assert_eq!(
-                admit(&mut instance, 1, 0, None, &request, &mut handles)
-                    .unwrap()
-                    .0,
-                1
-            );
+            crate::engine::admit_paced(
+                &mut instance, 1, id, &prompt, 1, &queue, 0, None, None,
+            )
+            .unwrap();
             id += 1;
         }
         assert_eq!(instance.available_admissions(), 1);
@@ -303,29 +291,12 @@ mod tests {
         table(100, &mut pending);
         let mut accepted = alloc::vec::Vec::new();
         for row in pending {
-            let request = [Request {
-                id: row.pending.key as u32,
-                tokens: 1,
-                budget: 1,
-                prompt: &prompt,
-            }];
-            let mut handles = [crate::Handle {
-                slot: 0,
-                generation: 0,
-            }];
-            let (count, refused) = admit(
-                &mut instance,
-                2,
-                100,
-                row.pending.deadline,
-                &request,
-                &mut handles,
-            )
-            .unwrap();
-            if count == 1 {
-                accepted.push(row.pending.key);
-            } else {
-                assert_eq!(refused, Some((0, crate::Error::Capacity)));
+            match crate::engine::admit_paced(
+                &mut instance, 2, row.pending.key as u32, &prompt, 1, &queue,
+                100, row.pending.deadline, None,
+            ) {
+                Ok(_) => accepted.push(row.pending.key),
+                Err(error) => assert_eq!(error, crate::Error::Capacity),
             }
         }
         assert_eq!(accepted, alloc::vec![10]);

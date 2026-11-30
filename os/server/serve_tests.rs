@@ -1,6 +1,7 @@
 //! Serving: connection storage and framing over a transport.
 extern crate std;
 use super::*;
+use crate::engine::Handle;
 use crate::server::stage::{Connection, Phase};
 
 /// A transport that hands out prepared byte streams, one per connection.
@@ -327,14 +328,14 @@ fn a_terminal_event_frames_as_the_stream_s_end() {
         terminal: true,
         cancelled: false,
     };
-    assert_eq!(
-        frame(&event, b"", &mut out),
-        crate::server::event::terminal(&mut [0u8; 64])
-    );
+    let bytes = frame(&event, b"", &mut out).unwrap();
+    assert_eq!(&out[..bytes], b"e\r\ndata: [DONE]\n\n\r\n0\r\n\r\n");
     let piece = Event {
         terminal: false,
         ..event
     };
+    assert_eq!(http::terminal(&mut [0u8; 10]), None);
+    assert_eq!(frame(&piece, b"hi", &mut [0u8; 8]), None);
     let written = frame(&piece, b"hi", &mut out).expect("a data frame fits");
     assert_eq!(&out[..written], b"a\r\ndata: hi\n\n\r\n");
 }
@@ -357,26 +358,14 @@ fn a_body_after_its_head_decodes_and_admits() {
     conn.have = head.len() + words.len() * 4;
     conn.length = head.len();
     conn.body = words.len() * 4;
-    let mut requests: [Request<'static>; 2] = [Request {
-        id: 0,
-        tokens: 0,
-        budget: 0,
-        prompt: &[],
-    }; 2];
     let mut words = std::vec![0u32; crate::server::http::BODY_BYTES / 4];
-    let mut handles = [Handle {
-        slot: 0,
-        generation: 0,
-    }; 2];
+    conn.session = 5;
     let got = admit_body(
         (19, &mut instance),
-        5,
         10,
         &mut conn,
         &mut input,
-        &mut requests,
         &mut words,
-        &mut handles,
     );
     assert_eq!(got, Ok((1, 0)));
     assert_eq!(
@@ -641,27 +630,14 @@ fn fragmented_body_admits_without_consuming_the_pipelined_request() {
     read(&mut t, &mut connections, &mut input, 3).unwrap();
     assert!(body_range(&connections[0]).is_none());
     let mut instance = crate::engine::objects::tests::instance(crate::Policy::Deadline, 2);
-    let mut requests = [Request {
-        id: 0,
-        tokens: 0,
-        budget: 0,
-        prompt: &[],
-    }; 2];
     let mut words = [0u32; 128];
-    let mut handles = [Handle {
-        slot: 0,
-        generation: 0,
-    }; 2];
     assert_eq!(
         admit_body(
             (19, &mut instance),
-            41,
             3,
             &mut connections[0],
             &mut input[0],
-            &mut requests,
             &mut words,
-            &mut handles
         ),
         Err(Error::State)
     );
@@ -678,13 +654,10 @@ fn fragmented_body_admits_without_consuming_the_pipelined_request() {
     assert_eq!(
         admit_body(
             (19, &mut instance),
-            41,
             4,
             &mut connections[0],
             &mut input[0],
-            &mut requests,
             &mut words,
-            &mut handles
         ),
         Ok((1, 0))
     );
@@ -982,27 +955,14 @@ fn a_full_instance_retains_the_original_body_until_a_slot_is_released() {
     conn.have = 33;
     conn.body = 32;
     conn.arrival = 9;
-    let mut requests = [Request {
-        id: 0,
-        tokens: 0,
-        budget: 0,
-        prompt: &[],
-    }; 1];
     let mut words = [0u32; 128];
-    let mut handles = [Handle {
-        slot: 0,
-        generation: 0,
-    }; 1];
     assert_eq!(
         admit_body(
             (19, &mut instance),
-            41,
             10,
             &mut conn,
             &mut input,
-            &mut requests,
             &mut words,
-            &mut handles
         ),
         Ok((0, 1))
     );
@@ -1024,13 +984,10 @@ fn a_full_instance_retains_the_original_body_until_a_slot_is_released() {
     assert_eq!(
         admit_body(
             (19, &mut instance),
-            41,
             11,
             &mut conn,
             &mut input,
-            &mut requests,
             &mut words,
-            &mut handles
         ),
         Ok((1, 0))
     );
@@ -1417,31 +1374,17 @@ fn partial_batch_retries_only_its_unadmitted_suffix_while_streaming() {
     c.length = 1;
     c.body = wire.len() * 4;
     c.have = 1 + c.body;
-    let mut requests = [Request {
-        id: 0,
-        tokens: 0,
-        budget: 0,
-        prompt: &[],
-    }; 2];
     let mut words = [0u32; 128];
-    let mut handles = [Handle {
-        slot: 0,
-        generation: 0,
-    }; 2];
     assert_eq!(
         admit_body(
             (19, &mut instance),
-            41,
             10,
             &mut c,
             &mut input,
-            &mut requests,
             &mut words,
-            &mut handles
         ),
         Ok((1, 1))
     );
-    let first = handles[0];
     assert_eq!(c.admitted_rows, 1);
     assert_eq!(c.count, 2);
     assert_eq!(c.live, 1);
@@ -1453,17 +1396,13 @@ fn partial_batch_retries_only_its_unadmitted_suffix_while_streaming() {
     assert_eq!(
         admit_body(
             (19, &mut instance),
-            41,
             11,
             &mut c,
             &mut input,
-            &mut requests,
             &mut words,
-            &mut handles
         ),
         Ok((1, 0))
     );
-    assert_ne!(first, handles[0]);
     assert_eq!(c.admitted_rows, 2);
     assert_eq!(c.live, 2);
     assert_eq!(input, original);
@@ -1475,17 +1414,7 @@ fn partial_batch_retries_only_its_unadmitted_suffix_while_streaming() {
 #[test]
 fn decoder_ids_from_grown_credit_reach_the_original_instance() {
     let mut instance = crate::engine::objects::tests::instance(crate::Policy::Deadline, 1);
-    let mut requests = [Request {
-        id: 0,
-        tokens: 0,
-        budget: 0,
-        prompt: &[],
-    }; 1];
     let mut words = [0u32; 16];
-    let mut handles = [Handle {
-        slot: 0,
-        generation: 0,
-    }; 1];
     for id in [129, 137, 257, u32::MAX] {
         // The text side already adopted this single row. Only its identifier
         // is large, not its row count or the receiving Image's envelope.
@@ -1507,13 +1436,10 @@ fn decoder_ids_from_grown_credit_reach_the_original_instance() {
         assert_eq!(
             admit_body(
                 (19, &mut instance),
-                41,
                 10,
                 &mut connection,
                 &mut input,
-                &mut requests,
                 &mut words,
-                &mut handles
             ),
             Ok((1, 0))
         );
@@ -1523,7 +1449,12 @@ fn decoder_ids_from_grown_credit_reach_the_original_instance() {
         assert_eq!(instance.accounting().live, 1);
         assert_eq!(words[4], id);
         assert_eq!(input, original, "admission retains the exact adopted wire");
-        instance.withdraw_admission(41, handles[0]).unwrap();
+        assert_eq!(instance.cancel_session(41), Ok(1));
+        let mut events = [None];
+        assert_eq!(instance.poll_step(&mut events), Ok(Some(1)));
+        let cancelled = events[0].unwrap();
+        assert_eq!((cancelled.request, cancelled.cancelled), (id, true));
+        instance.acknowledge(41, cancelled.handle, 10).unwrap();
         assert_eq!(instance.accounting().live, 0);
     }
     assert_eq!(instance.accounting().admitted, 4);
@@ -2358,26 +2289,14 @@ fn a_request_past_the_most_kv_its_instance_holds_is_answered_400_and_never_waits
     instance.note_state_ceiling(1);
     let mut input = std::vec![0u8; 256];
     let mut conn = generate_body(&mut input, 1, 3);
-    let mut requests: [Request<'static>; 2] = [Request {
-        id: 0,
-        tokens: 0,
-        budget: 0,
-        prompt: &[],
-    }; 2];
     let mut words = std::vec![0u32; crate::server::http::BODY_BYTES / 4];
-    let mut handles = [Handle {
-        slot: 0,
-        generation: 0,
-    }; 2];
+    conn.session = 5;
     let got = admit_body(
         (19, &mut instance),
-        5,
         10,
         &mut conn,
         &mut input,
-        &mut requests,
         &mut words,
-        &mut handles,
     );
     assert_eq!(got, Ok((0, 1)));
     assert_eq!(
@@ -2415,26 +2334,14 @@ fn requests_whose_sum_passes_the_most_kv_are_each_admitted_on_their_own_demand()
     for session in [5u64, 6, 7] {
         let mut input = std::vec![0u8; 256];
         let mut conn = generate_body(&mut input, 1, 3);
-        let mut requests: [Request<'static>; 2] = [Request {
-            id: 0,
-            tokens: 0,
-            budget: 0,
-            prompt: &[],
-        }; 2];
         let mut words = std::vec![0u32; crate::server::http::BODY_BYTES / 4];
-        let mut handles = [Handle {
-            slot: 0,
-            generation: 0,
-        }; 2];
+        conn.session = session;
         let got = admit_body(
             (19, &mut instance),
-            session,
             10,
             &mut conn,
             &mut input,
-            &mut requests,
             &mut words,
-            &mut handles,
         );
         assert_eq!(got, Ok((1, 0)), "session {session}");
         assert!(conn.refusal.is_none());
@@ -2519,4 +2426,39 @@ fn stats_rows_of_a_large_registry_fit_the_control_json() {
     }
     table.push_str("]}");
     assert!(table.len() <= super::CONTROL_JSON_BYTES);
+}
+
+#[test]
+fn an_admitted_request_starts_with_its_own_deadline() {
+    let mut instance = crate::engine::objects::tests::instance(crate::Policy::Deadline, 2);
+    let mut words = [0; 128];
+    for (session, id, tokens, due) in [(1, 1, 8, 0), (2, 2, 2, 5)] {
+        let mut input = std::vec![0u8; 512];
+        let mut conn = generate_body(&mut input, tokens, 2);
+        conn.session = session;
+        conn.request_deadline = due;
+        input[conn.length + 16..conn.length + 20].copy_from_slice(&u32::to_le_bytes(id));
+        assert_eq!(admit_body((19, &mut instance), 0, &mut conn, &mut input, &mut words), Ok((1, 0)));
+    }
+    let mut events = [None; 128];
+    assert!(instance.submit_step().unwrap());
+    assert!(instance.poll_step(&mut events).unwrap().unwrap() >= 1);
+    assert_eq!(events[0].unwrap().request, 2);
+}
+
+#[test]
+fn a_waiting_requests_deadline_reaches_its_instance() {
+    let mut t = wired(b"POST /generate/2 HTTP/1.1\r\nContent-Length: 0\r\nX-Deadline-Ms: 250\r\nX-Token-Interval-Ms: 100\r\n\r\n");
+    let mut c = [Connection::EMPTY];
+    accept(&mut t, &mut c, 0, 1).unwrap();
+    read(&mut t, &mut c, &mut [std::vec::Vec::new()], 1_000).unwrap();
+    let deadline = c[0].request_deadline;
+    assert_eq!(deadline, 250_001_000);
+    assert_eq!(c[0].token_interval, 100_000_000);
+    let mut instance = crate::engine::objects::tests::instance(crate::Policy::Deadline, 2);
+    assert_eq!(instance.waiting_deadline(), None);
+    for due in [deadline + 5, deadline, 0, deadline + 9] {
+        instance.note_waiting_deadline(due);
+    }
+    assert_eq!(instance.waiting_deadline(), Some(deadline));
 }

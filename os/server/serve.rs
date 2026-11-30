@@ -7,10 +7,9 @@
 //! the caller supplies. It keeps no storage of its own, so the owner's one
 //! set of connections and buffers is the only one there is.
 
-use crate::engine::{EngineEvent as Event, EnginePort as Engine, Handle, PortInstance as Instance};
+use crate::engine::{EngineEvent as Event, EnginePort as Engine, PortInstance as Instance};
 pub use crate::net::Transport;
 use crate::server::body::{self, Request};
-use crate::server::event;
 use crate::server::http::{self, Progress};
 use crate::server::stage::{Connection, ControlReply, ControlResponse, Phase};
 use crate::{Error, Result};
@@ -87,28 +86,25 @@ pub fn read(
         }
         if connection.phase == Phase::Head {
             match http::head(&own[..connection.have], connection.have, INPUT_BYTES) {
-                Progress::Complete { route, body, used } => {
+                Progress::Complete {
+                    route,
+                    body,
+                    used,
+                    name,
+                    deadline_ms,
+                    token_interval_ms,
+                } => {
                     connection.length = used;
                     connection.route = route;
                     connection.body = body;
-                    connection.request_deadline =
-                        crate::server::stage::request_deadline(&own[..used], now);
-                    connection.token_interval = crate::server::stage::token_interval(&own[..used]);
+                    connection.request_deadline = deadline_ms.map_or(0, |ms| {
+                        now.saturating_add(ms.saturating_mul(1_000_000)).max(1)
+                    });
+                    connection.token_interval =
+                        token_interval_ms.unwrap_or(0).saturating_mul(1_000_000);
+                    connection.name[..name.len()].copy_from_slice(name);
+                    connection.named = name.len();
                     connection.phase = Phase::Body;
-                    connection.named = 0;
-                    if let http::Route::Park(http::Name::Key)
-                    | http::Route::Activate(http::Name::Key)
-                    | http::Route::Instance(http::Name::Key)
-                    | http::Route::PrefixFlush(http::Name::Key)
-                    | http::Route::PrefixSpill(http::Name::Key)
-                    | http::Route::Load(http::Name::Key)
-                    | http::Route::Unload(http::Name::Key) = route
-                    {
-                        let key = http::named_key(&own[..used]);
-                        let keep = key.len().min(connection.name.len());
-                        connection.name[..keep].copy_from_slice(&key[..keep]);
-                        connection.named = keep;
-                    }
                     // Keep already-read pipelined bytes, but do not reserve a
                     // maximum body for a small Content-Length.
                     let _ = input_resize(own, (used + body).max(connection.have));
@@ -247,9 +243,7 @@ fn retain_wire(
         connection.wire = bytes;
         connection.have = connection.have.max(end);
         connection.phase = Phase::Adopt;
-    }
-    if !matches!(connection.phase, Phase::Adopt | Phase::Stream) {
-        return Err(Error::State);
+        return Ok(count);
     }
     let range = body_range(connection).ok_or(Error::State)?;
     body::align(input.get(range).ok_or(Error::Invalid)?, words)
@@ -276,13 +270,10 @@ fn keeps_demand(error: Error) -> bool {
 
 pub fn admit_body<E>(
     owner: (u64, &mut Instance<E>),
-    session: u64,
     now: u64,
     connection: &mut Connection,
     input: &mut Vec<u8>,
-    scratch: &mut [Request<'static>],
     scratch_words: &mut [u32],
-    handles: &mut [Handle],
 ) -> Result<(usize, usize)>
 where
     E: Engine,
@@ -292,14 +283,13 @@ where
         return Err(Error::State);
     }
     connection.instance = identity;
-    let admission = (|| -> Result<(usize, Option<(usize, Error)>, usize, u64)> {
+    let admission = (|| -> Result<(usize, Option<Error>, usize, u64)> {
         let mut storage: [Request<'_>; 128] = [Request {
             id: 0,
             tokens: 0,
             budget: 0,
             prompt: &[],
-        }; 128];
-        let batch = scratch.len().min(storage.len());
+        }; body::MAX_REQUESTS];
         let count_words = retain_wire(connection, input, scratch_words, |slice, words| {
             #[cfg(feature = "kernel")]
             if slice.iter().copied().find(|b| !b.is_ascii_whitespace()) == Some(b'{') {
@@ -321,37 +311,55 @@ where
             }
             Ok((body::align(slice, words)?, 0))
         })?;
-        let decoded = body::decode_words(
-            &scratch_words[..count_words],
-            unsafe {
-                core::slice::from_raw_parts(scratch_words.as_ptr().cast::<u8>(), count_words * 4)
-            },
-            batch,
-            &mut storage[..batch],
-        )?;
-        let pending = decoded
-            .requests
-            .get(connection.admitted_rows as usize..)
-            .ok_or(Error::State)?;
-        // The pending reservation; a row past every bound saturates it, and
-        // the Instance refuses that row for good below.
-        let mut demand = pending.iter().fold(0u32, |sum, request| {
-            sum.saturating_add(request.tokens.saturating_add(request.budget))
-        });
+        let decoded =
+            body::decode(&scratch_words[..count_words], body::MAX_REQUESTS, &mut storage)?;
+        let pending = &decoded[connection.admitted_rows as usize..];
         let deadline = (connection.request_deadline != 0).then_some(connection.request_deadline);
         let interval = (connection.token_interval != 0).then_some(connection.token_interval);
-        let (admitted, refused) = super::admit::admit_paced(
-            instance, session, now, deadline, interval, pending, handles,
-        )?;
-        for row in &pending[..admitted] {
-            demand = demand.saturating_sub(row.tokens.saturating_add(row.budget));
+        let queue = instance.queue();
+        let mut admitted = 0;
+        let mut refused = None;
+        for row in pending {
+            match crate::engine::admit_paced(
+                instance,
+                connection.session,
+                row.id,
+                row.prompt,
+                row.budget,
+                &queue,
+                now,
+                deadline,
+                interval,
+            ) {
+                Ok(handle) => {
+                    crate::log::defer_note(
+                        b"ROLE_REQUEST_ADMITTED session=",
+                        &[
+                            (b"", connection.session),
+                            (b" request=", u64::from(row.id)),
+                            (b" handle=", u64::from(handle.slot)),
+                            (b" generation=", u64::from(handle.generation)),
+                            (b" prompt=", row.prompt.len() as u64),
+                            (b" output=", u64::from(row.budget)),
+                            (b" now_ns=", now),
+                            (b" image_layout=", instance.image().identity().layout),
+                        ],
+                    );
+                    admitted += 1;
+                }
+                Err(error) => {
+                    refused = Some(error);
+                    break;
+                }
+            }
         }
-        connection.state_tokens = demand;
-        // The refused row's own prompt and output, for its answer.
-        let refused_demand = refused
-            .and_then(|(index, _)| pending.get(index))
+        connection.state_tokens = pending[admitted..].iter().fold(0u32, |sum, row| {
+            sum.saturating_add(row.tokens.saturating_add(row.budget))
+        });
+        let refused_demand = pending
+            .get(admitted)
             .map_or(0, |row| u64::from(row.tokens) + u64::from(row.budget));
-        Ok((admitted, refused, decoded.requests.len(), refused_demand))
+        Ok((admitted, refused, decoded.len(), refused_demand))
     })();
     #[cfg(feature = "kernel")]
     if admission.is_err() && connection.phase == Phase::Body && connection.text_id != 0 {
@@ -359,7 +367,7 @@ where
         connection.text_id = 0;
     }
     let (admitted, refused, count, refused_demand) = admission?;
-    if refused.is_some_and(|(_, error)| !keeps_demand(error)) {
+    if refused.is_some_and(|error| !keeps_demand(error)) {
         connection.state_tokens = 0;
     }
     // A request its Instance refuses for good before any row of its body
@@ -367,7 +375,7 @@ where
     // waiting: past the most its Instance can hold
     // (`Instance::state_ceiling`), the answer says the context is exceeded.
     if admitted == 0 && connection.admitted_rows == 0 {
-        if let Some((_, Error::Invalid)) = refused {
+        if refused == Some(Error::Invalid) {
             let ceiling = instance.state_ceiling();
             connection.refusal = Some(if refused_demand > ceiling {
                 crate::server::stage::Refusal::Context {
@@ -383,22 +391,9 @@ where
     connection.count = count as u32;
     connection.live += admitted as u32;
     connection.admitted_rows += admitted as u32;
-    if admitted == 0 {
-        if count == 0 {
-            #[cfg(feature = "kernel")]
-            if connection.text_id != 0 {
-                crate::server::text_binding::drop(connection.text_id);
-            }
-            connection.restart();
-        }
-        // All original head/body/wire/session state remains owned. No new
-        // bytes arrive in Adopt and no POST or text adoption is repeated.
-        return Ok((0, usize::from(refused.is_some())));
+    if admitted != 0 {
+        connection.phase = Phase::Stream;
     }
-    // This is the resolved registry identity, not the Image key or the
-    // route ordinal (which may be zero). Terminal release uses the same owner.
-    connection.instance = identity;
-    connection.phase = Phase::Stream;
     Ok((admitted, usize::from(refused.is_some())))
 }
 
@@ -478,40 +473,49 @@ pub fn refusal_reply(
                 .copy_from_slice(part);
             used += part.len();
         }
-        let head = http::content_length(status, used, out).ok_or(Error::Capacity)?;
-        let bytes = head + used;
-        if bytes > out.len() {
-            return Err(Error::Capacity);
-        }
-        out[head..bytes].copy_from_slice(&body[..used]);
-        if c.tx_have == 0 {
-            c.tx_have = bytes;
-            c.tx_sent = 0;
-        }
-        if c.tx_have != bytes || c.tx_sent > bytes {
-            return Err(Error::State);
-        }
-        match t.write(index as u32, &out[c.tx_sent..bytes]) {
-            Ok(n) if n <= bytes - c.tx_sent => {
-                c.tx_sent += n;
-                moved += usize::from(n > 0);
-            }
-            Err(Error::State) => continue,
-            _ => {
-                c.phase = Phase::Lost;
-                continue;
-            }
-        }
-        if c.tx_sent == bytes {
-            #[cfg(feature = "kernel")]
-            if c.text_id != 0 {
-                crate::server::text_binding::drop(c.text_id);
-            }
-            c.served = true;
-            c.restart();
-        }
+        moved += send_response(t, index, c, status, &body[..used], out)?;
     }
     Ok(moved)
+}
+
+fn send_response(
+    t: &mut impl Transport,
+    index: usize,
+    c: &mut Connection,
+    status: &[u8],
+    body: &[u8],
+    out: &mut [u8],
+) -> Result<usize> {
+    let head = http::content_length(status, body.len(), out).ok_or(Error::Capacity)?;
+    let bytes = head + body.len();
+    out.get_mut(head..bytes)
+        .ok_or(Error::Capacity)?
+        .copy_from_slice(body);
+    if c.tx_have == 0 {
+        c.tx_have = bytes;
+        c.tx_sent = 0;
+    }
+    if c.tx_have != bytes || c.tx_sent > bytes {
+        return Err(Error::State);
+    }
+    let sent = match t.write(index as u32, &out[c.tx_sent..bytes]) {
+        Ok(n) if n <= bytes - c.tx_sent => n,
+        Err(Error::State) => return Ok(0),
+        _ => {
+            c.phase = Phase::Lost;
+            return Ok(0);
+        }
+    };
+    c.tx_sent += sent;
+    if c.tx_sent == bytes {
+        #[cfg(feature = "kernel")]
+        if c.text_id != 0 {
+            crate::server::text_binding::drop(c.text_id);
+        }
+        c.served = true;
+        c.restart();
+    }
+    Ok(usize::from(sent != 0))
 }
 
 /// Accept every connection the transport has, each with a fresh session.
@@ -550,9 +554,9 @@ pub fn accept(
 /// the frame. A terminal event closes the stream.
 pub fn frame(event: &Event, text: &[u8], out: &mut [u8]) -> Option<usize> {
     if event.terminal {
-        return event::terminal(out);
+        return http::terminal(out);
     }
-    http::chunk_parts(&[event::EVENT_PREFIX, text, event::EVENT_SUFFIX], out)
+    http::chunk_parts(&[b"data: ", text, b"\n\n"], out)
 }
 
 /// Write every event a streaming connection has to send, then let the
@@ -624,7 +628,7 @@ fn decode_frame(
         };
         // Both regions must hold the actual payload; the framing region also
         // owes the largest usize chunk header and the existing terminal pair.
-        let terminal = event::terminal(&mut [0u8; 64]).ok_or(Error::Capacity)?;
+        let terminal = http::SSE_END.len();
         let required = bytes
             .checked_add(2 * core::mem::size_of::<usize>() + 4)
             .and_then(|n| n.checked_add(terminal))
@@ -771,7 +775,7 @@ fn frame_event(
             let (piece_at, frame_at) = output.split_at_mut(half);
             let mut bytes = http::chunk(&piece_at[..n], frame_at).ok_or(Error::Capacity)?;
             if last {
-                bytes += event::terminal(&mut frame_at[bytes..]).ok_or(Error::Capacity)?;
+                bytes += http::terminal(&mut frame_at[bytes..]).ok_or(Error::Capacity)?;
             }
             return Ok(Some(bytes));
         }
@@ -782,7 +786,7 @@ fn frame_event(
         // No text for this event. The body's last terminal still ends the
         // body, or its peer would wait on a stream that never ends.
         return match last {
-            true => event::terminal(frame_at).map(Some).ok_or(Error::Capacity),
+            true => http::terminal(frame_at).map(Some).ok_or(Error::Capacity),
             false => Ok(None),
         };
     };
@@ -1396,34 +1400,7 @@ pub fn control_reply(
             None => Some(b"{\"control_plane\":true}"),
         };
         let body = constant.unwrap_or(&writer.bytes[..writer.used]);
-        let head = http::content_length(status, body.len(), out).ok_or(Error::Capacity)?;
-        if head + body.len() > out.len() {
-            return Err(Error::Capacity);
-        }
-        out[head..head + body.len()].copy_from_slice(body);
-        let bytes = head + body.len();
-        if c.tx_have == 0 {
-            c.tx_have = bytes;
-            c.tx_sent = 0;
-        }
-        if c.tx_have != bytes || c.tx_sent > bytes {
-            return Err(Error::State);
-        }
-        match t.write(index as u32, &out[c.tx_sent..bytes]) {
-            Ok(n) if n <= bytes - c.tx_sent => {
-                c.tx_sent += n;
-                moved += usize::from(n > 0);
-            }
-            Err(Error::State) => continue,
-            _ => {
-                c.phase = Phase::Lost;
-                continue;
-            }
-        }
-        if c.tx_sent == bytes {
-            c.served = true;
-            c.restart();
-        }
+        moved += send_response(t, index, c, status, body, out)?;
     }
     Ok(moved)
 }
