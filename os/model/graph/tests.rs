@@ -589,9 +589,15 @@ fn graph_names_round_trip_without_truncation() {
 
     let mut bytes = [0; 512];
     let used = writer.finish(&mut bytes).unwrap();
-    let graph = Graph::parse(&bytes[..used]).unwrap();
+    let suffix = b"next\0";
+    bytes[used..used + suffix.len()].copy_from_slice(suffix);
+    let graph = Graph::parse(&bytes[..used + suffix.len()]).unwrap();
     assert_eq!(graph.name(graph.buffer(0).unwrap().name), Ok("résidual"));
     assert_eq!(graph.name(graph.stage(0).unwrap().op), Ok("copy"));
+    let names_bytes =
+        used - size_of::<Header>() - size_of::<BufferSpec>() - size_of::<StageSpec>();
+    assert_eq!(graph.name(names_bytes as u32), Err(Error::Invalid));
+    assert!(Graph::parse(&bytes[..used - 1]).is_err());
 }
 
 #[test]
