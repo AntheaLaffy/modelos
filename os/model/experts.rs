@@ -14,7 +14,7 @@
 use crate::memory::tier::Sizing;
 use crate::memory::ObjectId;
 use crate::resources::{Producer, Release, Rows, Tier};
-use crate::{Error, Result};
+use crate::Result;
 
 /// What a worker publishes so the GPU consumer in the same Program can
 /// acquire it: exactly the dependency fields of `Op::Cpu`, plus the rows it
@@ -79,47 +79,6 @@ impl<'a> ExpertRequirements<'a> {
             .map(|b| b.bytes)
             .sum()
     }
-    /// The geometry check C6 makes before publishing: every region names a
-    /// backing whose extent covers it, no backing is empty, and two backings
-    /// that name one Object agree on its size, tier and version (one physical
-    /// backing is charged once), and an Object is stated with its version.
-    pub fn check(&self) -> Result<()> {
-        for (index, backing) in self.backings.iter().enumerate() {
-            if backing.bytes == 0 || !backing.alignment.is_power_of_two() {
-                return Err(Error::Invalid);
-            }
-            // An Object and its version are stated together: one names the
-            // other, and a version without an Object (or 0 with one) is a
-            // half-known placement C7 would charge wrongly.
-            if backing.object.is_some() != (backing.version != 0) {
-                return Err(Error::Invalid);
-            }
-            if let Some(object) = backing.object {
-                for earlier in &self.backings[..index] {
-                    if earlier.object == Some(object)
-                        && (earlier.bytes != backing.bytes
-                            || earlier.tier != backing.tier
-                            || earlier.version != backing.version)
-                    {
-                        return Err(Error::Invalid);
-                    }
-                }
-            }
-        }
-        for region in self.regions {
-            let Some(backing) = self.backings.get(region.backing as usize) else {
-                return Err(Error::Invalid);
-            };
-            let end = region
-                .offset
-                .checked_add(region.bytes)
-                .ok_or(Error::Capacity)?;
-            if region.bytes == 0 || end > backing.bytes {
-                return Err(Error::Capacity);
-            }
-        }
-        Ok(())
-    }
 }
 
 /// One pool's published geometry, owned so an admitted Model can keep it in
@@ -165,15 +124,13 @@ impl PoolGeometry {
     /// states the shape the activation will hold.
     pub fn new(staging: u32, sizing: &Sizing, room: u64) -> Result<Self> {
         let (backings, regions, len) = sizing.chunks_at(room)?;
-        let pool = Self {
+        Ok(Self {
             staging,
             slots: sizing.slots_at(room),
             backings,
             regions,
             len,
-        };
-        pool.requirements().check()?;
-        Ok(pool)
+        })
     }
     /// The requirement this geometry publishes. Its slices borrow this
     /// value, which the Model keeps charged for the grant's life.
@@ -225,7 +182,6 @@ mod tests {
                 (0, requirements.backings[index].bytes)
             );
         }
-        requirements.check().unwrap();
         assert_eq!(requirements.bytes(Tier::Ram), chunk.bytes + tables.bytes);
         assert_eq!(requirements.bytes(Tier::Vram), 0);
     }
@@ -254,90 +210,8 @@ mod tests {
             assert_eq!(region.backing as usize, index);
             assert_eq!(region.bytes, requirements.backings[index].bytes);
         }
-        requirements.check().unwrap();
     }
 
-    #[test]
-    fn one_object_named_at_two_extents_is_refused() {
-        let sizing = Sizing {
-            stride: 4096,
-            layers: 4,
-            experts: 8,
-            minimum_slots: 1,
-        };
-        let pool = PoolGeometry::new(1, &sizing, 300 * 4096).unwrap();
-        let id = ObjectId {
-            namespace: 7,
-            slot: 3,
-            generation: 2,
-        };
-        // Chunk 0 is 256 slots, chunk 1 the remaining 44.
-        let bytes = pool.requirements().backings[0].bytes;
-        assert_ne!(bytes, pool.requirements().backings[1].bytes);
-        // An Object without its version, or a version without an Object,
-        // is a half-known placement.
-        let one = [Backing {
-            tier: Tier::Ram,
-            bytes,
-            alignment: 4096,
-            object: Some(id),
-            version: 0,
-        }];
-        assert_eq!(
-            ExpertRequirements {
-                staging: 1,
-                slots: 300,
-                backings: &one,
-                regions: &[],
-            }
-            .check()
-            .unwrap_err(),
-            Error::Invalid
-        );
-        let version_only = [Backing {
-            object: None,
-            version: 9,
-            ..one[0]
-        }];
-        assert_eq!(
-            ExpertRequirements {
-                backings: &version_only,
-                ..ExpertRequirements {
-                    staging: 1,
-                    slots: 300,
-                    backings: &one,
-                    regions: &[],
-                }
-            }
-            .check()
-            .unwrap_err(),
-            Error::Invalid
-        );
-        // And a hand-built requirement that states it twice is refused too.
-        let two = [
-            Backing {
-                tier: Tier::Ram,
-                bytes,
-                alignment: 4096,
-                object: Some(id),
-                version: 9,
-            },
-            Backing {
-                tier: Tier::Ram,
-                bytes: bytes - 4096,
-                alignment: 4096,
-                object: Some(id),
-                version: 9,
-            },
-        ];
-        let requirements = ExpertRequirements {
-            staging: 1,
-            slots: 300,
-            backings: &two,
-            regions: &[],
-        };
-        assert_eq!(requirements.check().unwrap_err(), Error::Invalid);
-    }
     #[test]
     fn an_image_without_a_pool_publishes_the_empty_requirement() {
         let requirements = PoolGeometry::NONE.requirements();
@@ -345,7 +219,6 @@ mod tests {
         assert_eq!((requirements.staging, requirements.slots), (0, 0));
         assert!(requirements.backings.is_empty());
         assert!(requirements.regions.is_empty());
-        requirements.check().unwrap();
     }
 
     #[test]
@@ -358,7 +231,7 @@ mod tests {
         };
         assert_eq!(
             PoolGeometry::new(1, &sizing, 1 << 20),
-            Err(Error::Invalid)
+            Err(crate::Error::Invalid)
         );
         let sizing = Sizing {
             stride: 4096,

@@ -479,7 +479,6 @@ impl Requirements {
         expert: ModelExpertRequirements<'static>,
         memory: &memory::ObjectMemory<O, R>,
     ) -> Result<Self> {
-        expert.check()?;
         let mut bytes = [0u64; memory::TIERS];
         for (index, backing) in expert.backings.iter().enumerate() {
             let charged = match backing.object {

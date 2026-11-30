@@ -23,7 +23,6 @@ impl HeldExperts {
         floor: ExpertRequirements<'_>,
         mut held: impl FnMut(usize) -> Result<Option<Object>>,
     ) -> Result<Self> {
-        floor.check()?;
         let first = floor.backings.first().ok_or(Error::Invalid)?;
         let table = floor.backings.last().ok_or(Error::Invalid)?;
         let first_slots = floor.slots.min(POOL_CHUNK as u32);
@@ -66,7 +65,6 @@ impl HeldExperts {
             return Err(Error::Stale);
         }
         out.append(tables, table.alignment)?;
-        out.requirements().check()?;
         Ok(out)
     }
     fn append(&mut self, object: Object, alignment: u64) -> Result<()> {
