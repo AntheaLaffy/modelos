@@ -4,7 +4,7 @@
 use super::program::{BindingSlots, CompletedStep, PreparedProgramStep, SlotLease, StepId};
 use crate::{
     engine::policy::batch::{
-        PassDemand, PassLimit, PendingStep, ReadyRequest, SpecCosts, TokenBudget,
+        BatchIntent, PassDemand, PassLimit, ReadyRequest, SpecCosts, TokenBudget,
     },
     gpu::execution::GpuDevice,
     memory::Region,
@@ -285,7 +285,7 @@ pub trait Runtime<'a> {
         _phase: Phase,
         _batch: &'a [Work],
         _id: StepId,
-        _plan: (PendingStep<'_>, SlotLease<'a, 'a>),
+        _plan: (BatchIntent<'_>, SlotLease<'a, 'a>),
         _checkout_worker_copy: &mut dyn FnMut() -> Option<crate::gpu::copy::Lease<'a>>,
     ) -> Result<PreparedProgramStep<'a>> {
         Err(Error::State)

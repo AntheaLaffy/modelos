@@ -564,7 +564,7 @@ impl<'a> Native<'a> {
         batch: &'a [Work],
         id: StepId,
         plan: (
-            modelos_core::engine::policy::batch::PendingStep<'_>,
+            modelos_core::engine::policy::batch::BatchIntent<'_>,
             SlotLease<'a, 'a>,
         ),
         checkout: &mut dyn FnMut() -> Option<gpu::copy::Lease<'a>>,
@@ -598,8 +598,8 @@ impl<'a> Native<'a> {
         phase: Phase,
         batch: &'a [Work],
         id: StepId,
-        (pending, slot): (
-            modelos_core::engine::policy::batch::PendingStep<'_>,
+        (intent, slot): (
+            modelos_core::engine::policy::batch::BatchIntent<'_>,
             SlotLease<'a, 'a>,
         ),
         checkout: &mut dyn FnMut() -> Option<gpu::copy::Lease<'a>>,
@@ -636,7 +636,7 @@ impl<'a> Native<'a> {
             let prompt = self.compiler.inputs.prompt(w)?;
             round.prompt[i] = u32::try_from(prompt.len()).map_err(|_| Error::Capacity)?;
             round.capacity[i] = self.compiler.inputs.reservation(w)?.capacity();
-            let rows = pending.target_rows(w.handle, w.request)?;
+            let rows = intent.target_rows(w.handle, w.request)?;
             if phase == Phase::Decode && mtp {
                 self.compiler.inputs.stage_candidates(w, rows)?;
                 round.verify |= rows > 1;

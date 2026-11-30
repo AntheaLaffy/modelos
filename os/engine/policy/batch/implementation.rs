@@ -3,7 +3,7 @@
 
 use super::super::speculation::{speculate, Load as SpecLoad, ProposalDemand, SpecCapacity};
 use super::super::StepRound;
-use crate::{memory::state::Version, model::program::BindingSlot, Error, Handle, Phase, Result};
+use crate::{memory::state::Version, Error, Handle, Phase, Result};
 use alloc::vec::Vec;
 
 /// Stable identity of one admitted Request in the planner.
@@ -146,23 +146,11 @@ pub struct BatchIntent<'a> {
     pub(crate) passes: &'a [PassAllocation],
 }
 
-/// A batch whose exact rows are frozen for one charged binding-slot identity.
-///
-/// This value owns no writer, Mapping or device preparation.  It only keeps
-/// the immutable planner view alive until C5 proves the committed inputs and
-/// C3 turns the matching unique slot lease into a PreparedStep.
-#[must_use]
-pub struct PendingStep<'a> {
-    intent: BatchIntent<'a>,
-    slot: BindingSlot,
-}
-
-impl<'a> PendingStep<'a> {
+impl BatchIntent<'_> {
     /// Exact physical target rows already charged for this selected input.
     /// C8 consumes the frozen allocation instead of replanning after selection.
     pub fn target_rows(&self, handle: Handle, request: u32) -> Result<u32> {
-        self.intent
-            .passes
+        self.passes
             .iter()
             .find(|p| {
                 p.pass == 0
@@ -173,30 +161,12 @@ impl<'a> PendingStep<'a> {
             .map(|p| p.target_rows)
             .ok_or(Error::Stale)
     }
-    pub fn intent(&self) -> BatchIntent<'a> {
-        self.intent
-    }
-
-    pub fn slot(&self) -> BindingSlot {
-        self.slot
-    }
-}
-
-/// Freeze a planned batch against an already charged slot identity.
-///
-/// No descriptor, table, writer or device state is touched here.  In
-/// particular this does not manufacture committed inputs or consume a
-/// predecessor completion. C8 rechecks the retained Request versions before bind.
-pub fn prepare_known<'a>(intent: BatchIntent<'a>, slot: BindingSlot) -> Result<PendingStep<'a>> {
-    validate_intent(&intent)?;
-    Ok(PendingStep { intent, slot })
 }
 
 /// Reusable storage for batch intents.
 ///
-/// Capacity is allocated once when the Instance planner is made. `begin` and
-/// `push` only overwrite that allocation, so planning a Step does not grow a
-/// second batch arena.
+/// Capacity is allocated once when the Instance planner is made. Each plan
+/// overwrites that allocation, so planning a Step does not grow another arena.
 pub struct Planner {
     entries: Vec<PlanEntry>,
     passes: Vec<PassAllocation>,
@@ -245,14 +215,6 @@ impl Planner {
 
     pub(crate) fn intent(&self) -> Result<BatchIntent<'_>> {
         let round = self.turn.ok_or(Error::State)?;
-        if self.entries.iter().any(|entry| {
-            !self
-                .passes
-                .iter()
-                .any(|allocation| allocation.request == entry.request)
-        }) {
-            return Err(Error::Invalid);
-        }
         Ok(BatchIntent {
             round,
             entries: &self.entries,
@@ -269,6 +231,7 @@ impl Planner {
         budget: TokenBudget<'_>,
         costs: &SpecCosts,
     ) -> Result<BatchIntent<'a>> {
+        self.turn = None;
         if costs.accept_rate_ppm > 1_000_000 {
             return Err(Error::Invalid);
         }
@@ -277,8 +240,8 @@ impl Planner {
         self.passes.clear();
         self.proposal_demands.clear();
         self.proposal_advice.clear();
-        self.turn = Some(budget.round);
         if budget.useful_tokens == 0 {
+            self.turn = Some(budget.round);
             return self.intent();
         }
         let entry_cap = match budget.round {
@@ -328,6 +291,8 @@ impl Planner {
             useful_left -= useful;
         }
         self.allocate_proposals(ready, &budget, *costs)?;
+        // Only completed allocations become the borrowed owner plan.
+        self.turn = Some(budget.round);
         self.intent()
     }
 
@@ -548,35 +513,6 @@ fn ready_request<'a>(ready: &'a ReadySnapshot<'_>, key: RequestKey) -> Option<&'
         .find(|request| request.key == key)
 }
 
-fn validate_intent(intent: &BatchIntent<'_>) -> Result<()> {
-    if intent.entries.is_empty()
-        || intent.entries.iter().enumerate().any(|(index, entry)| {
-            entry.request.generation == 0
-                || entry.useful_tokens == 0
-                || intent.entries[..index]
-                    .iter()
-                    .any(|prior| prior.request == entry.request)
-                || !intent
-                    .passes
-                    .iter()
-                    .any(|allocation| allocation.request == entry.request)
-        })
-        || intent.passes.iter().enumerate().any(|(index, allocation)| {
-            allocation.target_rows == 0
-                || !intent
-                    .entries
-                    .iter()
-                    .any(|entry| entry.request == allocation.request)
-                || intent.passes[..index].iter().any(|prior| {
-                    prior.request == allocation.request && prior.pass == allocation.pass
-                })
-        })
-    {
-        return Err(Error::Invalid);
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -663,12 +599,9 @@ mod tests {
             (1, 2)
         );
 
-        let entries = intent.entries.as_ptr();
-        let slot = BindingSlot::new(3, 1, 8).unwrap();
-        let pending = prepare_known(intent, slot).unwrap();
-        assert_eq!(pending.intent().entries.as_ptr(), entries);
-        assert_eq!(pending.intent().passes[0].pass, 2);
-        assert_eq!(pending.slot(), slot);
+        assert_eq!(intent.entries.as_ptr(), entry_storage);
+        assert_eq!(intent.passes.as_ptr(), pass_storage);
+        assert_eq!(intent.passes[0].pass, 2);
 
         let empty = planner
             .plan_next(
@@ -710,7 +643,7 @@ mod tests {
         );
         assert_eq!(narrow.passes.as_ptr(), narrow_storage);
         assert_eq!(narrow.passes.len(), 1);
-        assert_eq!(narrow.intent(), Err(Error::Invalid));
+        assert_eq!(narrow.intent(), Err(Error::State));
     }
 
     fn next_request(slot: u32, max_proposals: u8) -> ReadyRequest {
@@ -1007,58 +940,4 @@ mod tests {
         assert_eq!(intent.entries[0].request, requests[0].key);
     }
 
-    #[test]
-    fn prepare_known_refuses_inconsistent_pass_values() {
-        let request = RequestKey {
-            session: 5,
-            request: 6,
-            slot: 0,
-            generation: 7,
-        };
-        let entries = [PlanEntry {
-            request,
-            committed_version: Version::default(),
-            useful_tokens: 1,
-            proposals: 0,
-        }];
-        let passes = [PassAllocation {
-            request,
-            pass: 9,
-            target_rows: 1,
-            target_query_work: 11,
-            ..PassAllocation::default()
-        }];
-        let intent = BatchIntent {
-            round: StepRound::Slots,
-            entries: &entries,
-            passes: &passes,
-        };
-        let invalid = [PassAllocation {
-            target_rows: 0,
-            ..passes[0]
-        }];
-        assert_eq!(
-            prepare_known(
-                BatchIntent {
-                    passes: &invalid,
-                    ..intent
-                },
-                BindingSlot::new(3, 0, 1).unwrap()
-            )
-            .err(),
-            Some(Error::Invalid)
-        );
-        assert_eq!(
-            prepare_known(
-                BatchIntent {
-                    entries: &[],
-                    passes: &[],
-                    ..intent
-                },
-                BindingSlot::new(3, 0, 1).unwrap()
-            )
-            .err(),
-            Some(Error::Invalid)
-        );
-    }
 }

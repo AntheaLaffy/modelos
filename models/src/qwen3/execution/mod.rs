@@ -550,18 +550,15 @@ impl<'a> Native<'a> {
         batch: &'a [Work],
         id: modelos_core::model::program::StepId,
         plan: (
-            modelos_core::engine::policy::batch::PendingStep<'_>,
+            modelos_core::engine::policy::batch::BatchIntent<'_>,
             modelos_core::model::program::SlotLease<'a, 'a>,
         ),
         checkout: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
     ) -> Result<modelos_core::model::program::PreparedProgramStep<'a>> {
         let preparation = self.compiler.stable_preparation;
-        let (pending, slot) = plan;
-        if pending.slot() != slot.identity()
-            || pending.intent().entries.len() != batch.len()
-            || pending
-                .intent()
-                .entries
+        let (intent, slot) = plan;
+        if intent.entries.len() != batch.len()
+            || intent.entries
                 .iter()
                 .zip(batch)
                 .any(|(entry, work)| {
@@ -572,13 +569,13 @@ impl<'a> Native<'a> {
         {
             return Err(Error::Stale);
         }
-        for (entry, work) in pending.intent().entries.iter().zip(batch) {
+        for (entry, work) in intent.entries.iter().zip(batch) {
             if self.compiler.inputs.reservation(*work)?.version() != entry.committed_version {
                 return Err(Error::Stale);
             }
         }
         if self.compiler.model.hybrid() {
-            return self.prepare_hybrid_program(phase, batch, id, (pending, slot), checkout);
+            return self.prepare_hybrid_program(phase, batch, id, (intent, slot), checkout);
         }
         if batch.is_empty()
             || self.retained.is_some()

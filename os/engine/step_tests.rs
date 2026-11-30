@@ -1146,7 +1146,7 @@ mod continuation {
             batch: &'static [Work],
             id: StepId,
             plan: (
-                crate::engine::policy::batch::PendingStep<'_>,
+                crate::engine::policy::batch::BatchIntent<'_>,
                 SlotLease<'static, 'static>,
             ),
             _checkout_worker_copy: &mut dyn FnMut() -> Option<crate::gpu::copy::Lease<'static>>,

@@ -368,7 +368,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
         batch: &'a [Work],
         id: os_model::program::StepId,
         plan: (
-            modelos_core::engine::policy::batch::PendingStep<'_>,
+            modelos_core::engine::policy::batch::BatchIntent<'_>,
             os_model::program::SlotLease<'a, 'a>,
         ),
         checkout_worker_copy: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,

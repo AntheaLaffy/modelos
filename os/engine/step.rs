@@ -9,7 +9,7 @@
 //! has no further work to discover. Neither graphs nor placement belong to an
 //! immutable Image. Only the bounded storage capacity N is chosen at build time.
 use crate::engine::policy::batch::{
-    prepare_known, PassDemand, PassLimit, Planner, ReadySnapshot, SpecCosts, TokenBudget,
+    PassDemand, PassLimit, Planner, ReadySnapshot, SpecCosts, TokenBudget,
 };
 use crate::model::{
     program::{
@@ -1090,10 +1090,9 @@ impl<'a> Gpu<'a> {
         let plan = match reserved {
             Some(slot) => {
                 let planner = self.program_planner.as_ref().ok_or(Error::State)?;
-                let pending = prepare_known(planner.intent()?, slot.identity())?;
-                let intent = pending.intent();
+                let intent = planner.intent()?;
                 native.plan_round(intent.round);
-                Some((pending, slot))
+                Some((intent, slot))
             }
             None => None,
         };
@@ -1103,10 +1102,8 @@ impl<'a> Gpu<'a> {
         let rows = unsafe { core::slice::from_raw_parts_mut(self.batch, work.len()) };
         native.normalize(rows, self.quantum)?;
         let batch: &'a [Work] = rows;
-        if let Some((pending, slot)) = plan {
-            if pending
-                .intent()
-                .entries
+        if let Some((intent, slot)) = plan {
+            if intent.entries
                 .iter()
                 .zip(batch)
                 .any(|(entry, work)| entry.useful_tokens != work.count)
@@ -1132,7 +1129,7 @@ impl<'a> Gpu<'a> {
                 phase,
                 batch,
                 id,
-                (pending, slot),
+                (intent, slot),
                 &mut checkout_worker_copy,
             )?;
             self.serial = serial;
