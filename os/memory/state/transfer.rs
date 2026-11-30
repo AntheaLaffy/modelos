@@ -68,7 +68,7 @@ impl<'a> MappedRange<'a> {
     /// over unbacked VA resolves to no Mapping (Missing).
     pub fn sparse(first: &'a Mapping, more: &'a [&'a Mapping], bytes: u64) -> Result<Self> {
         let start = first.virtual_address();
-        let end = start.checked_add(bytes).ok_or(Error::Bounds)?;
+        let end = va_end(start, bytes).ok_or(Error::Bounds)?;
         for m in core::iter::once(first).chain(more.iter().copied()) {
             if m.virtual_address() < start
                 || m.virtual_address()
@@ -78,23 +78,19 @@ impl<'a> MappedRange<'a> {
                 return Err(Error::Bounds);
             }
         }
-        let range = Self {
+        Ok(Self {
             mapping: first,
             more,
             offset: 0,
             bytes,
-        };
-        va_end(range.address(), bytes).ok_or(Error::Bounds)?;
-        Ok(range)
+        })
     }
     /// The Mapping of this range that holds `address`, if one does.
     pub fn mapping_at(&self, address: u64) -> Option<&'a Mapping> {
         if address < self.address() || address - self.address() >= self.bytes {
             return None;
         }
-        core::iter::once(self.mapping)
-            .chain(self.more.iter().copied())
-            .find(|m| contains(m, address))
+        self.mappings().find(|m| contains(m, address))
     }
     pub fn address(&self) -> u64 {
         self.mapping.virtual_address() + self.offset
