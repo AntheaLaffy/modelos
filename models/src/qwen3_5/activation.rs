@@ -8,7 +8,10 @@ use super::{
     rounds::Rounds,
     sampling, state, workspace, Model,
 };
-use crate::qwen3::execution::{Binding, Inputs, InputsLayout, Readback, RuntimeSlot};
+use crate::qwen3::{
+    execution::{Binding, Inputs, InputsLayout, Readback, RuntimeSlot},
+    program::Source,
+};
 use core::{
     alloc::Layout,
     cell::UnsafeCell,
@@ -387,8 +390,17 @@ impl<'a> port::Model<'a> for Context<'a> {
             Ok(p) => p,
             Err(e) => return Err(BindFailure::Channel(e, channel)),
         };
-        let binding = Binding::after_hybrid_activation(
-            activation, channel, queue_id, flights, m, registry, storage, mappings, output, inputs,
+        let binding = Binding::after_model_activation(
+            activation,
+            channel,
+            queue_id,
+            flights,
+            Source::Hybrid(m),
+            registry,
+            storage,
+            mappings,
+            output,
+            inputs,
         )
         .map_err(|(e, c)| BindFailure::Channel(e, c))?;
         let (binding, error) = match binding.with_hybrid_rounds(rounds) {

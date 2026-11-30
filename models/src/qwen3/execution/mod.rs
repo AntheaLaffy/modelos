@@ -253,37 +253,8 @@ impl<'a> Binding<'a> {
             inputs,
         )
     }
-    /// Same original activation/compiler binding for the hybrid architecture.
-    /// # Safety
-    /// Every after_activation contract holds for these exact hybrid operands.
     #[allow(clippy::too_many_arguments)]
-    pub unsafe fn after_hybrid_activation(
-        activation: &(impl ActivationStep + ?Sized),
-        channel: Channel<'a>,
-        queue_id: u32,
-        flights: &'a mut [Flight],
-        model: &'a crate::qwen3_5::Model<'a>,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        mappings: &'a [&'a Mapping],
-        readback: Readback<'a>,
-        inputs: Inputs<'a>,
-    ) -> core::result::Result<Self, (Error, Channel<'a>)> {
-        Self::after_model_activation(
-            activation,
-            channel,
-            queue_id,
-            flights,
-            Source::Hybrid(model),
-            registry,
-            storage,
-            mappings,
-            readback,
-            inputs,
-        )
-    }
-    #[allow(clippy::too_many_arguments)]
-    unsafe fn after_model_activation(
+    pub(crate) unsafe fn after_model_activation(
         activation: &(impl ActivationStep + ?Sized),
         channel: Channel<'a>,
         queue_id: u32,
