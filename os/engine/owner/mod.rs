@@ -6,9 +6,6 @@ pub use crate::step::Gpu as ModelGpu;
 pub(crate) type RoleGpu = ModelGpu<'static>;
 type Gpu = RoleGpu;
 impl Engine for ModelGpu<'_> {
-    fn prefix_uses_request_slot(&self) -> bool {
-        false
-    }
     unsafe fn bind_batch_storage(&mut self, storage: *mut Work, capacity: usize) {
         self.bind_batch_storage(storage, capacity);
     }

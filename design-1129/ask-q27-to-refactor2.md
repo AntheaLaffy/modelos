@@ -42,3 +42,9 @@ C4 deleted `Engine::plan_step`, `StepPlan`, and `step_plan`; selected batches
 now carry a complete `ReadyRequest` slice into C8 facts and C3 planning. The
 only C6-model edit in this change removes Flash runtime documentation that
 still named `policy::step_plan`; no Flash behavior changed.
+
+# Dedicated prefix owner, 2026-11-30
+
+C4 removed the transition-only `Engine::prefix_uses_request_slot` switch and
+always places prefix metadata after the Request table. The same change removes
+the now-unused C7 `ModelGpu` override; no other owner behavior changed.

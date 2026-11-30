@@ -521,12 +521,6 @@ pub trait Engine {
     fn cancel_prefix_publish(&mut self, _ticket: u64) -> Result<()> {
         Ok(())
     }
-    /// Legacy providers keep cache metadata in the last Request backing.
-    /// A provider returning false owns a dedicated cache slot after the admitted Request table;
-    /// that slot is never dispatched as a Request. Byte charges still apply.
-    fn prefix_uses_request_slot(&self) -> bool {
-        true
-    }
     /// # Safety
     /// Private initialized Work storage, retained through every accepted Task,
     /// including quarantine. The adapter owns its writes until that Task fences.
@@ -1208,11 +1202,9 @@ impl<E: Engine> Instance<E> {
     fn cache_work(&self, tokens: u32) -> Work {
         Work {
             handle: Handle {
-                slot: if self.engine.prefix_uses_request_slot() {
-                    (self.request_slots - 1) as u32
-                } else {
-                    self.request_slots as u32
-                },
+                // Prefix metadata has its own owner immediately after the
+                // Request table and is never dispatched as Request work.
+                slot: self.request_slots as u32,
                 generation: 1,
             },
             request: u32::MAX,
@@ -2087,16 +2079,6 @@ impl<E: Engine> Instance<E> {
     pub fn accounting(&self) -> Accounting {
         self.accounting
     }
-    fn usable_request_slots(&self) -> usize {
-        self.request_slots
-            - usize::from(
-                self.engine.prefix_uses_request_slot()
-                    && self
-                        .prefix
-                        .as_ref()
-                        .is_some_and(|c| c.host != 0 || c.device != 0),
-            )
-    }
     /// Maximum atomic HTTP batch for this Image, including prefix charges.
     pub fn admission_capacity(&self) -> usize {
         let b = self.image.bounds;
@@ -2105,7 +2087,7 @@ impl<E: Engine> Instance<E> {
             .as_ref()
             .map(|c| (c.host, c.device))
             .unwrap_or((0, 0));
-        self.usable_request_slots()
+        self.request_slots
             .min(b.max_batch)
             .min(
                 b.host
@@ -2128,7 +2110,7 @@ impl<E: Engine> Instance<E> {
             return 0;
         }
         let b = self.image.bounds;
-        let free = (0..self.usable_request_slots())
+        let free = (0..self.request_slots)
             .filter(|&i| self.requests[i].is_none() && self.generations[i] < u32::MAX)
             .count();
         free.min(self.admission_capacity())
@@ -2192,7 +2174,7 @@ impl<E: Engine> Instance<E> {
         if host > self.host_limit() || device > b.device {
             return Err(Error::Capacity);
         }
-        let limit = self.usable_request_slots();
+        let limit = self.request_slots;
         let slot = (0..limit)
             .map(|offset| (self.admission_cursor + offset) % limit)
             .find(|i| self.requests[*i].is_none() && self.generations[*i] < u32::MAX)

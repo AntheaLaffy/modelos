@@ -578,44 +578,6 @@ fn disabled_prefix_control_reserves_identical_capacity() {
 
 #[test]
 fn dedicated_prefix_owner_admits_all_128_requests_and_still_charges_bytes() {
-    struct Dedicated(Cpu);
-    impl Engine for Dedicated {
-        fn prefix_uses_request_slot(&self) -> bool {
-            false
-        }
-        fn load(&mut self, i: &Image) -> Result<()> {
-            self.0.load(i)
-        }
-        fn reserve(&mut self, w: Work, p: &[u32], n: u32) -> Result<()> {
-            assert!((w.handle.slot as usize) < TEST_ROWS);
-            self.0.reserve(w, p, n)
-        }
-        fn submit_batch(
-            &mut self,
-            instance: u64,
-            live: u32,
-            p: Phase,
-            w: &[Work],
-            o: &mut [u32],
-            ready: &mut [crate::engine::policy::batch::ReadyRequest],
-        ) -> Result<bool> {
-            self.0.submit_batch(instance, live, p, w, o, ready)
-        }
-        fn release(&mut self, w: Work) -> Result<()> {
-            self.0.release(w)
-        }
-        fn unload(&mut self) -> Result<()> {
-            self.0.unload()
-        }
-        fn prefix(&mut self, op: PrefixOp, w: Work) -> Result<()> {
-            if matches!(op, PrefixOp::Reserve | PrefixOp::Release) {
-                assert_eq!(w.handle.slot as usize, TEST_ROWS + 1);
-            } else {
-                assert!((w.handle.slot as usize) < TEST_ROWS);
-            }
-            self.0.prefix(op, w)
-        }
-    }
     let template = instance(Policy::Deadline, TEST_ROWS);
     let mut bounds = template.image.bounds();
     // Physically admit 128 requests PLUS charged cache backing.
@@ -625,12 +587,12 @@ fn dedicated_prefix_owner_admits_all_128_requests_and_still_charges_bytes() {
     image.validate(template.image.identity()).unwrap();
     let mut c = load_instance(
         image,
-        Dedicated(Cpu {
+        Cpu {
             fail: false,
             copies: [0; 4],
             defer_publish: false,
             ..Cpu::default()
-        }),
+        },
         Policy::Deadline,
     )
     .unwrap();
@@ -654,7 +616,7 @@ fn dedicated_prefix_owner_admits_all_128_requests_and_still_charges_bytes() {
     assert_eq!(c.accounting().host, 30);
     c.quiesce().unwrap();
     c.retire().unwrap();
-    assert_eq!(c.engine.0.copies[PrefixOp::Release as usize], 1);
+    assert_eq!(c.engine.copies[PrefixOp::Release as usize], 1);
 }
 
 #[test]
