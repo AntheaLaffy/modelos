@@ -441,9 +441,7 @@ impl<'a> ProgramPreparation<'a> {
         slot: &SlotLease<'_, 'a>,
         batch: &[Work],
         operands: &[&Mapping],
-        metadata_source: MappedRange<'a>,
-        metadata_destination: MappedRange<'a>,
-        metadata_bytes: u32,
+        upload: &InputUpload<'a>,
         windows: DriverWindows,
         local: LocalStorage,
         initialize_context: bool,
@@ -500,11 +498,6 @@ impl<'a> ProgramPreparation<'a> {
         }
         let (mut storage, relocations) =
             self.slot_recording_storage(slot, windows, local, initialize_context)?;
-        let upload = InputUpload {
-            source: metadata_source,
-            destination: metadata_destination,
-            bytes: metadata_bytes,
-        };
         let (recorded, copy_slot) = model
             .record_native_relocatable(
                 plan,
@@ -513,7 +506,7 @@ impl<'a> ProgramPreparation<'a> {
                 &mut storage,
                 batch,
                 operands,
-                upload,
+                InputUpload { ..*upload },
                 (relocations, slot.storage().readback),
                 sampled,
             )
@@ -525,7 +518,7 @@ impl<'a> ProgramPreparation<'a> {
             &[copy_slot],
             &[],
             slot,
-            metadata_destination,
+            upload.destination,
             geometry,
             sampled,
         )
