@@ -28,14 +28,14 @@ fn region(bytes: u64, alignment: u64) -> PreparationRegion {
     PreparationRegion { bytes, alignment }
 }
 
-/// Fixed Program geometry for the complete one-row dense pass. The caller
-/// supplies the selected state's metadata capacity; physical coallocation,
-/// tiers and retained Objects remain properties of the activation owner.
-pub fn dense_preparation_layout(
+/// Fixed Program geometry for one architecture-declared recording. The caller
+/// supplies the exact row-table capacity; physical coallocation, tiers and
+/// retained Objects remain properties of the activation owner.
+pub(crate) fn preparation_layout(
     staging: StagingLayout,
-    metadata_bytes: u64,
+    row_bytes: u64,
 ) -> Result<PreparationLayout> {
-    if metadata_bytes == 0 {
+    if row_bytes == 0 {
         return Err(Error::Invalid);
     }
     let descriptors = u64::try_from(staging.descriptors).map_err(|_| Error::Capacity)?;
@@ -47,7 +47,7 @@ pub fn dense_preparation_layout(
     let relocation_bytes = u64::try_from(relocations.size()).map_err(|_| Error::Capacity)?;
     let relocation_alignment = u64::try_from(relocations.align()).map_err(|_| Error::Capacity)?;
     let slot = PreparationSlotLayout {
-        rows: region(metadata_bytes, 16),
+        rows: region(row_bytes, 16),
         descriptor_source: region(descriptors, 256),
         descriptors: region(descriptors, 256),
         push: region(push, 4),
@@ -319,7 +319,7 @@ mod tests {
             push_words: 4_096,
             kernels: 64,
         };
-        let layout = dense_preparation_layout(staging, 65_536).unwrap();
+        let layout = preparation_layout(staging, 65_536).unwrap();
         let relocation_bytes = u64::try_from(
             Layout::array::<RelocationSlot>(staging.relocation_slots().unwrap())
                 .unwrap()
@@ -350,6 +350,6 @@ mod tests {
             push_words: 64,
             kernels: 1,
         };
-        assert_eq!(dense_preparation_layout(staging, 0), Err(Error::Invalid));
+        assert_eq!(preparation_layout(staging, 0), Err(Error::Invalid));
     }
 }

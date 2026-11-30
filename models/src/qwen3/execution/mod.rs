@@ -171,6 +171,7 @@ impl<'a> Binding<'a> {
         mappings: &'a [&'a Mapping],
         readback: Readback<'a>,
         inputs: Inputs<'a>,
+        preparation: Option<&'a preparation::ProgramPreparation<'a>>,
     ) -> core::result::Result<Self, (Error, Channel<'a>)> {
         let mut binding = Self::after_model_activation(
             activation,
@@ -217,6 +218,7 @@ impl<'a> Binding<'a> {
                 .unwrap_or_else(|_| unreachable!("new hybrid device has no accepted work"));
             return Err((e, channel));
         }
+        binding.compiler.stable_preparation = preparation;
         binding.compiler.hybrid = Some(rounds);
         Ok(binding)
     }

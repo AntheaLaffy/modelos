@@ -79,6 +79,16 @@ impl Model<'_> {
     /// padding and conservative cold-state clears for every retained row.
     pub fn staging_layout(&self, registry: Registry<'_>) -> Result<StagingLayout> {
         self.validate_registry(registry)?;
+        let bank = registry
+            .entries
+            .iter()
+            .map(|e| e.resources().constant0_bytes)
+            .max()
+            .ok_or(Error::Missing)?;
+        self.staging_layout_for_bank(bank)
+    }
+
+    pub(crate) fn staging_layout_for_bank(&self, bank: usize) -> Result<StagingLayout> {
         let f = self.facts();
         let counts = super::state::Layout::for_tokens(self.schema(), 1)?.layer_counts();
         let kernels = (counts[0] as usize)
@@ -131,13 +141,30 @@ impl Model<'_> {
             .checked_add(super::observation::Geometry::of(self.schema())?.count())
             .and_then(|n| n.checked_add(super::observation::PREFILL_VIEWS * 2))
             .ok_or(Error::Bounds)?;
-        let bank = registry
-            .entries
-            .iter()
-            .map(|e| e.resources().constant0_bytes)
-            .max()
-            .ok_or(Error::Missing)?;
         StagingLayout::for_launches(bank, kernels, kernels, copies)
+    }
+
+    /// Target, prime and second are retained in one MTP Program. Each source
+    /// pass may consume the original recorder's full bounded arena.
+    pub(crate) fn mtp_program_staging_layout(
+        &self,
+        registry: Registry<'_>,
+    ) -> Result<StagingLayout> {
+        let pass = self.staging_layout(registry)?;
+        Self::three_pass_staging(pass)
+    }
+
+    pub(crate) fn mtp_program_staging_layout_for_bank(&self, bank: usize) -> Result<StagingLayout> {
+        let pass = self.staging_layout_for_bank(bank)?;
+        Self::three_pass_staging(pass)
+    }
+
+    fn three_pass_staging(pass: StagingLayout) -> Result<StagingLayout> {
+        Ok(StagingLayout {
+            descriptors: pass.descriptors.checked_mul(3).ok_or(Error::Bounds)?,
+            push_words: pass.push_words.checked_mul(3).ok_or(Error::Bounds)?,
+            kernels: pass.kernels.checked_mul(3).ok_or(Error::Bounds)?,
+        })
     }
 }
 impl<'image> Model<'image> {

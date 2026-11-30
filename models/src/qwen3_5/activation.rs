@@ -8,6 +8,7 @@ use super::{
     rounds::Rounds,
     sampling, state, workspace, Model,
 };
+use crate::qwen3::execution::preparation::ProgramPreparation;
 use crate::qwen3::execution::{Binding, Inputs, InputsLayout, Readback, RuntimeSlot};
 use core::{
     alloc::Layout,
@@ -37,7 +38,10 @@ struct Context<'a> {
     port: UnsafeCell<Option<metadata::Port<'a>>>,
     output: UnsafeCell<Option<Readback<'a>>>,
     arguments: UnsafeCell<Option<Arguments<'a>>>,
+    preparation: UnsafeCell<Option<ProgramPreparation<'a>>>,
 }
+
+const MTP_WORKER_FLAG_BYTES: u64 = 8;
 
 const fn hybrid_state_contract(has_mtp: bool) -> port::StateContract {
     port::StateContract {
@@ -87,6 +91,7 @@ pub(crate) unsafe fn bind_native<'a>(
         port: UnsafeCell::new(None),
         output: UnsafeCell::new(None),
         arguments: UnsafeCell::new(None),
+        preparation: UnsafeCell::new(None),
     });
     Ok(&*ptr)
 }
@@ -256,24 +261,55 @@ impl<'a> port::Model<'a> for Context<'a> {
     }
     fn preparation_layout(
         &self,
-        _: modelos_core::model::graph::ShapeClassId,
-        _: Registry<'_>,
-        _: port::StateLayout,
+        shape: modelos_core::model::graph::ShapeClassId,
+        registry: Registry<'_>,
+        state: port::StateLayout,
         _: u32,
     ) -> Result<Option<port::PreparationLayout>> {
-        Ok(None)
+        if shape != super::arch::HYBRID_DECODE_CLASS
+            || !matches!(self.state_contract.draft, port::HistoryWrites::Shadowed)
+        {
+            return Ok(None);
+        }
+        let rows = state
+            .metadata_bytes
+            .checked_add(MTP_WORKER_FLAG_BYTES)
+            .ok_or(Error::Capacity)?;
+        crate::qwen3::execution::activation::preparation_layout(
+            self.live()?
+                .mtp_program_staging_layout(registry)
+                .map_err(invalid)?,
+            rows,
+        )
+        .map(Some)
     }
     fn preparation_layout_before_code(
         &self,
-        _: modelos_core::model::graph::ShapeClassId,
-        _: port::StateLayout,
-        _: usize,
+        shape: modelos_core::model::graph::ShapeClassId,
+        state: port::StateLayout,
+        bank: usize,
         _: u32,
     ) -> Result<Option<port::PreparationLayout>> {
-        Ok(None)
+        if shape != super::arch::HYBRID_DECODE_CLASS
+            || !matches!(self.state_contract.draft, port::HistoryWrites::Shadowed)
+        {
+            return Ok(None);
+        }
+        let rows = state
+            .metadata_bytes
+            .checked_add(MTP_WORKER_FLAG_BYTES)
+            .ok_or(Error::Capacity)?;
+        crate::qwen3::execution::activation::preparation_layout(
+            self.live()?
+                .mtp_program_staging_layout_for_bank(bank)
+                .map_err(invalid)?,
+            rows,
+        )
+        .map(Some)
     }
     fn eager_preparation_shape(&self) -> Option<modelos_core::model::graph::ShapeClassId> {
-        None
+        matches!(self.state_contract.draft, port::HistoryWrites::Shadowed)
+            .then_some(super::arch::HYBRID_DECODE_CLASS)
     }
     unsafe fn initialize_inputs(
         &self,
@@ -341,6 +377,7 @@ impl<'a> port::Model<'a> for Context<'a> {
         Ok(())
     }
     unsafe fn retire(&self) {
+        *self.preparation.get() = None;
         *self.arguments.get() = None;
         *self.inputs.get() = None;
         *self.port.get() = None;
@@ -350,10 +387,15 @@ impl<'a> port::Model<'a> for Context<'a> {
     }
     unsafe fn initialize_program_preparation(
         &self,
-        _: u64,
-        _: modelos_core::model::PreparationBinding<'a>,
+        owner: u64,
+        binding: modelos_core::model::PreparationBinding<'a>,
     ) -> Result<()> {
-        Err(Error::Invalid)
+        let retained = &mut *self.preparation.get();
+        if retained.is_some() {
+            return Err(Error::State);
+        }
+        *retained = Some(ProgramPreparation::new(owner, binding)?);
+        Ok(())
     }
     unsafe fn bind_execution(
         &'a self,
@@ -414,6 +456,12 @@ impl<'a> port::Model<'a> for Context<'a> {
             Ok(p) => p,
             Err(e) => return Err(BindFailure::Channel(e, channel)),
         };
+        let preparation = (&*self.preparation.get()).as_ref();
+        if matches!(self.state_contract.draft, port::HistoryWrites::Shadowed)
+            && preparation.is_none()
+        {
+            return Err(BindFailure::Channel(Error::State, channel));
+        }
         let binding = Binding::after_hybrid_activation(
             activation,
             channel,
@@ -426,6 +474,7 @@ impl<'a> port::Model<'a> for Context<'a> {
             mappings,
             output,
             inputs,
+            preparation,
         )
         .map_err(|(e, c)| BindFailure::Channel(e, c))?;
         // This is the SAME runtime slot type and owner path used by Qwen.
