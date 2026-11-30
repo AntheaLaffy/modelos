@@ -99,17 +99,20 @@ fn program_binding_identity_keeps_every_owner_capability() {
     let identity = stage
         .program_binding_identity(13, space, context, channel)
         .unwrap();
-    assert_eq!(identity.image(), stage.image_object());
+    let image = crate::memory::ObjectId {
+        namespace: 11,
+        slot: 2,
+        generation: 3,
+    };
+    let instance = crate::memory::ObjectId {
+        namespace: 12,
+        slot: 4,
+        generation: 5,
+    };
+    assert_eq!(identity.image(), image);
     assert_eq!(
         identity.domain(),
-        BindingDomain::new(
-            13,
-            stage.instance_object(),
-            space,
-            context,
-            channel,
-        )
-        .unwrap()
+        BindingDomain::new(13, instance, space, context, channel).unwrap()
     );
     assert_eq!(
         stage.program_binding_identity(0, space, context, channel),
@@ -483,10 +486,6 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
         adapter: 0,
     };
     assert_eq!(stage.image_key(), 1);
-    assert_eq!(stage.image_object().namespace, 11);
-    assert_eq!(stage.image_object().generation, 3);
-    assert_eq!(stage.instance_object().namespace, 12);
-    assert_eq!(stage.instance_object().generation, 5);
     let mut image = Image::candidate(
         identity,
         Envelope {

@@ -664,14 +664,6 @@ impl Acceptance {
     pub fn image_key(&self) -> u64 {
         self.image_key
     }
-    /// Canonical Image capability retained by the live activation owner.
-    pub fn image_object(&self) -> crate::memory::ObjectId {
-        self.image_object
-    }
-    /// Canonical metadata capability of the registered logical Instance.
-    pub fn instance_object(&self) -> crate::memory::ObjectId {
-        self.instance_object
-    }
     /// Assemble the complete Program identity only from capabilities issued
     /// by the owners that remain live through this Acceptance. The caller
     /// obtains the Space/Context/Channel objects from those GPU owners; this
