@@ -15,7 +15,7 @@ use super::{
     mmq::{self, Dense, ProductBuffers, Quantize},
     mtp,
     prelude::{self, Broadcast, Embedding, NativeEmbedding, Ple, PleBuffers},
-    program::{self, copy_range, rank_scan, Arguments as Args, Call, Program, Registry},
+    program::{self, copy_range, ranked_launches, Arguments as Args, Call, Program, Registry},
     qsa::{Buffers as QsaBuffers, PositionRows, Qsa},
     Model,
 };
@@ -2176,36 +2176,29 @@ impl<'image> Model<'image> {
                     None,
                 )?;
             }
-            for rank in 0..template.qmds() {
-                let Some(q) = rank_scan(rank, template.qmds())
-                    .find(|&q| template.rank(q).is_ok_and(|r| r == rank))
-                else {
-                    continue;
+            for launch in ranked_launches(&template, 0..template.qmds()) {
+                let (q, words) = launch?;
+                let append = if p.bank.selected() == 0 {
+                    None
+                } else {
+                    self.draft_appends()
+                        .map_err(|_| gpu::Error::Invalid)?
+                        .find_map(|site| {
+                            site.ok()
+                                .filter(|site| site.template == index && site.qmd == q)
+                        })
                 };
-                let words = template.qmd(q).map_err(|_| gpu::Error::Invalid)?.words;
-                if words[39] != 0 && words[40] & 0xffff != 0 && words[41] & 0xffff != 0 {
-                    let append = if p.bank.selected() == 0 {
-                        None
-                    } else {
-                        self.draft_appends()
-                            .map_err(|_| gpu::Error::Invalid)?
-                            .find_map(|site| {
-                                site.ok()
-                                    .filter(|site| site.template == index && site.qmd == q)
-                            })
+                if let Some(append) = append {
+                    let mut rebind = |bytes: &mut [u8]| {
+                        for (i, range) in pool.iter().enumerate() {
+                            let at = append.parameters as usize + i * 8;
+                            bytes[at..at + 8].copy_from_slice(&range.address().to_le_bytes());
+                        }
+                        Ok(())
                     };
-                    if let Some(append) = append {
-                        let mut rebind = |bytes: &mut [u8]| {
-                            for (i, range) in pool.iter().enumerate() {
-                                let at = append.parameters as usize + i * 8;
-                                bytes[at..at + 8].copy_from_slice(&range.address().to_le_bytes());
-                            }
-                            Ok(())
-                        };
-                        sequence.captured(&words, None, Some((append.constants, &mut rebind)))?;
-                    } else {
-                        sequence.captured(&words, None, None)?;
-                    }
+                    sequence.captured(&words, None, Some((append.constants, &mut rebind)))?;
+                } else {
+                    sequence.captured(&words, None, None)?;
                 }
             }
             first += rows;

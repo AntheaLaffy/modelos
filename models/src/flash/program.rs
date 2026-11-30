@@ -21,23 +21,25 @@ use modelos_core::{
 };
 type Result<T> = gpu::Result<T>;
 
-/// The QMDs to test for launch `rank`, in the order the rank-by-rank scan
-/// reaches them: from where that rank sits in a template already in launch
-/// order (a sorted template's nth QMD is its nth launch), wrapping once to
-/// cover the QMDs that arrived early.
-///
-/// A capture writes its QMDs in launch order, so a template in order costs
-/// one comparison a rank. Scanning the whole template once per rank instead
-/// is quadratic in the QMD count, which a window's ~2,000 QMDs hide and a
-/// `prefill` template's 165,528 do not. Both visit the same QMDs in the same
-/// order, so the recorded Program is identical.
-pub(super) fn rank_scan(
-    rank: u32,
-    count: u32,
-) -> core::iter::Chain<core::ops::Range<u32>, core::ops::Range<u32>> {
-    let at = rank.min(count);
-    (at..count).chain(0..at)
+pub(super) fn live_qmd(template: &Template<'_>, index: u32) -> Result<Option<[u32; 96]>> {
+    let words = template.qmd(index).map_err(|_| gpu::Error::Invalid)?.words;
+    Ok((words[39] != 0 && words[40] & 0xffff != 0 && words[41] & 0xffff != 0).then_some(words))
 }
+
+/// Start each rank at its expected index, then wrap once for out-of-order QMDs.
+/// Captures in launch order cost one comparison per launch.
+pub(super) fn ranked_launches<'a>(
+    template: &'a Template<'_>,
+    ranks: core::ops::Range<u32>,
+) -> impl Iterator<Item = Result<(u32, [u32; 96])>> + 'a {
+    ranks.filter_map(move |rank| {
+        let q = (rank..template.qmds())
+            .chain(0..rank)
+            .find(|&q| template.rank(q).is_ok_and(|value| value == rank))?;
+        live_qmd(template, q).transpose().map(|words| words.map(|words| (q, words)))
+    })
+}
+
 /// The most words one captured publication carries. A prefill's 896-byte
 /// record plus its tail and methods is under 400; a window's is far smaller.
 const PACKET_WORDS: usize = 512;
@@ -837,21 +839,9 @@ impl<'image> Model<'image> {
                 // Replaying that template's QMDs as well launches each of them a
                 // second time, on a schedule edge its packet already consumed,
                 // so every launch after the first waits forever.
-                for rank in if publishing { 0..0 } else { 0..count } {
-                    // One QMD carries each rank (the ranks are a permutation of
-                    // the QMD indices), so the first QMD of that rank in the
-                    // in-order scan is the launch. Stopping at it is what makes
-                    // the scan cost one comparison a launch instead of a pass
-                    // over the whole template.
-                    let Some(q) = rank_scan(rank, count)
-                        .find(|&q| template.rank(q).map(|r| r == rank).unwrap_or(false))
-                    else {
-                        continue;
-                    };
-                    let words = template.qmd(q).map_err(|_| gpu::Error::Invalid)?.words;
-                    if words[39] == 0 || words[40] & 0xffff == 0 || words[41] & 0xffff == 0 {
-                        continue;
-                    }
+                let ranks = 0..if publishing { 0 } else { count };
+                for launch in ranked_launches(&template, ranks) {
+                    let (_, words) = launch?;
                     local += 1;
                     if split == Some(local) {
                         meet(sequence)?;
@@ -878,25 +868,12 @@ impl<'image> Model<'image> {
                         .graphs
                         .get(draft)
                         .map_err(|_| gpu::Error::Invalid)?;
-                    let n = head.qmds();
-                    for rank in 0..n {
-                        // As above: one QMD carries each rank.
-                        let Some(q) = rank_scan(rank, n)
-                            .find(|&q| head.rank(q).map(|r| r == rank).unwrap_or(false))
-                        else {
-                            continue;
-                        };
-                        {
-                            let words = head.qmd(q).map_err(|_| gpu::Error::Invalid)?.words;
-                            if words[39] == 0 || words[40] & 0xffff == 0 || words[41] & 0xffff == 0
-                            {
-                                continue;
-                            }
-                            ordinal += 1;
-                            let progress =
-                                (ordinal % PROGRESS_EVERY == 0).then_some((cell_va, ordinal));
-                            sequence.captured(&words, progress, None)?;
-                        }
+                    for launch in ranked_launches(&head, 0..head.qmds()) {
+                        let (_, words) = launch?;
+                        ordinal += 1;
+                        let progress =
+                            (ordinal % PROGRESS_EVERY == 0).then_some((cell_va, ordinal));
+                        sequence.captured(&words, progress, None)?;
                     }
                 }
                 Ok(())

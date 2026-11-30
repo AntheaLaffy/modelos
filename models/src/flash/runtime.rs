@@ -3,7 +3,7 @@
 //!
 //! Activation binds the actual recorder, mappings, device and worker rings.
 //! Request retention and publication use that one binding throughout drainage.
-use super::program::{packet_run, rank_scan, Program as Compiled, Registry};
+use super::program::{live_qmd, packet_run, ranked_launches, Program as Compiled, Registry};
 use super::Model;
 use modelos_core::{
     gpu::{
@@ -1351,31 +1351,17 @@ impl<'a> FlashSlot<'a> {
             .map_err(|_| Error::Invalid)?;
         let commit = model.live().roles.commit;
         let count = template.qmds();
-        let live = |q: u32| -> Result<Option<[u32; 96]>> {
-            let words = template.qmd(q).map_err(|_| Error::Invalid)?.words;
-            Ok(
-                (words[39] != 0 && words[40] & 0xffff != 0 && words[41] & 0xffff != 0)
-                    .then_some(words),
-            )
-        };
         // How many launches the template has, counted once: a launch is one
         // QMD with a nonzero grid. Counting what follows a candidate with a
         // second full scan of the QMDs made finding the commit quadratic in a
         // template's length, which a prefill's 165,528 QMDs cannot afford.
         let mut launches = 0u32;
         for q in 0..count {
-            if live(q)?.is_some() {
-                launches += 1;
-            }
+            launches += u32::from(live_qmd(&template, q).map_err(|_| Error::Invalid)?.is_some());
         }
         let mut local = 0u32;
-        for rank in 0..count {
-            let Some(q) = rank_scan(rank, count)
-                .find(|&q| template.rank(q).map(|r| r == rank).unwrap_or(false))
-            else {
-                continue;
-            };
-            let Some(words) = live(q)? else { continue };
+        for launch in ranked_launches(&template, 0..count) {
+            let (_, words) = launch.map_err(|_| Error::Invalid)?;
             local += 1;
             let cb0 = (u64::from(words[42]) | (u64::from(words[43] & 0x7ffff) << 32)) << 6;
             let size = u64::from(words[43] >> 19) << 4;
