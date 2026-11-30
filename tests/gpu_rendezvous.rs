@@ -400,8 +400,8 @@ fn descriptor_source_checks_actual_object_alias_and_extent() {
         }
         .unwrap(),
     );
-    // Context setup, final release, descriptor COPY/acquire, and two timing groups.
-    let words = 13 + 8 + (17 + 6) + 2 * (8 + 8 + 6);
+    // Context root, descriptor COPY/acquire, and the timed release envelope.
+    let words = 23 + (17 + 6) + 2 * (8 + 8 + 6);
     storage.push_words = &mut storage.push_words[..words];
     assert_eq!(storage.validate(), Ok(()));
     storage.push_words = &mut storage.push_words[..words - 1];

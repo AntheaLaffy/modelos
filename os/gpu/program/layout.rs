@@ -36,7 +36,7 @@ impl DescriptorLayout {
     }
 }
 
-const CONTEXT_ROOT_WORDS: usize = 23;
+pub(super) const CONTEXT_ROOT_WORDS: usize = 23;
 
 pub(super) fn emit_root(
     descriptor: u64,
@@ -68,12 +68,9 @@ impl StagingLayout {
     ///
     /// `Sequence` aligns CB0 and the QMD to 256; the 384-byte QMD leaves 128
     /// bytes before the next CB0, and the first CB0 is already aligned. Each
-    /// copy is 17 CAB5 words and 6 acquire words; each compute run is 10 root
-    /// words and 6 acquire words, and the bound allows 14 words a launch,
-    /// which holds while a Program has at most 7 runs for every 8 launches
-    /// (a recording past it is refused with Bounds, never written); first
-    /// context setup adds 13 words; descriptor and causal-input publication
-    /// are two more copies; the device timer adds its own words.
+    /// Each run needs a root and acquire. Allow 14 words per launch,
+    /// enough for at most 7 runs per 8 launches. Add the first context setup,
+    /// descriptor/input copies and timer commands.
     pub fn for_launches(bank: usize, kernels: usize, round: usize, copies: usize) -> Result<Self> {
         if round == 0 || round > kernels {
             return Err(Error::Invalid);
@@ -84,7 +81,7 @@ impl StagingLayout {
             .checked_add(2)
             .and_then(|n| n.checked_mul(CopySlot::WORDS))
             .and_then(|n| round.checked_mul(14).and_then(|k| n.checked_add(k)))
-            .and_then(|n| n.checked_add(13 + Timing::PUSH_WORDS))
+            .and_then(|n| n.checked_add(CONTEXT_ROOT_WORDS - launch::ROOT_WORDS + Timing::PUSH_WORDS))
             .filter(|&words| words < PUSH_WORD_LIMIT as usize)
             .ok_or(Error::Bounds)?;
         if descriptors > isize::MAX as usize {

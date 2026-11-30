@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Device Program staging borrowed from charged retained Mapping owners.
 //! No model facts, allocator, upload or submission loop.
-use super::{CoherentFlag, RelocationSlot, Sequence};
-use crate::gpu::{entry::DriverWindows, launch::LocalStorage, Error, Result};
+use super::{layout::CONTEXT_ROOT_WORDS, CoherentFlag, RelocationSlot, Sequence};
+use crate::gpu::{entry::DriverWindows, launch::{LocalStorage, ROOT_WORDS}, Error, Result};
 use crate::memory::state::transfer::MappedRange;
 use core::cell::UnsafeCell;
 /// All are slices of charged private storage supplied by the existing owner.
@@ -85,7 +85,7 @@ impl<'a> Storage<'a> {
                 return Err(Error::Invalid);
             }
         }
-        let base_words = if self.initialize_context { 21 } else { 8 };
+        let base_words = if self.initialize_context { CONTEXT_ROOT_WORDS } else { ROOT_WORDS };
         let words = base_words
             + usize::from(self.descriptor_source.is_some()) * super::CopySlot::WORDS
             + usize::from(self.timing.is_some()) * super::Timing::PUSH_WORDS;

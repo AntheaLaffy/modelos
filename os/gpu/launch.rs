@@ -307,6 +307,8 @@ pub fn immutable_inputs(qmd: &mut [u32; 96], system_dependency: bool) -> Result<
     Ok(())
 }
 
+pub(super) const ROOT_WORDS: usize = 10;
+
 /// A root launch on an already initialized compute subchannel 1. Owner must
 /// publish Program/CB/QMD writes before this pushbuffer, then GPPut, then ring
 /// the inherited channel token. QMD address is a 32-bit count of 256-byte units.
@@ -316,7 +318,7 @@ pub fn immutable_inputs(qmd: &mut [u32; 96], system_dependency: bool) -> Result<
 /// root's chain was written into descriptor storage an earlier Program may
 /// have run from, so its dependents are then scheduled with QMD_SCHEDULE
 /// and fetched fresh, without an invalidate and copy at every launch.
-pub fn pushbuffer(qmd_address: u64) -> Result<[u32; 10]> {
+pub fn pushbuffer(qmd_address: u64) -> Result<[u32; ROOT_WORDS]> {
     if qmd_address & 255 != 0 || qmd_address >= 1 << 40 {
         return Err(Error::Invalid);
     }
