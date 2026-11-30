@@ -8,7 +8,7 @@ use modelos_core::{
     gpu::{
         execution::Key,
         page_tables::Mapping,
-        program::{CopySlot, RelocationSlot, Sequence, StagingLayout, Storage},
+        program::{CopySlot, Sequence, StagingLayout},
         Error, Result,
     },
     image::modules::Registry,
@@ -201,64 +201,13 @@ impl Model<'_> {
 }
 impl<'image> Model<'image> {
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn prepare_wave<'a>(
-        &'a self,
-        wave: &Wave<'_, 'a>,
-        registry: Registry<'a>,
-        idle: Idle<'a, 'image>,
-        key: Key,
-        batch: &'a [Work],
-        work: &[Work],
-        operands: &'a [&'a Mapping],
-        sample: bool,
-        upload: Option<InputUpload<'a>>,
-    ) -> Result<Compiled<'a, 'image>> {
-        self.compile_mode(
-            Recipe::Decode(wave),
-            registry,
-            idle.into_storage(),
-            key,
-            batch,
-            work,
-            operands,
-            sample,
-            upload,
-        )
-    }
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn prepare_prompt<'a>(
-        &'a self,
-        wave: &prompt::Wave<'_, 'a>,
-        registry: Registry<'a>,
-        idle: Idle<'a, 'image>,
-        key: Key,
-        batch: &'a [Work],
-        work: &[Work],
-        operands: &'a [&'a Mapping],
-        sample: bool,
-        upload: Option<InputUpload<'a>>,
-    ) -> Result<Compiled<'a, 'image>> {
-        self.compile_mode(
-            Recipe::Prompt(wave),
-            registry,
-            idle.into_storage(),
-            key,
-            batch,
-            work,
-            operands,
-            sample,
-            upload,
-        )
-    }
-    #[allow(clippy::too_many_arguments)]
-    fn compile_mode<'a>(
+    pub(crate) fn prepare_round<'a>(
         &'a self,
         recipe: Recipe<'_, '_, 'a>,
         registry: Registry<'a>,
-        storage: Storage<'a>,
+        idle: Idle<'a, 'image>,
         key: Key,
         batch: &'a [Work],
-        work: &[Work],
         operands: &'a [&'a Mapping],
         sample: bool,
         upload: Option<InputUpload<'a>>,
@@ -266,20 +215,31 @@ impl<'image> Model<'image> {
         if key.program != self.facts().key {
             return Err(Error::Invalid);
         }
-        let mut storage = storage;
-        let (done, product, _) = self.encode_sequence(
+        let mut storage = idle.into_storage();
+        storage.validate()?;
+        let protected = storage.ranges();
+        let timing = storage.timing;
+        let mut sequence = storage.record(None)?;
+        if let Some(timing) = timing {
+            sequence.time_interval(timing.range().address())?;
+        }
+        let readback = recipe.wave().scratch.get(Buffer::Tokens)?;
+        let (product, _) = self.append_recipe(
             recipe,
             registry,
-            &mut storage,
+            &mut sequence,
             batch,
-            work,
+            batch,
             operands,
             sample,
             upload,
-            None,
+            false,
+            protected,
+            readback,
             &mut [],
-            Sequence::finish,
+            None,
         )?;
+        let done = sequence.finish()?;
         Ok(Compiled::from_recording(
             Source::Hybrid(self),
             registry,
@@ -290,48 +250,6 @@ impl<'image> Model<'image> {
             done,
             product,
         ))
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn encode_sequence<'s, 'a, T>(
-        &self,
-        recipe: Recipe<'_, '_, 'a>,
-        registry: Registry<'a>,
-        storage: &'s mut Storage<'_>,
-        batch: &[Work],
-        work: &[Work],
-        operands: &[&Mapping],
-        sample: bool,
-        upload: Option<InputUpload<'_>>,
-        relocations: Option<&'s mut [RelocationSlot]>,
-        copies: &mut [MaybeUninit<CopySlot>],
-        finish: impl FnOnce(Sequence<'s>) -> Result<T>,
-    ) -> Result<(T, Product, usize)> {
-        storage.validate()?;
-        let protected = storage.ranges();
-        let timing = storage.timing.map(|timing| timing.range());
-        let retained = relocations.is_some();
-        let mut sequence = storage.record(relocations)?;
-        if let Some(timing) = timing {
-            sequence.time_interval(timing.address())?;
-        }
-        let readback = recipe.wave().scratch.get(Buffer::Tokens)?;
-        let (product, count) = self.append_recipe(
-            recipe,
-            registry,
-            &mut sequence,
-            batch,
-            work,
-            operands,
-            sample,
-            upload,
-            retained,
-            protected,
-            readback,
-            copies,
-            None,
-        )?;
-        Ok((finish(sequence)?, product, count))
     }
 
     /// Append the original model primitives to the caller's single recorder.

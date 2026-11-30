@@ -1156,32 +1156,24 @@ impl<'a> Native<'a> {
                 idle.storage.initialize_context = true;
             }
             let c = &self.compiler;
-            use crate::qwen3_5::rounds::Recipe;
-            let compiled = match &prepared.wave {
-                Recipe::Decode(wave) => rounds.model.prepare_wave(
-                    wave,
+            use crate::qwen3_5::{compile, rounds::Recipe};
+            let recipe = match &prepared.wave {
+                Recipe::Decode(wave) => compile::Recipe::Decode(wave),
+                Recipe::Prompt(wave) => compile::Recipe::Prompt(wave),
+            };
+            let compiled = rounds
+                .model
+                .prepare_round(
+                    recipe,
                     c.registry,
                     idle,
                     key,
                     batch,
-                    batch,
                     c.mappings,
                     sample,
                     prepared.upload,
-                ),
-                Recipe::Prompt(wave) => rounds.model.prepare_prompt(
-                    wave,
-                    c.registry,
-                    idle,
-                    key,
-                    batch,
-                    batch,
-                    c.mappings,
-                    sample,
-                    prepared.upload,
-                ),
-            }
-            .map_err(|_| Error::Invalid)?;
+                )
+                .map_err(|_| Error::Invalid)?;
             (compiled, assignments)
         } else {
             // Only the automatic owner retains this same immutable layer/KV
