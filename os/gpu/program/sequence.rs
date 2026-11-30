@@ -621,8 +621,7 @@ impl<'a> Sequence<'a> {
     }
 
     /// Collect typed relocation sites while the original Sequence records.
-    /// An unsupported operation or insufficient trace storage leaves the
-    /// fixed-binding Program available without a relocation manifest.
+    /// `finish_relocatable` checks that every required site was recorded.
     pub fn with_relocations(mut self, slots: &'a mut [RelocationSlot]) -> Self {
         let mut trace = RelocationTrace::new(slots);
         if self.initialize || self.words != 0 || self.kernels != 0 || self.relocations.is_some() {
@@ -1268,15 +1267,24 @@ impl<'a> Sequence<'a> {
     /// Finish either producer's Sequence and borrow exactly its command
     /// spans. Keep this CPU source private while it is borrowed. A GPU
     /// submission still needs its own binding and retained destination.
-    pub fn finish_image(self) -> Result<RecordedProgram<'a>> {
-        self.finish_relocatable().map(|(image, _)| image)
+    pub fn finish_image(mut self) -> Result<RecordedProgram<'a>> {
+        let recording = self.finish_recording()?;
+        Ok(self.recorded_image(recording))
     }
 
+    /// Finish a Program and require a complete relocation manifest.
     pub fn finish_relocatable(
         mut self,
-    ) -> Result<(RecordedProgram<'a>, Option<RecordedRelocations<'a>>)> {
+    ) -> Result<(RecordedProgram<'a>, RecordedRelocations<'a>)> {
         let recording = self.finish_recording()?;
-        let image = RecordedProgram {
+        let trace = self.relocations.take().ok_or(Error::Unsupported)?;
+        let image = self.recorded_image(recording);
+        let relocations = trace.finish(&image)?;
+        Ok((image, relocations))
+    }
+
+    fn recorded_image(self, recording: Recording) -> RecordedProgram<'a> {
+        RecordedProgram {
             layout: RecordedLayout {
                 descriptor_va: self.base,
                 descriptor_source: self.descriptor_upload.map(|(source, _)| source),
@@ -1290,13 +1298,7 @@ impl<'a> Sequence<'a> {
             recording,
             descriptors: &self.stage[..recording.bytes],
             push_words: &self.push[..recording.words],
-        };
-        let relocations = self
-            .relocations
-            .map(|trace| trace.finish(&image))
-            .transpose()?
-            .flatten();
-        Ok((image, relocations))
+        }
     }
 
     fn finish_recording(&mut self) -> Result<Recording> {
@@ -1646,7 +1648,7 @@ mod encoding_tests {
         let template = ProgramTemplate::retain_relocatable(
             key,
             &recorded,
-            &manifest.unwrap(),
+            &manifest,
             Some(copy),
             TemplateStorage {
                 descriptors: &mut saved_stage,
@@ -1817,7 +1819,7 @@ mod encoding_tests {
                 .kernel(&prepared, &constant, &[0x66; 1144], op.grid, op.block, 0)
                 .unwrap();
             let (image, sites) = sequence.finish_relocatable().unwrap();
-            (image, sites.unwrap(), copy)
+            (image, sites, copy)
         }
 
         let mut owner = test_support::Owner::new();
@@ -1986,8 +1988,7 @@ mod encoding_tests {
                 0,
             )
             .unwrap();
-        let (image, relocations) = sequence.finish_relocatable().unwrap();
-        let manifest = relocations.unwrap();
+        let (image, manifest) = sequence.finish_relocatable().unwrap();
         let rec = image.recording();
         assert_eq!((rec.roots, rec.kernels, rec.copies), (2, 2, 2));
         assert_eq!(
@@ -2043,6 +2044,38 @@ mod encoding_tests {
     }
 
     #[test]
+    fn relocatable_finish_reports_trace_capacity_and_unsupported_context() {
+        let op = op();
+        for (initialize, expected) in [(false, Error::Bounds), (true, Error::Unsupported)] {
+            let mut stage = Stage([0; 8192]);
+            let mut push = [0; 128];
+            let mut sequence = Sequence::new(
+                &mut stage.0,
+                0x500000000,
+                &mut push,
+                &op.windows,
+                &op.local,
+                op.release_address,
+                91,
+                initialize,
+            )
+            .unwrap()
+            .with_relocations(&mut []);
+            sequence
+                .kernel(
+                    &prototype(),
+                    &[0; 0x380 + 1144],
+                    &[0; 1144],
+                    op.grid,
+                    op.block,
+                    0,
+                )
+                .unwrap();
+            assert!(matches!(sequence.finish_relocatable(), Err(error) if error == expected));
+        }
+    }
+
+    #[test]
     fn a_partial_captured_packet_cannot_finish_a_program() {
         let op = op();
         let mut stage = Stage([0; 8192]);
@@ -2079,7 +2112,6 @@ mod encoding_tests {
         let mut push = [0u32; 128];
         let op = op();
         let base = 0x500000000;
-        let mut patches = [RelocationSlot::EMPTY; 16];
         let mut sequence = Sequence::new(
             &mut stage.0,
             base,
@@ -2090,8 +2122,7 @@ mod encoding_tests {
             91,
             true,
         )
-        .unwrap()
-        .with_relocations(&mut patches);
+        .unwrap();
         let mut raw = [0u8; 32];
         for (bytes, word) in raw.chunks_exact_mut(4).zip(packet) {
             bytes.copy_from_slice(&word.to_le_bytes());
@@ -2104,8 +2135,7 @@ mod encoding_tests {
             })
             .unwrap();
         packet[7] = 7;
-        let (image, relocations) = sequence.finish_relocatable().unwrap();
-        assert!(relocations.is_none());
+        let image = sequence.finish_image().unwrap();
         let done = image.recording();
         assert_eq!((done.packets, done.roots, done.kernels), (1, 1, 1));
         // The root names the packet's own first launch, then the Program's

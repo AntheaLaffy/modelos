@@ -71,7 +71,7 @@ impl RecordedRelocations<'_> {
 pub(super) struct Trace<'a> {
     slots: &'a mut [RelocationSlot],
     used: usize,
-    supported: bool,
+    error: Option<Error>,
 }
 
 impl<'a> Trace<'a> {
@@ -79,21 +79,21 @@ impl<'a> Trace<'a> {
         Self {
             slots,
             used: 0,
-            supported: true,
+            error: None,
         }
     }
 
     pub(super) fn unsupported(&mut self) {
-        self.supported = false;
+        self.error.get_or_insert(Error::Unsupported);
     }
 
     pub(super) fn note(&mut self, site: RelocationSite) {
-        if self.supported {
+        if self.error.is_none() {
             if let Some(next) = self.slots.get_mut(self.used) {
                 *next = RelocationSlot(Some(site));
                 self.used += 1;
             } else {
-                self.unsupported();
+                self.error = Some(Error::Bounds);
             }
         }
     }
@@ -101,9 +101,9 @@ impl<'a> Trace<'a> {
     pub(super) fn finish(
         self,
         image: &RecordedProgram<'a>,
-    ) -> Result<Option<RecordedRelocations<'a>>> {
-        if !self.supported {
-            return Ok(None);
+    ) -> Result<RecordedRelocations<'a>> {
+        if let Some(error) = self.error {
+            return Err(error);
         }
         let recorded = RecordedRelocations {
             slots: &self.slots[..self.used],
@@ -117,12 +117,12 @@ impl<'a> Trace<'a> {
             }
         }
         if kernels == 0 {
-            return Ok(None);
+            return Err(Error::Unsupported);
         }
         if kernels != image.recording().kernels || image.recording().packets != 0 {
             return Err(Error::Invalid);
         }
-        Ok(Some(recorded))
+        Ok(recorded)
     }
 }
 

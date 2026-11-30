@@ -614,7 +614,7 @@ fn cache_install_refusal_returns_the_template_for_retry() {
     let template = ProgramTemplate::retain_relocatable(
         key,
         &recorded,
-        &trace.unwrap(),
+        &trace,
         Some(copy),
         TemplateStorage {
             descriptors: &mut cpu_source,
@@ -816,7 +816,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     let template = ProgramTemplate::retain_relocatable(
         key,
         &recorded,
-        &sites.unwrap(),
+        &sites,
         Some(copy_slot),
         TemplateStorage {
             descriptors: &mut cpu_source.0,

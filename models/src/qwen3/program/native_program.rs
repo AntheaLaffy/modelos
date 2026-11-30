@@ -277,7 +277,7 @@ impl<'image> Model<'image> {
         )?;
         Ok((
             recorded,
-            relocation.ok_or(gpu::Error::Unsupported)?,
+            relocation,
             input.ok_or(gpu::Error::Invalid)?,
         ))
     }

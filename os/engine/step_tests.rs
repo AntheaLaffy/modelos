@@ -978,7 +978,7 @@ mod continuation {
         let template = ProgramTemplate::retain_relocatable(
             key,
             &recorded,
-            &trace.unwrap(),
+            &trace,
             None,
             TemplateStorage {
                 descriptors: Box::leak(Box::new([0; 4096])),
