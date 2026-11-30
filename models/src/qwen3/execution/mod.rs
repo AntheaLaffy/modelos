@@ -139,7 +139,7 @@ struct Compiler<'a> {
     automatic: Option<NativeRounds<'a>>,
     hybrid: Option<crate::qwen3_5::rounds::Rounds<'a>>,
     hybrid_backing: &'a [MappedRange<'a>],
-    stable_preparation: Option<&'a preparation::ProgramPreparation<'a>>,
+    stable_preparation: &'a preparation::ProgramPreparation<'a>,
     mtp_worker: Option<&'a mtp::MtpWorker<'a>>,
     inputs: Inputs<'a>,
 }
@@ -178,7 +178,7 @@ impl<'a> Binding<'a> {
         mappings: &'a [&'a Mapping],
         readback: Readback<'a>,
         inputs: Inputs<'a>,
-        preparation: Option<&'a preparation::ProgramPreparation<'a>>,
+        preparation: &'a preparation::ProgramPreparation<'a>,
         backing: &'a [MappedRange<'a>],
     ) -> core::result::Result<Self, (Error, Channel<'a>)> {
         let mut binding = Self::after_model_activation(
@@ -192,6 +192,7 @@ impl<'a> Binding<'a> {
             mappings,
             readback,
             inputs,
+            preparation,
         )?;
         let result = (|| {
             if binding.compiler.automatic.is_some()
@@ -226,7 +227,6 @@ impl<'a> Binding<'a> {
                 .unwrap_or_else(|_| unreachable!("new hybrid device has no accepted work"));
             return Err((e, channel));
         }
-        binding.compiler.stable_preparation = preparation;
         binding.compiler.hybrid_backing = backing;
         binding.compiler.hybrid = Some(rounds);
         Ok(binding)
@@ -277,6 +277,7 @@ impl<'a> Binding<'a> {
             mappings,
             readback,
             inputs,
+            preparation,
         )?;
         let result = (|| {
             if binding.compiler.hybrid.is_some() || !binding.compiler.model.same_qwen(rounds.model)
@@ -299,12 +300,11 @@ impl<'a> Binding<'a> {
                 .unwrap_or_else(|_| unreachable!("new native device has no accepted work"));
             return Err((error, channel));
         }
-        binding.compiler.stable_preparation = Some(preparation);
         binding.compiler.automatic = Some(rounds);
         Ok(binding)
     }
     #[allow(clippy::too_many_arguments)]
-    pub(crate) unsafe fn after_model_activation(
+    unsafe fn after_model_activation(
         activation: &(impl ActivationStep + ?Sized),
         channel: Channel<'a>,
         queue_id: u32,
@@ -315,6 +315,7 @@ impl<'a> Binding<'a> {
         mappings: &'a [&'a Mapping],
         readback: Readback<'a>,
         inputs: Inputs<'a>,
+        preparation: &'a preparation::ProgramPreparation<'a>,
     ) -> core::result::Result<Self, (Error, Channel<'a>)> {
         let admitted = (|| {
             if queue_id > i32::MAX as u32 || model.facts().vocab > i32::MAX as u32 {
@@ -385,7 +386,7 @@ impl<'a> Binding<'a> {
                 automatic: None,
                 hybrid: None,
                 hybrid_backing: &[],
-                stable_preparation: None,
+                stable_preparation: preparation,
                 mtp_worker: None,
                 inputs,
             },
@@ -465,11 +466,7 @@ impl Compiler<'_> {
                 return Err(Error::Invalid);
             }
         }
-        for m in c
-            .model
-            .mappings()
-            .chain(c.registry.code_mappings())
-        {
+        for m in c.model.mappings().chain(c.registry.code_mappings()) {
             if range.overlaps(MappedRange::new(m, 0, m.bytes()).map_err(|_| Error::Invalid)?) {
                 return Err(Error::Invalid);
             }
@@ -797,7 +794,7 @@ impl<'a> Native<'a> {
         ),
         checkout: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
     ) -> Result<modelos_core::model::program::PreparedProgramStep<'a>> {
-        let preparation = self.compiler.stable_preparation.ok_or(Error::State)?;
+        let preparation = self.compiler.stable_preparation;
         let (pending, slot) = plan;
         if pending.slot() != slot.identity()
             || pending.intent().entries.len() != batch.len()
@@ -815,7 +812,7 @@ impl<'a> Native<'a> {
             return Err(Error::Stale);
         }
         if self.compiler.model.hybrid() {
-            return self.prepare_mtp_program(phase, batch, id, (pending, slot), checkout);
+            return self.prepare_hybrid_program(phase, batch, id, (pending, slot), checkout);
         }
         if batch.is_empty()
             || self.current.is_some()
@@ -953,7 +950,7 @@ impl<'a> Native<'a> {
                 return Err(error);
             }
         };
-        self.bind_sample_step(
+        self.bind_target_step(
             preparation,
             program,
             slot,
@@ -965,12 +962,13 @@ impl<'a> Native<'a> {
             shared,
             local_window,
             local,
+            true,
         )
     }
 
     /// Same slot, writer and device preparation for every retained sampled Program.
     #[allow(clippy::too_many_arguments)]
-    fn bind_sample_step(
+    fn bind_target_step(
         &mut self,
         preparation: &'a preparation::ProgramPreparation<'a>,
         program: modelos_core::model::program::ProgramRef,
@@ -983,6 +981,7 @@ impl<'a> Native<'a> {
         shared: u64,
         local_window: u64,
         local: modelos_core::gpu::launch::LocalStorage,
+        sampled: bool,
     ) -> Result<modelos_core::model::program::PreparedProgramStep<'a>> {
         let metadata = modelos_core::gpu::program::CopyOperands {
             source: slot.storage().rows.address(),
@@ -1006,7 +1005,7 @@ impl<'a> Native<'a> {
                 local,
                 self.device.channel().views() > 1,
                 &[],
-                true,
+                sampled,
             )
         } {
             Ok(bound) => bound,
@@ -1015,7 +1014,11 @@ impl<'a> Native<'a> {
                 return Err(error);
             }
         };
-        let product = Product::Tokens(output_range.address());
+        let product = if sampled {
+            Product::Tokens(output_range.address())
+        } else {
+            Product::Hidden(output_range.address())
+        };
         let output = &output[..batch.len()];
         let assignments = self.compiler.inputs.assignments();
         let submission = match unsafe { bound.submission(self.compiler.mappings) } {
@@ -1082,7 +1085,15 @@ impl<'a> Native<'a> {
         );
         let ports = [Some(&self.device), None];
         let prepared_step: modelos_core::model::program::PreparedProgramStep<'a> = match unsafe {
-            bound.prepare_step(id, nodes, scratch, batch, &ports[..count], (), Some(output))
+            bound.prepare_step(
+                id,
+                nodes,
+                scratch,
+                batch,
+                &ports[..count],
+                (),
+                sampled.then_some(output),
+            )
         } {
             Ok(step) => step,
             Err((error, _, bound, _)) => {
@@ -1119,62 +1130,7 @@ impl<'a> Native<'a> {
             segment: phase as u32,
             bindings: serial,
         };
-        let (compiled, assignments) = if let Some(rounds) = self.compiler.hybrid {
-            let mut decode_rows = 0;
-            let mut extend = false;
-            let mut sample = false;
-            for w in batch {
-                self.compiler.inputs.validate_work(*w)?;
-                if (w.position as usize) < self.compiler.inputs.prompt(*w)?.len() {
-                    extend = true;
-                } else {
-                    if extend {
-                        return Err(Error::Invalid);
-                    }
-                    decode_rows += 1;
-                }
-                sample |= self.compiler.inputs.needs_sample(*w)?;
-            }
-            if (phase == Phase::Prefill) != extend {
-                return Err(Error::Invalid);
-            }
-            let assignments =
-                unsafe { self.compiler.inputs.prepare_assignments(batch, rounds.kv()) }?;
-            let prepared = unsafe {
-                rounds.prepare(
-                    batch,
-                    self.compiler.inputs.words(),
-                    assignments,
-                    decode_rows,
-                    self.compiler.readback.range,
-                )
-            }
-            .map_err(|_| Error::Invalid)?;
-            let mut idle = self.compiler.idle.take().ok_or(Error::State)?;
-            if self.device.channel().views() > 1 {
-                idle.storage.initialize_context = true;
-            }
-            let c = &self.compiler;
-            use crate::qwen3_5::{compile, rounds::Recipe};
-            let recipe = match &prepared.wave {
-                Recipe::Decode(wave) => compile::Recipe::Decode(wave),
-                Recipe::Prompt(wave) => compile::Recipe::Prompt(wave),
-            };
-            let compiled = rounds
-                .model
-                .prepare_round(
-                    recipe,
-                    c.registry,
-                    idle,
-                    key,
-                    batch,
-                    c.mappings,
-                    sample,
-                    prepared.upload,
-                )
-                .map_err(|_| Error::Invalid)?;
-            (compiled, assignments)
-        } else {
+        let (compiled, assignments) = {
             // Only the automatic owner retains this same immutable layer/KV
             // table for the binding's lifetime. Queued rounds keep the
             // original decode-only encoding reuse rule.

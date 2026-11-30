@@ -2,11 +2,10 @@
 //! Hybrid recipes produce the same retained native Program/Submission/Step.
 //! No channel, queue, Memory owner, execution loop or GPU kernel is added.
 use super::{commands::Command, forward::Wave, prompt, workspace::Buffer, Model};
-use crate::qwen3::program::{retained_range, Compiled, Idle, InputUpload, Product, Source};
+use crate::qwen3::program::{retained_range, InputUpload, Product};
 use core::mem::MaybeUninit;
 use modelos_core::{
     gpu::{
-        execution::Key,
         page_tables::Mapping,
         program::{CopySlot, Sequence, StagingLayout},
         Error, Result,
@@ -197,57 +196,6 @@ impl Model<'_> {
     }
 }
 impl<'image> Model<'image> {
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn prepare_round<'a>(
-        &'a self,
-        recipe: Recipe<'_, '_, 'a>,
-        registry: Registry<'a>,
-        idle: Idle<'a, 'image>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-        sample: bool,
-        upload: Option<InputUpload<'a>>,
-    ) -> Result<Compiled<'a, 'image>> {
-        if key.program != self.facts().key {
-            return Err(Error::Invalid);
-        }
-        let mut storage = idle.into_storage();
-        storage.validate()?;
-        let protected = storage.ranges();
-        let timing = storage.timing;
-        let mut sequence = storage.record(None, &[])?;
-        if let Some(timing) = timing {
-            sequence.time_interval(timing.range().address())?;
-        }
-        let readback = recipe.wave().scratch.get(Buffer::Tokens)?;
-        let (product, _) = self.append_recipe(
-            recipe,
-            registry,
-            &mut sequence,
-            batch,
-            batch,
-            operands,
-            sample,
-            upload,
-            false,
-            protected,
-            readback,
-            &mut [],
-            None,
-        )?;
-        let done = sequence.finish()?;
-        Ok(Compiled::from_recording(
-            Source::Hybrid(self),
-            registry,
-            storage,
-            key,
-            batch,
-            operands,
-            done,
-            product,
-        ))
-    }
 
     /// Append the original model primitives to the caller's single recorder.
     /// The caller controls only declared pass boundaries; there is no second
@@ -406,7 +354,7 @@ impl<'image> Model<'image> {
                 copy_count = 1;
             }
         }
-        let histories = if copies.is_empty() {
+        let histories = if !wave.state_layout.has_mtp() || copies.is_empty() {
             None
         } else {
             Some(wave.scratch.get(Buffer::MtpTarget)?)

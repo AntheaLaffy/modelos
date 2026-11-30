@@ -198,34 +198,46 @@ impl<'a> Context<'a> {
         unsafe { (&*self.model.get()).as_ref().ok_or(Error::State) }
     }
 
-    fn mtp_preparation_layout(
+    fn target_preparation_layout(
         &self,
         shape: modelos_core::model::graph::ShapeClassId,
         state: port::StateLayout,
-        staging: impl FnOnce(&Model<'a>) -> modelos_core::gpu::Result<StagingLayout>,
+        staging: impl FnOnce(&Model<'a>, bool) -> modelos_core::gpu::Result<StagingLayout>,
     ) -> Result<Option<port::PreparationLayout>> {
-        if !super::arch::hybrid_shapes(true)
+        let mtp = matches!(self.state_contract.draft, port::HistoryWrites::Shadowed);
+        if !super::arch::hybrid_shapes(mtp)
             .iter()
             .any(|class| class.id == shape)
-            || !matches!(self.state_contract.draft, port::HistoryWrites::Shadowed)
         {
             return Ok(None);
         }
         let model = self.live()?;
-        let copies = 2 * state::Layout::for_tokens(model.schema(), 1)
-            .map_err(invalid)?
-            .layer_counts()[0] as usize
-            + 2;
+        let copies = if mtp {
+            2 * state::Layout::for_tokens(model.schema(), 1)
+                .map_err(invalid)?
+                .layer_counts()[0] as usize
+                + 2
+        } else {
+            0
+        };
         let extra = crate::qwen3::execution::preparation::StepStorage::new(
-            1 + 2 * self.facts.batch as usize,
-            4 * self.facts.batch as usize,
+            if mtp {
+                1 + 2 * self.facts.batch as usize
+            } else {
+                1
+            },
+            if mtp {
+                4 * self.facts.batch as usize
+            } else {
+                0
+            },
             copies,
         )?
         .bytes as u64;
         let mut layout = crate::qwen3::execution::activation::preparation_layout(
-            staging(model).map_err(invalid)?,
+            staging(model, mtp).map_err(invalid)?,
             state.metadata_bytes,
-            self.facts.batch * 3,
+            self.facts.batch * if mtp { 3 } else { 1 },
             extra,
         )?;
         layout.worker_copy_max = copies;
@@ -308,7 +320,13 @@ impl<'a> port::Model<'a> for Context<'a> {
         state: port::StateLayout,
         _: u32,
     ) -> Result<Option<port::PreparationLayout>> {
-        self.mtp_preparation_layout(shape, state, |model| model.mtp_program_staging_layout(registry))
+        self.target_preparation_layout(shape, state, |model, mtp| {
+            if mtp {
+                model.mtp_program_staging_layout(registry)
+            } else {
+                model.staging_layout(registry)
+            }
+        })
     }
     fn preparation_layout_before_code(
         &self,
@@ -317,11 +335,16 @@ impl<'a> port::Model<'a> for Context<'a> {
         bank: usize,
         _: u32,
     ) -> Result<Option<port::PreparationLayout>> {
-        self.mtp_preparation_layout(shape, state, |model| model.mtp_program_staging_layout_for_bank(bank))
+        self.target_preparation_layout(shape, state, |model, mtp| {
+            if mtp {
+                model.mtp_program_staging_layout_for_bank(bank)
+            } else {
+                model.staging_layout_for_bank(bank)
+            }
+        })
     }
     fn eager_preparation_shape(&self) -> Option<modelos_core::model::graph::ShapeClassId> {
-        matches!(self.state_contract.draft, port::HistoryWrites::Shadowed)
-            .then_some(super::arch::HYBRID_DECODE_CLASS)
+        Some(super::arch::HYBRID_DECODE_CLASS)
     }
     unsafe fn initialize_inputs(
         &self,
@@ -424,6 +447,9 @@ impl<'a> port::Model<'a> for Context<'a> {
         compute_units: u32,
     ) -> core::result::Result<port::Binding<'a>, port::BindFailure<'a>> {
         use port::BindFailure;
+        let Some(preparation) = (&*self.preparation.get()).as_ref() else {
+            return Err(BindFailure::Channel(Error::State, channel));
+        };
         let prepared = (|| {
             let m = self.live()?;
             let args = (&mut *self.arguments.get()).take().ok_or(Error::State)?;
@@ -469,12 +495,6 @@ impl<'a> port::Model<'a> for Context<'a> {
             Ok(p) => p,
             Err(e) => return Err(BindFailure::Channel(e, channel)),
         };
-        let preparation = (&*self.preparation.get()).as_ref();
-        if matches!(self.state_contract.draft, port::HistoryWrites::Shadowed)
-            && preparation.is_none()
-        {
-            return Err(BindFailure::Channel(Error::State, channel));
-        }
         *self.execution_backing.get() = Some([scratch, rounds.state, rounds.metadata.source()]);
         let backing = (&*self.execution_backing.get())
             .as_ref()

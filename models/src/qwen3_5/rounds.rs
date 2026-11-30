@@ -4,10 +4,7 @@ use super::{
     binding::Layer, forward::Wave, layers::Scratch, metadata::Port, prompt, sampling, state,
     workspace, Model,
 };
-use crate::qwen3::{
-    native::metadata::{KvAssignment, Metadata},
-    program::InputUpload,
-};
+use crate::qwen3::native::metadata::{KvAssignment, Metadata};
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
     gpu::{Error, Result},
@@ -27,10 +24,7 @@ pub(crate) enum Recipe<'a> {
     Decode(Wave<'a, 'a>),
     Prompt(prompt::Wave<'a, 'a>),
 }
-pub(crate) struct Prepared<'a> {
-    pub wave: Recipe<'a>,
-    pub upload: Option<InputUpload<'a>>,
-}
+
 impl<'a> Rounds<'a> {
     /// # Safety
     /// All mappings/aliases and original code/data are initialized/fenced.
@@ -80,29 +74,7 @@ impl<'a> Rounds<'a> {
     pub(crate) fn geometry(&self) -> state::Layout {
         self.layout
     }
-    /// # Safety
-    /// Same idle-owner and exact reservation retention contract as Port::prepare.
-    /// This creates argument bytes only; no writer, Version or fence is created.
-    pub(crate) unsafe fn prepare(
-        &self,
-        work: &[Work],
-        prompt_words: &[u32],
-        assignments: &[KvAssignment<'a>],
-        decode_rows: u32,
-        output: MappedRange<'a>,
-    ) -> Result<Prepared<'a>> {
-        self.prepare_target(
-            work,
-            prompt_words,
-            assignments,
-            decode_rows,
-            output,
-            None,
-            None,
-        )
-    }
-
-    /// Same retained owner as prepare; verification IDs are already known
+    /// Same retained owner; verification IDs are already known
     /// proposals for these exact reservations, not another Work/Step owner.
     pub(crate) unsafe fn prepare_target(
         &self,
@@ -112,8 +84,7 @@ impl<'a> Rounds<'a> {
         decode_rows: u32,
         output: MappedRange<'a>,
         verification: Option<super::metadata::Verification<'_>>,
-        step: Option<u64>,
-    ) -> Result<Prepared<'a>> {
+    ) -> Result<Recipe<'a>> {
         let f = self.model.facts();
         let common = Metadata {
             work,
@@ -160,10 +131,7 @@ impl<'a> Rounds<'a> {
         };
         let prepared = match verification {
             Some(v) => self.metadata.prepare_verification(common, v, chunk)?,
-            None => match step {
-                Some(step) => self.metadata.prepare_for_step(common, step)?,
-                None => self.metadata.prepare(common, chunk)?,
-            },
+            None => self.metadata.prepare(common, chunk)?,
         };
         let b = prepared.bound;
         let scratch = match b.prompt.as_ref() {
@@ -177,11 +145,6 @@ impl<'a> Rounds<'a> {
             None => Scratch::bind(self.model, b.physical_rows, self.workspace)?,
         }
         .with_auxiliary(b.zeros, output)?;
-        let upload = prepared.publication.map(|_| InputUpload {
-            source: self.metadata.source(),
-            destination: self.metadata.destination(),
-            bytes: prepared.bytes as u32,
-        });
         let wave = Wave {
             model: self.model,
             layers: self.layers,
@@ -192,6 +155,23 @@ impl<'a> Rounds<'a> {
             device: self.device,
             initialize_slots: b.initial_slots,
         };
+        let mut wave = wave;
+        // One retained launch bound; the original valid/total_rows and chunk
+        // tables select this Step's live split-K work without patching QMDs.
+        if wave.inputs.summary.partition {
+            let tile = self
+                .model
+                .compiled()?
+                .attention(wave.inputs.verification.is_some())?
+                .1;
+            let partials = wave.scratch.rows() * f.attention_maximum;
+            let blocks = partials * (f.query_heads / f.kv_heads).div_ceil(tile);
+            if u64::from(blocks) > wave.inputs.tables.valid.bytes() {
+                return Err(Error::Bounds);
+            }
+            wave.inputs.summary.partial_rows = partials;
+            wave.inputs.summary.blocks = blocks;
+        }
         let wave = match b.prompt {
             Some(p) => Recipe::Prompt(prompt::Wave {
                 wave,
@@ -200,7 +180,7 @@ impl<'a> Rounds<'a> {
             }),
             None => Recipe::Decode(wave),
         };
-        Ok(Prepared { wave, upload })
+        Ok(wave)
     }
     /// Shifted MTP inputs between successful fences of the existing Step.
     pub(crate) unsafe fn prepare_draft(

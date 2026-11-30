@@ -223,7 +223,7 @@ impl Round<'_> {
     /// Every validation that can refuse precedes writes. No allocation, GPU
     /// publication, reservation, writer claim or Version change occurs here.
     pub fn write(&self, l: &Layout, out: &mut [u8]) -> Result<Written> {
-        self.write_inner(l, out, None, None, None)
+        self.write_inner(l, out, None, None)
     }
     pub fn write_verification(
         &self,
@@ -231,14 +231,10 @@ impl Round<'_> {
         out: &mut [u8],
         verification: Verification<'_>,
     ) -> Result<Written> {
-        self.write_inner(l, out, Some(verification), None, None)
+        self.write_inner(l, out, Some(verification), None)
     }
     pub fn write_draft(&self, l: &Layout, out: &mut [u8], draft: Draft<'_>) -> Result<Written> {
-        self.write_inner(l, out, None, Some(draft), None)
-    }
-    /// Original prompt operands, with the parent Step's retained KV writer.
-    pub fn write_for_step(&self, l: &Layout, out: &mut [u8], step: u64) -> Result<Written> {
-        self.write_inner(l, out, None, None, Some(step))
+        self.write_inner(l, out, None, Some(draft))
     }
     fn write_inner(
         &self,
@@ -246,7 +242,6 @@ impl Round<'_> {
         out: &mut [u8],
         verification: Option<Verification<'_>>,
         draft: Option<Draft<'_>>,
-        step: Option<u64>,
     ) -> Result<Written> {
         let b = &self.common;
         let live = b.work.len();
@@ -415,10 +410,7 @@ impl Round<'_> {
             (_, Some(d)) => {
                 b.write_tokens_for_step(&mut out[l.base as usize..], d.tokens, d.step)?
             }
-            _ => match step {
-                Some(step) => b.write_for_step(&mut out[l.base as usize..], step)?,
-                None => b.write(&mut out[l.base as usize..])?,
-            },
+            _ => b.write(&mut out[l.base as usize..])?,
         };
         // All architecture-specific spans have canonical disjoint offsets.
         out[..l.base as usize].fill(0);
@@ -763,7 +755,7 @@ impl<'a> Port<'a> {
         common: common::Metadata<'_>,
         chunk: Option<u32>,
     ) -> Result<Prepared<'a>> {
-        self.prepare_inner(common, chunk, None, None, None)
+        self.prepare_inner(common, chunk, None, None)
     }
     /// # Safety
     /// Same drained-owner and retained reservation contract as `prepare`.
@@ -774,7 +766,7 @@ impl<'a> Port<'a> {
         verification: Verification<'_>,
         chunk: Option<u32>,
     ) -> Result<Prepared<'a>> {
-        self.prepare_inner(common, chunk, Some(verification), None, None)
+        self.prepare_inner(common, chunk, Some(verification), None)
     }
     /// # Safety
     /// The same parent Step owns these reservations and its preceding pass
@@ -784,16 +776,7 @@ impl<'a> Port<'a> {
         common: common::Metadata<'_>,
         draft: Draft<'_>,
     ) -> Result<Prepared<'a>> {
-        self.prepare_inner(common, None, None, Some(draft), None)
-    }
-    /// # Safety
-    /// The preceding pass fenced; the same parent Step retains every writer.
-    pub(crate) unsafe fn prepare_for_step(
-        &self,
-        common: common::Metadata<'_>,
-        step: u64,
-    ) -> Result<Prepared<'a>> {
-        self.prepare_inner(common, None, None, None, Some(step))
+        self.prepare_inner(common, None, None, Some(draft))
     }
     unsafe fn prepare_inner(
         &self,
@@ -801,7 +784,6 @@ impl<'a> Port<'a> {
         chunk: Option<u32>,
         verification: Option<Verification<'_>>,
         draft: Option<Draft<'_>>,
-        step: Option<u64>,
     ) -> Result<Prepared<'a>> {
         let out =
             slice::from_raw_parts_mut(self.cpu.as_ptr().cast::<u8>().cast_mut(), self.cpu.len());
@@ -813,10 +795,7 @@ impl<'a> Port<'a> {
         let written = match (verification, draft) {
             (Some(v), _) => round.write_verification(&self.layout, out, v)?,
             (_, Some(d)) => round.write_draft(&self.layout, out, d)?,
-            _ => match step {
-                Some(step) => round.write_for_step(&self.layout, out, step)?,
-                None => round.write(&self.layout, out)?,
-            },
+            _ => round.write(&self.layout, out)?,
         };
         out[written.bytes as usize..].fill(0);
         let bound = written.bind(&self.layout, out, self.destination)?;

@@ -560,7 +560,7 @@ impl<'a> Native<'a> {
     }
     /// All original passes are recorded before the Step is accepted. Peers
     /// subsequently publish only metadata, keep counts and selected data COPY.
-    pub(super) fn prepare_mtp_program(
+    pub(super) fn prepare_hybrid_program(
         &mut self,
         phase: Phase,
         batch: &'a [Work],
@@ -574,15 +574,17 @@ impl<'a> Native<'a> {
         if !self.is_idle() || batch.is_empty() || batch.len() > ROWS {
             return Err(Error::State);
         }
-        let worker = self.compiler.mtp_worker.ok_or(Error::State)?;
-        if unsafe { (&*worker.mailbox.get()).is_some() } || worker.stopping.get() {
+        let worker = self.compiler.mtp_worker;
+        if worker.is_some_and(|worker| worker.active() || worker.stopping.get()) {
             return Err(Error::State);
         }
         let serial = id.get();
-        let result = unsafe { self.prepare_mtp_program_inner(phase, batch, id, plan, checkout) };
+        let result = unsafe { self.prepare_hybrid_program_inner(phase, batch, id, plan, checkout) };
         if result.is_err() && self.retained.is_none() && self.device.in_flight() == 0 {
             self.device.clear_prepared()?;
-            unsafe { worker.clear() }?;
+            if let Some(worker) = worker {
+                unsafe { worker.clear() }?;
+            }
             for a in self.compiler.inputs.assignments() {
                 if a.reservation().writer() == Some(serial) {
                     unsafe { a.reservation().release_writer_after_fence(serial) }
@@ -593,7 +595,7 @@ impl<'a> Native<'a> {
         }
         result
     }
-    unsafe fn prepare_mtp_program_inner(
+    unsafe fn prepare_hybrid_program_inner(
         &mut self,
         phase: Phase,
         batch: &'a [Work],
@@ -604,8 +606,12 @@ impl<'a> Native<'a> {
         ),
         checkout: &mut dyn FnMut() -> Option<gpu::copy::Lease<'a>>,
     ) -> Result<PreparedProgramStep<'a>> {
-        let worker = self.compiler.mtp_worker.ok_or(Error::State)?;
-        let preparation = self.compiler.stable_preparation.ok_or(Error::State)?;
+        let mtp = self.uses_mtp();
+        let worker = self.compiler.mtp_worker;
+        if mtp && worker.is_none() {
+            return Err(Error::State);
+        }
+        let preparation = self.compiler.stable_preparation;
         let rounds = self.compiler.hybrid.ok_or(Error::State)?;
         let mut round = MtpRound {
             batch,
@@ -633,7 +639,7 @@ impl<'a> Native<'a> {
             round.prompt[i] = u32::try_from(prompt.len()).map_err(|_| Error::Capacity)?;
             round.capacity[i] = self.compiler.inputs.reservation(w)?.capacity();
             let rows = pending.target_rows(w.handle, w.request)?;
-            if phase == Phase::Decode {
+            if phase == Phase::Decode && mtp {
                 self.compiler.inputs.stage_candidates(w, rows)?;
                 round.verify |= rows > 1;
             } else if rows != w.count {
@@ -641,12 +647,17 @@ impl<'a> Native<'a> {
             }
             let input = Work { count: rows, ..w };
             round.work[i] = input;
-            round.states[i] = self.compiler.inputs.speculation(w)?;
-            round.known[i] = self.compiler.inputs.round_tokens(input)?;
+            if mtp {
+                round.states[i] = self.compiler.inputs.speculation(w)?;
+                round.known[i] = self.compiler.inputs.round_tokens(input)?;
+            }
             let end = input.position + input.count;
             round.next[i] = prompt.get(end as usize).copied().unwrap_or(0);
             round.sampled |= end >= round.prompt[i];
             decode += u32::from(w.position >= round.prompt[i]);
+        }
+        if (phase == Phase::Decode) != (decode as usize == batch.len()) {
+            return Err(Error::Stale);
         }
         let assignments = self
             .compiler
@@ -654,12 +665,19 @@ impl<'a> Native<'a> {
             .prepare_assignments(batch, rounds.kv())?;
         round.assignments = assignments;
         let (readback, output) = preparation.slot_readback(&slot)?;
-        if output.len() < ROWS * 3 {
+        if output.len() < if mtp { ROWS * 3 } else { batch.len() } {
             return Err(Error::Capacity);
         }
         let bank = |i: usize| {
             readback
-                .sub((i * ROWS * 8) as u64, (ROWS * 8) as u64)
+                .sub(
+                    (i * ROWS * 8) as u64,
+                    if mtp {
+                        (ROWS * 8) as u64
+                    } else {
+                        readback.bytes()
+                    },
+                )
                 .map_err(invalid)
         };
         let mut tokens = [0; ROWS];
@@ -685,47 +703,24 @@ impl<'a> Native<'a> {
                     tokens: &tokens[..rows],
                     previous: &previous[..batch.len()],
                 }),
-                None,
             )
             .map_err(invalid)?;
-        let wave = match &mut target.wave {
+        let wave = match &mut target {
             qwen3_5::rounds::Recipe::Decode(w) => w,
             qwen3_5::rounds::Recipe::Prompt(p) => &mut p.wave,
         };
-        // These kernels already consume valid/total_rows. Pad their launch
-        // bound while keeping the same per-Step causal tables and chunk plan.
-        if wave.inputs.summary.partition {
-            let tile = rounds
-                .model
-                .compiled()
-                .map_err(invalid)?
-                .attention(round.verify)
-                .map_err(invalid)?
-                .1;
-            let partials = wave.scratch.rows() * rounds.model.facts().attention_maximum;
-            let blocks = partials
-                * (rounds.model.facts().query_heads / rounds.model.facts().kv_heads).div_ceil(tile);
-            if u64::from(blocks) > wave.inputs.tables.valid.bytes() {
-                return Err(Error::Capacity);
-            }
-            wave.inputs.summary.partial_rows = partials;
-            wave.inputs.summary.blocks = blocks;
+        if mtp {
+            round.target = Some(wave.scratch.get(Buffer::MtpTarget).map_err(invalid)?);
         }
-        round.target = Some(wave.scratch.get(Buffer::MtpTarget).map_err(invalid)?);
         let metadata_bytes = u32::try_from(rounds.metadata.bytes()).map_err(|_| Error::Capacity)?;
         let (source, cpu) = preparation.slot_rows(&slot)?;
         let upload = rounds
             .metadata
             .copy_source_into(source, cpu, metadata_bytes)
             .map_err(invalid)?;
-        if cpu.len() < batch.len() * 8 || cpu.as_ptr() as usize % 8 != 0 {
-            return Err(Error::Capacity);
-        }
-        let receipt =
-            core::slice::from_raw_parts(cpu.as_ptr().cast::<UnsafeCell<i64>>(), batch.len());
         let mut stages = [Pass::Target; 1 + 2 * ROWS];
         let mut stage_count = 1;
-        if batch.len() < ROWS || round.verify {
+        if mtp && (batch.len() < ROWS || round.verify) {
             for i in 0..batch.len() {
                 stages[stage_count] = Pass::Prime(i);
                 stage_count += 1;
@@ -737,14 +732,25 @@ impl<'a> Native<'a> {
         }
         let peers = if stage_count == 1 { 1 } else { stage_count - 1 };
         let flag_count = if stage_count == 1 { 0 } else { 2 * peers };
-        let max_copies = 2 * rounds.geometry().layer_counts()[0] as usize + 2;
+        let max_copies = if mtp {
+            2 * rounds.geometry().layer_counts()[0] as usize + 2
+        } else {
+            0
+        };
         if max_copies > preparation.worker_copy_max() {
             return Err(Error::Capacity);
         }
         let capacity = rounds.model.facts().batch as usize;
-        let layout = StepStorage::new(1 + 2 * capacity, 4 * capacity, max_copies)?;
+        let layout = StepStorage::new(
+            if mtp { 1 + 2 * capacity } else { 1 },
+            if mtp { 4 * capacity } else { 0 },
+            max_copies,
+        )?;
         let (extra, extra_cpu) = preparation.step_storage(&slot, &layout)?;
-        let flags = worker.flags(extra, extra_cpu, layout.flags, flag_count)?;
+        let flags = match worker {
+            Some(worker) => worker.flags(extra, extra_cpu, layout.flags, flag_count)?,
+            None => &[],
+        };
         let mut port_operands = [CopyOperands {
             source: upload.source.address(),
             destination: upload.destination.address(),
@@ -752,7 +758,7 @@ impl<'a> Native<'a> {
         }; ROWS + 1];
         let mut count = 1;
         let mut row = 0;
-        for i in 0..batch.len() {
+        for i in 0..if mtp { batch.len() } else { 0 } {
             let w = round.work[i];
             let columns = if round.verify { w.count } else { 1 };
             for column in 0..columns {
@@ -782,16 +788,18 @@ impl<'a> Native<'a> {
             row += w.count;
         }
         let signature = round.signature();
-        // Claim all target writers before preparing any declared draft data.
-        for (w, a) in round.work[..batch.len()].iter().zip(assignments) {
-            a.reservation()
-                .check_begin(round.serial, w.position, w.count)
-                .map_err(kv_error)?;
-        }
-        for (w, a) in round.work[..batch.len()].iter().zip(assignments) {
-            a.reservation()
-                .begin_write(round.serial, w.position, w.count)
-                .map_err(kv_error)?;
+        if mtp {
+            // Claim all target writers before preparing any declared draft data.
+            for (w, a) in round.work[..batch.len()].iter().zip(assignments) {
+                a.reservation()
+                    .check_begin(round.serial, w.position, w.count)
+                    .map_err(kv_error)?;
+            }
+            for (w, a) in round.work[..batch.len()].iter().zip(assignments) {
+                a.reservation()
+                    .begin_write(round.serial, w.position, w.count)
+                    .map_err(kv_error)?;
+            }
         }
         let idle = self.compiler.idle.as_ref().ok_or(Error::State)?;
         let windows = gpu::entry::DriverWindows {
@@ -820,7 +828,7 @@ impl<'a> Native<'a> {
                         .time_interval(timing.range().address())
                         .map_err(invalid)?;
                 }
-                let recipe = match &target.wave {
+                let recipe = match &target {
                     qwen3_5::rounds::Recipe::Decode(w) => Recipe::Decode(w),
                     qwen3_5::rounds::Recipe::Prompt(p) => Recipe::Prompt(p),
                 };
@@ -927,7 +935,7 @@ impl<'a> Native<'a> {
                         .map_err(invalid)?;
                 }
                 let recorded = sequence.finish_template().map_err(invalid)?;
-                let wave = match &target.wave {
+                let wave = match &target {
                     qwen3_5::rounds::Recipe::Decode(w) => w,
                     qwen3_5::rounds::Recipe::Prompt(p) => &p.wave,
                 };
@@ -940,7 +948,7 @@ impl<'a> Native<'a> {
                 )?;
                 let graph = modelos_core::model::graph::Graph::parse(&architecture[..used])?
                     .with_shape_classes(
-                        qwen3_5::arch::hybrid_shapes(true),
+                        qwen3_5::arch::hybrid_shapes(mtp),
                         qwen3_5::arch::HYBRID_GRAPH_VERSION,
                         qwen3_5::arch::HYBRID_VOCABULARY_ABI,
                     )?;
@@ -949,7 +957,7 @@ impl<'a> Native<'a> {
                     &graph,
                     if phase == Phase::Prefill {
                         qwen3_5::arch::HYBRID_PREFILL_CLASS
-                    } else if stage_count > 1 {
+                    } else if stage_count > 1 || !mtp {
                         qwen3_5::arch::HYBRID_DECODE_CLASS
                     } else {
                         qwen3_5::arch::HYBRID_FULL_TARGET_CLASS
@@ -959,13 +967,35 @@ impl<'a> Native<'a> {
                     self.compiler.hybrid_backing,
                     &slot,
                     upload.destination,
-                    (u32::from(phase == Phase::Decode), row),
+                    (u32::from(phase == Phase::Decode), wave.scratch.rows()),
                     round.sampled,
                 )?;
                 preparation.remember_hybrid(signature);
                 reference
             }
         };
+        if !mtp {
+            return self.bind_target_step(
+                preparation,
+                program,
+                slot,
+                upload,
+                batch,
+                id,
+                readback,
+                output,
+                windows.shared,
+                windows.local,
+                local,
+                round.sampled,
+            );
+        }
+        if cpu.len() < batch.len() * 8 || cpu.as_ptr() as usize % 8 != 0 {
+            return Err(Error::Capacity);
+        }
+        let receipt =
+            core::slice::from_raw_parts(cpu.as_ptr().cast::<UnsafeCell<i64>>(), batch.len());
+        let worker = worker.ok_or(Error::State)?;
         let areas = slot.storage();
         let mut lease = None;
         let copy = if stage_count > 1 {

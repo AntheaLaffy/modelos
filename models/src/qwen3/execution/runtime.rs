@@ -219,21 +219,16 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
         #[cfg(feature = "kernel")]
         {
             let native = self.native();
-            if native.compiler.stable_preparation.is_none() {
-                return Ok(None);
-            }
             if native.compiler.model.hybrid() {
                 use modelos_core::engine::policy::{
                     batch::{PassDemand, PassLimit, SpecCosts, TokenBudget},
                     StepRound,
                 };
-                if !native.uses_mtp() {
-                    return Ok(None);
-                }
                 if work.is_empty() || work.len() != ready.len() || work.len() > 16 {
                     return Err(Error::Invalid);
                 }
-                if demands.len() < work.len() * 3 || limits.len() < 3 {
+                let passes = if native.uses_mtp() { 3 } else { 1 };
+                if demands.len() < work.len() * passes || limits.len() < passes {
                     return Err(Error::Capacity);
                 }
                 let ceiling = if phase == Phase::Decode {
@@ -260,7 +255,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
                     if useful == 0 {
                         return Err(Error::Invalid);
                     }
-                    let rows = if phase == Phase::Decode {
+                    let rows = if phase == Phase::Decode && native.uses_mtp() {
                         native.mtp_rows(Work { count: 1, ..*w }, &mut spare)?
                     } else {
                         useful
@@ -272,7 +267,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
                     if end > capacity {
                         return Err(Error::Capacity);
                     }
-                    for pass in 0..3 {
+                    for pass in 0..passes {
                         if pass != 0 && work.len() == 16 {
                             continue;
                         }
@@ -296,7 +291,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
                         used += 1;
                     }
                 }
-                for (i, limit) in limits[..3].iter_mut().enumerate() {
+                for (i, limit) in limits[..passes].iter_mut().enumerate() {
                     let rows = if i == 0 {
                         ceiling
                     } else if i == 1 {
@@ -324,7 +319,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
                             StepRound::Window
                         },
                         useful_tokens: u64::from(ceiling),
-                        passes: &limits[..3],
+                        passes: &limits[..passes],
                         prefill_quantum: native.prompt_rows(),
                         batch_slots: 16,
                     },
@@ -405,11 +400,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
         }
     }
     fn program_slots(&self) -> Option<&'a os_model::program::BindingSlots<'a>> {
-        let native = self.native();
-        native
-            .compiler
-            .stable_preparation
-            .map(|preparation| preparation.slots())
+        Some(self.native().compiler.stable_preparation.slots())
     }
     fn prepare_program_step(
         &mut self,
@@ -432,7 +423,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
         s: u64,
         nodes: &mut [Node<'static>],
     ) -> Result<usize> {
-        if self.native().uses_mtp() {
+        if self.native().compiler.model.hybrid() {
             return Err(Error::State);
         }
         // A native round is one dispatch; it is one node.

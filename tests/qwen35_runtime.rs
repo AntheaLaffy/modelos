@@ -74,23 +74,25 @@ fn composition_factory_binds_the_actual_hybrid_image_contract() {
     let state = model.state_layout().unwrap();
     assert_eq!(state.kv_bytes, expected_state.bytes());
     let shape = modelos_models::qwen3_5::arch::HYBRID_DECODE_CLASS;
-    let preparation = model.preparation_layout_before_code(shape, state, 4096, 1).unwrap();
-    assert_eq!(preparation.is_some(), expected_state.has_mtp());
+    let preparation = model
+        .preparation_layout_before_code(shape, state, 4096, 1)
+        .unwrap();
+    assert!(preparation.is_some());
     if let Some(layout) = preparation {
-        assert_eq!(layout.worker_copy_max, 2 * expected_state.layer_counts()[0] as usize + 2);
+        assert_eq!(
+            layout.worker_copy_max,
+            if expected_state.has_mtp() {
+                2 * expected_state.layer_counts()[0] as usize + 2
+            } else {
+                0
+            }
+        );
         layout.validate_worker_copy().unwrap();
     }
     let graph = model
         .execution_graph(shape)
         .expect("the shared binding exposes the fixed hybrid decode graph");
-    assert_eq!(
-        graph.shape().passes[0].rows,
-        if schema.mtp().unwrap().is_some() {
-            16
-        } else {
-            1
-        }
-    );
+    assert_eq!(graph.shape().passes[0].rows, 16);
     assert!(model
         .execution_graph(modelos_core::model::graph::ShapeClassId(u32::MAX))
         .is_err());

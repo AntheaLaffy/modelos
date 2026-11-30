@@ -142,45 +142,8 @@ impl<'a, 'image> Idle<'a, 'image> {
             encoding: None,
         }
     }
-    pub(crate) fn into_storage(self) -> Storage<'a> {
-        self.storage
-    }
 }
 impl<'a, 'image> Compiled<'a, 'image> {
-    /// Construct the same retained Program from another native architecture's
-    /// completed common recorder. This grants no upload/completion or Ready.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn from_recording(
-        source: Source<'a, 'image>,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-        done: gpu::program::Recording,
-        product: Product,
-    ) -> Self {
-        Self {
-            encoding: Encoding {
-                _model: source,
-                registry,
-                signature: None,
-                used: done.bytes,
-                words: done.words,
-                kernels: done.kernels,
-                product,
-                operands,
-                roots: done.roots,
-                copies: done.copies,
-                input: None,
-                timing: storage.timing.map(|t| t.range().address()),
-            },
-            storage,
-            key,
-            batch,
-            reused: false,
-        }
-    }
     /// # Safety
     /// Every accepted reader of this Program is fenced and the Device's
     /// prepared Submission cleared. Only the collected Step/device tickets
