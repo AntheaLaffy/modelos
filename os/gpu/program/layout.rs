@@ -16,10 +16,8 @@ pub(super) enum DescriptorLayout {
 }
 
 impl DescriptorLayout {
-    pub(super) fn offsets(self, capacity: usize, base: u64, used: usize) -> Result<(usize, usize, usize)> {
-        if base == 0 || base & 255 != 0 {
-            return Err(Error::Invalid);
-        }
+    /// Offsets within the descriptor staging already admitted by Sequence.
+    pub(super) fn offsets(self, capacity: usize, used: usize) -> Result<(usize, usize, usize)> {
         let at = align(used, 256)?;
         let (bank, qmd, end) = match self {
             Self::Native { constant0_bytes } => {
@@ -31,7 +29,7 @@ impl DescriptorLayout {
                 (bank, at, bank.checked_add(constant0_bytes).ok_or(Error::Bounds)?)
             }
         };
-        if end > capacity || base.checked_add(qmd as u64).is_none_or(|address| address >= 1 << 40) {
+        if end > capacity {
             return Err(Error::Bounds);
         }
         Ok((bank, qmd, end))

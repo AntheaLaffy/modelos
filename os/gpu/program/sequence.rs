@@ -106,7 +106,7 @@ fn encode_kernel(
     }
     let (bank, qmd, end) = DescriptorLayout::Native {
         constant0_bytes: prototype.constant0_bytes,
-    }.offsets(stage.len(), device_va, list.used)?;
+    }.offsets(stage.len(), list.used)?;
     let bank_va = device_va + bank as u64;
     let constants = &mut stage[bank..qmd];
     let template = &template[..prototype.constant0_bytes];
@@ -168,7 +168,7 @@ fn encode_captured(
     let constant0_bytes = constant0.as_ref().map(|(bytes, _)| bytes.len());
     let (bank, qmd, end) = DescriptorLayout::Captured {
         constant0_bytes: constant0_bytes.unwrap_or(0),
-    }.offsets(stage.len(), device_va, list.used)?;
+    }.offsets(stage.len(), list.used)?;
     let captured_bytes = (captured[43] >> 19) as usize * 16;
     if constant0_bytes.is_some_and(|bytes| bytes == 0 || bytes != captured_bytes) {
         return Err(Error::Invalid);
@@ -832,7 +832,7 @@ impl<'a> Sequence<'a> {
             return Ok(u64::from(words[root_argument]) << 8);
         };
         let (_, qmd, end) = DescriptorLayout::Captured { constant0_bytes: 0 }
-            .offsets(self.stage.len(), self.base, self.list.used)?;
+            .offsets(self.stage.len(), self.list.used)?;
         let address = self.base + qmd as u64;
         let body = words.get(start..).and_then(|tail| tail.first_chunk()).ok_or(Error::Bounds)?;
         let output = &mut self.stage[qmd..end];
