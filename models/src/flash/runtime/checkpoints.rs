@@ -15,7 +15,7 @@ use modelos_core::{
 
 #[path = "checkpoint_frame.rs"]
 mod frame;
-pub use frame::{ConversationFrame, ConversationLayout};
+pub(crate) use frame::{ConversationFrame, ConversationLayout};
 #[path = "checkpoint_cache.rs"]
 pub(super) mod cache;
 #[path = "checkpoint_save.rs"]
@@ -24,7 +24,7 @@ pub(super) mod save;
 const CHECKPOINTS: usize = 6;
 
 impl Model<'_> {
-    pub fn conversation_layout(&self) -> modelos_core::Result<ConversationLayout> {
+    pub(crate) fn conversation_layout(&self) -> modelos_core::Result<ConversationLayout> {
         ConversationLayout::new(self)
     }
     /// Plan the original running-state save/restore through Memory's existing
@@ -32,7 +32,7 @@ impl Model<'_> {
     /// The owner retains the exact bank/Mapping pins and fences the producing
     /// state and transfer before exposing a checkpoint or publishing Version.
     #[allow(clippy::too_many_arguments)]
-    pub fn conversation_copy<'a>(
+    pub(crate) fn conversation_copy<'a>(
         &self,
         position: u64,
         bank: &'a BankBinding<'a>,
@@ -64,7 +64,7 @@ impl Model<'_> {
 /// A completed running-state Snapshot owned elsewhere, with its immutable
 /// dependency tokens. `K` names the shared owner's retained Snapshot entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CachedCheckpoint<'a, K> {
+pub(crate) struct CachedCheckpoint<'a, K> {
     pub tokens: &'a [u32],
     pub snapshot: K,
 }
@@ -74,7 +74,7 @@ struct Entry<'a, K> {
     used: u64,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CheckpointResume<K> {
+pub(crate) enum CheckpointResume<K> {
     Live { position: usize },
     Snapshot { position: usize, snapshot: K },
 }
@@ -83,7 +83,7 @@ pub enum CheckpointResume<K> {
 /// The caller retains Snapshot pins/tokens independently, prunes before each
 /// positional rewrite, and publishes only after the exact save has fenced.
 /// This table performs no allocation, transport or device-state validation.
-pub struct CheckpointPolicy<'a, K> {
+pub(crate) struct CheckpointPolicy<'a, K> {
     entries: [Option<Entry<'a, K>>; CHECKPOINTS],
     clock: u64,
 }
@@ -212,7 +212,7 @@ impl<'a, K: Copy + Eq> CheckpointPolicy<'a, K> {
 
 /// Default source cuts (turn/root) and periodic saves at completed chunks.
 /// These are positions only, not assertions that state exists at a position.
-pub struct CheckpointBoundaries {
+pub(crate) struct CheckpointBoundaries {
     pub root: Option<usize>,
     pub turn: Option<usize>,
     next_periodic: usize,

@@ -34,7 +34,7 @@ pub struct NativeExecutionLayout {
     pub window: NativeWindowLayout,
     pub mtp: Option<NativeMtpLayout>,
     pub recovery: FrameLayout,
-    pub conversation: ConversationLayout,
+    pub(crate) conversation: ConversationLayout,
     pub ports: Option<crate::flash::live::WindowPortsLayout>,
     pub frame: Layout,
     pub workspace: Layout,
@@ -412,7 +412,7 @@ impl<'a> NativeExecutionFrame<'a> {
     }
     /// Charged RAM metadata/payload views, not completed checkpoint receipts.
     /// Save/restore and retention are ordered by this activation's same Step.
-    pub fn conversation(&self) -> ConversationFrame<'a> {
+    pub(crate) fn conversation(&self) -> ConversationFrame<'a> {
         self.conversation
     }
     pub(super) fn saved(&self) -> Option<SavedBank> {

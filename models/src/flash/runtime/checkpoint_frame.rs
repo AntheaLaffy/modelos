@@ -31,7 +31,7 @@ struct Live {
     tokens: Span,
 }
 #[derive(Clone, Copy)]
-pub struct ConversationLayout {
+pub(crate) struct ConversationLayout {
     pub storage: Layout,
     pub capacity: u64,
     pub payload_bytes: u64,
@@ -106,7 +106,7 @@ impl ConversationLayout {
 /// Metadata is prepared on CPU; payloads remain unreadable as snapshots until
 /// their exact producing copy completed. No policy entry is published here.
 #[derive(Clone, Copy)]
-pub struct ConversationFrame<'a> {
+pub(crate) struct ConversationFrame<'a> {
     layout: ConversationLayout,
     cpu: &'a [UnsafeCell<u8>],
     mapped: MappedRange<'a>,
