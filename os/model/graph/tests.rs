@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 extern crate std;
+use super::schema::{Header, MAGIC};
 use super::*;
 use crate::{Error, Result};
 use core::cell::RefCell;
@@ -252,9 +253,11 @@ fn buffer_spans_follow_the_layout_and_fit_the_arena_address_space() {
     writer.stage("use", 0, 0, 0, 0, &[buffer(second)]);
     let bytes = writer.finish();
     let graph = Graph::parse(&bytes).unwrap();
-    assert_eq!(graph.buffer_span(second, 2), Ok((256, 8)));
-    assert_eq!(graph.buffer_span(second, 33), Ok((512, 132)));
-    assert_eq!(graph.buffer_span(2, 2), Err(Error::Invalid));
+    let mut offsets = [0; MAX_BUFFERS];
+    assert_eq!(graph.layout(2, &mut offsets), Ok(264));
+    assert_eq!(offsets[second as usize], 256);
+    assert_eq!(graph.layout(33, &mut offsets), Ok(644));
+    assert_eq!(offsets[second as usize], 512);
 
     let record = Record(RefCell::new(Vec::new()));
     assert_eq!(

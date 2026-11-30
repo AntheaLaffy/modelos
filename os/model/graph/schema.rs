@@ -9,7 +9,7 @@
 use crate::{resources::ObjectId, Error, Result};
 use core::mem::{size_of, size_of_val};
 
-pub const MAGIC: [u8; 8] = *b"MOSARC01";
+pub(super) const MAGIC: [u8; 8] = *b"MOSARC01";
 /// The most operands one stage names.
 pub const OPERANDS: usize = 16;
 /// The most buffers a graph declares; a round's arena layout is this many
@@ -18,7 +18,7 @@ pub const MAX_BUFFERS: usize = 64;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Header {
+pub(super) struct Header {
     pub magic: [u8; 8],
     pub version: u32,
     pub facts: u32,
@@ -553,20 +553,6 @@ impl<'a> Graph<'a> {
     /// aligned as the kernels' vector loads need, and the arena's bytes.
     pub fn layout(&self, rows: u32, offsets: &mut [u64; MAX_BUFFERS]) -> Result<u64> {
         self.visit_layout(rows, |index, offset, _| offsets[index] = offset)
-    }
-
-    /// Return one buffer's offset and byte length in this round's arena.
-    pub fn buffer_span(&self, index: u32, rows: u32) -> Result<(u64, u64)> {
-        if index >= self.buffers() {
-            return Err(Error::Invalid);
-        }
-        let mut span = (0, 0);
-        self.visit_layout(rows, |i, offset, bytes| {
-            if i == index as usize {
-                span = (offset, bytes);
-            }
-        })?;
-        Ok(span)
     }
 
     /// Visit each buffer's byte interval in layout order. The composer uses

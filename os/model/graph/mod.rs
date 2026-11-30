@@ -16,8 +16,8 @@ mod schema;
 pub(crate) use compose::walk;
 pub use compose::{compose, visit_declared_ports, Places, Resolved, Vocabulary};
 pub use schema::{
-    BufferSpec, Graph, Header, Operand, PassShape, ShapeClass, ShapeClassId, StageSpec,
-    TemplateKey, Term, Writer, MAGIC, MAX_BUFFERS, OPERANDS,
+    BufferSpec, Graph, Operand, PassShape, ShapeClass, ShapeClassId, StageSpec,
+    TemplateKey, Term, Writer, MAX_BUFFERS, OPERANDS,
 };
 
 #[cfg(test)]
