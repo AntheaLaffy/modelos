@@ -795,22 +795,14 @@ fn checked_sum<T>(entries: &[T], value: impl Fn(&T) -> u64) -> Result<u64> {
         .ok_or(Error::Capacity)
 }
 
-/// The old Step planner's answer together with the exact facts it read.
-///
-/// It does not claim request identity, resource admission, committed state or
-/// a prepared binding. Those values become available only at the later
-/// prepare/seal boundary.
+/// Minimal bridge for the remaining owner call while C3 installs the planner
+/// lifetime port recorded in `design-1129/ask-refactor2-to-refactor1.md`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct LegacyStepIntent {
-    pub plan: StepPlan,
-    pub live: u32,
-    pub prompts: u32,
-    pub decodes: u32,
-    pub left: u32,
+pub(crate) struct LegacyStepIntent {
+    pub(crate) plan: StepPlan,
 }
 
-/// Compatibility entry for the old physical Step planner.
-pub fn legacy_step(
+pub(crate) fn legacy_step(
     table: Placement,
     shape: Shape,
     live: u32,
@@ -820,46 +812,12 @@ pub fn legacy_step(
 ) -> LegacyStepIntent {
     LegacyStepIntent {
         plan: super::super::step_plan(table, shape, live, prompts, decodes, left),
-        live,
-        prompts,
-        decodes,
-        left,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn legacy_step_is_the_existing_round_plan_field_for_field() {
-        let shape = Shape {
-            window: 8,
-            each: 8,
-            prefill: 512,
-            slots: 16,
-        };
-        let enabled = Placement {
-            prefill: true,
-            ..Placement::default()
-        };
-        for (table, live, prompts, decodes, left) in [
-            (enabled, 1, 1, 0, 2048),
-            (enabled, 16, 0, 16, 0),
-            (enabled, 2, 1, 1, 128),
-            (Placement::default(), 1, 1, 0, 2048),
-        ] {
-            let intent = legacy_step(table, shape, live, prompts, decodes, left);
-            assert_eq!(
-                intent.plan,
-                super::super::super::step_plan(table, shape, live, prompts, decodes, left)
-            );
-            assert_eq!(
-                (intent.live, intent.prompts, intent.decodes, intent.left),
-                (live, prompts, decodes, left)
-            );
-        }
-    }
 
     #[test]
     fn logical_progress_rows_and_query_work_remain_separate_values() {

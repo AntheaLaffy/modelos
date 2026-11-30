@@ -13,4 +13,4 @@ pub use implementation::{
 };
 
 // Removed with the C7 caller recorded in design-1129/ask-q27-to-refactor2.md.
-pub use implementation::{legacy_step, LegacyStepIntent};
+pub(crate) use implementation::legacy_step;
