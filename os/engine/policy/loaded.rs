@@ -33,7 +33,7 @@ const PAGE: usize = 0x1000;
 /// build marks each fresh mapping executable before calling into it. Both
 /// cases are the same `Mmap`: allocate the whole segment space, let the
 /// loader copy each segment in, and release it when the object drops.
-pub struct Map;
+struct Map;
 
 impl Map {
     /// Make `len` bytes at `at` executable. The guest's mapping already is;
@@ -146,7 +146,7 @@ fn import(_name: &str) -> Option<*const ()> {
 }
 
 /// One loaded policy: its mapped object, its entry, and the ABI it names.
-pub struct Loaded {
+struct Loaded {
     /// Kept, never read: it owns the mapping `entry` points into, and a
     /// policy's code lives in those segments, not in this module's.
     _object: RelocatedDylib<'static>,
@@ -161,7 +161,7 @@ impl Loaded {
     /// The object must be `ET_DYN`, export `mos_policy_version` as its ABI
     /// version and `mos_policy` as its one entry. Anything else is `Invalid`;
     /// nothing is retained on a refusal.
-    pub fn new(bytes: &[u8]) -> crate::Result<Self> {
+    fn new(bytes: &[u8]) -> crate::Result<Self> {
         if bytes.len() < 4 || bytes[..4] != [0x7f, b'E', b'L', b'F'] {
             return Err(crate::Error::Invalid);
         }
@@ -196,16 +196,16 @@ impl Loaded {
         })
     }
     /// The ABI version the object was built against.
-    pub fn version(&self) -> u32 {
+    fn version(&self) -> u32 {
         self.version
     }
     /// Bytes the object's segments occupy.
-    pub fn bytes(&self) -> usize {
+    fn bytes(&self) -> usize {
         self.bytes
     }
     /// Run the policy for one round. The caller owns every table the context
     /// names and keeps them alive across the call.
-    pub fn run(&self, context: &mut abi::Context) -> i32 {
+    fn run(&self, context: &mut abi::Context) -> i32 {
         (self.entry)(context as *mut abi::Context)
     }
 }
