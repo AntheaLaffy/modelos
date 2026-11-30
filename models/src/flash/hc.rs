@@ -13,7 +13,7 @@ use modelos_core::{
         self,
         execution::Key,
         page_tables::Mapping,
-        program::{overlap, Storage},
+        program::Storage,
     },
     Work,
 };
@@ -301,7 +301,7 @@ impl<'image> Model<'image> {
             },
         ];
         for range in reads.iter().chain(writes.iter()).filter_map(|&r| r) {
-            if !program::retained(operands, range) || private.iter().any(|&r| overlap(r, range)) {
+            if !program::retained(operands, range) || private.iter().any(|&r| r.overlaps(range)) {
                 return Err(gpu::Error::Invalid);
             }
         }
@@ -314,7 +314,7 @@ impl<'image> Model<'image> {
                 .iter()
                 .filter_map(|&r| r)
                 .chain(writes[..i].iter().filter_map(|&r| r))
-                .any(|other| overlap(other, range))
+                .any(|other| other.overlaps(range))
             {
                 return Err(gpu::Error::Invalid);
             }
@@ -561,7 +561,7 @@ impl<'image> Model<'image> {
             )
         };
         for range in reads.iter().chain(writes.iter()).filter_map(|&r| r) {
-            if !program::retained(operands, range) || private.iter().any(|&r| overlap(r, range)) {
+            if !program::retained(operands, range) || private.iter().any(|&r| r.overlaps(range)) {
                 return Err(gpu::Error::Invalid);
             }
         }
@@ -574,7 +574,7 @@ impl<'image> Model<'image> {
                 .iter()
                 .filter_map(|&r| r)
                 .chain(writes[..i].iter().filter_map(|&r| r))
-                .any(|other| overlap(other, range))
+                .any(|other| other.overlaps(range))
             {
                 return Err(gpu::Error::Invalid);
             }

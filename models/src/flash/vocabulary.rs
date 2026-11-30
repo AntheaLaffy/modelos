@@ -2146,10 +2146,7 @@ impl<'image> Model<'image> {
                 .map(|e| e.code())
                 .chain(registry.functions.iter().map(|f| f.code()))
                 .any(|code| {
-                    modelos_core::gpu::program::overlap(
-                        range,
-                        MappedRange::new(code, 0, code.bytes()).unwrap(),
-                    )
+                    range.overlaps(MappedRange::new(code, 0, code.bytes()).unwrap())
                 })
             {
                 return Err(gpu::Error::Invalid);

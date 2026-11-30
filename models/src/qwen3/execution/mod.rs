@@ -14,7 +14,7 @@ use modelos_core::{
         channel::Channel,
         execution::{Flight, GpuDevice, Key},
         page_tables::Mapping,
-        program::{overlap, Storage},
+        program::Storage,
     },
     image::modules::Registry,
     ActivationState, ActivationStep, Error, Image, Phase, Result, Work,
@@ -195,7 +195,7 @@ impl<'a> Binding<'a> {
                 rounds.metadata.source(),
                 rounds.metadata.destination(),
             ] {
-                if overlap(rounds.workspace, other) {
+                if rounds.workspace.overlaps(other) {
                     return Err(Error::Invalid);
                 }
             }
@@ -348,12 +348,12 @@ impl<'a> Binding<'a> {
                 .chain(storage.descriptor_source)
                 .chain(storage.timing.map(|t| t.range()));
             for (i, writer) in private.clone().enumerate() {
-                if private.clone().take(i).any(|old| overlap(old, writer))
+                if private.clone().take(i).any(|old| old.overlaps(writer))
                     || model
                         .mappings()
                         .chain(registry.entries.iter().map(|e| e.code()))
                         .chain(registry.functions.iter().map(|f| f.code()))
-                        .any(|m| overlap(writer, MappedRange::new(m, 0, m.bytes()).unwrap()))
+                        .any(|m| writer.overlaps(MappedRange::new(m, 0, m.bytes()).unwrap()))
                 {
                     return Err(Error::Invalid);
                 }
@@ -450,10 +450,7 @@ fn retained_alone(mappings: &[&Mapping], range: MappedRange<'_>) -> Result<()> {
     }
     for &m in mappings {
         if !range.mappings().any(|own| core::ptr::eq(own, m))
-            && overlap(
-                range,
-                MappedRange::new(m, 0, m.bytes()).map_err(|_| Error::Invalid)?,
-            )
+            && range.overlaps(MappedRange::new(m, 0, m.bytes()).map_err(|_| Error::Invalid)?)
         {
             return Err(Error::Invalid);
         }
@@ -476,7 +473,7 @@ impl Compiler<'_> {
         .chain(storage.descriptor_source)
         .chain(storage.timing.map(|t| t.range()))
         {
-            if overlap(range, private) {
+            if range.overlaps(private) {
                 return Err(Error::Invalid);
             }
         }
@@ -486,10 +483,7 @@ impl Compiler<'_> {
             .chain(c.registry.entries.iter().map(|entry| entry.code()))
             .chain(c.registry.functions.iter().map(|function| function.code()))
         {
-            if overlap(
-                range,
-                MappedRange::new(m, 0, m.bytes()).map_err(|_| Error::Invalid)?,
-            ) {
+            if range.overlaps(MappedRange::new(m, 0, m.bytes()).map_err(|_| Error::Invalid)?) {
                 return Err(Error::Invalid);
             }
         }

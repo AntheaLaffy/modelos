@@ -124,7 +124,7 @@ fn command_only_frame_encodes_real_mappings_into_an_existing_destination() {
     )
     .unwrap();
     let signal = MappedRange::new(&frame, layout.release, 4).unwrap();
-    assert!(!crate::gpu::program::overlap(push, signal));
+    assert!(!push.overlaps(signal));
     for direction in [Direction::Save, Direction::Restore] {
         let plan = CopyPlan::new(
             &regions,

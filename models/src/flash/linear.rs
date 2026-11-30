@@ -11,7 +11,7 @@ use modelos_core::{
         self,
         execution::Key,
         page_tables::Mapping,
-        program::{overlap, Storage},
+        program::Storage,
     },
     Work,
 };
@@ -239,7 +239,7 @@ impl<'image> Model<'image> {
         }
         let out = program::view(p.output, output_bytes)?;
         let check = |range: MappedRange<'_>| -> Result<()> {
-            if !program::retained(operands, range) || private.iter().any(|&r| overlap(r, range)) {
+            if !program::retained(operands, range) || private.iter().any(|&r| r.overlaps(range)) {
                 return Err(gpu::Error::Invalid);
             }
             Ok(())
@@ -268,7 +268,7 @@ impl<'image> Model<'image> {
                 check(high)?;
                 let weight = program::locate(operands, w.data, half_bytes)?;
                 check(weight)?;
-                if overlap(out, high) || overlap(out, weight) {
+                if out.overlaps(high) || out.overlaps(weight) {
                     return Err(gpu::Error::Invalid);
                 }
                 let first = matrix(Precision::Bf16, high.address(), w.data, false)?;
@@ -277,7 +277,7 @@ impl<'image> Model<'image> {
                         return Err(gpu::Error::Bounds);
                     }
                     check(low)?;
-                    if overlap(low, out) || overlap(low, high) {
+                    if low.overlaps(out) || low.overlaps(high) {
                         return Err(gpu::Error::Invalid);
                     }
                     Some(matrix(Precision::Bf16, low.address(), w.data, true)?)
@@ -317,8 +317,8 @@ impl<'image> Model<'image> {
                 check(weight)?;
                 if [input, weight]
                     .iter()
-                    .any(|&r| overlap(r, out) || overlap(r, scratch))
-                    || overlap(out, scratch)
+                    .any(|&r| r.overlaps(out) || r.overlaps(scratch))
+                    || out.overlaps(scratch)
                 {
                     return Err(gpu::Error::Invalid);
                 }

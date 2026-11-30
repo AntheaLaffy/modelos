@@ -7,7 +7,7 @@ use super::activation::{
 };
 use super::program::BindingDomain;
 use crate::{
-    gpu::program::{overlap, RelocationSlot},
+    gpu::program::RelocationSlot,
     memory::{state::transfer::MappedRange, ObjectId},
     Error, Result,
 };
@@ -288,7 +288,7 @@ impl<'a> PreparationHandoff<'a> {
                     .iter()
                     .flatten()
                     .copied()
-                    .any(|prior| overlap(prior, range))
+                    .any(|prior| prior.overlaps(range))
                 {
                     return Err(Error::Invalid);
                 }

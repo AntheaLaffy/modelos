@@ -138,7 +138,7 @@ with patch.object(flash_image,'directory',configured):
         }.unwrap()).collect();
         let snapshots:Vec<_>=(0..2).map(|bank|native.recovery_range_for(bank).unwrap()).collect();
         assert_eq!(native.recovery_range().unwrap().address(),snapshots[0].address());
-        assert!(!modelos_core::gpu::program::overlap(snapshots[0],snapshots[1]));
+        assert!(!snapshots[0].overlaps(snapshots[1]));
         assert!(native.recovery_range_for(2).is_err());
         for (bank,snapshot) in banks.iter().zip(&snapshots) {
             assert_eq!(snapshot.bytes(),layout.recovery.bytes);
@@ -682,10 +682,10 @@ fn native_activation_views_share_charged_objects_without_initializing_state() {
                 let payload = conversation.payload(slot).unwrap();
                 assert_eq!(payload.mapping().object(), object);
                 assert_eq!(payload.bytes(), layout.recovery.space.payload_bytes);
-                assert!(!modelos_core::gpu::program::overlap(payload, recovery));
+                assert!(!payload.overlaps(recovery));
                 assert!(payloads
                     .iter()
-                    .all(|&p| !modelos_core::gpu::program::overlap(payload, p)));
+                    .all(|&p| !payload.overlaps(p)));
                 payloads.push(payload);
             }
             for bank in 0..layout.banks {

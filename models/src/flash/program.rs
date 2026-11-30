@@ -15,7 +15,7 @@ use modelos_core::{
         self,
         execution::{Key, Submission},
         page_tables::Mapping,
-        program::{overlap, CoherentFlag, Recording, Sequence, Storage},
+        program::{CoherentFlag, Recording, Sequence, Storage},
     },
     Work,
 };
@@ -570,10 +570,7 @@ pub(super) fn copy_range<'a>(
         .map(|e| e.code())
         .chain(registry.functions.iter().map(|f| f.code()))
         .any(|code| {
-            gpu::program::overlap(
-                destination,
-                MappedRange::new(code, 0, code.bytes()).unwrap(),
-            )
+            destination.overlaps(MappedRange::new(code, 0, code.bytes()).unwrap())
         })
     {
         return Err(gpu::Error::Invalid);
@@ -727,8 +724,8 @@ impl<'image> Model<'image> {
             locate(operands, rows.bounds, (u64::from(input.experts) + 1) * 4)?,
         ];
         for (i, &range) in ranges.iter().enumerate() {
-            if ranges[..i].iter().any(|&old| overlap(old, range))
-                || private.iter().any(|&private| overlap(private, range))
+            if ranges[..i].iter().any(|&old| old.overlaps(range))
+                || private.iter().any(|&private| private.overlaps(range))
             {
                 return Err(gpu::Error::Invalid);
             }

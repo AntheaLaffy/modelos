@@ -13,7 +13,7 @@ use modelos_core::{
         self,
         execution::Key,
         page_tables::Mapping,
-        program::{overlap, Storage},
+        program::Storage,
     },
     image::BankBinding,
     Work,
@@ -338,7 +338,7 @@ impl<'image> Model<'image> {
             let w = weights.tensor(1, role).map_err(|_| gpu::Error::Invalid)?;
             let tensor =
                 program::locate(operands, w.data, u64::from(w.ne0) * u64::from(w.ne1) * 2)?;
-            if writes[..count].iter().any(|&r| overlap(tensor, r)) {
+            if writes[..count].iter().any(|&r| tensor.overlaps(r)) {
                 return Err(gpu::Error::Invalid);
             }
         }

@@ -41,7 +41,7 @@ impl<'a> NativeInputs<'a> {
             || cpu.len() as u64 > source.bytes()
             || cpu.len() as u64 > range.bytes()
             || source.address() & 15 != 0
-            || !coherent && overlap(source, range)
+            || !coherent && source.overlaps(range)
             || range.address() & 15 != 0
         {
             return Err(Error::Invalid);
@@ -95,7 +95,7 @@ impl<'a> NativeInputs<'a> {
             || cpu.len() as u64 > source.bytes()
             || cpu.len() as u64 > self.range.bytes()
             || source.address() & 15 != 0
-            || !coherent && overlap(source, self.range)
+            || !coherent && source.overlaps(self.range)
         {
             return Err(Error::Invalid);
         }

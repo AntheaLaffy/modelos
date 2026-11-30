@@ -17,7 +17,6 @@ mod staging;
 type Result<T> = gpu::Result<T>;
 
 // Qwen and Flash borrow the same device staging owner.
-pub(crate) use modelos_core::gpu::program::overlap;
 pub use modelos_core::gpu::program::Storage;
 /// A continuation chunk produces hidden state, while the final greedy plan
 /// produces token addresses. Neither represents CPU readback or KV Commit.
@@ -121,7 +120,7 @@ impl InputUpload<'_> {
         if self.bytes == 0
             || u64::from(self.bytes) > self.source.bytes()
             || u64::from(self.bytes) > self.destination.bytes()
-            || overlap(self.source, self.destination)
+            || self.source.overlaps(self.destination)
         {
             return Err(gpu::Error::Invalid);
         }
@@ -131,7 +130,7 @@ impl InputUpload<'_> {
                     .into_iter()
                     .chain(storage.descriptor_source)
                     .chain(storage.timing.map(|t| t.range()))
-                    .any(|private| overlap(data, private))
+                    .any(|private| data.overlaps(private))
             {
                 return Err(gpu::Error::Invalid);
             }

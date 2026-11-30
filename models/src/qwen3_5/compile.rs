@@ -7,7 +7,7 @@ use modelos_core::{
     gpu::{
         execution::Key,
         page_tables::Mapping,
-        program::{overlap, Sequence, StagingLayout, Storage},
+        program::{Sequence, StagingLayout, Storage},
         Error, Result,
     },
     image::modules::Registry,
@@ -467,12 +467,12 @@ impl<'image> Model<'image> {
             {
                 let a = retained_range(operands, source, bytes as u64)?;
                 let b = retained_range(operands, destination, bytes as u64)?;
-                if overlap(a, b)
+                if a.overlaps(b)
                     || [descriptors, push, signal]
                         .into_iter()
                         .chain(storage.descriptor_source)
                         .chain(storage.timing.map(|t| t.range()))
-                        .any(|p| overlap(a, p) || overlap(b, p))
+                        .any(|p| a.overlaps(p) || b.overlaps(p))
                 {
                     return Err(Error::Invalid);
                 }

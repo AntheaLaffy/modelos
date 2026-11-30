@@ -2,7 +2,7 @@
 //! Original SGLang Qwen calls and copies, one prepared channel Program.
 //! Engine still owns placement, upload, readback, cancellation and Commit.
 use super::{
-    native, overlap, retained_range as range, Compiled, Encoding, Idle, InputUpload, Model,
+    native, retained_range as range, Compiled, Encoding, Idle, InputUpload, Model,
     Product, Registry, Result, Source, Storage,
 };
 use modelos_core::{
@@ -374,12 +374,12 @@ impl<'image> Model<'image> {
             } => {
                 let a = range(operands, source, bytes as u64)?;
                 let b = range(operands, destination, bytes as u64)?;
-                if overlap(a, b)
+                if a.overlaps(b)
                     || [descriptors, push, signal]
                         .into_iter()
                         .chain(timing.map(|t| t.range()))
                         .chain(descriptor_source)
-                        .any(|private| overlap(a, private) || overlap(b, private))
+                        .any(|private| a.overlaps(private) || b.overlaps(private))
                 {
                     return Err(gpu::Error::Invalid);
                 }

@@ -73,14 +73,13 @@ impl<'a> Scratch<'a> {
         zeros: MappedRange<'a>,
         tokens: MappedRange<'a>,
     ) -> Result<Self> {
-        use modelos_core::gpu::program::overlap;
         if zeros.bytes() < 4096
             || tokens.bytes() < self.layout.sample_rows() as u64 * 8
             || zeros.address() % 16 != 0
             || tokens.address() % 8 != 0
-            || overlap(zeros, tokens)
-            || overlap(zeros, self.range)
-            || overlap(tokens, self.range)
+            || zeros.overlaps(tokens)
+            || zeros.overlaps(self.range)
+            || tokens.overlaps(self.range)
         {
             return Err(Error::Bounds);
         }

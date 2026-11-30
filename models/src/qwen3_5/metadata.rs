@@ -702,7 +702,7 @@ impl<'a> Port<'a> {
             || cpu.as_ptr() as usize % 8 != 0
             || source.address() % 16 != 0
             || destination.address() % 16 != 0
-            || (!same && modelos_core::gpu::program::overlap(source, destination))
+            || (!same && source.overlaps(destination))
             || kv.bytes() < layout.state_bytes
             || kv.address() != kv.mapping().virtual_address()
             || kv.mapping().object_offset() != 0

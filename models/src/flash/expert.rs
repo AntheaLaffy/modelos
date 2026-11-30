@@ -13,7 +13,7 @@ use modelos_core::{
         self,
         execution::Key,
         page_tables::Mapping,
-        program::{overlap, CoherentFlag, Sequence, Storage},
+        program::{CoherentFlag, Sequence, Storage},
     },
     Work,
 };
@@ -322,7 +322,7 @@ impl<'image> Model<'image> {
                 .iter()
                 .map(|e| e.code())
                 .chain(registry.functions.iter().map(|f| f.code()))
-                .any(|code| overlap(range, MappedRange::new(code, 0, code.bytes()).unwrap()))
+                .any(|code| range.overlaps(MappedRange::new(code, 0, code.bytes()).unwrap()))
             {
                 return Err(gpu::Error::Invalid);
             }
@@ -839,14 +839,14 @@ impl<'image> Model<'image> {
             // Copy destinations cannot overwrite another live blob, any MMQ
             // operand or original executable module, including physical aliases.
             for range in core::iter::once(from).chain(to) {
-                if buffers.iter().flatten().any(|&b| overlap(range, b))
+                if buffers.iter().flatten().any(|&b| range.overlaps(b))
                     || registry
                         .entries
                         .iter()
                         .map(|e| e.code())
                         .chain(registry.functions.iter().map(|f| f.code()))
                         .any(|code| {
-                            overlap(range, MappedRange::new(code, 0, code.bytes()).unwrap())
+                            range.overlaps(MappedRange::new(code, 0, code.bytes()).unwrap())
                         })
                 {
                     return Err(gpu::Error::Invalid);
@@ -859,8 +859,8 @@ impl<'image> Model<'image> {
             let Some(to) = rings[i] else {
                 continue;
             };
-            if sources.iter().flatten().any(|&from| overlap(to, from))
-                || rings[..i].iter().flatten().any(|&old| overlap(to, old))
+            if sources.iter().flatten().any(|&from| to.overlaps(from))
+                || rings[..i].iter().flatten().any(|&old| to.overlaps(old))
             {
                 return Err(gpu::Error::Invalid);
             }

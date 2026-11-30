@@ -11,7 +11,7 @@ use modelos_core::{
         self,
         execution::Key,
         page_tables::Mapping,
-        program::{overlap, Storage},
+        program::Storage,
     },
     Work,
 };
@@ -109,12 +109,12 @@ pub(super) fn aliases(
     operands: &[&Mapping],
 ) -> Result<()> {
     for &r in reads.iter().chain(writes) {
-        if !retained(operands, r) || private.iter().any(|&p| overlap(p, r)) {
+        if !retained(operands, r) || private.iter().any(|&p| p.overlaps(r)) {
             return Err(gpu::Error::Invalid);
         }
     }
     for (i, &r) in writes.iter().enumerate() {
-        if reads.iter().chain(&writes[..i]).any(|&p| overlap(p, r)) {
+        if reads.iter().chain(&writes[..i]).any(|&p| p.overlaps(r)) {
             return Err(gpu::Error::Invalid);
         }
     }
@@ -405,7 +405,7 @@ impl<'image> Model<'image> {
         for r in writes.iter().filter_map(|&v| v) {
             aliases(&reads, &[r], private, operands)?;
         }
-        if fixup.is_some_and(|r| overlap(r, out)) {
+        if fixup.is_some_and(|r| r.overlaps(out)) {
             return Err(gpu::Error::Invalid);
         }
         let stride =

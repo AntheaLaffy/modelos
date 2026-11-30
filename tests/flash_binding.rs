@@ -877,7 +877,7 @@ fn a_state_view_across_kv_extents_counts_each_object_it_covers() {
 
 #[test]
 fn an_alias_of_a_later_kv_extent_overlaps_the_kv_range() {
-    use modelos_core::{gpu::program::overlap, memory::state::transfer::MappedRange};
+    use modelos_core::memory::state::transfer::MappedRange;
     let mut owner = Owner::new();
     let base = 0x100000000u64;
     let (extents, maps) = kv_extents(&mut owner, base);
@@ -900,14 +900,14 @@ fn an_alias_of_a_later_kv_extent_overlaps_the_kv_range() {
         let more = [&maps[1], &maps[2]];
         let kv = MappedRange::over(&maps[0], &more, 0, 24 << 20).unwrap();
         let later = MappedRange::new(&alias, 4096, 4096).unwrap();
-        assert!(overlap(kv, later) && overlap(later, kv));
+        assert!(kv.overlaps(later) && later.overlaps(kv));
         // Only the bytes a range covers in that Object alias it.
         let front = MappedRange::over(&maps[0], &more, 0, 16 << 20).unwrap();
-        assert!(!overlap(front, later));
+        assert!(!front.overlaps(later));
         let beside = MappedRange::over(&maps[0], &more, (16 << 20) + 8192, 4096).unwrap();
-        assert!(!overlap(beside, later));
+        assert!(!beside.overlaps(later));
         let hit = MappedRange::over(&maps[0], &more, (16 << 20) + 4096, 4096).unwrap();
-        assert!(overlap(hit, later));
+        assert!(hit.overlaps(later));
     }
     owner.unmap(alias);
     for m in maps {

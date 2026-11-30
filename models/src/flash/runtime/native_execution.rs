@@ -233,7 +233,7 @@ impl<'a> NativeExecutionArguments<'a> {
     ) -> Result<(Composition<'a>, NativeExecutionFrame<'a>)> {
         let host = self.host.ok_or(Error::State)?;
         if workspace.bytes() < self.layout.workspace.size() as u64
-            || modelos_core::gpu::program::overlap(host, workspace)
+            || host.overlaps(workspace)
         {
             return Err(Error::Invalid);
         }

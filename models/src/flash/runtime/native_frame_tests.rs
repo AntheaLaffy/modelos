@@ -212,14 +212,8 @@ fn borrowed_native_frame_recomputes_active_rows_and_owns_no_source_readiness() {
                                 frame.host(NativeHost::Routed).unwrap().address()
                             }
                         );
-                        assert!(!modelos_core::gpu::program::overlap(
-                            work.mixed,
-                            work.hidden
-                        ));
-                        assert!(!modelos_core::gpu::program::overlap(
-                            work.hidden,
-                            work.output
-                        ));
+                        assert!(!work.mixed.overlaps(work.hidden));
+                        assert!(!work.hidden.overlaps(work.output));
                         let places = frame.places(
                             &Base,
                             full(&residual),

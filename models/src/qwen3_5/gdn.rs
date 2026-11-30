@@ -479,7 +479,6 @@ impl MtpVerification<'_, '_> {
         mut sink: impl FnMut(super::commands::Command<'_>) -> Result<()>,
     ) -> Result<()> {
         use super::commands::{emit, Command};
-        use modelos_core::gpu::program::overlap;
         let s = &self.convolution;
         let r = &self.recurrence;
         let b = self.conv;
@@ -538,7 +537,7 @@ impl MtpVerification<'_, '_> {
             self.gdn.norm_weight,
             self.gdn.output,
         ] {
-            if overlap(self.histories, operand) {
+            if self.histories.overlaps(operand) {
                 return Err(Error::Invalid);
             }
         }
@@ -546,7 +545,7 @@ impl MtpVerification<'_, '_> {
         // write output. The old separate norm's dead-QKV alias is not valid.
         if [b.qkv, b.a, b.b, b.z, self.gdn.state]
             .into_iter()
-            .any(|v| overlap(v, self.gdn.output))
+            .any(|v| v.overlaps(self.gdn.output))
         {
             return Err(Error::Invalid);
         }

@@ -21,6 +21,6 @@ pub use layout::StagingLayout;
 use relocation::RelocationSite;
 pub use relocation::{RecordedRelocations, RelocationSlot};
 pub use sequence::{CopyOperands, CopySlot, RecordedProgram, Recording, Sequence};
-pub use storage::{overlap, Storage};
+pub use storage::Storage;
 pub use template::{ProgramTemplate, TemplateStorage};
 pub use timing::Timing;

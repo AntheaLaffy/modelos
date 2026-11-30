@@ -70,7 +70,7 @@ impl Layout {
         if schema.facts().key != self.key
             || state.bytes() < self.bytes
             || zeros.bytes() < 4096
-            || modelos_core::gpu::program::overlap(state, zeros)
+            || state.overlaps(zeros)
             || rows.len() > schema.facts().batch as usize
         {
             return Err(Error::Bounds);

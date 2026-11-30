@@ -98,7 +98,7 @@ fn charged_conversation_slots_preserve_payload_and_stage_only_metadata() {
                 assert_eq!(payload.mapping().object(), object);
                 assert!(views
                     .iter()
-                    .all(|&previous| !modelos_core::gpu::program::overlap(previous, payload)));
+                    .all(|&previous| !previous.overlaps(payload)));
                 views.push(payload);
             }
             let oversized = vec![0; layout.capacity as usize + 1];

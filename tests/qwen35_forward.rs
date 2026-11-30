@@ -835,10 +835,7 @@ fn true_target_rows_keep_their_workspace_offset_across_draft_shape_changes() {
             (saved.address(), saved.bytes())
         );
         for buffer in [B::Residual, B::Hidden, B::MtpConcat, B::MtpWorkspace] {
-            assert!(!modelos_core::gpu::program::overlap(
-                target,
-                layout.view(range, buffer).unwrap()
-            ));
+            assert!(!target.overlaps(layout.view(range, buffer).unwrap()));
         }
     }
     owner.retire(map);

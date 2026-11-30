@@ -12,7 +12,7 @@ use modelos_core::{
         self,
         execution::Key,
         page_tables::Mapping,
-        program::{overlap, Storage},
+        program::Storage,
     },
     image::BankBinding,
     Work,
@@ -286,7 +286,7 @@ impl<'image> Model<'image> {
             chunks,
         ];
         for r in reads.iter().chain(writes.iter()).filter_map(|&v| v) {
-            if !program::retained(operands, r) || private.iter().any(|&p| overlap(p, r)) {
+            if !program::retained(operands, r) || private.iter().any(|&p| p.overlaps(r)) {
                 return Err(gpu::Error::Invalid);
             }
         }
@@ -299,7 +299,7 @@ impl<'image> Model<'image> {
                 .iter()
                 .filter_map(|&v| v)
                 .chain(writes[..i].iter().filter_map(|&v| v))
-                .any(|v| overlap(v, r))
+                .any(|v| v.overlaps(r))
             {
                 return Err(gpu::Error::Invalid);
             }

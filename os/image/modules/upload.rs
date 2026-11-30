@@ -10,7 +10,6 @@ use crate::{
         entry::DriverWindows,
         execution::{Key, Submission},
         page_tables::Mapping,
-        program::overlap,
         Cubin, Result,
     },
     image::{Program, ProgramPayload, Programs},
@@ -216,8 +215,7 @@ impl<'a, 'image> Modules<'a, 'image> {
                 continue;
             }
             for previous in &code[..i] {
-                if overlap(
-                    MappedRange::new(code[i], 0, code[i].bytes())?,
+                if MappedRange::new(code[i], 0, code[i].bytes())?.overlaps(
                     MappedRange::new(previous, 0, previous.bytes())?,
                 ) {
                     return Err(gpu::Error::Invalid);
@@ -335,9 +333,9 @@ impl<'a, 'image> Modules<'a, 'image> {
                 .is_none_or(|n| n > 1 << 40)
             || storage.signal.bytes() != 4
             || storage.signal.address() & 3 != 0
-            || overlap(storage.source, storage.push)
-            || overlap(storage.source, storage.signal)
-            || overlap(storage.push, storage.signal)
+            || storage.source.overlaps(storage.push)
+            || storage.source.overlaps(storage.signal)
+            || storage.push.overlaps(storage.signal)
         {
             return Err(gpu::Error::Invalid);
         }
@@ -355,7 +353,7 @@ impl<'a, 'image> Modules<'a, 'image> {
             let target = MappedRange::new(code, 0, info.image_bytes as u64)?;
             if [storage.source, storage.push, storage.signal]
                 .into_iter()
-                .any(|r| overlap(r, target))
+                .any(|r| r.overlaps(target))
             {
                 return Err(gpu::Error::Invalid);
             }

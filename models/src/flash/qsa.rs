@@ -12,7 +12,7 @@ use modelos_core::{
         self,
         execution::Key,
         page_tables::Mapping,
-        program::{overlap, Storage},
+        program::Storage,
     },
     image::BankBinding,
     Work,
@@ -413,7 +413,7 @@ impl<'image> Model<'image> {
             pool[2], pool[3], pool[4], pool[5], pool[6], pool[7],
         ];
         for range in reads.iter().filter_map(|&v| v).chain(writes) {
-            if !program::retained(operands, range) || private.iter().any(|&p| overlap(p, range)) {
+            if !program::retained(operands, range) || private.iter().any(|&p| p.overlaps(range)) {
                 return Err(gpu::Error::Invalid);
             }
         }
@@ -422,7 +422,7 @@ impl<'image> Model<'image> {
                 .iter()
                 .filter_map(|&v| v)
                 .chain(writes[..i].iter().copied())
-                .any(|r| overlap(r, w))
+                .any(|r| r.overlaps(w))
             {
                 return Err(gpu::Error::Invalid);
             }

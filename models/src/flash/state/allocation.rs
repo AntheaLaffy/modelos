@@ -328,9 +328,9 @@ impl StateLayout {
             || destination.bytes() < cpu.len() as u64
             || kv.bytes() < self.device.size() as u64
             || cpu.as_ptr() as usize % self.metadata.align() != 0
-            || modelos_core::gpu::program::overlap(source, destination)
-            || modelos_core::gpu::program::overlap(source, kv)
-            || modelos_core::gpu::program::overlap(destination, kv)
+            || source.overlaps(destination)
+            || source.overlaps(kv)
+            || destination.overlaps(kv)
         {
             return Err(Error::Invalid);
         }

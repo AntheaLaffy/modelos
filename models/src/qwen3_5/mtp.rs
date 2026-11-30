@@ -589,8 +589,8 @@ impl Draft<'_, '_> {
         let w = m.mtp()?.ok_or(Error::Missing)?;
         let table = m.compiled()?;
         let concat = s.get(B::MtpConcat)?;
-        if modelos_core::gpu::program::overlap(self.hidden, concat)
-            || modelos_core::gpu::program::overlap(self.ids, concat)
+        if self.hidden.overlaps(concat)
+            || self.ids.overlaps(concat)
         {
             return Err(Error::Invalid);
         }
