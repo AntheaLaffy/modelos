@@ -45,6 +45,7 @@ pub fn compose<E>(
             buffers[index] = (offset, bytes)
         })
         .map_err(&graph_error)?;
+    let mut resolved = [Resolved::default(); OPERANDS];
     let mut selected = 0;
     for layer in layers {
         for i in 0..graph.stages() {
@@ -52,7 +53,6 @@ pub fn compose<E>(
             if !s.applies(layer) || (segments >> s.segment) & 1 == 0 {
                 continue;
             }
-            let mut resolved = [Resolved::default(); OPERANDS];
             for (r, o) in resolved.iter_mut().zip(&s.operands[..s.count as usize]) {
                 let (value, bytes) = match o.kind {
                     Operand::BUFFER => {
