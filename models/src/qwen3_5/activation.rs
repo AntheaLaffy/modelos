@@ -17,7 +17,12 @@ use core::{
 };
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
-    gpu::{channel::Channel, execution::Flight, page_tables::Mapping, program::Storage},
+    gpu::{
+        channel::Channel,
+        execution::Flight,
+        page_tables::Mapping,
+        program::{StagingLayout, Storage},
+    },
     image::{modules::Registry, Header, NativeBinding, NativeDirectory},
     memory::ReservationSource,
     model::{self as port},
@@ -192,6 +197,40 @@ impl<'a> Context<'a> {
     fn live(&self) -> Result<&Model<'a>> {
         unsafe { (&*self.model.get()).as_ref().ok_or(Error::State) }
     }
+
+    fn mtp_preparation_layout(
+        &self,
+        shape: modelos_core::model::graph::ShapeClassId,
+        state: port::StateLayout,
+        staging: impl FnOnce(&Model<'a>) -> modelos_core::gpu::Result<StagingLayout>,
+    ) -> Result<Option<port::PreparationLayout>> {
+        if !super::arch::hybrid_shapes(true)
+            .iter()
+            .any(|class| class.id == shape)
+            || !matches!(self.state_contract.draft, port::HistoryWrites::Shadowed)
+        {
+            return Ok(None);
+        }
+        let model = self.live()?;
+        let copies = 2 * state::Layout::for_tokens(model.schema(), 1)
+            .map_err(invalid)?
+            .layer_counts()[0] as usize
+            + 2;
+        let extra = crate::qwen3::execution::preparation::StepStorage::new(
+            1 + 2 * self.facts.batch as usize,
+            4 * self.facts.batch as usize,
+            copies,
+        )?
+        .bytes as u64;
+        let mut layout = crate::qwen3::execution::activation::preparation_layout(
+            staging(model).map_err(invalid)?,
+            state.metadata_bytes,
+            self.facts.batch * 3,
+            extra,
+        )?;
+        layout.worker_copy_max = copies;
+        Ok(Some(layout))
+    }
 }
 impl<'a> port::Model<'a> for Context<'a> {
     fn facts(&self) -> Header {
@@ -269,33 +308,7 @@ impl<'a> port::Model<'a> for Context<'a> {
         state: port::StateLayout,
         _: u32,
     ) -> Result<Option<port::PreparationLayout>> {
-        if !super::arch::hybrid_shapes(true)
-            .iter()
-            .any(|class| class.id == shape)
-            || !matches!(self.state_contract.draft, port::HistoryWrites::Shadowed)
-        {
-            return Ok(None);
-        }
-        let copies = 2 * state::Layout::for_tokens(self.live()?.schema(), 1)
-            .map_err(invalid)?
-            .layer_counts()[0] as usize
-            + 2;
-        let extra = crate::qwen3::execution::preparation::StepStorage::new(
-            1 + 2 * self.facts.batch as usize,
-            4 * self.facts.batch as usize,
-            copies,
-        )?
-        .bytes as u64;
-        let mut layout = crate::qwen3::execution::activation::preparation_layout(
-            self.live()?
-                .mtp_program_staging_layout(registry)
-                .map_err(invalid)?,
-            state.metadata_bytes,
-            self.facts.batch * 3,
-            extra,
-        )?;
-        layout.worker_copy_max = copies;
-        Ok(Some(layout))
+        self.mtp_preparation_layout(shape, state, |model| model.mtp_program_staging_layout(registry))
     }
     fn preparation_layout_before_code(
         &self,
@@ -304,33 +317,7 @@ impl<'a> port::Model<'a> for Context<'a> {
         bank: usize,
         _: u32,
     ) -> Result<Option<port::PreparationLayout>> {
-        if !super::arch::hybrid_shapes(true)
-            .iter()
-            .any(|class| class.id == shape)
-            || !matches!(self.state_contract.draft, port::HistoryWrites::Shadowed)
-        {
-            return Ok(None);
-        }
-        let copies = 2 * state::Layout::for_tokens(self.live()?.schema(), 1)
-            .map_err(invalid)?
-            .layer_counts()[0] as usize
-            + 2;
-        let extra = crate::qwen3::execution::preparation::StepStorage::new(
-            1 + 2 * self.facts.batch as usize,
-            4 * self.facts.batch as usize,
-            copies,
-        )?
-        .bytes as u64;
-        let mut layout = crate::qwen3::execution::activation::preparation_layout(
-            self.live()?
-                .mtp_program_staging_layout_for_bank(bank)
-                .map_err(invalid)?,
-            state.metadata_bytes,
-            self.facts.batch * 3,
-            extra,
-        )?;
-        layout.worker_copy_max = copies;
-        Ok(Some(layout))
+        self.mtp_preparation_layout(shape, state, |model| model.mtp_program_staging_layout_for_bank(bank))
     }
     fn eager_preparation_shape(&self) -> Option<modelos_core::model::graph::ShapeClassId> {
         matches!(self.state_contract.draft, port::HistoryWrites::Shadowed)

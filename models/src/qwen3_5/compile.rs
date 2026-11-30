@@ -143,17 +143,14 @@ impl Model<'_> {
         &self,
         registry: Registry<'_>,
     ) -> Result<StagingLayout> {
-        let pass = self.staging_layout(registry)?;
-        let bank = registry.largest_constant_bank().ok_or(Error::Missing)?;
-        self.mtp_staging(pass, bank)
+        self.validate_registry(registry)?;
+        self.mtp_program_staging_layout_for_bank(
+            registry.largest_constant_bank().ok_or(Error::Missing)?,
+        )
     }
 
     pub(crate) fn mtp_program_staging_layout_for_bank(&self, bank: usize) -> Result<StagingLayout> {
-        let pass = self.staging_layout_for_bank(bank)?;
-        self.mtp_staging(pass, bank)
-    }
-
-    fn mtp_staging(&self, target: StagingLayout, bank: usize) -> Result<StagingLayout> {
+        let target = self.staging_layout_for_bank(bank)?;
         let descriptor = self.schema().mtp()?.ok_or(Error::Missing)?;
         let mut projections = 0;
         for weight in super::mtp::Weight::ALL {

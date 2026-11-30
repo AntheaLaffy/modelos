@@ -71,12 +71,17 @@ fn composition_factory_binds_the_actual_hybrid_image_contract() {
     };
     let expected_state =
         modelos_models::qwen3_5::state::Layout::for_tokens(&schema, tokens).unwrap();
-    assert_eq!(
-        model.state_layout().unwrap().kv_bytes,
-        expected_state.bytes()
-    );
+    let state = model.state_layout().unwrap();
+    assert_eq!(state.kv_bytes, expected_state.bytes());
+    let shape = modelos_models::qwen3_5::arch::HYBRID_DECODE_CLASS;
+    let preparation = model.preparation_layout_before_code(shape, state, 4096, 1).unwrap();
+    assert_eq!(preparation.is_some(), expected_state.has_mtp());
+    if let Some(layout) = preparation {
+        assert_eq!(layout.worker_copy_max, 2 * expected_state.layer_counts()[0] as usize + 2);
+        layout.validate_worker_copy().unwrap();
+    }
     let graph = model
-        .execution_graph(modelos_models::qwen3_5::arch::HYBRID_DECODE_CLASS)
+        .execution_graph(shape)
         .expect("the shared binding exposes the fixed hybrid decode graph");
     assert_eq!(
         graph.shape().passes[0].rows,
