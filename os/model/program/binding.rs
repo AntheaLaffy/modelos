@@ -654,6 +654,7 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
                 return Err(Error::Invalid);
             }
         }
+        states.fill(State::Pending);
         Ok(())
     }
 

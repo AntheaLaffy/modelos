@@ -145,9 +145,7 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
             let mut step = Step::new_in(
                 id.0, nodes, core::slice::from_raw_parts_mut(states, nodes.len()), batch,
             )?;
-            let states = step.states_mut();
-            self.validate_worker_order(nodes, compute, states, queue)?;
-            states.fill(State::Pending);
+            self.validate_worker_order(nodes, compute, step.states_mut(), queue)?;
             step.bind_declared_peers(!self.workers.is_empty());
             Ok(step)
         })();
