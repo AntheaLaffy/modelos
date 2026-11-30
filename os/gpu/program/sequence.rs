@@ -43,13 +43,10 @@ impl Run {
             {
                 return Err(Error::Invalid);
             }
-            let previous = &mut stage[tail..tail + 384];
-            let mut parent = read_qmd(previous);
             if native {
                 launch::immutable_inputs(words, false)?;
             }
-            launch::chain(&mut parent, address)?;
-            write_qmd(previous, &parent);
+            launch::chain(stage[tail..tail + 384].as_chunks_mut::<4>().0, address)?;
         } else if self.root.is_some() {
             return Err(Error::Invalid);
         }

@@ -275,20 +275,21 @@ pub fn captured(
 /// as the captured graphs schedule theirs. Only a chain tail publishes the
 /// SYS release; copy-engine/CPU consumers must wait for that actual tail.
 /// Both descriptors and all their backing remain leased until that release.
-pub fn chain(qmd: &mut [u32; 96], consumer: u64) -> Result<()> {
+pub(super) fn chain(qmd: &mut [[u8; 4]], consumer: u64) -> Result<()> {
+    let dependent = u32::from_le_bytes(qmd[10]);
     if consumer == 0
         || consumer & 255 != 0
         || consumer >= 1 << 40
-        || (qmd[14] >> 20) & 15 != 5
-        || qmd[10] & ((1 << 16) | (1 << 24)) != 0
-        || qmd[9] & 1 == 0
+        || (qmd[14][2] >> 4) != 5
+        || dependent & ((1 << 16) | (1 << 24)) != 0
+        || qmd[9][0] & 1 == 0
     {
         return Err(Error::Invalid);
     }
-    qmd[12] = (consumer >> 8) as u32;
+    qmd[12] = ((consumer >> 8) as u32).to_le_bytes();
     // Enable dependent QMD0 with the schedule action and prefetch.
-    qmd[10] = (qmd[10] & !(7 << 17)) | (1 << 16) | (1 << 17) | (1 << 20);
-    qmd[9] &= !1;
+    qmd[10] = ((dependent & !(7 << 17)) | (1 << 16) | (1 << 17) | (1 << 20)).to_le_bytes();
+    qmd[9][0] &= !1;
     Ok(())
 }
 
