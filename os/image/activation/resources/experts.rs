@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! The actual adopted expert pool, retained in C7's charged metadata.
+use super::plan::RequirementIdentity;
 use crate::{
     memory::{
         tier::{POOL_CHUNK, POOL_CHUNKS},
@@ -22,6 +23,7 @@ pub(super) struct HeldExperts {
 impl HeldExperts {
     pub(super) fn read(
         floor: ExpertRequirements<'_>,
+        generation: RequirementIdentity,
         mut held: impl FnMut(usize) -> Result<Option<Object>>,
     ) -> Result<Self> {
         floor.check()?;
@@ -34,7 +36,7 @@ impl HeldExperts {
         }
         let stride = first.bytes / u64::from(first_slots);
         let mut out = Self {
-            generation: floor.generation,
+            generation: generation.get(),
             staging: floor.staging,
             slots: 0,
             count: 0,
@@ -150,9 +152,12 @@ mod tests {
         let mut held = [None; POOL_BACKINGS];
         held[0] = Some(memory.get(chunk).unwrap());
         held[POOL_CHUNKS] = Some(memory.get(tables).unwrap());
-        let actual = HeldExperts::read(cold, |index| Ok(held[index])).unwrap();
+        let actual = HeldExperts::read(cold, RequirementIdentity::new(31).unwrap(), |index| {
+            Ok(held[index])
+        })
+        .unwrap();
         let exact = actual.requirements();
-        assert_eq!((exact.generation, exact.slots, exact.staging), (17, 4, 2));
+        assert_eq!((exact.generation, exact.slots, exact.staging), (31, 4, 2));
         assert_eq!(exact.backings[0].object, Some(chunk));
         assert_eq!(exact.backings[0].bytes, 4 * 4096);
         assert_eq!(exact.backings[1].object, Some(tables));
@@ -162,17 +167,25 @@ mod tests {
         );
         assert_eq!(exact.regions[1].bytes, cold.backings[1].bytes);
         assert_eq!(cold.slots, 2);
+        assert_eq!(
+            cold.generation, 17,
+            "the Model geometry is not an owner epoch"
+        );
         assert!(cold.backings.iter().all(|b| b.object.is_none()));
         held[POOL_CHUNKS] = None;
         assert!(matches!(
-            HeldExperts::read(cold, |index| Ok(held[index])),
+            HeldExperts::read(cold, RequirementIdentity::new(31).unwrap(), |index| Ok(
+                held[index]
+            )),
             Err(Error::State)
         ));
         held[POOL_CHUNKS] = Some(memory.get(tables).unwrap());
         held[1] = held[0];
         held[0] = None;
         assert!(matches!(
-            HeldExperts::read(cold, |index| Ok(held[index])),
+            HeldExperts::read(cold, RequirementIdentity::new(31).unwrap(), |index| Ok(
+                held[index]
+            )),
             Err(Error::Stale)
         ));
     }

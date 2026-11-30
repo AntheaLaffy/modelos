@@ -123,26 +123,6 @@ mod pressure_tests {
     use super::*;
 
     #[test]
-    fn requirements_use_activation_or_declared_expert_generation() {
-        assert_eq!(
-            Resources::requirement_identity(9, None).unwrap().get(),
-            9
-        );
-        assert_eq!(
-            Resources::requirement_identity(9, Some(17)).unwrap().get(),
-            17
-        );
-        assert_eq!(
-            Resources::requirement_identity(0, None),
-            Err(Error::Invalid)
-        );
-        assert_eq!(
-            Resources::requirement_identity(9, Some(0)),
-            Err(Error::Invalid)
-        );
-    }
-
-    #[test]
     fn grown_kv_beyond_the_share_starts_in_ram_beside_what_the_activation_keeps() {
         let mut memory = memory::ObjectMemory::<16, 32>::new(99);
         for tier in [Tier::Vram, Tier::Ram] {
@@ -1641,21 +1621,21 @@ impl<'c> Resources<'c> {
         unsafe {
             objects::with_memory(|memory| {
                 let asks = match experts {
-                    Some(experts) => asks.with_experts_in(experts, memory)?,
+                    Some(geometry) => asks.with_experts_in(
+                        crate::model::experts::ExpertRequirements {
+                            // This is the first C7 publication, before sealing.
+                            // The factory supplies geometry, not an owner epoch.
+                            generation: identity.get(),
+                            ..geometry
+                        },
+                        memory,
+                    )?,
                     None => asks,
                 };
                 let facts = RoomFacts::inspect(&asks, memory)?;
                 resource_plan(&asks, &facts, table)
             })
         }
-    }
-
-    fn requirement_identity(
-        activation_generation: u64,
-        expert_generation: Option<u64>,
-    ) -> Result<RequirementIdentity> {
-        RequirementIdentity::new(expert_generation.unwrap_or(activation_generation))
-            .ok_or(Error::Invalid)
     }
 
     /// The tier preparation cannot place now: RAM when the RAM buffers it
@@ -1671,10 +1651,7 @@ impl<'c> Resources<'c> {
     ) -> Result<Option<Tier>> {
         let experts = code.model()?.expert_requirements()?;
         let activation_generation = code.next_step_id()?;
-        let identity = Self::requirement_identity(
-            activation_generation,
-            experts.map(|requirements| requirements.generation),
-        )?;
+        let identity = RequirementIdentity::new(activation_generation).ok_or(Error::Invalid)?;
         let prepare = Self::preparation_layout(code, tokens, reserved)?
             .map(PrepareRequirements::from_layout)
             .transpose()?;
@@ -1899,8 +1876,7 @@ impl<'c> Resources<'c> {
             .map_or(Tier::Vram, KvBacking::tier);
         let input_bytes = state.input_bytes;
         let native_bytes = state.metadata_bytes;
-        let identity = Self::requirement_identity(id, experts.map(|expert| expert.generation))
-            .map_err(|error| (error, None))?;
+        let identity = RequirementIdentity::new(id).ok_or((Error::Invalid, None))?;
         let plan = Self::resource_plan(code, tokens, reserved, identity, &budget, prepare, experts)
             .map_err(|e| (e, None))?;
         let resource_progress =
@@ -3614,7 +3590,8 @@ impl<'c> Resources<'c> {
             return Err(Error::State);
         }
         let floor = self.model.expert_requirements()?.ok_or(Error::State)?;
-        let actual = HeldExperts::read(floor, |index| {
+        let generation = RequirementIdentity::new(self.id).ok_or(Error::State)?;
+        let actual = HeldExperts::read(floor, generation, |index| {
             let Some((id, bytes)) = self.model.ram_tier_chunk(index) else {
                 return Ok(None);
             };

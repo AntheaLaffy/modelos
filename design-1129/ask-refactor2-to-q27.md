@@ -149,3 +149,24 @@ the declared generation and the same budget table (as realize_prepare does).
 It does not permit in-place edits to a published requirement or assert that
 later C6 growth/detach can keep an obsolete grant generation. Those later
 Step capacity generations still need their actual lifecycle publication.
+
+
+## 10:5x C7 requirement publication uses the actual activation epoch
+
+Read the new generation request. C7 short_tier and new_for_tokens now both
+derive RequirementIdentity solely from Code::next_step_id. The sole
+resource_plan publication combines the immutable Model geometry with that
+actual owner epoch before with_experts_in validates/seals it. The adopted
+HeldExperts reader requires the same typed RequirementIdentity from the
+actual Resources id; it no longer copies the factory floor's generation.
+The unwrap_or(expert generation) selector and its field-choice fixture are
+removed. The existing adoption/Ready fixture now also covers activation 31
+followed by 32 with the same floor/pool: old realized 31 is Stale for 32,
+neither failure publishes Ready, and the new owner publishes generation 32.
+
+No bound Program or already published grant is retagged. This is the first
+C7 declaration at the actual owner that knows Code::next_step_id, before
+planning or first Ready; borrowed backing/region geometry remains unchanged.
+The Model's literal floor generation no longer chooses any C7 identity.
+The factory may continue to describe geometry without an activation ID;
+the C7 declaration is where that geometry acquires the real owner epoch.

@@ -1144,7 +1144,8 @@ mod tests {
             stride: 4096, layers: 2, experts: 8, minimum_slots: 2,
         }, 0).unwrap()));
         let cold = floor.requirements();
-        let asks = requirements(17, EMPTY).with_experts_in(cold, &memory).unwrap();
+        let declared = ModelExpertRequirements { generation: 31, ..cold };
+        let asks = requirements(31, EMPTY).with_experts_in(declared, &memory).unwrap();
         let budget = BudgetTable { generation: 23, ram_bytes: u64::MAX, vram_bytes: 0 };
         let plan = resource_plan(&asks, &RoomFacts::inspect(&asks, &memory).unwrap(), &budget).unwrap();
         let mut progress = plan.begin_activation(&memory, &budget, 31).unwrap();
@@ -1155,7 +1156,7 @@ mod tests {
         held[0] = Some(memory.get(chunk).unwrap());
         held[POOL_CHUNKS] = Some(memory.get(tables).unwrap());
         let actual = Box::leak(Box::new(super::super::experts::HeldExperts::read(
-            cold, |index| Ok(held[index]),
+            cold, RequirementIdentity::new(31).unwrap(), |index| Ok(held[index]),
         ).unwrap()));
         let exact = actual.requirements();
         assert_eq!(progress.realize_experts(exact, &memory, &BudgetTable {
@@ -1173,6 +1174,27 @@ mod tests {
         assert!(!ready.covers_requirements(&asks), "the unnamed floor is not the adopted grant");
         assert_eq!(ready.grant.unwrap().requirements.experts(), Some(exact));
         assert_eq!(progress.realize_experts(exact, &memory, &budget), Err(Error::State));
+
+        // A wake may retain the same pool and Model floor, but it is a new
+        // activation. Its owner epoch must reject the old realized snapshot.
+        let next_asks = requirements(32, EMPTY).with_experts_in(
+            ModelExpertRequirements { generation: 32, ..cold }, &memory,
+        ).unwrap();
+        let next_plan = resource_plan(
+            &next_asks, &RoomFacts::inspect(&next_asks, &memory).unwrap(), &budget,
+        ).unwrap();
+        let mut next = next_plan.begin_activation(&memory, &budget, 32).unwrap();
+        assert_eq!(next.realize_experts(exact, &memory, &budget), Err(Error::Stale));
+        assert!(next.ready_facts(3, 3).grant.is_none());
+        let next_actual = Box::leak(Box::new(super::super::experts::HeldExperts::read(
+            cold, RequirementIdentity::new(32).unwrap(), |index| Ok(held[index]),
+        ).unwrap()));
+        next.realize_experts(next_actual.requirements(), &memory, &budget).unwrap();
+        next.mark_ready().unwrap();
+        assert_eq!(ready.expert_capacity().unwrap().generation, 31);
+        assert_eq!(next.ready_facts(3, 3).expert_capacity().unwrap().generation, 32);
+        assert!(!ready.covers_requirements(&next_asks));
+        assert_eq!(cold.generation, 17);
     }
 
     #[test]
