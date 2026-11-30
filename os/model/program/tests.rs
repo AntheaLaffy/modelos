@@ -1214,6 +1214,17 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     };
     let (error, serial_b, bound_b, ()) = rejected.err().unwrap();
     assert_eq!(error, Error::Invalid);
+    let waits_for_prime = unsafe { bound_b.cpu_peer(1, 100, rows, Some(3), Some(1)) }.unwrap();
+    let waits_for_target = unsafe { bound_b.cpu_peer(2, 200, rows, Some(1), Some(3)) }.unwrap();
+    let cycle = [nodes[0], waits_for_prime, waits_for_target, nodes[3]];
+    let rejected = unsafe {
+        bound_b.prepare_step::<_, { super::super::PROGRAM_NODES }>(
+            serial_b, &cycle, &[], &[Some(&gpu), None], (), None,
+        )
+    };
+    let (error, serial_b, bound_b, ()) = rejected.err().unwrap();
+    assert_eq!(error, Error::Invalid);
+    assert_eq!(gpu.channel().put(), 1);
     let prepared_b: PreparedProgramStep<'_> = unsafe {
         bound_b.prepare_step(serial_b, &nodes, &[], &[Some(&gpu), None], (), None)
     }

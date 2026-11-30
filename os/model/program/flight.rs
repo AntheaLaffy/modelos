@@ -99,10 +99,28 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
                         }
                     }
                     Op::Cpu { producer, release, .. } if has_cpu && node.device == CPU_PORT => {
-                        if !producer.is_none()
-                            && !self.workers.iter().any(|flag| flag.cpu_producer() == Ok(producer))
-                        {
-                            return Err(Error::Invalid);
+                        if !producer.is_none() {
+                            if !self.workers.iter().any(|flag| flag.cpu_producer() == Ok(producer)) {
+                                return Err(Error::Invalid);
+                            }
+                            // A CPU-published epoch may feed another peer, but
+                            // a cycle of CPU waits cannot reach its first release.
+                            let mut wait = producer;
+                            for _ in nodes {
+                                let Some(next) = nodes.iter().find_map(|peer| match peer.op {
+                                    Op::Cpu { producer, release, .. }
+                                        if !release.is_none()
+                                            && release.address == wait.address
+                                            && release.value == wait.value => Some(producer),
+                                    _ => None,
+                                }) else {
+                                    break;
+                                };
+                                if next == producer {
+                                    return Err(Error::Invalid);
+                                }
+                                wait = next;
+                            }
                         }
                         if !release.is_none() {
                             let repeated = nodes[..index].iter().any(|prior| {
