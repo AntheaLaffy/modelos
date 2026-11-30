@@ -376,7 +376,7 @@ impl<'a, const N: usize> Step<'a, N> {
         self.cancelled = true;
     }
 
-    pub(crate) fn bind_declared_peers(&mut self, recorded_workers: bool) {
+    pub(crate) fn bind_declared_peers(&mut self, recorded_workers: bool) -> bool {
         debug_assert!(self.sealed);
         self.declared_peers = recorded_workers
             || (0..self.count).filter_map(|i| self.node(i)).any(|node| {
@@ -385,6 +385,7 @@ impl<'a, const N: usize> Step<'a, N> {
                     Op::Cpu { producer, release, .. } if !producer.is_none() || !release.is_none()
                 )
             });
+        self.declared_peers
     }
 
     fn node(&self, i: usize) -> Option<&Node<'a>> {

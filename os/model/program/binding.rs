@@ -570,10 +570,6 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
         states: &mut [State],
         cpu_queue: &mut [u16],
     ) -> Result<()> {
-        if self.workers.is_empty() && nodes.len() == 1 {
-            return Ok(());
-        }
-
         use crate::gpu::program::WorkerEvent::{Publish, Wait};
         let template = &self.record.template;
         let mut events = template.worker_events().peekable();

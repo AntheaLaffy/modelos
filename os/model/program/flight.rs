@@ -143,8 +143,10 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
             let mut step = Step::new_in(
                 id.0, nodes, core::slice::from_raw_parts_mut(states, nodes.len()), batch,
             )?;
-            self.validate_worker_order(nodes, compute, step.states_mut(), queue)?;
-            step.bind_declared_peers(!self.workers.is_empty());
+            // Without a rendezvous, the validated predecessor indices establish the order.
+            if step.bind_declared_peers(!self.workers.is_empty()) {
+                self.validate_worker_order(nodes, compute, step.states_mut(), queue)?;
+            }
             Ok(step)
         })();
         match validated {
