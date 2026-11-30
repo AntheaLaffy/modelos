@@ -4649,19 +4649,7 @@ fn actual() {
                                 let storage =
                                     staging(&frame, &mut stage, &mut push, &signal, local);
                                 let p = match op {
-                                    ExpertOp::Native {
-                                        groups,
-                                        work: native,
-                                        ..
-                                    } => model.compile_native_expert_group(
-                                        groups,
-                                        native,
-                                        registry,
-                                        storage,
-                                        key,
-                                        &work,
-                                        &group_operands,
-                                    ),
+                                    ExpertOp::Native { .. } => unreachable!(),
                                     ExpertOp::Quantize(p) => model.compile_expert_quantize(
                                         p,
                                         registry,

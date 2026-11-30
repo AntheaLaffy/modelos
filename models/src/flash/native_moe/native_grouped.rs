@@ -1,15 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Borrowed original grouped tables and fenced blobs; no placement or upload.
 use super::*;
-use crate::flash::{
-    expert::ExpertBlob,
-    program::{Call, Program, Registry},
-    Model,
-};
-use modelos_core::{
-    gpu::{execution::Key, program::Storage},
-    Work,
-};
+use crate::flash::{expert::ExpertBlob, program::Call, Model};
 
 #[derive(Clone, Copy)]
 pub struct GroupTables<'a> {
@@ -113,22 +105,6 @@ pub struct GroupWork<'a> {
     pub sub16: bool,
 }
 impl<'image> Model<'image> {
-    #[allow(clippy::too_many_arguments)]
-    pub fn compile_native_expert_group<'a>(
-        &'a self,
-        groups: &PublishedGroups<'_, 'a, 'image>,
-        work: &GroupWork<'a>,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-    ) -> Result<Program<'a, 'image>> {
-        let private = [storage.descriptors, storage.push, storage.signal];
-        self.record(registry, storage, key, batch, operands, |sink| {
-            self.native_grouped_calls(groups, work, &private, operands, sink)
-        })
-    }
     pub(in crate::flash) fn native_grouped_calls(
         &self,
         groups: &PublishedGroups<'_, '_, 'image>,
