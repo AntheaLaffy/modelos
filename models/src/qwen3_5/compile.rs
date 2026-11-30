@@ -167,31 +167,6 @@ impl<'image> Model<'image> {
             None,
         )
     }
-    /// Compile proposals into the same retained Program/Step. The caller
-    /// retains phase-specific MTP metadata and treats these tokens as drafts;
-    /// this compilation neither accepts nor publishes a target Version.
-    #[allow(clippy::too_many_arguments)]
-    pub fn compile_draft<'a>(
-        &'a self,
-        draft: &super::mtp::Draft<'_, 'a>,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-    ) -> Result<Compiled<'a, 'image>> {
-        self.compile_mode(
-            Recipe::Draft(draft, &[], None),
-            registry,
-            storage,
-            key,
-            batch,
-            batch,
-            operands,
-            true,
-            None,
-        )
-    }
     /// Reuse the same fenced Step's recorder for shifted MTP inputs. The
     /// optional gather preserves true/preceding hidden rows across shapes;
     /// selected state copies precede drafting and the final Memory Commit.
