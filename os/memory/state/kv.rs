@@ -836,23 +836,13 @@ impl KvReservation {
     /// Copy only the admitted token IDs into caller-charged metadata. All
     /// validation precedes writes; zero is never emitted as a native slot.
     pub fn write_slots(&self, out: &mut [u32]) -> Result<()> {
-        if !self.pins.held() || out.len() != self.demand as usize {
+        if out.len() != self.demand as usize {
             return Err(Error::Invalid);
         }
-        let start = self
-            .span
-            .range
-            .address
-            .checked_add(1)
-            .ok_or(Error::Capacity)?;
-        if start
-            .checked_add(u64::from(self.demand) - 1)
-            .is_none_or(|end| end > u32::MAX as u64)
-        {
-            return Err(Error::Capacity);
-        }
+        let last = self.demand - 1;
+        let start = self.slot(last)? - last;
         for (i, slot) in out.iter_mut().enumerate() {
-            *slot = (start + i as u64) as u32;
+            *slot = start + i as u32;
         }
         Ok(())
     }
