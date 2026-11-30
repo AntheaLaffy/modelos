@@ -1753,11 +1753,11 @@ mod encoding_tests {
             gpu::{
                 page_tables::Mapping,
                 program::{
-                    ProgramTemplate, StagingLayout, Storage, TemplateStorage, Timing,
+                    compose_program, ProgramTemplate, StagingLayout, Storage, TemplateStorage, Timing,
                 },
             },
             memory::{state::transfer::MappedRange, Tier},
-            model::graph::{ShapeClassId, TemplateKey},
+            model::graph::{Graph, Operand, Places, ShapeClassId, TemplateKey, Writer},
         };
         use core::{cell::UnsafeCell, mem::MaybeUninit, sync::atomic::{AtomicU32, Ordering}};
 
@@ -1807,6 +1807,25 @@ mod encoding_tests {
             }
         }
 
+        struct InputPort(u64);
+        impl Places for InputPort {
+            fn live(&self, layer: u32, role: u32) -> crate::Result<(u64, u64)> {
+                if layer == 0 && role == 0 {
+                    Ok((self.0, 8))
+                } else {
+                    Err(crate::Error::Invalid)
+                }
+            }
+
+            fn weight(&self, _: u32, _: u32) -> crate::Result<(u64, u64)> {
+                Err(crate::Error::Invalid)
+            }
+
+            fn state(&self, _: u32) -> crate::Result<(u64, u64)> {
+                Err(crate::Error::Invalid)
+            }
+        }
+
         fn record<'a>(
             storage: &'a mut Storage<'_>,
             trace: &'a mut [RelocationSlot],
@@ -1837,11 +1856,37 @@ mod encoding_tests {
             let op = op();
             let prepared = prototype();
             let constant = [0; 0x380 + 1144];
-            let mut params = [0x44; 1144];
-            params[..8].copy_from_slice(&argument);
-            sequence
-                .kernel(&prepared, &constant, &params, op.grid, op.block, 0, None)
-                .unwrap();
+            let live = Operand { kind: Operand::LIVE, index: 0 };
+            let mut writer = Writer::<0, 0, 2, 16>::new([]);
+            writer.stage("target", 0, 0, 0, 0, 0, &[live]).unwrap();
+            writer.stage("tail", 0, 0, 0, 0, 1, &[live]).unwrap();
+            let mut bytes = [0; 512];
+            let used = writer.finish(&mut bytes).unwrap();
+            let graph = Graph::parse(&bytes[..used]).unwrap();
+            let ports = InputPort(u64::from_le_bytes(argument));
+            let mut emit = |sequence: &mut Sequence<'a>,
+                            name: &str,
+                            layer: u32,
+                            rows: u32,
+                            operands: &[crate::model::graph::Resolved]| {
+                assert_eq!((layer, rows, operands.len()), (0, 1, 1));
+                let fill = match name {
+                    "target" => 0x44,
+                    "tail" => 0x66,
+                    _ => return Err(Error::Unsupported),
+                };
+                let mut params = [fill; 1144];
+                assert_eq!(
+                    (operands[0].kind, operands[0].value, operands[0].bytes),
+                    (Operand::LIVE, ports.0, 8),
+                );
+                params[..8].copy_from_slice(&operands[0].value.to_le_bytes());
+                sequence.kernel(&prepared, &constant, &params, op.grid, op.block, 0, None)
+            };
+            assert_eq!(
+                compose_program(&mut sequence, &graph, &ports, 0..1, 1, 1, 0, &mut emit),
+                Ok(1)
+            );
             let captured = launch::qmd_with_local(
                 &launch::Launch {
                     program: prepared.program,
@@ -1882,9 +1927,10 @@ mod encoding_tests {
                     })),
                 )
                 .unwrap();
-            sequence
-                .kernel(&prepared, &constant, &[0x66; 1144], op.grid, op.block, 0, None)
-                .unwrap();
+            assert_eq!(
+                compose_program(&mut sequence, &graph, &ports, 0..1, 2, 1, 0, emit),
+                Ok(1)
+            );
             (sequence.finish_template().unwrap(), copy)
         }
 
@@ -1963,7 +2009,7 @@ mod encoding_tests {
             bytes: 4096,
             ..old_copy
         };
-        let argument = 0x1567_u64.to_le_bytes();
+        let argument = input.virtual_address().to_le_bytes();
 
         let planned = StagingLayout::for_composition(
             [
