@@ -11,7 +11,7 @@
 use crate::{
     engine::{Device, Node, Op, Status, Step},
     image::FileRange,
-    memory::{Move, ObjectId},
+    memory::{CoherentRam, MemoryRegion, Move},
     platform::objects::{self, RamBuffer},
     Error, Result,
 };
@@ -250,7 +250,7 @@ pub struct WeightReader {
 /// Step can borrow, and where the read in flight lands, its payload bytes
 /// and the caller's tag.
 pub struct ReaderLane {
-    bounce: Option<RamBuffer>,
+    bounce: Option<MemoryRegion<CoherentRam>>,
     plan: Option<RamBuffer>,
     step: Option<Step<'static, 1>>,
     pending: Option<(*mut u8, u64, u32)>,
@@ -303,9 +303,8 @@ impl WeightReader {
         else {
             return Ok(false);
         };
-        let from = self.disk._pin.as_ref().ok_or(Error::State)?.object();
         let slot = self.slots[lane].as_mut().ok_or(Error::State)?;
-        let plan = match slot.plan(from, self.disk.capacity, source, to, tag) {
+        let plan = match slot.plan(&self.disk, source, to, tag) {
             Ok(plan) => plan,
             Err((site, error)) => {
                 self.site = site;
@@ -358,22 +357,21 @@ impl WeightReader {
                 })?;
                 self.timing.busy_ns_sum = self.timing.busy_ns_sum.saturating_add(busy);
             }
-            if step.status() != Status::Complete {
-                let (mut site, mut diagnostic) = (0u8, 0u64);
-                post_or_refuse(step, &mut [device], &mut site, &mut diagnostic).map_err(|e| {
+            let Some(done) = step.retirement() else {
+                step.post_ready(&mut [device]).map_err(|_| {
                     self.site = 8;
-                    e
+                    Error::State
                 })?;
                 continue;
-            }
+            };
+            let status = done.status();
             let start = copy_now_ns();
-            let (tag, bytes) = slot.land()?;
+            let (tag, bytes) = slot.retire_read(status).inspect_err(|_| self.site = 8)?;
             self.timing.copy_ns = self
                 .timing
                 .copy_ns
                 .saturating_add(copy_now_ns().saturating_sub(start));
             self.timing.bytes = self.timing.bytes.saturating_add(bytes);
-            slot.step = None;
             self.reads += 1;
             return Ok(Some(tag));
         }
@@ -468,23 +466,9 @@ pub(crate) fn status_code(status: Status) -> u64 {
         Status::Quarantined => 6,
     }
 }
-pub(crate) fn post_or_refuse<const N: usize>(
-    step: &mut Step<'_, N>,
-    devices: &mut [&mut dyn Device],
-    site: &mut u8,
-    diagnostic: &mut u64,
-) -> Result<()> {
-    step.post_ready(devices).map(|_| ()).map_err(|e| {
-        *site = 26;
-        *diagnostic = e as u64
-            | (step.failure().map_or(0xffu64, |f| f as u64) << 8)
-            | (status_code(step.status()) << 16);
-        Error::State
-    })
-}
 /// A lane's read state, allocated by the body that opens the disk.
 impl ReaderLane {
-    pub fn new(bounce: RamBuffer, plan: RamBuffer) -> Self {
+    fn new(bounce: MemoryRegion<CoherentRam>, plan: RamBuffer) -> Self {
         Self {
             bounce: Some(bounce),
             plan: Some(plan),
@@ -501,8 +485,7 @@ impl ReaderLane {
     /// Owner core; no read is in flight on this lane.
     unsafe fn plan(
         &mut self,
-        from: ObjectId,
-        capacity: u64,
+        disk: &SourceDisk,
         source: FileRange,
         to: *mut u8,
         tag: u32,
@@ -510,20 +493,17 @@ impl ReaderLane {
         if self.pending.is_some() {
             return Err((1, Error::State));
         }
-        let planned = Plan::of(source, capacity).map_err(|e| (2, e.code()))?;
-        let destination = BOUNCE_FRONT - planned.leading as u64;
-        if destination + planned.transfer > READER_BOUNCE {
-            return Err((3, Error::Capacity));
-        }
-        let target = self.bounce.as_ref().ok_or((1, Error::State))?.object();
-        let first = source.offset & !511;
+        let planned = Plan::of(source, disk.capacity).map_err(|e| (2, e.code()))?;
+        let from = disk._pin.as_ref().ok_or((1, Error::State))?;
+        let target = self
+            .bounce
+            .as_mut()
+            .ok_or((1, Error::State))?
+            .slice_mut(BOUNCE_FRONT - planned.leading as u64, planned.transfer)
+            .map_err(|_| (3, Error::Capacity))?;
+        let (lease, offset) = target.lease_offset().map_err(|_| (1, Error::State))?;
         let plan = objects::with_memory(|m| {
-            let lease = m.pin(from)?;
-            let bounce = m.pin(target)?;
-            let plan = m.copy_range(&lease, &bounce, first, destination, planned.transfer);
-            let _ = m.unpin(bounce);
-            let _ = m.unpin(lease);
-            plan
+            m.copy_range(from, lease, source.offset & !511, offset, target.bytes())
         })
         .map_err(|_| (4, Error::Invalid))?;
         let cell = self
@@ -536,6 +516,19 @@ impl ReaderLane {
         self.pending = Some((to, source.bytes, tag));
         Ok(&*cell)
     }
+    // The caller collected the original terminal record; no lane still owns the bounce.
+    unsafe fn retire_read(&mut self, status: Status) -> Result<(u32, u64)> {
+        self.step = None;
+        if status == Status::Complete {
+            return self.land();
+        }
+        self.pending = None;
+        Err(match status {
+            Status::Failed(error) => error,
+            _ => Error::State,
+        })
+    }
+
     /// The read in flight fenced: its payload copied from the bounce to its
     /// destination. Its tag and bytes.
     ///
@@ -547,9 +540,9 @@ impl ReaderLane {
             .bounce
             .as_ref()
             .ok_or(Error::State)?
-            .pointer()
-            .add(BOUNCE_FRONT as usize);
-        core::ptr::copy_nonoverlapping(from, to, bytes as usize);
+            .slice(BOUNCE_FRONT, bytes)
+            .map_err(|_| Error::State)?;
+        core::ptr::copy_nonoverlapping(from.cpu(), to, bytes as usize);
         Ok((tag, bytes))
     }
     /// Whether a read is planned and not landed.
@@ -562,6 +555,7 @@ impl ReaderLane {
         for slot in slots.iter_mut().take(count) {
             let bounce =
                 RamBuffer::allocate(4, READER_BOUNCE, 2 << 20).map_err(|_| Error::Capacity)?;
+            let bounce = MemoryRegion::from_ram(bounce);
             let plan = RamBuffer::allocate(
                 4,
                 size_of::<Move>() as u64,
@@ -576,7 +570,12 @@ impl ReaderLane {
     unsafe fn retire_one(slots: &mut [Option<ReaderLane>; LANES]) -> Result<bool> {
         if let Some(slot) = slots.iter_mut().find(|slot| slot.is_some()) {
             let lane = slot.as_mut().ok_or(Error::State)?;
-            objects::retire_buffer(&mut lane.bounce).map_err(|_| Error::State)?;
+            if let Some(bounce) = lane.bounce.take() {
+                if let Err((_, bounce)) = bounce.retire() {
+                    lane.bounce = Some(bounce);
+                    return Err(Error::State);
+                }
+            }
             objects::retire_buffer(&mut lane.plan).map_err(|_| Error::State)?;
             *slot = None;
             return Ok(false);
@@ -621,8 +620,6 @@ pub struct StepReader {
     nodes: [u16; LANES],
     /// The Step's device index of lane 0.
     first: usize,
-    from: ObjectId,
-    capacity: u64,
     /// Which check last refused a read (`WeightReader::site`'s numbers).
     pub site: u8,
 }
@@ -633,14 +630,11 @@ impl StepReader {
     /// # Safety
     /// Owner core; `disk` stays open, its pin held, for this reader's life.
     pub unsafe fn new(disk: &SourceDisk, first: usize) -> Result<Self> {
-        let from = disk._pin.as_ref().ok_or(Error::State)?.object();
         let slots = ReaderLane::allocate(disk.lanes)?;
         Ok(Self {
             slots,
             nodes: [0; LANES],
             first,
-            from,
-            capacity: disk.capacity,
             site: 0,
         })
     }
@@ -660,6 +654,7 @@ impl StepReader {
     pub unsafe fn read<const N: usize>(
         &mut self,
         step: &mut Step<'static, N>,
+        disk: &SourceDisk,
         source: FileRange,
         to: *mut u8,
         tag: u32,
@@ -672,7 +667,7 @@ impl StepReader {
             return Ok(false);
         };
         let slot = self.slots[lane].as_mut().ok_or(Error::State)?;
-        let plan = match slot.plan(self.from, self.capacity, source, to, tag) {
+        let plan = match slot.plan(disk, source, to, tag) {
             Ok(plan) => plan,
             Err((site, error)) => {
                 self.site = site;

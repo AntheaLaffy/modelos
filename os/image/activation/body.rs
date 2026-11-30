@@ -1328,6 +1328,7 @@ pub struct Body {
 struct Fill<'r> {
     reader: &'r mut crate::disk::weights::StepReader,
     step: &'r mut BodyStep,
+    disk: &'r SourceDisk,
 }
 impl crate::memory::tier::resident::SlotReads for Fill<'_> {
     unsafe fn landed(&mut self) -> Result<Option<u32>> {
@@ -1340,7 +1341,7 @@ impl crate::memory::tier::resident::SlotReads for Fill<'_> {
         self.reader.busy()
     }
     unsafe fn read(&mut self, source: FileRange, to: *mut u8, tag: u32) -> Result<bool> {
-        self.reader.read(self.step, source, to, tag)
+        self.reader.read(self.step, self.disk, source, to, tag)
     }
 }
 
@@ -2742,14 +2743,15 @@ impl Body {
         if !self.done || chunk >= self.cache_chunks() || self.sealed {
             return Err(Error::State);
         }
+        let disk = self.weight_disk.as_ref().ok_or(Error::State)?;
         if self.fill.is_none() {
-            let disk = self.weight_disk.as_ref().ok_or(Error::State)?;
             self.fill = Some(crate::disk::weights::StepReader::new(disk, 1)?);
         }
         let model = self.model.ok_or(Error::State)?;
         let mut reads = Fill {
             reader: self.fill.as_mut().ok_or(Error::State)?,
             step: self.step.as_deref_mut().ok_or(Error::State)?,
+            disk,
         };
         self.resident.fill(
             chunk,

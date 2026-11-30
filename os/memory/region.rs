@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Contiguous device bytes tied to the owner of their address space.
-use super::{Error, Result};
+use super::{Error, Lease, Result};
 use crate::{gpu::page_tables::Mapping, platform::objects::RamBuffer};
 
 /// An allocation or a borrowed view of it. Address and length cannot be
@@ -86,7 +86,24 @@ impl MemoryRegion<CoherentRam> {
     }
 }
 
+impl MemoryRegion<&CoherentRam> {
+    pub(crate) fn cpu(&self) -> *const u8 {
+        let (cpu, base) = self.backing.alias();
+        unsafe { cpu.add((self.address - base) as usize) }
+    }
+}
+
 impl MemoryRegion<RegionWrite<'_, CoherentRam>> {
+    pub(crate) fn lease_offset(&self) -> Result<(&Lease, u64)> {
+        match self.backing.backing {
+            CoherentRam::Allocated(owner) => {
+                Ok((owner.lease()?, self.address - owner.physical().address))
+            }
+            #[cfg(test)]
+            CoherentRam::Fixture { .. } => Err(Error::Invalid),
+        }
+    }
+
     /// The CPU alias of the exact writable projection.
     pub(crate) fn cpu_mut(&mut self) -> *mut u8 {
         let (cpu, base) = self.backing.backing.alias();
