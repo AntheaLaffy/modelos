@@ -438,18 +438,15 @@ impl<'a> Graph<'a> {
             return Err(Error::Invalid);
         }
         for (index, shape) in shapes.iter().enumerate() {
-            if shape.passes.is_empty() || shapes[..index].iter().any(|prior| prior.id == shape.id) {
+            if shape.passes.is_empty()
+                || shapes[..index].iter().any(|prior| prior.id == shape.id)
+                || shape.passes.iter().enumerate().any(|(index, pass)| {
+                    pass.rows == 0
+                        || pass.segments == 0
+                        || shape.passes[..index].iter().any(|prior| prior.id == pass.id)
+                })
+            {
                 return Err(Error::Invalid);
-            }
-            for (index, pass) in shape.passes.iter().enumerate() {
-                if pass.rows == 0
-                    || pass.segments == 0
-                    || shape.passes[..index]
-                        .iter()
-                        .any(|prior| prior.id == pass.id)
-                {
-                    return Err(Error::Invalid);
-                }
             }
         }
         self.shapes = shapes;
