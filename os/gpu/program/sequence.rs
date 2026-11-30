@@ -20,7 +20,7 @@ use crate::memory::state::transfer::MappedRange;
 // its lifetime and may combine it with copy/wait operations.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Run {
-    used: u64,
+    used: usize,
     root: Option<u64>,
     last: Option<usize>,
 }
@@ -38,8 +38,8 @@ impl Run {
         if let Some(tail) = self.last {
             let root = self.root.and_then(|root| root.checked_sub(base)).ok_or(Error::Invalid)?;
             if (tail as u64 | root) & 255 != 0
-                || tail.checked_add(384).is_none_or(|end| end as u64 > self.used)
-                || root >= self.used
+                || tail.checked_add(384).is_none_or(|end| end > self.used)
+                || root >= self.used as u64
             {
                 return Err(Error::Invalid);
             }
@@ -52,7 +52,7 @@ impl Run {
         }
         write_qmd(&mut stage[qmd..qmd + 384], words);
         self.root.get_or_insert(address);
-        self.used = end as u64;
+        self.used = end;
         self.last = Some(qmd);
         Ok(())
     }
@@ -868,7 +868,7 @@ impl<'a> Sequence<'a> {
         output[9 * 4] |= 0x8;
         // Drop the captured dependency controls and keep the QMD layout bits.
         output[10 * 4..11 * 4].copy_from_slice(&(body[10] & (0x7f << 23)).to_le_bytes());
-        self.list.used = end as u64;
+        self.list.used = end;
         words[root_argument] = (address >> 8) as u32;
         Ok(address)
     }
@@ -1074,7 +1074,7 @@ impl<'a> Sequence<'a> {
                 value,
                 external: false,
             };
-            let upload = self.addresses().descriptor_upload(self.list.used as usize)?;
+            let upload = self.addresses().descriptor_upload(self.list.used)?;
             slot.write(upload, self.push)?;
             self.note_relocation(RelocationSite::DescriptorUpload(slot));
         }
@@ -1106,7 +1106,7 @@ impl<'a> Sequence<'a> {
     fn recording(&self) -> Recording {
         Recording {
             first_root: self.first_root,
-            bytes: self.list.used as usize,
+            bytes: self.list.used,
             words: self.words,
             kernels: self.kernels,
             roots: self.roots,
@@ -3049,7 +3049,6 @@ mod encoding_tests {
             &op,
         )
         .unwrap();
-        let used = list.used as usize;
         let state = list;
         let mut old = read_qmd(&stage.0[2048..2432]);
         old[10] |= 1 << 16;
@@ -3066,6 +3065,6 @@ mod encoding_tests {
         )
         .is_err());
         assert_eq!(list, state);
-        assert_eq!(&stage.0[..used], &saved[..used]);
+        assert_eq!(&stage.0[..state.used], &saved[..state.used]);
     }
 }

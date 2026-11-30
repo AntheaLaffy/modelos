@@ -16,18 +16,18 @@ pub(super) enum DescriptorLayout {
 }
 
 impl DescriptorLayout {
-    pub(super) fn aligned_offsets(self, stage: &[u8], base: u64, used: u64) -> Result<(usize, usize, usize)> {
+    pub(super) fn aligned_offsets(self, stage: &[u8], base: u64, used: usize) -> Result<(usize, usize, usize)> {
         if stage.as_ptr() as usize & 3 != 0 {
             return Err(Error::Invalid);
         }
         self.offsets(stage.len(), base, used)
     }
 
-    pub(super) fn offsets(self, capacity: usize, base: u64, used: u64) -> Result<(usize, usize, usize)> {
+    pub(super) fn offsets(self, capacity: usize, base: u64, used: usize) -> Result<(usize, usize, usize)> {
         if base == 0 || base & 255 != 0 {
             return Err(Error::Invalid);
         }
-        let at = align(usize::try_from(used).map_err(|_| Error::Bounds)?, 256)?;
+        let at = align(used, 256)?;
         let (bank, qmd, end) = match self {
             Self::Native { constant0_bytes } => {
                 let qmd = align(at.checked_add(constant0_bytes).ok_or(Error::Bounds)?, 256)?;
