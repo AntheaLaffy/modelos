@@ -107,17 +107,16 @@ impl DmaCopy {
 
 const TRANSFER_WORDS: usize = 11;
 const RELEASE_WORDS: usize = 6;
+pub(crate) const MAX_BATCH_COPIES: usize =
+    (PUSH_WORD_LIMIT as usize - 1 - RELEASE_WORDS) / TRANSFER_WORDS;
 
 /// Command words for one ordered or pipelined GPFIFO entry, including release.
 pub fn batch_words(copies: usize) -> Result<usize> {
-    if copies == 0 {
-        return Err(Error::Invalid);
+    match copies {
+        0 => Err(Error::Invalid),
+        1..=MAX_BATCH_COPIES => Ok(copies * TRANSFER_WORDS + RELEASE_WORDS),
+        _ => Err(Error::Bounds),
     }
-    copies
-        .checked_mul(TRANSFER_WORDS)
-        .and_then(|n| n.checked_add(RELEASE_WORDS))
-        .filter(|&words| words < PUSH_WORD_LIMIT as usize)
-        .ok_or(Error::Bounds)
 }
 
 /// Ordered transfers in one CE pushbuffer with one final SYS-flushing release.

@@ -451,13 +451,12 @@ impl CommandLayout {
         let mul = |a: u64, b: u64| a.checked_mul(b).ok_or(Error::Bounds);
         let align = |n: u64, a: u64| -> Result<u64> { Ok(add(n, a - 1)? & !(a - 1)) };
         // Every region can cross 1GiB boundaries; RESTORE may also write its
-        // mirror. A GPFIFO entry carries fewer than 2^21 words. The actual
-        // CopyPlan still checks its coalesced region count before encoding.
+        // mirror. CopyPlan still checks the actual coalesced region count.
         let worst_copies = mul(
             2,
             add(u64::from(regions), (largest - 1) / COPY_CHUNK_BYTES)?,
         )?;
-        let copies = worst_copies.min(((1u64 << 21) - 1 - 6) / 11);
+        let copies = worst_copies.min(dma::MAX_BATCH_COPIES as u64);
         let words = dma::batch_words(copies as usize)? as u64;
         let commands = align(mul(copies, core::mem::size_of::<DmaCopy>() as u64)?, 8)?;
         let release = align(add(commands, mul(words, 4)?)?, 8)?;
