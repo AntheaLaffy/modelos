@@ -455,6 +455,27 @@ fn appended_graph_ports_connect_without_changing_facts_or_layer_segments() {
         Writer::<0, 1, 1, 64>::new([]).append(&fragment, &[], &mut [Operand::default(); 1]),
         Err(Error::Capacity)
     );
+
+    let mut constrained = Writer::<0, 2, 1, 16>::new([]);
+    let mut original = [0; 1024];
+    let original_bytes = constrained.finish(&mut original).unwrap();
+    let mut remapped = [Operand::default(); 2];
+    // The two buffer names fit before the stage name exhausts the arena.
+    assert_eq!(
+        constrained.append(&fragment, &[], &mut remapped),
+        Err(Error::Capacity)
+    );
+    let mut retried = [0; 1024];
+    let refused_bytes = constrained.finish(&mut retried).unwrap();
+    assert_eq!(&retried[..refused_bytes], &original[..original_bytes]);
+
+    constrained
+        .append(&fragment, &[(buffer(0), live(9))], &mut remapped)
+        .unwrap();
+    let used = constrained.finish(&mut retried).unwrap();
+    let graph = Graph::parse(&retried[..used]).unwrap();
+    assert_eq!(remapped, [live(9), buffer(0)]);
+    assert_eq!((graph.buffers(), graph.stages()), (1, 1));
 }
 
 #[test]
