@@ -709,7 +709,7 @@ impl Activation {
 }
 
 /// Original logical parts loaded through this SAME retained reader and Step.
-pub mod body;
+pub(crate) mod body;
 
 /// RAM-tier parts mapped for the GPU in place.
 pub mod residency;

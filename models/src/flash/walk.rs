@@ -46,7 +46,7 @@ use core::{
     sync::atomic::{fence, AtomicU32, AtomicU64, Ordering},
 };
 #[cfg(feature = "kernel")]
-use modelos_core::image::activation::body::WeightReader;
+use modelos_core::WeightReader;
 #[cfg(any(feature = "kernel", test))]
 use modelos_core::image::FileRange;
 use modelos_core::{
