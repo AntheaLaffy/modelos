@@ -427,16 +427,12 @@ impl RamTier {
         }
         self.key_count.set(keys);
         self.minimum_slots.set(minimum);
-        let used = chunks.iter().take_while(|c| c.is_some()).count();
-        for (c, chunk) in chunks.iter().enumerate().take(used) {
-            if let Some(chunk) = chunk {
-                addresses.cpu[c].store(chunk.pointer() as u64, Ordering::Release);
-            }
+        let used = have.div_ceil(POOL_CHUNK);
+        for (c, chunk) in chunks[..used].iter().flatten().enumerate() {
+            addresses.cpu[c].store(chunk.pointer() as u64, Ordering::Release);
         }
         if let Some((_, _, clock)) = self.tier() {
-            for state in &mut clock[have..used * POOL_CHUNK] {
-                *state = 3;
-            }
+            clock[have..used * POOL_CHUNK].fill(3);
         }
         let have = used * POOL_CHUNK;
         self.pool_slots.set(have as u32);
