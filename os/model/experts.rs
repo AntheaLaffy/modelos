@@ -26,21 +26,6 @@ pub struct ReadyDependency {
     pub rows: Rows,
 }
 
-impl ReadyDependency {
-    /// A dependency with no producer (the fill starts at Step open) that
-    /// publishes `release` when done: the shape a pre-Stage source has.
-    pub const fn publishing(release: Release, rows: Rows) -> Self {
-        Self {
-            producer: Producer::NONE,
-            release,
-            rows,
-        }
-    }
-    pub fn is_none(&self) -> bool {
-        self.producer.is_none() && self.release.is_none()
-    }
-}
-
 /// One physical backing and the logical regions that share it. A backing is
 /// charged once; regions on it differ by offset, so a pool that maps one
 /// extent twice does not pay for it twice (`docs/design.md`: "Logical regions
