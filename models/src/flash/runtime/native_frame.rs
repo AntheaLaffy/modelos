@@ -126,7 +126,7 @@ impl NativeLayerLayout {
 /// Only these supplied Mappings/CPU bytes are borrowed. A zero group count
 /// is initialized metadata; it grants no Expert lease or transfer receipt.
 pub(crate) struct NativeLayerFrame<'a> {
-    layout: NativeLayerLayout,
+    pub(super) layout: NativeLayerLayout,
     rows: u32,
     hits: bool,
     graph: Graph<'a>,
@@ -198,9 +198,6 @@ impl<'a> NativeLayerFrame<'a> {
             host,
             device,
         })
-    }
-    pub fn layout(&self) -> NativeLayerLayout {
-        self.layout
     }
     pub fn graph(&self) -> &Graph<'a> {
         &self.graph

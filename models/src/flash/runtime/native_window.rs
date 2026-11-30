@@ -98,6 +98,13 @@ impl NativeWindowLayout {
             return Err(Error::Invalid);
         }
         cpu.fill(0);
+        // Only the layout field is initialized until the first binding fills
+        // the descriptor's graph and mapped aliases after their MMU fence.
+        let frames = &mut cpu[self.frames.offset as usize..][..self.frames.bytes as usize];
+        for (layer, bytes) in frames.chunks_exact_mut(core::mem::size_of::<NativeLayerFrame<'_>>()).enumerate() {
+            let part = NativeLayerLayout::new(model, layer as u32, self.capacity)?;
+            unsafe { core::ptr::addr_of_mut!((*bytes.as_mut_ptr().cast::<NativeLayerFrame<'_>>()).layout).write_unaligned(part) };
+        }
         arch::decode_ple(
             model,
             &mut cpu[self.ple_graph.offset as usize..][..self.ple_graph.bytes as usize],
@@ -250,23 +257,18 @@ impl<'a> NativeWindowFrame<'a> {
             range(host, layout.input_host)?,
             range(device, layout.input_device)?,
         )?;
-        let mut host_layout = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
-        append(
-            &mut host_layout,
-            array::<NativeLayerFrame<'_>>(u64::from(layout.layers))?,
-        )?;
-        append(&mut host_layout, layout.inputs.host)?;
-        let mut device_layout = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
-        append(&mut device_layout, layout.inputs.device)?;
+        let mut device_at = layout.input_device.offset + layout.input_device.bytes;
         let mut consumed = layout.input_host.offset + layout.input_host.bytes;
         for layer in 0..layout.layers {
-            let part = NativeLayerLayout::new(model, layer, layout.capacity)?;
-            let h = append(&mut host_layout, part.host)?;
-            let d = append(&mut device_layout, part.device)?;
-            let (_, tail) = cpu.split_at_mut((h.offset - consumed) as usize);
-            let (bytes, tail) = tail.split_at_mut(h.bytes as usize);
+            let part = core::ptr::addr_of!((*frames.add(layer as usize)).layout).read();
+            // Both input and layer layouts are padded to their 256-byte
+            // alignment; their charged extents are contiguous after inputs.
+            let h = Span { offset: consumed, bytes: part.host.size() as u64 };
+            let d = Span { offset: device_at, bytes: part.device.size() as u64 };
+            let (bytes, tail) = cpu.split_at_mut(h.bytes as usize);
             cpu = tail;
-            consumed = h.offset + h.bytes;
+            consumed += h.bytes;
+            device_at += d.bytes;
             frames
                 .add(layer as usize)
                 .write(NativeLayerFrame::initialize(
@@ -466,7 +468,7 @@ impl<'a> NativeWindowFrame<'a> {
     /// Shadow inputs retained for the existing state owner. This is no Commit.
     pub fn commit_inputs(&self, layer: u32) -> Result<NativeCommitInputs<'a>> {
         let frame = self.layer(layer)?;
-        let ports = frame.layout().ports;
+        let ports = frame.layout.ports;
         match (ports.gdn_commit, ports.qsa_commit) {
             (Some([q, c, g, b, z, v]), None) => Ok(NativeCommitInputs::Gdn {
                 qkv: frame.buffer(q)?,
@@ -543,7 +545,7 @@ impl Places for NativeWindowPlaces<'_, '_> {
         }
         let previous = if layer > 1 {
             let frame = self.window.layer(layer - 1)?;
-            let ports = frame.layout().ports;
+            let ports = frame.layout.ports;
             Some((
                 frame.buffer(ports.combined)?,
                 frame.buffer(ports.injection)?,

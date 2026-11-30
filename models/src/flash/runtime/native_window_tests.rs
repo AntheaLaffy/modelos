@@ -109,15 +109,15 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                             let arena = frame.arena().unwrap();
                             assert!(arena.address() >= prior_end);
                             // The next layer follows the entire frame, including hidden/hits.
-                            prior_end = arena.address() + frame.layout().device.size() as u64;
+                            prior_end = arena.address() + frame.layout.device.size() as u64;
                             let ids = frame.host(super::super::NativeHost::RouteIds).unwrap();
                             assert!(ids.address() > prior_host_end);
                             prior_host_end = ids.address()
                                 - frame
-                                    .layout()
+                                    .layout
                                     .host(super::super::NativeHost::RouteIds)
                                     .offset
-                                + frame.layout().host.size() as u64;
+                                + frame.layout.host.size() as u64;
                             let places = window.places(layer, &Base).unwrap();
                             assert_eq!(
                                 places.live(layer, V::NATIVE_RESIDUAL).unwrap(),
@@ -151,7 +151,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                             assert_eq!(calls[0].1[2].value, residual.address());
                             if layer > 1 {
                                 let previous = window.layer(layer - 1).unwrap();
-                                let p = previous.layout().ports;
+                                let p = previous.layout.ports;
                                 assert_eq!(
                                     calls[0].1[8].value,
                                     previous.buffer(p.combined).unwrap().address()
@@ -173,7 +173,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                                     value,
                                 } => {
                                     gdn += 1;
-                                    assert!(frame.layout().ports.gdn_commit.is_some());
+                                    assert!(frame.layout.ports.gdn_commit.is_some());
                                     [qkv, convolved, gate, beta, z, value].to_vec()
                                 }
                                 NativeCommitInputs::Qsa {
@@ -181,7 +181,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                                     snapshot,
                                 } => {
                                     qsa += 1;
-                                    assert!(frame.layout().ports.qsa_commit.is_some());
+                                    assert!(frame.layout.ports.qsa_commit.is_some());
                                     [index_key, snapshot].to_vec()
                                 }
                             };
