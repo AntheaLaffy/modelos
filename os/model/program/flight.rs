@@ -18,8 +18,16 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
     /// # Safety
     /// `gpu_ports` corresponds to the actual launch device table, including
     /// wrappers that preserve the underlying GPU submission key and role.
-    /// `resources`, worker flags and `output` meet the `PreparedStep::new`
-    /// owner contract.
+    /// The binder retains the exact initialized operands and outputs in
+    /// `resources`, including allocations named by borrowed or raw
+    /// node metadata. Those owners must pin their storage independently of
+    /// this value's lifetime when ownership is uncertain. `output` may read
+    /// only this Step's actual completed readback, in batch order. State writes
+    /// must use the same Work and consumed tokens, affect only the reserved
+    /// state described by their writer, and fence every required promotion.
+    /// For workers with recorded Producer/Release flags, all peers belong to
+    /// the same rendezvous and are safe to post while accepted work drains.
+    /// The flags release consumers even on worker failure.
     pub unsafe fn prepare_step<R, const N: usize>(
         self,
         id: StepId,
@@ -117,17 +125,9 @@ pub struct PreparedStep<'a, R, const N: usize = { crate::step::ROUND_NODES }> {
 
 impl<'a, R, const N: usize> PreparedStep<'a, R, N> {
     /// # Safety
-    /// The binder retains the exact initialized operands and outputs in
-    /// `resources`, including allocations named by borrowed or raw
-    /// node metadata. Those owners must pin their storage independently of
-    /// this value's lifetime when ownership is uncertain. `output` may read
-    /// only this Step's actual completed readback, in batch order. State writes
-    /// must use the same Work and consumed tokens, affect only the reserved
-    /// state described by their writer, and fence every required promotion.
-    /// For workers with recorded Producer/Release flags, all peers belong to
-    /// the same rendezvous and are safe to post while accepted work drains.
-    /// The flags release consumers even on worker failure.
-    pub unsafe fn new(
+    /// The storage and fence requirements of [`BoundProgram::prepare_step`] apply.
+    #[cfg(test)]
+    pub(crate) unsafe fn new(
         id: StepId,
         slot: BindingSlot,
         nodes: &[Node<'a>],
