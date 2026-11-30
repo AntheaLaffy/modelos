@@ -323,7 +323,7 @@ impl RecordedProgram<'_> {
         descriptors: usize,
         push_words: usize,
     ) -> Result<()> {
-        if descriptors < self.recording.bytes || push_words < self.recording.words {
+        if descriptors < self.descriptors.len() || push_words < self.push_words.len() {
             return Err(Error::Bounds);
         }
         Ok(())
@@ -349,8 +349,8 @@ impl RecordedProgram<'_> {
         descriptors: &'a mut [u8],
         push_words: &'a mut [u32],
     ) -> (&'a [u8], &'a [u32]) {
-        let descriptors = &mut descriptors[..self.recording.bytes];
-        let push_words = &mut push_words[..self.recording.words];
+        let descriptors = &mut descriptors[..self.descriptors.len()];
+        let push_words = &mut push_words[..self.push_words.len()];
         descriptors.copy_from_slice(self.descriptors);
         push_words.copy_from_slice(self.push_words);
         (descriptors, push_words)
