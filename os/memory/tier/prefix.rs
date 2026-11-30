@@ -398,12 +398,7 @@ impl Arena {
             if !arena.mapping.retire(space, serial, &mut arena.last)? {
                 return Ok(false);
             }
-            if let Some(buffer) = arena.buffer.take() {
-                if let Err((_, buffer)) = buffer.retire() {
-                    arena.buffer = Some(buffer);
-                    return Err(Error::Engine);
-                }
-            }
+            objects::retire_buffer(&mut arena.buffer).map_err(|_| Error::Engine)?;
             *slot = None;
         }
         let buffer = RamBuffer::allocate(4, (bytes.max(64 << 10) + 4095) & !4095, 4096)
@@ -763,13 +758,9 @@ impl Store {
             // Move borrows it or its backing.
             unsafe { f.invalidate_entry()? };
             f.valid = false;
-            let buffer = f.buffer.take().ok_or(Error::State)?;
-            let bytes = buffer.physical().bytes;
+            let bytes = f.buffer.as_ref().ok_or(Error::State)?.physical().bytes;
             // SAFETY: no reader, transfer or GPU view of this frame remains.
-            if let Err((_, buffer)) = unsafe { buffer.retire() } {
-                f.buffer = Some(buffer);
-                return Err(Error::Engine);
-            }
+            unsafe { objects::retire_buffer(&mut f.buffer) }.map_err(|_| Error::Engine)?;
             f.snapshot = None;
             f.planned = false;
             held = held.saturating_sub(bytes);
@@ -1158,11 +1149,8 @@ impl Store {
             if f.mapping_retained() && !f.retire_mapping(space, serial)? {
                 return Ok(false);
             }
-            if let Some(buffer) = f.buffer.take() {
-                if let Err((_, b)) = buffer.retire() {
-                    f.buffer = Some(b);
-                    return Err(Error::Engine);
-                }
+            if f.buffer.is_some() {
+                objects::retire_buffer(&mut f.buffer).map_err(|_| Error::Engine)?;
             } else if let Some(snapshot) = f.snapshot.as_ref() {
                 // A disk frame has no RamBuffer. Retire its same Object after
                 // the original radix/mapping/reader owners have all drained.
@@ -1185,12 +1173,7 @@ impl Store {
                 if !arena.mapping.retire(space, serial, &mut arena.last)? {
                     return Ok(true);
                 }
-                if let Some(buffer) = arena.buffer.take() {
-                    if let Err((_, buffer)) = buffer.retire() {
-                        arena.buffer = Some(buffer);
-                        return Err(Error::Engine);
-                    }
-                }
+                objects::retire_buffer(&mut arena.buffer).map_err(|_| Error::Engine)?;
                 self.arena = None;
             }
             self.scopes.clear();
@@ -1768,12 +1751,7 @@ impl Store {
                     .as_ref()
                     .is_some_and(|b| b.physical().bytes < need)
                 {
-                    if let Some(buffer) = self.flights.take() {
-                        if let Err((_, buffer)) = buffer.retire() {
-                            self.flights = Some(buffer);
-                            return Err(Error::Engine);
-                        }
-                    }
+                    objects::retire_buffer(&mut self.flights).map_err(|_| Error::Engine)?;
                 }
                 if self.flights.is_none() {
                     match RamBuffer::allocate(4, (need.max(1) + 4095) & !4095, 4096) {
