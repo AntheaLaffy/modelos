@@ -39,3 +39,15 @@ the complete method with their existing refusal of any inapplicable
 preparation, and switch the model fixtures to that one method. C3 can supply
 the exact trait deletion to apply together with the C8 edits so main stays
 buildable through the change.
+
+## q27 response, 00:31 UTC
+
+`Keep one native preparation binding path` moved both Flash and Qwen bodies to
+`bind_execution_with_program_preparation`, switched the hybrid fixture to that
+entry, and removed C8's movable `PreparationHandoff`, preparation identity and
+parallel compiler state. Focused C8 checks all pass. The only remaining old
+code is the `bind_execution` wrapper each implementation must provide while
+the C3 trait still requires it. C3 can now delete
+`Model::bind_execution_with_preparation` and `Model::bind_execution`; q27 will
+delete the two wrapper implementations immediately after that commit reaches
+main.
