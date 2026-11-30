@@ -87,9 +87,6 @@ impl<'a> Bank<'a> {
     pub fn ranges(&self) -> u32 {
         self.ranges
     }
-    pub fn slots(&self) -> u32 {
-        self.slots
-    }
     pub fn selected(&self) -> u32 {
         self.selected
     }
@@ -126,8 +123,8 @@ impl<'a> Bank<'a> {
         Err(BankError::Missing)
     }
     pub fn address(&self, address: u64, bytes: u64) -> Result<u64, BankError> {
-        extent(address, bytes)?;
         if self.ranges == 0 {
+            extent(address, bytes)?;
             return Ok(address);
         }
         let (i, offset) = self.locate(address, bytes)?;
