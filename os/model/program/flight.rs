@@ -227,11 +227,9 @@ impl<'a, R, const N: usize> PreparedStep<'a, R, N> {
         if nodes.is_empty() {
             return Err(Error::Invalid);
         }
-        Ok(Self {
-            step: Step::new(id.0, nodes, batch)?,
-            resources,
-            output,
-        })
+        let mut step = Step::new(id.0, nodes, batch)?;
+        step.bind_declared_peers(false);
+        Ok(Self { step, resources, output })
     }
 
     /// Cancel an unsubmitted preparation and borrow its drain proof.
