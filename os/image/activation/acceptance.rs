@@ -121,12 +121,12 @@ impl Acceptance {
             align_of::<&Mapping>(),
         )?;
         let (flights, end) = place(end, depth, size_of::<Flight>(), align_of::<Flight>())?;
-        let (arguments, end) = place(end, 1, execution.frame().size(), execution.frame().align())?;
+        let (arguments, end) = place(end, 1, execution.frame.size(), execution.frame.align())?;
         let bytes = pages(end)?;
         let alignment = descriptor_alignment(bytes)
             .max(align_of::<Allocation>())
             .max(align_of::<Flight>())
-            .max(execution.frame().align());
+            .max(execution.frame.align());
         Ok(MetadataLayout {
             allocation: Layout::from_size_align(bytes, alignment).map_err(|_| Error::Capacity)?,
             slots,
@@ -139,11 +139,11 @@ impl Acceptance {
     /// command storage, mapping or model channel is consumed.
     pub(crate) fn device_bytes(execution: ExecutionLayout) -> Result<[(u64, u64); 2]> {
         let workspace = execution
-            .workspace_bytes()
+            .workspace_bytes
             .checked_add((2 << 20) - 1)
             .map(|bytes| bytes & !((2 << 20) - 1))
             .ok_or(Error::Capacity)?;
-        let descriptors = pages(execution.staging().descriptors)?;
+        let descriptors = pages(execution.staging.descriptors)?;
         Ok([
             (workspace, 2 << 20),
             (descriptors as u64, descriptor_alignment(descriptors) as u64),
@@ -198,7 +198,7 @@ impl Acceptance {
                 resources.compute_units().map_err(|e| (e, None))?,
             )
             .map_err(|e| (e, None))?;
-        let layout = execution.staging();
+        let layout = execution.staging;
         let depth = resources.channel_depth();
         let compute_units = resources.compute_units().map_err(|e| (e, None))?;
         let prepare_mappings = resources.preparation_mapping_count();
@@ -265,12 +265,12 @@ impl Acceptance {
         self.flights = cpu.add(backing.flights).cast();
         // A zero-sized frame is a model with no argument block of its own
         // (Flash: its views are the Live port's arrays), so nothing to fill.
-        if self.execution.frame().size() != 0 {
+        if self.execution.frame.size() != 0 {
             resources.model().initialize_arguments(
                 resources.registry()?,
                 core::slice::from_raw_parts_mut(
                     cpu.add(backing.arguments),
-                    self.execution.frame().size(),
+                    self.execution.frame.size(),
                 ),
                 resources.kv_range()?,
                 resources.kv_stride(),
@@ -346,7 +346,7 @@ impl Acceptance {
                     Error::Capacity
                 })?,
         );
-        if self.execution.frame().size() != 0 {
+        if self.execution.frame.size() != 0 {
             let metadata = self.metadata.as_ref().unwrap();
             (*self.slots.add(4)).id = Some(metadata.object());
             (*self.slots.add(4)).reservation = Some(
@@ -361,7 +361,7 @@ impl Acceptance {
         Ok(())
     }
     fn map_count(&self) -> usize {
-        if self.execution.frame().size() == 0 {
+        if self.execution.frame.size() == 0 {
             MAPS - 1
         } else {
             MAPS
@@ -476,12 +476,12 @@ impl Acceptance {
         }
         let maps = core::slice::from_raw_parts(self.refs, map_count);
         self.bind_step = c"argument_mapping";
-        if self.execution.frame().size() != 0 {
+        if self.execution.frame.size() != 0 {
             resources.model().bind_argument_mapping(
                 MappedRange::new(
                     self.mapping(4)?,
                     self.arguments as u64,
-                    self.execution.frame().size() as u64,
+                    self.execution.frame.size() as u64,
                 )
                 .map_err(|_| Error::Invalid)?,
             )?;
@@ -535,7 +535,7 @@ impl Acceptance {
         // acquires its real CE release before the first compute root.
         core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
         self.bind_step = c"workspace";
-        let scratch = MappedRange::new(self.mapping(2)?, 0, self.execution.workspace_bytes())
+        let scratch = MappedRange::new(self.mapping(2)?, 0, self.execution.workspace_bytes)
             .map_err(|_| Error::Invalid)?;
         self.bind_step = c"resource_fence";
         resources.completed_step()?;
@@ -704,7 +704,7 @@ impl Acceptance {
         self.compute_units
     }
     pub fn workspace_bytes(&self) -> u64 {
-        self.execution.workspace_bytes()
+        self.execution.workspace_bytes
     }
     pub fn instance(&self) -> u64 {
         self.instance

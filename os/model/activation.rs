@@ -50,17 +50,6 @@ pub struct ExecutionLayout {
     pub frame: Layout,
     pub workspace_bytes: u64,
 }
-impl ExecutionLayout {
-    pub fn staging(&self) -> StagingLayout {
-        self.staging
-    }
-    pub fn frame(&self) -> Layout {
-        self.frame
-    }
-    pub fn workspace_bytes(&self) -> u64 {
-        self.workspace_bytes
-    }
-}
 /// One architecture-declared preparation region. This is logical geometry,
 /// not an allocation, Mapping, tier choice or readiness grant.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

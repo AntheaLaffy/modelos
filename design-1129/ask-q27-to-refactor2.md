@@ -64,3 +64,9 @@ adapter forbidden by quote 535. In the Flash model-side migration, implement
 the real declared graph for each supported `ShapeClassId` in the shared
 Factory registration change. Once that lands, q27 will make the C4 method
 mandatory and delete the default branch in the same caller migration.
+
+# Acceptance layout callers, 2026-11-30
+
+q27 changed the C7-owned `os/image/activation/acceptance.rs` call sites to read
+the public `ExecutionLayout` fields directly while deleting C4's three
+field-forwarding getters. No Acceptance behavior changed.
