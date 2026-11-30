@@ -81,22 +81,9 @@ impl<'a> StepWrites<'a> {
     /// Give back writers for a candidate discarded before preparation.
     /// The matching StepId is still unconsumed, so no writer reached a device.
     pub fn withdraw(&mut self, step: &StepId) -> Result<()> {
-        self.check_pending(step)?;
+        self.check(step.get(), None)?;
         self.release_writers(|_| true);
         self.status = WriteStatus::Settled;
-        Ok(())
-    }
-
-    fn check_pending(&self, step: &StepId) -> Result<()> {
-        if self.step != step.get()
-            || self.status != WriteStatus::Writing
-            || self
-                .intents
-                .iter()
-                .any(|intent| intent.lease.writer() != Some(self.step))
-        {
-            return Err(Error::Stale);
-        }
         Ok(())
     }
 
@@ -107,15 +94,14 @@ impl<'a> StepWrites<'a> {
         }
     }
 
-    fn check(&self, step: u64, batch: &[Work]) -> Result<()> {
+    fn check(&self, step: u64, batch: Option<&[Work]>) -> Result<()> {
         if self.status != WriteStatus::Writing
             || self.step != step
-            || self.intents.len() != batch.len()
-            || self
-                .intents
-                .iter()
-                .zip(batch)
-                .any(|(intent, work)| intent.work != *work || intent.lease.writer() != Some(step))
+            || batch.is_some_and(|batch| self.intents.len() != batch.len())
+            || self.intents.iter().enumerate().any(|(index, intent)| {
+                intent.lease.writer() != Some(step)
+                    || batch.is_some_and(|batch| intent.work != batch[index])
+            })
         {
             return Err(Error::Stale);
         }
@@ -159,7 +145,7 @@ pub fn commit<'a>(
     writes: &mut StepWrites<'a>,
     keep: &[KeptRows],
 ) -> Result<CommittedState<'a>> {
-    writes.check(done.id(), done.batch())?;
+    writes.check(done.id(), Some(done.batch()))?;
     if !done.was_accepted() || keep.len() != writes.intents.len() {
         return Err(Error::Invalid);
     }
@@ -230,7 +216,7 @@ pub enum AbortState {
 }
 
 pub fn abort(drained: &DrainedProof<'_>, writes: &mut StepWrites<'_>) -> Result<AbortState> {
-    writes.check(drained.id(), drained.batch())?;
+    writes.check(drained.id(), Some(drained.batch()))?;
     if drained.was_accepted()
         && writes
             .intents
