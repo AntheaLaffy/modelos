@@ -62,16 +62,12 @@ pub enum HistoryWrites {
     InPlace,
 }
 
-/// Image declaration of its state groups. A versioned model writes append-only
+/// Image declaration of its state groups. The model writes append-only
 /// attention KV and describes recurrent and draft history independently.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum StateContract {
-    #[default]
-    Legacy,
-    Versioned {
-        recurrent: HistoryWrites,
-        draft: HistoryWrites,
-    },
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StateContract {
+    pub recurrent: HistoryWrites,
+    pub draft: HistoryWrites,
 }
 /// What a model reads from a finished Step, independent of its node budget.
 ///

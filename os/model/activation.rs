@@ -193,13 +193,9 @@ pub trait Model<'a> {
         Err(crate::gpu::Error::Unsupported)
     }
     /// Declare which state groups a prepared Step may write.
-    ///
-    /// Legacy keeps the existing model-owned recovery path. Versioned models
-    /// opt in explicitly once their KV and history ownership is represented
-    /// by the shared state proof.
-    fn state_contract(&self) -> crate::model::StateContract {
-        crate::model::StateContract::Legacy
-    }
+    /// Every model states its actual KV and history ownership; there is no
+    /// implicit recovery contract.
+    fn state_contract(&self) -> crate::model::StateContract;
     /// Bind this Image's immutable Tensor aliases after their MMU fences.
     /// # Safety
     /// Same activation assignment; retain the exact mapping reference slice

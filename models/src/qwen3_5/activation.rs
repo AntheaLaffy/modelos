@@ -40,7 +40,7 @@ struct Context<'a> {
 }
 
 const fn hybrid_state_contract(has_mtp: bool) -> port::StateContract {
-    port::StateContract::Versioned {
+    port::StateContract {
         recurrent: port::HistoryWrites::InPlace,
         draft: if has_mtp {
             port::HistoryWrites::Shadowed
@@ -446,14 +446,14 @@ mod state_contract_tests {
     fn hybrid_qwen_separates_in_place_recurrence_from_shadowed_drafts() {
         assert_eq!(
             super::hybrid_state_contract(false),
-            StateContract::Versioned {
+            StateContract {
                 recurrent: HistoryWrites::InPlace,
                 draft: HistoryWrites::Absent,
             }
         );
         assert_eq!(
             super::hybrid_state_contract(true),
-            StateContract::Versioned {
+            StateContract {
                 recurrent: HistoryWrites::InPlace,
                 draft: HistoryWrites::Shadowed,
             }

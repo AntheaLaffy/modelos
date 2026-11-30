@@ -44,9 +44,19 @@ struct Context<'a> {
 }
 
 const fn dense_state_contract() -> modelos_core::model::StateContract {
-    modelos_core::model::StateContract::Versioned {
+    modelos_core::model::StateContract {
         recurrent: modelos_core::model::HistoryWrites::Absent,
         draft: modelos_core::model::HistoryWrites::Absent,
+    }
+}
+const fn flash_state_contract(has_draft: bool) -> modelos_core::model::StateContract {
+    modelos_core::model::StateContract {
+        recurrent: modelos_core::model::HistoryWrites::InPlace,
+        draft: if has_draft {
+            modelos_core::model::HistoryWrites::Shadowed
+        } else {
+            modelos_core::model::HistoryWrites::Absent
+        },
     }
 }
 /// Flash's checked model in the same charged metadata frame.
@@ -59,6 +69,7 @@ const fn dense_state_contract() -> modelos_core::model::StateContract {
 /// views and the architecture data for the runtime.
 pub struct FlashContext<'a> {
     pub model: flash::Model<'a>,
+    state_contract: modelos_core::model::StateContract,
     architecture: [u8; flash::arch::GRAPH_BYTES],
     architecture_bytes: usize,
     composition_layout: core::cell::Cell<Option<flash::runtime::NativeExecutionLayout>>,
@@ -194,6 +205,9 @@ impl<'a> FlashContext<'a> {
 impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     fn facts(&self) -> Header {
         self.model.facts()
+    }
+    fn state_contract(&self) -> modelos_core::model::StateContract {
+        self.state_contract
     }
     unsafe fn bind_tensors(&self, binding: modelos_core::image::TensorBinding<'a>) -> Result<()> {
         self.model.prompt().weights().bind(binding)
@@ -1070,9 +1084,12 @@ impl modelos_core::model::Factory for Models {
         if storage.len() != layout.size() || storage.as_ptr() as usize % layout.align() != 0 {
             return Err(Error::Invalid);
         }
+        let model = flash::Model::parse(directory.input()).map_err(|_| Error::Invalid)?;
+        let state_contract = flash_state_contract(model.composed_draft_declared()?);
         let context = storage.as_mut_ptr().cast::<FlashContext<'a>>();
         context.write(FlashContext {
-            model: flash::Model::parse(directory.input()).map_err(|_| Error::Invalid)?,
+            model,
+            state_contract,
             architecture: [0; flash::arch::GRAPH_BYTES],
             architecture_bytes: 0,
             composition_layout: core::cell::Cell::new(None),
@@ -1422,9 +1439,27 @@ mod state_contract_tests {
     fn dense_qwen_declares_only_versioned_kv() {
         assert_eq!(
             super::dense_state_contract(),
-            modelos_core::model::StateContract::Versioned {
+            modelos_core::model::StateContract {
                 recurrent: modelos_core::model::HistoryWrites::Absent,
                 draft: modelos_core::model::HistoryWrites::Absent,
+            }
+        );
+    }
+
+    #[test]
+    fn flash_declares_in_place_recurrence_and_only_real_draft_writes() {
+        assert_eq!(
+            super::flash_state_contract(false),
+            modelos_core::model::StateContract {
+                recurrent: modelos_core::model::HistoryWrites::InPlace,
+                draft: modelos_core::model::HistoryWrites::Absent,
+            }
+        );
+        assert_eq!(
+            super::flash_state_contract(true),
+            modelos_core::model::StateContract {
+                recurrent: modelos_core::model::HistoryWrites::InPlace,
+                draft: modelos_core::model::HistoryWrites::Shadowed,
             }
         );
     }
