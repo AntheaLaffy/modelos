@@ -7,7 +7,7 @@ pub const EMBEDDING: u32 = 0;
 pub const CAST_LOGITS: u32 = 1;
 pub const ARGMAX: u32 = 2;
 /// Original PyTorch IntDivider<uint32_t>, whose dividend is <= INT32_MAX.
-pub fn integer_divider(d: u32) -> Result<[u32; 3]> {
+pub(crate) fn integer_divider(d: u32) -> Result<[u32; 3]> {
     if d == 0 || d > i32::MAX as u32 {
         return Err(Error::Bounds);
     }

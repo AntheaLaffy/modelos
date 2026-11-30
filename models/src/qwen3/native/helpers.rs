@@ -63,7 +63,7 @@ fn pointer(address: u64, alignment: u64) -> Result<()> {
 }
 /// The shared 52-byte CuTe argument ABI. Launch tiling/shared storage belongs
 /// to the selected original specialization, not this tensor serializer.
-pub fn cute_norm_arguments(
+pub(crate) fn cute_norm_arguments(
     kind: u32,
     rows: u32,
     epsilon_bits: u32,
@@ -110,7 +110,12 @@ pub fn cute_norm_arguments(
     Ok(l)
 }
 /// Original BF16 ActivationParams, SiLU/mul, no routing/clamp/reuse flags.
-pub fn silu_arguments(rows: u32, columns: u32, input: u64, output: u64) -> Result<HelperLaunch> {
+pub(crate) fn silu_arguments(
+    rows: u32,
+    columns: u32,
+    input: u64,
+    output: u64,
+) -> Result<HelperLaunch> {
     if rows == 0 || columns == 0 || columns % 16 != 0 {
         return Err(Error::Bounds);
     }
@@ -139,7 +144,7 @@ pub fn silu_arguments(rows: u32, columns: u32, input: u64, output: u64) -> Resul
 impl Helper {
     /// Retained Images carry FlashInfer's CuTe norm kernels; a source-compiled
     /// Image carries the vendored upstream SGLang ones.
-    pub fn upstream_norm(&self) -> bool {
+    fn upstream_norm(&self) -> bool {
         self.reserved == NORM_ABI_UPSTREAM
     }
     pub fn build(&self) -> Result<HelperLaunch> {
