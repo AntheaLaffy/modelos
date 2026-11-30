@@ -1118,18 +1118,22 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
         let Some(mut records) = available.checked_sub(preceding) else {
             return Ok(true);
         };
-        let mut snapshots: [Snapshot<R>; TIERS] = core::array::from_fn(|i| {
-            let pool = &self.pools[i];
-            Snapshot {
-                ranges: RangeAllocator {
-                    regions: pool.regions,
-                    region_count: pool.region_count,
-                    live: pool.live,
-                    live_count: pool.live_count,
-                },
-                records,
+        // Initialize the final slots directly. Returning full snapshots from
+        // a closure creates extra ledger-sized stack temporaries. Allocating
+        // scratch here could re-enter this same table on heap growth.
+        let mut snapshots = core::mem::MaybeUninit::<[Snapshot<R>; TIERS]>::uninit();
+        let first = snapshots.as_mut_ptr().cast::<Snapshot<R>>();
+        for (index, pool) in self.pools.iter().enumerate() {
+            // SAFETY: Each uninitialized slot is distinct from the original
+            // pool. RangeAllocator contains only numerical ranges and counts.
+            unsafe {
+                let slot = first.add(index);
+                core::ptr::copy_nonoverlapping(pool, core::ptr::addr_of_mut!((*slot).ranges), 1);
+                core::ptr::addr_of_mut!((*slot).records).write(records);
             }
-        });
+        }
+        // SAFETY: The loop initialized both fields of every slot.
+        let snapshots = unsafe { snapshots.assume_init_mut() };
         for entry in self.entries.iter().filter(|entry| peer(entry)) {
             let object = entry.object.unwrap();
             snapshots[object.location.tier as usize]
