@@ -2,6 +2,7 @@
 //! MTP passes on the existing native Step and GPU device. No post/poll loop.
 //! The engine Work stays fixed; candidate rows are metadata over its leases.
 use super::{kv_error, Native};
+use core::cell::UnsafeCell;
 use crate::{
     qwen3::program::Product,
     qwen3_5::{self, rounds::Recipe, workspace::Buffer},
@@ -60,6 +61,10 @@ pub(super) struct MtpRound<'a> {
     prompt_tokens: [u32; 16],
     capacity: [u32; 16],
     next_prompt: [u32; 16],
+    // Immutable for each target/prime frontier, with the same lifetime as its
+    // Request lease. UnsafeCell permits Commit only after the peers drained.
+    assignments: &'a [crate::qwen3::native::metadata::KvAssignment<'a>],
+    known_inputs: [&'a [UnsafeCell<u32>]; 16],
     first_draft: u32,
     pass: Pass,
     target: Option<MappedRange<'a>>,
@@ -111,7 +116,7 @@ fn node(key: Key) -> Node<'static> {
         after: &[],
     }
 }
-impl MtpRound<'_> {
+impl<'a> MtpRound<'a> {
     /// Decide accepted rows from the original target's fenced samples.
     /// Only this round's data changes; the broker publishes it after Commit.
     fn accept_target(&mut self, samples: &[u32; 16]) -> Result<()> {
@@ -215,6 +220,112 @@ impl MtpRound<'_> {
         state.draft_count = drafts.len() as u32;
         state.drafts[..drafts.len()].copy_from_slice(drafts);
         Ok(())
+    }
+    /// Select shifted known inputs and the true hidden source using only this
+    /// round. The worker needs no reference to Native, Compiler or Inputs.
+    fn prepare_draft(
+        &mut self,
+        rounds: qwen3_5::rounds::Rounds<'a>,
+        output: MappedRange<'a>,
+        ids: &mut [u32],
+    ) -> Result<(
+        qwen3_5::mtp::Draft<'a, 'a>,
+        Option<crate::qwen3::program::InputUpload<'a>>,
+        MappedRange<'a>,
+    )> {
+        let row_bytes = rounds.geometry().hidden_row_bytes();
+        let (request, work, source) = match self.pass {
+            Pass::Prime { request, first, .. } => {
+                let w = *self
+                    .work
+                    .get(request)
+                    .filter(|_| request < self.active)
+                    .ok_or(Error::State)?;
+                let remaining = self.keep[request].checked_sub(first).ok_or(Error::State)?;
+                let count = prime_rows(remaining);
+                if count == 0 || ids.len() < count as usize {
+                    return Err(Error::Capacity);
+                }
+                let known = self.known_inputs[request];
+                if known.len() != w.count as usize || self.keep[request] > w.count {
+                    return Err(Error::Stale);
+                }
+                for t in 0..count {
+                    let index = first + t + 1;
+                    ids[t as usize] = if index < self.keep[request] {
+                        // Target publication and its real H producer precede
+                        // this peer. These exact input rows remain reserved.
+                        unsafe { core::ptr::read_volatile(known[index as usize].get()) }
+                    } else {
+                        self.next_input[request]
+                    };
+                }
+                let target = self.target.ok_or(Error::State)?;
+                let source = view(
+                    target,
+                    u64::from(self.row(request) + first) * row_bytes,
+                    u64::from(count) * row_bytes,
+                )?;
+                self.pass = Pass::Prime {
+                    request,
+                    first,
+                    count,
+                };
+                Ok((
+                    request,
+                    Work {
+                        position: w.position + first,
+                        count,
+                        token: ids[0],
+                        ..w
+                    },
+                    source,
+                ))
+            }
+            Pass::Second { request } => {
+                let w = *self
+                    .work
+                    .get(request)
+                    .filter(|_| request < self.active)
+                    .ok_or(Error::State)?;
+                *ids.first_mut().ok_or(Error::Capacity)? = self.first_draft;
+                Ok((
+                    request,
+                    Work {
+                        position: w.position + self.keep[request],
+                        count: 1,
+                        token: self.first_draft,
+                        ..w
+                    },
+                    self.previous_hidden.ok_or(Error::State)?,
+                ))
+            }
+            _ => Err(Error::State),
+        }?;
+        let index = self.first.checked_add(request).ok_or(Error::Capacity)?;
+        let assignment = self.assignments.get(index..index + 1).ok_or(Error::State)?;
+        // The matching Step still owns these exact reservations. The GPU's
+        // declared H/X boundary excludes prior metadata readers before reuse.
+        let (draft, upload) = unsafe {
+            rounds.prepare_draft(
+                work,
+                assignment,
+                &ids[..work.count as usize],
+                self.serial,
+                output,
+            )
+        }
+        .map_err(|_| Error::Invalid)?;
+        self.previous_hidden = Some(view(
+            draft
+                .wave
+                .scratch
+                .get(Buffer::Hidden)
+                .map_err(|_| Error::Invalid)?,
+            u64::from(work.count - 1) * row_bytes,
+            row_bytes,
+        )?);
+        Ok((draft, upload, source))
     }
     pub(super) fn retains(&self, handle: modelos_core::Handle) -> bool {
         self.batch.iter().any(|work| work.handle == handle)
@@ -411,6 +522,8 @@ impl<'a> Native<'a> {
             prompt_tokens: [0; 16],
             capacity: [0; 16],
             next_prompt: [0; 16],
+            assignments: &[],
+            known_inputs: [&[]; 16],
             first_draft: 0,
             pass: Pass::Target,
             target: None,
@@ -483,6 +596,7 @@ impl<'a> Native<'a> {
                 .inputs
                 .prepare_assignments(&original[..round.active], rounds.kv())
         }?;
+        round.assignments = assignments;
         round.whole_work = round.work;
         round.whole_engine = round.engine;
         round.whole_active = round.active;
@@ -539,6 +653,7 @@ impl<'a> Native<'a> {
         let mut row = 0;
         for (i, &work) in round.work[..round.active].iter().enumerate() {
             let end = work.position.checked_add(work.count).ok_or(Error::Capacity)?;
+            round.known_inputs[i] = unsafe { self.compiler.inputs.round_tokens(work) }?;
             round.next_prompt[i] = self.compiler.inputs.prompt(work)?.get(end as usize).copied().unwrap_or(0);
             round.sampled |= self.compiler.inputs.needs_sample(work)?;
             if work.position as usize >= self.compiler.inputs.prompt(work)?.len() {
@@ -720,80 +835,9 @@ impl<'a> Native<'a> {
                 });
             }
             let mut ids = [0; PRIME_ROWS as usize];
-            let hb = rounds.geometry().hidden_row_bytes();
-            let (request, work, source) = match round.pass {
-                Pass::Prime { request, first, .. } => {
-                    let w = round.work[request];
-                    let count = prime_rows(round.keep[request] - first);
-                    let bank = self.compiler.inputs.words();
-                    let base = w.handle.slot as usize * self.compiler.inputs.sequence()
-                        + w.position as usize;
-                    for t in 0..count {
-                        let index = first + t + 1;
-                        ids[t as usize] = if index < round.keep[request] {
-                            bank[base + index as usize]
-                        } else {
-                            round.next_input[request]
-                        };
-                    }
-                    round.pass = Pass::Prime {
-                        request,
-                        first,
-                        count,
-                    };
-                    let source = view(
-                        round.target.ok_or(Error::State)?,
-                        u64::from(round.row(request) + first) * hb,
-                        u64::from(count) * hb,
-                    )?;
-                    (
-                        request,
-                        Work {
-                            position: w.position + first,
-                            count,
-                            token: ids[0],
-                            ..w
-                        },
-                        source,
-                    )
-                }
-                Pass::Second { request } => {
-                    let w = round.work[request];
-                    ids[0] = round.first_draft;
-                    (
-                        request,
-                        Work {
-                            position: w.position + round.keep[request],
-                            count: 1,
-                            token: ids[0],
-                            ..w
-                        },
-                        round.previous_hidden.ok_or(Error::State)?,
-                    )
-                }
-                _ => return Err(Error::State),
-            };
-            let assignments =
-                &self.compiler.inputs.assignments()[round.first..round.first + round.active];
-            let (draft, upload) = unsafe {
-                rounds.prepare_draft(
-                    work,
-                    &assignments[request..request + 1],
-                    &ids[..work.count as usize],
-                    serial,
-                    self.compiler.readback.range,
-                )
-            }
-            .map_err(|_| Error::Invalid)?;
-            round.previous_hidden = Some(view(
-                draft
-                    .wave
-                    .scratch
-                    .get(Buffer::Hidden)
-                    .map_err(|_| Error::Invalid)?,
-                u64::from(work.count - 1) * hb,
-                hb,
-            )?);
+            let (draft, upload, source) = round.prepare_draft(
+                rounds, self.compiler.readback.range, &mut ids,
+            )?;
             let mut keeps = [(0, 0); 16];
             let promote = if round.promote {
                 for (i, item) in keeps[..round.active].iter_mut().enumerate() {
@@ -890,7 +934,6 @@ impl<'a> Native<'a> {
             idle.storage.initialize_context = false;
             self.compiler.idle = Some(idle);
         }
-        unsafe { self.compiler.inputs.clear_assignments() };
         #[cfg(all(feature = "kernel", target_os = "none"))]
         {
             use modelos_core::log::{put, put_hex, ring};
@@ -932,6 +975,7 @@ impl<'a> Native<'a> {
             );
         }
         self.mtp = None;
+        unsafe { self.compiler.inputs.clear_assignments() };
         Ok(())
     }
 }

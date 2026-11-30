@@ -4,7 +4,7 @@
 use super::{kv_error, qwen3};
 use crate::qwen3_5::speculation::Speculation;
 use core::{
-    cell::Cell,
+    cell::{Cell, UnsafeCell},
     mem::{align_of, size_of, MaybeUninit},
     ptr, slice,
 };
@@ -156,6 +156,30 @@ impl<'a> Inputs<'a> {
                 self.layout.count * self.layout.sequence,
             )
         }
+    }
+    /// The current target's staged input rows, independently of this movable
+    /// broker. A peer reads only these cells, never the entire prompt arena.
+    /// # Safety
+    /// The exact Request remains reserved through the enclosing Step's drain.
+    /// Its rows are staged before publication and cannot be changed by another
+    /// target, restore, release or reservation until every peer has completed.
+    pub(super) unsafe fn round_tokens(&self, work: Work) -> Result<&'a [UnsafeCell<u32>]> {
+        let reservation = self.reservation(work)?;
+        let end = work
+            .position
+            .checked_add(work.count)
+            .ok_or(Error::Capacity)?;
+        if work.count == 0 || end > reservation.capacity() || end as usize > self.layout.sequence {
+            return Err(Error::Invalid);
+        }
+        let first = work.handle.slot as usize * self.layout.sequence + work.position as usize;
+        Ok(slice::from_raw_parts(
+            self.cpu
+                .add(self.layout.words)
+                .cast::<UnsafeCell<u32>>()
+                .add(first),
+            work.count as usize,
+        ))
     }
     pub(super) fn mapping(&self) -> &'a Mapping {
         self.range.mapping()
