@@ -467,9 +467,8 @@ impl Device for GpuDevice<'_, '_> {
         if submission.needs_compute && channel.engine() != Engine::Compute {
             return Err(Error::Invalid);
         }
-        let slot = match self.flights.iter().position(|f| f.step.is_none()) {
-            Some(slot) => slot,
-            None => return Ok(Posted::Busy),
+        let Some(slot) = self.flights.iter().position(|f| f.step.is_none()) else {
+            return Ok(Posted::Busy);
         };
         // Every error in Channel::post precedes its first device-visible store.
         // Once posted, the native ticket and Step ticket retire together only
@@ -486,18 +485,11 @@ impl Device for GpuDevice<'_, '_> {
             Err(super::Error::Busy) => return Ok(Posted::Busy),
             Err(_error) => {
                 #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-                {
-                    use crate::log::{put, put_hex};
-                    let mut line = [0u8; 128];
-                    let mut at = put(&mut line, 0, b"ROLE_GPU_POST code=");
-                    at = put_hex(&mut line, at, _error as u64);
-                    at = put(&mut line, at, b" push=");
-                    at = put_hex(&mut line, at, submission.push);
-                    at = put(&mut line, at, b" words=");
-                    at = put_hex(&mut line, at, u64::from(submission.words));
-                    at = put(&mut line, at, b"\n");
-                    unsafe { crate::log::write_bytes(&line[..at]) };
-                }
+                crate::log::note(b"ROLE_GPU_POST code=", &[
+                    (b"", _error as u64),
+                    (b" push=", submission.push),
+                    (b" words=", u64::from(submission.words)),
+                ]);
                 return Err(Error::Engine);
             }
         };
@@ -506,6 +498,14 @@ impl Device for GpuDevice<'_, '_> {
             native,
             source,
         };
+        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+        if submission.needs_compute && matches!(source, Source::Prepared)
+            && _batch.iter().any(|w| w.position == 0)
+        {
+            crate::log::note(b"ROLE_GPU_POST accepted serial=", &[
+                (b"", ticket.step), (b" op=", u64::from(ticket.op)),
+            ]);
+        }
         Ok(Posted::Accepted)
     }
     fn poll(&mut self) -> Result<Option<Completion>> {
