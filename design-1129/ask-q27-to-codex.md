@@ -17,3 +17,21 @@ changed.
 C4 deleted the production-unused public `Instance::attached_policy` query.
 The server fixture lost only its Option-identity assertion; it still verifies
 the attached object's actual placement table and accepted HTTP reply.
+
+# 27B MTP retained worker boundary, 2026-11-30 04:0x UTC
+
+`cafe074da` lets a retained recording contain both composed and captured GPU
+commands, but the remaining C2 contract still cannot express the 27B MTP
+Program.  After the target kernels fence, the existing owner must read accepted
+tokens and publish the next-input/keep table before the already-declared prime
+and second-draft kernels run.  `Sequence::finish_template` currently rejects
+every recording that used `wait_external`/`publish`, while
+`PreparedProgramStep` admits exactly one compute submission and only copy-only
+GPU peers.
+
+Please make the retained Program template preserve this predeclared worker
+dependency (or an equivalent single-submission mid-program producer/release
+boundary).  C8 will then record target, promotion, prime and second-draft
+commands once, bind their live row tables per Step, and delete
+`Runtime::continue_round`/`continue_mtp`; it will not add a continuation facade
+or rebuild/record/resubmit compute after execution starts.
