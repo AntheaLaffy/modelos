@@ -329,9 +329,9 @@ impl CopyOperands {
     }
 
     pub(crate) fn overlaps_address(self, address: u64, bytes: u64) -> bool {
-        let end = address.saturating_add(bytes);
+        let range = (address, address.saturating_add(bytes));
         [self.source, self.destination].into_iter().any(|start| {
-            start < end && address < start.saturating_add(u64::from(self.bytes))
+            dma::overlap(range, (start, start.saturating_add(u64::from(self.bytes))))
         })
     }
 }
