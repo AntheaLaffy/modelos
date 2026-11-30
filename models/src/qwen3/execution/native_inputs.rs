@@ -73,7 +73,6 @@ impl<'a> NativeInputs<'a> {
         c.validate_input_range(source)?;
         if cpu.is_empty()
             || cpu.len() as u64 > source.bytes()
-            || cpu.len() as u64 > self.range.bytes()
             || source.address() & 15 != 0
             || source.overlaps(self.range)
         {
@@ -119,8 +118,9 @@ impl<'a> NativeInputs<'a> {
         };
         // NativeInputs' unsafe admission and the retained Step exclude every other
         // writer; no shared reference to these bytes is live while this writes.
+        let bytes = self.range.bytes().min(cpu.len() as u64) as usize;
         let out = unsafe {
-            core::slice::from_raw_parts_mut(cpu.as_ptr().cast::<u8>().cast_mut(), cpu.len())
+            core::slice::from_raw_parts_mut(cpu.as_ptr().cast::<u8>().cast_mut(), bytes)
         };
         let layout = metadata.write(out).map_err(|_| Error::Invalid)?;
         if layout.bytes > self.range.bytes() || layout.rows != f.rows {
