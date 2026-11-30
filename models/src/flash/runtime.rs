@@ -240,7 +240,7 @@ pub struct FlashSlot<'a> {
     activation_id: u64,
     composition: Option<Composition<'a>>,
     native_execution: Option<NativeExecutionFrame<'a>>,
-    join_writer: Option<JoinWriter>,
+    join_writer: JoinWriter,
     state_banks: [Option<&'a modelos_core::image::BankBinding<'a>>; MAX_REQUESTS],
     resident: Option<ResidentSources<'a, 'a>>,
     /// The context's own parsed model, borrowed: one parse of the Image
@@ -604,12 +604,13 @@ impl<'a> FlashSlot<'a> {
         mappings: &'a [&'a Mapping],
         cpu: Option<modelos_core::engine::CpuDevice<'a, 1>>,
         filler: Option<&'a super::walk::Filler>,
+        join_writer: JoinWriter,
     ) -> Self {
         Self {
             activation_id,
             composition: None,
             native_execution: None,
-            join_writer: None,
+            join_writer,
             state_banks: [None; MAX_REQUESTS],
             resident: None,
             model: Some(model),
@@ -663,9 +664,6 @@ impl<'a> FlashSlot<'a> {
     }
     pub(crate) fn native_execution(&self) -> Option<&NativeExecutionFrame<'a>> {
         self.native_execution.as_ref()
-    }
-    pub fn bind_join_writer(&mut self, write: JoinWriter) {
-        self.join_writer = Some(write);
     }
     /// Bind the already admitted current cache view before the first round.
     pub(crate) fn bind_resident_sources(&mut self, resident: ResidentSources<'a, 'a>) {
@@ -2391,7 +2389,7 @@ impl<'a> FlashSlot<'a> {
             activation_id,
             composition: None,
             native_execution: None,
-            join_writer: None,
+            join_writer: modelos_core::engine::policy::join_split,
             state_banks: [None; MAX_REQUESTS],
             resident: None,
             model: Some(model),

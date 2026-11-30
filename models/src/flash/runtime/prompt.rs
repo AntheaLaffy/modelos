@@ -835,9 +835,7 @@ impl<'a> FlashSlot<'a> {
         }
         let cache = self.resident.as_ref().ok_or(Error::State)?;
         let filler = self.filler.ok_or(Error::State)?;
-        let writer = self
-            .join_writer
-            .unwrap_or(modelos_core::engine::policy::join_split);
+        let writer = self.join_writer;
         let mut resident = [false; EXPERTS];
         let mut probe = [false; EXPERTS];
         for e in 0..g.experts as usize {

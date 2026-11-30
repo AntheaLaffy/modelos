@@ -69,7 +69,7 @@ fn slot<'a>() -> FlashSlot<'a> {
         conversation: None,
         restore_needed: None,
         restore_step: None,
-        join_writer: None,
+        join_writer: modelos_core::engine::policy::join_split,
         state_banks: [None; MAX_REQUESTS],
         resident: None,
         model: None,

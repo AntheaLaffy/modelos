@@ -1005,6 +1005,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             mappings,
             Some(cpu),
             Some(&self.filler),
+            modelos_core::engine::policy::join_split,
         ));
         if let Some(bound) = slot.as_mut() {
             bound.bind_pool_mappings(&self.pool_mappings);
@@ -1012,7 +1013,6 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             bound.bind_composition(composition);
             bound.bind_native_execution(native);
             bound.bind_resident_sources(resident);
-            bound.bind_join_writer(modelos_core::engine::policy::join_split);
             for device in (*self.helper_devices.get()).iter_mut() {
                 if let Some(device) = device.take() {
                     if bound.add_helper(device).is_err() {

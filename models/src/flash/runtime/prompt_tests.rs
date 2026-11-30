@@ -2008,7 +2008,7 @@ with patch.object(flash_image,'directory',configured):
     }
 
     if other_bank {
-        slot.bind_join_writer(if prepublished {
+        slot.join_writer = if prepublished {
             forbidden_late_join
         } else if scan_join {
             published_scan_join
@@ -2016,7 +2016,7 @@ with patch.object(flash_image,'directory',configured):
             published_resident_join
         } else {
             published_probe_join
-        });
+        };
         JOIN_WRITES.with(|n| n.set(0));
     }
     let second_bank = banked.then(|| {
