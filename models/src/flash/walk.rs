@@ -55,8 +55,6 @@ use modelos_core::{
     Error, Result,
 };
 
-/// The walk's kernel id in its own CPU ring.
-pub(crate) const WALK: u64 = 0x464c_5357;
 /// Accepted source preparation on the existing walk's CPU ring.
 pub(crate) const PROMPT_SOURCE: u64 = 0x464c_5053;
 /// One composed CPU Expert, scattered through the frozen inverse slots.
@@ -2055,6 +2053,8 @@ pub(crate) struct Walk {
     /// plan's staging slots, which bound a layer's PCIe groups.
     pcie_num: u32,
     staging_cap: usize,
+    /// Wall-clock start of the current GPU wait across AP turns.
+    waiting_since: u64,
 }
 
 /// Mark the residency table's entries past the cache's `filled` slots as
@@ -2186,6 +2186,7 @@ impl Walk {
             tail_eligible: false,
             pcie_num: plan.pcie_num.min(256),
             staging_cap: plan.staging_cap as usize,
+            waiting_since: 0,
         };
         if walk.join.keys() != walk.ids
             || walk.join.declaration().entries != walk.experts
@@ -2355,22 +2356,6 @@ impl Walk {
             fills.board_done.fetch_add(1, Ordering::AcqRel);
         }
     }
-    /// A helper's round: take the board's entries as the walk puts them
-    /// there, until the walk has run the round's last step or failed.
-    fn assist(&self, args: u64) -> Result<()> {
-        let fills = unsafe { &*self.fills };
-        let until = args & ((1 << 48) - 1);
-        loop {
-            if fills.walked.load(Ordering::Acquire) >= until
-                || fills.abort.load(Ordering::Acquire) != 0
-            {
-                return Ok(());
-            }
-            self.take(fills.board.load(Ordering::Acquire) >> 32);
-            core::hint::spin_loop();
-        }
-    }
-
     /// Ask the owner for the step's missed blobs and wait until they are in
     /// the pool, timed through the same begin/complete source protocol.
     fn fill(&mut self, step: u32, misses: &[u32]) -> Result<()> {
@@ -2444,10 +2429,17 @@ impl Walk {
 }
 
 impl CpuKernels for Walk {
-    /// `args` is the step (the MoE layer), `rows.count` the window's tokens.
+    /// A dispatch turn of the accepted source, arithmetic or round Op.
     fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> core::task::Poll<Result<()>> {
         if kernel == ASSIST {
-            return core::task::Poll::Ready(self.assist(args));
+            let fills = unsafe { &*self.fills };
+            if fills.walked.load(Ordering::Acquire) >= (args & ((1 << 48) - 1))
+                || fills.abort.load(Ordering::Acquire) != 0
+            {
+                return core::task::Poll::Ready(Ok(()));
+            }
+            self.take(fills.board.load(Ordering::Acquire) >> 32);
+            return core::task::Poll::Pending;
         }
         let result = if kernel == PROMPT_SOURCE {
             let fills = unsafe { &*self.fills };
@@ -2461,8 +2453,13 @@ impl CpuKernels for Walk {
             fills.run_share(args, |d, expert, blob| {
                 compute::execute(d, expert, blob, scratch)
             })
+        } else if kernel == ROUND {
+            let core::task::Poll::Ready(result) = self.walk_round(args, rows) else {
+                return core::task::Poll::Pending;
+            };
+            result
         } else {
-            self.walk(kernel, args, rows)
+            Err(Error::Invalid)
         };
         if let Err(e) = result {
             let fills = unsafe { &*self.fills };
@@ -2485,52 +2482,54 @@ impl Walk {
             Ordering::Relaxed,
         );
     }
-    fn walk(&mut self, kernel: u64, args: u64, rows: Rows) -> Result<()> {
-        if kernel == ROUND {
-            return self.walk_round(args, rows);
-        }
-        let result = self.walk_step(kernel, args, rows);
-        if result.is_ok() && kernel == WALK {
-            unsafe { &*self.fills }
-                .walked
-                .fetch_max(args + 1, Ordering::Release);
-        }
-        result
-    }
-    /// Every step of a round (`ROUND`): wait for its doorbell, run it, raise
-    /// `flag`. A walk that fails leaves `flag` where it was; the helpers stop
-    /// on `abort`.
-    fn walk_round(&mut self, args: u64, rows: Rows) -> Result<()> {
+    /// Advance the same round ticket when its next routed layer is ready.
+    /// Pending keeps the AP available to its other registered queues.
+    fn walk_round(&mut self, args: u64, rows: Rows) -> core::task::Poll<Result<()>> {
+        use core::task::Poll;
         let steps = (args & 0xffff) as u32;
         let round = args & !0xffff;
-        let (seq, flag) = unsafe { (&*self.seq, &*self.flag) };
         let fills = unsafe { &*self.fills };
-        let mut raised = super::runtime::now_ns();
-        for k in 0..steps {
-            while seq.load(Ordering::Acquire) < k + 1 {
-                core::hint::spin_loop();
-            }
-            let waited = super::runtime::now_ns().saturating_sub(raised);
-            if k == 0 {
-                fills.spent_gpu.store(0, Ordering::Relaxed);
-                fills.spent_first.store(waited, Ordering::Relaxed);
-            } else {
-                fills.spent_gpu.fetch_add(waited, Ordering::Relaxed);
-            }
-            self.walk_step(WALK, round | u64::from(k), rows)?;
-            unsafe { &*self.fills }
-                .walked
-                .fetch_max(round | u64::from(k + 1), Ordering::Release);
-            fence(Ordering::SeqCst);
-            flag.store(k + 1, Ordering::Release);
-            raised = super::runtime::now_ns();
+        let walked = fills.walked.load(Ordering::Acquire);
+        let k = if walked & !0xffff == round {
+            walked as u32 & 0xffff
+        } else {
+            0
+        };
+        if k >= steps {
+            return Poll::Ready(Ok(()));
         }
-        Ok(())
+        let now = super::runtime::now_ns();
+        if self.waiting_since == 0 {
+            self.waiting_since = now;
+        }
+        if unsafe { &*self.seq }.load(Ordering::Acquire) < k + 1 {
+            return Poll::Pending;
+        }
+        let waited = now.saturating_sub(self.waiting_since);
+        if k == 0 {
+            fills.spent_gpu.store(0, Ordering::Relaxed);
+            fills.spent_first.store(waited, Ordering::Relaxed);
+        } else {
+            fills.spent_gpu.fetch_add(waited, Ordering::Relaxed);
+        }
+        if let Err(error) = self.walk_step(round | u64::from(k), rows) {
+            self.waiting_since = 0;
+            return Poll::Ready(Err(error));
+        }
+        fills
+            .walked
+            .fetch_max(round | u64::from(k + 1), Ordering::Release);
+        fence(Ordering::SeqCst);
+        unsafe { &*self.flag }.store(k + 1, Ordering::Release);
+        self.waiting_since = super::runtime::now_ns();
+        if k + 1 == steps {
+            self.waiting_since = 0;
+            Poll::Ready(Ok(()))
+        } else {
+            Poll::Pending
+        }
     }
-    fn walk_step(&mut self, kernel: u64, args: u64, rows: Rows) -> Result<()> {
-        if kernel != WALK {
-            return Err(Error::Invalid);
-        }
+    fn walk_step(&mut self, args: u64, rows: Rows) -> Result<()> {
         // `args` is `(round << 16) | step`.
         let step = (args & 0xffff) as u32;
         if step >= self.layers {
