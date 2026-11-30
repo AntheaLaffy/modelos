@@ -21,22 +21,22 @@ const DONE: u32 = 3;
 /// Frozen CPU views of one layer. The owner keeps their backing and the
 /// row mapping unchanged until the accepted CPU Op drains.
 #[derive(Clone, Copy)]
-pub struct PromptRows {
-    pub ids: *const i32,
+pub(crate) struct PromptRows {
+    pub(crate) ids: *const i32,
     /// Null selects the existing kernel's original token/rank destinations;
     /// otherwise this is the prompt's inverse slot map.
-    pub slots: *const i32,
-    pub input: *const f32,
-    pub output: *mut f32,
-    pub rows: u32,
+    pub(crate) slots: *const i32,
+    pub(crate) input: *const f32,
+    pub(crate) output: *mut f32,
+    pub(crate) rows: u32,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PromptCompute {
+pub(crate) struct PromptCompute {
     epoch: u32,
     rows: u32,
 }
 impl PromptCompute {
-    pub fn op(self) -> Op<'static> {
+    pub(crate) fn op(self) -> Op<'static> {
         Op::Cpu {
             kernel: PROMPT_COMPUTE,
             args: u64::from(self.epoch),

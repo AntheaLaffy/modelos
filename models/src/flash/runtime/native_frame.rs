@@ -242,7 +242,7 @@ impl<'a> NativeLayerFrame<'a> {
     /// Routing/input download and prior output readers fenced. The existing
     /// source owner retains its Fill through CPU completion. Keep these views
     /// pinned and exclude conflicting accesses through that Step's drainage.
-    pub unsafe fn cpu_rows(&self) -> crate::flash::walk::PromptRows {
+    pub(crate) unsafe fn cpu_rows(&self) -> crate::flash::walk::PromptRows {
         crate::flash::walk::PromptRows {
             ids: self.host_pointer(NativeHost::RouteIds).cast(),
             slots: core::ptr::null(),

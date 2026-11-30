@@ -38,7 +38,7 @@ mod join;
 pub(crate) use join::WindowJoin;
 pub mod prompt;
 mod source;
-pub use compute::{PromptCompute, PromptRows};
+pub(crate) use compute::{PromptCompute, PromptRows};
 pub use source::PromptSource;
 
 use core::{
@@ -259,7 +259,7 @@ pub struct Fills {
 /// One source request, not a Step completion. Its generation distinguishes
 /// successive requests for the same layer and Expert set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PromptFill {
+pub(crate) struct PromptFill {
     generation: u32,
     layer: u32,
     count: u32,
@@ -270,9 +270,9 @@ impl PromptFill {
     }
 }
 /// The exact initialized pool blob, with its existing coherent CPU view.
-pub struct PromptBlob<'a, 'image> {
-    pub weights: super::expert::ExpertBlob<'a, 'image>,
-    pub cpu: *const u8,
+pub(crate) struct PromptBlob<'a, 'image> {
+    pub(crate) weights: super::expert::ExpertBlob<'a, 'image>,
+    pub(crate) cpu: *const u8,
 }
 impl Fills {
     fn begin(&self, layer: u32, experts: &[u32]) -> Result<PromptFill> {
@@ -952,7 +952,7 @@ impl Filler {
     /// # Safety
     /// The source CPU Op has completed successfully in this same Step.
     /// A task state word alone never replaces its device completion.
-    pub unsafe fn claim_prompt_source(&self, source: PromptSource) -> Result<PromptFill> {
+    pub(crate) unsafe fn claim_prompt_source(&self, source: PromptSource) -> Result<PromptFill> {
         if self.prompt.get().is_some() || self.fills.source.ple(source)?.is_some() {
             return Err(Error::State);
         }
@@ -989,7 +989,7 @@ impl Filler {
         }
         self.fills.source.clear(source)
     }
-    pub fn prompt_ready(&self, request: PromptFill) -> Result<bool> {
+    pub(crate) fn prompt_ready(&self, request: PromptFill) -> Result<bool> {
         if self.prompt.get() != Some(request) {
             return Err(Error::State);
         }
@@ -1003,7 +1003,7 @@ impl Filler {
     /// blob has drained. `end_prompt` follows those fences, including failure.
     ///
     /// The claimed blob at `index` of the request's own entry order.
-    pub unsafe fn prompt_blob<'a, 'image>(
+    pub(crate) unsafe fn prompt_blob<'a, 'image>(
         &'a self,
         model: &'a super::Model<'image>,
         request: PromptFill,
@@ -1019,7 +1019,7 @@ impl Filler {
     /// The claimed blob of `expert` in the request, wherever its entry sits.
     /// One layer-wide claim lands every group's misses; a group then names
     /// its own Experts rather than assuming they start at entry 0.
-    pub unsafe fn prompt_blob_of<'a, 'image>(
+    pub(crate) unsafe fn prompt_blob_of<'a, 'image>(
         &'a self,
         model: &'a super::Model<'image>,
         request: PromptFill,
@@ -1068,7 +1068,7 @@ impl Filler {
     /// actual CPU completion; supplied inverse slots (or original token/rank
     /// destinations when absent) are distinct, and no other writer
     /// touches these Experts' output rows. Retain the claimed Fill throughout.
-    pub unsafe fn prepare_prompt_compute(
+    pub(crate) unsafe fn prepare_prompt_compute(
         &self,
         model: &super::Model<'_>,
         request: PromptFill,
@@ -1133,14 +1133,14 @@ impl Filler {
     /// # Safety
     /// Same Step's accepted CPU Op has drained (including failure/cancel),
     /// or this descriptor never posted. Only then can its source be released.
-    pub unsafe fn retire_prompt_compute(&self, task: PromptCompute) -> Result<()> {
+    pub(crate) unsafe fn retire_prompt_compute(&self, task: PromptCompute) -> Result<()> {
         self.fills.compute.clear(task)
     }
     /// Release the source request after its readers and disk operations drain.
     ///
     /// # Safety
     /// Every CPU/GPU reader has fenced, even for cancellation or failure.
-    pub unsafe fn end_prompt(&self, request: PromptFill) -> Result<()> {
+    pub(crate) unsafe fn end_prompt(&self, request: PromptFill) -> Result<()> {
         if self.prompt.get() != Some(request)
             || !self.fills.compute.idle()
             || self.fills.filled.load(Ordering::Acquire) != request.generation
