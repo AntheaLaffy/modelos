@@ -289,6 +289,8 @@ fn drain_program(
     assert_eq!(step.status(), Status::Cancelled);
     assert!(gpu.into_channel().is_ok());
 }
+const EXCHANGE_VALUE: u32 = 1;
+
 // Actual CpuQueue + GpuDevice and ONE two-Op Step. CPU math, H production
 // and GPU release are emulated. The actual worker gate and release ports run;
 // this is not original CPU Expert mathematics or physical GPU execution.
@@ -299,24 +301,26 @@ fn drain_exchange(
     h: &gpu::program::CoherentFlag<'_>,
     h_cpu: &std::sync::atomic::AtomicU32,
     x: &gpu::program::CoherentFlag<'_>,
+    x_cpu: &std::sync::atomic::AtomicU32,
     work: &[Work],
     fail: bool,
     cancel: bool,
 ) {
     use modelos_core::engine::{CpuKernels, CpuQueue, Node, Op, Rows, Step};
-    struct Producer<'a, 'b> {
-        h: &'a gpu::program::CoherentFlag<'b>,
+    use std::sync::atomic::{AtomicU32, Ordering};
+    struct Producer<'a> {
+        h_cpu: &'a AtomicU32,
         fail: bool,
         rows: u32,
         calls: u32,
     }
-    impl CpuKernels for Producer<'_, '_> {
+    impl CpuKernels for Producer<'_> {
         fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> modelos_core::Result<()> {
             assert_eq!(
                 (kernel, args, rows.first, rows.count),
                 (71, 19, 0, self.rows)
             );
-            assert_eq!(self.h.ready(), Ok(true));
+            assert_eq!(self.h_cpu.load(Ordering::Acquire), EXCHANGE_VALUE);
             self.calls += 1;
             if self.fail {
                 Err(modelos_core::Error::Engine)
@@ -376,14 +380,14 @@ fn drain_exchange(
     assert_eq!(step.post_ready(&mut [&mut gpu, &mut cpu]), Ok(2));
     assert_eq!(gpu.poll(), Ok(None));
     assert_eq!(cpu.poll(), Ok(None));
-    assert_eq!(h.ready(), Ok(false));
-    assert_eq!(x.ready(), Ok(false));
+    assert_eq!(h_cpu.load(Ordering::Acquire), 0);
+    assert_eq!(x_cpu.load(Ordering::Acquire), 0);
     if cancel {
         step.cancel();
         assert_eq!(step.status(), Status::Draining);
     }
     let mut producer = Producer {
-        h,
+        h_cpu,
         fail,
         rows: work[0].count,
         calls: 0,
@@ -391,11 +395,11 @@ fn drain_exchange(
     assert!(!worker.run_one(&mut producer));
     assert_eq!(producer.calls, 0);
     assert_eq!(cpu.poll(), Ok(None));
-    assert_eq!(x.ready(), Ok(false));
-    h_cpu.store(h.value(), std::sync::atomic::Ordering::Release);
+    assert_eq!(x_cpu.load(Ordering::Acquire), 0);
+    h_cpu.store(EXCHANGE_VALUE, Ordering::Release);
     assert!(worker.run_one(&mut producer));
     assert_eq!(producer.calls, 1);
-    assert_eq!(x.ready(), Ok(true));
+    assert_eq!(x_cpu.load(Ordering::Acquire), EXCHANGE_VALUE);
     step.complete(1, cpu.poll().unwrap().unwrap()).unwrap();
     assert_eq!(gpu.poll(), Ok(None)); // X does not retire the GPU ticket.
     assert_eq!(
@@ -4398,7 +4402,7 @@ fn actual() {
                                 CoherentFlag::after_prepare(
                                     MappedRange::new(&mirror, flags, 4).unwrap(),
                                     &h_cpu,
-                                    1,
+                                    EXCHANGE_VALUE,
                                 )
                             }
                             .unwrap();
@@ -4406,7 +4410,7 @@ fn actual() {
                                 CoherentFlag::after_prepare(
                                     MappedRange::new(&mirror, flags + 4, 4).unwrap(),
                                     &x_cpu,
-                                    1,
+                                    EXCHANGE_VALUE,
                                 )
                             }
                             .unwrap();
@@ -4485,7 +4489,8 @@ fn actual() {
                             );
                             assert_eq!(p.recording(), recording);
                             drain_exchange(
-                                &p, &retained, &signal, &h, &h_cpu, &x, &work, fail, cancel,
+                                &p, &retained, &signal, &h, &h_cpu, &x, &x_cpu, &work, fail,
+                                cancel,
                             );
                         }
                         println!("composed Flash CPU exchange slot{slot} rows{m}: identical commands and arguments; worker success/failure/cancellation drain; CPU only");
