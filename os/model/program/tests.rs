@@ -1317,6 +1317,17 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     };
     let (error, serial_b, bound_b, ()) = rejected.err().unwrap();
     assert_eq!(error, Error::Invalid);
+    // The prime publisher can run, but the target waiting for it heads
+    // the same ring. The GPU waits on the target's completion flag.
+    let ready_prime = unsafe { bound_b.cpu_peer(2, 200, rows, None, Some(3)) }.unwrap();
+    let reversed = [nodes[0], waits_for_prime, ready_prime, nodes[3]];
+    let rejected = unsafe {
+        bound_b.prepare_step::<_, { super::super::PROGRAM_NODES }>(
+            serial_b, &reversed, &[], &[Some(&gpu), None], (), None,
+        )
+    };
+    let (error, serial_b, bound_b, ()) = rejected.err().unwrap();
+    assert_eq!(error, Error::Invalid);
     assert_eq!(gpu.channel().put(), 1);
     let prepared_b: PreparedProgramStep<'_> = unsafe {
         bound_b.prepare_step(serial_b, &nodes, &[], &[Some(&gpu), None], (), None)

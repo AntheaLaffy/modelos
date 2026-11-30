@@ -579,6 +579,11 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
         let mut events = template.worker_events().peekable();
         let mut gpu_progress = 0;
         let mut completed = [false; N];
+        let mut queued = [false; N];
+        let mut cpu_queue = [0; N];
+        let mut cpu_head = 0;
+        let mut cpu_tail = 0;
+        let cpu = |op| matches!(op, Op::Cpu { .. } | Op::Move { .. });
         let published = |port, gpu_progress, completed: &[bool; N]| {
             template.worker_events().take(gpu_progress).any(|event| event == Publish(port))
                 || self.workers[port].cpu_release().is_ok_and(|flag| {
@@ -590,8 +595,23 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
 
         while !completed[..nodes.len()].iter().all(|&done| done) {
             let mut progressed = false;
+            // Post ready CPU work in descriptor order, before collecting
+            // this pass's fences. The worker can run only the ring's head.
             for (i, node) in nodes.iter().enumerate() {
-                if completed[i] || node.after.iter().any(|&j| !completed[usize::from(j)]) {
+                if cpu(node.op)
+                    && !queued[i]
+                    && node.after.iter().all(|&j| completed[usize::from(j)])
+                {
+                    queued[i] = true;
+                    cpu_queue[cpu_tail] = i;
+                    cpu_tail += 1;
+                }
+            }
+            for (i, node) in nodes.iter().enumerate() {
+                if cpu(node.op)
+                    || completed[i]
+                    || node.after.iter().any(|&j| !completed[usize::from(j)])
+                {
                     continue;
                 }
                 if i == compute {
@@ -606,20 +626,28 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
                     if events.peek().is_some() {
                         continue;
                     }
-                } else if let Op::Cpu { producer, .. } = node.op {
-                    if !producer.is_none() {
+                }
+                completed[i] = true;
+                progressed = true;
+            }
+            if cpu_head < cpu_tail {
+                let i = cpu_queue[cpu_head];
+                let ready = match nodes[i].op {
+                    Op::Cpu { producer, .. } if !producer.is_none() => {
                         let port = self
                             .workers
                             .iter()
                             .position(|flag| flag.cpu_producer() == Ok(producer))
                             .ok_or(Error::Invalid)?;
-                        if !published(port, gpu_progress, &completed) {
-                            continue;
-                        }
+                        published(port, gpu_progress, &completed)
                     }
+                    _ => true,
+                };
+                if ready {
+                    completed[i] = true;
+                    cpu_head += 1;
+                    progressed = true;
                 }
-                completed[i] = true;
-                progressed = true;
             }
             if !progressed {
                 return Err(Error::Invalid);
