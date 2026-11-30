@@ -92,6 +92,8 @@ fn slot<'a>() -> FlashSlot<'a> {
         mappings: &[],
         pool_mappings: None,
         program: None,
+        mtp_programs: [None, None],
+        mtp_storage: [None, None],
         passes: 0,
         uploaded: core::cell::Cell::new(false),
         round: None,

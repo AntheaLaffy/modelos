@@ -271,11 +271,11 @@ fn capture_base(model: &Model<'_>) -> u64 {
 
 pub struct Program<'a, 'image> {
     _model: &'a Model<'image>,
-    _bank: Option<&'a modelos_core::image::BankBinding<'a>>,
+    pub(super) bank: Option<&'a modelos_core::image::BankBinding<'a>>,
     _metadata: Option<&'a [i32]>,
     exchange: Option<(&'a CoherentFlag<'a>, &'a CoherentFlag<'a>)>,
     registry: Registry<'a>,
-    storage: Storage<'a>,
+    pub(super) storage: Storage<'a>,
     /// A replayed template's progress cell: the ordinal of the last launch
     /// that completed, written by the device (release1).
     progress: Option<*const core::cell::UnsafeCell<u32>>,
@@ -304,7 +304,7 @@ impl<'a, 'image> Program<'a, 'image> {
         self
     }
     pub(super) fn with_bank(mut self, bank: &'a modelos_core::image::BankBinding<'a>) -> Self {
-        self._bank = Some(bank);
+        self.bank = Some(bank);
         self
     }
     pub fn release(&self) -> u64 {
@@ -820,13 +820,8 @@ impl<'image> Model<'image> {
             .cast::<core::cell::UnsafeCell<u32>>();
         let cell_va = storage.descriptors.address() + cell_at as u64;
         let mut ordinal = 0u32;
-        let mut program = self.record_sequence(
-            registry,
-            storage,
-            key,
-            batch,
-            operands,
-            |sequence| {
+        let mut program =
+            self.record_sequence(registry, storage, key, batch, operands, |sequence| {
                 for &(source, destination, bytes) in copies {
                     sequence.copy(
                         source,
@@ -996,8 +991,7 @@ impl<'image> Model<'image> {
                     }
                 }
                 Ok(())
-            },
-        )?;
+            })?;
         crate::flash::runtime::note(
             b"ROLE_GRAPH_ENC ",
             &[
@@ -1077,7 +1071,7 @@ impl<'image> Model<'image> {
         let recording = sequence.finish()?;
         Ok(Program {
             _model: self,
-            _bank: None,
+            bank: None,
             _metadata: None,
             exchange: None,
             registry,

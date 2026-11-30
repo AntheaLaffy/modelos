@@ -423,7 +423,20 @@ impl<'a> FlashSlot<'a> {
     pub(in crate::flash::runtime) fn reclaim_prompt_program(&mut self) -> Result<()> {
         if self.program.is_some() {
             self.device.as_mut().ok_or(Error::State)?.clear_prepared()?;
-            self.storage = self.program.take().map(Compiled::into_storage);
+            let pass = self.native.as_ref().and_then(|round| {
+                self.native_execution.as_ref()?.layout().mtp?;
+                match round.phase {
+                    Phase::NativeFront => Some(0),
+                    Phase::NativeDraft => Some(1),
+                    _ => None,
+                }
+            });
+            let program = self.program.take().unwrap();
+            if let Some(pass) = pass {
+                self.mtp_programs[pass] = Some(program);
+            } else {
+                self.storage = Some(program.into_storage());
+            }
         }
         Ok(())
     }
@@ -435,6 +448,33 @@ impl<'a> FlashSlot<'a> {
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
         round.sequence = round.sequence.checked_add(1).ok_or(Error::Capacity)?;
+        let pass = self.native_execution.as_ref().and_then(|frame| {
+            frame.layout().mtp?;
+            match round.phase {
+                Phase::NativeFront => Some(0),
+                Phase::NativeDraft => Some(1),
+                _ => None,
+            }
+        });
+        if self.program.is_none() {
+            if let Some(pass) = pass {
+                let bank = self.state_bank(round.bank).ok_or(Error::State)?;
+                let initialize = self
+                    .storage
+                    .as_ref()
+                    .ok_or(Error::State)?
+                    .initialize_context;
+                if let Some(program) = self.mtp_programs[pass].take() {
+                    if program.bank.is_some_and(|bound| core::ptr::eq(bound, bank))
+                        && program.storage.initialize_context == initialize
+                    {
+                        self.program = Some(program);
+                    } else {
+                        self.mtp_storage[pass] = Some(program.into_storage());
+                    }
+                }
+            }
+        }
         if self.program.is_some() {
             let tail = round.native_tail.as_ref().ok_or(Error::State)?;
             let input = tail.input.ok_or(Error::State)?;
@@ -459,7 +499,26 @@ impl<'a> FlashSlot<'a> {
             };
             let bank = self.state_bank(round.bank).ok_or(Error::State)?;
             let registry = self.registry.ok_or(Error::State)?;
-            let mut storage = self.storage.take().ok_or(Error::State)?;
+            let mut storage = if let Some(pass) = pass {
+                match self.mtp_storage[pass].take() {
+                    Some(mut storage) => {
+                        storage.initialize_context = self
+                            .storage
+                            .as_ref()
+                            .ok_or(Error::State)?
+                            .initialize_context;
+                        storage
+                    }
+                    None => unsafe {
+                        self.native_execution
+                            .as_ref()
+                            .ok_or(Error::State)?
+                            .mtp_storage(pass, self.storage.as_ref().ok_or(Error::State)?)
+                    }?,
+                }
+            } else {
+                self.storage.take().ok_or(Error::State)?
+            };
             let keep = Keep::snapshot(&mut storage);
             let compiled = if matches!(round.phase, Phase::NativeFront | Phase::NativeDraft) {
                 (|| {
@@ -482,7 +541,11 @@ impl<'a> FlashSlot<'a> {
                         storage,
                         key,
                         round.batch,
-                        round.operands,
+                        if pass.is_some() {
+                            self.mappings
+                        } else {
+                            round.operands
+                        },
                         round.phase == Phase::NativeDraft,
                     )
                 })()
@@ -790,7 +853,11 @@ impl<'a> FlashSlot<'a> {
                             (b" cause=", error as u64),
                         ],
                     );
-                    self.storage = Some(unsafe { keep.restore() });
+                    if let Some(pass) = pass {
+                        self.mtp_storage[pass] = Some(unsafe { keep.restore() });
+                    } else {
+                        self.storage = Some(unsafe { keep.restore() });
+                    }
                     return Err(Error::Invalid);
                 }
             };
@@ -831,7 +898,12 @@ impl<'a> FlashSlot<'a> {
                     (b" code=", error as u64),
                 ],
             );
-            self.storage = self.program.take().map(Compiled::into_storage);
+            let program = self.program.take().ok_or(Error::State)?;
+            if let Some(pass) = pass {
+                self.mtp_programs[pass] = Some(program);
+            } else {
+                self.storage = Some(program.into_storage());
+            }
             return Err(error);
         }
         node(nodes, 0, op)

@@ -2477,6 +2477,17 @@ with patch.object(flash_image,'directory',configured):
             }
             .unwrap()
         });
+        // Programs from earlier Steps must survive intervening body passes
+        // that reuse the ordinary staging region.
+        let cached_mtp: [_; 2] = core::array::from_fn(|pass| {
+            slot.mtp_programs[pass].as_ref().map(|program| {
+                let key = match program.op() {
+                    Op::Gpu { program, segment, bindings } => (program, segment, bindings),
+                    _ => unreachable!(),
+                };
+                (key, program.descriptor_bytes().to_vec())
+            })
+        });
         let prepared = if owned {
             // Exercise normal serving selection, not the explicit frame API.
             Runtime::prepare(
@@ -2746,7 +2757,9 @@ with patch.object(flash_image,'directory',configured):
                         slot.program.as_ref().unwrap().recording().copies >= round.copied as u32
                     );
                 }
-                unsafe { signal.get().write_volatile(91) };
+                unsafe {
+                    slot.program.as_ref().unwrap().storage.signal_cpu.get().write_volatile(91)
+                };
                 step.complete(0, slot.device.as_mut().unwrap().poll().unwrap().unwrap())
                     .unwrap();
                 match phase {
@@ -2883,6 +2896,12 @@ with patch.object(flash_image,'directory',configured):
                                     Op::Gpu { program, segment, bindings } => (program, segment, bindings),
                                     _ => unreachable!(),
                                 };
+                                if tail.caught == 0 {
+                                    if let Some((original, descriptors)) = &cached_mtp[0] {
+                                        assert_eq!(key, *original);
+                                        assert_eq!(program.descriptor_bytes(), descriptors);
+                                    }
+                                }
                                 if let Some((original, descriptors)) = &front_recording {
                                     assert_eq!(key, *original);
                                     assert_eq!(program.descriptor_bytes(), descriptors);
@@ -2917,6 +2936,10 @@ with patch.object(flash_image,'directory',configured):
                                 _ => unreachable!(),
                             };
                             if tail.generated == 0 {
+                                if let Some((original, descriptors)) = &cached_mtp[1] {
+                                    assert_eq!(key, *original);
+                                    assert_eq!(program.descriptor_bytes(), descriptors);
+                                }
                                 draft_recording = Some((key, program.descriptor_bytes().to_vec()));
                             } else {
                                 let (original, descriptors) = draft_recording.as_ref().unwrap();
@@ -4034,7 +4057,9 @@ fn drive_banked<'a>(
                 slot.release(batch[1]).unwrap();
                 slot.reserve(replacement, &[91, 92, 93], 1).unwrap();
             }
-            unsafe { signal.get().write_volatile(91) };
+            unsafe {
+                slot.program.as_ref().unwrap().storage.signal_cpu.get().write_volatile(91)
+            };
             step.complete(0, slot.device.as_mut().unwrap().poll().unwrap().unwrap())
                 .unwrap();
         }

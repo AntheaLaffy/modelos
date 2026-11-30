@@ -45,6 +45,7 @@ pub struct NativeExecutionLayout {
     window_device: Span,
     mtp_host: Span,
     mtp_device: Span,
+    mtp_commands: [[Span; 3]; 2],
     recovery_host: Span,
     versions: Span,
     conversation_host: Span,
@@ -94,6 +95,24 @@ impl NativeExecutionLayout {
         } else {
             (Span::default(), Span::default())
         };
+        // Front and full MTP Programs outlive individual Steps. Their
+        // coherent command storage is separate from mutable MTP row data and
+        // the shared staging used by body, save and Commit passes.
+        let mut mtp_commands = [[Span::default(); 3]; 2];
+        if mtp.is_some() {
+            for commands in &mut mtp_commands {
+                commands[0] = append(
+                    &mut frame,
+                    Layout::from_size_align(composition.staging.descriptors, 256)
+                        .map_err(|_| Error::Capacity)?,
+                )?;
+                commands[1] = append(
+                    &mut frame,
+                    array::<u32>(composition.staging.push_words as u64)?,
+                )?;
+                commands[2] = append(&mut frame, Layout::new::<u32>())?;
+            }
+        }
         let versions = append(&mut frame, array::<Version>(u64::from(banks))?)?;
         let recovery_host = append(
             &mut frame,
@@ -145,6 +164,7 @@ impl NativeExecutionLayout {
             window_device,
             mtp_host,
             mtp_device,
+            mtp_commands,
             recovery_host,
             versions,
             conversation_host,
@@ -243,9 +263,7 @@ impl<'a> NativeExecutionArguments<'a> {
         workspace: MappedRange<'a>,
     ) -> Result<(Composition<'a>, NativeExecutionFrame<'a>)> {
         let host = self.host.ok_or(Error::State)?;
-        if workspace.bytes() < self.layout.workspace.size() as u64
-            || host.overlaps(workspace)
-        {
+        if workspace.bytes() < self.layout.workspace.size() as u64 || host.overlaps(workspace) {
             return Err(Error::Invalid);
         }
         let composition = self.composition.finish(
@@ -575,6 +593,45 @@ impl<'a> NativeExecutionFrame<'a> {
                 )
             })
             .transpose()
+    }
+    /// Borrow one pass's independent, already charged coherent commands.
+    ///
+    /// # Safety
+    /// Activation owner only, before this pass has a retained Program or
+    /// Storage loan. Do not borrow the same regions again until that owner
+    /// retires. All command mappings remain live through binding retirement.
+    pub(super) unsafe fn mtp_storage(
+        &self,
+        pass: usize,
+        template: &modelos_core::gpu::program::Storage<'_>,
+    ) -> Result<modelos_core::gpu::program::Storage<'a>> {
+        let commands = *self.layout.mtp_commands.get(pass).ok_or(Error::Invalid)?;
+        if self.layout.mtp.is_none() || commands.iter().any(|span| span.bytes == 0) {
+            return Err(Error::Invalid);
+        }
+        let descriptors = self.cpu(commands[0]);
+        let push = self.cpu(commands[1]);
+        let signal = self.cpu(commands[2]);
+        descriptors.fill(0);
+        push.fill(0);
+        signal.fill(0);
+        Ok(modelos_core::gpu::program::Storage {
+            descriptors: range(self.host, commands[0])?,
+            descriptor_source: None,
+            descriptor_bytes: descriptors,
+            push: range(self.host, commands[1])?,
+            push_words: core::slice::from_raw_parts_mut(push.as_mut_ptr().cast(), push.len() / 4),
+            signal: range(self.host, commands[2])?,
+            signal_cpu: &*signal.as_ptr().cast::<UnsafeCell<u32>>(),
+            value: template.value,
+            windows: modelos_core::gpu::entry::DriverWindows {
+                shared: template.windows.shared,
+                local: template.windows.local,
+            },
+            local: template.local,
+            timing: None,
+            initialize_context: template.initialize_context,
+        })
     }
     /// Original invalid-by-default Version cells in charged owner storage.
     /// # Safety

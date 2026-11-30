@@ -41,9 +41,7 @@ pub use composition::{
     GroupBuffers, HostBuffer, PromptInputs,
 };
 pub use native_execution::{NativeExecutionArguments, NativeExecutionFrame, NativeExecutionLayout};
-pub(crate) use native_frame::{
-    NativeHost, NativeLayerFrame, NativeLayerLayout, NativeLayerPlaces,
-};
+pub(crate) use native_frame::{NativeHost, NativeLayerFrame, NativeLayerLayout, NativeLayerPlaces};
 pub(crate) use native_inputs::{
     NativeInputFrame, NativeInputLayout, NativeInputPlaces, NativePleInputs,
 };
@@ -283,6 +281,10 @@ pub(crate) struct FlashSlot<'a> {
     pool_mappings: Option<&'a core::cell::Cell<&'a [&'a Mapping]>>,
     /// The round's compiled Program, held until its Step drains.
     program: Option<Compiled<'a, 'a>>,
+    /// Two real pass owners, each retaining its own charged command storage.
+    /// A bank change replaces that pass after all earlier readers drained.
+    mtp_programs: [Option<Compiled<'a, 'a>>; 2],
+    mtp_storage: [Option<Storage<'a>>; 2],
     /// Owner passes that found this round's Program still running; at a few
     /// counts the slot names its last completed launch.
     passes: u64,
@@ -639,6 +641,8 @@ impl<'a> FlashSlot<'a> {
             mappings,
             pool_mappings: Some(pool_mappings),
             program: None,
+            mtp_programs: [None, None],
+            mtp_storage: [None, None],
             passes: 0,
             uploaded: core::cell::Cell::new(false),
             round: None,
@@ -691,7 +695,10 @@ impl<'a> FlashSlot<'a> {
         self.pool_mappings = Some(mappings);
     }
     /// A helper's ring, beside the walk's.
-    pub(crate) fn add_helper(&mut self, ring: modelos_core::engine::CpuDevice<'a, 1>) -> Result<()> {
+    pub(crate) fn add_helper(
+        &mut self,
+        ring: modelos_core::engine::CpuDevice<'a, 1>,
+    ) -> Result<()> {
         let rings = self.cpu.as_mut().ok_or(Error::State)?;
         let (index, free) = rings
             .rings
@@ -2470,6 +2477,8 @@ impl<'a> FlashSlot<'a> {
             mappings: &[],
             pool_mappings: None,
             program: None,
+            mtp_programs: [None, None],
+            mtp_storage: [None, None],
             passes: 0,
             uploaded: core::cell::Cell::new(false),
             round: None,
