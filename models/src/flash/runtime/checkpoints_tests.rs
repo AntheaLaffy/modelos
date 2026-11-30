@@ -370,27 +370,7 @@ fn running_checkpoint_transfers_use_retained_banks_and_common_mirror_plans() {
                     unsafe { frames.prepare_save(slot, bank.selected() + 1, version, &tokens, 45) }
                         .unwrap();
                 assert!(unsafe { wrong_bank.plan(&model, &bank, &live) }.is_err());
-                let key = super::save::ConversationCheckpoint {
-                    slot,
-                    bank: bank.selected(),
-                    version,
-                };
-                let restore = unsafe { frames.prepare_restore(key, 46) }.unwrap();
-                let plan = unsafe { restore.plan(&model, &bank, &live) }.unwrap();
-                assert_eq!(plan.copy_count(), 50);
-                assert_eq!(plan.payload_bytes(), bytes);
-                drop(plan);
-                let wrong = unsafe {
-                    frames.prepare_restore(
-                        super::save::ConversationCheckpoint {
-                            bank: bank.selected() + 1,
-                            ..key
-                        },
-                        47,
-                    )
-                }
-                .unwrap();
-                assert!(unsafe { wrong.plan(&model, &bank, &live) }.is_err());
+
             }
             owner.retire(arena);
             unsafe { dealloc(cpu, allocation) };

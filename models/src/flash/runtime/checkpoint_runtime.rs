@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: MIT
 //! Conversation retention on the existing Instance lifecycle and Version owner.
-use super::checkpoints::save::{ConversationCheckpoint, ConversationRestore};
+use super::checkpoints::save::ConversationCheckpoint;
 use super::*;
-use modelos_core::memory::state;
+use modelos_core::memory::state::{self, transfer::Direction};
 
 pub(super) struct RestoreStep<'a> {
     key: ConversationCheckpoint,
-    transfer: ConversationRestore<'a>,
     batch: &'a [Work],
     phase: Phase,
 }
@@ -46,7 +45,7 @@ impl<'a> FlashSlot<'a> {
             let candidate = match cache.resume(bank, prompt) {
                 Some(CheckpointResume::Live { position }) => Some((bank, position, None)),
                 Some(CheckpointResume::Snapshot { position, snapshot })
-                    if self.registry.is_some() && self.composition.is_some() =>
+                    if self.registry.is_some() =>
                 {
                     Some((bank, position, Some(snapshot)))
                 }
@@ -152,6 +151,13 @@ impl<'a> FlashSlot<'a> {
         // A cancelled restore retains this exact slot. Prune only after its
         // dependency key, even if the next Step belongs to another request.
         let tokens = unsafe { frame.tokens(key.slot) }?;
+        if super::checkpoints::save::consumed(key.version, tokens)?.len() != tokens.len() {
+            return Err(Error::Stale);
+        }
+        let bank = self.state_bank(key.bank as usize).ok_or(Error::State)?;
+        if bank.selected() != key.bank {
+            return Err(Error::Invalid);
+        }
         self.conversation.as_mut().ok_or(Error::State)?.rewriting(
             key.bank,
             tokens,
@@ -163,29 +169,22 @@ impl<'a> FlashSlot<'a> {
                 .ok_or(Error::State)?
                 .begin_inputs(key.bank, tokens)
         }?;
-        let transfer = unsafe { frame.prepare_restore(key, serial) }?;
-        let bank = self.state_bank(key.bank as usize).ok_or(Error::State)?;
         let mappings = self.mappings;
         let plan =
-            unsafe { transfer.plan(self.model(), bank, mappings) }.map_err(|_| Error::Invalid)?;
+            unsafe { frame.plan(self.model(), key.slot, bank, mappings, Direction::Restore) }
+                .map_err(|_| Error::Invalid)?;
         let mut copies = [(0, 0, 0); MAX_COPIES];
         let count = unsafe { native.transfer_copies(&plan, &mut copies) }?;
         drop(plan);
-        let composition = self.composition.as_ref().ok_or(Error::State)?;
         let registry = self.registry.ok_or(Error::State)?;
         let mut storage = self.storage.take().ok_or(Error::State)?;
         let keep = Keep::snapshot(&mut storage);
-        let compiled = self.model().compile_graph(
-            &composition.graph,
-            0..1,
-            0,
-            1,
-            composition.arena.address(),
-            composition,
-            &[],
-            &[],
-            crate::flash::vocabulary::StateBanks::One(bank),
-            None,
+        // Restore contains only the exact C5 transfer plan. Record its
+        // ordered COPY sites directly; it has no architecture graph or bank
+        // kernels to lower. The transfer still borrows the actual bank above.
+        let private = [storage.descriptors, storage.push, storage.signal];
+        let timing = storage.timing.map(|timing| timing.range());
+        let compiled = self.model().record_sequence(
             registry,
             storage,
             Key {
@@ -194,10 +193,27 @@ impl<'a> FlashSlot<'a> {
                 bindings: self.activation_id,
             },
             batch,
-            batch,
             mappings,
-            &copies[..count],
-            crate::flash::vocabulary::MtpRows::all(1),
+            |sequence| {
+                for &(source, destination, bytes) in &copies[..count] {
+                    let source = crate::flash::program::locate(mappings, source, bytes)?;
+                    let destination = crate::flash::program::locate(mappings, destination, bytes)?;
+                    if timing
+                        .is_some_and(|range| source.overlaps(range) || destination.overlaps(range))
+                    {
+                        return Err(modelos_core::gpu::Error::Invalid);
+                    }
+                    crate::flash::program::copy_range(
+                        source,
+                        destination,
+                        registry,
+                        &private,
+                        mappings,
+                        sequence,
+                    )?;
+                }
+                Ok(())
+            },
         );
         let compiled = match compiled {
             Ok(compiled) => compiled,
@@ -221,12 +237,7 @@ impl<'a> FlashSlot<'a> {
             return Err(error);
         }
         self.serial = serial;
-        self.restore_step = Some(RestoreStep {
-            key,
-            transfer,
-            batch,
-            phase,
-        });
+        self.restore_step = Some(RestoreStep { key, batch, phase });
         nodes[0] = Node {
             device: 0,
             op,
@@ -262,7 +273,6 @@ impl<'a> FlashSlot<'a> {
         }
         native.published(restored.key.bank);
         self.restore_needed = None;
-        drop(restored.transfer);
         let nodes = self.prepare(restored.phase, restored.batch, serial, nodes)?;
         Ok(os_model::RoundStage {
             nodes,
@@ -286,12 +296,9 @@ impl<'a> FlashSlot<'a> {
             return Err(Error::State);
         }
         self.reclaim_prompt_program()?;
-        let pending = self.restore_step.take().ok_or(Error::State)?;
-        // Cancellation may have copied only part of the running state.
-        // Preserve restore_needed and its immutable slot until retry/reset.
-        match unsafe { pending.transfer.retire(&proof, core::ptr::null_mut()) } {
-            Ok(false) => Ok(()),
-            _ => Err(Error::State),
-        }
+        // This exact Step drained above. Cancellation preserves the original
+        // restore_needed key; no second metadata object can publish a Version.
+        self.restore_step = None;
+        Ok(())
     }
 }

@@ -218,20 +218,38 @@ pub(super) fn checkpoint_serving(
     let first_slot = slot.slot(first[0]).unwrap();
     slot.requests[first_slot].as_mut().unwrap().frontier = 4;
     slot.release(first[0]).unwrap();
+    // Restoring a retained C5 transfer does not need the forward graph.
+    // Keep it absent through cancellation and the retry's actual COPY fence.
+    let forward = slot.composition.take().unwrap();
     let resumed = [work(91, 0, 1)];
     slot.reserve(resumed[0], &[turn, 7, 12, 13, 14], 2).unwrap();
     assert_eq!(slot.resumed(resumed[0]), 2);
     assert_eq!(slot.version(resumed[0]).unwrap().valid, 0);
     let before_restore = unsafe { record.read() };
+    let retained = slot.restore_needed.unwrap();
+    let mut stale = retained;
+    stale.version.history[1] += 1;
+    slot.restore_needed = Some(stale);
+    assert!(slot.prepare(modelos_core::Phase::Decode, &resumed, 502, &mut nodes).is_err());
+    assert_eq!(unsafe { record.read() }, before_restore);
+    assert!(slot.restore_step.is_none());
+    assert!(slot.program.is_none());
+    slot.restore_needed = Some(retained);
     let count = slot
         .prepare(modelos_core::Phase::Decode, &resumed, 502, &mut nodes)
         .unwrap();
     assert_eq!(count, 1);
     assert!(slot.round_open());
     assert!(slot.program.as_ref().unwrap().recording().copies >= 50);
+    assert_eq!(slot.program.as_ref().unwrap().recording().kernels, 0);
+    assert_eq!(slot.program.as_ref().unwrap().recording().bytes, 0);
     let mut cancelled = Step::<8>::open(502, &resumed).unwrap();
     cancelled.append(nodes[0]).unwrap();
     gpu_complete(&mut slot, &mut cancelled, signal, true);
+    let unrelated = Step::<8>::new(999, &[], &resumed).unwrap();
+    assert_eq!(slot.retire(unsafe { unrelated.retirement() }.unwrap(), &mut [123]), Err(Error::Stale));
+    assert_eq!(unsafe { record.read() }, before_restore);
+    assert!(slot.restore_needed.is_some());
     slot.retire(unsafe { cancelled.retirement() }.unwrap(), &mut [123]).unwrap();
     assert_eq!(unsafe { record.read() }, before_restore);
     assert_eq!(slot.version(resumed[0]).unwrap().valid, 0);
@@ -243,6 +261,8 @@ pub(super) fn checkpoint_serving(
     let mut retry = Step::<8>::open(503, &resumed).unwrap();
     retry.append(nodes[0]).unwrap();
     gpu_complete(&mut slot, &mut retry, signal, false);
+    assert!(slot.composition.is_none());
+    slot.composition = Some(forward);
     let stage = slot.continue_round(503, 1, &mut nodes).unwrap();
     assert_eq!((stage.nodes, stage.sealed), (1, true));
     assert_eq!(unsafe { record.read() }.position, 2);

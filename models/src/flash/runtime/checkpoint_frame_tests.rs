@@ -258,52 +258,7 @@ fn save_metadata_follows_the_exact_step(frame: ConversationFrame<'_>) {
         assert!(unsafe { frame.prepare_save(0, 0, bad, tokens, 91) }.is_err());
         assert_eq!(unsafe { frame.tokens(0) }.unwrap().len(), 2048);
     }
-    let mut destination = version;
-    for (serial, cancel, fail, publish) in [
-        (92, true, false, true),
-        (93, false, true, true),
-        (94, false, false, false),
-        (95, false, false, true),
-    ] {
-        let before = destination;
-        let restore = unsafe { frame.prepare_restore(root.snapshot, serial) }.unwrap();
-        let mut step = Step::<1>::new(serial, &nodes, &[]).unwrap();
-        let other = Step::<1>::new(serial + 100, &[], &[]).unwrap();
-        let restore = match unsafe { restore.retire(&other.retirement().unwrap(), &mut destination) } {
-            Err((Error::State, restore)) => restore,
-            _ => panic!("another Step cannot publish restored lineage"),
-        };
-        assert!(unsafe { step.retirement() }.is_none());
-        assert_eq!(destination, before);
-        let mut port = Port(None);
-        step.post_ready(&mut [&mut port]).unwrap();
-        if cancel {
-            step.cancel();
-        }
-        let mut completion = port.poll().unwrap().unwrap();
-        if fail {
-            completion.result = Err(Error::Engine);
-        }
-        step.complete(0, completion).unwrap();
-        let proof = match unsafe { step.retirement() }.unwrap() {
-            Ok(done) if !publish => Err(done.reject(Error::State)),
-            proof => proof,
-        };
-        let restored = match unsafe { restore.retire(&proof, &mut destination) } {
-            Ok(restored) => restored,
-            Err(_) => panic!("the exact drained restore retires"),
-        };
-        if cancel || fail || !publish {
-            assert!(!restored);
-            assert_eq!(destination, before);
-        } else {
-            assert!(restored);
-            assert_eq!(destination.epoch, before.epoch + 1);
-            assert_eq!(destination.position, root.snapshot.version.position);
-            assert_eq!(destination.history, root.snapshot.version.history);
-            assert_eq!(destination.valid, 1);
-        }
-    }
+
 }
 
 fn cached_keys_and_the_live_key_rotate_without_overwriting_retained_slots(

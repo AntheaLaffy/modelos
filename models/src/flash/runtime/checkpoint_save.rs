@@ -6,10 +6,7 @@ use modelos_core::{
     gpu::{self, page_tables::Mapping},
     image::BankBinding,
     memory::{
-        state::{
-            self,
-            transfer::{CopyPlan, Direction},
-        },
+        state::transfer::{CopyPlan, Direction},
         Version,
     },
     model::program::RetiredStep,
@@ -34,14 +31,7 @@ pub struct ConversationSave<'a> {
     checkpoint: ConversationCheckpoint,
     serial: u64,
 }
-#[must_use = "Retain the checkpoint, frame, bank and mappings through restore drainage"]
-pub struct ConversationRestore<'a> {
-    frame: ConversationFrame<'a>,
-    checkpoint: ConversationCheckpoint,
-    serial: u64,
-}
-
-pub(super) fn consumed(version: Version, sequence: &[u32]) -> Result<&[u32]> {
+pub(in crate::flash::runtime) fn consumed(version: Version, sequence: &[u32]) -> Result<&[u32]> {
     let position = usize::try_from(version.position).map_err(|_| Error::Capacity)?;
     let tokens = sequence.get(..position).ok_or(Error::Invalid)?;
     consumed_parts(version, tokens, &[])?;
@@ -116,27 +106,6 @@ impl<'a> ConversationFrame<'a> {
             serial,
         })
     }
-    /// Prepare a retained save's running-state restore on the existing Step.
-    /// # Safety
-    /// The key names this exact frame's immutable retained slot, whose save
-    /// completed. Its original bank assignment and positional K/V still hold
-    /// this dependency prefix. Exclude bank writers/slot reuse and retain all
-    /// backing and mappings until the restore and its metadata retire drain.
-    pub unsafe fn prepare_restore(
-        &self,
-        checkpoint: ConversationCheckpoint,
-        serial: u64,
-    ) -> Result<ConversationRestore<'a>> {
-        let tokens = self.tokens(checkpoint.slot)?;
-        if consumed(checkpoint.version, tokens)?.len() != tokens.len() {
-            return Err(Error::Stale);
-        }
-        Ok(ConversationRestore {
-            frame: *self,
-            checkpoint,
-            serial,
-        })
-    }
 }
 impl<'a> ConversationSave<'a> {
     pub fn checkpoint(&self) -> ConversationCheckpoint {
@@ -190,52 +159,5 @@ impl<'a> ConversationSave<'a> {
             tokens,
             snapshot: self.checkpoint,
         }))
-    }
-}
-
-impl ConversationRestore<'_> {
-    /// # Safety
-    /// Keep the exact saved slot and this bank's positional prefix immutable;
-    /// its earlier Region/Plan readers drained. Retain all mappings through
-    /// the consuming Step, including cancellation. No Commit is done here.
-    pub unsafe fn plan<'p>(
-        &'p self,
-        model: &Model<'_>,
-        bank: &'p BankBinding<'p>,
-        live: &'p [&'p Mapping],
-    ) -> gpu::Result<CopyPlan<'p>> {
-        if bank.selected() != self.checkpoint.bank {
-            return Err(gpu::Error::Invalid);
-        }
-        self.frame
-            .plan(model, self.checkpoint.slot, bank, live, Direction::Restore)
-    }
-    /// Copy the saved Version only after the exact successful restore Step.
-    /// The canonical Memory operation advances the destination's owner epoch.
-    /// # Safety
-    /// This Step contained and drained this exact RESTORE, including actual
-    /// data/MMU fences. `destination` is this bank's exclusive stable Version
-    /// record; every producer/reader has drained. An aborted restore leaves
-    /// the bank unavailable until its owner restores or resets it successfully;
-    /// preserving the Version here does not repair partially written bytes.
-    pub unsafe fn retire(
-        self,
-        proof: &RetiredStep<'_>,
-        destination: *mut Version,
-    ) -> core::result::Result<bool, (Error, Self)> {
-        let serial = match proof {
-            Ok(done) => done.id(),
-            Err(drained) => drained.id(),
-        };
-        if serial != self.serial {
-            return Err((Error::State, self));
-        }
-        if proof.is_err() {
-            return Ok(false);
-        }
-        if state::copy_version(destination, &self.checkpoint.version) != 0 {
-            return Err((Error::Invalid, self));
-        }
-        Ok(true)
     }
 }
