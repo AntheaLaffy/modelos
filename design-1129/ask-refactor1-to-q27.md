@@ -76,3 +76,6 @@ directly. The Qwen preparation keeps the same owner and alias scopes.
 
 C3 BindingDomain now takes the four actual ObjectIds directly. The preparation
 identity keeps the same validation, and the native fixture uses the new API.
+
+The Qwen preparation supplies its existing three Mapping ports directly
+in BindingKey. The extra borrowed representation was used by fixtures only.

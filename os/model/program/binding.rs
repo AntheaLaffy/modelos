@@ -83,41 +83,24 @@ impl BindingDomain {
     }
 }
 
-/// Exact Mapping ranges in patch-port order.
-#[derive(Clone, Copy)]
-pub enum BindingOperands<'a> {
-    /// The fixed rows, metadata destination and readback ports can move with
-    /// a cache entry. Absent ports are skipped without changing their order.
-    Inline([Option<MappedRange<'a>>; 3]),
-    /// Variable-size lists remain borrowed from their retained owner.
-    Borrowed(&'a [MappedRange<'a>]),
-}
-
-impl<'a> BindingOperands<'a> {
-    fn iter(&self) -> impl Iterator<Item = MappedRange<'a>> + '_ {
-        let (inline, borrowed): (&[_], &[_]) = match self {
-            Self::Inline(ports) => (ports, &[]),
-            Self::Borrowed(ports) => (&[], ports),
-        };
-        inline.iter().flatten().chain(borrowed).copied()
-    }
-}
-
 /// The exact Mapping ranges used for the template's address operands and
 /// the domain that can interpret those addresses.
 #[derive(Clone, Copy)]
 pub struct BindingKey<'a> {
     pub domain: BindingDomain,
-    pub operands: BindingOperands<'a>,
+    /// Backed ports in patch order. An absent port contributes no operand.
+    pub operands: [Option<MappedRange<'a>>; 3],
 }
 
 impl PartialEq for BindingKey<'_> {
     fn eq(&self, other: &Self) -> bool {
-        let mut other_ports = other.operands.iter();
+        let mut other_ports = other.operands.iter().flatten().copied();
         self.domain == other.domain
             && self
                 .operands
                 .iter()
+                .flatten()
+                .copied()
                 .all(|a| other_ports.next().is_some_and(|b| same_operand(a, b)))
             && other_ports.next().is_none()
     }
@@ -312,13 +295,19 @@ impl<'a> InstalledProgram<'a> {
         if !relocated {
             return self.recorded_for == key;
         }
-        let mut actual = key.operands.iter();
+        let mut actual = key.operands.iter().flatten().copied();
         key.domain == self.recorded_for.domain
-            && self.recorded_for.operands.iter().all(|original| {
-                self.in_slot(original, areas)
-                    .zip(actual.next())
-                    .is_some_and(|(wanted, actual)| same_operand(wanted, actual))
-            })
+            && self
+                .recorded_for
+                .operands
+                .iter()
+                .flatten()
+                .copied()
+                .all(|original| {
+                    self.in_slot(original, areas)
+                        .zip(actual.next())
+                        .is_some_and(|(wanted, actual)| same_operand(wanted, actual))
+                })
             && actual.next().is_none()
     }
 
@@ -357,6 +346,8 @@ impl<'a> InstalledProgram<'a> {
                 .recorded_for
                 .operands
                 .iter()
+                .flatten()
+                .copied()
                 .find(|&range| Self::copy_range(range, address, bytes).is_some())?;
             if relocated {
                 self.in_slot(range, areas)
@@ -539,12 +530,19 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
     /// until the matching Step is drained and its submission cleared.
     pub unsafe fn submission(&self, mappings: &'d [&'d Mapping]) -> Result<Submission<'d>> {
         let original_data = self.record.recorded_slot.data_ports();
-        let operands = self.record.recorded_for.operands.iter().filter(|&range| {
-            !self.relocated
-                || original_data
-                    .iter()
-                    .all(|&data| SlotStorage::port_offset(data, range).is_none())
-        });
+        let operands = self
+            .record
+            .recorded_for
+            .operands
+            .iter()
+            .flatten()
+            .copied()
+            .filter(|&range| {
+                !self.relocated
+                    || original_data
+                        .iter()
+                        .all(|&data| SlotStorage::port_offset(data, range).is_none())
+            });
         if self.recording.kernels == 0 && self.recording.packets == 0
             || !self
                 .slot

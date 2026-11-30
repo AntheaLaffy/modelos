@@ -893,8 +893,8 @@ mod continuation {
             model::{
                 graph::{ShapeClassId, TemplateKey},
                 program::{
-                    install, test_support::Owner, BindingDomain, BindingKey, BindingOperands,
-                    BindingSlots, SlotStorage,
+                    install, test_support::Owner, BindingDomain, BindingKey, BindingSlots,
+                    SlotStorage,
                 },
             },
         };
@@ -973,7 +973,7 @@ mod continuation {
         let version = mapping.object();
         let binding = BindingKey {
             domain: BindingDomain::new(7, version, version, version, version).unwrap(),
-            operands: BindingOperands::Borrowed(&[]),
+            operands: [None; 3],
         };
         let template = ProgramTemplate::retain_relocatable(
             key,

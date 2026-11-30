@@ -22,7 +22,7 @@ use modelos_core::{
     model::{
         graph::{Graph, ShapeClassId, TemplateKey},
         program::{
-            bind, install, BindingKey, BindingOperands, BindingSlots, BoundProgram,
+            bind, install, BindingKey, BindingSlots, BoundProgram,
             InstalledProgram, ProgramRef, SlotLease, SlotStorage,
         },
         PreparationAlias, PreparationBinding, ProgramBindingIdentity, PREPARATION_SLOTS,
@@ -132,11 +132,11 @@ impl<'a> ProgramPreparation<'a> {
         let storage = slot.storage();
         Ok(BindingKey {
             domain: self.identity.domain(),
-            operands: BindingOperands::Inline([
+            operands: [
                 Some(storage.rows),
                 Some(metadata_destination),
                 Some(storage.readback),
-            ]),
+            ],
         })
     }
 

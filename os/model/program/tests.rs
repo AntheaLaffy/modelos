@@ -525,11 +525,11 @@ fn binding_key_rejects_a_different_mapping_at_the_same_va() {
     let domain = BindingDomain::new(1, capability, capability, capability, capability).unwrap();
     let key = BindingKey {
         domain,
-        operands: BindingOperands::Inline([Some(areas(&original).rows), None, None]),
+        operands: [Some(areas(&original).rows), None, None],
     };
     assert!(
         key != BindingKey {
-            operands: BindingOperands::Inline([Some(areas(&remapped).rows), None, None]),
+            operands: [Some(areas(&remapped).rows), None, None],
             ..key
         }
     );
@@ -553,7 +553,7 @@ fn cache_install_refusal_returns_the_template_for_retry() {
     let capability = map.object();
     let binding = BindingKey {
         domain: BindingDomain::new(1, capability, capability, capability, capability).unwrap(),
-        operands: BindingOperands::Inline([Some(area.rows), Some(area.readback), None]),
+        operands: [Some(area.rows), Some(area.readback), None],
     };
     let windows = DriverWindows {
         shared: 0x5000000000,
@@ -695,41 +695,24 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     let operands = [area.rows, metadata_port, area.readback];
     let binding = BindingKey {
         domain,
-        operands: BindingOperands::Inline(operands.map(Some)),
+        operands: operands.map(Some),
     };
-    let borrowed_key = BindingKey {
-        domain,
-        operands: BindingOperands::Borrowed(&operands),
-    };
-    assert!(binding == borrowed_key);
     let partial_key = BindingKey {
-        operands: BindingOperands::Inline([Some(area.rows), None, Some(area.readback)]),
+        operands: [Some(area.rows), None, Some(area.readback)],
         ..binding
     };
-    assert!(partial_key != borrowed_key);
-    assert!(borrowed_key != partial_key);
-    assert!(
-        partial_key
-            == BindingKey {
-                operands: BindingOperands::Borrowed(&[area.rows, area.readback]),
-                ..binding
-            }
-    );
+    assert!(binding != partial_key);
     assert!(
         binding
             != BindingKey {
-                operands: BindingOperands::Inline([
-                    Some(metadata_port),
-                    Some(area.rows),
-                    Some(area.readback),
-                ]),
+                operands: [Some(metadata_port), Some(area.rows), Some(area.readback),],
                 ..binding
             }
     );
     let wrong_operands = [areas(&b).rows, metadata_port, area.readback];
     let other_binding = BindingKey {
         domain,
-        operands: BindingOperands::Borrowed(&wrong_operands),
+        operands: wrong_operands.map(Some),
     };
     assert!(binding != other_binding);
     assert!(
@@ -1007,7 +990,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     assert!(slots.reserve().unwrap().is_none());
     let target_ports = [area_b.rows, metadata_port, area_b.readback];
     let target_key = BindingKey {
-        operands: BindingOperands::Borrowed(&target_ports),
+        operands: target_ports.map(Some),
         ..binding
     };
     let old_key = unsafe {
