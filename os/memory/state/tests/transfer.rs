@@ -675,7 +675,7 @@ fn copy_plan_rejects_a_second_mapping_starting_inside_a_piece() {
 }
 
 #[test]
-fn kv_pages_keep_slots_and_pins_over_the_original_contiguous_va() {
+fn kv_view_keeps_private_slots_over_the_original_contiguous_va() {
     use crate::{
         memory::{KvBacking, KvPool},
         Handle,
@@ -699,31 +699,13 @@ fn kv_pages_keep_slots_and_pins_over_the_original_contiguous_va() {
     let remaining = [&second];
     let range = MappedRange::over(&first, &remaining, 0, 8192).unwrap();
     let view = lease.view(range).unwrap();
-    assert_eq!(view.range().bytes(), 8192);
-    assert_eq!(view.range().sub(4088, 16).unwrap().mappings().count(), 2);
+    let range = view.range();
+    assert_eq!(range.bytes(), 8192);
+    assert_eq!(range.sub(4088, 16).unwrap().mappings().count(), 2);
     assert_eq!(lease.reserved_tokens(), 8);
-    let full = view.page(0).unwrap();
-    let tail = view.page(1).unwrap();
-    assert_eq!(
-        (full.handle(), full.first_slot(), full.tokens()),
-        (handle, 1, 4)
-    );
-    assert_eq!(
-        (tail.handle(), tail.first_slot(), tail.tokens()),
-        (handle, 5, 3)
-    );
-    assert!(view.page(2).is_err());
-    unsafe { lease.initialize_after_fence() }.unwrap();
-    lease.begin_write(11, 0, 5).unwrap();
-    // No transfer is posted in this fixture; the original write records
-    // represent initialized data already held by this reservation.
-    unsafe { lease.commit_after_fence(11, &[4, 5, 6, 7, 8], 5) }.unwrap();
-    let reader_a = view.read_page(1).unwrap();
-    let reader_b = view.read_page(1).unwrap();
-    assert_eq!(reader_a.page().tokens(), 1);
-    assert_eq!(reader_a.page().first_slot(), reader_b.page().first_slot());
-    assert_eq!(reader_a.version(), lease.version());
-    assert_eq!(lease.check_begin(12, 5, 1), Err(crate::memory::Error::Busy));
+    assert_eq!(lease.slot(0), Ok(1));
+    assert_eq!(lease.slot(6), Ok(7));
+    assert!(lease.slot(7).is_err());
 
     let private = pool
         .reserve(
@@ -735,13 +717,7 @@ fn kv_pages_keep_slots_and_pins_over_the_original_contiguous_va() {
             crate::memory::state::KvDemand::new(2, 5, 2).unwrap(),
         )
         .unwrap();
-    assert!(private.slot(0).unwrap() > reader_a.page().first_slot());
-    unsafe { private.initialize_after_fence() }.unwrap();
-    assert!(private.check_begin(13, 0, 5).is_ok());
-    drop(reader_a);
-    assert_eq!(lease.check_begin(12, 5, 1), Err(crate::memory::Error::Busy));
-    drop(reader_b);
-    assert!(lease.check_begin(12, 5, 1).is_ok());
+    assert!(private.slot(0).unwrap() > lease.slot(6).unwrap());
     pool.release(&mut world.memory, private).ok().unwrap();
     pool.release(&mut world.memory, lease).ok().unwrap();
     let quiet = unsafe { Quiescent::after_work_fence() };

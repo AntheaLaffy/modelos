@@ -644,10 +644,8 @@ impl<const R: usize> KvPool<R> {
             handle,
             request,
             demand: tokens,
-            granule: self.granule,
             version: UnsafeCell::new(Version::default()),
             writer: Cell::new(None),
-            readers: Cell::new(0),
         })
     }
     /// Return a drained Request reservation. Pending writers retain the exact
@@ -661,7 +659,7 @@ impl<const R: usize> KvPool<R> {
             if reservation.object != self.object() || !reservation.pins.held() {
                 return Err(Error::Stale);
             }
-            if reservation.writer.get().is_some() || reservation.readers.get() != 0 {
+            if reservation.writer.get().is_some() {
                 return Err(Error::Busy);
             }
             if self.ranges.get(reservation.span.ticket)? != reservation.span.range {
@@ -716,10 +714,8 @@ pub struct KvReservation {
     handle: Handle,
     request: u32,
     demand: u32,
-    granule: u32,
     version: UnsafeCell<Version>,
     writer: Cell<Option<Writer>>,
-    readers: Cell<u32>,
 }
 /// Validated context capacity for one Request, excluding the pool's padding.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -740,127 +736,26 @@ impl KvDemand {
 
 /// Request token slots and the original contiguous VA over the held
 /// allocations. Physical extent boundaries do not renumber kernel slots.
-pub struct KvView<'lease, 'mapping> {
-    lease: &'lease KvReservation,
-    range: super::transfer::MappedRange<'mapping>,
-}
+/// Validated KV mapping over the Object pins of a private reservation.
+pub struct KvView<'a>(super::transfer::MappedRange<'a>);
 
-impl<'lease, 'mapping> KvView<'lease, 'mapping> {
-    /// The range keeps its original Mapping pins for its own lifetime.
-    pub fn range(&self) -> super::transfer::MappedRange<'mapping> {
-        self.range
-    }
-
-    /// One logical page as the original kernel's slot table addresses it.
-    /// Its borrowed reservation keeps every backing extent pinned.
-    pub fn page(&self, index: u32) -> Result<KvPage<'lease>> {
-        let first = index
-            .checked_mul(self.lease.granule)
-            .ok_or(Error::Capacity)?;
-        let first_slot = self.lease.slot(first)?;
-        Ok(KvPage {
-            lease: self.lease,
-            first_slot,
-            tokens: (self.lease.capacity() - first).min(self.lease.granule),
-        })
-    }
-
-    /// Borrow a committed page for a reader that may outlive admission for
-    /// another Request. Its Mapping and reservation stay held. Writers can
-    /// reserve a separate private span while these readers remain.
-    pub fn read_page(&self, index: u32) -> Result<KvPageReader<'lease, 'mapping>> {
-        let mut page = self.page(index)?;
-        if self.lease.writer().is_some() {
-            return Err(Error::Busy);
-        }
-        let version = self
-            .lease
-            .version()
-            .checkpoint()
-            .map_err(|_| Error::Stale)?;
-        let start = u64::from(index) * u64::from(self.lease.granule);
-        let committed = version
-            .position
-            .checked_sub(start)
-            .filter(|&n| n != 0)
-            .ok_or(Error::Stale)?;
-        page.tokens = committed.min(u64::from(page.tokens)) as u32;
-        let readers = self
-            .lease
-            .readers
-            .get()
-            .checked_add(1)
-            .ok_or(Error::Capacity)?;
-        self.lease.readers.set(readers);
-        Ok(KvPageReader {
-            page,
-            version,
-            range: self.range,
-        })
-    }
-}
-
-/// One counted reader of committed token slots. A submitted reader keeps this
-/// object in its Flight until actual drainage so the source stays immutable.
-#[must_use]
-pub struct KvPageReader<'lease, 'mapping> {
-    page: KvPage<'lease>,
-    version: Version,
-    range: super::transfer::MappedRange<'mapping>,
-}
-
-impl<'lease, 'mapping> KvPageReader<'lease, 'mapping> {
-    pub fn page(&self) -> &KvPage<'lease> {
-        &self.page
-    }
-
-    pub fn version(&self) -> Version {
-        self.version
-    }
-
-    pub fn range(&self) -> super::transfer::MappedRange<'mapping> {
-        self.range
-    }
-}
-
-impl Drop for KvPageReader<'_, '_> {
-    fn drop(&mut self) {
-        let readers = &self.page.lease.readers;
-        readers.set(readers.get() - 1);
-    }
-}
-
-pub struct KvPage<'lease> {
-    lease: &'lease KvReservation,
-    first_slot: u32,
-    tokens: u32,
-}
-
-impl KvPage<'_> {
-    pub fn first_slot(&self) -> u32 {
-        self.first_slot
-    }
-
-    pub fn tokens(&self) -> u32 {
-        self.tokens
-    }
-
-    pub fn handle(&self) -> Handle {
-        self.lease.handle()
+impl<'a> KvView<'a> {
+    pub fn range(self) -> super::transfer::MappedRange<'a> {
+        self.0
     }
 }
 
 impl KvReservation {
     /// Borrow the exact ordered Mappings of this reservation's held extents.
     /// The supplied range retains the original VA, including sparse tails.
-    pub fn view<'lease, 'mapping>(
-        &'lease self,
-        range: super::transfer::MappedRange<'mapping>,
-    ) -> crate::gpu::Result<KvView<'lease, 'mapping>> {
+    pub fn view<'a>(
+        &'a self,
+        range: super::transfer::MappedRange<'a>,
+    ) -> crate::gpu::Result<KvView<'a>> {
         if !self.extents().eq(range.mappings().map(|mapping| mapping.object())) {
             return Err(crate::gpu::Error::Invalid);
         }
-        Ok(KvView { lease: self, range })
+        Ok(KvView(range))
     }
 
     /// Locate this pool in the runtime's retained Mapping table. A copy uses
@@ -990,7 +885,7 @@ impl KvReservation {
         if !self.pins.held() || step == 0 || rows == 0 {
             return Err(Error::Invalid);
         }
-        if self.writer.get().is_some() || self.readers.get() != 0 {
+        if self.writer.get().is_some() {
             return Err(Error::Busy);
         }
         let v = self.version();
@@ -1061,7 +956,6 @@ impl KvReservation {
         }
         if !self.pins.held()
             || self.writer.get().is_some()
-            || self.readers.get() != 0
             || self.version().position != 0
         {
             return Err(Error::Busy);
