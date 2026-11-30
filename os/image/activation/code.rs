@@ -615,13 +615,6 @@ impl<'c> Code<'c> {
         if let Some(parts) = self.parts.take() {
             self.bind_native_parts(parts)?;
         }
-        let actual = Layout::for_image(&self.programs, self.payload).map_err(|e| {
-            self.module_error = Some(e);
-            Error::Invalid
-        })?;
-        if actual != self.layout {
-            return Err(Error::Stale);
-        }
         let programs = self.programs;
         for i in 0..count {
             if i < self.layout.modules

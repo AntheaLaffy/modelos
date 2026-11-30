@@ -6,14 +6,13 @@ use crate::{
     disk::{virtio_blk::ModelDisk, weights::SourceDisk, Reader},
     engine::{Device, Node, Op, Status, Step},
     image::{FileRange, ModelSource, NativeDirectory, NativeHeader},
-    memory::{Lease, Move, ObjectId},
+    memory::{CoherentRam, MemoryRegion, Lease, Move, ObjectId},
     platform::objects::{self, RamBuffer},
     resources::SourceExtent,
     Error, Result,
 };
 use core::{
     mem::{align_of, size_of},
-    ptr,
 };
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Phase {
@@ -22,7 +21,6 @@ enum Phase {
     Done,
     Taken,
 }
-use body::{one_read, staged, Read};
 struct State {
     disk: Option<SourceDisk>,
     /// Source access stays available after the original port went to Body.
@@ -30,8 +28,8 @@ struct State {
     reader: Option<Reader<ModelDisk>>,
     source_id: Option<ObjectId>,
     source_pin: Option<Lease>,
-    header_buffer: Option<RamBuffer>,
-    directory_buffer: Option<RamBuffer>,
+    header_buffer: Option<MemoryRegion<CoherentRam>>,
+    directory_buffer: Option<MemoryRegion<CoherentRam>>,
     header: Option<NativeHeader>,
     directory: Option<NativeDirectory<'static>>,
     /// A graph Image's root, when this activation opened one. Native and
@@ -51,7 +49,9 @@ struct State {
     phase: Phase,
     next: u64,
     instance: Option<u64>,
-    read_live: bool,
+    pending: Option<MemoryRegion<CoherentRam>>,
+    leading: usize,
+    logical: usize,
     failed: Option<Error>,
     started: u64,
 }
@@ -63,7 +63,7 @@ pub struct Activation {
     factory: &'static dyn crate::model::activation::Factory,
     state: *mut State,
     extent: *mut SourceExtent,
-    read: *mut Read,
+    read: *mut Move,
     step: Option<Step<'static, 1>>,
 }
 /// The SAME namespace/reader after metadata admission, handed off exactly once
@@ -154,15 +154,15 @@ impl Activation {
         }
         let extent_at =
             align(size_of::<State>(), align_of::<SourceExtent>()).map_err(|e| (e, None))?;
-        let read_at = align(extent_at + size_of::<SourceExtent>(), align_of::<Read>())
+        let read_at = align(extent_at + size_of::<SourceExtent>(), align_of::<Move>())
             .map_err(|e| (e, None))?;
         let bytes = read_at
-            .checked_add(size_of::<Read>())
+            .checked_add(size_of::<Move>())
             .ok_or((Error::Capacity, None))?;
         let metadata = RamBuffer::allocate(
             4,
             bytes as u64,
-            align_of::<State>().max(align_of::<Read>()) as u64,
+            align_of::<State>().max(align_of::<Move>()) as u64,
         )
         .map_err(|_| (Error::Capacity, None))?;
         let base = metadata.pointer();
@@ -185,7 +185,9 @@ impl Activation {
             phase: Phase::Header,
             next: first_step,
             instance: None,
-            read_live: false,
+            pending: None,
+            leading: 0,
+            logical: 0,
             failed: None,
             started: now,
         });
@@ -226,8 +228,8 @@ impl Activation {
             // Pin each actual metadata backing, not merely its parent handle.
             for id in [
                 Some(self.metadata.object()),
-                parent.header_buffer.as_ref().map(RamBuffer::object),
-                parent.directory_buffer.as_ref().map(RamBuffer::object),
+                parent.header_buffer.as_ref().and_then(MemoryRegion::object),
+                parent.directory_buffer.as_ref().and_then(MemoryRegion::object),
             ]
             .into_iter()
             .flatten()
@@ -336,7 +338,7 @@ impl Activation {
     }
     unsafe fn start_read(&mut self, source: FileRange) -> Result<()> {
         let state = &mut *self.state;
-        if state.read_live || self.step.is_some() || source.bytes == 0 {
+        if state.pending.is_some() || self.step.is_some() || source.bytes == 0 {
             return Err(Error::State);
         }
         let first = source.offset & !511;
@@ -349,25 +351,21 @@ impl Activation {
             .filter(|n| *n <= isize::MAX as u64)
             .ok_or(Error::Capacity)?;
         let logical = usize::try_from(source.bytes).map_err(|_| Error::Capacity)?;
-        let buffer = RamBuffer::allocate(4, total, 4096).map_err(|_| Error::Capacity)?;
+        let buffer = RamBuffer::allocate(4, total, 4096).map(|owner| MemoryRegion::from_ram(owner)).map_err(|_| Error::Capacity)?;
         let id = state.next;
         state.next = state.next.checked_add(1).ok_or(Error::Capacity)?;
-        self.read
-            .write(unsafe { one_read(buffer, leading, logical, total, id) });
-        state.read_live = true;
-        let current = &mut *self.read;
-        let held = current
-            .buffer
-            .as_ref()
-            .ok_or(Error::State)?
-            .lease()
-            .map_err(|_| Error::State)?;
+        state.pending = Some(buffer);
+        state.leading = leading;
+        state.logical = logical;
+        let target = state.pending.as_mut().unwrap().slice_mut(0, total)
+            .map_err(|_| Error::Invalid)?;
+        let (held, offset) = target.lease_offset().map_err(|_| Error::State)?;
         let plan = objects::with_memory(|m| {
-            m.copy_range(state.source_pin.as_ref().unwrap(), held, first, 0, total)
+            m.copy_range(state.source_pin.as_ref().unwrap(), held, first, offset, total)
         })
         .map_err(|_| Error::Invalid)?;
-        current.plan.write(plan);
-        let plan: &'static Move = &*current.plan.as_ptr();
+        self.read.write(plan);
+        let plan: &'static Move = &*self.read;
         self.step = Some(Step::new(
             id,
             &[Node {
@@ -419,31 +417,21 @@ impl Activation {
             step.post_ready(&mut [disk])?;
             return Ok(false);
         }
-        let current = &*self.read;
-        let plan = current.plan.assume_init_ref();
-        let node = step.drained_node(0)?;
-        if step.id() != current.step
-            || !step.batch().is_empty()
-            || node.device != 0
-            || !matches!(node.op,Op::Move{plan:p}if ptr::eq(p,plan))
-        {
-            return Err(Error::Stale);
-        }
-        staged(current)?;
-        let buffer = current.buffer.as_ref().ok_or(Error::State)?;
+        let buffer = state.pending.as_ref().ok_or(Error::State)?;
+        let payload = buffer.slice(state.leading as u64, state.logical as u64)
+            .map_err(|_| Error::Invalid)?;
         let bytes: &'static [u8] =
-            core::slice::from_raw_parts(buffer.pointer().add(current.leading), current.logical);
+            core::slice::from_raw_parts(payload.cpu(), payload.bytes() as usize);
         self.step = None; // release the exact Move borrow before moving its backing holder.
-        let read = ptr::read(self.read);
-        state.read_live = false;
+        let buffer = state.pending.take();
         match state.phase {
             Phase::Header => {
                 let capacity = objects::with_memory(|m| m.get(state.source_id.unwrap()))
                     .map_err(|_| Error::Stale)?
                     .bytes;
-                state.header_buffer = read.buffer;
+                state.header_buffer = buffer;
                 if let Some(part) = state.part {
-                    if read.logical != part.bytes as usize {
+                    if state.logical != part.bytes as usize {
                         return Err(Error::Invalid);
                     }
                     let directory =
@@ -469,7 +457,7 @@ impl Activation {
                     .bind(bytes)
                     .map_err(|_| Error::Invalid)?;
                 self.factory.native_layout(&directory)?;
-                state.directory_buffer = read.buffer;
+                state.directory_buffer = buffer;
                 state.directory = Some(directory);
                 state.phase = Phase::Done;
                 Ok(true)
@@ -497,7 +485,7 @@ impl Activation {
         }
         let state = unsafe { &mut *self.state };
         if state.failed.is_some()
-            || state.read_live
+            || state.pending.is_some()
             || self.step.is_some()
             || !matches!(state.phase, Phase::Done | Phase::Taken)
         {

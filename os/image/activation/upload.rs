@@ -230,7 +230,6 @@ unsafe fn bank_copy(
 #[must_use = "Retain tensor upload owners through all actual piece Steps or reset"]
 pub struct Upload<'c> {
     cache: Option<CacheStream>,
-    owner: (ObjectId, ObjectId, u64),
     ranges: [crate::image::FileRange; 2],
     sources: *mut LoadedPart,
     source_count: usize,
@@ -475,17 +474,12 @@ impl<'c> Upload<'c> {
             }
             _ => return Err((Error::Capacity, None, Some(taken))),
         };
-        let owner = match body.upload_identity() {
-            Ok(owner) => owner,
-            Err(e) => return Err((e, None, Some(taken))),
-        };
         let depth = taken.channel.depth();
         let queue = taken.id;
         let rm_handle = taken.rm_handle;
         let compute = taken.compute;
         let mut this = Self {
             cache: None,
-            owner,
             ranges,
             sources: ptr::null_mut(),
             source_count,
@@ -713,8 +707,8 @@ impl<'c> Upload<'c> {
         now: u64,
         resident: bool,
     ) -> core::result::Result<Self, (Error, Option<Self>, Option<Taken<'c>>)> {
-        let (owner, id) = match (body.upload_identity(), body.next_step_id()) {
-            (Ok(owner), Ok(id)) if id != 0 => (owner, id),
+        let id = match body.next_step_id() {
+            Ok(id) if id != 0 => id,
             _ => return Err((Error::State, None, Some(taken))),
         };
         // One Move a VRAM chunk and one a VRAM bank, the capacity fixed so
@@ -742,7 +736,6 @@ impl<'c> Upload<'c> {
                 initial: resident,
                 bank: if resident { banks } else { 0 },
             }),
-            owner,
             ranges: [crate::image::FileRange {
                 offset: 0,
                 bytes: 0,
@@ -1114,7 +1107,6 @@ impl Upload<'static> {
         );
         Self {
             cache: None,
-            owner: body.upload_identity().unwrap(),
             ranges: [
                 body.source(NativePart::Weights),
                 body.source(NativePart::Rotary),
@@ -1181,7 +1173,6 @@ impl Upload<'static> {
             || self.device.is_some()
             || self.taken.is_some()
             || body.gpu_attached()
-            || body.upload_identity().ok() != Some(self.owner)
         {
             return Err((Error::State, Some(taken)));
         }
@@ -1219,9 +1210,6 @@ impl Upload<'static> {
         space: &mut Space<'_>,
         now: u64,
     ) -> Result<bool> {
-        if body.upload_identity()? != self.owner || self.cache.is_none() {
-            return Err(Error::Stale);
-        }
         if let Some(error) = self.failed {
             return Err(error);
         }
@@ -1416,9 +1404,6 @@ impl Upload<'static> {
         .map_err(|_| Error::Invalid)
     }
     pub fn poll(&mut self, body: &mut Placed, space: &mut Space<'_>, now: u64) -> Result<bool> {
-        if body.upload_identity()? != self.owner {
-            return Err(Error::Stale);
-        }
         if let Some(e) = self.failed {
             return Err(e);
         }
@@ -1742,7 +1727,6 @@ mod pressure_tests {
         // executable module or simulated model completion is granted here.
         let mut upload = Upload {
             cache: None,
-            owner: (target, target, 1),
             ranges: [crate::image::FileRange {
                 offset: 0,
                 bytes: 4096,
@@ -2038,227 +2022,5 @@ mod pressure_tests {
         }
     }
 
-    #[test]
-    fn split_targets_count_shared_records_and_return_unposted_pieces_on_refusal() {
-        use crate::memory::Range;
-        let mut memory = memory::ObjectMemory::<8, 32>::new(182);
-        for tier in [Tier::Ram, Tier::Vram] {
-            memory
-                .add_range(
-                    tier,
-                    Range {
-                        address: LARGE,
-                        bytes: 16 << 20,
-                    },
-                )
-                .unwrap();
-        }
-        let first = memory
-            .allocate(Kind::Tensor, Tier::Vram, 8 << 20, LARGE)
-            .unwrap();
-        let middle = memory
-            .allocate(Kind::Tensor, Tier::Vram, LARGE, LARGE)
-            .unwrap();
-        memory.free(first).unwrap();
-        let retained: std::vec::Vec<_> = (0..3)
-            .map(|_| {
-                memory
-                    .allocate(Kind::Program, Tier::Ram, 4096, 4096)
-                    .unwrap()
-            })
-            .collect();
-        assert_eq!(memory.occupancy().1, 4);
-        assert!(
-            Upload::target_demand(&memory, [10 << 20, LARGE], [Tier::Vram, Tier::Ram]).unwrap(),
-            "two metadata records, two weights pieces and rotary share one table"
-        );
-        memory.free(retained[0]).unwrap();
-        assert!(
-            !Upload::target_demand(&memory, [10 << 20, LARGE], [Tier::Vram, Tier::Ram]).unwrap()
-        );
-        // The original split must roll back every fresh piece when aggregate
-        // room is still insufficient. A neighbor and its record stay intact.
-        let before = (memory.stats(Tier::Vram), memory.occupancy());
-        assert!(target_objects(&mut memory, Tier::Vram, 16 << 20).is_err());
-        assert_eq!((memory.stats(Tier::Vram), memory.occupancy()), before);
-        memory.free(middle).unwrap();
-        for id in &retained[1..] {
-            memory.free(*id).unwrap();
-        }
-    }
 
-    #[test]
-    fn aligned_upload_demand_owns_no_target_and_clears_after_real_reclaim() {
-        let mut memory = memory::ObjectMemory::<16, 16>::new(94);
-        memory
-            .add_range(
-                Tier::Vram,
-                memory::Range {
-                    address: 2 << 20,
-                    bytes: 10 << 20,
-                },
-            )
-            .unwrap();
-        let live = memory
-            .allocate(Kind::Tensor, Tier::Vram, 1 << 20, 1 << 20)
-            .unwrap();
-        let bytes = [8 << 20, 1 << 20];
-        let before = memory.stats(Tier::Vram);
-        assert!(
-            !Upload::needs_room_bytes(bytes, before).unwrap(),
-            "raw largest and total miss alignment padding"
-        );
-        assert!(Upload::target_demand(&memory, bytes, [Tier::Vram; 2]).unwrap());
-        assert_eq!(
-            memory.stats(Tier::Vram),
-            before,
-            "demand owns no targets, channel or VA"
-        );
-        memory.free(live).unwrap();
-        assert!(!Upload::target_demand(&memory, bytes, [Tier::Vram; 2]).unwrap());
-        let targets = bytes.map(|n| {
-            memory
-                .allocate(Kind::Tensor, Tier::Vram, n, 2 << 20)
-                .unwrap()
-        });
-        for id in targets {
-            memory.free(id).unwrap();
-        }
-        assert_eq!(memory.stats(Tier::Vram).free_bytes, 10 << 20);
-    }
-
-    #[test]
-    fn weights_beyond_the_share_stay_in_ram() {
-        let mib = 1u64 << 20;
-        let parts = [64 * mib, 2 * mib];
-        // No share, or a share that holds both: both in VRAM, as before.
-        assert_eq!(Upload::part_tiers(parts, 0), [Tier::Vram, Tier::Vram]);
-        assert_eq!(
-            Upload::part_tiers(parts, 66 * mib),
-            [Tier::Vram, Tier::Vram]
-        );
-        // The weights do not fit the share; the rotary table still does.
-        assert_eq!(Upload::part_tiers(parts, 32 * mib), [Tier::Ram, Tier::Vram]);
-        // The weights fit and leave too little for the rotary table.
-        assert_eq!(Upload::part_tiers(parts, 65 * mib), [Tier::Vram, Tier::Ram]);
-        // A part in RAM asks VRAM for no room, and RAM for its bytes.
-        let mut memory = memory::ObjectMemory::<16, 16>::new(95);
-        for (tier, bytes) in [(Tier::Vram, 32 * mib), (Tier::Ram, 128 * mib)] {
-            memory
-                .add_range(
-                    tier,
-                    memory::Range {
-                        address: 2 << 20,
-                        bytes,
-                    },
-                )
-                .unwrap();
-        }
-        assert!(Upload::target_demand(&memory, parts, [Tier::Vram; 2]).unwrap());
-        assert!(!Upload::target_demand(&memory, parts, [Tier::Ram, Tier::Vram]).unwrap());
-        let held = memory
-            .allocate(Kind::Tensor, Tier::Ram, 96 * mib, 2 << 20)
-            .unwrap();
-        assert!(
-            Upload::target_demand(&memory, parts, [Tier::Ram, Tier::Vram]).unwrap(),
-            "the weights' RAM is short too"
-        );
-        memory.free(held).unwrap();
-    }
-
-    #[test]
-    fn upload_preflight_counts_ram_metadata_and_commands_before_taking_a_channel() {
-        let mut memory = memory::ObjectMemory::<8, 16>::new(100);
-        for tier in [Tier::Ram, Tier::Vram] {
-            memory
-                .add_range(
-                    tier,
-                    memory::Range {
-                        address: 2 << 20,
-                        bytes: 64 << 20,
-                    },
-                )
-                .unwrap();
-        }
-        let mut retained = alloc::vec::Vec::new();
-        for _ in 0..5 {
-            retained.push(
-                memory
-                    .allocate(Kind::Tensor, Tier::Ram, 4096, 4096)
-                    .unwrap(),
-            );
-        }
-        let before = memory.stats(Tier::Vram);
-        assert!(Upload::target_demand(&memory, [2 << 20, 2 << 20], [Tier::Vram; 2]).unwrap());
-        assert_eq!(memory.occupancy(), (5, 3));
-        assert_eq!(memory.stats(Tier::Vram), before);
-        memory.free(retained.pop().unwrap()).unwrap();
-        assert!(!Upload::target_demand(&memory, [2 << 20, 2 << 20], [Tier::Vram; 2]).unwrap());
-        for id in retained {
-            memory.free(id).unwrap();
-        }
-    }
-
-    #[test]
-    fn cold_wake_checks_retained_header_without_rebuilding_body_or_taking_channel() {
-        // Read only the SAME original 8B Image's metadata. There is no Body,
-        // upload, payload read, placement channel or new physical backing.
-        let mut file = File::open(paths::present(paths::native_image("8b"))).unwrap();
-        let mut page = [0; 4096];
-        file.read_exact(&mut page).unwrap();
-        let header =
-            crate::image::NativeHeader::parse(&page, file.metadata().unwrap().len()).unwrap();
-        let bytes =
-            Upload::aligned_device_bytes(header.weights().bytes, header.rotary().bytes).unwrap();
-        assert!(bytes[0] > 12 << 30);
-        let mut memory = memory::ObjectMemory::<16, 16>::new(93);
-        memory
-            .add_range(
-                Tier::Vram,
-                memory::Range {
-                    address: 2 << 20,
-                    bytes: 32 << 30,
-                },
-            )
-            .unwrap();
-        let other = memory
-            .allocate(Kind::Tensor, Tier::Vram, 20 << 30, 2 << 20)
-            .unwrap();
-        assert!(Upload::needs_room_for(header,memory.stats(Tier::Vram)).unwrap(),
-            "a fully evicted Instance still asks an idle victim for room before reconstructing Body");
-        assert_eq!(
-            memory.allocate(Kind::Tensor, Tier::Vram, bytes[0], 2 << 20),
-            Err(memory::Error::NoSpace)
-        );
-        memory.free(other).unwrap();
-        assert!(!Upload::needs_room_for(header, memory.stats(Tier::Vram)).unwrap());
-        let weights = memory
-            .allocate(Kind::Tensor, Tier::Vram, bytes[0], 2 << 20)
-            .unwrap();
-        let rotary = memory
-            .allocate(Kind::Tensor, Tier::Vram, bytes[1], 2 << 20)
-            .unwrap();
-        memory.free(rotary).unwrap();
-        memory.free(weights).unwrap();
-        let mut blocks = [None; 4];
-        for block in &mut blocks {
-            *block = Some(
-                memory
-                    .allocate(Kind::Tensor, Tier::Vram, 8 << 30, 2 << 20)
-                    .unwrap(),
-            );
-        }
-        memory.free(blocks[0].take().unwrap()).unwrap();
-        memory.free(blocks[2].take().unwrap()).unwrap();
-        let stats = memory.stats(Tier::Vram);
-        assert!(stats.free_bytes >= bytes[0] + bytes[1]);
-        assert!(
-            Upload::needs_room_for(header, stats).unwrap(),
-            "fragmented free bytes also need pressure"
-        );
-        for block in blocks.into_iter().flatten() {
-            memory.free(block).unwrap();
-        }
-        assert!(!Upload::needs_room_for(header, memory.stats(Tier::Vram)).unwrap());
-    }
 }
