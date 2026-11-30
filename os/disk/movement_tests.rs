@@ -678,34 +678,21 @@ impl Cached {
         let mut capacity = [0; 3];
         capacity[Tier::Ram as usize] = 32768;
         capacity[Tier::Disk as usize] = 32768;
-        assert_eq!(
-            radix::mos_prefix_cache_init(
-                &mut *cache,
-                nodes.as_mut_ptr(),
-                2,
-                &identity,
-                capacity.as_ptr()
-            ),
-            0
-        );
-        assert_eq!(
-            radix::mos_prefix_save_begin(
-                &mut *cache,
-                &mut *entry,
-                &identity,
-                key.as_ptr(),
-                3,
-                12,
-                3,
-                512,
-                radix::Backing {
-                    handle: 10,
-                    bytes: frame.bytes,
-                    tier: Tier::Ram as u32
-                }
-            ),
-            0
-        );
+        radix::initialize(&mut *cache, &mut nodes[..], identity, capacity).unwrap();
+        radix::begin_save(
+            &mut *cache,
+            &mut *entry,
+            identity,
+            &key[..],
+            3,
+            512,
+            radix::Backing {
+                handle: 10,
+                bytes: frame.bytes,
+                tier: Tier::Ram as u32,
+            },
+        )
+        .unwrap();
         radix::finish_save(&mut *entry, true).unwrap();
         Self {
             memory,
@@ -1075,7 +1062,7 @@ fn disk_readback_returns_the_same_lookup_reader_after_its_data_fence() {
         assert!(c.acquire().is_none());
         returned.release_after_fence().unwrap();
         assert_eq!(c.entry.readers, 0);
-        assert_eq!(radix::mos_prefix_remove(&mut *c.entry), 0);
+        radix::remove(&mut *c.entry).unwrap();
     }
 }
 #[test]

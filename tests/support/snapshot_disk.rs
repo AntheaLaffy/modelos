@@ -169,34 +169,21 @@ pub fn roundtrip(
         let mut capacity = [0; memory::TIERS];
         capacity[Tier::Ram as usize] = original.bytes + metadata;
         capacity[Tier::Disk as usize] = original.bytes;
-        assert_eq!(
-            radix::mos_prefix_cache_init(
-                &mut *cache,
-                nodes.as_mut_ptr(),
-                2,
-                &identity,
-                capacity.as_ptr()
-            ),
-            0
-        );
-        assert_eq!(
-            radix::mos_prefix_save_begin(
-                &mut *cache,
-                &mut *entry,
-                &identity,
-                key.as_ptr(),
-                3,
-                12,
-                version.position,
-                snapshot.frame().space.payload_bytes,
-                radix::Backing {
-                    handle: 1,
-                    bytes: original.bytes,
-                    tier: Tier::Ram as u32
-                }
-            ),
-            0
-        );
+        radix::initialize(&mut *cache, &mut nodes, identity, capacity).unwrap();
+        radix::begin_save(
+            &mut *cache,
+            &mut *entry,
+            identity,
+            &key[..],
+            version.position,
+            snapshot.frame().space.payload_bytes,
+            radix::Backing {
+                handle: 1,
+                bytes: original.bytes,
+                tier: Tier::Ram as u32,
+            },
+        )
+        .unwrap();
         radix::finish_save(&mut *entry, true).unwrap();
         let queue = CacheQueue::admit(
             q.clone(),
@@ -317,7 +304,7 @@ pub fn roundtrip(
         assert_eq!(lease.epoch(), entry.epoch);
         lease.release_after_fence().unwrap();
         assert_eq!(entry.readers, 0);
-        assert_eq!(radix::mos_prefix_remove(&mut *entry), 0);
+        radix::remove(&mut *entry).unwrap();
         let new_mapping = owner.map_object(id, old_va + (1 << 32));
         assert_ne!(new_mapping.virtual_address(), old_va);
         let io = q.0.borrow();

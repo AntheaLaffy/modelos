@@ -40,16 +40,10 @@ pub enum PrefixPublish {
     Published,
 }
 use core::{
-    ffi::c_void,
     mem::{align_of, size_of},
     ptr,
     sync::atomic::{fence, Ordering},
 };
-const INVALID: i32 = -22;
-const BUSY: i32 = -16;
-const SPACE: i32 = -28;
-const OVERFLOW: i32 = -75;
-const STALE: i32 = -116;
 const RAM: usize = Tier::Ram as usize;
 const EMPTY: u32 = 0;
 const SAVING: u32 = 1;
@@ -70,12 +64,12 @@ fn storage<T>(p: *const T, n: u64) -> bool {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Node {
-    pub key: *const u32,
-    pub length: u64,
-    pub value: *mut c_void,
-    pub parent: *mut Node,
-    pub child: *mut Node,
-    pub next: *mut Node,
+    key: *const u32,
+    length: u64,
+    value: *mut Entry,
+    parent: *mut Node,
+    child: *mut Node,
+    next: *mut Node,
 }
 impl Node {
     const fn empty() -> Self {
@@ -90,9 +84,9 @@ impl Node {
     }
 }
 #[repr(C)]
-pub struct Index {
-    pub root: Node,
-    pub free: *mut Node,
+struct Index {
+    root: Node,
+    free: *mut Node,
 }
 unsafe fn take(t: *mut Index) -> *mut Node {
     let n = (*t).free;
@@ -120,32 +114,15 @@ unsafe fn edge(n: *mut Node, token: u32) -> *mut *mut Node {
     p
 }
 /// # Safety
-/// Stable exclusive index/arena storage, disjoint from all live keys/payloads.
-pub unsafe fn mos_prefix_index_init(t: *mut Index, nodes: *mut Node, count: u32) {
-    if !storage(t, 1) || !storage(nodes, count as u64) {
-        return;
-    }
-    ptr::write(
-        t,
-        Index {
-            root: Node::empty(),
-            free: ptr::null_mut(),
-        },
-    );
-    for i in 0..count {
-        give(t, nodes.add(i as usize))
-    }
-}
-/// # Safety
 /// Single owner; immutable keys, payload and arena remain live through remove.
-pub unsafe fn mos_prefix_index_insert(
+unsafe fn insert(
     t: *mut Index,
     key: *const u32,
     length: u64,
-    value: *mut c_void,
-) -> i32 {
+    value: *mut Entry,
+) -> Result<()> {
     if !storage(t, 1) || !storage(key, length) || length == 0 || value.is_null() {
-        return INVALID;
+        return Err(Error::Invalid);
     }
     let mut parent = ptr::addr_of_mut!((*t).root);
     loop {
@@ -154,7 +131,7 @@ pub unsafe fn mos_prefix_index_insert(
         if old.is_null() {
             let n = take(t);
             if n.is_null() {
-                return SPACE;
+                return Err(Error::NoSpace);
             }
             ptr::write(
                 n,
@@ -167,7 +144,7 @@ pub unsafe fn mos_prefix_index_insert(
                 },
             );
             *link = n;
-            return 0;
+            return Ok(());
         }
         let mut common = (*parent).length;
         while common < length
@@ -182,21 +159,21 @@ pub unsafe fn mos_prefix_index_insert(
                 continue;
             }
             if !(*old).value.is_null() {
-                return -17;
+                return Err(Error::Busy);
             }
             (*old).value = value;
             (*old).key = key;
-            return 0;
+            return Ok(());
         }
         let branch = take(t);
         if branch.is_null() {
-            return SPACE;
+            return Err(Error::NoSpace);
         }
         let leaf = if common < length {
             let n = take(t);
             if n.is_null() {
                 give(t, branch);
-                return SPACE;
+                return Err(Error::NoSpace);
             }
             ptr::write(
                 n,
@@ -230,12 +207,12 @@ pub unsafe fn mos_prefix_index_insert(
         (*old).next = leaf;
         (*old).parent = branch;
         *link = branch;
-        return 0;
+        return Ok(());
     }
 }
 /// # Safety
 /// key has limit immutable token IDs. Result borrows the index until mutation.
-pub unsafe fn mos_prefix_index_longest(
+unsafe fn longest(
     t: *const Index,
     key: *const u32,
     limit: u64,
@@ -274,13 +251,12 @@ pub unsafe fn mos_prefix_index_longest(
 }
 /// # Safety
 /// Same owner/key lifetime contract. Representative pointers are repaired first.
-pub unsafe fn mos_prefix_index_remove(t: *mut Index, key: *const u32, length: u64) -> *mut c_void {
-    let found = mos_prefix_index_longest(t, key, length);
+unsafe fn remove_key(t: *mut Index, key: *const u32, length: u64) {
+    let found = longest(t, key, length);
     if found.is_null() || (*found).length != length {
-        return ptr::null_mut();
+        return;
     }
     let mut n = found as *mut Node;
-    let value = (*n).value;
     (*n).value = ptr::null_mut();
     let root = ptr::addr_of_mut!((*t).root);
     while n != root {
@@ -304,7 +280,6 @@ pub unsafe fn mos_prefix_index_remove(t: *mut Index, key: *const u32, length: u6
         }
         n = parent;
     }
-    value
 }
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -344,7 +319,7 @@ pub struct Entry {
 }
 #[repr(C)]
 pub struct Cache {
-    pub index: Index,
+    index: Index,
     pub identity: Identity,
     pub entries: *mut Entry,
     pub capacity: [u64; TIERS],
@@ -393,29 +368,24 @@ fn fits(c: &Cache, tier: usize, bytes: u64) -> bool {
 fn backing_ok(b: Backing, bytes: u64) -> bool {
     (b.tier as usize) < TIERS && b.handle != 0 && b.bytes >= bytes
 }
-unsafe fn identity(c: *const Cache, id: *const Identity) -> bool {
-    storage(id, 1) && (*c).identity == ptr::read(id)
-}
+/// Initialize one cache with its existing radix arena and tier capacities.
 /// # Safety
-/// All metadata/arena are stable disjoint caller storage; capacities are real budgets.
-pub unsafe fn mos_prefix_cache_init(
+/// The cache and its exclusive node arena stay live and stationary until
+/// every entry and reader has retired.
+pub unsafe fn initialize(
     c: *mut Cache,
-    nodes: *mut Node,
-    count: u32,
-    id: *const Identity,
-    capacity: *const u64,
-) -> i32 {
-    if !storage(c, 1)
-        || !storage(id, 1)
-        || !storage(capacity, TIERS as u64)
-        || !storage(nodes, count as u64)
-    {
-        return INVALID;
+    nodes: &mut [Node],
+    identity: Identity,
+    capacity: [u64; TIERS],
+) -> Result<()> {
+    if !storage(c, 1) {
+        return Err(Error::Invalid);
     }
-    let ram = size_of::<Cache>() as u64 + count as u64 * size_of::<Node>() as u64;
-    let capacities = [*capacity, *capacity.add(1), *capacity.add(2)];
-    if ram > capacities[RAM] {
-        return SPACE;
+    let ram = (size_of::<Cache>() as u64)
+        .checked_add(core::mem::size_of_val(nodes) as u64)
+        .ok_or(Error::Capacity)?;
+    if ram > capacity[RAM] {
+        return Err(Error::NoSpace);
     }
     ptr::write(
         c,
@@ -424,9 +394,9 @@ pub unsafe fn mos_prefix_cache_init(
                 root: Node::empty(),
                 free: ptr::null_mut(),
             },
-            identity: ptr::read(id),
+            identity,
             entries: ptr::null_mut(),
-            capacity: capacities,
+            capacity,
             used: {
                 let mut used = [0; TIERS];
                 used[RAM] = ram;
@@ -436,9 +406,20 @@ pub unsafe fn mos_prefix_cache_init(
             clock: 0,
         },
     );
-    mos_prefix_index_init(ptr::addr_of_mut!((*c).index), nodes, count);
-    0
+    for node in nodes {
+        give(ptr::addr_of_mut!((*c).index), node);
+    }
+    Ok(())
 }
+
+/// # Safety
+/// The owner retains exclusive access to the cache and all registered keys.
+pub(in crate::memory) unsafe fn contains(c: &Cache, key: &[u32]) -> bool {
+    let length = key.len() as u64;
+    let found = longest(&c.index, key.as_ptr(), length);
+    !found.is_null() && (*found).length == length
+}
+
 /// Add fresh caller-owned nodes to this SAME radix. The allocation remains
 /// charged to its original owner; existing links and live leases never move.
 /// # Safety
@@ -468,56 +449,46 @@ pub(crate) unsafe fn extend_nodes(
 /// key length covers ALL state dependencies; consumed is the independently
 /// proved main input position. Provider retains actual writer/storage leases
 /// until terminal save_finish, and owns every byte counted here.
-pub unsafe fn mos_prefix_save_begin(
+pub unsafe fn begin_save(
     c: *mut Cache,
     e: *mut Entry,
-    id: *const Identity,
-    tokens: *const u32,
-    length: u64,
-    key_bytes: u64,
+    identity: Identity,
+    key: &[u32],
     consumed: u64,
     payload: u64,
     b: Backing,
-) -> i32 {
+) -> Result<()> {
+    let length = key.len() as u64;
     if !storage(c, 1)
         || !storage(e, 1)
-        || !storage(tokens, length)
-        || length == 0
+        || key.is_empty()
         || consumed == 0
         || consumed > length
         || payload == 0
         || !backing_ok(b, payload)
     {
-        return INVALID;
+        return Err(Error::Invalid);
     }
-    if !identity(c, id) {
-        return STALE;
+    if (*c).identity != identity {
+        return Err(Error::Stale);
     }
     if !(*e).cache.is_null() || (*e).phase != EMPTY {
-        return BUSY;
+        return Err(Error::Busy);
     }
-    let Some(min_key) = length.checked_mul(4) else {
-        return OVERFLOW;
-    };
-    let Some(metadata) = key_bytes.checked_add(size_of::<Entry>() as u64) else {
-        return OVERFLOW;
-    };
-    if key_bytes < min_key {
-        return OVERFLOW;
-    }
-    let Some(ram) = metadata.checked_add(if b.tier as usize == RAM { b.bytes } else { 0 }) else {
-        return OVERFLOW;
-    };
+    let metadata = (core::mem::size_of_val(key) as u64)
+        .checked_add(size_of::<Entry>() as u64)
+        .ok_or(Error::Capacity)?;
+    let ram = metadata
+        .checked_add(if b.tier as usize == RAM { b.bytes } else { 0 })
+        .ok_or(Error::Capacity)?;
     if !fits(&*c, RAM, ram) || (b.tier as usize != RAM && !fits(&*c, b.tier as usize, b.bytes)) {
-        return SPACE;
+        return Err(Error::NoSpace);
     }
     if (*c).epoch == u64::MAX || (*c).clock == u64::MAX {
-        return OVERFLOW;
+        return Err(Error::Capacity);
     }
-    let rc = mos_prefix_index_insert(ptr::addr_of_mut!((*c).index), tokens, length, e.cast());
-    if rc != 0 {
-        return rc;
-    }
+    let tokens = key.as_ptr();
+    insert(ptr::addr_of_mut!((*c).index), tokens, length, e)?;
     (*c).epoch += 1;
     (*c).clock += 1;
     ptr::write(
@@ -542,11 +513,11 @@ pub unsafe fn mos_prefix_save_begin(
     (*c).entries = e;
     (*c).used[RAM] += metadata;
     (*c).used[b.tier as usize] += b.bytes;
-    0
+    Ok(())
 }
 unsafe fn erase(e: *mut Entry) {
     let c = (*e).cache;
-    mos_prefix_index_remove(ptr::addr_of_mut!((*c).index), (*e).tokens, (*e).length);
+    remove_key(ptr::addr_of_mut!((*c).index), (*e).tokens, (*e).length);
     let mut p = ptr::addr_of_mut!((*c).entries);
     while *p != e {
         p = ptr::addr_of_mut!((**p).next)
@@ -589,11 +560,11 @@ pub unsafe fn acquire_prefix(
     if length < 2 {
         return Ok(None);
     }
-    let mut n = mos_prefix_index_longest(ptr::addr_of!((*c).index), tokens.as_ptr(), length);
+    let mut n = longest(ptr::addr_of!((*c).index), tokens.as_ptr(), length);
     let mut best: *mut Entry = ptr::null_mut();
     while !n.is_null() {
         if !(*n).value.is_null() {
-            let e = (*n).value.cast::<Entry>();
+            let e = (*n).value;
             if (*e).phase == READY
                 && (*e).consumed > 0
                 && (*e).consumed < length
@@ -634,15 +605,15 @@ pub(crate) unsafe fn invalidate_entry(e: *mut Entry) -> Result<()> {
 }
 /// # Safety
 /// No readers/savers/Move may borrow this entry or its actual backing.
-pub unsafe fn mos_prefix_remove(e: *mut Entry) -> i32 {
+pub unsafe fn remove(e: *mut Entry) -> Result<()> {
     if !storage(e, 1) || (*e).cache.is_null() {
-        return INVALID;
+        return Err(Error::Invalid);
     }
     if !matches!((*e).phase, READY | INVALIDATED) || (*e).readers != 0 {
-        return BUSY;
+        return Err(Error::Busy);
     }
     erase(e);
-    0
+    Ok(())
 }
 /// Charged radix metadata for the frame currently moving on the disk queue.
 pub(in crate::memory) struct MoveOp {

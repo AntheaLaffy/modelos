@@ -685,9 +685,7 @@ impl Store {
             // Move borrows it or its backing.
             unsafe {
                 index::invalidate_entry(f.entry()).map_err(|_| Error::State)?;
-                if index::mos_prefix_remove(f.entry()) != 0 {
-                    return Err(Error::State);
-                }
+                index::remove(f.entry()).map_err(|_| Error::State)?;
             }
             f.valid = false;
             let buffer = f.buffer.take().ok_or(Error::State)?;
@@ -728,18 +726,8 @@ impl Store {
         let mut capacity = [0; crate::memory::TIERS];
         capacity[Tier::Ram as usize] = self.limit;
         capacity[Tier::Disk as usize] = self.disk_limit;
-        let rc = unsafe {
-            index::mos_prefix_cache_init(
-                &mut *cache,
-                ptr::null_mut(),
-                0,
-                &identity,
-                capacity.as_ptr(),
-            )
-        };
-        if rc != 0 {
-            return Err(Error::Capacity);
-        }
+        unsafe { index::initialize(&mut *cache, &mut [], identity, capacity) }
+            .map_err(|_| Error::Capacity)?;
         self.scopes.push(Scope { cache });
         Ok(self.scopes.len() - 1)
     }
@@ -822,12 +810,7 @@ impl Store {
             if self.admits(estimate) {
                 let scope = self.scope(scope)?;
                 let c = &mut *self.scopes[scope].cache;
-                let found = unsafe {
-                    index::mos_prefix_index_longest(&c.index, sequence.as_ptr(), u64::from(n))
-                };
-                if !found.is_null()
-                    && unsafe { (*found).length == u64::from(n) && !(*found).value.is_null() }
-                {
+                if unsafe { index::contains(c, &sequence[..n as usize]) } {
                     return Ok(PrefixPublish::Skipped);
                 }
                 self.frames.try_reserve(1).map_err(|_| Error::Capacity)?;
@@ -1006,8 +989,8 @@ impl Store {
             unsafe {
                 if !f.entry.cache.is_null() {
                     index::invalidate_entry(f.entry()).map_err(|_| Error::State)?;
-                    if f.entry.readers == 0 && index::mos_prefix_remove(f.entry()) != 0 {
-                        return Err(Error::State);
+                    if f.entry.readers == 0 {
+                        index::remove(f.entry()).map_err(|_| Error::State)?;
                     }
                 }
             }
@@ -1104,8 +1087,8 @@ impl Store {
                     unsafe {
                         index::invalidate_entry(f.entry()).map_err(|_| Error::State)?;
                     }
-                    if f.entry.readers == 0 && unsafe { index::mos_prefix_remove(f.entry()) } != 0 {
-                        return Err(Error::State);
+                    if f.entry.readers == 0 {
+                        unsafe { index::remove(f.entry()) }.map_err(|_| Error::State)?;
                     }
                 }
             }
@@ -1406,20 +1389,16 @@ impl Store {
                     bytes: f.buffer.as_ref().unwrap().physical().bytes,
                     tier: Tier::Ram as u32,
                 };
-                let rc = index::mos_prefix_save_begin(
+                index::begin_save(
                     c,
                     f.entry(),
-                    &c.identity,
-                    f.key.as_ptr(),
-                    f.key.len() as u64,
-                    f.key.len() as u64 * 4,
+                    c.identity,
+                    &f.key,
                     f.layout.version.position,
                     f.frame.space.payload_bytes,
                     backing,
-                );
-                if rc != 0 {
-                    return Err(Error::Capacity);
-                }
+                )
+                .map_err(|_| Error::Capacity)?;
                 let save = match objects::with_memory(|m| {
                     Snapshot::prepare_save(
                         m,
@@ -1587,9 +1566,7 @@ impl Store {
                     }
                     op.release_prefix()?;
                     if !f.valid && !f.entry.cache.is_null() {
-                        if index::mos_prefix_remove(f.entry()) != 0 {
-                            return Err(Error::State);
-                        }
+                        index::remove(f.entry()).map_err(|_| Error::State)?;
                     }
                 }
             }
@@ -2150,13 +2127,11 @@ impl Store {
         index::extend_nodes(c, f.nodes.as_mut_ptr(), 2).map_err(|_| Error::Capacity)?;
         f.registered = true;
         let identity = c.identity;
-        let rc = index::mos_prefix_save_begin(
+        index::begin_save(
             c,
             f.entry(),
-            &identity,
-            f.key.as_ptr(),
-            2,
-            8,
+            identity,
+            &f.key,
             2,
             payload,
             index::Backing {
@@ -2164,10 +2139,9 @@ impl Store {
                 bytes,
                 tier: Tier::Ram as u32,
             },
-        );
-        if rc != 0 || index::finish_save(f.entry(), true).is_err() {
-            return Err(Error::Capacity);
-        }
+        )
+        .map_err(|_| Error::Capacity)?;
+        index::finish_save(f.entry(), true).map_err(|_| Error::Capacity)?;
         self.frames.push(f);
         Ok(bytes)
     }
@@ -2367,13 +2341,11 @@ mod tests {
             index::extend_nodes(c, f.nodes.as_mut_ptr(), 2).unwrap();
             f.registered = true;
             let identity = c.identity;
-            let rc = index::mos_prefix_save_begin(
+            index::begin_save(
                 c,
                 f.entry(),
-                &identity,
-                f.key.as_ptr(),
-                2,
-                8,
+                identity,
+                &f.key,
                 2,
                 16,
                 index::Backing {
@@ -2381,8 +2353,8 @@ mod tests {
                     bytes,
                     tier: Tier::Ram as u32,
                 },
-            );
-            assert_eq!(rc, 0);
+            )
+            .unwrap();
             index::finish_save(f.entry(), true).unwrap();
             store.frames.push(f);
             (store, 0)
@@ -2407,16 +2379,13 @@ mod tests {
         let cache = &mut *store.scopes[frame.scope].cache as *mut index::Cache;
         let backing = frame.entry.backing;
         unsafe {
-            assert_eq!(index::mos_prefix_remove(frame.entry()), 0);
+            index::remove(frame.entry()).unwrap();
             let baseline = (*cache).used;
             let identity = (*cache).identity;
-            let key = frame.key.as_ptr();
             let entry = frame.entry();
+            let key = &frame.key;
             for _ in 0..2 {
-                assert_eq!(
-                    index::mos_prefix_save_begin(cache, entry, &identity, key, 2, 8, 2, 16, backing),
-                    0
-                );
+                index::begin_save(cache, entry, identity, key, 2, 16, backing).unwrap();
                 assert_ne!((*cache).used, baseline);
                 index::finish_save(entry, false).unwrap();
                 assert_eq!((*cache).used, baseline);
