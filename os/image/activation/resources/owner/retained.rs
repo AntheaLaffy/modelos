@@ -46,10 +46,6 @@ impl Layout {
     }
     /// `kv` holds the KV's extent sizes in VA order (none for a RAM KV,
     /// which stays in place): they tile the KV's part of the backup.
-    #[cfg(test)]
-    pub fn new(local: u64, kv: &[u64], metadata: u64) -> Result<Self> {
-        Self::new_extents(&[local], kv, metadata)
-    }
     pub fn new_extents(local: &[u64], kv: &[u64], metadata: u64) -> Result<Self> {
         if kv.len() > KV_EXTENTS || local.len() > LOCAL_EXTENTS {
             return Err(Error::Capacity);
@@ -571,7 +567,7 @@ mod tests {
             let mut victim = Some(MemoryRegion::allocate(4, 8 << 20, ZERO_BYTES).unwrap());
             source.pointer().write(0x5a);
             source.pointer().add((8 << 20) - 1).write(0xa5);
-            let plan = Layout::new(12 << 20, &[6 << 20], 4096).unwrap();
+            let plan = Layout::new_extents(&[12 << 20], &[6 << 20], 4096).unwrap();
             assert_eq!(plan.backup_request().unwrap(), (20 << 20, ZERO_BYTES));
             let mut backup = None;
             let before = objects::with_memory(|m| m.stats(Tier::Ram));
@@ -612,10 +608,10 @@ mod tests {
     #[test]
     fn retained_state_spans_are_the_moves_one_a_state_object_into_the_backup() {
         assert!(matches!(
-            Layout::new(u64::MAX, &[4096], 0),
+            Layout::new_extents(&[u64::MAX], &[4096], 0),
             Err(Error::Capacity)
         ));
-        let plan = Layout::new(ZERO_BYTES + 4096, &[ZERO_BYTES], 0).unwrap();
+        let plan = Layout::new_extents(&[ZERO_BYTES + 4096], &[ZERO_BYTES], 0).unwrap();
         assert_eq!((plan.count, plan.copies), (2, 3));
         // Each span is one Move: its state object from 0, into the backup at
         // the span's offset; the spans tile the backup with no gap.
@@ -631,7 +627,7 @@ mod tests {
         assert_eq!(plan.bytes, 2 * ZERO_BYTES + 4096);
         // A directly mapped RAM pool stays in its original Object/Mapping;
         // only device-local state moves during a park or a retained wake.
-        let ram = Layout::new(ZERO_BYTES, &[], 4096).unwrap();
+        let ram = Layout::new_extents(&[ZERO_BYTES], &[], 4096).unwrap();
         assert_eq!(
             (ram.count, ram.bytes, ram.copies),
             (2, ZERO_BYTES + 4096, 2)
@@ -682,7 +678,7 @@ mod tests {
         let metadata = memory
             .allocate(Kind::Tensor, Tier::Ram, 4096, 4096)
             .unwrap();
-        let plan = Layout::new(2 << 20, &sizes, 4096).unwrap();
+        let plan = Layout::new_extents(&[2 << 20], &sizes, 4096).unwrap();
         let spans = &plan.spans[..plan.count];
         // The extents tile the KV's part of the backup, in VA order.
         assert_eq!(
