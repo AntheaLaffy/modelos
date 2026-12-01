@@ -398,18 +398,6 @@ impl Plan {
     }
 }
 
-/// One number per `Status` variant, so a refusal printed as `detail=` says
-/// which lifecycle state refused it.
-pub(crate) fn status_code(status: Status) -> u64 {
-    match status {
-        Status::Ready => 0,
-        Status::Running => 1,
-        Status::Draining => 2,
-        Status::Complete => 3,
-        Status::Cancelled => 4,
-        Status::Failed(_) => 5,
-    }
-}
 /// One lane's bounce, the live `Move` at an address a Step can borrow, and
 /// where the read in flight lands: its payload bytes and the caller's tag.
 struct ReaderLane {

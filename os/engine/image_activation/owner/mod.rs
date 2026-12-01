@@ -1380,31 +1380,8 @@ impl Owner {
                     Ok(false) => {
                         if !self.request_room_ram(instance) {
                             let free = crate::platform::objects::free_bytes();
-                            let first = self.retained_activations.as_mut().is_some_and(|images| {
-                                images.refusal(c"native_staging", instance, need, free)
-                            });
-                            if first {
-                                if let Some(observation) = self
-                                    .body
-                                    .as_ref()
-                                    .and_then(|body| body.as_ref().ok())
-                                    .and_then(|body| body.staging_refusal())
-                                {
-                                    puts(c"ROLE_NATIVE_STAGING_REFUSED instance=");
-                                    envelope::role_hex(instance);
-                                    for (name, value) in [
-                                        (c" demand_bytes=", observation.0),
-                                        (c" demand_alignment=", observation.1),
-                                        (c" free_at_refusal=", observation.2),
-                                        (c" largest_aligned=", observation.3),
-                                        (c" free_records=", observation.4),
-                                        (c" unposted_pieces=", observation.5),
-                                    ] {
-                                        puts(name);
-                                        envelope::role_hex(value);
-                                    }
-                                    puts(c"; before_unposted_rollback_no_io_accepted\n");
-                                }
+                            if let Some(images) = self.retained_activations.as_mut() {
+                                images.refusal(c"native_staging", instance, need, free);
                             }
                             if self.restoring.is_some() || self.runtime_operation.is_none() {
                                 self.defer_unread(instance, need, free);
@@ -1465,18 +1442,6 @@ impl Owner {
                 });
                 puts(if prepared { c"code=" } else { c"prepare_code=" });
                 envelope::role_hex(error as u64);
-                puts(c" phase=");
-                for byte in body.phase().bytes() {
-                    envelope::write_byte(byte);
-                }
-                puts(c" site=");
-                envelope::role_hex(body.site() as u64);
-                puts(c" detail=");
-                envelope::role_hex(body.diagnostic());
-                puts(c" span=");
-                envelope::role_hex(body.span());
-                puts(c" extent_bytes=");
-                envelope::role_hex(body.extent_bytes());
                 if let Some(demand) = body.ram_demand() {
                     puts(c" demand_bytes=");
                     envelope::role_hex(demand.size() as u64);

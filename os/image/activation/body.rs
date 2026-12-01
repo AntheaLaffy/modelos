@@ -216,24 +216,11 @@ impl Body {
             Ok(buffer) => Some(buffer),
             Err(crate::memory::Error::NoSpace | crate::memory::Error::Capacity) => {
                 self.waiting_ram = Some(layout);
-                self.staging_refusal = Some(objects::with_memory(|memory| {
-                    (
-                        bytes as u64,
-                        layout.align() as u64,
-                        memory.stats(Tier::Ram).free_bytes,
-                        memory
-                            .largest_free_aligned(Tier::Ram, layout.align() as u64)
-                            .unwrap_or(0),
-                        memory.occupancy().1 as u64,
-                        0,
-                    )
-                }));
                 return Err(Error::Capacity);
             }
             Err(_) => return Err(Error::Engine),
         };
         self.waiting_ram = None;
-        self.staging_refusal = None;
         self.reads = self.metadata.as_ref().unwrap().pointer().cast::<Read>();
         Ok(())
     }
@@ -288,7 +275,6 @@ impl Body {
         Self::reserve_pieces(
             &mut self.reserved_ram,
             &mut self.waiting_ram,
-            &mut self.staging_refusal,
             asks,
         )
     }
@@ -377,7 +363,6 @@ impl Body {
     unsafe fn reserve_pieces(
         held: &mut alloc::vec::Vec<Option<MemoryRegion<CoherentRam>>>,
         waiting: &mut Option<core::alloc::Layout>,
-        refusal: &mut Option<(u64, u64, u64, u64, u64, u64)>,
         asks: impl IntoIterator<Item = Result<(u64, u64)>>,
     ) -> Result<bool> {
         for ask in asks {
@@ -393,16 +378,6 @@ impl Body {
                 Ok(buffer) => held.push(Some(buffer)),
                 Err(crate::memory::Error::NoSpace | crate::memory::Error::Capacity) => {
                     *waiting = Some(layout);
-                    *refusal = Some(objects::with_memory(|m| {
-                        (
-                            bytes,
-                            alignment,
-                            m.stats(Tier::Ram).free_bytes,
-                            m.largest_free_aligned(Tier::Ram, alignment).unwrap_or(0),
-                            m.occupancy().1 as u64,
-                            held.len() as u64,
-                        )
-                    }));
                     for buffer in held.iter_mut() {
                         MemoryRegion::retire_slot(buffer).map_err(|_| Error::Engine)?;
                     }
@@ -413,11 +388,7 @@ impl Body {
             }
         }
         *waiting = None;
-        *refusal = None;
         Ok(true)
-    }
-    pub(crate) fn staging_refusal(&self) -> Option<(u64, u64, u64, u64, u64, u64)> {
-        self.staging_refusal
     }
     /// The RAM budget admitted this body's whole need before its first read
     /// (`policy::budget::admit_ram`): its admission deadline counts from
@@ -968,25 +939,14 @@ pub struct Body {
     /// Original native staging backings, reserved before the first read and
     /// consumed by the existing one-ahead read cursor in source order.
     reserved_ram: alloc::vec::Vec<Option<MemoryRegion<CoherentRam>>>,
-    // Failed bytes/alignment, free bytes, largest aligned span, free records
-    // and pieces already charged at refusal (before the unposted rollback).
-    staging_refusal: Option<(u64, u64, u64, u64, u64, u64)>,
     failed: Option<Error>,
     /// Loads the plan names from the weight source.
     weight: u32,
-    /// Which `prepare` check refused, so one boot localizes it.
-    site: u8,
-    /// Numbers a refusal reports beside its site (input length, bank count).
-    diagnostic: u64,
     done: bool,
     /// Which zero-load `prepare` recorded first but did not fill, and how far
     /// into it the fill has reached. A zero fill is CPU work inside the owner
     /// pass, and 2.0 GB of it stalls every other serving model, so it is
     /// bounded per pass exactly as a disk read is.
-    /// A refused span's source offset and transfer bytes, and the extent
-    /// table's declared capacity, as evidence beside a refusal.
-    span: u64,
-    extent_bytes: u64,
     zero_at: u64,
     started: u64,
     /// The first and last time a load was seen in flight: the raw evidence
@@ -1047,7 +1007,7 @@ impl crate::memory::tier::resident::SlotReads for Fill<'_> {
 /// with: all four are `os`'s, re-exported where this module's users look.
 #[cfg(feature = "kernel")]
 pub use crate::disk::weights::{
-    Plan, PlanError, SourceDisk, WeightReader,
+    Plan, SourceDisk, WeightReader,
 };
 
 /// Zero bytes one owner pass may write. Chosen so a pass costs about what a
@@ -1169,14 +1129,9 @@ impl Body {
             prepared: 0,
             waiting_ram: None,
             reserved_ram: alloc::vec::Vec::new(),
-            staging_refusal: None,
             failed: None,
             weight: 0,
-            site: 0,
-            diagnostic: 0,
             done: false,
-            span: 0,
-            extent_bytes: 0,
             zero_at: 0,
             started: now,
             first_move: None,
@@ -1269,14 +1224,9 @@ impl Body {
             prepared: 0,
             waiting_ram: None,
             reserved_ram: alloc::vec::Vec::new(),
-            staging_refusal: None,
             failed: None,
             weight: 0,
-            site: 0,
-            diagnostic: 0,
             done: false,
-            span: 0,
-            extent_bytes: 0,
             zero_at: 0,
             started: now,
             first_move: None,
@@ -1308,27 +1258,6 @@ impl Body {
     /// The body's own failure, as the enum reports it.
     pub fn failed_error(&self) -> Option<Error> {
         self.failed
-    }
-    /// Current actual part for a failure diagnostic, not a readiness receipt.
-    pub fn phase(&self) -> &'static str {
-        if self.waiting_ram.is_some() {
-            return "ram_admission";
-        }
-        if self.failed.is_some() {
-            return "failed";
-        }
-        if self.done {
-            return "done";
-        }
-        if self.current >= self.prepared {
-            return "staging";
-        }
-        match unsafe { (*self.reads.add(self.current)).kind } {
-            Some(NativePart::Weights) => "weights",
-            Some(NativePart::Rotary) => "rotary",
-            Some(NativePart::Programs) => "programs",
-            None => "banks",
-        }
     }
 
     /// The exact failed backing admission, before any new DMA was posted.
@@ -1406,14 +1335,9 @@ impl Body {
             prepared: 0,
             waiting_ram: None,
             reserved_ram: alloc::vec::Vec::new(),
-            staging_refusal: None,
             failed: Some(Error::State),
             weight: 0,
-            site: 1,
-            diagnostic: 0,
             done: false,
-            span: 0,
-            extent_bytes: 0,
             zero_at: 0,
             started: now,
             first_move: None,
@@ -1433,7 +1357,6 @@ impl Body {
 
     unsafe fn prepare(&mut self, directory: &crate::image::Directory<'static>) -> Result<()> {
         if !matches!(self.segment, ModelSource::Graph { .. }) {
-            self.site = 1;
             return Err(Error::Invalid);
         }
         // The plan compares the two segment ends against the metadata disk's
@@ -1446,26 +1369,20 @@ impl Body {
         let catalogue = directory
             .part(crate::image::Part::Catalogue)
             .map_err(|_| {
-                self.site = 2;
                 Error::Invalid
             })?
             .ok_or_else(|| {
                 // Which part is missing, and from how much input: the two
                 // containers' directories differ, so this names the one the
                 // body was handed rather than assuming it is the graph's.
-                self.site = 3;
-                self.diagnostic =
-                    (directory.input().len() as u64) << 32 | u64::from(directory.program_banks());
                 Error::Invalid
             })?;
         let declared = crate::image::Sources::parse(catalogue)
             .map_err(|_| {
-                self.site = 4;
                 Error::Invalid
             })?
             .capacity();
         let loads = ImageLoads::new(self.segment, directory, metadata, declared).map_err(|_| {
-            self.site = 5;
             Error::Invalid
         })?;
         let planned = loads.load_count();
@@ -1484,7 +1401,6 @@ impl Body {
         // measurement of that layout, never a guessed capacity.
         for index in 0..planned {
             let load: crate::image::loading::ImageLoad = loads.load(index).map_err(|_| {
-                self.site = 7;
                 Error::Invalid
             })?;
             if let LoadSource::LogicalDisk { .. } = load.source {
@@ -1522,7 +1438,6 @@ impl Body {
             (CONTROL, directory.controls()),
         ] {
             let extent = crate::image::loading::class_extent(tensors).map_err(|_| {
-                self.site = 7;
                 Error::Invalid
             })?;
             self.arenas[class].bytes = self.arenas[class].bytes.max(extent);
@@ -1555,22 +1470,8 @@ impl Body {
                     .map(|index| Ok(requests[index].into())),
             )
         })
-        .map_err(|error| {
-            self.site = 51;
-            self.diagnostic = error as u64;
-            Error::Capacity
-        })?;
+        .map_err(|_| Error::Capacity)?;
         if room {
-            self.site = 50;
-            let (free, largest) = objects::with_memory(|m| {
-                (
-                    m.stats(Tier::Ram).free_bytes,
-                    m.largest_free_aligned(Tier::Ram, LARGE).unwrap_or(0),
-                )
-            });
-            self.diagnostic = largest;
-            self.span = requests.iter().map(|(bytes, _)| *bytes).max().unwrap_or(0);
-            self.extent_bytes = free;
             let bytes = requests
                 .iter()
                 .try_fold(0u64, |sum, (bytes, _)| sum.checked_add(*bytes))
@@ -1600,13 +1501,7 @@ impl Body {
             // transfer against the OBJECT's bytes, so the rounding must be
             // in the size, not only in the alignment request.
             arena.bytes = bytes;
-            arena.buffer = Some(MemoryRegion::allocate(4, bytes, alignment).map_err(|error| {
-                self.site = 53 + index as u8;
-                self.diagnostic = error as u64;
-                self.span = bytes;
-                self.extent_bytes = objects::with_memory(|m| m.stats(Tier::Ram).free_bytes);
-                Error::Capacity
-            })?);
+            arena.buffer = Some(MemoryRegion::allocate(4, bytes, alignment).map_err(|_| Error::Capacity)?);
         }
         // Device queue records are small RAM allocations too. Open the
         // weight port only after the mandatory arenas, or its own metadata
@@ -1617,8 +1512,6 @@ impl Body {
                 _ => return Err(Error::Invalid),
             };
             self.weight_disk = Some(SourceDisk::open(device, catalogue).map_err(|error| {
-                self.site = 52;
-                self.diagnostic = error as u64;
                 error
             })?);
         }
@@ -1630,13 +1523,7 @@ impl Body {
             .filter(|n| *n > 0 && *n <= isize::MAX as usize)
             .ok_or(Error::Capacity)?;
         self.metadata = Some(
-            MemoryRegion::allocate(4, bytes as u64, align_of::<Read>() as u64).map_err(|error| {
-                self.site = 57;
-                self.diagnostic = error as u64;
-                self.span = bytes as u64;
-                self.extent_bytes = objects::with_memory(|m| m.stats(Tier::Ram).free_bytes);
-                Error::Capacity
-            })?,
+            MemoryRegion::allocate(4, bytes as u64, align_of::<Read>() as u64).map_err(|_| Error::Capacity)?,
         );
         self.reads = self.metadata.as_ref().unwrap().pointer().cast::<Read>();
         let mut count = 0usize;
@@ -1647,7 +1534,6 @@ impl Body {
         // and applying zeros during this pass would erase them.
         for index in 0..planned {
             let load: crate::image::loading::ImageLoad = loads.load(index).map_err(|_| {
-                self.site = 9;
                 Error::Invalid
             })?;
             let (source, zero, weight) = match load.source {
@@ -1667,7 +1553,6 @@ impl Body {
                 LoadSource::LogicalDisk { range, .. } => (range, false, true),
             };
             if !zero && load.bytes == 0 {
-                self.site = 10;
                 return Err(Error::Invalid);
             }
             let class = class(load.bank);
@@ -1714,13 +1599,6 @@ impl Body {
                 // 30 is a leading offset past the front pad, 31 a span the
                 // source disk does not hold, 32 a length that is not an
                 // isize. Each carries the number it refused.
-                self.site = match e {
-                    PlanError::Leading => 30,
-                    PlanError::Span => 12,
-                    PlanError::Length => 35,
-                };
-                self.span = source.offset;
-                self.extent_bytes = capacity;
                 e.code()
             })?;
             read.leading = planned.leading;
@@ -1735,8 +1613,7 @@ impl Body {
         Ok(())
     }
 
-    /// Post the Step's ready nodes to its one disk, recording the refusal in
-    /// `(site, diagnostic)`.
+    /// Post the Step's ready nodes to its one disk.
     unsafe fn advance(&mut self, now: u64) -> Result<bool> {
         // Bounded extent records are admitted one ahead, including while an
         // earlier Step is outstanding. Arena records already came from the
@@ -1762,7 +1639,6 @@ impl Body {
         if self.current < self.count && (*self.reads.add(self.current)).zero {
             let read = &*self.reads.add(self.current);
             let arena = self.arenas[read.arena].buffer.as_mut().ok_or_else(|| {
-                self.site = 21;
                 Error::State
             })?;
             let start = self.zero_at;
@@ -1788,8 +1664,6 @@ impl Body {
         if self.step.is_none() {
             let id = self.next;
             let step = Step::open(id, &[]).map_err(|e| {
-                self.site = 20;
-                self.diagnostic = id;
                 e
             })?;
             self.next = self.next.checked_add(1).ok_or(Error::Capacity)?;
@@ -1815,7 +1689,6 @@ impl Body {
         // Every load fenced and finished: the Step retires, and the next pass
         // checks what landed (`finish_body`).
         if self.current != self.count {
-            self.site = 28;
             return Err(Error::State);
         }
         self.step = None;
@@ -1849,7 +1722,6 @@ impl Body {
             }
             let device = if read.weight {
                 if lanes == 0 {
-                    self.site = 22;
                     return Err(Error::State);
                 }
                 let lane = self.weight_lane % lanes;
@@ -1870,8 +1742,6 @@ impl Body {
                     gated: false,
                 })
                 .map_err(|e| {
-                    self.site = 20;
-                    self.diagnostic = e as u64;
                     e
                 })?;
             (*self.reads.add(index)).node = node;
@@ -1887,18 +1757,10 @@ impl Body {
         let mut answered = false;
         let lanes = self.weight_disk.as_ref().map_or(0, |d| d.lanes);
         if let Some(gpu) = self.gpu.as_mut() {
-            if let Some(completion) = gpu.poll().map_err(|e| {
-                self.site = 29;
-                self.diagnostic = e as u64;
-                Error::State
-            })? {
+            if let Some(completion) = gpu.poll().map_err(|_| Error::State)? {
                 answered = true;
                 let step = self.step.as_mut().ok_or(Error::State)?;
-                step.complete(1 + lanes, completion).map_err(|e| {
-                    self.site = 25;
-                    self.diagnostic = e as u64;
-                    Error::State
-                })?;
+                step.complete(1 + lanes, completion).map_err(|_| Error::State)?;
             }
         }
         for device in 0..=lanes {
@@ -1907,30 +1769,18 @@ impl Body {
             } else {
                 self.weight_disk.as_mut().ok_or(Error::State)?
             };
-            let capacity = disk.capacity;
             let lane = disk.lane(if device == 0 { 0 } else { device - 1 })?;
-            let completion = lane.poll().map_err(|e| {
-                self.site = if device == 0 { 23 } else { 24 };
-                self.diagnostic = e as u64;
-                self.extent_bytes = capacity;
-                Error::State
-            })?;
+            let completion = lane.poll().map_err(|_| Error::State)?;
             if let Some(completion) = completion {
                 answered = true;
                 let step = self.step.as_mut().ok_or(Error::State)?;
-                step.complete(device, completion).map_err(|e| {
-                    self.site = 25;
-                    self.diagnostic = e as u64;
-                    Error::State
-                })?;
+                step.complete(device, completion).map_err(|_| Error::State)?;
             }
         }
         Ok(answered)
     }
     /// Post the Step's ready loads to the Image's own disk (device 0) and
-    /// the weight disk's lanes (1 on), recording a refusal in `(site,
-    /// diagnostic)`: the class returned, the class the device returned or
-    /// 0xff, and the Step's lifecycle state.
+    /// the weight disk's lanes (1 on).
     unsafe fn post_lanes(&mut self) -> Result<()> {
         let step = self.step.as_mut().ok_or(Error::State)?;
         let image = self.disk.lane(0)?;
@@ -1950,11 +1800,7 @@ impl Body {
         }
         let devices = core::slice::from_raw_parts_mut(ports.as_mut_ptr().cast(), count);
         let posted = step.post_ready(devices);
-        if let Err(error) = posted {
-            let failure = step.failure().map_or(0xffu64, |f| f as u64);
-            let status = crate::disk::weights::status_code(step.status());
-            self.site = 26;
-            self.diagnostic = error as u64 | failure << 8 | status << 16;
+        if posted.is_err() {
             return Err(Error::State);
         }
         Ok(())
@@ -2329,7 +2175,6 @@ impl Body {
             .as_mut()
             .or(self.arenas[read.arena].buffer.as_mut())
             .ok_or_else(|| {
-                self.site = 21;
                 Error::State
             })?;
         let source = if read.weight {
@@ -2371,15 +2216,6 @@ impl Body {
     pub fn completed(&self) -> usize {
         self.current
     }
-    /// The refused span's source offset and transfer bytes, as evidence
-    /// beside a refusal line; both zero when nothing was refused.
-    pub fn span(&self) -> u64 {
-        self.span
-    }
-    /// The weight extent table's declared capacity, beside a refusal.
-    pub fn extent_bytes(&self) -> u64 {
-        self.extent_bytes
-    }
     /// Loads this body filled here rather than read from the disk.
     pub fn zero_loads(&self) -> u32 {
         self.arenas.iter().map(|a| a.zeroed).sum()
@@ -2399,13 +2235,6 @@ impl Body {
     /// gated on it.
     pub fn transfer(&self) -> (Option<u64>, u64) {
         (self.first_move, self.last_move)
-    }
-    pub fn site(&self) -> u8 {
-        self.site
-    }
-    /// The refusal's numbers: input bytes and program banks, when it set them.
-    pub fn diagnostic(&self) -> u64 {
-        self.diagnostic
     }
     pub fn failed(&self) -> Option<Error> {
         self.failed
