@@ -335,59 +335,23 @@ pub struct Plan {
     pub transfer: u64,
 }
 
-/// Which bound a load's geometry broke.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PlanError {
-    /// The leading offset is larger than the arena's front pad.
-    Leading,
-    /// The aligned span reaches past the source disk.
-    Span,
-    /// A length that no `isize` can hold.
-    Length,
-}
-impl PlanError {
-    pub(crate) fn code(self) -> Error {
-        match self {
-            // A leading offset past the pad is a shape this arena cannot
-            // serve; a span past the disk is the caller's own bounds.
-            PlanError::Leading | PlanError::Length => Error::State,
-            PlanError::Span => Error::Invalid,
-        }
-    }
-}
 impl Plan {
     /// The command for one load: a sector-aligned span of `source.bytes`
     /// starting at the sector at or below `source.offset`, whole sectors
     /// long, and no longer reachable past `capacity`.
-    pub fn of(source: FileRange, capacity: u64) -> core::result::Result<Self, PlanError> {
+    pub fn of(source: FileRange, capacity: u64) -> Result<Self> {
         let first = source.offset & !511;
+        // A sector offset is under the arena's one-sector front pad.
         let leading = (source.offset - first) as usize;
-        // The plan starts `leading` bytes before the payload, and the
-        // arena's front pad is one sector, so a leading offset of up to
-        // 511 B always has room. Measured on the shipped Image: 1,100 of
-        // 1,839 disk loads are not sector-aligned, the largest leading
-        // offset is 504 B, and 188 would start below their bank at 0.
-        if leading as u64 > FRONT {
-            return Err(PlanError::Leading);
-        }
-        let logical = usize::try_from(source.bytes).map_err(|_| PlanError::Length)?;
         let transfer = source
             .bytes
-            .checked_add(leading as u64)
-            .and_then(|n| n.checked_add(511))
+            .checked_add(leading as u64 + 511)
             .map(|n| n & !511)
-            .filter(|n| *n <= isize::MAX as u64)
-            .ok_or(PlanError::Length)?;
-        if first
-            .checked_add(transfer)
-            .filter(|n| *n <= capacity)
-            .is_none()
-        {
-            return Err(PlanError::Span);
-        }
+            .filter(|n| first.checked_add(*n).is_some_and(|end| end <= capacity))
+            .ok_or(Error::Invalid)?;
         Ok(Self {
             leading,
-            logical,
+            logical: source.bytes as usize,
             transfer,
         })
     }
@@ -476,7 +440,7 @@ impl ReadLanes {
             return Ok(None);
         };
         let slot = self.slots[lane].as_mut().ok_or(Error::State)?;
-        let planned = Plan::of(source, disk.capacity).map_err(PlanError::code)?;
+        let planned = Plan::of(source, disk.capacity)?;
         let from = disk._pin.as_ref().ok_or(Error::State)?;
         let mut target = slot
             .bounce

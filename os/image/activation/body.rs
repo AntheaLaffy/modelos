@@ -1508,12 +1508,7 @@ impl Body {
                     .checked_add(self.part.bytes)
                     .ok_or(Error::Capacity)?
             };
-            let planned = Plan::of(source, capacity).map_err(|e| {
-                // 30 is a leading offset past the front pad, 31 a span the
-                // source disk does not hold, 32 a length that is not an
-                // isize. Each carries the number it refused.
-                e.code()
-            })?;
+            let planned = Plan::of(source, capacity)?;
             read.leading = planned.leading;
             read.logical = planned.logical;
             read.transfer = planned.transfer;
