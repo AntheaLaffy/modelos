@@ -53,22 +53,12 @@ pub struct Q8 {
     pub layer: u32,
     pub page_table_va: u64,
 }
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct Layout {
-    pub running: Shape,
-    pub positional: *const Q8,
-    pub positional_count: u32,
-}
 use modelos_core::{Error, Result};
 pub(crate) fn add(a: u64, b: u64) -> Result<u64> {
     a.checked_add(b).ok_or(Error::Invalid)
 }
 pub(crate) fn mul(a: u64, b: u64) -> Result<u64> {
     a.checked_mul(b).ok_or(Error::Invalid)
-}
-pub(crate) fn overlap(a: u64, n: u64, b: u64, m: u64) -> bool {
-    n != 0 && m != 0 && (a as u128) < b as u128 + m as u128 && (b as u128) < a as u128 + n as u128
 }
 pub(crate) fn storage<T>(p: *const T, n: u64) -> Result<()> {
     let address = p as usize as u64;
@@ -161,277 +151,17 @@ unsafe fn running_meta(s: &Shape, tokens: u64) -> Result<(u32, u64)> {
     }
     let mut bytes = 0;
     for n in 0..count {
-        let r = running_region(s, tokens, n);
-        extent(r.address, r.bytes, u64::MAX)?;
-        if r.mirror != 0 {
-            extent(r.mirror, r.bytes, u64::MAX)?;
-            if overlap(r.address, r.bytes, r.mirror, r.bytes) {
-                return Err(Error::Invalid);
-            }
-        }
-        for k in 0..n {
-            let p = running_region(s, tokens, k);
-            if overlap(r.address, r.bytes, p.address, p.bytes)
-                || overlap(
-                    r.mirror,
-                    if r.mirror != 0 { r.bytes } else { 0 },
-                    p.address,
-                    p.bytes,
-                )
-                || overlap(
-                    p.mirror,
-                    if p.mirror != 0 { p.bytes } else { 0 },
-                    r.address,
-                    r.bytes,
-                )
-                || overlap(
-                    r.mirror,
-                    if r.mirror != 0 { r.bytes } else { 0 },
-                    p.mirror,
-                    if p.mirror != 0 { p.bytes } else { 0 },
-                )
-            {
-                return Err(Error::Invalid);
-            }
-        }
-        bytes = add(bytes, r.bytes)?;
+        bytes = add(bytes, running_region(s, tokens, n).bytes)?;
     }
     Ok((count, bytes))
 }
-#[derive(Clone, Copy)]
-struct Positional {
-    pages: u32,
-    count: u32,
-    bytes: u64,
-    page: [u64; 4],
-    pool: u64,
-}
-unsafe fn slot(q: &Q8, n: u32) -> i32 {
-    ptr::read(q.page_table.add(n as usize))
-}
-unsafe fn positional_meta(q: &Q8, tokens: u64) -> Result<Positional> {
-    if tokens == 0
-        || q.page_size == 0
-        || q.kv_heads == 0
-        || q.head_dim == 0
-        || q.head_dim % 64 != 0
-        || q.logical_pages == 0
-        || q.physical_slots == 0
-        || tokens > mul(q.logical_pages as u64, q.page_size as u64)?
-    {
-        return Err(Error::Invalid);
-    }
-    let data = mul(
-        mul(q.page_size as u64, q.kv_heads as u64)?,
-        q.head_dim as u64,
-    )?;
-    let scale = data / 32;
-    if data == 0 || scale == 0 || (data | scale) & 3 != 0 {
-        return Err(Error::Invalid);
-    }
-    let pages = u32::try_from((tokens - 1) / q.page_size as u64 + 1).map_err(|_| Error::Invalid)?;
-    storage(q.page_table, pages as u64)?;
-    let mut runs = 0u32;
-    for n in 0..pages {
-        let v = slot(q, n);
-        if v < 0 || v as u32 >= q.physical_slots {
-            return Err(Error::Invalid);
-        }
-        for k in 0..n {
-            if slot(q, k) == v {
-                return Err(Error::Invalid);
-            }
-        }
-        if n == 0 || slot(q, n - 1) as u64 + 1 != v as u64 {
-            runs = runs.checked_add(1).ok_or(Error::Invalid)?
-        }
-    }
-    let pool = if q.pooled != 0 {
-        if q.index_width == 0
-            || q.index_block < 2
-            || q.pooled_rows == 0
-            || tokens / q.index_block as u64 > q.pooled_rows as u64
-        {
-            return Err(Error::Invalid);
-        }
-        mul(mul(tokens / q.index_block as u64, q.index_width as u64)?, 4)?
-    } else {
-        if q.index_width != 0 || q.index_block != 0 || q.pooled_rows != 0 {
-            return Err(Error::Invalid);
-        }
-        0
-    };
-    let base = [q.key, q.value, q.key_scale, q.value_scale, q.pooled];
-    let full = [
-        mul(data, q.physical_slots as u64)?,
-        mul(data, q.physical_slots as u64)?,
-        mul(scale, q.physical_slots as u64)?,
-        mul(scale, q.physical_slots as u64)?,
-        mul(mul(q.pooled_rows as u64, q.index_width as u64)?, 4)?,
-    ];
-    let page = [data, data, scale, scale];
-    let mut bytes = pool;
-    for i in 0..5 {
-        if full[i] != 0 {
-            extent(base[i], full[i], 1 << 57)?
-        }
-        for k in 0..i {
-            if overlap(base[i], full[i], base[k], full[k]) {
-                return Err(Error::Invalid);
-            }
-        }
-        if i < 4 {
-            bytes = add(bytes, mul(page[i], pages as u64)?)?
-        }
-    }
-    let count = runs
-        .checked_mul(4)
-        .and_then(|x| x.checked_add(u32::from(pool != 0)))
-        .ok_or(Error::Invalid)?;
-    Ok(Positional {
-        pages,
-        count,
-        bytes,
-        page,
-        pool,
-    })
-}
-fn input_overlap<T>(out: u64, bytes: u64, input: *const T, count: u64) -> bool {
-    overlap(
-        out,
-        bytes,
-        input as usize as u64,
-        count.saturating_mul(size_of::<T>() as u64),
-    )
-}
-unsafe fn running_input(s: &Shape, out: u64, bytes: u64) -> bool {
-    input_overlap(out, bytes, s.qsa, s.qsa_layers as u64)
-}
-unsafe fn positional_input(q: &Q8, tokens: u64, out: u64, bytes: u64) -> bool {
-    input_overlap(
-        out,
-        bytes,
-        q.page_table,
-        (tokens - 1) / q.page_size as u64 + 1,
-    )
-}
-fn outputs(
-    regions: *mut Region,
-    capacity: u32,
-    count: *mut u32,
-    bytes: *mut u64,
-    n: u32,
-) -> Result<[(u64, u64); 3]> {
-    if regions.is_null() && capacity != 0 {
-        return Err(Error::Invalid);
-    }
-    storage(count, 1)?;
-    storage(bytes, 1)?;
-    if !regions.is_null() {
-        if capacity < n {
-            return Err(Error::Capacity);
-        }
-        storage(regions, n as u64)?;
-    }
-    let out = [
-        (
-            regions as usize as u64,
-            if regions.is_null() {
-                0
-            } else {
-                n as u64 * size_of::<Region>() as u64
-            },
-        ),
-        (count as usize as u64, size_of::<u32>() as u64),
-        (bytes as usize as u64, size_of::<u64>() as u64),
-    ];
-    for i in 0..3 {
-        for k in 0..i {
-            if overlap(out[i].0, out[i].1, out[k].0, out[k].1) {
-                return Err(Error::Invalid);
-            }
-        }
-    }
-    Ok(out)
-}
-unsafe fn emit_running(s: &Shape, tokens: u64, out: *mut Region, count: u32) -> u64 {
+unsafe fn emit_running(s: &Shape, tokens: u64, out: &mut [Region]) {
     let mut offset = 0;
-    for n in 0..count {
-        let mut r = running_region(s, tokens, n);
-        r.offset = offset;
-        offset += r.bytes;
-        ptr::write(out.add(n as usize), r);
+    for (n, slot) in out.iter_mut().enumerate().take(s.qsa_layers as usize * 3 + 2) {
+        *slot = running_region(s, tokens, n as u32);
+        slot.offset = offset;
+        offset += slot.bytes;
     }
-    offset
-}
-unsafe fn emit_positional(q: &Q8, m: Positional, out: *mut Region, mut offset: u64) -> u32 {
-    let base = [q.key, q.value, q.key_scale, q.value_scale];
-    let mut at = 0;
-    for part in 0..4 {
-        let mut first = 0;
-        while first < m.pages {
-            let mut end = first + 1;
-            while end < m.pages && slot(q, end - 1) as u64 + 1 == slot(q, end) as u64 {
-                end += 1
-            }
-            let bytes = (end - first) as u64 * m.page[part];
-            ptr::write(
-                out.add(at as usize),
-                Region {
-                    address: base[part] + slot(q, first) as u64 * m.page[part],
-                    bytes,
-                    offset,
-                    mirror: 0,
-                    role: 5 + part as u32,
-                    layer: q.layer,
-                },
-            );
-            offset += bytes;
-            at += 1;
-            first = end;
-        }
-    }
-    if m.pool != 0 {
-        ptr::write(
-            out.add(at as usize),
-            Region {
-                address: q.pooled,
-                bytes: m.pool,
-                offset,
-                mirror: 0,
-                role: 9,
-                layer: q.layer,
-            },
-        );
-        at += 1;
-    }
-    at
-}
-/// # Safety
-/// The single owner supplies live immutable descriptors/maps and disjoint
-/// writable output storage. No address in the described GPU state is followed.
-pub unsafe fn running_plan(
-    shape: *const Shape,
-    tokens: u64,
-    regions: *mut Region,
-    capacity: u32,
-    count: *mut u32,
-    bytes: *mut u64,
-) -> Result<()> {
-    storage(shape, 1)?;
-    let s = ptr::read(shape);
-    let (n, size) = running_meta(&s, tokens)?;
-    for (out, len) in outputs(regions, capacity, count, bytes, n)? {
-        if input_overlap(out, len, shape, 1) || running_input(&s, out, len) {
-            return Err(Error::Invalid);
-        }
-    }
-    if !regions.is_null() {
-        emit_running(&s, tokens, regions, n);
-    }
-    ptr::write(count, n);
-    ptr::write(bytes, size);
-    Ok(())
 }
 unsafe fn positional_span(q: &Q8, tokens: u64, part: usize) -> (u64, u64) {
     let page = q.page_size as u64 * q.kv_heads as u64 * q.head_dim as u64;
@@ -450,101 +180,6 @@ unsafe fn positional_span(q: &Q8, tokens: u64, part: usize) -> (u64, u64) {
         ),
     }
 }
-/// # Safety
-/// Same owner contract. Nonzero versions include every declared positional
-/// pool, including the drafter when present. Descriptors/maps remain stable.
-pub unsafe fn state_plan(
-    descriptor: *const Layout,
-    tokens: u64,
-    regions: *mut Region,
-    capacity: u32,
-    count: *mut u32,
-    bytes: *mut u64,
-) -> Result<()> {
-    storage(descriptor, 1)?;
-    let l = ptr::read(descriptor);
-    let s = &l.running;
-    let (running_count, mut total) = running_meta(s, tokens)?;
-    if (tokens == 0 && l.positional_count != 0)
-        || (tokens != 0
-            && (l.positional_count == 0
-                || (l.positional_count != s.qsa_layers
-                    && Some(l.positional_count) != s.qsa_layers.checked_add(1))))
-    {
-        return Err(Error::Invalid);
-    }
-    storage(l.positional, l.positional_count as u64)?;
-    let mut n = running_count;
-    for i in 0..l.positional_count {
-        let q = ptr::read(l.positional.add(i as usize));
-        if q.layer != i {
-            return Err(Error::Invalid);
-        }
-        if i < s.qsa_layers {
-            let r = qsa(s, i);
-            if q.pooled != r.pooled
-                || q.index_width != s.index_width
-                || q.index_block != s.index_block
-                || q.pooled_rows != r.pooled_rows
-            {
-                return Err(Error::Invalid);
-            }
-        } else if q.pooled != 0 || q.index_width != 0 || q.index_block != 0 || q.pooled_rows != 0 {
-            return Err(Error::Invalid);
-        }
-        let m = positional_meta(&q, tokens)?;
-        n = n.checked_add(m.count).ok_or(Error::Invalid)?;
-        total = add(total, m.bytes)?;
-        for part in 0..5 {
-            let (a, an) = positional_span(&q, tokens, part);
-            for k in 0..running_count {
-                let r = running_region(s, tokens, k);
-                if overlap(a, an, r.address, r.bytes)
-                    || overlap(a, an, r.mirror, if r.mirror != 0 { r.bytes } else { 0 })
-                {
-                    return Err(Error::Invalid);
-                }
-            }
-            for j in 0..i {
-                let p = ptr::read(l.positional.add(j as usize));
-                for part in 0..5 {
-                    let (b, bn) = positional_span(&p, tokens, part);
-                    if overlap(a, an, b, bn) {
-                        return Err(Error::Invalid);
-                    }
-                }
-            }
-        }
-    }
-    for (out, len) in outputs(regions, capacity, count, bytes, n)? {
-        if input_overlap(out, len, descriptor, 1)
-            || running_input(s, out, len)
-            || input_overlap(out, len, l.positional, l.positional_count as u64)
-        {
-            return Err(Error::Invalid);
-        }
-        for i in 0..l.positional_count {
-            let q = ptr::read(l.positional.add(i as usize));
-            if positional_input(&q, tokens, out, len) {
-                return Err(Error::Invalid);
-            }
-        }
-    }
-    if !regions.is_null() {
-        let mut offset = emit_running(s, tokens, regions, running_count);
-        let mut at = running_count;
-        for i in 0..l.positional_count {
-            let q = ptr::read(l.positional.add(i as usize));
-            let m = positional_meta(&q, tokens)?;
-            at += emit_positional(&q, m, regions.add(at as usize), offset);
-            offset += m.bytes;
-        }
-    }
-    ptr::write(count, n);
-    ptr::write(bytes, total);
-    Ok(())
-}
-
 /// Immutable Image state schema. QSA records retain their existing C layout;
 /// Q8 page maps use relative offsets on disk and owner-held decoded records.
 /// A bound layout borrows the Image bytes AND the supplied private scratch.
@@ -590,15 +225,6 @@ struct WireQ8 {
     layer: u32,
     page_table_va: u64,
 }
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct SchemaInfo {
-    pub context: u64,
-    pub bytes: u32,
-    pub qsa_count: u32,
-    pub positional_count: u32,
-    pub reserved: u32,
-}
 unsafe fn schema(raw: *const u8, bytes: u64) -> Result<(Schema, Shape)> {
     storage(raw, bytes)?;
     if raw.is_null() || raw as usize % 8 != 0 || bytes < size_of::<Schema>() as u64 {
@@ -641,24 +267,6 @@ unsafe fn schema(raw: *const u8, bytes: u64) -> Result<(Schema, Shape)> {
         }
         section(h.positional_offset, pbytes, 8)?;
         section(h.page_map_offset, h.page_map_bytes as u64, 4)?;
-        if overlap(
-            h.qsa_offset as u64,
-            qbytes,
-            h.positional_offset as u64,
-            pbytes,
-        ) || overlap(
-            h.qsa_offset as u64,
-            qbytes,
-            h.page_map_offset as u64,
-            h.page_map_bytes as u64,
-        ) || overlap(
-            h.positional_offset as u64,
-            pbytes,
-            h.page_map_offset as u64,
-            h.page_map_bytes as u64,
-        ) {
-            return Err(Error::Invalid);
-        }
     }
     let shape = Shape {
         gdn: h.gdn,
@@ -740,7 +348,6 @@ pub fn qsa_layer(raw: &[u8], layer: u32) -> Result<QsaSchema> {
         return Err(Error::Invalid);
     }
     let pool = unsafe { positional_record(raw.as_ptr(), &h, layer) }?;
-    unsafe { positional_meta(&pool, 1) }?;
     if pool.layer != layer {
         return Err(Error::Invalid);
     }
@@ -757,7 +364,6 @@ pub fn qsa_layer(raw: &[u8], layer: u32) -> Result<QsaSchema> {
 pub fn draft_pool(raw: &[u8]) -> Result<Q8> {
     let (h, shape) = unsafe { schema(raw.as_ptr(), raw.len() as u64) }?;
     let pool = unsafe { positional_record(raw.as_ptr(), &h, shape.qsa_layers) }?;
-    unsafe { positional_meta(&pool, 1) }?;
     if pool.layer != shape.qsa_layers {
         return Err(Error::Invalid);
     }
@@ -848,7 +454,6 @@ pub fn visit_access_regions(
     }
     for layer in 0..h.positional_count {
         let q = unsafe { positional_record(raw.as_ptr(), &h, layer) }?;
-        unsafe { positional_meta(&q, 1) }?;
         if q.layer != layer {
             return Err(Error::Invalid);
         }
@@ -875,115 +480,29 @@ pub fn visit_access_regions(
     }
     Ok(count)
 }
-/// # Safety
-/// Raw Image bytes and scratch remain live through every use of the returned
-/// layout. Scratch is private staging and MAY change on failure; out is only
-/// published after complete validation. No allocation, transfer or Commit.
-pub unsafe fn schema_bind(
-    raw: *const u8,
-    bytes: u64,
-    scratch: *mut Q8,
-    capacity: u32,
-    out: *mut Layout,
-) -> Result<()> {
-    let (h, shape) = schema(raw, bytes)?;
-    if capacity < h.positional_count {
-        return Err(Error::Capacity);
-    }
-    storage(scratch, h.positional_count as u64)?;
-    storage(out, 1)?;
-    let n = mul(h.positional_count as u64, size_of::<Q8>() as u64)?;
-    if out.is_null()
-        || overlap(
-            raw as usize as u64,
-            bytes,
-            out as usize as u64,
-            size_of::<Layout>() as u64,
-        )
-        || overlap(scratch as usize as u64, n, raw as usize as u64, bytes)
-        || overlap(
-            scratch as usize as u64,
-            n,
-            out as usize as u64,
-            size_of::<Layout>() as u64,
-        )
-    {
-        return Err(Error::Invalid);
-    }
-    for i in 0..h.positional_count {
-        let q = positional_record(raw, &h, i)?;
-        ptr::write(scratch.add(i as usize), q);
-    }
-    let layout = Layout {
-        running: shape,
-        positional: scratch,
-        positional_count: h.positional_count,
-    };
-    if h.positional_count != 0 {
-        let mut count = 0;
-        let mut payload = 0;
-        let rc = state_plan(&layout, 1, ptr::null_mut(), 0, &mut count, &mut payload);
-        rc?;
-    }
-    ptr::write(out, layout);
-    Ok(())
-}
-
-/// Charged metadata for one consumed position, including worst-case physical
-/// fragmentation of its logical prefix. Payload size does not depend on maps.
-/// # Safety
-/// Immutable readable schema; disjoint exclusive output. The prefix describes
-/// existing owner storage. This only sizes metadata, never allocates or binds.
-pub unsafe fn schema_workspace_into(
-    raw: *const u8,
-    bytes: u64,
-    prefix: u64,
-    tokens: u64,
-    out: *mut SchemaWorkspace,
-) -> Result<()> {
-    let (h, shape) = schema(raw, bytes)?;
-    storage(out, 1)?;
-    if out.is_null()
-        || overlap(
-            raw as usize as u64,
-            bytes,
-            out as usize as u64,
-            size_of::<SchemaWorkspace>() as u64,
-        )
-    {
-        return Err(Error::Invalid);
-    }
+/// Size the model-declared metadata and payload without allocating or copying.
+/// The returned workspace is opaque to Memory; only Flash decodes these bytes.
+pub fn schema_workspace(raw: &[u8], prefix: u64, tokens: u64) -> Result<SchemaWorkspace> {
+    let (h, shape) = unsafe { schema(raw.as_ptr(), raw.len() as u64) }?;
     if tokens > h.context || (tokens != 0 && h.positional_count == 0) {
         return Err(Error::Invalid);
     }
-    let (mut count, mut payload) = running_meta(&shape, tokens)?;
+    let (mut count, mut payload) = unsafe { running_meta(&shape, tokens) }?;
     if tokens != 0 {
         for i in 0..h.positional_count {
-            let w = ptr::read(
-                raw.add(h.positional_offset as usize)
-                    .cast::<WireQ8>()
-                    .add(i as usize),
-            );
-            if w.page_size == 0
-                || w.kv_heads == 0
-                || w.head_dim == 0
-                || w.head_dim % 64 != 0
-                || (w.pooled != 0
-                    && (w.index_block < 2 || w.index_width == 0 || w.pooled_rows == 0))
-            {
-                return Err(Error::Invalid);
-            }
+            let w = unsafe {
+                ptr::read(
+                    raw.as_ptr()
+                        .add(h.positional_offset as usize)
+                        .cast::<WireQ8>()
+                        .add(i as usize),
+                )
+            };
             let pages = (tokens - 1) / w.page_size as u64 + 1;
-            if pages > w.logical_pages as u64 {
-                return Err(Error::Invalid);
-            }
             let data = mul(
                 mul(w.page_size as u64, w.kv_heads as u64)?,
                 w.head_dim as u64,
             )?;
-            if (data | (data / 32)) & 3 != 0 {
-                return Err(Error::Invalid);
-            }
             let pooled = if w.pooled == 0 {
                 0
             } else {
@@ -1000,140 +519,34 @@ pub unsafe fn schema_workspace_into(
     }
     let q8 = add(prefix, 7)? & !7;
     let regions = add(q8, mul(h.positional_count as u64, size_of::<Q8>() as u64)?)?;
-    let end = add(regions, mul(count as u64, size_of::<Region>() as u64)?)?;
-    if end > isize::MAX as u64 {
-        return Err(Error::Invalid);
-    }
-    ptr::write(
-        out,
-        SchemaWorkspace {
-            records: q8,
-            regions,
-            bytes: end,
-            region_capacity: count,
-            map_capacity: h.positional_count,
-            map_bytes: if tokens == 0 {
-                0
-            } else {
-                h.page_map_bytes as u64
-            },
-            payload_bytes: payload,
+    Ok(SchemaWorkspace {
+        records: q8,
+        regions,
+        bytes: add(regions, mul(count as u64, size_of::<Region>() as u64)?)?,
+        region_capacity: count,
+        map_capacity: h.positional_count,
+        map_bytes: if tokens == 0 {
+            0
+        } else {
+            h.page_map_bytes as u64
         },
-    );
-    Ok(())
-}
-
-/// Authoritative owner-held CPU view after the current page-map read/mapping
-/// fence. A schema's immutable initialization bytes are not such a view.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct LiveMap {
-    pub pages: *const i32,
-    pub count: u32,
-    pub reserved: u32,
-}
-
-/// Source page tables for one admitted layout. Reading these regions through
-/// the existing CE save Op produces independent CPU LiveMap backing. This is
-/// a readback plan, not a consumed-position or mapping-fence receipt.
-/// # Safety
-/// Stable admitted layout/descriptors; disjoint exclusive output storage.
-/// CPU page_table pointers are deliberately not read: their current contents
-/// are exactly what this readback must obtain.
-pub unsafe fn map_plan(
-    descriptor: *const Layout,
-    regions: *mut Region,
-    capacity: u32,
-    count: *mut u32,
-    bytes: *mut u64,
-) -> Result<()> {
-    storage(descriptor, 1)?;
-    let l = ptr::read(descriptor);
-    if l.positional_count != 0
-        && l.positional_count != l.running.qsa_layers
-        && Some(l.positional_count) != l.running.qsa_layers.checked_add(1)
-    {
-        return Err(Error::Invalid);
-    }
-    storage(l.positional, l.positional_count as u64)?;
-    let mut total = 0;
-    for i in 0..l.positional_count {
-        let q = ptr::read(l.positional.add(i as usize));
-        if q.layer != i {
-            return Err(Error::Invalid);
-        }
-        let n = mul(q.logical_pages as u64, 4)?;
-        extent(q.page_table_va, n, 1 << 57)?;
-        total = add(total, n)?;
-    }
-    for (out, n) in outputs(regions, capacity, count, bytes, l.positional_count)? {
-        if input_overlap(out, n, descriptor, 1)
-            || input_overlap(out, n, l.positional, l.positional_count as u64)
-            || input_overlap(out, n, l.running.qsa, l.running.qsa_layers as u64)
-        {
-            return Err(Error::Invalid);
-        }
-    }
-    if !regions.is_null() {
-        let mut offset = 0;
-        for i in 0..l.positional_count {
-            let q = ptr::read(l.positional.add(i as usize));
-            let n = q.logical_pages as u64 * 4;
-            ptr::write(
-                regions.add(i as usize),
-                Region {
-                    address: q.page_table_va,
-                    bytes: n,
-                    offset,
-                    mirror: 0,
-                    role: 10,
-                    layer: i,
-                },
-            );
-            offset += n;
-        }
-    }
-    ptr::write(count, l.positional_count);
-    ptr::write(bytes, total);
-    Ok(())
-}
-
-/// Size the model-declared metadata and payload without allocating or copying.
-/// The returned workspace is opaque to Memory; only Flash decodes these bytes.
-pub fn schema_workspace(raw: &[u8], prefix: u64, tokens: u64) -> Result<SchemaWorkspace> {
-    let mut out = SchemaWorkspace::default();
-    let rc =
-        unsafe { schema_workspace_into(raw.as_ptr(), raw.len() as u64, prefix, tokens, &mut out) };
-    rc?;
-    Ok(out)
+        payload_bytes: payload,
+    })
 }
 
 /// Strata conversation snapshots contain only running state, while the
-/// selected bank retains positional K/V. Empty output queries requirements;
-/// otherwise the original planner validates the full output before emission.
-/// Addresses are metadata only. The owner still projects its actual bank and
-/// retains fenced Mapping/Object pins through the common CopyPlan transfer.
+/// selected bank retains positional K/V. Empty output queries requirements.
 pub fn running_regions(raw: &[u8], tokens: u64, regions: &mut [Region]) -> Result<(u32, u64)> {
     let (h, shape) = unsafe { schema(raw.as_ptr(), raw.len() as u64) }?;
     if tokens > h.context {
         return Err(Error::Invalid);
     }
-    let capacity = u32::try_from(regions.len()).map_err(|_| Error::Capacity)?;
-    let mut count = 0;
-    let mut bytes = 0;
-    unsafe {
-        running_plan(
-            &shape,
-            tokens,
-            if regions.is_empty() {
-                ptr::null_mut()
-            } else {
-                regions.as_mut_ptr()
-            },
-            capacity,
-            &mut count,
-            &mut bytes,
-        )?;
+    let (count, bytes) = unsafe { running_meta(&shape, tokens) }?;
+    if !regions.is_empty() {
+        if regions.len() < count as usize {
+            return Err(Error::Capacity);
+        }
+        unsafe { emit_running(&shape, tokens, regions) };
     }
     Ok((count, bytes))
 }

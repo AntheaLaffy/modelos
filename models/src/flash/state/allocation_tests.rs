@@ -330,72 +330,6 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                 let tokens = u64::from(context.min(13));
                 let full_space = super::super::schema_workspace(state.schema(), 0, tokens).unwrap();
                 assert_eq!(full_space.map_capacity, positional_count);
-                let mut scratch = vec![
-                    unsafe { core::mem::zeroed::<super::super::Q8>() };
-                    positional_count as usize
-                ];
-                let mut bound = core::mem::MaybeUninit::<super::super::Layout>::uninit();
-                unsafe {
-                    super::super::schema_bind(
-                        state.schema().as_ptr(),
-                        state.schema().len() as u64,
-                        scratch.as_mut_ptr(),
-                        positional_count,
-                        bound.as_mut_ptr(),
-                    )
-                }
-                .unwrap();
-                let bound = unsafe { bound.assume_init() };
-                // The old running-only form still cannot claim a nonzero
-                // positional checkpoint; optional MTP does not change it.
-                let mut running_only = bound;
-                running_only.running.qsa_layers = 0;
-                running_only.positional = core::ptr::null();
-                running_only.positional_count = 0;
-                let (mut invalid_count, mut invalid_bytes) = (0, 0);
-                assert!(unsafe {
-                    super::super::state_plan(
-                        &running_only,
-                        1,
-                        core::ptr::null_mut(),
-                        0,
-                        &mut invalid_count,
-                        &mut invalid_bytes,
-                    )
-                }
-                .is_err());
-                let mut map_regions =
-                    vec![super::super::Region::default(); positional_count as usize];
-                let (mut count, mut bytes) = (0, 0);
-                unsafe {
-                    super::super::map_plan(
-                        &bound,
-                        map_regions.as_mut_ptr(),
-                        positional_count,
-                        &mut count,
-                        &mut bytes,
-                    )
-                }
-                .unwrap();
-                assert_eq!((count, bytes), (positional_count, layout.map_bytes as u64));
-                assert!(map_regions.iter().all(|r| r.layer < positional_count));
-                let mut full_regions =
-                    vec![super::super::Region::default(); full_space.region_capacity as usize];
-                unsafe {
-                    super::super::state_plan(
-                        &bound,
-                        tokens,
-                        full_regions.as_mut_ptr(),
-                        full_regions.len() as u32,
-                        &mut count,
-                        &mut bytes,
-                    )
-                }
-                .unwrap();
-                full_regions.truncate(count as usize);
-                assert_eq!(bytes, full_space.payload_bytes);
-                assert_eq!(full_regions.iter().any(|r| r.layer == layout.qsa), draft);
-                let full_snapshot = owner.map_in(Tier::Ram, 0xe600000000, bytes);
                 for selected in 0..banks {
                     let schema = state.bank(selected).unwrap();
                     let bank = unsafe { BankBinding::after_activation(schema, &maps) }.unwrap();
@@ -462,14 +396,6 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                     assert_eq!(plan.copy_count(), space.0 as usize);
                     assert!(regions.iter().all(|region| region.address
                         >= kv.virtual_address() + u64::from(selected) * layout.bank_bytes as u64));
-                    let mut positional = full_regions.clone();
-                    bank.project(&mut positional).unwrap();
-                    for direction in [Direction::Save, Direction::Restore] {
-                        let plan =
-                            CopyPlan::new(&positional, full(&full_snapshot), direction)
-                                .unwrap();
-                        assert!(plan.copy_count() >= positional.len());
-                    }
                 }
                 // Exercise the actual activation metadata hook at the Image's
                 // declared context. Its old captured state has no Mapping here.
@@ -548,7 +474,6 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                     drop(context);
                     owner.retire(signal);
                 }
-                owner.retire(full_snapshot);
                 owner.retire(snapshot);
                 owner.retire(kv);
                 owner.retire(destination);
