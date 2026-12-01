@@ -989,12 +989,6 @@ impl<'a> Gpu<'a> {
             self.serial = serial;
             self.count = batch.len();
             self.device_busy_ns = 0;
-            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-            if let Some(work) = batch.iter().find(|work| work.position == 0) {
-                crate::log::note(b"ROLE_ENGINE_PROGRAM prepared serial=", &[
-                    (b"", serial), (b" request=", u64::from(work.request)),
-                ]);
-            }
             let result = with_round_devices(native, self.copy_pool, &mut self.copy_loan, |devices| {
                 unsafe { step.post(devices) }
             });
@@ -1079,48 +1073,7 @@ impl<'a> Gpu<'a> {
                     Status::Failed(error) if !proof.was_accepted() => Some(error),
                     _ => None,
                 };
-                #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-                let fenced = proof.succeeded().then(|| match proof.batch() {
-                    [work] => (proof.id(), Some(*work)),
-                    _ => (proof.id(), None),
-                });
-                #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-                let diagnostic = proof.batch().iter().any(|work| work.position == 0).then_some(proof.id());
                 let retired = native.retire(proof, output);
-                #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-                if let Some(serial) = diagnostic {
-                    crate::log::note(b"ROLE_ENGINE_PROGRAM retired serial=", &[
-                        (b"", serial), (b" code=", retired.as_ref().err().map_or(0, |e| *e as u64)),
-                        (b" idle=", u64::from(native.is_idle())),
-                    ]);
-                }
-                self.device_busy_ns = ticket.device_busy_ns();
-                if !native.is_idle() {
-                    return Err(Error::Quarantined);
-                }
-                // A model can report a request error after aborting its writes and
-                // clearing its submission. At idle it no longer needs the storage.
-                self.task = None;
-                #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-                if let Some(serial) = diagnostic {
-                    crate::log::note(b"ROLE_ENGINE_PROGRAM ticket_retired serial=", &[(b"", serial)]);
-                }
-                #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-                if let (Some((serial, request)), Ok(())) = (fenced, &retired) {
-                    use crate::log::{fields, put, put_hex, ring};
-                    let mut line = [0u8; 224];
-                    let at = put(&mut line, 0, b"ROLE_ENGINE_PROGRAM fenced serial=");
-                    let at = put_hex(&mut line, at, serial);
-                    let request = request.map(|work| [
-                        (&b" request="[..], u64::from(work.request)),
-                        (b" handle=", u64::from(work.handle.slot)),
-                        (b" generation=", u64::from(work.handle.generation)),
-                        (b" position=", u64::from(work.position)),
-                        (b" count=", u64::from(work.count)),
-                    ]);
-                    let end = fields(&mut line[at..], b"", request.as_ref().map_or(&[], |f| f.as_slice()));
-                    ring::record(&line[..at + end]);
-                }
                 return refusal.map_or_else(|| retired.map(|()| true), Err);
             }
             None => {

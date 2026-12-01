@@ -280,38 +280,6 @@ impl<'a, G: Copy + Eq> Preparation<'a, G> {
         Ok((storage, aliases.relocations))
     }
 
-    // Called while the very same slot is held by the bound Program. Join GPU
-    // and CPU addresses through the retained Mapping's Object and byte offset.
-    #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-    pub(crate) unsafe fn trace_binding(
-        &self,
-        serial: u64,
-        index: usize,
-        areas: SlotStorage<'a>,
-        key: modelos_core::gpu::execution::Key,
-        immediate: bool,
-    ) {
-        let note = if immediate { modelos_core::log::note } else { modelos_core::log::defer_note };
-        let aliases = (&*self.aliases[index].get()).as_ref().unwrap();
-        let mapping = areas.signal.mapping();
-        let object = mapping.object();
-        note(b"ROLE_NATIVE_BIND serial=", &[
-            (b"", serial), (b" op=", 0), (b" program=", key.program),
-            (b" bindings=", key.bindings), (b" slot=", index as u64),
-            (b" push=", areas.push.address()),
-            (b" descriptors=", areas.descriptors.address()),
-            (b" descriptor_source=", areas.descriptor_source.map_or(0, |r| r.address())),
-        ]);
-        note(b"ROLE_NATIVE_SIGNAL serial=", &[
-            (b"", serial), (b" op=", 0), (b" signal_gpu=", areas.signal.address()),
-            (b" release_cpu=", aliases.signal[0].get() as u64),
-            (b" expected=", 1), (b" object_ns=", object.namespace),
-            (b" object_slot=", u64::from(object.slot)),
-            (b" object_gen=", u64::from(object.generation)),
-            (b" object_offset=", mapping.object_offset() + areas.signal.address() - mapping.virtual_address()),
-        ]);
-    }
-
     /// # Safety
     /// Caller holds this slot and excludes every old Program and AP reader.
     /// The resulting node/scratch aliases stay inside that same Step ticket.

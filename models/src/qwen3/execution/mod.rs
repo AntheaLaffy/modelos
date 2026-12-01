@@ -422,8 +422,6 @@ impl<'a> Native<'a> {
         };
         let step_layout = crate::activation::preparation::StepStorage::new(1, 0, 0)?;
         let (step_area, step_cpu) = unsafe { preparation.step_storage(&slot, &step_layout) }?;
-        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-        let diagnostic_slot = (slot.index(), slot.storage());
         let bound = match unsafe {
             preparation.bind_program(program, slot, &[metadata], &self.compiler.storage, &[])
         } {
@@ -445,16 +443,6 @@ impl<'a> Native<'a> {
         };
         let serial = id.get();
         let key = bound.key();
-        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-        unsafe {
-            preparation.trace_binding(
-                serial,
-                diagnostic_slot.0,
-                diagnostic_slot.1,
-                key,
-                batch.iter().any(|work| work.position == 0),
-            )
-        };
 
         let compute = modelos_core::step::Node {
             device: 0,

@@ -965,8 +965,6 @@ impl<'a> Native<'a> {
             copy_posts: 0,
             copy_bytes: 0,
         });
-        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-        let diagnostic_slot = (slot.index(), slot.storage());
         let bound = preparation.bind_program(
             program,
             slot,
@@ -977,8 +975,6 @@ impl<'a> Native<'a> {
         let submission = bound.submission(self.compiler.mappings)?;
         self.device.prepare(submission)?;
         let key = bound.key();
-        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-        preparation.trace_binding(id.get(), diagnostic_slot.0, diagnostic_slot.1, key, false);
         let destination = extra_cpu.add(layout.nodes).cast::<Node<'a>>();
         destination.write(Node {
             device: 0,

@@ -2552,12 +2552,6 @@ macro_rules! instance_methods {
                     return Err(self.reset_batch());
                 }
             }
-            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-            if self.batch[..n].iter().any(|work| work.position == 0) {
-                crate::log::note(b"ROLE_ENGINE_DELIVERY compute_done request=", &[
-                    (b"", u64::from(self.batch[0].request)), (b" rows=", n as u64),
-                ]);
-            }
             flight.complete = true;
             self.flight = Some(flight);
         }
@@ -2580,12 +2574,6 @@ macro_rules! instance_methods {
         let mut emitted = 0;
         if answered_now {
             emitted = self.answer(&flight, events, false);
-            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-            if self.batch[..n].iter().any(|work| work.position == 0) {
-                crate::log::note(b"ROLE_ENGINE_DELIVERY events_ready request=", &[
-                    (b"", u64::from(self.batch[0].request)), (b" emitted=", emitted as u64),
-                ]);
-            }
             flight.answered = true;
             self.flight = Some(flight);
             if events[..emitted]
@@ -2630,12 +2618,6 @@ macro_rules! instance_methods {
         self.flight = None;
         // A Step that answered early still owes its rows cancelled since.
         emitted += self.answer(&flight, &mut events[emitted..], flight.answered);
-        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-        if self.batch[..n].iter().any(|work| work.position == 0) {
-            crate::log::note(b"ROLE_ENGINE_DELIVERY events_ready request=", &[
-                (b"", u64::from(self.batch[0].request)), (b" emitted=", emitted as u64),
-            ]);
-        }
         // Both source/copy fences drained. A transport already acknowledged
         // its terminal output owes no further callback to release this state.
         for row in 0..n {
