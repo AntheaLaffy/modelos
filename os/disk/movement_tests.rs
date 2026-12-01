@@ -381,7 +381,7 @@ impl Cached {
             .unwrap();
         let owner = memory.allocate(Kind::Program, Tier::Ram, 512, 512).unwrap();
         let version = memory::Version {
-            epoch: 7,
+
             position: 3,
             history: [8, 9],
             valid: 1,

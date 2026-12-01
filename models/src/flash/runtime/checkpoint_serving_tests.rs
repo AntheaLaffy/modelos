@@ -265,7 +265,7 @@ pub(super) fn checkpoint_serving(
     let stage = slot.continue_round(503, 1, &mut nodes).unwrap();
     assert_eq!((stage.nodes, stage.sealed), (0, true));
     assert_eq!(unsafe { record.read() }.position, 2);
-    assert_eq!(unsafe { record.read() }.epoch, before_restore.epoch + 1);
+    assert_eq!(unsafe { record.read() }.history, before_restore.history);
     assert_eq!(slot.restore_needed, None);
     assert!(!slot.round_open());
     retry.seal().unwrap();

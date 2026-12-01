@@ -26,8 +26,7 @@ fn admission(error: memory::Error) -> Error {
         memory::Error::Invalid => Error::Invalid,
         memory::Error::Capacity | memory::Error::NoSpace => Error::Capacity,
         memory::Error::Busy => Error::State,
-        memory::Error::Stale => Error::Stale,
-        memory::Error::Uncertain => Error::Quarantined,
+        _ => Error::Engine,
     }
 }
 impl<Q: BlockQueue> Migration<Q> {
@@ -119,10 +118,10 @@ impl<Q: BlockQueue> Migration<Q> {
                 Ok(())
             }
             Err(error) => {
-                if j.io.status() == MoveStatus::Quarantined {
+                if j.io.status() != MoveStatus::Pending {
                     j.metadata = Some(metadata);
                     j.reader = reader.take();
-                    return Err(Error::Quarantined);
+                    return Err(Error::Engine);
                 }
                 metadata.finish(false);
                 // The original pin/source and READY entry are restored; this
@@ -184,12 +183,17 @@ impl<Q: BlockQueue> Migration<Q> {
     ) -> Result<MoveStatus> {
         let j = self.get_unchecked_mut();
         let status = Pin::new_unchecked(&mut j.io).poll(memory)?;
-        if matches!(status, MoveStatus::Pending | MoveStatus::Quarantined) {
-            return Ok(status);
+        match status {
+            MoveStatus::Pending => return Ok(status),
+            MoveStatus::Committed | MoveStatus::Cancelled | MoveStatus::Failed(_) => {}
+            _ => return Err(Error::Engine),
         }
         if let Some(metadata) = j.metadata.take() {
             metadata.finish(status == MoveStatus::Committed);
         }
-        Ok(status)
+        match status {
+            MoveStatus::Failed(error) => Err(error),
+            _ => Ok(status),
+        }
     }
 }

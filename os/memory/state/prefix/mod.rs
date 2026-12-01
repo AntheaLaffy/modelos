@@ -33,7 +33,6 @@ pub enum PrefixPublish {
     Pending(u64),
     Published,
 }
-use super::checked::storage;
 use core::{
     mem::size_of,
     ptr,
@@ -106,9 +105,6 @@ unsafe fn insert(
     length: u64,
     value: *mut Entry,
 ) -> Result<()> {
-    if storage(t, 1).is_err() || storage(key, length).is_err() || length == 0 || value.is_null() {
-        return Err(Error::Invalid);
-    }
     let mut parent = ptr::addr_of_mut!((*t).root);
     loop {
         let link = edge(parent, ptr::read(key.add((*parent).length as usize))).cast_mut();
@@ -192,7 +188,7 @@ unsafe fn insert(
 /// # Safety
 /// key has limit immutable token IDs. Result borrows the index until mutation.
 unsafe fn longest(t: *const Index, key: *const u32, limit: u64) -> *mut Node {
-    if storage(t, 1).is_err() || storage(key, limit).is_err() || limit == 0 {
+    if limit == 0 {
         return ptr::null_mut();
     }
     let mut parent = ptr::addr_of!((*t).root);
@@ -292,9 +288,6 @@ fn fits(c: &Cache, tier: usize, bytes: u64) -> bool {
             .checked_sub(c.used[tier])
             .is_some_and(|n| bytes <= n)
 }
-fn backing_ok(b: Backing, bytes: u64) -> bool {
-    (b.tier as usize) < TIERS && b.handle != 0 && b.bytes >= bytes
-}
 /// Initialize one cache with its existing radix arena and tier capacities.
 /// # Safety
 /// The cache and its exclusive node arena stay live and stationary until
@@ -305,9 +298,6 @@ pub unsafe fn initialize(
     scope: u64,
     capacity: [u64; TIERS],
 ) -> Result<()> {
-    if storage(c, 1).is_err() {
-        return Err(Error::Invalid);
-    }
     let ram = (size_of::<Cache>() as u64)
         .checked_add(core::mem::size_of_val(nodes) as u64)
         .ok_or(Error::Capacity)?;
@@ -355,9 +345,6 @@ pub(crate) unsafe fn extend_nodes(
     nodes: *mut Node,
     count: u32,
 ) -> Result<()> {
-    if storage(c, 1).is_err() || storage(nodes, u64::from(count)).is_err() || count == 0 {
-        return Err(Error::Invalid);
-    }
     let bytes = u64::from(count)
         .checked_mul(size_of::<Node>() as u64)
         .ok_or(Error::Invalid)?;
@@ -383,16 +370,6 @@ pub unsafe fn begin_save(
     b: Backing,
 ) -> Result<()> {
     let length = key.len() as u64;
-    if storage(c, 1).is_err()
-        || storage(e, 1).is_err()
-        || key.is_empty()
-        || consumed == 0
-        || consumed > length
-        || payload == 0
-        || !backing_ok(b, payload)
-    {
-        return Err(Error::Invalid);
-    }
     if !(*e).cache.is_null() || (*e).phase != EMPTY {
         return Err(Error::Busy);
     }
@@ -442,9 +419,6 @@ unsafe fn erase(e: *mut Entry) {
 /// All accepted users have fenced. A refused preparation may be erased only
 /// before the original frame is visible to a device.
 pub unsafe fn finish_save(e: *mut Entry, published: bool) -> Result<()> {
-    if storage(e, 1).is_err() || (*e).cache.is_null() || (*e).phase != SAVING {
-        return Err(Error::Invalid);
-    }
     if published {
         (*e).phase = READY;
     } else {
@@ -460,9 +434,6 @@ pub unsafe fn acquire_prefix(
     c: *mut Cache,
     tokens: &[u32],
 ) -> Result<Option<PrefixLease>> {
-    if storage(c, 1).is_err() {
-        return Err(Error::Invalid);
-    }
     let length = tokens.len() as u64;
     if length < 2 {
         return Ok(None);
@@ -510,9 +481,6 @@ pub(crate) unsafe fn invalidate_entry(e: *mut Entry) -> Result<()> {
 /// # Safety
 /// No readers/savers/Move may borrow this entry or its actual backing.
 pub unsafe fn remove(e: *mut Entry) -> Result<()> {
-    if storage(e, 1).is_err() || (*e).cache.is_null() {
-        return Err(Error::Invalid);
-    }
     if !matches!((*e).phase, READY | INVALIDATED) || (*e).readers != 0 {
         return Err(Error::Busy);
     }
@@ -535,17 +503,8 @@ impl MoveOp {
         target: Backing,
         reader: Option<&PrefixLease>,
     ) -> Result<Self> {
-        if storage(entry, 1).is_err()
-            || (*entry).cache.is_null()
-            || !backing_ok(target, (*entry).payload_bytes)
-        {
-            return Err(Error::Invalid);
-        }
         if (*entry).phase != READY || (*entry).readers != u32::from(reader.is_some()) {
             return Err(Error::Busy);
-        }
-        if target.tier == (*entry).backing.tier || target.handle == (*entry).backing.handle {
-            return Err(Error::Invalid);
         }
         let cache = (*entry).cache;
         let tier = target.tier as usize;

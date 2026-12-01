@@ -67,7 +67,7 @@ fn setup() -> (
 ) {
     let schema = schema();
     let version = Version {
-        epoch: 5,
+
         position: 0,
         history: [-1, -1],
         valid: 1,

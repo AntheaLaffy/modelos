@@ -1051,9 +1051,9 @@ impl Store {
     }
     /// Hide future lookup; existing immutable readers keep their leases.
     pub fn invalidate(&mut self) -> Result<()> {
-        if self.disk_busy() {
-            return Err(Error::State);
-        }
+        #[cfg(feature = "kernel")]
+        { self.detaching = None; }
+        let moving = self.moving.as_ref().map(|op| op.slot);
         let saving = self
             .pending
             .as_mut()
@@ -1069,6 +1069,7 @@ impl Store {
             f.valid = false;
             if !f.entry.cache.is_null()
                 && Some(index) != saving
+                && Some(index) != moving
                 && !self.draining.iter().any(|d| d.slot == index)
             {
                 unsafe { f.invalidate_entry()? };
@@ -1093,14 +1094,14 @@ impl Store {
     ) -> Result<bool> {
         // The same owner services its bound disk before any CPU alias or
         // model RESTORE can touch a relocated frame.
+        if retired {
+            self.invalidate()?;
+        }
         let disk = self
             .service_cache(space, serial, retired)
             .map_err(|error| self.service_error(b"cache", error))?;
         if disk.blocked || self.disk_busy() {
             return Ok(disk.progress);
-        }
-        if retired {
-            self.invalidate()?;
         }
         let drained = self
             .drain(space, serial, copy)
@@ -1281,10 +1282,6 @@ impl Store {
                     .map(|m| &*(m.mapping() as *const Mapping));
                 let object = f.buffer.as_ref().unwrap().object();
                 let cpu = f.buffer.as_ref().unwrap().pointer();
-                let ticket = Ticket {
-                    step: op.ticket,
-                    op: 0,
-                };
                 // Where this copy's commands, copies and release word live: the
                 // Store's arena for a shadowed save, the RAM frame otherwise.
                 let (cmd_map, cmd_cpu, commands_at, copies_at, release_at): (
@@ -1843,7 +1840,7 @@ impl Store {
                 Err(_) => return Err(Error::Engine),
             }
             f.refs.clear();
-            // The MOVE drained or was withdrawn before using the shadow.
+            // The MOVE drained or was cancelled before using the shadow.
             Self::finish_shadow_copy(f, op, self.shadows.as_deref_mut(), complete)?;
             return Ok(true);
         }
@@ -2006,7 +2003,7 @@ impl Store {
         }
         let scope = self.scope(7)?;
         let version = crate::memory::state::Version {
-            epoch: 2,
+
             position: 2,
             history: [9, 10],
             valid: 1,
@@ -2190,7 +2187,7 @@ mod tests {
         unsafe {
             let scope = store.scope(7).unwrap();
             let version = Version {
-                epoch: 2,
+
                 position: key.len() as u64,
                 history: [9, 10],
                 valid: 1,

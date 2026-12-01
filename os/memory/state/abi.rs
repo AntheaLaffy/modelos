@@ -5,7 +5,6 @@
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Version {
-    pub epoch: u64,
     pub position: u64,
     pub history: [i32; 2],
     pub valid: u32,

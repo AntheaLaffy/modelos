@@ -150,7 +150,7 @@ pub(in crate::flash::runtime) fn exercise(
     }
     sample(&window, cpu, host_va, &[101, 102, 103]);
     let bad = Version {
-        epoch: u64::MAX,
+        valid: 2,
         ..second
     };
     unsafe {
@@ -328,11 +328,13 @@ pub(in crate::flash::runtime) fn exercise(
             .record_live(1, version, &sequence)
     }
     .unwrap();
-    // Equal positions alone are insufficient: the actual Memory epoch must
-    // still be the recorded publication. A stale sibling falls back to bank0.
-    assert_eq!(unsafe { state::copy_version(record, &version) }, 0);
+    // Equal positions with different consumed inputs are different published
+    // state. An owner-replaced sibling falls back to bank0.
+    let replaced = Version { history: [99, 100], ..version };
+    assert_eq!(unsafe { state::copy_version(record, &replaced) }, 0);
     assert_eq!(slot.conversation_resume(&sequence).unwrap().0, 0);
     assert_eq!(slot.conversation.as_ref().unwrap().live_version(1), None);
+    assert_eq!(unsafe { state::copy_version(record, &version) }, 0);
     let version = slot.native_execution.unwrap().version(1).unwrap();
     unsafe {
         slot.conversation

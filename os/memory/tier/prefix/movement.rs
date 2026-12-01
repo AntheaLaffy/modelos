@@ -70,7 +70,7 @@ impl Store {
             backing(snapshot.object(), Tier::Disk),
             step,
         );
-        if result.is_ok() || io.status() == Some(MoveStatus::Quarantined) {
+        if result.is_ok() || io.status().is_some() {
             self.moving = Some(Moving {
                 slot,
                 readback: false,
@@ -139,7 +139,7 @@ impl Store {
     ) -> Result<MoveStatus> {
         let moving = self.moving.as_ref().ok_or(Error::State)?;
         let status = io.as_mut().poll(memory)?;
-        if matches!(status, MoveStatus::Pending | MoveStatus::Quarantined) {
+        if status == MoveStatus::Pending {
             return Ok(status);
         }
         let slot = moving.slot;
@@ -165,6 +165,9 @@ impl Store {
             }
         }
         self.moving = None;
+        if !f.valid && !f.entry.cache.is_null() {
+            f.invalidate_entry()?;
+        }
         Ok(status)
     }
 }
@@ -287,11 +290,7 @@ mod tests {
                 store.start_restore(work, &[9, 10, 11], 7, 80),
                 Ok(PrefixRestore::Miss)
             );
-            assert_eq!(
-                store.invalidate(),
-                Err(Error::State),
-                "original metadata cannot be removed while a Move owns it"
-            );
+            assert!(store.disk_busy(), "the flush still owns the original metadata");
             flush.set(true);
             loop {
                 if store.poll_migration(io.as_mut(), &mut memory).unwrap() == MoveStatus::Committed
@@ -319,6 +318,9 @@ mod tests {
                 .begin_readback(io.as_mut(), &mut memory, None, 82)
                 .unwrap();
             assert!(store.pending.as_ref().unwrap().lease.is_none());
+            store.invalidate().unwrap();
+            assert!(!store.frames[slot].valid);
+            assert!(store.pending.as_ref().unwrap().cancelled);
             assert_eq!(store.poll_restore(81), Ok(PrefixRestore::Pending(81)));
             loop {
                 if store.poll_migration(io.as_mut(), &mut memory).unwrap() == MoveStatus::Committed
@@ -345,10 +347,7 @@ mod tests {
             op.done = true;
             assert_eq!(
                 store.poll_restore(81),
-                Ok(PrefixRestore::Restored(PrefixReceipt {
-                    consumed: 2,
-                    source: Tier::Disk
-                }))
+                Ok(PrefixRestore::Miss)
             );
             store.invalidate().unwrap();
             memory.free(blocker).unwrap();

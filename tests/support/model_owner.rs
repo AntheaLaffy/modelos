@@ -155,7 +155,7 @@ fn drive_observe<'a>(
         if w.position > 0 {
             let n = w.position as usize;
             let version = modelos_core::memory::Version {
-                epoch: 1,
+
                 position: n as u64,
                 history: [
                     if n < 2 { -1 } else { owned[n - 2] as i32 },
@@ -278,7 +278,7 @@ fn drive_observe<'a>(
             for (w, v) in round.work.iter().zip(&initial) {
                 let committed = gpu.request_version(*w).unwrap();
                 assert_eq!(committed.position, u64::from(w.position + w.count));
-                assert_eq!(committed.epoch, v.epoch + 1);
+                assert_eq!(committed.valid, 1);
                 let prompt = gpu.owned_prompt(*w).unwrap();
                 let n = (w.position + w.count) as usize;
                 let expected = if w.position as usize >= prompt.len() {
@@ -338,7 +338,7 @@ fn drive_observe<'a>(
                         .unwrap()
                         .unwrap();
                     assert_eq!(prefix.version.position, u64::from(cut));
-                    assert_eq!(prefix.version.epoch, committed.epoch);
+                    assert_eq!(prefix.version, committed);
                     assert_eq!(
                         prefix.version.history,
                         [
@@ -1094,7 +1094,7 @@ pub fn drive_prefill_replays<'a>(
         assert_eq!(output, [17 + index as u32]);
         let committed = gpu.request_version(work).unwrap();
         assert_eq!(committed.position, u64::from(count));
-        assert_eq!(committed.epoch, before.epoch + 1);
+        assert_eq!(committed.valid, 1);
         assert_eq!(
             committed.history,
             [

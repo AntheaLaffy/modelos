@@ -630,10 +630,6 @@ impl<'c> Resources<'c> {
             role_hex(self.id);
             write_str(c" bytes=".as_ptr().cast());
             role_hex(self.state_layout().map_or(0, |p| p.bytes));
-            write_str(c" version_epoch=".as_ptr().cast());
-            role_hex(self.state_version.epoch);
-            write_str(c" parked_epoch=".as_ptr().cast());
-            role_hex(self.parked_version.epoch);
             write_str(c" elapsed_ns=".as_ptr().cast());
             role_hex(
                 crate::platform::envelope::role_now_ns().saturating_sub(self.state_copy_started),

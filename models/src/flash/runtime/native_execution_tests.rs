@@ -167,17 +167,13 @@ with patch.object(flash_image,'directory',configured):
         assert_eq!(native.saved_for(1).unwrap().version,second);
         assert!(native.untracked().is_err());
         unsafe { native.restore_version_after_fence(0) }.unwrap();
-        assert_eq!(native.version(0),Some(Version {epoch:first.epoch+1,..first}));
+        assert_eq!(native.version(0),Some(first));
         assert!(native.version(1).is_none());
         assert_eq!(native.saved().unwrap().bank,1);
         assert!(unsafe { native.restore_version_after_fence(2) }.is_err());
-        unsafe { second_record.write(Version {epoch:u64::MAX,..second}); }
-        assert!(unsafe { native.restore_version_after_fence(1) }.is_err());
-        assert_eq!(native.saved_for(1).unwrap().version,second);
-        assert!(native.version(1).is_none());
-        unsafe { second_record.write(second); }
+        unsafe { second_record.write(Version::default()); }
         unsafe { native.restore_version_after_fence(1) }.unwrap();
-        assert_eq!(native.version(1),Some(Version {epoch:second.epoch+1,..second}));
+        assert_eq!(native.version(1),Some(second));
         assert!(native.saved().is_none());
         banked_gdn(&mut owner,&model,&banks,&maps);
         banked_qsa(&mut owner,&model,&banks,&maps);

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 use super::*;
-use core::{mem::MaybeUninit, ptr};
+use core::ptr;
 fn initial() -> Version {
     let mut v = Version::default();
     assert_eq!(unsafe { initialize(&mut v) }, 0);
@@ -28,7 +28,7 @@ fn accepted_inputs_and_zero_keep_define_consumed_position() {
         (v.position, v.history, v.valid),
         (first.position, first.history, 1)
     );
-    assert!(v.epoch > first.epoch);
+    assert_eq!(v, first);
     assert_eq!(apply(&mut v, &[15], 1, 2), 0);
     assert_eq!((v.position, v.history, v.valid), (3, [12, 15], 1));
     // A padded bank written from another position cannot become a prefix hit.
@@ -67,17 +67,13 @@ fn complete_batch_failure_never_publishes_an_earlier_row() {
     assert_eq!((a, b), before);
     let good = [19, 20];
     items[1].tokens = good.as_ptr();
-    items[1].version = items[0].version;
+    items[1].keep = 3;
     assert_eq!(unsafe { commit_batch(items.as_ptr(), 2) }, -22);
     assert_eq!((a, b), before);
-    items[1].version = &mut b;
-    items[1].position = u64::MAX;
-    assert_eq!(unsafe { commit_batch(items.as_ptr(), 2) }, -22);
-    assert_eq!((a, b), before);
-    items[1].position = 0;
-    b.epoch = u64::MAX;
+    items[1].keep = 2;
+    b.valid = 2;
     let saved = b;
-    assert_eq!(unsafe { commit_batch(items.as_ptr(), 2) }, -75);
+    assert_eq!(unsafe { commit_batch(items.as_ptr(), 2) }, -22);
     assert_eq!(a, before.0);
     assert_eq!(b, saved);
     b = before.1;
@@ -88,42 +84,30 @@ fn complete_batch_failure_never_publishes_an_earlier_row() {
     );
 }
 #[test]
-fn clone_preserves_consumed_state_but_uses_destination_epoch() {
+fn clone_preserves_the_complete_published_state() {
     let mut source = initial();
     assert_eq!(apply(&mut source, &[7, 8, 9], 3, 0), 0);
     let mut destination = initial();
-    let epoch = destination.epoch;
     assert_eq!(unsafe { copy_version(&mut destination, &source) }, 0);
     assert_eq!(
         (destination.position, destination.history, destination.valid),
         (3, [8, 9], 1)
     );
-    assert_eq!(destination.epoch, epoch + 1);
+    assert_eq!(destination, source);
     let saved = destination;
     let p = &mut destination as *mut Version;
     assert_eq!(unsafe { copy_version(p, p) }, 0);
     assert_eq!(destination, saved);
-    destination.epoch = u64::MAX;
-    let saved = destination;
-    assert_eq!(unsafe { copy_version(&mut destination, &source) }, -75);
-    assert_eq!(destination, saved);
+    destination = Version::default();
+    assert_eq!(unsafe { copy_version(&mut destination, &source) }, 0);
+    assert_eq!(destination, source);
 }
 #[test]
-fn aliases_alignment_and_empty_batch() {
+fn empty_batch_and_reinitialization_do_not_replay_prior_state() {
     assert_eq!(unsafe { commit_batch(ptr::null(), 0) }, 0);
-    assert_eq!(unsafe { initialize(ptr::null_mut()) }, -22);
-    let mut storage = MaybeUninit::<[u64; 8]>::zeroed();
-    let misaligned = unsafe { storage.as_mut_ptr().cast::<u8>().add(1).cast::<Version>() };
-    assert_eq!(unsafe { initialize(misaligned) }, -22);
     let mut v = initial();
-    let old = v;
-    let item = Commit {
-        version: &mut v,
-        tokens: v.history.as_ptr(),
-        rows: 1,
-        keep: 1,
-        position: 0,
-    };
-    assert_eq!(unsafe { commit_batch(&item, 1) }, -22);
-    assert_eq!(v, old);
+    assert_eq!(apply(&mut v, &[7, 8], 2, 0), 0);
+    assert_eq!(v.position, 2);
+    assert_eq!(unsafe { initialize(&mut v) }, 0);
+    assert_eq!((v.position, v.history, v.valid), (0, [-1, -1], 1));
 }

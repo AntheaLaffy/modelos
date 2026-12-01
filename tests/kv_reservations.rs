@@ -151,7 +151,7 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
         (r.version().position, r.version().history),
         (before.position, before.history)
     );
-    assert!(r.version().epoch > before.epoch);
+    assert_eq!(r.version(), before);
     let before = r.version();
     let cancel_work = [modelos_core::Work {
         position: 2,

@@ -588,7 +588,7 @@ impl Store {
     ) -> Result<Pass> {
         let mut pass = Pass::default();
         if medium.returned.is_some() {
-            return Err(Error::Quarantined);
+            return Err(Error::Engine);
         }
         if medium.active.is_some() {
             if retired || self.pending.as_ref().is_some_and(|p| p.cancelled) {
@@ -606,7 +606,7 @@ impl Store {
             // can cancel or memory pressure can select it for another Move.
             let frame = &mut self.frames[slot];
             if frame.entry.backing.tier == crate::memory::Tier::Ram as u32 {
-                frame.backed().map_err(|_| Error::Quarantined)?;
+                frame.backed().map_err(|_| Error::Engine)?;
             }
         }
         if retired && self.detaching.is_none() {
@@ -680,7 +680,7 @@ impl Store {
                     // Retain the original pin even if recovery cannot build a
                     // CPU owner; reset, never a guessed free, resolves it.
                     medium.returned = Some(pin);
-                    return Err(Error::Quarantined);
+                    return Err(Error::Engine);
                 }
             }
         }
@@ -733,7 +733,9 @@ mod detach_tests {
             Ok(crate::memory::state::prefix::PrefixRestore::Miss)
         );
         assert!(store.pending.is_none());
-        assert_eq!(store.invalidate(), Err(Error::State));
+        store.invalidate().unwrap();
+        assert!(store.detaching.is_none());
+        assert!(!store.frames[slot].valid);
         assert_eq!(store.frames[slot].entry.readers, 0);
         assert_eq!(
             memory.get(object).unwrap().location.tier,

@@ -48,8 +48,7 @@ impl<'a> KvAssignment<'a> {
     /// Verify each layer's K/V full logical pool lies in this SAME KV, over
     /// every extent it crosses (`MappedRange::sub`).
     pub fn contains(&self, address: u64, bytes: u64) -> Result<MappedRange<'a>> {
-        let offset = address - self.kv.address();
-        self.kv.sub(offset, bytes)
+        self.kv.sub(address.wrapping_sub(self.kv.address()), bytes)
     }
 }
 
