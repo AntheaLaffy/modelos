@@ -204,7 +204,7 @@ fn one_recording_rebinds_readback_and_holds_two_slots_through_fences() {
     let mut retained_push = [0; 256];
     let mut retained_sites = [MaybeUninit::uninit(); 17];
     let program = install(
-        TemplateKey { image: a.object(), shape: ShapeClassId(1), pass: None },
+        TemplateKey { image: a.object(), shape: ShapeClassId(1), pass: None, mask: 1 },
         &recording,
         &[],
         TemplateStorage {

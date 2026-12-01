@@ -22,3 +22,9 @@ PYTHONPATH=. python3 tools/arch/publish.py SOURCE_DIR OUTPUT_DIR modelos.arch=<o
 
 The graph stores structure only: stages, operands, ports. Each round supplies
 its rows, requests and outputs through `Graph::with_facts`.
+
+The hybrid graph holds every stage variant in one record. `arch::segment` names
+the segments and `arch::mask(prompt, mtp, sample)` selects the ones a round
+visits; the template key carries that mask. Buffer order is the fixed
+`Buffer::ALL` order, and each round's workspace extents arrive as facts.
+Publish the 27B record with `dump q27 <dir> 1`, then `publish.py` as above.

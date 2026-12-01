@@ -886,15 +886,13 @@ impl<'a> Native<'a> {
                     qwen3_5::rounds::Recipe::Decode(w) => w,
                     qwen3_5::rounds::Recipe::Prompt(p) => &p.wave,
                 };
-                let mut architecture = [0; qwen3_5::arch::GRAPH_BYTES];
-                let used = qwen3_5::arch::round(
-                    rounds.model,
-                    &wave.scratch.layout(),
-                    round.sampled,
-                    &mut architecture,
-                )?;
-                let graph = modelos_core::model::graph::Graph::parse(&architecture[..used])?
-                    .with_shape_classes(qwen3_5::arch::hybrid_shapes(mtp));
+                let layout = wave.scratch.layout();
+                let facts = qwen3_5::arch::facts(&layout)?;
+                let graph = modelos_core::model::graph::Graph::parse(
+                    rounds.model.architecture().map_err(invalid)?,
+                )?
+                .with_facts(&facts)?
+                .with_shape_classes(qwen3_5::arch::hybrid_shapes(mtp));
                 let ports = core::slice::from_raw_parts(ports.as_ptr().cast::<CopySlot>(), count);
                 let reference = preparation.retain_and_install(
                     &graph,
@@ -905,6 +903,7 @@ impl<'a> Native<'a> {
                     } else {
                         qwen3_5::arch::HYBRID_FULL_TARGET_CLASS
                     },
+                    qwen3_5::arch::mask(layout.is_prompt(), mtp, round.sampled),
                     &recorded,
                     ports,
                     &slot,

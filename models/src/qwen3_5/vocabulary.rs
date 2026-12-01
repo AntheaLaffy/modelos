@@ -13,14 +13,16 @@ impl Wave<'_, '_> {
         mut sink: impl FnMut(Command<'_>) -> Result<()>,
     ) -> Result<()> {
         let (logical, requests) = self.shape(prompt)?;
-        let mut bytes = [0; arch::GRAPH_BYTES];
-        let n = arch::round(self.model, &self.scratch.layout(), sample, &mut bytes)
-            .map_err(|_| Error::Bounds)?;
-        let graph = Graph::parse(&bytes[..n]).map_err(|_| Error::Invalid)?;
+        let layout = self.scratch.layout();
+        let facts = arch::facts(&layout).map_err(|_| Error::Bounds)?;
+        let graph = Graph::parse(self.model.architecture()?)
+            .and_then(|graph| graph.with_facts(&facts))
+            .map_err(|_| Error::Invalid)?;
+        let mtp = self.model.schema().mtp().map_err(|_| Error::Invalid)?.is_some();
         graph::visit(
             &graph,
             0..self.model.facts().layers,
-            1,
+            arch::mask(layout.is_prompt(), mtp, sample),
             |_| Error::Invalid,
             |op, layer, _| match op {
                 "embedding" => self.prelude(logical, &mut sink),

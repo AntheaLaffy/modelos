@@ -72,7 +72,9 @@ fn dump(kind: &str, output: &Path, rows: u32) {
         } else {
             Layout::for_rows(model.schema(), rows).unwrap()
         };
-        let n = qwen3_5::arch::round(&model, &layout, true, &mut bytes).unwrap();
+        let built = graph::hybrid(&model, &layout);
+        bytes[..built.len()].copy_from_slice(&built);
+        let n = built.len();
         let f = model.facts();
         (
             n,

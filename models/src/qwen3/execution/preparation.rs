@@ -82,6 +82,7 @@ impl<'a> Preparation<'a, Geometry> {
         self.retain_and_install(
             &graph,
             crate::qwen3::arch::DENSE_SAMPLE_CLASS,
+            if sampled { 3 } else { 1 },
             &recorded,
             &[copy_slot],
             slot,

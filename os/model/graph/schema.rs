@@ -352,6 +352,8 @@ pub struct TemplateKey {
     pub shape: ShapeClassId,
     /// A declared pass within the shape, or the complete shape when absent.
     pub pass: Option<u16>,
+    /// The segments of the graph the recording visits.
+    pub mask: u32,
 }
 
 /// A parsed graph, borrowed from the Image's bytes.
@@ -455,6 +457,7 @@ impl<'a> Graph<'a> {
         image: ObjectId,
         shape: ShapeClassId,
         pass: Option<u16>,
+        mask: u32,
     ) -> Option<TemplateKey> {
         let class = self.shape_class(shape).ok()?;
         if let Some(id) = pass {
@@ -464,6 +467,7 @@ impl<'a> Graph<'a> {
             image,
             shape,
             pass,
+            mask,
         })
     }
 

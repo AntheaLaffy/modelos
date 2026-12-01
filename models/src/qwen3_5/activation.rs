@@ -37,8 +37,7 @@ struct Context<'a> {
     model: UnsafeCell<Option<Model<'a>>>,
     facts: Header,
     state_contract: port::StateContract,
-    architecture: [u8; super::arch::GRAPH_BYTES],
-    architecture_bytes: usize,
+    architecture: &'a [u8],
     inputs: UnsafeCell<Option<Inputs<'a>>>,
     metadata: UnsafeCell<Option<Metadata<'a>>>,
     port: UnsafeCell<Option<metadata::Port<'a>>>,
@@ -79,17 +78,13 @@ pub(crate) unsafe fn bind_native<'a>(
     let model = Model::bind_inline(binding).map_err(invalid)?;
     let facts = model.facts();
     let state_contract = hybrid_state_contract(model.schema().mtp().map_err(invalid)?.is_some());
-    let layout = workspace::Layout::for_rows(model.schema(), 1).map_err(invalid)?;
-    let mut architecture = [0; super::arch::GRAPH_BYTES];
-    let architecture_bytes =
-        super::arch::round(&model, &layout, true, &mut architecture).map_err(|_| Error::Invalid)?;
+    let architecture = model.architecture().map_err(invalid)?;
     let ptr = storage.as_mut_ptr().cast::<Context<'a>>();
     ptr.write(Context {
         model: UnsafeCell::new(Some(model)),
         facts,
         state_contract,
         architecture,
-        architecture_bytes,
         inputs: UnsafeCell::new(None),
         metadata: UnsafeCell::new(None),
         port: UnsafeCell::new(None),
@@ -234,7 +229,7 @@ impl<'a> port::Model<'a> for Context<'a> {
         shape: modelos_core::model::graph::ShapeClassId,
     ) -> modelos_core::gpu::Result<modelos_core::model::ModelGraphBinding<'_>> {
         let graph =
-            modelos_core::model::graph::Graph::parse(&self.architecture[..self.architecture_bytes])
+            modelos_core::model::graph::Graph::parse(self.architecture)
                 .map(|graph| {
                     graph.with_shape_classes(super::arch::hybrid_shapes(matches!(
                         self.state_contract.draft,

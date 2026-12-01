@@ -288,6 +288,14 @@ fn validate_fp4(
 impl<'a> Model<'a> {
     /// Activation needs no CPU alias to a GPU tensor bank. The same Image
     /// directory retains this explicit model-owned opaque metadata input.
+    /// The Image's hybrid graph record: structure and ports, not sizes.
+    pub fn architecture(&self) -> Result<&'a [u8]> {
+        self.binding
+            .directory()
+            .tensor_inline_named(b"modelos.arch")
+            .map_err(|_| Error::Invalid)?
+            .ok_or(Error::Missing)
+    }
     pub fn bind_inline(binding: NativeBinding<'a>) -> Result<Self> {
         let metadata = binding
             .directory()

@@ -307,6 +307,7 @@ impl<'a, G: Copy + Eq> Preparation<'a, G> {
         &self,
         graph: &Graph<'_>,
         shape: ShapeClassId,
+        mask: u32,
         recorded: &RecordedProgram<'_>,
         copy_slots: &[CopySlot],
         slot: &SlotLease<'_, 'a>,
@@ -314,7 +315,7 @@ impl<'a, G: Copy + Eq> Preparation<'a, G> {
         sampled: bool,
     ) -> Result<&InstalledProgram<'a>> {
         let key = graph
-            .template_key(self.image, shape, None)
+            .template_key(self.image, shape, None, mask)
             .ok_or(Error::Invalid)?;
         let aliases = &mut *self.template.get();
         let storage = aliases.take().ok_or(Error::State)?;

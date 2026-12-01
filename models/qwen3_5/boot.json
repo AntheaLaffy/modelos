@@ -19,7 +19,7 @@
   ],
   "native_models": [
     {
-      "directory": "/local-nvme/model-disks/qwen3.8-27b-nvfp4",
+      "directory": "/local-nvme/model-disks/qwen3.8-27b-nvfp4-recipe-r1",
       "disk_device": "vda",
       "tokenizer": "/local-nvme/models/qwen3.8-27b-nvfp4/tokenizer.json"
     }

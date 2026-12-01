@@ -58,9 +58,9 @@ pub enum Buffer {
     MtpWorkspace,
     MtpTarget,
 }
-pub(super) const COUNT: usize = Buffer::MtpTarget as usize + 1;
+pub const COUNT: usize = Buffer::MtpTarget as usize + 1;
 impl Buffer {
-    pub(super) const ALL: [Self; COUNT] = [
+    pub const ALL: [Self; COUNT] = [
         Self::Residual,
         Self::Hidden,
         Self::Packed,
@@ -113,7 +113,7 @@ impl Buffer {
         Self::MtpWorkspace,
         Self::MtpTarget,
     ];
-    pub(super) fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Self::Residual => "Residual",
             Self::Hidden => "Hidden",
@@ -425,7 +425,7 @@ impl Layout {
         order.sort_unstable_by_key(|b| self.spans[*b as usize].offset);
         order
     }
-    pub(super) fn buffer_bytes(&self, buffer: Buffer) -> u64 {
+    pub fn buffer_bytes(&self, buffer: Buffer) -> u64 {
         self.spans[buffer as usize].bytes
     }
 

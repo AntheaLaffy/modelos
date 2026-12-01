@@ -952,7 +952,7 @@ struct Invocation {
         let key = TemplateKey {
             image: target.object(),
             shape: ShapeClassId(1),
-            pass: None,
+            pass: None, mask: 1,
         };
         // The private descriptor upload also encodes a valid COPY packet.
         // It is not a patchable operand port, even when its slot and bytes match.
@@ -1311,7 +1311,7 @@ struct Invocation {
         let key = TemplateKey {
             image: input.object(),
             shape: ShapeClassId(3),
-            pass: None,
+            pass: None, mask: 1,
         };
         let storage = TemplateStorage {
             descriptors: source,
