@@ -506,9 +506,7 @@ impl<'a> Sequence<'a> {
         self.append(|sequence| {
             let trace = sequence.relocations.as_mut().unwrap();
             let parameter = trace.readback_parameter(parameter_offset);
-            let address = u64::from_le_bytes(
-                sequence.stage[parameter..parameter + 8].try_into().unwrap(),
-            );
+            let address = crate::gpu::gsp::wide(&sequence.stage, parameter);
             let offset = address - range.address();
             trace.note(RelocationSite::Readback { parameter, offset });
             Ok(())
@@ -776,7 +774,7 @@ impl<'a> Sequence<'a> {
             // A worker run is recorded after the Program: no relocation
             // can name its descriptors.
             sequence.fixed_only();
-            let at = (sequence.list.used + 255) & !255;
+            let at = sequence.list.used.next_multiple_of(256);
             let end = at
                 .checked_add(bytes)
                 .filter(|&end| bytes > WorkerRun::HEAD && end <= sequence.stage.len())

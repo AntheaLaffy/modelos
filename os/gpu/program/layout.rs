@@ -10,13 +10,13 @@ use crate::gpu::{
 /// already admitted by Sequence. A native launch puts CB0 first; a captured
 /// one puts its QMD first.
 pub(super) fn native_offsets(used: usize, constant0_bytes: usize) -> (usize, usize, usize) {
-    let at = (used + 255) & !255;
-    let qmd = (at + constant0_bytes + 255) & !255;
+    let at = used.next_multiple_of(256);
+    let qmd = (at + constant0_bytes).next_multiple_of(256);
     (at, qmd, qmd + 384)
 }
 
 pub(super) fn captured_offsets(used: usize, constant0_bytes: usize) -> (usize, usize, usize) {
-    let at = (used + 255) & !255;
+    let at = used.next_multiple_of(256);
     (at + 384, at, at + 384 + constant0_bytes)
 }
 
