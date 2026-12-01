@@ -139,7 +139,6 @@ pub(crate) struct Owner {
         >,
     >,
     native_upload_started: bool,
-    upload_wait: Option<(u64, [u64; 2], bool, image::activation::upload::Admission)>,
     native_upload_done: bool,
     native_code: Option<
         core::result::Result<
@@ -162,9 +161,6 @@ pub(crate) struct Owner {
         >,
     >,
     native_resources_started: bool,
-    /// Last Resources admission site/demand reported for this activation.
-    code_wait: Option<(u64, u64, u64, u64)>,
-    resources_wait: Option<(u64, u8, u64, u64, u8, bool)>,
     native_resources_done: bool,
     native_acceptance: Option<
         core::result::Result<
@@ -252,99 +248,6 @@ fn native_kv_tier(
     match image::activation::resources::Resources::kv_over_share(code, layout, share) {
         Ok(true) => crate::memory::Tier::Ram,
         _ => crate::memory::Tier::Vram,
-    }
-}
-
-/// Name the admission boundary before Resources owns a Step. The ordinary
-/// Resources watchdog cannot describe a wait that precedes construction.
-/// Observe the original ledger; this neither allocates nor changes admission.
-unsafe fn resources_wait(
-    last: &mut Option<(u64, u8, u64, u64, u8, bool)>,
-    instance: u64,
-    site: u8,
-    tokens: u64,
-    bytes: u64,
-    tier: crate::memory::Tier,
-    reclaiming: bool,
-) {
-    let key = (instance, site, tokens, bytes, tier as u8, reclaiming);
-    if *last == Some(key) {
-        return;
-    }
-    *last = Some(key);
-    #[cfg(all(target_os = "none", not(test)))]
-    {
-        puts(if site >= 5 {
-            c"ROLE_NATIVE_RESOURCES progress instance="
-        } else if site == 4 {
-            c"ROLE_NATIVE_RESOURCES admission instance="
-        } else {
-            c"ROLE_NATIVE_RESOURCES_WAIT instance="
-        });
-        envelope::role_hex(instance);
-        puts(c" site=");
-        puts(match site {
-            0 => c"parked_restore",
-            1 => c"cold_state",
-            2 => c"initial_state",
-            4 => c"cold_growth_declined",
-            5 => c"construct",
-            6 => c"prepared",
-            _ => c"device_arenas",
-        });
-        for (name, value) in [
-            (c" tokens=", tokens),
-            (c" bytes=", bytes),
-            (
-                if site >= 5 {
-                    c" device_tier="
-                } else {
-                    c" first_tier="
-                },
-                tier as u64,
-            ),
-            (c" reclaiming=", u64::from(reclaiming)),
-        ] {
-            puts(name);
-            envelope::role_hex(value);
-        }
-        let share = crate::engine::owner::registry::vram_share(instance).unwrap_or(0);
-        puts(c" vram_share=");
-        envelope::role_hex(share);
-        puts(c" pending_tokens=");
-        envelope::role_hex(
-            crate::engine::owner::registry::get(instance)
-                .map_or(0, |instance| instance.pending_state_tokens()),
-        );
-        crate::platform::objects::with_memory(|memory| {
-            for (tier, free, largest) in [
-                (crate::memory::Tier::Ram, c" ram_free=", c" ram_largest="),
-                (crate::memory::Tier::Vram, c" vram_free=", c" vram_largest="),
-            ] {
-                let stats = memory.stats(tier);
-                puts(free);
-                envelope::role_hex(stats.free_bytes);
-                puts(largest);
-                envelope::role_hex(stats.largest_free);
-                puts(if tier == crate::memory::Tier::Ram {
-                    c" own_ram="
-                } else {
-                    c" own_vram="
-                });
-                envelope::role_hex(memory.owned(instance, tier).1);
-            }
-            puts(c" free_records=");
-            envelope::role_hex(memory.occupancy().1 as u64);
-            puts(c" ram_held=");
-            envelope::role_hex(memory.held());
-        });
-        puts(if site == 4 {
-            c"; original_capacity_continues_live_growth_path_unchanged\n"
-        } else if site >= 5 {
-            c"; original_resources_construction_boundary\n"
-        } else {
-            c"; original_owners_retained_before_resources_start\n"
-        });
     }
 }
 
@@ -442,15 +345,12 @@ impl Owner {
             wake_wait: None,
             blocked_wake: None,
             native_upload_started: false,
-            upload_wait: None,
             native_upload_done: false,
             native_code: None,
             native_code_started: false,
             native_code_done: false,
             native_resources: None,
             native_resources_started: false,
-            code_wait: None,
-            resources_wait: None,
             native_resources_done: false,
             native_acceptance: None,
             native_acceptance_started: false,
@@ -1167,13 +1067,10 @@ impl Owner {
         self.body_done = false;
         self.body_admitted = false;
         self.native_upload_started = false;
-        self.upload_wait = None;
         self.native_upload_done = false;
         self.native_code_started = false;
         self.native_code_done = false;
         self.native_resources_started = false;
-        self.resources_wait = None;
-        self.code_wait = None;
         self.native_resources_done = false;
         self.native_acceptance_started = false;
         self.native_acceptance_done = false;
@@ -1992,40 +1889,6 @@ impl Owner {
                             .as_mut()
                             .is_some_and(|images| images.request_room(tier, body.instance()))
                     });
-                    let bytes =
-                        image::activation::upload::Upload::device_bytes(body).unwrap_or([0; 2]);
-                    let key = (body.instance(), bytes, reclaiming, admission);
-                    if self.upload_wait != Some(key) {
-                        self.upload_wait = Some(key);
-                        puts(c"ROLE_NATIVE_UPLOAD_WAIT instance=");
-                        envelope::role_hex(body.instance());
-                        puts(c" weights_bytes=");
-                        envelope::role_hex(bytes[0]);
-                        puts(c" rotary_bytes=");
-                        envelope::role_hex(bytes[1]);
-                        puts(c" reclaiming=");
-                        envelope::role_hex(u64::from(reclaiming));
-                        puts(c" tier=");
-                        envelope::role_hex(tier as u64);
-                        puts(c" reclaim_possible=");
-                        envelope::role_hex(u64::from(admission.possible()));
-                        crate::platform::objects::with_memory(|memory| {
-                            for (tier, free, largest) in [
-                                (crate::memory::Tier::Vram, c" vram_free=", c" vram_largest="),
-                                (crate::memory::Tier::Ram, c" ram_free=", c" ram_largest="),
-                            ] {
-                                puts(free);
-                                envelope::role_hex(memory.stats(tier).free_bytes);
-                                puts(largest);
-                                envelope::role_hex(
-                                    memory.largest_free_aligned(tier, 2 << 20).unwrap_or(0),
-                                );
-                            }
-                            puts(c" free_records=");
-                            envelope::role_hex(memory.occupancy().1 as u64);
-                        });
-                        puts(c"; original_upload_target_admission\n");
-                    }
                     if !reclaiming {
                         self.pending_room = Some((suspended::Site::Upload, tier));
                     }
@@ -2095,23 +1958,6 @@ impl Owner {
                         Ok(true) => {
                             self.native_upload_done = true;
                             if !body.is_native() {
-                                puts(c"ROLE_GRAPH_CACHE_UPLOAD fenced chunks=");
-                                envelope::role_hex(body.cache_chunks() as u64);
-                                puts(c" banks=");
-                                envelope::role_hex(upload.banks_copied() as u64);
-                                puts(c" vram_chunks=");
-                                envelope::role_hex(body.cache_vram_chunks() as u64);
-                                if let Ok([tier1, mapped, vram, va]) = upload.bank_census(body) {
-                                    puts(c" tier1_banks=");
-                                    envelope::role_hex(tier1);
-                                    puts(c" mapped=");
-                                    envelope::role_hex(mapped);
-                                    puts(c" in_vram=");
-                                    envelope::role_hex(vram);
-                                    puts(c" first_va=");
-                                    envelope::role_hex(va);
-                                }
-                                puts(c"; one_reused_staging_original_channel\n");
                                 return;
                             }
                             puts(c"ROLE_NATIVE_UPLOAD tensors_fenced queue=");
@@ -2247,28 +2093,6 @@ impl Owner {
                 if let Ok(Some(tier)) =
                     image::activation::code::Code::room(body, self.models)
                 {
-                    let key = crate::platform::objects::with_memory(|memory| {
-                        let stats = memory.stats(tier);
-                        (
-                            tier as u64,
-                            stats.free_bytes,
-                            stats.largest_free,
-                            memory.occupancy().1 as u64,
-                        )
-                    });
-                    if self.code_wait != Some(key) {
-                        self.code_wait = Some(key);
-                        crate::log::note(
-                            b"ROLE_NATIVE_CODE_WAIT instance=",
-                            &[
-                                (b"", body.instance()),
-                                (b" tier=", key.0),
-                                (b" free=", key.1),
-                                (b" largest=", key.2),
-                                (b" records=", key.3),
-                            ],
-                        );
-                    }
                     let reclaiming = self
                         .retained_activations
                         .as_mut()
@@ -2379,15 +2203,6 @@ impl Owner {
                         let reclaiming = self.retained_activations.as_mut().is_some_and(|images| {
                             images.request_room(crate::memory::Tier::Vram, code.instance())
                         });
-                        resources_wait(
-                            &mut self.resources_wait,
-                            code.instance(),
-                            0,
-                            u64::from(resources.kv_tokens()),
-                            resources.kv_bytes(),
-                            crate::memory::Tier::Vram,
-                            reclaiming,
-                        );
                         if !reclaiming {
                             self.pending_room =
                                 Some((suspended::Site::Restore, crate::memory::Tier::Vram));
@@ -2418,7 +2233,6 @@ impl Owner {
                     let pending = crate::engine::owner::registry::get(code.instance())
                         .map(|instance| instance.pending_state_tokens())
                         .unwrap_or(0);
-                    let mut attempted = None;
                     let reservation = code.model().and_then(|model| {
                         reserve_cold_state(
                             self.restore_tokens,
@@ -2428,15 +2242,8 @@ impl Owner {
                                 let layout =
                                     image::activation::resources::KvLayout::over(model, state)?;
                                 let first = native_kv_tier(code, layout);
-                                attempted = Some((
-                                    u64::from(layout.state.kv_tokens),
-                                    layout.backing()?,
-                                    first,
-                                ));
                                 image::activation::resources::Resources::reserve_state_layout_in(
-                                    model.facts().key,
                                     layout,
-                                    None,
                                     first,
                                 )
                             },
@@ -2448,17 +2255,6 @@ impl Owner {
                             self.restore_growth = Some(state);
                         }
                         Ok(ColdState::Original) => {
-                            if let Some((tokens, bytes, tier)) = attempted {
-                                resources_wait(
-                                    &mut self.resources_wait,
-                                    code.instance(),
-                                    4,
-                                    tokens,
-                                    bytes,
-                                    tier,
-                                    false,
-                                );
-                            }
                             // Keep the parked capacity and continue below. No
                             // channel, original state or waiting Request was
                             // surrendered to the declined optional growth.
@@ -2478,18 +2274,13 @@ impl Owner {
                     && self.restore_growth.is_none()
                 {
                     let tokens = self.restore_tokens;
-                    let chosen = code.model().and_then(|model| {
-                        Ok((
-                            model.facts().key,
-                            image::activation::resources::KvLayout::of(model, tokens)?,
-                        ))
-                    });
-                    if let Ok((key, layout)) = chosen {
+                    let chosen = code
+                        .model()
+                        .and_then(|model| image::activation::resources::KvLayout::of(model, tokens));
+                    if let Ok(layout) = chosen {
                         if native_kv_tier(code, layout) == crate::memory::Tier::Ram {
                             match image::activation::resources::Resources::reserve_state_layout_in(
-                                key,
                                 layout,
-                                None,
                                 crate::memory::Tier::Ram,
                             ) {
                                 Ok(Some(state)) => self.restore_growth = Some(state),
@@ -2501,15 +2292,6 @@ impl Owner {
                                                 code.instance(),
                                             )
                                         });
-                                    resources_wait(
-                                        &mut self.resources_wait,
-                                        code.instance(),
-                                        2,
-                                        u64::from(layout.state.kv_tokens),
-                                        layout.backing().unwrap_or(0),
-                                        crate::memory::Tier::Ram,
-                                        reclaiming,
-                                    );
                                     if !reclaiming {
                                         self.pending_room = Some((
                                             suspended::Site::StateRam,
@@ -2541,34 +2323,12 @@ impl Owner {
                         .retained_activations
                         .as_mut()
                         .is_some_and(|images| images.request_room(tier, code.instance()));
-                    resources_wait(
-                        &mut self.resources_wait,
-                        code.instance(),
-                        3,
-                        u64::from(self.restore_tokens),
-                        self.restore_growth
-                            .as_ref()
-                            .map_or(0, |state| state.bytes()),
-                        tier,
-                        reclaiming,
-                    );
                     if !reclaiming {
                         self.pending_room = Some((suspended::Site::Resources, tier));
                     }
                     return;
                 }
                 self.native_resources_started = true;
-                resources_wait(
-                    &mut self.resources_wait,
-                    code.instance(),
-                    5,
-                    u64::from(self.restore_tokens),
-                    self.restore_growth
-                        .as_ref()
-                        .map_or(0, |state| state.bytes()),
-                    crate::memory::Tier::Vram,
-                    false,
-                );
                 self.native_resources =
                     Some(image::activation::resources::Resources::new_for_tokens(
                         code,
@@ -2577,17 +2337,6 @@ impl Owner {
                         self.restore_tokens,
                         &mut self.restore_growth,
                     ));
-                if let Some(Ok(resources)) = self.native_resources.as_ref() {
-                    resources_wait(
-                        &mut self.resources_wait,
-                        resources.instance(),
-                        6,
-                        u64::from(resources.kv_tokens()),
-                        resources.kv_bytes(),
-                        crate::memory::Tier::Vram,
-                        false,
-                    );
-                }
             }
         }
     }

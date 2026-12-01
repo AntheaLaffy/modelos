@@ -252,7 +252,6 @@ impl Owner {
                 let program_arena = body.arena(0);
                 // The model's in-place cache, chunk by chunk from the VA its
                 // code reads; then the two class arenas whole, as staging.
-                let wanted_chunks = body.cache_wanted_chunks();
                 let mut count = programs + stages;
                 for (_, tensors) in classes.iter() {
                     for b in 0..tensors.banks() {
@@ -335,7 +334,6 @@ impl Owner {
                     crate::engine::owner::registry::vram_share(body.instance()).unwrap_or(0),
                     reserve,
                 ));
-                let share_bytes = room.get();
                 if let Ok((sizes, groups)) = vram_groups(&classes, |_, _, _, _| {}) {
                     let wanted = within_room(&sizes[..groups], room.get());
                     if !holds_all(&sizes[..wanted], reserve, remaining)
@@ -358,28 +356,13 @@ impl Owner {
                     return;
                 }
                 let groups = vram_groups(&classes, |_, _, _, _| {}).map(|(sizes, groups)| {
-                    let mut placed = 0usize;
-                    let mut bytes_placed = 0u64;
                     for (g, &bytes) in sizes.iter().enumerate().take(groups) {
                         let Some(id) = place_in_share(space, bytes, reserve, remaining, &room)
                         else {
                             break;
                         };
                         self.graph_vram[g] = Some(id);
-                        placed += 1;
-                        bytes_placed += bytes;
                     }
-                    puts(c"ROLE_GRAPH_VRAM groups=");
-                    envelope::role_hex(placed as u64);
-                    puts(c" of=");
-                    envelope::role_hex(groups as u64);
-                    puts(c" bytes=");
-                    envelope::role_hex(bytes_placed);
-                    puts(c" reserve=");
-                    envelope::role_hex(reserve);
-                    puts(c" share_room=");
-                    envelope::role_hex(share_bytes);
-                    puts(c"\n");
                     groups
                 });
                 // Program/dense backing is charged first. Expert VRAM is
@@ -394,7 +377,6 @@ impl Owner {
                 // as staging; the activation's Upload copies each bank up
                 // after the cache's chunks.
                 let program_banks = body.directory().program_banks() as usize;
-                let mut program_bytes = 0u64;
                 if groups.is_ok()
                     && program_banks != 0
                     && program_banks < image::activation::upload::MAX_PROGRAM_BANKS
@@ -403,24 +385,9 @@ impl Owner {
                         let bytes = (bytes + (2 << 20) - 1) & !((2 << 20) - 1);
                         if let Some(id) = place_in_share(space, bytes, reserve, remaining, &room) {
                             self.graph_program_vram = Some(id);
-                            program_bytes = bytes;
                         }
                     }
                 }
-                puts(c"ROLE_GRAPH_PROGRAM_VRAM banks=");
-                envelope::role_hex(program_banks as u64);
-                puts(c" bytes=");
-                envelope::role_hex(program_bytes);
-                puts(c"\n");
-                puts(c"ROLE_GRAPH_CACHE_BUDGET free_before_cache=");
-                envelope::role_hex(crate::platform::objects::with_memory(|memory| {
-                    memory.stats(crate::memory::Tier::Vram).free_bytes
-                }));
-                puts(c" required_remaining=");
-                envelope::role_hex(reserve);
-                puts(c" allocations_remaining=");
-                envelope::role_hex(remaining.len() as u64);
-                puts(c"\n");
                 let mut cache_vram = [None; crate::model::MAX_CACHE_CHUNKS];
                 let placed = if groups.is_ok() {
                     body.place_cache(&mut cache_vram, |bytes| {
@@ -429,16 +396,6 @@ impl Owner {
                 } else {
                     Ok((0, 0))
                 };
-                let (staged, staged_bytes) = placed.unwrap_or((0, 0));
-                if groups.is_ok() {
-                    puts(c"ROLE_GRAPH_CACHE_VRAM chunks=");
-                    envelope::role_hex(staged as u64);
-                    puts(c" of=");
-                    envelope::role_hex(wanted_chunks as u64);
-                    puts(c" bytes=");
-                    envelope::role_hex(staged_bytes);
-                    puts(c"\n");
-                }
                 self.graph_cache_vram = cache_vram;
                 let program_vram = self.graph_program_vram;
                 let program_staged = usize::from(program_vram.is_some());

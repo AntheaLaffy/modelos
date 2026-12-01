@@ -401,9 +401,6 @@ impl Store {
     pub(crate) fn is_idle(&self) -> bool {
         self.pending.is_none() && !self.disk_busy()
     }
-    pub(crate) fn wait_state(&self) -> (bool, bool) {
-        (self.pending.is_some(), self.disk_busy())
-    }
     /// Bind the logical owner. A model change hides its previous prefixes now.
     pub fn enable(&mut self, owner: ObjectId, image: u64, identity: Identity) -> Result<()> {
         if let Some(current) = self.identity {

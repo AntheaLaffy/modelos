@@ -508,23 +508,6 @@ impl Completed {
         }
         if self.evicting_ram {
             if instance.engine.prefix.enabled() {
-                // RQ1 count-6 on a143576a1: a parked copy (Instance 5) stayed
-                // here from 237 s to the end of the run, and an 8B's wake
-                // waited on it (settling_flags 0xd). One line each time what
-                // holds its Store changes.
-                let wait = (self.instance << 8) | instance.engine.prefix_wait();
-                if PREFIX_WAIT.swap(wait, core::sync::atomic::Ordering::Relaxed) != wait {
-                    crate::log::note(
-                        b"ROLE_IMAGE eviction_waits_prefix instance=",
-                        &[
-                            (b"", self.instance),
-                            (b" held_step=", wait & 1),
-                            (b" pending=", (wait >> 1) & 1),
-                            (b" draining=", (wait >> 2) & 1),
-                            (b" disk=", (wait >> 3) & 1),
-                        ],
-                    );
-                }
                 return Ok(true);
             }
             return self.evict_ram(space);
@@ -746,9 +729,6 @@ impl Completed {
                 body.publish_ram_tier_mappings(mappings);
                 memory.pool_published = true;
                 memory.pool_settled = true;
-                crate::log::puts(c"ROLE_GRAPH_RAM_TIER_MAP chunks=");
-                crate::platform::envelope::role_hex(pool.count() as u64);
-                crate::log::puts(c"\n");
             }
             Ok(false) => {}
             Err(error) => {
@@ -839,9 +819,6 @@ impl Completed {
             Shrink::Free(index) => unsafe { body.give_back_ram_tier(index) }?,
             Shrink::Done => {
                 self.shrinking = None;
-                crate::log::puts(c"ROLE_GRAPH_RAM_TIER_SHRUNK chunks=");
-                crate::platform::envelope::role_hex(keep as u64);
-                crate::log::puts(c"\n");
             }
         }
         Ok(())
@@ -905,7 +882,6 @@ impl Completed {
             if self.channel.is_none() {
                 let body = self.body.as_mut().ok_or(Error::State)?;
                 let Some(channel) = code.drain_refused(body)? else {
-                    note_eviction_wait(self.instance, 1);
                     return Ok(true);
                 };
                 self.channel = Some(channel);
@@ -916,7 +892,6 @@ impl Completed {
         // pressure too. Their payload borrows end before Body returns parts.
         if let Some(resources) = self.resources.as_mut() {
             if !resources.retire(space, &mut self.next, &mut self.last)? {
-                note_eviction_wait(self.instance, 2);
                 return Ok(true);
             }
             settle_kept_kv(&mut self.growth, resources)?;
@@ -924,7 +899,6 @@ impl Completed {
         }
         if let Some(code) = self.code.as_mut() {
             if !code.retire(space, &mut self.next, &mut self.last)? {
-                note_eviction_wait(self.instance, 3);
                 return Ok(true);
             }
             self.code = None;
@@ -932,7 +906,6 @@ impl Completed {
         // Weights a growth kept mapped (`Upload::rejoin`) go as a park's do.
         if let Some(upload) = self.upload.as_mut() {
             if !upload.retire(space, &mut self.next, &mut self.last)? {
-                note_eviction_wait(self.instance, 4);
                 return Ok(true);
             }
             self.upload = None;
@@ -940,7 +913,6 @@ impl Completed {
         self.take_pool_addresses();
         if let Some(graph) = self.graph.as_mut() {
             if !graph.retire(space, &mut self.next, &mut self.last)? {
-                note_eviction_wait(self.instance, 5);
                 return Ok(true);
             }
             self.graph = None;
@@ -948,7 +920,6 @@ impl Completed {
         }
         if let Some(body) = self.body.as_mut() {
             if !body.retire()? {
-                note_eviction_wait(self.instance, 6);
                 return Ok(true);
             }
             let body = self.body.take().unwrap();
@@ -2806,13 +2777,6 @@ impl Retained {
 /// `ROLE_IMAGE room_declined` is noted once until a cover is drained.
 static DECLINED: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
 
-/// The stage a RAM eviction last waited at, noted once each time it changes
-/// (`ROLE_IMAGE eviction_waits_stage`): the Instance shifted left by 8 over
-/// 1 a refused cold Code's open Body Step, 2 Resources, 3 Code, 4 Upload,
-/// 5 graph, 6 Body (RQ1 count-8 on fd5848bd4: Instance 6 stayed evicting with
-/// no prefix wait noted).
-static EVICTION_WAIT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
-
 /// The KV extents a retired Resources kept (`Resources::keep_kv`) join the
 /// extending growth that asked for them (`ReservedState::adopt`); with no
 /// such growth they are freed, as retirement frees them otherwise.
@@ -2846,20 +2810,6 @@ unsafe fn settle_kept_kv(
     }
     Ok(())
 }
-
-fn note_eviction_wait(instance: u64, stage: u64) {
-    let wait = (instance << 8) | stage;
-    if EVICTION_WAIT.swap(wait, core::sync::atomic::Ordering::Relaxed) != wait {
-        crate::log::note(
-            b"ROLE_IMAGE eviction_waits_stage instance=",
-            &[(b"", instance), (b" stage=", stage)],
-        );
-    }
-}
-
-/// The last eviction wait `ROLE_IMAGE eviction_waits_prefix` noted: the
-/// Instance shifted left by 8 over `Gpu::prefix_wait`'s bits.
-static PREFIX_WAIT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
 
 unsafe fn has_demand(instance: u64) -> bool {
     crate::engine::owner::registry::get(instance).is_ok_and(|registered| {

@@ -261,9 +261,6 @@ impl Admission {
             Self::Reclaim(t) | Self::Retain(t) => Some(t),
         }
     }
-    pub(crate) fn possible(self) -> bool {
-        matches!(self, Self::Reclaim(_))
-    }
     pub(crate) fn reclaim(self, run: impl FnOnce(Tier) -> bool) -> bool {
         match self {
             Self::Reclaim(tier) => run(tier),
@@ -786,43 +783,6 @@ impl<'c> Upload<'c> {
             Error::Capacity
         })?);
         Ok(())
-    }
-    /// The banks copied up so far.
-    pub(crate) fn banks_copied(&self) -> usize {
-        self.cache.as_ref().map_or(0, |cache| cache.bank)
-    }
-    /// The graph Image's VRAM-tier banks against this upload's residency
-    /// mappings, as `bank_copy` reads them (by position): how many banks
-    /// there are, how many have their first alias's mapping, how many of
-    /// those map VRAM, and the first such mapping's VA.
-    /// # Safety
-    /// The residency's mappings stay retained, as for `bank_copy`.
-    pub(crate) unsafe fn bank_census(&self, body: &Placed) -> Result<[u64; 4]> {
-        let mappings = self.cache.as_ref().ok_or(Error::State)?.mappings;
-        let directory = body.directory();
-        let mut census = [0u64; 4];
-        let mut at = first_tensor_part(body, mappings);
-        for (_, tensors) in [(1usize, &directory.tensors), (2usize, directory.controls())] {
-            for b in 0..tensors.banks() {
-                let bank = tensors.bank(b).map_err(|_| Error::Invalid)?;
-                let first = at;
-                at += bank.aliases as usize;
-                if bank.tier != 1 {
-                    continue;
-                }
-                census[0] += 1;
-                if let Some(&m) = mappings.get(first).filter(|_| bank.aliases != 0) {
-                    census[1] += 1;
-                    if census[3] == 0 {
-                        census[3] = m.virtual_address();
-                    }
-                    if maps_vram(m) {
-                        census[2] += 1;
-                    }
-                }
-            }
-        }
-        Ok(census)
     }
     /// The command mapping, then the residency's mappings.
     unsafe fn maps(&self) -> Result<&'static [&'static Mapping]> {

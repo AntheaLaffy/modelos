@@ -510,7 +510,6 @@ impl crate::ActivationStep for Fenced {
 
 #[must_use = "Keep the charged next-state backing through activation or recovery"]
 pub(crate) struct ReservedState {
-    key: u64,
     layout: KvLayout,
     backing: Option<KvBacking>,
     /// The held KV extents this growth adopts when the park retires the
@@ -522,25 +521,6 @@ pub(crate) struct ReservedState {
     in_place: bool,
 }
 impl ReservedState {
-    #[cfg(test)]
-    pub(crate) fn extension_fixture(
-        key: u64,
-        layout: crate::model::StateLayout,
-        backing: KvBacking,
-        kept: usize,
-    ) -> Self {
-        Self {
-            key,
-            layout: layout.into(),
-            backing: Some(backing),
-            kept,
-            in_place: true,
-        }
-    }
-    #[cfg(test)]
-    pub(crate) fn take_backing_fixture(&mut self) -> KvBacking {
-        self.backing.take().unwrap()
-    }
     /// Whether it still waits for the held KV's extents (`adopt`).
     pub(crate) fn extends(&self) -> bool {
         self.kept != 0
@@ -2214,19 +2194,7 @@ impl<'c> Resources<'c> {
         {
             let layout = match self.model.state_layout_for_tokens(target) {
                 Ok(layout) if layout.kv_tokens > self.kv_tokens => layout,
-                Ok(_) | Err(Error::Capacity) => {
-                    #[cfg(target_os = "none")]
-                    {
-                        crate::log::puts(c"ROLE_STATE_GROWTH layout_wait instance=");
-                        unsafe { crate::log::role_hex(self.instance) };
-                        crate::log::puts(c" tokens=");
-                        unsafe { crate::log::role_hex(u64::from(target)) };
-                        crate::log::puts(c" current=");
-                        unsafe { crate::log::role_hex(u64::from(self.kv_tokens)) };
-                        crate::log::puts(c"\n");
-                    }
-                    continue;
-                }
+                Ok(_) | Err(Error::Capacity) => continue,
                 Err(error) => return Err(error),
             };
             let layout = KvLayout::over(self.model, layout)?;
@@ -2246,9 +2214,7 @@ impl<'c> Resources<'c> {
                 continue;
             }
             match Self::reserve_state_layout_in(
-                self.model.facts().key,
                 layout,
-                Some(self.instance),
                 first,
             )? {
                 Some(reserved) => return Ok(Growth::Reserved(reserved)),
@@ -2322,7 +2288,6 @@ impl<'c> Resources<'c> {
                     crate::log::puts(c"\n");
                 }
                 Ok(Some(ReservedState {
-                    key: self.model.facts().key,
                     layout,
                     backing: Some(extra),
                     kept: count,
@@ -2388,9 +2353,7 @@ impl<'c> Resources<'c> {
     /// share cannot hold the KV beside what the activation already holds
     /// (`kv_over_share`, and `growth_over_share` for a live growth).
     pub(crate) fn reserve_state_layout_in(
-        key: u64,
         layout: KvLayout,
-        _diagnostic_instance: Option<u64>,
         first: Tier,
     ) -> Result<Option<ReservedState>> {
         let bytes = layout.backing()?;
@@ -2400,35 +2363,12 @@ impl<'c> Resources<'c> {
             objects::with_memory(|m| Self::reserve_state(m, bytes, tokens, granule, first))
         } {
             Ok(backing) => Ok(Some(ReservedState {
-                key,
                 layout,
                 backing: Some(backing),
                 kept: 0,
                 in_place: false,
             })),
-            Err(memory::Error::NoSpace | memory::Error::Capacity) => {
-                #[cfg(target_os = "none")]
-                if let Some(instance) = _diagnostic_instance {
-                    crate::log::puts(c"ROLE_STATE_GROWTH backing_wait instance=");
-                    unsafe { crate::log::role_hex(instance) };
-                    crate::log::puts(c" tokens=");
-                    unsafe { crate::log::role_hex(u64::from(tokens)) };
-                    crate::log::puts(c" bytes=");
-                    unsafe { crate::log::role_hex(bytes) };
-                    for (tier, free, largest) in [
-                        (Tier::Vram, c" vram_free=", c" vram_largest="),
-                        (Tier::Ram, c" ram_free=", c" ram_largest="),
-                    ] {
-                        let stats = unsafe { objects::with_memory(|m| m.stats(tier)) };
-                        crate::log::puts(free);
-                        unsafe { crate::log::role_hex(stats.free_bytes) };
-                        crate::log::puts(largest);
-                        unsafe { crate::log::role_hex(stats.largest_free) };
-                    }
-                    crate::log::puts(c"\n");
-                }
-                Ok(None)
-            }
+            Err(memory::Error::NoSpace | memory::Error::Capacity) => Ok(None),
             Err(error) => {
                 let _ = error;
                 Err(Error::Engine)

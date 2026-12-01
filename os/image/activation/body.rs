@@ -1173,8 +1173,6 @@ pub struct Body {
     /// A native body's own retained directory, which `Upload` and `Code`
     /// bind against; a graph body reads its own `directory`.
     native_directory: Option<NativeDirectory<'static>>,
-    /// Whether the first accepted native transport has been reported.
-    reading_reported: bool,
     /// The first and last accepted native DMA, and the read wall time.
     first_dma: Option<u64>,
     read_started: Option<u64>,
@@ -1358,7 +1356,6 @@ impl Body {
             model: Some(handoff.model),
             bag_header: None,
             native_directory: None,
-            reading_reported: false,
             first_dma: None,
             read_started: None,
             last_dma: 0,
@@ -1460,7 +1457,6 @@ impl Body {
             model: None,
             bag_header: Some(header),
             native_directory: None,
-            reading_reported: false,
             first_dma: None,
             read_started: None,
             last_dma: 0,
@@ -1599,7 +1595,6 @@ impl Body {
             model: None,
             bag_header: None,
             native_directory: None,
-            reading_reported: false,
             first_dma: None,
             read_started: None,
             last_dma: 0,
@@ -1998,15 +1993,6 @@ impl Body {
         if answered || in_flight {
             self.first_dma.get_or_insert(now);
             self.read_started.get_or_insert(now);
-            let head = &*self.reads.add(self.current);
-            if !self.reading_reported && head.kind.is_some() {
-                crate::log::write_str(c"ROLE_NATIVE_BODY reading instance=".as_ptr().cast());
-                crate::log::role_hex(self.instance);
-                crate::log::write_str(c" disk_step=".as_ptr().cast());
-                crate::log::role_hex(self.step.as_ref().ok_or(Error::State)?.id());
-                crate::log::write_str(c"; original_transport_accepted\n".as_ptr().cast());
-                self.reading_reported = true;
-            }
         }
         self.finish_fenced(now)?;
         // The Step stays open after the last load, for either Image kind:
@@ -2466,9 +2452,6 @@ impl Body {
     ) -> Result<super::residency::Part> {
         self.resident
             .mapping(index, self.model().cache().ok_or(Error::State)?.va, vram)
-    }
-    pub(crate) fn cache_wanted_chunks(&self) -> usize {
-        self.resident.wanted_chunks()
     }
     pub(crate) fn cache_target_chunk(&self, index: usize) -> Option<(u64, u64)> {
         self.resident.target(index)
