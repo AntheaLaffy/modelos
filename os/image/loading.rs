@@ -442,4 +442,96 @@ mod tests {
         assert!(sources.next(&boot).unwrap().is_none());
         assert!(sources.next(&boot).unwrap().is_none());
     }
+
+    mod paths {
+        extern crate std;
+        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/support/paths.rs"));
+    }
+
+    /// The retained Flash parts file: its header locates the Directory and the
+    /// program and initializer segments the plan reads from.
+    fn flash_loads(f: impl FnOnce(&Directory<'_>, ModelSource, u64, u64)) {
+        extern crate std;
+        use std::io::{Read, Seek, SeekFrom};
+        let mut file = std::fs::File::open(paths::present(paths::flash_parts())).unwrap();
+        let capacity = file.metadata().unwrap().len();
+        let mut header = [0u8; 512];
+        file.read_exact(&mut header).unwrap();
+        let u64at = |at: usize| u64::from_le_bytes(header[at..at + 8].try_into().unwrap());
+        let (at, bytes) = (u64at(48), u64at(56));
+        let mut input = alloc::vec![0u8; bytes as usize];
+        file.seek(SeekFrom::Start(at)).unwrap();
+        file.read_exact(&mut input).unwrap();
+        let directory = Directory::parse(&input).unwrap();
+        let segment = |device, bytes, sector| BootSegment {
+            kind: 0,
+            device,
+            physical: 0,
+            bytes,
+            sector,
+            crc: 0,
+            source_device: 0,
+        };
+        let source = ModelSource::Graph {
+            programs: segment(17, u64at(40), u64at(32) / 512),
+            initializer: segment(17, bytes, at / 512),
+            source_device: 11,
+        };
+        f(&directory, source, capacity, u64at(24));
+    }
+
+    #[test]
+    fn a_load_plan_covers_every_program_bank_and_tensor_and_control_span_in_that_order() {
+        flash_loads(|directory, source, capacity, source_capacity| {
+            let loads = ImageLoads::new(source, directory, capacity, source_capacity).unwrap();
+            let programs = directory.program_banks();
+            let tensors = directory.tensors.spans();
+            assert_eq!(
+                loads.load_count(),
+                programs + tensors + directory.controls().spans()
+            );
+            assert_eq!(loads.source(), source);
+            assert_eq!(loads.sources().capacity(), source_capacity);
+            for index in 0..loads.load_count() {
+                let load = loads.load(index).unwrap();
+                assert!(load.bytes > 0);
+                assert!(load.destination_offset >= BANK_ALIGN);
+                match load.bank {
+                    LoadBank::Program(bank) => {
+                        assert_eq!((index < programs, bank), (true, index));
+                        assert_eq!(load.destination_offset, program_base(directory, bank).unwrap());
+                        let LoadSource::Disk { device, range } = load.source else {
+                            panic!("a program bank is read from the program segment");
+                        };
+                        assert_eq!(device, 17);
+                        assert_eq!(range.bytes, load.bytes);
+                    }
+                    LoadBank::Tensor(_) => assert!((programs..programs + tensors).contains(&index)),
+                    LoadBank::Control(_) => assert!(index >= programs + tensors),
+                }
+            }
+            assert_eq!(loads.load(loads.load_count()).err(), Some(ImageError::Invalid));
+        });
+    }
+
+    #[test]
+    fn a_load_plan_refuses_a_native_source_and_segments_or_capacity_that_do_not_fit() {
+        flash_loads(|directory, source, capacity, source_capacity| {
+            let ModelSource::Graph { programs, initializer, source_device } = source else {
+                unreachable!()
+            };
+            let native = ModelSource::Native { image: programs };
+            let refused = |source, capacity, source_capacity| {
+                ImageLoads::new(source, directory, capacity, source_capacity).err()
+            };
+            assert_eq!(refused(native, capacity, source_capacity), Some(ImageError::Invalid));
+            assert_eq!(refused(source, capacity, source_capacity + 1), Some(ImageError::Invalid));
+            let end = |s: BootSegment| s.sector * 512 + s.bytes;
+            let short = end(programs).max(end(initializer)) - 1;
+            assert_eq!(refused(source, short, source_capacity), Some(ImageError::Invalid));
+            let far = BootSegment { sector: u64::MAX, ..programs };
+            let far = ModelSource::Graph { programs: far, initializer, source_device };
+            assert_eq!(refused(far, capacity, source_capacity), Some(ImageError::Invalid));
+        });
+    }
 }
