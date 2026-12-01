@@ -22,7 +22,6 @@ fn cumulative_decoder_frames_grow_the_same_buffer_and_release_after_terminal_flu
     let event = Event {
         handle: Handle {
             slot: 0,
-            generation: 1,
         },
         request: 101,
         session: 7,
@@ -190,7 +189,6 @@ fn terminal_request_releases_only_after_flush_and_retries_the_same_handle() {
     let event = Event {
         handle: Handle {
             slot: 4,
-            generation: 8,
         },
         request: 9,
         session: 7,
@@ -369,7 +367,6 @@ fn one_http_batch_routes_sixteen_decoders_and_finishes_after_every_row_ack() {
             let event = Event {
                 handle: Handle {
                     slot: row,
-                    generation: 9,
                 },
                 request: 101 + row,
                 session: 77,
@@ -650,7 +647,6 @@ fn a_reset_peer_gets_no_frames_and_its_cancelled_row_still_releases() {
     let event = Event {
         handle: Handle {
             slot: 4,
-            generation: 8,
         },
         request: 9,
         session: 7,
@@ -737,7 +733,6 @@ fn token(session: u64, request: u32, sequence: u32, output: u32) -> Event {
     Event {
         handle: Handle {
             slot: request,
-            generation: 1,
         },
         request,
         session,

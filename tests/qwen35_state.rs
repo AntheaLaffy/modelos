@@ -465,7 +465,6 @@ fn a_hybrid_kv_in_extents_apart_initializes_and_binds_over_every_extent() {
     }
     let handle = Handle {
         slot: 0,
-        generation: 1,
     };
     let r = pool.reserve(&mut owner.memory, handle, KvDemand::new(7, 3, 1).unwrap()).unwrap();
     // EMULATED initialization/data fences only; no hardware readiness claim.

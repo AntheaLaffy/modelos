@@ -34,7 +34,6 @@ fn layers(base: u64, stride: u64) -> [Layer; 2] {
 fn handle(slot: u32) -> Handle {
     Handle {
         slot,
-        generation: 1,
     }
 }
 fn freeze(r: &memory::KvReservation) {

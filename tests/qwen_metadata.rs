@@ -23,7 +23,6 @@ fn work(slot: u32, request: u32, position: u32, count: u32) -> Work {
     Work {
         handle: Handle {
             slot,
-            generation: 3,
         },
         request,
         position,

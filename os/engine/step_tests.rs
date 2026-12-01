@@ -291,7 +291,6 @@ fn a_multi_node_round_produces_its_exact_terminal_proof() {
         Work {
             handle: Handle {
                 slot: 1,
-                generation: 1,
             },
             request: 2,
             position: 0,
@@ -301,7 +300,6 @@ fn a_multi_node_round_produces_its_exact_terminal_proof() {
         Work {
             handle: Handle {
                 slot: 3,
-                generation: 1,
             },
             request: 4,
             position: 0,

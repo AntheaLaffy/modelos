@@ -539,7 +539,6 @@ fn actual_image_projection(
         .map(|(i, &count)| Work {
             handle: Handle {
                 slot: i as u32,
-                generation: 1,
             },
             request: i as u32 + 1,
             position: if !sample {

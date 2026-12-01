@@ -521,9 +521,6 @@ impl<const R: usize> KvPool<R> {
         handle: Handle,
         demand: KvDemand,
     ) -> Result<KvReservation> {
-        if handle.generation == 0 {
-            return Err(Error::Invalid);
-        }
         let KvDemand { request, tokens } = demand;
         let rounded = u64::from(tokens)
             .checked_add(u64::from(self.granule) - 1)
@@ -992,7 +989,6 @@ mod extent_tests {
                 &mut memory,
                 Handle {
                     slot: 0,
-                    generation: 1,
                 },
                 KvDemand::new(1, 7, 1).unwrap(),
             )
@@ -1048,7 +1044,6 @@ mod reservation_wait_tests {
     fn handle(slot: u32) -> Handle {
         Handle {
             slot,
-            generation: 1,
         }
     }
     #[test]

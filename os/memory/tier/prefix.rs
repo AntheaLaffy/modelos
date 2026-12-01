@@ -1401,7 +1401,6 @@ mod tests {
         Work {
             handle: crate::Handle {
                 slot: 0,
-                generation: 1,
             },
             request: 31,
             position: 0,

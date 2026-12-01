@@ -14,7 +14,6 @@ fn work(handle: u32, request: u32) -> Work {
     Work {
         handle: Handle {
             slot: handle,
-            generation: 1,
         },
         request,
         position: 0,

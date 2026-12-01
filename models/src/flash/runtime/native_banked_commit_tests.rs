@@ -406,7 +406,6 @@ pub(super) fn exercise(
             Work {
                 handle: modelos_core::Handle {
                     slot: 1,
-                    generation: 1,
                 },
                 request: 1,
                 position: 30,
@@ -416,7 +415,6 @@ pub(super) fn exercise(
             Work {
                 handle: modelos_core::Handle {
                     slot: 2,
-                    generation: 1,
                 },
                 request: 2,
                 position: 7,

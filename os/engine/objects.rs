@@ -473,7 +473,6 @@ impl ReadyWork {
 const EMPTY_WORK: Work = Work {
     handle: Handle {
         slot: 0,
-        generation: 0,
     },
     request: 0,
     position: 0,
@@ -487,7 +486,6 @@ pub struct InstanceWorkspaceLayout {
     pub bytes: usize,
     pub slots: usize,
     requests: usize,
-    generations: usize,
     batch: usize,
     output: usize,
     ready: usize,
@@ -535,7 +533,6 @@ impl InstanceWorkspaceLayout {
             Ok(start)
         }
         let requests = array::<Option<Request>>(&mut bytes, slots)?;
-        let generations = array::<u32>(&mut bytes, slots)?;
         let batch = array::<Work>(&mut bytes, slots)?;
         let output = array::<u32>(&mut bytes, slots)?;
         let ready = array::<crate::engine::policy::batch::ReadyRequest>(&mut bytes, slots)?;
@@ -545,7 +542,6 @@ impl InstanceWorkspaceLayout {
             bytes: bytes.max(core::mem::align_of::<Option<Request>>()),
             slots,
             requests,
-            generations,
             batch,
             output,
             ready,
@@ -558,7 +554,6 @@ impl InstanceWorkspaceLayout {
 /// only after Instance retirement/destruction and every accepted Task fence.
 pub struct InstanceWorkspace {
     requests: Table<Option<Request>>,
-    generations: Table<u32>,
     batch: Table<Work>,
     output: Table<u32>,
     ready: Table<crate::engine::policy::batch::ReadyRequest>,
@@ -593,7 +588,6 @@ impl InstanceWorkspace {
         }
         Ok(Self {
             requests: initialize(raw, l.requests, l.slots, None),
-            generations: initialize(raw, l.generations, l.slots, 0),
             batch: initialize(raw, l.batch, l.slots, EMPTY_WORK),
             output: initialize(raw, l.output, l.slots, u32::MAX),
             ready: initialize(
@@ -628,7 +622,6 @@ pub struct Instance<'a> {
     /// runs on a token path.
     loaded: alloc::boxed::Box<crate::engine::policy::loaded::Policy>,
     requests: Table<Option<Request>>,
-    generations: Table<u32>,
     cursor: usize,
     last_phase: Option<Phase>,
     /// When this Instance last had ready work, for the VRAM budget's park
@@ -783,7 +776,6 @@ impl<'a> Instance<'a> {
         core::ptr::addr_of_mut!((*storage).placement).write(policy.placement());
         core::ptr::addr_of_mut!((*storage).loaded).write(loaded);
         core::ptr::addr_of_mut!((*storage).requests).write(workspace.requests);
-        core::ptr::addr_of_mut!((*storage).generations).write(workspace.generations);
         core::ptr::addr_of_mut!((*storage).cursor).write(0);
         core::ptr::addr_of_mut!((*storage).last_phase).write(None);
         core::ptr::addr_of_mut!((*storage).last_active_ns).write(0);
@@ -1471,8 +1463,8 @@ impl<'a> Instance<'a> {
         }
         (self.accounting.live - running, running)
     }
-    /// Reload the validated Image after full retirement. Keep handle generations
-    /// and lifetime counters; old Request handles must never become current.
+    /// Reload the validated Image after full retirement. Keep
+    /// lifetime counters.
     pub fn reload(&mut self) -> Result<()> {
         if self.state != InstanceState::Retired {
             return Err(Error::State);
@@ -1609,10 +1601,7 @@ impl<'a> Instance<'a> {
             .find(|i| self.requests[*i].is_none())
             .ok_or(Error::Capacity)?;
         let cacheable = a.sharing_scope != 0 && self.engine.prefix.enabled();
-        self.generations[slot] = self.generations[slot].wrapping_add(1);
-        let handle = Handle {
-            slot: slot as u32,
-            generation: self.generations[slot],
+        let handle = Handle { slot: slot as u32,
         };
         let mut r = Request {
             cacheable,
@@ -1802,7 +1791,6 @@ impl<'a> Instance<'a> {
                 (b"", session),
                 (b" request=", u64::from(r.admission.request)),
                 (b" handle=", u64::from(h.slot)),
-                (b" generation=", u64::from(h.generation)),
                 (b" prompt=", u64::from(r.prompt)),
                 (b" output=", u64::from(r.admission.output)),
                 (b" sequence=", u64::from(r.sequence)),

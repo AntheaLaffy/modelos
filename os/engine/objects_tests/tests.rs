@@ -670,7 +670,6 @@ fn image_capacity_above_128_keeps_every_request_and_event() {
     for (i, old) in handles.into_iter().enumerate() {
         let h = c.admit(admission(i as u32 + 1, 1), &[1; 4]).unwrap();
         assert_eq!(h.slot, old.slot);
-        assert_eq!(h.generation, old.generation + 1);
     }
 }
 

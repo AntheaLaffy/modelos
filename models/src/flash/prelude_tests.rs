@@ -144,7 +144,6 @@ fn native_decode_prelude_arguments_match_the_captured_launches() {
                 let batch = [Work {
                     handle: modelos_core::Handle {
                         slot: 0,
-                        generation: 1,
                     },
                     request: 1,
                     position: 0,

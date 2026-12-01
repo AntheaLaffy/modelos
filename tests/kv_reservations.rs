@@ -32,7 +32,6 @@ fn memory() -> ObjectMemory<16, 32> {
 fn handle(slot: u32) -> Handle {
     Handle {
         slot,
-        generation: 1,
     }
 }
 #[test]
@@ -60,14 +59,12 @@ fn actual_pool_object_private_spans_and_exact_pin_reuse() {
         .reserve(
             &mut m,
             Handle {
-                generation: 2,
                 ..handle(0)
             },
             KvDemand::new(13, 3, 1).unwrap(),
         )
         .unwrap();
     assert_eq!(c.slot(0), Ok(1));
-    assert_eq!(c.handle().generation, 2);
     pool.release(&mut m, c).ok().unwrap();
     pool.release(&mut m, b).ok().unwrap();
     assert_eq!(pool.token_stats().allocated_bytes, 0);
@@ -319,7 +316,6 @@ fn failed_geometry_and_request_admission_allocate_no_hidden_backing() {
         (
             Handle {
                 slot: 0,
-                generation: 0,
             },
             1,
             1,

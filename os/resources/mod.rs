@@ -50,14 +50,12 @@ pub struct ObjectId {
     pub slot: u32,
 }
 
-/// Generation-checked Request identity local to its owning Instance/pool.
+/// Request identity local to its owning Instance/pool.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(C)]
 pub struct Handle {
     /// Owner-assigned Request table index.
     pub slot: u32,
-    /// Nonzero, non-wrapping capability generation at this index.
-    pub generation: u32,
 }
 
 pub mod table;

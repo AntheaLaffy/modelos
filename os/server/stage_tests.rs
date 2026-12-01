@@ -30,7 +30,6 @@ fn image_capacity_growth_keeps_partial_inputs_sessions_and_pending_releases() {
     let event = Event {
         handle: Handle {
             slot: 1,
-            generation: 9,
         },
         request: 7,
         session: 55,

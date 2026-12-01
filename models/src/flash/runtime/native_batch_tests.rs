@@ -58,7 +58,6 @@ pub(in crate::flash::runtime) fn exercise(
         Work {
             handle: modelos_core::Handle {
                 slot: 1,
-                generation: 1,
             },
             request: 1,
             position: 0,
@@ -68,7 +67,6 @@ pub(in crate::flash::runtime) fn exercise(
         Work {
             handle: modelos_core::Handle {
                 slot: 2,
-                generation: 1,
             },
             request: 2,
             position: 0,
@@ -202,7 +200,6 @@ pub(in crate::flash::runtime) fn exercise(
     let replacement = Work {
         handle: modelos_core::Handle {
             slot: 2,
-            generation: 2,
         },
         request: 3,
         token: 91,

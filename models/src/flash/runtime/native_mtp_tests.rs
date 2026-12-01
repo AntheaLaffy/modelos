@@ -71,7 +71,6 @@ fn charged_mtp_records_dense_setup_chain_ports_and_counter_copy_use_original_con
                 let work = Work {
                     handle: modelos_core::Handle {
                         slot: 0,
-                        generation: 1,
                     },
                     request: 1,
                     position,

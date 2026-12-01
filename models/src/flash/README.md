@@ -6,7 +6,7 @@ and Expert operations into the shared GPU recorder. H/X dependencies and the
 final Channel fence remain distinct results of the original Step.
 
 The public interface is `Model::{parse, loads, bind_slot}`, the Program builders
-and `cpu_layer`. Bank binding requires retained Object leases and actual fenced
+and CPU Expert gathering (`cpu_layer`). Bank binding requires retained Object leases and actual fenced
 Mappings; nominal addresses grant no copy or Commit proof. Full Flash GPU
 forward and activation/serving remain unfinished.
 

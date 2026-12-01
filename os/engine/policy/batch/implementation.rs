@@ -354,7 +354,7 @@ mod tests {
             key: RequestKey {
                 session: 1,
                 request: slot + 10,
-                handle: Handle { slot, generation: 1 },
+                handle: Handle { slot },
             },
             ready_tokens: 1,
             ..ReadyRequest::default()

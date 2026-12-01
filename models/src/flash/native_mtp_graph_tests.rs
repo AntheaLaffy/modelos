@@ -339,7 +339,6 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                     let batch = [Work {
                         handle: Handle {
                             slot: 0,
-                            generation: 1,
                         },
                         request: 1,
                         position: 7,
@@ -488,7 +487,6 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
             let work = Work {
                 handle: Handle {
                     slot: 0,
-                    generation: 1,
                 },
                 request: 1,
                 position: 7,
@@ -604,7 +602,6 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                 Work {
                     handle: Handle {
                         slot: 2,
-                        generation: 1,
                     },
                     request: 2,
                     position: 30,

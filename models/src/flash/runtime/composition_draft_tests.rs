@@ -79,7 +79,6 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                 let original = Work {
                     handle: Handle {
                         slot: 0,
-                        generation: 1,
                     },
                     request: 7,
                     position: 17,

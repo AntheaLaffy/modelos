@@ -429,7 +429,6 @@ fn a_kv_reservation_ranges_over_its_extents_as_live_holds_them() {
             &mut world.memory,
             crate::resources::Handle {
                 slot: 0,
-                generation: 1,
             },
             crate::memory::state::KvDemand::new(1, 7, 1).unwrap(),
         )
@@ -615,7 +614,6 @@ fn kv_view_keeps_private_slots_over_the_original_contiguous_va() {
     let mut pool = KvPool::<8>::from_backing(backing).unwrap();
     let handle = Handle {
         slot: 0,
-        generation: 1,
     };
     let lease = pool.reserve(&mut world.memory, handle, crate::memory::state::KvDemand::new(1, 5, 2).unwrap()).unwrap();
     let missing = MappedRange::new(&first, 0, 8192).unwrap();
@@ -644,7 +642,6 @@ fn kv_view_keeps_private_slots_over_the_original_contiguous_va() {
             &mut world.memory,
             Handle {
                 slot: 1,
-                generation: 1,
             },
             crate::memory::state::KvDemand::new(2, 5, 2).unwrap(),
         )

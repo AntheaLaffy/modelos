@@ -75,7 +75,6 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
             &mut owner.memory,
             Handle {
                 slot: 3,
-                generation: 1,
             },
             KvDemand::new(11, 3, 2).unwrap(),
         )
@@ -86,7 +85,6 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
             &mut owner.memory,
             Handle {
                 slot: 0,
-                generation: 1,
             },
             KvDemand::new(12, 2, 1).unwrap(),
         )
@@ -96,7 +94,6 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
             &mut owner.memory,
             Handle {
                 slot: 11,
-                generation: 2,
             },
             KvDemand::new(13, 5, 2).unwrap(),
         )
@@ -467,7 +464,6 @@ fn mtp_checkpoint_case(split_kv: bool, full: bool) {
                 &mut owner.memory,
                 Handle {
                     slot: 3,
-                    generation: 1,
                 },
                 KvDemand::new(11, if full { 49152 } else { 3 }, 2).unwrap(),
             )
@@ -477,7 +473,6 @@ fn mtp_checkpoint_case(split_kv: bool, full: bool) {
                 &mut owner.memory,
                 Handle {
                     slot: 0,
-                    generation: 1,
                 },
                 KvDemand::new(12, 2, 1).unwrap(),
             )
@@ -487,7 +482,6 @@ fn mtp_checkpoint_case(split_kv: bool, full: bool) {
                 &mut owner.memory,
                 Handle {
                     slot: 11,
-                    generation: 2,
                 },
                 KvDemand::new(13, if full { 49153 } else { 5 }, 2).unwrap(),
             )
@@ -685,7 +679,6 @@ fn finished_request_checkpoint_validates_the_consumed_sequence() {
             &mut owner.memory,
             Handle {
                 slot: 0,
-                generation: 1,
             },
             KvDemand::new(31, 3, 3).unwrap(),
         )

@@ -30,7 +30,6 @@ const FLAGS: usize = 4 * ROWS;
 const EMPTY: Work = Work {
     handle: modelos_core::Handle {
         slot: 0,
-        generation: 0,
     },
     request: 0,
     position: 0,
@@ -1107,7 +1106,6 @@ mod tests {
         Work {
             handle: modelos_core::Handle {
                 slot: 0,
-                generation: 1,
             },
             request: 1,
             position,

@@ -135,7 +135,6 @@ fn drive_observe<'a>(
     let unrelated = (image.bounds().max_batch > round.work.len()).then_some(Work {
         handle: modelos_core::Handle {
             slot: (image.bounds().max_batch - 1) as u32,
-            generation: 1,
         },
         request: u32::MAX,
         position: 0,
@@ -958,7 +957,6 @@ pub fn drive_prefill_replays<'a>(
         let work = Work {
             handle: modelos_core::Handle {
                 slot: 0,
-                generation: index as u32 + 1,
             },
             request: index as u32 + 1,
             position: 0,

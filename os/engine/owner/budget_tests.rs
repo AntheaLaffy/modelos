@@ -22,10 +22,7 @@ fn gpu() -> Gpu<'static> {
 }
 fn work(slot: u32, position: u32) -> Work {
     Work {
-        handle: Handle {
-            slot,
-            generation: 1,
-        },
+        handle: Handle { slot },
         request: slot + 1,
         position,
         count: 128,

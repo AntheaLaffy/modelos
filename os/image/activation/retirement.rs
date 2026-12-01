@@ -372,7 +372,6 @@ mod backing_tests {
                 &mut memory,
                 crate::Handle {
                     slot: 0,
-                    generation: 1,
                 },
                 crate::memory::state::KvDemand::new(1, 4000, 96).unwrap(),
             )

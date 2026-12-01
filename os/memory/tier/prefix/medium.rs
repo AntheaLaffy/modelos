@@ -328,7 +328,6 @@ mod tests {
             let work = Work {
                 handle: Handle {
                     slot: 0,
-                    generation: 1,
                 },
                 request: 31,
                 position: 0,
@@ -443,7 +442,6 @@ mod tests {
             let work = Work {
                 handle: Handle {
                     slot: 0,
-                    generation: 1,
                 },
                 request: 31,
                 position: 0,
@@ -692,7 +690,6 @@ mod detach_tests {
         let work = crate::Work {
             handle: crate::Handle {
                 slot: 0,
-                generation: 1,
             },
             request: 31,
             position: 0,

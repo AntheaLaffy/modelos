@@ -55,7 +55,6 @@ fn sixteen_actual_reservations_stage_cold_then_mixed_known_input_waves() {
         let w = Work {
             handle: Handle {
                 slot: i,
-                generation: 1,
             },
             request: i + 1,
             position: 0,
@@ -225,7 +224,6 @@ fn partial_prefill_and_decode_keep_only_live_reservations_and_state_slots() {
         .map(|(i, slot)| Work {
             handle: Handle {
                 slot,
-                generation: 1,
             },
             request: i as u32 + 11,
             position: 0,
@@ -265,9 +263,7 @@ fn partial_prefill_and_decode_keep_only_live_reservations_and_state_slots() {
         .reserve(
             &mut owner.memory,
             Handle {
-                slot: 7,
-                generation: 1
-            },
+                slot: 7 },
             KvDemand::new(99, 1, 1).unwrap(),
         )
         .is_err());
@@ -392,9 +388,7 @@ fn partial_prefill_and_decode_keep_only_live_reservations_and_state_slots() {
         .reserve(
             &mut owner.memory,
             Handle {
-                slot: 7,
-                generation: 1
-            },
+                slot: 7 },
             KvDemand::new(99, 1, 1).unwrap(),
         )
         .is_err());
@@ -436,7 +430,6 @@ fn parallel_prompt_metadata_uses_exact_reservations_ragged_chunks_and_physical_p
                 .map(|slot| Work {
                     handle: Handle {
                         slot,
-                        generation: 1,
                     },
                     request: slot + 1,
                     position: 0,
@@ -450,7 +443,6 @@ fn parallel_prompt_metadata_uses_exact_reservations_ragged_chunks_and_physical_p
                 .map(|(slot, position, count)| Work {
                     handle: Handle {
                         slot,
-                        generation: 1,
                     },
                     request: slot + 1,
                     position,
@@ -646,7 +638,6 @@ fn one_prompt_token_keeps_extend_tables_while_a_real_decode_uses_decode_tables()
         let map = owner.map_object(pool.object(), 0x400000000);
         let handle = Handle {
             slot: 2,
-            generation: 1,
         };
         let reservation = pool
             .reserve(&mut owner.memory, handle, KvDemand::new(17, 125, 2).unwrap())
@@ -752,7 +743,6 @@ fn verification_packs_candidate_rows_and_keeps_state_columns_with_the_lease() {
         Work {
             handle: Handle {
                 slot: 2,
-                generation: 1,
             },
             request: 17,
             position: 4,
@@ -762,7 +752,6 @@ fn verification_packs_candidate_rows_and_keeps_state_columns_with_the_lease() {
         Work {
             handle: Handle {
                 slot: 0,
-                generation: 1,
             },
             request: 19,
             position: 4,
@@ -939,7 +928,6 @@ fn shifted_draft_ids_keep_target_positions_and_the_same_parent_writer() {
     let map = owner.map_object(pool.object(), 0x400000000);
     let handle = Handle {
         slot: 2,
-        generation: 1,
     };
     let reservation = pool
         .reserve(&mut owner.memory, handle, KvDemand::new(17, 3, 4).unwrap())
@@ -1081,7 +1069,6 @@ fn full_context_last_verifier_keeps_all_attention_indices_and_original_fp8_plane
     let map = owner.map_object(pool.object(), 0x400000000);
     let handle = Handle {
         slot: 0,
-        generation: 1,
     };
     let reservation = pool
         .reserve(&mut owner.memory, handle, KvDemand::new(1, 262141, 3).unwrap())
