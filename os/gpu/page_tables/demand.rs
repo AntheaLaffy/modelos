@@ -6,11 +6,6 @@ use super::*;
 use crate::gpu::fault::{Binding, Fault};
 use crate::memory::state::kv::KvPool;
 use crate::memory::Object;
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Role {
-    Kv,
-    Ngram,
-}
 /// Exact published backing after the original data initialization/Move fence.
 /// Non-Copy: a different Object/version needs a fresh producing completion.
 pub struct DataReady {
@@ -25,14 +20,9 @@ impl DataReady {
         memory: &ObjectMemory<O, R>,
         id: ObjectId,
     ) -> Result<Self, Error> {
-        let object = memory.get(id)?;
-        if object.location.tier == Tier::Disk
-            || object.bytes == 0
-            || (object.bytes | object.location.address) & (PAGE - 1) != 0
-        {
-            return Err(Error::Invalid);
-        }
-        Ok(Self { object })
+        Ok(Self {
+            object: memory.get(id)?,
+        })
     }
     pub fn object(&self) -> Object {
         self.object
@@ -50,13 +40,6 @@ impl<'a> Context<'a> {
     /// mapping, replay and original work completion. INST is never guessed PDB.
     pub unsafe fn inherit(binding: &'a Binding, root: Location) -> Result<Self, Error> {
         binding.validate()?;
-        if binding.roots == 0
-            || root.tier == Tier::Disk
-            || root.address & (PAGE - 1) != 0
-            || root.address >> 52 != 0
-        {
-            return Err(Error::Invalid);
-        }
         Ok(Self { binding, root })
     }
 }
@@ -93,23 +76,12 @@ impl<const T: usize> PageTables<T> {
         fault: Fault,
         ready: DataReady,
         va: u64,
-        role: Role,
     ) -> Result<Demand<'a, H::Fence>, (Error, DataReady)> {
-        let check = (|| {
-            context.binding.accepts(&fault)?;
-            if !matches!(
-                (role, ready.object.kind),
-                (Role::Kv, Kind::KvBlock) | (Role::Ngram, Kind::Tensor)
-            ) {
-                return Err(Error::Invalid);
-            }
-            if fault.address < va || fault.address >= va + ready.object.bytes {
-                return Err(Error::Invalid);
-            }
-            Ok(())
-        })();
-        if let Err(error) = check {
+        if let Err(error) = context.binding.accepts(&fault) {
             return Err((error, ready));
+        }
+        if fault.address < va || fault.address >= va + ready.object.bytes {
+            return Err((Error::Invalid, ready));
         }
         let object = ready.object;
         let mut granule = PAGE;
@@ -564,7 +536,7 @@ impl<const WORDS: usize> Declared<WORDS> {
                 return Err(error);
             }
         };
-        match tables.first_touch(memory, hw, context, fault, ready, touch.va, Role::Kv) {
+        match tables.first_touch(memory, hw, context, fault, ready, touch.va) {
             Ok(demand) => {
                 self.placed[word] |= bit;
                 Ok(Placed::Mapped(demand))
@@ -720,9 +692,6 @@ impl<const WORDS: usize> Tail<WORDS> {
         hw: &mut H,
     ) -> Result<bool, Error> {
         let range = self.declared.range();
-        if range.head_bytes() > pool.bytes() {
-            return Err(Error::Invalid);
-        }
         loop {
             let done = self.heads.iter().take_while(|head| head.is_some()).count();
             if let Some(pending) = self.pending.take() {
@@ -843,9 +812,7 @@ impl<const WORDS: usize> Tail<WORDS> {
                     }
                 },
             };
-            let Some(mapping) = slot.take() else {
-                return Err(Error::Invalid);
-            };
+            let mapping = slot.take().unwrap();
             let quiet = Quiescent::after_work_fence();
             match tables.unmap(memory, hw, mapping, &quiet) {
                 Ok(unmap) => self.unmapping = Some((unmap, free)),
@@ -930,14 +897,9 @@ impl<const WORDS: usize> Tail<WORDS> {
             let Some(demand) = slot.take() else {
                 continue;
             };
-            let kept = range
-                .touch(demand.fault().address)
-                .and_then(|touch| self.mapped.get_mut(touch.index as usize))
-                .filter(|kept| kept.is_none());
-            let Some(kept) = kept else {
-                *slot = Some(demand);
-                return Err(Error::Invalid);
-            };
+            // `fault` placed this demand at its own extent, once.
+            let touch = range.touch(demand.fault().address).unwrap();
+            let kept = &mut self.mapped[touch.index as usize];
             match demand.into_mapping() {
                 Ok(mapping) => {
                     let kept = kept.insert(mapping) as *const Mapping;

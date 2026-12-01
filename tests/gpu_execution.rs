@@ -218,9 +218,7 @@ fn exact_step_tickets_fifo_credit_and_wrap_follow_only_program_release() {
     let registers = Registers::new();
     let channel = unsafe { registers.inherit() };
     let mut flights = [Flight::FREE; 3];
-    let mut device = GpuDevice::new(channel, &submissions, &mut flights)
-        .ok()
-        .unwrap();
+    let mut device = GpuDevice::new(channel, &submissions, &mut flights);
     let nodes: Vec<_> = (0..4)
         .map(|i| Node {
             device: 0,
@@ -350,9 +348,7 @@ fn checkpoint_restore_mirror_is_one_program_and_cancellation_drains_the_same_ste
     let registers = Registers::new();
     let channel = unsafe { registers.inherit() };
     let mut flights = [Flight::FREE; 3];
-    let mut device = GpuDevice::new(channel, &submissions, &mut flights)
-        .ok()
-        .unwrap();
+    let mut device = GpuDevice::new(channel, &submissions, &mut flights);
     let mut step = Step::<1>::new(
         61,
         &[Node {
@@ -436,9 +432,7 @@ fn separately_backed_copy_keeps_its_own_prepared_program_and_step_fence() {
         let words: [UnsafeCell<u32>; 2] = std::array::from_fn(|_| UnsafeCell::new(0));
         let registers = Registers::new();
         let mut flights = [Flight::FREE; 3];
-        let mut device = GpuDevice::new(unsafe { registers.inherit() }, &[], &mut flights)
-            .ok()
-            .unwrap();
+        let mut device = GpuDevice::new(unsafe { registers.inherit() }, &[], &mut flights);
         let compute =
             || unsafe { Submission::new(key(0), MemoryRegion::mapped(&mapping, 0, 32).unwrap(), &words[0], 17, &mappings).unwrap() };
         let push = || MemoryRegion::mapped(&mapping, 64, 32).unwrap();

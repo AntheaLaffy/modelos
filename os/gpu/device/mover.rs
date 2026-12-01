@@ -42,14 +42,15 @@ pub struct Mover<'a, 'c> {
     gpu_installed: bool,
 }
 impl<'a, 'c> Mover<'a, 'c> {
-    /// A mover over `device`, refused (and the device handed back) when its
-    /// storage cannot hold one copy.
+    /// A mover over `device`.
     ///
     /// # Safety
     /// `commands` is the CPU alias of command storage mapped at `push` in
-    /// `live`; `signal` is the coherent CPU alias of the word mapped at
-    /// `release`, written by nothing else while a Move is posted; every object
-    /// a posted Move names stays mapped in `live` until its fence.
+    /// `live`, holding at least 17 words; `copies` holds one copy at least;
+    /// `release` is 4-aligned and `chunk` fits a `u32`; `signal` is the
+    /// coherent CPU alias of the word mapped at `release`, written by nothing
+    /// else while a Move is posted; every object a posted Move names stays
+    /// mapped in `live` until its fence.
     pub unsafe fn new(
         device: GpuDevice<'a, 'c>,
         live: &'a [&'a Mapping],
@@ -60,25 +61,15 @@ impl<'a, 'c> Mover<'a, 'c> {
         copies: &'a mut [DmaCopy],
         key: Key,
         chunk: u64,
-    ) -> core::result::Result<Self, (Error, GpuDevice<'a, 'c>)> {
-        if chunk == 0
-            || chunk > u64::from(u32::MAX)
-            || release & 3 != 0
-            || copies.is_empty()
-            || commands.len() < 17
-        {
-            return Err((Error::Invalid, device));
-        }
-        let Some(push) = live.iter().find_map(|map| {
-            let offset = push.checked_sub(map.virtual_address())?;
-            if offset + (commands.len() as u64) * 4 > map.bytes() {
-                return None;
-            }
-            MemoryRegion::mapped(map, offset, (commands.len() as u64) * 4).ok()
-        }) else {
-            return Err((Error::Invalid, device));
-        };
-        Ok(Self {
+    ) -> Self {
+        let push = live
+            .iter()
+            .find_map(|map| {
+                let offset = push.checked_sub(map.virtual_address())?;
+                MemoryRegion::mapped(map, offset, (commands.len() as u64) * 4).ok()
+            })
+            .unwrap();
+        Self {
             device,
             live,
             extra: &[],
@@ -92,7 +83,7 @@ impl<'a, 'c> Mover<'a, 'c> {
             posted: false,
             gpu: None,
             gpu_installed: false,
-        })
+        }
     }
     /// Name the mappings later Moves resolve through: a stage maps its
     /// sources as their loads fence, so the set grows (the same storage,

@@ -167,21 +167,21 @@ pub struct GpuDevice<'a, 'c> {
 }
 impl<'a, 'c> GpuDevice<'a, 'c> {
     /// `flights` is exclusive metadata storage from the owner's charged RAM
-    /// Object. Admission errors return the original Channel without mutation.
+    /// Object.
     pub fn new(
         channel: Channel<'c>,
         submissions: &'a [Submission<'a>],
         flights: &'a mut [Flight],
-    ) -> core::result::Result<Self, (Error, Channel<'c>)> {
+    ) -> Self {
         flights.fill(Flight::FREE);
-        Ok(Self {
+        Self {
             channel,
             submissions,
             prepared: None,
             copy: None,
             copy_channel: None,
             flights,
-        })
+        }
     }
     fn require_drained(&self) -> Result<()> {
         if self.flights.iter().any(|flight| flight.step.is_some()) || self.channel.in_flight() {

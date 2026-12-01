@@ -112,7 +112,7 @@ fn completed_disk_step_uploads_through_its_own_mapping_and_collects_the_fence() 
         )
         .unwrap();
         let mut flights = [crate::gpu::execution::Flight::FREE; 3];
-        let device = GpuDevice::new(channel, &[], &mut flights).ok().unwrap();
+        let device = GpuDevice::new(channel, &[], &mut flights);
         let commands = core::slice::from_raw_parts_mut(command.pointer().cast::<u32>(), 128);
         let signal = &*command.pointer().add(1024).cast::<UnsafeCell<u32>>();
         let mut copies = [DmaCopy {
@@ -136,9 +136,7 @@ fn completed_disk_step_uploads_through_its_own_mapping_and_collects_the_fence() 
                 bindings: 7,
             },
             4096,
-        )
-        .ok()
-        .unwrap();
+        );
         let node = step
             .append(Node {
                 device: 1,

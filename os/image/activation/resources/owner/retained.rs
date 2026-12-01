@@ -506,33 +506,17 @@ impl<'c> Resources<'c> {
             segment: 0,
             bindings: self.id,
         };
-        let Taken {
-            id,
-            rm_handle,
-            compute,
-            channel,
-        } = self.taken.take().ok_or(Error::State)?;
-        let device = match GpuDevice::new(
+        let Taken { channel, .. } = self.taken.take().ok_or(Error::State)?;
+        let device = GpuDevice::new(
             channel,
             &[],
             core::slice::from_raw_parts_mut(self.flights, self.depth),
-        ) {
-            Ok(device) => device,
-            Err((error, channel)) => {
-                self.taken = Some(Taken {
-                    id,
-                    rm_handle,
-                    compute,
-                    channel,
-                });
-                return Err(error);
-            }
-        };
+        );
         let commands =
             core::slice::from_raw_parts_mut(command.pointer().cast::<u32>(), offset as usize / 4);
         let copies = core::slice::from_raw_parts_mut(self.copies, self.copy_capacity);
         let push = maps[self.own() + 3].virtual_address();
-        let mover = match crate::gpu::device::mover::Mover::new(
+        self.mover = Some(crate::gpu::device::mover::Mover::new(
             device,
             retained,
             commands,
@@ -542,14 +526,7 @@ impl<'c> Resources<'c> {
             copies,
             key,
             ZERO_BYTES,
-        ) {
-            Ok(mover) => mover,
-            Err((error, device)) => {
-                self.device = Some(device);
-                return Err(error);
-            }
-        };
-        self.mover = Some(mover);
+        ));
         let moves = ptr::addr_of!(self.moves);
         let nodes: [Node<'static>; SPANS] = core::array::from_fn(|i| Node {
             device: 0,

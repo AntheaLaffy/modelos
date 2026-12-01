@@ -177,7 +177,7 @@ impl<'a> Binding<'a> {
         if activation.activation_state() != ActivationState::Complete {
             return Err((Error::State, channel));
         }
-        let device = GpuDevice::new(channel, &[], flights)?;
+        let device = GpuDevice::new(channel, &[], flights);
         Ok(Self {
             activation_id: activation.activation_id(),
             queue_id,

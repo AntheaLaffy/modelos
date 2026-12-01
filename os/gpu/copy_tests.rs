@@ -167,9 +167,7 @@ fn both_copy_roles_follow_actual_tickets_and_ablation_keeps_compute_fallback() {
                 Registers::channel(Engine::Compute, i as u32 + 4),
                 &[],
                 flights,
-            )
-            .ok()
-            .unwrap();
+            );
             // The original clear/copy release stream is CPU-emulated, as in the
             // bootstrap handoff fixture. The retained Mapping/pin is real.
             gpu.prepare(
@@ -335,9 +333,7 @@ fn a_separate_transfer_posts_beside_compute_and_returns_its_own_copy_context() {
                 },
             ];
             let mut flights = [Flight::FREE; 3];
-            let mut gpu = GpuDevice::new(Registers::channel(Engine::Compute, 5), &[], &mut flights)
-                .ok()
-                .unwrap();
+            let mut gpu = GpuDevice::new(Registers::channel(Engine::Compute, 5), &[], &mut flights);
             gpu.prepare(
                 unsafe {
                     let push = crate::memory::MemoryRegion::mapped(&map, 0, 32).unwrap();

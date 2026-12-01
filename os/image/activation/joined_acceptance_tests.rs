@@ -240,7 +240,7 @@ pub(crate) unsafe fn accept(
     )
     .unwrap();
     let flights = Box::leak(Box::new([Flight::FREE; 7]));
-    let device = GpuDevice::new(channel, &[], flights).ok().unwrap();
+    let device = GpuDevice::new(channel, &[], flights);
     let command = Box::leak(Box::new(owner.map_in(Tier::Ram, 0xe900000000, 4096)));
     let commands = Box::leak(Box::new([0u32; 128]));
     let signal = Box::leak(Box::new(UnsafeCell::new(0u32)));
@@ -268,9 +268,7 @@ pub(crate) unsafe fn accept(
         }])),
         key,
         4096,
-    )
-    .ok()
-    .unwrap();
+    );
     let mut body = Body::joined_acceptance_fixture(parts, mover, submission, key, signal, 1);
     let mut resources = Resources::joined_acceptance_fixture(&mut body, model, uploaded);
     let acceptance = Acceptance::joined_fixture(&mut resources, storage, maps, scratch);

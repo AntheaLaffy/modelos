@@ -211,9 +211,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
     }
     .unwrap()];
     let mut flights = vec![Flight::FREE; 1023];
-    let mut device = GpuDevice::new(channel, &submissions, &mut flights)
-        .ok()
-        .unwrap();
+    let mut device = GpuDevice::new(channel, &submissions, &mut flights);
     let mut step = Step::<1>::new(
         7,
         &[Node {
@@ -256,9 +254,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
         );
     }
     let mut clear_flights = vec![Flight::FREE; 1023];
-    let mut clear_device = GpuDevice::new(channel, &[], &mut clear_flights)
-        .ok()
-        .unwrap();
+    let mut clear_device = GpuDevice::new(channel, &[], &mut clear_flights);
     clear_device
         .prepare(
             unsafe {
@@ -326,9 +322,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
     }
     .unwrap();
     let mut model_flights = [Flight::FREE; 3];
-    let mut model = GpuDevice::new(compute, &ordinary, &mut model_flights)
-        .ok()
-        .unwrap();
+    let mut model = GpuDevice::new(compute, &ordinary, &mut model_flights);
     let loan_key = Key { segment: 20, ..key };
     let publish = |compute| unsafe {
         let make = if compute {

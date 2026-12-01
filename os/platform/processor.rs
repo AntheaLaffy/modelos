@@ -487,13 +487,11 @@ fn core_slot_in(ids: &[u8], id: u8) -> Option<u32> {
 /// # Safety
 /// Called on `slot` itself, with the rendezvous generation intact.
 pub unsafe fn serve_cache_tlb(slot: u32) -> bool {
-    let Some(request) = CACHE_TLB.pending(slot as usize).expect("online CPU slot") else {
+    let Some(request) = CACHE_TLB.pending(slot as usize) else {
         return false;
     };
     local_cache_tlb();
-    CACHE_TLB
-        .acknowledge(slot as usize, request)
-        .expect("same current request");
+    CACHE_TLB.acknowledge(slot as usize, request);
     true
 }
 /// Actual synchronous privileged cache/TLB rendezvous after CPU PTE writes.
@@ -511,10 +509,10 @@ pub unsafe fn cache_tlb_fence() -> crate::resources::Result<()> {
     if count > 1 && hz == 0 {
         return Err(Error::Invalid);
     }
-    let request = CACHE_TLB.begin(count)?;
+    let request = CACHE_TLB.begin(count);
     core::sync::atomic::fence(Ordering::SeqCst);
     local_cache_tlb();
-    CACHE_TLB.acknowledge(0, request)?;
+    CACHE_TLB.acknowledge(0, request);
     let deadline = envelope::tsc().checked_add(hz).ok_or(Error::Uncertain)?;
     for i in 1..count {
         while apic_read(LAPIC_ICR_LOW) & (1 << 12) != 0 {
@@ -556,11 +554,7 @@ unsafe fn ap_idle(slot: u32) {
             return;
         }
     }
-    if CACHE_TLB
-        .pending(slot as usize)
-        .expect("online CPU slot")
-        .is_none()
-    {
+    if CACHE_TLB.pending(slot as usize).is_none() {
         // Sleep until an interrupt: the cache/TLB rendezvous arrives as one,
         // so an AP with no ring costs nothing and still answers a fence.
         core::arch::asm!("sti", "hlt", options(nomem, nostack, preserves_flags));

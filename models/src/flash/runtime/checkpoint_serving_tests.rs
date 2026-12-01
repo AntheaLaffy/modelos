@@ -128,7 +128,7 @@ pub(super) fn checkpoint_serving(
         )
     }
     .unwrap();
-    let device = GpuDevice::new(channel, &[], &mut flights).ok().unwrap();
+    let device = GpuDevice::new(channel, &[], &mut flights);
     let mut queue = modelos_core::engine::CpuQueue::<1>::new();
     let (cpu_device, _) = queue.split().unwrap();
     let filler = crate::flash::walk::Filler::new();

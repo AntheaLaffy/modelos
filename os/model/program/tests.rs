@@ -260,7 +260,7 @@ fn one_recording_rebinds_readback_and_holds_two_slots_through_fences() {
             )
         }.unwrap();
         let mut gpu_flights = [Flight::FREE];
-        let mut gpu = GpuDevice::new(channel, &[], &mut gpu_flights).ok().unwrap();
+        let mut gpu = GpuDevice::new(channel, &[], &mut gpu_flights);
         let mappings = [mapping];
         gpu.prepare(unsafe { bound.submission(&mappings) }.unwrap()).unwrap();
         let nodes = [Node {

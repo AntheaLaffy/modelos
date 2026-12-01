@@ -1441,29 +1441,13 @@ impl Upload<'static> {
             segment: 0,
             bindings: self.id,
         };
-        let Taken {
-            id,
-            rm_handle,
-            compute,
-            channel,
-        } = self.taken.take().ok_or(Error::State)?;
-        let device = match GpuDevice::new(
+        let Taken { channel, .. } = self.taken.take().ok_or(Error::State)?;
+        let device = GpuDevice::new(
             channel,
             &[],
             core::slice::from_raw_parts_mut(self.flights, self.depth),
-        ) {
-            Ok(device) => device,
-            Err((e, channel)) => {
-                self.taken = Some(Taken {
-                    id,
-                    rm_handle,
-                    compute,
-                    channel,
-                });
-                return Err(e);
-            }
-        };
-        match crate::gpu::device::mover::Mover::new(
+        );
+        Ok(crate::gpu::device::mover::Mover::new(
             device,
             live,
             commands,
@@ -1473,13 +1457,7 @@ impl Upload<'static> {
             copies,
             key,
             u32::MAX as u64,
-        ) {
-            Ok(mover) => Ok(mover),
-            Err((e, device)) => {
-                self.device = Some(device);
-                Err(e)
-            }
-        }
+        ))
     }
     /// Piece `index` as a Memory Move: from its RAM backing at the piece's
     /// own offset into its VRAM target at the staged destination.

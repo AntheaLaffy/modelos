@@ -142,7 +142,6 @@ fn two_faults_map_without_fake_work_fence_and_share_one_actual_replay() {
             fault(0x40003000),
             ready,
             0x40000000,
-            Role::Kv,
         ) {
             Ok(d) => d,
             Err((e, _)) => panic!("{e:?}"),
@@ -155,7 +154,6 @@ fn two_faults_map_without_fake_work_fence_and_share_one_actual_replay() {
             fault(0x40200000),
             ready,
             0x40200000,
-            Role::Kv,
         ) {
             Ok(d) => d,
             Err((e, _)) => panic!("{e:?}"),
@@ -184,7 +182,7 @@ fn two_faults_map_without_fake_work_fence_and_share_one_actual_replay() {
     }
 }
 #[test]
-fn rejected_role_or_binding_does_not_map_or_pin_and_partial_publication_is_retained() {
+fn rejected_binding_does_not_map_or_pin_and_partial_publication_is_retained() {
     unsafe {
         let mut memory = memory();
         let mut tables = tables();
@@ -198,24 +196,6 @@ fn rejected_role_or_binding_does_not_map_or_pin_and_partial_publication_is_retai
             },
         )
         .unwrap();
-        let expert = memory
-            .allocate(Kind::Expert, Tier::Vram, 4096, 4096)
-            .unwrap();
-        let ready = DataReady::after_data_fence(&memory, expert).unwrap();
-        assert!(matches!(
-            tables.first_touch(
-                &mut memory,
-                &mut hw,
-                context,
-                fault(0x40000000),
-                ready,
-                0x40000000,
-                Role::Kv
-            ),
-            Err((Error::Invalid, _))
-        ));
-        assert!(hw.words.is_empty());
-        memory.free(expert).unwrap();
         let kv = memory
             .allocate(Kind::KvBlock, Tier::Vram, 4096, 4096)
             .unwrap();
@@ -229,7 +209,6 @@ fn rejected_role_or_binding_does_not_map_or_pin_and_partial_publication_is_retai
             alien,
             ready,
             0x40000000,
-            Role::Kv,
         ) {
             Err((Error::Missing, r)) => r,
             _ => panic!("foreign instance admitted"),
@@ -244,7 +223,6 @@ fn rejected_role_or_binding_does_not_map_or_pin_and_partial_publication_is_retai
                 fault(0x40000000),
                 ready,
                 0x40000000,
-                Role::Kv,
             )
             .err()
             .unwrap()
@@ -285,7 +263,6 @@ fn replay_post_error_retains_every_mapping_and_never_marks_original_work_complet
             fault(0x40000000),
             ready,
             0x40000000,
-            Role::Kv,
         ) {
             Ok(d) => d,
             Err((e, _)) => panic!("{e:?}"),

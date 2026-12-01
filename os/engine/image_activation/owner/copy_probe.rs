@@ -108,19 +108,7 @@ impl CopyProbe {
                 .map(|_| Flight::FREE)
                 .collect::<alloc::vec::Vec<_>>()
                 .leak();
-            let mut device = match GpuDevice::new(channel, &[], flights) {
-                Ok(device) => device,
-                Err((error, channel)) => {
-                    let (id, rm_handle, compute) = self.meta;
-                    self.taken = Some(Taken {
-                        id,
-                        rm_handle,
-                        compute,
-                        channel,
-                    });
-                    return Err(error);
-                }
-            };
+            let mut device = GpuDevice::new(channel, &[], flights);
             device.prepare(submission)?;
             self.device = Some(device);
             self.step = Some(Step::new(

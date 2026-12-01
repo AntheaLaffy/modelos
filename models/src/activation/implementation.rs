@@ -949,12 +949,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         // The per-layer walks run on the last AP, on a ring this context
         // owns, published and woken before the round can post to it.
         let join = composition.join_bank();
-        let device = match modelos_core::gpu::execution::GpuDevice::new(channel, &[], flights) {
-            Ok(device) => device,
-            Err((error, channel)) => {
-                return Err(BindFailure::Channel(error, channel));
-            }
-        };
+        let device = modelos_core::gpu::execution::GpuDevice::new(channel, &[], flights);
         let execution: &'a mut Option<(
             flash::runtime::Composition<'a>,
             flash::runtime::NativeExecutionFrame<'a>,

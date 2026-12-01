@@ -76,9 +76,7 @@ fn execute(
         )
     }
     .unwrap();
-    let mut device = GpuDevice::new(channel, &submissions, &mut flights)
-        .ok()
-        .unwrap();
+    let mut device = GpuDevice::new(channel, &submissions, &mut flights);
     let mut step: Step<'static, 1> = Step::new(id, &[upload.node(0, &[])], &[]).unwrap();
     assert_eq!(step.post_ready(&mut [&mut device]), Ok(1));
     assert_eq!(userd[35], 1);

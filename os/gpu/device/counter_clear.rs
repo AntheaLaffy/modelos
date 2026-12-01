@@ -211,18 +211,7 @@ impl Clear {
                 self.taken.as_ref().ok_or(Error::State)?.channel.depth(),
             );
             let taken = self.taken.take().ok_or(Error::State)?;
-            match GpuDevice::new(taken.channel, &[], flights) {
-                Ok(device) => self.device = Some(device),
-                Err((error, channel)) => {
-                    self.taken = Some(Taken {
-                        channel,
-                        id: taken.id,
-                        rm_handle: taken.rm_handle,
-                        compute: taken.compute,
-                    });
-                    return Err(error);
-                }
-            }
+            self.device = Some(GpuDevice::new(taken.channel, &[], flights));
         }
         let maps: &'static [&'static Mapping] =
             core::slice::from_raw_parts(cpu.add(4096 + depth * size_of::<Flight>()).cast(), 1);
