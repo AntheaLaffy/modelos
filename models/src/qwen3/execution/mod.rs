@@ -399,9 +399,6 @@ impl<'a> Native<'a> {
         proof: modelos_core::model::program::CompletedStep<'_>,
         out: &mut [u32],
     ) -> Result<()> {
-        if self.device.in_flight() != 0 || self.device.channel().in_flight() {
-            return Err(Error::State);
-        }
         if self
             .compiler
             .mtp_worker
@@ -463,7 +460,7 @@ impl<'a> Native<'a> {
             );
         }
         self.device.clear_prepared()?;
-        self.retained.take().ok_or(Error::State)?;
+        self.retained = None;
         unsafe { self.compiler.inputs.clear_assignments() };
         result
     }

@@ -76,10 +76,7 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
         resources: R,
         output: Option<&'d [UnsafeCell<i64>]>,
     ) -> core::result::Result<StepTicket<'d, (Self, R)>, (Error, StepId, Self, R)> {
-        let validated = (|| {
-            Step::new(id.0, nodes, batch)
-        })();
-        match validated {
+        match Step::new(id.0, nodes, batch) {
             Ok(step) => Ok(StepTicket {
                 step,
                 resources: ManuallyDrop::new((self, resources)),
