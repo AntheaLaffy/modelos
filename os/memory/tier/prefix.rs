@@ -1467,6 +1467,54 @@ mod tests {
         }
     }
     #[test]
+    fn enable_binds_one_owner_and_a_model_change_hides_saved_prefixes() {
+        unsafe {
+            let identity = |layout| Identity {
+                weights: [1; 32],
+                code: [2; 32],
+                layout,
+                platform: 1,
+                adapter: 3,
+            };
+            let owner = ObjectId { namespace: 0, slot: 5 };
+            let mut s = Store::new();
+            assert!(!s.enabled() && s.is_idle());
+            assert_eq!(s.shed(0), Ok(0), "a disabled Store has nothing to give");
+            s.enable(owner, 9, identity(9)).unwrap();
+            assert!(s.enabled());
+            // The same binding again is accepted; another owner is refused.
+            s.enable(owner, 9, identity(9)).unwrap();
+            let other = ObjectId { namespace: 0, slot: 6 };
+            assert_eq!(s.enable(other, 9, identity(9)), Err(Error::State));
+            // A new model on the same owner hides its previous prefixes now.
+            let (mut s, mut m, slot) = saved();
+            let entry = s.frames[slot].entry();
+            let owner = s.owner;
+            s.enable(owner, 9, identity(10)).unwrap();
+            assert!(!s.frames[slot].valid);
+            assert!((*entry).cache.is_null());
+            assert_eq!(
+                s.start_restore(work(), &[9, 10, 11], 7, 21),
+                Ok(PrefixRestore::Miss)
+            );
+            m.free(s.frames[slot].snapshot.take().unwrap().object()).unwrap();
+            m.free(owner).unwrap();
+        }
+    }
+    #[test]
+    fn save_room_is_the_ram_capacity_within_the_share_minus_held_bytes() {
+        let mut s = Store::new();
+        s.set_capacity(Tier::Ram, 1000);
+        assert_eq!(s.ram_capacity(), 1000, "an unset share leaves the capacity");
+        s.share(400);
+        assert_eq!(s.ram_capacity(), 400);
+        assert_eq!(s.save_room(), Some(400));
+        s.share(5000);
+        assert_eq!(s.ram_capacity(), 1000);
+        s.set_capacity(Tier::Ram, 0);
+        assert_eq!(s.save_room(), Some(0));
+    }
+    #[test]
     fn flush_hides_future_lookup_while_the_original_reader_keeps_its_frame() {
         unsafe {
             let (mut s, mut m, slot) = saved();
