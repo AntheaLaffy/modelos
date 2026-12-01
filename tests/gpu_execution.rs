@@ -246,7 +246,7 @@ fn exact_step_tickets_fifo_credit_and_wrap_follow_only_program_release() {
     assert_eq!(step.complete(0, completion), Err(Error::Invalid));
     assert_eq!(step.post_ready(&mut [&mut device]), Ok(1));
     assert_eq!(registers.userd(35), 0);
-    assert_eq!(device.release_word(), (words[1].get(), 7));
+    assert_eq!(device.channel().release_word(), (words[1].get(), 7));
     for (i, word) in words.iter().enumerate().skip(1) {
         unsafe { release(word, 7) };
         let done = device.poll().unwrap().unwrap();

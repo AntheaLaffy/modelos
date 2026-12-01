@@ -205,9 +205,6 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
     pub fn in_flight(&self) -> usize {
         self.flights.iter().filter(|f| f.step.is_some()).count()
     }
-    pub fn release_word(&self) -> (*mut u32, u32) {
-        self.channel.release_word()
-    }
     /// The Channel this device drives, borrowed for a caller that must keep
     /// ownership across posts. `into_channel` is the checked hand-back; this is
     /// for the case where something is still in flight and the ring must stay
