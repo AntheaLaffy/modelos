@@ -78,18 +78,7 @@ pub fn init(part: &[u8], slots: usize, binding: usize) -> Result<()> {
     unsafe {
         crate::platform::tls::initialize()?;
     }
-    let started = unsafe { crate::platform::envelope::role_now_ns() };
-    let before = heap::counts();
     let status = unsafe { mos_text_init(part.as_ptr(), part.len(), slots, binding) };
-    let (allocations, releases) = heap::counts();
-    let (retained, free) = heap::stats();
-    let elapsed = unsafe { crate::platform::envelope::role_now_ns() }.saturating_sub(started);
-    crate::log::print_fields(b"ROLE_TEXT_INIT", &[
-        (b" elapsed_ns=", elapsed), (b" bytes=", part.len() as u64),
-        (b" allocations=", allocations.wrapping_sub(before.0)),
-        (b" releases=", releases.wrapping_sub(before.1)),
-        (b" heap_retained=", retained as u64), (b" heap_free=", free as u64),
-    ]);
     if status == 0 {
         Ok(())
     } else {
@@ -99,10 +88,6 @@ pub fn init(part: &[u8], slots: usize, binding: usize) -> Result<()> {
 
 /// A body's wire, prepared for this tokenizer and adopted with a decoder slot per row.
 pub fn open(body: &[u8], wire: &mut [u32], binding: usize) -> Result<u32> {
-    // Detailed input/serial attribution belongs to the existing opt-in trace.
-    // Ordinary serving keeps its original completion and failure records.
-    #[cfg(all(feature = "kernel", target_os = "none", feature = "trace"))]
-    let started = crate::platform::envelope::now_ns();
     let mut bytes = wire.len() * 4;
     // Safety: `body` is readable for its length and `wire` is writable for
     // `bytes`, which is what both entries state.
@@ -115,8 +100,6 @@ pub fn open(body: &[u8], wire: &mut [u32], binding: usize) -> Result<u32> {
             binding,
         )
     };
-    #[cfg(all(feature = "kernel", target_os = "none", feature = "trace"))]
-    let prepared_at = crate::platform::envelope::now_ns();
     if prepared < 0 {
         return Err(status_of(prepared));
     }
@@ -127,33 +110,6 @@ pub fn open(body: &[u8], wire: &mut [u32], binding: usize) -> Result<u32> {
         return Err(status_of(adopted));
     }
     // Adoption places the first decoder ID after the four-word header.
-    #[cfg(all(feature = "kernel", target_os = "none", feature = "trace"))]
-    {
-        let ready = crate::platform::envelope::now_ns();
-        use crate::log::{fields, ring, NOTE_LINE};
-        let (serial_flushes, serial_ns) = ring::flush_cost();
-        let (serial_polls, serial_poll_ns) = ring::poll_cost();
-        let mut line = [0u8; NOTE_LINE];
-        let at = fields(&mut line, b"ROLE_TEXT_INPUT prepared", &[
-            (b" binding=" as &[u8], binding as u64),
-            (b" body_bytes=", body.len() as u64),
-            (b" wire_bytes=", bytes as u64),
-            (b" prepare_ns=", prepared_at.saturating_sub(started)),
-            (b" adopt_ns=", ready.saturating_sub(prepared_at)),
-            (b" ready_ns=", ready),
-            (b" serial_ns=", serial_ns),
-            (b" serial_flushes=", serial_flushes),
-            (
-                b" serial_batch=",
-                crate::log::serial_batch_capacity() as u64,
-            ),
-            (b" serial_polls=", serial_polls),
-            (b" serial_poll_ns=", serial_poll_ns),
-        ]);
-        // One input record waits with the native round records for the normal
-        // transport retirement flush; no serial I/O is added to preparation.
-        ring::record(&line[..at]);
-    }
     Ok(wire[4])
 }
 
@@ -184,18 +140,11 @@ mod heap {
         mem::{align_of, size_of},
     };
     struct Chunk {
-        next: *mut Chunk,
         _owner: MemoryRegion<CoherentRam>,
     }
     static mut ARENA: Arena = Arena::new();
-    static mut CHUNKS: *mut Chunk = core::ptr::null_mut();
+    static mut GROWN: bool = false;
     static mut NEXT_BYTES: usize = 0;
-    /// Allocations and release calls since entry.
-    static mut ALLOCATIONS: u64 = 0;
-    static mut RELEASES: u64 = 0;
-    /// The last refused (size, alignment) and how many times in a row.
-    static mut REFUSED: (usize, usize) = (0, 0);
-    static mut REFUSALS: u64 = 0;
     fn header() -> usize {
         (size_of::<Chunk>() + 15) & !15
     }
@@ -218,11 +167,8 @@ mod heap {
         let base = held.pointer();
         let bytes = held.physical().bytes as usize;
         let chunk = base.cast::<Chunk>();
-        chunk.write(Chunk {
-            next: CHUNKS,
-            _owner: held,
-        });
-        CHUNKS = chunk;
+        chunk.write(Chunk { _owner: held });
+        GROWN = true;
         // Chunk metadata lives outside the reusable payload. Distinct Objects
         // retain distinct region IDs even when their CPU aliases are adjacent.
         (&mut *core::ptr::addr_of_mut!(ARENA))
@@ -239,62 +185,24 @@ mod heap {
     }
     pub(super) fn reserve(input_bytes: usize) -> crate::Result<()> {
         unsafe {
-            if CHUNKS.is_null() {
+            if !GROWN {
                 NEXT_BYTES = input_bytes;
                 grow(Layout::from_size_align(1, 16).unwrap())?;
             }
         }
         Ok(())
     }
-    pub(super) fn counts() -> (u64, u64) {
-        unsafe { (ALLOCATIONS, RELEASES) }
-    }
     pub(super) fn allocate(layout: Layout) -> *mut u8 {
         unsafe {
-            ALLOCATIONS += 1;
             let first = (&mut *core::ptr::addr_of_mut!(ARENA)).allocate(layout);
-            if !first.is_null() {
+            if !first.is_null() || grow(layout).is_err() {
                 return first;
-            }
-            if grow(layout).is_err() {
-                // The same refusal repeats while nothing frees: its first line prints, then one
-                // each time its count reaches a power of two.
-                let key = (layout.size(), layout.align());
-                let last = REFUSED;
-                if last != key {
-                    REFUSED = key;
-                    REFUSALS = 0;
-                }
-                REFUSALS += 1;
-                let refusals = REFUSALS;
-                if !refusals.is_power_of_two() {
-                    return core::ptr::null_mut();
-                }
-                let (retained, free) = stats();
-                crate::log::print_fields(b"ROLE_TEXT_MEMORY_REFUSED", &[
-                    (b" bytes=", layout.size() as u64), (b" alignment=", layout.align() as u64),
-                    (b" retained_object_bytes=", retained as u64), (b" free_payload_bytes=", free as u64),
-                    (b" original_ram_free=", crate::platform::objects::free_bytes()), (b" refusals=", refusals),
-                ]);
-                return core::ptr::null_mut();
             }
             (&mut *core::ptr::addr_of_mut!(ARENA)).allocate(layout)
         }
     }
-    pub(super) fn stats() -> (usize, usize) {
-        unsafe {
-            let mut bytes = 0;
-            let mut at = CHUNKS;
-            while !at.is_null() {
-                bytes += (*at)._owner.physical().bytes as usize;
-                at = (*at).next;
-            }
-            (bytes, (&*core::ptr::addr_of!(ARENA)).stats().1)
-        }
-    }
     pub(super) fn release(pointer: *mut u8) {
         unsafe {
-            RELEASES += 1;
             (&mut *core::ptr::addr_of_mut!(ARENA)).release(pointer);
         }
     }
@@ -441,12 +349,6 @@ const TOKENIZER_PEAK_BYTES: usize = 160 << 20;
 /// Admit the first original RAM extent from the selected tokenizer's logical input bytes.
 pub fn reserve_heap(input_bytes: usize) -> crate::Result<()> {
     heap::reserve(input_bytes.max(TOKENIZER_PEAK_BYTES))
-}
-
-/// Actual retained original RAM Object bytes and currently reusable heap
-/// payload, for the normal activation receipt. This grants no release/fence.
-pub fn memory_stats() -> (usize, usize) {
-    heap::stats()
 }
 
 #[cfg(test)]

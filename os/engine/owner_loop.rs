@@ -24,65 +24,6 @@ use alloc::{vec, vec::Vec};
 /// silently.
 pub const MAX_INSTANCES: usize = 64;
 
-/// Observations only: one aggregate per second for owner passes that took
-/// at least a millisecond. Neither the reporting clock nor these counters
-/// participates in admission, scheduling, or completion.
-#[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-pub(crate) fn note_owner_timing(serving: bool, end: u64, parts: [u64; 4]) {
-    use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
-    static LAST: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
-    static CALLS: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
-    static TOTALS: [[AtomicU64; 4]; 2] = [const { [const { AtomicU64::new(0) }; 4] }; 2];
-    if parts.iter().copied().fold(0u64, u64::saturating_add) < 1_000_000 {
-        return;
-    }
-    let kind = usize::from(serving);
-    CALLS[kind].fetch_add(1, Relaxed);
-    for (sum, value) in TOTALS[kind].iter().zip(parts) {
-        sum.fetch_add(value, Relaxed);
-    }
-    let last = LAST[kind].load(Relaxed);
-    if last != 0 && end.saturating_sub(last) < 1_000_000_000 {
-        return;
-    }
-    LAST[kind].store(end, Relaxed);
-    let labels: [&[u8]; 4] = if serving {
-        [
-            b" capacity_ns=",
-            b" network_ns=",
-            b" engine_ns=",
-            b" drain_ns=",
-        ]
-    } else {
-        [
-            b" activation_ns=",
-            b" registry_ns=",
-            b" instances_ns=",
-            b" finish_ns=",
-        ]
-    };
-    let mut line = [0u8; 320];
-    let mut at = crate::log::put(
-        &mut line,
-        0,
-        if serving {
-            b"ROLE_SERVE_OWNER_TIMING calls="
-        } else {
-            b"ROLE_ENGINE_OWNER_TIMING calls="
-        },
-    );
-    at = crate::log::put_hex(&mut line, at, CALLS[kind].swap(0, Relaxed));
-    for (sum, label) in TOTALS[kind].iter().zip(labels) {
-        at = crate::log::put(&mut line, at, label);
-        at = crate::log::put_hex(&mut line, at, sum.swap(0, Relaxed));
-    }
-    at = crate::log::put(
-        &mut line, at, b"
-",
-    );
-    unsafe { crate::log::write_bytes(&line[..at]) };
-}
-
 /// The boot driver's initial publication storage. `pass` accepts caller-sized
 /// slices; this initial profile is not an Image's dispatch capacity.
 pub const EVENTS: usize = 32;
@@ -924,8 +865,6 @@ impl Live {
 /// Instance it visits is the same `'static` registry entry the C entry points
 /// hand out, so no borrow outlives the pass.
 pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
-    #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-    let timing_start = crate::platform::envelope::role_now_ns();
     // Startup and later Image activation share this turn with every Ready
     // Instance. Never interpret activation progress as a model event.
     let activation = match live.activation.as_mut() {
@@ -937,8 +876,6 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
         ),
         None => false,
     };
-    #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-    let timing_activated = crate::platform::envelope::role_now_ns();
     let mut candidates = [Candidate {
         id: 0,
         state: 0,
@@ -973,8 +910,6 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
             ..Pass::default()
         });
     }
-    #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-    let timing_registered = crate::platform::envelope::role_now_ns();
     let result = pass(
         &mut candidates[..count],
         &mut (),
@@ -991,8 +926,6 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
         &mut live.post_cursor,
         now,
     );
-    #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-    let timing_instances = crate::platform::envelope::role_now_ns();
     crate::platform::objects::act_for(0);
     if let Err(_error) = result.as_ref() {
         #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
@@ -1022,20 +955,6 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
     let mut result = result?;
     result.activation = activation;
     live.copy_table.preferred = result.free_copy;
-    #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-    {
-        let end = crate::platform::envelope::role_now_ns();
-        note_owner_timing(
-            false,
-            end,
-            [
-                timing_activated.saturating_sub(timing_start),
-                timing_registered.saturating_sub(timing_activated),
-                timing_instances.saturating_sub(timing_registered),
-                end.saturating_sub(timing_instances),
-            ],
-        );
-    }
     Ok(result)
 }
 

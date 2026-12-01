@@ -25,11 +25,7 @@ pub(crate) unsafe fn register(registration: &Registration) -> Result<u64> {
         return Ok(instance);
     }
     if registration.operation.is_none() {
-        crate::server::register_text(
-            registration.tokenizer,
-            key,
-            registration.description.native(),
-        )?;
+        crate::server::register_text(registration.tokenizer, key)?;
     }
     let header = match &registration.description {
         Description::Native(header) => super::owner::Header::Native(header),

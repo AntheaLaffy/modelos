@@ -74,12 +74,6 @@ pub struct Connection {
     pub text_id: u32,
     /// Terminal events stay here through transport flush and Request release.
     pub terminal_rows: [Option<crate::Event>; crate::server::body::MAX_REQUESTS],
-    /// The last admission refusal on this connection, so the diagnosis is
-    /// printed once its cause changes rather than every pass.
-    pub refused: u32,
-    /// This request was reported late (`policy::admission::Row::late`),
-    /// so the report is printed once per request.
-    pub late: bool,
     /// A socket owns its original buffered request bytes, including any following request.
     pub input: Vec<u8>,
     /// Framed bytes its transport has yet to accept.
@@ -137,8 +131,6 @@ impl Connection {
         cancelled: false,
         text_id: 0,
         terminal_rows: [None; crate::server::body::MAX_REQUESTS],
-        refused: 0,
-        late: false,
         input: Vec::new(),
         unsent: Vec::new(),
         refusal: None,
@@ -188,7 +180,6 @@ pub struct Live {
     output: Vec<u8>,
     /// The next session number, so two connections never share one.
     session: u64,
-    last_engine_error: Option<crate::Error>,
 }
 
 impl Live {
@@ -201,7 +192,6 @@ impl Live {
             words: vec![0; crate::server::http::BODY_BYTES / 4],
             output: vec![0; OUTPUT_BYTES],
             session: 1,
-            last_engine_error: None,
         }
     }
     /// Reserve the connection tables before changing logical sizes.
@@ -242,50 +232,24 @@ impl Live {
 /// # Safety
 /// Called from the booting core only, after the registry is populated.
 pub unsafe fn pass_once(live: &mut Live, now: u64) -> bool {
-    #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-    let timing_start = crate::platform::envelope::role_now_ns();
     #[cfg(all(feature = "kernel", not(test)))]
     {
         let before = live.connections.len();
         let deferred = crate::net::take_deferred_syns();
         let mut required = required_capacity().unwrap_or(Capacity { connections: before, events: 0 });
         required.connections = required.connections.max(Capacity::grown_for(before, deferred).unwrap_or(before));
-        if live.grow(required, crate::server::text_binding::reserve, |slots| crate::net::grow(slots)).unwrap_or(false) {
-            crate::log::print_fields(b"ROLE_SERVICE_CAPACITY", &[
-                (b" connections=", live.connections.len() as u64),
-                (b" events=", live.engine.events.len() as u64),
-                (b" before=", before as u64), (b" deferred=", deferred),
-            ]);
-        }
+        let _ = live.grow(required, crate::server::text_binding::reserve, |slots| crate::net::grow(slots));
     }
-    #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-    let timing_capacity = crate::platform::envelope::role_now_ns();
     #[cfg(all(feature = "kernel", not(test)))]
     let served = serve(live, now);
     #[cfg(not(all(feature = "kernel", not(test))))]
     let served = false;
-    #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-    let timing_network = crate::platform::envelope::role_now_ns();
     let pass = crate::engine::pass_once(&mut live.engine, now);
-    #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-    let timing_engine = crate::platform::envelope::role_now_ns();
+    // A failed pass clears the buffer before polling, so it holds only this
+    // pass's fenced publications, even when a later post refused.
     let events = match &pass {
-        Ok(pass) => {
-            live.last_engine_error = None;
-            live.engine.published(pass)
-        }
-        Err(error) => {
-            if live.last_engine_error != Some(*error) {
-                #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-                {
-                    crate::log::print_fields(b"ROLE_ENGINE_PASS_ERROR", &[(b" code=", *error as u64)]);
-                }
-                live.last_engine_error = Some(*error);
-            }
-            // pass clears this buffer before polling; it contains only this
-            // pass's fenced publications, even when a later post refused.
-            &live.engine.events[..]
-        }
+        Ok(pass) => live.engine.published(pass),
+        Err(_) => &live.engine.events[..],
     };
     #[cfg(all(feature = "kernel", not(test)))]
     let drained = crate::server::serve::drain(
@@ -299,20 +263,6 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> bool {
     ).is_ok_and(|written| written > 0);
     #[cfg(not(all(feature = "kernel", not(test))))]
     let drained = false;
-    #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-    {
-        let end = crate::platform::envelope::role_now_ns();
-        crate::engine::owner_loop::note_owner_timing(
-            true,
-            end,
-            [
-                timing_capacity.saturating_sub(timing_start),
-                timing_network.saturating_sub(timing_capacity),
-                timing_engine.saturating_sub(timing_network),
-                end.saturating_sub(timing_engine),
-            ],
-        );
-    }
     matches!(pass, Ok(done) if done.active()) || served || drained
 }
 
@@ -541,14 +491,6 @@ pub fn admit_ready(
         let Ok(instance) = (unsafe { crate::engine::owner::registry::get(id) }) else {
             continue;
         };
-        if row.late && !connections[index].late {
-            connections[index].late = true;
-            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-            crate::log::print_fields(b"ROLE_ADMIT_LATE", &[
-                (b" instance=", id), (b" deadline=", connections[index].request_deadline),
-                (b" now=", now), (b" wake_ns=", row.pending.wake_ns),
-            ]);
-        }
         // A parked model is activated by this existing request's demand when the table says
         // wake.
         if row.pending.parked
@@ -567,22 +509,9 @@ pub fn admit_ready(
             &mut connections[index],
             words,
         );
-        match outcome {
-            Ok((admitted, _)) => {
-                moved += admitted;
-            }
-            Err(error) => {
-                // A refused admission leaves the body buffered, so a later pass retries it.
-                if connections[index].refused != error as u32 {
-                    connections[index].refused = error as u32;
-                    #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-                    crate::log::print_fields(b"ROLE_ADMIT_REFUSED", &[
-                        (b" code=", error as u64), (b" instance=", id),
-                        (b" phase=", connections[index].phase as u64),
-                        (b" have=", connections[index].have as u64), (b" body=", connections[index].body as u64),
-                    ]);
-                }
-            }
+        // A refused admission leaves the body buffered, so a later pass retries it.
+        if let Ok((admitted, _)) = outcome {
+            moved += admitted;
         }
     }
     // All connections have had their admission turn. Publish one current
