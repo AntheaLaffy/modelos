@@ -77,7 +77,7 @@ pub struct Completed {
     /// Channel metadata the retired stages held, for the rebuild after an
     /// `unload`, whose detached channel is bare (`Gpu::released`).
     released_meta: Option<(u32, u32, Option<crate::gpu::bootstrap::topology::Compute>)>,
-    /// A first activation the RAM budget deferred (`Retained::defer`): no
+    /// A first activation the RAM budget deferred (`Retained::keep`): no
     /// stage ever ran and no channel was taken; its wake takes a fresh one,
     /// as a first activation does.
     unbound: bool,
@@ -1086,23 +1086,27 @@ impl Retained {
             }
         }
     }
-    /// A refusal or failure retains original partial owners until their real
-    /// upload and MMU retirements finish, and the Instance wakes again from its
-    /// Image.
-    pub(crate) fn keep_retry_native(
+    /// Hold an Image whose activation or wake stopped as a fully evicted
+    /// one: the stages it took retire in its own passes (`evict_ram`), its
+    /// channel and grown capacity stay for its wake, and `need` is the RAM
+    /// held back for that wake (`write_holds`). A first activation the RAM
+    /// budget deferred and a cold wake returned before its first read keep
+    /// no stage; a failed or refused wake keeps the partial ones it built.
+    /// `reserve` came first, so this cannot fail.
+    pub(crate) fn keep(
         &mut self,
         image: Activation,
         source: u64,
         instance: u64,
-        body: Option<Body>,
-        upload: Option<Upload<'static>>,
-        code: Option<Code<'static>>,
+        need: u64,
+        next: u64,
+        stages: (Option<Body>, Option<Upload<'static>>, Option<Code<'static>>),
         channel: Option<crate::gpu::device::channels::Taken<'static>>,
         growth: Option<ReservedState>,
         tokens: u32,
-        next: u64,
     ) {
-        let mut owner = Completed::deferred(image, source, instance, 0, next);
+        let mut owner = Completed::deferred(image, source, instance, need, next);
+        let (body, upload, code) = stages;
         owner.evicting_ram = body.is_some() || upload.is_some() || code.is_some();
         owner.body = body;
         owner.upload = upload;
@@ -1189,7 +1193,7 @@ impl Retained {
     }
     /// Hold `need`, the RAM a first activation's body reads into, out of the
     /// RAM caches while its admission waits and its body reads, as a wake's
-    /// is (`write_holds`), until it returns here (`push`, `defer`).
+    /// is (`write_holds`), until it returns here (`push`, `keep`).
     pub(crate) fn hold_activation(&mut self, instance: u64, need: u64) {
         if need != 0
             && !self.waking.iter().any(|&(id, _)| id == instance)
@@ -1197,45 +1201,6 @@ impl Retained {
         {
             self.waking.push((instance, need));
         }
-    }
-    /// Hold a first activation the RAM budget could not admit as a fully
-    /// evicted Image (`Completed::deferred`): its Image with the reader
-    /// returned and its need as its hold. Its first request wakes it
-    /// through the one pipeline, which takes a fresh channel for it.
-    /// `reserve` came first, so this cannot fail.
-    pub(crate) fn defer(
-        &mut self,
-        image: Activation,
-        source: u64,
-        instance: u64,
-        need: u64,
-        next: u64,
-    ) {
-        self.waking.retain(|&(id, _)| id != instance);
-        self.slots
-            .push(Completed::deferred(image, source, instance, need, next));
-    }
-    /// Put back a cold wake before its first body read. The caller reserved
-    /// this table slot first and returned the original reader; no accepted
-    /// stage or transfer is discarded. Keep its channel and grown capacity.
-    pub(crate) fn return_unread_wake(
-        &mut self,
-        image: Activation,
-        source: u64,
-        instance: u64,
-        channel: Option<crate::gpu::device::channels::Taken<'static>>,
-        tokens: u32,
-        growth: Option<ReservedState>,
-        need: u64,
-        next: u64,
-    ) {
-        let mut owner = Completed::deferred(image, source, instance, need, next);
-        owner.unbound = channel.is_none();
-        owner.channel = channel;
-        owner.state_tokens = tokens;
-        owner.growth = growth;
-        self.waking.retain(|&(id, _)| id != instance);
-        self.slots.push(owner);
     }
     /// The VRAM share table (experiments.md RQ1, `policy::budget::divide`):
     /// the device's VRAM divided among the Instances whose state is active

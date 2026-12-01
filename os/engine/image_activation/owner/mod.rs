@@ -830,17 +830,16 @@ impl Owner {
             Ok(code) => Some(code),
             Err((_, code)) => code,
         });
-        retained.keep_retry_native(
+        retained.keep(
             image,
             source,
             instance,
-            body,
-            upload,
-            code,
+            0,
+            self.next_activation_step,
+            (body, upload, code),
             channel,
             self.restore_growth.take(),
             self.restore_tokens,
-            self.next_activation_step,
         );
         self.restoring = None;
         self.restore_failed = false;
@@ -1588,20 +1587,6 @@ impl Owner {
             }
         }
         self.next_activation_step = next;
-        self.return_unread_wake(need, free)
-    }
-    /// No Body, Upload or GPU work may remain when a wake returns to the
-    /// retained table. A later request takes the same Image/channel again.
-    unsafe fn return_unread_wake(&mut self, need: u64, free: u64) -> crate::Result<()> {
-        if self.body.is_some()
-            || self.native_upload_started
-            || self.native_upload.is_some()
-            || self.native_code.is_some()
-            || self.native_resources.is_some()
-            || self.native_acceptance.is_some()
-        {
-            return Err(crate::Error::State);
-        }
         let instance = self
             .native_image
             .as_ref()
@@ -1614,20 +1599,20 @@ impl Owner {
             .retained_activations
             .as_mut()
             .ok_or(crate::Error::State)?;
-        retained.reserve()?;
         super::super::owner::registry::get(instance)?.refuse_wake(request.ticket)?;
         let Some(Ok(image)) = self.native_image.take() else {
             unreachable!()
         };
-        retained.return_unread_wake(
+        retained.keep(
             image,
             source,
             instance,
-            self.restore_channel.take(),
-            self.restore_tokens,
-            self.restore_growth.take(),
             need,
             self.next_activation_step,
+            (None, None, None),
+            self.restore_channel.take(),
+            self.restore_growth.take(),
+            self.restore_tokens,
         );
         let _ = retained.refusal(c"wake_staging", instance, need, free);
         self.restoring = None;
@@ -1640,7 +1625,7 @@ impl Owner {
     /// A catalogue Image's first activation whose RAM nothing reclaimable
     /// can provide: no read was posted, so its body gives its reader back
     /// to the Image, the Instance is held as a fully evicted one with its
-    /// need as its hold (`Retained::defer`, `Instance::defer_activation`),
+    /// need as its hold (`Retained::keep`, `Instance::defer_activation`),
     /// and the catalogue goes on. Its first request wakes it through the one
     /// pipeline once RAM frees. One `ROLE_RAM_REFUSED what=activation` line
     /// names it; a deferral refused before its body was given back leaves
@@ -1710,7 +1695,7 @@ impl Owner {
                 .retained_activations
                 .as_mut()
                 .ok_or(crate::Error::State)?;
-            images.defer(image, source, instance, need, next);
+            images.keep(image, source, instance, need, next, (None, None, None), None, None, 0);
             let _ = images.refusal(c"activation", instance, need, free);
             self.next_activation_step = self.next_activation_step.max(next);
             self.start_next_image(
