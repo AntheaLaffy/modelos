@@ -25,9 +25,6 @@ pub fn build(
     let args = [rows.into(), vocab.into(), device.compute_units.into(), device.max_threads_per_sm.into()];
     let addresses = [logits.address(), tokens.address(), partial.address(), semaphores.address()];
     let l = recipe.launch(recipe.entry(b"argmax")?, &args, &addresses)?;
-    if partial.bytes() < l.workspace_bytes || semaphores.bytes() < l.semaphore_bytes || zeros.bytes() < l.semaphore_bytes {
-        return Err(Error::Bounds);
-    }
     if l.semaphore_bytes != 0 {
         let bytes = u32::try_from(l.semaphore_bytes).map_err(|_| Error::Bounds)?;
         sink(Command::Copy { source: zeros.address(), destination: semaphores.address(), bytes })?;

@@ -45,9 +45,6 @@ impl<'a> Table<'a> {
         self.count
     }
     pub fn get(&self, index: u32) -> Result<Spec> {
-        if index >= self.count {
-            return Err(Error::Bounds);
-        }
         let at = HEADER + index as usize * RECORD;
         let mut facts = [0; 16];
         for (i, v) in facts.iter_mut().enumerate() {

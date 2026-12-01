@@ -439,9 +439,6 @@ impl Layout {
         self.prompt
     }
     pub(super) fn sample_layout(&self) -> Result<Self> {
-        if !self.prompt {
-            return Err(Error::Invalid);
-        }
         let mut result = *self;
         result.rows = self.sample_rows;
         result.prompt = false;
@@ -451,9 +448,6 @@ impl Layout {
         self.bytes
     }
     pub fn view<'a>(&self, range: MappedRange<'a>, buffer: Buffer) -> Result<MappedRange<'a>> {
-        if range.bytes() < self.bytes || range.address() % 256 != 0 {
-            return Err(Error::Bounds);
-        }
         let s = self.spans[buffer as usize];
         if s.bytes == 0 {
             return Err(Error::Missing);

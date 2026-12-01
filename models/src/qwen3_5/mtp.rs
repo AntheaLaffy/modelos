@@ -81,9 +81,6 @@ impl<'a> Descriptor<'a> {
         self.field(14)
     }
     pub fn get(&self, i: u32) -> Result<Projection> {
-        if i >= self.count {
-            return Err(Error::Bounds);
-        }
         let at = HEADER + i as usize * RECORD;
         let w = match word(self.data, at)? {
             0 => Weight::Fc,
@@ -108,9 +105,6 @@ impl<'a> Descriptor<'a> {
         })
     }
     pub fn projection(&self, weight: Weight, rows: u32) -> Result<Projection> {
-        if rows == 0 {
-            return Err(Error::Invalid);
-        }
         let phase = if rows == 1 {
             0
         } else if rows <= 16 {

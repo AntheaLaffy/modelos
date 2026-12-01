@@ -199,14 +199,6 @@ impl Layout {
     /// Source SG slot0 is legal; original CUDA MTP slot0 is reserved. The
     /// source's primary capacity and stride stay intact with a one-slot bias.
     pub fn canonical_slot(&self, lease: u32) -> Result<u32> {
-        let limit = if self.has_mtp() {
-            self.requests
-        } else {
-            self.state_slots
-        };
-        if lease >= limit {
-            return Err(Error::Bounds);
-        }
         Ok(lease + u32::from(self.has_mtp()))
     }
     pub fn recurrent_slot(&self, lease: u32, column: u32) -> Result<u32> {
