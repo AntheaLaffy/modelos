@@ -2218,7 +2218,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         if self.model.is_none() {
             return Err(Error::State);
         }
-        self.validate_image(image)?;
         // The admission limits are the Image's: the positions it declares,
         // less the one the next token needs, and the rows its Plan holds.
         // They are read once, here, so `reserve` needs no model.
@@ -2270,20 +2269,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         self.device
             .as_mut()
             .expect("a Flash slot's GpuDevice is bound at activation")
-    }
-    /// Where the state lives is the discriminator `Identity` does not carry: a
-    /// native Image with these same numbers keeps KV pages, this model keeps a
-    /// running bank per slot, so both are checked, and the identity is rebuilt
-    /// from the Image this model parsed.
-    fn validate_image(&self, image: &Image) -> Result<()> {
-        if image.publishes_prefix() {
-            return Err(Error::Invalid);
-        }
-        let expected = Image::graph(&self.model().facts(), image.bounds().weights_device)?;
-        if expected.identity() != image.identity() {
-            return Err(Error::Invalid);
-        }
-        Ok(())
     }
     fn reserve(&mut self, work: Work, prompt: &[u32], budget: u32) -> Result<()> {
         // The limit was read from the Image at `load`: its context is the

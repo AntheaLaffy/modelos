@@ -507,7 +507,6 @@ impl<'a> Gpu<'a> {
             if !native.is_idle() {
                 return Err(Error::State);
             }
-            native.validate_image(image)?;
         }
         Ok(())
     }

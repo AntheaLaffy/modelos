@@ -28,19 +28,6 @@ impl Source<'_, '_> {
             Self::Hybrid(m) => m.facts(),
         }
     }
-    pub(crate) fn envelope(&self) -> modelos_core::image::Result<modelos_core::image::Envelope> {
-        match self {
-            Self::Qwen(m) => m.envelope(),
-            Self::Hybrid(m) => m.envelope(),
-        }
-    }
-    pub(crate) fn name(&self) -> modelos_core::image::Result<&[u8]> {
-        match self {
-            Self::Qwen(m) => m.name(),
-            Self::Hybrid(m) => m.name(),
-        }
-    }
-
 }
 /// Current metadata publication, borrowed from the original input owners.
 /// It is neither a tier Move nor an Op completion; the enclosing GPU Program
@@ -49,6 +36,4 @@ pub(crate) struct InputUpload<'a> {
     pub source: MappedRange<'a>,
     pub destination: MappedRange<'a>,
     pub bytes: u32,
-}
-impl Model<'_> {
 }

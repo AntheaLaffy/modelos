@@ -378,9 +378,6 @@ fn unload_retries_the_same_runtime_and_keeps_its_detached_channel() {
         fn device_mut(&mut self) -> &mut crate::gpu::execution::GpuDevice<'a, 'a> {
             panic!("no device work in this fixture")
         }
-        fn validate_image(&self, _: &crate::Image) -> Result<()> {
-            Ok(())
-        }
         fn reserve(&mut self, _: Work, _: &[u32], _: u32) -> Result<()> {
             Err(Error::State)
         }

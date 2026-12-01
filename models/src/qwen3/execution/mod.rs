@@ -180,12 +180,8 @@ impl<'a> Binding<'a> {
             },
         })
     }
-    pub(crate) fn load(self, image: &Image) -> core::result::Result<Native<'a>, (Error, Self)> {
-        let valid = self.compiler.validate_image(image);
-        if let Err(error) = valid {
-            return Err((error, self));
-        }
-        Ok(Native {
+    pub(crate) fn load(self) -> Native<'a> {
+        Native {
             queue_id: self.queue_id,
             device: self.device,
             compiler: self.compiler,
@@ -193,29 +189,7 @@ impl<'a> Binding<'a> {
             fenced_peak: (0, 0, 0),
             reported_peak: None,
             in_place_failed: false,
-        })
-    }
-}
-impl Compiler<'_> {
-    fn validate_image(&self, image: &Image) -> Result<()> {
-        if self.model.hybrid() && self.hybrid.is_none() {
-            return Err(Error::State);
         }
-        (|| {
-            let facts = self.model.envelope().map_err(|_| Error::Invalid)?;
-            let expected = Image::native(&facts, image.bounds().weights_device)?
-                .named(self.model.name().map_err(|_| Error::Invalid)?)?;
-            if self.inputs.capacity() < image.bounds().max_batch {
-                return Err(Error::Invalid);
-            }
-            if expected.identity() != image.identity()
-                || !image.publishes_prefix()
-                || expected.name() != image.name()
-            {
-                return Err(Error::Invalid);
-            }
-            Ok(())
-        })()
     }
 }
 impl<'a> Native<'a> {

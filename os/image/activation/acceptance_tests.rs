@@ -102,9 +102,6 @@ impl<'a> Runtime<'a> for Port<'_> {
     fn device_mut(&mut self) -> &mut GpuDevice<'a, 'a> {
         panic!("no device work in lifecycle fixture")
     }
-    fn validate_image(&self, _: &Image) -> Result<()> {
-        Ok(())
-    }
     fn reserve(&mut self, _: Work, _: &[u32], _: u32) -> Result<()> {
         Err(Error::State)
     }

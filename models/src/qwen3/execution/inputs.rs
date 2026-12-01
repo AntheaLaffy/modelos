@@ -146,9 +146,6 @@ impl<'a> Inputs<'a> {
         ))
     }
 
-    pub(super) fn capacity(&self) -> usize {
-        self.layout.count
-    }
     pub(super) fn reserve(&mut self, w: Work, prompt: &[u32], budget: u32) -> Result<()> {
         let i = w.handle.slot as usize;
 

@@ -117,9 +117,6 @@ impl Runtime<'static> for Host {
     fn devices_mut(&mut self) -> (&mut GpuDevice<'static, 'static>, Option<&mut dyn Device>) {
         (&mut self.gpu, Some(&mut self.cpu))
     }
-    fn validate_image(&self, _: &Image) -> Result<()> {
-        Ok(())
-    }
     fn reserve(&mut self, work: Work, prompt: &[u32], _: u32) -> Result<()> {
         self.prompts.insert(work.handle.slot, prompt.to_vec());
         Ok(())

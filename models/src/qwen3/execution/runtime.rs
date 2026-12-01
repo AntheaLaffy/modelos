@@ -66,19 +66,13 @@ impl<'a> RuntimeSlot<'a> {
     }
 }
 impl<'a> Runtime<'a> for RuntimeSlot<'a> {
-    fn load(&mut self, image: &Image) -> Result<()> {
+    fn load(&mut self, _: &Image) -> Result<()> {
         let state = core::mem::replace(&mut self.state, State::Moving);
         match state {
-            State::Binding(b) => match b.load(image) {
-                Ok(n) => {
-                    self.state = State::Native(n);
-                    Ok(())
-                }
-                Err((e, b)) => {
-                    self.state = State::Binding(b);
-                    Err(e)
-                }
-            },
+            State::Binding(b) => {
+                self.state = State::Native(b.load());
+                Ok(())
+            }
             other => {
                 self.state = other;
                 Err(Error::State)
@@ -106,9 +100,6 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
                 .as_mut()
                 .map(|cpu| cpu as &mut dyn modelos_core::Device),
         )
-    }
-    fn validate_image(&self, i: &Image) -> Result<()> {
-        self.native().compiler.validate_image(i)
     }
     fn reserve(&mut self, w: Work, p: &[u32], b: u32) -> Result<()> {
         let native = self.native_mut();

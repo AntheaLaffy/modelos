@@ -108,7 +108,7 @@ pub struct CheckpointLayout {
 /// called by the same engine owner; implementations provide no polling loop.
 /// Failure retains original code, data, channel and compiler storage.
 pub trait Runtime<'a> {
-    /// Validate the real Image; refusal retains the original binding unchanged.
+    /// Bind the real Image's limits; refusal retains the original binding unchanged.
     fn load(&mut self, image: &Image) -> Result<()>;
     /// Actual OS/runlist queue ID of this model's retained Channel.
     fn queue_id(&self) -> u32;
@@ -121,8 +121,6 @@ pub trait Runtime<'a> {
     fn devices_mut(&mut self) -> (&mut GpuDevice<'a, 'a>, Option<&mut dyn crate::Device>) {
         (self.device_mut(), None)
     }
-    /// Check the retained Image, dimensions, identity and input envelope.
-    fn validate_image(&self, image: &Image) -> Result<()>;
     /// Reserve private prompt/Version/KV ownership in the existing broker.
     fn reserve(&mut self, work: Work, prompt: &[u32], budget: u32) -> Result<()>;
     /// Read the reserve-owned prompt, never the scheduler's reusable buffer.
