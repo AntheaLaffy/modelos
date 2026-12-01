@@ -295,3 +295,30 @@ impl Owner {
         self.began = pause.began;
     }
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_saved_room_keeps_its_record_count_and_every_ask_in_order() {
+        let asks = [
+            (Tier::Vram, Ask::kv(4096, 4096)),
+            (Tier::Ram, Ask::kv(8192, 4096)),
+        ];
+        let Ok(Room::Allocations { records, asks: saved }) = Room::allocations(3, asks) else {
+            panic!("allocations are saved");
+        };
+        assert_eq!(records, 3);
+        assert_eq!(saved, asks);
+    }
+
+    #[test]
+    fn only_a_saved_allocation_plan_can_be_admitted_as_an_upload() {
+        assert_eq!(Room::Resources.upload_admission(1).err(), Some(Error::State));
+        let changed = Room::Changed {
+            tier: Tier::Ram,
+            stamp: (0, 0, 0),
+        };
+        assert_eq!(changed.upload_admission(1).err(), Some(Error::State));
+    }
+}
