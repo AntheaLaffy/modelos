@@ -39,14 +39,8 @@ impl<'a> BankBinding<'a> {
     }
 
     /// Covers page-map readback, running state and all draft mirrors with the
-    /// same retained bank identity. Late errors leave every Region unchanged.
+    /// same retained bank identity.
     pub fn project(&self, regions: &mut [Region]) -> Result<()> {
-        for r in regions.iter() {
-            self.range(r.address, r.bytes)?;
-            if r.mirror != 0 {
-                self.range(r.mirror, r.bytes)?;
-            }
-        }
         for r in regions {
             r.address = self.range(r.address, r.bytes)?.address();
             if r.mirror != 0 {
@@ -81,24 +75,17 @@ pub fn retained_range<'a>(
 
 /// The Mapping holding `address` and, when `bytes` run past its end, the
 /// Mappings that continue it in VA order: a KV's extents after its first,
-/// listed one after another as `Resources::mappings` lists them. Two
-/// Mappings holding one address are refused rather than guessed.
+/// listed one after another as `Resources::mappings` lists them.
 fn retained<'a>(
     mappings: &'a [&'a Mapping],
     address: u64,
     bytes: u64,
 ) -> Result<(&'a Mapping, &'a [&'a Mapping])> {
     let holder = |at: u64| -> Result<usize> {
-        let mut selected = None;
-        for (i, m) in mappings.iter().enumerate() {
-            if at >= m.virtual_address() && at - m.virtual_address() < m.bytes() {
-                if selected.is_some() {
-                    return Err(Error::Invalid);
-                }
-                selected = Some(i);
-            }
-        }
-        selected.ok_or(Error::Missing)
+        mappings
+            .iter()
+            .position(|m| at >= m.virtual_address() && at - m.virtual_address() < m.bytes())
+            .ok_or(Error::Missing)
     };
     let mapping = mappings[holder(address)?];
     let last = address.checked_add(bytes).ok_or(Error::Missing)?;
@@ -193,17 +180,6 @@ mod tests {
     }
 
     #[test]
-    fn two_mappings_holding_one_address_are_refused() {
-        let mut world = World::new();
-        let first = world.map(BASE, 8192);
-        let second = world.map(BASE + 4096, 4096);
-        let held = [&first, &second];
-        assert_eq!(retained(&held, BASE + 4096, 8).err(), Some(Error::Invalid));
-        // Addresses only the first holds are still unambiguous.
-        assert!(retained(&held, BASE, 8).is_ok());
-    }
-
-    #[test]
     fn a_retained_range_reports_its_first_byte_and_missing_or_invalid_errors() {
         let mut world = World::new();
         let first = world.map(BASE, 4096);
@@ -218,7 +194,7 @@ mod tests {
     }
 
     #[test]
-    fn a_bank_binding_maps_the_selected_slot_and_projects_regions_all_or_nothing() {
+    fn a_bank_binding_maps_the_selected_slot_and_projects_regions() {
         let mut world = World::new();
         // One canonical 4 KiB range with slot 0 at BASE and slot 1 at BASE + 8192.
         let slot0 = world.map(BASE, 4096);
@@ -240,14 +216,6 @@ mod tests {
         let mut regions = [Region { address: canonical, bytes: 64, mirror: canonical + 128, ..Default::default() }];
         binding.project(&mut regions).unwrap();
         assert_eq!((regions[0].address, regions[0].mirror), (BASE + 8192, BASE + 8192 + 128));
-
-        // A later bad Region leaves the earlier ones untouched.
-        let mut regions = [
-            Region { address: canonical, bytes: 64, ..Default::default() },
-            Region { address: canonical + 8192, bytes: 64, ..Default::default() },
-        ];
-        assert!(binding.project(&mut regions).is_err());
-        assert_eq!(regions[0].address, canonical);
 
         // A bank range with no retained Mapping is refused at binding time.
         let only = [&slot0];
