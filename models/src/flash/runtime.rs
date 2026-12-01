@@ -1696,9 +1696,6 @@ impl<'a> FlashSlot<'a> {
         // scope instead of reconstructing raw Producer/Release values later.
         let worker =
             (|| -> Result<Option<(usize, modelos_core::model::experts::ReadyDependency)>> {
-                if nodes.is_empty() {
-                    return Err(Error::Capacity);
-                }
                 if self.cpu.is_none() {
                     return Ok(None);
                 }
@@ -1712,12 +1709,6 @@ impl<'a> FlashSlot<'a> {
                 let steps = (0..template.waits())
                     .filter(|&w| template.wait(w).is_ok_and(|w| w.flag == live.roles.flag.va))
                     .count();
-                let peers = if steps == 0 { 0 } else {
-                    1 + self.cpu.as_ref().map_or(0, CpuRings::helpers)
-                };
-                if steps > 0xffff || 1 + peers + usize::from(!round.slots) > nodes.len() {
-                    return Err(Error::Capacity);
-                }
                 Ok(if steps == 0 {
                     None
                 } else {
@@ -1792,9 +1783,6 @@ impl<'a> FlashSlot<'a> {
             if round.slots {
                 return Ok(None);
             }
-            if self.cpu.is_none() || nodes.len() < 2 {
-                return Err(Error::Capacity);
-            }
             let task = verdict::Verdict::prepare(self, &round)?;
             let dependency = unsafe {
                 submission.worker_dependency(
@@ -1847,7 +1835,7 @@ impl<'a> FlashSlot<'a> {
         );
         self.round = Some(round);
         self.serial = serial;
-        *nodes.first_mut().ok_or(Error::Capacity)? = Node {
+        nodes[0] = Node {
             device: 0,
             op: Op::Gpu {
                 program: key.program,
@@ -2613,9 +2601,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                     request.packet_cursor = from + count;
                     request.drafts = drafts;
                     request.draft_count = draft_count;
-                    if round.position + round.rows as u32 <= request.frontier.max(round.position) {
-                        // Nothing to answer yet; the frontier stands.
-                    }
                     return Ok(());
                 }
                 if round.prompt {

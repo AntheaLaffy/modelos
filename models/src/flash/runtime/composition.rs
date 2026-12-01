@@ -302,9 +302,6 @@ impl<'a> CompositionFrame<'a> {
     /// # Safety
     /// This MMU-fenced range aliases exactly this frame's exclusive RAM bytes.
     pub unsafe fn bind_mapping(&mut self, range: MappedRange<'a>) -> Result<()> {
-        if range.bytes() != self.layout.frame.size() as u64 || self.mapped.is_some() {
-            return Err(Error::Invalid);
-        }
         self.mapped = Some(range);
         Ok(())
     }
@@ -325,9 +322,6 @@ impl<'a> CompositionFrame<'a> {
         modelos_core::memory::access::StateCounters::new(rows)
     }
     pub fn finish(self, graph: Graph<'a>, arena: MappedRange<'a>) -> Result<Composition<'a>> {
-        if arena.bytes() < self.layout.arena_bytes {
-            return Err(Error::Capacity);
-        }
         Ok(Composition {
             graph,
             arena,

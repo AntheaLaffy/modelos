@@ -261,7 +261,7 @@ impl<'a> FlashSlot<'a> {
         let model = self.model();
         let layers = model.experts().layers() as usize;
         let helpers = self.cpu.as_ref().map_or(0, CpuRings::helpers);
-        if layers == 0 || layers > MAX_LAYERS || nodes.len() < 2 + helpers {
+        if layers == 0 || layers > MAX_LAYERS {
             return Err(Error::Capacity);
         }
         let window = r.window.ok_or(Error::State)?;
