@@ -19,7 +19,7 @@ on token rows; `GateUp` and `Down` operate on projection row ranges, with
 Strata or ggml production function. Results are unweighted Expert outputs;
 the routing combine belongs to the caller.
 
-`with_routed_tokens` / `set_routed_tokens` retain the original Expert group
+`set_routed_tokens` retains the original Expert group
 size when queue Ops split token rows. For an IQ4_NL singleton group this
 selects the unchanged ggml dot, matching Strata's default dispatch; a group
 of several routed tokens keeps its multi-token entry. The build links the

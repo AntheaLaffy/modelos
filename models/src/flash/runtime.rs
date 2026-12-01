@@ -567,10 +567,6 @@ impl<'a> FlashSlot<'a> {
         }
     }
     #[cfg(test)]
-    pub(crate) fn bind_composition(&mut self, composition: &'a Composition<'a>) {
-        self.composition = Some(composition);
-    }
-    #[cfg(test)]
     pub(crate) fn bind_native_execution(&mut self, frame: &'a NativeExecutionFrame<'a>) {
         self.native_execution = Some(frame);
     }

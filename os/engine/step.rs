@@ -203,10 +203,6 @@ impl<'a> Step<'a> {
         }
         result
     }
-    /// Global indices of the descriptors still retained in this Step.
-    pub fn node_range(&self) -> core::ops::Range<usize> {
-        0..self.nodes.len()
-    }
     /// The owner-issued Step ID this graph was opened with; every ticket of
     /// this round carries it.
     pub fn id(&self) -> u64 {

@@ -184,13 +184,6 @@ impl<'a> Expert<'a> {
             routed_tokens: None,
         })
     }
-    /// Retain the original Expert group size even when queue Ops split tokens.
-    /// Strata's default IQ4_NL down dispatch uses ggml below two routed tokens.
-    /// Without this metadata the explicit multi-token entry remains selected.
-    pub fn with_routed_tokens(mut self, tokens: usize) -> Result<Self> {
-        self.set_routed_tokens(tokens)?;
-        Ok(self)
-    }
     pub fn set_routed_tokens(&mut self, tokens: usize) -> Result<()> {
         if tokens == 0 || tokens > self.tokens {
             return Err(Error::Invalid);
