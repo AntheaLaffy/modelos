@@ -209,6 +209,10 @@ impl Envelope {
     }
 }
 /// Round up to a power-of-two alignment.
+/// Slot indices in round-robin order starting at `start`.
+fn rotation(start: usize, slots: usize) -> impl Iterator<Item = usize> {
+    (0..slots).map(move |offset| (start + offset) % slots)
+}
 fn align(value: u64, to: u64) -> Result<u64> {
     value
         .checked_add(to - 1)
@@ -1978,61 +1982,44 @@ impl<'a> Instance<'a> {
                 })
                 .is_ok_and(|token| token.is_none())
         };
-        let mut first: Option<usize> = None;
-        for offset in 0..self.request_slots {
-            let i = (self.cursor + offset) % self.request_slots;
-            if let Some(r) = self.requests[i].filter(eligible) {
-                if first.is_none()
-                    || (self.policy == Policy::Deadline
-                        && r.deadline < self.requests[first.unwrap()].unwrap().deadline)
-                {
-                    first = Some(i);
-                }
-            }
-        }
-        // A mixed engine runs every ready prompt with every ready decode row
-        // in one Prefill Step, so decode never waits a separate prefill Step.
-        let mixed = self.engine.mixed;
-        if mixed {
-            for offset in 0..self.request_slots {
-                let i = (self.cursor + offset) % self.request_slots;
-                if self.requests[i]
-                    .filter(eligible)
-                    .is_some_and(|r| r.position < r.prompt)
-                {
-                    first = Some(i);
-                    break;
-                }
-            }
-        }
-        // A token deadline alone can starve new prefill until the old Request
-        // ends. At a fenced boundary alternate ready phases for batched engines;
+        // One rotated pass finds the next Request, the first ready prompt and
+        // the first Request in the phase other than the last Step's. A mixed
+        // engine runs every ready prompt with every ready decode row in one
+        // Prefill Step, so decode never waits a separate prefill Step. A token
+        // deadline alone can starve new prefill until the old Request ends, so
+        // at a fenced boundary a batched engine alternates ready phases;
         // deadline/round-robin still orders Requests within the chosen phase.
-        if !mixed && self.image.bounds.max_batch > 1 {
-            if let Some(previous) = self.last_phase {
-                let mut alternate: Option<usize> = None;
-                for offset in 0..self.request_slots {
-                    let i = (self.cursor + offset) % self.request_slots;
-                    if let Some(r) = self.requests[i].filter(eligible) {
-                        let phase = if r.position < r.prompt {
-                            Phase::Prefill
-                        } else {
-                            Phase::Decode
-                        };
-                        if phase != previous
-                            && (alternate.is_none()
-                                || (self.policy == Policy::Deadline
-                                    && r.deadline
-                                        < self.requests[alternate.unwrap()].unwrap().deadline))
-                        {
-                            alternate = Some(i);
-                        }
-                    }
-                }
-                if alternate.is_some() {
-                    first = alternate;
-                }
+        let mixed = self.engine.mixed;
+        let alternating = if mixed || self.image.bounds.max_batch <= 1 {
+            None
+        } else {
+            self.last_phase
+        };
+        let sooner = |best: Option<usize>, i: usize, r: &Request| {
+            best.is_none_or(|b| {
+                self.policy == Policy::Deadline && r.deadline < self.requests[b].unwrap().deadline
+            })
+            .then_some(i)
+            .or(best)
+        };
+        let (mut first, mut prompt, mut alternate) = (None, None, None);
+        for i in rotation(self.cursor, self.request_slots) {
+            let Some(r) = self.requests[i].filter(eligible) else {
+                continue;
+            };
+            let is_prompt = r.position < r.prompt;
+            first = sooner(first, i, &r);
+            if is_prompt && prompt.is_none() {
+                prompt = Some(i);
             }
+            if alternating.is_some_and(|p| is_prompt != (p == Phase::Prefill)) {
+                alternate = sooner(alternate, i, &r);
+            }
+        }
+        if mixed {
+            first = prompt.or(first);
+        } else {
+            first = alternate.or(first);
         }
         let Some(first) = first else {
             return Ok(false);
@@ -2057,8 +2044,7 @@ impl<'a> Instance<'a> {
         // Preserve rotation inside each class, and leave one prompt slot when
         // choosing a Prefill Step. Both classes share the Image's batch bound.
         for class in 0..if mixing { 2 } else { 1 } {
-            for offset in 0..self.request_slots {
-                let i = (first + offset) % self.request_slots;
+            for i in rotation(first, self.request_slots) {
                 if let Some(r) = self.requests[i].filter(eligible) {
                     let p = if r.position < r.prompt {
                         Phase::Prefill
@@ -2299,8 +2285,7 @@ impl<'a> Instance<'a> {
             // These answers were produced and committed by an earlier
             // Step. Deliver them through the same transport acknowledgement
             // state, without opening an empty Step or touching device queues.
-            for offset in 0..self.request_slots {
-                let slot = (self.cursor + offset) % self.request_slots;
+            for slot in rotation(self.cursor, self.request_slots) {
                 let Some(r) = self.requests[slot].filter(|r| {
                     r.restoring.is_none() && matches!(r.state,
                         RequestState::Admitted | RequestState::Prefill | RequestState::Decode)
