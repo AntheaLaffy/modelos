@@ -406,10 +406,7 @@ impl Activation {
                     .map_err(|_| Error::Invalid)?
                     .bytes;
                 state.header_buffer = buffer;
-                if let Some(part) = state.part {
-                    if state.logical != part.bytes as usize {
-                        return Err(Error::Invalid);
-                    }
+                if state.part.is_some() {
                     let directory =
                         crate::image::Directory::parse(bytes).map_err(|_| Error::Invalid)?;
                     self.factory.graph_layout(&directory)?;

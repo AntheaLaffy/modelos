@@ -126,9 +126,7 @@ impl<'a> FlashSlot<'a> {
             .first()
             .filter(|_| batch.len() == 1)
             .ok_or(Error::Invalid)?;
-        let r = self.requests[self.slot(work)?]
-            .as_ref()
-            .ok_or(Error::State)?;
+        let r = self.request(work)?;
         let known = (work.position as usize) < r.count;
         let n = self.prepare_native_body_grouped(window, batch, serial, nodes, owned, None)?;
         self.native.as_mut().ok_or(Error::State)?.native_tail = Some(NativeTail {

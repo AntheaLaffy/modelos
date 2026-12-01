@@ -959,10 +959,8 @@ impl Upload<'static> {
             cache.initial = true;
         }
         loop {
-            let (bank, mappings) = match self.cache.as_ref() {
-                Some(cache) => (cache.bank, cache.mappings),
-                None => return Err(Error::State),
-            };
+            let cache = self.cache.as_ref().ok_or(Error::State)?;
+            let (bank, mappings) = (cache.bank, cache.mappings);
             let Some(copy) = bank_copy(body, mappings, bank)? else {
                 break;
             };

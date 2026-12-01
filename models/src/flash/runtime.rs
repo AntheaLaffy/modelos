@@ -1875,9 +1875,7 @@ impl<'a> FlashSlot<'a> {
     }
     /// A token published into this Request by a successfully drained window.
     fn answer(&self, work: Work) -> Result<Option<u32>> {
-        let request = self.requests[self.slot(work)?]
-            .as_ref()
-            .ok_or(Error::State)?;
+        let request = self.request(work)?;
         let rows = if (work.position as usize) < request.count {
             work.count
         } else {
@@ -1889,6 +1887,9 @@ impl<'a> FlashSlot<'a> {
         }
         let token = *request.prompt.get(at as usize).ok_or(Error::State)?;
         Ok(Some(token))
+    }
+    fn request(&self, work: Work) -> Result<&Request<'a>> {
+        self.requests[self.slot(work)?].as_ref().ok_or(Error::Invalid)
     }
     fn slot(&self, work: Work) -> Result<usize> {
         self.requests
@@ -2066,14 +2067,11 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     }
     /// The retained copy, never the scheduler's reusable buffer.
     fn prompt(&self, work: Work) -> Result<&[u32]> {
-        let index = self.slot(work)?;
-        let request = self.requests[index].as_ref().ok_or(Error::State)?;
+        let request = self.request(work)?;
         Ok(&request.prompt[..request.count])
     }
     fn consumed(&self, work: Work) -> Result<&[u32]> {
-        let request = self.requests[self.slot(work)?]
-            .as_ref()
-            .ok_or(Error::State)?;
+        let request = self.request(work)?;
         if let (Some(frame), Some(bank)) = (self.native_execution, request.bank) {
             if let Some(version) = frame.version(bank as u32) {
                 let end = usize::try_from(version.position).map_err(|_| Error::Capacity)?;
@@ -2083,9 +2081,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         Ok(&request.prompt[..request.count])
     }
     fn committed_output(&self, work: Work) -> Result<Option<u32>> {
-        let request = self.requests[self.slot(work)?]
-            .as_ref()
-            .ok_or(Error::State)?;
+        let request = self.request(work)?;
         let prompt = (work.position as usize) < request.count;
         if work.count == 0
             || if prompt {
@@ -2292,9 +2288,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             | modelos_core::engine::policy::StepRound::Slots => self.widest_window()?,
         };
         let rows = |work: &Work| -> Result<u32> {
-            let request = self.requests[self.slot(*work)?]
-                .as_ref()
-                .ok_or(Error::State)?;
+            let request = self.request(*work)?;
             let prompt = u32::try_from(request.count).map_err(|_| Error::Invalid)?;
             // What is left to run is the Request's own frontier, not the
             // Work's position: the engine hands the same position every
@@ -2332,9 +2326,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         }
         if batch.len() == 1 {
             let mut candidate = batch[0];
-            let request = self.requests[self.slot(candidate)?]
-                .as_ref()
-                .ok_or(Error::State)?;
+            let request = self.request(candidate)?;
             let known = (request.count as u32)
                 .saturating_sub(request.frontier)
                 .saturating_sub(1);
@@ -2660,8 +2652,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         Ok(layout)
     }
     fn version(&self, work: Work) -> Result<Version> {
-        let index = self.slot(work)?;
-        let request = self.requests[index].as_ref().ok_or(Error::State)?;
+        let request = self.request(work)?;
         if let (Some(frame), Some(bank)) = (self.native_execution, request.bank) {
             if let Some(version) = frame.version(bank as u32) {
                 return Ok(version);
