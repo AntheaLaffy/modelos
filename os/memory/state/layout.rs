@@ -11,10 +11,7 @@ pub const ZERO_BYTES: u64 = 2 << 20;
 pub const TAIL_WORDS: usize = 64;
 
 fn kv_extent_bytes(bytes: u64) -> Result<u64> {
-    bytes
-        .checked_add(ZERO_BYTES - 1)
-        .map(|n| n & !(ZERO_BYTES - 1))
-        .ok_or(Error::Capacity)
+    bytes.checked_next_multiple_of(ZERO_BYTES).ok_or(Error::Capacity)
 }
 
 /// How a native activation lays its KV out and how many of its tokens get

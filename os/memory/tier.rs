@@ -210,7 +210,7 @@ impl Tables {
     fn new(keys: usize) -> Option<Self> {
         let map_bytes = keys.checked_mul(core::mem::size_of::<u32>())?;
         let alignment = core::mem::align_of::<usize>();
-        let key_offset = map_bytes.checked_add(alignment - 1)? & !(alignment - 1);
+        let key_offset = map_bytes.checked_next_multiple_of(alignment)?;
         let clock_offset =
             key_offset.checked_add(MAX_POOL.checked_mul(core::mem::size_of::<usize>())?)?;
         let usage_offset = clock_offset.checked_add(MAX_POOL)?.checked_add(3)? & !3;

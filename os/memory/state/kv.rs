@@ -472,9 +472,8 @@ impl<const R: usize> KvPool<R> {
     ) -> Result<KvReservation> {
         let KvDemand { request, tokens } = demand;
         let rounded = u64::from(tokens)
-            .checked_add(u64::from(self.granule) - 1)
-            .ok_or(Error::Capacity)?
-            & !(u64::from(self.granule) - 1);
+            .checked_next_multiple_of(u64::from(self.granule))
+            .ok_or(Error::Capacity)?;
         let span = match self.ranges.reserve(rounded, u64::from(self.granule)) {
             Ok(span) => span,
             Err(error) => {

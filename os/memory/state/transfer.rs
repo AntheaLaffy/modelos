@@ -334,7 +334,7 @@ pub fn frame_layout(space: crate::memory::SchemaWorkspace) -> Result<FrameLayout
         space.region_capacity.max(space.map_capacity),
         space.payload_bytes.max(space.map_bytes),
     )?;
-    let align = |n: u64, a: u64| -> Result<u64> { Ok(add(n, a - 1)? & !(a - 1)) };
+    let align = |n: u64, a: u64| -> Result<u64> { n.checked_next_multiple_of(a).ok_or(Error::Bounds) };
     let maps = align(space.bytes, 8)?;
     let copy_at = align(add(maps, space.map_bytes)?, 8)?;
     let commands = add(copy_at, command.commands)?;

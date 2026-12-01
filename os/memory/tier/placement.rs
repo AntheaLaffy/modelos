@@ -21,9 +21,8 @@ pub(crate) fn bank_groups(
             }
             let bytes = bank
                 .bytes
-                .checked_add(ALIGN - 1)
-                .ok_or(crate::Error::Capacity)?
-                & !(ALIGN - 1);
+                .checked_next_multiple_of(ALIGN)
+                .ok_or(crate::Error::Capacity)?;
             if groups == 0 || (sizes[groups - 1] != 0 && sizes[groups - 1] + bytes > GROUP) {
                 if groups == sizes.len() {
                     return Err(crate::Error::Capacity);

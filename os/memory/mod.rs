@@ -165,10 +165,7 @@ impl<const R: usize> RangeAllocator<R> {
     /// accounting remains physical bytes, including unusable prefix slack.
     fn stats_aligned(&self, alignment: u64) -> Stats {
         let align = |address: u64| {
-            address
-                .checked_add(alignment - 1)
-                .map(|n| n & !(alignment - 1))
-                .unwrap_or(u64::MAX)
+            address.checked_next_multiple_of(alignment).unwrap_or(u64::MAX)
         };
         let total_bytes = self.regions[..self.region_count]
             .iter()

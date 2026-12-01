@@ -123,8 +123,7 @@ mod tier {
             let mut count = 0;
             let mut bytes = 0u64;
             for (chunk, target) in self.layout[..self.wanted].iter().zip(objects.iter_mut()) {
-                let rounded =
-                    chunk.bytes.checked_add(LARGE - 1).ok_or(Error::Capacity)? & !(LARGE - 1);
+                let rounded = chunk.bytes.checked_next_multiple_of(LARGE).ok_or(Error::Capacity)?;
                 let total = bytes.checked_add(rounded).ok_or(Error::Capacity)?;
                 let Some(object) = place(rounded) else { break };
                 *target = Some(object);
@@ -220,7 +219,7 @@ mod tier {
                     .map(|chunk| chunk.bytes)
                     .max()
                     .ok_or(Error::Invalid)?;
-                let bytes = bytes.checked_add(LARGE - 1).ok_or(Error::Capacity)? & !(LARGE - 1);
+                let bytes = bytes.checked_next_multiple_of(LARGE).ok_or(Error::Capacity)?;
                 self.staging =
                     Some(MemoryRegion::allocate(2, bytes, LARGE)?);
             }
@@ -229,9 +228,8 @@ mod tier {
             for c in vram..if ram { self.wanted } else { vram } {
                 let bytes = self.layout[c]
                     .bytes
-                    .checked_add(LARGE - 1)
-                    .ok_or(Error::Capacity)?
-                    & !(LARGE - 1);
+                    .checked_next_multiple_of(LARGE)
+                    .ok_or(Error::Capacity)?;
                 let free = objects::with_memory(|m| m.stats(Tier::Ram).free_bytes);
                 if free < bytes.saturating_add(reserve) {
                     break;
