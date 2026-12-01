@@ -13,7 +13,7 @@ use crate::{
         Cubin, Result,
     },
     image::{Program, ProgramPayload, Programs},
-    step::{Node, Op, Status, Step},
+    step::{Node, Op},
 };
 use core::{
     cell::UnsafeCell,
@@ -297,105 +297,11 @@ impl<'a, 'image, 's> Prepared<'a, 'image, 's> {
     pub fn commands(&self) -> &[u32] {
         &self.storage.push_words[..self.modules.layout.push_words]
     }
-    fn check(
-        &self,
-        step: &Step<'_>,
-        index: u16,
-        device: usize,
-    ) -> crate::Result<()> {
-        if step.id() != self.key.bindings || !step.batch().is_empty() {
-            return Err(crate::Error::State);
-        }
-        let node = step.drained_node(index)?;
-        match node.op {
-            Op::Gpu {
-                program,
-                segment,
-                bindings,
-            } if node.device == device
-                && Key {
-                    program,
-                    segment,
-                    bindings,
-                } == self.key =>
-            {
-                Ok(())
-            }
-            _ => Err(crate::Error::Invalid),
-        }
-    }
-    /// `check` for one fenced node, while the rest of the Step may run.
-    fn check_node(
-        &self,
-        step: &Step<'_>,
-        index: u16,
-        device: usize,
-    ) -> crate::Result<()> {
-        if step.id() != self.key.bindings || !step.batch().is_empty() {
-            return Err(crate::Error::State);
-        }
-        let node = step.completed_node(index)?;
-        match node.op {
-            Op::Gpu {
-                program,
-                segment,
-                bindings,
-            } if node.device == device
-                && Key {
-                    program,
-                    segment,
-                    bindings,
-                } == self.key =>
-            {
-                Ok(())
-            }
-            _ => Err(crate::Error::Invalid),
-        }
-    }
-    /// Reclaim private upload storage after THIS whole Step has drained,
-    /// including cancellation/failure. Returns original source/command storage;
-    /// unlike finish, it creates no kernel/function readiness capability.
-    pub fn discard(
-        self,
-        step: &Step<'_>,
-        index: u16,
-        device: usize,
-    ) -> core::result::Result<UploadStorage<'s>, (crate::Error, Self)> {
-        if let Err(error) = self.check(step, index, device) {
-            return Err((error, self));
-        }
-        Ok(self.storage)
-    }
-    /// Admit kernel/function constructors only after THIS exact GPU Op fenced
-    /// in an empty-batch activation Step that has not failed: the Step may go
-    /// on with later stages' nodes, which cannot change what this Op wrote.
-    /// Any error returns the same owner; cancelled/failed/pending Ops never
-    /// publish a Registry. Storage
-    /// returns only at that fence, so it can be reused by the next original
-    /// Program. Module/code/source leases stay with Uploaded.
-    pub fn finish(
-        self,
-        step: &Step<'_>,
-        index: u16,
-        device: usize,
-    ) -> core::result::Result<(Uploaded<'a, 'image>, UploadStorage<'s>), (crate::Error, Self)> {
-        let failed = step.failure().is_some()
-            || matches!(
-                step.status(),
-                Status::Cancelled | Status::Failed(_)
-            );
-        let valid = if failed {
-            Err(crate::Error::State)
-        } else {
-            self.check_node(step, index, device)
-        };
-        if let Err(e) = valid {
-            return Err((e, self));
-        }
-        Ok((
-            self.modules,
-            self.storage,
-        ))
+    /// Admit kernel/function constructors once this GPU Op fenced. Storage
+    /// returns for the next original Program; Module/code/source leases stay
+    /// with Uploaded.
+    pub fn finish(self) -> (Uploaded<'a, 'image>, UploadStorage<'s>) {
+        (self.modules, self.storage)
     }
 }
 /// Actual upload-fenced modules. Only the exact admitted source/code set can

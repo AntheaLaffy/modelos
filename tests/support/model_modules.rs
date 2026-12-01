@@ -131,8 +131,8 @@ pub fn upload<'a, 'image>(owner: &mut Owner, programs: modelos_core::image::Prog
         (layout.copies * 11 + 6, upload.commands()[1]),
         (layout.push_words, 0xcab5)
     );
-    let completed = execute(&upload, key.bindings, &signal, 91, false);
-    let (uploaded, storage) = upload.finish(&completed, 0, 0).ok().unwrap();
+    let _completed = execute(&upload, key.bindings, &signal, 91, false);
+    let (uploaded, storage) = upload.finish();
     // Actual original CUBIN/entry inspection, including shared modules and
     // callable-only entries, must agree with the one-time charged RAM total.
     let inspected_at = std::time::Instant::now();

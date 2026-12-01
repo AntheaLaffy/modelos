@@ -855,16 +855,9 @@ impl Code<'static> {
         }
         let step = body.activation_step().ok_or(Error::State)?;
         let prepared = (&mut *self.prepared).take().ok_or(Error::State)?;
-        match prepared.finish(step, self.node, body.gpu_device()) {
-            Ok((uploaded, storage)) => {
-                self.uploaded.write(Some(uploaded));
-                self.storage = Some(storage);
-            }
-            Err((e, p)) => {
-                self.prepared.write(Some(p));
-                return Err(e);
-            }
-        }
+        let (uploaded, storage) = prepared.finish();
+        self.uploaded.write(Some(uploaded));
+        self.storage = Some(storage);
         // The copy engine stays in the body's Step: Resources' initial
         // copy follows this node there.
         self.fence = Some(self.id);
