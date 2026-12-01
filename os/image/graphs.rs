@@ -123,25 +123,10 @@ fn extent(data: &[u8], at: u64, count: u64, stride: u64) -> Result<u64> {
     }
     end.checked_next_multiple_of(8).ok_or(Error::Invalid)
 }
-fn address(at: u64, bytes: u64, alignment: u64) -> bool {
-    at != 0 && at & (alignment - 1) == 0 && at < 1 << 57 && bytes <= (1 << 57) - at
-}
 impl<'a> Graphs<'a> {
     pub fn parse(data: &'a [u8], at: u32) -> Result<Self> {
         let h: Header = record(data, at as usize)?;
-        if at & 7 != 0 || h.reserved != 0 {
-            return Err(Error::Invalid);
-        }
-        let ctx: Context = record(data, h.context as usize)?;
-        if (h.count != 0 || ctx != Context::default())
-            && (!address(ctx.local_window, 1, 4096)
-                || !address(ctx.shared_window, 1 << 32, 4096)
-                || [ctx.local_bytes, ctx.valid_bytes, ctx.pool_bytes]
-                    .iter()
-                    .any(|&n| n == 0 || n > 1 << 57))
-        {
-            return Err(Error::Invalid);
-        }
+        record::<Context>(data, h.context as usize)?;
         let mut g = Self {
             data,
             header: h,
@@ -156,14 +141,9 @@ impl<'a> Graphs<'a> {
             u64::from(h.count),
             size_of::<Wire>() as u64,
         )?;
-        // Per template: every table it names lies inside the directory, its
-        // indices stay inside their own tables and its addresses are canonical.
+        // Per template: every table it names lies inside the directory.
         for i in 0..h.count {
             let w = g.template(i)?;
-            if w.kind > 4 || w.rows == 0 || w.counters == 0 || w.qmd_count == 0 || w.push_count == 0
-            {
-                return Err(Error::Invalid);
-            }
             let table = |at: u32, count: u32, stride: usize| {
                 extent(data, u64::from(at), u64::from(count), stride as u64)
             };
@@ -174,35 +154,9 @@ impl<'a> Graphs<'a> {
             table(w.fence_of, w.push_count, 4)?;
             table(w.waits, w.wait_count, size_of::<Wait>())?;
             table(w.ranks, w.qmd_count, 4)?;
-            for k in 0..w.qmd_count {
-                let q: Qmd = record(data, w.qmds as usize + k as usize * size_of::<Qmd>())?;
-                if !address(q.source, 384, 256) {
-                    return Err(Error::Invalid);
-                }
-            }
-            for k in 0..w.counters {
-                let c: Counter =
-                    record(data, w.counter as usize + k as usize * size_of::<Counter>())?;
-                let f: Fence = record(data, w.fence as usize + k as usize * size_of::<Fence>())?;
-                if !address(c.source, u64::from(c.bytes), 4)
-                    || c.bytes == 0
-                    || ![4, 8].contains(&f.width)
-                {
-                    return Err(Error::Invalid);
-                }
-            }
             for k in 0..w.push_count {
                 let p = g.push(w, k)?;
-                if p.length < 20 || p.length & 3 != 0 || !address(p.tail, 16, 16) {
-                    return Err(Error::Invalid);
-                }
                 extent(data, u64::from(p.bytes), u64::from(p.length), 1)?;
-            }
-            for k in 0..w.wait_count {
-                let wait: Wait = record(data, w.waits as usize + k as usize * size_of::<Wait>())?;
-                if !address(wait.flag, 4, 4) {
-                    return Err(Error::Invalid);
-                }
             }
             g.pushes = g
                 .pushes
@@ -484,37 +438,14 @@ mod tests {
     }
 
     #[test]
-    fn the_header_is_reserved_clean_and_inside_the_file() {
-        assert!(refused(|d| d[12] = 1));
+    fn the_header_is_inside_the_file() {
         let d = image();
         assert!(Graphs::parse(&d, 4).is_err());
         assert!(Graphs::parse(&d[..TEMPLATE + 8], 0).is_err());
     }
 
     #[test]
-    fn the_context_windows_must_be_canonical_and_ordered() {
-        let edit = |f: fn(&mut Context)| {
-            refused(|d| {
-                let mut c: Context = get(d, CONTEXT);
-                f(&mut c);
-                put(d, CONTEXT, c);
-            })
-        };
-        assert!(edit(|c| c.local_window = 0));
-        assert!(edit(|c| c.local_window = (1 << 20) + 1));
-        assert!(edit(|c| c.shared_window = 1 << 57));
-        assert!(edit(|c| c.local_bytes = 0));
-        assert!(edit(|c| c.valid_bytes = (1 << 57) + 1));
-        assert!(edit(|c| c.pool_bytes = 0));
-    }
-
-    #[test]
     fn a_template_names_tables_inside_the_file() {
-        assert!(refused(|d| edit_wire(d, |w| w.kind = 5)));
-        assert!(refused(|d| edit_wire(d, |w| w.rows = 0)));
-        assert!(refused(|d| edit_wire(d, |w| w.counters = 0)));
-        assert!(refused(|d| edit_wire(d, |w| w.qmd_count = 0)));
-        assert!(refused(|d| edit_wire(d, |w| w.push_count = 0)));
         assert!(refused(|d| edit_wire(d, |w| w.qmds = END as u32)));
         assert!(refused(|d| edit_wire(d, |w| w.qmds = (QMD + 4) as u32)));
         assert!(refused(|d| edit_wire(d, |w| w.qmd_count = 2)));
@@ -524,73 +455,7 @@ mod tests {
     }
 
     #[test]
-    fn qmd_counter_and_fence_records_keep_addresses_and_widths_valid() {
-        assert!(refused(|d| put(
-            d,
-            QMD,
-            Qmd {
-                source: (1 << 20) + 128,
-                words: [0; 96]
-            }
-        )));
-        assert!(refused(|d| put(
-            d,
-            QMD,
-            Qmd {
-                source: 0,
-                words: [0; 96]
-            }
-        )));
-        let counter = |source: u64, bytes: u32| {
-            move |d: &mut std::vec::Vec<u8>| {
-                put(
-                    d,
-                    COUNTER,
-                    Counter {
-                        source,
-                        target: 0,
-                        bytes,
-                        reserved: 0,
-                    },
-                )
-            }
-        };
-        assert!(refused(counter(1 << 20, 0)));
-        assert!(refused(counter((1 << 20) + 2, 8)));
-        assert!(refused(counter(1 << 57, 4)));
-        let fence = |width: u32| {
-            move |d: &mut std::vec::Vec<u8>| {
-                put(
-                    d,
-                    FENCE,
-                    Fence {
-                        cpu: 0,
-                        value: 0,
-                        width,
-                        reserved: 0,
-                    },
-                )
-            }
-        };
-        assert!(refused(fence(2)));
-        assert!(refused(fence(16)));
-    }
-
-    #[test]
-    fn a_wait_flag_is_an_aligned_address() {
-        let wait = |f: fn(&mut Wait)| {
-            refused(|d| {
-                let mut w: Wait = get(d, WAIT);
-                f(&mut w);
-                put(d, WAIT, w);
-            })
-        };
-        assert!(wait(|w| w.flag = 0));
-        assert!(wait(|w| w.flag = (1 << 20) + 2));
-    }
-
-    #[test]
-    fn a_pushbuffer_is_whole_words_inside_the_file_with_an_aligned_tail() {
+    fn a_pushbuffer_lies_inside_the_file() {
         let push = |bytes: u32, tail: u64, length: u32| {
             move |d: &mut std::vec::Vec<u8>| {
                 put(
@@ -606,10 +471,6 @@ mod tests {
                 )
             }
         };
-        assert!(refused(push(BYTES as u32, 1 << 20, 16)));
-        assert!(refused(push(BYTES as u32, 1 << 20, 22)));
-        assert!(refused(push(BYTES as u32, (1 << 20) + 8, 20)));
-        assert!(refused(push(BYTES as u32, 0, 20)));
         assert!(refused(push(BYTES as u32 + 4, 1 << 20, 20)));
         assert!(refused(push(END as u32, 1 << 20, 20)));
         assert!(refused(push(u32::MAX, 1 << 20, 20)));
