@@ -793,3 +793,41 @@ fn a_state_refusal_is_taken_once_and_only_while_no_request_is_owned() {
     assert!(!c.state_refused());
     c.cancel(1, h).unwrap();
 }
+
+#[test]
+fn an_instance_holds_requests_from_admission_until_acknowledgement() {
+    let mut c = instance(Policy::Deadline, 1);
+    assert!(!c.holds_requests());
+    assert_eq!(c.retain(), Err(Error::State), "only a Drained Instance retains");
+    let h = c.admit(admission(1, 10), &[3, 4]).unwrap();
+    assert!(c.holds_requests());
+    c.cancel(1, h).unwrap();
+    assert!(c.holds_requests(), "a cancelled Request is live until settled");
+    assert_eq!(c.retain(), Err(Error::State));
+}
+
+#[test]
+fn cancel_session_stops_only_that_sessions_unsettled_requests() {
+    let mut c = instance(Policy::Deadline, 3);
+    let other = Admission { session: 2, ..admission(3, 10) };
+    c.admit(admission(1, 10), &[3, 4]).unwrap();
+    c.admit(admission(2, 10), &[3, 4]).unwrap();
+    let kept = c.admit(other, &[3, 4]).unwrap();
+    assert_eq!(c.cancel_session(7), Ok(0));
+    assert_eq!(c.cancel_session(1), Ok(2));
+    assert_eq!(c.cancel_session(1), Ok(0), "cancelling asks once");
+    c.cancel(2, kept).unwrap();
+}
+
+#[test]
+fn a_measured_wake_opens_the_budget_window_over_later_admissions() {
+    let mut c = instance(Policy::Deadline, 2);
+    assert_eq!(c.kv_heat(100), 0, "no resident KV, no heat");
+    c.admit(admission(1, 10), &[3, 4]).unwrap();
+    c.observe_wake(40, 1000);
+    let at_wake = c.budget_measured(1500);
+    assert_eq!((at_wake.requests, at_wake.resident_ns, at_wake.wake_ns), (0, 500, 40));
+    c.admit(admission(2, 10), &[3, 4]).unwrap();
+    assert_eq!(c.budget_measured(1500).requests, 1);
+    assert_eq!(c.budget_measured(900).resident_ns, 0, "time before the wake saturates");
+}
