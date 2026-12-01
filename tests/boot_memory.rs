@@ -430,7 +430,6 @@ fn original_payloads_use_one_disk_device_and_exact_whole_step_fences() {
     assert!(first_fenced);
     assert_eq!(step.status(), Status::Complete);
     let fenced = first.fenced();
-    assert_eq!(fenced.transferred_bytes(), 8704);
     assert_eq!(fenced.segment().bytes, data_bytes as u64);
     assert_eq!(fenced.object(), first.objects().1);
     assert_eq!(io.borrow().posted, 18);

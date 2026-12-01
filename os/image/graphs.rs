@@ -267,9 +267,6 @@ impl<'a> Template<'a> {
     pub fn pushes(&self) -> u32 {
         self.wire.push_count
     }
-    pub fn counters(&self) -> u32 {
-        self.wire.counters
-    }
     pub fn waits(&self) -> u32 {
         self.wire.wait_count
     }
@@ -293,21 +290,6 @@ impl<'a> Template<'a> {
             tail: p.tail,
             value: p.value,
         })
-    }
-    pub fn counter(&self, index: u32) -> Result<Counter> {
-        record(
-            self.data,
-            self.wire.counter as usize + index as usize * size_of::<Counter>(),
-        )
-    }
-    pub fn fence(&self, index: u32) -> Result<Fence> {
-        record(
-            self.data,
-            self.wire.fence as usize + index as usize * size_of::<Fence>(),
-        )
-    }
-    pub fn fence_of(&self, index: u32) -> Result<u32> {
-        record(self.data, self.wire.fence_of as usize + index as usize * 4)
     }
     pub fn wait(&self, index: u32) -> Result<Wait> {
         record(
@@ -472,15 +454,12 @@ mod tests {
         let t = g.get(0).unwrap();
         assert_eq!(t.kind(), PREFILL);
         assert_eq!(
-            (t.qmds(), t.pushes(), t.counters(), t.waits()),
-            (1, 1, 1, 1)
+            (t.qmds(), t.pushes(), t.waits()),
+            (1, 1, 1)
         );
         assert_eq!(t.qmd(0).unwrap().source, 1 << 20);
         let p = t.push(0).unwrap();
         assert_eq!((p.bytes.len(), p.value, p.tail), (20, 7, 1 << 20));
-        assert_eq!(t.counter(0).unwrap().bytes, 8);
-        assert_eq!(t.fence(0).unwrap().width, 8);
-        assert_eq!(t.fence_of(0).unwrap(), 0);
         assert_eq!(t.wait(0).unwrap().flag, 1 << 20);
         assert_eq!(t.rank(0).unwrap(), 0);
     }

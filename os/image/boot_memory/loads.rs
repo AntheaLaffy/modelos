@@ -99,10 +99,6 @@ impl FencedLoad<'_> {
     pub fn object(&self) -> crate::resources::ObjectId {
         self.load.target.object()
     }
-    /// Actual retained initialization bytes, including final sector padding.
-    pub fn transferred_bytes(&self) -> u64 {
-        self.load.plan.object().bytes
-    }
 }
 
 mod verification;

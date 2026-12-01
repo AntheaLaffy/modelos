@@ -246,7 +246,6 @@ fn model(input: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
         }
         for j in 0..t.pushes() {
             t.push(j).map_err(|_| "push")?;
-            t.fence_of(j).map_err(|_| "fence")?;
         }
         for j in 0..t.waits() {
             t.wait(j).map_err(|_| "wait")?;
