@@ -109,20 +109,15 @@ impl<'a> MappedRange<'a> {
     pub fn mappings(self) -> impl Iterator<Item = &'a Mapping> + Clone + 'a {
         core::iter::once(self.mapping).chain(self.more.iter().copied())
     }
-    /// Check actual Mapping owners as well as the VA range.
+    /// Check actual Mapping owners as well as the VA range, including Mapping
+    /// order for sparse ranges.
     pub fn same_bytes(self, other: MappedRange<'_>) -> bool {
         let (Ok(a), Ok(b)) = (self.head(self.bytes), other.head(other.bytes)) else {
             return false;
         };
-        a.same_view(b)
-    }
-
-    /// Compare the complete retained view, including Mapping order for sparse ranges.
-    pub(crate) fn same_view(self, other: MappedRange<'_>) -> bool {
-        self.address() == other.address()
-            && self.bytes == other.bytes
-            && self.mappings().map(core::ptr::from_ref)
-                .eq(other.mappings().map(core::ptr::from_ref))
+        a.address() == b.address()
+            && a.bytes == b.bytes
+            && a.mappings().map(core::ptr::from_ref).eq(b.mappings().map(core::ptr::from_ref))
     }
 }
 fn contains(m: &Mapping, address: u64) -> bool {
