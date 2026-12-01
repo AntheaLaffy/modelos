@@ -87,7 +87,7 @@ fn ragged_chunk_tables_follow_each_live_sequence() {
             has_initial: true,
         },
     ];
-    let plan = Plan::new(&req, 64).unwrap();
+    let plan = Plan::new(&req, 64);
     let shape = plan.shape();
     assert_eq!(
         (shape.tokens, shape.sequences, shape.chunks, shape.maximum),
@@ -101,8 +101,7 @@ fn ragged_chunk_tables_follow_each_live_sequence() {
         indptr: &mut indptr,
         chunk_indices: &mut chunks,
         chunk_offsets: &mut offsets,
-    })
-    .unwrap();
+    });
     assert_eq!(indices, [2, 15, 3]);
     assert_eq!(initial, [1, 0, 1]);
     assert_eq!(indptr, [0, 65, 66, 193]);
@@ -110,13 +109,12 @@ fn ragged_chunk_tables_follow_each_live_sequence() {
     assert_eq!(chunks, [0, 0, 0, 1, 1, 0, 2, 0, 2, 1]);
     assert_eq!(
         [
-            plan.last_row(0).unwrap(),
-            plan.last_row(1).unwrap(),
-            plan.last_row(2).unwrap()
+            plan.last_row(0),
+            plan.last_row(1),
+            plan.last_row(2)
         ],
         [64, 65, 192]
     );
-    assert_eq!(plan.last_row(3), Err(Error::Bounds));
     assert_eq!(
         (prompt_rows(125).unwrap(), prompt_rows(193).unwrap()),
         (128, 2048)
@@ -128,9 +126,9 @@ fn ragged_chunk_tables_follow_each_live_sequence() {
             tokens: 7,
             has_initial: false,
         }];
-        Plan::new(&temporary, 64).unwrap()
+        Plan::new(&temporary, 64)
     };
-    assert_eq!((retained.last_row(0).unwrap(), retained.chunk()), (6, 64));
+    assert_eq!((retained.last_row(0), retained.chunk()), (6, 64));
 }
 fn exercise(record: bool, whole: bool) {
     let (page, directory_raw, _schema) = hybrid_input::input();
@@ -282,7 +280,7 @@ fn exercise(record: bool, whole: bool) {
                 has_initial: requests != 1,
             })
             .collect();
-        let plan = Plan::new(&req, 64).unwrap();
+        let plan = Plan::new(&req, 64);
         let shape = plan.shape();
         let (mut ids, mut initial, mut indptr, mut chunk_indices, mut offsets) = (
             vec![0; requests as usize],
@@ -297,8 +295,7 @@ fn exercise(record: bool, whole: bool) {
             indptr: &mut indptr,
             chunk_indices: &mut chunk_indices,
             chunk_offsets: &mut offsets,
-        })
-        .unwrap();
+        });
         let rows = prompt_rows(tokens).unwrap();
         let layout = Layout::for_prompt(model.schema(), rows, requests, shape.chunks).unwrap();
         let scratch = Scratch::bind_prompt(
@@ -354,7 +351,7 @@ fn exercise(record: bool, whole: bool) {
                     has_initial: true,
                 })
                 .collect();
-            let plan = Plan::new(&mixed, 64).unwrap();
+            let plan = Plan::new(&mixed, 64);
             let mixed_scratch = Scratch::bind_prompt(
                 &model,
                 2048,
@@ -498,7 +495,7 @@ fn exercise(record: bool, whole: bool) {
                 (source, destination, bytes),
                 (
                     scratch.get(B::Hidden).unwrap().address()
-                        + plan.last_row(i as u32).unwrap() as u64 * 10240,
+                        + plan.last_row(i as u32) as u64 * 10240,
                     head.get(B::HeadHidden).unwrap().address() + i as u64 * 10240,
                     10240
                 )
@@ -701,7 +698,7 @@ fn exercise(record: bool, whole: bool) {
             has_initial: true,
         },
     ];
-    let plan = Plan::new(&req, 64).unwrap();
+    let plan = Plan::new(&req, 64);
     let scratch = Scratch::bind_prompt(
         &model,
         2048,

@@ -2,7 +2,6 @@
 //! Original variable-length GDN tables over the sole owner's retained rows.
 //! This is staging, not Request admission, a state lease or Version publication.
 use super::prefill::Shape;
-use modelos_core::gpu::{Error, Result};
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Request {
     pub slot: u32,
@@ -23,21 +22,16 @@ pub struct Plan {
     shape: Shape,
 }
 impl Plan {
-    pub fn new(
-        requests: &[Request],
-        chunk: u32,
-    ) -> Result<Self> {
+    pub fn new(requests: &[Request], chunk: u32) -> Self {
         let (mut tokens, mut chunks, mut maximum) = (0u32, 0u32, 0u32);
         for r in requests {
-            tokens = tokens.checked_add(r.tokens).ok_or(Error::Bounds)?;
-            chunks = chunks
-                .checked_add(r.tokens.div_ceil(chunk))
-                .ok_or(Error::Bounds)?;
+            tokens += r.tokens;
+            chunks += r.tokens.div_ceil(chunk);
             maximum = maximum.max(r.tokens);
         }
         let mut retained = [Request::default(); 16];
         retained[..requests.len()].copy_from_slice(requests);
-        Ok(Self {
+        Self {
             requests: retained,
             chunk,
             shape: Shape {
@@ -46,7 +40,7 @@ impl Plan {
                 chunks,
                 maximum,
             },
-        })
+        }
     }
     pub fn shape(&self) -> Shape {
         self.shape
@@ -54,25 +48,15 @@ impl Plan {
     pub fn chunk(&self) -> u32 {
         self.chunk
     }
-    pub fn request(&self, index: u32) -> Result<Request> {
-        if index >= self.shape.sequences {
-            return Err(Error::Bounds);
-        }
-        Ok(self.requests[index as usize])
-    }
-    pub fn last_row(&self, index: u32) -> Result<u32> {
-        if index >= self.shape.sequences {
-            return Err(Error::Bounds);
-        }
-        Ok(self.requests[..=index as usize]
+    pub fn last_row(&self, index: u32) -> u32 {
+        self.requests[..=index as usize]
             .iter()
             .map(|r| r.tokens)
             .sum::<u32>()
-            - 1)
+            - 1
     }
-    /// Every capacity is validated before any output changes. CPU tables stay
-    /// unpublished until their owner's metadata copy and consuming Step fence.
-    pub fn write(&self, t: Tables<'_>) -> Result<Shape> {
+    /// CPU tables stay unpublished until their owner's metadata copy and consuming Step fence.
+    pub fn write(&self, t: Tables<'_>) {
         let b = self.shape.sequences as usize;
         t.indptr[0] = 0;
         t.chunk_offsets[0] = 0;
@@ -89,6 +73,5 @@ impl Plan {
             t.indptr[i + 1] = tokens as i32;
             t.chunk_offsets[i + 1] = chunk as i64;
         }
-        Ok(self.shape)
     }
 }

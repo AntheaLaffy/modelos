@@ -88,7 +88,7 @@ pub fn gather_head(
     let target = scratch.get(B::HeadHidden)?;
     for i in 0..shape.sequences {
         sink(Command::Copy {
-            source: source.address() + plan.last_row(i)? as u64 * row,
+            source: source.address() + plan.last_row(i) as u64 * row,
             destination: target.address() + i as u64 * row,
             bytes: row as u32,
         })?;

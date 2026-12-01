@@ -258,7 +258,7 @@ impl Round<'_> {
             });
         }
         let gdn = if parallel {
-            Some(prompt_tables::Plan::new(&requests[..live], l.gdn_chunk)?)
+            Some(prompt_tables::Plan::new(&requests[..live], l.gdn_chunk))
         } else {
             None
         };
@@ -394,7 +394,7 @@ impl Round<'_> {
                         ptr.add(span(Field::ChunkOffsets).offset as usize).cast(),
                         l.rows as usize + 1,
                     ),
-                })?;
+                });
             }
         }
         put(out, span(Field::Expert), 0, rows as u32);

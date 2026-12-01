@@ -581,7 +581,7 @@ fn parallel_prompt_metadata_uses_exact_reservations_ragged_chunks_and_physical_p
                 }
                 row += 1;
             }
-            assert_eq!(prompt.plan.last_row(i as u32).unwrap(), row - 1);
+            assert_eq!(prompt.plan.last_row(i as u32), row - 1);
             for &slot in &slots[i][..(w.position + w.count) as usize] {
                 assert_eq!(word(bound.inputs.tables.indices, page), slot);
                 page += 1;
