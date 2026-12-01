@@ -805,7 +805,7 @@ impl<'a> FlashSlot<'a> {
                 }
                 Phase::NativeRestore => self.native_restored(&mut r, nodes),
                 Phase::NativeReset => self.native_reset(&mut r, nodes),
-                Phase::NativeSave => self.native_saved(&mut r, nodes),
+                Phase::NativeSave => self.native_saved(&mut r, nodes, checkout),
                 Phase::Prelude if r.owned => self.native_save(&mut r, nodes),
                 Phase::Prelude => {
                     self.uploaded.set(true);

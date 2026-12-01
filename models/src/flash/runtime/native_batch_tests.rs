@@ -239,4 +239,21 @@ pub(in crate::flash::runtime) fn exercise(
     slot.release(next).unwrap();
     slot.reserve(next, &[21, 22], 1).unwrap();
     assert_eq!(slot.checkpoint_layout(next, StateCopy::Restore(saved)), Ok(None));
+
+    // A prompt chunk's one Program has no window: after its save the round
+    // goes on to the chunk body, which re-binds no save copy. Device check
+    // 26 failed here when the save went on to the window's body instead.
+    let mut chunk = round(&works, maps, plan, window);
+    (chunk.banked, chunk.window, chunk.bank) = (None, None, 1);
+    (chunk.copied, chunk.phase) = (3, Phase::NativeSave);
+    let node = Node {
+        device: 0,
+        op: Op::Gpu { program: 0, segment: 0, bindings: 0 },
+        gated: false,
+    };
+    let mut nodes = [node; 2];
+    // The device-less slot has no composition; the body stops there.
+    assert_eq!(slot.native_saved(&mut chunk, &mut nodes, &mut || None), Err(Error::State));
+    assert_eq!(chunk.copied, 0);
+    assert_eq!(frame.saved_for(1).unwrap().version, saved);
 }

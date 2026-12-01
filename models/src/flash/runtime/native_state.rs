@@ -298,6 +298,7 @@ impl<'a> FlashSlot<'a> {
         &mut self,
         r: &mut PromptRound<'a>,
         nodes: &mut [Node<'static>],
+        checkout: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
     ) -> Result<RoundStage> {
         if r.banked.is_some() {
             return self.native_batch_saved(r, nodes);
@@ -307,7 +308,13 @@ impl<'a> FlashSlot<'a> {
         version.checkpoint().map_err(|_| Error::State)?;
         // Keep the real saved payload until publication OR a later restore.
         frame.remember(r.bank as u32, version)?;
-        self.native_body(r, nodes)
+        if r.window.is_some() {
+            return self.native_body(r, nodes);
+        }
+        // A prompt chunk's one Program carries PRELUDE, which binds the
+        // round's copies; the save copies already ran.
+        r.copied = 0;
+        self.prompt_body(r, nodes, checkout)
     }
 }
 
