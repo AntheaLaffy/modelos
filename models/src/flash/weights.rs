@@ -136,65 +136,8 @@ pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>> {
     {
         return Err(Error::Invalid);
     }
-    let mut cursor = size_of::<Header>() as u64;
-    for (at, count, stride) in [
-        (h.geometry, 1u64, size_of::<Geometry>() as u64),
-        (
-            h.tensor_at,
-            u64::from(h.layers) * u64::from(h.roles),
-            size_of::<Weight>() as u64,
-        ),
-        (
-            h.global_at,
-            u64::from(h.globals),
-            size_of::<Weight>() as u64,
-        ),
-        (
-            h.source_at,
-            u64::from(h.sources),
-            size_of::<WeightSource>() as u64,
-        ),
-        (h.block_at, u64::from(h.blocks), size_of::<Block>() as u64),
-    ] {
-        if u64::from(at) != cursor {
-            return Err(Error::Invalid);
-        }
-        cursor = cursor
-            .checked_add(count.checked_mul(stride).ok_or(Error::Invalid)?)
-            .ok_or(Error::Invalid)?;
-        if cursor > h.bytes {
-            return Err(Error::Invalid);
-        }
-    }
-    let state_at = cursor.checked_add(7).ok_or(Error::Invalid)? & !7;
-    if u64::from(h.state) != state_at
-        || state_at
-            .checked_add(size_of::<StateOperands>() as u64)
-            .ok_or(Error::Invalid)?
-            > h.bytes
-    {
-        return Err(Error::Invalid);
-    }
-    let state: StateOperands = read(data, state_at)?;
     let g: Geometry = read(data, u64::from(h.geometry))?;
     if g.attention_interval == 0 || g.hk == 0 || g.layers == 0 {
-        return Err(Error::Invalid);
-    }
-    let has_tables = h.version == 5 || (h.version == 6 && h.flags & 8 != 0);
-    let tables = if has_tables {
-        u64::from(state.rotary.max_pos)
-            .checked_mul(u64::from(g.rope_dims / 2))
-            .and_then(|n| n.checked_mul(8))
-            .ok_or(Error::Capacity)?
-    } else {
-        0
-    };
-    if state_at
-        .checked_add(size_of::<StateOperands>() as u64)
-        .and_then(|n| n.checked_add(tables))
-        .and_then(|n| n.checked_add(if h.version == 6 { 8 } else { 0 }))
-        != Some(h.bytes)
-    {
         return Err(Error::Invalid);
     }
     Ok(Weights {
