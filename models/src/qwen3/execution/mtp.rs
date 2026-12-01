@@ -499,12 +499,7 @@ impl<'a> MtpWorker<'a> {
         };
         if let Some(copy) = flight.copy.take() {
             match copy.into_parts() {
-                Ok((taken, _words)) => flight
-                    .lease
-                    .as_mut()
-                    .ok_or(Error::State)?
-                    .restore(taken)
-                    .unwrap_or_else(|_| unreachable!("original COPY checkout")),
+                Ok((taken, _words)) => flight.lease.as_mut().ok_or(Error::State)?.restore(taken),
                 Err(copy) => {
                     flight.copy = Some(copy);
                     return Err(Error::Engine);

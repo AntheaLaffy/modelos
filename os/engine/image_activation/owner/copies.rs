@@ -88,11 +88,7 @@ impl Copies {
             *refused = Some(taken);
             return Err(Error::State);
         };
-        if let Err(taken) = held.restore(taken) {
-            *refused = Some(taken);
-            *lease = Some(held);
-            return Err(Error::State);
-        }
+        held.restore(taken);
         if let Err(held) = held.release() {
             *lease = Some(held);
             return Err(Error::State);

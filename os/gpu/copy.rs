@@ -147,21 +147,12 @@ impl<'a> Lease<'a> {
     pub fn take(&mut self) -> Option<Taken<'a>> {
         self.taken.take()
     }
-    /// Return the original context, preserving the refused owner's value.
+    /// Return the original context.
     /// # Safety
     /// This is the SAME context taken from this lease, with its original
-    /// backing and private space; nominal matching handles alone do not prove it.
-    pub unsafe fn restore(&mut self, taken: Taken<'a>) -> core::result::Result<(), Taken<'a>> {
-        if self.taken.is_some()
-            || taken.id != self.id
-            || taken.rm_handle != self.rm_handle
-            || taken.compute != self.compute
-            || taken.channel.engine() != Engine::Copy
-        {
-            return Err(taken);
-        }
+    /// backing and private space.
+    pub unsafe fn restore(&mut self, taken: Taken<'a>) {
         self.taken = Some(taken);
-        Ok(())
     }
     /// # Safety
     /// The same serialized pool owner; every accepted user has returned its

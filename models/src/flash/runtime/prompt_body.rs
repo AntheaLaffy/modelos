@@ -183,7 +183,7 @@ impl<'a> PromptBody<'a> {
         if let Some(copy) = (*self.copy.get()).take() {
             match copy.into_parts() {
                 Ok((taken, _)) => {
-                    let _ = lease.as_mut().ok_or(Error::State)?.restore(taken);
+                    lease.as_mut().ok_or(Error::State)?.restore(taken);
                 }
                 Err(copy) => {
                     *self.copy.get() = Some(copy);

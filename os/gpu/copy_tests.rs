@@ -128,7 +128,7 @@ fn worker_selected_copy_drains_its_ticket() {
     assert!(!taken.channel.in_flight());
     assert_eq!(taken.channel.put(), 1);
     assert_eq!((words.as_ptr(), words.len()), (original, 48));
-    unsafe { lease.restore(taken) }.ok().unwrap();
+    unsafe { lease.restore(taken) };
     unsafe { lease.release() }.ok().unwrap();
     let returned = unsafe { pool.take_matching(false, |candidate| candidate.id == id) }.unwrap();
     unsafe { returned.release() }.ok().unwrap();
@@ -241,7 +241,7 @@ fn both_copy_roles_follow_actual_tickets_and_ablation_keeps_compute_fallback() {
     let taken = control.take().unwrap();
     assert_eq!(taken.channel.put(), 1);
     control = unsafe { control.release() }.err().unwrap();
-    unsafe { control.restore(taken) }.ok().unwrap();
+    unsafe { control.restore(taken) };
     unsafe { control.release() }.ok().unwrap();
     // With the ablation disabled, a fresh transfer really posts on the
     // original compute FIFO rather than waiting for a copy loan.
@@ -314,7 +314,7 @@ fn an_idle_control_borrow_returns_only_after_its_native_ticket_is_collected() {
     let id = lease.id();
     let mut taken = lease.take().unwrap();
     let ticket = unsafe { taken.channel.post(0x10000, 8, signal.get(), 19) }.unwrap();
-    unsafe { lease.restore(taken) }.ok().unwrap();
+    unsafe { lease.restore(taken) };
     let lease = unsafe { lease.release() }.err().unwrap();
     let other = unsafe { pool.take(true) }.unwrap();
     assert_ne!(other.id(), id);
@@ -328,7 +328,7 @@ fn an_idle_control_borrow_returns_only_after_its_native_ticket_is_collected() {
     let mut lease = unsafe { lease.release() }.err().unwrap();
     let mut taken = lease.take().unwrap();
     assert!(taken.channel.poll(ticket).unwrap().0);
-    unsafe { lease.restore(taken) }.ok().unwrap();
+    unsafe { lease.restore(taken) };
     unsafe { lease.release() }.ok().unwrap();
     unsafe { other.release() }.ok().unwrap();
     owner.retire(map);
