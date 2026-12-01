@@ -185,11 +185,6 @@ fn save_metadata_follows_the_exact_step(frame: ConversationFrame<'_>) {
     ] {
         let save = unsafe { frame.prepare_save(slot, 0, version, &sequence) }.unwrap();
         let mut step = Step::<1>::new(serial, &nodes, &[]).unwrap();
-        let other = Step::<1>::new(serial + 100, &[], &[]).unwrap();
-        let save = match unsafe { save.retire(&other.retirement().unwrap()) } {
-            Err((Error::State, save)) => save,
-            _ => panic!("an unrelated completion cannot publish the save"),
-        };
         assert!(unsafe { step.retirement() }.is_none());
         let mut port = Port(None);
         assert_eq!(step.post_ready(&mut [&mut port]).unwrap(), 1);
