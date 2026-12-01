@@ -582,14 +582,14 @@ pub fn post_ranked(
         .unwrap_or(0);
     // Highest priority first, the rotation order within one priority. A
     // candidate with no rank sorts last: it needs every channel clear.
-    let mut order: [usize; MAX_CANDIDATES] = [0; MAX_CANDIDATES];
-    let count = all.len().min(MAX_CANDIDATES);
+    let mut order: [usize; MAX_INSTANCES] = [0; MAX_INSTANCES];
+    let count = all.len().min(MAX_INSTANCES);
     for at in 0..count {
         order[at] = (start + at) % all.len();
     }
     let priority =
         |index: usize| -> u8 { rank(&all[index]).map(&rank_priority).unwrap_or(u8::MAX) };
-    // Insertion sort over at most `MAX_CANDIDATES`: no allocation, stable, and
+    // Insertion sort over at most `MAX_INSTANCES`: no allocation, stable, and
     // the rotation order inside one priority is preserved.
     for at in 1..count {
         let held = order[at];
@@ -644,9 +644,6 @@ pub fn post_ranked(
     }
     Ok(posted)
 }
-
-/// The most Instances one ranked post visits.
-pub const MAX_CANDIDATES: usize = 64;
 
 #[cfg(test)]
 #[path = "owner_loop_tests.rs"]
@@ -779,6 +776,17 @@ pub fn admitted_output(plan: &crate::engine::policy::Plan, budget: u32) -> u32 {
     spent.max(1)
 }
 
+/// The activation owner's per-pass turn: runlists, copy table and schedule
+/// table in, whether it still has work out.
+pub type ActivationTurn = alloc::boxed::Box<
+    dyn FnMut(
+        u64,
+        &mut crate::gpu::runlist::Runlists,
+        &crate::gpu::copy::Table,
+        &crate::engine::policy::schedule::Table,
+    ) -> bool,
+>;
+
 /// The engine's share of one running loop's state, kept between passes.
 ///
 /// Serving keeps its own buffers; these are the pass's. The events are
@@ -794,16 +802,7 @@ pub struct Live {
     /// Class binding and initial hardware-preemption policy, separate from live runlist facts.
     pub schedule_table: crate::engine::policy::schedule::Table,
     post_cursor: u64,
-    activation: Option<
-        alloc::boxed::Box<
-            dyn FnMut(
-                u64,
-                &mut crate::gpu::runlist::Runlists,
-                &crate::gpu::copy::Table,
-                &crate::engine::policy::schedule::Table,
-            ) -> bool,
-        >,
-    >,
+    activation: Option<ActivationTurn>,
 }
 
 impl Live {
@@ -822,25 +821,8 @@ impl Live {
     /// The same activation owner consumes class/preemption policy before any binding.
     pub fn install_activation_with_scheduling(
         &mut self,
-        turn: alloc::boxed::Box<
-            dyn FnMut(
-                u64,
-                &mut crate::gpu::runlist::Runlists,
-                &crate::gpu::copy::Table,
-                &crate::engine::policy::schedule::Table,
-            ) -> bool,
-        >,
-    ) -> core::result::Result<
-        (),
-        alloc::boxed::Box<
-            dyn FnMut(
-                u64,
-                &mut crate::gpu::runlist::Runlists,
-                &crate::gpu::copy::Table,
-                &crate::engine::policy::schedule::Table,
-            ) -> bool,
-        >,
-    > {
+        turn: ActivationTurn,
+    ) -> core::result::Result<(), ActivationTurn> {
         if self.activation.is_some() {
             return Err(turn);
         }

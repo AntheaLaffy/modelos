@@ -719,57 +719,6 @@ fn async_cancel_waits_for_the_entire_step_fence() {
 
 
 #[test]
-fn retained_instance_waits_for_its_disk_dma_activation_step() {
-    use crate::step::*;
-    let mut c = instance(Policy::Deadline, 1);
-    c.quiesce().unwrap();
-    c.retain().unwrap();
-    let reserved = c.accounting();
-    let nodes = [Node {
-        device: 0,
-        op: Op::Gpu {
-            program: 1,
-            segment: 0,
-            bindings: 0,
-        },
-        after: &[],
-    }];
-    let mut step = Step::<1>::new(55, &nodes, &[]).unwrap();
-    c.begin_restore(&step).unwrap();
-    assert_eq!(c.state(), InstanceState::Restoring);
-    assert_eq!(c.admit(admission(1, 1), &[1]), Err(Error::State));
-    assert_eq!(c.poll_restore(&step), Ok(false));
-    let other = Step::<1>::new(56, &nodes, &[]).unwrap();
-    assert_eq!(c.poll_restore(&other), Err(Error::Stale));
-    struct Queue;
-    impl Device for Queue {
-        fn post(&mut self, _: Ticket, _: &Op<'_>, _: &[Work]) -> Result<Posted> {
-            Ok(Posted::Accepted)
-        }
-        fn poll(&mut self) -> Result<Option<Completion>> {
-            Ok(None)
-        }
-    }
-    step.post_ready(&mut [&mut Queue]).unwrap();
-    assert_eq!(c.retire(), Err(Error::State));
-    step.complete(
-        0,
-        Completion {
-            ticket: Ticket { step: 55, op: 0 },
-            result: Ok(()),
-            busy_ns: 0,
-        },
-    )
-    .unwrap();
-    assert_eq!(c.poll_restore(&step), Ok(true));
-    assert_eq!(c.state(), InstanceState::Ready);
-    assert_eq!(
-        (c.accounting().host, c.accounting().device),
-        (reserved.host, reserved.device)
-    );
-    c.admit(admission(1, 1), &[1]).unwrap();
-}
-#[test]
 fn pressure_park_excludes_live_requests_and_keeps_the_original_placement_fence() {
     let mut c = instance(Policy::Deadline, 1);
     let h = c.admit(admission(1, 10), &[3, 4]).unwrap();

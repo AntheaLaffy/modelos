@@ -21,8 +21,7 @@ pub enum InstanceState {
     Drained,
     /// The engine unloaded the Image; `reload` is the only way back.
     Retired,
-    /// Parked with its memory and channels intact; `activate` or
-    /// `begin_restore` resumes it.
+    /// Parked with its memory and channels intact; `activate` resumes it.
     Retained,
     /// An activation, placement or restore Step owns the move into service.
     Restoring,
@@ -1571,52 +1570,6 @@ macro_rules! instance_methods {
                 Ok(true)
             }
             Err(_) => {
-                self.abandon_placement();
-                Err(Error::Quarantined)
-            }
-        }
-    }
-    /// Bind an empty-batch disk/DMA Step before rematerializing this Image.
-    /// No Request may enter until the entire activation graph has fenced.
-    pub fn begin_restore(&mut self, step: &impl ActivationStep) -> Result<()> {
-        if self.state != InstanceState::Retained || self.activation.is_some() {
-            return Err(Error::State);
-        }
-        if !step.activation_batch_empty() || step.activation_id() == 0 {
-            return Err(Error::Invalid);
-        }
-        self.activation = Some(step.activation_id());
-        self.state = InstanceState::Restoring;
-        Ok(())
-    }
-    /// Poll the caller's activation Step for a `Restoring` Instance. `Stale` when
-    /// the Step is not the bound one; a cancelled or failed Step returns to
-    /// `Retained` with its error, a quarantined one records `Failed`.
-    pub fn poll_restore(&mut self, step: &impl ActivationStep) -> Result<bool> {
-        if self.engine_activation
-            || self.state != InstanceState::Restoring
-            || self.activation != Some(step.activation_id())
-        {
-            return Err(Error::Stale);
-        }
-        match step.activation_state() {
-            ActivationState::Pending => Ok(false),
-            ActivationState::Complete => {
-                self.activation = None;
-                self.state = InstanceState::Ready;
-                Ok(true)
-            }
-            ActivationState::Cancelled => {
-                self.activation = None;
-                self.state = InstanceState::Retained;
-                Err(Error::State)
-            }
-            ActivationState::Failed(error) => {
-                self.activation = None;
-                self.state = InstanceState::Retained;
-                Err(error)
-            }
-            ActivationState::Quarantined => {
                 self.abandon_placement();
                 Err(Error::Quarantined)
             }
