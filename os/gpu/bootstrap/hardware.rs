@@ -22,20 +22,6 @@ impl Facts {
         for (w, b) in words.iter_mut().zip(bytes.chunks_exact(8)) {
             *w = u64::from_le_bytes(b.try_into().unwrap());
         }
-        if words[0] != 1
-            || words[1] != 0x10de
-            || words[2] == 0
-            || words[2] >= 0xffff
-            || words[3] > 0xffff
-            || words[4] == 0
-            || words[5] == 0
-            || (words[4] | words[5]) & 4095 != 0
-            || words[4] == words[5]
-            || words[6] == 0
-            || words[6] > 1 << 40
-        {
-            return Err(Error::Invalid);
-        }
         Ok(Self { words })
     }
     /// Exact function in domain zero; the current platform uses PCI type 1.
@@ -117,31 +103,6 @@ impl Plan {
                     4,
                     true,
                 )?,
-                Access::Pci { bdf, offset, width } => {
-                    if bdf != facts.bdf() as u64
-                        || !matches!(width, 1 | 2 | 4)
-                        || offset & (width - 1) != 0
-                        || offset.checked_add(width).is_none_or(|n| n > 256)
-                    {
-                        return Err(Error::Invalid);
-                    }
-                }
-                Access::Memory {
-                    space: Space::Vram,
-                    address,
-                    bytes,
-                } => {
-                    if !contains(
-                        Range {
-                            address: 0,
-                            bytes: facts.vram_bytes(),
-                        },
-                        address,
-                        bytes,
-                    ) {
-                        return Err(Error::Bounds);
-                    }
-                }
                 Access::Memory {
                     space: Space::Bar,
                     address,
@@ -156,9 +117,7 @@ impl Plan {
                         p.include(&bars, address, bytes, false)?;
                     }
                 }
-                Access::Memory {
-                    space: Space::Ram, ..
-                } => {}
+                _ => {}
             }
             Ok(())
         })?;

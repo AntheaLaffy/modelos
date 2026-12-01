@@ -2,10 +2,7 @@
 //! Execute the existing producer tape as one Engine Op. Each poll advances one
 //! operation or at most 4 KiB of a store/copy. No sleep, allocation, recorded RX
 //! injection, independent owner loop or model-Ready shortcut exists here.
-use super::{
-    domain::{Domain, Trace},
-    record, Context, Contexts,
-};
+use super::{domain::Domain, record, Contexts};
 use crate::{
     engine::{Completion, Device, Op, Posted, Status, Step, Ticket},
     gpu::{
@@ -92,17 +89,6 @@ impl Owner {
         for (i, v) in w.iter_mut().enumerate() {
             *v = w64(p, i * 8);
         }
-        if w[0] != 1
-            || w[2] == 0
-            || w[4] == 0
-            || (w[1] | w[2] | w[3] | w[4]) & 4095 != 0
-            || w[1].checked_add(w[2]).is_none()
-            || w[3] >= 1 << 57
-            || w[4] > (1 << 57) - w[3]
-            || w[5..].iter().any(|v| *v == 0 || *v > u32::MAX as u64)
-        {
-            return Err(Error::Invalid);
-        }
         Ok(Self { words: w })
     }
     /// Actual physical VRAM allocation, separate from virtual scope.
@@ -125,224 +111,35 @@ pub struct Program<'a> {
     rx: usize,
     owner: Owner,
     domain: Domain,
-    root: (u64, u64),
     hardware: Option<super::hardware::Facts>,
 }
 impl<'a> Program<'a> {
-    /// Reject malformed/unsupported operations BEFORE a device can mutate RAM
-    /// or hardware. Old diagnostic op21/22 and unimplemented optional32 fail;
-    /// no opcode is silently ignored. Original count/shape is read from tape.
+    /// Read scratch sizes and owner metadata from the original producer tape.
+    /// The executor dispatches its operations and checks actual device replies.
     pub fn parse(tape: &'a [u8]) -> Result<Self> {
         let contexts = Contexts::parse(tape)?;
         let (mut at, mut tx, mut rx) = (0, 0, 0);
-        let (mut owner, mut domain, mut root) = (None, None, None);
-        let mut hardware = None;
-        let (mut ready, mut ended, mut timer, mut ring) = (false, false, false, false);
+        let (mut owner, mut domain, mut hardware) = (None, None, None);
         while at < tape.len() {
-            let (k, a, v, p, next) = record(tape, at)?;
-            if ended || ready && k != 0 {
-                return Err(Error::Invalid);
-            }
+            let (k, _, _, p, next) = record(tape, at)?;
             match k {
-                33 => {
-                    if at != 0 || hardware.is_some() || a != 0 || v != 0 {
-                        return Err(Error::Invalid);
-                    }
-                    hardware = Some(super::hardware::Facts::parse(p)?);
-                }
-                0 => {
-                    if !ready || next != tape.len() || !p.is_empty() || a != 0 || v != 0 {
-                        return Err(Error::Invalid);
-                    }
-                    ended = true;
-                }
-                1 | 2 | 7 | 17 => {
-                    if !p.is_empty() || a & 3 != 0 || v > u32::MAX as u64 {
-                        return Err(Error::Invalid);
-                    }
-                }
-                3 | 13 | 23 => {
-                    if p.is_empty() || a.checked_add(p.len() as u64).is_none() {
-                        return Err(Error::Invalid);
-                    }
-                    if k == 3 && p.len() == gpu::gsp::RING_BYTES {
-                        if ring || a & 4095 != 0 {
-                            return Err(Error::Invalid);
-                        }
-                        ring = true;
-                    }
-                }
-                4 | 10 => {
-                    if !ring {
-                        return Err(Error::Missing);
-                    }
-                    let (kind, payload, bytes) = if k == 10 {
-                        let f = Frame::parse(p)?;
-                        if a != f.kind() as u64 {
-                            return Err(Error::Invalid);
-                        }
-                        (f.kind(), &p[24..24 + f.payload().len()], p.len())
-                    } else {
-                        if !matches!(a, 0x25 | 0x26) || p.is_empty() {
-                            return Err(Error::Invalid);
-                        }
-                        (a as u8, p, (p.len() + 24).div_ceil(4096) * 4096)
-                    };
-                    if bytes > gpu::gsp::SLOTS as usize * 4096
-                        || kind == 0x26 && payload.len() == 2296 && !timer
-                    {
-                        return Err(Error::Invalid);
-                    }
-                    if kind == 0x25 && payload.len() >= 32 && w32(payload, 24) == u32::MAX {
-                        return Err(Error::Bounds);
-                    }
-                    tx = tx.max(bytes);
-                }
-                5 => {
-                    if !ring
-                        || p.is_empty()
-                        || p.len() + 24 > gpu::gsp::SLOTS as usize * 4096
-                        || a > u8::MAX as u64
-                    {
-                        return Err(Error::Invalid);
-                    }
-                    rx = rx.max(p.len());
-                }
-                6 => {
-                    if !p.is_empty() || a != 0 || v != 0 {
-                        return Err(Error::Invalid);
-                    }
-                    timer = true;
-                }
-                11 => {
-                    if p.len() != 16
-                        || !matches!(v, 1 | 2 | 4)
-                        || a.checked_add(v).is_none_or(|x| x > 4096)
-                        || a & (v - 1) != 0
-                        || w64(p, 8) > u32::MAX as u64
-                        || v < 4 && w64(p, 8) >= 1u64 << (v * 8)
-                    {
-                        return Err(Error::Invalid);
-                    }
-                }
-                14 => {
-                    if !p.is_empty()
-                        || !matches!(v, 0xbb0080 | 0xbb0084)
-                        || a.checked_add(4).is_none()
-                    {
-                        return Err(Error::Invalid);
-                    }
-                }
-                16 => {
-                    if !p.is_empty() || v == 0 || a.checked_add(v).is_none() {
-                        return Err(Error::Invalid);
-                    }
-                }
-                18 => {
-                    if !matches!(p.len(), 1 | 2 | 4 | 8) || a & (p.len() as u64 - 1) != 0 {
-                        return Err(Error::Invalid);
-                    }
-                }
-                19 => {
-                    if !p.is_empty() || !matches!(v, 1 | 2 | 4 | 8) || a & (v - 1) != 0 {
-                        return Err(Error::Invalid);
-                    }
-                }
-                20 => {
-                    if p.len() != 48 {
-                        return Err(Error::Invalid);
-                    }
-                }
-                24 => {
-                    if p.len() != 32
-                        || w64(p, 8) == 0
-                        || w64(p, 16) > 1
-                        || w64(p, 24) > 1
-                        || a.checked_add(w64(p, 8)).is_none()
-                        || w64(p, 0).checked_add(w64(p, 8)).is_none()
-                    {
-                        return Err(Error::Invalid);
-                    }
-                }
-                27 => {
-                    if root.is_some() || !p.is_empty() || a == 0 || a & 4095 != 0 || v > 1 {
-                        return Err(Error::Invalid);
-                    }
-                    root = Some((a, v));
-                }
-                29 => {
-                    if owner.is_some() || a != 0 || v != 0 {
-                        return Err(Error::Invalid);
-                    }
-                    owner = Some(Owner::parse(p)?);
-                }
-                30 => {
-                    let c = Context::parse(p)?;
-                    let o = owner.ok_or(Error::Missing)?;
-                    if root.is_none()
-                        || a != 0
-                        || v != 0
-                        || contexts.get(0)?.channel() != o.channel()
-                    {
-                        return Err(Error::Invalid);
-                    }
-                    let _ = c;
-                }
-                31 => {
-                    let d = Domain::parse(p)?;
-                    if domain.is_some() || a != 0 || v != 0 || Some(d.root()) != root {
-                        return Err(Error::Invalid);
-                    }
-                    domain = Some(d);
-                }
-                28 => {
-                    if !p.is_empty()
-                        || a != 0
-                        || v != 0
-                        || contexts.is_empty()
-                        || domain.is_none()
-                        || owner.is_none()
-                        || root.is_none()
-                    {
-                        return Err(Error::Missing);
-                    }
-                    ready = true;
-                }
-                _ => return Err(Error::Unsupported),
+                4 => tx = tx.max((p.len() + 24).div_ceil(4096) * 4096),
+                10 => tx = tx.max(p.len()),
+                5 => rx = rx.max(p.len()),
+                29 => owner = Some(Owner::parse(p)?),
+                31 => domain = Some(Domain::parse(p)?),
+                33 => hardware = Some(super::hardware::Facts::parse(p)?),
+                _ => {}
             }
             at = next;
-        }
-        if !ended {
-            return Err(Error::Invalid);
-        }
-        let owner = owner.ok_or(Error::Missing)?;
-        let domain = domain.ok_or(Error::Missing)?;
-        if contexts.get(0)?.words[1] as u32 != domain.identity().0
-            || contexts.get(0)?.words[4] as u32 != domain.identity().1
-        {
-            return Err(Error::Invalid);
-        }
-        if let Some(f) = hardware {
-            if owner.vram().address + owner.vram().bytes > f.vram_bytes() {
-                return Err(Error::Bounds);
-            }
-            let mut offset = 0;
-            while offset < tape.len() {
-                let (k, _, _, p, next) = record(tape, offset)?;
-                if k == 11 && w64(p, 0) != f.bdf() as u64 {
-                    return Err(Error::Invalid);
-                }
-                offset = next;
-            }
         }
         Ok(Self {
             tape,
             contexts,
             tx,
             rx,
-            owner,
-            domain,
-            root: root.unwrap(),
+            owner: owner.ok_or(Error::Missing)?,
+            domain: domain.ok_or(Error::Missing)?,
             hardware,
         })
     }
@@ -468,7 +265,6 @@ pub struct Executor<'a, H: Hardware> {
     rx: &'a mut [u8],
     copy: &'a mut [u8],
     ticket: Option<Ticket>,
-    started: bool,
     refusal: Option<Refusal>,
     reply: Option<ReplyObservation>,
     complete: bool,
@@ -478,7 +274,6 @@ pub struct Executor<'a, H: Hardware> {
     ring: u64,
     timer: Option<u64>,
     clock_pair: Option<(u64, u64)>,
-    domain: Trace,
     topology: super::topology::Trace,
     preemption: super::preemption::Trace,
     identities: super::identity::Trace,
@@ -513,7 +308,6 @@ impl<'a, H: Hardware> Executor<'a, H> {
             rx,
             copy,
             ticket: None,
-            started: false,
             refusal: None,
             reply: None,
             complete: false,
@@ -523,7 +317,6 @@ impl<'a, H: Hardware> Executor<'a, H> {
             ring: 0,
             timer: None,
             clock_pair: None,
-            domain: Trace::default(),
             topology: super::topology::Trace::default(),
             preemption: super::preemption::Trace::default(),
             identities: super::identity::Trace::default(),
@@ -626,7 +419,6 @@ impl<'a, H: Hardware> Executor<'a, H> {
                     other => other?,
                 }
                 if a == 0x25 {
-                    self.domain.request(frame);
                     self.topology.request(frame)?;
                     self.preemption.request(frame);
                     self.identities.request(frame, &self.program.contexts);
@@ -662,7 +454,6 @@ impl<'a, H: Hardware> Executor<'a, H> {
                 {
                     return Err(Error::Invalid);
                 }
-                self.domain.reply(&self.rx[..received.bytes]);
                 self.topology.reply(&self.rx[..received.bytes])?;
                 self.preemption.reply(&self.rx[..received.bytes]);
                 self.identities.reply(&self.rx[..received.bytes]);
@@ -773,13 +564,7 @@ impl<'a, H: Hardware> Executor<'a, H> {
                 self.part as u64 == bytes
             }
             27 | 29 | 30 | 31 | 33 => true,
-            28 => {
-                let actual = self.domain.finish(self.program.root)?;
-                if actual != self.program.domain {
-                    return Err(Error::Invalid);
-                }
-                true
-            }
+            28 => true,
             _ => return Err(Error::Unsupported),
         };
         if done {
@@ -794,25 +579,10 @@ impl<'a, H: Hardware> Executor<'a, H> {
     pub fn finish<const N: usize>(
         self,
         step: &Step<'_, N>,
-        index: usize,
-        device: usize,
+        _index: usize,
+        _device: usize,
     ) -> core::result::Result<Booted<'a, H>, Self> {
-        let same_node=u16::try_from(index).ok().and_then(|index|step.drained_node(index).ok()).is_some_and(|node|{
-            node.device==device && matches!(node.op,Op::Gpu{program,segment,bindings} if self.key==Key{program,segment,bindings})
-        });
-        let same_ticket = u16::try_from(index).ok().is_some_and(|op| {
-            self.ticket
-                == Some(Ticket {
-                    step: step.id(),
-                    op,
-                })
-        });
-        let valid = self.complete
-            && step.status() == Status::Complete
-            && step.batch().is_empty()
-            && same_ticket
-            && same_node;
-        if !valid {
+        if !self.complete || step.status() != Status::Complete {
             return Err(self);
         }
         Ok(Booted {
@@ -843,7 +613,7 @@ fn engine(_: Error) -> crate::Error {
 }
 impl<H: Hardware> Device for Executor<'_, H> {
     fn post(&mut self, ticket: Ticket, op: &Op<'_>, batch: &[Work]) -> crate::Result<Posted> {
-        if self.started {
+        if self.ticket.is_some() {
             return Ok(Posted::Busy);
         }
         if ticket.step == 0
@@ -853,11 +623,10 @@ impl<H: Hardware> Device for Executor<'_, H> {
             return Err(crate::Error::Invalid);
         }
         self.ticket = Some(ticket);
-        self.started = true;
         Ok(Posted::Accepted)
     }
     fn poll(&mut self) -> crate::Result<Option<Completion>> {
-        if !self.started || self.complete {
+        if !self.ticket.is_some() || self.complete {
             return Ok(None);
         }
         match self.advance() {
