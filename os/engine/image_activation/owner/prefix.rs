@@ -24,7 +24,7 @@ impl Owner {
             {
                 Ok(cache) => cache,
                 Err(error) => {
-                    print_fields(b"ROLE_PREFIX_CACHE probe_failed code=", &[(b"", error as u64)]);
+                    crate::log::note(b"ROLE_PREFIX_CACHE probe_failed code=", &[(b"", error as u64)]);
                     None
                 }
             };
@@ -42,11 +42,11 @@ impl Owner {
                     )
                 }) {
                     Ok(medium) => {
-                        print_fields(b"ROLE_PREFIX_CACHE admitted bytes=", &[(b"", bytes)]);
+                        crate::log::note(b"ROLE_PREFIX_CACHE admitted bytes=", &[(b"", bytes as u64)]);
                         return Some(medium);
                     }
                     Err(error) => {
-                        print_fields(b"ROLE_PREFIX_CACHE refused code=", &[(b"", error as u64)]);
+                        crate::log::note(b"ROLE_PREFIX_CACHE refused code=", &[(b"", error as u64)]);
                     }
                 }
             }
@@ -110,23 +110,14 @@ impl PrefixCache {
         // The serial line is the guest's; a host test has none.
         #[cfg(all(target_os = "none", not(test)))]
         {
-            puts(c"ROLE_PREFIX_RAM share instance=");
-            envelope::role_hex(id);
-            puts(c" bytes=");
-            envelope::role_hex(room);
-            puts(c" held=");
-            envelope::role_hex(store);
-            match shed {
-                Ok(freed) => {
-                    puts(c" shed=");
-                    envelope::role_hex(freed);
-                }
-                Err(error) => {
-                    puts(c" shed_refused=");
-                    envelope::role_hex(error as u64);
-                }
-            }
-            puts(c"; ram_share_ledger_cache_room\n");
+            let (name, value): (&[u8], u64) = match shed {
+                Ok(freed) => (b" shed=", freed),
+                Err(error) => (b" shed_refused=", error as u64),
+            };
+            crate::log::note(
+                b"ROLE_PREFIX_RAM share instance=",
+                &[(b"", id), (b" bytes=", room), (b" held=", store), (name, value)],
+            );
         }
     }
     /// The one engine pass, after binding and before retained Image work.
@@ -179,7 +170,7 @@ impl PrefixCache {
             };
             match instance.engine.prefix.bind_cache(medium, id) {
                 Ok(()) => {
-                    print_fields(b"ROLE_PREFIX_CACHE bound instance=", &[(b"", id)]);
+                    crate::log::note(b"ROLE_PREFIX_CACHE bound instance=", &[(b"", id as u64)]);
                 }
                 Err((_, medium)) => self.medium = Some(medium),
             }

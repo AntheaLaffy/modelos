@@ -324,7 +324,7 @@ fn serve(live: &mut Live, now: u64) -> bool {
         if up.is_none() {
             let status = crate::net::bring_up(connections.len() as u32, now);
             if status != 0 {
-                crate::log::print_fields(b"ROLE_NET_INIT_ERROR", &[(b" code=", (-status) as u64)]);
+                crate::log::note(b"ROLE_NET_INIT_ERROR", &[(b" code=", (-status) as u64)]);
             }
             *up = Some(status == 0);
         }

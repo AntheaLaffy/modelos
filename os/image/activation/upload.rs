@@ -1205,19 +1205,17 @@ impl Upload<'static> {
         // its module upload there and takes the device back after it.
         self.fence = Some(self.id);
         self.done = true;
-        crate::log::write_str(c"ROLE_NATIVE_UPLOAD dma_complete instance=".as_ptr().cast());
-        crate::log::role_hex(body.instance());
-        crate::log::write_str(c" bytes=".as_ptr().cast());
-        crate::log::role_hex(self.bytes_uploaded);
-        crate::log::write_str(c" first_post_ns=".as_ptr().cast());
-        crate::log::role_hex(self.first_post.unwrap_or(now));
-        crate::log::write_str(c" last_fenced_ns=".as_ptr().cast());
-        crate::log::role_hex(now);
-        crate::log::write_str(c" elapsed_ns=".as_ptr().cast());
-        crate::log::role_hex(now.saturating_sub(self.first_post.unwrap_or(now)));
-        crate::log::write_str(c" disk_outstanding_at_posts=".as_ptr().cast());
-        crate::log::role_hex(self.disk_outstanding_at_posts as u64);
-        crate::log::write_str(c"; one_step_with_the_loads\n".as_ptr().cast());
+        crate::log::note(
+            b"ROLE_NATIVE_UPLOAD dma_complete instance=",
+            &[
+                (b"", body.instance()),
+                (b" bytes=", self.bytes_uploaded),
+                (b" first_post_ns=", self.first_post.unwrap_or(now)),
+                (b" last_fenced_ns=", now),
+                (b" elapsed_ns=", now.saturating_sub(self.first_post.unwrap_or(now))),
+                (b" disk_outstanding_at_posts=", self.disk_outstanding_at_posts as u64),
+            ],
+        );
         Ok(true)
     }
     /// One mapping action a pass: the targets and command as one batch

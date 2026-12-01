@@ -572,24 +572,17 @@ impl Body {
                 crate::gpu::Cubin::parse(payload.module(program).map_err(|_| Error::Invalid)?)
                     .map_err(|_| Error::Invalid)?;
             }
-            use crate::log::{role_hex, write_str};
-            write_str(
-                c"ROLE_NATIVE_BODY disk_io_complete instance="
-                    .as_ptr()
-                    .cast(),
+            crate::log::note(
+                b"ROLE_NATIVE_BODY disk_io_complete instance=",
+                &[
+                    (b"", self.instance),
+                    (b" logical_transfer_bytes=", self.read_bytes),
+                    (b" first_accepted_ns=", self.first_dma.ok_or(Error::State)?),
+                    (b" last_fenced_ns=", self.last_dma),
+                    (b" elapsed_ns=", self.last_dma.saturating_sub(self.first_dma.unwrap())),
+                    (b" read_steps_ns=", self.read_ns),
+                ],
             );
-            role_hex(self.instance);
-            write_str(c" logical_transfer_bytes=".as_ptr().cast());
-            role_hex(self.read_bytes);
-            write_str(c" first_accepted_ns=".as_ptr().cast());
-            role_hex(self.first_dma.ok_or(Error::State)?);
-            write_str(c" last_fenced_ns=".as_ptr().cast());
-            role_hex(self.last_dma);
-            write_str(c" elapsed_ns=".as_ptr().cast());
-            role_hex(self.last_dma.saturating_sub(self.first_dma.unwrap()));
-            write_str(c" read_steps_ns=".as_ptr().cast());
-            role_hex(self.read_ns);
-            write_str(c"; pinned_destination_dma_no_scratch\n".as_ptr().cast());
         }
         self.done = true;
         Ok(true)

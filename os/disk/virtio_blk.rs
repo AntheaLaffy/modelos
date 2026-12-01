@@ -494,14 +494,10 @@ fn accepted_features(offered: u32, writable: bool) -> Result<u32> {
 /// The boot core owns the serial port.
 #[cfg(feature = "kernel")]
 unsafe fn report_features(index: u16, low: u32, high: u32) {
-    use crate::platform::envelope::{role_hex, write_str};
-    write_str(c"ROLE_MODEL_DISK_FEATURES index=".as_ptr().cast());
-    role_hex(index as u64);
-    write_str(c" low=".as_ptr().cast());
-    role_hex(low as u64);
-    write_str(c" high=".as_ptr().cast());
-    role_hex(high as u64);
-    write_str(c"\n".as_ptr().cast());
+    crate::log::note(
+        b"ROLE_MODEL_DISK_FEATURES index=",
+        &[(b"", index as u64), (b" low=", low as u64), (b" high=", high as u64)],
+    );
 }
 
 /// The stage a model disk's bring-up refused, so one code in the log names
@@ -518,16 +514,8 @@ fn adopted(index: u16, stage: &str, code: i32) -> Refusal {
     refusal
 }
 unsafe fn report_stage(index: u16, stage: &str, code: Refusal) {
-    use crate::platform::envelope::{role_hex, write_byte, write_str};
-    write_str(c"ROLE_MODEL_DISK_STAGE index=".as_ptr().cast());
-    role_hex(index as u64);
-    write_str(c" stage=".as_ptr().cast());
-    for b in stage.bytes() {
-        write_byte(b);
-    }
-    write_str(c" code=".as_ptr().cast());
-    role_hex(code.code());
-    write_str(c"\n".as_ptr().cast());
+    crate::log::note(b"ROLE_MODEL_DISK_STAGE index=", &[(b"", index as u64), (b" code=", code.code())]);
+    crate::log::note(stage.as_bytes(), &[]);
 }
 
 mod discovery;
@@ -774,15 +762,15 @@ impl ModelDisk {
         if crate::pci::config_read(bdf, 4) & 7 != 6 {
             return Err(Refusal::Io);
         }
-        crate::log::write_str(c"ROLE_MODEL_DISK queues=".as_ptr().cast());
-        crate::log::role_hex(count as u64);
-        crate::log::write_str(c" capacity=".as_ptr().cast());
-        crate::log::role_hex(queue.max_in_flight() as u64);
-        crate::log::write_str(c" request_bytes=".as_ptr().cast());
-        crate::log::role_hex(REQUEST_BYTES as u64);
-        crate::log::write_str(c" writable=".as_ptr().cast());
-        crate::log::role_hex(writable as u64);
-        crate::log::write_str(c"; direct_payload_dma\n".as_ptr().cast());
+        crate::log::note(
+            b"ROLE_MODEL_DISK queues=",
+            &[
+                (b"", count as u64),
+                (b" capacity=", queue.max_in_flight() as u64),
+                (b" request_bytes=", REQUEST_BYTES as u64),
+                (b" writable=", writable as u64),
+            ],
+        );
         Ok(Self {
             device,
             queue,

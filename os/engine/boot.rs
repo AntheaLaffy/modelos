@@ -5,7 +5,6 @@ use crate::{image, platform::envelope};
 
 const STAGES: [unsafe fn(&mut Owner); 3] = [Owner::disk, Owner::payloads, Owner::gpu_restore];
 
-use crate::log::puts;
 
 /// Progress includes serving work after startup has settled.
 pub fn moved(serving: bool, before: u32, after: u32) -> bool {
@@ -185,42 +184,28 @@ impl Owner {
                     self.disk_done = true;
                     self.payloads_done = true;
                     self.images.startup().fail();
-                    puts(c"ROLE_DISK_ERROR code=");
-                    envelope::role_hex(code.code());
-                    puts(c"\n");
+                    crate::log::note(b"ROLE_DISK_ERROR code=", &[(b"", code.code() as u64)]);
                 }
                 Ok(Some(disk)) => {
                     self.disk_done = true;
                     self.images.startup().enter(crate::platform::boot::Stage::ImageMetadata);
-                    puts(c"ROLE_STARTUP phase=image_metadata\n");
+                    crate::log::note(b"ROLE_STARTUP phase=image_metadata", &[]);
                     let block_bytes = disk.block_bytes();
                     match crate::platform::system::System::open(disk, block_bytes) {
                         Ok(opened) => {
                             let catalogue = opened.catalogue();
-                            puts(c"ROLE_SYSTEM_IMAGE segments=");
-                            envelope::role_hex(catalogue.segment_count() as u64);
-                            puts(c" arenas=");
-                            envelope::role_hex(catalogue.arena_count() as u64);
-                            puts(c" bytes=");
-                            envelope::role_hex(catalogue.capacity());
-                            puts(c"\n");
+                            crate::log::note(b"ROLE_SYSTEM_IMAGE segments=", &[(b"", catalogue.segment_count() as u64), (b" arenas=", catalogue.arena_count() as u64), (b" bytes=", catalogue.capacity() as u64)]);
                             // The model disk the header selects, before
                             // any device is claimed: the ordinal is the
                             // reader's, and the bytes are the capacity a
                             // bring-up must agree with.
                             match catalogue.model(0) {
                                 Ok(image::ModelSource::Native { image }) => {
-                                    puts(c"ROLE_MODEL_SOURCE device=");
-                                    envelope::role_hex(image.device as u64);
-                                    puts(c" bytes=");
-                                    envelope::role_hex(image.bytes);
-                                    puts(c"\n");
+                                    crate::log::note(b"ROLE_MODEL_SOURCE device=", &[(b"", image.device as u64), (b" bytes=", image.bytes as u64)]);
                                 }
-                                Ok(_) => puts(c"ROLE_MODEL_SOURCE graph\n"),
+                                Ok(_) => crate::log::note(b"ROLE_MODEL_SOURCE graph", &[]),
                                 Err(code) => {
-                                    puts(c"ROLE_MODEL_SOURCE none code=");
-                                    envelope::role_hex(code as u64);
-                                    puts(c"\n");
+                                    crate::log::note(b"ROLE_MODEL_SOURCE none code=", &[(b"", code as u64)]);
                                 }
                             }
                             self.system_ptr.write(opened);
@@ -232,9 +217,7 @@ impl Owner {
                                 Err(code) => {
                                     self.payloads_done = true;
                                     self.images.startup().fail();
-                                    puts(c"ROLE_BOOT_PAYLOADS handoff_error=");
-                                    envelope::role_hex(code as u64);
-                                    puts(c"\n");
+                                    crate::log::note(b"ROLE_BOOT_PAYLOADS handoff_error=", &[(b"", code as u64)]);
                                 }
                             }
                         }
@@ -242,9 +225,7 @@ impl Owner {
                             self.system_ptr.write(failed);
                             self.payloads_done = true;
                             self.images.startup().fail();
-                            puts(c"ROLE_SYSTEM_IMAGE_ERROR code=");
-                            envelope::role_hex(code.code());
-                            puts(c"\n");
+                            crate::log::note(b"ROLE_SYSTEM_IMAGE_ERROR code=", &[(b"", code.code() as u64)]);
                         }
                     }
                 }
@@ -259,7 +240,7 @@ impl Owner {
                 match loads.poll() {
                     Ok(true) => {
                         self.payloads_done = true;
-                        puts(c"ROLE_BOOT_PAYLOADS fenced_crc_complete\n");
+                        crate::log::note(b"ROLE_BOOT_PAYLOADS fenced_crc_complete", &[]);
                         let initialized = self
                             .initialization
                             .take()
@@ -270,7 +251,7 @@ impl Owner {
                             .ok()
                             .unwrap();
                         self.images.startup().enter(crate::platform::boot::Stage::GpuBootRestore);
-                        puts(c"ROLE_STARTUP phase=gpu_boot_restore\n");
+                        crate::log::note(b"ROLE_STARTUP phase=gpu_boot_restore", &[]);
                         // The selected model disk's header and directory
                         // are read here, before any GPU owner exists: its
                         // reader needs the disk and the catalogue, not
@@ -285,15 +266,13 @@ impl Owner {
                     Err(code) => {
                         self.payloads_done = true;
                         self.images.startup().fail();
-                        puts(c"ROLE_BOOT_PAYLOADS_ERROR code=");
-                        envelope::role_hex(code as u64);
-                        puts(c"\n");
+                        crate::log::note(b"ROLE_BOOT_PAYLOADS_ERROR code=", &[(b"", code as u64)]);
                     }
                 }
             } else if self.initialization.is_some() {
                 self.payloads_done = true;
                 self.images.startup().fail();
-                puts(c"ROLE_BOOT_PAYLOADS prepare_error; owners_retained\n");
+                crate::log::note(b"ROLE_BOOT_PAYLOADS prepare_error", &[]);
             }
         }
     }
@@ -305,7 +284,7 @@ impl Owner {
                 Some(Ok(gpu)) => match gpu.poll_with_preemption(self.schedule_table.preemption) {
                     Ok(true) => {
                         self.restore_done = true;
-                        puts(c"ROLE_GPU_BOOTSTRAP fenced_complete; model_activation_pending\n");
+                        crate::log::note(b"ROLE_GPU_BOOTSTRAP fenced_complete", &[]);
                         self.images.startup().enter(crate::platform::boot::Stage::NativeAcceptance);
                         self.images.attach_gpu(gpu);
                     }
@@ -313,41 +292,35 @@ impl Owner {
                     Err(code) => {
                         self.restore_done = true;
                         self.images.startup().fail();
-                        puts(c"ROLE_GPU_BOOTSTRAP_ERROR code=");
-                        envelope::role_hex(code as u64);
-                        puts(c"\n");
+                        crate::log::note(b"ROLE_GPU_BOOTSTRAP_ERROR code=", &[(b"", code as u64)]);
                     }
                 },
                 Some(Err((code, owner))) => {
                     self.restore_done = true;
-                    puts(c"ROLE_GPU_PREPARE_ERROR core_code=");
-                    envelope::role_hex(*code as u64);
-                    if let Some(failure) = owner.claim_failure() {
-                        puts(c" claim_code=");
-                        envelope::role_hex(failure.error as u64);
-                        if let Some(error) = failure.mapping_error {
-                            puts(c" mapping_code=");
-                            envelope::role_hex(error as u64);
-                        }
-                        if let Some(claim) = failure.claim.as_ref() {
-                            for at in 0..6 {
-                                if let Some(range) = claim.resource(at) {
-                                    puts(c" bar=");
-                                    envelope::role_hex(at as u64);
-                                    puts(c" base=");
-                                    envelope::role_hex(range.address);
-                                    puts(c" bytes=");
-                                    envelope::role_hex(range.bytes);
-                                }
+                    let failure = owner.claim_failure();
+                    crate::log::note(
+                        b"ROLE_GPU_PREPARE_ERROR core_code=",
+                        &[
+                            (b"", *code as u64),
+                            (b" claim_code=", failure.as_ref().map_or(0, |f| f.error as u64)),
+                            (b" mapping_code=", failure.as_ref().and_then(|f| f.mapping_error).map_or(0, |e| e as u64)),
+                        ],
+                    );
+                    if let Some(claim) = failure.as_ref().and_then(|f| f.claim.as_ref()) {
+                        for at in 0..6 {
+                            if let Some(range) = claim.resource(at) {
+                                crate::log::note(
+                                    b"ROLE_GPU_PREPARE_ERROR bar=",
+                                    &[(b"", at as u64), (b" base=", range.address), (b" bytes=", range.bytes)],
+                                );
                             }
                         }
                     }
-                    puts(c"\n");
                     self.images.startup().fail();
                     if owner.gpu_absent() {
-                        puts(c"ROLE_GPU_BOOTSTRAP not_present; control_plane_only\n");
+                        crate::log::note(b"ROLE_GPU_BOOTSTRAP not_present", &[]);
                     } else {
-                        puts(c"ROLE_GPU_BOOTSTRAP prepare_error; owners_retained\n");
+                        crate::log::note(b"ROLE_GPU_BOOTSTRAP prepare_error", &[]);
                     }
                 }
                 None => {}

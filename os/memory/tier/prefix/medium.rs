@@ -163,35 +163,24 @@ fn move_now_ns() -> u64 {
     }
 }
 fn record_move(instance: u64, object: ObjectId, bytes: u64, readback: bool, started: u64) {
-    #[cfg(all(feature = "kernel", target_os = "none"))]
-    unsafe {
-        use crate::platform::envelope::{role_hex, write_str};
-        write_str(c"ROLE_PREFIX_MOVE committed instance=".as_ptr().cast());
-        role_hex(instance);
-        write_str(c" object=".as_ptr().cast());
-        role_hex(u64::from(object.slot));
-        write_str(c" bytes=".as_ptr().cast());
-        role_hex(bytes);
-        // Same calibrated clock from admission to the terminal data/flush fence.
-        let ended = move_now_ns();
-        write_str(c" begin_ns=".as_ptr().cast());
-        role_hex(started);
-        write_str(c" committed_ns=".as_ptr().cast());
-        role_hex(ended);
-        write_str(c" elapsed_ns=".as_ptr().cast());
-        role_hex(ended.saturating_sub(started));
-        write_str(
-            if readback {
-                c" from=disk to=ram; original_disk_step\n"
-            } else {
-                c" from=ram to=disk; original_disk_step\n"
-            }
-            .as_ptr()
-            .cast(),
-        );
-    }
-    #[cfg(not(all(feature = "kernel", target_os = "none")))]
-    let _ = (instance, object, bytes, readback, started);
+    let label: &[u8] = if readback {
+        b"ROLE_PREFIX_MOVE committed from=disk to=ram instance="
+    } else {
+        b"ROLE_PREFIX_MOVE committed from=ram to=disk instance="
+    };
+    // Same calibrated clock from admission to the terminal data/flush fence.
+    let ended = move_now_ns();
+    crate::log::note(
+        label,
+        &[
+            (b"", instance),
+            (b" object=", u64::from(object.slot)),
+            (b" bytes=", bytes),
+            (b" begin_ns=", started),
+            (b" committed_ns=", ended),
+            (b" elapsed_ns=", ended.saturating_sub(started)),
+        ],
+    );
 }
 #[cfg(test)]
 mod tests {

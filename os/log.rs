@@ -405,13 +405,6 @@ pub fn defer_note(label: &[u8], values: &[(&[u8], u64)]) {
     let _ = (label, values);
 }
 
-/// Print numeric fields immediately when the current owner cannot later drain the ring.
-pub(crate) fn print_fields(label: &[u8], values: &[(&[u8], u64)]) {
-    let mut line = [0u8; NOTE_LINE + 1];
-    fields(&mut line[..NOTE_LINE], label, values);
-    unsafe { write_str(line.as_ptr()) };
-}
-
 /// One rare-event line (a round's preparation, its refusal and its fence, an
 /// activation's placement): kept in the deferred ring and flushed with it to
 /// the serial line at once. Nothing on a host.

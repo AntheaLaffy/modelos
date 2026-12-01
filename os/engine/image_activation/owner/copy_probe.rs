@@ -5,7 +5,6 @@
 //! see the owner's private Space before any `Move` runs there
 //! (docs/design-status.md parts 8 and 12). The probe's buffer and mapping
 //! stay with the owner.
-use crate::log::print_fields;
 use super::Owner;
 use crate::{
     engine::{Device, Node, Op, Status, Step},
@@ -16,7 +15,6 @@ use crate::{
         page_tables::Mapping,
     },
     image::activation::retirement::Allocation,
-    log::puts,
     platform::envelope,
     memory::{CoherentRam, MemoryRegion},
 };
@@ -140,9 +138,7 @@ impl CopyProbe {
             let elapsed = now.saturating_sub(posted).max(1);
             let rate = TIMED * 1_000_000_000 / elapsed;
             crate::gpu::set_link_rate(rate);
-            print_fields(b"ROLE_COPY_PROBE link bytes=", &[
-                (b"", TIMED), (b" elapsed_ns=", elapsed), (b" bytes_per_s=", rate),
-            ]);
+            crate::log::note(b"ROLE_COPY_PROBE link bytes=", &[(b"", TIMED as u64), (b" elapsed_ns=", elapsed as u64), (b" bytes_per_s=", rate as u64)]);
             return Ok(Some(true));
         }
         let cpu = self.buffer.pointer();
@@ -218,10 +214,10 @@ impl Owner {
             match self.start_copy_probe() {
                 Ok(probe) => {
                     self.copy_probe = Some(probe);
-                    puts(c"ROLE_COPY_PROBE posted\n");
+                    crate::log::note(b"ROLE_COPY_PROBE posted", &[]);
                 }
                 Err(code) => {
-                    print_fields(b"ROLE_COPY_PROBE refused code=", &[(b"", code as u64)]);
+                    crate::log::note(b"ROLE_COPY_PROBE refused code=", &[(b"", code as u64)]);
                 }
             }
             return;
@@ -238,12 +234,6 @@ impl Owner {
             Ok(None) => {}
             Ok(Some(same)) => {
                 probe.done = true;
-                puts(if same {
-                    c"ROLE_COPY_PROBE fenced same=1 elapsed_ns="
-                } else {
-                    c"ROLE_COPY_PROBE fenced same=0 elapsed_ns="
-                });
-                envelope::role_hex(now.saturating_sub(probe.started));
                 // Hand the SAME fenced context back to the shared owner,
                 // for model transfers, prefix migration or HOST control.
                 let mut lent = false;
@@ -270,17 +260,14 @@ impl Owner {
                         }
                     }
                 }
-                puts(if lent {
-                    c" returned_to_pool=1\n"
-                } else {
-                    c" returned_to_pool=0\n"
-                });
+                crate::log::note(
+                    b"ROLE_COPY_PROBE fenced elapsed_ns=",
+                    &[(b"", now.saturating_sub(probe.started)), (b" same=", same as u64), (b" returned_to_pool=", lent as u64)],
+                );
             }
             Err(code) => {
                 probe.done = true;
-                print_fields(b"ROLE_COPY_PROBE failed code=", &[
-                    (b"", code as u64), (b" elapsed_ns=", now.saturating_sub(probe.started)),
-                ]);
+                crate::log::note(b"ROLE_COPY_PROBE failed code=", &[(b"", code as u64), (b" elapsed_ns=", now.saturating_sub(probe.started) as u64)]);
             }
         }
     }

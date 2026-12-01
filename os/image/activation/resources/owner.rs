@@ -2118,16 +2118,16 @@ impl<'c> Resources<'c> {
             })
         } {
             Ok(extra) => {
-                #[cfg(target_os = "none")]
-                {
-                    crate::log::print_fields(b"ROLE_STATE_GROWTH extends instance=", &[
+                crate::log::note(
+                    b"ROLE_STATE_GROWTH extends instance=",
+                    &[
                         (b"", self.instance),
                         (b" tokens=", u64::from(layout.state.kv_tokens)),
                         (b" held=", held),
                         (b" added=", extra.bytes()),
                         (b" tier=", tier as u64),
-                    ]);
-                }
+                    ],
+                );
                 Ok(Some(ReservedState {
                     layout,
                     backing: Some(extra),

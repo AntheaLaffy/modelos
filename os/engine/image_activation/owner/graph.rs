@@ -147,48 +147,40 @@ impl Owner {
 
     /// Format-specific result data after the common Body Step drained.
     pub(super) unsafe fn report_graph_body(body: &mut image::activation::body::Body) {
-        puts(c"ROLE_GRAPH_BODY disk_steps_complete loads=");
-        envelope::role_hex(body.load_count() as u64);
-        puts(c" bytes=");
-        envelope::role_hex(body.bytes_read());
-        // Named by the Image's plan, refused here: their bytes
-        // are a logical offset into the weight source disk.
-        puts(c" zero_filled=");
-        envelope::role_hex(body.zero_loads() as u64);
-        puts(c" weight_loads=");
-        envelope::role_hex(body.weight_loads() as u64);
-        // The transfer's own interval: bytes over seconds as
-        // numbers, nothing gated on them (quote 157).
         let (first, last) = body.transfer();
-        puts(c" first_move_ns=");
-        envelope::role_hex(first.unwrap_or(0));
-        puts(c" last_move_ns=");
-        envelope::role_hex(last);
-        puts(c" move_elapsed_ns=");
-        envelope::role_hex(last.saturating_sub(first.unwrap_or(0)));
-        // The program arena is what a registry maps: a graph
-        // Image's banks ARE its modules, so its object and
-        // extent are the two numbers the bind needs.
-        match body.program_arena() {
-            Ok((object, bytes)) => {
-                puts(c" program_object=");
-                envelope::role_hex(u64::from(object.slot));
-                puts(c" program_bytes=");
-                envelope::role_hex(bytes);
-            }
-            Err(code) => {
-                puts(c" program_arena_error=");
-                envelope::role_hex(code as u64);
-            }
-        }
-        // Every program bank's alias VA, so the mapping the
-        // registry binds at is named rather than guessed.
+        crate::log::note(
+            b"ROLE_GRAPH_BODY disk_steps_complete loads=",
+            &[
+                (b"", body.load_count() as u64),
+                (b" bytes=", body.bytes_read()),
+                // Named by the Image's plan, refused here: their bytes
+                // are a logical offset into the weight source disk.
+                (b" zero_filled=", body.zero_loads() as u64),
+                (b" weight_loads=", body.weight_loads() as u64),
+                // The transfer's own interval, nothing gated on it (quote 157).
+                (b" first_move_ns=", first.unwrap_or(0)),
+                (b" last_move_ns=", last),
+                (b" move_elapsed_ns=", last.saturating_sub(first.unwrap_or(0))),
+            ],
+        );
+        // The program arena is what a registry maps: a graph Image's banks ARE its
+        // modules. Every bank's alias VA names the mapping the registry binds at.
+        let (object, bytes, arena_error) = match body.program_arena() {
+            Ok((object, bytes)) => (u64::from(object.slot), bytes, 0),
+            Err(code) => (0, 0, code as u64),
+        };
         let banks = body.banks();
-        print_fields(b" program_banks=", &[
-            (b"", banks as u64),
-            (b" bank_first=", body.bank_alias(0).unwrap_or(0)),
-            (b" bank_last=", body.bank_alias(banks.saturating_sub(1)).unwrap_or(0)),
-        ]);
+        crate::log::note(
+            b"ROLE_GRAPH_BODY programs object=",
+            &[
+                (b"", object),
+                (b" bytes=", bytes),
+                (b" arena_error=", arena_error),
+                (b" banks=", banks as u64),
+                (b" bank_first=", body.bank_alias(0).unwrap_or(0)),
+                (b" bank_last=", body.bank_alias(banks.saturating_sub(1)).unwrap_or(0)),
+            ],
+        );
         // The weight source disk goes to the model for its own
         // reads once the activation's Step left the body: its
         // lanes are that Step's devices (`native_resources`).
@@ -206,7 +198,7 @@ impl Owner {
             self.graph_residency = Some(Err(code));
             self.graph_residency_done = true;
             self.boot.fail();
-            print_fields(b"ROLE_GRAPH_RESIDENCY_ERROR programs_code=", &[(b"", code as u64)]);
+            crate::log::note(b"ROLE_GRAPH_RESIDENCY_ERROR programs_code=", &[(b"", code as u64)]);
             return;
         }
         let program_list = self.graph_program_list().expect("prepared graph table");
@@ -288,9 +280,7 @@ impl Owner {
                         self.graph_residency = Some(Err(code));
                         self.graph_residency_done = true;
                         self.boot.fail();
-                        print_fields(b"ROLE_GRAPH_RESIDENCY_ERROR demand_code=", &[
-                            (b"", code as u64),
-                        ]);
+                        crate::log::note(b"ROLE_GRAPH_RESIDENCY_ERROR demand_code=", &[(b"", code as u64)]);
                         return;
                     }
                 };
@@ -482,7 +472,7 @@ impl Owner {
                 if let Some(Err(code)) = self.graph_residency.as_ref() {
                     self.graph_residency_done = true;
                     self.boot.fail();
-                    print_fields(b"ROLE_GRAPH_RESIDENCY_ERROR code=", &[(b"", *code as u64)]);
+                    crate::log::note(b"ROLE_GRAPH_RESIDENCY_ERROR code=", &[(b"", *code as u64)]);
                 }
             }
             Some(Ok(residency)) => match residency.poll(space) {
@@ -493,30 +483,27 @@ impl Owner {
                     }) {
                         self.graph_residency_done = true;
                         self.boot.fail();
-                        puts(c"ROLE_GRAPH_RESIDENCY_ERROR cache_binding; owners_retained\n");
-                        envelope::role_hex(code as u64);
+                        crate::log::note(b"ROLE_GRAPH_RESIDENCY_ERROR cache_binding code=", &[(b"", code as u64)]);
                         return;
                     }
                     self.graph_residency_done = true;
                     // The banks placed in VRAM go up in the activation's
                     // Upload after the cache's chunks (`Upload::new_cache`).
-                    puts(c"ROLE_GRAPH_RESIDENCY mapped parts=");
-                    envelope::role_hex(residency.count() as u64);
-                    // Every tier's Objects share one record table.
-                    puts(c" objects=");
-                    envelope::role_hex(crate::platform::objects::with_memory(|m| {
-                        m.objects().count()
-                    }) as u64);
-                    print_fields(b" capacity=", &[(b"", crate::platform::objects::OBJECTS as u64)]);
+                    crate::log::note(
+                        b"ROLE_GRAPH_RESIDENCY mapped parts=",
+                        &[
+                            (b"", residency.count() as u64),
+                            // Every tier's Objects share one record table.
+                            (b" objects=", crate::platform::objects::with_memory(|m| m.objects().count()) as u64),
+                            (b" capacity=", crate::platform::objects::OBJECTS as u64),
+                        ],
+                    );
                 }
                 Ok(false) => {}
                 Err(code) => {
                     self.graph_residency_done = true;
                     self.boot.fail();
-                    print_fields(b"ROLE_GRAPH_RESIDENCY_ERROR code=", &[
-                        (b"", code as u64),
-                        (b" mmu=", residency.mmu_error().map_or(0, |e| e as u64 + 1)),
-                    ]);
+                    crate::log::note(b"ROLE_GRAPH_RESIDENCY_ERROR code=", &[(b"", code as u64), (b" mmu=", residency.mmu_error().map_or(0, |e| e as u64 + 1) as u64)]);
                 }
             },
             Some(Err(_)) => {}

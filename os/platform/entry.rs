@@ -94,15 +94,13 @@ mod kernel_entry {
         // Core 0 first: it installs the GDT, IDT and its own stack, so every
         // later call is safe to make.
         processor::role_core_init(0);
-        puts(c"ROLE_BOOT rust entry; boot envelope; no rest_init\n");
+        crate::log::note(b"ROLE_BOOT rust entry; boot envelope; no rest_init", &[]);
 
         let ram: u64 = envelope::ram_ranges().iter().map(|range| range.bytes).sum();
-        puts(c"ROLE_RAM bytes=");
-        envelope::role_hex(ram);
-        puts(c"\n");
+        crate::log::note(b"ROLE_RAM bytes=", &[(b"", ram as u64)]);
 
         processor::role_start_aps();
-        puts(c"ROLE_READY cores started\n");
+        crate::log::note(b"ROLE_READY cores started", &[]);
         owner_loop(models)
     }
 

@@ -79,22 +79,15 @@ impl Residency {
             .max(align_of::<Allocation>())
             .max(align_of::<&Mapping>());
         let frame = MemoryRegion::allocate(4, end as u64, align as u64).map_err(|error| {
-            unsafe {
-                use crate::log::{role_hex, write_str};
-                write_str(c"ROLE_GRAPH_RESIDENCY_FRAME memory_error=".as_ptr().cast());
-                role_hex(error as u64);
-                write_str(c" bytes=".as_ptr().cast());
-                role_hex(end as u64);
-                write_str(c" parts=".as_ptr().cast());
-                role_hex(count as u64);
-                write_str(c" objects=".as_ptr().cast());
-                role_hex(crate::platform::objects::with_memory(|m| m.objects().count()) as u64);
-                write_str(c" ram_free=".as_ptr().cast());
-                role_hex(crate::platform::objects::with_memory(|m| {
-                    m.stats(memory::Tier::Ram).free_bytes
-                }));
-                write_str(c"; original_allocation_refused\n".as_ptr().cast());
-            }
+            let (objects, ram_free) = unsafe {
+                crate::platform::objects::with_memory(|m| {
+                    (m.objects().count() as u64, m.stats(memory::Tier::Ram).free_bytes)
+                })
+            };
+            crate::log::note(
+                b"ROLE_GRAPH_RESIDENCY_FRAME memory_error=",
+                &[(b"", error as u64), (b" bytes=", end as u64), (b" parts=", count as u64), (b" objects=", objects), (b" ram_free=", ram_free)],
+            );
             Error::Capacity
         })?;
         let base = frame.pointer();

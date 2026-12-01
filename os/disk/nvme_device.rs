@@ -169,12 +169,7 @@ impl Startup {
                 return Err(Refusal::Invalid);
             }
         };
-        use crate::platform::envelope::{role_hex, write_str};
-        write_str(c"ROLE_NVME_READY namespace_bytes=".as_ptr().cast());
-        role_hex(namespace_bytes);
-        write_str(c" block_bytes=".as_ptr().cast());
-        role_hex(block_bytes as u64);
-        write_str(c"\n".as_ptr().cast());
+        crate::log::note(b"ROLE_NVME_READY namespace_bytes=", &[(b"", namespace_bytes), (b" block_bytes=", block_bytes as u64)]);
         Ok(Some(Disk {
             queue,
             _held: self.held.take().unwrap(),
@@ -185,14 +180,8 @@ impl Startup {
     }
 }
 unsafe fn report(phase: &str, code: Refusal) {
-    use crate::platform::envelope::{role_hex, write_byte, write_str};
-    write_str(c"ROLE_NVME_ERROR phase=".as_ptr().cast());
-    for b in phase.bytes() {
-        write_byte(b);
-    }
-    write_str(c" code=".as_ptr().cast());
-    role_hex(code.code());
-    write_str(c" owners_retained\n".as_ptr().cast());
+    crate::log::note(b"ROLE_NVME_ERROR code=", &[(b"", code.code())]);
+    crate::log::note(phase.as_bytes(), &[]);
 }
 
 impl Disk {
@@ -394,18 +383,10 @@ impl Disk {
             if elapsed >= BOOT_IO_TIMEOUT_NS {
                 // Accepted DMA and its original buffer remain owned on this
                 // error. Diagnostics describe the failed command, not a retry.
-                unsafe {
-                    use crate::platform::envelope::{role_hex, write_str};
-                    write_str(c"ROLE_METADATA_READ_ERROR code=".as_ptr().cast());
-                    role_hex((-110i64) as u64);
-                    write_str(c" offset=".as_ptr().cast());
-                    role_hex(offset);
-                    write_str(c" bytes=".as_ptr().cast());
-                    role_hex(bytes);
-                    write_str(c" elapsed_ns=".as_ptr().cast());
-                    role_hex(elapsed);
-                    write_str(c"; accepted_dma_retained\n".as_ptr().cast());
-                }
+                crate::log::note(
+                    b"ROLE_METADATA_READ_ERROR code=",
+                    &[(b"", (-110i64) as u64), (b" offset=", offset), (b" bytes=", bytes), (b" elapsed_ns=", elapsed)],
+                );
                 return Err(Refusal::Timeout);
             }
             core::hint::spin_loop();

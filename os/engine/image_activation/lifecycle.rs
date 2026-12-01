@@ -4,7 +4,6 @@
 //! runs the same stages as first activation.
 //! The same serialized owner pass progresses their original Steps; Engine
 //! receives the fenced Binding while these exact Image/resource pins stay here.
-use crate::log::print_fields;
 use crate::image::activation::{
     acceptance::Acceptance,
     body::Body,
@@ -386,7 +385,7 @@ impl Completed {
                                 self.resources.as_mut().ok_or(Error::State)?.keep_kv()?;
                             }
                             instance.quiesce()?;
-                            self.log(c"ROLE_IMAGE state_growth_reserved");
+                            self.log(b"ROLE_IMAGE state_growth_reserved instance=");
                         }
                         // `Retained::grow_room` asks for what it lacks.
                         Growth::Lacking { tokens, bytes } => {
@@ -502,7 +501,7 @@ impl Completed {
         instance.complete_model_park(request.ticket, request.ticket)?;
         self.operation = None;
         self.evicting_ram = self.pressure;
-        self.log(c"ROLE_IMAGE parked");
+        self.log(b"ROLE_IMAGE parked instance=");
         Ok(true)
     }
     /// Map the model's RAM tier pool for the GPU in place, one MMU step a
@@ -526,7 +525,7 @@ impl Completed {
                 }
                 Err(error) => {
                     memory.pool_settled = true;
-                    print_fields(b"ROLE_GRAPH_RAM_TIER_MAP refused=", &[(b"", error as u64)]);
+                    crate::log::note(b"ROLE_GRAPH_RAM_TIER_MAP refused=", &[(b"", error as u64)]);
                     return;
                 }
             }
@@ -549,7 +548,7 @@ impl Completed {
             Ok(false) => {}
             Err(error) => {
                 memory.pool_settled = true;
-                print_fields(b"ROLE_GRAPH_RAM_TIER_MAP failed=", &[(b"", error as u64)]);
+                crate::log::note(b"ROLE_GRAPH_RAM_TIER_MAP failed=", &[(b"", error as u64)]);
             }
         }
     }
@@ -727,7 +726,7 @@ impl Completed {
         crate::engine::owner::registry::get(self.instance)?.release_prefix_ram()?;
         self.evicting_ram = false;
         self.pressure = false;
-        self.log(c"ROLE_IMAGE ram_evicted");
+        self.log(b"ROLE_IMAGE ram_evicted instance=");
         Ok(true)
     }
     /// Retire the four stage owners over the Image, newest first, each
@@ -793,32 +792,21 @@ impl Completed {
         }
         Ok(true)
     }
-    fn log(&self, label: &core::ffi::CStr) {
-        unsafe {
-            use crate::log::{role_hex, write_str};
-            write_str(label.as_ptr().cast());
-            write_str(c" instance=".as_ptr().cast());
-            role_hex(self.instance);
-            write_str(c" next_step=".as_ptr().cast());
-            role_hex(self.next);
-            write_str(c" state_tokens=".as_ptr().cast());
-            role_hex(u64::from(self.state_tokens));
-            write_str(c" pressure=".as_ptr().cast());
-            role_hex(u64::from(self.pressure));
-            if let Some(growth) = self.growth.as_ref() {
-                write_str(c" reserved_state_bytes=".as_ptr().cast());
-                role_hex(growth.bytes());
-            }
-            for (tier, name) in [
-                (crate::memory::Tier::Vram, c" vram_free="),
-                (crate::memory::Tier::Ram, c" ram_free="),
-            ] {
-                let free = crate::platform::objects::with_memory(|m| m.stats(tier).free_bytes);
-                write_str(name.as_ptr().cast());
-                role_hex(free);
-            }
-            write_str(c"; original_image_and_instance\n".as_ptr().cast());
-        }
+    fn log(&self, label: &[u8]) {
+        // Safety: the serialized owner, as every log line of this table.
+        let free = |tier| unsafe { crate::platform::objects::with_memory(|m| m.stats(tier).free_bytes) };
+        crate::log::note(
+            label,
+            &[
+                (b"", self.instance),
+                (b" next_step=", self.next),
+                (b" state_tokens=", u64::from(self.state_tokens)),
+                (b" pressure=", u64::from(self.pressure)),
+                (b" reserved_state_bytes=", self.growth.as_ref().map_or(0, |growth| growth.bytes())),
+                (b" vram_free=", free(crate::memory::Tier::Vram)),
+                (b" ram_free=", free(crate::memory::Tier::Ram)),
+            ],
+        );
     }
 }
 /// Exclusive handoff of a parked or fully evicted Instance to the one
@@ -1067,16 +1055,15 @@ impl Retained {
             if before[index].is_some_and(|old| old.abs_diff(share) <= old / 8) {
                 continue;
             }
-            // The serial line is the guest's; a host test has none.
-            #[cfg(all(target_os = "none", not(test)))]
-            {
-                print_fields(b"ROLE_RAM_SHARE instance=", &[
-                    (b"", ids[index]),
-                    (b" share=", share),
-                    (b" floor=", claims[index].floor),
-                    (b" divisible=", divisible),
-                ]);
-            }
+            crate::log::note(
+                b"ROLE_RAM_SHARE instance=",
+                &[
+                    (b"", ids[index] as u64),
+                    (b" share=", share as u64),
+                    (b" floor=", claims[index].floor as u64),
+                    (b" divisible=", divisible as u64),
+                ],
+            );
         }
     }
     /// Hold an Image whose activation or wake stopped as a fully evicted
@@ -1141,7 +1128,7 @@ impl Retained {
         free: u64,
     ) -> Result<()> {
         crate::engine::owner::registry::get(instance)?.refuse_wake(request.ticket)?;
-        let _ = self.refusal(c"wake", instance, need, free);
+        let _ = self.refusal(b"ROLE_RAM_REFUSED wake instance=", instance, need, free);
         Ok(())
     }
     /// One `ROLE_RAM_REFUSED` line for a wake or a first activation whose
@@ -1149,7 +1136,7 @@ impl Retained {
     /// pass after pass stays one line. Whether this call wrote it.
     pub(crate) fn refusal(
         &mut self,
-        what: &core::ffi::CStr,
+        label: &[u8],
         instance: u64,
         need: u64,
         free: u64,
@@ -1158,22 +1145,15 @@ impl Retained {
             return false;
         }
         self.refused = Some((instance, need));
-        // The serial line is the guest's; a host test has none.
-        #[cfg(not(all(target_os = "none", not(test))))]
-        let _ = (what, free);
-        // SAFETY: the serialized owner, as every log line of this table.
-        #[cfg(all(target_os = "none", not(test)))]
-        unsafe {
-            use crate::log::puts;
-            puts(c"ROLE_RAM_REFUSED what=");
-            puts(what);
-            print_fields(b" instance=", &[
+        crate::log::note(
+            label,
+            &[
                 (b"", instance),
                 (b" need=", need),
                 (b" free=", free),
-                (b" held=", crate::platform::objects::with_memory(|m| m.held())),
-            ]);
-        }
+                (b" held=", unsafe { crate::platform::objects::with_memory(|m| m.held()) }),
+            ],
+        );
         true
     }
     /// Room for one more owner, asked before a first activation is deferred
@@ -1268,7 +1248,6 @@ impl Retained {
         space: &mut crate::gpu::device::space::Space<'_>,
         faults: &[Option<(crate::gpu::fault::Fault, crate::gpu::fault::Binding)>],
     ) {
-        use crate::log::{puts, role_hex};
         for (fault, binding) in faults.iter().flatten() {
             for owner in &mut self.slots {
                 let Some(resources) = owner.resources.as_mut() else {
@@ -1281,18 +1260,16 @@ impl Retained {
                 let served = resources.serve_fault(space, *fault);
                 crate::platform::objects::act_for(previous);
                 match served {
-                    Ok(crate::gpu::page_tables::demand::Served::Mapped) => {
-                        puts(c"ROLE_GPU_FAULT placed instance=");
-                    }
+                    Ok(crate::gpu::page_tables::demand::Served::Mapped) => crate::log::note(
+                        b"ROLE_GPU_FAULT placed instance=",
+                        &[(b"", owner.instance), (b" address=", fault.address)],
+                    ),
                     Ok(_) => continue,
-                    Err(code) => {
-                        puts(c"ROLE_GPU_FAULT place_refused code=");
-                        role_hex(code as u64);
-                        puts(c" instance=");
-                    }
+                    Err(code) => crate::log::note(
+                        b"ROLE_GPU_FAULT place_refused code=",
+                        &[(b"", code as u64), (b" instance=", owner.instance), (b" address=", fault.address)],
+                    ),
                 }
-                role_hex(owner.instance);
-                print_fields(b" address=", &[(b"", fault.address)]);
             }
         }
         for owner in &mut self.slots {
@@ -1300,9 +1277,7 @@ impl Retained {
                 continue;
             };
             if let Err(code) = resources.replay_faults(space) {
-                print_fields(b"ROLE_GPU_FAULT replay_refused code=", &[
-                    (b"", code as u64), (b" instance=", owner.instance),
-                ]);
+                crate::log::note(b"ROLE_GPU_FAULT replay_refused code=", &[(b"", code as u64), (b" instance=", owner.instance as u64)]);
             }
         }
     }
@@ -1364,29 +1339,17 @@ impl Retained {
         for owner in self.slots.iter_mut().filter(|o| o.instance == instance) {
             owner.growth_wait = None;
         }
-        // The serial line is the guest's; a host test has none.
-        #[cfg(not(all(target_os = "none", not(test))))]
-        let _ = bytes;
-        #[cfg(all(target_os = "none", not(test)))]
-        {
-            use crate::log::{puts, role_hex};
-            puts(c"ROLE_STATE_GROWTH refused instance=");
-            role_hex(instance);
-            puts(c" tokens=");
-            role_hex(u64::from(tokens));
-            puts(c" bytes=");
-            role_hex(bytes);
-            for (tier, name) in [
-                (crate::memory::Tier::Vram, c" vram_free="),
-                (crate::memory::Tier::Ram, c" ram_free="),
-            ] {
-                puts(name);
-                role_hex(crate::platform::objects::with_memory(|m| {
-                    m.stats(tier).free_bytes
-                }));
-            }
-            puts(c"; nothing_reclaimable_largest_waiting_request_ends_with_an_error\n");
-        }
+        let free = |tier| crate::platform::objects::with_memory(|m| m.stats(tier).free_bytes);
+        crate::log::note(
+            b"ROLE_STATE_GROWTH refused instance=",
+            &[
+                (b"", instance),
+                (b" tokens=", u64::from(tokens)),
+                (b" bytes=", bytes),
+                (b" vram_free=", free(crate::memory::Tier::Vram)),
+                (b" ram_free=", free(crate::memory::Tier::Ram)),
+            ],
+        );
         false
     }
     /// The one path by which a need for memory in `tier` asks for it back:
@@ -1593,21 +1556,11 @@ impl Retained {
             match instance.engine.prefix.shed(0) {
                 Ok(0) => {}
                 Ok(_bytes) => {
-                    #[cfg(all(target_os = "none", not(test)))]
-                    {
-                        print_fields(b"ROLE_PREFIX_RAM reclaimed instance=", &[
-                            (b"", id), (b" bytes=", _bytes), (b" for=", exclude),
-                        ]);
-                    }
+                    crate::log::note(b"ROLE_PREFIX_RAM reclaimed instance=", &[(b"", id as u64), (b" bytes=", _bytes as u64), (b" for=", exclude as u64)]);
                     return true;
                 }
                 Err(_error) => {
-                    #[cfg(all(target_os = "none", not(test)))]
-                    {
-                        print_fields(b"ROLE_PREFIX_RAM reclaim_refused instance=", &[
-                            (b"", id), (b" code=", _error as u64),
-                        ]);
-                    }
+                    crate::log::note(b"ROLE_PREFIX_RAM reclaim_refused instance=", &[(b"", id as u64), (b" code=", _error as u64)]);
                 }
             }
         }

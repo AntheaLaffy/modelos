@@ -117,10 +117,10 @@ impl Events {
             Ok(buffer) => {
                 events.counts.counter_configuration = buffer.configuration();
                 events.counters = Some(buffer);
-                crate::log::puts(c"ROLE_GPU_EVENTS access_counters_programmed\n");
+                crate::log::note(b"ROLE_GPU_EVENTS access_counters_programmed", &[]);
             }
             Err((_error, _)) => {
-                crate::log::puts(c"ROLE_GPU_EVENTS access_counters_refused\n");
+                crate::log::note(b"ROLE_GPU_EVENTS access_counters_refused", &[]);
             }
         }
         Ok(events)
@@ -154,7 +154,7 @@ impl Events {
                 Ok(Progress::Live) => {
                     if !self.reported {
                         self.reported = true;
-                        crate::log::puts(c"ROLE_GPU_EVENTS fault_ring_live\n");
+                        crate::log::note(b"ROLE_GPU_EVENTS fault_ring_live", &[]);
                     }
                     for _ in 0..PER_PASS {
                         match faults.poll(port) {
@@ -166,7 +166,7 @@ impl Events {
                             }
                             Ok(None) => break,
                             Err(_) => {
-                                crate::log::puts(c"ROLE_GPU_EVENTS fault_ring_held\n");
+                                crate::log::note(b"ROLE_GPU_EVENTS fault_ring_held", &[]);
                                 break;
                             }
                         }
@@ -176,7 +176,7 @@ impl Events {
                 Err(_) => {
                     if !self.reported {
                         self.reported = true;
-                        crate::log::puts(c"ROLE_GPU_EVENTS fault_ring_refused\n");
+                        crate::log::note(b"ROLE_GPU_EVENTS fault_ring_refused", &[]);
                     }
                 }
             }
@@ -206,13 +206,13 @@ unsafe fn ring(entries: usize) -> Result<MemoryRegion<CoherentRam>> {
     Ok(buffer)
 }
 fn report(fault: &Fault) {
-    crate::log::puts(c"ROLE_GPU_FAULT address=");
-    unsafe { crate::log::role_hex(fault.address) };
-    crate::log::puts(c" instance=");
-    unsafe { crate::log::role_hex(fault.instance) };
-    crate::log::puts(c" info=");
-    unsafe { crate::log::role_hex(u64::from(fault.info)) };
-    crate::log::puts(c" engine=");
-    unsafe { crate::log::role_hex(u64::from(fault.engine)) };
-    crate::log::puts(c"\n");
+    crate::log::note(
+        b"ROLE_GPU_FAULT address=",
+        &[
+            (b"", fault.address),
+            (b" instance=", fault.instance),
+            (b" info=", u64::from(fault.info)),
+            (b" engine=", u64::from(fault.engine)),
+        ],
+    );
 }

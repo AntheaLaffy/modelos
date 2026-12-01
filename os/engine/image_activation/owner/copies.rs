@@ -67,9 +67,7 @@ impl Copies {
             let id = taken.id;
             match pool.install(taken) {
                 Ok(()) => {
-                    crate::log::puts(c"ROLE_COPY_POOL channel=");
-                    crate::platform::envelope::role_hex(id as u64);
-                    crate::log::puts(c" private=1\n");
+                    crate::log::note(b"ROLE_COPY_POOL channel=", &[(b"", id as u64)]);
                 }
                 Err((_, taken)) => {
                     self.pending.insert(at, taken);
