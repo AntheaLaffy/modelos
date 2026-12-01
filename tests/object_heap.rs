@@ -29,7 +29,7 @@ fn reusing_an_interior_free_block_keeps_both_live_neighbours() {
     let mut ram = Box::new(Region([0; 16 * 1024]));
     let mut heap = Heap::new();
     unsafe {
-        heap.add_region(&mut ram.0).unwrap();
+        heap.add_region(&mut ram.0);
     }
     let baseline = heap.stats();
     let a = allocate(&mut heap, 128, 16, 0xa1);
@@ -64,7 +64,7 @@ fn growing_into_a_free_neighbour_stops_before_the_next_live_block() {
     let mut ram = Box::new(Region([0; 16 * 1024]));
     let mut heap = Heap::new();
     unsafe {
-        heap.add_region(&mut ram.0).unwrap();
+        heap.add_region(&mut ram.0);
     }
     let baseline = heap.stats();
     let a = allocate(&mut heap, 128, 16, 0x31);

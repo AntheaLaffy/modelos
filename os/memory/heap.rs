@@ -13,7 +13,6 @@
 //! short-lived blocks cost 2,000-7,000 node steps per call — measured 42.2 s
 //! in the guest and 54.9 s on the host for 876k allocations, against 0.18 s
 //! on one host core for the same bytes with the host allocator.
-use super::{Error, Result};
 use core::{alloc::Layout, mem::size_of, ptr};
 /// A block's header. `size` counts PAYLOAD bytes only, with the low bit set
 /// while the block is free (payloads are 16-byte aligned, so the bit is
@@ -118,18 +117,10 @@ impl Heap {
     /// # Safety
     /// All regions are disjoint allocations, writable and stable for all heap
     /// users. No aliases may write their headers or live/free payloads.
-    pub unsafe fn add_region(&mut self, region: &mut [u8]) -> Result<()> {
+    pub unsafe fn add_region(&mut self, region: &mut [u8]) {
         let start = region.as_mut_ptr() as usize;
         let bytes = region.len() & !(ALIGN - 1);
-        if start == 0
-            || start % ALIGN != 0
-            || bytes < MIN_BLOCK
-            || start.checked_add(bytes).is_none()
-        {
-            return Err(Error::Invalid);
-        }
-        let total = self.total.checked_add(bytes).ok_or(Error::Invalid)?;
-        self.total = total;
+        self.total += bytes;
         let end = start + bytes;
         set_header(
             start,
@@ -143,7 +134,6 @@ impl Heap {
         );
         footer_write(start, bytes - HEADER - FOOTER);
         self.link(start);
-        Ok(())
     }
     unsafe fn link(&mut self, block: usize) {
         let bin = bin_of(size_of_block(block));
@@ -425,7 +415,7 @@ mod tests {
         let mut second = Region([0; 4096]);
         let mut heap = Heap::new();
         unsafe {
-            heap.add_region(&mut first.0).unwrap();
+            heap.add_region(&mut first.0);
         }
         let layout = Layout::from_size_align(193, 256).unwrap();
         let mut held = Vec::new();
@@ -440,7 +430,7 @@ mod tests {
         let old = held.len();
         assert!(old > 0);
         unsafe {
-            heap.add_region(&mut second.0).unwrap();
+            heap.add_region(&mut second.0);
         }
         loop {
             let p = heap.allocate(layout);
@@ -470,8 +460,8 @@ mod tests {
         let mut heap = Heap::new();
         let (a, b) = backing.0.split_at_mut(2048);
         unsafe {
-            heap.add_region(a).unwrap();
-            heap.add_region(b).unwrap();
+            heap.add_region(a);
+            heap.add_region(b);
         }
         assert!(heap
             .allocate(Layout::from_size_align(3000, 16).unwrap())
@@ -491,7 +481,7 @@ mod tests {
     fn many_mixed_sizes_freed_out_of_order_keep_every_payload_intact() {
         let mut region = std::vec![0u8; 1 << 20];
         let mut heap = Heap::new();
-        unsafe { heap.add_region(&mut region).unwrap() };
+        unsafe { heap.add_region(&mut region) };
         let (total, free) = heap.stats();
         assert_eq!(free, total - HEADER - FOOTER);
         let mut seed = 0x9e3779b97f4a7c15u64;
@@ -549,7 +539,7 @@ mod tests {
     fn a_grown_block_keeps_its_bytes_and_absorbs_its_free_neighbour() {
         let mut region = std::vec![0u8; 1 << 16];
         let mut heap = Heap::new();
-        unsafe { heap.add_region(&mut region).unwrap() };
+        unsafe { heap.add_region(&mut region) };
         let small = Layout::from_size_align(64, 16).unwrap();
         let a = heap.allocate(small);
         assert!(!a.is_null());

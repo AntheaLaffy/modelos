@@ -86,7 +86,7 @@ unsafe fn argument(mut p:*const u8)->usize {let mut n=0;while *p>=b'0'&&*p<=b'9'
     let data=map(length);let fd=host(2,*stack.add(2),0,0);if fd<0{leave(73)}
     let mut at=0;while at<length{let n=host(0,fd as usize,data.add(at) as usize,length-at);if n<=0{leave(74)}at+=n as usize;}
     host(3,fd as usize,0,0);
-    let base=map(CAPACITY);(&mut *ptr::addr_of_mut!(ARENA)).add_region(core::slice::from_raw_parts_mut(base,CAPACITY)).unwrap();
+    let base=map(CAPACITY);(&mut *ptr::addr_of_mut!(ARENA)).add_region(core::slice::from_raw_parts_mut(base,CAPACITY));
     let start=ptr::addr_of!(__tdata_start) as usize;let initialized=ptr::addr_of!(__tdata_end) as usize-start;
     let memory=ptr::addr_of!(__tls_end) as usize-start;let alignment=ptr::addr_of!(__tls_alignment) as usize;
     let payload=(memory+alignment-1)&!(alignment-1);let tls=map(payload+24);ptr::copy_nonoverlapping(start as *const u8,tls,initialized);

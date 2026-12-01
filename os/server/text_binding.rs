@@ -175,7 +175,7 @@ mod heap {
             .add_region(core::slice::from_raw_parts_mut(
                 base.add(header()),
                 bytes - header(),
-            ))?;
+            ));
         NEXT_BYTES = bytes
             .checked_mul(2)
             .filter(|n| *n <= isize::MAX as usize)
