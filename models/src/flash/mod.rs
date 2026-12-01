@@ -273,16 +273,6 @@ impl<'a> Model<'a> {
             strings: 0,
         }
     }
-    /// Whether these bytes are one admitted Flash graph Image.
-    ///
-    /// This is the check a factory makes before it selects this model: the
-    /// directory parses as a graph Image (`Directory::parse`), and its parts
-    /// agree on depth, expert count and ranking, and its catalogue covers its
-    /// packed tensors. It publishes nothing and binds no device.
-    pub fn validate(data: &'a [u8]) -> Result<()> {
-        Self::parse(data).map(|_| ())
-    }
-
     pub fn image(&self) -> &modelos_core::image::Directory<'a> {
         &self.image
     }
@@ -291,9 +281,6 @@ impl<'a> Model<'a> {
     }
     pub fn live(&self) -> &Live {
         unsafe { self.native_live.get().as_ref() }.unwrap_or(&self.live)
-    }
-    pub(crate) fn has_native_live(&self) -> bool {
-        !self.native_live.get().is_null()
     }
     /// # Safety
     /// Exclusive activation before any port reader. `live` is the stable
@@ -313,9 +300,6 @@ impl<'a> Model<'a> {
             } else {
                 self.draft_input()?.is_some()
             })
-    }
-    pub(crate) fn draft_window_cells(&self) -> Result<u64> {
-        self.live.window_cells(self.slot_data)
     }
     pub fn draft_input(&self) -> Result<Option<Role>> {
         self.live.draft_input(self.slot_data)

@@ -374,7 +374,7 @@ impl<'a> NativeExecutionFrame<'a> {
         let Some(layout) = self.layout.ports else {
             return Ok(());
         };
-        if model.has_native_live() || filled as usize > entries.len() {
+        if !model.native_live.get().is_null() || filled as usize > entries.len() {
             return Err(Error::State);
         }
         let ports = layout.initialize_with(

@@ -852,7 +852,7 @@ impl<'a> FlashSlot<'a> {
                         // Strata's MtpDrafter::prefill: cells at or before
                         // prompt_len - window - 64 never enter the drafter's
                         // window again, and their groups are skipped.
-                        let window = self.model().draft_window_cells()?;
+                        let window = { let m = self.model(); m.live.window_cells(m.slot_data)? };
                         let prompt =
                             self.requests[r.request].as_ref().ok_or(Error::State)?.count as u64;
                         r.first_needed = if window > 0 && prompt > 0 {

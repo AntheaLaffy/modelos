@@ -62,13 +62,13 @@ fn the_builds_own_flash_image_is_admitted_body() {
         );
         return;
     };
-    flash::Model::validate(&input).expect("the build's own Flash Image is admitted");
+    flash::Model::parse(&input).expect("the build's own Flash Image is admitted");
     // A single changed byte in the directory's locator is no longer the Image.
     let mut damaged = input.clone();
     let end = damaged.len();
     damaged[end - 32] ^= 0xff; // the locator's magic
     assert!(
-        flash::Model::validate(&damaged).is_err(),
+        flash::Model::parse(&damaged).is_err(),
         "a damaged locator is refused"
     );
 }
