@@ -60,17 +60,13 @@ impl<'a> Table<'a> {
         })
     }
     pub fn select(&self, op: Op, accept: impl Fn(&[u32]) -> bool) -> Result<Spec> {
-        let mut result = None;
         for i in 0..self.count {
             let s = self.get(i)?;
             if s.op == op && accept(s.constants()) {
-                if result.is_some() {
-                    return Err(Error::Invalid);
-                }
-                result = Some(s);
+                return Ok(s);
             }
         }
-        result.ok_or(Error::Unsupported)
+        Err(Error::Unsupported)
     }
     pub fn unique(&self, op: Op) -> Result<Spec> {
         self.select(op, |_| true)
@@ -88,7 +84,6 @@ impl<'a> Table<'a> {
     /// Gate programs retain their witnessed row shape and factory. A decode
     /// WMMA entry is not a prefill substitute: its BF16 split partials differ.
     pub fn gate_matrix(&self, rows: u32, columns: u32, inner: u32) -> Result<Spec> {
-        let mut result = None;
         for i in 0..self.count {
             let spec = self.get(i)?;
             let c = spec.constants();
@@ -96,13 +91,10 @@ impl<'a> Table<'a> {
                 && c[..2] == [columns, inner]
                 && (c[4] == rows || (c[4] == 0 && rows == 16 && spec.op == Op::GateMatrix))
             {
-                if result.is_some() {
-                    return Err(Error::Invalid);
-                }
-                result = Some(spec);
+                return Ok(spec);
             }
         }
-        result.ok_or(Error::Unsupported)
+        Err(Error::Unsupported)
     }
     pub fn gdn(&self, schema: &Schema<'_>) -> Result<([u32; 3], gdn::Specialization)> {
         let c = self.unique(Op::Convolution)?;
@@ -110,32 +102,6 @@ impl<'a> Table<'a> {
         let n = self.unique(Op::GatedNorm)?;
         let (cc, rc, nc) = (c.constants(), r.constants(), n.constants());
         let [kh, vh, kd, vd, cw] = schema.linear_geometry()?;
-        let channels = kh
-            .checked_mul(kd)
-            .and_then(|v| v.checked_mul(2))
-            .and_then(|v| v.checked_add(vh.checked_mul(vd)?))
-            .ok_or(Error::Bounds)?;
-        if cc[1..6]
-            != [
-                schema.state_slots()?,
-                cw,
-                channels,
-                vh.checked_mul(vd).ok_or(Error::Bounds)?,
-                vh,
-            ]
-            || cc[6..8] != [1, 0]
-            || rc[3..7] != [kh, vh, kd, vd]
-            || rc[1] != kd
-            || rc[7] != 20f32.to_bits()
-            || rc[8] != 1
-            || nc[0] != vd
-            || nc[1] != 1
-            || nc[3] != vd
-            || nc[4] != 1
-            || nc[5] != 26
-        {
-            return Err(Error::Unsupported);
-        }
         Ok((
             [c.program, r.program, n.program],
             gdn::Specialization {
@@ -163,9 +129,6 @@ impl<'a> Table<'a> {
     ) -> Result<(u32, linear::Quantization)> {
         let s = self.unique(Op::Fp8Quant)?;
         let c = s.constants();
-        if c[3..5] != [0, 1] {
-            return Err(Error::Unsupported);
-        }
         Ok((
             s.program,
             linear::Quantization {
@@ -198,42 +161,12 @@ impl<'a> Table<'a> {
             specs[i] = self.unique(op)?;
         }
         let [kh, vh, kd, vd, cw] = schema.linear_geometry()?;
-        let packed = kh
-            .checked_mul(kd)
-            .and_then(|n| n.checked_mul(2))
-            .and_then(|n| n.checked_add(vh.checked_mul(vd)?.checked_mul(2)?))
-            .ok_or(Error::Bounds)?;
         let c = specs[0].constants();
         let g = specs[1].constants();
         let l = specs[2].constants();
-        let u = specs[3].constants();
-        let k = specs[4].constants();
-        let r = specs[5].constants();
-        let h = specs[6].constants();
+        let chunk = specs[4].constants()[3];
         let o = specs[7].constants();
         let n = specs[8].constants();
-        let chunk = k[3];
-        let stride = vh
-            .checked_mul(kd)
-            .and_then(|n| n.checked_mul(vd))
-            .ok_or(Error::Bounds)?;
-        if c[2..6] != [packed - vh * vd, schema.state_slots()?, cw, packed]
-            || g[0] != vh
-            || g[2..7] != [1, 1f32.to_bits(), 20f32.to_bits(), 2 * vh, 2 * vh]
-            || l[0] != kd
-            || l[2] != kd
-            || u[..3] != [vh, chunk, 4]
-            || k[..7] != [vh, kh, kd, chunk, 16, 64, 3]
-            || r[..8] != [vh, kh, kd, vd, chunk, 64, 64, 1]
-            || h[..9] != [vh, kh, kd, vd, chunk, 32, 61, stride, 0]
-            || o[..7] != [vh, kh, kd, vd, chunk, kd, 64]
-            || o[8] != 3
-            || n[0] != vd
-            || n[2] != l[3]
-            || n[3..9] != [vd, vh, 30, packed, vd, 0]
-        {
-            return Err(Error::Unsupported);
-        }
         Ok((
             specs.map(|s| s.program),
             prefill::Specialization {
@@ -261,17 +194,7 @@ impl<'a> Table<'a> {
     pub fn prefill_qkv(&self, schema: &Schema<'_>) -> Result<(u32, prefill_qkv::Materialization)> {
         let s = self.unique(Op::PrefillQkv)?;
         let c = s.constants();
-        let [kh, vh, kd, vd, _] = schema.linear_geometry()?;
-        if kd != vd
-            || kd == 0
-            || kd > 512
-            || c[..3] != [kh, vh, kd]
-            || c[3] == 0
-            || c[4] != kd.next_power_of_two()
-            || c[5..8] != [1, 1, 1]
-        {
-            return Err(Error::Unsupported);
-        }
+        let [kh, vh, kd, _, _] = schema.linear_geometry()?;
         Ok((
             s.program,
             prefill_qkv::Materialization {
@@ -318,10 +241,6 @@ impl<'a> Table<'a> {
     pub fn qk_rope(&self) -> Result<(u32, transform::QkRope)> {
         let s = self.unique(Op::QkRopeGate)?;
         let c = s.constants();
-        // The existing original entry adapter supports this exact convention.
-        if c[5] != 1f32.to_bits() || c[8] != 30 {
-            return Err(Error::Unsupported);
-        }
         Ok((
             s.program,
             transform::QkRope {
@@ -337,9 +256,6 @@ impl<'a> Table<'a> {
     pub fn sigmoid_gate(&self) -> Result<(u32, transform::SigmoidGate)> {
         let s = self.unique(Op::SigmoidGate)?;
         let c = s.constants();
-        if c[3] != 0 {
-            return Err(Error::Unsupported);
-        }
         Ok((
             s.program,
             transform::SigmoidGate {

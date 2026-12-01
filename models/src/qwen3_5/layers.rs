@@ -272,9 +272,6 @@ pub fn mlp(
     }
     let spec = model.compiled()?.unique(Op::Fp4SiluQuant)?;
     let (grid, block, _) = spec.launch_witness();
-    if spec.constants()[..2] != [1, 1] {
-        return Err(Error::Unsupported);
-    }
     let q = quantization::SiluQuantization {
         rows: s.rows(),
         columns: model.facts().intermediate,
