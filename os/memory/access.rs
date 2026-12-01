@@ -149,20 +149,14 @@ pub unsafe fn observe_state<const O: usize, const R: usize>(
     let run = view.range.mappings();
     for (index, mapping) in run.enumerate() {
         let at = mapping.virtual_address();
-        let stop = at.checked_add(mapping.bytes()).ok_or(Error::Invalid)?;
+        let stop = at + mapping.bytes();
         if end <= at || stop <= start {
             continue;
         }
         let part = parts.get_mut(index).ok_or(Error::Invalid)?;
         let object = memory.pinned(mapping.owner())?;
         let (from, to) = (first.max(at), (first + bytes).min(stop));
-        let offset = mapping
-            .object_offset()
-            .checked_add(from - at)
-            .ok_or(Error::Invalid)?;
-        if offset >= object.bytes || to - from > object.bytes - offset {
-            return Err(Error::Invalid);
-        }
+        let offset = mapping.object_offset() + (from - at);
         covered += end.min(stop) - start.max(at);
         *part = Some(StateUsage {
             object: object.id,
