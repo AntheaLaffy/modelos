@@ -649,9 +649,6 @@ impl Body {
     }
     /// Same immutable charged source, never a fabricated contiguous CPU view.
     pub fn part_at(&self, kind: NativePart, index: usize) -> Result<LoadedPart> {
-        if !self.done || self.failed.is_some() {
-            return Err(Error::State);
-        }
         let i = (0..self.prepared)
             .filter(|&i| unsafe { (*self.reads.add(i)).kind == Some(kind) })
             .nth(index)
@@ -675,9 +672,6 @@ impl Body {
     }
     /// Same admitted directory for the subsequent binding factory.
     pub fn native_directory(&self) -> Result<crate::image::NativeDirectory<'static>> {
-        if !self.done || self.failed.is_some() {
-            return Err(Error::State);
-        }
         Ok(self.native_directory.ok_or(Error::State)?)
     }
     /// Nonoverlapping GPU continuation after ALL reserved disk Step IDs,
@@ -1662,9 +1656,6 @@ impl Body {
         }
         // Every load fenced and finished: the Step retires, and the next pass
         // checks what landed (`finish_body`).
-        if self.current != self.count {
-            return Err(Error::State);
-        }
         self.step = None;
         Ok(false)
     }
@@ -1820,9 +1811,6 @@ impl Body {
     }
     /// One of Upload's Moves, a node of this Step on the copy engine.
     pub(crate) fn append_gpu(&mut self, plan: &'static Move) -> Result<u16> {
-        if self.gpu.is_none() || self.sealed {
-            return Err(Error::State);
-        }
         let device = 1 + self.weight_disk.as_ref().map_or(0, |d| d.lanes);
         self.step.as_mut().ok_or(Error::State)?.append(Node {
             device,
@@ -1834,9 +1822,6 @@ impl Body {
     /// every device, file completions, post what is ready. A load's own
     /// finish stays in the body's pass (`finish_fenced`).
     pub(crate) unsafe fn step_pass(&mut self) -> Result<()> {
-        if self.step.is_none() {
-            return Err(Error::State);
-        }
         self.poll_lanes()?;
         self.post_lanes()
     }
@@ -1860,9 +1845,6 @@ impl Body {
     }
     /// A stage's Program as a node of this Step on the copy engine.
     pub(crate) fn append_gpu_op(&mut self, node: Node<'static>) -> Result<u16> {
-        if self.gpu.is_none() || self.sealed || node.device != self.gpu_device() {
-            return Err(Error::State);
-        }
         self.step.as_mut().ok_or(Error::State)?.append(node)
     }
     /// Close this Step to further nodes: the joined stage's last node is in.
@@ -1948,17 +1930,11 @@ impl Body {
         &mut self,
         table: crate::engine::policy::abi::Placement,
     ) -> Result<bool> {
-        if !self.done {
-            return Err(Error::State);
-        }
         if self.retained.is_none() && self.weight_disk.is_none() {
             return Ok(false);
         }
         // The weight lanes are devices of the activation's Step: the disk
         // goes to the model once that Step left the body.
-        if self.step.is_some() {
-            return Err(Error::State);
-        }
         self.ensure_weight_reader()?;
         let reader = self.retained.take().ok_or(Error::State)?;
         if reader.busy() {
@@ -2111,9 +2087,6 @@ impl Body {
         cursor: &mut u32,
         landed: &mut u32,
     ) -> Result<bool> {
-        if !self.done || chunk >= self.cache_chunks() || self.sealed {
-            return Err(Error::State);
-        }
         let disk = self.weight_disk.as_ref().ok_or(Error::State)?;
         if self.fill.is_none() {
             self.fill = Some(crate::disk::weights::ReadLanes::new(disk.lanes, 1)?);

@@ -2298,9 +2298,6 @@ impl<'c> Resources<'c> {
     /// declared tail it is the KV's laid-out VA over its heads and the
     /// extents its faults placed so far (`kv_mapped`).
     pub fn kv_range(&self) -> Result<MappedRange<'static>> {
-        if !self.done || self.failed.is_some() {
-            return Err(Error::State);
-        }
         unsafe { self.kv_mapped() }
     }
     /// Model-requested per-layer K or V stride in that same range.
@@ -2359,9 +2356,6 @@ impl<'c> Resources<'c> {
         {
             return Ok(());
         }
-        if !self.done || self.failed.is_some() {
-            return Err(Error::State);
-        }
         let floor = self.model.expert_requirements()?.ok_or(Error::State)?;
         let actual = HeldExperts::read(floor, |index| {
             let Some((id, _)) = self.model.ram_tier_chunk(index) else {
@@ -2391,9 +2385,6 @@ impl<'c> Resources<'c> {
     pub unsafe fn preparation_handoff(
         &mut self,
     ) -> Result<Option<crate::model::PreparationHandoff<'static>>> {
-        if !self.done || self.failed.is_some() {
-            return Err(Error::State);
-        }
         self.prepare_backings
             .as_mut()
             .map(|owner| owner.handoff())
@@ -2452,9 +2443,6 @@ impl<'c> Resources<'c> {
     }
     /// Only actual complete work permits handing the same channel forward.
     pub fn take_channel(&mut self) -> Result<Taken<'c>> {
-        if !self.done || self.failed.is_some() {
-            return Err(Error::State);
-        }
         self.detach_completed_channel()
     }
     fn detach_completed_channel(&mut self) -> Result<Taken<'c>> {
