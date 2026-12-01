@@ -4,7 +4,7 @@
 `Hardware` interface supplies table access and asynchronous MMU completion.
 `mmu` implements it over the actual BAR and charged RAM tables. `bar` retains
 an independently qualified peer aperture; `demand` validates initialized backing
-before first-touch mapping/replay; `relocation` retains both sides of a Move.
+before first-touch mapping/replay.
 
 Dependencies are Memory Objects, the GPU fault descriptor and the hardware
 register interface. This module neither schedules Requests nor creates another

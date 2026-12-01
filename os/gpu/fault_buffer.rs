@@ -70,9 +70,6 @@ impl<'a> FaultBuffer<'a> {
             stage: Stage::Disable,
         })
     }
-    pub fn retained_fault(&self) -> Option<Fault> {
-        self.ring.pending().map(fault::decode)
-    }
     fn disable(&mut self, io: &mut impl Registers) -> Result<()> {
         let size = io.read32(SIZE)?;
         io.write32(SIZE, size & !ENABLE)?;
@@ -83,9 +80,6 @@ impl<'a> FaultBuffer<'a> {
     }
     /// Bounded initialization/stop actions, with no host spin or sleep.
     pub fn progress(&mut self, io: &mut impl Registers) -> Result<Progress> {
-        self.advance(io)
-    }
-    fn advance(&mut self, io: &mut impl Registers) -> Result<Progress> {
         match self.stage {
             Stage::Disable => {
                 self.disable(io)?;

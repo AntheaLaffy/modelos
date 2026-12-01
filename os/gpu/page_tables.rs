@@ -8,8 +8,6 @@ use crate::memory::{Error, Kind, Lease, Location, ObjectId, ObjectMemory, Range,
 pub mod bar;
 pub mod demand;
 pub mod mmu;
-mod relocation;
-pub use relocation::{PendingCopyDestination, PendingRelocation, Relocation};
 
 const PAGE: u64 = 4096;
 const LARGE: u64 = 2 << 20;
@@ -614,7 +612,7 @@ impl Mapping {
     pub fn virtual_address(&self) -> u64 {
         self.va
     }
-    /// Largest hardware leaf of this mapping, kept through relocation. With
+    /// Largest hardware leaf of this mapping. With
     /// 2 MiB leaves, a tail below 2 MiB still uses 4 KiB leaves.
     pub fn granule_bytes(&self) -> u64 {
         self.granule
@@ -787,8 +785,8 @@ mod tests {
         *hw.words.get(&(Tier::Vram as u32, leaf)).unwrap_or(&0)
     }
     // An Image-sized object is not a multiple of 2 MiB. Its aligned body still
-    // takes 2 MiB leaves and only the tail takes 4 KiB leaves, before and after
-    // a relocation, so table use does not grow with the object.
+    // takes 2 MiB leaves and only the tail takes 4 KiB leaves, so table use
+    // does not grow with the object.
     #[test]
     fn unaligned_tail_keeps_large_leaves_for_the_body() {
         let mut m = ObjectMemory::<32, 64>::new(93);
@@ -809,7 +807,6 @@ mod tests {
         )
         .unwrap();
         let va = 0x4000000000;
-        let alias = va + (32 << 20);
         let mut pt = PageTables::<16>::new(
             at(Tier::Vram, 0x80000),
             Range {
@@ -846,34 +843,6 @@ mod tests {
                 (original + offset) | 1
             );
         }
-        let movement = pt
-            .begin_relocation(&mut m, mapping, Tier::Ram, &q)
-            .ok()
-            .unwrap();
-        let destination = movement.destination().address;
-        let movement = movement
-            .map_copy_destination(&mut m, &mut pt, &mut hw, alias, &q)
-            .ok()
-            .unwrap()
-            .finish(&mut m, &mut pt, &mut hw)
-            .ok()
-            .unwrap();
-        let copied = movement;
-        let mapping = unsafe { copied.publish(&mut m, &mut pt, &mut hw, &q) }
-            .ok()
-            .unwrap()
-            .finish(&mut m, &mut pt, &mut hw)
-            .ok()
-            .unwrap();
-        assert_eq!(
-            large_word(&hw, 0x80000, va + (4 << 20)),
-            ((destination + (4 << 20)) | 13, 0)
-        );
-        assert_eq!(
-            small_word(&hw, 0x80000, va + (6 << 20) + 2 * PAGE),
-            (destination + (6 << 20) + 2 * PAGE) | 13
-        );
-        assert_eq!(small_word(&hw, 0x80000, alias + (6 << 20)), 0);
         pt.unmap(&mut m, &mut hw, mapping, &q)
             .ok()
             .unwrap()
@@ -916,102 +885,6 @@ mod tests {
             assert_ne!(object.id, next);
         }
     }
-    // Migrate rev-os's two exact-source reproductions into the existing
-    // hardware contract suite: metadata admission and MMU backpressure are
-    // recoverable; only uncertain hardware publication quarantines storage.
-    #[test]
-    fn relocation_keeps_identity_and_both_ranges_until_copy_and_mmu_finish() {
-        let (mut m, mut pt, mut hw, q) = setup();
-        m.add_range(
-            Tier::Ram,
-            Range {
-                address: 0x300000,
-                bytes: 0x100000,
-            },
-        )
-        .unwrap();
-        let id = pt.allocate(&mut m, Kind::KvBlock, 8192, PAGE).unwrap();
-        let original = m.get(id).unwrap();
-        hw.ready = true;
-        let va = 0x41ff000; // Cross a leaf boundary, including both PTE runs.
-        let mapping = pt
-            .map(&mut m, &mut hw, id, va, &q)
-            .ok()
-            .unwrap()
-            .finish(&mut pt, &mut hw)
-            .ok()
-            .unwrap();
-        let before = m.stats(Tier::Vram).allocated_bytes;
-        let movement = pt
-            .begin_relocation(&mut m, mapping, Tier::Ram, &q)
-            .ok()
-            .unwrap();
-        let destination = movement.destination();
-        assert_eq!(movement.object(), original);
-        assert_eq!(movement.virtual_address(), va);
-        assert_eq!(m.pin(id).err(), Some(Error::Busy));
-        // Independent mock transport copies the entire payload. This tests
-        // ownership/translation sequencing, not real DMA or GPU coherence.
-        for off in (0u64..8192).step_by(8) {
-            let value = off.wrapping_mul(0x9e3779b97f4a7c15);
-            hw.words
-                .insert((Tier::Vram as u32, original.location.address + off), value);
-            hw.words
-                .insert((Tier::Ram as u32, destination.address + off), value);
-        }
-        let copied = movement;
-        hw.busy = true;
-        hw.ready = false;
-        let pending = unsafe { copied.publish(&mut m, &mut pt, &mut hw, &q) }
-            .ok()
-            .unwrap();
-        let (error, pending) = pending.finish(&mut m, &mut pt, &mut hw).err().unwrap();
-        assert_eq!(error, Error::Busy);
-        assert_eq!(m.get(id).unwrap(), original);
-        assert_eq!(m.free(id), Err(Error::Busy));
-        assert_eq!(m.stats(Tier::Vram).allocated_bytes, before);
-        assert_eq!(m.stats(Tier::Ram).allocated_bytes, 8192);
-        hw.busy = false;
-        let (error, pending) = pending.finish(&mut m, &mut pt, &mut hw).err().unwrap();
-        assert_eq!(error, Error::Busy);
-        hw.ready = true;
-        let mapping = pending.finish(&mut m, &mut pt, &mut hw).ok().unwrap();
-        assert_eq!(mapping.object(), id);
-        assert_eq!(mapping.virtual_address(), va);
-        let published = m.get(id).unwrap();
-        assert_eq!(published.location, destination);
-        assert_eq!(published.version, original.version + 1);
-        assert_eq!(m.stats(Tier::Vram).allocated_bytes, before - 8192);
-        // The original backing can be reused only now. The old GPU VA still
-        // translates to the copied RAM bytes, with the normal uncached policy.
-        let replacement = m.allocate(Kind::Tensor, Tier::Vram, 8192, PAGE).unwrap();
-        assert_eq!(m.get(replacement).unwrap().location, original.location);
-        for off in (0..8192).step_by(8) {
-            hw.words
-                .insert((Tier::Vram as u32, original.location.address + off), 0xdead);
-            let slot = pt
-                .slot(&mut m, &mut hw, va + off, None, PAGE)
-                .unwrap()
-                .unwrap();
-            let entry = hw.read(slot).unwrap();
-            assert_eq!(entry & 0xfff, 1 | (2 << 1) | (1 << 3));
-            let backing = (entry & ADDRESS) + (off & 4095);
-            assert_eq!(
-                hw.read(at(Tier::Ram, backing)).unwrap(),
-                off.wrapping_mul(0x9e3779b97f4a7c15)
-            );
-        }
-        pt.unmap(&mut m, &mut hw, mapping, &q)
-            .ok()
-            .unwrap()
-            .finish(&mut m, &mut pt, &mut hw)
-            .ok()
-            .unwrap();
-        m.free(id).unwrap();
-        m.free(replacement).unwrap();
-        assert_eq!(m.stats(Tier::Ram).allocated_bytes, 0);
-    }
-
     /// `demand.rs`: a KV tail declared from the model's state layouts and
     /// placed on first touch through the same object memory and MMU owner.
     mod first_touch {

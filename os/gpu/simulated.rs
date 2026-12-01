@@ -114,17 +114,4 @@ impl Mmu {
             PAGE,
         )
     }
-    /// A device read of the page at `va` through its PTE. In a host test the
-    /// RAM pool's ranges are host allocations, so a RAM physical address is
-    /// the host address; VRAM has no host bytes and reads as `None`.
-    /// # Safety
-    /// The RAM behind a valid PTE is a live host allocation of the test.
-    pub unsafe fn read_page(&self, root: Location, va: u64) -> Option<(Location, &[u64])> {
-        let at = self.translate(root, va & !(PAGE - 1))?;
-        if at.tier != Tier::Ram {
-            return None;
-        }
-        let words = core::slice::from_raw_parts(at.address as *const u64, (PAGE / 8) as usize);
-        Some((at, words))
-    }
 }
