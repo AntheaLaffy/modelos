@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Allocation-free model ownership; the caller serializes core entry.
-pub use crate::memory::state::prefix::{PrefixPublish, PrefixReceipt, PrefixRestore, PrefixStats};
+pub use crate::memory::state::prefix::{PrefixPublish, PrefixReceipt, PrefixRestore};
 use crate::memory::table::Table;
 pub use crate::resources::{ExecutionError as Error, ExecutionResult as Result, Work};
 /// Image lifecycle, published by the call that proves each stage.
@@ -752,8 +752,6 @@ pub struct Instance<E> {
     state_ceiling: u64,
     prefix_charged: u64,
     prefix_ram_grant: Option<u64>,
-    restored: PrefixStats,
-    prefix_sources: [u64; 3],
 }
 
 
@@ -881,8 +879,6 @@ macro_rules! instance_methods {
         core::ptr::addr_of_mut!((*storage).state_ceiling).write(0);
         core::ptr::addr_of_mut!((*storage).prefix_charged).write(0);
         core::ptr::addr_of_mut!((*storage).prefix_ram_grant).write(None);
-        core::ptr::addr_of_mut!((*storage).restored).write(PrefixStats::default());
-        core::ptr::addr_of_mut!((*storage).prefix_sources).write([0; 3]);
     }
     /// The snapshot headroom this dynamic provider's RAM share leaves it,
     /// written by the owner each pass from the one ledger
@@ -980,15 +976,6 @@ macro_rules! instance_methods {
             }
         }
         Ok(())
-    }
-    /// Cache hits, publications and skipped input tokens accumulated so far.
-    pub fn prefix_stats(&self) -> PrefixStats {
-        self.restored
-    }
-    /// Skipped main input tokens by the restored checkpoint's physical tier.
-    /// Candidates and pending/cancelled copies never enter these counters.
-    pub fn prefix_sources(&self) -> [u64; 3] {
-        self.prefix_sources
     }
 
     /// The Image this Instance was loaded from. It keeps the envelope the
@@ -1141,11 +1128,6 @@ macro_rules! instance_methods {
     /// remains at the existing between-Step observe hook below.
     pub(crate) fn stage_kv_usage(&mut self, usage: crate::memory::access::Usage) {
         self.kv_pending = Some(usage);
-    }
-    /// Latest published physical-state view observation. Counts cover a
-    /// consecutive interval for that exact view/epoch, not all model state.
-    pub fn state_usage(&self) -> Option<crate::memory::access::StateUsage> {
-        self.state_usage
     }
     /// All independently accumulated physical-state views, borrowed from
     /// the retained model for a policy hook. The latest-row API above is a
@@ -1788,11 +1770,6 @@ macro_rules! instance_methods {
         self.accounting.device = device;
         Ok(())
     }
-    /// The Request slots the workspace reserved, including any slot the prefix
-    /// cache borrows.
-    pub fn request_capacity(&self) -> usize {
-        self.request_slots
-    }
     /// The most events one `poll_step` can return: the batch width, doubled for a
     /// mixed-step engine, capped by the slot count.
     pub fn event_capacity(&self) -> usize {
@@ -1991,18 +1968,6 @@ macro_rules! instance_methods {
                 if r.state != RequestState::Cancelling {
                     r.position = receipt.consumed;
                     r.state = RequestState::Prefill;
-                    self.restored.hits = self.restored.hits.saturating_add(1);
-                    self.restored.skipped_tokens = self
-                        .restored
-                        .skipped_tokens
-                        .saturating_add(receipt.consumed as u64);
-                    let tier = match receipt.source {
-                        crate::memory::Tier::Vram => 0,
-                        crate::memory::Tier::Ram => 1,
-                        crate::memory::Tier::Disk => 2,
-                    };
-                    self.prefix_sources[tier] =
-                        self.prefix_sources[tier].saturating_add(receipt.consumed as u64);
                 }
             }
         }
@@ -2566,10 +2531,7 @@ macro_rules! instance_methods {
                     self.flight = Some(flight);
                     return Ok(false);
                 }
-                Ok(PrefixPublish::Published) => {
-                    self.restored.publishes = self.restored.publishes.saturating_add(1);
-                }
-                Ok(PrefixPublish::Skipped) => {}
+                Ok(PrefixPublish::Published | PrefixPublish::Skipped) => {}
                 _ => return Err(self.quarantine_batch(flight.count)),
             }
             flight.publish_cursor += 1;

@@ -106,8 +106,6 @@ fn pending_restore_excludes_only_its_request_and_counts_after_all_fences() {
     assert_eq!(c.request_state(1, h), Ok(RequestState::Restoring));
     assert_eq!(c.request_counts(), (0, 1));
     assert_eq!(c.requests[h.slot as usize].unwrap().position, 0);
-    assert_eq!(c.prefix_stats().hits, 0);
-    assert_eq!(c.prefix_sources(), [0; 3]);
     assert_eq!(c.ready_work().prefill, 0);
     assert!(!c.submit_step().unwrap());
     // An unrelated nonsharing request can compute during the restore.
@@ -121,9 +119,6 @@ fn pending_restore_excludes_only_its_request_and_counts_after_all_fences() {
     c.engine.polls.push_back(Ok(ready(3, Tier::Disk)));
     c.poll_step(&mut events).unwrap();
     assert_eq!(c.requests[h.slot as usize].unwrap().position, 3);
-    assert_eq!(c.prefix_stats().hits, 1);
-    assert_eq!(c.prefix_stats().skipped_tokens, 3);
-    assert_eq!(c.prefix_sources(), [0, 0, 3]);
     assert_eq!(drive_step(&mut c, &mut events), Ok(1));
     assert_eq!(c.engine.steps.last().unwrap()[0].position, 3);
 }
@@ -148,8 +143,6 @@ fn cancellation_retains_all_backing_until_terminal_poll_and_then_transport_ack()
     assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
     assert!(events[0].unwrap().cancelled);
     assert_eq!(c.engine.released, 0);
-    assert_eq!(c.prefix_stats().hits, 0);
-    assert_eq!(c.prefix_sources(), [0; 3]);
     c.acknowledge(1, h, 0).unwrap();
     assert_eq!(c.engine.released, 1);
     assert_eq!(c.state(), InstanceState::Drained);

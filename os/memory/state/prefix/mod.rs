@@ -3,13 +3,6 @@
 //! fences belong to the provider; these functions never perform a byte move.
 //! Keys describe every state dependency, independently of main consumed position.
 use crate::memory::{Error, Result, Tier, TIERS};
-#[derive(Clone, Copy, Debug, Default)]
-#[repr(C)]
-pub struct PrefixStats {
-    pub hits: u64,
-    pub publishes: u64,
-    pub skipped_tokens: u64,
-}
 /// A receipt is valid only after ALL running/KV/fixup/mapping fences.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PrefixReceipt {

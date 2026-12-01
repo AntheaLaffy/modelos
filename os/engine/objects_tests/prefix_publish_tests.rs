@@ -153,13 +153,11 @@ fn a_step_answers_at_its_compute_fence_and_its_flight_waits_for_the_checkpoint()
         assert_eq!(c.engine.compute_polls, 1);
         assert_eq!(c.engine.starts.len(), 1);
         assert_eq!(c.engine.released, 0);
-        assert_eq!(c.prefix_stats().publishes, 0);
         assert!(c.engine.cpu.key.is_none());
     }
     c.engine.replies.push_back(Ok(PrefixPublish::Published));
     assert_eq!(c.poll_step(&mut events), Ok(Some(0)));
     assert!(!c.step_in_flight());
-    assert_eq!(c.prefix_stats().publishes, 1);
     assert_eq!(c.engine.cpu.key, Some((1, self::std::vec![1, 2, 3])));
     assert_eq!(c.engine.compute_polls, 1);
 }
@@ -182,7 +180,6 @@ fn cancellation_drains_save_before_terminal_event_and_transport_release() {
     c.engine.replies.push_back(Ok(PrefixPublish::Skipped));
     assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
     assert!(events[0].unwrap().cancelled);
-    assert_eq!(c.prefix_stats().publishes, 0);
     assert_eq!(c.engine.released, 0);
     c.acknowledge(1, h, 0).unwrap();
     assert_eq!(c.engine.released, 1);
@@ -214,7 +211,6 @@ fn dynamic_shared_prompts_expose_current_state_before_the_last_input() {
     assert_eq!(c.poll_step(&mut events), Ok(Some(0)));
     assert!(events.iter().all(Option::is_none));
     assert_eq!(c.requests[h.slot as usize].unwrap().position, 127);
-    assert_eq!(c.prefix_stats().publishes, 1);
     c.submit_step().unwrap();
     assert_eq!(c.engine.quanta, [127, 128]);
     assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
