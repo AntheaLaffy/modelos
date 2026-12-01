@@ -163,7 +163,7 @@ impl Owner {
         );
         // The program arena is what a registry maps: a graph Image's banks ARE its
         // modules. Every bank's alias VA names the mapping the registry binds at.
-        let (object, bytes, arena_error) = match body.program_arena() {
+        let (object, bytes, arena_error) = match body.arena(0) {
             Ok((object, bytes)) => (u64::from(object.slot), bytes, 0),
             Err(code) => (0, 0, code as u64),
         };

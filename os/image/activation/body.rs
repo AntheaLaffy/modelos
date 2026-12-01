@@ -2075,7 +2075,8 @@ impl Body {
     pub fn failed(&self) -> Option<Error> {
         self.failed
     }
-    /// One arena's extent, for a caller that maps it.
+    /// One arena's extent, for a caller that maps it. Class 0 is the program
+    /// arena: a graph Image's banks ARE its modules, so a registry maps it.
     pub fn arena(&self, class: usize) -> Result<(ObjectId, u64)> {
         let arena = self.arenas.get(class).ok_or(Error::Invalid)?;
         Ok((
@@ -2090,12 +2091,6 @@ impl Body {
     pub fn arena_bytes(&self, class: usize) -> Option<u64> {
         let arena = self.arenas.get(class)?;
         Some(arena.buffer.as_ref()?.bytes())
-    }
-    /// The program class's arena object and extent, which every program
-    /// bank lives in at its plan destination. A graph Image's banks ARE its
-    /// modules, so this is what a registry maps.
-    pub fn program_arena(&self) -> Result<(ObjectId, u64)> {
-        self.arena(PROGRAM)
     }
     /// The model this body's Image was admitted for, which is what names the
     /// kernels inside each bank.
