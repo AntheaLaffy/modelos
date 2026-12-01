@@ -61,6 +61,17 @@ struct Context<'a> {
     mtp_worker: qwen::mtp::MtpWorker<'a>,
 }
 
+/// The Image's architecture graph with its shape classes, bound to one.
+fn graph_binding<'g>(
+    architecture: &'g [u8],
+    shapes: &'g [ShapeClass<'g>],
+    shape: ShapeClassId,
+) -> modelos_core::gpu::Result<modelos_core::model::ModelGraphBinding<'g>> {
+    let graph = modelos_core::model::graph::Graph::parse(architecture)
+        .map(|graph| graph.with_shape_classes(shapes))
+        .map_err(|_| modelos_core::gpu::Error::Invalid)?;
+    modelos_core::model::ModelGraphBinding::new(graph, shape)
+}
 /// Recurrent state is written in place; a declared draft writes shadowed.
 const fn state_contract(recurrent: bool, draft: bool) -> StateContract {
     StateContract {
@@ -250,11 +261,11 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         &self,
         shape: modelos_core::model::graph::ShapeClassId,
     ) -> modelos_core::gpu::Result<modelos_core::model::ModelGraphBinding<'_>> {
-        let graph =
-            modelos_core::model::graph::Graph::parse(&self.architecture[..self.architecture_bytes])
-                .map(|graph| graph.with_shape_classes(core::slice::from_ref(&self.execution_shape)))
-                .map_err(|_| modelos_core::gpu::Error::Invalid)?;
-        modelos_core::model::ModelGraphBinding::new(graph, shape)
+        graph_binding(
+            &self.architecture[..self.architecture_bytes],
+            core::slice::from_ref(&self.execution_shape),
+            shape,
+        )
     }
     fn state_contract(&self) -> modelos_core::model::StateContract {
         self.state_contract
@@ -501,27 +512,6 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             append(self.model.import_binding(module, name)?)?;
         }
         Ok(count)
-    }
-    fn validate_registry(&self, registry: Registry<'_>) -> modelos_core::gpu::Result<()> {
-        use modelos_core::gpu::Error as GpuError;
-        let prompt = self.model.prompt();
-        for index in 0..prompt.kernels() {
-            let Some(kernel) = prompt.kernel(index).map_err(|_| GpuError::Invalid)? else {
-                continue;
-            };
-            let symbol = kernel.name.as_bytes();
-            let mut matched = registry
-                .entries
-                .iter()
-                .filter(|e| e.source().entry == symbol);
-            if matched.next().is_none() {
-                return Err(GpuError::Missing);
-            }
-            if matched.next().is_some() {
-                return Err(GpuError::Invalid);
-            }
-        }
-        Ok(())
     }
     /// Flash's session state is the Image's own slot banks (`slot_schema`):
     /// the window reads and writes them at their captured VAs, and
@@ -844,8 +834,6 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             {
                 return Err(Error::State);
             }
-            self.validate_registry(registry)
-                .map_err(|_| Error::Invalid)?;
             // Every mapping the admitted registry names must be a mapping the
             // activation retained, exactly as the native path checks. The
             // Image's own banks are the registry's entries; `flash::Model`
@@ -1155,19 +1143,10 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         &self,
         shape: ShapeClassId,
     ) -> modelos_core::gpu::Result<modelos_core::model::ModelGraphBinding<'_>> {
-        let graph = modelos_core::model::graph::Graph::parse(self.architecture)
-            .map(|graph| graph.with_shape_classes(self.shapes))
-            .map_err(|_| modelos_core::gpu::Error::Invalid)?;
-        modelos_core::model::ModelGraphBinding::new(graph, shape)
+        graph_binding(self.architecture, self.shapes, shape)
     }
     fn state_contract(&self) -> StateContract {
         self.state_contract
-    }
-    fn validate_registry(&self, registry: Registry<'_>) -> modelos_core::gpu::Result<()> {
-        match self.live().map_err(|_| modelos_core::gpu::Error::Invalid)? {
-            Live::Dense(m) => m.validate_registry(registry),
-            Live::Hybrid(m) => m.validate_registry(registry),
-        }
     }
     /// Dense and speculative state start at one prompt Step; the owner grows
     /// the pool from actual Request demand, up to the Image's ceiling.

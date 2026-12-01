@@ -51,47 +51,4 @@ pub(crate) struct InputUpload<'a> {
     pub bytes: u32,
 }
 impl Model<'_> {
-    pub(crate) fn validate_registry(&self, registry: Registry<'_>) -> Result<()> {
-        // An uploaded kernel can call any callable-only module admitted by
-        // this Image. Retain the entire immutable function dependency set;
-        // omitting one must not shorten the lifetime of linked call targets.
-        for source in self.programs() {
-            let source = source.map_err(|_| gpu::Error::Invalid)?;
-            if source.function_only
-                && registry
-                    .functions
-                    .iter()
-                    .filter(|f| f.source() == source)
-                    .count()
-                    != 1
-            {
-                return Err(gpu::Error::Missing);
-            }
-        }
-        for function in registry.functions {
-            if self
-                .program(function.source().role)
-                .map_err(|_| gpu::Error::Missing)?
-                != function.source()
-            {
-                return Err(gpu::Error::Invalid);
-            }
-            if registry.functions.iter().any(|other| {
-                other.source().entry == function.source().entry
-                    && other.address() != function.address()
-            }) {
-                return Err(gpu::Error::Invalid);
-            }
-        }
-        for entry in registry.entries {
-            if self
-                .program(entry.source().role)
-                .map_err(|_| gpu::Error::Missing)?
-                != entry.source()
-            {
-                return Err(gpu::Error::Invalid);
-            }
-        }
-        Ok(())
-    }
 }

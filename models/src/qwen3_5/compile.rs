@@ -49,36 +49,6 @@ fn clear_copies(n: u64) -> Result<usize> {
     Ok(count)
 }
 impl Model<'_> {
-    pub fn validate_registry(&self, registry: Registry<'_>) -> Result<()> {
-        let d = self.directory();
-        if registry.entries.len() + registry.functions.len() != d.metadata().program_count as usize
-        {
-            return Err(Error::Missing);
-        }
-        for p in d.programs() {
-            let p = p.map_err(|_| Error::Invalid)?;
-            let count = if p.function_only {
-                registry
-                    .functions
-                    .iter()
-                    .filter(|f| f.source() == p)
-                    .count()
-            } else {
-                registry.entries.iter().filter(|e| e.source() == p).count()
-            };
-            if count != 1 {
-                return Err(Error::Missing);
-            }
-        }
-        for f in registry.functions {
-            if registry.functions.iter().any(|other| {
-                other.source().entry == f.source().entry && other.address() != f.address()
-            }) {
-                return Err(Error::Invalid);
-            }
-        }
-        Ok(())
-    }
     /// Cover decode and full prompt recipes, including bounded matrix/head
     /// padding and conservative cold-state clears for every retained row.
     pub fn staging_layout(&self, registry: Registry<'_>) -> Result<StagingLayout> {

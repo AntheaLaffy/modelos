@@ -210,8 +210,6 @@ pub trait Model<'a> {
     unsafe fn bind_tensors(&self, _binding: crate::image::TensorBinding<'a>) -> Result<()> {
         Ok(())
     }
-    /// Match the original uploaded modules to the model's selected entries.
-    fn validate_registry(&self, registry: Registry<'_>) -> crate::gpu::Result<()>;
     /// Expert pool and staging demand retained by this admitted Model.
     /// Backing and region records borrow the same Image owner as the
     /// Model, through admission and the lifetime of the resulting grant.

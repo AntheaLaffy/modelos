@@ -55,9 +55,6 @@ impl Model<'static> for NativeModel {
     fn state_contract(&self) -> crate::model::StateContract {
         unreachable!("only the mapped Acceptance handoff is exercised")
     }
-    fn validate_registry(&self, _registry: Registry<'_>) -> crate::gpu::Result<()> {
-        unreachable!("only the mapped Acceptance handoff is exercised")
-    }
     fn state_layout(&self) -> Result<StateLayout> {
         unreachable!("only the mapped Acceptance handoff is exercised")
     }

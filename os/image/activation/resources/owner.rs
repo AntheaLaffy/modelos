@@ -1811,7 +1811,6 @@ impl<'c> Resources<'c> {
             entries: core::slice::from_raw_parts(self.entries, self.entry_count),
             functions: core::slice::from_raw_parts(self.functions, self.function_count),
         };
-        self.model.validate_registry(registry).map_err(|_| Error::Invalid)?;
         self.local()?.layout().map_err(|_| Error::Invalid)?;
         let command = self.command.as_ref().unwrap();
         let signal_offset = command.physical().bytes - 4;
