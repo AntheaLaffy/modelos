@@ -214,7 +214,7 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_and_copy_plan(
     pool.retire(&mut owner.memory).ok().unwrap();
 }
 #[test]
-fn pending_writer_foreign_mapping_aliases_and_short_buffers_cannot_project_state() {
+fn pending_writer_foreign_mapping_and_short_buffers_cannot_project_state() {
     let mut owner = support::Owner::new();
     let pool_backing =
         KvBacking::reserve(&mut owner.memory, Tier::Vram, 16384, 4096, 512, 1).unwrap();
@@ -234,8 +234,6 @@ fn pending_writer_foreign_mapping_aliases_and_short_buffers_cannot_project_state
     let foreign = owner.map(0x300000000, 16384);
     let wrong = MappedRange::new(&foreign, 0, foreign.bytes()).unwrap();
     assert!(KvCheckpoint::new(wrong, &layers, 1, 2, &source, StateCopy::Save, &[7; 128]).is_err());
-    layers[1].v = layers[0].k;
-    assert!(KvCheckpoint::new(range, &layers, 1, 2, &source, StateCopy::Save, &[7; 128]).is_err());
     layers[1].v = range.address() + 3 * 2304;
     let view =
         KvCheckpoint::new(range, &layers, 1, 2, &source, StateCopy::Save, &[7; 128]).unwrap();

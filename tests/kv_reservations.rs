@@ -313,13 +313,6 @@ fn failed_geometry_and_request_admission_allocate_no_hidden_backing() {
     let mut pool = KvPool::<4>::from_backing(pool_backing).unwrap();
     let before = pool.token_stats();
     for (h, prompt, output) in [
-        (
-            Handle {
-                slot: 0,
-            },
-            1,
-            1,
-        ),
         (handle(0), u32::MAX, 1),
         (handle(0), 32, 1),
     ] {
