@@ -51,7 +51,7 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
                 producer,
                 release,
             },
-            after: &[],
+            gated: false,
         })
     }
 

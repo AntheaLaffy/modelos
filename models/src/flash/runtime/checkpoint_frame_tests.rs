@@ -154,7 +154,7 @@ fn save_metadata_follows_the_exact_step(frame: ConversationFrame<'_>) {
             segment: 0,
             bindings: 0,
         },
-        after: &[],
+        gated: false,
     }];
     let mut policy = CheckpointPolicy::new();
     let mut root_version = modelos_core::memory::Version::default();
@@ -287,7 +287,7 @@ fn cached_keys_and_the_live_key_rotate_without_overwriting_retained_slots(
             segment: 0,
             bindings: 0,
         },
-        after: &[],
+        gated: false,
     }];
     let mut cache = frame.cache();
     assert_eq!(cache.bank(), None);

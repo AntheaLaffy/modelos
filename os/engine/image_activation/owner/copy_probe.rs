@@ -120,7 +120,7 @@ impl CopyProbe {
                         segment: KEY.segment,
                         bindings: KEY.bindings,
                     },
-                    after: &[],
+                    gated: false,
                 }],
                 &[],
             )?);
@@ -203,7 +203,7 @@ impl CopyProbe {
                     segment: KEY.segment,
                     bindings: KEY.bindings,
                 },
-                after: &[],
+                gated: false,
             }],
             &[],
         )?);

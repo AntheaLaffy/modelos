@@ -2081,7 +2081,7 @@ impl<'a> FlashSlot<'a> {
                 segment: key.segment,
                 bindings: key.bindings,
             },
-            after: &[],
+            gated: false,
         };
         // One CPU walk per window step, concurrent with the GPU Program and in
         // step order: it waits for the doorbell (`seq` reaches k + 1) and its
@@ -2106,7 +2106,7 @@ impl<'a> FlashSlot<'a> {
                     producer: dependency.producer,
                     release: dependency.release,
                 },
-                after: &[],
+                gated: false,
             };
             let walks = 1;
             // One Op a helper, for the whole round: it computes the missed
@@ -2123,7 +2123,7 @@ impl<'a> FlashSlot<'a> {
                         producer: modelos_core::resources::Producer::NONE,
                         release: modelos_core::resources::Release::NONE,
                     },
-                    after: &[],
+                    gated: false,
                 };
             }
             count += walks + helpers;
@@ -2140,7 +2140,7 @@ impl<'a> FlashSlot<'a> {
                 },
                 // Without an in-Program rendezvous the GPU's actual fence
                 // is the only permission to read its output.
-                after: if split.is_some() { &[] } else { &[0] },
+                gated: split.is_none(),
             };
             count += 1;
         }

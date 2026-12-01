@@ -526,7 +526,7 @@ impl ReadLanes {
             Node {
                 device: self.first + lane,
                 op: Op::Move { plan: &*cell },
-                after: &[],
+                gated: false,
             },
         )))
     }

@@ -103,7 +103,7 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
             producer: Producer::NONE,
             release: Release::NONE,
         },
-        after: &[],
+        gated: false,
     }];
     let work = [modelos_core::Work {
         handle: r.handle(),

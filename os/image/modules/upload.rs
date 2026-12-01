@@ -274,7 +274,7 @@ impl<'a, 'image, 's> Prepared<'a, 'image, 's> {
     }
 
     /// One upload Op for the SAME owner-built activation Step.
-    pub fn node<'n>(&self, device: usize, after: &'n [u16]) -> Node<'n> {
+    pub fn node(&self, device: usize) -> Node<'static> {
         Node {
             device,
             op: Op::Gpu {
@@ -282,7 +282,7 @@ impl<'a, 'image, 's> Prepared<'a, 'image, 's> {
                 segment: self.key.segment,
                 bindings: self.key.bindings,
             },
-            after,
+            gated: false,
         }
     }
     /// Original GpuDevice submission. Its borrow holds this owner while posted.

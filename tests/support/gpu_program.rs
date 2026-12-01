@@ -207,7 +207,7 @@ pub fn complete_step(
             segment: 0,
             bindings: id,
         },
-        after: &[],
+        gated: false,
     }];
     let mut step = Step::new(id, &nodes, batch).unwrap();
     let mut device = CopyDevice(None);

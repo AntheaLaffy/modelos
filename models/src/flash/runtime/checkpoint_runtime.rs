@@ -228,7 +228,7 @@ impl<'a> FlashSlot<'a> {
         nodes[0] = Node {
             device: 0,
             op,
-            after: &[],
+            gated: false,
         };
         Ok(1)
     }

@@ -231,7 +231,7 @@ impl Clear {
                     segment: KEY.segment,
                     bindings: KEY.bindings,
                 },
-                after: &[],
+                gated: false,
             }],
             &[],
         )?);

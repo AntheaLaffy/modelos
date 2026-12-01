@@ -529,7 +529,7 @@ impl<'c> Resources<'c> {
             op: Op::Move {
                 plan: (*moves)[i].as_ref().unwrap_or(&crate::memory::Move::EMPTY),
             },
-            after: &[],
+            gated: false,
         });
         self.step = Some(Step::new(self.id, &nodes[..plan.count], &[])?);
         self.state_copy_started = 0;

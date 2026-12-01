@@ -102,7 +102,7 @@ fn node(nodes: &mut [Node<'static>], device: usize, op: Op<'static>) -> Result<R
     *nodes.first_mut().ok_or(Error::Capacity)? = Node {
         device,
         op,
-        after: &[],
+        gated: false,
     };
     Ok(RoundStage {
         nodes: 1,

@@ -27,15 +27,13 @@ use core::mem::MaybeUninit;
 /// fenced prefixes; its cumulative ticket indices remain distinct.
 pub const ROUND_NODES: usize = 514;
 
-/// One graph node: the device that runs `op` plus the earlier node indices in
-/// this Step that must complete first. Every `after` entry must be below the
-/// node's own index.
+/// One node: the device that runs `op`. A `gated` non-GPU node is posted only
+/// after every GPU node of its Step has completed.
 #[derive(Clone, Copy, Debug)]
 pub struct Node<'a> {
     pub device: usize,
     pub op: Op<'a>,
-    /// Predecessors are earlier owner-issued node indices in this round.
-    pub after: &'a [u16],
+    pub gated: bool,
 }
 impl<'a> Node<'a> {
     /// A CPU waiter cannot enter a FIFO before its pending publisher.
@@ -54,10 +52,7 @@ impl<'a> Node<'a> {
         })
     }
 
-    fn validate(self, index: usize) -> Result<bool> {
-        if self.after.iter().any(|p| *p as usize >= index) {
-            return Err(Error::Invalid);
-        }
+    fn validate(self) -> Result<bool> {
         if let Op::Cpu {
             rows,
             producer,
@@ -205,7 +200,7 @@ impl<'a, const N: usize> Step<'a, N> {
         if self.charged.is_some() || self.count == N || self.first + self.count > u16::MAX as usize {
             return Err(Error::Capacity);
         }
-        self.declared_peers |= node.validate(self.first + self.count)?;
+        self.declared_peers |= node.validate()?;
         let at = self.count;
         self.nodes[at] = Some(node);
         self.count += 1;
@@ -238,8 +233,8 @@ impl<'a, const N: usize> Step<'a, N> {
             return Err(Error::State);
         }
         let mut declared_peers = !reclaim && self.declared_peers;
-        for (index, node) in nodes.iter().enumerate() {
-            declared_peers |= node.validate(first_new + index)?;
+        for node in nodes {
+            declared_peers |= node.validate()?;
         }
         self.declared_peers = declared_peers;
         if reclaim {
@@ -271,7 +266,7 @@ impl<'a, const N: usize> Step<'a, N> {
                 segment: 0,
                 bindings: 0,
             },
-            after: &[],
+            gated: false,
         }; N];
         let capacity = if self.sealed || self.cancelled || self.failure.is_some() {
             0
@@ -303,7 +298,7 @@ impl<'a, const N: usize> Step<'a, N> {
                 segment: 0,
                 bindings: 0,
             },
-            after: &[],
+            gated: false,
         }; N];
         let result = (|| {
             let stage = next(self.id, self.first + self.count, &mut nodes)?;
@@ -419,10 +414,11 @@ impl<'a, const N: usize> Step<'a, N> {
             let node = self.node(i).ok_or(Error::State)?;
             let states = self.states();
             if states[i] != State::Pending
-                || node.after.iter().any(|p| {
-                    (*p as usize) >= self.first
-                        && states[*p as usize - self.first] != State::Complete
-                })
+                || node.gated
+                    && (0..self.count).any(|j| {
+                        matches!(self.node(j).map(|n| n.op), Some(Op::Gpu { .. }))
+                            && states[j] != State::Complete
+                    })
             {
                 continue;
             }
@@ -488,8 +484,8 @@ impl<'a> Step<'a, 0> {
         }
         let mut step = Self::open(id, batch)?;
         step.declared_peers = recorded_workers;
-        for (i, node) in nodes.iter().enumerate() {
-            step.declared_peers |= node.validate(i)?;
+        for node in nodes {
+            step.declared_peers |= node.validate()?;
         }
         step.count = nodes.len();
         step.charged = Some((nodes, states));

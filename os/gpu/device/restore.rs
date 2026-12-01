@@ -112,7 +112,7 @@ impl<'a, S: BlockQueue> Restore<'a, S> {
                     segment: key.segment,
                     bindings: key.bindings,
                 },
-                after: &[],
+                gated: false,
             }],
             &[],
         )?);

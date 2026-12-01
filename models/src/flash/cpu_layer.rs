@@ -43,7 +43,7 @@ impl Route {
         Node {
             device,
             op: self.op(),
-            after: &[],
+            gated: false,
         }
     }
     /// Exactly one token row in the registered Expert's full-window buffers.

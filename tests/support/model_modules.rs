@@ -34,7 +34,7 @@ fn cpu_only(id: u64) -> Step<'static, 1> {
                 producer: Producer::NONE,
                 release: Release::NONE,
             },
-            after: &[],
+            gated: false,
         }],
         &[],
     )
@@ -77,7 +77,7 @@ fn execute(
     }
     .unwrap();
     let mut device = GpuDevice::new(channel, &submissions, &mut flights);
-    let mut step: Step<'static, 1> = Step::new(id, &[upload.node(0, &[])], &[]).unwrap();
+    let mut step: Step<'static, 1> = Step::new(id, &[upload.node(0)], &[]).unwrap();
     assert_eq!(step.post_ready(&mut [&mut device]), Ok(1));
     assert_eq!(userd[35], 1);
     if cancel {
@@ -137,7 +137,7 @@ pub fn upload<'a, 'image>(owner: &mut Owner, programs: modelos_core::image::Prog
     assert_eq!(error, Error::State);
     let (error, upload) = upload.finish(&cpu_only(key.bindings), 0, 0).err().unwrap();
     assert_eq!(error, Error::Invalid);
-    let pending = Step::<1>::new(key.bindings, &[upload.node(0, &[])], &[]).unwrap();
+    let pending = Step::<1>::new(key.bindings, &[upload.node(0)], &[]).unwrap();
     let (error, upload) = upload.finish(&pending, 0, 0).err().unwrap();
     assert_eq!(error, Error::State);
     let (error, upload) = upload.discard(&pending, 0, 0).err().unwrap();

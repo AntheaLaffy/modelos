@@ -78,7 +78,7 @@ pub(in crate::flash::runtime) fn exercise(frame: ConversationFrame<'_>) {
             segment: 0,
             bindings: 1,
         },
-        after: &[],
+        gated: false,
     }; 2];
     let mut cache = frame.cache();
     cache.rewriting(0, &a, 0);

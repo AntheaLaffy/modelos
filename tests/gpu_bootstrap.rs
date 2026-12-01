@@ -250,7 +250,7 @@ fn step() -> Step<'static, 1> {
         &[Node {
             device: 0,
             op: op(),
-            after: &[],
+            gated: false,
         }],
         &[],
     )

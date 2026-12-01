@@ -87,7 +87,7 @@ fn completed_disk_step_uploads_through_its_own_mapping_and_collects_the_fence() 
         step.append(Node {
             device: 0,
             op: Op::Move { plan: &disk_move },
-            after: &[],
+            gated: false,
         })
         .unwrap();
         let mut disk = Disk(None);
@@ -141,7 +141,7 @@ fn completed_disk_step_uploads_through_its_own_mapping_and_collects_the_fence() 
             .append(Node {
                 device: 1,
                 op: Op::Move { plan: &upload },
-                after: &[],
+                gated: false,
             })
             .unwrap();
         step.seal().unwrap();

@@ -177,7 +177,7 @@ pub(super) fn checkpoint_serving(
             segment: 0,
             bindings: 0,
         },
-        after: &[],
+        gated: false,
     }; 8];
     let stage = slot.continue_round(501, 0, &mut nodes).unwrap();
     assert_eq!((stage.nodes, stage.sealed), (1, false));

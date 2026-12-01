@@ -37,7 +37,7 @@ impl Device for Queue {
         Ok(None)
     }
 }
-fn gpu(after: &[u16]) -> Node<'_> {
+fn gpu() -> Node<'static> {
     Node {
         device: 0,
         op: Op::Gpu {
@@ -45,7 +45,7 @@ fn gpu(after: &[u16]) -> Node<'_> {
             segment: 0,
             bindings: 1,
         },
-        after,
+        gated: false,
     }
 }
 
@@ -59,13 +59,14 @@ fn gradient_lives_until_forward_backward_optimizer_fences() {
         .unwrap();
     let gradient = round.gradient(0).unwrap();
     assert_eq!(memory.get(gradient).unwrap().kind, Kind::Gradient);
-    round.append(gpu(&[])).unwrap();
-    round.append(gpu(&[0])).unwrap();
-    round.append(gpu(&[1])).unwrap();
+    round.append(gpu()).unwrap();
+    round.append(gpu()).unwrap();
+    round.append(gpu()).unwrap();
     round.seal().unwrap();
     let mut queue = Queue(Vec::new());
+    assert_eq!(round.post_ready(&mut [&mut queue]).unwrap(), 3);
+    queue.0.reverse();
     for operation in 0..3 {
-        assert_eq!(round.post_ready(&mut [&mut queue]).unwrap(), 1);
         assert_eq!(memory.free(gradient), Err(MemoryError::Busy));
         assert_eq!(memory.free(parameters[0].weight), Err(MemoryError::Busy));
         assert_eq!(
@@ -101,7 +102,7 @@ fn cancellation_drains_before_the_gradient_is_reclaimed() {
         .begin::<1, 16, 16>(&mut memory, 12, Tier::Ram, 64)
         .unwrap();
     let gradient = round.gradient(0).unwrap();
-    round.append(gpu(&[])).unwrap();
+    round.append(gpu()).unwrap();
     round.seal().unwrap();
     let mut queue = Queue(Vec::new());
     round.post_ready(&mut [&mut queue]).unwrap();
@@ -190,7 +191,7 @@ fn the_owner_loop_posts_and_drains_a_training_round() {
         {
             let mut training = Training::<1, 4, 16, 16>::new(&mut job, &mut memory, &mut devices);
             training.begin(40).unwrap();
-            training.round().unwrap().append(gpu(&[])).unwrap();
+            training.round().unwrap().append(gpu()).unwrap();
             // The Round is open, so the loop sees one ready unit and posts it.
             let mut events = [None; 4];
             assert_eq!(training.poll(&mut events, 0).unwrap(), 0);

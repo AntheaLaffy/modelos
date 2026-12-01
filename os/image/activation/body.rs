@@ -2043,7 +2043,7 @@ impl Body {
                 .append(Node {
                     device,
                     op: Op::Move { plan },
-                    after: &[],
+                    gated: false,
                 })
                 .map_err(|e| {
                     self.site = 20;
@@ -2191,7 +2191,7 @@ impl Body {
         self.step.as_mut().ok_or(Error::State)?.append(Node {
             device,
             op: Op::Move { plan },
-            after: &[],
+            gated: false,
         })
     }
     /// Advance this Step one pass for a stage that appended to it: poll
@@ -2884,7 +2884,7 @@ mod tests {
                     .append(Node {
                         device: 0,
                         op: Op::Move { plan },
-                        after: &[],
+                        gated: false,
                     })
                     .unwrap();
                 let mut disk = Disk { ticket: None };
@@ -3140,7 +3140,7 @@ impl Body {
                 segment: key.segment,
                 bindings: key.bindings,
             },
-            after: &[],
+            gated: false,
         })
         .unwrap();
         body.seal_gpu().unwrap();

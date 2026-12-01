@@ -51,40 +51,19 @@ fn owner_polls_fanout_backpressure_and_join() {
         address: 8192,
         bytes: 64,
     }];
+    let cpu_op = Op::Cpu {
+        kernel: 3,
+        args: 4096,
+        rows: Rows { first: 0, count: 32 },
+        producer: Producer::NONE,
+        release: Release::NONE,
+    };
+    let gpu_op = Op::Gpu { program: 9, segment: 0, bindings: 4096 };
     let nodes = [
-        Node {
-            device: 0,
-            op: Op::Move { plan: &plan },
-            after: &[],
-        },
-        Node {
-            device: 1,
-            op: Op::Cpu {
-                kernel: 3,
-                args: 4096,
-                rows: Rows {
-                    first: 0,
-                    count: 32,
-                },
-                producer: Producer::NONE,
-                release: Release::NONE,
-            },
-            after: &[0],
-        },
-        Node {
-            device: 2,
-            op: Op::Network { frames: &frames },
-            after: &[0],
-        },
-        Node {
-            device: 3,
-            op: Op::Gpu {
-                program: 9,
-                segment: 0,
-                bindings: 4096,
-            },
-            after: &[1, 2],
-        },
+        Node { device: 0, op: Op::Move { plan: &plan }, gated: false },
+        Node { device: 1, op: cpu_op, gated: true },
+        Node { device: 2, op: Op::Network { frames: &frames }, gated: false },
+        Node { device: 3, op: gpu_op, gated: false },
     ];
     let mut step = Step::<4>::new(10, &nodes, &[]).unwrap();
     let mut disk = Queue::default();
@@ -95,28 +74,25 @@ fn owner_polls_fanout_backpressure_and_join() {
     let mut net = Queue::default();
     let mut gpu = Queue::default();
     assert!(!step.is_drained());
+    // The gated CPU node waits for the GPU's fence, then for its busy queue.
     assert_eq!(
         step.post_ready(&mut [&mut disk, &mut cpu, &mut net, &mut gpu]),
-        Ok(1)
+        Ok(3)
     );
     step.complete(0, disk.poll().unwrap().unwrap()).unwrap();
+    step.complete(2, net.poll().unwrap().unwrap()).unwrap();
+    assert!(cpu.ticket.is_none());
+    step.complete(3, gpu.poll().unwrap().unwrap()).unwrap();
     assert_eq!(
         step.post_ready(&mut [&mut disk, &mut cpu, &mut net, &mut gpu]),
-        Ok(1)
+        Ok(0)
     );
-    step.complete(2, net.poll().unwrap().unwrap()).unwrap();
-    assert!(gpu.ticket.is_none());
     cpu.busy = false;
     assert_eq!(
         step.post_ready(&mut [&mut disk, &mut cpu, &mut net, &mut gpu]),
         Ok(1)
     );
     step.complete(1, cpu.poll().unwrap().unwrap()).unwrap();
-    assert_eq!(
-        step.post_ready(&mut [&mut disk, &mut cpu, &mut net, &mut gpu]),
-        Ok(1)
-    );
-    step.complete(3, gpu.poll().unwrap().unwrap()).unwrap();
     assert_eq!(step.status(), Status::Complete);
     assert!(step.is_drained());
 }
@@ -129,7 +105,7 @@ fn cancellation_drains_the_accepted_ticket() {
             segment: 0,
             bindings: 0,
         },
-        after: &[],
+        gated: false,
     }];
     let mut q = Queue::default();
     let mut step = Step::<1>::new(7, &nodes, &[]).unwrap();
@@ -179,7 +155,7 @@ fn pending_worker_copy_retains_its_ticket_and_release_until_retirement() {
                     value: 11,
                 },
             },
-            after: &[],
+            gated: false,
         }];
         let mut queue = CpuQueue::<1>::new();
         let (mut device, mut worker) = queue.split().unwrap();
@@ -210,7 +186,7 @@ fn fenced_failure_blocks_dependents_without_losing_other_ownership() {
                 segment: 0,
                 bindings: 0,
             },
-            after: &[],
+            gated: false,
         },
         Node {
             device: 1,
@@ -219,16 +195,18 @@ fn fenced_failure_blocks_dependents_without_losing_other_ownership() {
                 segment: 1,
                 bindings: 0,
             },
-            after: &[],
+            gated: false,
         },
         Node {
             device: 0,
-            op: Op::Gpu {
-                program: 1,
-                segment: 2,
-                bindings: 0,
+            op: Op::Cpu {
+                kernel: 1,
+                args: 0,
+                rows: Rows { first: 0, count: 0 },
+                producer: Producer::NONE,
+                release: Release::NONE,
             },
-            after: &[0, 1],
+            gated: true,
         },
     ];
     let mut a = Queue::default();
@@ -263,7 +241,7 @@ fn a_multi_node_round_produces_its_exact_terminal_proof() {
                 producer: Producer::NONE,
                 release: Release::NONE,
             },
-            after: &[],
+            gated: false,
         },
         Node {
             device: 1,
@@ -274,7 +252,7 @@ fn a_multi_node_round_produces_its_exact_terminal_proof() {
                 producer: Producer::NONE,
                 release: Release::NONE,
             },
-            after: &[0],
+            gated: false,
         },
     ];
     let work = [

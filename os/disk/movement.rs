@@ -141,7 +141,7 @@ impl<Q: BlockQueue> ObjectMove<Q> {
             .append(Node {
                 device: 0,
                 op: Op::Move { plan },
-                after: &[],
+                gated: false,
             })
             .and_then(|_| step.seal());
         j.step = Some(step);

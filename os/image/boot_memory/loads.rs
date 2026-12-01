@@ -90,7 +90,7 @@ impl Load<'_> {
         Node {
             device,
             op: Op::Move { plan: &self.plan },
-            after: &[],
+            gated: false,
         }
     }
     /// Require the expected nonempty disk Op and WHOLE completed empty-batch

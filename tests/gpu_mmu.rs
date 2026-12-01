@@ -114,7 +114,7 @@ fn actual_mmu_publication_requires_map_and_unmap_fences() {
             op: &Op<'_>,
             work: &[modelos_core::Work],
         ) -> modelos_core::Result<Posted> {
-            assert!(matches!(op, Op::Network { .. }));
+            assert!(matches!(op, Op::Gpu { .. }));
             assert!(work.is_empty());
             self.0 = Some(ticket);
             Ok(Posted::Accepted)
@@ -131,13 +131,13 @@ fn actual_mmu_publication_requires_map_and_unmap_fences() {
     let nodes = [
         Node {
             device: 0,
-            op: Op::Network { frames: &[] },
-            after: &[],
+            op: Op::Gpu { program: 1, segment: 0, bindings: 0 },
+            gated: false,
         },
         Node {
             device: 1,
             op: retirement.op(),
-            after: &[0],
+            gated: true,
         },
     ];
     let mut step = Step::<2>::new(91, &nodes, &[]).unwrap();

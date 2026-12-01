@@ -223,7 +223,7 @@ fn exact_step_tickets_fifo_credit_and_wrap_follow_only_program_release() {
         .map(|i| Node {
             device: 0,
             op: op(i),
-            after: &[],
+            gated: false,
         })
         .collect();
     let mut step = Step::<4>::new(81, &nodes, &[]).unwrap();
@@ -354,7 +354,7 @@ fn checkpoint_restore_mirror_is_one_program_and_cancellation_drains_the_same_ste
         &[Node {
             device: 0,
             op: op(0),
-            after: &[],
+            gated: false,
         }],
         &[],
     )
@@ -442,7 +442,7 @@ fn separately_backed_copy_keeps_its_own_prepared_program_and_step_fence() {
         step.append(Node {
             device: 0,
             op: op(0),
-            after: &[],
+            gated: false,
         })
         .unwrap();
         assert_eq!(step.post_ready(&mut [&mut device]), Ok(1));
@@ -455,7 +455,7 @@ fn separately_backed_copy_keeps_its_own_prepared_program_and_step_fence() {
         step.append(Node {
             device: 0,
             op: op(1),
-            after: &[],
+            gated: false,
         })
         .unwrap();
         step.seal().unwrap();

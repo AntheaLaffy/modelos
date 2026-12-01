@@ -1026,7 +1026,7 @@ impl Code<'static> {
         let submission = prepared.submission()?;
         let body = body.ok_or(Error::State)?;
         body.prepare_gpu(submission)?;
-        self.node = body.append_gpu_op(prepared.node(body.gpu_device(), &[]))?;
+        self.node = body.append_gpu_op(prepared.node(body.gpu_device()))?;
         self.appended = true;
         Ok(())
     }

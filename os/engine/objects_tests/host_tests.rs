@@ -247,7 +247,7 @@ impl Runtime<'static> for Host {
                 producer: Producer::NONE,
                 release: Release::NONE,
             },
-            after: &[],
+            gated: false,
         };
         Ok(1)
     }

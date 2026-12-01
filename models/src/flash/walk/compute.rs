@@ -286,7 +286,7 @@ mod tests {
             let nodes = [Node {
                 device: 0,
                 op: task,
-                after: &[],
+                gated: false,
             }];
             let mut step = Step::<1>::new(882, &nodes, &[]).unwrap();
             let mut queue = CpuQueue::<1>::new();

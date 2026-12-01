@@ -56,7 +56,7 @@ fn activation_with_id(id: u64) -> Step<'static, 1> {
             producer: Producer::NONE,
             release: Release::NONE,
         },
-        after: &[],
+        gated: false,
     }];
     let mut step = Step::new(id, &nodes, &[]).unwrap();
     let mut queue = CpuQueue::<1>::new();

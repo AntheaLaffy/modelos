@@ -312,7 +312,7 @@ mod tests {
         assert_eq!(first.readback, region(128, 8).unwrap());
         assert_eq!(first.signal, region(4, 4).unwrap());
         assert_eq!(first.relocations.size() as u64, relocation_bytes);
-        assert_eq!(first.extra, region(128, 16).unwrap());
+        assert_eq!(first.extra, region(120, 16).unwrap());
     }
 
     #[test]

@@ -29,7 +29,7 @@ impl Retirement {
                 virtual_address: mapping.virtual_address(),
                 bytes: mapping.bytes(),
             },
-            after: &[],
+            gated: false,
         };
         let step = match Step::new(step_id, &[node], &[]) {
             Ok(step) => step,

@@ -2060,7 +2060,7 @@ impl<'c> Resources<'c> {
         let body = body.ok_or(Error::State)?;
         body.prepare_gpu(submission)?;
         let device = body.gpu_device();
-        body.append_gpu_op(Node { device, op: Op::Gpu { program: key.program, segment: 0, bindings: key.bindings }, after: &[] })?;
+        body.append_gpu_op(Node { device, op: Op::Gpu { program: key.program, segment: 0, bindings: key.bindings }, gated: false })?;
         body.seal_gpu()?;
         self.appended = true;
         Ok(())
