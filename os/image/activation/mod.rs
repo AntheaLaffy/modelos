@@ -685,7 +685,6 @@ pub(crate) mod acceptance;
 pub(crate) mod registration;
 
 pub(crate) mod retirement;
-pub(crate) mod timing;
 
 #[cfg(test)]
 pub(crate) mod joined_acceptance_tests;

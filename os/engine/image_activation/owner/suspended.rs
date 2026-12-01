@@ -177,7 +177,7 @@ pub(crate) struct Suspension {
     pub(crate) flags: u32,
     resident_graph: bool,
     graph_body: bool,
-    pub(crate) timing: crate::image::activation::timing::Timing,
+    pub(crate) began: Option<u64>,
     pub(crate) room: Room,
 }
 impl Suspension {
@@ -289,7 +289,7 @@ impl Owner {
             flags: self.progress(),
             resident_graph: self.resident_graph,
             graph_body: self.graph_body,
-            timing: core::mem::take(&mut self.timing),
+            began: self.began.take(),
             room,
         };
         let Some(Ok(image)) = self.native_image.take() else {
@@ -398,6 +398,6 @@ impl Owner {
             self.graph_pool_settled = graph.memory.pool_settled;
             self.resident_graph = pause.resident_graph;
         }
-        self.timing = pause.timing;
+        self.began = pause.began;
     }
 }

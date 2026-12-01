@@ -171,8 +171,8 @@ pub(crate) struct Owner {
     >,
     native_acceptance_started: bool,
     native_acceptance_done: bool,
-    /// A wake's stage boundaries on the wall clock.
-    timing: crate::image::activation::timing::Timing,
+    /// When the activation or wake in the pipeline began, on the wall clock.
+    began: Option<u64>,
     /// A woken graph Image's cache and banks stayed in VRAM through its park.
     resident_graph: bool,
     /// A parked graph Image's RAM tier pool maps, carried from its wake to
@@ -184,21 +184,15 @@ pub(crate) struct Owner {
     events_refused: bool,
 }
 
-/// A wake's measured time is what waking this Instance again costs, and it
-/// opens the window its demand is counted over (`policy::budget::value`).
-fn activation_stage(
-    timing: &mut crate::image::activation::timing::Timing,
-    stage: crate::image::activation::timing::Stage,
-    instance: u64,
-) {
+/// A wake's measured time, from `began` to ready, is what waking this
+/// Instance again costs, and it opens the window its demand is counted over
+/// (`policy::budget::value`).
+fn activation_ready(began: &mut Option<u64>, instance: u64) {
+    let Some(began) = began.take() else { return };
     unsafe {
-        let Some(row) = timing.enter(stage, envelope::role_now_ns()) else {
-            return;
-        };
-        if row.ready {
-            if let Ok(registered) = crate::engine::owner::registry::get(instance) {
-                registered.observe_wake(row.total, row.end);
-            }
+        let now = envelope::role_now_ns();
+        if let Ok(registered) = crate::engine::owner::registry::get(instance) {
+            registered.observe_wake(now.saturating_sub(began), now);
         }
     }
 }
@@ -333,7 +327,7 @@ impl Owner {
             native_acceptance: None,
             native_acceptance_started: false,
             native_acceptance_done: false,
-            timing: Default::default(),
+            began: None,
             resident_graph: false,
             graph_pool: None,
             graph_pool_published: false,
@@ -391,7 +385,6 @@ impl Owner {
                 &[(b"", error as u64)],
             );
         }
-        self.mark_stages();
         if let (Some(Ok(channels)), Some(Ok(space))) =
             (self.native_channels.as_mut(), self.gpu_space.as_mut())
         {
@@ -636,7 +629,7 @@ impl Owner {
         self.native_image = Some(image);
         self.reset_image_stages();
         // A created Instance's first activation is timed as a wake is.
-        self.timing.begin(envelope::role_now_ns());
+        self.began = Some(envelope::role_now_ns());
         Ok(())
     }
     pub(crate) fn source_publication(
@@ -694,7 +687,7 @@ impl Owner {
             .max(wake.request.ticket);
         self.native_image = Some(Ok(wake.image));
         self.reset_image_stages();
-        self.timing.begin(now);
+        self.began = Some(now);
         if let Some(mut body) = wake.body {
             // Admitted at first activation: its parts are the body's.
             self.native_image_done = true;
@@ -746,37 +739,6 @@ impl Owner {
         self.native_code = wake.code.map(Ok);
         self.native_resources = wake.resources.map(Ok);
     }
-    /// A wake's stage boundary, read from the stage flags once a pass.
-    fn mark_stages(&mut self) {
-        use crate::image::activation::timing::Stage;
-        if self.restoring.is_none() {
-            return;
-        }
-        let bind = self
-            .native_acceptance
-            .as_ref()
-            .is_some_and(|a| a.as_ref().is_ok_and(|a| a.is_prepared() && a.has_binding()));
-        let stage = if bind {
-            Stage::Bind
-        } else if self.native_acceptance_started {
-            Stage::Acceptance
-        } else if self.native_resources_started {
-            Stage::State
-        } else if self.native_code_started {
-            Stage::Code
-        } else if self.native_upload_started {
-            Stage::Upload
-        } else {
-            return;
-        };
-        let instance = match self.body.as_ref() {
-            Some(Ok(body)) => body.instance(),
-            Some(Err((_, body))) => body.instance(),
-            None => 0,
-        };
-        activation_stage(&mut self.timing, stage, instance);
-    }
-
     /// A failed cold native activation does not own the serving pipeline
     /// forever. Move its original partial owners to Retained without retiring
     /// accepted work, then let another Image wake. Boot failures before Serving
@@ -1037,7 +999,7 @@ impl Owner {
                 ));
                 // A first activation is timed from here to ready, as a wake
                 // is (`policy::budget::value`).
-                self.timing.begin(envelope::role_now_ns());
+                self.began = Some(envelope::role_now_ns());
             }
             None => {
                 self.native_catalogue_done = true;
@@ -2527,11 +2489,7 @@ impl Owner {
         // this pass bound. `Stage::` has had these two
         // names since the C boot log and nothing entered
         // them, so a reader could not see serving begin.
-        activation_stage(
-            &mut self.timing,
-            crate::image::activation::timing::Stage::Ready,
-            instance,
-        );
+        activation_ready(&mut self.began, instance);
         self.boot.enter(crate::platform::boot::Stage::TextOwner);
         self.boot.enter(crate::platform::boot::Stage::Serving);
         if let Err(code) = self.continue_images() {
