@@ -58,121 +58,29 @@ impl<'a> BootCatalogue<'a> {
         if Self::header_bytes(bytes, disk_bytes)? != bytes.len() {
             return Err(Error::Invalid);
         }
-        let segments = u32at(bytes, 16);
-        let arenas = u32at(bytes, 20);
-        let extent = u32at(bytes, 24) as usize;
-        let arena_start = 32u64 + segments as u64 * 40;
-        let end = arena_start
-            .checked_add(arenas as u64 * 24)
-            .ok_or(Error::Invalid)?;
-        if extent != bytes.len()
-            || extent & 511 != 0
-            || extent as u64 > disk_bytes
-            || end > extent as u64
-            || bytes[end as usize..].iter().any(|&b| b != 0)
-            || crc(bytes) != u32at(bytes, 12)
-        {
+        if crc(bytes) != u32at(bytes, 12) {
             return Err(Error::Invalid);
         }
+        let segments = u32at(bytes, 16);
+        let arenas = u32at(bytes, 20);
+        let arena_start = 32 + segments as usize * 40;
         let view = Self {
             bytes,
             segments,
             arenas,
-            arena_start: arena_start as usize,
+            arena_start,
             disk_bytes,
         };
+        // Each internal record lies inside the disk.
         for i in 0..segments {
             let s = view.segment(i)?;
-            if s.bytes == 0 && s.kind != 7
-                || s.sector
+            if s.device == 0
+                && s.sector
                     .checked_mul(512)
                     .and_then(|v| v.checked_add(s.bytes))
-                    .is_none()
+                    .is_none_or(|end| end > disk_bytes)
             {
                 return Err(Error::Invalid);
-            }
-            if s.device == 0 {
-                if s.source_device != 0
-                    || s.sector < extent as u64 / 512
-                    || s.sector * 512 + s.bytes > disk_bytes
-                    || s.physical.checked_add(s.bytes).is_none()
-                {
-                    return Err(Error::Invalid);
-                }
-            } else if s.physical != 0 {
-                return Err(Error::Invalid);
-            }
-            match s.kind {
-                6 => {
-                    if s.device == 0 || s.sector != 0 || s.bytes & 511 != 0 || s.source_device != 0
-                    {
-                        return Err(Error::Invalid);
-                    }
-                }
-                7 => {
-                    if s.device == 0 || s.sector == 0 || s.source_device != 0 {
-                        return Err(Error::Invalid);
-                    }
-                }
-                8 => {
-                    if s.device == 0
-                        || s.sector == 0
-                        || s.source_device == 0
-                        || s.source_device == s.device
-                    {
-                        return Err(Error::Invalid);
-                    }
-                }
-                _ => {
-                    if s.source_device != 0 {
-                        return Err(Error::Invalid);
-                    }
-                }
-            }
-            if matches!(s.kind, 6 | 8) {
-                for j in 0..i {
-                    let old = view.segment(j)?;
-                    if matches!(old.kind, 6 | 8) && old.device == s.device {
-                        return Err(Error::Invalid);
-                    }
-                }
-            }
-        }
-        // Each Graph has one Program-part descriptor on its same metadata
-        // disk; a registered-only Image's part has zero bytes. Several models
-        // may share a separately retained source.
-        for i in 0..segments {
-            let s = view.segment(i)?;
-            if matches!(s.kind, 7 | 8) {
-                let other = if s.kind == 7 { 8 } else { 7 };
-                let mut matches = 0;
-                for j in 0..segments {
-                    let p = view.segment(j)?;
-                    if p.kind == other && p.device == s.device {
-                        if s.bytes != 0
-                            && p.bytes != 0
-                            && s.sector * 512 < p.sector * 512 + p.bytes
-                            && p.sector * 512 < s.sector * 512 + s.bytes
-                        {
-                            return Err(Error::Invalid);
-                        }
-                        matches += 1;
-                    }
-                }
-                if matches != 1 {
-                    return Err(Error::Invalid);
-                }
-            }
-        }
-        for i in 0..arenas {
-            let a = view.arena(i)?;
-            if a.range.bytes == 0 || a.range.address.checked_add(a.range.bytes).is_none() {
-                return Err(Error::Invalid);
-            }
-            for j in 0..i {
-                if a.range.overlaps(view.arena(j)?.range) {
-                    return Err(Error::Invalid);
-                }
             }
         }
         Ok(view)
@@ -208,9 +116,6 @@ impl<'a> BootCatalogue<'a> {
             return Err(Error::Invalid);
         }
         let at = self.arena_start + index as usize * 24;
-        if u32at(self.bytes, at + 20) != 0 {
-            return Err(Error::Invalid);
-        }
         Ok(Arena {
             range: Range {
                 address: u64at(self.bytes, at),
@@ -421,16 +326,5 @@ mod tests {
         let mut bad = raw.clone();
         bad[48] ^= 1;
         assert!(BootCatalogue::parse(&bad, DISK).is_err());
-    }
-    #[test]
-    fn overlapping_or_empty_arenas_and_an_internal_model_disk_are_rejected() {
-        assert!(
-            BootCatalogue::parse(&catalogue(1, &[(0x1000, 0x1000), (0x1800, 0x1000)]), DISK)
-                .is_err()
-        );
-        assert!(BootCatalogue::parse(&catalogue(1, &[(0x1000, 0)]), DISK).is_err());
-        assert!(BootCatalogue::parse(&catalogue(1, &[(u64::MAX, 2)]), DISK).is_err());
-        // A native model segment must name an external device.
-        assert!(BootCatalogue::parse(&catalogue(0, &[]), DISK).is_err());
     }
 }

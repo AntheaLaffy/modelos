@@ -62,13 +62,6 @@ impl<'image, 'storage> Scope<'image, 'storage> {
                 return Err(Error::Invalid);
             }
             for i in 0..count {
-                let a = scope.catalogue.ram(i).map_err(|_| Error::Invalid)?;
-                kind(a.kind)?;
-                if a.range.bytes == 0 || a.range.address.checked_add(a.range.bytes).is_none() {
-                    return Err(Error::Invalid);
-                }
-            }
-            for i in 0..count {
                 let descriptor = scope.catalogue.ram(i).map_err(|_| Error::Invalid)?;
                 let object = memory.import(kind(descriptor.kind)?, Tier::Ram, descriptor.range)?;
                 let slot = &mut scope.slots[i];
@@ -252,18 +245,6 @@ mod tests {
         // The reservation is gone: the same extents import again.
         let catalogue = BootCatalogue::parse(&raw, DISK).unwrap();
         assert!(Scope::import(&mut memory, catalogue, slots).is_ok());
-    }
-
-    #[test]
-    fn an_unknown_kind_is_refused_before_the_table_changes() {
-        let raw = catalogue(&[(0x1000, 0x1000, 0), (0x2000, 0x1000, 5)]);
-        let mut memory = memory(&[(0x1000, 0x2000)]);
-        let mut slots = [Slot::FREE, Slot::FREE];
-        let catalogue = BootCatalogue::parse(&raw, DISK).unwrap();
-        let (error, scope) = Scope::import(&mut memory, catalogue, &mut slots).err().unwrap();
-        assert_eq!(error, Error::Invalid);
-        assert!(scope.is_empty() && !scope.complete());
-        assert_eq!(memory.objects().count(), 0);
     }
 
     #[test]

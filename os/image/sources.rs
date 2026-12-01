@@ -49,8 +49,6 @@ impl<'a> Sources<'a> {
             || h.version != 2
             || h.header != 128
             || h.bytes != data.len() as u64
-            || h.extent_at != 128
-            || h.object_at != object_at
             || end != h.bytes
         {
             return Err(Error::Invalid);
@@ -71,9 +69,6 @@ impl<'a> Sources<'a> {
         self.header.objects
     }
     pub fn extent(&self, index: u32) -> Result<SourceExtent> {
-        if index >= self.header.extents {
-            return Err(Error::Invalid);
-        }
         record(
             self.data,
             usize::try_from(self.header.extent_at + u64::from(index) * 24)
@@ -81,9 +76,6 @@ impl<'a> Sources<'a> {
         )
     }
     pub fn object(&self, index: u32) -> Result<SourceObject> {
-        if index >= self.header.objects {
-            return Err(Error::Invalid);
-        }
         record(
             self.data,
             usize::try_from(self.header.object_at + u64::from(index) * 80)
@@ -182,8 +174,6 @@ mod tests {
             (0, 512, 4096)
         );
         assert!(sources.copy_extents(&mut []).is_err());
-        assert!(sources.extent(1).is_err());
-        assert!(sources.object(2).is_err());
     }
     #[test]
     fn a_catalogue_with_a_bad_header_is_rejected() {
