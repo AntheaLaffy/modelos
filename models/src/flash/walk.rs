@@ -260,6 +260,26 @@ impl Fills {
         }
         Ok(true)
     }
+    /// The GPU address of (`layer`, `expert`)'s blob when the GPU may read
+    /// it in place. Strata's share over PCIe and its adaptive fetch take
+    /// only a blob its source pinned (`d.src->pinned(layer, e)`,
+    /// `expert_source.cpp`): only a blob the tier keeps (`RamTier::kept`,
+    /// the profile's ranked set) in a chunk the activation mapped. A slot
+    /// the clock can hand to another key is the CPU's: its blob can be
+    /// replaced by a later read while a GPU reader still names its address.
+    fn kept_gpu(
+        &self,
+        tier: &modelos_core::memory::tier::RamTier,
+        layer: u32,
+        expert: u32,
+    ) -> Option<u64> {
+        let slot = tier.slot_of(layer, expert)?;
+        if !tier.kept(slot) {
+            return None;
+        }
+        let base = self.gpu_chunks.get(slot as usize / POOL_CHUNK)?.load(Ordering::Acquire);
+        (base != 0).then(|| base + (slot as u64 % POOL_CHUNK as u64) * tier.stride())
+    }
 }
 
 /// What the owner's waiting line prints about the walk and the fills.
@@ -897,18 +917,11 @@ impl Filler {
             share => share.min(256),
         }
     }
-    /// A warm tier source already has an MMU-fenced GPU alias. This is only
-    /// eligibility: the subsequent source Op pins/claims the actual slot.
+    /// A prompt layer's PCIe source: a kept blob (`Fills::kept_gpu`, the
+    /// rule the worker's copy reads it by) whose GPU alias `mappings` hold.
     pub(crate) fn prompt_gpu_source(&self, layer: u32, expert: u32, mappings: &[&Mapping]) -> bool {
-        self.tier.slot_of(layer, expert).is_some_and(|slot| {
-            let base = self.fills.gpu_chunks[slot as usize / POOL_CHUNK].load(Ordering::Acquire);
-            base != 0
-                && super::program::locate(
-                    mappings,
-                    base + (slot as u64 % POOL_CHUNK as u64) * self.tier.stride(),
-                    self.tier.stride(),
-                )
-                .is_ok()
+        self.fills.kept_gpu(&self.tier, layer, expert).is_some_and(|gpu| {
+            super::program::locate(mappings, gpu, self.tier.stride()).is_ok()
         })
     }
     /// Actual pool backing: chunk indices are the GPU-mappable prefix;
@@ -1567,8 +1580,6 @@ pub(crate) struct Walk<'a> {
     fills: *const Fills,
     /// The RAM tier, read for the blobs it already holds (`slot_of`).
     tier: *const modelos_core::memory::tier::RamTier,
-    /// Bytes between the RAM tier's GPU-mapped slots.
-    stride: u64,
     scratch: *mut Scratch,
     /// Helpers that compute the CPU share beside this walk (0: it computes
     /// every missed Expert itself).
@@ -1720,7 +1731,6 @@ impl<'a> Walk<'a> {
             formats,
             fills: &filler.fills,
             tier: &filler.tier,
-            stride: filler.tier.stride(),
             scratch,
             helpers: 0,
             tail_eligible: false,
@@ -1763,24 +1773,8 @@ impl<'a> Walk<'a> {
     }
     /// The GPU address of (`layer`, `expert`)'s blob where the pool holds it
     /// in a chunk the GPU maps and keeps it.
-    ///
-    /// Strata's share over PCIe and its adaptive fetch take only a blob its
-    /// source pinned (`d.src->pinned(layer, e)`, `expert_source.cpp`): only a
-    /// blob the tier keeps (`RamTier::kept`, the profile's ranked set) is
-    /// read by the GPU in place. A slot the clock can hand to another key is
-    /// the CPU's: its blob can be replaced by a later read while a GPU reader
-    /// still names its address.
     fn pool_gpu(&self, layer: u32, expert: u32) -> Option<u64> {
-        let fills = unsafe { &*self.fills };
-        let slot = unsafe { (*self.tier).slot_of(layer, expert) }?;
-        if !unsafe { (*self.tier).kept(slot) } {
-            return None;
-        }
-        let base = fills
-            .gpu_chunks
-            .get(slot as usize / POOL_CHUNK)?
-            .load(Ordering::Acquire);
-        (base != 0).then(|| base + (slot as u64 % POOL_CHUNK as u64) * self.stride)
+        unsafe { (*self.fills).kept_gpu(&*self.tier, layer, expert) }
     }
     /// One PCIe group of the plan's second list: `expert`'s rows, its blob
     /// at `blob`, staged into `into` (0: the staging ring). Its rows are the
@@ -2370,16 +2364,8 @@ impl modelos_core::engine::policy::SwapTable for Filler {
             .is_some_and(|slot| slot < filled)
     }
     fn at_hand(&self, layer: u32, expert: u32) -> bool {
-        // A swap fetches from the pool in place, so only a kept blob, as the
-        // walk's `pool_gpu`.
-        self.tier.slot_of(layer, expert).is_some_and(|slot| {
-            self.tier.kept(slot)
-                && self
-                    .fills
-                    .gpu_chunks
-                    .get(slot as usize / POOL_CHUNK)
-                    .is_some_and(|c| c.load(Ordering::Acquire) != 0)
-        })
+        // A swap fetches from the pool in place, so only a kept blob.
+        self.fills.kept_gpu(&self.tier, layer, expert).is_some()
     }
     fn entry(&self, i: usize) -> Option<(modelos_core::engine::policy::abi::Swap, u32)> {
         let p = Pending::unpack(self.fills.pending.get(i)?.load(Ordering::Acquire))?;
@@ -2416,3 +2402,6 @@ impl modelos_core::engine::policy::SwapTable for Filler {
     }
 }
 
+
+#[cfg(test)]
+mod test_sources;

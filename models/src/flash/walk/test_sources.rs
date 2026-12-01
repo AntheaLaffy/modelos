@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: MIT
+//! A charged source pool and the prompt PCIe source rule (check 27).
+extern crate std;
+use super::*;
+use modelos_core::{memory::{ObjectMemory, Range}, platform::objects};
+use std::{alloc::{alloc_zeroed, dealloc, Layout}, sync::{Mutex, MutexGuard}};
+static SERIAL: Mutex<()> = Mutex::new(());
+
+type Memory = ObjectMemory<{ objects::OBJECTS }, { objects::RANGES }>;
+pub(crate) struct Pool<'a> {
+    filler: &'a Filler,
+    prior: Option<Memory>,
+    allocation: Layout,
+    pointer: *mut u8,
+    pub range: Range,
+    _serial: MutexGuard<'static, ()>,
+}
+impl Pool<'_> {
+    pub fn bind_gpu(&self, address: u64) {
+        self.filler.fills.gpu_chunks[0].store(address, Ordering::Release);
+    }
+}
+impl Drop for Pool<'_> {
+    fn drop(&mut self) {
+        unsafe {
+            self.filler.tier.retire().unwrap();
+            objects::with_memory(|m| *m = self.prior.take().unwrap());
+            dealloc(self.pointer, self.allocation);
+        }
+    }
+}
+impl Filler {
+    /// A charged pool of one chunk for `layers` x `experts` blobs of
+    /// `stride` bytes.
+    pub(crate) unsafe fn test_source_pool(&self, stride: u64, layers: u32, experts: u32) -> Pool<'_> {
+        let serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let allocation =
+            Layout::from_size_align((stride * 16 + (4 << 20)) as usize, 2 << 20).unwrap();
+        let pointer = alloc_zeroed(allocation);
+        assert!(!pointer.is_null());
+        let prior =
+            objects::with_memory(|m| core::mem::replace(m, Memory::new(objects::NAMESPACE)));
+        objects::add_ram(Range {
+            address: pointer as u64,
+            bytes: allocation.size() as u64,
+        })
+        .unwrap();
+        self.tier
+            .adopt(
+                modelos_core::memory::tier::Sizing {
+                    stride,
+                    layers,
+                    experts,
+                    minimum_slots: 16,
+                },
+                &mut [],
+            )
+            .unwrap();
+        assert_eq!(self.tier.slots(), POOL_CHUNK as u32);
+        let range = Range {
+            address: self.tier.slot_address(0).unwrap() as u64,
+            bytes: self.tier.chunk(0).unwrap().1,
+        };
+        Pool {
+            filler: self,
+            prior: Some(prior),
+            allocation,
+            pointer,
+            range,
+            _serial: serial,
+        }
+    }
+    /// One served request for `experts` of `layer`, with no read: the
+    /// owner's assignment and release, then the request published filled.
+    fn test_serve(&self, layer: u32, experts: &[u32]) {
+        let request = self.fills.begin(layer, experts).unwrap();
+        self.assign(layer, experts.len() as u32).unwrap();
+        self.release(experts.len() as u32, false);
+        self.fills.filled.store(request.fence, Ordering::Release);
+        self.fills.quiet.store(request.fence, Ordering::Release);
+    }
+}
+
+#[path = "../../../../tests/support/gpu_program.rs"]
+mod support;
+
+/// Device check 27: a prompt chunk's planner put a blob an earlier chunk's
+/// fill had read (held, not kept) on the PCIe share; after the layer's fill
+/// the worker found no GPU address for it, failed, and left the layer's
+/// `flag_a` unpublished, so the Program waited forever. The planner and
+/// the worker's copy now take the same kept rule.
+#[test]
+fn a_blob_an_earlier_fill_read_is_a_pcie_source_only_once_kept() {
+    const GPU: u64 = 0x7a_0000_0000;
+    const STRIDE: u64 = 4096;
+    let filler = Filler::new();
+    let pool = unsafe { filler.test_source_pool(STRIDE, 2, 8) };
+    pool.bind_gpu(GPU);
+    let mut owner = support::Owner::new();
+    let alias = owner.map(GPU, pool.range.bytes);
+    let mappings = [&alias];
+    // The earlier chunk's request for layer 1 reads Expert 3 into a slot
+    // the clock may later hand to another key.
+    filler.test_serve(1, &[3]);
+    let slot = filler.tier.slot_of(1, 3).unwrap();
+    assert!(!filler.tier.kept(slot));
+    assert!(!filler.prompt_gpu_source(1, 3, &mappings));
+    assert_eq!(filler.fills.kept_gpu(&filler.tier, 1, 3), None);
+    // Kept, it is read in place at its slot's GPU alias.
+    filler.tier.keep(slot).unwrap();
+    assert!(filler.prompt_gpu_source(1, 3, &mappings));
+    filler.test_serve(1, &[3]);
+    assert_eq!(
+        filler.fills.kept_gpu(&filler.tier, 1, 3),
+        Some(GPU + u64::from(slot) * STRIDE)
+    );
+}
