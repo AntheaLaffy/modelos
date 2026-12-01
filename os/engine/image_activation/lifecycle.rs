@@ -1496,6 +1496,39 @@ impl Retained {
                 return true;
             }
         }
+        // No idle one parked: the share rule (`policy::budget`). Every
+        // candidate here holds more than its equal share; a busy one closes
+        // admission and parks once drained when the asker is within its own
+        // share, or is worth more than it (`drain_pays`). RQ1 count-6: a
+        // neighbour over its share that never idles otherwise starves a
+        // waiter within its own.
+        if tier != crate::memory::Tier::Vram {
+            return false;
+        }
+        let need = self.vram_need(exclude);
+        let within = need != 0 && need <= share;
+        let worth = |id| {
+            crate::engine::owner::registry::get(id)
+                .ok()
+                .and_then(|i| crate::engine::policy::budget::worth(i.budget_measured(now)))
+        };
+        for c in idle.iter() {
+            let owner = &mut *self.slots.as_mut_ptr().add(c.slot);
+            let Ok(instance) = crate::engine::owner::registry::get(owner.instance) else {
+                continue;
+            };
+            if instance.state() == crate::InstanceState::Ready
+                && (within
+                    || crate::engine::policy::budget::drain_pays(
+                        worth(exclude),
+                        [worth(owner.instance)],
+                    ))
+                && instance.quiesce().is_ok()
+            {
+                owner.draining = true;
+                return true;
+            }
+        }
         false
     }
     /// `Reclaim::SavedPrefixes`: give back another Instance's idle saved
