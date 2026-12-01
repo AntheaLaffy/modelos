@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Quiet activation owners awaiting physical room, within the one Retained owner.
-use super::Owner;
+use super::{Owner, Stage};
 use crate::engine::image_activation::lifecycle::Wake;
 use crate::image::activation::{
     acceptance::Acceptance, code::Code, resources::Resources, upload::Upload,
@@ -130,7 +130,7 @@ pub(crate) struct Suspension {
     pub(crate) tier: Tier,
     pub(crate) initial: bool,
     pub(crate) operation: Option<u64>,
-    pub(crate) flags: u32,
+    stages: super::Stages,
     resident_graph: bool,
     graph_body: bool,
     pub(crate) began: Option<u64>,
@@ -155,7 +155,7 @@ impl Owner {
         let Some((site, tier)) = self.pending_room.take() else {
             return Ok(false);
         };
-        if (!self.body_done && site != Site::BodyRam) || self.native_acceptance.is_some() {
+        if (!self.stages.has(Stage::Body) && site != Site::BodyRam) || self.native_acceptance.is_some() {
             return Ok(false);
         }
         let Some(Ok(body)) = self.body.as_ref() else {
@@ -216,12 +216,12 @@ impl Owner {
         // as a native Image. Keep its original mappings and program frame
         // while the common pipeline wakes the neighbour holding its room.
         let graph_body_ram = self.graph_body && site == Site::BodyRam
-            && !self.graph_residency_done && self.graph_residency.is_none()
+            && !self.stages.has(Stage::Residency) && self.graph_residency.is_none()
             && self.graph_programs.is_none() && self.graph_vram.iter().all(Option::is_none)
             && self.graph_cache_vram.iter().all(Option::is_none)
             && self.graph_program_vram.is_none() && self.graph_pool.is_none();
         if self.graph_body && !graph_body_ram
-            && (!self.graph_residency_done
+            && (!self.stages.has(Stage::Residency)
                 || !matches!(self.graph_residency, Some(Ok(_)))
                 || self.graph_programs.is_none())
         {
@@ -243,7 +243,7 @@ impl Owner {
             tier,
             initial,
             operation: self.runtime_operation.take(),
-            flags: self.progress(),
+            stages: self.stages,
             resident_graph: self.resident_graph,
             graph_body: self.graph_body,
             began: self.began.take(),
@@ -331,19 +331,8 @@ impl Owner {
         self.reset_image_stages();
         self.graph_body = pause.graph_body;
         self.resident_graph = pause.resident_graph;
-        let f = |n| pause.flags & (1u32 << n) != 0u32;
-        self.native_image_done = f(0);
-        self.body_done = f(1);
+        self.stages = pause.stages;
         self.body_admitted = pause.site != Site::BodyRam;
-        self.graph_residency_done = f(2);
-        self.native_upload_started = f(3);
-        self.native_upload_done = f(4);
-        self.native_code_started = f(5);
-        self.native_code_done = f(6);
-        self.native_resources_started = f(7);
-        self.native_resources_done = f(8);
-        self.native_acceptance_started = f(9);
-        self.native_acceptance_done = f(10);
         if let Some(graph) = wake.graph {
             self.graph_body = true;
             self.graph_residency = Some(Ok(graph.residency));

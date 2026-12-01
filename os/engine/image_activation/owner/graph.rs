@@ -189,12 +189,12 @@ impl Owner {
     /// disk Steps drained. The program arena is not mapped: the one module
     /// loader uploads the modules straight from the Image's bytes.
     pub(super) unsafe fn graph_residency(&mut self) {
-        if self.graph_residency_done || !self.body_done || !self.graph_body {
+        if self.stages.has(Stage::Residency) || !self.stages.has(Stage::Body) || !self.graph_body {
             return;
         }
         if let Err(code) = self.prepare_graph_programs() {
             self.graph_residency = Some(Err(code));
-            self.graph_residency_done = true;
+            self.stages.set(Stage::Residency);
             self.boot.fail();
             crate::log::note(b"ROLE_GRAPH_RESIDENCY_ERROR programs_code=", &[(b"", code as u64)]);
             return;
@@ -276,7 +276,7 @@ impl Owner {
                     }
                     Err(code) => {
                         self.graph_residency = Some(Err(code));
-                        self.graph_residency_done = true;
+                        self.stages.set(Stage::Residency);
                         self.boot.fail();
                         crate::log::note(b"ROLE_GRAPH_RESIDENCY_ERROR demand_code=", &[(b"", code as u64)]);
                         return;
@@ -289,7 +289,7 @@ impl Owner {
                     Some(bytes) => bytes,
                     None => {
                         self.graph_residency = Some(Err(crate::Error::Capacity));
-                        self.graph_residency_done = true;
+                        self.stages.set(Stage::Residency);
                         return;
                     }
                 };
@@ -468,7 +468,7 @@ impl Owner {
                     })
                 }));
                 if let Some(Err(code)) = self.graph_residency.as_ref() {
-                    self.graph_residency_done = true;
+                    self.stages.set(Stage::Residency);
                     self.boot.fail();
                     crate::log::note(b"ROLE_GRAPH_RESIDENCY_ERROR code=", &[(b"", *code as u64)]);
                 }
@@ -479,12 +479,12 @@ impl Owner {
                         body.bind_cache(&self.graph_cache_vram, mappings)?;
                         bind_graph_tensors(body, mappings, self.graph_program_vram.is_some())
                     }) {
-                        self.graph_residency_done = true;
+                        self.stages.set(Stage::Residency);
                         self.boot.fail();
                         crate::log::note(b"ROLE_GRAPH_RESIDENCY_ERROR cache_binding code=", &[(b"", code as u64)]);
                         return;
                     }
-                    self.graph_residency_done = true;
+                    self.stages.set(Stage::Residency);
                     // The banks placed in VRAM go up in the activation's
                     // Upload after the cache's chunks (`Upload::new_cache`).
                     crate::log::note(
@@ -499,7 +499,7 @@ impl Owner {
                 }
                 Ok(false) => {}
                 Err(code) => {
-                    self.graph_residency_done = true;
+                    self.stages.set(Stage::Residency);
                     self.boot.fail();
                     crate::log::note(b"ROLE_GRAPH_RESIDENCY_ERROR code=", &[(b"", code as u64)]);
                 }

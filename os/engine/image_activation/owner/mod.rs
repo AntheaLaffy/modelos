@@ -26,39 +26,47 @@ const STAGES: [unsafe fn(&mut Owner); 11] = [
     Owner::native_acceptance,
 ];
 
-fn positions(flags: &[bool]) -> u32 {
-    flags
-        .iter()
-        .enumerate()
-        .fold(0u32, |bits, (bit, moved)| bits | (u32::from(*moved) << bit))
+/// The activation stages that started or finished, one bit each, in the
+/// order `STAGES` runs them.
+#[derive(Clone, Copy, Default)]
+struct Stages(u32);
+#[derive(Clone, Copy)]
+enum Stage {
+    Image,
+    Body,
+    Residency,
+    UploadStarted,
+    Uploaded,
+    CodeStarted,
+    Coded,
+    ResourcesStarted,
+    Resourced,
+    AcceptanceStarted,
+    Accepted,
 }
+impl Stages {
+    fn has(self, stage: Stage) -> bool {
+        self.0 & (1 << stage as u32) != 0
+    }
+    fn set(&mut self, stage: Stage) {
+        self.0 |= 1 << stage as u32;
+    }
+}
+
+/// A stage's owner while it runs, or its error with what of it is kept.
+type Slot<X, E = crate::engine::objects::Error> = Option<core::result::Result<X, (E, Option<X>)>>;
 
 pub(crate) struct Owner {
     pending_room: Option<(suspended::Site, crate::memory::Tier)>,
+    stages: Stages,
     schedule_table: crate::engine::policy::schedule::Table,
     models: &'static dyn crate::model::activation::Factory,
     boot: crate::platform::boot::Boot,
     /// Non-owning view of the driver's one pinned System; no copied catalogue.
     system_ptr: *mut crate::platform::system::System,
     gpu_settled: bool,
-    gpu_space: Option<
-        core::result::Result<
-            crate::gpu::device::space::Space<'static>,
-            (
-                crate::resources::Error,
-                Option<crate::gpu::device::space::Space<'static>>,
-            ),
-        >,
-    >,
-    native_channels: Option<
-        core::result::Result<
-            crate::gpu::device::channels::Channels<'static>,
-            (
-                crate::gpu::Error,
-                Option<crate::gpu::device::channels::Channels<'static>>,
-            ),
-        >,
-    >,
+    gpu_space: Slot<crate::gpu::device::space::Space<'static>, crate::resources::Error>,
+    native_channels: Slot<crate::gpu::device::channels::Channels<'static>, crate::gpu::Error>,
     native_sources: image::loading::NativeSources,
     current_source: Option<u64>,
     source_publication: Option<crate::image::activation::registration::Source>,
@@ -73,16 +81,7 @@ pub(crate) struct Owner {
     cache_probed: bool,
     refused_activation: Option<crate::engine::image_activation::Completed>,
     native_catalogue_done: bool,
-    native_image: Option<
-        core::result::Result<
-            image::activation::Activation,
-            (
-                crate::engine::objects::Error,
-                Option<image::activation::Activation>,
-            ),
-        >,
-    >,
-    native_image_done: bool,
+    native_image: Slot<image::activation::Activation>,
     native_tokenizer: Option<&'static [u8]>,
     /// The Image's loaded parts, whichever format it named itself in: both
     /// read the same plan through the same reader and Step.
@@ -92,7 +91,6 @@ pub(crate) struct Owner {
             (crate::engine::objects::Error, image::activation::body::Body),
         >,
     >,
-    body_done: bool,
     /// Whether a first activation's body had its RAM admitted
     /// (`policy::budget::admit_ram`) before its first read.
     body_admitted: bool,
@@ -105,7 +103,6 @@ pub(crate) struct Owner {
     /// place; they stand where a native Image's uploaded parts stand.
     graph_residency:
         Option<core::result::Result<image::activation::residency::Residency, crate::Error>>,
-    graph_residency_done: bool,
     /// How many remaining device requests residency found, once an
     /// activation; they stay in `graph_programs` at the layout's `requests`.
     /// Finding them parses every program's cubin and lays out Acceptance,
@@ -134,41 +131,9 @@ pub(crate) struct Owner {
             ),
         >,
     >,
-    native_upload_started: bool,
-    native_upload_done: bool,
-    native_code: Option<
-        core::result::Result<
-            image::activation::code::Code<'static>,
-            (
-                crate::engine::objects::Error,
-                Option<image::activation::code::Code<'static>>,
-            ),
-        >,
-    >,
-    native_code_started: bool,
-    native_code_done: bool,
-    native_resources: Option<
-        core::result::Result<
-            image::activation::resources::Resources<'static>,
-            (
-                crate::engine::objects::Error,
-                Option<image::activation::resources::Resources<'static>>,
-            ),
-        >,
-    >,
-    native_resources_started: bool,
-    native_resources_done: bool,
-    native_acceptance: Option<
-        core::result::Result<
-            image::activation::acceptance::Acceptance,
-            (
-                crate::engine::objects::Error,
-                Option<image::activation::acceptance::Acceptance>,
-            ),
-        >,
-    >,
-    native_acceptance_started: bool,
-    native_acceptance_done: bool,
+    native_code: Slot<image::activation::code::Code<'static>>,
+    native_resources: Slot<image::activation::resources::Resources<'static>>,
+    native_acceptance: Slot<image::activation::acceptance::Acceptance>,
     /// When the activation or wake in the pipeline began, on the wall clock.
     began: Option<u64>,
     /// A woken graph Image's cache and banks stayed in VRAM through its park.
@@ -295,15 +260,12 @@ impl Owner {
             refused_activation: None,
             native_catalogue_done: false,
             native_image: None,
-            native_image_done: false,
             native_tokenizer: None,
             body: None,
-            body_done: false,
             body_admitted: false,
             graph_body: false,
             graph_code_bindings: 0,
             graph_residency: None,
-            graph_residency_done: false,
             graph_remaining: None,
             graph_vram: [None; 16],
             graph_cache_vram: [None; crate::model::MAX_CACHE_CHUNKS],
@@ -313,17 +275,10 @@ impl Owner {
             copies: copies::Copies::new(),
             native_upload: None,
             pending_room: None,
-            native_upload_started: false,
-            native_upload_done: false,
+            stages: Stages(0),
             native_code: None,
-            native_code_started: false,
-            native_code_done: false,
             native_resources: None,
-            native_resources_started: false,
-            native_resources_done: false,
             native_acceptance: None,
-            native_acceptance_started: false,
-            native_acceptance_done: false,
             began: None,
             resident_graph: false,
             graph_pool: None,
@@ -350,7 +305,7 @@ impl Owner {
             self.start_next_image(free_step.checked_add(1).ok_or(crate::Error::Capacity)?)
         })();
         if let Err(code) = start {
-            self.native_image_done = true;
+            self.stages.set(Stage::Image);
             self.boot.fail();
             crate::log::note(b"ROLE_NATIVE_IMAGE source_error code=", &[(b"", code as u64)]);
         }
@@ -447,22 +402,7 @@ impl Owner {
     /// which have finished. A pass that leaves it unchanged moved nothing,
     /// so the driver spins instead of re-polling devices that are idle.
     pub(crate) fn progress(&self) -> u32 {
-        positions(
-            [
-                self.native_image_done,
-                self.body_done,
-                self.graph_residency_done,
-                self.native_upload_started,
-                self.native_upload_done,
-                self.native_code_started,
-                self.native_code_done,
-                self.native_resources_started,
-                self.native_resources_done,
-                self.native_acceptance_started,
-                self.native_acceptance_done,
-            ]
-            .as_slice(),
-        )
+        self.stages.0
     }
 
     /// Consume the original restored GPU's Space/channel ports exactly once.
@@ -627,7 +567,7 @@ impl Owner {
     /// its Instance and marks the operation Ready before this input is cleared.
     pub(crate) fn completed_creation(&self) -> Option<u64> {
         self.runtime_operation.filter(|_| {
-            !self.restore_failed && self.native_acceptance_done && self.native_image.is_none()
+            !self.restore_failed && self.stages.has(Stage::Accepted) && self.native_image.is_none()
         })
     }
     pub(crate) fn creation_completed(&mut self, result: crate::Result<()>) {
@@ -669,7 +609,7 @@ impl Owner {
         self.began = Some(now);
         if let Some(mut body) = wake.body {
             // Admitted at first activation: its parts are the body's.
-            self.native_image_done = true;
+            self.stages.set(Stage::Image);
             self.graph_body = !body.is_native();
             let resumed = if body.is_native() {
                 body.resume_ram(self.next_activation_step, now)
@@ -686,14 +626,14 @@ impl Owner {
         // fresh Step over them (`Upload::rejoin`), where Code and Resources
         // follow as on any wake.
         if let Some(mut upload) = wake.upload {
-            self.native_upload_started = true;
+            self.stages.set(Stage::UploadStarted);
             let joined = match (self.body.as_mut(), self.restore_channel.take()) {
                 (Some(Ok(body)), Some(channel)) => unsafe { upload.rejoin(body, channel) },
                 (_, channel) => Err((crate::Error::State, channel)),
             };
             match joined {
                 Ok(()) => {
-                    self.native_upload_done = true;
+                    self.stages.set(Stage::Uploaded);
                     self.native_upload = Some(Ok(upload));
                 }
                 Err((error, channel)) => {
@@ -712,7 +652,7 @@ impl Owner {
             self.graph_pool = graph.memory.pool;
             self.graph_pool_published = graph.memory.pool_published;
             self.graph_pool_settled = graph.memory.pool_settled;
-            self.graph_residency_done = true;
+            self.stages.set(Stage::Residency);
             self.resident_graph = true;
         }
         self.native_code = wake.code.map(Ok);
@@ -921,19 +861,9 @@ impl Owner {
 
     fn reset_image_stages(&mut self) {
         self.pending_room = None;
-        self.native_image_done = false;
-        self.body_done = false;
+        self.stages = Stages(0);
         self.body_admitted = false;
-        self.native_upload_started = false;
-        self.native_upload_done = false;
-        self.native_code_started = false;
-        self.native_code_done = false;
-        self.native_resources_started = false;
-        self.native_resources_done = false;
-        self.native_acceptance_started = false;
-        self.native_acceptance_done = false;
         self.graph_body = false;
-        self.graph_residency_done = false;
         self.graph_remaining = None;
         self.resident_graph = false;
     }
@@ -986,7 +916,7 @@ impl Owner {
         // A graph Image's loaded parts are its body and in-place residency;
         // a native Image's are its body and upload. Code, Resources and
         // Acceptance are the same owners either way.
-        let graph = self.graph_residency_done;
+        let graph = self.stages.has(Stage::Residency);
         let loaded = if graph {
             matches!(self.body, Some(Ok(_)))
                 && matches!(self.graph_residency, Some(Ok(_)))
@@ -1115,7 +1045,7 @@ impl Owner {
 
     /// Read the selected Native Image and bind its tokenizer.
     unsafe fn native_image(&mut self) {
-        if !self.native_image_done {
+        if !self.stages.has(Stage::Image) {
             match self.native_image.as_mut() {
                 Some(Ok(image)) => match image.poll() {
                     Ok(true) => {
@@ -1124,11 +1054,11 @@ impl Owner {
                         if !self.gpu_settled {
                             return;
                         }
-                        self.native_image_done = true;
+                        self.stages.set(Stage::Image);
                     }
                     Ok(false) => {}
                     Err(code) => {
-                        self.native_image_done = true;
+                        self.stages.set(Stage::Image);
                         self.boot.fail();
                         crate::log::note(
                             b"ROLE_NATIVE_IMAGE_ERROR code=",
@@ -1138,7 +1068,7 @@ impl Owner {
                     }
                 },
                 Some(Err((code, _))) => {
-                    self.native_image_done = true;
+                    self.stages.set(Stage::Image);
                     self.boot.fail();
                     crate::log::note(b"ROLE_NATIVE_IMAGE_ERROR prepare_code=", &[
                         (b"", *code as u64),
@@ -1154,7 +1084,7 @@ impl Owner {
     pub(crate) unsafe fn registration(
         &mut self,
     ) -> Option<crate::Result<crate::image::activation::registration::Registration>> {
-        if !self.native_image_done || self.body.is_some() || self.boot.failed.is_some() {
+        if !self.stages.has(Stage::Image) || self.body.is_some() || self.boot.failed.is_some() {
             return None;
         }
         let image = self.native_image.as_mut()?.as_mut().ok()?;
@@ -1250,7 +1180,7 @@ impl Owner {
                 }
             }
             Err(error) => {
-                self.body_done = true;
+                self.stages.set(Stage::Body);
                 self.boot.fail();
                 crate::log::note(b"ROLE_IMAGE_REGISTRATION_ERROR code=", &[(b"", error as u64)]);
             }
@@ -1292,7 +1222,7 @@ impl Owner {
     /// before the same read lifecycle; allocation pressure and failures are
     /// handled once and retain the original Body and any accepted Step.
     unsafe fn body_step(&mut self) {
-        if self.body_done {
+        if self.stages.has(Stage::Body) {
             return;
         }
         if self.graph_body_ram_wait(envelope::role_now_ns()) {
@@ -1400,7 +1330,7 @@ impl Owner {
         };
         match result {
             Ok(true) => {
-                self.body_done = true;
+                self.stages.set(Stage::Body);
                 if self.graph_body {
                     Self::report_graph_body(body);
                 } else {
@@ -1417,7 +1347,7 @@ impl Owner {
                 }
             }
             Err(error) => {
-                self.body_done = true;
+                self.stages.set(Stage::Body);
                 self.boot.fail();
                 let label: &[u8] = if self.graph_body {
                     b"ROLE_GRAPH_BODY_ERROR code="
@@ -1578,7 +1508,7 @@ impl Owner {
     }
 
     unsafe fn native_upload_start(&mut self) {
-        if !self.native_upload_started {
+        if !self.stages.has(Stage::UploadStarted) {
             if let (Some(Ok(body)), Some(Ok(space)), Some(Ok(channels))) = (
                 self.body.as_mut(),
                 self.gpu_space.as_mut(),
@@ -1588,7 +1518,7 @@ impl Owner {
                     return;
                 }
                 if !body.is_native() {
-                    if !self.graph_residency_done || !self.body_done {
+                    if !self.stages.has(Stage::Residency) || !self.stages.has(Stage::Body) {
                         return;
                     }
                     if !self
@@ -1615,7 +1545,7 @@ impl Owner {
                     }
                     return;
                 }
-                self.native_upload_started = true;
+                self.stages.set(Stage::UploadStarted);
                 let channel = match self.restore_channel.take() {
                     Some(channel) => Ok(channel),
                     None => super::super::owner::registry::workload_class(body.instance())
@@ -1651,7 +1581,7 @@ impl Owner {
                         })
                     }
                     Err(code) => {
-                        self.native_upload_done = true;
+                        self.stages.set(Stage::Uploaded);
                         self.boot.fail();
                         crate::log::note(b"ROLE_NATIVE_UPLOAD_ERROR channel_code=", &[
                             (b"", code as u64),
@@ -1664,7 +1594,7 @@ impl Owner {
 
     /// Poll the upload to its fence, or its error.
     unsafe fn native_upload(&mut self) {
-        if !self.native_upload_done {
+        if !self.stages.has(Stage::Uploaded) {
             if let (Some(upload), Some(Ok(body)), Some(Ok(space))) = (
                 self.native_upload.as_mut(),
                 self.body.as_mut(),
@@ -1677,7 +1607,7 @@ impl Owner {
                         upload.poll_cache(body, space, envelope::role_now_ns())
                     } {
                         Ok(true) => {
-                            self.native_upload_done = true;
+                            self.stages.set(Stage::Uploaded);
                             if !body.is_native() {
                                 return;
                             }
@@ -1699,7 +1629,7 @@ impl Owner {
                             }
                         }
                         Err(code) => {
-                            self.native_upload_done = true;
+                            self.stages.set(Stage::Uploaded);
                             self.boot.fail();
                             crate::log::note(b"ROLE_NATIVE_UPLOAD_ERROR code=", &[
                                 (b"", code as u64),
@@ -1707,7 +1637,7 @@ impl Owner {
                         }
                     },
                     Err((code, _, _)) => {
-                        self.native_upload_done = true;
+                        self.stages.set(Stage::Uploaded);
                         self.boot.fail();
                         crate::log::note(b"ROLE_NATIVE_UPLOAD_ERROR prepare_code=", &[
                             (b"", *code as u64),
@@ -1720,14 +1650,14 @@ impl Owner {
 
     /// Start code once the upload fenced.
     unsafe fn native_code_start(&mut self) {
-        if self.graph_residency_done && !self.native_code_started {
-            if !self.native_upload_done {
+        if self.stages.has(Stage::Residency) && !self.stages.has(Stage::CodeStarted) {
+            if !self.stages.has(Stage::Uploaded) {
                 return;
             }
             if matches!(self.graph_residency, Some(Ok(_))) {
-                self.native_code_started = true;
+                self.stages.set(Stage::CodeStarted);
                 if let Err(code) = self.graph_code_start() {
-                    self.native_code_done = true;
+                    self.stages.set(Stage::Coded);
                     self.boot.fail();
                     crate::log::note(b"ROLE_GRAPH_CODE_ERROR start_code=", &[(b"", code as u64)]);
                 } else {
@@ -1743,9 +1673,9 @@ impl Owner {
         }
         // A parked native Code kept its modules in VRAM: it resumes over the
         // new pieces, joined to the same Step (`Code::resume_native`).
-        if self.body_done
-            && self.native_upload_done
-            && !self.native_code_started
+        if self.stages.has(Stage::Body)
+            && self.stages.has(Stage::Uploaded)
+            && !self.stages.has(Stage::CodeStarted)
             && self
                 .native_code
                 .as_ref()
@@ -1759,14 +1689,14 @@ impl Owner {
             let Some(Ok(mut code)) = self.native_code.take() else {
                 return;
             };
-            self.native_code_started = true;
+            self.stages.set(Stage::CodeStarted);
             self.native_code = Some(match code.resume_native(tensors) {
                 Ok(()) => Ok(code),
                 Err(error) => Err((error, Some(code))),
             });
             return;
         }
-        if self.body_done && self.native_upload_done && !self.native_code_started {
+        if self.stages.has(Stage::Body) && self.stages.has(Stage::Uploaded) && !self.stages.has(Stage::CodeStarted) {
             if let (Some(Ok(body)), Some(Ok(tensors)), Some(Ok(space))) = (
                 self.body.as_ref(),
                 self.native_upload.as_mut(),
@@ -1781,7 +1711,7 @@ impl Owner {
                     wait_room(self.retained_activations.as_mut(), &mut self.pending_room, suspended::Site::Code, tier, body.instance());
                     return;
                 }
-                self.native_code_started = true;
+                self.stages.set(Stage::CodeStarted);
                 self.native_code = Some(image::activation::code::Code::new(
                     body,
                     tensors,
@@ -1796,7 +1726,7 @@ impl Owner {
     unsafe fn native_code(&mut self) {
         // Retained modules still carry their old completion. The current
         // wake must rebind them after its new tensor upload before polling.
-        if self.native_code_started && !self.native_code_done {
+        if self.stages.has(Stage::CodeStarted) && !self.stages.has(Stage::Coded) {
             if let (Some(code), Some(Ok(space))) =
                 (self.native_code.as_mut(), self.gpu_space.as_mut())
             {
@@ -1807,7 +1737,7 @@ impl Owner {
                 match code {
                     Ok(code) => match code.poll(body, space) {
                         Ok(true) => {
-                            self.native_code_done = true;
+                            self.stages.set(Stage::Coded);
                             let layout = code.layout();
                             crate::log::note(b"ROLE_NATIVE_CODE modules_fenced count=", &[
                                 (b"", layout.modules as u64), (b" entries=", layout.entries as u64), (b" functions=", layout.functions as u64), (b" staging_bytes=", layout.staging_bytes as u64),
@@ -1815,7 +1745,7 @@ impl Owner {
                         }
                         Ok(false) => {}
                         Err(error) => {
-                            self.native_code_done = true;
+                            self.stages.set(Stage::Coded);
                             self.boot.fail();
                             crate::log::note(b"ROLE_NATIVE_CODE_ERROR code=", &[
                                 (b"", error as u64),
@@ -1823,7 +1753,7 @@ impl Owner {
                         }
                     },
                     Err((error, _)) => {
-                        self.native_code_done = true;
+                        self.stages.set(Stage::Coded);
                         self.boot.fail();
                         crate::log::note(b"ROLE_NATIVE_CODE_ERROR prepare_code=", &[
                             (b"", *error as u64),
@@ -1837,8 +1767,8 @@ impl Owner {
     /// Start resources once code fenced.
     unsafe fn native_resources_start(&mut self) {
         // A parked state restores into the same Step (`Resources::resume_state`).
-        if self.native_code_done
-            && !self.native_resources_started
+        if self.stages.has(Stage::Coded)
+            && !self.stages.has(Stage::ResourcesStarted)
             && self
                 .native_resources
                 .as_ref()
@@ -1858,7 +1788,7 @@ impl Owner {
                         wait_room(self.retained_activations.as_mut(), &mut self.pending_room, suspended::Site::Restore, crate::memory::Tier::Vram, code.instance());
                         return;
                     }
-                    self.native_resources_started = true;
+                    self.stages.set(Stage::ResourcesStarted);
                     resources.resume_state(code, space, envelope::role_now_ns())
                 }
                 _ => return,
@@ -1870,7 +1800,7 @@ impl Owner {
             }
             return;
         }
-        if self.native_code_done && !self.native_resources_started {
+        if self.stages.has(Stage::Coded) && !self.stages.has(Stage::ResourcesStarted) {
             if let (Some(Ok(code)), Some(Ok(space))) =
                 (self.native_code.as_mut(), self.gpu_space.as_mut())
             {
@@ -1909,7 +1839,7 @@ impl Owner {
                             // surrendered to the declined optional growth.
                         }
                         Err(error) => {
-                            self.native_resources_started = true;
+                            self.stages.set(Stage::ResourcesStarted);
                             self.native_resources = Some(Err((error, None)));
                             return;
                         }
@@ -1938,7 +1868,7 @@ impl Owner {
                                     return;
                                 }
                                 Err(error) => {
-                                    self.native_resources_started = true;
+                                    self.stages.set(Stage::ResourcesStarted);
                                     self.native_resources = Some(Err((error, None)));
                                     return;
                                 }
@@ -1959,7 +1889,7 @@ impl Owner {
                     wait_room(self.retained_activations.as_mut(), &mut self.pending_room, suspended::Site::Resources, tier, code.instance());
                     return;
                 }
-                self.native_resources_started = true;
+                self.stages.set(Stage::ResourcesStarted);
                 self.native_resources =
                     Some(image::activation::resources::Resources::new_for_tokens(
                         code,
@@ -1975,7 +1905,7 @@ impl Owner {
     /// Poll resources to their fence, or their error.
     unsafe fn native_resources(&mut self) {
         // Parked Resources also remain owned here before resume_state starts.
-        if self.native_resources_started && !self.native_resources_done {
+        if self.stages.has(Stage::ResourcesStarted) && !self.stages.has(Stage::Resourced) {
             if let (Some(resources), Some(Ok(space))) =
                 (self.native_resources.as_mut(), self.gpu_space.as_mut())
             {
@@ -1988,7 +1918,7 @@ impl Owner {
                         space,
                     ) {
                         Ok(true) => {
-                            self.native_resources_done = true;
+                            self.stages.set(Stage::Resourced);
                             let registry = resources.registry().unwrap();
                             let windows = resources.windows().unwrap();
                             crate::log::note(b"ROLE_NATIVE_RESOURCES entries_local_fenced instance=", &[
@@ -2004,7 +1934,7 @@ impl Owner {
                             }
                         }
                         Err(error) => {
-                            self.native_resources_done = true;
+                            self.stages.set(Stage::Resourced);
                             self.boot.fail();
                             crate::log::note(b"ROLE_NATIVE_RESOURCES init_error code=", &[
                                 (b"", error as u64),
@@ -2012,7 +1942,7 @@ impl Owner {
                         }
                     },
                     Err((error, _)) => {
-                        self.native_resources_done = true;
+                        self.stages.set(Stage::Resourced);
                         self.boot.fail();
                         crate::log::note(b"ROLE_NATIVE_RESOURCES init_error prepare_code=", &[
                             (b"", *error as u64),
@@ -2025,7 +1955,7 @@ impl Owner {
 
     /// Start acceptance once resources fenced.
     unsafe fn native_acceptance_start(&mut self) {
-        if self.native_resources_done && !self.native_acceptance_started {
+        if self.stages.has(Stage::Resourced) && !self.stages.has(Stage::AcceptanceStarted) {
             if let (Some(Ok(resources)), Some(Ok(space))) =
                 (self.native_resources.as_ref(), self.gpu_space.as_mut())
             {
@@ -2041,7 +1971,7 @@ impl Owner {
                         Some(Ok(image)) => image.metadata_object(),
                         _ => return,
                     };
-                    self.native_acceptance_started = true;
+                    self.stages.set(Stage::AcceptanceStarted);
                     self.native_acceptance = Some(image::activation::acceptance::Acceptance::new(
                         resources,
                         space,
@@ -2097,7 +2027,7 @@ impl Owner {
             self.native_resources.as_mut(),
             self.gpu_space.as_mut(),
         ) {
-            (Some(Ok(acceptance)), Some(Ok(resources)), _) if self.native_acceptance_done => {
+            (Some(Ok(acceptance)), Some(Ok(resources)), _) if self.stages.has(Stage::Accepted) => {
                 if self.restore_channel.is_none() {
                     self.restore_channel = acceptance
                         .detach_refused_binding()
@@ -2105,12 +2035,12 @@ impl Owner {
                 }
                 None
             }
-            _ if self.native_acceptance_done => None,
+            _ if self.stages.has(Stage::Accepted) => None,
             (Some(Ok(acceptance)), Some(Ok(resources)), Some(Ok(space))) => acceptance
                 .poll(resources, space, envelope::role_now_ns())
                 .err(),
             (Some(Err((error, _))), _, _) => {
-                self.native_acceptance_done = true;
+                self.stages.set(Stage::Accepted);
                 self.boot.fail();
                 crate::log::note(b"ROLE_NATIVE_ACCEPTANCE prepare_error code=", &[
                     (b"", *error as u64),
@@ -2124,7 +2054,7 @@ impl Owner {
         }
     }
     unsafe fn acceptance_failed(&mut self, error: crate::Error) {
-        self.native_acceptance_done = true;
+        self.stages.set(Stage::Accepted);
         self.boot.fail();
         crate::log::note(b"ROLE_NATIVE_ACCEPTANCE bind_error code=", &[(b"", error as u64)]);
     }
@@ -2134,7 +2064,7 @@ impl Owner {
         u64,
         crate::Result<crate::image::activation::registration::PreparedBinding<'_>>,
     )> {
-        if !self.native_acceptance_done {
+        if !self.stages.has(Stage::Accepted) {
             if let Some(Ok(acceptance)) = self.native_acceptance.as_mut() {
                 if acceptance.is_prepared() && acceptance.has_binding() {
                     let instance = acceptance.instance();
@@ -2161,7 +2091,7 @@ impl Owner {
         instance: u64,
         result: crate::Result<()>,
     ) -> crate::Result<()> {
-        if self.native_acceptance_done {
+        if self.stages.has(Stage::Accepted) {
             return Err(crate::Error::State);
         }
         if let Err(error) = result {
@@ -2173,11 +2103,11 @@ impl Owner {
             .as_ref()
             .and_then(|a| a.as_ref().ok())
             .ok_or(crate::Error::State)?;
-        self.native_acceptance_done = true;
+        self.stages.set(Stage::Accepted);
         crate::log::note(b"ROLE_NATIVE_ACCEPTANCE bound instance=", &[
             (b"", a.instance() as u64), (b" descriptor_bytes=", a.layout().descriptors as u64), (b" push_words=", a.layout().push_words as u64),
         ]);
-        if self.graph_residency_done {
+        if self.stages.has(Stage::Residency) {
             crate::log::note(b"ROLE_GRAPH_ACCEPTANCE bound instance=", &[
                 (b"", a.instance() as u64),
             ]);
@@ -2423,8 +2353,10 @@ mod cold_tests {
                 owner.native_image = Some(Ok(image));
                 owner.current_source = Some(2797);
                 owner.runtime_operation = Some(op.operation);
-                owner.native_image_done = true;
-                owner.body_done = site != Site::BodyRam;
+                owner.stages.set(super::Stage::Image);
+                if site != Site::BodyRam {
+                    owner.stages.set(super::Stage::Body);
+                }
                 owner.body_admitted = site != Site::BodyRam;
                 owner.retained_activations =
                     Some(super::super::Retained::evicted_fixture(vec![small]));
@@ -2491,7 +2423,7 @@ mod cold_tests {
                     "the copy keeps its original first-binding path"
                 );
                 assert_eq!(owner.body_admitted, site != Site::BodyRam);
-                assert_eq!(owner.body_done, site != Site::BodyRam);
+                assert_eq!(owner.stages.has(super::Stage::Body), site != Site::BodyRam);
                 assert!(owner.completed_creation().is_none());
                 assert_eq!(queue.get(op.operation).unwrap().status, 0);
                 assert_eq!(
@@ -2553,8 +2485,8 @@ mod cold_tests {
         // A zero-I/O frame stands at the same ownership handoff as a quiet
         // completed Body. Actual Body I/O/Step tests remain separate: this
         // test publishes no model, mapping, DMA completion or Ready state.
-        owner.native_image_done = true;
-        owner.body_done = true;
+        owner.stages.set(super::Stage::Image);
+        owner.stages.set(super::Stage::Body);
         owner.body_admitted = true;
         let asks = [(Tier::Vram, Ask::kv(WEIGHTS, 2 << 20))];
         assert!(owner
@@ -2648,7 +2580,7 @@ mod cold_tests {
             original_cursor,
             "the suspended reader was not rebased to the other Image's cursor"
         );
-        assert!(owner.native_image_done && owner.body_done && owner.body_admitted);
+        assert!(owner.stages.has(super::Stage::Image) && owner.stages.has(super::Stage::Body) && owner.body_admitted);
         assert_eq!(owner.restoring, (stage == Stage::Waking).then_some(request));
         assert_eq!(registry::get(big_id).unwrap().placement_request(), original);
         assert_eq!(
