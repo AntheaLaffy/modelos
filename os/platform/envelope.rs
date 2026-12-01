@@ -121,19 +121,6 @@ pub(super) unsafe fn ram_ranges() -> &'static [Range] {
     &ranges[..BOOT_ENTRIES]
 }
 
-/// Whether `[start, start + bytes)` lies inside one usable E820 entry.
-///
-/// # Safety
-/// After `role_boot_params_store`.
-pub unsafe fn ram_contains(start: u64, bytes: u64) -> bool {
-    if bytes == 0 || start.checked_add(bytes).is_none() {
-        return false;
-    }
-    ram_ranges()
-        .iter()
-        .any(|range| range.address <= start && start + bytes <= range.address + range.bytes)
-}
-
 /// Whether ANY usable E820 RAM overlaps a proposed whole MMIO leaf.
 /// # Safety
 /// Only after the boot's E820 snapshot, from the serialized owner core.

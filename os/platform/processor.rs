@@ -289,7 +289,7 @@ pub unsafe fn role_core_init(slot: u32) {
 /// Once, on the boot core, after `role_core_init(0)`.
 pub unsafe fn role_start_aps() {
     calibrate_tsc();
-    let madt = match acpi_madt() {
+    let madt = match super::acpi::find(*b"APIC").filter(|table| table.bytes().len() >= 44) {
         Some(madt) => madt,
         None => {
             envelope::write_str(c"ROLE_NO_MADT\\n".as_ptr().cast());
@@ -304,12 +304,12 @@ pub unsafe fn role_start_aps() {
     let bsp = (apic_read(LAPIC_ID) >> 24) as u8;
     // Slot zero belongs to the actual boot core, whose APIC ID need not be zero.
     APIC_IDS[0] = bsp;
-    let mut at = MADT_ENTRIES as u64;
-    while at + 2 <= madt.bytes {
-        let entry = (DIRECT + madt.address + at) as *const u8;
+    let mut at = 44usize;
+    while at + 2 <= madt.bytes().len() {
+        let entry = madt.bytes().as_ptr().add(at);
         let kind = core::ptr::read_volatile(entry);
-        let length = core::ptr::read_volatile(entry.add(1)) as u64;
-        if length < 2 || at + length > madt.bytes {
+        let length = core::ptr::read_volatile(entry.add(1)) as usize;
+        if length < 2 || at + length > madt.bytes().len() {
             break;
         }
         let flags = core::ptr::read_unaligned(entry.add(4) as *const u32);
@@ -360,26 +360,6 @@ pub unsafe fn role_start_aps() {
     core::arch::asm!("mov {}, cr3", in(reg) physical(role_pml4.as_ptr().cast()),
         options(nostack, preserves_flags));
     RELEASED.store(1, Ordering::Release);
-}
-
-/// Where the MADT's entry list starts: past its 44-byte fixed header.
-const MADT_ENTRIES: u64 = 44;
-
-struct Madt {
-    address: u64,
-    bytes: u64,
-}
-
-/// The SAME checked ACPI finder supplies topology and the live RTC facts.
-unsafe fn acpi_madt() -> Option<Madt> {
-    let table = super::acpi::find(*b"APIC")?;
-    if table.bytes().len() < 44 {
-        return None;
-    }
-    Some(Madt {
-        address: table.physical(),
-        bytes: table.bytes().len() as u64,
-    })
 }
 
 /// Send one ICR command to `id`, high half first.
@@ -507,10 +487,6 @@ fn core_slot_in(ids: &[u8], id: u8) -> Option<u32> {
 /// # Safety
 /// Called on `slot` itself, with the rendezvous generation intact.
 pub unsafe fn serve_cache_tlb(slot: u32) -> bool {
-    service_cache_tlb(slot)
-}
-
-unsafe fn service_cache_tlb(slot: u32) -> bool {
     let Some(request) = CACHE_TLB.pending(slot as usize).expect("online CPU slot") else {
         return false;
     };
@@ -569,7 +545,7 @@ pub unsafe fn cache_tlb_fence() -> crate::resources::Result<()> {
 /// `CpuQueue`, whose slots a worker core drains; this loop is what an AP does
 /// when it is in no ring, which is every AP until an owner provisions one.
 unsafe fn ap_idle(slot: u32) {
-    if service_cache_tlb(slot) {
+    if serve_cache_tlb(slot) {
         return;
     }
     // Before parking, take this AP's assigned ring if it has one: an

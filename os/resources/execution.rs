@@ -61,109 +61,42 @@ pub struct Rows {
     pub first: u32,
     pub count: u32,
 }
-/// One same-Program cross-device dependency, carried by the Op that waits.
-/// The private address is the producer flag's actual CPU alias in SYS memory; the consumer runs only
-/// after that word reaches `value` with acquire ordering. The producer's side
-/// is the existing external acquire packet (`launch::acquire_external_pushbuffer`),
-/// so both directions of the rendezvous have one definition. `NONE` is the
-/// no-dependency case, and is the only valid one with a zero address.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Producer {
-    pub(crate) address: u64,
-    pub(crate) value: u32,
-}
-/// The other half of the rendezvous: what a CPU Op publishes when its output
-/// is visible. A GPU consumer in the same Program acquires this word with
-/// `launch::acquire_external_pushbuffer`, which is why the flag must stay
-/// below 2^31 through the fenced window.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Release {
-    pub(crate) address: u64,
-    pub(crate) value: u32,
-}
-impl Release {
-    /// Build the publish flag for `value` from the word the Op will store to.
-    /// Rejects a zero value, a misaligned or out-of-range address, and a word
-    /// already at or past `value`.
-    /// # Safety
-    /// word is the ACTUAL CPU atomic alias of retained coherent storage, not
-    /// its GPU VA. Retain it, its mapping and every cooperating data producer
-    /// through drainage of all accepted Ops/Steps, including cancel/failure.
-    /// Values stay in 0..2^31 with no reset/reuse through that fenced window.
-    /// A Release has exactly one producer; its store publishes completion and
-    /// cannot replace the Op's separately collected success/failure result.
-    pub unsafe fn after_prepare(word: &core::sync::atomic::AtomicU32, value: u32) -> Result<Self> {
-        let flag = Self {
-            address: word.as_ptr() as u64,
-            value,
-        };
-        flag.validate()?;
-        let current = word.load(core::sync::atomic::Ordering::Acquire);
-        if current >= value {
-            return Err(Error::Invalid);
+/// A retained coherent CPU dependency word. Producer waits may already be
+/// satisfied; a Release must still be pending when its sole producer binds it.
+macro_rules! cpu_flag {
+    ($name:ident, $publishes:expr) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub struct $name {
+            pub(crate) address: u64,
+            pub(crate) value: u32,
         }
-        Ok(flag)
-    }
-
-    /// The no-publish flag: zero address and value, which `is_none` recognizes
-    /// and `validate` accepts.
-    pub const NONE: Self = Self {
-        address: 0,
-        value: 0,
-    };
-    /// True when this is the zero `NONE` value, the only valid flag with a zero
-    /// address.
-    pub fn is_none(&self) -> bool {
-        self.address == 0 && self.value == 0
-    }
-    /// Same shape the acquire packet requires: aligned, in SYS memory,
-    /// non-zero and below 2^31.
-    pub fn validate(&self) -> Result<()> {
-        validate_cpu_flag(self.address, self.value)
-    }
-}
-impl Producer {
-    /// Build the wait flag for `value` from the word the producer will store
-    /// to. Rejects a zero value, a misaligned or out-of-range address, and a
-    /// word already at or past 2^31.
-    /// # Safety
-    /// word is the ACTUAL CPU atomic alias of retained coherent storage, not
-    /// its GPU VA. Retain it, its mapping and every cooperating data producer
-    /// through drainage of all accepted Ops/Steps, including cancel/failure.
-    /// Values stay in 0..2^31 with no reset/reuse through that fenced window.
-    /// A Release has exactly one producer; its store publishes completion and
-    /// cannot replace the Op's separately collected success/failure result.
-    pub unsafe fn after_prepare(word: &core::sync::atomic::AtomicU32, value: u32) -> Result<Self> {
-        let flag = Self {
-            address: word.as_ptr() as u64,
-            value,
-        };
-        flag.validate()?;
-        let current = word.load(core::sync::atomic::Ordering::Acquire);
-        if current >= 1 << 31 {
-            return Err(Error::Invalid);
+        impl $name {
+            /// # Safety
+            /// `word` is the actual aligned CPU atomic alias of retained coherent
+            /// storage. Retain it and all producers/consumers through Step drainage.
+            /// Values stay in 0..2^31 without reset or reuse until then. A release
+            /// has one producer and never replaces the Op's collected result.
+            pub unsafe fn after_prepare(word: &core::sync::atomic::AtomicU32, value: u32) -> Result<Self> {
+                let flag = Self { address: word.as_ptr() as u64, value };
+                flag.validate()?;
+                let limit = if $publishes { value } else { 1 << 31 };
+                if word.load(core::sync::atomic::Ordering::Acquire) >= limit {
+                    return Err(Error::Invalid);
+                }
+                Ok(flag)
+            }
+            pub const NONE: Self = Self { address: 0, value: 0 };
+            pub fn is_none(&self) -> bool {
+                self.address == 0 && self.value == 0
+            }
+            pub fn validate(&self) -> Result<()> {
+                validate_cpu_flag(self.address, self.value)
+            }
         }
-        Ok(flag)
-    }
-
-    /// The no-dependency flag: zero address and value, which `is_none`
-    /// recognizes and `validate` accepts.
-    pub const NONE: Self = Self {
-        address: 0,
-        value: 0,
     };
-    /// True when this is the zero `NONE` value, the only valid flag with a zero
-    /// address.
-    pub fn is_none(&self) -> bool {
-        self.address == 0 && self.value == 0
-    }
-    /// A flag a waiting Op can actually observe: four-byte aligned, below the
-    /// SYS-memory limit, and non-zero - the acquire packet's circular GEQ
-    /// compares against a consumed value, so zero means "no publish".
-    pub fn validate(&self) -> Result<()> {
-        validate_cpu_flag(self.address, self.value)
-    }
 }
+cpu_flag!(Producer, false);
+cpu_flag!(Release, true);
 fn validate_cpu_flag(address: u64, value: u32) -> Result<()> {
     if address == 0 && value == 0 {
         return Ok(());

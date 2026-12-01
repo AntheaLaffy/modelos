@@ -198,21 +198,16 @@ impl Queue {
         core::ptr::write_unaligned(self.avail.add(2).cast::<u16>(), self.avail_at);
         // The queue's own notify word, at the offset the device declared
         // for it; `notify` is the window's base.
-        if !self.notify.is_null() {
-            let multiplier = self.notify_multiplier.max(1) as usize;
-            let at = (self.notify_off as usize * multiplier) / 2;
-            core::ptr::write_volatile(self.notify.add(at), self.queue_index);
-        }
+        self.notify();
         Ok(())
     }
-    /// Publish the available index the device reads. `submit` publishes on
-    /// every call, so this is for a caller that writes the avail ring itself.
-    ///
     /// # Safety
-    /// The queue is live and the descriptors it names are already written.
-    pub unsafe fn publish(&mut self) {
-        core::arch::asm!("mfence", options(nostack));
-        core::ptr::write_unaligned(self.avail.add(2).cast::<u16>(), self.avail_at);
+    /// The bound device owns this live queue's notification window.
+    pub unsafe fn notify(&self) {
+        if !self.notify.is_null() {
+            let at = self.notify_off as usize * self.notify_multiplier.max(1) as usize / 2;
+            core::ptr::write_volatile(self.notify.add(at), self.queue_index);
+        }
     }
     /// The used ring's first byte, for a caller that plays the device. The
     /// owner reads completions through `used` and `completion`.
@@ -583,19 +578,6 @@ pub unsafe fn read_config(device: &Device, offset: u32, out: &mut [u8]) -> Resul
         out.len(),
     );
     Ok(())
-}
-
-/// Write the queue's notify word: the one action that makes the device look.
-///
-/// # Safety
-/// `notify` is the device's notify window and `offset` is the queue's own.
-pub unsafe fn notify(device: &Device, offset: u16, queue: u16) {
-    if device.notify.is_null() {
-        return;
-    }
-    let multiplier = device.notify_multiplier.max(1) as usize;
-    let at = (offset as usize * multiplier) / 2;
-    core::ptr::write_volatile(device.notify.add(at), queue);
 }
 
 #[cfg(test)]

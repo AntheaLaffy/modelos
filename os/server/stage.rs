@@ -748,7 +748,7 @@ pub fn admit_ready(
         // A parked or waking Instance still gets its body decoded through
         // the one admission path below: the Instance refuses it with
         // Error::State, which keeps the body's state demand
-        // (`serve::keeps_demand`), and a cold wake sizes its state from that
+        // (Capacity or State), and a cold wake sizes its state from that
         // demand (`pending_cold_state`). R14d: no body of a not-Ready Instance
         // was decoded, so the 27B woke at its parked 8,192 tokens and then
         // waited for one 9.13 GB extent to grow into.

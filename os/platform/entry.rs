@@ -216,9 +216,7 @@ mod kernel_entry {
         envelope::role_hex(cr2);
         puts(c" halted\n");
         HOLD.store(false, core::sync::atomic::Ordering::Release);
-        loop {
-            core::arch::asm!("cli", "hlt", options(nomem, nostack, preserves_flags));
-        }
+        processor::halt()
     }
 }
 

@@ -168,7 +168,7 @@ pub unsafe fn init(mac: &mut [u8]) -> Result<(), Error> {
     virtio::driver_ok(&mut device.transport);
     // The receive queue is armed before the device is told it may send, so the
     // first frame arrives into a buffer that is already published.
-    kick(device, 0);
+    device.queues[0].queue.notify();
     Ok(())
 }
 
@@ -224,18 +224,6 @@ unsafe fn init_one(device: &mut Device, index: u16) -> Result<(), Error> {
     }
     Ok(())
 }
-
-/// Ring the device's doorbell for one queue.
-unsafe fn kick(device: &mut Device, index: usize) {
-    let nic = &device.queues[index];
-    virtio::notify(&device.transport, nic.queue.notify_off, index as u16);
-}
-
-/// Publish what the owner queued. The shared transport publishes and rings
-/// the doorbell on each submit, so there is no batch left to hand over; the
-/// name stays because the stack calls it once per pass and a device that did
-/// defer would need it.
-pub unsafe fn flush() {}
 
 /// Return the transmit buffers the device finished with.
 pub unsafe fn poll() {

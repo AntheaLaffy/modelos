@@ -48,19 +48,6 @@ impl Run {
     }
 }
 
-/// Grid, block and
-/// parameters are data for this invocation, not model constants in the kernel.
-struct Invocation {
-    grid: [u32; 3],
-    block: [u32; 3],
-    dynamic_shared: u32,
-    cluster: Option<launch::Cluster>,
-    windows: DriverWindows,
-    local: launch::LocalStorage,
-    release_address: u64,
-    release_value: u32,
-}
-
 #[cfg(test)]
 fn read_qmd(bytes: &[u8]) -> [u32; 96] {
     let mut q = [0; 96];
@@ -75,73 +62,8 @@ fn write_qmd(bytes: &mut [u8], qmd: &[u32; 96]) {
     }
 }
 
-/// Append one original kernel and its CB0 data. Existing chain/state remain
-/// unchanged on error; unused unpublished scratch may have been written.
-/// The caller retains module/template/parameter targets and local backing
-/// through actual final retirement. No allocation, upload or post occurs here.
-#[allow(clippy::too_many_arguments)]
-fn encode_kernel(
-    list: &mut Run,
-    stage: &mut [u8],
-    device_va: u64,
-    prototype: &Prepared,
-    template: &[u8],
-    parameters: &[u8],
-    op: &Invocation,
-) -> Result<KernelSite> {
-    if u32::try_from(parameters.len()).map_err(|_| Error::Bounds)? != prototype.parameter_bytes
-        || prototype.constant0_bytes > template.len()
-    {
-        return Err(Error::Invalid);
-    }
-    let (bank, qmd, end) = DescriptorLayout::Native {
-        constant0_bytes: prototype.constant0_bytes,
-    }.offsets(stage.len(), list.used)?;
-    let bank_va = device_va + bank as u64;
-    let constants = &mut stage[bank..qmd];
-    let template = &template[..prototype.constant0_bytes];
-    constants[..template.len()].copy_from_slice(template);
-    let entry = entry::rebind(prototype, bank_va, constants, parameters, &op.windows)?;
-    let config = launch::Launch {
-        program: entry.program,
-        code_bytes: entry.code_bytes,
-        registers: entry.registers,
-        barriers: entry.barriers,
-        shared_bytes: entry
-            .shared_section_bytes
-            .checked_add(op.dynamic_shared)
-            .ok_or(Error::Bounds)?,
-        local_bytes: entry.local_bytes,
-        grid: op.grid,
-        block: op.block,
-        constants: entry.constants,
-        release_address: op.release_address,
-        release_value: op.release_value,
-    };
-    let mut words = if let Some(cluster) = op.cluster {
-        let words = launch::qmd_cluster_with_local(&config, &op.local, cluster)?;
-        launch::constant_geometry_cluster(constants, &config, cluster, op.dynamic_shared)?;
-        words
-    } else {
-        let words = launch::qmd_with_local(&config, &op.local)?;
-        launch::constant_geometry(constants, &config)?;
-        words
-    };
-    constants[0x37c..0x380]
-        .copy_from_slice(&(config.local_bytes.div_ceil(16) * 16).to_le_bytes());
-    list.record(stage, device_va, qmd, end, &mut words, true);
-    Ok(KernelSite {
-        bank,
-        bank_bytes: prototype.constant0_bytes,
-        start: bank + prototype.parameter_base as usize,
-        bytes: prototype.parameter_bytes as usize,
-        qmd,
-        next: None,
-    })
-}
-
 /// Place one captured QMD in the run, chained after the previous one exactly
-/// as `encode_kernel` chains its own. The QMD's constant banks are the
+/// as the native encoder chains its own. The QMD's constant banks are the
 /// Image's (already initialized at their alias VAs), unless the caller supplies
 /// a complete replacement CB0. That bank is copied into the same retained
 /// descriptor storage; all other captured constants and launch fields stay.
@@ -622,24 +544,55 @@ impl<'a> Sequence<'a> {
         self.append(|sequence| {
             let count = sequence.next_kernel()?;
             let chained = sequence.list.last.is_some();
-            let arguments = encode_kernel(
-                &mut sequence.list,
-                sequence.stage,
-                sequence.base,
-                entry,
-                template,
-                parameters,
-                &Invocation {
-                    grid,
-                    block,
-                    dynamic_shared: shared,
-                    cluster,
-                    windows: *sequence.windows,
-                    local: *sequence.local,
-                    release_address: sequence.signal,
-                    release_value: sequence.run_value,
-                },
-            )?;
+            if u32::try_from(parameters.len()).map_err(|_| Error::Bounds)? != entry.parameter_bytes
+                || entry.constant0_bytes > template.len()
+            {
+                return Err(Error::Invalid);
+            }
+            let (bank, qmd, end) = DescriptorLayout::Native {
+                constant0_bytes: entry.constant0_bytes,
+            }.offsets(sequence.stage.len(), sequence.list.used)?;
+            let bank_va = sequence.base + bank as u64;
+            let constants = &mut sequence.stage[bank..qmd];
+            let template = &template[..entry.constant0_bytes];
+            constants[..template.len()].copy_from_slice(template);
+            let entry = entry::rebind(entry, bank_va, constants, parameters, &*sequence.windows)?;
+            let config = launch::Launch {
+                program: entry.program,
+                code_bytes: entry.code_bytes,
+                registers: entry.registers,
+                barriers: entry.barriers,
+                shared_bytes: entry
+                    .shared_section_bytes
+                    .checked_add(shared)
+                    .ok_or(Error::Bounds)?,
+                local_bytes: entry.local_bytes,
+                grid: grid,
+                block: block,
+                constants: entry.constants,
+                release_address: sequence.signal,
+                release_value: sequence.run_value,
+            };
+            let mut words = if let Some(cluster) = cluster {
+                let words = launch::qmd_cluster_with_local(&config, &*sequence.local, cluster)?;
+                launch::constant_geometry_cluster(constants, &config, cluster, shared)?;
+                words
+            } else {
+                let words = launch::qmd_with_local(&config, &*sequence.local)?;
+                launch::constant_geometry(constants, &config)?;
+                words
+            };
+            constants[0x37c..0x380]
+                .copy_from_slice(&(config.local_bytes.div_ceil(16) * 16).to_le_bytes());
+            sequence.list.record(sequence.stage, sequence.base, qmd, end, &mut words, true);
+            let arguments = KernelSite {
+                bank,
+                bank_bytes: entry.constant0_bytes,
+                start: bank + entry.parameter_base as usize,
+                bytes: entry.parameter_bytes as usize,
+                qmd,
+                next: None,
+            };
             sequence.kernels = count;
             if let Some(trace) = &mut sequence.relocations {
                 trace.kernel(RelocationSite::Kernel(arguments), arguments.qmd, chained);
@@ -1040,6 +993,20 @@ mod test_support;
 
 #[cfg(test)]
 mod encoding_tests {
+/// Grid, block and
+/// parameters are data for this invocation, not model constants in the kernel.
+struct Invocation {
+    grid: [u32; 3],
+    block: [u32; 3],
+    dynamic_shared: u32,
+    cluster: Option<launch::Cluster>,
+    windows: DriverWindows,
+    local: launch::LocalStorage,
+    release_address: u64,
+    release_value: u32,
+}
+
+
     use super::*;
     use crate::gpu::launch::{ConstantBank, LocalStorage};
     #[repr(align(256))]

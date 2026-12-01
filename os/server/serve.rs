@@ -258,17 +258,6 @@ fn retain_wire(
 /// retains the encoded wire and decoder slot in `Adopt`; the same POST resumes
 /// when backing or an owner slot is released. An empty body restarts. The
 /// admitted prefix runs while the remaining suffix stays in the same wire.
-/// Whether a refused body still counts as its Instance's pending state
-/// demand (`stage::state_demand`). A full Instance (Capacity) and one
-/// not Ready yet, parked or waking (State), admit it later, and a cold wake
-/// sizes its state from that demand (`pending_cold_state`). R14c: a State
-/// refusal cleared the 27B's 34,793-token request while the 27B was parked,
-/// so it woke at its parked 8,192 tokens and then waited to the deadline for
-/// one 9.13 GB extent to grow into.
-fn keeps_demand(error: Error) -> bool {
-    matches!(error, Error::Capacity | Error::State)
-}
-
 pub fn admit_body<E>(
     owner: (u64, &mut Instance<E>),
     now: u64,
@@ -370,7 +359,7 @@ where
         connection.text_id = 0;
     }
     let (admitted, refused, count, refused_demand) = admission?;
-    if refused.is_some_and(|error| !keeps_demand(error)) {
+    if refused.is_some_and(|error| !matches!(error, Error::Capacity | Error::State)) {
         connection.state_tokens = 0;
     }
     // A request its Instance refuses for good before any row of its body
@@ -926,33 +915,6 @@ fn write_class(
     }
 }
 
-/// One row of `GET /modelos/control/stats`: the id a route takes (a copy's
-/// is `native-copy-<instance>`), the Instance, the lifecycle state name,
-/// the Image key it bound and its live Requests.
-fn stats_row(
-    w: &mut impl core::fmt::Write,
-    name: &str,
-    instance: u64,
-    copy: bool,
-    state: &str,
-    image: u64,
-    live: u64,
-) -> core::fmt::Result {
-    if copy {
-        write!(
-            w,
-            "{{\"id\":\"native-copy-{}\",\"instance\":{},\"state\":\"{}\",\"image\":{},\"live\":{}}}",
-            instance, instance, state, image, live
-        )
-    } else {
-        write!(
-            w,
-            "{{\"id\":\"{}\",\"instance\":{},\"state\":\"{}\",\"image\":{},\"live\":{}}}",
-            name, instance, state, image, live
-        )
-    }
-}
-
 fn write_control(json: &mut Json<'_>, connection: &Connection) -> fmt::Result {
     use crate::engine::{self, Management};
     use http::{ControlPath, Name, Route};
@@ -1118,7 +1080,14 @@ fn write_control(json: &mut Json<'_>, connection: &Connection) -> fmt::Result {
                 after = info.id;
                 let name = unsafe { engine::instance_name(info.id) }.unwrap_or("unknown");
                 let state = STATES.get(info.state as usize).copied().unwrap_or("failed");
-                stats_row(json, name, info.id, info.copy, state, info.image, info.live)?;
+                json.write_str("{\"id\":\"")?;
+                if info.copy {
+                    write!(json, "native-copy-{}", info.id)?;
+                } else {
+                    json.write_str(name)?;
+                }
+                write!(json, "\",\"instance\":{},\"state\":\"{state}\",\"image\":{},\"live\":{}}}",
+                    info.id, info.image, info.live)?;
             }
             json.write_str("]}")
         }

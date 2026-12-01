@@ -54,52 +54,21 @@ pub mod server;
 #[cfg(all(feature = "kernel", not(test)))]
 #[panic_handler]
 fn panic(info: &core::panic::PanicInfo<'_>) -> ! {
-    use crate::log::role_puts;
-    // `role_halt` is a static inline in the kernel envelope, so it has no
-    // symbol to call; interrupts off, then hlt until something fires.
-    fn halt() -> ! {
-        loop {
-            // Safety: `hlt` is unprivileged-safe only in ring 0, which is the
-            // only place this archive runs.
-            unsafe {
-                core::arch::asm!("cli", "hlt", options(nomem, nostack, preserves_flags));
-            }
-        }
-    }
-    const PREFIX: &core::ffi::CStr = c"ROLE_PANIC ";
-    const TAIL: &core::ffi::CStr = c"\n";
-    // Safety: both strings are static and terminated; the kernel side only
-    // reads them. Printing is best effort, and the halt is what must happen.
+    use crate::log::{puts, write_bytes};
     unsafe {
-        role_puts(PREFIX.as_ptr());
+        puts(c"ROLE_PANIC ");
         if let Some(message) = info.message().as_str() {
-            let mut buffer = [0u8; 192];
-            let bytes = message.as_bytes();
-            let taken = bytes.len().min(buffer.len() - 1);
-            buffer[..taken].copy_from_slice(&bytes[..taken]);
-            buffer[taken] = 0;
-            role_puts(buffer.as_ptr() as *const core::ffi::c_char);
+            write_bytes(&message.as_bytes()[..message.len().min(191)]);
         }
         if let Some(at) = info.location() {
-            let mut file = [0u8; 160];
-            let bytes = at.file().as_bytes();
-            let taken = bytes.len().min(file.len() - 1);
-            file[..taken].copy_from_slice(&bytes[..taken]);
-            file[taken] = 0;
-            role_puts(c" at ".as_ptr());
-            role_puts(file.as_ptr() as *const core::ffi::c_char);
-            // The line as decimal, without formatting machinery.
-            let mut buffer = itoa::Buffer::new();
-            let digits = buffer.format(at.line()).as_bytes();
-            let mut line = [0u8; 21];
-            line[..digits.len()].copy_from_slice(digits);
-            line[digits.len()] = 0;
-            role_puts(c":".as_ptr());
-            role_puts(line.as_ptr() as *const core::ffi::c_char);
+            puts(c" at ");
+            write_bytes(&at.file().as_bytes()[..at.file().len().min(159)]);
+            puts(c":");
+            write_bytes(itoa::Buffer::new().format(at.line()).as_bytes());
         }
-        role_puts(TAIL.as_ptr());
+        puts(c"\n");
     }
-    halt()
+    platform::processor::halt()
 }
 
 #[cfg(test)]

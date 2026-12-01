@@ -26,7 +26,6 @@ pub struct Initialize<'a, S: BlockQueue> {
     ram: *mut Ram<'a>,
     count: usize,
     arenas: usize,
-    prepared: usize,
     first_step: u64,
     current: usize,
     step: Option<Step<'a, 1>>,
@@ -55,7 +54,6 @@ impl<'a, S: BlockQueue> Initialize<'a, S> {
             ram: ptr::null_mut(),
             count: 0,
             arenas: 0,
-            prepared: 0,
             first_step,
             current: 0,
             step: None,
@@ -115,18 +113,12 @@ impl<'a, S: BlockQueue> Initialize<'a, S> {
             })
             .map_err(|_| Error::Invalid)?;
             self.loads.add(i).write(load);
-            self.prepared += 1;
         }
         Ok(())
     }
-    fn load(&self, i: usize) -> Result<&'a Load<'a>> {
-        if i >= self.prepared {
-            return Err(Error::Invalid);
-        }
-        // This SAME pinned immutable metadata frame intentionally remains
-        // allocated through all users (including drop/failure). Its raw address
-        // never derives from movable Self. All Load fields were admitted once.
-        Ok(unsafe { &*self.loads.add(i) })
+    // Prepared metadata remains pinned through both progress and sealing.
+    fn load(&self, i: usize) -> &'a Load<'a> {
+        unsafe { &*self.loads.add(i) }
     }
     /// One bounded activation pass, called from the existing owner loop. No
     /// internal wait, retry, source copy, disk reset or placement publication.
@@ -151,15 +143,7 @@ impl<'a, S: BlockQueue> Initialize<'a, S> {
     fn advance(&mut self) -> Result<bool> {
         if let Some(checking) = self.verification.as_mut() {
             if checking.advance().map_err(|_| Error::Engine)? {
-                let original = self
-                    .verification
-                    .take()
-                    .unwrap()
-                    .finish()
-                    .map_err(|_| Error::State)?;
-                if original.object() != self.load(self.current)?.objects().1 {
-                    return Err(Error::Stale);
-                }
+                self.verification.take().unwrap().finish().map_err(|_| Error::State)?;
                 self.current += 1;
                 self.step = None;
             }
@@ -185,7 +169,7 @@ impl<'a, S: BlockQueue> Initialize<'a, S> {
             return Ok(true);
         }
         if self.step.is_none() {
-            let load = self.load(self.current)?;
+            let load = self.load(self.current);
             self.step = Some(Step::new(
                 self.first_step + self.current as u64,
                 &[load.node(0)],
@@ -197,7 +181,7 @@ impl<'a, S: BlockQueue> Initialize<'a, S> {
             step.complete(0, completion)?;
         }
         if step.status() == Status::Complete {
-            let load = self.load(self.current)?;
+            let load = self.load(self.current);
             let step = self.step.as_ref().unwrap();
             let fenced = load.fenced(step, 0, 0)?;
             let index = self.arenas + self.current;
@@ -234,51 +218,7 @@ impl<'a, S: BlockQueue> Initialize<'a, S> {
             object.bytes as usize,
         ))
     }
-    /// Actual full original payload after all disk fences and logical CRCs.
-    /// Returned views remain borrowed from this retained activation owner.
-    pub fn payload(&self, index: usize) -> Result<&[u8]> {
-        if !self.done || index >= self.count {
-            return Err(Error::State);
-        }
-        let scope = self.parts.scope;
-        let object = unsafe { objects::with_memory(|m| scope.object(m, self.arenas + index)) }
-            .map_err(|_| Error::Stale)?;
-        let segment = self.load(index)?.segment();
-        let cells = unsafe { Self::cells(object) }?;
-        if segment.bytes > cells.len() as u64 {
-            return Err(Error::Invalid);
-        }
-        Ok(unsafe {
-            core::slice::from_raw_parts(cells.as_ptr().cast::<u8>(), segment.bytes as usize)
-        })
-    }
-    /// Parse only the unique original Program whose Move and CRC completed.
-    pub fn program(&self) -> crate::gpu::Result<Program<'_>> {
-        let expected = self
-            .parts
-            .scope
-            .catalogue()
-            .bootstrap()
-            .map_err(|_| crate::gpu::Error::Invalid)?;
-        let i = (0..self.count)
-            .find(|i| self.load(*i).is_ok_and(|load| load.segment() == expected))
-            .ok_or(crate::gpu::Error::Missing)?;
-        Program::parse(self.payload(i).map_err(|_| crate::gpu::Error::Invalid)?)
-    }
-    /// Original arena pins/actual coherent aliases for that same bootstrap.
-    pub fn ram(&self) -> Result<&[Ram<'a>]> {
-        if !self.done {
-            return Err(Error::State);
-        }
-        Ok(unsafe { core::slice::from_raw_parts(self.ram, self.arenas) })
-    }
-    /// Unique next activation ID, preserving this owner's no-reuse sequence.
-    pub fn next_step_id(&self) -> Result<u64> {
-        self.first_step
-            .checked_add(self.count as u64)
-            .filter(|_| self.done)
-            .ok_or(Error::State)
-    }
+
 }
 
 /// Sealed original disk activation. No further payload writer/poll is exposed.
@@ -325,9 +265,7 @@ impl<'a, S: BlockQueue> Initialized<'a, S> {
     fn payload(&self, expected: crate::image::BootSegment) -> crate::gpu::Result<&'a [u8]> {
         let i = (0..self.owner.count)
             .find(|i| {
-                self.owner
-                    .load(*i)
-                    .is_ok_and(|load| load.segment() == expected)
+                self.owner.load(*i).segment() == expected
             })
             .ok_or(crate::gpu::Error::Missing)?;
         let object = unsafe {
