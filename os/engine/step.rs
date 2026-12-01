@@ -263,10 +263,6 @@ impl<'a> Step<'a> {
             && (self.flight != 0 || self.sealed && self.done != 0 && self.failure.is_none())
     }
 
-    pub(crate) fn states_mut(&mut self) -> &mut [State] {
-        &mut self.states
-    }
-
     pub(crate) fn has_posted_work(&self) -> bool {
         self.flight != 0 || self.done != 0
     }

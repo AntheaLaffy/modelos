@@ -277,10 +277,6 @@ impl Swaps {
     pub fn bit(bits: &[u8; USAGE / 8], index: usize) -> bool {
         bits[index / 8] & (1 << (index % 8)) != 0
     }
-    /// The usage count of (layer, expert), or 0 beyond the table.
-    pub fn usage_at(&self, layer: u32, expert: u32) -> f32 {
-        self.index(layer, expert).map_or(0.0, |i| self.usage[i])
-    }
     /// Whether (layer, expert) is in the table's own span.
     pub fn index(&self, layer: u32, expert: u32) -> Option<usize> {
         (layer < self.layers && expert < self.experts)

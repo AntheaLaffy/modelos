@@ -72,11 +72,6 @@ pub struct RoundStage {
     pub sealed: bool,
 }
 impl RoundStage {
-    /// The owner will call again on a later pass (for example after a fill).
-    pub const PENDING: Self = Self {
-        nodes: 0,
-        sealed: false,
-    };
     pub const COMPLETE: Self = Self {
         nodes: 0,
         sealed: true,

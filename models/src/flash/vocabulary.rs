@@ -73,24 +73,13 @@ pub const MTP_BOUNDS: u32 = 27;
 pub const MTP_MMQ_FIXUP: u32 = 28;
 /// Actual native projection outputs and the solo window's initialized keep word.
 pub const GDN_MIXED: u32 = 29;
-pub const GDN_QKV: u32 = 30;
-pub const GDN_Z: u32 = 31;
 pub const GDN_KEEP: u32 = 32;
 /// Native index products and published row positions, separate from replay.
-pub const QSA_INDEX_KEY: u32 = 33;
-pub const QSA_INDEX_QUERY: u32 = 34;
 pub const QSA_INDEX_STEPS: u32 = 35;
 pub const QSA_INDEX_POSITIONS: u32 = 36;
-pub const QSA_KEY: u32 = 37;
-pub const QSA_VALUE: u32 = 38;
-pub const QSA_QUERY_GATE: u32 = 39;
 pub const QSA_KEY_POSITIONS: u32 = 40;
 pub const QSA_QUERY_POSITIONS: u32 = 41;
-pub const QSA_QUERY: u32 = 42;
-pub const QSA_IDS: u32 = 43;
 /// Native FFN products, retained by the round owner.
-pub const NATIVE_ROUTE_WEIGHTS: u32 = 44;
-pub const NATIVE_SHARED: u32 = 45;
 /// Native residual boundary ports, independently of captured input templates.
 pub const NATIVE_RESIDUAL: u32 = 49;
 pub const NATIVE_BLOCK_OUTPUT: u32 = 50;
