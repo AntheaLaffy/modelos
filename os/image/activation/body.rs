@@ -1469,7 +1469,7 @@ impl Body {
             }
             // The source is the disk this load comes from: the metadata disk
             // for a payload span, the weight source for a logical one.
-            let planned = Plan::of(source)?;
+            let planned = Plan::of(source);
             read.leading = planned.leading;
             read.logical = planned.logical;
             read.transfer = planned.transfer;
