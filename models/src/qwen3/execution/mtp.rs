@@ -638,9 +638,6 @@ impl<'a> Native<'a> {
             .prepare_assignments(batch, rounds.kv())?;
         round.assignments = assignments;
         let (readback, output) = preparation.slot_readback(&slot)?;
-        if output.len() < if mtp { ROWS * 3 } else { batch.len() } {
-            return Err(Error::Capacity);
-        }
         let bank = |i: usize| {
             readback
                 .sub(
