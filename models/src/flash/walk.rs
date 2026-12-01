@@ -2245,6 +2245,7 @@ impl modelos_core::engine::policy::SwapTable for Filler {
     }
 }
 
-
-#[cfg(test)]
+// Allocates host RAM as the boot pool, so it needs the host memory map the
+// `kernel` feature replaces with the guest's direct map.
+#[cfg(all(test, not(feature = "kernel")))]
 mod test_sources;
