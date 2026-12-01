@@ -444,16 +444,18 @@ impl<'a> NativeMtpFrame<'a> {
             .map_err(|_| gpu::Error::Invalid)?;
         let copies = self.counter_copy().map_err(|_| gpu::Error::Invalid)?;
         model.compile_graph(
-            &self.graph,
-            0..1,
-            if complete {
-                u32::MAX
-            } else {
-                (1 << arch::segment::MTP_SETUP) | (1 << arch::segment::MTP)
-            },
+            &[V::Part {
+                graph: &self.graph,
+                layers: 0..1,
+                segments: if complete {
+                    u32::MAX
+                } else {
+                    (1 << arch::segment::MTP_SETUP) | (1 << arch::segment::MTP)
+                },
+                arena: self.arena().map_err(|_| gpu::Error::Invalid)?.address(),
+                places: &places,
+            }],
             1,
-            self.arena().map_err(|_| gpu::Error::Invalid)?.address(),
-            &places,
             &[],
             &[],
             crate::flash::vocabulary::StateBanks::One(bank),
@@ -464,7 +466,7 @@ impl<'a> NativeMtpFrame<'a> {
             batch,
             self.work(),
             operands,
-            if complete { &copies } else { &[] },
+            if complete { &copies[..] } else { &[] },
             V::MtpRows::all(1),
         )
     }

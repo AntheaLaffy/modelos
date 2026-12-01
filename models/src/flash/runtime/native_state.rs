@@ -190,7 +190,7 @@ impl<'a> FlashSlot<'a> {
         }
         self.conversation_writing(request, bank, work.position)?;
         let frame = self.native_execution.ok_or(Error::State)?;
-        let window = frame.window(self.model(), tokens, work.position, tokens.len() == 1, true)?;
+        let window = frame.window(self.model(), tokens, work.position, tokens.len() == 1, false)?;
         // Catch up accepted rows even when this plan asks for no new drafts.
         let mtp = frame.mtp(self.model(), Work { count: 1, ..work })?;
         self.prepare_native_window_inner(window, mtp, drafts, batch, serial, nodes, true)
@@ -315,13 +315,7 @@ impl<'a> FlashSlot<'a> {
         version.checkpoint().map_err(|_| Error::State)?;
         // Keep the real saved payload until publication OR a later restore.
         frame.remember(r.bank as u32, version)?;
-        r.phase = Phase::Route;
-        self.prompt_program(
-            r,
-            (1 << S::ATTENTION) | (1 << S::ROUTE) | (1 << S::INPUT) | (1 << S::SHARED),
-            &[],
-            nodes,
-        )
+        self.native_body(r, nodes)
     }
 }
 

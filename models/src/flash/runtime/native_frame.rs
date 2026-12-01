@@ -4,10 +4,10 @@
 use super::composition::Span;
 use crate::flash::{
     arch::{self, NativeLayerBuffers},
-    native_moe::{GroupTables, GroupWork},
+    native_moe::GroupWork,
     Model,
 };
-use core::{alloc::Layout, cell::UnsafeCell};
+use core::alloc::Layout;
 use modelos_core::{
     memory::state::transfer::MappedRange,
     model::graph::{Graph, Places, MAX_BUFFERS},
@@ -20,11 +20,6 @@ pub(crate) enum NativeHost {
     RouteIds,
     Input,
     Routed,
-    Pointers,
-    Starts,
-    Count,
-    Tokens,
-    Destinations,
     HitDestinations,
     HitCount,
     Keep,
@@ -40,7 +35,7 @@ pub(crate) struct NativeLayerLayout {
     hidden: Span,
     hits: Span,
     graph: Span,
-    fields: [Span; 11],
+    fields: [Span; 6],
 }
 pub(super) fn append(layout: &mut Layout, part: Layout) -> Result<Span> {
     let part = part.align_to(256).map_err(|_| Error::Capacity)?;
@@ -91,16 +86,11 @@ impl NativeLayerLayout {
         // Only GDN has a self-commit branch; QSA shares it across both modes.
         let variants = if ports.gdn_commit.is_some() { 4 } else { 2 };
         let graph = append(&mut host, array::<u8>(variants * arch::GRAPH_BYTES as u64)?)?;
-        let mut fields = [Span::default(); 11];
+        let mut fields = [Span::default(); 6];
         for (slot, part) in fields.iter_mut().zip([
             array::<i32>(entries)?,
             array::<f32>(rows)?,
             array::<f32>(entries * u64::from(g.n))?,
-            array::<u64>(entries)?,
-            array::<i32>(entries + 1)?,
-            array::<i32>(1)?,
-            array::<i32>(entries)?,
-            array::<i32>(entries)?,
             array::<i32>(entries)?,
             array::<i32>(1)?,
             array::<i32>(1)?,
@@ -141,7 +131,6 @@ pub(crate) struct NativeLayerFrame<'a> {
     rows: u32,
     hits: bool,
     graph: Graph<'a>,
-    cpu: &'a [UnsafeCell<u8>],
     host: MappedRange<'a>,
     device: MappedRange<'a>,
 }
@@ -201,7 +190,6 @@ impl<'a> NativeLayerFrame<'a> {
             rows,
             hits,
             graph,
-            cpu: core::slice::from_raw_parts(cpu.as_ptr().cast(), cpu.len()),
             host,
             device,
         })
@@ -226,126 +214,6 @@ impl<'a> NativeLayerFrame<'a> {
     }
     pub fn host(&self, id: NativeHost) -> Result<MappedRange<'a>> {
         range(self.host, self.layout.host(id))
-    }
-    /// # Safety
-    /// The owner excludes concurrent accesses unless the existing Step gives
-    /// disjoint rows to CPU workers, and orders publication/drainage as usual.
-    pub unsafe fn host_pointer(&self, id: NativeHost) -> *mut u8 {
-        self.cpu
-            .as_ptr()
-            .cast::<u8>()
-            .add(self.layout.host(id).offset as usize)
-            .cast_mut()
-    }
-    /// Views for the existing CPU Expert Op, in original token/rank order.
-    ///
-    /// # Safety
-    /// Routing/input download and prior output readers fenced. The existing
-    /// source owner retains its Fill through CPU completion. Keep these views
-    /// pinned and exclude conflicting accesses through that Step's drainage.
-    pub(crate) unsafe fn cpu_rows(&self) -> crate::flash::walk::PromptRows {
-        crate::flash::walk::PromptRows {
-            ids: self.host_pointer(NativeHost::RouteIds).cast(),
-            slots: core::ptr::null(),
-            input: self.host_pointer(NativeHost::Input).cast(),
-            output: self.host_pointer(NativeHost::Routed).cast(),
-            rows: self.rows,
-        }
-    }
-    pub(crate) fn group_tables(&self) -> Result<GroupTables<'a>> {
-        Ok(GroupTables {
-            pointers: self.host(NativeHost::Pointers)?,
-            starts: self.host(NativeHost::Starts)?,
-            counts: self.host(NativeHost::Count)?,
-            tokens: self.host(NativeHost::Tokens)?,
-            destinations: self.host(NativeHost::Destinations)?,
-        })
-    }
-    /// Write the original grouped ABI using the existing Expert row iterator.
-    /// Returns (groups, entries); no placement, transfer or publication occurs.
-    ///
-    /// # Safety
-    /// Routing fenced into RouteIds. The owner supplies its selected, disjoint
-    /// Expert membership and excludes all table writers/readers until it has
-    /// published these words through the existing upload/coherent path. Sources
-    /// and tables remain held through those consumers; this grants no readiness.
-    pub(crate) unsafe fn write_group<'image>(
-        &self,
-        model: &Model<'image>,
-        blobs: &[crate::flash::expert::ExpertBlob<'_, 'image>],
-    ) -> Result<(u32, u32)> {
-        use crate::flash::{cpu_layer::ExpertRows, walk::MAX_ROWS};
-        let g = model
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| Error::Invalid)?;
-        let pairs = self.rows.checked_mul(g.top_k).ok_or(Error::Capacity)? as usize;
-        if blobs.len() > pairs
-            || blobs.iter().enumerate().any(|(i, b)| {
-                !b.belongs_to(model, self.layout.layer)
-                    || blobs[..i].iter().any(|old| old.expert() == b.expert())
-            })
-        {
-            return Err(Error::Invalid);
-        }
-        let ids = core::slice::from_raw_parts(
-            self.host_pointer(NativeHost::RouteIds).cast::<i32>(),
-            pairs,
-        );
-        let pointers = self.host_pointer(NativeHost::Pointers).cast::<u64>();
-        let starts = self.host_pointer(NativeHost::Starts).cast::<i32>();
-        let count = self.host_pointer(NativeHost::Count).cast::<u32>();
-        let tokens = self.host_pointer(NativeHost::Tokens).cast::<i32>();
-        let destinations = self.host_pointer(NativeHost::Destinations).cast::<i32>();
-        let hits = self.host_pointer(NativeHost::HitDestinations).cast::<i32>();
-        let hit_count = self.host_pointer(NativeHost::HitCount).cast::<u32>();
-        let first = if self.hits {
-            hit_count.read() as usize
-        } else {
-            0
-        };
-        if first > pairs {
-            return Err(Error::Invalid);
-        }
-        count.write(0);
-        let mut written = 0;
-        for (i, blob) in blobs.iter().enumerate() {
-            pointers.add(i).write(blob.data().address());
-            starts.add(i).write(written as i32);
-            let mut rows = ExpertRows::new(
-                ids,
-                None,
-                g.top_k as usize,
-                self.rows as usize,
-                blob.expert() as i32,
-            )?;
-            let mut input = [0; MAX_ROWS];
-            let mut output = [0; MAX_ROWS];
-            loop {
-                let n = rows.next(&mut input, &mut output);
-                if n == 0 {
-                    break;
-                }
-                if written + n > pairs || self.hits && first + written + n > pairs {
-                    return Err(Error::Capacity);
-                }
-                for j in 0..n {
-                    tokens.add(written + j).write(input[j] as i32);
-                    destinations.add(written + j).write(output[j] as i32);
-                    if self.hits {
-                        hits.add(first + written + j).write(output[j] as i32);
-                    }
-                }
-                written += n;
-            }
-        }
-        starts.add(blobs.len()).write(written as i32);
-        count.write(blobs.len() as u32);
-        if self.hits {
-            hit_count.write((first + written) as u32);
-        }
-        Ok((blobs.len() as u32, written as u32))
     }
     pub(crate) fn group_work(
         &self,

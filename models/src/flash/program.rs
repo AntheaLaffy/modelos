@@ -215,7 +215,7 @@ pub use modelos_core::image::modules::{Entry, Function, Registry};
 pub struct Program<'a, 'image> {
     _model: &'a Model<'image>,
     pub(super) bank: Option<&'a modelos_core::image::BankBinding<'a>>,
-    pub(super) exchange: Option<(&'a CoherentFlag<'a>, &'a CoherentFlag<'a>)>,
+    pub(super) exchange: Option<[&'a Mapping; 2]>,
     registry: Registry<'a>,
     pub(super) storage: Storage<'a>,
     /// A replayed template's progress cell: the ordinal of the last launch
@@ -346,12 +346,9 @@ impl<'a, 'image> Program<'a, 'image> {
                 return Err(modelos_core::Error::Invalid);
             }
         }
-        if let Some((h, x)) = self.exchange {
-            for flag in [h, x] {
-                if !mappings
-                    .iter()
-                    .any(|m| core::ptr::eq(*m, flag.range().mapping()))
-                {
+        if let Some(flags) = self.exchange {
+            for mapping in flags {
+                if !mappings.iter().any(|m| core::ptr::eq(*m, mapping)) {
                     return Err(modelos_core::Error::Invalid);
                 }
             }
@@ -1025,7 +1022,7 @@ fn wait_of(model: &Model<'_>, operands: &[&Mapping], words: &[u32; 96], flags: &
 
 /// A device semaphore over a Live flag in this Program's operands: the GPU
 /// acquires `value` there, which the walk writes after its step's rows.
-fn flag_of<'m>(operands: &[&'m Mapping], va: u64, value: u32) -> gpu::Result<CoherentFlag<'m>> {
+pub(super) fn flag_of<'m>(operands: &[&'m Mapping], va: u64, value: u32) -> gpu::Result<CoherentFlag<'m>> {
     let mapping = operands
         .iter()
         .copied()

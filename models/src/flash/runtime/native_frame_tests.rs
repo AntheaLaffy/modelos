@@ -39,14 +39,6 @@ fn native_layout_charges_graph_commit_inputs_and_typed_host_buffers() {
                         u64::from(capacity) * 2560 * 4
                     );
                     assert_eq!(l.host(NativeHost::Routed).bytes, l.hits.bytes);
-                    assert_eq!(
-                        l.host(NativeHost::Pointers).bytes,
-                        u64::from(capacity) * 10 * 8
-                    );
-                    assert_eq!(
-                        l.host(NativeHost::Starts).bytes,
-                        (u64::from(capacity) * 10 + 1) * 4
-                    );
                     let mut end = l.graph.offset + l.graph.bytes;
                     for span in l.fields {
                         assert_eq!(span.offset % 256, 0);

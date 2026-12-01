@@ -68,9 +68,6 @@ impl<'a, 'image> ExpertBlob<'a, 'image> {
     pub fn data(&self) -> MappedRange<'a> {
         self.data
     }
-    pub(super) fn belongs_to(&self, model: &Model<'image>, layer: u32) -> bool {
-        core::ptr::eq(self.model, model) && self.layer == layer
-    }
 }
 /// One contiguous id-ordered Scan interval. Every source is copied, including
 /// Experts with no routed rows. The ring remains held until compute drains.
@@ -165,10 +162,14 @@ pub struct Combine<'a> {
 /// The owner supplies the CPU half before routing/grouping. These are the
 /// coherent input-ready and source-ready ports retained by the enclosing Step.
 #[derive(Clone, Copy)]
-pub struct CpuExchange<'a> {
+pub struct CpuExchange<'f, 'a> {
     pub input: MappedRange<'a>,
-    pub h: &'a CoherentFlag<'a>,
-    pub x: &'a CoherentFlag<'a>,
+    /// Published once the layer's routing and expert input are visible.
+    pub h: &'f CoherentFlag<'a>,
+    /// Waited before the routed groups: the worker wrote their tables.
+    pub tables: &'f CoherentFlag<'a>,
+    /// Waited before the combine: the worker's CPU share is in place.
+    pub x: &'f CoherentFlag<'a>,
 }
 fn size(a: u64, b: u64, c: u64) -> Result<u64> {
     a.checked_mul(b)
@@ -212,7 +213,7 @@ impl<'image> Model<'image> {
     pub(super) fn exchange_control<'a>(
         &self,
         rows: u32,
-        cpu: &CpuExchange<'a>,
+        cpu: &CpuExchange<'_, 'a>,
     ) -> Result<[MappedRange<'a>; 3]> {
         let g = self.geometry();
         let mirror = cpu.input.head(size(u64::from(rows), u64::from(g.n), 4)?)?;
@@ -226,7 +227,7 @@ impl<'image> Model<'image> {
         &self,
         rows: u32,
         source: MappedRange<'_>,
-        cpu: &CpuExchange<'_>,
+        cpu: &CpuExchange<'_, '_>,
         sequence: &mut Sequence<'_>,
     ) -> Result<()> {
         let g = self.geometry();

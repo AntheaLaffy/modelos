@@ -110,15 +110,15 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                             assert!(arena.address() >= prior_end);
                             // The next layer follows the entire frame, including hidden/hits.
                             prior_end = arena.address() + frame.layout.device.size() as u64;
-                            let ids = frame.host(super::super::NativeHost::RouteIds).unwrap();
+                            let ids = frame.host(super::super::native_frame::NativeHost::RouteIds).unwrap();
                             assert!(ids.address() > prior_host_end);
                             prior_host_end = ids.address()
                                 - frame
                                     .layout
-                                    .host(super::super::NativeHost::RouteIds)
+                                    .host(super::super::native_frame::NativeHost::RouteIds)
                                     .offset
                                 + frame.layout.host.size() as u64;
-                            let places = window.places(layer, &Base).unwrap();
+                            let places = window.places(&Base);
                             assert_eq!(
                                 places.live(layer, V::NATIVE_RESIDUAL).unwrap(),
                                 span(residual)
@@ -294,7 +294,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                         );
                         assert!(matches!(window.layer(layout.layers), Err(Error::Invalid)));
                         assert!(matches!(
-                            window.places(layout.layers, &Base),
+                            window.places(&Base).live(layout.layers, V::NATIVE_RESIDUAL),
                             Err(Error::Invalid)
                         ));
                         assert!(matches!(

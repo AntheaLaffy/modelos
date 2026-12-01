@@ -28,7 +28,6 @@ fn round<'a>(
         reset_at: 0,
         phase: Phase::NativeComplete,
         layer: 0,
-        shared_issued: false,
         group: 0,
         cpu: 0,
         group_rows: None,

@@ -449,12 +449,14 @@ pub(super) fn exercise(
             let signal = UnsafeCell::new(0);
             let program = model
                 .compile_graph(
-                    graph,
-                    0..g.layers,
-                    segments,
+                    &[crate::flash::vocabulary::Part {
+                        graph: graph,
+                        layers: 0..g.layers,
+                        segments: segments,
+                        arena: arena,
+                        places: places,
+                    }],
                     3,
-                    arena,
-                    places,
                     &[],
                     &[],
                     crate::flash::vocabulary::StateBanks::Groups(groups),

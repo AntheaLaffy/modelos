@@ -206,11 +206,7 @@ impl<'a> FlashSlot<'a> {
         };
         round.source = self.next_group_source(round)?;
         round.phase = Phase::GroupGpu;
-        let mut stage = if round.window.is_some() {
-            self.native_group(round, blobs, nodes)?
-        } else {
-            self.mmq_group(round, blobs, nodes)?
-        };
+        let mut stage = self.mmq_group(round, blobs, nodes)?;
         if let Some(source) = round.source {
             node(&mut nodes[1..], 1, source)?;
             stage.nodes = 2;

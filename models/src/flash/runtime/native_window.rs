@@ -492,17 +492,10 @@ impl<'a> NativeWindowFrame<'a> {
             _ => Err(Error::Invalid),
         }
     }
-    pub fn places<'p>(
-        &'p self,
-        layer: u32,
-        base: &'p dyn Places,
-    ) -> Result<NativeWindowPlaces<'p, 'a>> {
-        self.layer(layer)?;
-        Ok(NativeWindowPlaces {
-            window: self,
-            layer,
-            base,
-        })
+    /// Every layer's places: its own frame, the residual, and the previous
+    /// layer's combined output and injection.
+    pub fn places<'p>(&'p self, base: &'p dyn Places) -> NativeWindowPlaces<'p, 'a> {
+        NativeWindowPlaces { window: self, base }
     }
     /// Head and MTP consume the final raw residual, independently of the head's
     /// mixed output. Its final layer write must have fenced before their use.
@@ -528,7 +521,6 @@ impl<'a> NativeWindowFrame<'a> {
 }
 pub(crate) struct NativeWindowPlaces<'p, 'a> {
     window: &'p NativeWindowFrame<'a>,
-    layer: u32,
     base: &'p dyn Places,
 }
 impl Places for NativeWindowPlaces<'_, '_> {
@@ -539,9 +531,6 @@ impl Places for NativeWindowPlaces<'_, '_> {
         self.base.state(group)
     }
     fn live(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
-        if layer != self.layer {
-            return Err(Error::Invalid);
-        }
         let previous = if layer > 1 {
             let frame = self.window.layer(layer - 1)?;
             let ports = frame.layout.ports;

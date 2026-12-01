@@ -448,12 +448,14 @@ fn banked_gdn(
             let table = groups.groups().to_vec();
             model
                 .compile_graph(
-                    &graph,
-                    0..1,
-                    1 << arch::segment::ATTENTION,
+                    &[crate::flash::vocabulary::Part {
+                        graph: &graph,
+                        layers: 0..1,
+                        segments: 1 << arch::segment::ATTENTION,
+                        arena: arena.virtual_address(),
+                        places: &Ports(&inputs),
+                    }],
                     3,
-                    arena.virtual_address(),
-                    &Ports(&inputs),
                     &[],
                     &[],
                     crate::flash::vocabulary::StateBanks::Groups(BankGroups::new(&table, 3).unwrap()),
@@ -883,12 +885,14 @@ fn banked_qsa(owner: &mut Owner, model: &Model<'_>, banks: &[BankBinding<'_>], s
             let signal = UnsafeCell::new(0);
             let program = model
                 .compile_graph(
-                    &graph,
-                    layer..layer + 1,
-                    1 << arch::segment::ATTENTION,
+                    &[crate::flash::vocabulary::Part {
+                        graph: &graph,
+                        layers: layer..layer + 1,
+                        segments: 1 << arch::segment::ATTENTION,
+                        arena: arena.virtual_address(),
+                        places: &ports,
+                    }],
                     3,
-                    arena.virtual_address(),
-                    &ports,
                     &[],
                     &[],
                     crate::flash::vocabulary::StateBanks::Groups(groups),

@@ -7,7 +7,7 @@ use crate::flash::{
     arch::segment as S,
     expert::{ExpertBlob, Gather, Group},
     mmq,
-    vocabulary::{ExpertOp, GroupPlan, JoinPolicy, MtpRows},
+    vocabulary::{ExpertOp, GroupPlan, JoinPolicy, MtpRows, Part},
     walk::{
         prompt::{GroupRows, Summary, GROUP},
         PromptFill, PromptRows,
@@ -20,8 +20,8 @@ const EXPERTS: usize = super::super::walk::MAX_MISSES;
 enum Phase {
     Inputs,
     Prelude,
-    Ple,
-    Head,
+    /// A window's every layer, PLE and head in one Program, beside the walk.
+    Body,
     BodyComplete,
     NativeCommit,
     NativeFront,
@@ -74,8 +74,6 @@ pub(super) struct PromptRound<'a> {
     reset_at: usize,
     phase: Phase,
     layer: u32,
-    /// Submitted for this layer; only the Step's actual GPU completion grants readiness.
-    shared_issued: bool,
     group: usize,
     cpu: usize,
     group_rows: Option<GroupRows>,
@@ -117,7 +115,6 @@ fn view<'a>(range: MappedRange<'a>, offset: u64, bytes: u64) -> Result<MappedRan
 /// borrows the movable PromptRound or the Runtime's device owner.
 struct RoutePlan<'a> {
     composition: &'a Composition<'a>,
-    native_ids: Option<*const i32>,
     resident: [bool; EXPERTS],
     probe: [bool; EXPERTS],
     pcie: u32,
@@ -166,10 +163,6 @@ impl Composition<'_> {
             task.summary = c.device_routing(task.rows)?.0;
             policy
         } else {
-            if let Some(ids) = task.native_ids {
-                let ids = core::slice::from_raw_parts(ids, task.rows as usize * g.top_k as usize);
-                c.import_routes(task.rows, ids);
-            }
             let resident = &task.resident;
             let probe = &task.probe;
             let policy = c.publish_join(
@@ -382,7 +375,7 @@ impl<'a> FlashSlot<'a> {
             0
         };
         let filler = self.filler.ok_or(Error::State)?;
-        filler.open_round(false, false);
+        filler.open_round(false, false, true);
         let source = unsafe {
             filler.prepare_prompt_inputs(self.model(), inputs.ple_rows, inputs.ple_output)
         }?;
@@ -404,7 +397,6 @@ impl<'a> FlashSlot<'a> {
             reset_at: 0,
             phase: Phase::Inputs,
             layer: 0,
-            shared_issued: false,
             group: 0,
             cpu: 0,
             group_rows: None,
@@ -514,19 +506,16 @@ impl<'a> FlashSlot<'a> {
             }
         }
         if self.program.is_some() {
-            // Native groups and Scan change table data only; MTP rebinds
-            // the existing recorded next-input COPY ports.
-            if !(round.window.is_some() && round.phase == Phase::GroupGpu) {
-                let tail = round.native_tail.as_ref().ok_or(Error::State)?;
-                let input = tail.input.ok_or(Error::State)?;
-                unsafe {
-                    self.program
-                        .as_mut()
-                        .unwrap()
-                        .rebind_mtp_inputs(input.token, input.residual)
-                }
-                .map_err(|_| Error::Invalid)?;
+            // MTP rebinds the existing recorded next-input COPY ports.
+            let tail = round.native_tail.as_ref().ok_or(Error::State)?;
+            let input = tail.input.ok_or(Error::State)?;
+            unsafe {
+                self.program
+                    .as_mut()
+                    .unwrap()
+                    .rebind_mtp_inputs(input.token, input.residual)
             }
+            .map_err(|_| Error::Invalid)?;
         } else {
             let c = self.composition.ok_or(Error::State)?;
             let key = Key {
@@ -613,103 +602,67 @@ impl<'a> FlashSlot<'a> {
                 } else {
                     None
                 };
-                let compile =
-                    |graph, layers, arena, places: &dyn modelos_core::model::graph::Places| {
-                        if let Some(groups) = groups {
-                            let groups = if round.phase == Phase::NativeCommit {
+                let compile = |parts: &[Option<Part<'_>>]| {
+                    let banks = match groups {
+                        Some(groups) => crate::flash::vocabulary::StateBanks::Groups(
+                            if round.phase == Phase::NativeCommit {
                                 groups.for_commit(window.layout().capacity)?
                             } else {
                                 groups
-                            };
-                            return self.model().compile_graph(
-                                graph,
-                                layers,
-                                segments,
-                                round.rows,
-                                arena,
-                                places,
-                                plans,
-                                &[],
-                                crate::flash::vocabulary::StateBanks::Groups(groups),
-                                None,
-                                registry,
-                                storage,
-                                key,
-                                round.batch,
-                                round.batch,
-                                round.operands,
-                                if segments & (1 << S::PRELUDE) != 0
-                                    || matches!(
-                                        round.phase,
-                                        Phase::NativeSave
-                                            | Phase::NativeReset
-                                            | Phase::NativeRestore
-                                            | Phase::ConversationSave
-                                    )
-                                {
-                                    &round.copies[..round.copied]
-                                } else {
-                                    &[]
-                                },
-                                MtpRows::all(round.rows),
-                            );
-                        }
-                        self.model().compile_graph(
-                            graph,
-                            layers,
-                            segments,
-                            round.rows,
-                            arena,
-                            places,
-                            plans,
-                            &[],
-                            crate::flash::vocabulary::StateBanks::One(bank),
-                            None,
-                            registry,
-                            storage,
-                            key,
-                            round.batch,
-                            round.batch,
-                            round.operands,
-                            if segments & (1 << S::PRELUDE) != 0
-                                || matches!(
-                                    round.phase,
-                                    Phase::NativeSave
-                                        | Phase::NativeRestore
-                                        | Phase::ConversationSave
-                                        | Phase::NativeReset
-                                )
-                            {
-                                &round.copies[..round.copied]
-                            } else {
-                                &[]
                             },
-                            MtpRows::all(round.rows),
-                        )
+                        ),
+                        None => crate::flash::vocabulary::StateBanks::One(bank),
                     };
+                    let copies = if segments & (1 << S::PRELUDE) != 0
+                        || matches!(
+                            round.phase,
+                            Phase::NativeSave
+                                | Phase::NativeRestore
+                                | Phase::ConversationSave
+                                | Phase::NativeReset
+                        ) {
+                        &round.copies[..round.copied]
+                    } else {
+                        &[]
+                    };
+                    self.model().compile_graph(
+                        parts.iter().flatten(),
+                        round.rows,
+                        plans,
+                        &[],
+                        banks,
+                        None,
+                        registry,
+                        storage,
+                        key,
+                        round.batch,
+                        round.batch,
+                        round.operands,
+                        copies,
+                        MtpRows::all(round.rows),
+                    )
+                };
+                let inputs = |places| Part {
+                    graph: window.inputs().graph(),
+                    layers: 0..1,
+                    segments,
+                    arena: window.inputs().arena().address(),
+                    places,
+                };
                 match round.phase {
                     Phase::NativeSave
                     | Phase::NativeRestore
                     | Phase::ConversationSave
-                    | Phase::NativeReset => compile(
-                        window.inputs().graph(),
-                        0..1,
-                        window.inputs().arena().address(),
-                        &window.inputs().places(c),
-                    ),
-                    Phase::Prelude => compile(
-                        window.inputs().graph(),
-                        0..1,
-                        window.inputs().arena().address(),
-                        &window.inputs().places(c),
-                    ),
-                    Phase::Ple => compile(
-                        window.ple(),
-                        1..2,
-                        window.ple_arena().address(),
-                        &window.head_places(c),
-                    ),
+                    | Phase::NativeReset
+                    | Phase::Prelude => compile(&[Some(inputs(&window.inputs().places(c)))]),
                     Phase::NativeCommit => (|| {
+                        let commit = |places| Part {
+                            graph: window.commit(),
+                            layers: 0..self.model().experts().layers(),
+                            segments,
+                            arena: window.inputs().arena().address(),
+                            places,
+                        };
                         if let (Some(plan), Some(groups)) = (round.banked.as_ref(), groups) {
                             let mut keeps = [0; MAX_REQUESTS];
                             for (n, g) in plan.groups[..plan.count].iter().flatten().enumerate() {
@@ -719,12 +672,7 @@ impl<'a> FlashSlot<'a> {
                                 window.prepare_banked_commit(groups, &keeps[..plan.count], c)
                             }
                             .map_err(|_| modelos_core::gpu::Error::Invalid)?;
-                            return compile(
-                                window.commit(),
-                                0..self.model().experts().layers(),
-                                window.inputs().arena().address(),
-                                &places,
-                            );
+                            return compile(&[Some(commit(&places))]);
                         }
                         let keep = round
                             .native_tail
@@ -733,35 +681,55 @@ impl<'a> FlashSlot<'a> {
                             .keep;
                         let places = unsafe { window.prepare_commit(keep, c) }
                             .map_err(|_| modelos_core::gpu::Error::Invalid)?;
-                        compile(
-                            window.commit(),
-                            0..self.model().experts().layers(),
-                            window.inputs().arena().address(),
-                            &places,
-                        )
+                        compile(&[Some(commit(&places))])
                     })(),
-                    Phase::Head => compile(
-                        window.head(),
-                        0..1,
-                        window.head_arena().address(),
-                        &window.head_places(c),
-                    ),
+                    // The body: every layer, the PLE projection after layer
+                    // 0 and the head, in one Program the walk runs beside.
                     _ => (|| {
-                        let layer = window
-                            .layer(round.layer)
-                            .map_err(|_| modelos_core::gpu::Error::Invalid)?;
-                        let places = window
-                            .places(round.layer, c)
-                            .map_err(|_| modelos_core::gpu::Error::Invalid)?;
-                        compile(
-                            layer.graph(),
-                            round.layer..round.layer + 1,
-                            layer
-                                .arena()
-                                .map_err(|_| modelos_core::gpu::Error::Invalid)?
-                                .address(),
-                            &places,
-                        )
+                        let roles = self.model().live().roles;
+                        let layers = window.places(c);
+                        let body = window::BodyPlaces {
+                            inner: &layers,
+                            ids: (roles.ids.va, roles.ids.bytes),
+                        };
+                        let head = window.head_places(c);
+                        let mut parts: [Option<Part<'_>>; 2 + crate::flash::walk::MAX_LAYERS] =
+                            [const { None }; 2 + crate::flash::walk::MAX_LAYERS];
+                        let count = self.model().experts().layers() as usize;
+                        if count > crate::flash::walk::MAX_LAYERS {
+                            return Err(modelos_core::gpu::Error::Bounds);
+                        }
+                        for layer in 0..count as u32 {
+                            let frame = window
+                                .layer(layer)
+                                .map_err(|_| modelos_core::gpu::Error::Invalid)?;
+                            let at = layer as usize + usize::from(layer > 0);
+                            parts[at] = Some(Part {
+                                graph: frame.graph(),
+                                layers: layer..layer + 1,
+                                segments,
+                                arena: frame
+                                    .arena()
+                                    .map_err(|_| modelos_core::gpu::Error::Invalid)?
+                                    .address(),
+                                places: &body,
+                            });
+                        }
+                        parts[1] = Some(Part {
+                            graph: window.ple(),
+                            layers: 1..2,
+                            segments: 1 << S::ATTENTION,
+                            arena: window.ple_arena().address(),
+                            places: &head,
+                        });
+                        parts[count + 1] = Some(Part {
+                            graph: window.head(),
+                            layers: 0..1,
+                            segments: 1 << S::HEAD,
+                            arena: window.head_arena().address(),
+                            places: &head,
+                        });
+                        compile(&parts)
                     })(),
                 }
             } else if let Some(draft) = round
@@ -812,12 +780,14 @@ impl<'a> FlashSlot<'a> {
                     }
                     .map_err(|_| modelos_core::gpu::Error::Invalid)?;
                     self.model().compile_graph(
-                        &batch.graph,
-                        0..1,
-                        batch.segments,
+                        &[Part {
+                            graph: &batch.graph,
+                            layers: 0..1,
+                            segments: batch.segments,
+                            arena: batch.arena.address(),
+                            places: &batch,
+                        }],
                         batch.work[0].count,
-                        batch.arena.address(),
-                        &batch,
                         &[],
                         &[],
                         crate::flash::vocabulary::StateBanks::One(bank),
@@ -839,12 +809,14 @@ impl<'a> FlashSlot<'a> {
                         .as_ref()
                         .ok_or(modelos_core::gpu::Error::Invalid)?;
                     self.model().compile_graph(
-                        &c.graph,
-                        round.layer..round.layer + 1,
-                        segments,
+                        &[Part {
+                            graph: &c.graph,
+                            layers: round.layer..round.layer + 1,
+                            segments: segments,
+                            arena: c.arena.address(),
+                            places: c,
+                        }],
                         round.rows,
-                        c.arena.address(),
-                        c,
                         plans,
                         inputs.tokens,
                         crate::flash::vocabulary::StateBanks::One(bank),
@@ -976,19 +948,11 @@ impl<'a> FlashSlot<'a> {
         {
             return Err(Error::Capacity);
         }
-        let native_ids = if let Some(window) = round.window {
-            Some(unsafe {
-                window.layer(round.layer)?.host_pointer(NativeHost::RouteIds).cast::<i32>() as *const i32
-            })
-        } else {
-            None
-        };
         // The previous GPU Op fenced. This CPU Op is the sole writer until
         // collected; E-9 does not initialize this same scratch until Tail.
         unsafe {
             pointer.write(RoutePlan {
                 composition: c,
-                native_ids,
                 resident,
                 probe,
                 pcie: filler.prompt_pcie(),
@@ -1025,8 +989,7 @@ impl<'a> FlashSlot<'a> {
                 return self.group_after_stage(round, nodes);
             }
             let plan = self.route_sources()?;
-            if round.window.is_none()
-                && round.group == 0
+            if round.group == 0
                 && plan.summary.experts != 0
                 && plan.summary.cpu_rows == 0
                 && plan.gpu_sources == 0
@@ -1035,12 +998,6 @@ impl<'a> FlashSlot<'a> {
             }
             let sources = self.group_sources(round.group)?;
             if sources.is_empty() {
-                if round.window.is_some() && !round.shared_issued {
-                    round.phase = Phase::GroupSource;
-                    let stage = self.prompt_program(round, 1 << S::SHARED, &[], nodes)?;
-                    round.shared_issued = true;
-                    return Ok(stage);
-                }
                 return self.group_after_stage(round, nodes);
             }
             if round.source.is_some() {
@@ -1051,7 +1008,7 @@ impl<'a> FlashSlot<'a> {
             }?;
             round.source = Some(source);
             round.phase = Phase::GroupSource;
-            return self.prompt_source(round, source, nodes);
+            return node(nodes, 1, source);
         }
         // The layer's whole CPU share is one request, as the walk's step
         // makes one: its blobs go out together on every lane of the weight
@@ -1073,7 +1030,7 @@ impl<'a> FlashSlot<'a> {
                 }?;
                 round.source = Some(source);
                 round.phase = Phase::CpuSource;
-                return self.prompt_source(round, source, nodes);
+                return node(nodes, 1, source);
             }
         }
         self.prompt_tail(round, nodes)
@@ -1130,9 +1087,7 @@ impl<'a> FlashSlot<'a> {
             self.filler.ok_or(Error::State)?.prepare_prompt_compute(
                 self.model(),
                 round.fill.ok_or(Error::State)?,
-                if let Some(window) = round.window {
-                    window.layer(round.layer)?.cpu_rows()
-                } else {
+                {
                     PromptRows {
                         ids: c.host_pointer(HostBuffer::RouteIds).cast(),
                         slots: c.host_pointer(HostBuffer::Slots).cast(),
@@ -1153,34 +1108,8 @@ impl<'a> FlashSlot<'a> {
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
         round.phase = Phase::Route;
-        round.shared_issued = round.window.is_none();
-        let segments = (1 << S::ATTENTION)
-            | (1 << S::ROUTE)
-            | (1 << S::INPUT)
-            | if round.shared_issued {
-                1 << S::SHARED
-            } else {
-                0
-            };
+        let segments = (1 << S::ATTENTION) | (1 << S::ROUTE) | (1 << S::INPUT) | (1 << S::SHARED);
         self.prompt_program(round, segments, &[], nodes)
-    }
-    fn prompt_source(
-        &mut self,
-        round: &mut PromptRound<'a>,
-        source: Op<'static>,
-        nodes: &mut [Node<'static>],
-    ) -> Result<RoundStage> {
-        if round.window.is_none() || round.shared_issued {
-            return node(nodes, 1, source);
-        }
-        // Strata publishes the route before its shared Expert. Filling weights
-        // writes only RAM pool slots; shared work and the Expert quantizer read
-        // the held native layer arena. Both must fence before Expert compute.
-        node(nodes.get_mut(1..).ok_or(Error::Capacity)?, 1, source)?;
-        let mut stage = self.prompt_program(round, 1 << S::SHARED, &[], nodes)?;
-        round.shared_issued = true;
-        stage.nodes = 2;
-        Ok(stage)
     }
     fn prompt_tail(
         &mut self,
@@ -1196,25 +1125,13 @@ impl<'a> FlashSlot<'a> {
         let plan = GroupPlan {
             layer: round.layer,
             table: c.host(HostBuffer::Bounds)?,
-            routed: if let Some(window) = round.window {
-                window.layer(round.layer)?.host(NativeHost::Routed)?
-            } else {
-                c.host(HostBuffer::Routed)?
-            },
+            routed: c.host(HostBuffer::Routed)?,
             slots: c.host(HostBuffer::Slots)?,
             ops: &[],
             exchange: None,
             join: Some(policy),
         };
-        let segments = (1 << S::EXPERTS)
-            | if round.window.is_some() && !round.shared_issued {
-                1 << S::SHARED
-            } else {
-                0
-            };
-        let stage = self.prompt_program(round, segments, &[plan], nodes)?;
-        round.shared_issued = true;
-        Ok(stage)
+        self.prompt_program(round, 1 << S::EXPERTS, &[plan], nodes)
     }
     /// A layer whose every group is resident needs no RAM fill and no ring:
     /// its groups differ only in their own weight interval and row range, so
@@ -1285,11 +1202,7 @@ impl<'a> FlashSlot<'a> {
         let plan = GroupPlan {
             layer: round.layer,
             table: c.host(HostBuffer::Bounds)?,
-            routed: if let Some(window) = round.window {
-                window.layer(round.layer)?.host(NativeHost::Routed)?
-            } else {
-                c.host(HostBuffer::Routed)?
-            },
+            routed: c.host(HostBuffer::Routed)?,
             slots: c.host(HostBuffer::Slots)?,
             ops,
             exchange: None,
@@ -1338,18 +1251,8 @@ impl<'a> FlashSlot<'a> {
                         _ => false,
                     })
         });
-        let keep_group_program = if let Some(round) = self.native.as_ref().filter(|r| r.window.is_some()) {
-            match round.phase {
-                Phase::GroupGpu => round.group + 1 < self.group_count()?,
-                Phase::GroupSource | Phase::GroupStage => round.group_rows.is_some(),
-                _ => false,
-            }
-        } else {
-            false
-        };
-        if keep_mtp_program || keep_group_program {
-            // The previous GPU reader completed. MTP rebinds its COPY ports;
-            // native groups update only their fixed tables before resubmission.
+        if keep_mtp_program {
+            // The previous GPU reader completed. MTP rebinds its COPY ports.
             self.device.as_mut().ok_or(Error::State)?.clear_prepared()?;
         } else {
             self.reclaim_prompt_program()?;
@@ -1371,7 +1274,6 @@ impl<'a> FlashSlot<'a> {
                         return self.prompt_program(&mut r, 1 << S::PRELUDE, &[], nodes);
                     }
                     r.phase = Phase::Route;
-                    r.shared_issued = true;
                     self.prompt_program(
                         &mut r,
                         (1 << S::PRELUDE)
@@ -1391,16 +1293,16 @@ impl<'a> FlashSlot<'a> {
                     Ok(RoundStage::COMPLETE)
                 }
                 Phase::Prelude if r.owned => self.native_save(&mut r, nodes),
-                Phase::Prelude | Phase::Ple => {
+                Phase::Prelude => {
                     self.uploaded.set(true);
-                    self.prompt_route(&mut r, nodes)
+                    self.native_body(&mut r, nodes)
                 }
-                Phase::Head if r.banked.is_some() => {
+                Phase::Body if r.banked.is_some() => {
                     r.phase = Phase::NativeCommit;
                     self.prompt_program(&mut r, 1 << S::COMMIT, &[], nodes)
                 }
-                Phase::Head if r.native_tail.is_some() => self.native_after_head(&mut r, nodes),
-                Phase::Head => {
+                Phase::Body if r.native_tail.is_some() => self.native_after_head(&mut r, nodes),
+                Phase::Body => {
                     r.phase = Phase::BodyComplete;
                     Ok(RoundStage::COMPLETE)
                 }
@@ -1447,15 +1349,7 @@ impl<'a> FlashSlot<'a> {
                     match policy.table.strategy {
                         modelos_core::model::join::Strategy::Resident if phase == Phase::RoutePlan => {
                             r.phase = Phase::JoinRows;
-                            let segments = (1 << S::JOIN_ROWS)
-                                | if r.window.is_some() && !r.shared_issued {
-                                    1 << S::SHARED
-                                } else {
-                                    0
-                                };
-                            let stage = self.prompt_program(&mut r, segments, &[], nodes)?;
-                            r.shared_issued = true;
-                            Ok(stage)
+                            self.prompt_program(&mut r, 1 << S::JOIN_ROWS, &[], nodes)
                         }
                         modelos_core::model::join::Strategy::Resident
                         | modelos_core::model::join::Strategy::Probe
@@ -1495,16 +1389,8 @@ impl<'a> FlashSlot<'a> {
                         .layers;
                     if r.layer + 1 < layers {
                         r.layer += 1;
-                        if r.layer == 1 && r.window.is_some() {
-                            r.phase = Phase::Ple;
-                            return self.prompt_program(&mut r, 1 << S::ATTENTION, &[], nodes);
-                        }
                         self.prompt_route(&mut r, nodes)
                     } else {
-                        if r.window.is_some() {
-                            r.phase = Phase::Head;
-                            return self.prompt_program(&mut r, 1 << S::HEAD, &[], nodes);
-                        }
                         if self.model().image().graphs.count() == 0
                             && !self.model().composed_draft_declared()?
                         {

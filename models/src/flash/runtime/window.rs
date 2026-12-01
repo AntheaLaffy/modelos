@@ -2,6 +2,7 @@
 //! Native body adapter for the existing composed-round controller. Sources,
 //! Join, CPU Ops, recording storage and drainage stay on the same open Step.
 use super::*;
+use modelos_core::model::graph::Places;
 pub(super) struct NativeTail<'a> {
     pub(super) frame: Option<NativeMtpFrame<'a>>,
     pub(super) input: Option<NativeMtpInput<'a>>,
@@ -96,7 +97,7 @@ impl<'a> FlashSlot<'a> {
             0
         };
         let filler = self.filler.ok_or(Error::State)?;
-        filler.open_round(false, false);
+        filler.open_round(false, false, false);
         let source =
             filler.prepare_prompt_inputs(self.model(), inputs.ple_rows, inputs.ple_output)?;
         if modelos_core::log::trace::ON {
@@ -133,7 +134,6 @@ impl<'a> FlashSlot<'a> {
             reset_at: 0,
             phase: Phase::Inputs,
             layer: 0,
-            shared_issued: false,
             group: 0,
             cpu: 0,
             group_rows: None,
@@ -197,7 +197,7 @@ impl<'a> FlashSlot<'a> {
             lookup: None,
             started: now_ns(),
         });
-        self.filler.ok_or(Error::State)?.open_round(true, !known);
+        self.filler.ok_or(Error::State)?.open_round(true, !known, false);
         Ok(n)
     }
     pub(super) fn native_after_head(
@@ -291,87 +291,198 @@ impl<'a> FlashSlot<'a> {
         };
         self.prompt_program(r, u32::MAX, &[], nodes)
     }
-    pub(super) fn native_group(
+    /// The window's body as one Program beside the walk (docs/design.md §5,
+    /// "Flash expert dependencies"): each layer publishes its routing and
+    /// expert input on `seq`, its groups wait on `flag_a` for the walk's
+    /// tables and its combine on `flag` for the CPU share, each at the
+    /// layer's step + 1. The walk is one Op for every layer and each helper
+    /// one Op, as in a captured window.
+    pub(super) fn native_body(
         &mut self,
-        round: &mut PromptRound<'a>,
-        blobs: &[ExpertBlob<'a, 'a>],
+        r: &mut PromptRound<'a>,
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
-        let serial = self.serial;
-        let layer = round.layer;
-        let group = round.group;
-        let failed = |site: u64, error: &Error| {
-            note(
-                b"ROLE_GRAPH_COMPOSED group_handoff_error serial=",
-                &[
-                    (b"", serial),
-                    (b" layer=", u64::from(layer)),
-                    (b" group=", group as u64),
-                    (b" site=", site),
-                    (b" code=", *error as u64),
-                ],
-            );
+        use crate::flash::{
+            expert::CpuExchange,
+            native_moe::{DeclaredGroups, GroupTables, GroupWork},
+            program::{flag_of, locate},
+            walk::{ASSIST, MAX_LAYERS, ROUND},
         };
-        let window = round
-            .window
-            .ok_or(Error::State)
-            .inspect_err(|e| failed(1, e))?;
-        let frame = window.layer(round.layer).inspect_err(|e| failed(2, e))?;
+        use core::sync::atomic::{AtomicU32, Ordering};
+        use modelos_core::{
+            gpu::program::CoherentFlag,
+            model::MAX_CACHE_CHUNKS,
+            resources::{Producer, Release, Rows},
+        };
         let model = self.model();
-        if blobs.len() > GROUP {
+        let layers = model.experts().layers() as usize;
+        let helpers = self.cpu.as_ref().map_or(0, CpuRings::helpers);
+        if layers == 0 || layers > MAX_LAYERS || nodes.len() < 2 + helpers {
             return Err(Error::Capacity);
         }
-        // These are real fenced raw sources (resident, claimed RAM pool, or
-        // the existing full-blob Scan stage). The writer grants no readiness.
-        unsafe { frame.write_group(model, blobs) }.inspect_err(|e| failed(3, e))?;
-        core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
-        let c = self
-            .composition
-            .ok_or(Error::State)
-            .inspect_err(|e| failed(4, e))?;
-        let mut sources: [MaybeUninit<MappedRange<'a>>; modelos_core::model::MAX_CACHE_CHUNKS + 1] =
-            [const { MaybeUninit::uninit() }; modelos_core::model::MAX_CACHE_CHUNKS + 1];
+        let window = r.window.ok_or(Error::State)?;
+        let c = self.composition.ok_or(Error::State)?;
+        let (roles, plan) = (model.live().roles, model.live().plan);
+        let mappings = self.mappings;
+        let word = |va| -> Result<&'a AtomicU32> {
+            Ok(unsafe { &*ram_view(mappings, va, 4)?.cast::<AtomicU32>() })
+        };
+        if r.reset {
+            self.uploaded.set(true);
+        }
+        // Every reader of the last body fenced; the walk counts from zero.
+        for va in [roles.seq.va, roles.flag.va, roles.flag_a.va, roles.flag_b.va] {
+            word(va)?.store(0, Ordering::Release);
+        }
+        let operands = r.operands;
+        let port = |va, bytes| locate(operands, va, bytes).map_err(|_| Error::Invalid);
+        let x = port(roles.x.va, roles.x.bytes)?;
+        let ymiss = port(roles.ymiss.va, roles.ymiss.bytes)?;
+        let table = |i: usize| port(plan.arrays[i], plan.sizes[i]);
+        let tables = GroupTables {
+            counts: table(0)?,
+            starts: table(1)?,
+            destinations: table(2)?,
+            tokens: table(3)?,
+            pointers: table(4)?,
+        };
+        let mut sources: [MaybeUninit<MappedRange<'a>>; MAX_CACHE_CHUNKS + 1] =
+            [const { MaybeUninit::uninit() }; MAX_CACHE_CHUNKS + 1];
         let resident = self
             .resident
             .as_ref()
-            .ok_or(Error::State)
-            .inspect_err(|e| failed(5, e))?
-            .fixed_ranges(&mut sources[..modelos_core::model::MAX_CACHE_CHUNKS])
-            .inspect_err(|e| failed(6, e))?;
+            .ok_or(Error::State)?
+            .fixed_ranges(&mut sources[..MAX_CACHE_CHUNKS])?;
         // Routing selects either half without changing the retained command.
-        sources[resident].write(c.device(DeviceBuffer::StreamRing).inspect_err(|e| failed(7, e))?);
+        sources[resident].write(c.device(DeviceBuffer::StreamRing)?);
         let sources = unsafe {
             core::slice::from_raw_parts(sources.as_ptr().cast::<MappedRange<'a>>(), resident + 1)
         };
-        let groups = unsafe {
-            crate::flash::native_moe::DeclaredGroups::new(
-                model,
-                round.layer,
-                round.rows,
-                sources,
-                frame.group_tables()?,
-            )
-        }
-        .map_err(|_| Error::Invalid)?;
-        // Unchanged portable GU entry and the source's ordinary sub16 down.
-        // This is a declared original binding, not a measured variant selector.
-        let work = frame
-            .group_work(false, true)
-            .inspect_err(|e| failed(8, e))?;
-        let ops = [ExpertOp::Native {
-            groups: &groups,
-            work,
-        }];
-        let plan = GroupPlan {
-            layer: round.layer,
-            table: c.host(HostBuffer::Bounds)?,
-            routed: frame.host(NativeHost::Routed)?,
-            slots: c.host(HostBuffer::Slots)?,
-            ops: &ops,
-            exchange: None,
-            join: Some(self.layer_policy().inspect_err(|e| failed(9, e))?),
+        let flag = |va, layer: usize| {
+            flag_of(operands, va, layer as u32 + 1).map_err(|_| Error::Invalid)
         };
-        self.prompt_program(round, 1 << S::GROUPS, &[plan], nodes)
-            .inspect_err(|e| failed(10, e))
+        let mut flags: [MaybeUninit<[CoherentFlag<'a>; 3]>; MAX_LAYERS] =
+            [const { MaybeUninit::uninit() }; MAX_LAYERS];
+        let mut groups: [MaybeUninit<DeclaredGroups<'_, 'a, 'a>>; MAX_LAYERS] =
+            [const { MaybeUninit::uninit() }; MAX_LAYERS];
+        for l in 0..layers {
+            flags[l].write([
+                flag(roles.seq.va, l)?,
+                flag(roles.flag_a.va, l)?,
+                flag(roles.flag.va, l)?,
+            ]);
+            groups[l].write(
+                unsafe { DeclaredGroups::new(model, l as u32, r.rows, sources, tables) }
+                    .map_err(|_| Error::Invalid)?,
+            );
+        }
+        // Every element below `layers` is initialized above; none needs Drop.
+        let flags = unsafe {
+            core::slice::from_raw_parts(flags.as_ptr().cast::<[CoherentFlag<'a>; 3]>(), layers)
+        };
+        let groups = unsafe {
+            core::slice::from_raw_parts(groups.as_ptr().cast::<DeclaredGroups<'_, 'a, 'a>>(), layers)
+        };
+        let mut ops: [MaybeUninit<ExpertOp<'_, 'a, 'a>>; MAX_LAYERS] =
+            [const { MaybeUninit::uninit() }; MAX_LAYERS];
+        for (l, groups) in groups.iter().enumerate() {
+            // The groups write the routed rows into the walk's `ymiss`,
+            // beside the CPU share; the combine reads them both there.
+            let work = GroupWork {
+                output: ymiss,
+                ..window.layer(l as u32)?.group_work(false, true)?
+            };
+            ops[l].write(ExpertOp::Native { groups, work });
+        }
+        let ops = unsafe {
+            core::slice::from_raw_parts(ops.as_ptr().cast::<ExpertOp<'_, 'a, 'a>>(), layers)
+        };
+        let mut plans: [MaybeUninit<GroupPlan<'_, 'a, 'a>>; MAX_LAYERS] =
+            [const { MaybeUninit::uninit() }; MAX_LAYERS];
+        for l in 0..layers {
+            let [h, tables, x_ready] = &flags[l];
+            plans[l].write(GroupPlan {
+                layer: l as u32,
+                table: c.host(HostBuffer::Bounds)?,
+                routed: ymiss,
+                slots: c.host(HostBuffer::Slots)?,
+                ops: core::slice::from_ref(&ops[l]),
+                exchange: Some(CpuExchange {
+                    input: x,
+                    h,
+                    tables,
+                    x: x_ready,
+                }),
+                join: Some(unsafe { c.join_policy(l as u32) }?),
+            });
+        }
+        let plans = unsafe {
+            core::slice::from_raw_parts(plans.as_ptr().cast::<GroupPlan<'_, 'a, 'a>>(), layers)
+        };
+        r.phase = Phase::Body;
+        let mut stage = self.prompt_program(
+            r,
+            (1 << S::ATTENTION)
+                | (1 << S::ROUTE)
+                | (1 << S::INPUT)
+                | (1 << S::SHARED)
+                | (1 << S::GROUPS)
+                | (1 << S::EXPERTS),
+            plans,
+            nodes,
+        )?;
+        // The walk's Op waits for layer 0's doorbell and its release is the
+        // last layer's `flag`; it raises each layer's `flag` itself.
+        let rows = Rows { first: 0, count: r.rows };
+        let producer = unsafe { Producer::after_prepare(word(roles.seq.va)?, 1) }?;
+        let release = unsafe { Release::after_prepare(word(roles.flag.va)?, layers as u32) }?;
+        self.walk_round = self.walk_round.wrapping_add(1);
+        let args = u64::from(self.walk_round) << 16 | layers as u64;
+        nodes[1] = Node {
+            device: 1,
+            op: Op::Cpu { kernel: ROUND, args, rows, producer, release },
+            gated: false,
+        };
+        for (j, node) in nodes[2..2 + helpers].iter_mut().enumerate() {
+            *node = Node {
+                device: 1,
+                op: Op::Cpu {
+                    kernel: ASSIST,
+                    args: (j as u64) << 48 | args,
+                    rows: Rows { first: 0, count: 1 },
+                    producer: Producer::NONE,
+                    release: Release::NONE,
+                },
+                gated: false,
+            };
+        }
+        stage.nodes = 2 + helpers;
+        Ok(stage)
+    }
+}
+
+/// A body's per-layer places, with the walk's Live `ids` port standing
+/// where a layer's frame keeps its routing readback: the walk reads every
+/// layer's routing there. The routed rows come from each layer's plan.
+pub(super) struct BodyPlaces<'p> {
+    pub(super) inner: &'p dyn Places,
+    pub(super) ids: (u64, u64),
+}
+impl Places for BodyPlaces<'_> {
+    fn weight(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
+        self.inner.weight(layer, role)
+    }
+    fn state(&self, group: u32) -> Result<(u64, u64)> {
+        self.inner.state(group)
+    }
+    fn live(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
+        let (address, bytes) = self.inner.live(layer, role)?;
+        if role != crate::flash::vocabulary::ROUTE_READBACK {
+            return Ok((address, bytes));
+        }
+        if self.ids.1 < bytes {
+            return Err(Error::Capacity);
+        }
+        Ok((self.ids.0, bytes))
     }
 }

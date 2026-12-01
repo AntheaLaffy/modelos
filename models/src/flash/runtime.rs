@@ -35,7 +35,7 @@ pub use composition::{
     GroupBuffers, HostBuffer, PromptInputs,
 };
 pub use native_execution::{NativeExecutionArguments, NativeExecutionFrame, NativeExecutionLayout};
-pub(crate) use native_frame::{NativeHost, NativeLayerFrame, NativeLayerLayout, NativeLayerPlaces};
+pub(crate) use native_frame::{NativeLayerFrame, NativeLayerLayout, NativeLayerPlaces};
 pub(crate) use native_inputs::{
     NativeInputFrame, NativeInputLayout, NativeInputPlaces, NativePleInputs,
 };
@@ -2090,7 +2090,7 @@ impl<'a> FlashSlot<'a> {
         let mut count = 1;
         if let Some((steps, dependency)) = worker {
             if let Some(filler) = self.filler {
-                filler.open_round(!round.slots && !round.prompt, !round.prompt);
+                filler.open_round(!round.slots && !round.prompt, !round.prompt, true);
             }
             self.walk_round = self.walk_round.wrapping_add(1) & 0xffff_ffff;
             let walk_args = u64::from(self.walk_round) << 16;

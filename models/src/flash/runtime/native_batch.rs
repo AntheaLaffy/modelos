@@ -222,7 +222,7 @@ impl<'a> FlashSlot<'a> {
                 &plan.tokens[..plan.rows as usize],
                 &plan.positions[..plan.rows as usize],
                 false,
-                true,
+                false,
             )
         }?;
         let count = unsafe {
@@ -231,6 +231,7 @@ impl<'a> FlashSlot<'a> {
         self.filler.ok_or(Error::State)?.open_round(
             false,
             plan.groups[..plan.count].iter().flatten().any(|g| !g.known),
+            false,
         );
         Ok(count)
     }
@@ -255,13 +256,7 @@ impl<'a> FlashSlot<'a> {
         plan.select(r, 0);
         r.banked = Some(plan);
         r.copied = 0;
-        r.phase = Phase::Route;
-        self.prompt_program(
-            r,
-            (1 << S::ATTENTION) | (1 << S::ROUTE) | (1 << S::INPUT) | (1 << S::SHARED),
-            &[],
-            nodes,
-        )
+        self.native_body(r, nodes)
     }
     pub(super) fn native_batch_front(
         &mut self,

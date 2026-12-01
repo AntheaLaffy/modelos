@@ -136,7 +136,7 @@ impl<'a> FlashSlot<'a> {
                 &r.prompt[work.position as usize..work.position as usize + work.count as usize],
                 work.position,
                 work.count == 1,
-                true,
+                false,
             )?)
         } else {
             None
@@ -195,7 +195,6 @@ impl<'a> FlashSlot<'a> {
                 Phase::Done
             },
             layer: 0,
-            shared_issued: false,
             group: 0,
             cpu: 0,
             group_rows: None,

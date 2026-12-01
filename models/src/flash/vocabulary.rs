@@ -299,6 +299,17 @@ pub enum ExpertOp<'plan, 'a, 'image> {
     Hidden(Hidden<'a>),
 }
 
+/// One graph's share of a recorded Program: its `layers`, the stages of
+/// its `segments` (a bit a segment), its buffers in the arena at `arena` and
+/// the places its operands resolve through.
+pub struct Part<'p> {
+    pub graph: &'p Graph<'p>,
+    pub layers: core::ops::Range<u32>,
+    pub segments: u32,
+    pub arena: u64,
+    pub places: &'p dyn Places,
+}
+
 /// The plan and its membership arrays may be discarded after recording.
 /// Mappings and exchange flags retain their independent Program lifetime.
 pub struct GroupPlan<'plan, 'a, 'image> {
@@ -309,7 +320,7 @@ pub struct GroupPlan<'plan, 'a, 'image> {
     pub slots: MappedRange<'a>,
     pub ops: &'plan [ExpertOp<'plan, 'a, 'image>],
     /// Input download/H before SHARED; X wait before combine.
-    pub exchange: Option<CpuExchange<'a>>,
+    pub exchange: Option<CpuExchange<'plan, 'a>>,
     /// Optional for independent original-builder comparisons. Runtime groups
     /// consume the policy table published at their declared Join point.
     pub join: Option<JoinPolicy<'plan>>,
@@ -1590,6 +1601,9 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                         }
                     }
                 }
+                if let Some(cpu) = &p.exchange {
+                    sequence.wait_external(cpu.tables)?;
+                }
                 for op in p.ops {
                     match op {
                         ExpertOp::Native { groups, work, .. }
@@ -1931,10 +1945,10 @@ impl<'image> Model<'image> {
         Ok(())
     }
 
-    /// A round composed by the OS's one composer from an architecture graph
-    /// (`flash::arch`): the `layers` of it and the stages of the `segments`
-    /// (a bit a segment) for `rows` rows, its buffers in the
-    /// arena at `arena`, recorded into one Program over this Request's state
+    /// A round composed by the OS's one composer from architecture graphs
+    /// (`flash::arch`): each part's `layers` of its graph and the stages of
+    /// its `segments` (a bit a segment) for `rows` rows, its buffers in its
+    /// arena, in order, recorded into one Program over this Request's state
     /// `bank`, with the round's QSA position records when it has QSA layers.
     /// The arena and every weight the operations read are among `operands`.
     /// `plans` are the walk's layer plans; EXPERTS requires one, even when
@@ -1947,14 +1961,10 @@ impl<'image> Model<'image> {
     /// Planned copies precede the graph in the same Program.
     /// Grouped banks must cover exactly the graph's row count.
     #[allow(clippy::too_many_arguments)]
-    pub fn compile_graph<'a>(
+    pub fn compile_graph<'a, 'p>(
         &'a self,
-        graph: &Graph<'_>,
-        layers: core::ops::Range<u32>,
-        segments: u32,
+        parts: impl IntoIterator<Item = &'p Part<'p>>,
         rows: u32,
-        arena: u64,
-        places: &dyn Places,
         plans: &[GroupPlan<'_, 'a, 'image>],
         tokens: &[u32],
         banks: StateBanks<'_, 'a>,
@@ -1993,10 +2003,18 @@ impl<'image> Model<'image> {
                     positions,
                     mtp_inputs: &mtp_inputs,
                 };
-                vocabulary.compose(
-                    graph, places, layers, segments, rows, arena, sequence,
-                )
-                .map(|_| ())
+                for part in parts {
+                    vocabulary.compose(
+                        part.graph,
+                        part.places,
+                        part.layers.clone(),
+                        part.segments,
+                        rows,
+                        part.arena,
+                        sequence,
+                    )?;
+                }
+                Ok(())
             })?
             .with_bank(banks.primary());
         program.mtp_inputs = mtp_inputs.get();
@@ -2005,7 +2023,7 @@ impl<'image> Model<'image> {
         program.exchange = plans
             .iter()
             .find_map(|p| p.exchange)
-            .map(|cpu| (cpu.h, cpu.x));
+            .map(|cpu| [cpu.h.range().mapping(), cpu.x.range().mapping()]);
         Ok(program)
     }
 }

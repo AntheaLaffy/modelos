@@ -126,6 +126,8 @@ impl Pending {
 const PCIE_IMAGE: u32 = u32::MAX;
 /// Tokens a window computes on the CPU at once (`plan.cap / top_k`).
 pub(crate) const MAX_ROWS: usize = 8;
+/// The most layers a walk plans.
+pub(crate) const MAX_LAYERS: usize = 64;
 /// The RAM tier's chunk layout, as the walk's kernels index its words.
 const POOL_CHUNK: usize = modelos_core::memory::tier::POOL_CHUNK;
 const POOL_CHUNKS: usize = modelos_core::memory::tier::POOL_CHUNKS;
@@ -1062,8 +1064,9 @@ impl Filler {
     /// and one's skip would follow another's tokens; prompt rows are read
     /// in full).
     /// `decode` is whether it runs decode rows, whose routings the adaptive
-    /// tier counts.
-    pub(crate) fn open_round(&self, alone: bool, decode: bool) {
+    /// tier counts. `pcie` is whether the round's Program runs the plan's
+    /// second group list; a native body has none, so its misses stay the CPU's.
+    pub(crate) fn open_round(&self, alone: bool, decode: bool, pcie: bool) {
         self.fills
             .round_decode
             .store(u32::from(decode), Ordering::Relaxed);
@@ -1077,7 +1080,9 @@ impl Filler {
         // The PCIe share: the table's when it fixes one; else Strata's
         // refinement in a one-Request window, the Image's otherwise.
         let table = self.fills.pcie_num.load(Ordering::Relaxed);
-        let share = if table != PCIE_IMAGE {
+        let share = if !pcie {
+            0
+        } else if table != PCIE_IMAGE {
             table
         } else if alone {
             self.fills.pcie_auto.load(Ordering::Relaxed)
@@ -1844,7 +1849,7 @@ pub(crate) struct Walk<'a> {
     /// The hidden width (`x` and `ymiss` rows) and the Experts' inner width.
     width: usize,
     inner: usize,
-    formats: [LayerFormat; 64],
+    formats: [LayerFormat; MAX_LAYERS],
     fills: *const Fills,
     /// The RAM tier, read for the blobs it already holds (`slot_of`).
     tier: *const modelos_core::memory::tier::RamTier,
@@ -1920,12 +1925,12 @@ impl<'a> Walk<'a> {
             || cap / live.top_k > MAX_ROWS as u32
             || residency.experts == 0
             || residency.layers == 0
-            || residency.layers > 64
+            || residency.layers > MAX_LAYERS as u32
             || residency.bytes < u64::from(residency.layers) * u64::from(residency.experts) * 4
         {
             return Err(Error::Invalid);
         }
-        let mut formats = [LayerFormat::default(); 64];
+        let mut formats = [LayerFormat::default(); MAX_LAYERS];
         let (mut width, mut inner) = (0usize, 0usize);
         for layer in 0..residency.layers {
             let f = model.experts().format(layer).map_err(|_| Error::Invalid)?;

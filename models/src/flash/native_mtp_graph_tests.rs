@@ -393,12 +393,14 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                         let signal = UnsafeCell::new(0);
                         let p = model
                             .compile_graph(
-                                &graph,
-                                0..1,
-                                mask,
+                                &[crate::flash::vocabulary::Part {
+                                    graph: &graph,
+                                    layers: 0..1,
+                                    segments: mask,
+                                    arena: arena.virtual_address(),
+                                    places: &ports,
+                                }],
                                 1,
-                                arena.virtual_address(),
-                                &ports,
                                 &[],
                                 &[],
                                 crate::flash::vocabulary::StateBanks::One(&bank),
@@ -672,12 +674,14 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                 let places = mtp.places(&model, &maps, input).unwrap();
                 model
                     .compile_graph(
-                        mtp.graph(),
-                        0..1,
-                        u32::MAX,
+                        &[crate::flash::vocabulary::Part {
+                            graph: mtp.graph(),
+                            layers: 0..1,
+                            segments: u32::MAX,
+                            arena: mtp.arena().unwrap().address(),
+                            places: &places,
+                        }],
                         1,
-                        mtp.arena().unwrap().address(),
-                        &places,
                         &[],
                         &[],
                         crate::flash::vocabulary::StateBanks::One(&bank),
