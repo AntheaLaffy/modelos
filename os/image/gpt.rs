@@ -2,20 +2,17 @@
 //! Original firmware disk partition admission. Checks the primary GPT and
 //! complete entry array before exposing the one ModelOS Image extent. No
 //! filesystem, disk loop, source copy, alternate driver or allocation lives here.
-use super::checksum::{crc, Crc32};
-use super::{Error, Result};
+use super::{
+    boot::{u32at, u64at},
+    checksum::{crc, Crc32},
+    Error, Result,
+};
 use crate::resources::{Range, SourceExtent};
 const INVALID: Error = Error::Invalid;
 /// The partition type written by the existing firmware disk packager.
 const IMAGE: [u8; 16] = [
     0xb5, 0xd9, 0xf9, 0xc8, 0x23, 0x13, 0x19, 0x4b, 0xa3, 0xa8, 0x4d, 0x4f, 0x53, 0x49, 0x4d, 0x47,
 ];
-fn u32at(b: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes(b[at..at + 4].try_into().unwrap())
-}
-fn u64at(b: &[u8], at: usize) -> u64 {
-    u64::from_le_bytes(b[at..at + 8].try_into().unwrap())
-}
 /// Validated primary header geometry. It does not validate unloaded array bytes.
 #[derive(Clone, Copy)]
 pub struct Header {

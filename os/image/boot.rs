@@ -36,10 +36,10 @@ pub struct BootCatalogue<'a> {
     arena_start: usize,
     disk_bytes: u64,
 }
-fn u32at(b: &[u8], at: usize) -> u32 {
+pub(super) fn u32at(b: &[u8], at: usize) -> u32 {
     u32::from_le_bytes(b[at..at + 4].try_into().unwrap())
 }
-fn u64at(b: &[u8], at: usize) -> u64 {
+pub(super) fn u64at(b: &[u8], at: usize) -> u64 {
     u64::from_le_bytes(b[at..at + 8].try_into().unwrap())
 }
 fn crc(bytes: &[u8]) -> u32 {
