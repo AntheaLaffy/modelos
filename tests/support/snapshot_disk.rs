@@ -201,6 +201,7 @@ pub fn roundtrip(
                 4096,
                 2,
                 71,
+                &mut None,
             )
             .unwrap();
         assert!(pin.is_none());
@@ -256,10 +257,12 @@ pub fn roundtrip(
         assert!(reader.is_some());
         movement
             .as_mut()
-            .begin_for_read(
+            .begin(
                 &mut owner.memory,
                 &snapshot,
-                &mut reader,
+                &mut *entry,
+                &mut None,
+                Tier::Ram,
                 Some(Range {
                     address: destination,
                     bytes: original.bytes,
@@ -267,6 +270,7 @@ pub fn roundtrip(
                 4096,
                 3,
                 72,
+                &mut reader,
             )
             .unwrap();
         assert!(reader.is_none());

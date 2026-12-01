@@ -27,7 +27,7 @@ writes over every negotiated queue and send a payload-free FLUSH only after all
 rings drain. A read-only Image cannot acquire write authority through this API.
 These wire cases are CPU-tested; real writable cache serving remains unwired.
 
-ObjectMove::begin_from_lease atomically exchanges the frame's sole pin for a
+ObjectMove::begin atomically exchanges the frame's sole pin for a
 namespace-confined plan in that same table. Busy/NoSpace preserve the original
 pin; a refused transport rolls its unposted reservation back before returning
 the source pin. Accepted or uncertain work never reconstructs a CPU alias.

@@ -69,6 +69,7 @@ impl Store {
             4096,
             backing(snapshot.object(), Tier::Disk),
             step,
+            &mut None,
         );
         if result.is_ok() || io.status().is_some() {
             self.moving = Some(Moving {
@@ -109,14 +110,18 @@ impl Store {
             return Err(Error::State);
         }
         let snapshot = f.snapshot.as_ref().ok_or(Error::State)?;
-        let result = io.as_mut().begin_for_read(
+        let entry = op.lease.as_ref().ok_or(Error::State)?.entry;
+        let result = io.as_mut().begin(
             memory,
             snapshot,
-            &mut op.lease,
+            entry,
+            &mut None,
+            Tier::Ram,
             within,
             4096,
             backing(snapshot.object(), Tier::Ram),
             step,
+            &mut op.lease,
         );
         if op.lease.is_none() {
             f.planned = true;

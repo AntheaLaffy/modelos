@@ -66,28 +66,25 @@ impl<Q: BlockQueue> ObjectMove<Q> {
         j.status = MoveStatus::Pending;
         Ok(())
     }
+    /// Reserve Object `id`'s relocation to `tier` and queue its Move on this
+    /// transport. `source` is the caller's sole pin on it, when it has one:
+    /// it is exchanged atomically for the plan, so no unpinned window exists
+    /// before reservation. A normal admission refusal restores the pin in
+    /// `source`; uncertainty retains the plan here and leaves it empty. The
+    /// caller can reconstruct its RAM region from the returned pin without
+    /// another allocation or pin count change. `within` confines the
+    /// destination to a namespace of the same table.
     /// # Safety
     /// Pin this metadata until is_drained, or retain it indefinitely if
     /// ownership becomes uncertain. Use the SAME serialized ObjectMemory for
-    /// every call. Join all compute/MMU/data users and release their leases
-    /// before begin; exclude external users through terminal publication.
+    /// every call. Join all compute/MMU/data users, every old GPU mapping and
+    /// CPU/DMA user of the pin included, and release their leases before
+    /// begin; exclude external users through terminal publication.
     pub unsafe fn begin<const O: usize, const R: usize>(
         self: Pin<&mut Self>,
         memory: &mut ObjectMemory<O, R>,
         id: ObjectId,
-        tier: Tier,
-        alignment: u64,
-        step_id: u64,
-    ) -> Result<()> {
-        self.begin_within(memory, id, tier, alignment, None, step_id)
-    }
-    /// As begin, with an explicit destination namespace in the same table.
-    /// # Safety
-    /// The identical stable-metadata, memory and joined-user contract applies.
-    pub unsafe fn begin_within<const O: usize, const R: usize>(
-        self: Pin<&mut Self>,
-        memory: &mut ObjectMemory<O, R>,
-        id: ObjectId,
+        source: &mut Option<memory::Lease>,
         tier: Tier,
         alignment: u64,
         within: Option<Range>,
@@ -105,70 +102,19 @@ impl<Q: BlockQueue> ObjectMove<Q> {
         ) {
             return Err(Error::Invalid);
         }
-        let plan = match within {
-            Some(range) => memory.begin_move_within(id, tier, alignment, range),
-            None => memory.begin_move(id, tier, alignment),
-        }
-        .map_err(admission)?;
-        if let Err(error) = j.device.validate_plan(&plan) {
-            if let Err((_, plan)) = memory.abort_move(plan) {
-                j.plan = Some(plan);
-                j.status = MoveStatus::DeviceFault;
-                return Err(Error::Quarantined);
-            }
-            return Err(error);
-        }
-        j.plan = Some(plan);
-        // The reservation lives in this pinned metadata through the Step.
-        let plan = &*(j.plan.as_ref().unwrap() as *const Move);
-        step.append(Node {
-            device: 0,
-            op: Op::Move { plan },
-            after: &[],
-        })?;
-        step.seal()?;
-        j.step = Some(step);
-        Ok(())
-    }
-    /// Atomically exchange the caller's sole source pin for this original
-    /// relocation plan. No unpinned window exists before reservation. A normal
-    /// admission refusal restores the pin in `source`; uncertainty retains the
-    /// plan here and leaves it empty. The caller can reconstruct its RAM region
-    /// from the returned pin without another allocation or pin count change.
-    /// # Safety
-    /// As for begin_within. In particular every old GPU mapping and CPU/DMA
-    /// user of this pin has actually drained before this call.
-    pub unsafe fn begin_from_lease<const O: usize, const R: usize>(
-        self: Pin<&mut Self>,
-        memory: &mut ObjectMemory<O, R>,
-        source: &mut Option<memory::Lease>,
-        tier: Tier,
-        alignment: u64,
-        within: Option<Range>,
-        step_id: u64,
-    ) -> Result<()> {
-        let j = self.get_unchecked_mut();
-        if j.step.is_some() || j.plan.is_some() || j.status != MoveStatus::Pending {
-            return Err(Error::State);
-        }
-        let mut step = Step::open(step_id, &[])?;
-        let object = memory
-            .pinned(source.as_ref().ok_or(Error::State)?)
-            .map_err(admission)?;
-        if !matches!(
-            (object.location.tier, tier),
-            (Tier::Ram, Tier::Disk) | (Tier::Disk, Tier::Ram)
-        ) {
-            return Err(Error::Invalid);
-        }
-        let lease = source.take().unwrap();
-        let plan = match memory.begin_move_from_lease(lease, tier, alignment, within) {
-            Ok(plan) => plan,
-            Err((error, lease)) => {
-                *source = Some(lease);
-                return Err(admission(error));
-            }
-        };
+        let leased = source.is_some();
+        let plan = match (source.take(), within) {
+            (Some(lease), _) => memory
+                .begin_move_from_lease(lease, tier, alignment, within)
+                .map_err(|(error, lease)| {
+                    *source = Some(lease);
+                    admission(error)
+                }),
+            (None, Some(range)) => memory
+                .begin_move_within(id, tier, alignment, range)
+                .map_err(admission),
+            (None, None) => memory.begin_move(id, tier, alignment).map_err(admission),
+        }?;
         if let Err(error) = j.device.validate_plan(&plan) {
             if let Err((_, plan)) = memory.abort_move(plan) {
                 j.plan = Some(plan);
@@ -177,31 +123,32 @@ impl<Q: BlockQueue> ObjectMove<Q> {
             }
             // No callback or external borrower runs in this owner operation.
             // Abort does not change the original Object's placement/version.
-            match memory.pin(object.id) {
-                Ok(lease) => *source = Some(lease),
-                Err(_) => {
-                    j.status = MoveStatus::DeviceFault;
-                    return Err(Error::Quarantined);
+            if leased {
+                match memory.pin(id) {
+                    Ok(lease) => *source = Some(lease),
+                    Err(_) => {
+                        j.status = MoveStatus::DeviceFault;
+                        return Err(Error::Quarantined);
+                    }
                 }
             }
             return Err(error);
         }
         j.plan = Some(plan);
+        // The reservation lives in this pinned metadata through the Step.
         let plan = &*(j.plan.as_ref().unwrap() as *const Move);
-        if step
+        let queued = step
             .append(Node {
                 device: 0,
                 op: Op::Move { plan },
                 after: &[],
             })
-            .and_then(|_| step.seal())
-            .is_err()
-        {
-            j.step = Some(step);
+            .and_then(|_| step.seal());
+        j.step = Some(step);
+        if queued.is_err() {
             j.status = MoveStatus::DeviceFault;
             return Err(Error::Quarantined);
         }
-        j.step = Some(step);
         Ok(())
     }
     pub fn cancel(self: Pin<&mut Self>) -> Result<()> {

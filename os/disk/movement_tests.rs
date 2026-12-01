@@ -162,7 +162,7 @@ fn writable_cache_admission_uses_the_original_object_namespace_and_queue() {
         let id = m.allocate(Kind::Tensor, Tier::Ram, 4096, 4096).unwrap();
         let mut op = Box::pin(ObjectMove::new(queue, 1024).unwrap());
         op.as_mut()
-            .begin_within(&mut m, id, Tier::Disk, 4096, Some(range), 73)
+            .begin(&mut m, id, &mut None, Tier::Disk, 4096, Some(range), 73)
             .unwrap();
         assert_eq!(drain(&mut op, &mut m, &q), MoveStatus::Committed);
         assert_eq!(
@@ -199,7 +199,7 @@ fn flush_publishes_one_object_then_same_generation_restores_at_different_ram_add
         let q = Queue::new();
         let expected = q.0.borrow().ram[..1536].to_vec();
         let mut j = job(q.clone());
-        j.as_mut().begin(&mut m, id, Tier::Disk, 512, 31).unwrap();
+        j.as_mut().begin(&mut m, id, &mut None, Tier::Disk, 512, None, 31).unwrap();
         assert_eq!(j.as_mut().poll(&mut m).unwrap(), MoveStatus::Pending);
         for _ in 0..4 {
             q.0.borrow_mut().ready = true;
@@ -221,7 +221,7 @@ fn flush_publishes_one_object_then_same_generation_restores_at_different_ram_add
         assert_eq!(m.get(block).unwrap().location.address, 4096);
         q.0.borrow_mut().ram[1536..3072].fill(0);
         let mut back = job(q.clone());
-        back.as_mut().begin(&mut m, id, Tier::Ram, 512, 32).unwrap();
+        back.as_mut().begin(&mut m, id, &mut None, Tier::Ram, 512, None, 32).unwrap();
         assert_eq!(drain(&mut back, &mut m, &q), MoveStatus::Committed);
         let restored = m.get(id).unwrap();
         assert_eq!(restored.id, old.id);
@@ -239,7 +239,7 @@ fn cancel_and_fenced_failure_abort_only_after_the_real_terminal_fence() {
             let id = m.allocate(Kind::KvBlock, Tier::Ram, 1536, 512).unwrap();
             let q = Queue::new();
             let mut j = job(q.clone());
-            j.as_mut().begin(&mut m, id, Tier::Disk, 512, 1).unwrap();
+            j.as_mut().begin(&mut m, id, &mut None, Tier::Disk, 512, None, 1).unwrap();
             if !before_post {
                 assert_eq!(j.as_mut().poll(&mut m).unwrap(), MoveStatus::Pending);
             }
@@ -253,7 +253,7 @@ fn cancel_and_fenced_failure_abort_only_after_the_real_terminal_fence() {
         let id = m.allocate(Kind::KvBlock, Tier::Ram, 1536, 512).unwrap();
         let q = Queue::new();
         let mut j = job(q.clone());
-        j.as_mut().begin(&mut m, id, Tier::Disk, 512, 3).unwrap();
+        j.as_mut().begin(&mut m, id, &mut None, Tier::Disk, 512, None, 3).unwrap();
         j.as_mut().poll(&mut m).unwrap();
         for _ in 0..4 {
             q.0.borrow_mut().ready = true;
@@ -278,8 +278,9 @@ fn the_handed_off_frame_pin_covers_flush_and_readback_into_a_different_ram_exten
         let mut source = Some(m.pin(id).unwrap());
         let mut j = job(q.clone());
         j.as_mut()
-            .begin_from_lease(
+            .begin(
                 &mut m,
+                id,
                 &mut source,
                 Tier::Disk,
                 512,
@@ -310,7 +311,7 @@ fn the_handed_off_frame_pin_covers_flush_and_readback_into_a_different_ram_exten
         let mut back = job(q.clone());
         let mut disk_pin = Some(m.pin(id).unwrap());
         back.as_mut()
-            .begin_from_lease(&mut m, &mut disk_pin, Tier::Ram, 512, None, 22)
+            .begin(&mut m, id, &mut disk_pin, Tier::Ram, 512, None, 22)
             .unwrap();
         assert!(disk_pin.is_none());
         assert_eq!(drain(&mut back, &mut m, &q), MoveStatus::Committed);
@@ -488,6 +489,7 @@ fn disk_readback_returns_the_same_lookup_reader_after_its_data_fence() {
                 4096,
                 11,
                 91,
+                &mut None,
             )
             .unwrap();
         assert_eq!(c.drain(&mut op), MoveStatus::Committed);
@@ -495,7 +497,18 @@ fn disk_readback_returns_the_same_lookup_reader_after_its_data_fence() {
         let mut reader = Some(lease);
         let version = c.snapshot.version();
         op.as_mut()
-            .begin_for_read(&mut c.memory, &c.snapshot, &mut reader, None, 4096, 12, 92)
+            .begin(
+                &mut c.memory,
+                &c.snapshot,
+                &mut *c.entry,
+                &mut None,
+                Tier::Ram,
+                None,
+                4096,
+                12,
+                92,
+                &mut reader,
+            )
             .unwrap();
         assert!(reader.is_none());
         assert!(c.acquire().is_none());

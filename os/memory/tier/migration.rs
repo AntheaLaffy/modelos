@@ -51,32 +51,20 @@ impl<Q: BlockQueue> Migration<Q> {
     /// supplies its exact original pin; a disk source has no CPU alias and
     /// normally supplies None. Backing handles identify physical placement
     /// descriptors; Snapshot/Object identity and semantic Version stay intact.
+    /// A readback exchanges the lookup's exact sole `reader` for ownership of
+    /// the disk readback: normal refusal restores that same caller lease,
+    /// success/uncertainty retains it here, and `take_reader` returns it
+    /// after the terminal data fence. Other readers exclude movement, and no
+    /// new key lookup is performed.
     /// # Safety
     /// Pin Self through actual completion or reset; retain the same original
     /// Snapshot/Entry/key/Cache and Memory table. Entry belongs to this Snapshot.
     /// Entry metadata names this Snapshot and its actual Object placement;
     /// source is its original sole RAM pin, or None for disk readback.
-    /// All GPU/CPU/DMA users and mappings are drained. No competing migration
-    /// or reader admission runs outside this serialized owner.
+    /// All GPU/CPU/DMA users and mappings are drained, and no CPU/GPU payload
+    /// aliases a disk frame. No competing migration or reader admission runs
+    /// outside this serialized owner; invalidation is excluded while MOVING.
     pub unsafe fn begin<const O: usize, const R: usize>(
-        self: Pin<&mut Self>,
-        memory: &mut ObjectMemory<O, R>,
-        snapshot: &Snapshot,
-        entry: *mut Entry,
-        source: &mut Option<Lease>,
-        tier: Tier,
-        within: Option<Range>,
-        alignment: u64,
-        target_handle: u64,
-        step_id: u64,
-    ) -> Result<()> {
-        self.begin_move(
-            memory, snapshot, entry, source, tier, within, alignment, target_handle, step_id,
-            &mut None,
-        )
-    }
-
-    unsafe fn begin_move<const O: usize, const R: usize>(
         self: Pin<&mut Self>,
         memory: &mut ObjectMemory<O, R>,
         snapshot: &Snapshot,
@@ -106,11 +94,7 @@ impl<Q: BlockQueue> Migration<Q> {
         )
         .map_err(admission)?;
         let io = Pin::new_unchecked(&mut j.io);
-        let result = if source.is_some() {
-            io.begin_from_lease(memory, source, tier, alignment, within, step_id)
-        } else {
-            io.begin_within(memory, object.id, tier, alignment, within, step_id)
-        };
+        let result = io.begin(memory, object.id, source, tier, alignment, within, step_id);
         match result {
             Ok(()) => {
                 j.metadata = Some(metadata);
@@ -129,38 +113,6 @@ impl<Q: BlockQueue> Migration<Q> {
                 Err(error)
             }
         }
-    }
-    /// Exchange the lookup's exact sole reader for disk readback ownership.
-    /// Normal refusal restores that same caller lease. Success/uncertainty
-    /// retains it here; take_reader returns it after the terminal data fence.
-    /// Other readers exclude movement, and no new key lookup is performed.
-    /// # Safety
-    /// As begin. The caller owns this exact, un-copied radix reader, with no
-    /// CPU/GPU payload aliases to the disk frame. Exclude invalidation while
-    /// MOVING; it can hide new lookup once the original reader returns.
-    pub unsafe fn begin_for_read<const O: usize, const R: usize>(
-        self: Pin<&mut Self>,
-        memory: &mut ObjectMemory<O, R>,
-        snapshot: &Snapshot,
-        reader: &mut Option<PrefixLease>,
-        within: Option<Range>,
-        alignment: u64,
-        target_handle: u64,
-        step_id: u64,
-    ) -> Result<()> {
-        let entry = reader.as_ref().ok_or(Error::State)?.entry;
-        self.begin_move(
-            memory,
-            snapshot,
-            entry,
-            &mut None,
-            Tier::Ram,
-            within,
-            alignment,
-            target_handle,
-            step_id,
-            reader,
-        )
     }
     /// Return the retained original lookup borrow; this is no model restore,
     /// GPU mapping or Request Version publication. Uncertain I/O keeps it here.
