@@ -77,10 +77,12 @@ impl<'a> Recipe<'a> {
     }
     /// The entry named `name`: the program role its launches run.
     pub fn entry(&self, name: &[u8]) -> Result<u32> {
+        let mut at = self.word(5)? as usize;
         for index in 0..self.word(3)? {
-            if self.name_at(self.entry_at(index)?)? == name {
+            if self.name_at(at)? == name {
                 return Ok(index);
             }
+            at += self.word(at)? as usize;
         }
         Err(Error::Missing)
     }
