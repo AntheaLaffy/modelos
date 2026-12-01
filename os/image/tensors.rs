@@ -163,10 +163,117 @@ impl<'a> Tensors<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use alloc::vec::Vec;
     #[test]
     fn immutable_wire_records_keep_their_source_format() {
         assert_eq!(size_of::<Wire>(), 48);
         assert_eq!(size_of::<Bank>(), 32);
         assert_eq!(size_of::<Span>(), 32);
+    }
+    fn le(v: &mut Vec<u8>, bytes: &[u8]) {
+        v.extend_from_slice(bytes);
+    }
+    /// One bank of `bank_bytes` holding one span and one alias.
+    fn directory(span: (u64, u64, u64, u32), va: u64, bank_bytes: u64, pack: u64) -> Vec<u8> {
+        let mut v = Vec::new();
+        le(&mut v, &0u64.to_le_bytes());
+        le(&mut v, &pack.to_le_bytes());
+        le(&mut v, &0u64.to_le_bytes());
+        for n in [1u32, 1, 1, 1, 1, 0] {
+            le(&mut v, &n.to_le_bytes());
+        }
+        le(&mut v, &bank_bytes.to_le_bytes());
+        for n in [0u32, 1, 0, 1, 0, 0] {
+            le(&mut v, &n.to_le_bytes());
+        }
+        le(&mut v, &span.0.to_le_bytes());
+        le(&mut v, &span.1.to_le_bytes());
+        le(&mut v, &span.2.to_le_bytes());
+        le(&mut v, &span.3.to_le_bytes());
+        le(&mut v, &0u32.to_le_bytes());
+        le(&mut v, &0u32.to_le_bytes());
+        le(&mut v, &0u32.to_le_bytes());
+        le(&mut v, &va.to_le_bytes());
+        v
+    }
+    #[test]
+    fn parse_reads_zero_payload_and_source_spans() {
+        for (kind, want) in [
+            (0, Initialization::Zero),
+            (1, Initialization::Payload(64)),
+            (2, Initialization::Source(64)),
+        ] {
+            let d = directory((16, 32, 64, kind), 0x1000, 4096, 128);
+            let t = Tensors::parse(&d, 0, 1024, 256).unwrap();
+            assert_eq!((t.banks(), t.spans(), t.maps()), (1, 1, 1));
+            assert_eq!(t.pack_bytes(), 128);
+            assert_eq!(t.bank(0).unwrap().bytes, 4096);
+            let i = t.initialization(0).unwrap();
+            assert_eq!((i.offset, i.bytes), (16, 32));
+            let want = if kind == 0 {
+                Initialization::Zero
+            } else {
+                want
+            };
+            assert_eq!(i.source, want);
+            assert!(t.bank(1).is_err() && t.span(1).is_err() && t.alias(1).is_err());
+        }
+    }
+    #[test]
+    fn parse_refuses_records_outside_the_file_or_their_bank() {
+        let ok = directory((0, 4096, 0, 0), 0x1000, 4096, 128);
+        assert!(Tensors::parse(&ok, 0, 1024, 256).is_ok());
+        // Truncated file: the alias record falls past the end.
+        assert!(Tensors::parse(&ok[..ok.len() - 1], 0, 1024, 256).is_err());
+        assert!(Tensors::parse(&ok, ok.len() as u32, 1024, 256).is_err());
+        // The payload cannot exceed the raw bytes.
+        assert!(Tensors::parse(&ok, 0, 100, 256).is_err());
+        // Span past the end of its bank, by offset and by length.
+        for span in [(4097, 0, 0, 0), (4000, 97, 0, 0)] {
+            let d = directory(span, 0x1000, 4096, 128);
+            assert!(Tensors::parse(&d, 0, 1024, 256).is_err());
+        }
+        // Unknown source kind.
+        assert!(Tensors::parse(&directory((0, 8, 0, 3), 0x1000, 4096, 128), 0, 1024, 256).is_err());
+    }
+    #[test]
+    fn parse_keeps_sources_inside_the_payload_or_the_packed_source() {
+        // Payload span: the source range must end inside the payload.
+        assert!(
+            Tensors::parse(&directory((0, 8, 248, 1), 0x1000, 4096, 128), 0, 1024, 256).is_ok()
+        );
+        assert!(
+            Tensors::parse(&directory((0, 8, 249, 1), 0x1000, 4096, 128), 0, 1024, 256).is_err()
+        );
+        // Source span: bounded by the packed bytes.
+        assert!(
+            Tensors::parse(&directory((0, 8, 120, 2), 0x1000, 4096, 128), 0, 1024, 256).is_ok()
+        );
+        assert!(
+            Tensors::parse(&directory((0, 8, 121, 2), 0x1000, 4096, 128), 0, 1024, 256).is_err()
+        );
+        assert!(Tensors::parse(
+            &directory((0, 8, u64::MAX, 1), 0x1000, 4096, 128),
+            0,
+            1024,
+            256
+        )
+        .is_err());
+    }
+    #[test]
+    fn parse_requires_alias_addresses_to_be_canonical_pages_that_fit_the_bank() {
+        let top = 1u64 << 47;
+        assert!(Tensors::parse(
+            &directory((0, 8, 0, 0), top - 4096, 4096, 128),
+            0,
+            1024,
+            256
+        )
+        .is_ok());
+        for va in [0x1001, top, top - 4096] {
+            let bytes = if va == top - 4096 { 8192 } else { 4096 };
+            let d = directory((0, 8, 0, 0), va, bytes, 128);
+            assert!(Tensors::parse(&d, 0, 1024, 256).is_err(), "va {va:#x}");
+        }
     }
 }
