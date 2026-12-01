@@ -35,7 +35,7 @@ impl<'a> NativeInputs<'a> {
         let metadata = Metadata {
             work: batch,
             decode_rows: if f.phase == 1 {
-                u32::try_from(batch.len()).map_err(|_| Error::Capacity)?
+                batch.len() as u32
             } else {
                 f.decode_rows
             },
@@ -62,7 +62,7 @@ impl<'a> NativeInputs<'a> {
         Ok(InputUpload {
             source,
             destination: self.range,
-            bytes: u32::try_from(layout.bytes).map_err(|_| Error::Capacity)?,
+            bytes: layout.bytes as u32,
         })
     }
 }

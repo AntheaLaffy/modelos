@@ -349,7 +349,7 @@ impl<'a> Flight<'a> {
             append(qwen3_5::commands::Command::Copy {
                 source: source.address(),
                 destination: hidden.address(),
-                bytes: u32::try_from(source.bytes()).map_err(|_| Error::Capacity)?,
+                bytes: source.bytes() as u32,
             })
             .map_err(invalid)?;
         }
@@ -614,7 +614,7 @@ impl<'a> Native<'a> {
         let mut decode = 0;
         for (i, &w) in batch.iter().enumerate() {
             let prompt = self.compiler.inputs.prompt(w)?;
-            round.prompt[i] = u32::try_from(prompt.len()).map_err(|_| Error::Capacity)?;
+            round.prompt[i] = prompt.len() as u32;
             round.capacity[i] = self.compiler.inputs.reservation(w).capacity();
             let rows = intent.target_rows(w.handle, w.request)?;
             if phase == Phase::Decode && mtp {
@@ -706,9 +706,6 @@ impl<'a> Native<'a> {
         } else {
             0
         };
-        if max_copies > preparation.worker_copy_max() {
-            return Err(Error::Capacity);
-        }
         let capacity = rounds.model.facts().batch as usize;
         let layout = StepStorage::new(
             if mtp { 1 + 2 * capacity } else { 1 },

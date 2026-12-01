@@ -2,7 +2,6 @@
 //! Charged command capacity for the original native inference composer.
 //! This bounds unpublished storage; it creates no Work, Program or fence.
 use super::{Model, Result};
-use modelos_core::gpu::Error;
 
 use modelos_core::gpu::program::StagingLayout;
 impl Model<'_> {
@@ -14,10 +13,7 @@ impl Model<'_> {
     /// `bank` is the maximum constant-bank size over the admitted Code entries.
     pub fn native_staging_layout_for_bank(&self, bank: usize) -> Result<StagingLayout> {
         let f = self.facts();
-        let kernels = (f.layers as usize)
-            .checked_mul(17)
-            .and_then(|n| n.checked_add(7))
-            .ok_or(Error::Bounds)?;
+        let kernels = f.layers as usize * 17 + 7;
         StagingLayout::for_launches(bank, kernels, kernels, f.batch as usize + 1)
     }
 }

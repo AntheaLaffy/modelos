@@ -85,7 +85,7 @@ impl Layout {
                     w.position
                 };
         }
-        let requests = u32::try_from(work.len()).map_err(|_| Error::Bounds)?;
+        let requests = work.len() as u32;
         let extend = requests - decode_rows;
         let indptr_count = requests + 1 + u32::from(decode_rows != 0 && extend != 0);
         Self::shape(rows, decode_rows, indices, indptr_count, extend)
