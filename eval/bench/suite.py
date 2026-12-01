@@ -281,6 +281,8 @@ def run_job(item, cfg, out, deadline, build):
                 table=bench.manifest()[name]['claim'],
                 boundary='Consecutive suite window; same boot/cache state; see original raw receipt',
                 raw_data=[str(raw), str(job/f'window-{n}-observed.jsonl')],
+                commit=subprocess.check_output(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], text=True).strip(),
+                job_id=job.name, host_load=os.getloadavg(),
                 bench=dict(experiment=window['label'], suite_job=str(job),
                            scene=str(bench.scene_path(name).relative_to(ROOT))),
                 values=dict(measurements=dict(measurements=values),
