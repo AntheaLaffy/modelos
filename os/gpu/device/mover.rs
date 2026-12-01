@@ -9,10 +9,11 @@
 use crate::{
     gpu::{
         dma::{self, DmaCopy},
-        execution::{GpuDevice, Key, Submission},
+        channel::Channel,
+        execution::{Flight, GpuDevice, Key, Submission},
         page_tables::Mapping,
     },
-    memory::{Location, MemoryRegion},
+    memory::{CoherentRam, Location, MemoryRegion},
     platform::objects,
     resources::{
         execution::{Error, Result},
@@ -42,6 +43,29 @@ pub struct Mover<'a, 'c> {
     gpu_installed: bool,
 }
 impl<'a, 'c> Mover<'a, 'c> {
+    /// A mover on `channel` over `command`, a coherent RAM region whose last
+    /// word is the release signal; the push buffer sits at `push` in `live`.
+    ///
+    /// # Safety
+    /// `flights` and `copies` are exclusive storage that outlives the mover;
+    /// the rest as `new`.
+    pub unsafe fn over_command(
+        command: &MemoryRegion<CoherentRam>,
+        channel: Channel<'c>,
+        flights: &'a mut [Flight],
+        live: &'a [&'a Mapping],
+        copies: &'a mut [DmaCopy],
+        push: u64,
+        key: Key,
+        chunk: u64,
+    ) -> Self {
+        let offset = command.physical().bytes - 4;
+        let signal = &*command.pointer().add(offset as usize).cast::<UnsafeCell<u32>>();
+        let commands =
+            core::slice::from_raw_parts_mut(command.pointer().cast::<u32>(), offset as usize / 4);
+        let device = GpuDevice::new(channel, &[], flights);
+        Self::new(device, live, commands, push, signal, push + offset, copies, key, chunk)
+    }
     /// A mover over `device`.
     ///
     /// # Safety

@@ -17,7 +17,6 @@ use crate::{
     Error, Result,
 };
 use core::{
-    cell::UnsafeCell,
     mem::{align_of, size_of},
     ptr,
 };
@@ -1114,16 +1113,6 @@ impl Upload<'static> {
         push_at: usize,
     ) -> Result<crate::gpu::device::mover::Mover<'static, 'static>> {
         let command = self.command.as_ref().ok_or(Error::State)?;
-        let signal_offset = command.physical().bytes - 4;
-        let signal = &*command
-            .pointer()
-            .add(signal_offset as usize)
-            .cast::<UnsafeCell<u32>>();
-        let commands = core::slice::from_raw_parts_mut(
-            command.pointer().cast::<u32>(),
-            signal_offset as usize / 4,
-        );
-        let copies = core::slice::from_raw_parts_mut(self.copies, self.copy_count);
         let push = live.get(push_at).ok_or(Error::State)?.virtual_address();
         let key = Key {
             program: self.id,
@@ -1131,19 +1120,13 @@ impl Upload<'static> {
             bindings: self.id,
         };
         let Taken { channel, .. } = self.taken.take().ok_or(Error::State)?;
-        let device = GpuDevice::new(
+        Ok(crate::gpu::device::mover::Mover::over_command(
+            command,
             channel,
-            &[],
             core::slice::from_raw_parts_mut(self.flights, self.depth),
-        );
-        Ok(crate::gpu::device::mover::Mover::new(
-            device,
             live,
-            commands,
+            core::slice::from_raw_parts_mut(self.copies, self.copy_count),
             push,
-            signal,
-            push + signal_offset,
-            copies,
             key,
             u32::MAX as u64,
         ))

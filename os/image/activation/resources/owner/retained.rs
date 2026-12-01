@@ -426,12 +426,6 @@ impl<'c> Resources<'c> {
     unsafe fn prepare_state_copy(&mut self, direction: Direction) -> Result<()> {
         let retained = self.state_moves(direction)?;
         let maps = &retained[..self.own() + MAPS];
-        let command = self.command.as_ref().ok_or(Error::State)?;
-        let offset = command.physical().bytes - 4;
-        let signal = &*command
-            .pointer()
-            .add(offset as usize)
-            .cast::<UnsafeCell<u32>>();
         let plan = self.state_layout()?;
         let key = Key {
             program: self.model.facts().key,
@@ -439,23 +433,14 @@ impl<'c> Resources<'c> {
             bindings: self.id,
         };
         let Taken { channel, .. } = self.taken.take().ok_or(Error::State)?;
-        let device = GpuDevice::new(
+        let command = self.command.as_ref().ok_or(Error::State)?;
+        self.mover = Some(crate::gpu::device::mover::Mover::over_command(
+            command,
             channel,
-            &[],
             core::slice::from_raw_parts_mut(self.flights, self.depth),
-        );
-        let commands =
-            core::slice::from_raw_parts_mut(command.pointer().cast::<u32>(), offset as usize / 4);
-        let copies = core::slice::from_raw_parts_mut(self.copies, self.copy_capacity);
-        let push = maps[self.own() + 3].virtual_address();
-        self.mover = Some(crate::gpu::device::mover::Mover::new(
-            device,
             retained,
-            commands,
-            push,
-            signal,
-            push + offset,
-            copies,
+            core::slice::from_raw_parts_mut(self.copies, self.copy_capacity),
+            maps[self.own() + 3].virtual_address(),
             key,
             ZERO_BYTES,
         ));
