@@ -664,9 +664,7 @@ impl<'a> Gpu<'a> {
         // Once an idle owner tries this plan, every early failure must give
         // back its unposted slot. An outstanding Step can still defer it.
         let reserved = self.planned_slot.take();
-        if work.is_empty() || work.len() > self.capacity || self.batch.is_null() {
-            return Err(Error::Invalid);
-        }
+        debug_assert!(!work.is_empty() && work.len() <= self.capacity && !self.batch.is_null());
         let native = self.native.as_mut().ok_or_else(|| {
             #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
             crate::log::note(b"ROLE_ENGINE_NONATIVE serial=", &[(b"", self.serial)]);
@@ -767,9 +765,6 @@ impl<'a> Gpu<'a> {
     /// Drain the current Step into `output`. Returns whether it completed; a
     /// device whose poll failed leaves the `Gpu` unusable until it is released.
     pub(crate) fn poll_gpu(&mut self, output: &mut [u32]) -> Result<bool> {
-        if output.len() != self.count {
-            return Err(Error::Invalid);
-        }
         let native = self.native.as_mut().ok_or_else(|| {
             #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
             crate::log::note(b"ROLE_ENGINE_NONATIVE_POLL serial=", &[(b"", self.serial)]);
@@ -844,14 +839,6 @@ impl<'a> Gpu<'a> {
             return Ok(false);
         };
         let result = native.retire(proof, output).and(continued);
-        if !native.is_idle() {
-            crate::log::note(
-                b"ROLE_ENGINE_NOT_IDLE",
-                &[(b" code=", result.err().map_or(0, |e| e as u64))],
-            );
-            task.refuse(Error::Engine);
-            return Err(Error::Engine);
-        }
         self.end_task();
         result?;
         Ok(true)
