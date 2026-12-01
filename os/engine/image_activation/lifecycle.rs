@@ -61,7 +61,6 @@ pub struct Completed {
     resources: Option<Resources<'static>>,
     acceptance: Option<Acceptance>,
     channel: Option<crate::gpu::device::channels::Taken<'static>>,
-    returned: Option<Parts>,
     evicting_ram: bool,
     /// RAM the stages held when pressure evicted them: what this Image's
     /// wake needs back, held for it only once its wake starts
@@ -189,7 +188,6 @@ impl Completed {
             && !self.pressure
             && !self.retiring
             && self.operation.is_none()
-            && self.returned.is_none()
             // A growth that keeps the weights mapped wakes over them
             // (`growth_keeps_weights`, `Upload::rejoin`).
             && (self.upload.is_none() || self.growth_keeps_weights())
@@ -261,7 +259,6 @@ impl Completed {
             resources: None,
             acceptance: None,
             channel: None,
-            returned: None,
             evicting_ram: false,
             wake_ram: need,
             shrinking: None,
@@ -712,16 +709,8 @@ impl Completed {
                 return Ok(true);
             }
             let body = self.body.take().unwrap();
-            match body.into_parts(self.next) {
-                Ok(parts) => self.returned = Some(parts),
-                Err((error, body)) => {
-                    self.body = Some(body);
-                    return Err(error);
-                }
-            }
-        }
-        if let Some(parts) = self.returned.take() {
-            self.image.return_parts(parts);
+            let (disk, next) = body.into_parts(self.next);
+            self.image.return_parts(disk, next);
         }
         if self.image.graph().is_some() {
             self.image.retire_graph_context()?;

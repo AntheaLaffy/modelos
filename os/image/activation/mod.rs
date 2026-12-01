@@ -89,11 +89,6 @@ pub struct Parts {
     /// directory names banks that alias. One bag carries either, so the body
     /// above it reads one plan whichever the Image is.
     pub directory: ParsedParts,
-    /// A graph Image's own handoff: the catalogue placement the plan
-    /// re-checks, the admitted metadata extent that bounds it, the
-    /// initializer part, and the model its factory retained. `None` for a
-    /// native Image, whose header names all of it.
-    pub graph: Option<GraphHandoff>,
     pub next_step: u64,
     /// Same logical registry owner; metadata alone grants no admission.
     pub instance: u64,
@@ -110,23 +105,10 @@ pub struct GraphHandoff {
 #[derive(Clone, Copy)]
 pub enum ParsedParts {
     Native(NativeHeader, NativeDirectory<'static>),
-    Graph(crate::image::Directory<'static>),
-}
-impl ParsedParts {
-    /// The native header, which only a native Image has.
-    pub fn header(self) -> Option<(NativeHeader, NativeDirectory<'static>)> {
-        match self {
-            Self::Native(header, directory) => Some((header, directory)),
-            Self::Graph(_) => None,
-        }
-    }
-    /// The graph directory, which only a graph Image has.
-    pub fn graph(self) -> Option<crate::image::Directory<'static>> {
-        match self {
-            Self::Graph(directory) => Some(directory),
-            Self::Native(..) => None,
-        }
-    }
+    /// A graph Image's directory with its own handoff: the catalogue
+    /// placement the plan re-checks, the admitted metadata extent that bounds
+    /// it, the initializer part, and the model its factory retained.
+    Graph(crate::image::Directory<'static>, GraphHandoff),
 }
 impl Activation {
     /// Open only the selected catalogue source; its device ordinal names the
@@ -455,10 +437,10 @@ impl Activation {
     }
     /// Return the original fenced Body reader for a later activation. Retain the
     /// exact header/source pin and logical Instance; never reopen the device.
-    pub(crate) fn return_parts(&mut self, parts: Parts) {
+    pub(crate) fn return_parts(&mut self, disk: SourceDisk, next: u64) {
         let state = unsafe { &mut *self.state };
-        state.disk = Some(parts.disk);
-        state.next = parts.next_step;
+        state.disk = Some(disk);
+        state.next = next;
         state.phase = Phase::Done;
     }
     /// Pressure returned the original drained Body reader and removed every
@@ -571,13 +553,15 @@ impl Activation {
         Ok(Parts {
             disk,
             source,
-            directory: ParsedParts::Graph(directory),
-            graph: Some(GraphHandoff {
-                segment,
-                disk_object,
-                part,
-                model,
-            }),
+            directory: ParsedParts::Graph(
+                directory,
+                GraphHandoff {
+                    segment,
+                    disk_object,
+                    part,
+                    model,
+                },
+            ),
             next_step: state.next,
             instance,
         })
@@ -599,7 +583,6 @@ impl Activation {
             disk,
             source,
             directory: ParsedParts::Native(header, directory),
-            graph: None,
             next_step: state.next,
             instance,
         })

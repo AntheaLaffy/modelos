@@ -155,8 +155,12 @@ impl Body {
     /// by this Body's one bounded Step lifecycle.
     pub unsafe fn new(parts: Parts, now: u64) -> core::result::Result<Self, (Error, Self)> {
         match parts.directory {
-            super::ParsedParts::Native(..) => Self::from_extents(parts, now),
-            super::ParsedParts::Graph(..) => Self::from_banks(parts, now),
+            super::ParsedParts::Native(header, directory) => {
+                Self::from_extents(parts, header, directory, now)
+            }
+            super::ParsedParts::Graph(directory, handoff) => {
+                Self::from_banks(parts, directory, handoff, now)
+            }
         }
     }
     /// Consume the metadata owner's SAME reader and namespace exactly once.
@@ -164,10 +168,12 @@ impl Body {
     /// Serialized owner after actual metadata reads/direct-map setup. Every
     /// source/target is private and pinned through all accepted DMA and later
     /// GPU readers. Non-reused Step IDs continue from that metadata owner.
-    unsafe fn from_extents(parts: Parts, now: u64) -> core::result::Result<Self, (Error, Self)> {
-        let Some((header, directory)) = parts.directory.header() else {
-            return Err((Error::Invalid, Self::without_handoff(parts, now)));
-        };
+    unsafe fn from_extents(
+        parts: Parts,
+        header: NativeHeader,
+        directory: NativeDirectory<'static>,
+        now: u64,
+    ) -> core::result::Result<Self, (Error, Self)> {
         let mut body = Self::with_native_plan(parts, header, now);
         body.bag_header = Some(header);
         body.native_directory = Some(directory);
@@ -640,20 +646,6 @@ impl Body {
         MemoryRegion::retire_slot(&mut self.metadata).map_err(|_| Error::Engine)?;
         Ok(true)
     }
-    /// Transfer the SAME drained reader back to its original Image owner.
-    pub(crate) fn into_native_parts(self, next: u64) -> core::result::Result<Parts, (Error, Self)> {
-        let (Some(header), Some(directory)) = (self.bag_header, self.native_directory) else {
-            return Err((Error::State, self));
-        };
-        Ok(Parts {
-            disk: self.disk,
-            source: self.source,
-            directory: super::ParsedParts::Native(header, directory),
-            graph: None,
-            next_step: next,
-            instance: self.instance,
-        })
-    }
     /// Retire one original backing per pass after Code, model views and all
     /// Graph residency aliases have drained and retired.
     ///
@@ -723,23 +715,9 @@ impl Body {
             Ok(true)
         }
     }
-    /// Return the same format's original reader after its backing retired.
-    pub(crate) fn into_parts(self, next: u64) -> core::result::Result<Parts, (Error, Self)> {
-        if self.is_native() {
-            self.into_native_parts(next)
-        } else {
-            let Some(directory) = self.directory else {
-                return Err((Error::State, self));
-            };
-            Ok(Parts {
-                disk: self.disk,
-                source: self.source,
-                directory: super::ParsedParts::Graph(directory),
-                graph: None,
-                next_step: next,
-                instance: self.instance,
-            })
-        }
+    /// Return the original reader and the next Step id after its backing retired.
+    pub(crate) fn into_parts(self, next: u64) -> (SourceDisk, u64) {
+        (self.disk, next)
     }
     /// The program container's own bytes, which Code parses as modules.
     pub fn input_bytes(&self) -> Result<&'static [u8]> {
@@ -934,20 +912,13 @@ impl Body {
     /// source and destination is private and stays pinned through all
     /// accepted DMA and later GPU readers. Step ids continue from the
     /// metadata owner's.
-    unsafe fn from_banks(parts: Parts, now: u64) -> core::result::Result<Self, (Error, Self)> {
+    unsafe fn from_banks(
+        parts: Parts,
+        directory: crate::image::Directory<'static>,
+        handoff: super::GraphHandoff,
+        now: u64,
+    ) -> core::result::Result<Self, (Error, Self)> {
         let next = parts.next_step;
-        // `take_graph` is the only source of this bag, so it carries the
-        // handoff; a native bag reached here is a caller bug, and the body
-        // reports it through the same failure path as a read.
-        let super::ParsedParts::Graph(directory) = parts.directory else {
-            return Err((Error::State, Self::without_handoff(parts, now)));
-        };
-        let handoff = match parts.graph {
-            Some(handoff) => handoff,
-            None => {
-                return Err((Error::State, Self::without_handoff(parts, now)));
-            }
-        };
         let mut body = Self::empty(parts.disk, parts.source, next, parts.instance, now);
         body.segment = handoff.segment;
         body.disk_object = handoff.disk_object;
@@ -997,14 +968,6 @@ impl Body {
             Some(header) => header,
             None => unsafe { core::mem::zeroed() },
         }
-    }
-
-    /// A body carrying a caller's wrong bag: every read field empty and the
-    /// failure recorded, so the caller drains it exactly as it drains any other.
-    fn without_handoff(parts: Parts, now: u64) -> Self {
-        let mut body = Self::empty(parts.disk, parts.source, parts.next_step, parts.instance, now);
-        body.failed = Some(Error::State);
-        body
     }
 
     /// A body with every read field empty and nothing planned.
@@ -2049,7 +2012,7 @@ mod tests {
                     Ok(None)
                 }
             }
-            let header = parts.directory.header().unwrap().0;
+            let super::super::ParsedParts::Native(header, _) = parts.directory else { unreachable!() };
             let mut body = Self::with_native_plan(parts, header, 0);
             assert!(body.is_native());
             body.attach_gpu(mover).ok().unwrap();
@@ -2613,7 +2576,6 @@ mod metadata_admission_tests {
                 disk: crate::disk::weights::SourceDisk::without_io_fixture(disk_bytes),
                 source: &*source,
                 directory: super::super::ParsedParts::Native(header, directory),
-                graph: None,
                 next_step: 0x13c9,
                 instance: 2,
             };
@@ -2667,10 +2629,8 @@ mod metadata_admission_tests {
             assert_eq!(body.prepared, 0);
             let next = body.next_step_id().unwrap();
             assert!(body.retire().unwrap());
-            let returned = body.into_parts(next).ok().unwrap();
-            assert_eq!(returned.instance, 2);
-            assert_eq!(returned.source.object(), source_id);
-            assert_eq!(returned.next_step, next);
+            let (returned, returned_next) = body.into_parts(next);
+            assert_eq!(returned_next, next);
             drop(returned);
             for peer in peers {
                 objects::with_memory(|m| m.free(peer)).unwrap();

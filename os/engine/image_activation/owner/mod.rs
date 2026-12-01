@@ -1443,17 +1443,11 @@ impl Owner {
                     return Err(error);
                 }
             }
-            let parts = match body.into_parts(next) {
-                Ok(parts) => parts,
-                Err((error, body)) => {
-                    self.body = Some(Ok(body));
-                    return Err(error);
-                }
-            };
+            let (disk, next) = body.into_parts(next);
             let Some(Ok(image)) = self.native_image.as_mut() else {
                 return Err(crate::Error::State);
             };
-            image.return_parts(parts);
+            image.return_parts(disk, next);
             self.next_activation_step = next;
             match wake {
                 Some(_) => registered.refuse_wake(),

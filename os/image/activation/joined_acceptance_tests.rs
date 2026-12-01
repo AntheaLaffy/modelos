@@ -176,7 +176,6 @@ pub(crate) unsafe fn accept(
         disk: crate::disk::weights::SourceDisk::without_io_fixture(disk_bytes),
         source,
         directory: ParsedParts::Native(header, directory),
-        graph: None,
         next_step: 7,
         instance: 11,
     };
