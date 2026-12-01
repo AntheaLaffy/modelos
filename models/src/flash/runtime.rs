@@ -347,9 +347,6 @@ pub(super) fn ram_view(mappings: &[&Mapping], va: u64, bytes: u64) -> Result<*mu
     let base = unsafe {
         modelos_core::platform::objects::ram_cpu_address(mapping.object(), offset + bytes)
     };
-    if base.is_null() {
-        return Err(Error::Invalid);
-    }
     Ok(unsafe { base.add(offset as usize) })
 }
 
@@ -765,9 +762,6 @@ impl<'a> FlashSlot<'a> {
         // that port is this round's staging ground while it runs.
         let bytes = rows * 4;
         let cache = roles.ple.va;
-        if roles.ple.bytes < bytes {
-            return Err(Error::Capacity);
-        }
         unsafe {
             core::ptr::copy_nonoverlapping(
                 tokens.as_ptr(),
@@ -781,9 +775,6 @@ impl<'a> FlashSlot<'a> {
         // each publication's count before submitting it, and every row of a
         // run is staged by the time the run posts.
         let wait_at = cache + bytes;
-        if roles.ple.bytes < bytes + 4 {
-            return Err(Error::Capacity);
-        }
         unsafe { *self.port(wait_at, 4)?.cast::<u32>() = 0 };
         Ok(Some(crate::flash::program::Rows {
             at: cache,
@@ -2220,13 +2211,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 1
             })
         };
-        let mut total = 0u32;
-        for work in batch.iter() {
-            total += rows(work)?;
-        }
-        if total > window {
-            return Err(Error::Capacity);
-        }
         for work in batch.iter_mut() {
             work.count = rows(work)?;
         }
