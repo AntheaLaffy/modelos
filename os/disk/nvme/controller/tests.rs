@@ -85,27 +85,30 @@ impl ControllerRegisters for Port {
     }
 }
 struct Buffers {
-    asq: [Command; 2],
-    acq: [Completion; 2],
-    am: [Slot; 2],
-    sq: [Command; 3],
-    cq: [Completion; 3],
-    m: [Slot; 3],
-    data: [u8; 4096],
+    asq: MemoryRegion<CoherentRam>,
+    acq: MemoryRegion<CoherentRam>,
+    sq: MemoryRegion<CoherentRam>,
+    cq: MemoryRegion<CoherentRam>,
+    data: MemoryRegion<CoherentRam>,
+}
+fn ring<T>(entries: u64) -> MemoryRegion<CoherentRam> {
+    unsafe { MemoryRegion::allocate(0, entries * size_of::<T>() as u64, 4096) }.unwrap()
 }
 impl Buffers {
     fn new() -> Self {
         Self {
-            asq: [Command::default(); 2],
-            acq: [Completion::default(); 2],
-            am: [Slot::default(); 2],
-            sq: [Command::default(); 3],
-            cq: [Completion::default(); 3],
-            m: [Slot::default(); 3],
-            data: [0; 4096],
+            asq: ring::<Command>(2),
+            acq: ring::<Completion>(2),
+            sq: ring::<Command>(3),
+            cq: ring::<Completion>(3),
+            data: ring::<u8>(4096),
         }
     }
-    unsafe fn bind(&mut self) -> (Controller<'_, Port>, Rc<RefCell<Hardware>>) {
+    unsafe fn bind<'a>(
+        self,
+        am: &'a mut [Slot; 2],
+        m: &'a mut [Slot; 3],
+    ) -> (Controller<'a, Port>, Rc<RefCell<Hardware>>, (u64, u64)) {
         let hardware = Rc::new(RefCell::new(Hardware {
             cap: (1 << 37) | 31,
             status: 1,
@@ -115,38 +118,17 @@ impl Buffers {
             bad_namespace: false,
             writes: Vec::new(),
             commands: Vec::new(),
-            sq: self.asq.as_mut_ptr(),
-            cq: self.acq.as_mut_ptr(),
-            data: self.data.as_mut_ptr(),
+            sq: self.asq.pointer().cast(),
+            cq: self.acq.pointer().cast(),
+            data: self.data.pointer(),
             submitted: 0,
             completed: 0,
         }));
-        let admin = Queue::bind(
-            0,
-            MemoryRegion::fixture(self.asq.as_mut_ptr(), 0x10000, 2),
-            MemoryRegion::fixture(self.acq.as_mut_ptr(), 0x20000, 2),
-            &mut self.am,
-            4,
-        )
-        .unwrap();
-        let io = Queue::bind(
-            1,
-            MemoryRegion::fixture(self.sq.as_mut_ptr(), 0x30000, 3),
-            MemoryRegion::fixture(self.cq.as_mut_ptr(), 0x40000, 3),
-            &mut self.m,
-            4,
-        )
-        .unwrap();
-        (
-            Controller::bind(
-                Port(hardware.clone()),
-                admin,
-                io,
-                MemoryRegion::fixture(self.data.as_mut_ptr(), 0x50000, 4096),
-                17,
-            ),
-            hardware,
-        )
+        let (sq, cq) = (self.sq.physical().address, self.cq.physical().address);
+        let admin = Queue::bind(0, self.asq, self.acq, am, 4).unwrap();
+        let io = Queue::bind(1, self.sq, self.cq, m, 4).unwrap();
+        let controller = Controller::bind(Port(hardware.clone()), admin, io, self.data, 17);
+        (controller, hardware, (sq, cq))
     }
 }
 fn ready(controller: &mut Controller<'_, Port>) {
@@ -160,8 +142,9 @@ fn ready(controller: &mut Controller<'_, Port>) {
 #[test]
 fn identify_and_queue_creation_wait_for_the_real_dma_drain() {
     unsafe {
-        let mut b = Buffers::new();
-        let (mut c, h) = b.bind();
+        let _pool = crate::platform::objects::HostPool::new(1 << 20);
+        let (mut am, mut m) = ([Slot::default(); 2], [Slot::default(); 3]);
+        let (mut c, h, (sq, cq)) = Buffers::new().bind(&mut am, &mut m);
         assert!(c.namespace().is_none());
         assert!(c.io().is_err());
         for _ in 0..256 {
@@ -185,8 +168,8 @@ fn identify_and_queue_creation_wait_for_the_real_dma_drain() {
             [6, 6, 5, 1]
         );
         assert_eq!(hardware.commands[1].namespace, 17);
-        assert_eq!(hardware.commands[2].prp1, 0x40000);
-        assert_eq!(hardware.commands[3].prp1, 0x30000);
+        assert_eq!(hardware.commands[2].prp1, cq);
+        assert_eq!(hardware.commands[3].prp1, sq);
         assert_eq!(hardware.commands[3].words[0], 1 | (2 << 16));
         assert!(hardware.master);
         drop(hardware);

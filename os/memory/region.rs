@@ -107,8 +107,6 @@ pub enum CoherentRam {
     Allocated {
         lease: Option<Lease>,
     },
-    #[cfg(test)]
-    Fixture { cpu: *mut u8, address: u64 },
 }
 
 impl MemoryRegion<CoherentRam> {
@@ -183,8 +181,6 @@ impl MemoryRegion<CoherentRam> {
     pub unsafe fn into_lease(mut self) -> core::result::Result<Lease, (Error, Self)> {
         match &mut self.backing {
             CoherentRam::Allocated { lease, .. } => lease.take().ok_or((Error::Missing, self)),
-            #[cfg(test)]
-            CoherentRam::Fixture { .. } => Err((Error::Invalid, self)),
         }
     }
 
@@ -196,8 +192,6 @@ impl MemoryRegion<CoherentRam> {
     pub(crate) fn lease(&self) -> Result<&Lease> {
         match &self.backing {
             CoherentRam::Allocated { lease, .. } => lease.as_ref().ok_or(Error::Missing),
-            #[cfg(test)]
-            CoherentRam::Fixture { .. } => Err(Error::Invalid),
         }
     }
 
@@ -226,8 +220,6 @@ impl MemoryRegion<CoherentRam> {
                 }
                 objects::object_free(self.object.unwrap()).map_err(|error| (error, self))
             }
-            #[cfg(test)]
-            CoherentRam::Fixture { .. } => Ok(()),
         }
     }
 
@@ -243,17 +235,6 @@ impl MemoryRegion<CoherentRam> {
         }
         Ok(())
     }
-
-    #[cfg(test)]
-    pub(crate) unsafe fn fixture<T>(cpu: *mut T, address: u64, entries: usize) -> Self {
-        Self {
-            address,
-            bytes: core::mem::size_of::<T>() as u64 * entries as u64,
-            object: None,
-            offset: 0,
-            backing: CoherentRam::Fixture { cpu: cpu.cast(), address },
-        }
-    }
 }
 
 impl CoherentRam {
@@ -261,8 +242,6 @@ impl CoherentRam {
         match self {
             Self::Allocated { lease: Some(_), .. } => (objects::map_base() + at) as *mut u8,
             Self::Allocated { lease: None, .. } => core::ptr::null_mut(),
-            #[cfg(test)]
-            Self::Fixture { cpu, address } => unsafe { cpu.add((at - address) as usize) },
         }
     }
 }
@@ -273,16 +252,17 @@ mod tests {
 
     #[test]
     fn splitting_one_allocation_produces_disjoint_cpu_and_device_views() {
-        let mut bytes = [0u8; 32];
-        let mut region = unsafe { MemoryRegion::fixture(bytes.as_mut_ptr(), 0x4000, bytes.len()) };
+        let _pool = crate::platform::objects::HostPool::new(1 << 16);
+        let mut region = unsafe { MemoryRegion::allocate(0, 32, 8) }.unwrap();
+        let base = region.physical().address;
         for (offset, length) in [(0, 0), (32, 1), (31, 2), (u64::MAX, 2)] {
             assert!(matches!(region.slice(offset, length), Err(Error::Invalid)));
             assert!(matches!(region.slice_mut(offset, length), Err(Error::Invalid)));
         }
-        assert_eq!(region.slice(31, 1).unwrap().address(), 0x401f);
+        assert_eq!(region.slice(31, 1).unwrap().address(), base + 31);
         let mut part = region.slice_mut(13, 19).unwrap();
-        assert_eq!((part.address(), part.bytes()), (0x400d, 19));
+        assert_eq!((part.address(), part.bytes()), (base + 13, 19));
         unsafe { part.cpu_mut().write(2) };
-        assert_eq!(bytes[13], 2);
+        assert_eq!(unsafe { *region.pointer().add(13) }, 2);
     }
 }

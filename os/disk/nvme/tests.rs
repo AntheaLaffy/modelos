@@ -39,13 +39,15 @@ fn event(cid: u16, status: u16) -> Completion {
 #[test]
 fn depth_cids_out_of_order_and_phase_wrap_are_per_queue() {
     unsafe {
-        let mut sq = [Command::default(); 4];
-        let mut cq = [Completion::default(); 4];
+        let _pool = crate::platform::objects::HostPool::new(1 << 16);
+        let sq_region = MemoryRegion::allocate(0, 4 * size_of::<Command>() as u64, 64).unwrap();
+        let cq_region = MemoryRegion::allocate(0, 4 * size_of::<Completion>() as u64, 64).unwrap();
+        let (sq, cq) = (sq_region.pointer().cast::<Command>(), cq_region.pointer().cast::<Completion>());
         let mut slots = [Slot::default(); 4];
         let mut q = Queue::bind(
             1,
-            MemoryRegion::fixture(sq.as_mut_ptr(), 0x10000, 4),
-            MemoryRegion::fixture(cq.as_mut_ptr(), 0x20000, 4),
+            sq_region,
+            cq_region,
             &mut slots,
             4,
         )
@@ -62,7 +64,7 @@ fn depth_cids_out_of_order_and_phase_wrap_are_per_queue() {
             Ok(Submitted::Busy)
         );
         assert_eq!(q.poll(&mut bar), Ok(None));
-        ptr::write_volatile(cq.as_mut_ptr(), event(2, 1));
+        ptr::write_volatile(cq, event(2, 1));
         assert_eq!(q.poll(&mut bar).unwrap().unwrap().cookie, 3);
         let mut metadata_slot = 99;
         assert_eq!(
@@ -73,9 +75,9 @@ fn depth_cids_out_of_order_and_phase_wrap_are_per_queue() {
             Ok(Submitted::Accepted)
         );
         assert_eq!(metadata_slot, 2);
-        assert_eq!(sq[3].cid, 3); // Wire CID is not the reused metadata slot.
+        assert_eq!((*sq.add(3)).cid, 3); // Wire CID is not the reused metadata slot.
         for (at, cid, cookie) in [(1, 0, 1), (2, 1, 2), (3, 3, 4)] {
-            ptr::write_volatile(cq.as_mut_ptr().add(at), event(cid, 1));
+            ptr::write_volatile(cq.add(at), event(cid, 1));
             assert_eq!(q.poll(&mut bar).unwrap().unwrap().cookie, cookie);
         }
         assert_eq!(q.active(), 0);
@@ -84,7 +86,7 @@ fn depth_cids_out_of_order_and_phase_wrap_are_per_queue() {
             Ok(Submitted::Accepted)
         );
         assert_eq!(q.poll(&mut bar), Ok(None));
-        ptr::write_volatile(cq.as_mut_ptr(), event(4, 0));
+        ptr::write_volatile(cq, event(4, 0));
         let done = q.poll(&mut bar).unwrap().unwrap();
         assert_eq!(done.cookie, 5);
         assert!(done.succeeded());
@@ -100,9 +102,12 @@ fn prps_keep_bus_addresses_and_disjoint_per_command_lists() {
     unsafe {
         let bytes = 4096 * 4;
         assert_eq!(bytes, 16384);
-        let mut words = std::vec![0u64;(bytes/8) as usize];
+        let _pool = crate::platform::objects::HostPool::new(1 << 16);
+        let region = MemoryRegion::allocate(0, bytes, 4096).unwrap();
+        let base = region.physical().address;
+        let words = core::slice::from_raw_parts(region.pointer().cast::<u64>(), (bytes / 8) as usize);
         let mut prps = PrpLists::bind(
-            MemoryRegion::fixture(words.as_mut_ptr(), 0x800000, words.len()),
+            region,
             4096,
             4,
         );
@@ -124,7 +129,7 @@ fn prps_keep_bus_addresses_and_disjoint_per_command_lists() {
             prps.prepare(2, 0x2ffc, 8196),
             Ok(Prp {
                 first: 0x2ffc,
-                second: 0x802000
+                second: base + 0x2000
             })
         );
         assert_eq!(&words[1024..1026], &[0x3000, 0x4000]);
@@ -137,12 +142,12 @@ fn prps_keep_bus_addresses_and_disjoint_per_command_lists() {
                 second: 0
             })
         );
-        let before = words.clone();
+        let before = words.to_vec();
         assert_eq!(
             prps.prepare(3, peer_bus, 12288),
             Ok(Prp {
                 first: peer_bus,
-                second: 0x803000
+                second: base + 0x3000
             })
         );
         assert_eq!(&words[1536..1538], &[peer_bus + 4096, peer_bus + 8192]);
