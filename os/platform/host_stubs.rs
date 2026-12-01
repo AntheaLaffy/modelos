@@ -77,3 +77,54 @@ pub extern "C" fn mos_text_http_available() -> usize {
 }
 #[no_mangle]
 pub extern "C" fn mos_text_http_drop(_id: u32) {}
+
+/// The vendor CPU kernels `engine/cpu/ffi.rs` declares, which a lib test does
+/// not link. A call panics: a host test must not believe it ran production
+/// arithmetic it never linked. Only the symbol names matter to the linker.
+#[cfg(test)]
+mod vendor_absent {
+    #[export_name = "_ZN6strata7kernels3cpu14nvfp4_256_fitsEi"]
+    extern "C" fn absent_1() {
+        panic!("vendor CPU entry is not linked in a lib test")
+    }
+    #[export_name = "mos_cpu_quantize_row_q8_0"]
+    extern "C" fn absent_2() {
+        panic!("vendor CPU entry is not linked in a lib test")
+    }
+    #[export_name = "_ZN6strata7kernels3cpu14q8k_quant_avx2EPKfPvl"]
+    extern "C" fn absent_3() {
+        panic!("vendor CPU entry is not linked in a lib test")
+    }
+    #[export_name = "_ZN6strata7kernels3cpu17nvfp4_256_gu_rowsEPKhmmiPKPKviPKPfiiff"]
+    extern "C" fn absent_4() {
+        panic!("vendor CPU entry is not linked in a lib test")
+    }
+    #[export_name = "_ZN6strata7kernels3cpu14nvfp4_256_rowsEPKhmiPKPKviPKPfiif"]
+    extern "C" fn absent_5() {
+        panic!("vendor CPU entry is not linked in a lib test")
+    }
+    #[export_name = "_ZN6strata7kernels3cpu23iq256_gu_rows_exact_oneEiPKhmmiPKvPfii"]
+    extern "C" fn absent_6() {
+        panic!("vendor CPU entry is not linked in a lib test")
+    }
+    #[export_name = "_ZN6strata7kernels3cpu15iq256_gu_rows_vEiiPKhmmiPKPKviPKPfii"]
+    extern "C" fn absent_7() {
+        panic!("vendor CPU entry is not linked in a lib test")
+    }
+    #[export_name = "_ZN6strata7kernels3cpu20iq4nl256_down_rows_vEiPKhmiPKPKviPKPfii"]
+    extern "C" fn absent_8() {
+        panic!("vendor CPU entry is not linked in a lib test")
+    }
+    #[export_name = "mos_cpu_ggml_vec_dot_iq4_nl_q8_0"]
+    extern "C" fn absent_9() {
+        panic!("vendor CPU entry is not linked in a lib test")
+    }
+    #[export_name = "_ZN6strata7kernels3cpu19act_quant_q8_1_avx2EPKfiRNS1_4ActQE"]
+    extern "C" fn absent_10() {
+        panic!("vendor CPU entry is not linked in a lib test")
+    }
+    #[export_name = "_ZN6strata7kernels3cpu27q2_0_gguf_rows_multi_avx2_vEbPKhmiPKPKNS1_4ActQEiPKPfii"]
+    extern "C" fn absent_11() {
+        panic!("vendor CPU entry is not linked in a lib test")
+    }
+}

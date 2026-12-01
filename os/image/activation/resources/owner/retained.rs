@@ -33,17 +33,6 @@ pub(super) struct Layout {
     pub copies: usize,
 }
 impl Layout {
-    /// resume_state allocates the KV's extents, in their split, before the
-    /// local/metadata loop.
-    #[cfg(test)]
-    pub(super) fn requests(&self) -> impl Iterator<Item = memory::Result<(u64, u64)>> + '_ {
-        let spans = &self.spans[..self.count];
-        spans
-            .iter()
-            .filter(|span| is_kv_slot(span.slot))
-            .chain(spans.iter().filter(|span| !is_kv_slot(span.slot)))
-            .map(|span| Ok((span.bytes, if span.slot == 7 { 4096 } else { ZERO_BYTES })))
-    }
     /// `kv` holds the KV's extent sizes in VA order (none for a RAM KV,
     /// which stays in place): they tile the KV's part of the backup.
     pub fn new_extents(local: &[u64], kv: &[u64], metadata: u64) -> Result<Self> {
@@ -529,6 +518,16 @@ impl<'c> Resources<'c> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// resume_state allocates the KV's extents, in their split, before the
+    /// local/metadata loop.
+    fn requests(layout: &Layout) -> impl Iterator<Item = memory::Result<(u64, u64)>> + '_ {
+        let spans = &layout.spans[..layout.count];
+        spans
+            .iter()
+            .filter(|span| is_kv_slot(span.slot))
+            .chain(spans.iter().filter(|span| !is_kv_slot(span.slot)))
+            .map(|span| Ok((span.bytes, if span.slot == 7 { 4096 } else { ZERO_BYTES })))
+    }
     #[test]
     fn park_backup_waits_for_actual_idle_ram_release_and_reuses_its_original_object() {
         unsafe {
@@ -634,7 +633,7 @@ mod tests {
         );
         assert_eq!((ram.spans[0].slot, ram.spans[1].slot), (1, 7));
         assert_eq!(
-            ram.requests().collect::<alloc::vec::Vec<_>>(),
+            requests(&ram).collect::<alloc::vec::Vec<_>>(),
             alloc::vec![Ok((ZERO_BYTES, ZERO_BYTES)), Ok((4096, 4096))]
         );
     }
@@ -695,7 +694,7 @@ mod tests {
         );
         // The restore's room check counts the KV's extents first, in their split.
         assert_eq!(
-            plan.requests().collect::<alloc::vec::Vec<_>>(),
+            requests(&plan).collect::<alloc::vec::Vec<_>>(),
             [
                 Ok((8 << 20, ZERO_BYTES)),
                 Ok((4 << 20, ZERO_BYTES)),
