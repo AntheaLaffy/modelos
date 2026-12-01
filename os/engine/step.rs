@@ -70,6 +70,13 @@ pub(crate) enum State {
     Failed,
 }
 
+/// The node and state Vecs of a Step, kept by the `Gpu` between rounds.
+#[derive(Default)]
+struct Storage<'a> {
+    nodes: Vec<Node<'a>>,
+    states: Vec<State>,
+}
+
 /// Nodes are copied as the owner discovers work; referenced operands/Move
 /// plans remain borrowed until fenced. Empty batches are allowed for
 /// activation Steps; empty graphs complete at once.
@@ -89,13 +96,19 @@ impl<'a> Step<'a> {
     /// Start a routing-dependent round. Poll/post the initial Ops, append
     /// work discovered from their results, then seal once this round is known.
     pub fn open(id: u64, batch: &'a [Work]) -> Result<Self> {
+        Self::open_in(id, batch, Storage::default())
+    }
+    /// `open` over storage a drained Step gave back, so a round reuses the
+    /// capacity of the one before it.
+    fn open_in(id: u64, batch: &'a [Work], storage: Storage<'a>) -> Result<Self> {
         if id == 0 {
             return Err(Error::Invalid);
         }
+        let Storage { nodes, states } = storage;
         Ok(Self {
             id,
-            nodes: Vec::new(),
-            states: Vec::new(),
+            nodes,
+            states,
             sealed: false,
             batch,
             flight: 0,
@@ -114,6 +127,13 @@ impl<'a> Step<'a> {
         }
         step.seal()?;
         Ok(step)
+    }
+    /// The emptied node and state Vecs, capacity kept, for the next round.
+    fn into_storage(self) -> Storage<'a> {
+        let Self { mut nodes, mut states, .. } = self;
+        nodes.clear();
+        states.clear();
+        Storage { nodes, states }
     }
     /// Borrow the same immutable Work for owner-side fenced state publication.
     pub fn batch(&self) -> &[Work] {
@@ -165,17 +185,16 @@ impl<'a> Step<'a> {
         &mut self,
         service: impl FnOnce(&Self, &mut [Node<'static>]) -> Result<usize>,
     ) -> Result<()> {
-        let mut nodes = [IDLE; ROUND_NODES];
-        let capacity = if self.sealed || self.cancelled || self.failure.is_some() {
-            0
-        } else {
-            ROUND_NODES
-        };
-        let count = service(self, &mut nodes[..capacity])?;
-        if count > capacity {
-            return Err(Error::Capacity);
+        if self.sealed || self.cancelled || self.failure.is_some() {
+            return match service(self, &mut [])? {
+                0 => Ok(()),
+                _ => Err(Error::Capacity),
+            };
         }
-        nodes[..count].iter().try_for_each(|&node| self.append(node).map(drop))
+        let mut nodes = [IDLE; ROUND_NODES];
+        let count = service(self, &mut nodes)?;
+        let added = nodes.get(..count).ok_or(Error::Capacity)?;
+        added.iter().try_for_each(|&node| self.append(node).map(drop))
     }
     /// Ask the model for more work only at a successful frontier of an open
     /// Step. Failed/cancelled Steps drain their existing readers without
@@ -417,6 +436,7 @@ pub struct Gpu<'a> {
     pub(crate) name: [u8; 256],
     pub(crate) image_key: u64,
     task: Option<ActiveStep<'a>>,
+    spare: Storage<'a>,
     pub(crate) program_demands: Vec<PassDemand>,
     pub(crate) program_limits: Vec<PassLimit>,
     pub(super) program_planner: Option<Planner>,
@@ -454,6 +474,7 @@ impl<'a> Gpu<'a> {
             name: [0; 256],
             image_key: 0,
             task: None,
+            spare: Storage { nodes: Vec::new(), states: Vec::new() },
             program_demands: Vec::new(),
             program_limits: Vec::new(),
             program_planner: None,
@@ -588,8 +609,14 @@ impl<'a> Gpu<'a> {
     /// Abandon the current Step and placement after a device failure; the
     /// Image owner retires the device state they held.
     pub(crate) fn discard_step(&mut self) {
-        self.task = None;
+        self.end_task();
         self.placement = None;
+    }
+    /// Drop the current Step, keeping an incremental one's storage.
+    fn end_task(&mut self) {
+        if let Some(ActiveStep::Incremental(step)) = self.task.take() {
+            self.spare = step.into_storage();
+        }
     }
     /// Cancel the WHOLE current Step logically; accepted device work still drains.
     pub fn cancel_step(&mut self) -> Result<()> {
@@ -793,7 +820,7 @@ impl<'a> Gpu<'a> {
         // This Step's occupancy, not the previous one's: every node that
         // completes below adds its own device's report.
         self.device_busy_ns = 0;
-        let mut task = Step::open(self.serial, batch)?;
+        let mut task = Step::open_in(self.serial, batch, core::mem::take(&mut self.spare))?;
         for node in nodes {
             task.append(*node)?;
         }
@@ -912,7 +939,7 @@ impl<'a> Gpu<'a> {
             task.refuse(Error::Engine);
             return Err(Error::Engine);
         }
-        self.task = None;
+        self.end_task();
         result?;
         Ok(true)
     }
