@@ -62,7 +62,7 @@ pub struct PromptMmq {
 struct NativeHeader {
     count: u32,
     offset: u32,
-    device_class: u32,
+    _device_class: u32,
     _reserved: u32,
 }
 /// Original native_mmvq_il_rows_for result. Zero selects the plain kernel;
@@ -132,12 +132,6 @@ impl<'a> Prompt<'a> {
     }
     pub fn quantize_rows(&self) -> u32 {
         self.header.quantize
-    }
-    pub fn native_mmvq_device_class(&self) -> Option<u32> {
-        (self.header.version == 6).then_some(self.native.device_class)
-    }
-    pub fn native_mmvq_rows(&self) -> u32 {
-        self.native.count
     }
     pub fn native_mmvq(&self, index: u32) -> Result<PromptNativeMmvq> {
         if index >= self.native.count {

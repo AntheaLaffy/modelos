@@ -283,22 +283,6 @@ impl<'a> Model<'a> {
         Self::parse(data).map(|_| ())
     }
 
-    /// Consume this model's selected Graph source in the common Image
-    /// activation planner. This binds no live device and publishes no Ready.
-    pub fn loads<'b>(
-        &'b self,
-        source: modelos_core::image::ModelSource,
-        metadata_capacity: u64,
-        source_capacity: u64,
-    ) -> Result<modelos_core::image::ImageLoads<'b, 'a>> {
-        modelos_core::image::ImageLoads::new(
-            source,
-            &self.image,
-            metadata_capacity,
-            source_capacity,
-        )
-        .map_err(|_| Error::Invalid)
-    }
     pub fn image(&self) -> &modelos_core::image::Directory<'a> {
         &self.image
     }

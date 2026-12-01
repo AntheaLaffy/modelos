@@ -52,7 +52,7 @@ fn row_readers_refuse_an_index_past_their_table() {
         assert!(prompt.kernel(prompt.kernels()).is_err());
         assert!(prompt.mmq(prompt.mmq_rows()).is_err());
         assert!(prompt.quantize(prompt.quantize_rows()).is_err());
-        assert!(prompt.native_mmvq(prompt.native_mmvq_rows()).is_err());
+        assert!(prompt.native_mmvq(prompt.native.count).is_err());
         for n in 0..prompt.modules() {
             let m = prompt.module_source(n).unwrap();
             assert_eq!(prompt.module(n).unwrap().len() as u64, m.bytes);
@@ -97,11 +97,7 @@ fn quantize_rows_map_the_unused_marker_to_none() {
 #[test]
 fn native_mmvq_lookup_finds_each_row_or_nothing() {
     with_prompt(|prompt| {
-        assert_eq!(
-            prompt.native_mmvq_device_class().is_some(),
-            prompt.header.version == 6
-        );
-        for n in 0..prompt.native_mmvq_rows() {
+        for n in 0..prompt.native.count {
             let row = prompt.native_mmvq(n).unwrap();
             let found = prompt.native_mmvq_for(row.kind, row.columns, row.outputs);
             // A key present twice is refused; a unique key returns its rows.
