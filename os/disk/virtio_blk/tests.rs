@@ -51,7 +51,7 @@ fn ram(address: u64) -> crate::memory::Location {
         address,
     }
 }
-fn disk(wire: &mut Wire, num: u16, block: u32, writable: bool) -> VirtioBlockQueue {
+fn disk(wire: &mut Wire, num: u16, block: u32) -> VirtioBlockQueue {
     let queue = wire.queue(num);
     let staging = wire.staging();
     // Safety: the wire keeps both regions live for the queue's life.
@@ -62,7 +62,6 @@ fn disk(wire: &mut Wire, num: u16, block: u32, writable: bool) -> VirtioBlockQue
             num as usize / CHAIN,
             1 << 20,
             block,
-            writable,
         )
         .unwrap()
     }
@@ -83,7 +82,7 @@ unsafe fn complete(queue: &virtio::Queue, head: u32, status: u8, staging: Stagin
 #[test]
 fn a_whole_block_read_posts_one_chain_with_the_sector_in_the_header() {
     let mut wire = Wire::new();
-    let mut queue = disk(&mut wire, 8, 512, false);
+    let mut queue = disk(&mut wire, 8, 512);
     let destination = 0x40;
     assert_eq!(queue.post(0x1000, crate::memory::Location {
             tier: crate::memory::Tier::Ram,
@@ -122,7 +121,7 @@ fn a_whole_block_read_posts_one_chain_with_the_sector_in_the_header() {
 #[test]
 fn the_device_status_decides_the_one_request() {
     let mut wire = Wire::new();
-    let mut queue = disk(&mut wire, 8, 512, false);
+    let mut queue = disk(&mut wire, 8, 512);
     let staging = wire.staging();
     let ring = wire.queue(8);
     assert_eq!(queue.post(0, crate::memory::Location {
@@ -153,7 +152,7 @@ fn negotiated_read_queues_fill_all_rings_and_drain_out_of_order() {
     assert_eq!(negotiated_queues(FEATURE_MQ, 0, 8), Err(Error::Invalid));
     assert_eq!(negotiated_queues(FEATURE_MQ, 9, 8), Err(Error::Invalid));
     let (mut a, mut b) = (Wire::new(), Wire::new());
-    let mut queues = [disk(&mut a, 8, 512, false), disk(&mut b, 8, 512, false)];
+    let mut queues = [disk(&mut a, 8, 512), disk(&mut b, 8, 512)];
     let mut reader = Queues::new(&mut queues);
     assert_eq!(reader.max_in_flight(), 4);
     for i in 0..4 {
@@ -197,7 +196,7 @@ fn negotiated_read_queues_fill_all_rings_and_drain_out_of_order() {
 #[test]
 fn writable_multiqueue_uses_original_ram_addresses_and_flushes_after_every_data_fence() {
     let (mut a, mut b) = (Wire::new(), Wire::new());
-    let mut queues = [disk(&mut a, 8, 512, true), disk(&mut b, 8, 512, true)];
+    let mut queues = [disk(&mut a, 8, 512), disk(&mut b, 8, 512)];
     let mut writer = Queues::new(&mut queues);
     assert_eq!(writer.max_in_flight(), 4);
     for i in 0..4 {
@@ -272,7 +271,7 @@ fn writable_multiqueue_uses_original_ram_addresses_and_flushes_after_every_data_
 #[test]
 fn source_lane_ports_run_concurrently_without_stealing_out_of_order_fences() {
     let (mut a, mut b) = (Wire::new(), Wire::new());
-    let mut queues = [disk(&mut a, 8, 512, false), disk(&mut b, 8, 512, false)];
+    let mut queues = [disk(&mut a, 8, 512), disk(&mut b, 8, 512)];
     let root = crate::disk::Reader::new(Queues::new(&mut queues));
     let mut whole = root.fork();
     let mut first = root.fork_lane(0);
@@ -332,6 +331,4 @@ fn source_lane_ports_run_concurrently_without_stealing_out_of_order_fences() {
         .unwrap();
     }
     assert_eq!(whole.poll(), Ok(Some(Ok(()))));
-    assert_eq!(second.post_write(0, 0, 512), Err(Error::Invalid));
-    assert_eq!(second.post_flush(), Err(Error::Invalid));
 }

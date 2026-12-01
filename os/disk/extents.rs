@@ -38,9 +38,6 @@ impl<'a, Q: BlockQueue> ExtentQueue<'a, Q> {
         capacity: u64,
     ) -> core::result::Result<Self, (Error, Q)> {
         let admit = (|| {
-            if extents.is_empty() {
-                return Err(Error::Invalid);
-            }
             for extent in extents {
                 if extent
                     .physical

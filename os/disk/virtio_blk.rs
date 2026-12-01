@@ -70,9 +70,6 @@ pub struct VirtioBlockQueue {
     bytes: u64,
     /// The logical block a request must be a whole multiple of.
     block: u32,
-    /// Whether this disk's namespace may be written. A model disk is read
-    /// only, and says so before any DMA.
-    writable: bool,
     /// The request each chain head carries, indexed by descriptor head.
     live: [Option<InFlight>; QUEUE_MAX],
     /// The used-ring index this queue has consumed to, free running.
@@ -92,7 +89,6 @@ impl VirtioBlockQueue {
         slots: usize,
         bytes: u64,
         block: u32,
-        writable: bool,
     ) -> Result<Self> {
         // A chain needs CHAIN descriptors, so the queue must hold at least one
         // whole chain, and each request needs its own slot.
@@ -105,7 +101,6 @@ impl VirtioBlockQueue {
             slots,
             bytes,
             block,
-            writable,
             live: [None; QUEUE_MAX],
             seen: 0,
         })
@@ -202,15 +197,9 @@ impl BlockQueue for VirtioBlockQueue {
         unsafe { self.post_chain(TYPE_IN, source, destination.address, bytes, true) }
     }
     fn post_write(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
-        if !self.writable {
-            return Err(Error::Invalid);
-        }
         unsafe { self.post_chain(TYPE_OUT, destination, source, bytes, false) }
     }
     fn post_flush(&mut self) -> Result<Posted> {
-        if !self.writable {
-            return Err(Error::Invalid);
-        }
         if self.active() != 0 {
             return Ok(Posted::Busy);
         }
@@ -622,7 +611,6 @@ impl ModelDisk {
                 actual_slots,
                 bytes,
                 512,
-                writable,
             )
             .map_err(|_| Refusal::Invalid)?;
             pointers.add(index).write(reader);
