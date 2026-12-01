@@ -415,7 +415,7 @@ fn actual_image_projection(
         },
     ];
     let selected =
-        modelos_models::qwen3::Model::bind(NativeBinding::new(directory, &parts).unwrap()).unwrap();
+        modelos_models::qwen3::Model::bind(NativeBinding::new(directory, &parts)).unwrap();
     use modelos_core::model::activation::Factory;
     let context_layout = modelos_models::activation::FACTORY
         .native_layout(&directory)
@@ -429,7 +429,7 @@ fn actual_image_projection(
     };
     assert!(unsafe {
         modelos_models::activation::FACTORY.bind_native(
-            NativeBinding::new(directory, &parts).unwrap(),
+            NativeBinding::new(directory, &parts),
             &mut context_bytes[..context_layout.size() - 1],
         )
     }
@@ -437,7 +437,7 @@ fn actual_image_projection(
     assert!(context_bytes.iter().all(|b| *b == 0xa5));
     let os_model = unsafe {
         modelos_models::activation::FACTORY.bind_native(
-            NativeBinding::new(directory, &parts).unwrap(),
+            NativeBinding::new(directory, &parts),
             context_bytes,
         )
     }

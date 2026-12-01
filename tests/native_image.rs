@@ -160,7 +160,7 @@ fn both_images_bind_their_own_layers_and_retain_exact_mapping_generations() {
                     mapping: &rotary,
                 },
             ];
-            let model = qwen3::Model::bind(NativeBinding::new(directory, &parts).unwrap()).unwrap();
+            let model = qwen3::Model::bind(NativeBinding::new(directory, &parts)).unwrap();
             assert_eq!(
                 (model.facts().hidden, model.facts().layers),
                 (hidden, layers)
@@ -189,48 +189,6 @@ fn both_images_bind_their_own_layers_and_retain_exact_mapping_generations() {
         assert!(header.bind(&data[..data.len() - 1]).is_err());
     }
 }
-#[test]
-fn a_mixed_large_page_tail_is_valid_but_a_foreign_alias_is_not_a_contiguous_tensor() {
-    let (header, data) = current("0.6b");
-    let directory = header.bind(&data).unwrap();
-    let source = header.weights();
-    let split = (source.bytes / 2) & !((2 << 20) - 1);
-    let mut owner = Owner::new();
-    let a = owner.map(0x100000000, split);
-    let b = owner.map(a.virtual_address() + split, source.bytes - split);
-    let alias = owner.alias(b.object(), 0x2000000000);
-    let rope = owner.map(0x1000000000, header.rotary().bytes);
-    let bind = |b: &Mapping| {
-        let parts = [
-            MappedPart {
-                more: &[],
-                source: FileRange {
-                    bytes: split,
-                    ..source
-                },
-                mapping: &a,
-            },
-            MappedPart {
-                more: &[],
-                source: FileRange {
-                    offset: source.offset + split,
-                    bytes: source.bytes - split,
-                },
-                mapping: b,
-            },
-            MappedPart {
-                more: &[],
-                source: header.rotary(),
-                mapping: &rope,
-            },
-        ];
-        NativeBinding::new(directory, &parts).is_ok()
-    };
-    assert!(bind(&b));
-    assert!(!bind(&alias));
-    assert!(b.granule_bytes() == 2 << 20); // a 4KiB tail need not be a whole large leaf
-}
-
 #[test]
 fn opaque_inputs_keep_byte_extents_and_leave_arithmetic_shape_to_the_model() {
     let (header, mut data) = current("0.6b");

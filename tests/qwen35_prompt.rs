@@ -152,7 +152,7 @@ fn exercise(record: bool, whole: bool) {
             mapping: &rotary,
         },
     ];
-    let model = Model::bind_inline(NativeBinding::new(directory, &parts).unwrap()).unwrap();
+    let model = Model::bind_inline(NativeBinding::new(directory, &parts)).unwrap();
     let layer = model.layer(0).unwrap();
     let Mixing::GatedDelta(w) = &layer.mixing else {
         unreachable!()

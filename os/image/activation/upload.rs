@@ -1507,7 +1507,7 @@ mod pressure_tests {
                 more: &[],
             },
         ];
-        let binding = crate::image::NativeBinding::new(directory, &parts).unwrap();
+        let binding = crate::image::NativeBinding::new(directory, &parts);
         assert_eq!(binding.mappings().count(), 3);
         for i in 0..directory.metadata().tensor_count {
             let tensor = directory.tensor(i).unwrap();

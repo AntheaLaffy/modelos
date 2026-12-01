@@ -32,7 +32,7 @@ fn actual() {
                 mapping: &rotary,
             },
         ];
-        let model = Model::bind(NativeBinding::new(directory, &parts).unwrap()).unwrap();
+        let model = Model::bind(NativeBinding::new(directory, &parts)).unwrap();
         let payload = ProgramPayload::new(h.programs(), &payload_bytes).unwrap();
         let layout =
             Layout::for_image(&modelos_core::image::Programs::Native(directory), payload).unwrap();

@@ -43,7 +43,7 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
             mapping: &rotary,
         },
     ];
-    let model = Model::bind(NativeBinding::new(directory, &parts).unwrap(), &s).unwrap();
+    let model = Model::bind(NativeBinding::new(directory, &parts), &s).unwrap();
     let state_layout = state::Layout::for_tokens(model.schema(), 64).unwrap();
     let layers: Vec<_> = (0..model.facts().layers)
         .map(|i| model.layer(i).unwrap())

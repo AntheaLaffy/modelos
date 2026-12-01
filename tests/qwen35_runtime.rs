@@ -41,7 +41,7 @@ fn composition_factory_binds_the_actual_hybrid_image_contract() {
     assert!(!pointer.is_null());
     let storage = unsafe { std::slice::from_raw_parts_mut(pointer, layout.size()) };
     let model =
-        unsafe { FACTORY.bind_native(NativeBinding::new(directory, &parts).unwrap(), storage) }
+        unsafe { FACTORY.bind_native(NativeBinding::new(directory, &parts), storage) }
             .unwrap_or_else(|error| panic!("composition bind_native: {error:?}"));
     let f = model.facts();
     let expected = directory.metadata();
@@ -146,7 +146,7 @@ fn composition_factory_admits_qwen3_without_the_hybrid_tensor() {
     assert!(!pointer.is_null());
     let storage = unsafe { std::slice::from_raw_parts_mut(pointer, layout.size()) };
     let model =
-        unsafe { factory.bind_native(NativeBinding::new(directory, &parts).unwrap(), storage) }
+        unsafe { factory.bind_native(NativeBinding::new(directory, &parts), storage) }
             .expect("the same optional-schema routing applies during binding");
     assert_eq!(
         (

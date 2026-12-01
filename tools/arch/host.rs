@@ -57,7 +57,7 @@ fn dump(kind: &str, output: &Path, rows: u32) {
             },
         ];
         let model =
-            qwen3_5::Model::bind(NativeBinding::new(directory, &parts).unwrap(), &s).unwrap();
+            qwen3_5::Model::bind(NativeBinding::new(directory, &parts), &s).unwrap();
         let layout = if kind == "q27-prompt" {
             {
                 let chunk = model

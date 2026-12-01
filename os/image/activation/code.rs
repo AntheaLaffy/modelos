@@ -588,8 +588,7 @@ impl<'c> Code<'c> {
                 count += 1;
             }
         }
-        let binding = NativeBinding::new(directory, core::slice::from_raw_parts(bound, 2))
-            .map_err(|_| Error::Invalid)?;
+        let binding = NativeBinding::new(directory, core::slice::from_raw_parts(bound, 2));
         self.model = Some(self.factory.bind_native(
             binding,
             core::slice::from_raw_parts_mut(base.add(model), layout.size()),
