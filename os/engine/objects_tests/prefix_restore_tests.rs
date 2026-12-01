@@ -70,7 +70,6 @@ fn owner(start: Result<PrefixRestore>) -> TestInstance<AsyncPrefix> {
     let template = instance(Policy::Deadline, 2);
     let id = template.image.identity();
     let mut image = Image::candidate(id, template.image.bounds());
-    image.validate(id).unwrap();
     load_instance(
         image,
         AsyncPrefix {

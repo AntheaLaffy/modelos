@@ -265,7 +265,6 @@ pub(crate) fn instance(policy: Policy, batch: usize) -> TestInstance<Cpu> {
             prefill_quantum: 64,
         },
     );
-    image.validate(id).unwrap();
     load_instance(
         image,
         Cpu {
@@ -309,7 +308,6 @@ pub(crate) fn join_instance(
         },
     );
     let id = image.identity();
-    image.validate(id).unwrap();
     let cells = layers as usize * entries as usize;
     let mut facts = self::std::vec![false; cells];
     for &(layer, key) in resident {
@@ -441,17 +439,6 @@ fn committed_prefill_advances_only_consumed_rows_without_an_execution_step() {
 }
 
 
-#[test]
-fn reject_before_live_allocation() {
-    let mut c = instance(Policy::Deadline, 1);
-    assert_eq!(c.admit(admission(1, 1), &[100]), Err(Error::Invalid));
-    assert_eq!(c.accounting().admitted, 0);
-    let mut image = Image::candidate(c.image.identity(), c.image.bounds());
-    let mut wrong = image.identity();
-    wrong.layout += 1;
-    assert_eq!(image.validate(wrong), Err(Error::Invalid));
-    assert_eq!(image.state(), ImageState::Rejected);
-}
 
 #[test]
 fn prefill_chunks_yield_to_admitted_decode_deadlines() {
@@ -627,7 +614,6 @@ impl TestEngine for Delayed {
 fn delayed() -> TestInstance<Delayed> {
     let base = instance(Policy::Deadline, 2);
     let mut image = Image::candidate(base.image.identity, base.image.bounds);
-    image.validate(base.image.identity).unwrap();
     load_instance(
         image,
         Delayed {
@@ -912,7 +898,6 @@ fn mixed_engine_runs_a_new_prompt_with_the_decode_rows_in_one_step() {
             prefill_quantum: 64,
         },
     );
-    image.validate(id).unwrap();
     let engine = Mixed {
         cpu: Cpu {
             fail: false,
@@ -996,14 +981,6 @@ fn image_capacity_above_128_keeps_every_request_and_event() {
         c.withdraw_admission(1, h).unwrap();
     }
 }
-
-
-/// `reload` rebuilds the Image through `Image::candidate`, which starts
-/// unnamed; the model's own `validate_image` compares the name and the
-/// prefix flag against the Image it is handed, and refused the rebuild
-/// (`code=5 phase=acceptance`, job
-/// `bench-activation-modelos-qwen-1795081075535812289`). The reload keeps the
-/// identity the first load recorded.
 
 
 #[test]

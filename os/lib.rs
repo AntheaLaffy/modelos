@@ -19,7 +19,7 @@ pub mod resources;
 /// Instance and Step contract, its failure class, and the placement policy.
 pub use engine::objects::{
     Accounting, ActivationState, ActivationStep, Admission, Envelope, Event, Handle,
-    Identity, Image, ImageState, Instance, InstanceState, InstanceWorkspace,
+    Identity, Image, Instance, InstanceState, InstanceWorkspace,
     InstanceWorkspaceLayout, Phase, Policy, ReadyWork, RequestState, StepBudget,
 };
 pub use engine::{policy, step, training, worker};

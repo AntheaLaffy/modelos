@@ -3026,8 +3026,7 @@ mod cold_tests {
                 max_batch: 4,
                 prefill_quantum: 16,
             };
-            let mut image = Image::candidate(identity, bounds);
-            image.validate(identity)?;
+            let image = Image::candidate(identity, bounds);
             engine.load(&image)?;
             Ok((source, image))
         })

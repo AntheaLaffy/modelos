@@ -105,7 +105,6 @@ fn owner() -> TestInstance<Saving> {
     let template = instance(Policy::Deadline, 2);
     let id = template.image.identity();
     let mut image = Image::candidate(id, template.image.bounds());
-    image.validate(id).unwrap();
     let mut c = load_instance(
         image,
         Saving {

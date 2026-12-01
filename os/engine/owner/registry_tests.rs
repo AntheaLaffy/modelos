@@ -62,7 +62,6 @@ fn image() -> Image {
         prefill_quantum: 16,
     };
     let mut image = Image::candidate(id, b);
-    image.validate(id).unwrap();
     image
 }
 

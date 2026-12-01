@@ -382,13 +382,12 @@ unsafe fn create_from_image_kind(
     policy: Policy,
     copy: bool,
 ) -> Result<u64> {
-    let mut image = match header {
+    let image = match header {
         Header::Native(envelope) => Image::declared(envelope, weights, true)?,
         Header::Graph(header) => Image::from_header(header, weights, false)?,
     }
     .named(name)?;
     let identity = image.identity();
-    image.validate(identity)?;
     let prepare = move |engine: &mut ModelGpu<'static>| {
         // The typed engine holds the Image it was loaded from, and no context.
         engine.load(&image)?;

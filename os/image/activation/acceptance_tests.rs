@@ -279,7 +279,6 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
             prefill_quantum: 64,
         },
     );
-    image.validate(identity).unwrap();
     let workspace = InstanceWorkspaceLayout::for_image(&image).unwrap();
     let mut arena = vec![0u64; workspace.bytes.div_ceil(8)].into_boxed_slice();
     let mut slot = Box::<Instance<crate::engine::ModelGpu<'_>>>::new_uninit();

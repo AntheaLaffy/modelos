@@ -3,20 +3,6 @@
 pub use crate::memory::state::prefix::{PrefixPublish, PrefixReceipt, PrefixRestore};
 use crate::memory::table::Table;
 pub use crate::resources::{ExecutionError as Error, ExecutionResult as Result, Work};
-/// Image lifecycle, published by the call that proves each stage.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ImageState {
-    /// Built with an identity and envelope, not yet checked.
-    Candidate,
-    /// `validate` accepted it; the only state an Instance loads.
-    Validated,
-    /// Owned by a loaded Instance; a second load must not claim it.
-    Available,
-    /// `validate` refused it; the Image is unusable from here.
-    Rejected,
-    /// Its Instance unloaded it; loading again starts from a fresh candidate.
-    Retired,
-}
 /// Instance lifecycle. Admission, Steps and placement are legal only in
 /// `Ready`; every transition below is published by the core, never by an owner.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -269,18 +255,15 @@ pub struct Image {
     /// The model's own name, at most 255 bytes, as the Image directory
     /// spells it. A typed Instance is named from here, not from a context.
     name: [u8; 256],
-    state: ImageState,
 }
 impl Image {
-    /// An unchecked Image with the given identity and envelope; only `validate`
-    /// may move it on, and only a validated Image may be loaded.
+    /// An Image with the given identity and envelope.
     pub fn candidate(identity: Identity, bounds: Envelope) -> Self {
         Self {
             identity,
             bounds,
             publishes_prefix: true,
             name: [0; 256],
-            state: ImageState::Candidate,
         }
     }
     /// An Image whose envelope and identity come from its own header, never
@@ -331,7 +314,19 @@ impl Image {
         let bounds = Envelope::declared(envelope, weights)?;
         // The catalogue key names the Image. Disk length and geometry are
         // additional admitted fields, never a size-based substitute for it.
-        if envelope.key == 0 || envelope.bytes == 0 {
+        let b = &bounds;
+        if envelope.key == 0
+            || envelope.bytes == 0
+            || b.vocab == 0
+            || b.max_prompt == 0
+            || b.max_output == 0
+            || b.max_sequence < b.max_prompt
+            || b.prefill_quantum == 0
+            || b.max_batch == 0
+            || b.max_batch > u32::MAX as usize
+            || b.weights_host > b.host
+            || b.weights_device > b.device
+        {
             return Err(Error::Invalid);
         }
         let mut layout = [0u8; 32];
@@ -370,36 +365,6 @@ impl Image {
         );
         image.publishes_prefix = publishes_prefix;
         Ok(image)
-    }
-    /// Check the Image against the caller's expected identity and against its own
-    /// envelope, then publish `Validated`. An identity mismatch, a zero limit, a
-    /// prompt wider than the sequence, or weights charged beyond a tier's ceiling
-    /// publishes `Rejected` and fails. Only a `Candidate` may be validated.
-    pub fn validate(&mut self, expected: Identity) -> Result<()> {
-        if self.state != ImageState::Candidate {
-            return Err(Error::State);
-        }
-        let b = self.bounds;
-        if self.identity != expected
-            || b.vocab == 0
-            || b.max_prompt == 0
-            || b.max_output == 0
-            || b.max_sequence < b.max_prompt
-            || b.prefill_quantum == 0
-            || b.max_batch == 0
-            || b.max_batch > u32::MAX as usize
-            || b.weights_host > b.host
-            || b.weights_device > b.device
-        {
-            self.state = ImageState::Rejected;
-            return Err(Error::Invalid);
-        }
-        self.state = ImageState::Validated;
-        Ok(())
-    }
-    /// The Image's lifecycle state.
-    pub fn state(&self) -> ImageState {
-        self.state
     }
     /// The identity the Image was built with; `validate` compares callers to it.
     pub fn identity(&self) -> Identity {
@@ -817,9 +782,6 @@ macro_rules! instance_methods {
         policy: Policy,
         workspace: InstanceWorkspace,
     ) -> Result<()> {
-        if image.state != ImageState::Validated {
-            return Err(Error::State);
-        }
         if workspace.slots != InstanceWorkspaceLayout::for_image(&image)?.slots {
             return Err(Error::Invalid);
         }
@@ -828,18 +790,16 @@ macro_rules! instance_methods {
         Ok(())
     }
     /// Initialize after the owner has loaded the engine and retained any
-    /// failed load separately. Storage is exclusive and Image is validated.
+    /// failed load separately. Storage is exclusive.
     pub(crate) unsafe fn loaded_into(
         storage: *mut Self,
         instance: u64,
-        mut image: Image,
+        image: Image,
         mut engine: $engine,
         policy: Policy,
         mut workspace: InstanceWorkspace,
     ) {
         debug_assert!(instance != 0);
-        debug_assert_eq!(image.state, ImageState::Validated);
-        image.state = ImageState::Available;
         let accounting = Accounting {
             host: image.bounds.weights_host,
             device: image.bounds.weights_device,
@@ -1729,25 +1689,9 @@ macro_rules! instance_methods {
         if self.state != InstanceState::Retired {
             return Err(Error::State);
         }
-        // `candidate` starts an unnamed Image (`name` zeroed, `publishes_prefix`
-        // true). The model's own `validate_image` compares both against the
-        // Image's header, so a reload must carry the name the first load
-        // recorded, or `load` refuses with `Invalid` (job
-        // `bench-activation-modelos-qwen-1795081075535812289`: `code=5` is
-        // `expected.name() != image.name()`).
-        let name = self.image.name();
-        let name = &name[..name.iter().position(|b| *b == 0).unwrap_or(name.len())];
-        let mut image = Image::candidate(self.image.identity, self.image.bounds);
-        if !name.is_empty() {
-            image = image.named(name)?;
-        }
-        image.publishes_prefix = self.image.publishes_prefix();
-        image.validate(self.image.identity)?;
-        if self.engine.load(&image).is_err() {
+        if self.engine.load(&self.image).is_err() {
             return Err(Error::Quarantined);
         }
-        image.state = ImageState::Available;
-        self.image = image;
         self.accounting.host = self.image.bounds.weights_host;
         self.accounting.device = self.image.bounds.weights_device;
         self.state = InstanceState::Ready;
@@ -2871,7 +2815,6 @@ macro_rules! instance_methods {
             Err(_) => return Err(Error::Quarantined),
         }
         self.state = InstanceState::Retired;
-        self.image.state = ImageState::Retired;
         self.accounting.host = 0;
         self.prefix_charged = 0;
         self.accounting.device = 0;
