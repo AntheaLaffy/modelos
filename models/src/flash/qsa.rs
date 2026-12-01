@@ -187,7 +187,6 @@ impl<'image> Model<'image> {
     pub(super) fn qsa_calls(
         &self,
         p: &Qsa<'_>,
-        private: &[MappedRange<'_>],
         batch: &[Work],
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
@@ -264,7 +263,9 @@ impl<'image> Model<'image> {
         let q = matrix(b.query, qz, 4)?;
         let idx = matrix(b.index_key, g.idx_dim, 4)?;
         let qi = matrix(b.index_query, iq, 4)?;
-        let scores = b.scores.head(extent(&[256, u64::from(index.pooled_rows), 4])?)?;
+        let scores = b
+            .scores
+            .head(extent(&[256, u64::from(index.pooled_rows), 4])?)?;
         let ids = matrix(b.ids, cap, 4)?;
         let attn = matrix(b.attention, qz, 4)?;
         let ah = matrix(b.attention_f16, qz, 2)?;
@@ -296,16 +297,7 @@ impl<'image> Model<'image> {
         if rotary.mrope != 0 || rotary.cos == 0 || rotary.sin == 0 {
             return Err(gpu::Error::Unsupported);
         }
-        let cos = program::locate(
-            operands,
-            rotary.cos,
-            extent(&[u64::from(rotary.max_pos), 32, 4])?,
-        )?;
-        let sin = program::locate(
-            operands,
-            rotary.sin,
-            extent(&[u64::from(rotary.max_pos), 32, 4])?,
-        )?;
+
         let tensor = |role| {
             weights
                 .tensor(p.layer, role)
@@ -327,85 +319,11 @@ impl<'image> Model<'image> {
             }
             gamma[i] = Some(program::locate(operands, w.data, u64::from(n) * 4)?);
         }
-        let mut weight_views = [None; 6];
-        for (i, (role, k, n)) in [
-            (18, g.n, kvw),
-            (19, g.n, kvw),
-            (17, g.n, 2 * qz),
-            (23, g.n, g.idx_dim),
-            (24, g.n, iq),
-            (20, qz, g.n),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let w = tensor(role)?;
-            if (w.ne0, w.ne1.max(1)) != (k, n) {
-                return Err(gpu::Error::Invalid);
-            }
-            let (address, bytes) = if w.kind == 30 {
-                (w.data, extent(&[u64::from(k), u64::from(n), 2])?)
-            } else {
-                let block = (0..weights.blocks())
-                    .map(|i| weights.block(i))
-                    .find(|v| v.as_ref().is_ok_and(|v| v.kind == w.kind))
-                    .ok_or(gpu::Error::Unsupported)?
-                    .map_err(|_| gpu::Error::Invalid)?;
-                if k % block.elements != 0 {
-                    return Err(gpu::Error::Invalid);
-                }
-                (
-                    w.native,
-                    extent(&[
-                        u64::from(k / block.elements),
-                        u64::from(block.bytes),
-                        u64::from(n),
-                    ])?,
-                )
-            };
-            weight_views[i] = Some(program::locate(operands, address, bytes)?);
-        }
+
         if tensor(23)?.kind != 30 || tensor(24)?.kind != 30 {
             return Err(gpu::Error::Unsupported);
         }
-        let reads = [
-            Some(mixed),
-            Some(mixed_bf),
-            low,
-            Some(steps),
-            Some(pages),
-            Some(cos),
-            Some(sin),
-            gamma[0],
-            gamma[1],
-            gamma[2],
-            gamma[3],
-            weight_views[0],
-            weight_views[1],
-            weight_views[2],
-            weight_views[3],
-            weight_views[4],
-            weight_views[5],
-        ];
-        let writes = [
-            kc, vc, qf, q, idx, qi, scores, ids, attn, ah, out, b.scratch, pool[0], pool[1],
-            pool[2], pool[3], pool[4], pool[5], pool[6], pool[7],
-        ];
-        for range in reads.iter().filter_map(|&v| v).chain(writes) {
-            if !range.is_retained_by(operands) || private.iter().any(|&p| p.overlaps(range)) {
-                return Err(gpu::Error::Invalid);
-            }
-        }
-        for (i, &w) in writes.iter().enumerate() {
-            if reads
-                .iter()
-                .filter_map(|&v| v)
-                .chain(writes[..i].iter().copied())
-                .any(|r| r.overlaps(w))
-            {
-                return Err(gpu::Error::Invalid);
-            }
-        }
+
         let projection = |role, k, n, input, output| Projection {
             weight: WeightId::Layer {
                 layer: p.layer,
@@ -432,7 +350,7 @@ impl<'image> Model<'image> {
             projection(23, g.n, g.idx_dim, bf(), idx),
             projection(24, g.n, iq, bf(), qi),
         ] {
-            self.projection_calls(&proj, operands, private, sink)?;
+            self.projection_calls(&proj, sink)?;
         }
         rms(
             sink,
@@ -661,11 +579,6 @@ impl<'image> Model<'image> {
                 ],
             ),
         )?;
-        self.projection_calls(
-            &projection(20, qz, g.n, native(ah), out),
-            operands,
-            private,
-            sink,
-        )
+        self.projection_calls(&projection(20, qz, g.n, native(ah), out), sink)
     }
 }

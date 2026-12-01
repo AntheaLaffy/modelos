@@ -73,7 +73,6 @@ impl<'image> Model<'image> {
     pub(super) fn hc_read_calls(
         &self,
         p: &Read<'_>,
-        private: &[MappedRange<'_>],
         batch: &[Work],
         operands: &[&Mapping],
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
@@ -105,7 +104,6 @@ impl<'image> Model<'image> {
                 up: wu,
                 injection: Some(wi),
             },
-            private,
             batch,
             operands,
             sink,
@@ -114,7 +112,6 @@ impl<'image> Model<'image> {
     pub(super) fn hc_output_calls(
         &self,
         p: &Output<'_>,
-        private: &[MappedRange<'_>],
         batch: &[Work],
         operands: &[&Mapping],
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
@@ -132,9 +129,7 @@ impl<'image> Model<'image> {
         if (w.norm.kind, w.down.kind, w.up.kind) != (0, 30, 30) {
             return Err(gpu::Error::Invalid);
         }
-        self.read_calls(
-            p.rows, false, &p.buffers, &w, private, batch, operands, sink,
-        )
+        self.read_calls(p.rows, false, &p.buffers, &w, batch, operands, sink)
     }
     #[allow(clippy::too_many_arguments)]
     fn read_calls(
@@ -143,7 +138,6 @@ impl<'image> Model<'image> {
         is_normalized: bool,
         buffers: &Buffers<'_>,
         weights: &ReadWeights,
-        private: &[MappedRange<'_>],
         batch: &[Work],
         operands: &[&Mapping],
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
@@ -189,67 +183,17 @@ impl<'image> Model<'image> {
         let inject = wi
             .map(|_| b.injection.head(extent(row, 8, 4)?))
             .transpose()?;
-        let norm = program::locate(operands, wn.data, extent(1, u64::from(d), 4)?)?;
-        let down = program::locate(operands, wd.data, extent(u64::from(d), u64::from(g.lr), 2)?)?;
-        let up = program::locate(operands, wu.data, extent(u64::from(g.lr), u64::from(d), 2)?)?;
-        let injection = wi
-            .map(|w| program::locate(operands, w.data, extent(u64::from(d), u64::from(g.hc), 2)?))
-            .transpose()?;
+
         let gated = if rows < 33 {
-            Some(b.gated.ok_or(gpu::Error::Missing)?.head(
-                extent(row, u64::from(d), 4)?,
-            )?)
+            Some(
+                b.gated
+                    .ok_or(gpu::Error::Missing)?
+                    .head(extent(row, u64::from(d), 4)?)?,
+            )
         } else {
             None
         };
-        let mut writes = [
-            Some(low_rank),
-            Some(low_bf),
-            Some(mixed),
-            Some(bf),
-            Some(f16),
-            Some(low),
-            inject,
-            gated,
-            None,
-            None,
-        ];
-        if !is_normalized {
-            writes[8] = Some(scales);
-            writes[9] = Some(normalized);
-        }
-        let reads = [
-            Some(residual),
-            Some(norm),
-            Some(down),
-            Some(up),
-            injection,
-            if is_normalized { Some(scales) } else { None },
-            if is_normalized {
-                Some(normalized)
-            } else {
-                None
-            },
-        ];
-        for range in reads.iter().chain(writes.iter()).filter_map(|&r| r) {
-            if !range.is_retained_by(operands) || private.iter().any(|&r| r.overlaps(range)) {
-                return Err(gpu::Error::Invalid);
-            }
-        }
-        for (i, range) in writes
-            .iter()
-            .enumerate()
-            .filter_map(|(i, &r)| r.map(|r| (i, r)))
-        {
-            if reads
-                .iter()
-                .filter_map(|&r| r)
-                .chain(writes[..i].iter().filter_map(|&r| r))
-                .any(|other| other.overlaps(range))
-            {
-                return Err(gpu::Error::Invalid);
-            }
-        }
+
         let matrix = |input, stride, weight, columns, depth, output, out_stride| {
             Matrix {
                 precision: Precision::Bf16,
@@ -391,7 +335,6 @@ impl<'image> Model<'image> {
     pub(super) fn hc_write_calls(
         &self,
         p: &Write<'_>,
-        private: &[MappedRange<'_>],
         batch: &[Work],
         operands: &[&Mapping],
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
@@ -423,8 +366,7 @@ impl<'image> Model<'image> {
         for v in [residual.address(), value.address(), inject.address(), 8] {
             args.wide(v);
         }
-        let mut writes = [Some(residual), None, None];
-        let mut reads = [Some(value), Some(inject), None];
+
         let (index, grid) = if let Some(next) = &p.next {
             let expected = match p.half {
                 Half::Attention => (p.layer, Half::Ffn),
@@ -457,9 +399,7 @@ impl<'image> Model<'image> {
             let norm = program::locate(operands, norm.data, u64::from(d) * 4)?;
             let scales = next.scales.head(extent(g.hc, 4)?)?;
             let normalized = next.normalized.head(extent(d, 2)?)?;
-            writes[1] = Some(scales);
-            writes[2] = Some(normalized);
-            reads[2] = Some(norm);
+
             args.wide(norm.address());
             args.word(g.eps.to_bits());
             args.wide(scales.address());
@@ -476,25 +416,7 @@ impl<'image> Model<'image> {
                     .map_err(|_| gpu::Error::Bounds)?,
             )
         };
-        for range in reads.iter().chain(writes.iter()).filter_map(|&r| r) {
-            if !range.is_retained_by(operands) || private.iter().any(|&r| r.overlaps(range)) {
-                return Err(gpu::Error::Invalid);
-            }
-        }
-        for (i, range) in writes
-            .iter()
-            .enumerate()
-            .filter_map(|(i, &r)| r.map(|r| (i, r)))
-        {
-            if reads
-                .iter()
-                .filter_map(|&r| r)
-                .chain(writes[..i].iter().filter_map(|&r| r))
-                .any(|other| other.overlaps(range))
-            {
-                return Err(gpu::Error::Invalid);
-            }
-        }
+
         sink(args.call(index, [grid, 1, 1]))
     }
 }

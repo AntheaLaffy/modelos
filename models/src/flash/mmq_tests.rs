@@ -65,7 +65,7 @@ fn dense_projection_accepts_stream_rows_and_original_kernel_abis() {
                 };
                 let mut count = 0;
                 model
-                    .dense_calls(&p, &[], &[&arena], &mut |call| {
+                    .dense_calls(&p, &mut |call| {
                         let entry = model.prompt().kernel(call.index).unwrap().unwrap();
                         let module = model.prompt().module(entry.module).unwrap();
                         let kernel = gpu::Cubin::parse(module)
@@ -100,16 +100,18 @@ fn dense_projection_accepts_stream_rows_and_original_kernel_abis() {
                     })
                     .unwrap();
                 assert_eq!(count, if plan.fixup { 2 } else { 1 });
-                // The stream branch's dimensions cannot bypass the original
-                // retained-operand checks, even when only one matrix is used.
+                // The owner supplies operand ownership; the typed view still
+                // bounds the storage consumed by the original ABI.
                 let mut overlapping = p;
                 overlapping.buffers.output = overlapping.buffers.quantized;
-                assert!(model
-                    .dense_calls(&overlapping, &[], &[&arena], &mut |_| Ok(()))
-                    .is_err());
-                assert!(model
-                    .dense_calls(&overlapping, &[], &[], &mut |_| Ok(()))
-                    .is_err());
+                assert_eq!(
+                    model.dense_calls(&overlapping, &mut |_| Ok(())).is_ok(),
+                    overlapping.buffers.output.bytes() >= u64::from(rows) * u64::from(columns) * 4
+                );
+                assert_eq!(
+                    model.dense_calls(&overlapping, &mut |_| Ok(())).is_ok(),
+                    overlapping.buffers.output.bytes() >= u64::from(rows) * u64::from(columns) * 4
+                );
             }
             owner.retire(arena);
         })

@@ -179,7 +179,6 @@ impl<'a> FlashSlot<'a> {
         // Restore contains only the exact C5 transfer plan. Record its
         // ordered COPY sites directly; it has no architecture graph or bank
         // kernels to lower. The transfer still borrows the actual bank above.
-        let private = [storage.descriptors, storage.push, storage.signal];
         let timing = storage.timing.map(|timing| timing.range());
         let compiled = self.model().record_sequence(
             registry,
@@ -200,14 +199,7 @@ impl<'a> FlashSlot<'a> {
                     {
                         return Err(modelos_core::gpu::Error::Invalid);
                     }
-                    crate::flash::program::copy_range(
-                        source,
-                        destination,
-                        registry,
-                        &private,
-                        mappings,
-                        sequence,
-                    )?;
+                    crate::flash::program::copy_range(source, destination, sequence)?;
                 }
                 Ok(())
             },

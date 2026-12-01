@@ -126,7 +126,6 @@ impl<'image> Model<'image> {
     pub(in crate::flash) fn native_mtp_head_tail_calls(
         &self,
         p: &Tail<'_>,
-        private: &[MappedRange<'_>],
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -172,7 +171,7 @@ impl<'image> Model<'image> {
         if reads.iter().chain(&writes).any(|r| r.address() & 3 != 0) {
             return Err(Error::Invalid);
         }
-        super::mmq::aliases(&reads, &writes, private, operands)?;
+
         let mut roles = [0; 3];
         for (role, key) in roles.iter_mut().zip([PROBABILITY_KEY, MAP_KEY, SELECT_KEY]) {
             *role = self

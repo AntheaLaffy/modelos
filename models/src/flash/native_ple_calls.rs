@@ -38,7 +38,6 @@ impl<'image> Model<'image> {
         &self,
         p: &Buffers<'_, '_>,
         groups: crate::flash::vocabulary::BankGroups<'_, '_>,
-        private: &[MappedRange<'_>],
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -69,7 +68,6 @@ impl<'image> Model<'image> {
                     snapshots: group.slice(p.snapshots, history)?,
                     ..*p
                 },
-                private,
                 operands,
                 sink,
             )?;
@@ -79,7 +77,6 @@ impl<'image> Model<'image> {
     pub(in crate::flash) fn native_ple_calls(
         &self,
         p: &Buffers<'_, '_>,
-        private: &[MappedRange<'_>],
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -148,7 +145,7 @@ impl<'image> Model<'image> {
         }
         // State and residual are in-place writes. The one normalized scratch
         // appears once; the original chain first writes query, then gated norm.
-        crate::flash::mmq::aliases(&reads, &writes, private, operands)?;
+
         let role = |key| {
             self.prompt()
                 .kernel_role(key)
@@ -176,7 +173,6 @@ impl<'image> Model<'image> {
                     input,
                     output,
                 },
-                private,
                 operands,
                 sink,
             )?;

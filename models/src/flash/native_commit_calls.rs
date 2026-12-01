@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Original Commit launches over retained native window and selected-bank views.
 use super::*;
-use crate::flash::{mmq, program, Model};
+use crate::flash::{program, Model};
 use modelos_core::{
     gpu::{page_tables::Mapping, Error, Result},
     image::BankBinding,
@@ -44,8 +44,6 @@ impl Model<'_> {
         p: &GdnInput<'_, '_>,
         groups: crate::flash::vocabulary::BankGroups<'_, '_>,
         roles: [u32; 2],
-        private: &[MappedRange<'_>],
-        operands: &[&Mapping],
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         if groups.rows() != p.rows {
@@ -74,8 +72,6 @@ impl Model<'_> {
                     beta: group.slice(p.beta, u64::from(g.hv) * 4)?,
                 },
                 roles,
-                private,
-                operands,
                 sink,
             )?;
         }
@@ -86,7 +82,6 @@ impl Model<'_> {
         p: &IndexInput<'_, '_>,
         groups: crate::flash::vocabulary::BankGroups<'_, '_>,
         role: u32,
-        private: &[MappedRange<'_>],
         operands: &[&Mapping],
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -115,7 +110,6 @@ impl Model<'_> {
                     snapshot: group.slice(p.snapshot, tail)?,
                 },
                 role,
-                private,
                 operands,
                 sink,
             )?;
@@ -127,8 +121,6 @@ impl Model<'_> {
         p: &PleInput<'_, '_>,
         groups: crate::flash::vocabulary::BankGroups<'_, '_>,
         role: u32,
-        private: &[MappedRange<'_>],
-        operands: &[&Mapping],
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         if groups.rows() != p.rows {
@@ -146,8 +138,6 @@ impl Model<'_> {
                     snapshots: group.slice(p.snapshots, history)?,
                 },
                 role,
-                private,
-                operands,
                 sink,
             )?;
         }
@@ -157,8 +147,6 @@ impl Model<'_> {
         &self,
         p: &GdnInput<'_, '_>,
         roles: [u32; 2],
-        private: &[MappedRange<'_>],
-        operands: &[&Mapping],
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let records = records(p.records, p.rows)?;
@@ -193,12 +181,7 @@ impl Model<'_> {
         let h = p.convolved.sub(0, qkv.bytes())?;
         let gate = p.gate.sub(0, u64::from(p.rows) * u64::from(g.hv) * 4)?;
         let beta = p.beta.sub(0, gate.bytes())?;
-        mmq::aliases(
-            &[records, qkv, h, gate, beta],
-            &[history, recurrence],
-            private,
-            operands,
-        )?;
+
         // One actual retained layer per launch. A stride never asserts that
         // other independently charged layer arenas are contiguous with this one.
         let conv = ConvLayers {
@@ -234,7 +217,6 @@ impl Model<'_> {
         &self,
         p: &IndexInput<'_, '_>,
         role: u32,
-        private: &[MappedRange<'_>],
         operands: &[&Mapping],
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -278,12 +260,7 @@ impl Model<'_> {
         let table_bytes = u64::from(rot.max_pos) * u64::from(g.rope_dims / 2) * 4;
         let cos = program::locate(operands, rot.cos, table_bytes)?;
         let sin = program::locate(operands, rot.sin, table_bytes)?;
-        mmq::aliases(
-            &[records, key, snapshot, gamma, cos, sin],
-            &[tail, dead, pooled, block_positions],
-            private,
-            operands,
-        )?;
+
         let mut layers = IndexLayers::default();
         layers.gamma[0] = gamma.address();
         layers.tail_source[0] = snapshot.address();
@@ -323,8 +300,6 @@ impl Model<'_> {
         &self,
         p: &PleInput<'_, '_>,
         role: u32,
-        private: &[MappedRange<'_>],
-        operands: &[&Mapping],
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let records = records(p.records, p.rows)?;
@@ -341,7 +316,7 @@ impl Model<'_> {
         }
         let history = self.bank_operand(p.bank, canonical, bytes)?;
         let snapshots = p.snapshots.sub(0, u64::from(p.rows) * bytes)?;
-        mmq::aliases(&[records, snapshots], &[history], private, operands)?;
+
         let args = CopyIndexed {
             output: history.address(),
             input: snapshots.address(),

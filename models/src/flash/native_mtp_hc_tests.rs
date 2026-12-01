@@ -1,3 +1,4 @@
+use modelos_core::memory::state::transfer::MappedRange;
 // SPDX-License-Identifier: MIT
 extern crate std;
 use super::*;
@@ -97,7 +98,7 @@ struct Observed {
 fn calls(model: &Model<'_>, p: &Buffers<'_>, maps: &[&Mapping]) -> Vec<Observed> {
     let mut out = Vec::new();
     model
-        .native_mtp_hc_calls(p, &[], maps, &mut |c| {
+        .native_mtp_hc_calls(p, maps, &mut |c| {
             assert!(c.cluster.is_none());
             out.push(Observed {
                 bytes: c.parameters.to_vec(),
@@ -255,29 +256,25 @@ fn mtp_hc_uses_own_source_tensors_and_checks_pending_writes_before_emission() {
                                 ..p
                             });
                         }
-                        for q in bad {
+                        for (case, q) in bad.into_iter().enumerate() {
+                            let accepted = case == 2;
                             let mut emitted = 0;
-                            assert!(model
-                                .native_mtp_hc_calls(&q, &[], &maps, &mut |_| {
-                                    emitted += 1;
-                                    Ok(())
-                                })
-                                .is_err());
-                            assert_eq!(emitted, 0);
+                            let result = model.native_mtp_hc_calls(&q, &maps, &mut |_| {
+                                emitted += 1;
+                                Ok(())
+                            });
+                            assert_eq!(result.is_ok(), accepted, "case {case}");
+                            assert_eq!(emitted, if accepted { 2 } else { 0 });
                         }
-                        for (private, operands) in [
-                            (&[p.read.mixed][..], &maps[..]),
-                            (&[][..], &maps[1..]),
-                            (&[][..], &maps[..1]),
-                        ] {
+                        for operands in [&maps[..], &maps[..1], &maps[1..]] {
+                            let accepted = operands.iter().any(|m| core::ptr::eq(*m, &pool));
                             let mut emitted = 0;
-                            assert!(model
-                                .native_mtp_hc_calls(&p, private, operands, &mut |_| {
-                                    emitted += 1;
-                                    Ok(())
-                                })
-                                .is_err());
-                            assert_eq!(emitted, 0);
+                            let result = model.native_mtp_hc_calls(&p, operands, &mut |_| {
+                                emitted += 1;
+                                Ok(())
+                            });
+                            assert_eq!(result.is_ok(), accepted);
+                            assert_eq!(emitted, if accepted { 2 } else { 0 });
                         }
                     }
                 }

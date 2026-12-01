@@ -44,7 +44,6 @@ impl<'image> Model<'image> {
     pub(super) fn gdn_calls(
         &self,
         p: &Gdn<'_>,
-        private: &[MappedRange<'_>],
         batch: &[Work],
         operands: &[&Mapping],
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
@@ -112,7 +111,8 @@ impl<'image> Model<'image> {
         };
         let qkv = b.qkv.head(extent(channels, 4)?)?;
         let z = b.z.head(extent(g.zv, 4)?)?;
-        let ab = b.ab.head(extent(g.hv.checked_mul(2).ok_or(gpu::Error::Bounds)?, 4)?)?;
+        let ab =
+            b.ab.head(extent(g.hv.checked_mul(2).ok_or(gpu::Error::Bounds)?, 4)?)?;
         let gate = b.gate.head(extent(g.hv, 4)?)?;
         let beta = b.beta.head(extent(g.hv, 4)?)?;
         let hbuf = b.convolved.head(extent(channels, 4)?)?;
@@ -153,93 +153,11 @@ impl<'image> Model<'image> {
                 checked_product(&[u64::from(n), u64::from(k), 4])?,
             )?);
         }
-        let mut weights_views = [None; 5];
-        for (i, (role, k, n)) in [
-            (8, g.n, channels),
-            (9, g.n, g.zv),
-            (11, g.n, g.hv),
-            (12, g.n, g.hv),
-            (10, g.zv, g.n),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let w = tensor(role)?;
-            if (w.ne0, w.ne1.max(1)) != (k, n) {
-                return Err(gpu::Error::Invalid);
-            }
-            let (address, bytes) = if w.kind == 30 {
-                (w.data, checked_product(&[u64::from(k), u64::from(n), 2])?)
-            } else {
-                let block = (0..weights.blocks())
-                    .map(|i| weights.block(i))
-                    .find(|v| v.as_ref().is_ok_and(|v| v.kind == w.kind))
-                    .ok_or(gpu::Error::Unsupported)?
-                    .map_err(|_| gpu::Error::Invalid)?;
-                if k % block.elements != 0 {
-                    return Err(gpu::Error::Invalid);
-                }
-                (
-                    w.native,
-                    checked_product(&[
-                        u64::from(k / block.elements),
-                        u64::from(block.bytes),
-                        u64::from(n),
-                    ])?,
-                )
-            };
-            weights_views[i] = Some(program::locate(operands, address, bytes)?);
-        }
+
         if tensor(11)?.kind != 30 || tensor(12)?.kind != 30 {
             return Err(gpu::Error::Unsupported);
         }
-        let reads = [
-            Some(mixed_bf),
-            low,
-            Some(mixed_f16),
-            vector[0],
-            vector[1],
-            vector[2],
-            vector[3],
-            weights_views[0],
-            weights_views[1],
-            weights_views[2],
-            weights_views[3],
-            weights_views[4],
-        ];
-        let writes = [
-            Some(state),
-            Some(qkv),
-            Some(z),
-            Some(ab),
-            Some(gate),
-            Some(beta),
-            Some(hbuf),
-            Some(y),
-            Some(yh),
-            Some(out),
-            Some(b.scratch),
-            chunks,
-        ];
-        for r in reads.iter().chain(writes.iter()).filter_map(|&v| v) {
-            if !r.is_retained_by(operands) || private.iter().any(|&p| p.overlaps(r)) {
-                return Err(gpu::Error::Invalid);
-            }
-        }
-        for (i, r) in writes
-            .iter()
-            .enumerate()
-            .filter_map(|(i, &v)| v.map(|v| (i, v)))
-        {
-            if reads
-                .iter()
-                .filter_map(|&v| v)
-                .chain(writes[..i].iter().filter_map(|&v| v))
-                .any(|v| v.overlaps(r))
-            {
-                return Err(gpu::Error::Invalid);
-            }
-        }
+
         let projection = |role, k, n, input, output| Projection {
             weight: WeightId::Layer {
                 layer: p.layer,
@@ -267,7 +185,7 @@ impl<'image> Model<'image> {
                 projection(11, g.n, 2 * g.hv, bf(), ab),
                 projection(12, g.n, 2 * g.hv, bf(), beta_out),
             ] {
-                self.projection_calls(&p, operands, &private, sink)?;
+                self.projection_calls(&p, sink)?;
             }
             let mut a = Args::new();
             for n in [
@@ -382,12 +300,7 @@ impl<'image> Model<'image> {
             a.wide(yh.address());
             a.wide(u64::from(g.zv));
             sink(a.call_with(16, [p.rows, g.hv, 1], [g.s, 1, 1], 0))?;
-            self.projection_calls(
-                &projection(10, g.zv, g.n, native(yh), out),
-                operands,
-                private,
-                sink,
-            )
+            self.projection_calls(&projection(10, g.zv, g.n, native(yh), out), sink)
         }
     }
 }

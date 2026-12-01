@@ -3,7 +3,6 @@
 //! the Image's original-library result, never an architecture tuning table.
 use super::{
     linear::WeightId,
-    mmq,
     program::{self, ArgumentBytes, Call},
     Model, PromptNativeMmvq,
 };
@@ -323,14 +322,12 @@ impl Model<'_> {
         &self,
         p: &QuantizeInput<'_>,
         role: u32,
-        private: &[MappedRange<'_>],
-        operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let elements = shape(p.inputs, p.rows)?;
         let input = p.input.head(u64::from(elements) * 4)?;
         let output = p.output.head(q8_bytes(p.inputs, p.rows)?)?;
-        mmq::aliases(&[input], &[output], private, operands)?;
+
         let args = Quantize {
             input: input.address(),
             output: output.address(),
@@ -343,14 +340,10 @@ impl Model<'_> {
         &self,
         p: &InterleaveInput<'_>,
         role: u32,
-        private: &[MappedRange<'_>],
-        operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let i = Interleave::new(p.input.address(), p.output.address(), p.inputs, p.rows)?;
-        let input = p.input.head(q8_bytes(p.inputs, p.rows)?)?;
-        let output = p.output.head(i.bytes())?;
-        mmq::aliases(&[input], &[output], private, operands)?;
+
         sink(
             i.parameters()
                 .0
@@ -360,7 +353,6 @@ impl Model<'_> {
     pub(in crate::flash) fn native_mmvq_calls(
         &self,
         p: &Projection<'_>,
-        private: &[MappedRange<'_>],
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -408,16 +400,16 @@ impl Model<'_> {
         )?;
         let input = p.input.head(q8_bytes(w.ne0, p.rows)?)?;
         let output = p.output.head(u64::from(p.rows) * u64::from(w.ne1) * 4)?;
-        let mut reads = [weight, input, input];
+
         let interleave = if selection.layout == Layout::Interleaved && p.rows > 1 {
             let r = p.interleaved.ok_or(Error::Missing)?;
             let i = Interleave::new(input.address(), r.address(), w.ne0, p.rows)?;
-            reads[2] = r.head(i.bytes())?;
+
             Some(i)
         } else {
             None
         };
-        mmq::aliases(&reads, &[output], private, operands)?;
+
         let parameters = selection.parameters(
             Dot {
                 weights: weight.address(),

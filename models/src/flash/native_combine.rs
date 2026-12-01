@@ -65,8 +65,6 @@ impl super::super::Model<'_> {
     pub(in crate::flash) fn native_combine_calls(
         &self,
         p: &CombineInput<'_>,
-        private: &[MappedRange<'_>],
-        operands: &[&Mapping],
         sink: &mut dyn FnMut(super::super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         router_key(p.rows)?;
@@ -88,7 +86,7 @@ impl super::super::Model<'_> {
         {
             return Err(Error::Invalid);
         }
-        super::super::mmq::aliases(&[parts, weights, shared], &[output], private, operands)?;
+
         let role = |key| {
             self.prompt()
                 .kernel_role(key)
@@ -103,12 +101,7 @@ impl super::super::Model<'_> {
             if (hits.address() | destinations.address() | count.address()) & 3 != 0 {
                 return Err(Error::Invalid);
             }
-            super::super::mmq::aliases(
-                &[hits, destinations, count, weights, shared],
-                &[parts, output],
-                private,
-                operands,
-            )?;
+
             Some((
                 role(ADD_KEY)?,
                 AddHits {

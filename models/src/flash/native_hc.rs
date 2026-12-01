@@ -4,7 +4,6 @@
 //! entry bindings. No GPU arithmetic or variant selector lives here.
 use super::{
     hc::Half,
-    mmq,
     program::{self, ArgumentBytes, Call},
     weights::Weight,
     Model,
@@ -166,7 +165,6 @@ impl Model<'_> {
         &self,
         p: &Read<'_>,
         roles: [u32; 2],
-        private: &[MappedRange<'_>],
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -204,7 +202,6 @@ impl Model<'_> {
                 inject: Some(tensor(3)?),
             },
             roles,
-            private,
             operands,
             sink,
         )
@@ -215,7 +212,6 @@ impl Model<'_> {
         p: &ReadBuffers<'_>,
         tensors: Tensors,
         roles: [u32; 2],
-        private: &[MappedRange<'_>],
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -279,7 +275,7 @@ impl Model<'_> {
         } else {
             reads.push(residual).map_err(|_| Error::Bounds)?;
         }
-        mmq::aliases(&reads, &writes, private, operands)?;
+
         let mut args = [Row::default(); MAX_ROWS];
         for (i, a) in args[..p.rows as usize].iter_mut().enumerate() {
             let row = i as u64;
@@ -373,8 +369,6 @@ impl Model<'_> {
     pub(in crate::flash) fn native_hc_write_calls(
         &self,
         p: &Write<'_>,
-        private: &[MappedRange<'_>],
-        operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         down_key(p.rows)?;
@@ -393,7 +387,7 @@ impl Model<'_> {
         if (residual.address() | value.address() | injection.address()) & 3 != 0 {
             return Err(Error::Invalid);
         }
-        mmq::aliases(&[value, injection], &[residual], private, operands)?;
+
         let role = self
             .prompt()
             .kernel_role(POST_KEY)

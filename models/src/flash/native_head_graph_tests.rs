@@ -2,15 +2,17 @@
 extern crate std;
 use super::*;
 use crate::flash::{
-    self, arch, linear::WeightId, native_hc, native_mmvq,
+    self, arch,
+    linear::WeightId,
+    native_hc, native_mmvq,
     program::{self, Registry},
 };
 use core::cell::{RefCell, UnsafeCell};
-use modelos_core::{
-    Work,
-    gpu::{entry::DriverWindows, execution::Key, launch::LocalStorage},
-};
 use modelos_core::model::graph::{self, Graph, Places, Resolved, MAX_BUFFERS};
+use modelos_core::{
+    gpu::{entry::DriverWindows, execution::Key, launch::LocalStorage},
+    Work,
+};
 use std::vec::Vec;
 #[path = "../../../tests/support/flash_catalogue.rs"]
 mod catalogue;
@@ -100,7 +102,6 @@ impl Slice<'_, '_, '_> {
                     mixed: range(3),
                     scratch: range(4),
                 },
-                &[],
                 self.maps,
                 &mut sink,
             ),
@@ -112,8 +113,6 @@ impl Slice<'_, '_, '_> {
                     output: range(1),
                 },
                 role(native_mmvq::QUANTIZE_KEY),
-                &[],
-                self.maps,
                 &mut sink,
             ),
             "native_interleave" if rows == 1 => Ok(()),
@@ -125,8 +124,6 @@ impl Slice<'_, '_, '_> {
                     output: range(1),
                 },
                 role(native_mmvq::INTERLEAVE_KEY),
-                &[],
-                self.maps,
                 &mut sink,
             ),
             "native_mmvq" => {
@@ -141,7 +138,6 @@ impl Slice<'_, '_, '_> {
                         interleaved: Some(range(1)),
                         output: range(2),
                     },
-                    &[],
                     self.maps,
                     &mut sink,
                 )
@@ -153,8 +149,6 @@ impl Slice<'_, '_, '_> {
                     ids: range(1),
                     vocabulary: o[2].value as u32,
                 },
-                &[],
-                self.maps,
                 &mut sink,
             ),
             _ => unreachable!(),

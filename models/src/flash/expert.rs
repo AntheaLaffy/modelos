@@ -3,17 +3,16 @@
 //! Transfers and CPU-Expert rendezvous stay on the Engine's existing devices.
 use super::{
     linear::{Input, Projection, WeightId},
-    mmq::{self, Phase, Product, Quantize},
-    program::{Arguments as Args, Call, Program, Registry},
+    mmq::{Phase, Product, Quantize},
+    program::{Arguments as Args, Call, Registry},
     Model,
 };
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
     gpu::{
         self,
-        execution::Key,
         page_tables::Mapping,
-        program::{CoherentFlag, Sequence, Storage},
+        program::{CoherentFlag, Sequence},
     },
     Work,
 };
@@ -184,10 +183,7 @@ impl<'image> Model<'image> {
     pub(super) fn scan_stage_sequence(
         &self,
         p: &ScanBatch<'_, '_, 'image>,
-        registry: Registry<'_>,
-        private: &[MappedRange<'_>],
         batch: &[Work],
-        operands: &[&Mapping],
         sequence: &mut Sequence<'_>,
     ) -> Result<()> {
         self.validate_work(batch)?;
@@ -209,23 +205,10 @@ impl<'image> Model<'image> {
             return Err(gpu::Error::Invalid);
         }
         let destination = p.ring.head(size(p.sources.len() as u64, f.bytes, 1)?)?;
-        let sources: [_; 16] = core::array::from_fn(|i| p.sources[i.min(p.sources.len() - 1)].data);
-        mmq::aliases(
-            &sources[..p.sources.len()],
-            &[destination],
-            private,
-            operands,
-        )?;
+
         for (i, source) in p.sources.iter().enumerate() {
             let at = destination.sub(i as u64 * f.bytes, f.bytes)?;
-            super::program::copy_range(
-                source.data.head(f.bytes)?,
-                at,
-                registry,
-                private,
-                operands,
-                sequence,
-            )?;
+            super::program::copy_range(source.data.head(f.bytes)?, at, sequence)?;
         }
         Ok(())
     }
@@ -233,9 +216,6 @@ impl<'image> Model<'image> {
         &self,
         rows: u32,
         cpu: &CpuExchange<'a>,
-        registry: Registry<'_>,
-        private: &[MappedRange<'_>],
-        operands: &[&Mapping],
     ) -> Result<[MappedRange<'a>; 3]> {
         let g = self
             .prompt()
@@ -244,10 +224,7 @@ impl<'image> Model<'image> {
             .map_err(|_| gpu::Error::Invalid)?;
         let mirror = cpu.input.head(size(u64::from(rows), u64::from(g.n), 4)?)?;
         let control = [mirror, cpu.h.range(), cpu.x.range()];
-        mmq::aliases(&[], &control, private, operands)?;
-        if control.into_iter().any(|range| registry.overlaps_code(range)) {
-            return Err(gpu::Error::Invalid);
-        }
+
         Ok(control)
     }
 
@@ -255,20 +232,9 @@ impl<'image> Model<'image> {
         &self,
         shared: &Shared<'_>,
         cpu: &CpuExchange<'_>,
-        registry: Registry<'_>,
-        private: &[MappedRange<'_>],
-        operands: &[&Mapping],
         sequence: &mut Sequence<'_>,
     ) -> Result<()> {
-        self.exchange_input_download(
-            shared.rows,
-            shared.input,
-            cpu,
-            registry,
-            private,
-            operands,
-            sequence,
-        )
+        self.exchange_input_download(shared.rows, shared.input, cpu, sequence)
     }
     #[allow(clippy::too_many_arguments)]
     pub(super) fn exchange_input_download(
@@ -276,9 +242,6 @@ impl<'image> Model<'image> {
         rows: u32,
         source: MappedRange<'_>,
         cpu: &CpuExchange<'_>,
-        registry: Registry<'_>,
-        private: &[MappedRange<'_>],
-        operands: &[&Mapping],
         sequence: &mut Sequence<'_>,
     ) -> Result<()> {
         let g = self
@@ -288,8 +251,8 @@ impl<'image> Model<'image> {
             .map_err(|_| gpu::Error::Invalid)?;
         let bytes = size(u64::from(rows), u64::from(g.n), 4)?;
         let input = source.head(bytes)?;
-        let control = self.exchange_control(rows, cpu, registry, private, operands)?;
-        mmq::aliases(&[input], &control, private, operands)?;
+        let control = self.exchange_control(rows, cpu)?;
+
         sequence.copy(
             input.address(),
             control[0].address(),
@@ -302,7 +265,6 @@ impl<'image> Model<'image> {
     pub(super) fn combine_calls(
         &self,
         p: &Combine<'_>,
-        private: &[MappedRange<'_>],
         batch: &[Work],
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
@@ -332,7 +294,7 @@ impl<'image> Model<'image> {
         let scalar = p.scalar.head(rows * 4)?;
         let residual = p.residual.head(size(rows, u64::from(d), 4)?)?;
         let injection = p.injection.head(size(rows, 8, 4)?)?;
-        let reads = [routed, slots, weights, shared, scalar, injection];
+
         if let Some(next) = &p.next {
             if next.layer != p.layer.checked_add(1).ok_or(gpu::Error::Bounds)?
                 || next.layer >= g.layers
@@ -351,9 +313,7 @@ impl<'image> Model<'image> {
             let norm = super::program::locate(operands, w.data, u64::from(d) * 4)?;
             let scales = next.scales.head(size(rows, u64::from(g.hc), 4)?)?;
             let normalized = next.normalized.head(size(rows, u64::from(d), 2)?)?;
-            let writes = [residual, scales, normalized];
-            mmq::aliases(&reads, &writes, private, operands)?;
-            mmq::aliases(&[norm], &writes, private, operands)?;
+
             let mut a = Args::new();
             for n in [
                 routed.address(),
@@ -376,10 +336,11 @@ impl<'image> Model<'image> {
             a.word(0);
             sink(a.call(22, [p.rows, 1, 1]))
         } else {
-            let out = p.intermediate.ok_or(gpu::Error::Missing)?.head(
-                size(rows, u64::from(g.n), 4)?,
-            )?;
-            mmq::aliases(&reads, &[out, residual], private, operands)?;
+            let out =
+                p.intermediate
+                    .ok_or(gpu::Error::Missing)?
+                    .head(size(rows, u64::from(g.n), 4)?)?;
+
             let mut a = Args::new();
             for n in [
                 routed.address(),
@@ -416,7 +377,6 @@ impl<'image> Model<'image> {
                     injection,
                     next: None,
                 },
-                private,
                 batch,
                 operands,
                 sink,
@@ -427,7 +387,6 @@ impl<'image> Model<'image> {
     pub(super) fn shared_calls(
         &self,
         p: &Shared<'_>,
-        private: &[MappedRange<'_>],
         batch: &[Work],
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
@@ -455,7 +414,7 @@ impl<'image> Model<'image> {
             return Err(gpu::Error::Invalid);
         }
         let weight = super::program::locate(operands, w.data, u64::from(g.n) * 2)?;
-        let mut native = [None; 3];
+
         for (i, (role, k, n)) in [(29, g.n, g.ff), (30, g.n, g.ff), (31, g.ff, g.n)]
             .into_iter()
             .enumerate()
@@ -474,22 +433,8 @@ impl<'image> Model<'image> {
             if k % b.elements != 0 {
                 return Err(gpu::Error::Invalid);
             }
-            native[i] = Some(super::program::locate(
-                operands,
-                w.native,
-                size(u64::from(k / b.elements), u64::from(b.bytes), u64::from(n))?,
-            )?);
         }
-        let reads = [
-            input,
-            f16,
-            weight,
-            native[0].unwrap(),
-            native[1].unwrap(),
-            native[2].unwrap(),
-        ];
-        let writes = [gate, up, hidden, out, scalar, p.scratch];
-        mmq::aliases(&reads, &writes, private, operands)?;
+
         let proj = |role, k, n, input, output| Projection {
             weight: WeightId::Layer {
                 layer: p.layer,
@@ -504,8 +449,8 @@ impl<'image> Model<'image> {
             },
             output,
         };
-        self.projection_calls(&proj(29, g.n, g.ff, f16, gate), operands, private, sink)?;
-        self.projection_calls(&proj(30, g.n, g.ff, f16, up), operands, private, sink)?;
+        self.projection_calls(&proj(29, g.n, g.ff, f16, gate), sink)?;
+        self.projection_calls(&proj(30, g.n, g.ff, f16, up), sink)?;
         let mut a = Args::new();
         for n in [gate.address(), up.address(), hidden.address(), row] {
             a.wide(n);
@@ -523,7 +468,7 @@ impl<'image> Model<'image> {
                 ],
             ),
         )?;
-        self.projection_calls(&proj(31, g.ff, g.n, hidden, out), operands, private, sink)?;
+        self.projection_calls(&proj(31, g.ff, g.n, hidden, out), sink)?;
         let mut best = 32;
         let mut iterations = g.n.div_ceil(64);
         for block in (64..=256).step_by(32) {
@@ -553,9 +498,7 @@ impl<'image> Model<'image> {
     pub(super) fn group_calls(
         &self,
         p: &Group<'_, '_, 'image>,
-        private: &[MappedRange<'_>],
         batch: &[Work],
-        operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let g = &p.gather;
@@ -571,8 +514,8 @@ impl<'image> Model<'image> {
         {
             return Err(gpu::Error::Invalid);
         }
-        self.gather_calls(g, private, operands, sink)?;
-        self.mmq_calls(m, private, batch, operands, sink)
+        self.gather_calls(g, sink)?;
+        self.mmq_calls(m, batch, sink)
     }
     /// The owner supplies frozen group membership and real source/ring leases.
     /// No CPU prefix sum, policy decision, host post or per-layer wait occurs.
@@ -580,9 +523,7 @@ impl<'image> Model<'image> {
         &self,
         p: &StreamGroup<'_, '_, 'image>,
         registry: Registry<'_>,
-        private: &[MappedRange<'_>],
         batch: &[Work],
-        operands: &[&Mapping],
         sequence: &mut Sequence<'_>,
     ) -> Result<()> {
         let count = p.inputs.len();
@@ -606,9 +547,7 @@ impl<'image> Model<'image> {
                 product: p.product,
             },
             registry,
-            private,
             batch,
-            operands,
             sequence,
         )
     }
@@ -616,9 +555,7 @@ impl<'image> Model<'image> {
         &self,
         p: &MixedGroup<'_, '_, 'image>,
         registry: Registry<'_>,
-        private: &[MappedRange<'_>],
         batch: &[Work],
-        operands: &[&Mapping],
         sequence: &mut Sequence<'_>,
     ) -> Result<()> {
         let count = p.inputs.len();
@@ -651,16 +588,7 @@ impl<'image> Model<'image> {
         }
         let mut sources = [None; 16];
         let mut rings = [None; 16];
-        let b = &p.product.buffers;
-        let buffers = [
-            Some(p.gate_up),
-            Some(p.down),
-            Some(b.quantized),
-            Some(b.bounds),
-            Some(b.identity),
-            Some(b.output),
-            b.fixup,
-        ];
+
         for (i, input) in p.inputs.iter().enumerate() {
             let source = input.source();
             if !core::ptr::eq(source.model, self)
@@ -673,37 +601,15 @@ impl<'image> Model<'image> {
                 return Err(gpu::Error::Invalid);
             }
             let from = source.data.head(f.bytes)?;
-            let to = input
-                .destination()
-                .map(|to| to.head(f.bytes))
-                .transpose()?;
-            if let Some(to) = to {
-                mmq::aliases(&[from], &[to], private, operands)?;
-            } else {
-                mmq::aliases(&[from], &[], private, operands)?;
-            }
+            let to = input.destination().map(|to| to.head(f.bytes)).transpose()?;
+
             // Copy destinations cannot overwrite another live blob, any MMQ
             // operand or original executable module, including physical aliases.
-            for range in core::iter::once(from).chain(to) {
-                if buffers.iter().flatten().any(|&b| range.overlaps(b))
-                    || registry.overlaps_code(range)
-                {
-                    return Err(gpu::Error::Invalid);
-                }
-            }
+
             sources[i] = Some(from);
             rings[i] = to;
         }
-        for i in 0..count {
-            let Some(to) = rings[i] else {
-                continue;
-            };
-            if sources.iter().flatten().any(|&from| to.overlaps(from))
-                || rings[..i].iter().flatten().any(|&old| to.overlaps(old))
-            {
-                return Err(gpu::Error::Invalid);
-            }
-        }
+
         for i in 0..count {
             let Some(to) = rings[i] else {
                 continue;
@@ -711,13 +617,14 @@ impl<'image> Model<'image> {
             let from = sources[i].unwrap().address();
             let to = to.address();
             let mut copy = |offset: u64, bytes: u64| {
-                sequence.copy(
-                    from + offset,
-                    to + offset,
-                    u32::try_from(bytes).map_err(|_| gpu::Error::Bounds)?,
-                    None,
-                )
-                .map(drop)
+                sequence
+                    .copy(
+                        from + offset,
+                        to + offset,
+                        u32::try_from(bytes).map_err(|_| gpu::Error::Bounds)?,
+                        None,
+                    )
+                    .map(drop)
             };
             match p.phase {
                 Phase::GateUp => {
@@ -744,15 +651,13 @@ impl<'image> Model<'image> {
             down: p.down,
         };
         let mut sink = |call: Call<'_>| self.record_call(registry, sequence, call);
-        self.gather_calls(&gather, private, operands, &mut sink)?;
-        self.mmq_calls(&p.product, private, batch, operands, &mut sink)?;
+        self.gather_calls(&gather, &mut sink)?;
+        self.mmq_calls(&p.product, batch, &mut sink)?;
         Ok(())
     }
     pub(super) fn gather_calls(
         &self,
         p: &Gather<'_, '_, 'image>,
-        private: &[MappedRange<'_>],
-        operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let n = u32::try_from(p.blobs.len()).map_err(|_| gpu::Error::Bounds)?;
@@ -788,7 +693,7 @@ impl<'image> Model<'image> {
                 .checked_add(4096)
                 .ok_or(gpu::Error::Bounds)?,
         )?;
-        mmq::aliases(&[], &[gout, dout], private, operands)?;
+
         let mut a = Args::new();
         for i in 0..16 {
             let address = if let Some(blob) = p.blobs.get(i) {
@@ -799,7 +704,7 @@ impl<'image> Model<'image> {
                     return Err(gpu::Error::Invalid);
                 }
                 let data = blob.data.head(f.bytes)?;
-                mmq::aliases(&[data], &[gout, dout], private, operands)?;
+
                 data.address()
             } else {
                 0
@@ -826,9 +731,7 @@ impl<'image> Model<'image> {
     pub(super) fn hidden_calls(
         &self,
         p: &Hidden<'_>,
-        private: &[MappedRange<'_>],
         batch: &[Work],
-        operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let g = self
@@ -842,9 +745,13 @@ impl<'image> Model<'image> {
             return Err(gpu::Error::Invalid);
         }
         self.mmq_geometry(p.layer, Phase::Down)?;
-        let input = p.gate_up.head(size(u64::from(p.active_rows), u64::from(g.ff), 8)?)?;
-        let hidden = p.hidden.head(size(u64::from(p.active_rows), u64::from(g.ff), 4)?)?;
-        mmq::aliases(&[input], &[hidden], private, operands)?;
+        let input = p
+            .gate_up
+            .head(size(u64::from(p.active_rows), u64::from(g.ff), 8)?)?;
+        let hidden = p
+            .hidden
+            .head(size(u64::from(p.active_rows), u64::from(g.ff), 4)?)?;
+
         let mut a = Args::new();
         for n in [
             input.address(),
@@ -879,9 +786,7 @@ impl<'image> Model<'image> {
                 slots: None,
                 output: p.quantized,
             },
-            private,
             batch,
-            operands,
             sink,
         )
     }

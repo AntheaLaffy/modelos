@@ -106,8 +106,6 @@ impl<'image> Model<'image> {
         &self,
         groups: &DeclaredGroups<'_, '_, 'image>,
         work: &GroupWork<'_>,
-        private: &[MappedRange<'_>],
-        operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         if !core::ptr::eq(groups.model, self) {
@@ -129,25 +127,20 @@ impl<'image> Model<'image> {
         };
         let gu_role = role(gu)?;
         let down_role = role(down)?;
-        let mixed = work.mixed.head(crate::flash::native_mmvq::q8_bytes(f.n, groups.rows)?)?;
-        let hidden = work.hidden.head(crate::flash::native_mmvq::q8_bytes(f.ff, groups.rows)? * 10)?;
-        let output = work.output.head(u64::from(groups.rows) * 10 * u64::from(f.n) * 4)?;
+        let mixed = work
+            .mixed
+            .head(crate::flash::native_mmvq::q8_bytes(f.n, groups.rows)?)?;
+        let hidden = work
+            .hidden
+            .head(crate::flash::native_mmvq::q8_bytes(f.ff, groups.rows)? * 10)?;
+        let output = work
+            .output
+            .head(u64::from(groups.rows) * 10 * u64::from(f.n) * 4)?;
         if (mixed.address() | hidden.address()) & 3 != 0 || output.address() & 3 != 0 {
             return Err(Error::Invalid);
         }
         let t = groups.tables;
-        let reads = [
-            t.pointers,
-            t.starts,
-            t.counts,
-            t.tokens,
-            t.destinations,
-            mixed,
-        ];
-        super::super::mmq::aliases(&reads, &[hidden, output], private, operands)?;
-        for source in groups.sources {
-            super::super::mmq::aliases(&[*source], &[hidden, output], private, operands)?;
-        }
+
         let args = Grouped {
             pointers: t.pointers.address(),
             starts: t.starts.address(),

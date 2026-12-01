@@ -69,7 +69,6 @@ impl<'image> Model<'image> {
     pub(in crate::flash) fn native_head_mix_calls(
         &self,
         p: &Mix<'_>,
-        private: &[MappedRange<'_>],
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -102,12 +101,7 @@ impl<'image> Model<'image> {
         let mixed = p.mixed.head(rows * u64::from(g.n) * 4)?;
         let partial_bytes = rows * u64::from(g.hc) * 2 * u64::from(g.lr + g.hc) * 4;
         let scratch = p.scratch.head(partial_bytes + rows * u64::from(g.hc) * 4)?;
-        super::mmq::aliases(
-            &[norm, down, up, residual],
-            &[low, scales, mixed, scratch],
-            private,
-            operands,
-        )?;
+
         let role = |key| {
             self.prompt()
                 .kernel_role(key)
@@ -157,21 +151,20 @@ impl<'image> Model<'image> {
     pub(in crate::flash) fn native_greedy_calls(
         &self,
         p: &Pick<'_>,
-        private: &[MappedRange<'_>],
-        operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         // sample_greedy_cluster's CUDA wrapper accepts these row bounds.
         if p.rows == 0 || p.rows > 65535 || p.vocabulary == 0 || p.vocabulary > i32::MAX as u32 {
             return Err(Error::Invalid);
         }
-        let logits =
-            p.logits.head(u64::from(p.rows) * u64::from(p.vocabulary) * 4)?;
+        let logits = p
+            .logits
+            .head(u64::from(p.rows) * u64::from(p.vocabulary) * 4)?;
         let ids = p.ids.head(u64::from(p.rows) * 4)?;
         if (logits.address() | ids.address()) & 3 != 0 {
             return Err(Error::Invalid);
         }
-        super::mmq::aliases(&[logits], &[ids], private, operands)?;
+
         let role = self
             .prompt()
             .kernel_role(GREEDY_KEY)

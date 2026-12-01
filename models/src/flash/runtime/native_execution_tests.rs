@@ -287,8 +287,7 @@ fn banked_gdn(
             };
             let role = |name| self.model.prompt().kernel_role(name).unwrap().unwrap();
             self.model
-                .native_gdn_banked_phase_calls(
-                    &gdn::Read {
+                .native_gdn_banked_phase_calls(&gdn::Read {
                         layer,
                         rows,
                         bank: self.groups.groups()[0].bank,
@@ -300,17 +299,11 @@ fn banked_gdn(
                         gate: range(5),
                         beta: range(6),
                         output: range(7),
-                    },
-                    self.groups,
-                    [
+                    }, self.groups, [
                         role(gdn::ab_key(rows).unwrap()),
                         role(gdn::CONV_KEY),
                         role(gdn::step_key(true, false)),
-                    ],
-                    gdn::Phase::All,
-                    &[],
-                    self.maps,
-                    &mut |c| {
+                    ], gdn::Phase::All, self.maps, &mut |c| {
                         self.calls.borrow_mut().push((
                             c.index,
                             c.parameters.to_vec(),
@@ -318,8 +311,7 @@ fn banked_gdn(
                             c.block,
                         ));
                         Ok(())
-                    },
-                )
+                    })
                 .map_err(|_| modelos_core::Error::Invalid)
         }
     }
@@ -647,8 +639,7 @@ fn banked_qsa(owner: &mut Owner, model: &Model<'_>, banks: &[BankBinding<'_>], s
             };
             let bank = self.groups.groups()[0].bank;
             match op {
-                "native_qsa_index" => self.model.native_qsa_banked_index_calls(
-                    &qsa::IndexInput {
+                "native_qsa_index" => self.model.native_qsa_banked_index_calls(&qsa::IndexInput {
                         layer,
                         rows,
                         bank,
@@ -659,21 +650,14 @@ fn banked_qsa(owner: &mut Owner, model: &Model<'_>, banks: &[BankBinding<'_>], s
                         snapshot: range(4),
                         scores: range(5),
                         ids: range(6),
-                    },
-                    self.groups,
-                    [
+                    }, self.groups, [
                         role(qsa::SNAPSHOT_KEY),
                         role(qsa::index_append_key(true)),
                         role(qsa::norm_rope_key(true)),
                         role(qsa::SCORES_KEY),
                         role(qsa::TOPK_KEY),
-                    ],
-                    &[],
-                    self.maps,
-                    &mut sink,
-                ),
-                "native_qsa_kv" => self.model.native_qsa_banked_kv_calls(
-                    &qsa::KvInput {
+                    ], self.maps, &mut sink),
+                "native_qsa_kv" => self.model.native_qsa_banked_kv_calls(&qsa::KvInput {
                         layer,
                         rows,
                         bank,
@@ -681,32 +665,19 @@ fn banked_qsa(owner: &mut Owner, model: &Model<'_>, banks: &[BankBinding<'_>], s
                         value: range(1),
                         steps: range(2),
                         positions: range(3),
-                    },
-                    self.groups,
-                    [
+                    }, self.groups, [
                         role(qsa::norm_rope_key(true)),
                         role(qsa::FWHT_KEY),
                         role(qsa::kv_append_key(true)),
-                    ],
-                    &[],
-                    self.maps,
-                    &mut sink,
-                ),
-                "native_qsa_query" => self.model.native_qsa_query_calls(
-                    &qsa::QueryInput {
+                    ], self.maps, &mut sink),
+                "native_qsa_query" => self.model.native_qsa_query_calls(&qsa::QueryInput {
                         layer,
                         rows,
                         query_gate: range(0),
                         positions: range(1),
                         output: range(2),
-                    },
-                    [role(qsa::norm_rope_key(true)), role(qsa::FWHT_KEY)],
-                    &[],
-                    self.maps,
-                    &mut sink,
-                ),
-                "native_qsa_attention" => self.model.native_qsa_banked_attention_calls(
-                    &qsa::AttentionInput {
+                    }, [role(qsa::norm_rope_key(true)), role(qsa::FWHT_KEY)], self.maps, &mut sink),
+                "native_qsa_attention" => self.model.native_qsa_banked_attention_calls(&qsa::AttentionInput {
                         layer,
                         rows,
                         bank,
@@ -717,18 +688,12 @@ fn banked_qsa(owner: &mut Owner, model: &Model<'_>, banks: &[BankBinding<'_>], s
                         scratch: range(4),
                         attention: range(5),
                         output: range(6),
-                    },
-                    self.groups,
-                    [
+                    }, self.groups, [
                         role(qsa::chunks_key(1).unwrap()),
                         role(qsa::MERGE_KEY),
                         role(qsa::FWHT_KEY),
                         role(qsa::GATE_KEY),
-                    ],
-                    &[],
-                    self.maps,
-                    &mut sink,
-                ),
+                    ], &mut sink),
                 _ => unreachable!(),
             }
             .map_err(|_| modelos_core::Error::Invalid)

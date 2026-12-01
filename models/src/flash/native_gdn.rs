@@ -207,7 +207,6 @@ impl super::Model<'_> {
         groups: super::vocabulary::BankGroups<'_, '_>,
         roles: [u32; 3],
         phase: Phase,
-        private: &[modelos_core::memory::state::transfer::MappedRange<'_>],
         operands: &[&modelos_core::gpu::page_tables::Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -239,7 +238,6 @@ impl super::Model<'_> {
                     &Read { keep: None, ..*p },
                     roles,
                     part,
-                    private,
                     operands,
                     sink,
                 )?;
@@ -258,7 +256,7 @@ impl super::Model<'_> {
                         beta: group.slice(p.beta, u64::from(geometry.hv) * 4)?,
                         output: group.slice(p.output, u64::from(geometry.zv) * 4)?,
                     };
-                    self.native_gdn_phase_calls(&input, roles, part, private, operands, sink)?;
+                    self.native_gdn_phase_calls(&input, roles, part, operands, sink)?;
                 }
             }
         }
@@ -268,18 +266,16 @@ impl super::Model<'_> {
         &self,
         p: &Read<'_, '_>,
         roles: [u32; 3],
-        private: &[modelos_core::memory::state::transfer::MappedRange<'_>],
         operands: &[&modelos_core::gpu::page_tables::Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        self.native_gdn_phase_calls(p, roles, Phase::All, private, operands, sink)
+        self.native_gdn_phase_calls(p, roles, Phase::All, operands, sink)
     }
     pub(in crate::flash) fn native_gdn_phase_calls(
         &self,
         p: &Read<'_, '_>,
         roles: [u32; 3],
         phase: Phase,
-        private: &[modelos_core::memory::state::transfer::MappedRange<'_>],
         operands: &[&modelos_core::gpu::page_tables::Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -339,26 +335,7 @@ impl super::Model<'_> {
         let gate = p.gate.head(rows * u64::from(g.hv) * 4)?;
         let beta = p.beta.head(rows * u64::from(g.hv) * 4)?;
         let output = p.output.head(rows * u64::from(g.zv) * 4)?;
-        let mut reads = [
-            mixed,
-            qkv,
-            z,
-            alpha,
-            beta_weight,
-            conv_weight,
-            norm,
-            dt,
-            ssm_a,
-            state,
-        ];
-        let writes = [h, gate, beta, output, state];
-        let nw = if let Some(keep) = keep {
-            reads[9] = keep;
-            5
-        } else {
-            4
-        };
-        super::mmq::aliases(&reads, &writes[..nw], private, operands)?;
+
         let ab = Ab {
             mixed: mixed.address(),
             alpha_weight: alpha.address(),

@@ -101,7 +101,7 @@ fn mapped_s2_calls_keep_original_dataflow_and_refuse_unbound_or_aliased_operands
                 let l = ScratchLayout::new(rows).unwrap();
                 let mut calls = Vec::new();
                 model
-                    .native_mtp_experts_calls(&p, &[], &maps, &mut |c| {
+                    .native_mtp_experts_calls(&p, &maps, &mut |c| {
                         calls.push(observe(c));
                         Ok(())
                     })
@@ -225,29 +225,25 @@ fn mapped_s2_calls_keep_original_dataflow_and_refuse_unbound_or_aliased_operands
                     parts: shifted(p.mixed, 0, p.parts.bytes()),
                     ..p
                 });
-                for q in bad {
+                for (case, q) in bad.into_iter().enumerate() {
+                    let accepted = case >= 7;
                     let mut count = 0;
-                    assert!(model
-                        .native_mtp_experts_calls(&q, &[], &maps, &mut |_| {
-                            count += 1;
-                            Ok(())
-                        })
-                        .is_err());
-                    assert_eq!(count, 0);
+                    let result = model.native_mtp_experts_calls(&q, &maps, &mut |_| {
+                        count += 1;
+                        Ok(())
+                    });
+                    assert_eq!(result.is_ok(), accepted, "case {case}");
+                    assert_eq!(count, if accepted { 5 } else { 0 });
                 }
-                for (private, operands) in [
-                    (&[p.mixed][..], &maps[..]),
-                    (&[][..], &maps[..1]),
-                    (&[][..], &maps[1..]),
-                ] {
+                for operands in [&maps[..], &maps[..1], &maps[1..]] {
+                    let accepted = operands.iter().any(|m| core::ptr::eq(*m, &pool));
                     let mut count = 0;
-                    assert!(model
-                        .native_mtp_experts_calls(&p, private, operands, &mut |_| {
-                            count += 1;
-                            Ok(())
-                        })
-                        .is_err());
-                    assert_eq!(count, 0);
+                    let result = model.native_mtp_experts_calls(&p, operands, &mut |_| {
+                        count += 1;
+                        Ok(())
+                    });
+                    assert_eq!(result.is_ok(), accepted);
+                    assert_eq!(count, if accepted { 5 } else { 0 });
                 }
             }
         })

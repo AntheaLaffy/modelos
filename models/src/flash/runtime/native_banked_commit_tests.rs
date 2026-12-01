@@ -205,8 +205,7 @@ pub(super) fn exercise(
         };
         use arch::decode_ple_buffer as p;
         model
-            .native_ple_banked_calls(
-                &ple::Buffers {
+            .native_ple_banked_calls(&ple::Buffers {
                     rows: 3,
                     bank: &banks[0],
                     input: window.ple_buffer(p::INPUT).unwrap(),
@@ -219,12 +218,7 @@ pub(super) fn exercise(
                     gated: window.ple_buffer(p::GATED).unwrap(),
                     conv: window.ple_buffer(p::CONV).unwrap(),
                     snapshots: window.ple_snapshots().unwrap(),
-                },
-                groups,
-                &[],
-                &maps,
-                &mut sink,
-            )
+                }, groups, &maps, &mut sink)
             .unwrap();
         assert_eq!(calls.len(), 28);
         let (canonical, bytes) = crate::flash::state::ple_history(model.state().unwrap()).unwrap();
@@ -269,8 +263,7 @@ pub(super) fn exercise(
                         crate::flash::program::locate(&maps, record_device, 2 * stride as u64 * 4)
                             .unwrap();
                     assert!(model
-                        .native_gdn_banked_commit_calls(
-                            &c::GdnInput {
+                        .native_gdn_banked_commit_calls(&c::GdnInput {
                                 layer,
                                 rows: 3,
                                 bank: &banks[0],
@@ -279,17 +272,10 @@ pub(super) fn exercise(
                                 convolved,
                                 gate,
                                 beta
-                            },
-                            groups,
-                            [role(c::CONV_KEY), role(c::STEP_KEY)],
-                            &[],
-                            &maps,
-                            &mut sink
-                        )
+                            }, groups, [role(c::CONV_KEY), role(c::STEP_KEY)], &mut sink)
                         .is_err());
                     model
-                        .native_gdn_banked_commit_calls(
-                            &c::GdnInput {
+                        .native_gdn_banked_commit_calls(&c::GdnInput {
                                 layer,
                                 rows: 3,
                                 bank: &banks[0],
@@ -298,13 +284,7 @@ pub(super) fn exercise(
                                 convolved,
                                 gate,
                                 beta,
-                            },
-                            commit_groups,
-                            [role(c::CONV_KEY), role(c::STEP_KEY)],
-                            &[],
-                            &maps,
-                            &mut sink,
-                        )
+                            }, commit_groups, [role(c::CONV_KEY), role(c::STEP_KEY)], &mut sink)
                         .unwrap();
                     assert_eq!(calls.len(), 4);
                     let (a, bytes) = crate::flash::state::gdn_layer(
@@ -344,21 +324,14 @@ pub(super) fn exercise(
                         crate::flash::program::locate(&maps, record_device, 2 * stride as u64 * 4)
                             .unwrap();
                     model
-                        .native_qsa_banked_commit_calls(
-                            &c::IndexInput {
+                        .native_qsa_banked_commit_calls(&c::IndexInput {
                                 layer,
                                 rows: 3,
                                 bank: &banks[0],
                                 records,
                                 key: index_key,
                                 snapshot,
-                            },
-                            commit_groups,
-                            role(c::index_key(true)),
-                            &[],
-                            &maps,
-                            &mut sink,
-                        )
+                            }, commit_groups, role(c::index_key(true)), &maps, &mut sink)
                         .unwrap();
                     assert_eq!(calls.len(), 2);
                     let state = crate::flash::state::qsa_layer(
@@ -397,8 +370,7 @@ pub(super) fn exercise(
         }
         calls.clear();
         model
-            .native_ple_banked_commit_calls(
-                &c::PleInput {
+            .native_ple_banked_commit_calls(&c::PleInput {
                     rows: 3,
                     bank: &banks[0],
                     records: crate::flash::program::locate(
@@ -408,16 +380,10 @@ pub(super) fn exercise(
                     )
                     .unwrap(),
                     snapshots: window.ple_snapshots().unwrap(),
-                },
-                commit_groups,
-                role(c::COPY_KEY),
-                &[],
-                &maps,
-                &mut |call| {
+                }, commit_groups, role(c::COPY_KEY), &mut |call| {
                     calls.push(call.parameters.to_vec());
                     Ok(())
-                },
-            )
+                })
             .unwrap();
         for (i, group) in groups.groups().iter().enumerate() {
             let p = args::<c::CopyIndexed>(&calls[i]);

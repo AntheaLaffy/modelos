@@ -328,9 +328,6 @@ impl StateLayout {
             || destination.bytes() < cpu.len() as u64
             || kv.bytes() < self.device.size() as u64
             || cpu.as_ptr() as usize % self.metadata.align() != 0
-            || source.overlaps(destination)
-            || source.overlaps(kv)
-            || destination.overlaps(kv)
         {
             return Err(Error::Invalid);
         }

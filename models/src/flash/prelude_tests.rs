@@ -46,7 +46,6 @@ impl Probe<'_, '_> {
                         embeddings: range(1),
                     },
                     0,
-                    &[],
                     self.batch,
                     self.operands,
                     &mut sink,
@@ -61,9 +60,7 @@ impl Probe<'_, '_> {
                         residual: range(1),
                     },
                     1,
-                    &[],
                     self.batch,
-                    self.operands,
                     &mut sink,
                 )
                 .map_err(|_| modelos_core::Error::Invalid),

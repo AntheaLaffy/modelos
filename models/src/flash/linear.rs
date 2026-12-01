@@ -1,12 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! Original Flash CUTLASS BF16/F16 projection and GGUF dequant launch data.
 //! No GPU implementation, allocation, upload, host wait, policy or Commit.
-use super::{
-    program::{self, Call},
-    Model,
-};
+use super::{program::Call, Model};
+use modelos_core::gpu::{self};
 use modelos_core::memory::state::transfer::MappedRange;
-use modelos_core::gpu::{self, page_tables::Mapping};
 type Result<T> = gpu::Result<T>;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WeightId {
@@ -190,8 +187,6 @@ impl<'image> Model<'image> {
     pub(super) fn projection_calls(
         &self,
         p: &Projection<'_>,
-        operands: &[&Mapping],
-        private: &[MappedRange<'_>],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let weights = self.prompt().weights();
@@ -202,23 +197,13 @@ impl<'image> Model<'image> {
         .map_err(|_| gpu::Error::Invalid)?;
         let n = w.ne1.max(1);
         let k = w.ne0;
-        let weight_elements = u64::from(k)
-            .checked_mul(u64::from(n))
-            .ok_or(gpu::Error::Bounds)?;
-        let half_bytes = weight_elements.checked_mul(2).ok_or(gpu::Error::Bounds)?;
+
         let input_bytes = strided(p.rows, p.input_stride, k, 2)?;
         let output_bytes = strided(p.rows, p.output_stride, n, 4)?;
         if p.output.bytes() < output_bytes {
             return Err(gpu::Error::Bounds);
         }
-        let out = p.output.head(output_bytes)?;
-        let check = |range: MappedRange<'_>| -> Result<()> {
-            if !range.is_retained_by(operands) || private.iter().any(|&r| r.overlaps(range)) {
-                return Err(gpu::Error::Invalid);
-            }
-            Ok(())
-        };
-        check(out)?;
+
         let matrix = |precision, x, weight, accumulate| {
             Matrix {
                 precision,
@@ -239,21 +224,13 @@ impl<'image> Model<'image> {
                 if high.bytes() < input_bytes {
                     return Err(gpu::Error::Bounds);
                 }
-                check(high)?;
-                let weight = program::locate(operands, w.data, half_bytes)?;
-                check(weight)?;
-                if out.overlaps(high) || out.overlaps(weight) {
-                    return Err(gpu::Error::Invalid);
-                }
+
                 let first = matrix(Precision::Bf16, high.address(), w.data, false)?;
                 let second = if let Some(low) = low {
                     if low.bytes() < input_bytes {
                         return Err(gpu::Error::Bounds);
                     }
-                    check(low)?;
-                    if low.overlaps(out) || low.overlaps(high) {
-                        return Err(gpu::Error::Invalid);
-                    }
+
                     Some(matrix(Precision::Bf16, low.address(), w.data, true)?)
                 } else {
                     None
@@ -268,8 +245,6 @@ impl<'image> Model<'image> {
                 if input.bytes() < input_bytes {
                     return Err(gpu::Error::Bounds);
                 }
-                check(input)?;
-                check(scratch)?;
                 let elements = u64::from(k) * u64::from(n);
                 if scratch.bytes() < elements.checked_mul(2).ok_or(gpu::Error::Bounds)? {
                     return Err(gpu::Error::Bounds);
@@ -283,19 +258,7 @@ impl<'image> Model<'image> {
                     return Err(gpu::Error::Invalid);
                 }
                 let stride = u64::from(k / block.elements) * u64::from(block.bytes);
-                let weight = program::locate(
-                    operands,
-                    w.native,
-                    stride.checked_mul(u64::from(n)).ok_or(gpu::Error::Bounds)?,
-                )?;
-                check(weight)?;
-                if [input, weight]
-                    .iter()
-                    .any(|&r| r.overlaps(out) || r.overlaps(scratch))
-                    || out.overlaps(scratch)
-                {
-                    return Err(gpu::Error::Invalid);
-                }
+
                 let index = match w.kind {
                     8 => 60,
                     12 => 58,

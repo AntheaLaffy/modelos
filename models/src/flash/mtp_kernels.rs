@@ -3,11 +3,11 @@
 use super::super::{
     linear::{Matrix, Precision},
     mmq::{self, Dense, ProductBuffers},
-    program::{self, Arguments as Args, Call},
+    program::{Arguments as Args, Call},
     qsa, state, Model,
 };
 use modelos_core::{
-    gpu::{self, page_tables::Mapping},
+    gpu::{self},
     image::BankBinding,
     memory::state::transfer::MappedRange,
 };
@@ -51,8 +51,6 @@ impl Model<'_> {
         &self,
         p: &Rms<'_>,
         grouped_role: Option<u32>,
-        private: &[MappedRange<'_>],
-        operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         if p.rows == 0 || p.columns == 0 || p.groups == 0 {
@@ -63,9 +61,13 @@ impl Model<'_> {
             .weights()
             .geometry()
             .map_err(|_| gpu::Error::Invalid)?;
-        let input = p.input.head(size(&[u64::from(p.rows), u64::from(p.columns), 4])?)?;
-        let weight = p.weight.head(size(&[u64::from(p.columns), u64::from(p.groups), 4])?)?;
-        mmq::aliases(&[weight], &[input], private, operands)?;
+        let input = p
+            .input
+            .head(size(&[u64::from(p.rows), u64::from(p.columns), 4])?)?;
+        let weight = p
+            .weight
+            .head(size(&[u64::from(p.columns), u64::from(p.groups), 4])?)?;
+
         if let Some(role) = grouped_role {
             if p.columns < 1024 {
                 return Err(gpu::Error::Unsupported);
@@ -97,15 +99,13 @@ impl Model<'_> {
         rows: u32,
         output: MappedRange<'_>,
         role: u32,
-        private: &[MappedRange<'_>],
-        operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         if rows == 0 || rows > i32::MAX as u32 {
             return Err(gpu::Error::Invalid);
         }
         let output = output.head(u64::from(rows) * 4)?;
-        mmq::aliases(&[], &[output], private, operands)?;
+
         let mut a = Args::new();
         a.wide(output.address());
         a.wide(u64::from(rows));
@@ -118,8 +118,6 @@ impl Model<'_> {
         embedded: MappedRange<'_>,
         residual: MappedRange<'_>,
         role: u32,
-        private: &[MappedRange<'_>],
-        operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let g = self
@@ -135,7 +133,7 @@ impl Model<'_> {
         let hidden = hidden.head(bytes)?;
         let residual = residual.head(bytes)?;
         let embedded = embedded.head(size(&[u64::from(rows), u64::from(g.n), 4])?)?;
-        mmq::aliases(&[hidden, embedded], &[residual], private, operands)?;
+
         let mut a = Args::new();
         for x in [
             hidden.address(),
@@ -151,8 +149,6 @@ impl Model<'_> {
     pub(in crate::flash) fn mtp_projection_calls(
         &self,
         p: &Projection<'_>,
-        private: &[MappedRange<'_>],
-        operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let g = self
@@ -177,19 +173,11 @@ impl Model<'_> {
             .quantize(entry.layout)
             .map_err(|_| gpu::Error::Invalid)?[0]
             .ok_or(gpu::Error::Missing)?;
-        let input = p.input.head(size(&[u64::from(p.rows), u64::from(g.n), 4])?)?;
+        let input = p
+            .input
+            .head(size(&[u64::from(p.rows), u64::from(g.n), 4])?)?;
         let quantized = p.buffers.quantized.head(mmq::q8_bytes(p.rows, g.n)?)?;
-        mmq::aliases(
-            &[
-                input,
-                p.buffers.weights,
-                p.buffers.bounds,
-                p.buffers.identity,
-            ],
-            &[quantized],
-            private,
-            operands,
-        )?;
+
         // Original quantize(x, nullptr, ..., Q8_0, N, N, rows), including
         // channels=1. ggml's host wrapper passes n_expert_used=0 for the
         // non-scatter device entry, independently of the host ne3=1.
@@ -219,16 +207,12 @@ impl Model<'_> {
                 units: p.units,
                 buffers: p.buffers,
             },
-            private,
-            operands,
             sink,
         )
     }
     pub(in crate::flash) fn mtp_hc_calls(
         &self,
         p: &Hc<'_>,
-        private: &[MappedRange<'_>],
-        operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let g = self
@@ -255,12 +239,7 @@ impl Model<'_> {
         let gated = p.gated.head(size(&[rows, d, 4])?)?;
         let mixed = p.mixed.head(rows * n * 4)?;
         let mixed_h = p.mixed_f16.head(rows * n * 2)?;
-        mmq::aliases(
-            &[r, norm, down, up],
-            &[scales, xn, lo, lo16, gated, mixed, mixed_h],
-            private,
-            operands,
-        )?;
+
         let mut a = Args::new();
         a.wide(r.address());
         a.wide(norm.address());
@@ -341,8 +320,6 @@ impl Model<'_> {
         key: MappedRange<'_>,
         value: MappedRange<'_>,
         bank: &BankBinding<'_>,
-        private: &[MappedRange<'_>],
-        operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let g = self
@@ -374,15 +351,7 @@ impl Model<'_> {
         if rotary.mrope != 0 || rotary.cos == 0 || rotary.sin == 0 {
             return Err(gpu::Error::Unsupported);
         }
-        let table_bytes = size(&[u64::from(rotary.max_pos), 32, 4])?;
-        let cos = program::locate(operands, rotary.cos, table_bytes)?;
-        let sin = program::locate(operands, rotary.sin, table_bytes)?;
-        mmq::aliases(
-            &[pages, cos, sin],
-            &[key, value, k, v, ks, vs],
-            private,
-            operands,
-        )?;
+
         qsa::rope(
             sink,
             key.address(),

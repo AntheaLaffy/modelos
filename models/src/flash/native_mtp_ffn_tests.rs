@@ -130,8 +130,6 @@ impl Trace<'_, '_, '_> {
                     output: r(1),
                 },
                 role(native_mmvq::QUANTIZE_KEY),
-                &[],
-                self.maps,
                 &mut sink,
             ),
             "native_mmvq" => {
@@ -146,7 +144,6 @@ impl Trace<'_, '_, '_> {
                         interleaved: None,
                         output: r(2),
                     },
-                    &[],
                     self.maps,
                     &mut sink,
                 )
@@ -162,7 +159,6 @@ impl Trace<'_, '_, '_> {
                         input: r(0),
                         output: r(1),
                     },
-                    &[],
                     self.maps,
                     &mut sink,
                 )
@@ -174,8 +170,6 @@ impl Trace<'_, '_, '_> {
                     up: r(1),
                     output: r(2),
                 },
-                &[],
-                self.maps,
                 &mut sink,
             ),
             "native_shared_scale" => self.model.native_shared_scale_calls(
@@ -184,8 +178,6 @@ impl Trace<'_, '_, '_> {
                     scalar: r(0),
                     output: r(1),
                 },
-                &[],
-                self.maps,
                 &mut sink,
             ),
             "native_router" => self.model.native_router_calls(
@@ -195,8 +187,6 @@ impl Trace<'_, '_, '_> {
                     ids: r(1),
                     weights: r(2),
                 },
-                &[],
-                self.maps,
                 &mut sink,
             ),
             "native_mtp_experts" => self.model.native_mtp_experts_calls(
@@ -216,7 +206,6 @@ impl Trace<'_, '_, '_> {
                     scratch: r(9),
                     parts: r(10),
                 },
-                &[],
                 self.maps,
                 &mut sink,
             ),
@@ -229,8 +218,6 @@ impl Trace<'_, '_, '_> {
                     output: r(3),
                     hits: None,
                 },
-                &[],
-                self.maps,
                 &mut sink,
             ),
             _ => unreachable!(),

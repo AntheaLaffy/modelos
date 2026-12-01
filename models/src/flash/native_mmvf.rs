@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Original BF16-weight, FP32-input projection ABI at Flash's compiled N2560.
 //! Kernel bodies and their row specializations are unchanged original entries.
-use super::{
-    linear::WeightId,
-    program::{Arguments},
-};
+use super::{linear::WeightId, program::Arguments};
 use modelos_core::{
     gpu::{page_tables::Mapping, Error, Result},
     memory::state::transfer::MappedRange,
@@ -75,7 +72,6 @@ impl super::Model<'_> {
     pub(in crate::flash) fn native_mmvf_calls(
         &self,
         p: &Read<'_>,
-        private: &[MappedRange<'_>],
         operands: &[&Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -97,7 +93,7 @@ impl super::Model<'_> {
         if input.address() & 7 != 0 || weight.address() & 1 != 0 || output.address() & 3 != 0 {
             return Err(Error::Invalid);
         }
-        super::mmq::aliases(&[input, weight], &[output], private, operands)?;
+
         let role = self
             .prompt()
             .kernel_role(key)

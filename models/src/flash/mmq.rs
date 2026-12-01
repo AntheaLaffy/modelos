@@ -2,17 +2,12 @@
 //! Original ggml Expert MMQ/quantize ABI, selected from this Image's table.
 //! No GPU implementation, placement policy, allocator, upload or host wait.
 use super::{
-    program::{Arguments as Args, Call, Program, Registry},
+    program::{Arguments as Args, Call},
     Model, PromptMmq,
 };
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
-    gpu::{
-        self,
-        execution::Key,
-        page_tables::Mapping,
-        program::Storage,
-    },
+    gpu::{self},
     Work,
 };
 type Result<T> = gpu::Result<T>;
@@ -102,24 +97,7 @@ fn product(parts: &[u64]) -> Result<u64> {
         .iter()
         .try_fold(1u64, |a, &b| a.checked_mul(b).ok_or(gpu::Error::Bounds))
 }
-pub(super) fn aliases(
-    reads: &[MappedRange<'_>],
-    writes: &[MappedRange<'_>],
-    private: &[MappedRange<'_>],
-    operands: &[&Mapping],
-) -> Result<()> {
-    for &r in reads.iter().chain(writes) {
-        if !r.is_retained_by(operands) || private.iter().any(|&p| p.overlaps(r)) {
-            return Err(gpu::Error::Invalid);
-        }
-    }
-    for (i, &r) in writes.iter().enumerate() {
-        if reads.iter().chain(&writes[..i]).any(|&p| p.overlaps(r)) {
-            return Err(gpu::Error::Invalid);
-        }
-    }
-    Ok(())
-}
+
 impl<'image> Model<'image> {
     pub(super) fn mmq_geometry(
         &self,
@@ -261,9 +239,7 @@ impl<'image> Model<'image> {
     pub(super) fn mmq_calls(
         &self,
         p: &Product<'_>,
-        private: &[MappedRange<'_>],
         batch: &[Work],
-        operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let g = self
@@ -288,7 +264,7 @@ impl<'image> Model<'image> {
         let (_, w_rows, w_cols, _, elements, bytes) = self.mmq_geometry(p.layer, p.phase)?;
         self.product_calls(
             &p.buffers, p.experts, total, p.max_rows, w_rows, w_cols, elements, bytes, plan, 4096,
-            private, operands, sink,
+            sink,
         )
     }
     /// Lower E-9's Q8_0 matrices through the registered MMQ kernels. The
@@ -296,8 +272,6 @@ impl<'image> Model<'image> {
     pub(super) fn dense_calls(
         &self,
         p: &Dense<'_>,
-        private: &[MappedRange<'_>],
-        operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let weights = self.prompt().weights();
@@ -334,8 +308,6 @@ impl<'image> Model<'image> {
             block.bytes,
             plan,
             tail,
-            private,
-            operands,
             sink,
         )
     }
@@ -352,8 +324,6 @@ impl<'image> Model<'image> {
         bytes: u32,
         plan: Selection,
         readable_tail: u64,
-        private: &[MappedRange<'_>],
-        operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let best = plan.entry;
@@ -365,11 +335,16 @@ impl<'image> Model<'image> {
         let xq = buffers.quantized.head(q8_bytes(total, w_cols)?)?;
         let bounds = buffers.bounds.head((u64::from(experts) + 1) * 4)?;
         let ids = buffers.identity.head(u64::from(total) * 4)?;
-        let out = buffers.output.head(product(&[u64::from(total), u64::from(w_rows), 4])?)?;
+        let out = buffers
+            .output
+            .head(product(&[u64::from(total), u64::from(w_rows), 4])?)?;
         let fixup = if plan.fixup {
-            Some(buffers.fixup.ok_or(gpu::Error::Missing)?.head(
-                plan.fixup_bytes,
-            )?)
+            Some(
+                buffers
+                    .fixup
+                    .ok_or(gpu::Error::Missing)?
+                    .head(plan.fixup_bytes)?,
+            )
         } else {
             None
         };
@@ -380,14 +355,7 @@ impl<'image> Model<'image> {
         {
             return Err(gpu::Error::Invalid);
         }
-        let reads = [weights, xq, bounds, ids];
-        let writes = [Some(out), fixup];
-        for r in writes.iter().filter_map(|&v| v) {
-            aliases(&reads, &[r], private, operands)?;
-        }
-        if fixup.is_some_and(|r| r.overlaps(out)) {
-            return Err(gpu::Error::Invalid);
-        }
+
         let stride =
             u32::try_from(plan.expert_bytes / u64::from(bytes)).map_err(|_| gpu::Error::Bounds)?;
         if plan.expert_bytes % u64::from(bytes) != 0 {
@@ -457,9 +425,7 @@ impl<'image> Model<'image> {
     pub(super) fn quantize_calls(
         &self,
         p: &Quantize<'_>,
-        private: &[MappedRange<'_>],
         batch: &[Work],
-        operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let g = self
@@ -489,7 +455,9 @@ impl<'image> Model<'image> {
             (Phase::Down, None) => None,
             _ => return Err(gpu::Error::Invalid),
         };
-        let input = p.input.head(product(&[u64::from(p.active_rows), u64::from(cols), 4])?)?;
+        let input = p
+            .input
+            .head(product(&[u64::from(p.active_rows), u64::from(cols), 4])?)?;
         let total = if p.phase == Phase::Down {
             p.active_rows
         } else {
@@ -499,10 +467,7 @@ impl<'image> Model<'image> {
         if (input.address() | output.address()) & 15 != 0 {
             return Err(gpu::Error::Invalid);
         }
-        let reads = [Some(input), slots];
-        for r in reads.iter().filter_map(|&v| v) {
-            aliases(&[r], &[output], private, operands)?;
-        }
+
         let index = self
             .prompt()
             .quantize(chosen.layout)

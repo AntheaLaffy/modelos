@@ -3,11 +3,11 @@
 //! common engine retain Expert transfers, CPU work and publication ownership.
 use super::program::Arguments;
 use modelos_core::{
-    gpu::{page_tables::Mapping, Error, Result},
+    gpu::{Error, Result},
     memory::state::transfer::MappedRange,
 };
 mod native_grouped;
-pub use native_grouped::{GroupTables, GroupWork, DeclaredGroups};
+pub use native_grouped::{DeclaredGroups, GroupTables, GroupWork};
 pub(crate) fn router_key(rows: u32) -> Result<&'static str> {
     Ok(match rows {
         1 => "5routeEPKfPiPf",
@@ -53,8 +53,6 @@ impl super::Model<'_> {
     pub(in crate::flash) fn native_router_calls(
         &self,
         p: &RouterInput<'_>,
-        private: &[MappedRange<'_>],
-        operands: &[&Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let key = router_key(p.rows)?;
@@ -72,7 +70,7 @@ impl super::Model<'_> {
         if (logits.address() | ids.address() | weights.address()) & 3 != 0 {
             return Err(Error::Invalid);
         }
-        super::mmq::aliases(&[logits], &[ids, weights], private, operands)?;
+
         let role = self
             .prompt()
             .kernel_role(key)
@@ -146,8 +144,6 @@ impl super::Model<'_> {
     pub(in crate::flash) fn native_shared_swiglu_calls(
         &self,
         p: &SwigluInput<'_>,
-        private: &[MappedRange<'_>],
-        operands: &[&Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         router_key(p.rows)?;
@@ -160,7 +156,7 @@ impl super::Model<'_> {
         let gate = p.gate.head(u64::from(elements) * 4)?;
         let up = p.up.head(gate.bytes())?;
         let output = p.output.head(super::native_mmvq::q8_bytes(g.ff, p.rows)?)?;
-        super::mmq::aliases(&[gate, up], &[output], private, operands)?;
+
         let role = self
             .prompt()
             .kernel_role(SWIGLU_KEY)
@@ -181,8 +177,6 @@ impl super::Model<'_> {
     pub(in crate::flash) fn native_shared_scale_calls(
         &self,
         p: &ScaleInput<'_>,
-        private: &[MappedRange<'_>],
-        operands: &[&Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         router_key(p.rows)?;
@@ -196,7 +190,7 @@ impl super::Model<'_> {
         if g.n % 4 != 0 || output.address() & 15 != 0 {
             return Err(Error::Unsupported);
         }
-        super::mmq::aliases(&[scalar], &[output], private, operands)?;
+
         let role = self
             .prompt()
             .kernel_role(SCALE_KEY)
@@ -353,8 +347,6 @@ impl super::Model<'_> {
     pub(in crate::flash) fn native_expert_quantize_calls(
         &self,
         p: &super::native_mmvq::QuantizeInput<'_>,
-        private: &[MappedRange<'_>],
-        operands: &[&Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let bytes = super::native_mmvq::q8_bytes(p.inputs, p.rows)?;
@@ -364,7 +356,7 @@ impl super::Model<'_> {
         if (input.address() | output.address()) & 3 != 0 {
             return Err(Error::Invalid);
         }
-        super::mmq::aliases(&[input], &[output], private, operands)?;
+
         let role = self
             .prompt()
             .kernel_role(EXPERT_QUANTIZE_KEY)

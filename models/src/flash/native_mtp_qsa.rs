@@ -32,7 +32,6 @@ impl<'image> Model<'image> {
     pub(in crate::flash) fn native_mtp_attention_calls(
         &self,
         p: &Buffers<'_, '_>,
-        private: &[MappedRange<'_>],
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -53,9 +52,7 @@ impl<'image> Model<'image> {
             .draft_tensor(super::mtp::tensor::QUERY_NORM)
             .map_err(|_| Error::Invalid)?;
         let gamma = program::locate(operands, gamma.data, u64::from(g.head_dim) * 4)?;
-        let table_bytes = u64::from(r.max_pos) * u64::from(g.rope_dims / 2) * 4;
-        let cos = program::locate(operands, r.cos, table_bytes)?;
-        let sin = program::locate(operands, r.sin, table_bytes)?;
+
         let raw = self.state().map_err(|_| Error::Invalid)?;
         let s = super::state::draft_pool(raw).map_err(|_| Error::Invalid)?;
         if (s.kv_heads, s.head_dim) != (g.kv_heads, g.head_dim) {
@@ -78,28 +75,12 @@ impl<'image> Model<'image> {
         let ids = p.ids.head(u64::from(p.capacity) * 4)?;
         let chunks = p.capacity.div_ceil(64);
         let stride = native_qsa::attention_scratch_floats(g.heads, g.head_dim, p.capacity)?;
-        let scratch = p.scratch.head(stride.checked_mul(4).ok_or(Error::Bounds)?)?;
+        let scratch = p
+            .scratch
+            .head(stride.checked_mul(4).ok_or(Error::Bounds)?)?;
         let attention = p.attention.head(n)?;
         let output = p.output.head(n)?;
-        super::mmq::aliases(
-            &[
-                gamma,
-                cos,
-                sin,
-                key,
-                value,
-                key_scale,
-                value_scale,
-                pages,
-                query_gate,
-                positions,
-                steps,
-                ids,
-            ],
-            &[query, scratch, attention, output],
-            private,
-            operands,
-        )?;
+
         let role = |k| {
             self.prompt()
                 .kernel_role(k)

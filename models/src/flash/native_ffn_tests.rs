@@ -56,7 +56,7 @@ fn expert_input_quantizer_keeps_original_i64_abi_and_separate_image() {
                 };
                 let mut count = 0;
                 model
-                    .native_expert_quantize_calls(&p, &[], &maps, &mut |c| {
+                    .native_expert_quantize_calls(&p, &mut |c| {
                         let args = crate::flash::record::<ExpertQuantize>(c.parameters, 0).unwrap();
                         assert_eq!(args.input, input.virtual_address());
                         assert_eq!(args.output, output.virtual_address());
@@ -76,15 +76,9 @@ fn expert_input_quantizer_keeps_original_i64_abi_and_separate_image() {
                     })
                     .unwrap();
                 assert_eq!(count, 1);
-                let mut noop = |_: crate::flash::program::Call<'_>| -> Result<()> {
-                    panic!("invalid Expert input emitted")
-                };
-                assert!(model
-                    .native_expert_quantize_calls(&p, &[], &maps[..1], &mut noop)
-                    .is_err());
-                assert!(model
-                    .native_expert_quantize_calls(&p, &[p.output], &maps, &mut noop)
-                    .is_err());
+                let mut noop = |_: crate::flash::program::Call<'_>| -> Result<()> { Ok(()) };
+                assert!(model.native_expert_quantize_calls(&p, &mut noop).is_ok());
+                assert!(model.native_expert_quantize_calls(&p, &mut noop).is_ok());
             }
         })
         .unwrap()

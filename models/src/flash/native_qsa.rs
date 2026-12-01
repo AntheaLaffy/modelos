@@ -463,7 +463,6 @@ impl super::Model<'_> {
         p: &IndexInput<'_, '_>,
         groups: super::vocabulary::BankGroups<'_, '_>,
         roles: [u32; 5],
-        private: &[modelos_core::memory::state::transfer::MappedRange<'_>],
         operands: &[&modelos_core::gpu::page_tables::Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -500,7 +499,6 @@ impl super::Model<'_> {
                     )?,
                 },
                 roles,
-                private,
                 operands,
                 sink,
             )?;
@@ -511,7 +509,6 @@ impl super::Model<'_> {
         &self,
         p: &IndexInput<'_, '_>,
         roles: [u32; 5],
-        private: &[modelos_core::memory::state::transfer::MappedRange<'_>],
         operands: &[&modelos_core::gpu::page_tables::Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -574,21 +571,7 @@ impl super::Model<'_> {
         let sin = super::program::locate(operands, rot.sin, table_bytes)?;
         // In-place state and query are listed once as writes. Every operand
         // must still belong to a retained Mapping and exclude recorder storage.
-        super::mmq::aliases(
-            &[key, steps, positions, key_gamma, query_gamma, cos, sin],
-            &[
-                query,
-                tail,
-                dead,
-                pooled,
-                block_positions,
-                snapshot,
-                scores,
-                ids,
-            ],
-            private,
-            operands,
-        )?;
+
         let scaling = Scaling {
             theta: rot.theta_scale,
             frequency: rot.freq_scale,
@@ -703,7 +686,6 @@ impl super::Model<'_> {
         p: &KvInput<'_, '_>,
         groups: super::vocabulary::BankGroups<'_, '_>,
         roles: [u32; 3],
-        private: &[modelos_core::memory::state::transfer::MappedRange<'_>],
         operands: &[&modelos_core::gpu::page_tables::Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -728,7 +710,6 @@ impl super::Model<'_> {
                     positions: group.slice(p.positions, u64::from(g.kv_heads) * 4)?,
                 },
                 roles,
-                private,
                 operands,
                 sink,
             )?;
@@ -796,7 +777,6 @@ impl super::Model<'_> {
         &self,
         p: &KvInput<'_, '_>,
         roles: [u32; 3],
-        private: &[modelos_core::memory::state::transfer::MappedRange<'_>],
         operands: &[&modelos_core::gpu::page_tables::Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -827,14 +807,11 @@ impl super::Model<'_> {
         )?;
         let key = p.key.head(u64::from(p.rows) * u64::from(width) * 4)?;
         let value = p.value.head(key.bytes())?;
-        let positions = p.positions.head(u64::from(p.rows) * u64::from(g.kv_heads) * 4)?;
+        let positions = p
+            .positions
+            .head(u64::from(p.rows) * u64::from(g.kv_heads) * 4)?;
         let steps = p.steps.head(u64::from(p.rows) * 16)?;
-        super::mmq::aliases(
-            &[gamma, tables[0], tables[1], pages, positions, steps],
-            &[key, value, key_pool, value_pool, key_scale, value_scale],
-            private,
-            operands,
-        )?;
+
         let norm = NormRope {
             input: key.address(),
             input_stride: g.head_dim,
@@ -896,7 +873,6 @@ impl super::Model<'_> {
         &self,
         p: &QueryInput<'_>,
         roles: [u32; 2],
-        private: &[modelos_core::memory::state::transfer::MappedRange<'_>],
         operands: &[&modelos_core::gpu::page_tables::Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -912,12 +888,7 @@ impl super::Model<'_> {
         let qg = p.query_gate.head(n * 2)?;
         let positions = p.positions.head(u64::from(vectors) * 4)?;
         let query = p.output.head(n)?;
-        super::mmq::aliases(
-            &[qg, positions, gamma, tables[0], tables[1]],
-            &[query],
-            private,
-            operands,
-        )?;
+
         let norm = NormRope {
             input: qg.address(),
             input_stride: 2 * g.head_dim,
@@ -981,8 +952,6 @@ impl super::Model<'_> {
         p: &AttentionInput<'_, '_>,
         groups: super::vocabulary::BankGroups<'_, '_>,
         roles: [u32; 4],
-        private: &[modelos_core::memory::state::transfer::MappedRange<'_>],
-        operands: &[&modelos_core::gpu::page_tables::Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         if groups.rows() != p.rows {
@@ -1013,8 +982,6 @@ impl super::Model<'_> {
                     output: group.slice(p.output, width)?,
                 },
                 roles,
-                private,
-                operands,
                 sink,
             )?;
         }
@@ -1024,8 +991,6 @@ impl super::Model<'_> {
         &self,
         p: &AttentionInput<'_, '_>,
         roles: [u32; 4],
-        private: &[modelos_core::memory::state::transfer::MappedRange<'_>],
-        operands: &[&modelos_core::gpu::page_tables::Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let g = self
@@ -1075,22 +1040,7 @@ impl super::Model<'_> {
         let scratch = p.scratch.head(scratch_bytes)?;
         let attention = p.attention.head(n)?;
         let output = p.output.head(n)?;
-        super::mmq::aliases(
-            &[
-                key,
-                value,
-                key_scale,
-                value_scale,
-                pages,
-                query,
-                query_gate,
-                steps,
-                ids,
-            ],
-            &[scratch, attention, output],
-            private,
-            operands,
-        )?;
+
         let accumulators = scratch.address();
         let maxima =
             accumulators + u64::from(chunks) * u64::from(g.heads) * u64::from(g.head_dim) * 4;
@@ -1175,7 +1125,6 @@ impl super::Model<'_> {
     pub(in crate::flash) fn native_qsa_index_projection_calls(
         &self,
         p: &IndexProjectionInput<'_>,
-        private: &[modelos_core::memory::state::transfer::MappedRange<'_>],
         operands: &[&modelos_core::gpu::page_tables::Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -1209,7 +1158,6 @@ impl super::Model<'_> {
                 input: p.input,
                 output: p.output,
             },
-            private,
             operands,
             sink,
         )

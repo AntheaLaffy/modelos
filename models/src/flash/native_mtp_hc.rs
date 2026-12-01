@@ -5,10 +5,7 @@ use super::{
     program::Call,
     Model,
 };
-use modelos_core::{
-    gpu::{page_tables::Mapping, Error, Result},
-    memory::state::transfer::MappedRange,
-};
+use modelos_core::gpu::{page_tables::Mapping, Error, Result};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
@@ -26,7 +23,6 @@ impl<'image> Model<'image> {
     pub(in crate::flash) fn native_mtp_hc_calls(
         &self,
         p: &Buffers<'_>,
-        private: &[MappedRange<'_>],
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -54,7 +50,7 @@ impl<'image> Model<'image> {
             role(native_hc::down_key(p.read.rows)?)?,
             role(native_hc::up_key(p.read.rows)?)?,
         ];
-        self.native_hc_bound_calls(&p.read, tensors, roles, private, operands, sink)
+        self.native_hc_bound_calls(&p.read, tensors, roles, operands, sink)
     }
 }
 #[cfg(test)]

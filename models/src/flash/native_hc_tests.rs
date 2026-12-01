@@ -182,7 +182,6 @@ impl Slice<'_, '_> {
                     previous: None,
                 },
                 [0, 1],
-                &[],
                 self.maps,
                 &mut |c| {
                     self.calls.borrow_mut().push((

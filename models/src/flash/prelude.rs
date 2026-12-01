@@ -3,7 +3,6 @@
 //! CPU PLE hash/lookups and activation remain existing owner/device work.
 use super::{
     linear::{Input, Projection, WeightId},
-    mmq,
     program::{self, Arguments as Args, Call},
     state, Model,
 };
@@ -80,7 +79,6 @@ impl<'image> Model<'image> {
         &self,
         p: &NativeEmbedding<'_>,
         role: u32,
-        private: &[MappedRange<'_>],
         batch: &[Work],
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
@@ -105,8 +103,10 @@ impl<'image> Model<'image> {
         let row_bytes = u64::from(g.n / block.elements) * u64::from(block.bytes);
         let table = program::locate(operands, w.native, size(row_bytes, u64::from(w.ne1), 1)?)?;
         let tokens = p.tokens.sub(0, u64::from(rows) * 4)?;
-        let embeddings = p.embeddings.sub(0, size(u64::from(rows), u64::from(g.n), 4)?)?;
-        mmq::aliases(&[table, tokens], &[embeddings], private, operands)?;
+        let embeddings = p
+            .embeddings
+            .sub(0, size(u64::from(rows), u64::from(g.n), 4)?)?;
+
         let mut a = Args::new();
         a.word(w.kind);
         for n in [
@@ -124,9 +124,7 @@ impl<'image> Model<'image> {
         &self,
         p: &Broadcast<'_>,
         role: u32,
-        private: &[MappedRange<'_>],
         batch: &[Work],
-        operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         self.validate_work(batch)?;
@@ -140,9 +138,13 @@ impl<'image> Model<'image> {
             return Err(gpu::Error::Invalid);
         }
         let wide = g.n.checked_mul(g.hc).ok_or(gpu::Error::Bounds)?;
-        let embeddings = p.embeddings.sub(0, size(u64::from(rows), u64::from(g.n), 4)?)?;
-        let residual = p.residual.sub(0, size(u64::from(rows), u64::from(wide), 4)?)?;
-        mmq::aliases(&[embeddings], &[residual], private, operands)?;
+        let embeddings = p
+            .embeddings
+            .sub(0, size(u64::from(rows), u64::from(g.n), 4)?)?;
+        let residual = p
+            .residual
+            .sub(0, size(u64::from(rows), u64::from(wide), 4)?)?;
+
         let mut a = Args::new();
         a.wide(embeddings.address());
         a.wide(residual.address());
@@ -153,7 +155,6 @@ impl<'image> Model<'image> {
     pub(super) fn embedding_calls(
         &self,
         p: &Embedding<'_>,
-        private: &[MappedRange<'_>],
         batch: &[Work],
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
@@ -178,7 +179,9 @@ impl<'image> Model<'image> {
         }
         let row_bytes = u64::from(g.n / block.elements) * u64::from(block.bytes);
         let table = program::locate(operands, w.native, size(row_bytes, u64::from(w.ne1), 1)?)?;
-        let emb = p.embeddings.sub(0, size(u64::from(rows), u64::from(g.n), 4)?)?;
+        let emb = p
+            .embeddings
+            .sub(0, size(u64::from(rows), u64::from(g.n), 4)?)?;
         let residual = p.residual.sub(
             0,
             size(u64::from(rows), u64::from(g.n) * u64::from(g.hc), 4)?,
@@ -190,7 +193,7 @@ impl<'image> Model<'image> {
         {
             return Err(gpu::Error::Invalid);
         }
-        mmq::aliases(&[table], &[emb, residual], private, operands)?;
+
         for (row, &token) in p.tokens.iter().enumerate() {
             let mut a = Args::new();
             for n in [
@@ -227,7 +230,6 @@ impl<'image> Model<'image> {
     pub(super) fn ple_calls(
         &self,
         p: &Ple<'_>,
-        private: &[MappedRange<'_>],
         batch: &[Work],
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
@@ -295,16 +297,9 @@ impl<'image> Model<'image> {
         {
             return Err(gpu::Error::Invalid);
         }
-        mmq::aliases(&reads, &writes[..count], private, operands)?;
+
         // Projection weights are immutable across every later sub-batch too.
-        for role in [32, 33] {
-            let w = weights.tensor(1, role).map_err(|_| gpu::Error::Invalid)?;
-            let tensor =
-                program::locate(operands, w.data, u64::from(w.ne0) * u64::from(w.ne1) * 2)?;
-            if writes[..count].iter().any(|&r| tensor.overlaps(r)) {
-                return Err(gpu::Error::Invalid);
-            }
-        }
+
         for first in (0..p.rows).step_by(128) {
             let count = (p.rows - first).min(128);
             let t = u64::from(count);
@@ -342,8 +337,6 @@ impl<'image> Model<'image> {
                         input: Input::Bf16 { high: bf, low },
                         output: out,
                     },
-                    operands,
-                    private,
                     sink,
                 )?;
             }

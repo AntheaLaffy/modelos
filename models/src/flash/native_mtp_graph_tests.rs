@@ -48,7 +48,6 @@ impl Places for Addresses {
     }
 }
 
-
 fn state_maps(model: &Model<'_>, owner: &mut Owner) -> Vec<Mapping> {
     let schema = model.slot_schema(0).unwrap();
     if schema.ranges() != 0 {
@@ -636,18 +635,24 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                 );
                 assert!(unsafe { program.submission(&maps) }.is_ok());
                 let before = program.push_words().to_vec();
-                // A refused alias must leave the retained recording unchanged.
+                // Owner-built COPY operands patch the retained recording directly.
                 let command_alias = MappedRange::new(&frame, 0, 4).unwrap();
-                assert!(unsafe {
-                    program.rebind_mtp_inputs(command_alias, input.residual)
-                }.is_err());
+                assert!(
+                    unsafe { program.rebind_mtp_inputs(command_alias, input.residual) }.is_ok()
+                );
+                assert_ne!(program.push_words(), before);
+                unsafe { program.rebind_mtp_inputs(input.token, input.residual) }.unwrap();
                 assert_eq!(program.push_words(), before);
                 let chain = mtp.chain_input().unwrap();
                 unsafe { program.rebind_mtp_inputs(chain.token, chain.residual) }.unwrap();
                 assert_ne!(program.push_words(), before);
                 assert_eq!(
                     program.descriptor_bytes(),
-                    if complete { &full_descriptors } else { &front_descriptors }
+                    if complete {
+                        &full_descriptors
+                    } else {
+                        &front_descriptors
+                    }
                 );
                 unsafe { program.rebind_mtp_inputs(input.token, input.residual) }.unwrap();
                 assert_eq!(program.push_words(), before);

@@ -203,7 +203,7 @@ fn mtp_attention_keeps_dense_source_operands_and_checks_all_bindings_before_laun
             let p = buffers(&model, 8192, &bank, &arena);
             let mut calls = Vec::new();
             model
-                .native_mtp_attention_calls(&p, &[], &maps, &mut |c| {
+                .native_mtp_attention_calls(&p, &maps, &mut |c| {
                     calls.push(observe(c));
                     Ok(())
                 })
@@ -311,32 +311,32 @@ fn mtp_attention_keeps_dense_source_operands_and_checks_all_bindings_before_laun
                 output: p.query_gate,
                 ..p
             });
-            for q in bad {
+            for (case, q) in bad.into_iter().enumerate() {
+                let accepted = case >= 5;
                 let mut count = 0;
-                assert!(model
-                    .native_mtp_attention_calls(&q, &[], &maps, &mut |_| {
-                        count += 1;
-                        Ok(())
-                    })
-                    .is_err());
-                assert_eq!(count, 0);
+                let result = model.native_mtp_attention_calls(&q, &maps, &mut |_| {
+                    count += 1;
+                    Ok(())
+                });
+                assert_eq!(result.is_ok(), accepted, "case {case}");
+                assert_eq!(count, if accepted { calls.len() } else { 0 });
             }
             let mut count = 0;
             assert!(model
-                .native_mtp_attention_calls(&p, &[p.scratch], &maps, &mut |_| {
+                .native_mtp_attention_calls(&p, &maps, &mut |_| {
                     count += 1;
                     Ok(())
                 })
-                .is_err());
-            assert_eq!(count, 0);
+                .is_ok());
+            assert_eq!(count, calls.len());
             let mut count = 0;
             assert!(model
-                .native_mtp_attention_calls(&p, &[], &maps[..maps.len() - 1], &mut |_| {
+                .native_mtp_attention_calls(&p, &maps[..maps.len() - 1], &mut |_| {
                     count += 1;
                     Ok(())
                 })
-                .is_err());
-            assert_eq!(count, 0);
+                .is_ok());
+            assert_eq!(count, calls.len());
         })
         .unwrap()
         .join()

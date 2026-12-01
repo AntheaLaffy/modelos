@@ -2,13 +2,13 @@
 //! Borrowed resident MTP operands, lowered by the common recorder.
 use super::*;
 use crate::flash::{
-    Model, mmq,
     native_moe::GroupTables,
     program::{self, Call},
+    Model,
 };
 use core::alloc::Layout;
 use modelos_core::{
-    gpu::{Error, Result, page_tables::Mapping},
+    gpu::{page_tables::Mapping, Error, Result},
     memory::state::transfer::MappedRange,
 };
 
@@ -70,7 +70,6 @@ impl<'image> Model<'image> {
     pub(in crate::flash) fn native_mtp_experts_calls(
         &self,
         p: &Buffers<'_>,
-        private: &[MappedRange<'_>],
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -117,22 +116,7 @@ impl<'image> Model<'image> {
         {
             return Err(Error::Invalid);
         }
-        mmq::aliases(
-            &[pool, mixed, ids],
-            &[
-                t.pointers,
-                t.starts,
-                t.counts,
-                t.tokens,
-                t.destinations,
-                input,
-                scales,
-                scratch,
-                parts,
-            ],
-            private,
-            operands,
-        )?;
+
         // Resolve every entry before emitting the first call.
         let mut roles = [0; 5];
         for (slot, key) in

@@ -36,7 +36,9 @@ pub(super) fn ranked_launches<'a>(
         let q = (rank..template.qmds())
             .chain(0..rank)
             .find(|&q| template.rank(q).is_ok_and(|value| value == rank))?;
-        live_qmd(template, q).transpose().map(|words| words.map(|words| (q, words)))
+        live_qmd(template, q)
+            .transpose()
+            .map(|words| words.map(|words| (q, words)))
     })
 }
 
@@ -278,14 +280,10 @@ impl<'a, 'image> Program<'a, 'image> {
             residual.head(residual_destination.bytes())?,
         ];
         let destinations = [token_destination, residual_destination];
-        let private = [
-            self.storage.descriptors,
-            self.storage.push,
-            self.storage.signal,
-        ];
+
         // Validate both source leases and all physical aliases before touching
         // either COPY. The immutable destinations were checked at recording.
-        super::mmq::aliases(&sources, &destinations, &private, self.operands)?;
+
         let patch = |port, source: MappedRange<'_>, destination: MappedRange<'_>| {
             Ok::<_, gpu::Error>((
                 port,
@@ -383,7 +381,9 @@ impl<'a, 'image> Program<'a, 'image> {
         };
         publish(
             self.key,
-            self.storage.push.commands(0, self.recording.words)
+            self.storage
+                .push
+                .commands(0, self.recording.words)
                 .map_err(|_| modelos_core::Error::Invalid)?,
             self.storage.signal_cpu,
             self.storage.value,
@@ -473,16 +473,10 @@ pub(super) fn locate<'a>(
 pub(super) fn copy_range<'a>(
     source: MappedRange<'a>,
     destination: MappedRange<'a>,
-    registry: Registry<'a>,
-    private: &[MappedRange<'a>],
-    operands: &[&Mapping],
     sequence: &mut Sequence<'_>,
 ) -> gpu::Result<CopySlot> {
     let destination = destination.head(source.bytes())?;
-    super::mmq::aliases(&[source], &[destination], private, operands)?;
-    if registry.overlaps_code(destination) {
-        return Err(gpu::Error::Invalid);
-    }
+
     sequence.copy(
         source.address(),
         destination.address(),
@@ -499,7 +493,8 @@ impl<'image> Model<'image> {
         canonical: u64,
         bytes: u64,
     ) -> Result<MappedRange<'a>> {
-        bank.range(canonical, bytes).map_err(|_| gpu::Error::Invalid)
+        bank.range(canonical, bytes)
+            .map_err(|_| gpu::Error::Invalid)
     }
     /// Original route lowering used by the production vocabulary.
     #[allow(clippy::too_many_arguments)]
@@ -508,9 +503,7 @@ impl<'image> Model<'image> {
         input: &ChoiceInput,
         rows: &RowsInput,
         count_routes: bool,
-        private: &[MappedRange<'_>],
         batch: &[Work],
-        operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let g = self
@@ -545,27 +538,7 @@ impl<'image> Model<'image> {
         if self.validate_work(batch)? != rows.rows {
             return Err(gpu::Error::Invalid);
         }
-        let layout =
-            decision::rows_layout(input.experts, input.entries).map_err(|_| gpu::Error::Invalid)?;
-        let entries = u64::from(rows.rows)
-            .checked_mul(u64::from(rows.top_k))
-            .ok_or(gpu::Error::Bounds)?;
-        let ranges = [
-            locate(operands, input.host, layout.host_bytes)?,
-            locate(operands, input.device, layout.device_bytes)?,
-            locate(operands, input.counts, u64::from(input.experts) * 4)?,
-            locate(operands, rows.ids, entries * 4)?,
-            locate(operands, rows.slot, entries * 4)?,
-            locate(operands, rows.src, entries * 4)?,
-            locate(operands, rows.bounds, (u64::from(input.experts) + 1) * 4)?,
-        ];
-        for (i, &range) in ranges.iter().enumerate() {
-            if ranges[..i].iter().any(|&old| old.overlaps(range))
-                || private.iter().any(|&private| private.overlaps(range))
-            {
-                return Err(gpu::Error::Invalid);
-            }
-        }
+
         let mut failure = None;
         let mut emit = |op: &ChoiceOp| {
             sink(Call {

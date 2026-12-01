@@ -130,7 +130,6 @@ impl Slice<'_, '_, '_> {
                     mixed: range(3),
                     scratch: range(4),
                 },
-                &[],
                 self.maps,
                 &mut |c| {
                     self.calls.borrow_mut().push((
