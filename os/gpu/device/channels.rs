@@ -2,8 +2,8 @@
 //! One retained channel registry after the actual original bootstrap fence.
 //! Hardware FIFO capacity sizes metadata in canonical pinned Objects. No
 //! duplicate transport, BAR owner, fixed model table or implicit retirement.
-use crate::memory::{CoherentRam, MemoryRegion};
 use super::Restore;
+use crate::memory::{CoherentRam, MemoryRegion};
 use crate::{
     disk::BlockQueue,
     gpu::{
@@ -40,7 +40,6 @@ pub struct Channels<'a> {
     metadata: MemoryRegion<CoherentRam>,
     slots: *mut Slot<'a>,
     count: usize,
-    failed: Option<gpu::Error>,
     /// The pending tables of the views lent beyond each channel's first.
     views: Vec<MemoryRegion<CoherentRam>>,
 }
@@ -51,14 +50,11 @@ impl<'a> Channels<'a> {
     pub(super) unsafe fn new<S: BlockQueue>(
         restore: &Restore<'a, S>,
     ) -> core::result::Result<Self, (gpu::Error, Option<Self>)> {
-        let count = restore.context_count().map_err(|e| (e, None))?;
+        let count = restore.booted().unwrap().contexts().len();
         let bytes = count
             .checked_mul(size_of::<Slot>())
             .filter(|n| *n > 0 && *n <= isize::MAX as usize)
             .ok_or((gpu::Error::Bounds, None))?;
-        if count > i32::MAX as usize {
-            return Err((gpu::Error::Bounds, None));
-        }
         let metadata = MemoryRegion::allocate(4, bytes as u64, align_of::<Slot>() as u64)
             .map_err(|_| (gpu::Error::Bounds, None))?;
         let slots = metadata.pointer().cast::<Slot>();
@@ -82,20 +78,16 @@ impl<'a> Channels<'a> {
                 .runlists(),
             slots,
             count,
-            failed: None,
             views: Vec::new(),
         };
         match owner.prepare(restore) {
             Ok(()) => Ok(owner),
-            Err(e) => {
-                owner.failed = Some(e);
-                Err((e, Some(owner)))
-            }
+            Err(e) => Err((e, Some(owner))),
         }
     }
     unsafe fn prepare<S: BlockQueue>(&mut self, restore: &Restore<'a, S>) -> gpu::Result<()> {
         for at in 0..self.count {
-            let context = restore.context(at)?;
+            let context = restore.booted().unwrap().contexts().get(at)?;
             let entries = context
                 .fifo_entries()
                 .checked_sub(1)
@@ -114,7 +106,8 @@ impl<'a> Channels<'a> {
             ptr::addr_of_mut!((*record).backing).write(Some(held));
             // All references below derive from the SAME immovable pinned frame.
             // Do not form &mut Slot: its backing pin is borrowed by the channel.
-            let backing: &'a MemoryRegion<CoherentRam> = (&*ptr::addr_of!((*record).backing)).as_ref().unwrap();
+            let backing: &'a MemoryRegion<CoherentRam> =
+                (&*ptr::addr_of!((*record).backing)).as_ref().unwrap();
             let lease = backing.lease().map_err(|_| gpu::Error::Invalid)?;
             let pending = objects::with_memory(|memory| {
                 PendingStorage::after_mapping(
@@ -123,7 +116,10 @@ impl<'a> Channels<'a> {
                     core::slice::from_raw_parts_mut(cpu, entries),
                 )
             })?;
-            let mut channel = restore.inherit_channel(at, pending)?;
+            let doorbell = restore.claim.unwrap().doorbell(context.doorbell())?;
+            let mut channel = context
+                .inherit(restore.initialized.ram(), doorbell, pending)
+                .map_err(|(error, _, _)| error)?;
             ptr::addr_of_mut!((*record).engine).write(Some(channel.engine()));
             ptr::addr_of_mut!((*record).share).write(crate::gpu::channel::Share {
                 outstanding: 0,
@@ -148,9 +144,6 @@ impl<'a> Channels<'a> {
     /// Transfer a checked owner-assigned queue slot exactly once. Refusal
     /// leaves its original channel/backing untouched; no alias is recreated.
     pub fn take(&mut self, id: u32) -> gpu::Result<Taken<'a>> {
-        if let Some(e) = self.failed {
-            return Err(e);
-        }
         if id as usize >= self.count {
             return Err(gpu::Error::Bounds);
         }
@@ -173,9 +166,6 @@ impl<'a> Channels<'a> {
     /// First still-owned actual compute context; never infer engine role from
     /// a model ordinal. Copy-only queues cannot enter the native model binding.
     pub fn take_compute(&mut self) -> gpu::Result<Taken<'a>> {
-        if let Some(e) = self.failed {
-            return Err(e);
-        }
         for at in 0..self.count {
             let compute = unsafe {
                 (&*ptr::addr_of!((*self.slots.add(at)).channel))
@@ -221,9 +211,6 @@ impl<'a> Channels<'a> {
         &mut self,
         priority: crate::gpu::runlist::Priority,
     ) -> gpu::Result<Taken<'a>> {
-        if let Some(e) = self.failed {
-            return Err(e);
-        }
         let compute = |at| {
             self.runlists
                 .get(at)
@@ -246,9 +233,6 @@ impl<'a> Channels<'a> {
     /// First still-owned copy-engine context (`COPY4`, then `COPY5`). A copy
     /// channel never enters a model binding; only copies post on it.
     pub fn take_copy(&mut self) -> gpu::Result<Taken<'a>> {
-        if let Some(e) = self.failed {
-            return Err(e);
-        }
         for at in 0..self.count {
             let copy = unsafe {
                 (&*ptr::addr_of!((*self.slots.add(at)).channel))
@@ -319,9 +303,12 @@ mod tests {
     fn shared_compute_views_never_consume_or_relabel_copy_contexts() {
         unsafe {
             let _pool = objects::HostPool::new(16384 * 8);
-            let metadata =
-                MemoryRegion::allocate(4, (4 * size_of::<Slot>()) as u64, align_of::<Slot>() as u64)
-                    .unwrap();
+            let metadata = MemoryRegion::allocate(
+                4,
+                (4 * size_of::<Slot>()) as u64,
+                align_of::<Slot>() as u64,
+            )
+            .unwrap();
             let slots = metadata.pointer().cast::<Slot>();
             for (at, engine) in [Engine::Compute, Engine::Compute, Engine::Copy, Engine::Copy]
                 .into_iter()
@@ -375,7 +362,6 @@ mod tests {
                 metadata,
                 slots,
                 count: 4,
-                failed: None,
                 views: Vec::new(),
             };
             use crate::engine::policy::schedule::{Class, Table};

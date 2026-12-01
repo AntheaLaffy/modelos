@@ -13,7 +13,10 @@ use crate::{
         },
         page_tables::{mmu::Mmu, Mapping, PageTables, PendingMap, Quiescent},
     },
-    memory::{CoherentRam, MemoryRegion, self, AddressLease, AddressReservations, Kind, Location, ObjectId, Range, Tier},
+    memory::{
+        self, AddressLease, AddressReservations, CoherentRam, Kind, Location, MemoryRegion,
+        ObjectId, Range, Tier,
+    },
     platform::objects,
 };
 use core::mem::{align_of, size_of};
@@ -152,7 +155,6 @@ struct State<'a> {
         [Option<crate::gpu::bootstrap::identity::Allocation>; crate::gpu::runlist::Runlists::MAX],
     bindings: [Option<crate::gpu::fault::Binding>; crate::gpu::runlist::Runlists::MAX],
     counter_epoch: crate::memory::access::Epoch,
-    failed: Option<memory::Error>,
 }
 /// Charged retained GPU address-space owner issued only from actual Booted.
 /// No automatic destructor unpins tables, frees objects or reclaims a VA.
@@ -572,7 +574,11 @@ mod tests {
         );
         assert_eq!(memory.free(big), Err(memory::Error::Busy));
         for (slot, value) in live_words.iter().filter(|(_, value)| **value != 0) {
-            assert_eq!(hw.words.get(slot), Some(value), "a live neighboring PTE changed");
+            assert_eq!(
+                hw.words.get(slot),
+                Some(value),
+                "a live neighboring PTE changed"
+            );
         }
         tables
             .unmap(&mut memory, &mut hw, mapping, &quiet)
@@ -681,16 +687,12 @@ impl<'a> Space<'a> {
             channels: core::array::from_fn(|at| booted.channel_allocation(at)),
             bindings: [None; crate::gpu::runlist::Runlists::MAX],
             counter_epoch: crate::memory::access::Epoch::new(),
-            failed: None,
         });
         let mut space = Self { metadata, state };
         let result = space.prepare(restore);
         match result {
             Ok(()) => Ok(space),
-            Err(e) => {
-                (*space.state).failed = Some(e);
-                Err((e, Some(space)))
-            }
+            Err(e) => Err((e, Some(space))),
         }
     }
     unsafe fn prepare<S: BlockQueue>(
@@ -753,7 +755,6 @@ impl<'a> Space<'a> {
         ),
         mut faulted: impl FnMut(crate::gpu::fault::Fault, crate::gpu::fault::Binding),
     ) -> memory::Result<super::events::Counts> {
-        self.live()?;
         let s = &mut *self.state;
         let mut port =
             super::events::Port(s.mmu.as_mut().ok_or(memory::Error::Uncertain)?.registers());
@@ -802,7 +803,6 @@ impl<'a> Space<'a> {
         pool: &crate::memory::state::kv::KvPool<P>,
         fault: crate::gpu::fault::Fault,
     ) -> memory::Result<crate::gpu::page_tables::demand::Served> {
-        self.live()?;
         let s = &mut *self.state;
         // The Space's own binding, in its metadata for the domain's life,
         // which the pending demand's context keeps until its replay.
@@ -841,7 +841,6 @@ impl<'a> Space<'a> {
         &mut self,
         tail: &mut crate::gpu::page_tables::demand::Tail<W>,
     ) -> memory::Result<usize> {
-        self.live()?;
         let s = &mut *self.state;
         tail.poll(s.tables.as_mut().unwrap(), s.mmu.as_mut().unwrap())
     }
@@ -857,7 +856,6 @@ impl<'a> Space<'a> {
         tail: &mut crate::gpu::page_tables::demand::Tail<W>,
         pool: &crate::memory::state::kv::KvPool<P>,
     ) -> memory::Result<bool> {
-        self.live()?;
         let s = &mut *self.state;
         s.counter_epoch.invalidate();
         objects::with_memory(|memory| {
@@ -879,7 +877,6 @@ impl<'a> Space<'a> {
         &mut self,
         tail: &mut crate::gpu::page_tables::demand::Tail<W>,
     ) -> memory::Result<bool> {
-        self.live()?;
         let s = &mut *self.state;
         if !tail.is_empty() {
             s.counter_epoch.invalidate();
@@ -889,12 +886,11 @@ impl<'a> Space<'a> {
         })
     }
     pub fn counter_epoch(&self) -> memory::Result<(Option<u64>, bool)> {
-        let epoch = &self.live()?.counter_epoch;
+        let epoch = &unsafe { &*self.state }.counter_epoch;
         Ok((epoch.version(), epoch.active()))
     }
     /// One tick of the original counter notification producer's DMA drainage.
     pub(crate) unsafe fn pause_counter_notifications(&mut self) -> memory::Result<bool> {
-        self.live()?;
         let state = &mut *self.state;
         let mut port = super::events::Port(state.mmu.as_mut().unwrap().registers());
         if state.events.is_none() {
@@ -908,7 +904,6 @@ impl<'a> Space<'a> {
         &mut self,
         version: u64,
     ) -> memory::Result<bool> {
-        self.live()?;
         let state = &mut *self.state;
         if state.counter_epoch.version() != Some(version) {
             return Ok(false);
@@ -921,20 +916,13 @@ impl<'a> Space<'a> {
             .restart(&mut port)?;
         Ok(state.counter_epoch.arm(version))
     }
-    fn live(&self) -> memory::Result<&State<'a>> {
-        let s = unsafe { &*self.state };
-        if let Some(e) = s.failed {
-            return Err(e);
-        }
-        Ok(s)
-    }
     /// The actual acknowledged private root/identity, not a model-ready flag.
     /// The managed user-VA interval this Space's page tables serve, which is
     /// the domain's own extent. A reservation outside it can be granted by
     /// the address broker and still be unmappable, so a caller that maps a
     /// fresh object wants to see both numbers.
     pub fn managed(&self) -> memory::Result<Range> {
-        Ok(self.live()?.domain.extent())
+        Ok(unsafe { &*self.state }.domain.extent())
     }
     /// The retained metadata Object that scopes this Space's reservations.
     pub fn metadata_object(&self) -> ObjectId {
@@ -942,7 +930,7 @@ impl<'a> Space<'a> {
     }
 
     pub fn domain(&self) -> memory::Result<Domain> {
-        Ok(self.live()?.domain)
+        Ok(unsafe { &*self.state }.domain)
     }
     /// Rooted identity observed through this Space's acknowledged native
     /// allocation and actual INST PDB. It grants no sampling/clear epoch.
@@ -950,8 +938,7 @@ impl<'a> Space<'a> {
         &self,
         channel: u32,
     ) -> memory::Result<Option<crate::gpu::fault::Binding>> {
-        Ok(self
-            .live()?
+        Ok(unsafe { &*self.state }
             .bindings
             .iter()
             .flatten()
@@ -962,8 +949,7 @@ impl<'a> Space<'a> {
         &self,
         channel: u32,
     ) -> memory::Result<Option<crate::gpu::bootstrap::identity::Allocation>> {
-        Ok(self
-            .live()?
+        Ok(unsafe { &*self.state }
             .channels
             .iter()
             .flatten()
@@ -990,7 +976,6 @@ impl<'a> Space<'a> {
     }
     /// Reserve in the original VA broker; no physical memory or PTE changes.
     pub fn reserve(&mut self, bytes: u64, alignment: u64) -> memory::Result<Reservation> {
-        self.live()?;
         let lease = unsafe {
             (*self.state)
                 .addresses
@@ -998,9 +983,7 @@ impl<'a> Space<'a> {
                 .unwrap()
                 .reserve(bytes, alignment)
         }?;
-        Ok(Reservation {
-            lease,
-        })
+        Ok(Reservation { lease })
     }
     /// Reserve for this actual Object, using its physical alignment and the
     /// existing PTE topology. Logical driver windows still use `reserve`.
@@ -1028,7 +1011,6 @@ impl<'a> Space<'a> {
         out: &mut [Option<Reservation>],
     ) -> memory::Result<()> {
         use crate::memory::state::kv::KV_EXTENTS;
-        self.live()?;
         if ids.is_empty() || ids.len() > KV_EXTENTS || out.len() < ids.len() {
             return Err(memory::Error::Invalid);
         }
@@ -1062,7 +1044,6 @@ impl<'a> Space<'a> {
         alignment: u64,
         view: Option<(u64, u64)>,
     ) -> memory::Result<Reservation> {
-        self.live()?;
         let s = unsafe { &mut *self.state };
         let lease = unsafe {
             objects::with_memory(|memory| {
@@ -1088,9 +1069,7 @@ impl<'a> Space<'a> {
                 )
             })
         }?;
-        Ok(Reservation {
-            lease,
-        })
+        Ok(Reservation { lease })
     }
     /// Reserve the exact VA range the Image names, in the same broker.
     ///
@@ -1103,7 +1082,6 @@ impl<'a> Space<'a> {
         range: memory::Range,
         alignment: u64,
     ) -> memory::Result<Reservation> {
-        self.live()?;
         if range.address & (alignment - 1) != 0 {
             return Err(memory::Error::Invalid);
         }
@@ -1114,9 +1092,7 @@ impl<'a> Space<'a> {
                 .unwrap()
                 .reserve_at(range, alignment)
         }?;
-        Ok(Reservation {
-            lease,
-        })
+        Ok(Reservation { lease })
     }
     /// Allocate physical backing in the SAME Memory table, with page-rounded
     /// size. No data, mapping, upload or model readiness follows allocation.
@@ -1127,7 +1103,6 @@ impl<'a> Space<'a> {
         bytes: u64,
         alignment: u64,
     ) -> memory::Result<ObjectId> {
-        self.live()?;
         if tier == Tier::Disk || bytes == 0 || !alignment.is_power_of_two() || alignment < 4096 {
             return Err(memory::Error::Invalid);
         }
@@ -1178,36 +1153,7 @@ impl<'a> Space<'a> {
         id: ObjectId,
         reservation: Reservation,
     ) -> core::result::Result<Pending, (memory::Error, Reservation)> {
-        if let Err(e) = self.live() {
-            return Err((e, reservation));
-        }
-        let object = match objects::with_memory(|m| m.get(id)) {
-            Ok(o) => o,
-            Err(e) => return Err((e, reservation)),
-        };
-        if object.bytes != reservation.lease.range.bytes {
-            return Err((memory::Error::Invalid, reservation));
-        }
-        let s = &mut *self.state;
-        if matches!(object.kind, Kind::KvBlock | Kind::Tensor) {
-            s.counter_epoch.invalidate();
-        }
-        let quiet = Quiescent::after_work_fence();
-        match objects::with_memory(|m| {
-            s.tables.as_mut().unwrap().map(
-                m,
-                s.mmu.as_mut().unwrap(),
-                id,
-                reservation.lease.range.address,
-                &quiet,
-            )
-        }) {
-            Ok(mapping) => Ok(Pending {
-                mapping,
-                reservation,
-            }),
-            Err(e) => Err((e, reservation)),
-        }
+        self.map_part(id, 0, reservation)
     }
     /// Map part of an Object: the reservation's bytes, starting `offset`
     /// bytes into the Object (`PageTables::map_part`).
@@ -1219,16 +1165,10 @@ impl<'a> Space<'a> {
         offset: u64,
         reservation: Reservation,
     ) -> core::result::Result<Pending, (memory::Error, Reservation)> {
-        if let Err(e) = self.live() {
-            return Err((e, reservation));
-        }
         let object = match objects::with_memory(|m| m.get(id)) {
             Ok(o) => o,
             Err(e) => return Err((e, reservation)),
         };
-        if offset > object.bytes || reservation.lease.range.bytes > object.bytes - offset {
-            return Err((memory::Error::Invalid, reservation));
-        }
         let s = &mut *self.state;
         if matches!(object.kind, Kind::KvBlock | Kind::Tensor) {
             s.counter_epoch.invalidate();
@@ -1278,9 +1218,6 @@ impl Pending {
         self,
         space: &mut Space<'_>,
     ) -> core::result::Result<Mapped, (memory::Error, Self)> {
-        if let Err(e) = space.live() {
-            return Err((e, self));
-        }
         let s = unsafe { &mut *space.state };
         match self
             .mapping
@@ -1344,15 +1281,12 @@ impl Space<'_> {
         &mut self,
         reservation: Reservation,
     ) -> core::result::Result<(), (memory::Error, Reservation)> {
-        let result = (|| {
-            self.live()?;
-            unsafe {
-                (*self.state)
-                    .addresses
-                    .as_mut()
-                    .unwrap()
-                    .release(reservation.lease.ticket)
-            }
+        let result = (|| unsafe {
+            (*self.state)
+                .addresses
+                .as_mut()
+                .unwrap()
+                .release(reservation.lease.ticket)
         })();
         result.map_err(|e| (e, reservation))
     }
@@ -1364,7 +1298,6 @@ impl Space<'_> {
         unmap: &mut crate::gpu::retirement::Unmap<u64>,
         action: impl FnOnce(&mut dyn crate::resources::Device) -> crate::Result<T>,
     ) -> crate::Result<T> {
-        self.live().map_err(|_| crate::Error::Quarantined)?;
         let state = unsafe { &mut *self.state };
         unsafe {
             objects::with_memory(|memory| {
@@ -1389,7 +1322,6 @@ impl Space<'_> {
     }
     /// Free only the original unpinned backing after its users/MMU fenced.
     pub fn free(&mut self, id: ObjectId) -> memory::Result<()> {
-        self.live()?;
         unsafe { objects::with_memory(|m| m.free(id)) }
     }
 }
