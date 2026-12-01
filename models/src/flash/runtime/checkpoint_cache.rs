@@ -200,6 +200,7 @@ impl<'a> ConversationCache<'a> {
         &mut self,
         version: Version,
         sequence: &[u32],
+        serial: u64,
     ) -> Result<Option<ConversationSave<'a>>> {
         let bank = self.bank.ok_or(Error::State)?;
         let position = usize::try_from(version.position).map_err(|_| Error::Capacity)?;
@@ -207,7 +208,7 @@ impl<'a> ConversationCache<'a> {
             return Ok(None);
         }
         let tokens = consumed(version, sequence)?;
-        self.prepare_save_parts(bank, version, tokens, &[])
+        self.prepare_save_parts(bank, version, tokens, &[], serial)
     }
     /// Freeze a grouped cut from the bank's retained prefix and the actual
     /// accepted window inputs, independently of a reusable Request buffer.
@@ -218,9 +219,10 @@ impl<'a> ConversationCache<'a> {
         bank: u32,
         version: Version,
         inputs: &[u32],
+        serial: u64,
     ) -> Result<Option<ConversationSave<'a>>> {
         let prefix = self.frame.live_tokens(bank)?;
-        self.prepare_save_parts(bank, version, prefix, inputs)
+        self.prepare_save_parts(bank, version, prefix, inputs, serial)
     }
     unsafe fn prepare_save_parts(
         &mut self,
@@ -228,6 +230,7 @@ impl<'a> ConversationCache<'a> {
         version: Version,
         prefix: &[u32],
         inputs: &[u32],
+        serial: u64,
     ) -> Result<Option<ConversationSave<'a>>> {
         if bank >= self.frame.layout().banks {
             return Err(Error::Invalid);
@@ -241,7 +244,7 @@ impl<'a> ConversationCache<'a> {
         }
         let save =
             self.frame
-                .prepare_save_parts(self.spare()?, bank, version, prefix, inputs)?;
+                .prepare_save_parts(self.spare()?, bank, version, prefix, inputs, serial)?;
         self.pending[bank as usize] = Some(save.checkpoint());
         Ok(Some(save))
     }
@@ -261,6 +264,9 @@ impl<'a> ConversationCache<'a> {
             .pending
             .get_mut(key.bank as usize)
             .ok_or(Error::Invalid)?;
+        if *pending != Some(key) {
+            return Err(Error::Stale);
+        }
         *pending = None;
         Ok(())
     }

@@ -29,6 +29,7 @@ pub struct ConversationCheckpoint {
 pub struct ConversationSave<'a> {
     frame: ConversationFrame<'a>,
     checkpoint: ConversationCheckpoint,
+    serial: u64,
 }
 pub(in crate::flash::runtime) fn consumed(version: Version, sequence: &[u32]) -> Result<&[u32]> {
     let position = usize::try_from(version.position).map_err(|_| Error::Capacity)?;
@@ -75,9 +76,10 @@ impl<'a> ConversationFrame<'a> {
         bank: u32,
         version: Version,
         sequence: &[u32],
+        serial: u64,
     ) -> Result<ConversationSave<'a>> {
         let tokens = consumed(version, sequence)?;
-        self.prepare_save_parts(slot, bank, version, tokens, &[])
+        self.prepare_save_parts(slot, bank, version, tokens, &[], serial)
     }
     /// # Safety
     /// As for prepare_save. Both spans are frozen actual consumed inputs and
@@ -89,6 +91,7 @@ impl<'a> ConversationFrame<'a> {
         version: Version,
         prefix: &[u32],
         inputs: &[u32],
+        serial: u64,
     ) -> Result<ConversationSave<'a>> {
         consumed_parts(version, prefix, inputs)?;
         // Validate before changing even the slot's metadata.
@@ -100,6 +103,7 @@ impl<'a> ConversationFrame<'a> {
                 bank,
                 version,
             },
+            serial,
         })
     }
 }
@@ -136,6 +140,9 @@ impl<'a> ConversationSave<'a> {
         proof: &CompletedStep<'_>,
     ) -> core::result::Result<Option<CachedCheckpoint<'a, ConversationCheckpoint>>, (Error, Self)>
     {
+        if proof.id() != self.serial {
+            return Err((Error::State, self));
+        }
         if !proof.succeeded() {
             return Ok(None);
         }

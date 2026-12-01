@@ -135,7 +135,16 @@ impl<'a> FlashSlot<'a> {
             assigned[bank] = true;
             used[bank] = true;
             self.state_bank(bank).ok_or(Error::State)?;
-            if r.bank.is_none() && work.position != 0 {
+            if r.bank.is_some() {
+                let v = frame
+                    .saved_for(bank as u32)
+                    .map(|s| s.version)
+                    .or_else(|| frame.version(bank as u32))
+                    .ok_or(Error::State)?;
+                if v.position != u64::from(work.position) {
+                    return Err(Error::Stale);
+                }
+            } else if work.position != 0 {
                 return Err(Error::State);
             }
             let first = plan.rows;

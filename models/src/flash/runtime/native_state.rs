@@ -485,6 +485,9 @@ fn commit_inputs(
     tokens: &[u32],
     keep: u32,
 ) -> Result<()> {
+    if tokens.len() != r.rows as usize {
+        return Err(Error::Invalid);
+    }
     let record = unsafe { frame.version_record(r.bank as u32) }?;
     let item = Commit {
         version: record,

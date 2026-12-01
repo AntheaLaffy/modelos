@@ -84,7 +84,7 @@ pub(in crate::flash::runtime) fn exercise(frame: ConversationFrame<'_>) {
     cache.rewriting(0, &a, 0);
     for n in [2, 4] {
         let serial = n as u64 + 600;
-        let save = unsafe { cache.prepare_save(version(&a[..n]), &a) }
+        let save = unsafe { cache.prepare_save(version(&a[..n]), &a, serial) }
             .unwrap()
             .unwrap();
         let mut step = Step::<2>::new(serial, &nodes, &[]).unwrap();
@@ -110,7 +110,7 @@ pub(in crate::flash::runtime) fn exercise(frame: ConversationFrame<'_>) {
     );
     for n in [2, 3] {
         let serial = n as u64 + 610;
-        let save = unsafe { cache.prepare_save(version(&b[..n]), &b) }
+        let save = unsafe { cache.prepare_save(version(&b[..n]), &b, serial) }
             .unwrap()
             .unwrap();
         let mut step = Step::<2>::new(serial, &nodes, &[]).unwrap();
@@ -130,7 +130,7 @@ pub(in crate::flash::runtime) fn exercise(frame: ConversationFrame<'_>) {
     );
     for n in [6, 8, 10, 12, 14, 16, 18] {
         let serial = n as u64 + 620;
-        let save = unsafe { cache.prepare_save(version(&a[..n]), &a) }
+        let save = unsafe { cache.prepare_save(version(&a[..n]), &a, serial) }
             .unwrap()
             .unwrap();
         assert_ne!(save.checkpoint().slot, b_turn.slot);
@@ -144,10 +144,10 @@ pub(in crate::flash::runtime) fn exercise(frame: ConversationFrame<'_>) {
     for (serial, cancel) in [(700, true), (701, false)] {
         unsafe { cache.begin_inputs(0, &a[..18]) }.unwrap();
         unsafe { cache.begin_inputs(1, &b[..5]) }.unwrap();
-        let first = unsafe { cache.prepare_window_save(0, version(&a[..20]), &a[18..20]) }
+        let first = unsafe { cache.prepare_window_save(0, version(&a[..20]), &a[18..20], serial) }
             .unwrap()
             .unwrap();
-        let second = unsafe { cache.prepare_window_save(1, version(&b[..6]), &b[5..6]) }
+        let second = unsafe { cache.prepare_window_save(1, version(&b[..6]), &b[5..6], serial) }
             .unwrap()
             .unwrap();
         assert_ne!(first.checkpoint().slot, second.checkpoint().slot);
@@ -163,6 +163,9 @@ pub(in crate::flash::runtime) fn exercise(frame: ConversationFrame<'_>) {
             unsafe { frame.tokens(second.checkpoint().slot) }.unwrap(),
             &b[..6]
         );
+        let mut bad = second.checkpoint();
+        bad.slot = first.checkpoint().slot;
+        assert_eq!(cache.cancelled(bad), Err(Error::Stale));
         let mut step = Step::<2>::new(serial, &nodes, &[]).unwrap();
         assert!(unsafe { step.retirement() }.is_none());
         drain(&mut step, cancel);

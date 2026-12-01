@@ -2528,6 +2528,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             return Ok(None);
         }
         match version {
+            Some(version) if version.position != u64::from(request.frontier) => Err(Error::Stale),
             None if self.model().image().graphs.count() == 0 => Ok(None),
             _ => self.answer(work),
         }

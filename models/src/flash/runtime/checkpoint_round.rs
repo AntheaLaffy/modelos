@@ -25,7 +25,7 @@ impl<'a> FlashSlot<'a> {
                 let Some(cache) = self.conversation.as_mut() else {
                     continue;
                 };
-                unsafe { cache.prepare_window_save(g.bank as u32, version, inputs) }?
+                unsafe { cache.prepare_window_save(g.bank as u32, version, inputs, self.serial) }?
             } else {
                 let request = self.requests[r.request].as_ref().ok_or(Error::State)?;
                 let keep = r.native_tail.as_ref().map_or(r.rows, |t| t.keep);
@@ -37,7 +37,7 @@ impl<'a> FlashSlot<'a> {
                 let Some(cache) = self.conversation.as_mut() else {
                     continue;
                 };
-                unsafe { cache.prepare_save(version, &request.prompt[..end]) }?
+                unsafe { cache.prepare_save(version, &request.prompt[..end], self.serial) }?
             };
             let Some(save) = save else {
                 continue;

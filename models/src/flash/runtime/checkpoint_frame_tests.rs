@@ -165,7 +165,7 @@ fn save_metadata_follows_the_exact_step(frame: ConversationFrame<'_>) {
         ..commit
     };
     assert_eq!(unsafe { state::commit_batch(&root_commit, 1) }, 0);
-    let root = unsafe { frame.prepare_save(5, 0, root_version, &sequence) }.unwrap();
+    let root = unsafe { frame.prepare_save(5, 0, root_version, &sequence, 87) }.unwrap();
     let mut root_step = Step::<1>::new(87, &nodes, &[]).unwrap();
     let mut port = Port(None);
     root_step.post_ready(&mut [&mut port]).unwrap();
@@ -183,8 +183,13 @@ fn save_metadata_follows_the_exact_step(frame: ConversationFrame<'_>) {
         (90, false, false, false),
         (91, false, false, true),
     ] {
-        let save = unsafe { frame.prepare_save(slot, 0, version, &sequence) }.unwrap();
+        let save = unsafe { frame.prepare_save(slot, 0, version, &sequence, serial) }.unwrap();
         let mut step = Step::<1>::new(serial, &nodes, &[]).unwrap();
+        let other = Step::<1>::new(serial + 100, &[], &[]).unwrap();
+        let save = match unsafe { save.retire(&other.retirement().unwrap()) } {
+            Err((Error::State, save)) => save,
+            _ => panic!("an unrelated completion cannot publish the save"),
+        };
         assert!(unsafe { step.retirement() }.is_none());
         let mut port = Port(None);
         assert_eq!(step.post_ready(&mut [&mut port]).unwrap(), 1);
@@ -248,7 +253,7 @@ fn save_metadata_follows_the_exact_step(frame: ConversationFrame<'_>) {
         ),
         (version, &sequence[..2]),
     ] {
-        assert!(unsafe { frame.prepare_save(0, 0, bad, tokens) }.is_err());
+        assert!(unsafe { frame.prepare_save(0, 0, bad, tokens, 91) }.is_err());
         assert_eq!(unsafe { frame.tokens(0) }.unwrap().len(), 2048);
     }
 
@@ -299,7 +304,7 @@ fn cached_keys_and_the_live_key_rotate_without_overwriting_retained_slots(
                 Some(super::super::CheckpointResume::Live { position: 14 })
             );
         }
-        let save = unsafe { cache.prepare_save(version(n), &tokens) }
+        let save = unsafe { cache.prepare_save(version(n), &tokens, u64::from(n) + 200) }
             .unwrap()
             .unwrap();
         let mut step = Step::<1>::new(u64::from(n) + 200, &nodes, &[]).unwrap();
