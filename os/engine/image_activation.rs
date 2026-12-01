@@ -260,16 +260,11 @@ unsafe fn bind(
     let instance = super::owner::registry::get(id)?;
     bind_to(instance, prepared)?;
     // Publish prefixes at the real binding handoff, before first admission.
-    // Graph running-state banks do not publish native KV prefixes.
-    if instance.engine.publishes_prefix {
-        let owner = super::owner::registry::object(id)?;
-        if let Err(error) = instance.engine.prefix.enable(
-            owner,
-            instance.engine.image_key,
-            instance.image().identity(),
-        ) {
-            return Err(error);
-        }
-    }
-    Ok(())
+    // A model without a state codec declines every save and restore.
+    let owner = super::owner::registry::object(id)?;
+    instance.engine.prefix.enable(
+        owner,
+        instance.engine.image_key,
+        instance.image().identity(),
+    )
 }

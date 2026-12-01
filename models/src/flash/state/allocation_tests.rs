@@ -179,16 +179,11 @@ fn a_kv_in_several_extents_initializes_and_maps_across_every_extent() {
                 }
                 // The running state's Save plan resolves through the extents.
                 let mut regions = vec![super::super::Region::default(); space.0 as usize];
-                let plan = context
+                let used = context
                     .model
-                    .conversation_copy(
-                        13,
-                        &bank,
-                        &mut regions,
-                        full(&snapshot),
-                        Direction::Save,
-                    )
+                    .bank_regions(13, &bank, &mut regions)
                     .unwrap();
+                let plan = modelos_core::memory::state::transfer::CopyPlan::new(used, full(&snapshot), Direction::Save).unwrap();
                 assert_eq!(plan.copy_count(), space.0 as usize);
             }
             assert!(crossed > 0);
@@ -443,16 +438,11 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                     let selected = context.model.slot_schema(0).unwrap();
                     let bank = unsafe { BankBinding::after_activation(selected, &maps) }.unwrap();
                     let mut regions = vec![super::super::Region::default(); space.0 as usize];
-                    let plan = context
+                    let used = context
                         .model
-                        .conversation_copy(
-                            13,
-                            &bank,
-                            &mut regions,
-                            full(&snapshot),
-                            Direction::Save,
-                        )
-                        .unwrap();
+                        .bank_regions(13, &bank, &mut regions)
+                    .unwrap();
+                let plan = modelos_core::memory::state::transfer::CopyPlan::new(used, full(&snapshot), Direction::Save).unwrap();
                     assert_eq!(plan.copy_count(), space.0 as usize);
                     let mut descriptors: std::vec::Vec<_> = (0..plan.copy_count())
                         .map(|_| modelos_core::gpu::dma::DmaCopy {

@@ -135,7 +135,7 @@ impl<'a> Runtime<'a> for Port<'_> {
         Err(Error::State)
     }
     unsafe fn restore(
-        &self,
+        &mut self,
         _: Work,
         _: &Version,
         _: &crate::model::program::CompletedStep<'_>,

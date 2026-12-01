@@ -43,9 +43,6 @@ fn round<'a>(
         mtp_end: 0,
         first_needed: 0,
         draft: None,
-        conversation_saves: [const { None }; MAX_REQUESTS],
-        conversation_next: 0,
-        after_save: None,
     }
 }
 
@@ -57,8 +54,6 @@ pub(in crate::flash::runtime) fn exercise(
     cpu: *mut u8,
     host_va: u64,
 ) {
-    crate::flash::runtime::checkpoints::cache::tests::exercise(native.conversation());
-    live_bank_keys_are_independent_of_snapshot_spares_and_request_buffers(native.conversation());
     let works = [
         Work {
             handle: modelos_core::Handle {
@@ -103,8 +98,8 @@ pub(in crate::flash::runtime) fn exercise(
         .iter()
         .flatten()
         .all(|r| r.bank.is_none() && r.frontier == 0));
-    slot.conversation_writing(0, 0, 0).unwrap();
-    slot.conversation_inputs(1, 1, 0).unwrap();
+    slot.history_inputs(0, 0, 0).unwrap();
+    slot.history_inputs(1, 1, 0).unwrap();
     let frame = slot.native_execution.unwrap();
     let window =
         unsafe { frame.window_rows(model, &plan.tokens[..3], &plan.positions[..3], false) }
@@ -160,8 +155,6 @@ pub(in crate::flash::runtime) fn exercise(
     let mut output = [0xdeadbeef; 2];
     assert_eq!(slot.publish_native_batch(&mut output), Err(Error::Invalid));
     assert_eq!(output, [0xdeadbeef; 2]);
-    assert_eq!(slot.conversation.as_ref().unwrap().live_version(0), None);
-    assert_eq!(slot.conversation.as_ref().unwrap().live_version(1), None);
     let frame = slot.native_execution.unwrap();
     assert_eq!(unsafe { frame.version_record(0).unwrap().read() }, first);
     assert!(frame.saved_for(0).is_some() && frame.saved_for(1).is_some());
@@ -169,21 +162,6 @@ pub(in crate::flash::runtime) fn exercise(
         frame.version_record(1).unwrap().write(second);
     }
     frame.remember(1, second).unwrap();
-    // A corrupt second key cannot advance the first canonical Version either.
-    unsafe { slot.conversation.as_mut().unwrap().begin_inputs(1, &[999]) }.unwrap();
-    assert_eq!(slot.publish_native_batch(&mut output), Err(Error::Invalid));
-    assert_eq!(output, [0xdeadbeef; 2]);
-    assert_eq!(
-        unsafe {
-            slot.native_execution
-                .unwrap()
-                .version_record(0)
-                .unwrap()
-                .read()
-        },
-        first
-    );
-    unsafe { slot.conversation.as_mut().unwrap().begin_inputs(1, &[]) }.unwrap();
     slot.publish_native_batch(&mut output).unwrap();
     assert_eq!(output, [13, 22]);
     assert_eq!(slot.requests[0].as_ref().unwrap().frontier, 2);
@@ -194,42 +172,8 @@ pub(in crate::flash::runtime) fn exercise(
     assert!(frame.saved().is_none());
     slot.native = None;
 
-    // Both idle slots keep consumed keys, independently of Request reuse and
-    // the main session's selected checkpoint bank. No snapshot is copied.
-    slot.release(works[0]).unwrap();
-    slot.release(works[1]).unwrap();
-    let cache = slot.conversation.as_ref().unwrap();
-    assert_eq!(cache.bank(), Some(0));
-    assert_eq!(cache.live_version(0).unwrap().position, 2);
-    assert_eq!(cache.live_version(1).unwrap().position, 1);
-    slot.reserve(works[0], &[11, 12, 13, 14], 3).unwrap();
-    assert_eq!(slot.resumed(works[0]), 2);
-    assert_eq!(slot.requests[0].as_ref().unwrap().bank, Some(0));
-    assert!(
-        slot.conversation_resume(&[11, 12, 13, 14]).is_none(),
-        "an active bank is not a reuse source"
-    );
-    let frame = slot.native_execution.unwrap();
-    frame.remember(1, frame.version(1).unwrap()).unwrap();
-    assert!(
-        slot.conversation_resume(&[21, 22]).is_none(),
-        "a pending recovery is not live state"
-    );
-    assert_eq!(slot.conversation.as_ref().unwrap().live_version(1), None);
-    let frame = slot.native_execution.unwrap();
-    frame.release_saved(1);
-    frame.published(1);
-    let version = frame.version(1).unwrap();
-    unsafe {
-        slot.conversation
-            .as_mut()
-            .unwrap()
-            .record_live(1, version, &[21, 22])
-    }
-    .unwrap();
-    slot.reserve(works[1], &[21, 22], 3).unwrap();
-    assert_eq!(slot.resumed(works[1]), 1);
-    assert_eq!(slot.requests[1].as_ref().unwrap().bank, Some(1));
+    assert_eq!(frame.history().tokens(0), &[11, 12]);
+    assert_eq!(frame.history().tokens(1), &[21]);
 
     // A held sibling needs no physical row. Release/reuse after planning may
     // drop its answer, while the old bank must still publish consumed inputs.
@@ -244,7 +188,7 @@ pub(in crate::flash::runtime) fn exercise(
     assert_eq!((plan.count, plan.rows), (1, 1));
     assert_eq!(plan.groups[0].unwrap().bank, 1);
     assert_eq!(plan.groups[0].unwrap().index, 1);
-    slot.conversation_inputs(1, 1, 1).unwrap();
+    slot.history_inputs(1, 1, 1).unwrap();
     let frame = slot.native_execution.unwrap();
     let unchanged = frame.version(0).unwrap();
     let window =
@@ -272,10 +216,7 @@ pub(in crate::flash::runtime) fn exercise(
     assert_eq!(frame.version(0), Some(unchanged));
     assert_eq!(frame.version(1).unwrap().position, 2);
     assert_eq!(frame.version(1).unwrap().history, [21, 22]);
-    assert_eq!(
-        slot.conversation.as_ref().unwrap().live_version(1),
-        frame.version(1)
-    );
+    assert_eq!(frame.history().tokens(1), &[21, 22]);
     let new = slot.requests[slot.slot(replacement).unwrap()]
         .as_ref()
         .unwrap();
@@ -287,180 +228,25 @@ pub(in crate::flash::runtime) fn exercise(
 
     slot.release(works[0]).unwrap();
     slot.release(replacement).unwrap();
-    let continued = Work {
+    // A Store Snapshot restores only into a free bank whose cells hold its
+    // tokens, and leaves the prompt's last token to compute.
+    let next = Work {
         request: 4,
         token: 21,
         ..replacement
     };
-    slot.reserve(continued, &[21, 22, 999], 1).unwrap();
-    assert_eq!(
-        slot.resumed(continued),
-        2,
-        "the released old Request's consumed inputs survived its replacement"
-    );
-    assert_eq!(
-        slot.requests[slot.slot(continued).unwrap()]
-            .as_ref()
-            .unwrap()
-            .bank,
-        Some(1)
-    );
-    slot.release(continued).unwrap();
-    let sequence = [11u32, 12, 13, 14, 15];
-    let frame = slot.native_execution.unwrap();
-    let record = unsafe { frame.version_record(1) }.unwrap();
-    assert_eq!(unsafe { state::initialize(record) }, 0);
-    let commit = state::Commit {
-        version: record,
-        tokens: sequence.as_ptr().cast(),
-        rows: 3,
-        keep: 3,
-        position: 0,
-    };
-    assert_eq!(unsafe { state::commit_batch(&commit, 1) }, 0);
-    frame.published(1);
-    let version = frame.version(1).unwrap();
-    unsafe {
-        slot.conversation
-            .as_mut()
-            .unwrap()
-            .record_live(1, version, &sequence)
-    }
-    .unwrap();
-    // Equal positions with different consumed inputs are different published
-    // state. An owner-replaced sibling falls back to bank0.
-    let replaced = Version { history: [99, 100], ..version };
-    assert_eq!(unsafe { state::copy_version(record, &replaced) }, 0);
-    assert_eq!(slot.conversation_resume(&sequence).unwrap().0, 0);
-    assert_eq!(slot.conversation.as_ref().unwrap().live_version(1), None);
-    assert_eq!(unsafe { state::copy_version(record, &version) }, 0);
-    let version = slot.native_execution.unwrap().version(1).unwrap();
-    unsafe {
-        slot.conversation
-            .as_mut()
-            .unwrap()
-            .record_live(1, version, &sequence)
-    }
-    .unwrap();
-    let next = Work {
-        request: 5,
-        token: 11,
-        ..replacement
-    };
-    slot.reserve(next, &sequence, 1).unwrap();
-    assert_eq!(slot.resumed(next), 3, "the deepest matching idle bank wins");
-    assert_eq!(
-        slot.requests[slot.slot(next).unwrap()]
-            .as_ref()
-            .unwrap()
-            .bank,
-        Some(1)
-    );
-    let sibling = Work { request: 6, ..next };
-    slot.reserve(sibling, &sequence, 1).unwrap();
-    assert_eq!(
-        slot.resumed(sibling),
-        2,
-        "an active deeper bank leaves the idle shorter prefix available"
-    );
-    assert_eq!(
-        slot.requests[slot.slot(sibling).unwrap()]
-            .as_ref()
-            .unwrap()
-            .bank,
-        Some(0)
-    );
-    assert!(slot.conversation_resume(&sequence).is_none());
-}
-
-fn live_bank_keys_are_independent_of_snapshot_spares_and_request_buffers(
-    frame: crate::flash::runtime::checkpoints::ConversationFrame<'_>,
-) {
-    use crate::flash::runtime::checkpoints::CheckpointResume;
-    use modelos_core::memory::{
-        state::{self, Commit},
-        Version,
-    };
-    assert!(frame.layout().banks >= 2);
-    let version = |tokens: &[u32]| {
-        let mut v = Version::default();
-        assert_eq!(unsafe { state::initialize(&mut v) }, 0);
-        let c = Commit {
-            version: &mut v,
-            tokens: tokens.as_ptr().cast(),
-            rows: tokens.len() as u32,
-            keep: tokens.len() as u32,
-            position: 0,
-        };
-        assert_eq!(unsafe { state::commit_batch(&c, 1) }, 0);
-        v
-    };
-    let mut cache = frame.cache();
-    let mut a = [10, 11, 12, 99];
-    let mut b = [20, 21, 88];
-    let av = version(&a[..3]);
-    let bv = version(&b[..2]);
-    cache.rewriting(0, &a, 0);
-    unsafe { cache.record_live(0, av, &a) }.unwrap();
-    unsafe { cache.record_live(1, bv, &b) }.unwrap();
-    a.fill(77);
-    b.fill(66);
-    assert_eq!(
-        cache.bank(),
-        Some(0),
-        "a finished sibling does not clear the main chain"
-    );
-    assert_eq!(cache.live_version(0), Some(av));
-    assert_eq!(cache.live_version(1), Some(bv));
-    assert_eq!(
-        cache.resume(0, &[10, 11, 12, 13]),
-        Some(CheckpointResume::Live { position: 3 })
-    );
-    assert_eq!(
-        cache.resume(1, &[20, 21, 22]),
-        Some(CheckpointResume::Live { position: 2 })
-    );
-    assert_eq!(
-        cache.resume(0, &[10, 11, 12]),
-        None,
-        "leave the final sampling input"
-    );
-    assert_eq!(cache.resume(1, &[20, 99, 22]), None);
-    // Saving all seven metadata keys must not change either live record.
-    for slot in 0..frame.layout().slots() {
-        unsafe { frame.stage(slot, &[42, 43]) }.unwrap();
-    }
-    assert_eq!(
-        cache.resume(0, &[10, 11, 12, 13]),
-        Some(CheckpointResume::Live { position: 3 })
-    );
-    assert_eq!(
-        cache.resume(1, &[20, 21, 22]),
-        Some(CheckpointResume::Live { position: 2 })
-    );
-    let bad = Version {
-        history: [21, 99],
-        ..bv
-    };
-    assert_eq!(
-        unsafe { cache.record_live(1, bad, &[20, 21]) },
-        Err(Error::Invalid)
-    );
-    assert_eq!(cache.live_version(1), Some(bv));
-    assert_eq!(
-        cache.resume(1, &[20, 21, 22]),
-        Some(CheckpointResume::Live { position: 2 })
-    );
-    assert_eq!(
-        unsafe { cache.record_live(frame.layout().banks, bv, &[20, 21]) },
-        Err(Error::Invalid)
-    );
-    cache.invalidate(0);
-    assert_eq!(cache.live_version(0), None);
-    assert_eq!(
-        cache.resume(1, &[20, 21, 22]),
-        Some(CheckpointResume::Live { position: 2 })
-    );
-    cache.rewriting(1, &[20, 99], 1);
-    assert_eq!(cache.live_version(1), None);
+    slot.reserve(next, &[21, 22, 999], 1).unwrap();
+    let saved = frame.version(1).unwrap();
+    assert_eq!(slot.snapshot_bank(next, StateCopy::Restore(saved)), Ok(1));
+    let layout = slot
+        .checkpoint_layout(next, StateCopy::Restore(saved))
+        .unwrap()
+        .unwrap();
+    assert_eq!(layout.version, saved);
+    slot.release(next).unwrap();
+    slot.reserve(next, &[21, 23, 999], 1).unwrap();
+    assert_eq!(slot.checkpoint_layout(next, StateCopy::Restore(saved)), Ok(None));
+    slot.release(next).unwrap();
+    slot.reserve(next, &[21, 22], 1).unwrap();
+    assert_eq!(slot.checkpoint_layout(next, StateCopy::Restore(saved)), Ok(None));
 }

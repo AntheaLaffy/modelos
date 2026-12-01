@@ -148,9 +148,6 @@ impl<'a> FlashSlot<'a> {
             mtp_end: 0,
             first_needed: 0,
             draft: None,
-            conversation_saves: [const { None }; MAX_REQUESTS],
-            conversation_next: 0,
-            after_save: None,
         });
         self.serial = serial;
         node(nodes, 1, source)?;

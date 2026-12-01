@@ -1628,13 +1628,6 @@ impl<'a> Instance<'a> {
             deadline: a.first_deadline,
         };
         self.engine.reserve(r.work(), prompt, a.output)?;
-        // A model that resumed a kept conversation reads only the rest, so
-        // the Request's Steps start where the model's state stands.
-        let resumed = self.engine.resumed(r.work());
-        if resumed > 0 && resumed < n {
-            r.position = resumed;
-            r.state = RequestState::Prefill;
-        }
         self.requests[slot] = Some(r);
         self.admission_cursor = (slot + 1) % limit;
         self.accounting.live += 1;
@@ -1642,7 +1635,7 @@ impl<'a> Instance<'a> {
         self.accounting.peak = self.accounting.peak.max(self.accounting.live);
         self.accounting.host = host;
         self.accounting.device = device;
-        if resumed == 0 && a.sharing_scope != 0 {
+        if a.sharing_scope != 0 {
             let result = self
                 .engine
                 .start_prefix_restore(r.work(), prompt, a.sharing_scope);
@@ -1912,13 +1905,7 @@ impl<'a> Instance<'a> {
             );
             return Err(Error::State);
         }
-        if (self.engine.prefix.enabled() || !self.engine.publishes_prefix)
-            && self
-                .requests
-                .iter()
-                .flatten()
-                .any(|r| r.restoring.is_some())
-        {
+        if self.requests.iter().flatten().any(|r| r.restoring.is_some()) {
             return Ok(false);
         }
         let eligible = |r: &Request| {

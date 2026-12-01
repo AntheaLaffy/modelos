@@ -14,7 +14,6 @@ impl Gpu<'_> {
         }
         self.load_model(image)?;
         self.image_key = image.identity().layout;
-        self.publishes_prefix = image.publishes_prefix();
         self.bounds = Some(image.bounds());
         self.quantum = image.bounds().prefill_quantum;
         self.identity = Some(image.identity());
@@ -26,9 +25,6 @@ impl Gpu<'_> {
             .as_mut()
             .ok_or(Error::State)?
             .reserve(w, prompt, budget)
-    }
-    pub fn resumed(&self, w: Work) -> u32 {
-        self.native.as_ref().map_or(0, |native| native.resumed(w))
     }
     pub fn set_placement(&mut self, table: crate::engine::policy::Placement) {
         self.table = table;

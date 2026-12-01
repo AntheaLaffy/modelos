@@ -415,7 +415,7 @@ fn unload_retries_the_same_runtime_and_keeps_its_detached_channel() {
             Err(Error::State)
         }
         unsafe fn restore(
-            &self,
+            &mut self,
             _: Work,
             _: &crate::memory::Version,
             _: &crate::model::program::CompletedStep<'_>,

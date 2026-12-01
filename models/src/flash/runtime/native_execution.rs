@@ -2,8 +2,8 @@
 //! Native views in the activation's existing argument/workspace Objects.
 //! Layout and borrowing only; the Step owner orders initialization and recovery.
 use super::{
-    checkpoints::{ConversationFrame, ConversationLayout},
     composition::Span,
+    history::{History, HistoryLayout},
     native_frame::{append, array, range},
     Composition, CompositionFrame, CompositionLayout, NativeMtpFrame, NativeMtpLayout,
     NativeWindowFrame, NativeWindowLayout, MAX_PROMPT, MAX_REQUESTS, MAX_WINDOW,
@@ -15,7 +15,7 @@ use core::{
     mem::size_of,
 };
 use modelos_core::{
-    gpu::{self, page_tables::Mapping},
+    gpu,
     image::BankBinding,
     memory::{
         state::{
@@ -34,7 +34,7 @@ pub struct NativeExecutionLayout {
     pub window: NativeWindowLayout,
     pub mtp: Option<NativeMtpLayout>,
     pub recovery: FrameLayout,
-    pub(crate) conversation: ConversationLayout,
+    history: HistoryLayout,
     pub ports: Option<crate::flash::live::WindowPortsLayout>,
     pub frame: Layout,
     pub workspace: Layout,
@@ -48,7 +48,7 @@ pub struct NativeExecutionLayout {
     mtp_commands: [[Span; 3]; 2],
     recovery_host: Span,
     versions: Span,
-    conversation_host: Span,
+    history_host: Span,
     ports_host: Span,
     sequences: Span,
 }
@@ -128,8 +128,8 @@ impl NativeExecutionLayout {
             )
             .map_err(|_| Error::Capacity)?,
         )?;
-        let conversation = ConversationLayout::new(model)?;
-        let conversation_host = append(&mut frame, conversation.storage)?;
+        let history = HistoryLayout::new(model, banks)?;
+        let history_host = append(&mut frame, history.storage)?;
         let ports = if model.image().graphs.count() == 0 {
             Some(
                 model
@@ -154,7 +154,7 @@ impl NativeExecutionLayout {
             window,
             mtp,
             recovery,
-            conversation,
+            history,
             ports,
             frame: frame.pad_to_align(),
             workspace: workspace.pad_to_align(),
@@ -167,10 +167,39 @@ impl NativeExecutionLayout {
             mtp_commands,
             recovery_host,
             versions,
-            conversation_host,
+            history_host,
             ports_host,
             sequences,
         })
+    }
+}
+
+impl Model<'_> {
+    /// The bank's running-state regions at `position`, at the bank's own
+    /// addresses: the regions a recovery copy and a Store Snapshot move.
+    pub(crate) fn bank_regions<'b, 'r>(
+        &self,
+        position: u64,
+        bank: &'b BankBinding<'b>,
+        regions: &'r mut [Region],
+    ) -> gpu::Result<&'r mut [Region]> {
+        let raw = self.state().map_err(|_| gpu::Error::Invalid)?;
+        let (count, _) = crate::flash::state::running_regions(raw, position, regions)
+            .map_err(|_| gpu::Error::Invalid)?;
+        let regions = regions
+            .get_mut(..count as usize)
+            .ok_or(gpu::Error::Bounds)?;
+        for region in regions.iter_mut() {
+            region.address = self
+                .bank_operand(bank, region.address, region.bytes)?
+                .address();
+            if region.mirror != 0 {
+                region.mirror = self
+                    .bank_operand(bank, region.mirror, region.bytes)?
+                    .address();
+            }
+        }
+        Ok(regions)
     }
 }
 
@@ -180,7 +209,7 @@ pub struct NativeExecutionArguments<'a> {
     composition: CompositionFrame<'a>,
     cpu: &'a [UnsafeCell<u8>],
     host: Option<MappedRange<'a>>,
-    conversation: Option<ConversationFrame<'a>>,
+    history: History<'a>,
 }
 impl<'a> NativeExecutionArguments<'a> {
     /// # Safety
@@ -222,12 +251,17 @@ impl<'a> NativeExecutionArguments<'a> {
             .as_mut_ptr()
             .add((layout.sequences.offset - layout.window_host.offset) as usize)
             .write_bytes(0, layout.sequences.bytes as usize);
+        let cpu: &[UnsafeCell<u8>] = core::slice::from_raw_parts(native.as_ptr().cast(), native.len());
+        let at = (layout.history_host.offset - layout.window_host.offset) as usize;
         Ok(Self {
             layout,
             composition,
-            cpu: core::slice::from_raw_parts(native.as_ptr().cast(), native.len()),
+            cpu,
             host: None,
-            conversation: None,
+            history: History::initialize(
+                layout.history,
+                &cpu[at..at + layout.history_host.bytes as usize],
+            ),
         })
     }
     /// Bind the actual argument Mapping after its MMU fence; not a state fence.
@@ -244,20 +278,6 @@ impl<'a> NativeExecutionArguments<'a> {
                 bytes: self.layout.composition.frame.size() as u64,
             },
         )?)?;
-        let span = self.layout.conversation_host;
-        self.conversation = Some(
-            self.layout.conversation.initialize(
-                core::slice::from_raw_parts_mut(
-                    self.cpu
-                        .as_ptr()
-                        .cast::<u8>()
-                        .add((span.offset - self.layout.window_host.offset) as usize)
-                        .cast_mut(),
-                    span.bytes as usize,
-                ),
-                range(host, span)?,
-            )?,
-        );
         self.host = Some(host);
         Ok(())
     }
@@ -287,7 +307,7 @@ impl<'a> NativeExecutionArguments<'a> {
                 cpu: self.cpu,
                 host,
                 workspace,
-                conversation: self.conversation.ok_or(Error::State)?,
+                history: self.history,
                 saved: Cell::new([None; MAX_REQUESTS]),
                 published: Cell::new([false; MAX_REQUESTS]),
             },
@@ -301,7 +321,7 @@ pub struct NativeExecutionFrame<'a> {
     cpu: &'a [UnsafeCell<u8>],
     host: MappedRange<'a>,
     workspace: MappedRange<'a>,
-    conversation: ConversationFrame<'a>,
+    history: History<'a>,
     saved: Cell<[Option<SavedBank>; MAX_REQUESTS]>,
     published: Cell<[bool; MAX_REQUESTS]>,
 }
@@ -443,10 +463,8 @@ impl<'a> NativeExecutionFrame<'a> {
     pub fn layout(&self) -> NativeExecutionLayout {
         self.layout
     }
-    /// Charged RAM metadata/payload views, not completed checkpoint receipts.
-    /// Save/restore and retention are ordered by this activation's same Step.
-    pub(crate) fn conversation(&self) -> ConversationFrame<'a> {
-        self.conversation
+    pub(crate) fn history(&self) -> History<'a> {
+        self.history
     }
     pub(super) fn saved(&self) -> Option<SavedBank> {
         self.saved.get().into_iter().flatten().next()
@@ -693,7 +711,7 @@ impl<'a> NativeExecutionFrame<'a> {
             },
         )
         .map_err(|_| gpu::Error::Bounds)?;
-        model.conversation_copy(position, bank, regions, payload, direction)
+        CopyPlan::new(model.bank_regions(position, bank, regions)?, payload, direction)
     }
     /// Translate Memory's descriptors to the existing Program copy
     /// prefix. Metadata is borrowed only while recording; no fence is implied.

@@ -118,11 +118,7 @@ with patch.object(flash_image,'directory',configured):
         frame.remember(4,frame.version(4).unwrap()).unwrap();
         assert_eq!(slot.committed_output(batch[4]),Ok(None));
         frame.release_saved(4);
-        slot.restore_needed=Some(super::super::checkpoints::save::ConversationCheckpoint {slot:0,bank:5,version:frame.version(5).unwrap()});
         assert_eq!(slot.committed_output(batch[4]),Ok(Some(31)));
-        slot.restore_needed.as_mut().unwrap().bank=4;
-        assert_eq!(slot.committed_output(batch[4]),Ok(None));
-        slot.restore_needed=None;
         slot.requests[4].as_mut().unwrap().frontier+=1;
         assert_eq!(slot.committed_output(batch[4]),Err(Error::Invalid));
         slot.requests[4].as_mut().unwrap().frontier-=1;

@@ -422,9 +422,6 @@ pub struct Gpu<'a> {
     /// put it and dropped it with the model, so the rebuild found
     /// `self.channel` empty (`code=3 phase=body`).
     pub(crate) released: Option<crate::gpu::channel::Channel<'a>>,
-    /// Whether this Image publishes a KV prefix; a graph Image keeps a running
-    /// bank per slot and restores none, so its Steps are not serialized for one.
-    pub(crate) publishes_prefix: bool,
     pub(crate) mixed: bool,
     /// Nanoseconds the devices reported they were busy with the last Step
     /// that fenced: the sum of every node's own report, whichever device ran
@@ -466,7 +463,6 @@ impl<'a> Gpu<'a> {
             },
             pending: None,
             released: None,
-            publishes_prefix: true,
             mixed: false,
             device_busy_ns: 0,
             bounds: None,

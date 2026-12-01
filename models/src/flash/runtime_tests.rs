@@ -29,9 +29,6 @@ fn slot<'a>() -> FlashSlot<'a> {
     FlashSlot {
         composition: None,
         native_execution: None,
-        conversation: None,
-        restore_needed: None,
-        restore_step: None,
         state_banks: [None; MAX_REQUESTS],
         resident: None,
         model: None,

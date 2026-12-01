@@ -260,7 +260,7 @@ impl Runtime<'static> for Host {
         Ok(())
     }
     unsafe fn restore(
-        &self,
+        &mut self,
         _: Work,
         _: &crate::memory::Version,
         _: &crate::model::program::CompletedStep<'_>,

@@ -147,11 +147,7 @@ impl<'a> FlashSlot<'a> {
         serial: u64,
         nodes: &mut [Node<'static>],
     ) -> Result<usize> {
-        if self.native.is_some()
-            || self.round.is_some()
-            || self.program.is_some()
-            || self.restore_needed.is_some()
-        {
+        if self.native.is_some() || self.round.is_some() || self.program.is_some() {
             return Err(Error::State);
         }
         let work = *batch
@@ -188,23 +184,19 @@ impl<'a> FlashSlot<'a> {
         if r.bank.is_none() && work.position != 0 {
             return Err(Error::State);
         }
-        self.conversation_writing(request, bank, work.position)?;
+        self.history_inputs(request, bank, work.position)?;
         let frame = self.native_execution.ok_or(Error::State)?;
         let window = frame.window(self.model(), tokens, work.position, tokens.len() == 1)?;
         // Catch up accepted rows even when this plan asks for no new drafts.
         let mtp = frame.mtp(self.model(), Work { count: 1, ..work })?;
         self.prepare_native_window_inner(window, mtp, drafts, batch, serial, nodes, true)
     }
-    /// Untracked capture/standalone ports cannot reuse a bank needing restore.
-    /// Admission withdraws conversation keys before these unversioned writes.
+    /// Untracked capture/standalone ports leave no bank's history known.
     pub(in crate::flash::runtime) fn native_untracked(&mut self) -> Result<()> {
-        if self.restore_needed.is_some() {
-            return Err(Error::State);
-        }
         if let Some(frame) = self.native_execution {
             frame.untracked()?;
         }
-        self.invalidate_conversation();
+        self.forget_history();
         Ok(())
     }
     pub(in crate::flash::runtime) fn native_begin_state(

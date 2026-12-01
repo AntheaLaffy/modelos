@@ -14,7 +14,6 @@ pub(super) struct Group {
     pub known: bool,
     pub answer: Option<u32>,
     pub reset: bool,
-    pub checkpoint: bool,
 }
 #[derive(Clone, Copy)]
 pub(in crate::flash::runtime) struct NativeBatch {
@@ -182,7 +181,6 @@ impl<'a> FlashSlot<'a> {
                     None
                 },
                 reset: r.bank.is_none(),
-                checkpoint: (end as usize) < r.count && r.checkpoints.due(end as usize),
             });
             plan.count += 1;
         }
@@ -195,25 +193,8 @@ impl<'a> FlashSlot<'a> {
         serial: u64,
         nodes: &mut [Node<'static>],
     ) -> Result<usize> {
-        // Only the tracked main-session chain is rewritten here. Other slot
-        // state does not grant authority to clear that chain's retained keys.
-        let tracked = self.conversation.as_ref().and_then(|c| c.bank());
-        let selected = tracked
-            .and_then(|bank| {
-                plan.groups[..plan.count]
-                    .iter()
-                    .flatten()
-                    .find(|g| g.bank as u32 == bank)
-                    .copied()
-            })
-            .or_else(|| tracked.is_none().then_some(plan.first()));
-        if let Some(g) = selected {
-            self.conversation_writing(g.request, g.bank, g.work.position)?;
-        }
         for g in plan.groups[..plan.count].iter().flatten() {
-            if selected.is_none_or(|selected| selected.bank != g.bank) {
-                self.conversation_inputs(g.request, g.bank, g.work.position)?;
-            }
+            self.history_inputs(g.request, g.bank, g.work.position)?;
         }
         let frame = self.native_execution.ok_or(Error::State)?;
         let window = unsafe {
@@ -354,11 +335,9 @@ impl<'a> FlashSlot<'a> {
             keep: 0,
             position: 0,
         }; MAX_REQUESTS];
-        let mut keys = [const { None }; MAX_REQUESTS];
         // Validate every destination and live Request before Memory's single
         // all-record validation/write. Released Requests still consume inputs.
         for (index, group) in plan.groups[..plan.count].iter().flatten().enumerate() {
-            let saved = frame.saved_for(group.bank as u32).ok_or(Error::State)?;
             let record = unsafe { frame.version_record(group.bank as u32) }?;
             let end = group
                 .work
@@ -380,25 +359,15 @@ impl<'a> FlashSlot<'a> {
                 keep: group.rows,
                 position: u64::from(group.work.position),
             };
-            if let Some(cache) = self.conversation.as_ref() {
-                keys[index] = Some(unsafe {
-                    cache.consumed_inputs(
-                        group.bank as u32,
-                        saved.version,
-                        &tokens[group.first as usize..(group.first + group.rows) as usize],
-                    )
-                }?);
-            }
         }
         if unsafe { state::commit_batch(commits.as_ptr(), plan.count as u32) } != 0 {
             return Err(Error::Invalid);
         }
-        if let Some(cache) = self.conversation.as_mut() {
-            for key in keys.into_iter().flatten() {
-                cache.consumed(key);
-            }
-        }
         for group in plan.groups[..plan.count].iter().flatten() {
+            frame.history().append(
+                group.bank as u32,
+                &tokens[group.first as usize..(group.first + group.rows) as usize],
+            );
             if let Ok(index) = self.slot(group.work) {
                 let request = self.requests[index].as_mut().unwrap();
                 let end = (group.work.position + group.rows) as usize;

@@ -234,7 +234,6 @@ unsafe fn prepare_flagged(
         // of a context.
         let publishes_prefix = image.publishes_prefix();
         let name = image.name();
-        engine.publishes_prefix = publishes_prefix;
         // One Step carries ready prompts and ready decode rows together on a
         // native device; the C answered exactly "not Graph and a GPU exists".
         // Without a device there is no joint Step to carry them.

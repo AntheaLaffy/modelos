@@ -842,19 +842,21 @@ impl Store {
                 op.done = true;
                 return Ok(true);
             }
-            let mapping = f.mapped(space);
-            if !Self::mapping_admission(f, op, mapping)? {
+            // A model may decline the copy (Capacity), as a mapping may.
+            let copy = match op.kind {
+                Kind::Save => StateCopy::SavePrefix(f.layout.version.position as u32),
+                Kind::Restore => {
+                    StateCopy::Restore(f.snapshot.as_ref().ok_or(Error::State)?.version())
+                }
+            };
+            let encoded = native
+                .checkpoint(op.work, copy, &mut f.schema, &mut f.regions)
+                .and_then(|_| f.mapped(space));
+            if !Self::mapping_admission(f, op, encoded)? {
                 return Ok(op.done);
             }
             let mut installed = false;
             let prepared = (|| {
-                let copy = match op.kind {
-                    Kind::Save => StateCopy::SavePrefix(f.layout.version.position as u32),
-                    Kind::Restore => {
-                        StateCopy::Restore(f.snapshot.as_ref().ok_or(Error::State)?.version())
-                    }
-                };
-                native.checkpoint(op.work, copy, &mut f.schema, &mut f.regions)?;
                 let map: Option<&'static Mapping> = f
                     .mapping
                     .mapped

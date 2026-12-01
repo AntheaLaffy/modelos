@@ -357,7 +357,6 @@ fn a_typed_instance_is_created_with_no_context_at_all() {
         let id = prepare(0, Policy::Deadline, |_engine| Ok((identity.layout, img)))
             .expect("a typed Instance must be creatable");
         let instance = get(id).expect("it is ready, not quarantined");
-        assert!(instance.engine.publishes_prefix);
         let entry = find(id).unwrap();
         let name = core::slice::from_raw_parts(core::ptr::addr_of!((*entry).name) as *const u8, 12);
         assert_eq!(name, b"typed-image\0");

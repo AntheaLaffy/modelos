@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 extern crate std;
 use super::*;
+use modelos_core::gpu::page_tables::Mapping;
 use crate::flash;
 use crate::flash::state;
 use modelos_core::image::Part;
@@ -100,8 +101,6 @@ with patch.object(flash_image,'directory',configured):
         slot.native_execution.unwrap().published(0);
         let request=slot.requests[0].as_mut().unwrap();
         request.bank=Some(0);request.frontier=16384;
-        assert!(!request.checkpoints.after_chunk(16383));
-        assert!(request.checkpoints.after_chunk(16384));
         let expected=slot.consumed(work(1)).unwrap().to_vec();
         assert_eq!(expected.len(),16384);
         slot.release(work(1)).unwrap();
@@ -109,14 +108,8 @@ with patch.object(flash_image,'directory',configured):
         assert_eq!(slot.requests[0].as_ref().unwrap().prompt.as_ptr(),a);
         assert_eq!(slot.requests[0].as_ref().unwrap().prompt[16384],0);
         assert_eq!(slot.prompt(work(2)).unwrap()[32766],29);
-        assert_eq!(slot.conversation.as_ref().unwrap().live_version(0).unwrap().position,16384);
         slot.release(work(3)).unwrap();slot.release(work(2)).unwrap();
         assert!(slot.reserve(work(4),&vec![1;32768],1).is_err());
-        let mut continuation=expected.clone();continuation.push(31);
-        slot.reserve(work(4),&continuation,1).unwrap();
-        assert_eq!(slot.resumed(work(4)),16384);
-        assert_eq!(slot.consumed(work(4)).unwrap(),expected);
-        slot.release(work(4)).unwrap();
         drop(slot);
         let native=frame;
         // Each selected bank has its own real transfer regions and snapshot
@@ -188,7 +181,4 @@ with patch.object(flash_image,'directory',configured):
 
 
 
-#[path = "checkpoint_serving_tests.rs"]
-mod checkpoint_serving_fixture;
-use checkpoint_serving_fixture::checkpoint_serving;
 

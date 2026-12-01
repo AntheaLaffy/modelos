@@ -330,7 +330,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
         self.native_mut().retire(proof, out)
     }
     unsafe fn restore(
-        &self,
+        &mut self,
         work: Work,
         version: &Version,
         done: &os_model::program::CompletedStep<'_>,

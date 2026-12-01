@@ -474,8 +474,8 @@ pub fn schema_workspace(raw: &[u8], prefix: u64, tokens: u64) -> Result<SchemaWo
     })
 }
 
-/// Strata conversation snapshots contain only running state, while the
-/// selected bank retains positional K/V. Empty output queries requirements.
+/// A Flash Snapshot contains only running state, while the bank keeps its
+/// positional K/V (`runtime::history`). Empty output queries requirements.
 pub fn running_regions(raw: &[u8], tokens: u64, regions: &mut [Region]) -> Result<(u32, u64)> {
     let (h, shape) = unsafe { schema(raw.as_ptr(), raw.len() as u64) }?;
     if tokens > h.context {

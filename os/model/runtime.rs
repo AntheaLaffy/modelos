@@ -144,12 +144,6 @@ pub trait Runtime<'a> {
     fn validate_image(&self, image: &Image) -> Result<()>;
     /// Reserve private prompt/Version/KV ownership in the existing broker.
     fn reserve(&mut self, work: Work, prompt: &[u32], budget: u32) -> Result<()>;
-    /// Prompt tokens a just reserved Request's state already holds (a kept
-    /// conversation it resumed); the engine starts the Request past them.
-    fn resumed(&self, work: Work) -> u32 {
-        let _ = work;
-        0
-    }
     /// Read the reserve-owned prompt, never the scheduler's reusable buffer.
     fn prompt(&self, work: Work) -> Result<&[u32]>;
     /// Token sequence retained with committed model state, including consumed
@@ -313,7 +307,7 @@ pub trait Runtime<'a> {
     /// The original known-input span and whole Step's data/MMU fences match
     /// this exact private KV reservation; metadata alone supplies no restore.
     unsafe fn restore(
-        &self,
+        &mut self,
         work: Work,
         version: &Version,
         done: &CompletedStep<'_>,
