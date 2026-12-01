@@ -35,10 +35,6 @@ pub(crate) fn ready_batch(
         })
         .collect()
 }
-/// The fenced id of the emulated activation Step.
-pub fn activation() -> u64 {
-    9001
-}
 /// A completed CPU fixture Step standing for an emulated restore copy.
 fn fenced_step(id: u64) -> Step<'static> {
     struct Init;
@@ -414,14 +410,14 @@ fn drive_instance<'a>(
     // Metadata registration has no native resources. Wrong activation identity
     // must return the SAME Binding and leave this Instance non-ready.
     let (error, binding) = instance
-        .bind_model_activation(binding, 9002)
+        .bind_model_activation(binding)
         .err()
         .unwrap();
     assert_eq!(error, Error::State);
     assert_eq!(instance.state(), InstanceState::Activating);
     assert_eq!(instance.available_admissions(), 0);
     // This fixture's completed CPU Step stands for EMULATED activation only.
-    instance.bind_model_activation(binding, activation()).ok().unwrap();
+    instance.bind_model_activation(binding).ok().unwrap();
     assert_eq!(instance.state(), InstanceState::Ready);
     if let Some(expected_wait) = pressure {
         drive_waiting_cohort(

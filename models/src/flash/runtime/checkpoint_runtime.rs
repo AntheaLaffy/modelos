@@ -184,7 +184,7 @@ impl<'a> FlashSlot<'a> {
             Key {
                 program: serial,
                 segment: 0,
-                bindings: self.activation_id,
+                bindings: 0,
             },
             batch,
             mappings,

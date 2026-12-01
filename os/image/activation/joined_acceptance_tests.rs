@@ -33,7 +33,6 @@ mod paths {
 }
 type Bind = Box<
     dyn FnOnce(
-        u64,
         Channel<'static>,
         &'static mut [Flight],
         Storage<'static>,
@@ -124,7 +123,6 @@ impl Model<'static> for NativeModel {
     }
     unsafe fn bind_execution(
         &'static self,
-        activation: u64,
         channel: Channel<'static>,
         _queue_id: u32,
         flights: &'static mut [Flight],
@@ -136,7 +134,7 @@ impl Model<'static> for NativeModel {
         _compute_units: u32,
     ) -> core::result::Result<Binding<'static>, BindFailure<'static>> {
         (self.bind.borrow_mut().take().expect("one actual handoff"))(
-            activation, channel, flights, storage,
+            channel, flights, storage,
         )
     }
 }

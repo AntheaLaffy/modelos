@@ -107,14 +107,13 @@ impl<'a> FlashSlot<'a> {
                 b"TRACE_STEP serial=",
                 &[
                     (b"", serial),
-                    (b" owner=", self.activation_id),
                     (b" position=", u64::from(work.position)),
                     (b" rows=", u64::from(frame.inputs().rows())),
                     (b" bank=", bank as u64),
                     (b" reset=", u64::from(reset)),
                 ],
             );
-            modelos_core::log::trace::step_objects(serial, self.activation_id, operands);
+            modelos_core::log::trace::step_objects(serial, operands);
         }
         self.native = Some(PromptRound {
             batch,

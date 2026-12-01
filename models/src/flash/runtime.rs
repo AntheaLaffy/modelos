@@ -193,7 +193,6 @@ struct Lookup {
 const MAX_PROMPT: usize = 8192;
 /// Flash's model-owned runtime, retained in the charged argument frame.
 pub(crate) struct FlashSlot<'a> {
-    activation_id: u64,
     composition: Option<&'a Composition<'a>>,
     native_execution: Option<&'a NativeExecutionFrame<'a>>,
     state_banks: [Option<&'a modelos_core::image::BankBinding<'a>>; MAX_REQUESTS],
@@ -523,7 +522,6 @@ impl<'a> FlashSlot<'a> {
     /// A slot for the model an admitted context parsed. No device is bound
     /// and nothing is published; `load` is the first thing that can refuse.
     pub(crate) fn new(
-        activation_id: u64,
         model: &'a Model<'a>,
         device: GpuDevice<'a, 'a>,
         registry: Registry<'a>,
@@ -540,7 +538,6 @@ impl<'a> FlashSlot<'a> {
     ) -> Self {
         let conversation = Some(native_execution.conversation().cache());
         Self {
-            activation_id,
             composition: Some(composition),
             native_execution: Some(native_execution),
             state_banks,
@@ -1717,7 +1714,7 @@ impl<'a> FlashSlot<'a> {
         let key = Key {
             program: u64::from(index) + 1,
             segment: 0,
-            bindings: self.activation_id,
+            bindings: 0,
         };
         // The rendezvous: a single-sequence window publishes its picks before
         // its commit, and the commit and the draft head wait for the CPU
@@ -2147,9 +2144,8 @@ impl<'a> FlashSlot<'a> {
         Ok(count)
     }
     #[cfg(test)]
-    pub(crate) fn device_less(activation_id: u64, model: &'a Model<'a>) -> Self {
+    pub(crate) fn device_less(model: &'a Model<'a>) -> Self {
         Self {
-            activation_id,
             composition: None,
             native_execution: None,
             state_banks: [None; MAX_REQUESTS],
@@ -2185,9 +2181,8 @@ impl<'a> FlashSlot<'a> {
             filler: None,
         }
     }
-    /// The OS handle over this slot. Refuses a slot with no activation, which
-    /// is the one state `Binding::after_retention` cannot express.
-    pub(crate) fn binding(&'a mut self) -> Result<os_model::Binding<'a>> {
+    /// The OS handle over this slot.
+    pub(crate) fn binding(&'a mut self) -> os_model::Binding<'a> {
         os_model::Binding::after_retention(self)
     }
     fn model(&self) -> &'a Model<'a> {
@@ -2283,9 +2278,6 @@ impl modelos_core::engine::policy::DraftTable for FlashSlot<'_> {
 }
 
 impl<'a> Runtime<'a> for FlashSlot<'a> {
-    fn activation_id(&self) -> u64 {
-        self.activation_id
-    }
     /// A graph Image is the only representation this slot serves, and the
     /// model's own facts — every field read from that same Image — are the
     /// identity it must carry.
@@ -2318,9 +2310,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         self.longest_prompt = longest;
         self.request_capacity = slots;
         Ok(())
-    }
-    fn retain_binding(&mut self, activation_id: u64) {
-        self.activation_id = activation_id;
     }
     /// Flash's queue is the owner's own: the graph Image carries no
     /// separate OS/runlist queue of its own to name.

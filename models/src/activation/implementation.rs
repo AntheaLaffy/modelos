@@ -835,7 +835,6 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     }
     unsafe fn bind_execution(
         &'a self,
-        activation: u64,
         channel: Channel<'a>,
         queue_id: u32,
         flights: &'a mut [Flight],
@@ -851,7 +850,6 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         let admitted = (|| {
             if queue_id > i32::MAX as u32
                 || channel.engine() != modelos_core::gpu::channel::Engine::Compute
-                || activation == 0
             {
                 return Err(Error::State);
             }
@@ -966,7 +964,6 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             ..storage
         };
         *slot = Some(flash::runtime::FlashSlot::new(
-            activation,
             &self.model,
             device,
             registry,
@@ -981,13 +978,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             &self.pool_mappings,
             core::array::from_fn(|i| banks[i].as_ref()),
         ));
-        // The activation id was checked nonzero above, so the binding
-        // constructor cannot refuse.
-        let binding = slot
-            .as_mut()
-            .expect("a just-bound Flash slot")
-            .binding()
-            .expect("a nonzero activation id");
+        let binding = slot.as_mut().expect("a just-bound Flash slot").binding();
         match refused {
             Some(error) => {
                 Err(BindFailure::Binding(error, binding))
@@ -1328,7 +1319,6 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
     }
     unsafe fn bind_execution(
         &'a self,
-        activation: u64,
         channel: Channel<'a>,
         queue_id: u32,
         flights: &'a mut [Flight],
@@ -1373,7 +1363,7 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
             None => return Err(BindFailure::Channel(Error::State, channel)),
         };
         let binding = qwen::Binding::after_activation(
-            activation, channel, queue_id, flights, qwen, registry, storage, mappings,
+            channel, queue_id, flights, qwen, registry, storage, mappings,
             inputs, preparation, rounds,
         )
         .map_err(|(e, c)| BindFailure::Channel(e, c))?;

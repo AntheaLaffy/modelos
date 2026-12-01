@@ -90,19 +90,14 @@ fn weight_preparation_fences_precede_acceptance_and_do_not_extend_an_active_watc
 
 struct Port<'a>(
     &'a Cell<u32>,
-    u64,
     Option<crate::Channel<'static>>,
     &'a Cell<bool>,
 );
 impl<'a> Runtime<'a> for Port<'_> {
-    fn activation_id(&self) -> u64 {
-        self.1
-    }
     fn load(&mut self, _: &Image) -> Result<()> {
         self.0.set(self.0.get() + 1);
         Ok(())
     }
-    fn retain_binding(&mut self, _: u64) {}
     fn queue_id(&self) -> u32 {
         0
     }
@@ -151,10 +146,10 @@ impl<'a> Runtime<'a> for Port<'_> {
         Err(Error::State)
     }
     fn detach(&mut self) -> Result<crate::Channel<'a>> {
-        if !self.3.get() {
+        if !self.2.get() {
             return Err(Error::State);
         }
-        self.2.take().ok_or(Error::State)
+        self.1.take().ok_or(Error::State)
     }
     fn is_idle(&self) -> bool {
         true
@@ -196,8 +191,8 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
         )
         .unwrap()
     };
-    let port = Box::leak(Box::new(Port(loads, 1, Some(channel), stopped)));
-    let binding = ModelBinding::after_retention(port).unwrap();
+    let port = Box::leak(Box::new(Port(loads, Some(channel), stopped)));
+    let binding = ModelBinding::after_retention(port);
     let layout = StagingLayout {
         descriptors: 0,
         push_words: 0,
@@ -330,8 +325,8 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
     instance.activate().unwrap();
     let ticket = instance.placement_request().unwrap().ticket;
     assert_eq!(instance.state(), InstanceState::Restoring);
-    let port = Box::leak(Box::new(Port(loads, ticket + 1, Some(channel), stopped)));
-    stage.binding = Some(ModelBinding::after_retention(port).unwrap());
+    let port = Box::leak(Box::new(Port(loads, Some(channel), stopped)));
+    stage.binding = Some(ModelBinding::after_retention(port));
     crate::engine::image_activation::bind_to(
         &mut instance,
         crate::image::activation::registration::PreparedBinding {
@@ -411,8 +406,8 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
     let channel = instance.engine.released.take().unwrap();
     let put = channel.put();
     stopped.set(false);
-    let port = Box::leak(Box::new(Port(loads, ticket + 1, Some(channel), stopped)));
-    stage.binding = Some(ModelBinding::after_retention(port).unwrap());
+    let port = Box::leak(Box::new(Port(loads, Some(channel), stopped)));
+    stage.binding = Some(ModelBinding::after_retention(port));
     stage.done = true;
     let error = crate::engine::image_activation::bind_to(
         &mut instance,
@@ -432,7 +427,6 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
         "refused stage cannot emit another Ready result"
     );
     assert!(stage.detach_refused_binding().is_none());
-    assert_eq!(stage.binding.as_ref().unwrap().activation_id(), ticket + 1);
     stopped.set(true);
     assert_eq!(stage.detach_refused_binding().unwrap().put(), put);
     assert!(stage.detach_refused_binding().is_none() && !stage.has_binding());

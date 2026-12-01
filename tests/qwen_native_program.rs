@@ -861,7 +861,6 @@ fn actual_image_projection(
         kv,
     );
     retained.push(&metadata_map);
-    let activation = model_owner::activation();
     if bridge {
         unsafe {
             modelos_core::model::activation::Model::initialize_metadata(
@@ -979,7 +978,7 @@ fn actual_image_projection(
     );
     let mut preparation_cpu =
         vec![0u8; preparation_mapping.bytes() as usize + preparation_alignment(preparation_layout)];
-    let owner_id = activation;
+    let owner_id = 9001;
     retained.push(&preparation_mapping);
     let (preparation, retained_tokens, retained_signal, template_push) = unsafe {
         preparation_handoff(
@@ -1013,7 +1012,6 @@ fn actual_image_projection(
         unsafe {
             modelos_core::model::activation::Model::bind_execution(
                 os_model,
-                activation,
                 channel_for_owner(),
                 37,
                 &mut flights_for_owner,
@@ -1043,7 +1041,6 @@ fn actual_image_projection(
         .unwrap();
         let native = unsafe {
             qwen3::execution::Binding::after_activation(
-                activation,
                 channel_for_owner(),
                 37, // Synthetic fixture ID; production supplies the OS/runlist ID.
                 &mut flights_for_owner,

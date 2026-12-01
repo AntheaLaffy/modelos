@@ -949,10 +949,8 @@ impl<'a> Gpu<'a> {
         } else if self.native.as_ref().is_none_or(|n| !n.is_idle()) {
             return Err(Error::State);
         }
-        let last = self.native.as_ref().map_or(0, |n| n.activation_id());
         let ticket = self
             .serial
-            .max(last)
             .checked_add(1)
             .ok_or(Error::Capacity)?;
         self.serial = ticket;
@@ -1121,18 +1119,16 @@ impl<'a> crate::Instance<'a> {
                 })
             || !self.engine.can_bind_model()
             || self.step_in_flight()
-            || step != binding.activation_id()
             || step < ticket
         {
             return Err((Error::State, binding));
         }
-        let activation_id = binding.activation_id();
         let native = match binding.load(self.image()) {
             Ok(n) => n,
             Err(pair) => return Err(pair),
         };
         if let Err(error) = self.engine.complete_placement(ticket, step) {
-            return Err((error, native.into_binding(activation_id)));
+            return Err((error, native.into_binding()));
         }
         self.engine.mixed = native.mixed();
         self.engine.native = Some(native);
@@ -1141,12 +1137,12 @@ impl<'a> crate::Instance<'a> {
         self.engine.set_placement(table);
         if let Err(error) = self.poll_placement() {
             let native = self.engine.native.take().unwrap();
-            return Err((error, native.into_binding(activation_id)));
+            return Err((error, native.into_binding()));
         }
         let bounds = self.image().bounds();
         if let Err(error) = self.placement_weights(bounds.weights_host, bounds.weights_device) {
             let native = self.engine.native.take().unwrap();
-            return Err((error, native.into_binding(activation_id)));
+            return Err((error, native.into_binding()));
         }
         Ok(())
     }
@@ -1158,17 +1154,14 @@ impl<'a> crate::Instance<'a> {
     pub fn bind_model_activation(
         &mut self,
         binding: impl Into<Binding<'a>>,
-        step: u64,
     ) -> core::result::Result<(), (Error, Binding<'a>)> {
         let binding = binding.into();
         if self.state() != crate::InstanceState::Activating
             || self.step_in_flight()
             || !self.engine.can_bind_model()
-            || step != binding.activation_id()
         {
             return Err((Error::State, binding));
         }
-        let activation_id = binding.activation_id();
         let native = match binding.load(self.image()) {
             Ok(native) => native,
             Err(pair) => return Err(pair),
@@ -1176,7 +1169,7 @@ impl<'a> crate::Instance<'a> {
         if let Err(error) = self.complete_activation() {
             // Binding::load creates a fresh Device and no current Program;
             // it has submitted no Op and is safe to return without a fence.
-            return Err((error, native.into_binding(activation_id)));
+            return Err((error, native.into_binding()));
         }
         self.engine.mixed = native.mixed();
         self.engine.native = Some(native);

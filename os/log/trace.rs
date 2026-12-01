@@ -25,14 +25,13 @@ pub fn positions(label: &[u8], values: &[(&[u8], u64)]) {
 }
 
 /// An Object line's fields after its `TRACE_OBJECT step=` label: the Step,
-/// its owner (the activation whose Step it is), the Object's slot and kind,
+/// the Object's slot and kind,
 /// its tier (0 RAM, 1 VRAM, 2 disk), its physical range
 /// `[address, address + bytes)` and its placement version, which a Move
 /// advances.
-pub fn object_fields(step: u64, owner: u64, object: &Object) -> [(&'static [u8], u64); 8] {
+pub fn object_fields(step: u64, object: &Object) -> [(&'static [u8], u64); 7] {
     [
         (b"", step),
-        (b" owner=", owner),
         (b" object=", u64::from(object.id.slot)),
         (b" kind=", object.kind as u64),
         (b" tier=", object.location.tier as u64),
@@ -47,7 +46,7 @@ pub fn object_fields(step: u64, owner: u64, object: &Object) -> [(&'static [u8],
 /// as the canonical table holds it now.
 /// # Safety
 /// The owner core, as `platform::objects::with_memory` requires.
-pub unsafe fn step_objects(step: u64, owner: u64, mappings: &[&Mapping]) {
+pub unsafe fn step_objects(step: u64, mappings: &[&Mapping]) {
     if !ON {
         return;
     }
@@ -60,7 +59,7 @@ pub unsafe fn step_objects(step: u64, owner: u64, mappings: &[&Mapping]) {
             record(
                 true,
                 b"TRACE_OBJECT step=",
-                &object_fields(step, owner, &object),
+                &object_fields(step, &object),
             );
         }
     }

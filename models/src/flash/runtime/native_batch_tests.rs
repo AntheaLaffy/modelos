@@ -81,7 +81,7 @@ pub(in crate::flash::runtime) fn exercise(
             count: 1,
         },
     ];
-    let mut slot = FlashSlot::device_less(6, model);
+    let mut slot = FlashSlot::device_less(model);
     slot.bind_native_execution(native);
     let mut bindings = [None; MAX_REQUESTS];
     bindings[0] = Some(&banks[0]);

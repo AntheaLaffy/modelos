@@ -132,7 +132,7 @@ pub(super) fn checkpoint_serving(
     let mut queue = modelos_core::engine::CpuQueue::<1>::new();
     let (cpu_device, _) = queue.split().unwrap();
     let filler = crate::flash::walk::Filler::new();
-    let mut slot = FlashSlot::device_less(6, model);
+    let mut slot = FlashSlot::device_less(model);
     slot.bind_composition(&composition);
     slot.bind_native_execution(&native);
     slot.state_banks[0] = Some(bank);

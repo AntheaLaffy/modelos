@@ -23,14 +23,12 @@ enum State<'a> {
 /// Exact model-owned storage requirement, included in the charged argument
 /// frame at activation. No allocator, global table or fixed capacity is added.
 pub struct RuntimeSlot<'a> {
-    activation_id: u64,
     state: State<'a>,
     cpu: Option<modelos_core::engine::CpuDevice<'a, 1>>,
 }
 impl<'a> RuntimeSlot<'a> {
     pub fn new(binding: Binding<'a>) -> Self {
         Self {
-            activation_id: binding.activation_id(),
             state: State::Binding(binding),
             cpu: None,
         }
@@ -52,7 +50,7 @@ impl<'a> RuntimeSlot<'a> {
         if !matches!(self.state, State::Binding(_)) {
             return Err(Error::State);
         }
-        os_model::Binding::after_retention(self)
+        Ok(os_model::Binding::after_retention(self))
     }
     fn native(&self) -> &Native<'a> {
         match &self.state {
@@ -68,9 +66,6 @@ impl<'a> RuntimeSlot<'a> {
     }
 }
 impl<'a> Runtime<'a> for RuntimeSlot<'a> {
-    fn activation_id(&self) -> u64 {
-        self.activation_id
-    }
     fn load(&mut self, image: &Image) -> Result<()> {
         let state = core::mem::replace(&mut self.state, State::Moving);
         match state {
@@ -89,14 +84,6 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
                 Err(Error::State)
             }
         }
-    }
-    fn retain_binding(&mut self, activation_id: u64) {
-        let state = core::mem::replace(&mut self.state, State::Moving);
-        self.state = match state {
-            State::Native(n) => State::Binding(n.into_binding(activation_id)),
-            other => other,
-        };
-        self.activation_id = activation_id;
     }
     fn queue_id(&self) -> u32 {
         self.native().queue_id

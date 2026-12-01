@@ -114,12 +114,8 @@ pub struct CheckpointLayout {
 /// called by the same engine owner; implementations provide no polling loop.
 /// Failure retains original code, data, channel and compiler storage.
 pub trait Runtime<'a> {
-    /// Exact completed activation identity retained with this binding.
-    fn activation_id(&self) -> u64;
     /// Validate the real Image; refusal retains the original binding unchanged.
     fn load(&mut self, image: &Image) -> Result<()>;
-    /// Recover the original idle binding after later admission refusal.
-    fn retain_binding(&mut self, activation_id: u64);
     /// Actual OS/runlist queue ID of this model's retained Channel.
     fn queue_id(&self) -> u32;
     /// The same original device used for all submission and completion.
@@ -361,14 +357,8 @@ pub struct Binding<'a> {
 impl<'a> Binding<'a> {
     /// The caller retains the model-owned Runtime and all its original backing
     /// for this entire borrow. This constructor does not grant Image readiness.
-    pub fn after_retention(port: &'a mut dyn Runtime<'a>) -> Result<Self> {
-        if port.activation_id() == 0 {
-            return Err(Error::Invalid);
-        }
-        Ok(Self { port })
-    }
-    pub(crate) fn activation_id(&self) -> u64 {
-        self.port.activation_id()
+    pub fn after_retention(port: &'a mut dyn Runtime<'a>) -> Self {
+        Self { port }
     }
     pub(crate) fn detach(&mut self) -> Result<crate::Channel<'a>> {
         self.port.detach()
@@ -401,8 +391,7 @@ impl<'a> Native<'a> {
         self.binding.detach().map_err(|error| (error, self))
     }
 
-    pub(crate) fn into_binding(self, activation_id: u64) -> Binding<'a> {
-        self.binding.port.retain_binding(activation_id);
+    pub(crate) fn into_binding(self) -> Binding<'a> {
         self.binding
     }
 }

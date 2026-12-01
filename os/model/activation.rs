@@ -510,7 +510,6 @@ pub trait Model<'a> {
     #[allow(clippy::too_many_arguments)]
     unsafe fn bind_execution(
         &'a self,
-        activation: u64,
         channel: Channel<'a>,
         queue_id: u32,
         flights: &'a mut [Flight],

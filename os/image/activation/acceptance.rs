@@ -534,7 +534,6 @@ impl Acceptance {
         }
         self.bind_step = c"model_bind";
         match model.bind_execution(
-            activation,
             channel,
             id,
             core::slice::from_raw_parts_mut(self.flights, self.depth),

@@ -521,7 +521,7 @@ impl<'a> FlashSlot<'a> {
             let key = Key {
                 program: self.serial.max(1),
                 segment: round.sequence,
-                bindings: self.activation_id,
+                bindings: 0,
             };
             let bank = self.state_bank(round.bank).ok_or(Error::State)?;
             let registry = self.registry.ok_or(Error::State)?;

@@ -27,7 +27,6 @@ fn slot<'a>() -> FlashSlot<'a> {
     // No Image and no device: request retention and the round's publication
     // are the parts that touch neither.
     FlashSlot {
-        activation_id: 6,
         composition: None,
         native_execution: None,
         conversation: None,
@@ -161,7 +160,7 @@ pub(crate) fn physical_parts_from(path: impl AsRef<std::path::Path>) -> Option<s
 fn final_prompt_cell_uses_the_exact_one_row_window_after_composed_prefix() {
     let data = physical_parts().expect("Workspace Flash parts");
     let model = crate::flash::Model::parse(&data).unwrap();
-    let mut slot = FlashSlot::device_less(73, &model);
+    let mut slot = FlashSlot::device_less(&model);
     slot.planned = modelos_core::engine::policy::StepRound::Prefill;
     if model.draft_input().unwrap().is_some() {
         assert!(

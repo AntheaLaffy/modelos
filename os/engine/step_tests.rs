@@ -371,13 +371,9 @@ fn unload_retries_the_same_runtime_and_keeps_its_detached_channel() {
         worker_stopped: std::rc::Rc<core::cell::Cell<bool>>,
     }
     impl<'a> crate::model::runtime::Runtime<'a> for Port {
-        fn activation_id(&self) -> u64 {
-            1
-        }
         fn load(&mut self, _: &crate::Image) -> Result<()> {
             Ok(())
         }
-        fn retain_binding(&mut self, _: u64) {}
         fn queue_id(&self) -> u32 {
             3
         }
@@ -472,7 +468,6 @@ fn unload_retries_the_same_runtime_and_keeps_its_detached_channel() {
         },
     );
     let native = crate::model::runtime::Binding::after_retention(port)
-        .unwrap()
         .load(&image)
         .ok()
         .unwrap();

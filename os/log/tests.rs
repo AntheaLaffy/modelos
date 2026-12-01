@@ -52,7 +52,7 @@ fn the_trace_off_records_nothing() {
     if !trace::ON {
         // The default build: every entry is a no-op.
         trace::positions(b"TRACE_COMMIT before=", &[(b"", 1)]);
-        unsafe { trace::step_objects(1, 2, &[]) };
+        unsafe { trace::step_objects(1, &[]) };
         assert!(ring::recorded().is_empty());
     }
 }
@@ -78,7 +78,7 @@ fn the_trace_on_prints_an_objects_owner_tier_and_physical_range() {
     trace::record(
         true,
         b"TRACE_OBJECT step=",
-        &trace::object_fields(9, 4, &object),
+        &trace::object_fields(9, &object),
     );
     trace::record(
         true,
@@ -87,7 +87,7 @@ fn the_trace_on_prints_an_objects_owner_tier_and_physical_range() {
     );
     assert_eq!(
         ring::recorded(),
-        b"TRACE_OBJECT step=0000000000000009 owner=0000000000000004 \
+        b"TRACE_OBJECT step=0000000000000009 \
 object=0000000000000005 kind=0000000000000001 tier=0000000000000001 \
 address=0000000100000000 bytes=0000000000200000 version=0000000000000003\n\
 TRACE_COMMIT before=0000000000000010 after=0000000000000012\n"

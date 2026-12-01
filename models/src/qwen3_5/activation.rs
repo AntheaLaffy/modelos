@@ -394,7 +394,6 @@ impl<'a> port::Model<'a> for Context<'a> {
     }
     unsafe fn bind_execution(
         &'a self,
-        activation: u64,
         channel: Channel<'a>,
         queue_id: u32,
         flights: &'a mut [Flight],
@@ -450,7 +449,6 @@ impl<'a> port::Model<'a> for Context<'a> {
             Err(e) => return Err(BindFailure::Channel(e, channel)),
         };
         let binding = Binding::after_hybrid_activation(
-            activation,
             channel,
             queue_id,
             flights,

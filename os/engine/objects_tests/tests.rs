@@ -37,7 +37,7 @@ pub(crate) fn finish_park(c: &mut TestInstance) {
 pub(crate) fn wake(c: &mut TestInstance) {
     c.activate().unwrap();
     let ticket = c.placement_ticket().unwrap();
-    let binding = host::binding(c.knobs, false, None, ticket);
+    let binding = host::binding(c.knobs, false, None);
     c.bind_model_reactivation(binding, ticket, ticket).ok().unwrap();
 }
 fn load_instance(
@@ -509,11 +509,11 @@ fn a_park_posts_one_placement_and_the_wake_waits_for_its_fence() {
         Some(PlacementRequest { ticket: wake, resident: true })
     );
     assert_eq!(c.activate(), Err(Error::State));
-    let stale = host::binding(c.knobs, false, None, wake - 1);
+    let stale = host::binding(c.knobs, false, None);
     let refused = c.bind_model_reactivation(stale, wake - 1, wake);
     assert_eq!(refused.err().map(|(error, _)| error), Some(Error::State));
     assert_eq!(c.state(), InstanceState::Restoring);
-    let binding = host::binding(c.knobs, false, None, wake);
+    let binding = host::binding(c.knobs, false, None);
     c.bind_model_reactivation(binding, wake, wake)
         .ok()
         .unwrap();
@@ -588,7 +588,7 @@ fn an_unloaded_instance_keeps_its_image_and_loads_again_through_a_wake() {
     c.activate().unwrap();
     assert_eq!(c.state(), InstanceState::Restoring);
     let ticket = c.placement_ticket().unwrap();
-    let binding = host::binding(c.knobs, false, None, ticket);
+    let binding = host::binding(c.knobs, false, None);
     c.bind_model_reactivation(binding, ticket, ticket).ok().unwrap();
     assert_eq!(c.state(), InstanceState::Ready);
     assert_eq!((c.accounting().host, c.accounting().device), (20, 20));

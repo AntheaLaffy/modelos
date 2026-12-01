@@ -75,8 +75,6 @@ struct Join {
 }
 struct Host {
     knobs: &'static Knobs,
-    /// The activation Step this binding was built under.
-    activation: u64,
     mixed: bool,
     prompts: BTreeMap<u32, Vec<u32>>,
     batch: Vec<Work>,
@@ -107,13 +105,9 @@ fn channel() -> crate::Channel<'static> {
     }
 }
 impl Runtime<'static> for Host {
-    fn activation_id(&self) -> u64 {
-        self.activation
-    }
     fn load(&mut self, _: &Image) -> Result<()> {
         Ok(())
     }
-    fn retain_binding(&mut self, _: u64) {}
     fn queue_id(&self) -> u32 {
         0
     }
@@ -290,17 +284,16 @@ pub(crate) fn gpu(
 ) -> (crate::engine::Gpu<'static>, &'static Knobs) {
     let knobs: &'static Knobs = Box::leak(Box::default());
     (
-        crate::engine::Gpu::with_binding(binding(knobs, mixed, join, 1)),
+        crate::engine::Gpu::with_binding(binding(knobs, mixed, join)),
         knobs,
     )
 }
-/// A host model built under activation Step `activation`: what the Image
-/// owner hands an Instance at its first activation or at a wake.
+/// A host model: what the Image owner hands an Instance at its first
+/// activation or at a wake.
 pub(crate) fn binding(
     knobs: &'static Knobs,
     mixed: bool,
     join: Option<(u32, u32, &[(u32, u32)])>,
-    activation: u64,
 ) -> Binding<'static> {
     let join = join.map(|(layers, entries, resident)| {
         let cells = (layers * entries) as usize;
@@ -322,7 +315,6 @@ pub(crate) fn binding(
     let flights = Box::leak(Box::new([Flight::FREE; 7]));
     let host = Box::leak(Box::new(Host {
         knobs,
-        activation,
         mixed,
         prompts: BTreeMap::new(),
         batch: Vec::new(),
@@ -333,5 +325,5 @@ pub(crate) fn binding(
         },
         join,
     }));
-    Binding::after_retention(host).unwrap()
+    Binding::after_retention(host)
 }

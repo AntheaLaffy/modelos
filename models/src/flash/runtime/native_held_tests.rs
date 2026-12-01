@@ -71,7 +71,7 @@ with patch.object(flash_image,'directory',configured):
             assert_eq!(unsafe {window.inputs().positions()}.unwrap().words().iter().step_by(4).copied().collect::<Vec<_>>(),positions.map(|p|p as i32));
             assert!(!window.self_commits());
         }
-        let mut slot=FlashSlot::device_less(6,&model);
+        let mut slot=FlashSlot::device_less(&model);
         assert_eq!(slot.load(&Image::graph(&model.facts(),0).unwrap()),Err(Error::Capacity));
         slot.bind_native_execution(&frame);
         slot.load(&Image::graph(&model.facts(),0).unwrap()).unwrap();

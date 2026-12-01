@@ -47,7 +47,6 @@ fn read_cells(cells: &[UnsafeCell<i64>], out: &mut [u32]) {
 /// envelope or a non-null context. Flash's incomplete whole-forward builder
 /// does not enter this native Qwen binding as if a stage were a whole model.
 pub struct Binding<'a> {
-    activation_id: u64,
     queue_id: u32,
     device: GpuDevice<'a, 'a>,
     compiler: Compiler<'a>,
@@ -85,7 +84,6 @@ impl<'a> Binding<'a> {
     /// Refusal returns the original Channel; no partial Binding escapes.
     #[allow(clippy::too_many_arguments)]
     pub(crate) unsafe fn after_hybrid_activation(
-        activation: u64,
         channel: Channel<'a>,
         queue_id: u32,
         flights: &'a mut [Flight],
@@ -98,7 +96,6 @@ impl<'a> Binding<'a> {
         preparation: &'a crate::activation::preparation::Preparation<'a, preparation::Geometry>,
     ) -> core::result::Result<Self, (Error, Channel<'a>)> {
         let mut binding = Self::after_model_activation(
-            activation,
             channel,
             queue_id,
             flights,
@@ -111,10 +108,6 @@ impl<'a> Binding<'a> {
         )?;
         binding.compiler.hybrid = Some(rounds);
         Ok(binding)
-    }
-    /// The exact completed activation Step retained with this binding.
-    pub(crate) fn activation_id(&self) -> u64 {
-        self.activation_id
     }
 
     /// # Safety
@@ -134,7 +127,6 @@ impl<'a> Binding<'a> {
     /// resource through accepted work/recovery, including dropping the adapter.
     #[allow(clippy::too_many_arguments)]
     pub unsafe fn after_activation(
-        activation: u64,
         channel: Channel<'a>,
         queue_id: u32,
         flights: &'a mut [Flight],
@@ -147,7 +139,6 @@ impl<'a> Binding<'a> {
         rounds: NativeRounds<'a>,
     ) -> core::result::Result<Self, (Error, Channel<'a>)> {
         let mut binding = Self::after_model_activation(
-            activation,
             channel,
             queue_id,
             flights,
@@ -163,7 +154,6 @@ impl<'a> Binding<'a> {
     }
     #[allow(clippy::too_many_arguments)]
     unsafe fn after_model_activation(
-        activation: u64,
         channel: Channel<'a>,
         queue_id: u32,
         flights: &'a mut [Flight],
@@ -176,7 +166,6 @@ impl<'a> Binding<'a> {
     ) -> core::result::Result<Self, (Error, Channel<'a>)> {
         let device = GpuDevice::new(channel, &[], flights);
         Ok(Self {
-            activation_id: activation,
             queue_id,
             device,
             compiler: Compiler {
@@ -266,10 +255,9 @@ impl<'a> Native<'a> {
 
     /// Recover the original binding if Instance admission refuses a fresh load.
     /// This path has not prepared or submitted any model Program.
-    pub(crate) fn into_binding(self, activation_id: u64) -> Binding<'a> {
+    pub(crate) fn into_binding(self) -> Binding<'a> {
         debug_assert!(self.is_idle());
         Binding {
-            activation_id,
             queue_id: self.queue_id,
             device: self.device,
             compiler: self.compiler,
