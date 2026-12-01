@@ -24,9 +24,7 @@ impl Owner {
             {
                 Ok(cache) => cache,
                 Err(error) => {
-                    puts(c"ROLE_PREFIX_CACHE probe_failed code=");
-                    envelope::role_hex(error as u64);
-                    puts(c"\n");
+                    print_fields(b"ROLE_PREFIX_CACHE probe_failed code=", &[(b"", error as u64)]);
                     None
                 }
             };
@@ -44,15 +42,11 @@ impl Owner {
                     )
                 }) {
                     Ok(medium) => {
-                        puts(c"ROLE_PREFIX_CACHE admitted bytes=");
-                        envelope::role_hex(bytes);
-                        puts(c"; original_writable_queue\n");
+                        print_fields(b"ROLE_PREFIX_CACHE admitted bytes=", &[(b"", bytes)]);
                         return Some(medium);
                     }
                     Err(error) => {
-                        puts(c"ROLE_PREFIX_CACHE refused code=");
-                        envelope::role_hex(error as u64);
-                        puts(c"\n");
+                        print_fields(b"ROLE_PREFIX_CACHE refused code=", &[(b"", error as u64)]);
                     }
                 }
             }
@@ -185,9 +179,7 @@ impl PrefixCache {
             };
             match instance.engine.prefix.bind_cache(medium, id) {
                 Ok(()) => {
-                    puts(c"ROLE_PREFIX_CACHE bound instance=");
-                    envelope::role_hex(id);
-                    puts(c"\n");
+                    print_fields(b"ROLE_PREFIX_CACHE bound instance=", &[(b"", id)]);
                 }
                 Err((_, medium)) => self.medium = Some(medium),
             }

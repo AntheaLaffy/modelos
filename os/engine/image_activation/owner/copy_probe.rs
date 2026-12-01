@@ -5,6 +5,7 @@
 //! see the owner's private Space before any `Move` runs there
 //! (docs/design-status.md parts 8 and 12). The probe's buffer and mapping
 //! stay with the owner.
+use crate::log::print_fields;
 use super::Owner;
 use crate::{
     engine::{Device, Node, Op, Status, Step},
@@ -139,13 +140,9 @@ impl CopyProbe {
             let elapsed = now.saturating_sub(posted).max(1);
             let rate = TIMED * 1_000_000_000 / elapsed;
             crate::gpu::set_link_rate(rate);
-            puts(c"ROLE_COPY_PROBE link bytes=");
-            envelope::role_hex(TIMED);
-            puts(c" elapsed_ns=");
-            envelope::role_hex(elapsed);
-            puts(c" bytes_per_s=");
-            envelope::role_hex(rate);
-            puts(c"\n");
+            print_fields(b"ROLE_COPY_PROBE link bytes=", &[
+                (b"", TIMED), (b" elapsed_ns=", elapsed), (b" bytes_per_s=", rate),
+            ]);
             return Ok(Some(true));
         }
         let cpu = self.buffer.pointer();
@@ -224,9 +221,7 @@ impl Owner {
                     puts(c"ROLE_COPY_PROBE posted\n");
                 }
                 Err(code) => {
-                    puts(c"ROLE_COPY_PROBE refused code=");
-                    envelope::role_hex(code as u64);
-                    puts(c"\n");
+                    print_fields(b"ROLE_COPY_PROBE refused code=", &[(b"", code as u64)]);
                 }
             }
             return;
@@ -283,11 +278,9 @@ impl Owner {
             }
             Err(code) => {
                 probe.done = true;
-                puts(c"ROLE_COPY_PROBE failed code=");
-                envelope::role_hex(code as u64);
-                puts(c" elapsed_ns=");
-                envelope::role_hex(now.saturating_sub(probe.started));
-                puts(c"\n");
+                print_fields(b"ROLE_COPY_PROBE failed code=", &[
+                    (b"", code as u64), (b" elapsed_ns=", now.saturating_sub(probe.started)),
+                ]);
             }
         }
     }

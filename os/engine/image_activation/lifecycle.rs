@@ -4,6 +4,7 @@
 //! runs the same stages as first activation.
 //! The same serialized owner pass progresses their original Steps; Engine
 //! receives the fenced Binding while these exact Image/resource pins stay here.
+use crate::log::print_fields;
 use crate::image::activation::{
     acceptance::Acceptance,
     body::Body,
@@ -525,9 +526,7 @@ impl Completed {
                 }
                 Err(error) => {
                     memory.pool_settled = true;
-                    crate::log::puts(c"ROLE_GRAPH_RAM_TIER_MAP refused=");
-                    crate::platform::envelope::role_hex(error as u64);
-                    crate::log::puts(c"\n");
+                    print_fields(b"ROLE_GRAPH_RAM_TIER_MAP refused=", &[(b"", error as u64)]);
                     return;
                 }
             }
@@ -550,9 +549,7 @@ impl Completed {
             Ok(false) => {}
             Err(error) => {
                 memory.pool_settled = true;
-                crate::log::puts(c"ROLE_GRAPH_RAM_TIER_MAP failed=");
-                crate::platform::envelope::role_hex(error as u64);
-                crate::log::puts(c"\n");
+                print_fields(b"ROLE_GRAPH_RAM_TIER_MAP failed=", &[(b"", error as u64)]);
             }
         }
     }
@@ -1073,16 +1070,12 @@ impl Retained {
             // The serial line is the guest's; a host test has none.
             #[cfg(all(target_os = "none", not(test)))]
             {
-                use crate::log::{puts, role_hex};
-                puts(c"ROLE_RAM_SHARE instance=");
-                role_hex(ids[index]);
-                puts(c" share=");
-                role_hex(share);
-                puts(c" floor=");
-                role_hex(claims[index].floor);
-                puts(c" divisible=");
-                role_hex(divisible);
-                puts(c"; ledger_cache_room\n");
+                print_fields(b"ROLE_RAM_SHARE instance=", &[
+                    (b"", ids[index]),
+                    (b" share=", share),
+                    (b" floor=", claims[index].floor),
+                    (b" divisible=", divisible),
+                ]);
             }
         }
     }
@@ -1171,18 +1164,15 @@ impl Retained {
         // SAFETY: the serialized owner, as every log line of this table.
         #[cfg(all(target_os = "none", not(test)))]
         unsafe {
-            use crate::log::{puts, role_hex};
+            use crate::log::puts;
             puts(c"ROLE_RAM_REFUSED what=");
             puts(what);
-            puts(c" instance=");
-            role_hex(instance);
-            puts(c" need=");
-            role_hex(need);
-            puts(c" free=");
-            role_hex(free);
-            puts(c" held=");
-            role_hex(crate::platform::objects::with_memory(|m| m.held()));
-            puts(c"; nothing_reclaimable_instance_stays_retained_and_wakes_later\n");
+            print_fields(b" instance=", &[
+                (b"", instance),
+                (b" need=", need),
+                (b" free=", free),
+                (b" held=", crate::platform::objects::with_memory(|m| m.held())),
+            ]);
         }
         true
     }
@@ -1302,9 +1292,7 @@ impl Retained {
                     }
                 }
                 role_hex(owner.instance);
-                puts(c" address=");
-                role_hex(fault.address);
-                puts(c"\n");
+                print_fields(b" address=", &[(b"", fault.address)]);
             }
         }
         for owner in &mut self.slots {
@@ -1312,11 +1300,9 @@ impl Retained {
                 continue;
             };
             if let Err(code) = resources.replay_faults(space) {
-                puts(c"ROLE_GPU_FAULT replay_refused code=");
-                role_hex(code as u64);
-                puts(c" instance=");
-                role_hex(owner.instance);
-                puts(c"\n");
+                print_fields(b"ROLE_GPU_FAULT replay_refused code=", &[
+                    (b"", code as u64), (b" instance=", owner.instance),
+                ]);
             }
         }
     }
@@ -1609,26 +1595,18 @@ impl Retained {
                 Ok(_bytes) => {
                     #[cfg(all(target_os = "none", not(test)))]
                     {
-                        use crate::log::{puts, role_hex};
-                        puts(c"ROLE_PREFIX_RAM reclaimed instance=");
-                        role_hex(id);
-                        puts(c" bytes=");
-                        role_hex(_bytes);
-                        puts(c" for=");
-                        role_hex(exclude);
-                        puts(c"; idle_saved_prefixes_first\n");
+                        print_fields(b"ROLE_PREFIX_RAM reclaimed instance=", &[
+                            (b"", id), (b" bytes=", _bytes), (b" for=", exclude),
+                        ]);
                     }
                     return true;
                 }
                 Err(_error) => {
                     #[cfg(all(target_os = "none", not(test)))]
                     {
-                        use crate::log::{puts, role_hex};
-                        puts(c"ROLE_PREFIX_RAM reclaim_refused instance=");
-                        role_hex(id);
-                        puts(c" code=");
-                        role_hex(_error as u64);
-                        puts(c"\n");
+                        print_fields(b"ROLE_PREFIX_RAM reclaim_refused instance=", &[
+                            (b"", id), (b" code=", _error as u64),
+                        ]);
                     }
                 }
             }

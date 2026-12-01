@@ -2120,17 +2120,13 @@ impl<'c> Resources<'c> {
             Ok(extra) => {
                 #[cfg(target_os = "none")]
                 {
-                    crate::log::puts(c"ROLE_STATE_GROWTH extends instance=");
-                    unsafe { crate::log::role_hex(self.instance) };
-                    crate::log::puts(c" tokens=");
-                    unsafe { crate::log::role_hex(u64::from(layout.state.kv_tokens)) };
-                    crate::log::puts(c" held=");
-                    unsafe { crate::log::role_hex(held) };
-                    crate::log::puts(c" added=");
-                    unsafe { crate::log::role_hex(extra.bytes()) };
-                    crate::log::puts(c" tier=");
-                    unsafe { crate::log::role_hex(tier as u64) };
-                    crate::log::puts(c"\n");
+                    crate::log::print_fields(b"ROLE_STATE_GROWTH extends instance=", &[
+                        (b"", self.instance),
+                        (b" tokens=", u64::from(layout.state.kv_tokens)),
+                        (b" held=", held),
+                        (b" added=", extra.bytes()),
+                        (b" tier=", tier as u64),
+                    ]);
                 }
                 Ok(Some(ReservedState {
                     layout,

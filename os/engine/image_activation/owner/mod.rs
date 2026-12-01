@@ -10,7 +10,7 @@ mod prefix;
 pub(crate) mod suspended;
 pub(in crate::engine) use prefix::PrefixCache;
 
-use crate::log::puts;
+use crate::log::{print_fields, puts};
 
 const STAGES: [unsafe fn(&mut Owner); 11] = [
     Owner::native_image,
@@ -355,9 +355,7 @@ impl Owner {
         if let Err(code) = start {
             self.native_image_done = true;
             self.boot.fail();
-            puts(c"ROLE_NATIVE_IMAGE source_error code=");
-            envelope::role_hex(code as u64);
-            puts(c"; owners_retained\n");
+            print_fields(b"ROLE_NATIVE_IMAGE source_error code=", &[(b"", code as u64)]);
         }
     }
     pub(crate) unsafe fn poll_stage(&mut self, index: usize, gpu_settled: bool) {
@@ -389,9 +387,7 @@ impl Owner {
             self.copies.collect(channels, space);
         }
         if let Err(code) = self.copies.bind_instances() {
-            puts(c"ROLE_COPY_POOL bind_refused code=");
-            envelope::role_hex(code as u64);
-            puts(c"; owners_retained\n");
+            print_fields(b"ROLE_COPY_POOL bind_refused code=", &[(b"", code as u64)]);
         }
         self.service_copy_probe();
         self.service_counter_clear();
@@ -419,9 +415,7 @@ impl Owner {
             if let Err(code) = serviced {
                 if !self.events_refused {
                     self.events_refused = true;
-                    puts(c"ROLE_GPU_EVENTS start_refused code=");
-                    envelope::role_hex(code as u64);
-                    puts(c"\n");
+                    print_fields(b"ROLE_GPU_EVENTS start_refused code=", &[(b"", code as u64)]);
                 }
             }
             if let Some(images) = self.retained_activations.as_mut() {
@@ -448,9 +442,7 @@ impl Owner {
             return;
         };
         if let Err(code) = self.copies.counter(space) {
-            puts(c"ROLE_GPU_EVENTS clear_step_refused code=");
-            envelope::role_hex(code as u64);
-            puts(c"; owners_retained\n");
+            print_fields(b"ROLE_GPU_EVENTS clear_step_refused code=", &[(b"", code as u64)]);
         }
     }
 
@@ -493,15 +485,12 @@ impl Owner {
                     m.stats(crate::memory::Tier::Ram),
                 )
             });
-            puts(c"ROLE_MEMORY before_models vram_total=");
-            envelope::role_hex(vram.total_bytes);
-            puts(c" vram_free=");
-            envelope::role_hex(vram.free_bytes);
-            puts(c" ram_total=");
-            envelope::role_hex(ram.total_bytes);
-            puts(c" ram_free=");
-            envelope::role_hex(ram.free_bytes);
-            puts(c"\n");
+            print_fields(b"ROLE_MEMORY before_models vram_total=", &[
+                (b"", vram.total_bytes),
+                (b" vram_free=", vram.free_bytes),
+                (b" ram_total=", ram.total_bytes),
+                (b" ram_free=", ram.free_bytes),
+            ]);
             self.native_channels = Some(gpu.take_channels());
             match self.native_channels.as_mut().unwrap() {
                 Ok(channels) => {
@@ -523,9 +512,9 @@ impl Owner {
                 }
                 Err((code, _)) => {
                     self.boot.fail();
-                    puts(c"ROLE_NATIVE_RESOURCES channels_error code=");
-                    envelope::role_hex(*code as u64);
-                    puts(c"; owners_retained\n");
+                    print_fields(b"ROLE_NATIVE_RESOURCES channels_error code=", &[
+                        (b"", *code as u64),
+                    ]);
                 }
             }
         } else {
@@ -653,9 +642,7 @@ impl Owner {
             Err(error) => {
                 self.restore_failed = true;
                 self.boot.fail();
-                puts(c"ROLE_IMAGE_LOAD_RESULT_ERROR code=");
-                unsafe { envelope::role_hex(error as u64) };
-                puts(c"; completed_owners_retained\n");
+                print_fields(b"ROLE_IMAGE_LOAD_RESULT_ERROR code=", &[(b"", error as u64)]);
             }
         }
     }
@@ -794,11 +781,9 @@ impl Owner {
         self.keep_partial(instance, source)?;
         #[cfg(all(target_os = "none", not(test)))]
         {
-            puts(c"ROLE_IMAGE failed_native_retained instance=");
-            envelope::role_hex(instance);
-            puts(c" code=");
-            envelope::role_hex(error as u64);
-            puts(c"; original_partial_owners_retained_pipeline_vacant\n");
+            print_fields(b"ROLE_IMAGE failed_native_retained instance=", &[
+                (b"", instance), (b" code=", error as u64),
+            ]);
         }
         Ok(true)
     }
@@ -970,9 +955,7 @@ impl Owner {
         match self.native_sources.next(&catalogue)? {
             Some((index, source)) => {
                 self.current_source = Some(u64::from(index) + 1);
-                puts(c"ROLE_NATIVE_CATALOGUE source_index=");
-                envelope::role_hex(index as u64);
-                puts(c"; same_activation_owner\n");
+                print_fields(b"ROLE_NATIVE_CATALOGUE source_index=", &[(b"", index as u64)]);
                 // Publish this source so the control plane can name it: a
                 // copy request names `slot + 1`, and the row carries the
                 // device and the admission the request will need.
@@ -998,9 +981,9 @@ impl Owner {
             }
             None => {
                 self.native_catalogue_done = true;
-                puts(c"ROLE_NATIVE_CATALOGUE exhausted loaded=");
-                envelope::role_hex(self.retained_activations.as_ref().map_or(0, |r| r.len()) as u64);
-                puts(c"; unsupported_formats_unbound\n");
+                print_fields(b"ROLE_NATIVE_CATALOGUE exhausted loaded=", &[
+                    (b"", self.retained_activations.as_ref().map_or(0, |r| r.len()) as u64),
+                ]);
             }
         }
         Ok(())
@@ -1165,19 +1148,15 @@ impl Owner {
                         // A deadline below 10 s with nothing refused means
                         // the read itself stalled, so name its progress.
                         let (remaining, flight) = image.progress();
-                        puts(c" remaining=");
-                        envelope::role_hex(remaining);
-                        puts(c" in_flight=");
-                        envelope::role_hex(flight as u64);
-                        puts(c"; owners_retained\n");
+                        print_fields(b" remaining=", &[
+                            (b"", remaining), (b" in_flight=", flight as u64),
+                        ]);
                     }
                 },
                 Some(Err((code, _))) => {
                     self.native_image_done = true;
                     self.boot.fail();
-                    puts(c"ROLE_NATIVE_IMAGE_ERROR prepare_code=");
-                    envelope::role_hex(*code as u64);
-                    puts(c"; owners_retained\n");
+                    print_fields(b"ROLE_NATIVE_IMAGE_ERROR prepare_code=", &[(b"", *code as u64)]);
                 }
                 None => {}
             }
@@ -1287,9 +1266,7 @@ impl Owner {
             Err(error) => {
                 self.body_done = true;
                 self.boot.fail();
-                puts(c"ROLE_IMAGE_REGISTRATION_ERROR code=");
-                envelope::role_hex(error as u64);
-                puts(c"; original_metadata_and_reader_retained\n");
+                print_fields(b"ROLE_IMAGE_REGISTRATION_ERROR code=", &[(b"", error as u64)]);
             }
         }
     }
@@ -1464,13 +1441,11 @@ impl Owner {
                 if self.graph_body {
                     Self::report_graph_body(body);
                 } else {
-                    puts(c"ROLE_NATIVE_BODY disk_steps_complete; original_modules_parsed weights_bytes=");
-                    envelope::role_hex(body.source(image::NativePart::Weights).bytes);
-                    puts(c" rotary_bytes=");
-                    envelope::role_hex(body.source(image::NativePart::Rotary).bytes);
-                    puts(c" programs_bytes=");
-                    envelope::role_hex(body.source(image::NativePart::Programs).bytes);
-                    puts(c"; gpu_upload_pending\n");
+                    print_fields(b"ROLE_NATIVE_BODY disk_steps_complete; original_modules_parsed weights_bytes=", &[
+                        (b"", body.source(image::NativePart::Weights).bytes),
+                        (b" rotary_bytes=", body.source(image::NativePart::Rotary).bytes),
+                        (b" programs_bytes=", body.source(image::NativePart::Programs).bytes),
+                    ]);
                 }
             }
             Ok(false) => {
@@ -1523,9 +1498,9 @@ impl Owner {
                 envelope::role_hex(
                     crate::platform::objects::with_memory(|m| m.objects().count()) as u64,
                 );
-                puts(c" object_capacity=");
-                envelope::role_hex(crate::platform::objects::OBJECTS as u64);
-                puts(c"; owners_retained\n");
+                print_fields(b" object_capacity=", &[
+                    (b"", crate::platform::objects::OBJECTS as u64),
+                ]);
             }
         }
     }
@@ -1637,9 +1612,7 @@ impl Owner {
                 .as_mut()
                 .is_some_and(|images| images.refusal(c"activation_kept", instance, need, free));
             if named {
-                puts(c"ROLE_IMAGE activation_defer_refused code=");
-                envelope::role_hex(code as u64);
-                puts(c"\n");
+                print_fields(b"ROLE_IMAGE activation_defer_refused code=", &[(b"", code as u64)]);
             }
         }
     }
@@ -1720,9 +1693,9 @@ impl Owner {
                     Err(code) => {
                         self.native_upload_done = true;
                         self.boot.fail();
-                        puts(c"ROLE_NATIVE_UPLOAD_ERROR channel_code=");
-                        envelope::role_hex(code as u64);
-                        puts(c"; owners_retained\n");
+                        print_fields(b"ROLE_NATIVE_UPLOAD_ERROR channel_code=", &[
+                            (b"", code as u64),
+                        ]);
                     }
                 }
             }
@@ -1751,15 +1724,12 @@ impl Owner {
                             puts(c"ROLE_NATIVE_UPLOAD tensors_fenced queue=");
                             envelope::role_hex(upload.queue_id() as u64);
                             let parts = upload.tensor_parts().unwrap();
-                            puts(c" weights_bytes=");
-                            envelope::role_hex(parts[0].source.bytes);
-                            puts(c" rotary_bytes=");
-                            envelope::role_hex(parts[1].source.bytes);
-                            puts(c" weights_extents=");
-                            envelope::role_hex((1 + parts[0].more.len()) as u64);
-                            puts(c" rotary_extents=");
-                            envelope::role_hex((1 + parts[1].more.len()) as u64);
-                            puts(c"; code_kv_binding_pending\n");
+                            print_fields(b" weights_bytes=", &[
+                                (b"", parts[0].source.bytes),
+                                (b" rotary_bytes=", parts[1].source.bytes),
+                                (b" weights_extents=", (1 + parts[0].more.len()) as u64),
+                                (b" rotary_extents=", (1 + parts[1].more.len()) as u64),
+                            ]);
                         }
                         Ok(false) => {
                             if let Some(tier) = upload.map_waiting() {
@@ -1820,20 +1790,18 @@ impl Owner {
                     envelope::role_hex(crate::platform::objects::with_memory(|m| {
                         m.objects().count()
                     }) as u64);
-                    puts(c" ram_objects=");
-                    envelope::role_hex(ram.allocations as u64);
-                    puts(c" ram_free=");
-                    envelope::role_hex(ram.free_bytes);
-                    puts(c" ram_largest=");
-                    envelope::role_hex(ram.largest_free);
-                    puts(c"; owners_retained\n");
+                    print_fields(b" ram_objects=", &[
+                        (b"", ram.allocations as u64),
+                        (b" ram_free=", ram.free_bytes),
+                        (b" ram_largest=", ram.largest_free),
+                    ]);
                 } else {
                     // The graph form's answer to `graph_code_pending`: its
                     // bindings and programs came from the Image's kernel list,
                     // through the same Code the native form uses.
-                    puts(c"ROLE_GRAPH_CODE graph_bound bindings=");
-                    envelope::role_hex(self.graph_code_bindings as u64);
-                    puts(c"; graph_acceptance_pending\n");
+                    print_fields(b"ROLE_GRAPH_CODE graph_bound bindings=", &[
+                        (b"", self.graph_code_bindings as u64),
+                    ]);
                 }
             }
             return;
@@ -1906,15 +1874,12 @@ impl Owner {
                         Ok(true) => {
                             self.native_code_done = true;
                             let layout = code.layout();
-                            puts(c"ROLE_NATIVE_CODE modules_fenced count=");
-                            envelope::role_hex(layout.modules as u64);
-                            puts(c" entries=");
-                            envelope::role_hex(layout.entries as u64);
-                            puts(c" functions=");
-                            envelope::role_hex(layout.functions as u64);
-                            puts(c" staging_bytes=");
-                            envelope::role_hex(layout.staging_bytes as u64);
-                            puts(c"; kv_inputs_binding_pending\n");
+                            print_fields(b"ROLE_NATIVE_CODE modules_fenced count=", &[
+                                (b"", layout.modules as u64),
+                                (b" entries=", layout.entries as u64),
+                                (b" functions=", layout.functions as u64),
+                                (b" staging_bytes=", layout.staging_bytes as u64),
+                            ]);
                         }
                         Ok(false) => {}
                         Err(error) => {
@@ -2116,26 +2081,17 @@ impl Owner {
                             self.native_resources_done = true;
                             let registry = resources.registry().unwrap();
                             let windows = resources.windows().unwrap();
-                            puts(c"ROLE_NATIVE_RESOURCES entries_local_fenced instance=");
-                            envelope::role_hex(resources.instance());
-                            puts(c" entries=");
-                            envelope::role_hex(registry.entries.len() as u64);
-                            puts(c" functions=");
-                            envelope::role_hex(registry.functions.len() as u64);
-                            puts(c" local_bytes=");
-                            envelope::role_hex(resources.local_bytes());
-                            puts(c" local_window=");
-                            envelope::role_hex(windows.local);
-                            puts(c" shared_window=");
-                            envelope::role_hex(windows.shared);
-                            puts(c" kv_bytes=");
-                            envelope::role_hex(resources.kv_bytes());
-                            puts(c" kv_slots=");
-                            envelope::role_hex(u64::from(resources.kv_slots()));
-                            puts(c"; context_binding_pending\n");
-                            puts(c"ROLE_NATIVE_INPUTS pool_inputs_fenced instance=");
-                            envelope::role_hex(resources.instance());
-                            puts(c"; binding_pending\n");
+                            print_fields(b"ROLE_NATIVE_RESOURCES entries_local_fenced instance=", &[
+                                (b"", resources.instance()),
+                                (b" entries=", registry.entries.len() as u64),
+                                (b" functions=", registry.functions.len() as u64),
+                                (b" local_bytes=", resources.local_bytes()),
+                                (b" local_window=", windows.local),
+                                (b" shared_window=", windows.shared),
+                                (b" kv_bytes=", resources.kv_bytes()),
+                                (b" kv_slots=", u64::from(resources.kv_slots())),
+                                (b"; context_binding_pending\nROLE_NATIVE_INPUTS pool_inputs_fenced instance=", resources.instance()),
+                            ]);
                         }
                         Ok(false) => {
                             if let Some(tier) = resources.map_waiting() {
@@ -2242,9 +2198,9 @@ impl Owner {
                                         .unwrap_or_default();
                                 match body.hand_over_weights(table) {
                                     Ok(adopted) => {
-                                        puts(c"ROLE_GRAPH_WEIGHTS adopted=");
-                                        envelope::role_hex(adopted as u64);
-                                        puts(c"\n");
+                                        print_fields(b"ROLE_GRAPH_WEIGHTS adopted=", &[
+                                            (b"", adopted as u64),
+                                        ]);
                                     }
                                     Err(code) => {
                                         if let Some(Ok(acceptance)) = self.native_acceptance.take()
@@ -2253,9 +2209,9 @@ impl Owner {
                                                 Some(Err((code, Some(acceptance))));
                                         }
                                         self.boot.fail();
-                                        puts(c"ROLE_GRAPH_WEIGHTS_ERROR code=");
-                                        envelope::role_hex(code as u64);
-                                        puts(c"; owners_retained\n");
+                                        print_fields(b"ROLE_GRAPH_WEIGHTS_ERROR code=", &[
+                                            (b"", code as u64),
+                                        ]);
                                         return;
                                     }
                                 }
@@ -2373,17 +2329,13 @@ impl Owner {
             .and_then(|a| a.as_ref().ok())
             .ok_or(crate::Error::State)?;
         self.native_acceptance_done = true;
-        puts(c"ROLE_NATIVE_ACCEPTANCE bound instance=");
-        envelope::role_hex(a.instance());
-        puts(c" descriptor_bytes=");
-        envelope::role_hex(a.layout().descriptors as u64);
-        puts(c" push_words=");
-        envelope::role_hex(a.layout().push_words as u64);
-        puts(c"; context_and_model_execution_pending\n");
+        print_fields(b"ROLE_NATIVE_ACCEPTANCE bound instance=", &[
+            (b"", a.instance()),
+            (b" descriptor_bytes=", a.layout().descriptors as u64),
+            (b" push_words=", a.layout().push_words as u64),
+        ]);
         if self.graph_residency_done {
-            puts(c"ROLE_GRAPH_ACCEPTANCE bound instance=");
-            envelope::role_hex(a.instance());
-            puts(c"; graph_execution_pending\n");
+            print_fields(b"ROLE_GRAPH_ACCEPTANCE bound instance=", &[(b"", a.instance())]);
         }
         puts(c"ROLE_NATIVE_ROUNDS work_data_ready instance=");
         envelope::role_hex(a.instance());
@@ -2404,9 +2356,9 @@ impl Owner {
         if let Err(code) = self.continue_images() {
             self.native_catalogue_done = true;
             self.boot.fail();
-            puts(c"ROLE_NATIVE_IMAGE source_error continuation_code=");
-            envelope::role_hex(code as u64);
-            puts(c"; owners_retained\n");
+            print_fields(b"ROLE_NATIVE_IMAGE source_error continuation_code=", &[
+                (b"", code as u64),
+            ]);
             return Err(code);
         }
         Ok(())

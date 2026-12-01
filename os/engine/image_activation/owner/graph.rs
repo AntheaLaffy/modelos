@@ -184,13 +184,11 @@ impl Owner {
         // Every program bank's alias VA, so the mapping the
         // registry binds at is named rather than guessed.
         let banks = body.banks();
-        puts(c" program_banks=");
-        envelope::role_hex(banks as u64);
-        puts(c" bank_first=");
-        envelope::role_hex(body.bank_alias(0).unwrap_or(0));
-        puts(c" bank_last=");
-        envelope::role_hex(body.bank_alias(banks.saturating_sub(1)).unwrap_or(0));
-        puts(c"; graph_upload_pending\n");
+        print_fields(b" program_banks=", &[
+            (b"", banks as u64),
+            (b" bank_first=", body.bank_alias(0).unwrap_or(0)),
+            (b" bank_last=", body.bank_alias(banks.saturating_sub(1)).unwrap_or(0)),
+        ]);
         // The weight source disk goes to the model for its own
         // reads once the activation's Step left the body: its
         // lanes are that Step's devices (`native_resources`).
@@ -208,9 +206,7 @@ impl Owner {
             self.graph_residency = Some(Err(code));
             self.graph_residency_done = true;
             self.boot.fail();
-            puts(c"ROLE_GRAPH_RESIDENCY_ERROR programs_code=");
-            envelope::role_hex(code as u64);
-            puts(c"; owners_retained\n");
+            print_fields(b"ROLE_GRAPH_RESIDENCY_ERROR programs_code=", &[(b"", code as u64)]);
             return;
         }
         let program_list = self.graph_program_list().expect("prepared graph table");
@@ -292,9 +288,9 @@ impl Owner {
                         self.graph_residency = Some(Err(code));
                         self.graph_residency_done = true;
                         self.boot.fail();
-                        puts(c"ROLE_GRAPH_RESIDENCY_ERROR demand_code=");
-                        envelope::role_hex(code as u64);
-                        puts(c"; owners_retained\n");
+                        print_fields(b"ROLE_GRAPH_RESIDENCY_ERROR demand_code=", &[
+                            (b"", code as u64),
+                        ]);
                         return;
                     }
                 };
@@ -486,9 +482,7 @@ impl Owner {
                 if let Some(Err(code)) = self.graph_residency.as_ref() {
                     self.graph_residency_done = true;
                     self.boot.fail();
-                    puts(c"ROLE_GRAPH_RESIDENCY_ERROR code=");
-                    envelope::role_hex(*code as u64);
-                    puts(c"; owners_retained\n");
+                    print_fields(b"ROLE_GRAPH_RESIDENCY_ERROR code=", &[(b"", *code as u64)]);
                 }
             }
             Some(Ok(residency)) => match residency.poll(space) {
@@ -513,19 +507,16 @@ impl Owner {
                     envelope::role_hex(crate::platform::objects::with_memory(|m| {
                         m.objects().count()
                     }) as u64);
-                    puts(c" capacity=");
-                    envelope::role_hex(crate::platform::objects::OBJECTS as u64);
-                    puts(c"; graph_code_pending\n");
+                    print_fields(b" capacity=", &[(b"", crate::platform::objects::OBJECTS as u64)]);
                 }
                 Ok(false) => {}
                 Err(code) => {
                     self.graph_residency_done = true;
                     self.boot.fail();
-                    puts(c"ROLE_GRAPH_RESIDENCY_ERROR code=");
-                    envelope::role_hex(code as u64);
-                    puts(c" mmu=");
-                    envelope::role_hex(residency.mmu_error().map_or(0, |e| e as u64 + 1));
-                    puts(c"; owners_retained\n");
+                    print_fields(b"ROLE_GRAPH_RESIDENCY_ERROR code=", &[
+                        (b"", code as u64),
+                        (b" mmu=", residency.mmu_error().map_or(0, |e| e as u64 + 1)),
+                    ]);
                 }
             },
             Some(Err(_)) => {}
