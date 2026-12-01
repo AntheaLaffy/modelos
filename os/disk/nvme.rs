@@ -331,9 +331,6 @@ impl PrpLists {
         }
         let count = u64::try_from(slots).map_err(|_| Error::Capacity)?;
         let bytes = page.checked_mul(count).ok_or(Error::Capacity)?;
-        if bytes > isize::MAX as u64 {
-            return Err(Error::Capacity);
-        }
         Ok(bytes)
     }
 

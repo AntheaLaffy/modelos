@@ -123,7 +123,6 @@ impl<'a, R: ControllerRegisters> Controller<'a, R> {
         Ok(self.registers.write32(offset + 4, (value >> 32) as u32)?)
     }
     fn post_admin(&mut self, command: Command, poll: Stage) -> Result<Progress> {
-        let next = self.next.checked_add(1).ok_or(Error::Capacity)?;
         match self
             .admin
             .submit(&mut self.registers, self.next, |_| Ok(command))?
@@ -131,7 +130,7 @@ impl<'a, R: ControllerRegisters> Controller<'a, R> {
             Submitted::Busy => Ok(Progress::Pending),
             Submitted::Accepted => {
                 self.expected = self.next;
-                self.next = next;
+                self.next += 1;
                 self.stage = poll;
                 Ok(Progress::Pending)
             }

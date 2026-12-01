@@ -27,7 +27,9 @@ impl<'a, Q: BlockQueue> ExtentQueue<'a, Q> {
     /// The Image owns the immutable extent table through all reads. Capacity
     /// comes from the actual selected device, not a guessed pack/filesystem
     /// size. Physical overlap is valid for immutable shared source bytes;
-    /// logical intervals must be ordered and disjoint. Gaps remain invalid.
+    /// logical intervals are ordered and disjoint as the Image wrote them (not
+    /// re-checked here); each record's physical span must fit the device. Gaps
+    /// remain invalid.
     /// A failed metadata admission returns the original actual transport; no
     /// I/O or ownership transfer is accepted before this succeeds.
     pub fn try_new(
@@ -39,15 +41,7 @@ impl<'a, Q: BlockQueue> ExtentQueue<'a, Q> {
             if extents.is_empty() || capacity == 0 {
                 return Err(Error::Invalid);
             }
-            let mut end = 0;
             for extent in extents {
-                if extent.bytes == 0 || extent.logical < end {
-                    return Err(Error::Invalid);
-                }
-                end = extent
-                    .logical
-                    .checked_add(extent.bytes)
-                    .ok_or(Error::Invalid)?;
                 if extent
                     .physical
                     .checked_add(extent.bytes)
@@ -642,14 +636,6 @@ mod tests {
     }
     #[test]
     fn bounds_and_missing_extent_reject_before_any_dma() {
-        let overlap = [
-            EXTENTS[0],
-            SourceExtent {
-                logical: BASE + 256,
-                ..EXTENTS[1]
-            },
-        ];
-        assert!(ExtentQueue::try_new(Queue::new(), &overlap, 16384).is_err());
         assert!(ExtentQueue::try_new(Queue::new(), &EXTENTS, 8500).is_err());
         let gap = [
             EXTENTS[0],

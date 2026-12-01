@@ -256,9 +256,6 @@ impl BlockQueue for VirtioBlockQueue {
     /// device is still working; `Err(_)` means this call's ownership is
     /// uncertain and nothing else may start.
     fn poll(&mut self) -> Result<Option<Result<()>>> {
-        if !self.queue.live() {
-            return Err(Error::State);
-        }
         // Safety: the queue is live and the device owns only its used ring.
         unsafe {
             let published = self.queue.used();

@@ -130,9 +130,6 @@ impl<Q: BlockQueue> ObjectMove<Q> {
         if j.status != MoveStatus::Pending {
             return Ok(j.status);
         }
-        if j.step.is_none() {
-            return Err(Error::State);
-        }
         match j.device.poll() {
             Ok(Some(done)) => {
                 if j.step.as_mut().unwrap().complete(0, done).is_err() {

@@ -131,7 +131,7 @@ impl<Q: BlockQueue> BlockQueue for Reader<Q> {
                     Some(lane) => &mut shared.lanes[lane].accepted,
                     None => &mut shared.accepted,
                 };
-                *accepted = accepted.checked_add(1).ok_or(Error::Capacity)?;
+                *accepted += 1;
                 Ok(Posted::Accepted)
             }
             Ok(Posted::Busy) => {

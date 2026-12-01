@@ -277,7 +277,7 @@ impl WeightReader {
                 return Err(Error::Invalid);
             }
         }
-        self.next = self.next.checked_add(1).ok_or(Error::Capacity)?;
+        self.next += 1;
         Ok(true)
     }
     /// Advance every read in flight; the tag of one that drained and whose

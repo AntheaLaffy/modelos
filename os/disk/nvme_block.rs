@@ -150,7 +150,6 @@ impl<R: ControllerRegisters, A: DmaAddress> BlockQueue for NvmeBlockQueue<'_, R,
             Err(_) => return Err(Error::Engine),
             Ok(true) => {}
         }
-        let next = self.next.checked_add(1).ok_or(Error::Capacity)?;
         let cookie = self.next;
         let namespace = self.namespace;
         let prps = &mut self.prps;
@@ -172,7 +171,7 @@ impl<R: ControllerRegisters, A: DmaAddress> BlockQueue for NvmeBlockQueue<'_, R,
         match result {
             Submitted::Busy => Ok(Posted::Busy),
             Submitted::Accepted => {
-                self.next = next;
+                self.next += 1;
                 Ok(Posted::Accepted)
             }
         }
