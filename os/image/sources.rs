@@ -276,4 +276,25 @@ mod tests {
         // A raw object's shape must be its own byte length.
         assert!(Sources::parse(&catalogue(&[(1, 0, 64, 2, 63)])).is_err());
     }
+    #[test]
+    fn a_tensor_shape_is_dense_then_zero_padded_and_keys_are_unique() {
+        let object_at = 128 + EXTENT;
+        // A zero between non-zero dimensions, or a zero first dimension, is refused.
+        let mut raw = catalogue(&[(1, 0, 64, 1, 4)]);
+        put(&mut raw, object_at + 48, &4u64.to_le_bytes());
+        assert!(Sources::parse(&raw).is_err());
+        assert!(Sources::parse(&catalogue(&[(1, 0, 64, 1, 0)])).is_err());
+        // A trailing zero-padded shape is fine.
+        let mut raw = catalogue(&[(1, 0, 64, 1, 4)]);
+        put(&mut raw, object_at + 40, &8u64.to_le_bytes());
+        assert!(Sources::parse(&raw).is_ok());
+        // A repeated key, a zero source and a reserved word are refused.
+        assert!(Sources::parse(&catalogue(&[(1, 0, 64, 1, 4), (1, 64, 64, 1, 4)])).is_err());
+        let mut raw = catalogue(&[(1, 0, 64, 1, 4)]);
+        put(&mut raw, object_at + 72, &0u32.to_le_bytes());
+        assert!(Sources::parse(&raw).is_err());
+        let mut raw = catalogue(&[(1, 0, 64, 1, 4)]);
+        put(&mut raw, object_at + 76, &1u32.to_le_bytes());
+        assert!(Sources::parse(&raw).is_err());
+    }
 }
