@@ -273,7 +273,9 @@ impl<'a, R: Registers> Queue<'a, R> {
             tail: self.rx,
             header: None,
         });
-        if ready == 0 {
+        // The BAR answers a register it cannot serve right now with a 0xbadf____
+        // fault code. That is no cursor: the reply has not landed, ask again.
+        if ready == 0 || head >> 16 == 0xbadf {
             return Ok(None);
         }
         if ready > SLOTS {

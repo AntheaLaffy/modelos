@@ -126,6 +126,8 @@ fn tx_credit_wrap_rx_partial_capacity_events_and_seen_use_real_ring_memory() {
     inject(b, 62, event);
     let mut out = vec![0xa5; 6000];
     assert_eq!(q.receive(&mut out), Ok(None));
+    bar.0.borrow_mut().registers.insert(RX, 0xbadf2100);
+    assert_eq!(q.receive(&mut out), Ok(None));
     bar.0.borrow_mut().registers.insert(RX, 63);
     assert_eq!(q.receive(&mut out), Ok(None));
     assert!(out.iter().all(|v| *v == 0xa5));
