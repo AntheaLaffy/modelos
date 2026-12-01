@@ -95,11 +95,7 @@ impl Residency {
             this.slots.add(i).write(Allocation::new());
         }
         for i in 0..count {
-            let p = part(i)?;
-            if p.bytes == 0 {
-                return Err(Error::Invalid);
-            }
-            this.parts.add(i).write(p);
+            this.parts.add(i).write(part(i)?);
         }
         Ok(this)
     }

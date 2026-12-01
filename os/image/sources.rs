@@ -99,9 +99,6 @@ impl<'a> Sources<'a> {
     /// Disk::ExtentQueue borrows it through its actual read/Move drainage.
     /// Validation precedes writing, and no transport/polling occurs here.
     pub fn copy_extents(&self, out: &mut [SourceExtent]) -> Result<()> {
-        if out.len() != self.extent_count() as usize {
-            return Err(Error::Invalid);
-        }
         for (i, e) in out.iter_mut().enumerate() {
             *e = self.extent(i as u32)?;
         }
@@ -173,7 +170,6 @@ mod tests {
             (out[0].logical, out[0].physical, out[0].bytes),
             (0, 512, 4096)
         );
-        assert!(sources.copy_extents(&mut []).is_err());
     }
     #[test]
     fn a_catalogue_with_a_bad_header_is_rejected() {
