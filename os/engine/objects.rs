@@ -1364,10 +1364,16 @@ impl<'a> Instance<'a> {
     pub fn accounting(&self) -> Accounting {
         self.accounting
     }
-    /// Maximum atomic HTTP batch for this Image, including prefix charges.
-    pub fn admission_capacity(&self) -> usize {
+    /// Reserve an entire admission transaction before any engine side effects.
+    pub fn available_admissions(&self) -> usize {
+        if self.state != InstanceState::Ready {
+            return 0;
+        }
         let b = self.image.bounds;
-        self.request_slots
+        let free = (0..self.request_slots)
+            .filter(|&i| self.requests[i].is_none())
+            .count();
+        free.min(self.request_slots)
             .min(b.max_batch)
             .min(
                 b.host
@@ -1381,17 +1387,6 @@ impl<'a> Instance<'a> {
                     .checked_div(b.request_device)
                     .unwrap_or(self.request_slots as u64) as usize,
             )
-    }
-    /// Reserve an entire admission transaction before any engine side effects.
-    pub fn available_admissions(&self) -> usize {
-        if self.state != InstanceState::Ready {
-            return 0;
-        }
-        let b = self.image.bounds;
-        let free = (0..self.request_slots)
-            .filter(|&i| self.requests[i].is_none())
-            .count();
-        free.min(self.admission_capacity())
             .min(
                 self.host_limit()
                     .saturating_sub(self.accounting.host)
