@@ -130,9 +130,6 @@ impl WorkerRun {
             Sequence::new(body, body_base, &mut push, windows, local, self.signal, self.value, false)?;
         record(&mut sequence)?;
         let recording = sequence.finish()?;
-        if recording.roots != 1 || recording.copies != 0 || recording.packets != 0 {
-            return Err(Error::Unsupported);
-        }
         let first = (recording.first_root - body_base) as usize;
         head[..384].copy_from_slice(&body[first..first + 384]);
         Ok(recording)
@@ -810,9 +807,6 @@ impl<'a> Sequence<'a> {
     /// Seal a Program and its complete relocation manifest for retention.
     pub fn finish_template(mut self) -> Result<RecordedProgram<'a>> {
         let recording = self.finish_recording()?;
-        if recording.kernels == 0 || recording.packets != 0 {
-            return Err(Error::Unsupported);
-        }
         let addresses = self.addresses();
         let descriptors = &self.stage[..recording.bytes];
         let push_words = &self.push[..recording.words];
