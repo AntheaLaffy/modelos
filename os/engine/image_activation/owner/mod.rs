@@ -485,7 +485,9 @@ impl Owner {
                     m.stats(crate::memory::Tier::Ram),
                 )
             });
-            crate::log::note(b"ROLE_MEMORY before_models vram_total=", &[(b"", vram.total_bytes as u64), (b" vram_free=", vram.free_bytes as u64), (b" ram_total=", ram.total_bytes as u64), (b" ram_free=", ram.free_bytes as u64)]);
+            crate::log::note(b"ROLE_MEMORY before_models vram_total=", &[
+                (b"", vram.total_bytes as u64), (b" vram_free=", vram.free_bytes as u64), (b" ram_total=", ram.total_bytes as u64), (b" ram_free=", ram.free_bytes as u64),
+            ]);
             self.native_channels = Some(gpu.take_channels());
             match self.native_channels.as_mut().unwrap() {
                 Ok(channels) => {
@@ -493,7 +495,9 @@ impl Owner {
                     // RAM beside compute (`memory::tier::prefix`), once the
                     // probe has seen it copy inside the owner's Space.
                     copy_probe::request();
-                    crate::log::note(b"ROLE_NATIVE_RESOURCES channels_ready count=", &[(b"", channels.len() as u64)]);
+                    crate::log::note(b"ROLE_NATIVE_RESOURCES channels_ready count=", &[
+                        (b"", channels.len() as u64),
+                    ]);
                     // The same selected reader opened
                     // before the GPU is the one the
                     // activation consumes; a second
@@ -506,7 +510,9 @@ impl Owner {
                 }
                 Err((code, _)) => {
                     self.boot.fail();
-                    crate::log::note(b"ROLE_NATIVE_RESOURCES channels_error code=", &[(b"", *code as u64)]);
+                    crate::log::note(b"ROLE_NATIVE_RESOURCES channels_error code=", &[
+                        (b"", *code as u64),
+                    ]);
                 }
             }
         } else {
@@ -770,7 +776,9 @@ impl Owner {
             });
         let Some(error) = error else { return Ok(false) };
         self.keep_partial(instance, source)?;
-        crate::log::note(b"ROLE_IMAGE failed_native_retained instance=", &[(b"", instance as u64), (b" code=", error as u64)]);
+        crate::log::note(b"ROLE_IMAGE failed_native_retained instance=", &[
+            (b"", instance as u64), (b" code=", error as u64),
+        ]);
         Ok(true)
     }
     /// Move this pipeline's original partial owners to Retained, so the
@@ -967,7 +975,9 @@ impl Owner {
             }
             None => {
                 self.native_catalogue_done = true;
-                crate::log::note(b"ROLE_NATIVE_CATALOGUE exhausted loaded=", &[(b"", self.retained_activations.as_ref().map_or(0, |r| r.len()) as u64)]);
+                crate::log::note(b"ROLE_NATIVE_CATALOGUE exhausted loaded=", &[
+                    (b"", self.retained_activations.as_ref().map_or(0, |r| r.len()) as u64),
+                ]);
             }
         }
         Ok(())
@@ -1133,7 +1143,9 @@ impl Owner {
                 Some(Err((code, _))) => {
                     self.native_image_done = true;
                     self.boot.fail();
-                    crate::log::note(b"ROLE_NATIVE_IMAGE_ERROR prepare_code=", &[(b"", *code as u64)]);
+                    crate::log::note(b"ROLE_NATIVE_IMAGE_ERROR prepare_code=", &[
+                        (b"", *code as u64),
+                    ]);
                 }
                 None => {}
             }
@@ -1395,7 +1407,9 @@ impl Owner {
                 if self.graph_body {
                     Self::report_graph_body(body);
                 } else {
-                    crate::log::note(b"ROLE_NATIVE_BODY disk_steps_complete; original_modules_parsed weights_bytes=", &[(b"", body.source(image::NativePart::Weights).bytes as u64), (b" rotary_bytes=", body.source(image::NativePart::Rotary).bytes as u64), (b" programs_bytes=", body.source(image::NativePart::Programs).bytes as u64)]);
+                    crate::log::note(b"ROLE_NATIVE_BODY disk_steps_complete; original_modules_parsed weights_bytes=", &[
+                        (b"", body.source(image::NativePart::Weights).bytes as u64), (b" rotary_bytes=", body.source(image::NativePart::Rotary).bytes as u64), (b" programs_bytes=", body.source(image::NativePart::Programs).bytes as u64),
+                    ]);
                 }
             }
             Ok(false) => {
@@ -1630,7 +1644,9 @@ impl Owner {
                 .as_mut()
                 .is_some_and(|images| images.refusal(b"ROLE_RAM_REFUSED activation_kept instance=", instance, need, free));
             if named {
-                crate::log::note(b"ROLE_IMAGE activation_defer_refused code=", &[(b"", code as u64)]);
+                crate::log::note(b"ROLE_IMAGE activation_defer_refused code=", &[
+                    (b"", code as u64),
+                ]);
             }
         }
     }
@@ -1711,7 +1727,9 @@ impl Owner {
                     Err(code) => {
                         self.native_upload_done = true;
                         self.boot.fail();
-                        crate::log::note(b"ROLE_NATIVE_UPLOAD_ERROR channel_code=", &[(b"", code as u64)]);
+                        crate::log::note(b"ROLE_NATIVE_UPLOAD_ERROR channel_code=", &[
+                            (b"", code as u64),
+                        ]);
                     }
                 }
             }
@@ -1757,23 +1775,17 @@ impl Owner {
                         Err(code) => {
                             self.native_upload_done = true;
                             self.boot.fail();
-                            crate::log::note(
-                                b"ROLE_NATIVE_UPLOAD_ERROR code=",
-                                &[
-                                    (b"", code as u64),
-                                    (b" map_index=", upload.map_index() as u64),
-                                    (b" mmu_code=", upload.mmu_error().map_or(0, |e| e as u64)),
-                                ],
-                            );
+                            crate::log::note(b"ROLE_NATIVE_UPLOAD_ERROR code=", &[
+                                (b"", code as u64),
+                            ]);
                         }
                     },
-                    Err((code, upload, _channel)) => {
+                    Err((code, _, _)) => {
                         self.native_upload_done = true;
                         self.boot.fail();
-                        crate::log::note(
-                            b"ROLE_NATIVE_UPLOAD_ERROR prepare_code=",
-                            &[(b"", *code as u64), (b" mmu_code=", upload.as_ref().and_then(|u| u.mmu_error()).map_or(0, |e| e as u64))],
-                        );
+                        crate::log::note(b"ROLE_NATIVE_UPLOAD_ERROR prepare_code=", &[
+                            (b"", *code as u64),
+                        ]);
                     }
                 }
             }
@@ -1807,7 +1819,9 @@ impl Owner {
                     // The graph form's answer to `graph_code_pending`: its
                     // bindings and programs came from the Image's kernel list,
                     // through the same Code the native form uses.
-                    crate::log::note(b"ROLE_GRAPH_CODE graph_bound bindings=", &[(b"", self.graph_code_bindings as u64)]);
+                    crate::log::note(b"ROLE_GRAPH_CODE graph_bound bindings=", &[
+                        (b"", self.graph_code_bindings as u64),
+                    ]);
                 }
             }
             return;
@@ -1880,32 +1894,25 @@ impl Owner {
                         Ok(true) => {
                             self.native_code_done = true;
                             let layout = code.layout();
-                            crate::log::note(b"ROLE_NATIVE_CODE modules_fenced count=", &[(b"", layout.modules as u64), (b" entries=", layout.entries as u64), (b" functions=", layout.functions as u64), (b" staging_bytes=", layout.staging_bytes as u64)]);
+                            crate::log::note(b"ROLE_NATIVE_CODE modules_fenced count=", &[
+                                (b"", layout.modules as u64), (b" entries=", layout.entries as u64), (b" functions=", layout.functions as u64), (b" staging_bytes=", layout.staging_bytes as u64),
+                            ]);
                         }
                         Ok(false) => {}
                         Err(error) => {
                             self.native_code_done = true;
                             self.boot.fail();
-                            let (mmu, module) = code.errors();
-                            crate::log::note(
-                                b"ROLE_NATIVE_CODE_ERROR code=",
-                                &[
-                                    (b"", error as u64),
-                                    (b" map_index=", code.map_index() as u64),
-                                    (b" mmu_code=", mmu.map_or(0, |e| e as u64)),
-                                    (b" module_code=", module.map_or(0, |e| e as u64)),
-                                ],
-                            );
+                            crate::log::note(b"ROLE_NATIVE_CODE_ERROR code=", &[
+                                (b"", error as u64),
+                            ]);
                         }
                     },
-                    Err((error, code)) => {
+                    Err((error, _)) => {
                         self.native_code_done = true;
                         self.boot.fail();
-                        let (mmu, module) = code.as_ref().map_or((None, None), |c| c.errors());
-                        crate::log::note(
-                            b"ROLE_NATIVE_CODE_ERROR prepare_code=",
-                            &[(b"", *error as u64), (b" mmu_code=", mmu.map_or(0, |e| e as u64)), (b" module_code=", module.map_or(0, |e| e as u64))],
-                        );
+                        crate::log::note(b"ROLE_NATIVE_CODE_ERROR prepare_code=", &[
+                            (b"", *error as u64),
+                        ]);
                     }
                 }
             }
@@ -2069,8 +2076,12 @@ impl Owner {
                             self.native_resources_done = true;
                             let registry = resources.registry().unwrap();
                             let windows = resources.windows().unwrap();
-                            crate::log::note(b"ROLE_NATIVE_RESOURCES entries_local_fenced instance=", &[(b"", resources.instance() as u64), (b" entries=", registry.entries.len() as u64), (b" functions=", registry.functions.len() as u64), (b" local_bytes=", resources.local_bytes() as u64), (b" local_window=", windows.local as u64), (b" shared_window=", windows.shared as u64), (b" kv_bytes=", resources.kv_bytes() as u64), (b" kv_slots=", u64::from(resources.kv_slots()))]);
-                            crate::log::note(b"ROLE_NATIVE_INPUTS pool_inputs_fenced instance=", &[(b"", resources.instance() as u64)]);
+                            crate::log::note(b"ROLE_NATIVE_RESOURCES entries_local_fenced instance=", &[
+                                (b"", resources.instance() as u64), (b" entries=", registry.entries.len() as u64), (b" functions=", registry.functions.len() as u64), (b" local_bytes=", resources.local_bytes() as u64), (b" local_window=", windows.local as u64), (b" shared_window=", windows.shared as u64), (b" kv_bytes=", resources.kv_bytes() as u64), (b" kv_slots=", u64::from(resources.kv_slots())),
+                            ]);
+                            crate::log::note(b"ROLE_NATIVE_INPUTS pool_inputs_fenced instance=", &[
+                                (b"", resources.instance() as u64),
+                            ]);
                         }
                         Ok(false) => {
                             if let Some(tier) = resources.map_waiting() {
@@ -2080,42 +2091,17 @@ impl Owner {
                         Err(error) => {
                             self.native_resources_done = true;
                             self.boot.fail();
-                            let (index, mmu, entry) = resources.errors();
-                            crate::log::note(
-                                b"ROLE_NATIVE_RESOURCES init_error code=",
-                                &[
-                                    (b"", error as u64),
-                                    (b" map_index=", index as u64),
-                                    (b" mmu_code=", mmu.map_or(0, |e| e as u64)),
-                                    (b" entry_code=", entry.map_or(0, |e| e as u64)),
-                                ],
-                            );
+                            crate::log::note(b"ROLE_NATIVE_RESOURCES init_error code=", &[
+                                (b"", error as u64),
+                            ]);
                         }
                     },
-                    Err((error, resources)) => {
+                    Err((error, _)) => {
                         self.native_resources_done = true;
                         self.boot.fail();
-                        let (mmu, entry) = resources.as_ref().map_or((None, None), |r| {
-                            let (_, mmu, entry) = r.errors();
-                            (mmu, entry)
-                        });
-                        let [kv_bytes, kv_tokens, local_bytes, local_thread, templates_bytes, input_bytes, native_bytes] =
-                            resources.as_ref().map_or([0; 7], |r| r.sizes());
-                        crate::log::note(
-                            b"ROLE_NATIVE_RESOURCES init_error prepare_code=",
-                            &[
-                                (b"", *error as u64),
-                                (b" mmu_code=", mmu.map_or(0, |e| e as u64)),
-                                (b" entry_code=", entry.map_or(0, |e| e as u64)),
-                                (b" kv_bytes=", kv_bytes),
-                                (b" kv_tokens=", kv_tokens),
-                                (b" local_bytes=", local_bytes),
-                                (b" local_thread=", local_thread),
-                                (b" templates_bytes=", templates_bytes),
-                                (b" input_bytes=", input_bytes),
-                                (b" native_bytes=", native_bytes),
-                            ],
-                        );
+                        crate::log::note(b"ROLE_NATIVE_RESOURCES init_error prepare_code=", &[
+                            (b"", *error as u64),
+                        ]);
                     }
                 }
             }
@@ -2163,7 +2149,9 @@ impl Owner {
                                         .unwrap_or_default();
                                 match body.hand_over_weights(table) {
                                     Ok(adopted) => {
-                                        crate::log::note(b"ROLE_GRAPH_WEIGHTS adopted=", &[(b"", adopted as u64)]);
+                                        crate::log::note(b"ROLE_GRAPH_WEIGHTS adopted=", &[
+                                            (b"", adopted as u64),
+                                        ]);
                                     }
                                     Err(code) => {
                                         if let Some(Ok(acceptance)) = self.native_acceptance.take()
@@ -2172,7 +2160,9 @@ impl Owner {
                                                 Some(Err((code, Some(acceptance))));
                                         }
                                         self.boot.fail();
-                                        crate::log::note(b"ROLE_GRAPH_WEIGHTS_ERROR code=", &[(b"", code as u64)]);
+                                        crate::log::note(b"ROLE_GRAPH_WEIGHTS_ERROR code=", &[
+                                            (b"", code as u64),
+                                        ]);
                                         return;
                                     }
                                 }
@@ -2204,13 +2194,12 @@ impl Owner {
             (Some(Ok(acceptance)), Some(Ok(resources)), Some(Ok(space))) => acceptance
                 .poll(resources, space, envelope::role_now_ns())
                 .err(),
-            (Some(Err((error, retained))), _, _) => {
+            (Some(Err((error, _))), _, _) => {
                 self.native_acceptance_done = true;
                 self.boot.fail();
-                crate::log::note(
-                    b"ROLE_NATIVE_ACCEPTANCE prepare_error code=",
-                    &[(b"", *error as u64), (b" mmu_code=", retained.as_ref().and_then(|a| a.errors().1).map_or(0, |m| m as u64))],
-                );
+                crate::log::note(b"ROLE_NATIVE_ACCEPTANCE prepare_error code=", &[
+                    (b"", *error as u64),
+                ]);
                 None
             }
             _ => None,
@@ -2222,20 +2211,7 @@ impl Owner {
     unsafe fn acceptance_failed(&mut self, error: crate::Error) {
         self.native_acceptance_done = true;
         self.boot.fail();
-        let (instance, index, mmu) = match self.native_acceptance.as_ref() {
-            Some(Ok(a)) => {
-                let (index, mmu) = a.errors();
-                (a.instance(), index as u64, mmu.map_or(0, |e| e as u64))
-            }
-            _ => (0, 0, 0),
-        };
-        crate::log::note(
-            b"ROLE_NATIVE_ACCEPTANCE bind_error code=",
-            &[(b"", error as u64), (b" instance=", instance), (b" map_index=", index), (b" mmu_code=", mmu)],
-        );
-        if let Some(Ok(a)) = self.native_acceptance.as_ref() {
-            crate::log::note(a.bind_step().to_bytes(), &[]);
-        }
+        crate::log::note(b"ROLE_NATIVE_ACCEPTANCE bind_error code=", &[(b"", error as u64)]);
     }
     pub(crate) fn prepared_binding(
         &mut self,
@@ -2283,9 +2259,13 @@ impl Owner {
             .and_then(|a| a.as_ref().ok())
             .ok_or(crate::Error::State)?;
         self.native_acceptance_done = true;
-        crate::log::note(b"ROLE_NATIVE_ACCEPTANCE bound instance=", &[(b"", a.instance() as u64), (b" descriptor_bytes=", a.layout().descriptors as u64), (b" push_words=", a.layout().push_words as u64)]);
+        crate::log::note(b"ROLE_NATIVE_ACCEPTANCE bound instance=", &[
+            (b"", a.instance() as u64), (b" descriptor_bytes=", a.layout().descriptors as u64), (b" push_words=", a.layout().push_words as u64),
+        ]);
         if self.graph_residency_done {
-            crate::log::note(b"ROLE_GRAPH_ACCEPTANCE bound instance=", &[(b"", a.instance() as u64)]);
+            crate::log::note(b"ROLE_GRAPH_ACCEPTANCE bound instance=", &[
+                (b"", a.instance() as u64),
+            ]);
         }
         puts(c"ROLE_NATIVE_ROUNDS work_data_ready instance=");
         envelope::role_hex(a.instance());
@@ -2306,7 +2286,9 @@ impl Owner {
         if let Err(code) = self.continue_images() {
             self.native_catalogue_done = true;
             self.boot.fail();
-            crate::log::note(b"ROLE_NATIVE_IMAGE source_error continuation_code=", &[(b"", code as u64)]);
+            crate::log::note(b"ROLE_NATIVE_IMAGE source_error continuation_code=", &[
+                (b"", code as u64),
+            ]);
             return Err(code);
         }
         Ok(())

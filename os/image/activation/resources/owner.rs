@@ -21,7 +21,6 @@ use crate::{
         space::{Reservation, Space},
     },
     gpu::{
-        self,
         dma::{self, DmaCopy},
         entry::DriverWindows,
         execution::{Flight, GpuDevice, Key, Submission},
@@ -629,9 +628,7 @@ pub(crate) struct Resources<'c> {
     /// Whether the initial copy is a node of the body's activation Step.
     appended: bool,
     failed: Option<Error>,
-    mmu_error: Option<memory::Error>,
     map_waiting: Option<Tier>,
-    entry_error: Option<gpu::Error>,
     done: bool,
     started: u64,
 }
@@ -1049,9 +1046,7 @@ impl<'c> Resources<'c> {
             activation: None,
             appended: false,
             failed: None,
-            mmu_error: None,
             map_waiting: None,
-            entry_error: None,
             done: false,
             started: now,
         };
@@ -1160,10 +1155,7 @@ impl<'c> Resources<'c> {
         match self.model.driver_windows() {
             None => {
                 for w in &mut self.windows {
-                    *w = Some(space.reserve(1 << 32, 1 << 32).map_err(|e| {
-                        self.mmu_error = Some(e);
-                        Error::Capacity
-                    })?);
+                    *w = Some(space.reserve(1 << 32, 1 << 32).map_err(|_| Error::Capacity)?);
                 }
             }
             Some(windows) => {
@@ -1184,10 +1176,7 @@ impl<'c> Resources<'c> {
                     *w = Some(
                         space
                             .reserve_at(crate::memory::Range { address, bytes }, 4096)
-                            .map_err(|e| {
-                                self.mmu_error = Some(e);
-                                Error::Capacity
-                            })?,
+                            .map_err(|_| Error::Capacity)?,
                     );
                 }
             }
@@ -1251,9 +1240,8 @@ impl<'c> Resources<'c> {
             let backing = held.backing.take().ok_or(Error::State)?;
             match Pool::from_backing(backing) {
                 Ok(pool) => pool,
-                Err((error, backing)) => {
+                Err((_, backing)) => {
                     held.backing = Some(backing);
-                    self.mmu_error = Some(error);
                     return Err(Error::Capacity);
                 }
             }
@@ -1272,10 +1260,7 @@ impl<'c> Resources<'c> {
                     error
                 })
             })
-            .map_err(|error| {
-                self.mmu_error = Some(error);
-                Error::Capacity
-            })?
+            .map_err(|_| Error::Capacity)?
         };
         self.pool.write(Some(pool));
         for i in 0..MAPS {
@@ -1295,10 +1280,7 @@ impl<'c> Resources<'c> {
                 let bytes = page(self.native_bytes)?;
                 let id = space
                     .allocate(Kind::Tensor, Tier::Vram, bytes, 4096)
-                    .map_err(|e| {
-                        self.mmu_error = Some(e);
-                        Error::Capacity
-                    })?;
+                    .map_err(|_| Error::Capacity)?;
                 (id, bytes, 4096)
             } else {
                 let ram = match i {
@@ -1320,10 +1302,7 @@ impl<'c> Resources<'c> {
             };
             let slot = &mut *self.slots.add(i);
             slot.id = Some(id);
-            slot.reservation = Some(space.reserve_object(id, align).map_err(|e| {
-                self.mmu_error = Some(e);
-                Error::Capacity
-            })?);
+            slot.reservation = Some(space.reserve_object(id, align).map_err(|_| Error::Capacity)?);
         }
         if let Some(requirements) = self.requirements.prepare() {
             match prepare::PrepareBackings::allocate(requirements, space) {
@@ -1355,10 +1334,7 @@ impl<'c> Resources<'c> {
                 ZERO_BYTES,
             )
         })
-        .map_err(|e| {
-            self.mmu_error = Some(e);
-            Error::Capacity
-        })?;
+        .map_err(|_| Error::Capacity)?;
         let first = ids[0].ok_or(Error::State)?;
         let mut found = [first; LOCAL_EXTENTS];
         self.local_count = count;
@@ -1373,10 +1349,7 @@ impl<'c> Resources<'c> {
         let mut reservations = core::array::from_fn::<_, LOCAL_EXTENTS, _>(|_| None);
         space
             .reserve_run(&found[..count], ZERO_BYTES, &mut reservations)
-            .map_err(|e| {
-                self.mmu_error = Some(e);
-                Error::Capacity
-            })?;
+            .map_err(|_| Error::Capacity)?;
         for (k, reservation) in reservations.into_iter().take(count).enumerate() {
             (*self.slots.add(local_slot(k))).reservation = reservation;
         }
@@ -1436,20 +1409,14 @@ impl<'c> Resources<'c> {
         self.kv_count = extents.len();
         if self.laid_tail().is_some() {
             let bytes = self.kv_layout.va_bytes()?;
-            let reservation = space.reserve(bytes, ZERO_BYTES).map_err(|e| {
-                self.mmu_error = Some(e);
-                Error::Capacity
-            })?;
+            let reservation = space.reserve(bytes, ZERO_BYTES).map_err(|_| Error::Capacity)?;
             (*self.slots.add(4)).reservation = Some(reservation);
             return Ok(());
         }
         let mut reservations = [const { None }; KV_EXTENTS];
         space
             .reserve_run(&ids[..self.kv_count], ZERO_BYTES, &mut reservations)
-            .map_err(|e| {
-                self.mmu_error = Some(e);
-                Error::Capacity
-            })?;
+            .map_err(|_| Error::Capacity)?;
         for (k, reservation) in reservations.into_iter().take(self.kv_count).enumerate() {
             (*self.slots.add(kv_slot(k))).reservation = reservation;
         }
@@ -1705,10 +1672,7 @@ impl<'c> Resources<'c> {
             match mapping_progress(&mut self.map_waiting, step) {
                 Ok(true) => self.mapped += 1,
                 Ok(false) => return Ok(false),
-                Err((e, _, _)) => {
-                    self.mmu_error = Some(e);
-                    return Err(Error::Engine);
-                }
+                Err((_, _, _)) => return Err(Error::Engine),
             }
         }
         let body = body.ok_or(Error::State)?;
@@ -1823,15 +1787,9 @@ impl<'c> Resources<'c> {
         let mut offset = 0;
         // Only the genuine Uploaded owner constructs kernel templates/functions.
         for i in 0..self.uploaded.layout().modules {
-            let info = self.uploaded.module(i).map_err(|e| {
-                self.entry_error = Some(e);
-                Error::Invalid
-            })?;
+            let info = self.uploaded.module(i).map_err(|_| Error::Invalid)?;
             if info.source.function_only {
-                let f = self.uploaded.function(i).map_err(|e| {
-                    self.entry_error = Some(e);
-                    Error::Invalid
-                })?;
+                let f = self.uploaded.function(i).map_err(|_| Error::Invalid)?;
                 self.functions.add(self.function_count).write(f);
                 self.function_count += 1;
             } else {
@@ -1844,10 +1802,7 @@ impl<'c> Resources<'c> {
                 let entry = self
                     .uploaded
                     .entry(i, cpu, maps[own].virtual_address() + start as u64, &windows)
-                    .map_err(|e| {
-                        self.entry_error = Some(e);
-                        Error::Invalid
-                    })?;
+                    .map_err(|_| Error::Invalid)?;
                 self.entries.add(self.entry_count).write(entry);
                 self.entry_count += 1;
             }
@@ -1856,14 +1811,8 @@ impl<'c> Resources<'c> {
             entries: core::slice::from_raw_parts(self.entries, self.entry_count),
             functions: core::slice::from_raw_parts(self.functions, self.function_count),
         };
-        self.model.validate_registry(registry).map_err(|e| {
-            self.entry_error = Some(e);
-            Error::Invalid
-        })?;
-        self.local()?.layout().map_err(|e| {
-            self.entry_error = Some(e);
-            Error::Invalid
-        })?;
+        self.model.validate_registry(registry).map_err(|_| Error::Invalid)?;
+        self.local()?.layout().map_err(|_| Error::Invalid)?;
         let command = self.command.as_ref().unwrap();
         let signal_offset = command.physical().bytes - 4;
         let signal = &*command
@@ -1907,10 +1856,7 @@ impl<'c> Resources<'c> {
                 signal_offset as usize / 4,
             ),
         )
-        .map_err(|e| {
-            self.entry_error = Some(e);
-            Error::Invalid
-        })?;
+        .map_err(|_| Error::Invalid)?;
         self.submit_copy(maps, words as u32, signal, body)
     }
     unsafe fn submit_copy(
@@ -2493,28 +2439,10 @@ impl<'c> Resources<'c> {
     pub fn local_bytes(&self) -> u64 {
         self.local_bytes
     }
-    /// Every size this owner computed before allocating: KV state bytes and
-    /// tokens, shader-local bytes and per-thread bytes, constant templates,
-    /// input and native metadata backings. For a refusal's diagnostic.
-    pub fn sizes(&self) -> [u64; 7] {
-        [
-            self.kv_bytes,
-            u64::from(self.kv_tokens),
-            self.local_bytes,
-            u64::from(self.local_thread),
-            self.templates_bytes as u64,
-            self.input_bytes as u64,
-            self.native_bytes,
-        ]
-    }
     /// An unposted map is waiting for the existing RAM reclaim path to
     /// free Object records. Its original reserved KV and VA remain owned.
     pub(crate) fn map_waiting(&self) -> Option<Tier> {
         self.map_waiting
-    }
-    /// Exact retained admission/map diagnostics.
-    pub fn errors(&self) -> (usize, Option<memory::Error>, Option<gpu::Error>) {
-        (self.mapped, self.mmu_error, self.entry_error)
     }
     /// Actual inherited FIFO depth, used only for retained Flight records.
     /// Live static-GR geometry retained with this exact inherited Channel.
@@ -2595,10 +2523,7 @@ impl<'c> Resources<'c> {
             match space.release_tail(tail) {
                 Ok(true) => {}
                 Ok(false) => return Ok(false),
-                Err(error) => {
-                    self.mmu_error = Some(error);
-                    return Err(Error::Engine);
-                }
+                Err(_) => return Err(Error::Engine),
             }
         }
         // Every slot, with the KV's and local extents after their first.
@@ -2751,9 +2676,7 @@ mod mapping_pressure_tests {
                 activation: Some(step.id()),
                 appended: true,
                 failed: None,
-                mmu_error: None,
                 map_waiting: None,
-                entry_error: None,
                 done: true,
                 started: 0,
             }

@@ -222,7 +222,6 @@ pub struct Upload<'c> {
     rm_handle: u32,
     compute: Option<crate::gpu::bootstrap::topology::Compute>,
     failed: Option<Error>,
-    mmu_error: Option<memory::Error>,
     map_waiting: Option<Tier>,
     done: bool,
     started: u64,
@@ -477,7 +476,6 @@ impl<'c> Upload<'c> {
             rm_handle,
             compute,
             failed: None,
-            mmu_error: None,
             map_waiting: None,
             done: false,
             started: now,
@@ -627,12 +625,7 @@ impl<'c> Upload<'c> {
                 );
             }
             let (ids, count) =
-                objects::with_memory(|memory| target_objects(memory, tiers[i], parts[i])).map_err(
-                    |error| {
-                        self.mmu_error = Some(error);
-                        Error::Capacity
-                    },
-                )?;
+                objects::with_memory(|memory| target_objects(memory, tiers[i], parts[i])).map_err(|_| Error::Capacity)?;
             self.target_counts[i] = count;
             let mut found = [ids[0].ok_or(Error::State)?; memory::state::kv::KV_EXTENTS];
             for (j, id) in ids.into_iter().take(count).enumerate() {
@@ -643,10 +636,7 @@ impl<'c> Upload<'c> {
                 core::array::from_fn::<_, { memory::state::kv::KV_EXTENTS }, _>(|_| None);
             space
                 .reserve_run(&found[..count], LARGE, &mut reservations)
-                .map_err(|error| {
-                    self.mmu_error = Some(error);
-                    Error::Capacity
-                })?;
+                .map_err(|_| Error::Capacity)?;
             for (j, reservation) in reservations.into_iter().take(count).enumerate() {
                 (*self.slots.add(at + j)).reservation = reservation;
             }
@@ -657,10 +647,7 @@ impl<'c> Upload<'c> {
         (*self.slots.add(at)).reservation = Some(
             space
                 .reserve_object(command.object(), 4096)
-                .map_err(|error| {
-                    self.mmu_error = Some(error);
-                    Error::Capacity
-                })?,
+                .map_err(|_| Error::Capacity)?,
         );
         self.map_count = at + 1 + self.source_count;
         Ok(())
@@ -761,10 +748,7 @@ impl<'c> Upload<'c> {
         let id = self.command.as_ref().unwrap().object();
         let slot = &mut *self.slots;
         slot.id = Some(id);
-        slot.reservation = Some(space.reserve_object(id, 4096).map_err(|e| {
-            self.mmu_error = Some(e);
-            Error::Capacity
-        })?);
+        slot.reservation = Some(space.reserve_object(id, 4096).map_err(|_| Error::Capacity)?);
         Ok(())
     }
     /// The command mapping, then the residency's mappings.
@@ -819,21 +803,10 @@ impl<'c> Upload<'c> {
         );
         match result {
             Ok(done) => {
-                self.mmu_error = None;
                 Ok(done)
             }
-            Err((error, _, _)) => {
-                self.mmu_error = Some(error);
-                Err(Error::Engine)
-            }
+            Err((_, _, _)) => Err(Error::Engine),
         }
-    }
-    pub fn mmu_error(&self) -> Option<memory::Error> {
-        self.mmu_error
-    }
-    /// Current map index for a retained hardware refusal diagnostic.
-    pub fn map_index(&self) -> usize {
-        self.mapped
     }
     /// Explicit original OS queue identity; not an RM handle or model ordinal.
     pub fn queue_id(&self) -> u32 {
@@ -998,10 +971,7 @@ impl Upload<'static> {
                     self.mapped = 1;
                 }
                 Ok(false) => {}
-                Err((error, _)) => {
-                    self.mmu_error = Some(error);
-                    return Err(Error::Engine);
-                }
+                Err((_, _)) => return Err(Error::Engine),
             }
             return Ok(false);
         }

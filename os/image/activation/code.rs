@@ -703,14 +703,6 @@ impl<'c> Code<'c> {
         if !self.done { return Err(Error::State); }
         self.fence.ok_or(Error::State)
     }
-    /// Source of a retained map or module-admission refusal.
-    pub fn errors(&self) -> (Option<memory::Error>, Option<gpu::Error>) {
-        (self.mmu_error, self.module_error)
-    }
-    /// Current exact map index for serial failure diagnostics.
-    pub fn map_index(&self) -> usize {
-        self.mapped
-    }
     /// Exact retained code/staging/control mappings after the original upload.
     pub fn mappings(&self) -> Result<&'static [&'static gpu::page_tables::Mapping]> {
         if !self.done || self.failed.is_some() {

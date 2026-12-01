@@ -42,8 +42,6 @@ pub(super) fn preparation_fixture(started: u64) -> Acceptance {
         binding: None,
         refused_channel: None,
         failed: None,
-        bind_step: c"prepare",
-        mmu_error: None,
         instance: 1,
         image_key: 1,
         image_object: crate::memory::ObjectId {
@@ -222,8 +220,6 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
         binding: Some(binding),
         refused_channel: None,
         failed: None,
-        bind_step: c"prepare",
-        mmu_error: None,
         instance: 1,
         image_key: 1,
         image_object: crate::memory::ObjectId {

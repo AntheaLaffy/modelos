@@ -202,10 +202,7 @@ impl<'c> Resources<'c> {
         space: &mut Space<'_>,
     ) -> Result<bool> {
         let result = self.map_slots(indices, space);
-        result.map_err(|(error, _, _)| {
-            self.mmu_error = Some(error);
-            Error::Engine
-        })
+        result.map_err(|(_, _, _)| Error::Engine)
     }
     /// Park, after Engine detach and Model::retire. The same
     /// channel stays in Image/Resources through actual save and map drainage.
@@ -307,10 +304,7 @@ impl<'c> Resources<'c> {
             match space.release_tail(tail) {
                 Ok(true) => {}
                 Ok(false) => return Ok(false),
-                Err(error) => {
-                    self.mmu_error = Some(error);
-                    return Err(Error::Engine);
-                }
+                Err(_) => return Err(Error::Engine),
             }
             self.tail = None;
             super::super::retirement::buffer(&mut self.tail_buffer)?;
@@ -414,10 +408,7 @@ impl<'c> Resources<'c> {
                 match self.map_kv(space) {
                     Ok(true) => {}
                     Ok(false) => return Ok(false),
-                    Err((error, _, _)) => {
-                        self.mmu_error = Some(error);
-                        return Err(Error::Engine);
-                    }
+                    Err((_, _, _)) => return Err(Error::Engine),
                 }
             }
             self.append_state_moves(body.as_deref_mut().ok_or(Error::State)?)?;

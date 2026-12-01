@@ -92,8 +92,6 @@ pub(crate) struct Acceptance {
     binding: Option<Binding<'static>>,
     refused_channel: Option<Taken<'static>>,
     failed: Option<Error>,
-    bind_step: &'static core::ffi::CStr,
-    mmu_error: Option<crate::memory::Error>,
     instance: u64,
     image_key: u64,
     image_object: crate::memory::ObjectId,
@@ -190,8 +188,6 @@ impl Acceptance {
             binding: None,
             refused_channel: None,
             failed: None,
-            bind_step: c"prepare",
-            mmu_error: None,
             instance: resources.instance(),
             image_key: resources.model().facts().key,
             image_object,
@@ -273,10 +269,7 @@ impl Acceptance {
             (*self.slots.add(i)).reservation = Some(
                 space
                     .reserve_object(self.arenas[i].as_ref().unwrap().object(), alignment)
-                    .map_err(|e| {
-                        self.mmu_error = Some(e);
-                        Error::Capacity
-                    })?,
+                    .map_err(|_| Error::Capacity)?,
             );
         }
         let [(bytes, workspace_alignment), (descriptor_bytes, descriptor_alignment)] =
@@ -284,36 +277,24 @@ impl Acceptance {
         (*self.slots.add(2)).id = Some(
             space
                 .allocate(Kind::Tensor, Tier::Vram, bytes, workspace_alignment)
-                .map_err(|e| {
-                    self.mmu_error = Some(e);
-                    Error::Capacity
-                })?,
+                .map_err(|_| Error::Capacity)?,
         );
         (*self.slots.add(2)).reservation = Some(
             space
                 .reserve_object((*self.slots.add(2)).id.unwrap(), workspace_alignment)
-                .map_err(|e| {
-                    self.mmu_error = Some(e);
-                    Error::Capacity
-                })?,
+                .map_err(|_| Error::Capacity)?,
         );
         let bytes = descriptor_bytes;
         let alignment = descriptor_alignment;
         (*self.slots.add(3)).id = Some(
             space
                 .allocate(Kind::Program, Tier::Vram, bytes, alignment)
-                .map_err(|e| {
-                    self.mmu_error = Some(e);
-                    Error::Capacity
-                })?,
+                .map_err(|_| Error::Capacity)?,
         );
         (*self.slots.add(3)).reservation = Some(
             space
                 .reserve_object((*self.slots.add(3)).id.unwrap(), alignment)
-                .map_err(|e| {
-                    self.mmu_error = Some(e);
-                    Error::Capacity
-                })?,
+                .map_err(|_| Error::Capacity)?,
         );
         if self.execution.frame.size() != 0 {
             let metadata = self.metadata.as_ref().unwrap();
@@ -321,10 +302,7 @@ impl Acceptance {
             (*self.slots.add(4)).reservation = Some(
                 space
                     .reserve_object(metadata.object(), backing.allocation.align() as u64)
-                    .map_err(|e| {
-                        self.mmu_error = Some(e);
-                        Error::Capacity
-                    })?,
+                    .map_err(|_| Error::Capacity)?,
             );
         }
         Ok(())
@@ -381,7 +359,6 @@ impl Acceptance {
         result
     }
     fn prepare_weights(&mut self, now: u64, poll: impl FnOnce() -> Result<bool>) -> Result<bool> {
-        self.bind_step = c"weights";
         if self.weights_done {
             return Ok(true);
         }
@@ -403,19 +380,12 @@ impl Acceptance {
         resources: &mut Resources<'static>,
         space: &mut Space<'_>,
     ) -> Result<bool> {
-        self.bind_step = c"watchdog";
-        self.bind_step = c"expert_pins";
         resources.realize_experts()?;
-        self.bind_step = c"maps";
         match super::retirement::map_all(self.slots, 0..self.map_count(), space) {
             Ok(true) => self.mapped = self.map_count(),
             Ok(false) => return Ok(false),
-            Err((e, _)) => {
-                self.mmu_error = Some(e);
-                return Err(Error::Engine);
-            }
+            Err((_, _)) => return Err(Error::Engine),
         }
-        self.bind_step = c"mapping_views";
         for (i, m) in self.upstream.iter().enumerate() {
             self.refs.add(i).write(*m);
         }
@@ -432,7 +402,6 @@ impl Acceptance {
             map_count += 1;
         }
         let maps = core::slice::from_raw_parts(self.refs, map_count);
-        self.bind_step = c"argument_mapping";
         if self.execution.frame.size() != 0 {
             resources.model().bind_argument_mapping(
                 MappedRange::new(
@@ -443,7 +412,6 @@ impl Acceptance {
                 .map_err(|_| Error::Invalid)?,
             )?;
         }
-        self.bind_step = c"command_storage";
         let desc = self.arenas[0].as_ref().unwrap();
         let push = self.arenas[1].as_ref().unwrap();
         let signal_offset = push.physical().bytes - 4;
@@ -485,12 +453,10 @@ impl Acceptance {
             local: resources.local()?,
             initialize_context: true,
         };
-        self.bind_step = c"storage_validate";
         // CPU writes to the exact source/command aliases precede GPPut. The
         // same Program uploads descriptors to the retained VRAM Mapping and
         // acquires its real CE release before the first compute root.
         core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
-        self.bind_step = c"workspace";
         let scratch = MappedRange::new(self.mapping(2)?, 0, self.execution.workspace_bytes)
             .map_err(|_| Error::Invalid)?;
         self.bind_prepared(resources, storage, maps, scratch)
@@ -503,19 +469,15 @@ impl Acceptance {
         maps: &'static [&'static Mapping],
         scratch: MappedRange<'static>,
     ) -> Result<bool> {
-        self.bind_step = c"registry";
         let registry = resources.registry()?;
         let model = resources.model();
         let kv_slots = resources.kv_slots();
-        self.bind_step = c"preparation_handoff";
         let preparation = if self.preparation_initialized {
             None
         } else {
             resources.preparation_handoff()?
         };
-        self.bind_step = c"take_channel";
         let Taken { id, channel, .. } = resources.take_channel()?;
-        self.bind_step = c"resource_fence";
         let activation = match resources.completed_step() {
             Ok(activation) => activation,
             Err(error) => {
@@ -532,7 +494,6 @@ impl Acceptance {
             }
             self.preparation_initialized = true;
         }
-        self.bind_step = c"model_bind";
         match model.bind_execution(
             channel,
             id,
@@ -547,7 +508,6 @@ impl Acceptance {
             Ok(binding) => {
                 self.binding = Some(binding);
                 self.done = true;
-                self.bind_step = c"prepared";
                 Ok(true)
             }
             Err(BindFailure::Channel(e, channel)) => {
@@ -566,14 +526,12 @@ impl Acceptance {
         if !self.is_prepared() {
             return Err(Error::State);
         }
-        self.bind_step = c"take_binding";
         self.binding.take().ok_or(Error::State)
     }
     /// Retain the same failed publication, including its channel/operand views.
     pub(crate) fn refuse_binding(&mut self, error: Error, binding: Binding<'static>) {
         self.binding = Some(binding);
         self.failed = Some(error);
-        self.bind_step = c"publication";
     }
     /// A refused binding never enters Engine. Poll its own detach and retain
     /// the original Binding and backing until the Runtime returns the Channel.
@@ -611,14 +569,6 @@ impl Acceptance {
     }
     pub fn instance(&self) -> u64 {
         self.instance
-    }
-    /// Last real Acceptance operation, retained on failure on the existing
-    /// bind_error line. Map completion alone does not qualify a model bind.
-    pub(crate) fn bind_step(&self) -> &'static core::ffi::CStr {
-        self.bind_step
-    }
-    pub fn errors(&self) -> (usize, Option<crate::memory::Error>) {
-        (self.mapped, self.mmu_error)
     }
     /// Retire original allocation/mapping owners after the model detached.
     /// # Safety
