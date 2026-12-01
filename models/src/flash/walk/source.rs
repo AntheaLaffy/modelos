@@ -17,6 +17,7 @@ const RUNNING: u32 = 2;
 const DONE: u32 = 3;
 
 pub(super) struct Task {
+    serial: AtomicU32,
     state: AtomicU32,
     fence: AtomicU32,
     ple_round: AtomicU32,
@@ -25,6 +26,7 @@ pub(super) struct Task {
 impl Task {
     pub const fn new() -> Self {
         Self {
+            serial: AtomicU32::new(0),
             state: AtomicU32::new(IDLE),
             fence: AtomicU32::new(0),
             ple_round: AtomicU32::new(0),
@@ -44,19 +46,16 @@ impl Task {
         if entries.len() > MAX_MISSES || rows == 0 {
             return Err(Error::Invalid);
         }
-
         fills.layer.store(layer, Ordering::Relaxed);
         fills.count.store(entries.len() as u32, Ordering::Relaxed);
         for (cell, &entry) in fills.entries.iter().zip(entries) {
             cell.store(entry, Ordering::Relaxed);
         }
-        self.fence.store(0, Ordering::Relaxed);
         self.ple_round.store(0, Ordering::Relaxed);
-
         self.state.store(STAGED, Ordering::Release);
         Ok(Op::Cpu {
             kernel: PROMPT_SOURCE,
-            args: 0,
+            args: u64::from(self.serial.fetch_add(1, Ordering::Relaxed) + 1),
             rows: Rows { first: 0, count: rows },
             producer: Producer::NONE,
             release: Release::NONE,
@@ -130,5 +129,22 @@ impl Task {
         }
         self.state.store(IDLE, Ordering::Release);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn each_staged_source_names_a_different_op() {
+        let filler = super::super::Filler::new();
+        let task = &filler.fills.source;
+        let first = task.stage(&filler.fills, 0, &[], 3).unwrap();
+        task.clear().unwrap();
+        let second = task.stage(&filler.fills, 0, &[], 3).unwrap();
+        let (Op::Cpu { args: a, .. }, Op::Cpu { args: b, .. }) = (first, second) else {
+            panic!("a source is a CPU Op");
+        };
+        assert_ne!(a, b);
     }
 }
