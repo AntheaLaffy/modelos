@@ -202,9 +202,6 @@ impl Body {
             n.checked_add(StagingRanges::new(*kind, *source)?.len()?)
                 .ok_or(Error::Capacity)
         })?;
-        if self.next == 0 || self.next.checked_add(self.count as u64).is_none() {
-            return Err(Error::Capacity);
-        }
         let bytes = self
             .count
             .checked_mul(size_of::<Read>())
@@ -1317,7 +1314,7 @@ impl Body {
                 Error::Invalid
             })?;
             if let LoadSource::LogicalDisk { .. } = load.source {
-                self.weight = self.weight.checked_add(1).ok_or(Error::Capacity)?;
+                self.weight += 1;
             }
             let class = class(load.bank);
             // A disk read's transfer is the span plus its leading offset
@@ -1465,9 +1462,6 @@ impl Body {
                 // preserved by that device's own ExtentQueue.
                 LoadSource::LogicalDisk { range, .. } => (range, false, true),
             };
-            if !zero && load.bytes == 0 {
-                return Err(Error::Invalid);
-            }
             let class = class(load.bank);
             self.reads.add(count).write(Read {
                 bank: load.bank,
@@ -1574,7 +1568,7 @@ impl Body {
             let step = Step::open(id, &[]).map_err(|e| {
                 e
             })?;
-            self.next = self.next.checked_add(1).ok_or(Error::Capacity)?;
+            self.next += 1;
             self.step = Some(step);
             self.appended = self.appended.max(self.current);
         }
@@ -1721,10 +1715,7 @@ impl Body {
             let Ok(step) = Step::open(id, &[]) else {
                 return Err(gpu);
             };
-            let Some(next) = self.next.checked_add(1) else {
-                return Err(gpu);
-            };
-            self.next = next;
+            self.next += 1;
             self.step = Some(step);
             self.sealed = false;
         }
@@ -1837,15 +1828,9 @@ impl Body {
             }
             read.finish(&mut self.arenas[read.arena].buffer)?;
             read.finished = true;
-            self.read_bytes = self
-                .read_bytes
-                .checked_add(read.transfer)
-                .ok_or(Error::Capacity)?;
+            self.read_bytes += read.transfer;
             if let Some(started) = self.read_started.take() {
-                self.read_ns = self
-                    .read_ns
-                    .checked_add(now.saturating_sub(started))
-                    .ok_or(Error::Capacity)?;
+                self.read_ns += now.saturating_sub(started);
             }
             self.last_dma = now;
         }
@@ -2007,7 +1992,7 @@ impl Body {
             let disk = self.weight_disk.take().ok_or(Error::State)?;
             self.retained = Some(WeightReader::new(
                 disk,
-                self.next.checked_add(1 << 32).ok_or(Error::Capacity)?,
+                self.next + (1 << 32),
                 lanes,
             )?);
         }
