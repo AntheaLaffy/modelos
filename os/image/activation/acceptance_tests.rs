@@ -461,3 +461,61 @@ impl Acceptance {
         stage
     }
 }
+
+#[test]
+fn pages_round_up_to_four_kib_and_refuse_overflow() {
+    assert_eq!(pages(0), Ok(0));
+    assert_eq!(pages(1), Ok(4096));
+    assert_eq!(pages(4096), Ok(4096));
+    assert_eq!(pages(4097), Ok(8192));
+    assert_eq!(pages(usize::MAX), Err(Error::Capacity));
+}
+
+#[test]
+fn descriptor_alignment_uses_the_granule_only_for_full_granules() {
+    let granule = crate::gpu::page_tables::backing_geometry().granule as usize;
+    assert_eq!(descriptor_alignment(granule - 1), 4096);
+    assert_eq!(descriptor_alignment(granule), granule);
+    assert_eq!(descriptor_alignment(granule * 3), granule);
+}
+
+#[test]
+fn device_bytes_request_workspace_and_page_rounded_descriptors() {
+    let granule = crate::gpu::page_tables::backing_geometry().granule;
+    let execution = ExecutionLayout {
+        staging: StagingLayout { descriptors: 5000, push_words: 0, kernels: 0 },
+        frame: Layout::from_size_align(8, 8).unwrap(),
+        workspace_bytes: 1,
+    };
+    let [workspace, descriptors] = Acceptance::device_bytes(execution).unwrap();
+    assert_eq!(workspace.1, 2 << 20);
+    assert!(workspace.0 >= 1);
+    assert_eq!(descriptors, (8192, 4096));
+    let big = ExecutionLayout {
+        staging: StagingLayout { descriptors: granule as usize, push_words: 0, kernels: 0 },
+        ..execution
+    };
+    assert_eq!(Acceptance::device_bytes(big).unwrap()[1], (granule, granule));
+}
+
+#[test]
+fn metadata_layout_orders_regions_and_rounds_to_pages() {
+    let execution = ExecutionLayout {
+        staging: StagingLayout { descriptors: 0, push_words: 0, kernels: 0 },
+        frame: Layout::from_size_align(24, 16).unwrap(),
+        workspace_bytes: 0,
+    };
+    let layout = Acceptance::metadata_layout(execution, 2, 3, 4).unwrap();
+    assert_eq!(layout.slots, 0);
+    assert!(layout.refs >= MAPS * size_of::<Allocation>());
+    assert!(layout.flights >= layout.refs + (2 + MAPS + 3) * size_of::<&Mapping>());
+    assert!(layout.arguments >= layout.flights + 4 * size_of::<Flight>());
+    assert_eq!(layout.arguments % 16, 0);
+    assert_eq!(layout.allocation.size() % 4096, 0);
+    assert!(layout.allocation.size() >= layout.arguments + 24);
+    assert!(layout.allocation.align() >= 16);
+    assert_eq!(
+        Acceptance::metadata_layout(execution, usize::MAX, 1, 1).err(),
+        Some(Error::Capacity)
+    );
+}
