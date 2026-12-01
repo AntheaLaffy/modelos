@@ -364,7 +364,7 @@ impl Policy {
             return;
         }
         // The object is an external input. Bank validates every target and
-        // strategy before changing any cell or installing its actual writer.
+        // strategy before changing any cell or marking the table as the policy's.
         unsafe {
             let _ = bank.publish(&self.join.strategy[..bank.layers() as usize],
                 &self.join.targets, abi::JOIN_ENTRIES);

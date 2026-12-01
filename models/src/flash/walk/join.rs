@@ -58,14 +58,13 @@ pub(super) unsafe fn resident_rows(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use modelos_core::model::join::{Bank, Strategy, Writer};
+    use modelos_core::model::join::{Bank, Strategy};
     #[test]
     fn captured_groups_consume_targets_and_keep_original_pair_order() {
         let keys = [2, 0, 2, 1, 0, 3];
         let mut strategy = [Strategy::Probe as u32; 2];
         let mut split = [Target::Cpu as u32; 8];
-        let writer = core::cell::UnsafeCell::new(
-            modelos_core::engine::policy::join_split as Writer);
+        let published = core::cell::UnsafeCell::new(0);
         let mut pointers = [0; 6];
         let mut starts = [0; 7];
         let mut dst = [0; 6];
@@ -78,7 +77,7 @@ mod tests {
             2, 4,
             core::slice::from_raw_parts(strategy.as_ptr().cast(), 2),
             core::slice::from_raw_parts(split.as_ptr().cast(), 8),
-            &writer,
+            &published,
         ) };
         unsafe {
             bank.publish(&[Strategy::Probe as u32; 2], &[2,1,0,2, 2,1,0,2], 4).unwrap();

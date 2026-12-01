@@ -176,17 +176,6 @@ pub struct Eligibility {
     pub probe: bool,
 }
 
-/// The actual policy algorithm installed in the charged frame. Routing uses
-/// this one writer for both compiled and loaded policy output.
-pub type Writer = fn(Strategy, &[i32], &[bool], &[bool], u32, usize, &[u32], &mut [u32]) -> Result<Strategy>;
-
-fn published_table(
-    strategy: Strategy, _: &[i32], _: &[bool], _: &[bool], _: u32,
-    _: usize, _: &[u32], _: &mut [u32],
-) -> Result<Strategy> {
-    Ok(strategy)
-}
-
 /// All Image-declared layer dictionaries, in the Instance's charged coherent
 /// frame. Policies borrow this port between Steps; no model callback or route
 /// keys are needed to publish their output. The owner retains its backing.
@@ -196,7 +185,9 @@ pub struct Bank<'a> {
     entries: u32,
     strategies: &'a [UnsafeCell<u32>],
     targets: &'a [UnsafeCell<u32>],
-    writer: &'a UnsafeCell<Writer>,
+    /// Nonzero once a loaded policy's table is published: the table is then
+    /// the answer and the compiled split no longer runs.
+    published: &'a UnsafeCell<u32>,
 }
 impl<'a> Bank<'a> {
     /// # Safety
@@ -208,9 +199,9 @@ impl<'a> Bank<'a> {
         entries: u32,
         strategies: &'a [UnsafeCell<u32>],
         targets: &'a [UnsafeCell<u32>],
-        writer: &'a UnsafeCell<Writer>,
+        published: &'a UnsafeCell<u32>,
     ) -> Self {
-        Self { layers, entries, strategies, targets, writer }
+        Self { layers, entries, strategies, targets, published }
     }
     pub fn layers(&self) -> u32 {
         self.layers
@@ -226,7 +217,7 @@ impl<'a> Bank<'a> {
     /// # Safety
     /// Exclusive owner between Steps; every accepted reader has drained.
     /// The arrays are incoming policy output. Refuse the whole publication
-    /// before changing any retained cell, then install its actual writer.
+    /// before changing any retained cell, then mark the table as the policy's.
     pub unsafe fn publish(&self, strategies: &[u32], targets: &[u32], stride: usize) -> Result<()> {
         let layers = self.layers as usize;
         let entries = self.entries as usize;
@@ -245,7 +236,7 @@ impl<'a> Bank<'a> {
             self.strategies[layer].get().write_volatile(strategies[layer]);
         }
         core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
-        self.writer.get().write_volatile(published_table as Writer);
+        self.published.get().write_volatile(1);
         Ok(())
     }
     /// Run the installed policy after the route producer fenced, before readers.
@@ -262,9 +253,11 @@ impl<'a> Bank<'a> {
             self.targets.as_ptr().add(layer as usize * self.entries as usize)
                 .cast_mut().cast::<u32>(), self.entries as usize,
         );
-        strategy.write_volatile((self.writer.get().read())(
-            strategy.read_volatile(), keys, resident, probe, pcie, room, priority, split,
-        )?);
+        if self.published.get().read_volatile() == 0 {
+            strategy.write_volatile(crate::engine::policy::join_split(
+                strategy.read_volatile(), keys, resident, probe, pcie, room, priority, split,
+            )?);
+        }
         core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
         Ok(self.layer(layer))
     }
@@ -292,8 +285,8 @@ mod tests {
     fn published_layer_bank_keeps_prior_output_on_invalid_policy_data() {
         let strategies = core::array::from_fn::<_, 3, _>(|_| UnsafeCell::new(0));
         let targets = core::array::from_fn::<_, 12, _>(|_| UnsafeCell::new(0));
-        let writer = UnsafeCell::new(crate::engine::policy::join_split as Writer);
-        let bank = unsafe { Bank::from_coherent(3, 4, &strategies, &targets, &writer) };
+        let published = UnsafeCell::new(0);
+        let bank = unsafe { Bank::from_coherent(3, 4, &strategies, &targets, &published) };
         let input = [Strategy::Probe as u32, Strategy::Resident as u32, Strategy::Scan as u32];
         let mut split = [Target::Cpu as u32; 12];
         for layer in 0..3 { split[layer * 4 + layer] = Target::Resident as u32; }
@@ -316,10 +309,8 @@ mod tests {
                 assert_eq!(table.target(key).unwrap() as u32, split[layer as usize * 4 + key as usize]);
             }
         }
-        let mut output = [Target::Cpu as u32; 4];
-        let result = unsafe { (*writer.get())(Strategy::Scan, &[0], &[], &[], 0, 0, &[], &mut output) };
-        assert_eq!(result, Ok(Strategy::Scan));
-        assert_eq!(output, [Target::Cpu as u32; 4]);
+        let kept = unsafe { bank.route(0, &[0], &[], &[], 0, 0, &[]) }.unwrap();
+        assert_eq!(kept.strategy as u32, input[0]);
     }
     #[test]
     fn split_destinations_are_policy_data_for_all_routed_rows() {

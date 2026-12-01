@@ -9,7 +9,7 @@
 //! swapped into; `super::pcie` sizes the GPU share.
 
 /// The per-key split the composed prompt's planner publishes for one layer
-/// (`JoinWriter`'s adapter): which routed Experts run on the CPU, as
+/// (the compiled default): which routed Experts run on the CPU, as
 /// `join::Target` values, and the strategy that dispatch follows.
 ///
 /// The destinations are the ones `models/src/flash/runtime/prompt.rs`'s

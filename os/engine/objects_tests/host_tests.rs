@@ -70,7 +70,7 @@ struct Join {
     entries: u32,
     strategy: Vec<UnsafeCell<u32>>,
     targets: Vec<UnsafeCell<u32>>,
-    writer: UnsafeCell<crate::model::join::Writer>,
+    published: UnsafeCell<u32>,
     resident: Vec<bool>,
 }
 struct Host {
@@ -200,7 +200,7 @@ impl Runtime<'static> for Host {
                 join.entries,
                 &join.strategy,
                 &join.targets,
-                &join.writer,
+                &join.published,
             ))
         }
     }
@@ -304,9 +304,7 @@ pub(crate) fn binding(
             entries,
             strategy: (0..layers).map(|_| UnsafeCell::new(0)).collect(),
             targets: (0..cells).map(|_| UnsafeCell::new(0)).collect(),
-            writer: UnsafeCell::new(
-                crate::engine::policy::join_split as crate::model::join::Writer,
-            ),
+            published: UnsafeCell::new(0),
             resident: facts,
         }
     });

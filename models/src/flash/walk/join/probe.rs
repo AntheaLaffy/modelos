@@ -119,20 +119,19 @@ mod tests {
     extern crate std;
     use super::*;
     use core::cell::UnsafeCell;
-    use modelos_core::model::join::{Bank, Strategy, Writer};
+    use modelos_core::model::join::{Bank, Strategy};
     #[test]
     fn probe_tables_preserve_adaptive_emit_order_and_first_occurrence_claims() {
         for loaded in [false, true] {
             let keys = [5, 2, 7, 1];
             let mut strategy = Strategy::Probe as u32;
             let mut targets = [Target::Cpu as u32; 8];
-            let writer = UnsafeCell::new(
-                modelos_core::engine::policy::join_split as Writer);
+            let published = UnsafeCell::new(0);
             let bank = unsafe { Bank::from_coherent(
                 1, 8,
                 core::slice::from_raw_parts((&strategy as *const u32).cast(), 1),
                 core::slice::from_raw_parts(targets.as_ptr().cast(), 8),
-                &writer,
+                &published,
             ) };
             if loaded {
                 targets[2] = Target::Probe as u32;

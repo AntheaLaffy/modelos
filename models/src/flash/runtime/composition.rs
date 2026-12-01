@@ -54,7 +54,7 @@ pub enum HostBuffer {
     OperandMappings,
     JoinStrategy,
     JoinTable,
-    JoinWriter,
+    JoinPublished,
     StateCounts,
     Tokens,
     /// E-9 graph bytes, one retained Work and four coherent bound integers.
@@ -195,7 +195,7 @@ impl CompositionLayout {
             ])?,
             u64::from(g.layers) * 4,
             bytes(&[u64::from(g.layers), u64::from(g.experts), 4])?,
-            8,
+            4,
             bytes(&[
                 state_rows,
                 u64::from(model.live().slots.count),
@@ -281,11 +281,6 @@ impl<'a> CompositionFrame<'a> {
     /// Exclusive charged frame, pinned through every returned view and Step.
     pub unsafe fn initialize(layout: CompositionLayout, cpu: &'a mut [u8]) -> Result<Self> {
         core::ptr::write_bytes(cpu.as_mut_ptr(), 0, cpu.len());
-        cpu.as_mut_ptr()
-            .add(layout.host(HostBuffer::JoinWriter).offset as usize)
-            .cast::<modelos_core::model::join::Writer>()
-            .write(modelos_core::engine::policy::join_split);
-
         let counts = layout.host(HostBuffer::StateCounts);
         let count = counts.bytes as usize
             / core::mem::size_of::<modelos_core::memory::access::StateCounter>();
@@ -422,8 +417,8 @@ impl<'a> Composition<'a> {
                     layout.layers as usize * layout.experts as usize,
                 ),
                 &*self
-                    .host_pointer(HostBuffer::JoinWriter)
-                    .cast::<UnsafeCell<modelos_core::model::join::Writer>>(),
+                    .host_pointer(HostBuffer::JoinPublished)
+                    .cast::<UnsafeCell<u32>>(),
             )
         }
     }
