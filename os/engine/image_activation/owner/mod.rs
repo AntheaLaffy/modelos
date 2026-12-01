@@ -2240,7 +2240,7 @@ mod cold_tests {
     /// table holds for it: its charged Image frame and a fenced channel.
     unsafe fn fixture(source: u64, tokens: u32, entries: &mut Entries, stage: Stage) -> Wake {
         use crate::engine::owner::registry;
-        let id = registry::prepare(source, crate::Policy::Deadline, |engine| {
+        let id = registry::prepare(source, crate::Policy::Deadline, false, |engine| {
             let identity = crate::Identity {
                 weights: [1; 32],
                 code: [2; 32],

@@ -238,6 +238,7 @@ mod image_stage {
             name,
             disk_bytes,
             policy,
+            false,
         )
         .map_err(|_| crate::Error::Invalid)?;
         let mut recorded = [0u8; 256];

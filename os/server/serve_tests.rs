@@ -586,6 +586,7 @@ fn a_posted_policy_object_attaches_to_the_instance_it_names() {
             b"posted-policy",
             1 << 18,
             crate::Policy::Deadline,
+            false,
         )
         .expect("the Image alone must be enough")
     };

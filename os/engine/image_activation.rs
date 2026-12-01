@@ -45,6 +45,7 @@ pub(crate) unsafe fn register(registration: &Registration) -> Result<u64> {
             registration.name,
             registration.weights,
             Policy::RoundRobin,
+            false,
         ),
     }
     .and_then(|instance| {

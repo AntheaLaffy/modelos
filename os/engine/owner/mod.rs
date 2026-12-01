@@ -279,15 +279,6 @@ pub unsafe fn create_from_image(
     name: &[u8],
     weights: u64,
     policy: Policy,
-) -> Result<u64> {
-    create_from_image_kind(envelope, publishes_prefix, name, weights, policy, false)
-}
-unsafe fn create_from_image_kind(
-    envelope: &crate::image::Envelope,
-    publishes_prefix: bool,
-    name: &[u8],
-    weights: u64,
-    policy: Policy,
     copy: bool,
 ) -> Result<u64> {
     let image = Image::declared(envelope, weights, publishes_prefix)?.named(name)?;
@@ -297,11 +288,7 @@ unsafe fn create_from_image_kind(
         engine.load(&image)?;
         Ok((identity.layout, image))
     };
-    if copy {
-        registry::copy_instance(identity.layout, policy, prepare)
-    } else {
-        registry::prepare(identity.layout, policy, prepare)
-    }
+    registry::prepare(identity.layout, policy, copy, prepare)
 }
 
 

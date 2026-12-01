@@ -181,25 +181,11 @@ unsafe fn free_workspace(p: *mut Entry) -> Result<()> {
     Ok(())
 }
 /// Allocate and publish one Instance: metadata, GPU engine and workspace.
-pub unsafe fn prepare(
-    image_hint: u64,
-    policy: Policy,
-    prepare: impl FnOnce(&mut Gpu<'static>) -> Result<(u64, Image)>,
-) -> Result<u64> {
-    prepare_flagged(image_hint, policy, false, prepare)
-}
-/// `prepare`, marking the Instance a copy of a published source. The flag
-/// only decides the name the snapshot reports, so a scene can find the copy
-/// it asked for: a copy binds the same Image, and the Image's own name is
+/// `copy` marks the Instance a copy of a published source. The flag only
+/// decides the name the snapshot reports, so a scene can find the copy it
+/// asked for: a copy binds the same Image, and the Image's own name is
 /// already the row of the Instance the boot made from it.
-pub unsafe fn copy_instance(
-    image_hint: u64,
-    policy: Policy,
-    prepare: impl FnOnce(&mut Gpu<'static>) -> Result<(u64, Image)>,
-) -> Result<u64> {
-    prepare_flagged(image_hint, policy, true, prepare)
-}
-unsafe fn prepare_flagged(
+pub unsafe fn prepare(
     image_hint: u64,
     policy: Policy,
     copy: bool,

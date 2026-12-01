@@ -71,7 +71,7 @@ fn retirement_refusal_keeps_the_live_instance() {
         let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         provision();
         let img = image();
-        let id = prepare(1, Policy::Deadline, move |engine| {
+        let id = prepare(1, Policy::Deadline, false, move |engine| {
             engine.load(&img)?;
             Ok((1, img))
         })
@@ -104,7 +104,7 @@ fn activation_uses_the_model_owner_pass_and_preserves_its_ready_instances() {
         let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         provision();
         let img = image();
-        let id = prepare(1, Policy::Deadline, move |engine| {
+        let id = prepare(1, Policy::Deadline, false, move |engine| {
             engine.load(&img)?;
             Ok((1, img))
         })
@@ -321,7 +321,7 @@ fn workspace_charge_survives_a_refused_free() {
         assert_eq!((*p).workspace_bytes, 0);
         // Actual prepare/destroy: a live Instance's Entry is released whole.
         let img = self::image();
-        let id = prepare(1, Policy::Deadline, move |engine| {
+        let id = prepare(1, Policy::Deadline, false, move |engine| {
             engine.load(&img)?;
             Ok((1, img))
         })
@@ -345,7 +345,7 @@ fn a_typed_instance_is_created_with_no_context_at_all() {
         let identity = img.identity();
         let img = img.named(b"typed-image").unwrap();
         assert!(img.publishes_prefix());
-        let id = prepare(0, Policy::Deadline, |_engine| Ok((identity.layout, img)))
+        let id = prepare(0, Policy::Deadline, false, |_engine| Ok((identity.layout, img)))
             .expect("a typed Instance must be creatable");
         let instance = get(id).expect("it is ready, not quarantined");
         let entry = find(id).unwrap();
@@ -397,6 +397,7 @@ fn an_instance_created_from_an_image_alone_awaits_its_activation() {
             b"typed-from-image",
             1 << 18,
             Policy::Deadline,
+            false,
         )
         .expect("the Image alone must be enough");
         let instance = get(id).unwrap();
@@ -442,6 +443,7 @@ fn the_control_port_attaches_a_loaded_object_to_the_instance_it_names() {
             b"typed-with-policy",
             1 << 18,
             Policy::Lru,
+            false,
         )
         .expect("the Image alone must be enough");
         let attached = crate::engine::attach_policy(id, crate::engine::policy::loaded::sample())
@@ -482,7 +484,7 @@ fn workload_class_belongs_to_the_logical_instance_and_survives_owner_passes() {
         let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         provision();
         let img = image();
-        let id = prepare(1, Policy::Deadline, move |engine| {
+        let id = prepare(1, Policy::Deadline, false, move |engine| {
             engine.load(&img)?;
             Ok((1, img))
         })
@@ -609,7 +611,7 @@ fn vram_share_belongs_to_the_logical_instance() {
         let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         provision();
         let img = image();
-        let id = prepare(1, Policy::Deadline, move |engine| {
+        let id = prepare(1, Policy::Deadline, false, move |engine| {
             engine.load(&img)?;
             Ok((1, img))
         })
@@ -635,7 +637,7 @@ fn the_policy_writes_a_share_only_where_the_operator_set_none() {
         let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         provision();
         let img = image();
-        let id = prepare(1, Policy::Deadline, move |engine| {
+        let id = prepare(1, Policy::Deadline, false, move |engine| {
             engine.load(&img)?;
             Ok((1, img))
         })
