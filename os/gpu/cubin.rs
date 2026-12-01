@@ -700,3 +700,349 @@ fn relocation(kind: u32, entry: &[u8]) -> Result<Relocated> {
         })
     }
 }
+#[cfg(test)]
+mod tests {
+    extern crate std;
+    use super::*;
+    use std::{vec, vec::Vec};
+
+    struct Spec {
+        name: &'static str,
+        kind: u32,
+        flags: u64,
+        align: u64,
+        link: u32,
+        entsize: u64,
+        data: Vec<u8>,
+    }
+    fn spec(name: &'static str, kind: u32, flags: u64, align: u64, data: Vec<u8>) -> Spec {
+        Spec { name, kind, flags, align, link: 0, entsize: 0, data }
+    }
+    /// A little-endian 64-bit ELF with the given sections after the null one
+    /// and the section-name table.
+    fn elf(machine: u16, arch: u32, specs: Vec<Spec>) -> Vec<u8> {
+        let mut names = vec![0u8];
+        let mut at = Vec::new();
+        for s in &specs {
+            at.push(names.len() as u32);
+            names.extend(s.name.bytes());
+            names.push(0);
+        }
+        let shstr = names.len() as u32;
+        names.extend(b".shstrtab\0");
+        let mut out = vec![0u8; 64];
+        let mut headers = vec![[0u8; 64]];
+        let mut push = |out: &mut Vec<u8>, name: u32, s: &Spec, data: &[u8]| {
+            while out.len() % 8 != 0 {
+                out.push(0);
+            }
+            let mut h = [0u8; 64];
+            h[0..4].copy_from_slice(&name.to_le_bytes());
+            h[4..8].copy_from_slice(&s.kind.to_le_bytes());
+            h[8..16].copy_from_slice(&s.flags.to_le_bytes());
+            h[24..32].copy_from_slice(&(out.len() as u64).to_le_bytes());
+            h[32..40].copy_from_slice(&(data.len() as u64).to_le_bytes());
+            h[40..44].copy_from_slice(&s.link.to_le_bytes());
+            h[48..56].copy_from_slice(&s.align.to_le_bytes());
+            h[56..64].copy_from_slice(&s.entsize.to_le_bytes());
+            out.extend(data);
+            headers.push(h);
+        };
+        let table = spec(".shstrtab", 3, 0, 1, Vec::new());
+        push(&mut out, shstr, &table, &names);
+        for (s, name) in specs.iter().zip(&at) {
+            push(&mut out, *name, s, &s.data);
+        }
+        while out.len() % 8 != 0 {
+            out.push(0);
+        }
+        let shoff = out.len() as u64;
+        for h in &headers {
+            out.extend(h);
+        }
+        out[..4].copy_from_slice(b"\x7fELF");
+        out[4] = 2;
+        out[5] = 1;
+        out[6] = 1;
+        out[16..18].copy_from_slice(&1u16.to_le_bytes());
+        out[18..20].copy_from_slice(&machine.to_le_bytes());
+        out[20..24].copy_from_slice(&1u32.to_le_bytes());
+        out[40..48].copy_from_slice(&shoff.to_le_bytes());
+        out[48..52].copy_from_slice(&(arch << 8).to_le_bytes());
+        out[58..60].copy_from_slice(&64u16.to_le_bytes());
+        out[60..62].copy_from_slice(&(headers.len() as u16).to_le_bytes());
+        out[62..64].copy_from_slice(&1u16.to_le_bytes());
+        out
+    }
+    fn symbol(name: u32, info: u8, section: u16, value: u64) -> Vec<u8> {
+        let mut s = Vec::new();
+        s.extend(name.to_le_bytes());
+        s.extend([info, 0]);
+        s.extend(section.to_le_bytes());
+        s.extend(value.to_le_bytes());
+        s.extend(0u64.to_le_bytes());
+        s
+    }
+    fn attribute(kind: u8, d: &[u8]) -> Vec<u8> {
+        let mut a = vec![4, kind];
+        a.extend((d.len() as u16).to_le_bytes());
+        a.extend(d);
+        a
+    }
+    fn parameter_record(ordinal: u16, offset: u16, bytes: u32) -> Vec<u8> {
+        let mut d = vec![0u8; 4];
+        d.extend(ordinal.to_le_bytes());
+        d.extend(offset.to_le_bytes());
+        d.extend((bytes << 18).to_le_bytes());
+        attribute(0x17, &d)
+    }
+    /// Sections: 1 shstrtab, 2 strtab, 3 symtab, 4 .text.k, 5 .nv.info.k,
+    /// 6 .nv.constant0.k, 7 .nv.info. Kernel `k` has one 8-byte parameter at
+    /// constant offset 8 + 0 and 40 registers.
+    fn module_with(info: Vec<u8>, global: Vec<u8>, entry: u64) -> Vec<u8> {
+        let mut symtab = symbol(0, 0, 0, 0);
+        symtab.extend(symbol(1, 0x12, 4, entry));
+        symtab.extend(symbol(0, 3, 6, 0));
+        let mut symbols = spec(".symtab", SHT_SYMTAB, 0, 8, symtab);
+        symbols.link = 2;
+        symbols.entsize = 24;
+        let mut constant = vec![0xaa; 16];
+        constant[8..].fill(0);
+        elf(
+            EM_CUDA,
+            120,
+            vec![
+                spec(".strtab", 3, 0, 1, b"\0k\0".to_vec()),
+                symbols,
+                spec(".text.k", 1, 6, 128, vec![0x11; 32]),
+                spec(".nv.info.k", 0x70000000, 0, 4, info),
+                spec(".nv.constant0.k", 1, 2, 4, constant),
+                spec(".nv.info", 0x70000000, 0, 4, global),
+            ],
+        )
+    }
+    fn good_info() -> Vec<u8> {
+        let mut d = 2u32.to_le_bytes().to_vec();
+        d.extend(8u16.to_le_bytes());
+        d.extend(8u16.to_le_bytes());
+        let mut info = attribute(0x0a, &d);
+        info.extend(parameter_record(0, 0, 8));
+        info
+    }
+    fn good_global() -> Vec<u8> {
+        let mut d = 1u32.to_le_bytes().to_vec();
+        d.extend(40u32.to_le_bytes());
+        attribute(0x2f, &d)
+    }
+    fn good() -> Vec<u8> {
+        module_with(good_info(), good_global(), 16)
+    }
+
+    #[test]
+    fn parse_accepts_only_sm120_cuda_little_endian_elf() {
+        assert!(Cubin::parse(&good()).is_ok());
+        assert_eq!(Cubin::parse(b"not an elf").err(), Some(Error::Unsupported));
+        let mut blob = good();
+        blob[18] = 62;
+        assert_eq!(Cubin::parse(&blob).err(), Some(Error::Unsupported));
+        let mut blob = good();
+        blob[49] = 90;
+        assert_eq!(Cubin::parse(&blob).err(), Some(Error::Unsupported));
+        let mut blob = good();
+        blob[16] = 3;
+        assert_eq!(Cubin::parse(&blob).err(), Some(Error::Unsupported));
+        let mut blob = good();
+        blob[58] = 32;
+        assert_eq!(Cubin::parse(&blob).err(), Some(Error::Unsupported));
+    }
+
+    #[test]
+    fn parse_rejects_sections_outside_the_blob_before_any_walk() {
+        let blob = good();
+        let shoff = u64::from_le_bytes(blob[40..48].try_into().unwrap()) as usize;
+        // Section 4's data offset points past the end.
+        let mut bad = blob.clone();
+        let at = shoff + 4 * 64 + 24;
+        bad[at..at + 8].copy_from_slice(&(blob.len() as u64).to_le_bytes());
+        assert!(Cubin::parse(&bad).is_err());
+        // A section table that does not fit.
+        assert!(Cubin::parse(&blob[..shoff + 64]).is_err());
+        // A non-power-of-two alignment.
+        let mut bad = blob;
+        let at = shoff + 4 * 64 + 48;
+        bad[at..at + 8].copy_from_slice(&3u64.to_le_bytes());
+        assert_eq!(Cubin::parse(&bad).err(), Some(Error::Invalid));
+    }
+
+    #[test]
+    fn sections_are_found_by_name_with_their_fields() {
+        let blob = good();
+        let cubin = Cubin::parse(&blob).unwrap();
+        let text = cubin.find(".text.k").unwrap();
+        assert_eq!((text.index, text.size, text.alignment), (4, 32, 128));
+        assert_eq!(text.data(), &[0x11; 32]);
+        assert_eq!(cubin.find(".nope").err(), Some(Error::Missing));
+        assert_eq!(cubin.section(99).err(), Some(Error::Bounds));
+    }
+
+    #[test]
+    fn placement_aligns_code_to_256_and_data_to_128_and_adds_a_guard_page() {
+        let blob = elf(
+            EM_CUDA,
+            120,
+            vec![
+                spec(".nv.constant0.a", 1, 2, 4, vec![1; 10]),
+                spec(".text.a", 1, 6, 16, vec![2; 20]),
+                spec(".nv.shared.a", SHT_NOBITS, 2, 16, Vec::new()),
+                spec(".data.b", 1, 2, 512, vec![3; 4]),
+                spec(".note", 1, 0, 1, vec![4; 7]),
+            ],
+        );
+        let cubin = Cubin::parse(&blob).unwrap();
+        // Section indices: 1 shstrtab, 2 constant, 3 text, 4 shared, 5 data, 6 note.
+        assert_eq!(cubin.section_offset(2), Ok(0));
+        assert_eq!(cubin.section_offset(3), Ok(256));
+        // Out-of-order queries restart the same layout.
+        assert_eq!(cubin.section_offset(5), Ok(512));
+        assert_eq!(cubin.section_offset(3), Ok(256));
+        // `.nv.shared` and non-allocated sections take no space.
+        assert_eq!(cubin.section_offset(4), Err(Error::Unsupported));
+        assert_eq!(cubin.section_offset(6), Err(Error::Unsupported));
+        assert_eq!(cubin.image_bytes(), Ok(4096 + 4096));
+    }
+
+    #[test]
+    fn image_bytes_of_an_exact_page_still_adds_the_guard() {
+        let blob = elf(EM_CUDA, 120, vec![spec(".data", 1, 2, 4096, vec![0; 4096])]);
+        assert_eq!(Cubin::parse(&blob).unwrap().image_bytes(), Ok(8192));
+    }
+
+    #[test]
+    fn function_offset_resolves_defined_function_symbols_only() {
+        let blob = good();
+        let cubin = Cubin::parse(&blob).unwrap();
+        // The text section is the first loaded one after the string tables.
+        let base = cubin.section_offset(4).unwrap();
+        assert_eq!(cubin.function_offset("k"), Ok(base + 16));
+        assert_eq!(cubin.function_offset("other"), Err(Error::Missing));
+        // A symbol past the end of its section or off a 16-byte boundary is not a target.
+        for entry in [32, 8] {
+            let blob = module_with(good_info(), good_global(), entry);
+            let cubin = Cubin::parse(&blob).unwrap();
+            assert_eq!(cubin.function_offset("k"), Err(Error::Invalid));
+        }
+    }
+
+    #[test]
+    fn kernel_reads_registers_parameters_and_defaults() {
+        let blob = good();
+        let cubin = Cubin::parse(&blob).unwrap();
+        let k = cubin.kernel("k").unwrap();
+        assert_eq!(k.name, "k");
+        assert_eq!((k.registers, k.entry_offset), (40, 16));
+        assert_eq!((k.parameter_base, k.parameter_bytes, k.parameter_symbol), (8, 8, 2));
+        // Without EIATTR_NUM_BARRIERS one barrier; no shared section means none static.
+        assert_eq!((k.barriers, k.static_shared, k.local_bytes), (1, 0, 0));
+        let p: Vec<_> = k.parameters().collect::<Result<_>>().unwrap();
+        assert_eq!(p, [Parameter { ordinal: 0, offset: 0, bytes: 8 }]);
+        assert_eq!(cubin.kernel("missing").err(), Some(Error::Missing));
+        assert_eq!(k.program_offset(), Ok(cubin.section_offset(4).unwrap() + 16));
+    }
+
+    #[test]
+    fn kernel_reads_an_explicit_barrier_count_including_zero() {
+        for n in [0u16, 7] {
+            let mut info = good_info();
+            info.extend([3, 0x4c]);
+            info.extend(n.to_le_bytes());
+            let blob = module_with(info, good_global(), 16);
+            let k = Cubin::parse(&blob).unwrap().kernel("k").unwrap();
+            assert_eq!(k.barriers, n as u32);
+        }
+    }
+
+    #[test]
+    fn kernel_rejects_missing_registers_and_inconsistent_parameters() {
+        let no_registers = module_with(good_info(), Vec::new(), 16);
+        assert_eq!(
+            Cubin::parse(&no_registers).unwrap().kernel("k").err(),
+            Some(Error::Unsupported)
+        );
+        let mut huge = 1u32.to_le_bytes().to_vec();
+        huge.extend(256u32.to_le_bytes());
+        let blob = module_with(good_info(), attribute(0x2f, &huge), 16);
+        assert_eq!(Cubin::parse(&blob).unwrap().kernel("k").err(), Some(Error::Unsupported));
+        // A parameter running past the declared parameter bytes.
+        let mut d = 2u32.to_le_bytes().to_vec();
+        d.extend(8u16.to_le_bytes());
+        d.extend(8u16.to_le_bytes());
+        let mut info = attribute(0x0a, &d);
+        info.extend(parameter_record(0, 4, 8));
+        let blob = module_with(info, good_global(), 16);
+        assert_eq!(Cubin::parse(&blob).unwrap().kernel("k").err(), Some(Error::Invalid));
+        // Two parameters with one ordinal, and a gap in ordinals.
+        let mut info = good_info();
+        info.extend(parameter_record(0, 0, 8));
+        let blob = module_with(info, good_global(), 16);
+        assert_eq!(Cubin::parse(&blob).unwrap().kernel("k").err(), Some(Error::Invalid));
+        // A truncated attribute record.
+        let mut info = good_info();
+        info.extend([4, 0x0a, 8, 0]);
+        let blob = module_with(info, good_global(), 16);
+        assert_eq!(Cubin::parse(&blob).unwrap().kernel("k").err(), Some(Error::Bounds));
+        // An unknown attribute form.
+        let mut info = good_info();
+        info.extend([9, 0, 0, 0]);
+        let blob = module_with(info, good_global(), 16);
+        assert_eq!(Cubin::parse(&blob).unwrap().kernel("k").err(), Some(Error::Unsupported));
+    }
+
+    #[test]
+    fn arguments_fill_the_constant_bank_at_the_parameter_offsets() {
+        let blob = good();
+        let k = Cubin::parse(&blob).unwrap().kernel("k").unwrap();
+        let mut out = [0u8; 16];
+        assert_eq!(k.constant_template(&mut out), Ok(16));
+        assert_eq!(out[..8], [0xaa; 8]);
+        let value = 0x0102_0304_0506_0708u64.to_le_bytes();
+        let mut out = [0xffu8; 16];
+        assert_eq!(k.arguments(&mut out, &[&value]), Ok(16));
+        assert_eq!(out[..8], [0xaa; 8], "compiler bytes before the parameters stay");
+        assert_eq!(out[8..], value);
+        assert_eq!(k.arguments(&mut out, &[]), Err(Error::Arguments));
+        assert_eq!(k.arguments(&mut out, &[&value[..4]]), Err(Error::Arguments));
+        assert_eq!(k.arguments(&mut out, &[&value, &value]), Err(Error::Arguments));
+        assert_eq!(k.arguments(&mut [0u8; 8], &[&value]), Err(Error::Bounds));
+    }
+
+    #[test]
+    fn constant_banks_match_by_number_and_optional_kernel_name() {
+        let blob = elf(
+            EM_CUDA,
+            120,
+            vec![
+                spec(".nv.constant0", 1, 2, 4, vec![1; 4]),
+                spec(".nv.constant2.k", 1, 2, 4, vec![2; 4]),
+                spec(".nv.constant2.other", 1, 2, 4, vec![3; 4]),
+            ],
+        );
+        let cubin = Cubin::parse(&blob).unwrap();
+        let k = Kernel { cubin, name: "k", text: cubin.section(1).unwrap(), entry_offset: 0, registers: 1, barriers: 1, static_shared: 0, shared_section_bytes: 0, local_bytes: 0, parameter_symbol: 0, parameter_base: 0, parameter_bytes: 0, info: &[] };
+        assert_eq!(k.constant(0).unwrap().data(), &[1; 4]);
+        assert_eq!(k.constant(2).unwrap().data(), &[2; 4]);
+        assert_eq!(k.constant(3).err(), Some(Error::Missing));
+    }
+
+    #[test]
+    fn relocation_entries_unpack_offset_kind_symbol_and_addend() {
+        let mut entry = Vec::new();
+        entry.extend(0x40u64.to_le_bytes());
+        entry.extend(((7u64 << 32) | 0x25).to_le_bytes());
+        entry.extend(0x1000u64.to_le_bytes());
+        let r = relocation(SHT_RELA, &entry).unwrap();
+        assert_eq!((r.at, r.kind, r.symbol, r.addend), (0x40, 0x25, 7, Some(0x1000)));
+        let r = relocation(SHT_REL, &entry[..16]).unwrap();
+        assert_eq!((r.at, r.kind, r.symbol, r.addend), (0x40, 0x25, 7, None));
+        assert_eq!(relocation(SHT_RELA, &entry[..16]).err(), Some(Error::Bounds));
+    }
+}
