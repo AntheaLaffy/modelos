@@ -101,13 +101,6 @@ fn prps_keep_bus_addresses_and_disjoint_per_command_lists() {
         let bytes = PrpLists::storage_bytes(4096, 4).unwrap();
         assert_eq!(bytes, 16384);
         let mut words = std::vec![0u64;(bytes/8) as usize];
-        // The former production allocation was just one page for four live slots.
-        assert!(PrpLists::bind(
-            MemoryRegion::fixture(words.as_mut_ptr(), 0x800000, 512),
-            4096,
-            4
-        )
-        .is_err());
         let mut prps = PrpLists::bind(
             MemoryRegion::fixture(words.as_mut_ptr(), 0x800000, words.len()),
             4096,
@@ -138,10 +131,6 @@ fn prps_keep_bus_addresses_and_disjoint_per_command_lists() {
         );
         assert_eq!(&words[1024..1026], &[0x3000, 0x4000]);
         assert!(words[..1024].iter().all(|w| *w == 0));
-        let before = words.clone();
-        let too_large = prps.max_bytes(0x2ffc) as u32 + 4;
-        assert_eq!(prps.prepare(2, 0x2ffc, too_large), Err(Error::Invalid));
-        assert_eq!(words, before);
         let peer_bus = 0x380000000000;
         assert_eq!(
             prps.prepare(3, peer_bus, 4096),

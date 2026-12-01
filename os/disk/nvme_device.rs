@@ -294,12 +294,7 @@ impl Disk {
             report("io_queue", Refusal::Invalid);
             Refusal::Invalid
         })?;
-        let controller =
-            Controller::bind(bar, admin, io, identify, NAMESPACE)
-                .map_err(|_| {
-                    report("controller_bind", Refusal::Invalid);
-                    Refusal::Invalid
-                })?;
+        let controller = Controller::bind(bar, admin, io, identify, NAMESPACE);
         let commands = MemoryRegion::allocate_ram(
             4,
             DEPTH as u64 * core::mem::size_of::<DmaTransfer>() as u64,

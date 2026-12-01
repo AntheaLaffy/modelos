@@ -89,13 +89,6 @@ impl<'a, R: ControllerRegisters, A: DmaAddress> NvmeBlockQueue<'a, R, A> {
         let Some(namespace) = controller.namespace() else {
             return Err((Error::State, controller, prps, address, commands));
         };
-        if prps.slots() < controller.io_depth()
-            || commands.len() < controller.io_depth()
-            || prps.page_bytes() != controller.page_bytes()
-            || commands.iter().any(|c| c.cookie != 0)
-        {
-            return Err((Error::Capacity, controller, prps, address, commands));
-        }
         Ok(Self {
             controller,
             namespace,

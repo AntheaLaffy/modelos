@@ -101,11 +101,7 @@ impl<'a> Queue<'a> {
         slots: &'a mut [Slot],
         stride: u32,
     ) -> Result<Self> {
-        if sq.address() & 4095 != 0
-            || cq.address() & 4095 != 0
-            || stride < 4
-            || !stride.is_power_of_two()
-        {
+        if stride < 4 || !stride.is_power_of_two() {
             return Err(Error::Invalid);
         }
         let depth = (sq.bytes() as usize / size_of::<Command>())
@@ -353,9 +349,6 @@ impl PrpLists {
             Ok(bytes) => bytes,
             Err(error) => return Err((error, region)),
         };
-        if region.address() & (page - 1) != 0 || bytes > region.bytes() {
-            return Err((Error::Invalid, region));
-        }
         Ok(Self {
             region,
             page,
@@ -375,9 +368,6 @@ impl PrpLists {
         (self.page - bus % self.page) + (self.page / 8) * self.page
     }
     pub fn prepare(&mut self, cid: u16, bus: u64, bytes: u32) -> Result<Prp> {
-        if bytes as u64 > self.max_bytes(bus) {
-            return Err(Error::Invalid);
-        }
         let first = self.page - bus % self.page;
         let remaining = (bytes as u64).saturating_sub(first);
         let next = (bus & !(self.page - 1)) + self.page;

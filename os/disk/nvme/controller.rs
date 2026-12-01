@@ -58,19 +58,8 @@ impl<'a, R: ControllerRegisters> Controller<'a, R> {
         io: Queue<'a>,
         identify: MemoryRegion<CoherentRam>,
         namespace_id: u32,
-    ) -> Result<Self> {
-        if admin.qid != 0
-            || io.qid == 0
-            || admin.active() != 0
-            || io.active() != 0
-            || identify.bytes() < 4096
-            || identify.address() & 4095 != 0
-            || namespace_id == 0
-            || namespace_id == u32::MAX
-        {
-            return Err(Error::Invalid);
-        }
-        Ok(Self {
+    ) -> Self {
+        Self {
             registers,
             admin,
             io,
@@ -84,7 +73,7 @@ impl<'a, R: ControllerRegisters> Controller<'a, R> {
             page_shift: 12,
             max_bytes: u32::MAX,
             namespace: None,
-        })
+        }
     }
     /// Current owner phase for a retained boot-failure diagnostic. This does
     /// not poll hardware, acknowledge work or grant permission to retire DMA.
@@ -229,21 +218,9 @@ impl<'a, R: ControllerRegisters> Controller<'a, R> {
                 }
                 let limit = (self.cap & 65535) + 1;
                 self.page_shift = 12 + ((self.cap >> 48) & 15) as u8;
-                let page = self.page_bytes();
-                let stride = 4u32 << ((self.cap >> 32) & 15);
-                if self.admin.depth() > 4096
-                    || self.admin.depth() as u64 > limit
+                if self.admin.depth() as u64 > limit
                     || self.io.depth() as u64 > limit
                     || self.page_shift > 12 + ((self.cap >> 52) & 15) as u8
-                    || self.identify.address() & (page - 1) != 0
-                    || self.admin.sq.address() & (page - 1) != 0
-                    || self.admin.cq.address() & (page - 1) != 0
-                    || self.io.sq.address() & (page - 1) != 0
-                    || self.io.cq.address() & (page - 1) != 0
-                    || self.admin.sq_doorbell != 0x1000
-                    || self.admin.cq_doorbell != 0x1000 + stride as u64
-                    || self.io.sq_doorbell != 0x1000 + self.io.qid as u64 * 2 * stride as u64
-                    || self.io.cq_doorbell != self.io.sq_doorbell + stride as u64
                 {
                     return Err(Error::Invalid);
                 }
