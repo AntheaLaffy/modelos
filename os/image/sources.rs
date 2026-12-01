@@ -31,32 +31,6 @@ pub struct SourceObject {
     pub source: u32,
     reserved: u32,
 }
-impl SourceObject {
-    /// The selected model supplies its Image's format block, not a compiled
-    /// model type table. Raw objects have no tensor interpretation here.
-    pub fn validate_tensor(&self, elements: u32, bytes: u32) -> Result<()> {
-        if self.kind != 1 || elements == 0 || bytes == 0 || self.shape[0] % u64::from(elements) != 0
-        {
-            return Err(Error::Invalid);
-        }
-        let mut count = 1u64;
-        let mut padding = false;
-        for n in self.shape {
-            if n == 0 {
-                padding = true;
-            } else {
-                if padding {
-                    return Err(Error::Invalid);
-                }
-                count = count.checked_mul(n).ok_or(Error::Invalid)?;
-            }
-        }
-        if (count / u64::from(elements)).checked_mul(u64::from(bytes)) != Some(self.bytes) {
-            return Err(Error::Invalid);
-        }
-        Ok(())
-    }
-}
 #[derive(Clone, Copy)]
 pub struct Sources<'a> {
     data: &'a [u8],

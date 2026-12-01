@@ -110,8 +110,6 @@ fn catalogue_find_and_existing_queue_translate_fragmented_logical_read() {
     let first = sources.object(0).unwrap();
     assert_eq!(sources.find(&first.key).unwrap(), Some(first));
     assert_eq!(sources.find(&[3; 16]).unwrap(), None);
-    first.validate_tensor(1, 4).unwrap();
-    assert!(first.validate_tensor(3, 4).is_err());
     let mut extents = vec![
         SourceExtent {
             logical: 0,
@@ -177,10 +175,6 @@ fn invalid_catalogues_and_tensor_overflow_are_refused_without_output_mutation() 
     for len in [0, 127, raw.len() - 1] {
         assert!(Sources::parse(&raw[..len]).is_err());
     }
-    let mut bad = raw.clone();
-    word(&mut bad, objects + 32, u64::MAX);
-    let sources = Sources::parse(&bad).unwrap();
-    assert!(sources.object(0).unwrap().validate_tensor(1, 4).is_err());
 }
 #[test]
 fn extent_storage_size_comes_from_the_actual_image_count() {
