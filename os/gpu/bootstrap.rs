@@ -292,12 +292,8 @@ impl<'a> PendingStorage<'a> {
     /// # Safety
     /// Same table and exact exclusive CPU alias/visibility/retention contract
     /// as Ram::after_mapping, with no previous live Pending records or users.
-    pub unsafe fn after_mapping<const O: usize, const R: usize>(
-        memory: &ObjectMemory<O, R>,
-        lease: &'a Lease,
-        cpu: &'a mut [Pending],
-    ) -> Result<Self> {
-        Ok(Self { _lease: lease, cpu })
+    pub unsafe fn after_mapping(lease: &'a Lease, cpu: &'a mut [Pending]) -> Self {
+        Self { _lease: lease, cpu }
     }
 }
 /// Actual PCI doorbell resource and retained strong-uncached CPU mapping.

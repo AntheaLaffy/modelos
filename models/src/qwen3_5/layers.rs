@@ -71,9 +71,6 @@ impl<'a> Scratch<'a> {
     pub fn layout(&self) -> Layout {
         self.layout
     }
-    pub(crate) fn range(&self) -> MappedRange<'a> {
-        self.range
-    }
     pub fn sample(&self) -> Result<Self> {
         Ok(Self {
             layout: self.layout.sample_layout()?,

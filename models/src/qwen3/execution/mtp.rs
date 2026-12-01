@@ -723,7 +723,7 @@ impl<'a> Native<'a> {
             if mtp { 4 * capacity } else { 0 },
             max_copies,
         )?;
-        let (extra, extra_cpu) = preparation.step_storage(&slot, &layout)?;
+        let (extra, extra_cpu) = preparation.step_storage(&slot)?;
         let flags = match worker {
             Some(worker) => worker.flags(extra, extra_cpu, layout.flags, flag_count)?,
             None => &[],

@@ -8,7 +8,7 @@ use modelos_core::{
     gpu::program::Storage,
     image::modules::Registry,
     model::{graph::Graph, program::{InstalledProgram, SlotLease}},
-    Error, Result, Work,
+    Result,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -34,7 +34,6 @@ impl<'a> Preparation<'a, Geometry> {
         last_rows: &[u32],
         registry: Registry<'a>,
         slot: &SlotLease<'_, 'a>,
-        batch: &[Work],
         upload: &InputUpload<'a>,
         context: &Storage<'a>,
         sampled: bool,
@@ -74,7 +73,6 @@ impl<'a> Preparation<'a, Geometry> {
                 last_rows,
                 registry,
                 &mut storage,
-                batch,
                 InputUpload { ..*upload },
                 (relocations, slot.storage().readback),
                 sampled,

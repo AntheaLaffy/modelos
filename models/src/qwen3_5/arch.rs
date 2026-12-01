@@ -6,7 +6,7 @@ use super::{
     Model,
 };
 use modelos_core::{
-    model::graph::{Graph, Operand, PassShape, ShapeClass, ShapeClassId, Term, Writer},
+    model::graph::{Operand, PassShape, ShapeClass, ShapeClassId, Term, Writer},
     Error, Result,
 };
 

@@ -577,9 +577,6 @@ impl<'a> Port<'a> {
     pub(crate) fn kv(&self) -> MappedRange<'a> {
         self.kv
     }
-    pub(crate) fn tokens(&self) -> u32 {
-        self.layout.tokens
-    }
     /// # Safety
     /// `cpu` is the exact coherent RAM alias of source after its MMU fence.
     /// The owner retains every allocation and excludes metadata writers until

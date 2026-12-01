@@ -2,12 +2,8 @@
 //! Hybrid state geometry over the one Memory KV Object and Request Version.
 //! No allocation, row-slot assignment, transfer, publication or runtime loop.
 use super::image::{Layer, Schema};
-use crate::qwen3::native::metadata::KvAssignment;
 use modelos_core::memory::state::transfer::MappedRange;
-use modelos_core::{
-    gpu::{Error, Result},
-    memory::Region,
-};
+use modelos_core::gpu::{Error, Result};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Layout {
     key: u64,

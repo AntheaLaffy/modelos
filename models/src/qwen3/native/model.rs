@@ -5,7 +5,7 @@
 use crate::qwen3::native::{
     attention::{DecodeAttention, Metadata, MAX_KV_SPLITS},
     extend::ExtendAttention,
-    gemm::{WmmaGemm, WmmaVariant},
+    gemm::WmmaGemm,
     gemv::Gemv,
     helpers::{Helper, ADD_RMS_NORM, KV_STORE, QK_NORM, RMS_NORM, ROPE, SILU_MUL},
     selection::{self, Factory},

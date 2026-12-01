@@ -9,7 +9,6 @@ use modelos_core::{
         program::{CopySlot, RecordedProgram, RelocationSlot},
     },
     memory::state::transfer::MappedRange,
-    Work,
 };
 
 impl Model<'_> {
@@ -22,7 +21,6 @@ impl Model<'_> {
         last_rows: &[u32],
         registry: Registry<'_>,
         storage: &'s mut Storage<'_>,
-        batch: &[Work],
         upload: InputUpload<'_>,
         relocations: (&'s mut [RelocationSlot], MappedRange<'_>),
         sample: bool,

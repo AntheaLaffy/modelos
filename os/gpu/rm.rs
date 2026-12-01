@@ -28,7 +28,7 @@
 //! Encoders only: these produce the words a control's payload is, and the
 //! transport that posts them is the GSP ring (`gsp::Ring::post`).
 
-use super::{Error, Result};
+use super::Result;
 
 /// `NV2080_CTRL_CMD_FIFO_RUNLIST_SET_SCHED_POLICY`.
 pub const CMD_FIFO_RUNLIST_SET_SCHED_POLICY: u32 = 0x2080_1115;

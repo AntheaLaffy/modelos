@@ -130,9 +130,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
     let mut bell = vec![0u32; 16384];
     let doorbell =
         unsafe { Doorbell::after_mapping(context.doorbell().address, &mut bell) }.unwrap();
-    let table =
-        unsafe { PendingStorage::after_mapping(&owner.memory, &pending_lease, &mut pending) }
-            .unwrap();
+    let table = unsafe { PendingStorage::after_mapping(&pending_lease, &mut pending) };
     let ram = [
         arena_ram,
         error_ram,

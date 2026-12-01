@@ -286,7 +286,6 @@ impl<'a, G: Copy + Eq> Preparation<'a, G> {
     pub(crate) unsafe fn step_storage(
         &self,
         slot: &SlotLease<'_, 'a>,
-        layout: &StepStorage,
     ) -> Result<(MappedRange<'a>, *mut u8)> {
         let area = slot.storage().extra.ok_or(Error::State)?;
         let aliases = self.slot_aliases(slot)?;

@@ -388,7 +388,7 @@ impl<'a> Native<'a> {
             let (_, output) = preparation.slot_readback(&slot)?;
             let program = preparation.record_dense(
                 rounds.model, &forward, last_rows, self.compiler.registry,
-                &slot, batch, &upload, &self.compiler.storage, sampled,
+                &slot, &upload, &self.compiler.storage, sampled,
             )?;
             Ok((program, upload, output))
         })();
@@ -421,7 +421,7 @@ impl<'a> Native<'a> {
             bytes: upload.bytes,
         };
         let step_layout = crate::activation::preparation::StepStorage::new(1, 0, 0)?;
-        let (step_area, step_cpu) = unsafe { preparation.step_storage(&slot, &step_layout) }?;
+        let (step_area, step_cpu) = unsafe { preparation.step_storage(&slot) }?;
         let bound = match unsafe {
             preparation.bind_program(program, slot, &[metadata], &self.compiler.storage, &[])
         } {

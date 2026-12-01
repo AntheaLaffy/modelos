@@ -2,7 +2,7 @@
 //! Fresh cuBLAS CUTLASS-WMMA 16x16x128 TN/align8 arguments for Qwen linears.
 //! Offsets are the witnessed 360-byte ABI, not a captured parameter template.
 //! CUTLASS UniversalParamsBase and iterator parameters define the arithmetic.
-use crate::qwen3::native::{Error, Result};
+use crate::qwen3::native::Result;
 
 pub const WMMA_PARAMETER_BYTES: usize = 360;
 #[derive(Clone, Copy)]

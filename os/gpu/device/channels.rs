@@ -109,13 +109,8 @@ impl<'a> Channels<'a> {
             let backing: &'a MemoryRegion<CoherentRam> =
                 (&*ptr::addr_of!((*record).backing)).as_ref().unwrap();
             let lease = backing.lease().map_err(|_| gpu::Error::Invalid)?;
-            let pending = objects::with_memory(|memory| {
-                PendingStorage::after_mapping(
-                    memory,
-                    lease,
-                    core::slice::from_raw_parts_mut(cpu, entries),
-                )
-            })?;
+            let pending =
+                PendingStorage::after_mapping(lease, core::slice::from_raw_parts_mut(cpu, entries));
             let doorbell = restore.claim.unwrap().doorbell(context.doorbell())?;
             let mut channel = context
                 .inherit(restore.initialized.ram(), doorbell, pending)
