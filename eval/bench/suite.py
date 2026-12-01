@@ -308,6 +308,19 @@ def main():
                   unavailable=["RQ1 Aegaeon: no bench scene", "RQ3 LithOS: no bench scene",
                                "RQ4 KTransformers: no bench scene",
                                "RQ3 access-counter placement, replayable faults, 2MiB pages: no engaged off/on scenes"])
+    for part, baseline, filename, key, kind in (
+        ('RQ3', 'LithOS', 'libsmctrl-function-r2.json', 'native_function_pass', 'recorded_native_function_failure'),
+        ('RQ4', 'KTransformers', 'ktransformers-v0.7.2-architecture.json', 'supported', 'recorded_source_support_limitation')):
+        path = ROOT/'eval/bench/evidence'/filename
+        evidence = json.loads(path.read_text())
+        if evidence[key] is False:
+            reused.append(dict(part=part, baseline=baseline, receipt=str(path), kind=kind,
+                performance_measurement=False, pass_=False,
+                boundary=evidence.get('scope', evidence.get('boundary')),
+                raw_data=[str(path), *evidence.get('raw_receipts', []),
+                    *(test['log'] for test in evidence.get('tests', {}).values()),
+                    *(str(Path(evidence['source_root'])/row['file']) for row in evidence.get('evidence', []))]))
+            report['unavailable'].remove(f'{part} {baseline}: no bench scene')
     report['cpu'] = []
     for script, extra in (('m2_model_idle.py', []), ('m3_agentx_state.py', []),
                           ('rq5_static.py', ['lines', '--repo', str(ROOT)])):
