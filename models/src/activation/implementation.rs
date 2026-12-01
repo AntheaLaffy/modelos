@@ -1126,11 +1126,14 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         match self.live()? {
             Live::Hybrid(m) => m.preparation_layout(shape, state, bank),
             Live::Dense(_) if shape != qwen3::arch::DENSE_SAMPLE_CLASS => Ok(None),
-            Live::Dense(m) => self.dense_preparation(
+            Live::Dense(m) => qwen::activation::preparation_layout(
                 m.native_staging_layout_for_bank(bank)
                     .map_err(|_| Error::Invalid)?,
-                state,
-            ),
+                state.metadata_bytes,
+                self.facts.batch,
+                modelos_core::gpu::program::Timing::BYTES,
+            )
+            .map(Some),
         }
     }
     fn eager_preparation_shape(&self) -> Option<ShapeClassId> {
@@ -1294,22 +1297,6 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         Ok(runtime.binding())
     }
 }
-impl Context<'_> {
-    fn dense_preparation(
-        &self,
-        staging: modelos_core::gpu::program::StagingLayout,
-        state: modelos_core::model::StateLayout,
-    ) -> Result<Option<modelos_core::model::PreparationLayout>> {
-        qwen::activation::preparation_layout(
-            staging,
-            state.metadata_bytes,
-            self.facts.batch,
-            modelos_core::gpu::program::Timing::BYTES,
-        )
-        .map(Some)
-    }
-}
-
 #[cfg(test)]
 mod state_contract_tests {
     use modelos_core::model::{HistoryWrites, StateContract};
