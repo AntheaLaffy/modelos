@@ -488,60 +488,9 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         }
         flash::walk::mark_misses(&self.model, mappings, self.cache_filled.get())
     }
-    /// Keep the weight source disk: the walk's missed Experts are read
-    /// through it into the pool.
     #[cfg(feature = "kernel")]
-    fn adopt_weights(
-        &self,
-        reader: modelos_core::WeightReader,
-        table: modelos_core::engine::policy::abi::Placement,
-    ) -> Option<modelos_core::WeightReader> {
-        unsafe {
-            self.filler
-                .adopt(
-                    &self.model,
-                    reader,
-                    &(&*self.cache_index.get())[..self.cache_filled.get() as usize],
-                    table.keep(),
-                )
-                .err()
-        }
-    }
-    #[cfg(feature = "kernel")]
-    fn poll_weights(&self) -> Result<bool> {
-        unsafe { self.filler.poll_weights(&self.model) }
-    }
-    #[cfg(feature = "kernel")]
-    fn drain_weights(&self) -> Result<bool> {
-        unsafe { self.filler.drain_weights() }
-    }
-    #[cfg(feature = "kernel")]
-    fn release_weights(&self) -> Result<Option<modelos_core::WeightReader>> {
-        unsafe { self.filler.release_reader() }
-    }
-    #[cfg(feature = "kernel")]
-    fn ram_tier_chunk(&self, index: usize) -> Option<(modelos_core::memory::ObjectId, u64)> {
-        self.filler.chunk(index)
-    }
-    #[cfg(feature = "kernel")]
-    fn set_ram_tier_gpu(&self, index: usize, va: u64) {
-        self.filler.set_gpu_chunk(index, va)
-    }
-    #[cfg(feature = "kernel")]
-    unsafe fn set_ram_tier_mappings(&self, mappings: &'a [&'a Mapping]) {
-        self.pool_mappings.set(mappings);
-    }
-    #[cfg(feature = "kernel")]
-    fn ram_tier_surplus(&self) -> Option<usize> {
-        self.filler.ram_tier_surplus()
-    }
-    #[cfg(feature = "kernel")]
-    unsafe fn detach_ram_tier(&self, keep: usize) -> bool {
-        unsafe { self.filler.detach_chunks(keep) }
-    }
-    #[cfg(feature = "kernel")]
-    unsafe fn give_back_ram_tier(&self, index: usize) -> Result<()> {
-        unsafe { self.filler.give_back_chunk(index) }
+    fn weights(&self) -> Option<&dyn modelos_core::model::Weights<'a>> {
+        Some(self)
     }
     fn driver_windows(&self) -> Option<modelos_core::gpu::entry::DriverWindows> {
         let context = self.model.image().graphs.context().ok()?;
@@ -1070,6 +1019,54 @@ impl modelos_core::model::Factory for Models {
 impl<'a> Context<'a> {
     fn live(&self) -> Result<&Live<'a>> {
         unsafe { (&*self.model.get()).as_ref().ok_or(Error::State) }
+    }
+}
+#[cfg(feature = "kernel")]
+impl<'a> modelos_core::model::Weights<'a> for FlashContext<'a> {
+    /// Keep the weight source disk: the walk's missed Experts are read
+    /// through it into the pool.
+    fn adopt_weights(
+        &self,
+        reader: modelos_core::WeightReader,
+        table: modelos_core::engine::policy::abi::Placement,
+    ) -> Option<modelos_core::WeightReader> {
+        unsafe {
+            self.filler
+                .adopt(
+                    &self.model,
+                    reader,
+                    &(&*self.cache_index.get())[..self.cache_filled.get() as usize],
+                    table.keep(),
+                )
+                .err()
+        }
+    }
+    fn poll_weights(&self) -> Result<bool> {
+        unsafe { self.filler.poll_weights(&self.model) }
+    }
+    fn drain_weights(&self) -> Result<bool> {
+        unsafe { self.filler.drain_weights() }
+    }
+    fn release_weights(&self) -> Result<Option<modelos_core::WeightReader>> {
+        unsafe { self.filler.release_reader() }
+    }
+    fn ram_tier_chunk(&self, index: usize) -> Option<(modelos_core::memory::ObjectId, u64)> {
+        self.filler.chunk(index)
+    }
+    fn set_ram_tier_gpu(&self, index: usize, va: u64) {
+        self.filler.set_gpu_chunk(index, va)
+    }
+    unsafe fn set_ram_tier_mappings(&self, mappings: &'a [&'a Mapping]) {
+        self.pool_mappings.set(mappings);
+    }
+    fn ram_tier_surplus(&self) -> Option<usize> {
+        self.filler.ram_tier_surplus()
+    }
+    unsafe fn detach_ram_tier(&self, keep: usize) -> bool {
+        unsafe { self.filler.detach_chunks(keep) }
+    }
+    unsafe fn give_back_ram_tier(&self, index: usize) -> Result<()> {
+        unsafe { self.filler.give_back_chunk(index) }
     }
 }
 impl<'a> modelos_core::model::Model<'a> for Context<'a> {

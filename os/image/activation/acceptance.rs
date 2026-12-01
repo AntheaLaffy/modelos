@@ -326,7 +326,7 @@ impl Acceptance {
             return Ok(true);
         }
         let result = (|| {
-            if !self.prepare_weights(now, || resources.model().poll_weights())? {
+            if !self.prepare_weights(now, || resources.model().weights().map_or(Ok(true), |weights| weights.poll_weights()))? {
                 return Ok(false);
             }
             self.advance(resources, space)
