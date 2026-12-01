@@ -690,9 +690,6 @@ impl<'a> Instance<'a> {
         policy: Policy,
         workspace: InstanceWorkspace,
     ) -> Result<()> {
-        if workspace.slots != InstanceWorkspaceLayout::for_image(&image)?.slots {
-            return Err(Error::Invalid);
-        }
         engine.load(&image)?;
         let loaded = alloc::boxed::Box::new(crate::engine::policy::loaded::Policy::new(
             crate::engine::policy::loaded::DEFAULT,
@@ -1737,10 +1734,7 @@ impl<'a> Instance<'a> {
     }
     /// Limits may be updated while a Step runs; only its successor sees them.
     /// Clamp requested upper bounds to the Image's declared capacities.
-    pub fn configure_step_budget(&mut self, mut budget: StepBudget) -> Result<()> {
-        if !matches!(self.state, InstanceState::Ready | InstanceState::Quiescing) {
-            return Err(Error::Invalid);
-        }
+    pub fn configure_step_budget(&mut self, mut budget: StepBudget) {
         budget.prefill_tokens = budget.prefill_tokens.min(
             self.image
                 .bounds
@@ -1750,7 +1744,6 @@ impl<'a> Instance<'a> {
         budget.prefill_batch = budget.prefill_batch.min(self.image.bounds.max_batch);
         budget.decode_batch = budget.decode_batch.min(self.image.bounds.max_batch);
         self.budget = budget;
-        Ok(())
     }
     fn reset_batch(&mut self) -> Error {
         self.reset(

@@ -252,8 +252,7 @@ fn prefill_chunks_yield_to_admitted_decode_deadlines() {
         prefill_tokens: 4,
         prefill_batch: 1,
         decode_batch: 1,
-    })
-    .unwrap();
+    });
     let mut events = [None; TEST_ROWS];
     let short = c.admit(admission(1, 1), &[1; 4]).unwrap();
     let long = c.admit(admission(2, 1000), &[1; 16]).unwrap();
@@ -326,8 +325,7 @@ fn a_posted_chunk_keeps_its_consumed_budget_while_the_owner_replans() {
         prefill_tokens: 8,
         prefill_batch: 1,
         decode_batch: 2,
-    })
-    .unwrap();
+    });
     assert_eq!(c.ready_work().prefill, 2);
     c.submit_step().unwrap();
     // These limits belong to the successor, not the outstanding descriptor.
@@ -335,8 +333,7 @@ fn a_posted_chunk_keeps_its_consumed_budget_while_the_owner_replans() {
         prefill_tokens: 6,
         prefill_batch: 2,
         decode_batch: 2,
-    })
-    .unwrap();
+    });
     for _ in 0..2 {
         assert_eq!(c.poll_step(&mut events), Ok(None));
     }

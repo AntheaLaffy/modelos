@@ -334,7 +334,7 @@ pub fn post(instance: &mut Instance<'_>, now: u64) -> Result<usize> {
         prefill_tokens: u32::MAX,
         prefill_batch: ready.prefill.max(1) as usize,
         decode_batch: ready.decode.max(1) as usize,
-    })?;
+    });
     instance.submit_step().map(usize::from)
 }
 

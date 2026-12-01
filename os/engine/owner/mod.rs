@@ -6,12 +6,6 @@ pub use crate::step::Gpu;
 impl Gpu<'_> {
 
     pub fn load(&mut self, image: &Image) -> Result<()> {
-        // The Image is the record. It carries its own key and format, so a
-        // reload of the same Image is the only reload admitted, and a
-        // different one is a caller error rather than a silent replacement.
-        if self.image_key != 0 && self.image_key != image.identity().layout {
-            return Err(Error::Invalid);
-        }
         self.load_model(image)?;
         self.image_key = image.identity().layout;
         self.bounds = Some(image.bounds());
@@ -123,15 +117,8 @@ impl Gpu<'_> {
     ) -> Result<(usize, bool)> {
         // Use the bound native compiler/Channel and the one asynchronous Step.
         let Some(native) = self.native.as_ref() else {
-            return if work.is_empty() || work.len() > u32::MAX as usize {
-                Err(Error::Invalid)
-            } else {
-                Err(Error::Engine)
-            };
+            return Err(Error::Engine);
         };
-        if ready.len() != work.len() {
-            return Err(Error::Invalid);
-        }
         let passes = native.program_pass_count();
         if passes != 0 {
             #[cfg(all(feature = "kernel", target_os = "none", not(test)))]

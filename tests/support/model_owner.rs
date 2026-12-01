@@ -380,8 +380,7 @@ fn drive_instance<'a>(
             prefill_tokens: quantum,
             prefill_batch: round.work.len(),
             decode_batch: round.work.len(),
-        })
-        .unwrap();
+        });
     let mut handles = Vec::new();
     let mut connection = modelos_core::server::stage::Connection::EMPTY;
     for w in round.work {
