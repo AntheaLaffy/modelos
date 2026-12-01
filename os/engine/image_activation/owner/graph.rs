@@ -45,11 +45,11 @@ unsafe fn remaining_device_requests(
         input,
     )
     .map_err(|_| crate::Error::Invalid)?;
-    let programs = image::Programs::Bound {
+    let programs = || image::Programs::Bound {
         list,
         key: model.facts().key,
     };
-    let (code, local) = image::activation::code::Code::device_requests(programs, payload, out)?;
+    let (code, local) = image::activation::code::Code::device_requests(programs(), payload, out)?;
     let resources = image::activation::resources::Resources::device_requests(model, local, tokens)?;
     let end = code
         .checked_add(resources.len())
@@ -60,19 +60,7 @@ unsafe fn remaining_device_requests(
     let Some(units) = compute_units else {
         return Ok(end);
     };
-    let programs = image::Programs::Bound {
-        list,
-        key: model.facts().key,
-    };
-    let payload = image::ProgramPayload::new(
-        image::FileRange {
-            offset: 0,
-            bytes: input.len() as u64,
-        },
-        input,
-    )
-    .map_err(|_| crate::Error::Invalid)?;
-    let bank = image::activation::code::Code::largest_constant_bank(programs, payload)?;
+    let bank = image::activation::code::Code::largest_constant_bank(programs(), payload)?;
     let Some(layout) = model.execution_layout_before_code(bank, units)? else {
         return Ok(end);
     };

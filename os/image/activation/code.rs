@@ -273,6 +273,28 @@ impl<'c> Code<'c> {
             bytes => Ok(bytes),
         }
     }
+    /// One VRAM ask per module this Image uploads (modules sharing an owner
+    /// upload once), in module order.
+    fn module_asks<'a>(
+        programs: &'a crate::image::Programs<'a>,
+        payload: ProgramPayload<'a>,
+        modules: usize,
+    ) -> impl Iterator<Item = Result<memory::Ask>> + 'a {
+        (0..modules).filter_map(move |i| {
+            match crate::image::modules::upload::owner(programs, i) {
+                Ok(owner) if owner != i => return None,
+                Err(_) => return Some(Err(Error::Invalid)),
+                Ok(_) => {}
+            }
+            Some((|| {
+                let source = programs.program(i as u32).map_err(|_| Error::Invalid)?;
+                let cubin = gpu::Cubin::parse(payload.module(source).map_err(|_| Error::Invalid)?)
+                    .map_err(|_| Error::Invalid)?;
+                let bytes = large(cubin.image_bytes().map_err(|_| Error::Invalid)? as u64)?;
+                Ok(memory::Ask::from((bytes, 2 << 20)))
+            })())
+        })
+    }
     pub(crate) fn device_requests(
         programs: crate::image::Programs<'_>,
         payload: ProgramPayload<'_>,
@@ -280,16 +302,8 @@ impl<'c> Code<'c> {
     ) -> Result<(usize, u32)> {
         let layout = Layout::for_image(&programs, payload).map_err(|_| Error::Invalid)?;
         let mut count = 0;
-        for i in 0..layout.modules {
-            if crate::image::modules::upload::owner(&programs, i).map_err(|_| Error::Invalid)? != i
-            {
-                continue;
-            }
-            let source = programs.program(i as u32).map_err(|_| Error::Invalid)?;
-            let cubin = gpu::Cubin::parse(payload.module(source).map_err(|_| Error::Invalid)?)
-                .map_err(|_| Error::Invalid)?;
-            let bytes = large(cubin.image_bytes().map_err(|_| Error::Invalid)? as u64)?;
-            *out.get_mut(count).ok_or(Error::Capacity)? = memory::Ask::from((bytes, 2 << 20));
+        for ask in Self::module_asks(&programs, payload, layout.modules) {
+            *out.get_mut(count).ok_or(Error::Capacity)? = ask?;
             count += 1;
         }
         Ok((count, layout.local_bytes))
@@ -311,17 +325,8 @@ impl<'c> Code<'c> {
                 .into_iter()
                 .map(|ask| (Tier::Ram, memory::Ask::from(ask))),
         );
-        for (index, source) in programs.iter().enumerate() {
-            if crate::image::modules::upload::owner(&programs, index).map_err(|_| Error::Invalid)?
-                != index
-            {
-                continue;
-            }
-            let source = source.map_err(|_| Error::Invalid)?;
-            let cubin = gpu::Cubin::parse(payload.module(source).map_err(|_| Error::Invalid)?)
-                .map_err(|_| Error::Invalid)?;
-            let bytes = large(cubin.image_bytes().map_err(|_| Error::Invalid)? as u64)?;
-            asks.push((Tier::Vram, memory::Ask::from((bytes, 2 << 20))));
+        for ask in Self::module_asks(&programs, payload, layout.modules) {
+            asks.push((Tier::Vram, ask?));
         }
         Ok(asks)
     }

@@ -283,20 +283,8 @@ impl Body {
     /// body, whose arenas its directory sizes.
     #[cfg_attr(not(feature = "kernel"), allow(dead_code))]
     pub(crate) fn ram_need(&self) -> Option<u64> {
-        let header = self.bag_header?;
-        let mut need = 0u64;
-        for (kind, whole) in [
-            (NativePart::Weights, header.weights()),
-            (NativePart::Rotary, header.rotary()),
-            (NativePart::Programs, header.programs()),
-        ] {
-            let ranges = StagingRanges::new(kind, whole).ok()?;
-            for index in 0..ranges.len().ok()? {
-                let (_, _, backing, _) = Self::staging(ranges.get(index).ok()?).ok()?;
-                need = need.checked_add(backing)?;
-            }
-        }
-        Some(need)
+        Self::native_staging_asks(self.bag_header?)
+            .try_fold(0u64, |need, ask| need.checked_add(ask.ok()?.0))
     }
     /// Reserve the original native staging geometry before accepting I/O.
     /// A byte-only hold does not protect aligned extents or Object records.

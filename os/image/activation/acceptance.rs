@@ -163,16 +163,16 @@ impl Acceptance {
         // prepare also retains metadata, descriptor source and push/signal RAM.
         Ok(device_room || memory.occupancy().1 < 5)
     }
-    pub(crate) fn room_requests(resources: &Resources<'static>) -> Result<[(u64, u64); 2]> {
-        let execution = resources
+    fn execution(resources: &Resources<'static>) -> Result<ExecutionLayout> {
+        resources
             .model()
-            .execution_layout_for_device(resources.registry()?, resources.compute_units()?)?;
-        Self::device_bytes(execution)
+            .execution_layout_for_device(resources.registry()?, resources.compute_units()?)
+    }
+    pub(crate) fn room_requests(resources: &Resources<'static>) -> Result<[(u64, u64); 2]> {
+        Self::device_bytes(Self::execution(resources)?)
     }
     pub(crate) fn needs_room(resources: &Resources<'static>) -> Result<bool> {
-        let execution = resources
-            .model()
-            .execution_layout_for_device(resources.registry()?, resources.compute_units()?)?;
+        let execution = Self::execution(resources)?;
         unsafe {
             crate::platform::objects::with_memory(|memory| Self::needs_room_in(execution, memory))
         }
@@ -188,14 +188,7 @@ impl Acceptance {
         now: u64,
     ) -> core::result::Result<Self, (Error, Option<Self>)> {
         let upstream = resources.mappings().map_err(|e| (e, None))?;
-        let registry = resources.registry().map_err(|e| (e, None))?;
-        let execution = resources
-            .model()
-            .execution_layout_for_device(
-                registry,
-                resources.compute_units().map_err(|e| (e, None))?,
-            )
-            .map_err(|e| (e, None))?;
+        let execution = Self::execution(resources).map_err(|e| (e, None))?;
         let layout = execution.staging;
         let depth = resources.channel_depth();
         let compute_units = resources.compute_units().map_err(|e| (e, None))?;
