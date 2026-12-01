@@ -1530,8 +1530,15 @@ impl Owner {
                 }
                 let admission = body
                     .is_native()
-                    .then(|| image::activation::upload::Upload::admission(body).ok())
-                    .flatten();
+                    .then(|| {
+                        image::activation::upload::Upload::room_asks(body).and_then(|asks| {
+                            image::activation::upload::Upload::admission(
+                                body.instance(),
+                                asks.into_iter(),
+                            )
+                        })
+                    })
+                    .and_then(|r| r.ok());
                 if let Some((admission, tier)) =
                     admission.and_then(|a| a.tier().map(|tier| (a, tier)))
                 {

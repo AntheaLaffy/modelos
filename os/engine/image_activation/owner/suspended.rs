@@ -80,11 +80,7 @@ impl Room {
         let Self::Allocations { asks, .. } = self else {
             return Err(Error::State);
         };
-        unsafe {
-            crate::platform::objects::with_memory(|m| {
-                Upload::admission_in(m, instance, asks.iter().copied())
-            })
-        }
+        Upload::admission(instance, asks.iter().copied())
     }
     fn ready(&self, wake: &Wake) -> Result<bool> {
         match self {

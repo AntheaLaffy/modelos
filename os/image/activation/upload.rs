@@ -263,37 +263,26 @@ impl<'c> Upload<'c> {
     fn aligned_device_bytes(weights: u64, rotary: u64) -> Result<[u64; 2]> {
         Ok([super::large(weights)?, super::large(rotary)?])
     }
-    pub(crate) fn admission(body: &Placed) -> Result<Admission> {
-        let asks = Self::room_asks(body)?;
-        unsafe {
+    pub(crate) fn admission(
+        instance: u64,
+        asks: impl Iterator<Item = (Tier, memory::Ask)> + Clone,
+    ) -> Result<Admission> {
+        let (short, retain) = unsafe {
             objects::with_memory(|memory| {
-                Self::admission_in(memory, body.instance(), asks.into_iter())
+                let Some(tier) = memory.short_tier(2, asks.clone().map(Ok))? else {
+                    return Ok((None, false));
+                };
+                memory
+                    .needs_room_after_peers(instance, 2, asks.map(Ok))
+                    .map(|retain| (Some(tier), retain))
             })
         }
-    }
-    pub(crate) fn admission_in<
-        const O: usize,
-        const R: usize,
-        I: Iterator<Item = (Tier, memory::Ask)> + Clone,
-    >(
-        memory: &memory::ObjectMemory<O, R>,
-        instance: u64,
-        asks: I,
-    ) -> Result<Admission> {
-        let Some(tier) = memory
-            .short_tier(2, asks.clone().map(Ok))
-            .map_err(|_| Error::Capacity)?
-        else {
-            return Ok(Admission::Fits);
-        };
-        if memory
-            .needs_room_after_peers(instance, 2, asks.map(Ok))
-            .map_err(|_| Error::Capacity)?
-        {
-            Ok(Admission::Retain(tier))
-        } else {
-            Ok(Admission::Reclaim(tier))
-        }
+        .map_err(|_| Error::Capacity)?;
+        Ok(match (short, retain) {
+            (None, _) => Admission::Fits,
+            (Some(tier), true) => Admission::Retain(tier),
+            (Some(tier), false) => Admission::Reclaim(tier),
+        })
     }
     pub(crate) fn room_asks(body: &Placed) -> Result<[(Tier, memory::Ask); 2]> {
         let bytes = Self::device_bytes(body)?;
