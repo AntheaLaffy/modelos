@@ -649,9 +649,6 @@ impl Filler {
         let reader = (*self.reader.get()).as_mut().ok_or(Error::State)?;
         self.drain_seed(reader)
     }
-    pub(crate) fn ready(&self) -> bool {
-        self.tier.ready()
-    }
     unsafe fn check_prompt_sources(&self) -> Result<()> {
         if self.fills.failed.load(Ordering::Acquire) != 0 {
             // A failure may publish before the other disk lanes drain.
@@ -954,10 +951,6 @@ impl Filler {
     /// Decode windows since the Instance started.
     pub(crate) fn decode_windows(&self) -> u64 {
         u64::from(self.fills.windows.load(Ordering::Relaxed))
-    }
-    /// An Expert blob's bytes: the pool's stride.
-    pub(crate) fn blob_bytes(&self) -> u64 {
-        self.tier.stride()
     }
     /// Give each entry of the request its slot; `need` receives the entry
     /// indexes that need a read, and its length count is the return.
@@ -1268,7 +1261,7 @@ impl Filler {
         let Some(reader) = (*self.reader.get()).as_mut() else {
             return;
         };
-        if !self.ready() {
+        if !self.tier.ready() {
             return;
         }
         let fills = &self.fills;

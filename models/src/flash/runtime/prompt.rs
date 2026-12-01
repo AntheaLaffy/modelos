@@ -120,7 +120,7 @@ impl<'a> FlashSlot<'a> {
         // Resident source is held by the normal Join/Source owner and needs
         // no RAM-tier slot. Misses still acquire their actual source there.
         if self.model().image().graphs.count() != 0
-            && (filler.state().slots < GROUP as u32 || !filler.ready())
+            && (filler.state().slots < GROUP as u32 || !filler.tier.ready())
         {
             return Ok(false);
         }
