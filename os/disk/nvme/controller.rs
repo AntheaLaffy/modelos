@@ -25,18 +25,12 @@ enum Stage {
     SqPost,
     SqPoll,
     Ready,
-    StopDisable,
-    StopWait,
-    StopBusOff,
-    StopDrain,
-    Stopped,
     Held,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Progress {
     Pending,
     Ready,
-    Stopped,
 }
 pub struct Controller<'a, R: ControllerRegisters> {
     registers: R,
@@ -111,11 +105,6 @@ impl<'a, R: ControllerRegisters> Controller<'a, R> {
             Stage::SqPost => "SqPost",
             Stage::SqPoll => "SqPoll",
             Stage::Ready => "Ready",
-            Stage::StopDisable => "StopDisable",
-            Stage::StopWait => "StopWait",
-            Stage::StopBusOff => "StopBusOff",
-            Stage::StopDrain => "StopDrain",
-            Stage::Stopped => "Stopped",
             Stage::Held => "Held",
         }
     }
@@ -129,9 +118,6 @@ impl<'a, R: ControllerRegisters> Controller<'a, R> {
     pub fn page_bytes(&self) -> u64 {
         1u64 << self.page_shift
     }
-    pub fn capabilities(&self) -> u64 {
-        self.cap
-    }
     /// The block adapter borrows the same owner; admin and Identify leases are
     /// retained, rather than leaving an enabled controller with dangling queues.
     pub fn io(&mut self) -> Result<(&mut Queue<'a>, &mut R)> {
@@ -142,12 +128,6 @@ impl<'a, R: ControllerRegisters> Controller<'a, R> {
     }
     pub fn io_depth(&self) -> usize {
         self.io.depth()
-    }
-    pub fn active(&self) -> usize {
-        self.io.active()
-    }
-    pub fn uncertain(&self) -> bool {
-        self.stage == Stage::Held || self.io.uncertain() || self.admin.uncertain()
     }
     fn write64(&mut self, offset: u64, value: u64) -> Result<()> {
         self.registers.write32(offset, value as u32)?;
@@ -379,51 +359,9 @@ impl<'a, R: ControllerRegisters> Controller<'a, R> {
                 }
             }
             Stage::Ready => return Ok(Progress::Ready),
-            Stage::StopDisable => {
-                self.registers.write32(0x14, 0)?;
-                self.stage = Stage::StopWait;
-            }
-            Stage::StopWait => {
-                if self.registers.read32(0x1c)? & 1 == 0 {
-                    self.stage = Stage::StopBusOff;
-                }
-            }
-            Stage::StopBusOff => {
-                self.registers.bus_master(false)?;
-                self.stage = Stage::StopDrain;
-            }
-            Stage::StopDrain => {
-                if self.registers.dma_stopped()? {
-                    self.stage = Stage::Stopped;
-                    return Ok(Progress::Stopped);
-                }
-            }
-            Stage::Stopped => return Ok(Progress::Stopped),
             Stage::Held => return Err(Error::Uncertain),
         }
         Ok(Progress::Pending)
-    }
-    /// Stop is also recovery from unknown commands. Their data remains held;
-    /// no completion is fabricated and no ObjectMove may commit from this.
-    pub fn stop(&mut self) -> Result<Progress> {
-        if !matches!(
-            self.stage,
-            Stage::StopDisable
-                | Stage::StopWait
-                | Stage::StopBusOff
-                | Stage::StopDrain
-                | Stage::Stopped
-        ) {
-            self.stage = Stage::StopDisable;
-        }
-        self.poll()
-    }
-    /// Only this successful platform drain releases the device resource borrow.
-    pub fn release(self) -> core::result::Result<(R, Queue<'a>, Queue<'a>, MemoryRegion<CoherentRam>), Self> {
-        if self.stage != Stage::Stopped {
-            return Err(self);
-        }
-        Ok((self.registers, self.admin, self.io, self.identify))
     }
 }
 

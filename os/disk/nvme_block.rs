@@ -58,14 +58,6 @@ impl<'a, R: ControllerRegisters> NvmeBlockQueue<'a, R> {
             next: 1,
         })
     }
-    /// Every accepted/uncertain DMA and GPU visibility operation remains owned.
-    /// The caller must explicitly stop and drain them before recycling storage.
-    pub fn into_parts(self) -> (Controller<'a, R>, PrpLists, &'a mut [u64]) {
-        (self.controller, self.prps, self.commands)
-    }
-    pub fn active(&self) -> usize {
-        self.commands.iter().filter(|c| **c != 0).count()
-    }
     fn limit(&self, disk: u64, memory: u64, bytes: u32) -> u32 {
         let n = self.namespace.limit(disk, bytes);
         if n == 0 {

@@ -118,11 +118,6 @@ impl Startup {
         match c.poll() {
             Ok(nvme::Progress::Pending) => return Ok(None),
             Ok(nvme::Progress::Ready) => {}
-            Ok(nvme::Progress::Stopped) => {
-                self.failed = true;
-                report(phase, Refusal::Io);
-                return Err(Refusal::Io);
-            }
             Err(error) => {
                 self.failed = true;
                 let code = match error {
