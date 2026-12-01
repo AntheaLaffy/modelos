@@ -28,12 +28,7 @@ use core::{
 
 use crate::model::activation::CODE_STAGING_MAPS as STAGING_MAPS;
 
-fn large(bytes: u64) -> Result<u64> {
-    bytes
-        .checked_add((2 << 20) - 1)
-        .map(|n| n & !((2 << 20) - 1))
-        .ok_or(Error::Capacity)
-}
+use super::large;
 /// A VRAM allocation or VA reservation that found no room is Capacity, which
 /// a cold Code waits out (`unposted_capacity`); any other refusal is Engine.
 fn room(error: memory::Error) -> Error {

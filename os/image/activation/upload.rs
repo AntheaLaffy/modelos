@@ -261,12 +261,7 @@ impl<'c> Upload<'c> {
         )
     }
     fn aligned_device_bytes(weights: u64, rotary: u64) -> Result<[u64; 2]> {
-        let bytes = |n: u64| {
-            n.checked_add((2 << 20) - 1)
-                .map(|bytes| bytes & !((2 << 20) - 1))
-                .ok_or(Error::Capacity)
-        };
-        Ok([bytes(weights)?, bytes(rotary)?])
+        Ok([super::large(weights)?, super::large(rotary)?])
     }
     #[cfg(test)]
     fn needs_room_bytes(bytes: [u64; 2], stats: memory::Stats) -> Result<bool> {

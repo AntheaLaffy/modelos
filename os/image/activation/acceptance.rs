@@ -123,11 +123,7 @@ impl Acceptance {
     /// The SAME workspace and descriptor requests prepare makes, before any
     /// command storage, mapping or model channel is consumed.
     pub(crate) fn device_bytes(execution: ExecutionLayout) -> Result<[(u64, u64); 2]> {
-        let workspace = execution
-            .workspace_bytes
-            .checked_add((2 << 20) - 1)
-            .map(|bytes| bytes & !((2 << 20) - 1))
-            .ok_or(Error::Capacity)?;
+        let workspace = super::large(execution.workspace_bytes)?;
         let descriptors = pages(execution.staging.descriptors)?;
         Ok([
             (workspace, 2 << 20),

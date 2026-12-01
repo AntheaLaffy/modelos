@@ -611,6 +611,14 @@ impl Activation {
     }
 }
 
+/// `bytes` rounded up to the 2 MiB large page every device allocation uses.
+pub(crate) fn large(bytes: u64) -> crate::Result<u64> {
+    bytes
+        .checked_add((2 << 20) - 1)
+        .map(|n| n & !((2 << 20) - 1))
+        .ok_or(crate::Error::Capacity)
+}
+
 /// Original logical parts loaded through this SAME retained reader and Step.
 pub(crate) mod body;
 
