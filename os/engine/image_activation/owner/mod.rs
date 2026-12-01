@@ -1645,7 +1645,7 @@ impl Owner {
                         }
                         Ok(false) => {
                             if let Some(tier) = upload.map_waiting() {
-                                wait_room(self.retained_activations.as_mut(), &mut self.pending_room, suspended::Site::UploadMap, tier, body.instance());
+                                wait_room(self.retained_activations.as_mut(), &mut self.pending_room, suspended::Site::Map, tier, body.instance());
                             }
                         }
                         Err(code) => {
@@ -1950,7 +1950,7 @@ impl Owner {
                         }
                         Ok(false) => {
                             if let Some(tier) = resources.map_waiting() {
-                                wait_room(self.retained_activations.as_mut(), &mut self.pending_room, suspended::Site::ResourcesMap, tier, resources.instance());
+                                wait_room(self.retained_activations.as_mut(), &mut self.pending_room, suspended::Site::Map, tier, resources.instance());
                             }
                         }
                         Err(error) => {

@@ -43,8 +43,7 @@ pub(crate) enum Site {
     StateRam,
     Resources,
     Restore,
-    UploadMap,
-    ResourcesMap,
+    Map,
     Acceptance,
     BodyRam,
 }
@@ -199,7 +198,7 @@ impl Owner {
             Site::Resources => Room::Resources,
             Site::Restore => Room::Restore,
             Site::Acceptance => Room::Acceptance,
-            Site::UploadMap | Site::ResourcesMap => Room::Changed {
+            Site::Map => Room::Changed {
                 tier,
                 stamp: Room::stamp(tier),
             },
@@ -322,12 +321,10 @@ impl Owner {
         self.stages = pause.stages;
         self.body_admitted = pause.site != Site::BodyRam;
         if let Some(graph) = wake.graph {
-            self.graph_body = true;
             self.graph_residency = Some(Ok(graph.residency));
             self.graph_programs = Some(graph.programs);
             self.graph_code_bindings = graph.bindings;
             self.graph_memory = graph.memory;
-            self.resident_graph = pause.resident_graph;
         }
         self.began = pause.began;
     }
