@@ -189,3 +189,100 @@ impl Partition {
         self.range.address.checked_add(offset).ok_or(INVALID)
     }
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const LBA: usize = 512;
+    const BLOCKS: u64 = 64;
+    const CAPACITY: u64 = BLOCKS * LBA as u64;
+    fn entry(kind: [u8; 16], unique: u8, first: u64, last: u64) -> [u8; 128] {
+        let mut e = [0u8; 128];
+        e[..16].copy_from_slice(&kind);
+        e[16] = unique;
+        e[32..40].copy_from_slice(&first.to_le_bytes());
+        e[40..48].copy_from_slice(&last.to_le_bytes());
+        e
+    }
+    /// A 4-entry array at LBA 2 and the primary header that describes it.
+    fn disk(entries: [[u8; 128]; 4]) -> ([u8; LBA], std::vec::Vec<u8>) {
+        let array: std::vec::Vec<u8> = entries.iter().flatten().copied().collect();
+        let mut block = [0u8; LBA];
+        block[..8].copy_from_slice(b"EFI PART");
+        block[8..12].copy_from_slice(&0x10000u32.to_le_bytes());
+        block[12..16].copy_from_slice(&92u32.to_le_bytes());
+        block[24..32].copy_from_slice(&1u64.to_le_bytes());
+        block[32..40].copy_from_slice(&(BLOCKS - 1).to_le_bytes());
+        block[40..48].copy_from_slice(&8u64.to_le_bytes());
+        block[48..56].copy_from_slice(&50u64.to_le_bytes());
+        block[56] = 1;
+        block[72..80].copy_from_slice(&2u64.to_le_bytes());
+        block[80..84].copy_from_slice(&4u32.to_le_bytes());
+        block[84..88].copy_from_slice(&128u32.to_le_bytes());
+        block[88..92].copy_from_slice(&crc(&array).to_le_bytes());
+        let sum = crc(&{
+            let mut copy = block;
+            copy[16..20].fill(0);
+            copy[..92].to_vec()
+        });
+        block[16..20].copy_from_slice(&sum.to_le_bytes());
+        (block, array)
+    }
+    fn plain(unique: u8, first: u64, last: u64) -> [u8; 128] {
+        entry([7; 16], unique, first, last)
+    }
+    fn none() -> [u8; 128] {
+        [0; 128]
+    }
+    #[test]
+    fn the_image_partition_is_selected_and_translates_bounded_reads() {
+        let (block, array) = disk([plain(1, 8, 9), entry(IMAGE, 2, 10, 19), none(), none()]);
+        let header = Header::parse(&block, CAPACITY, LBA as u32).unwrap();
+        assert_eq!(header.entry_bytes(), 512);
+        let read = header.entry_read();
+        assert_eq!((read.address, read.bytes), (2 * LBA as u64, 512));
+        let partition = header.image(&array).unwrap();
+        assert_eq!(partition.range().address, 10 * LBA as u64);
+        assert_eq!(partition.range().bytes, 10 * LBA as u64);
+        let extent = partition.extent();
+        assert_eq!((extent.logical, extent.physical), (0, 10 * LBA as u64));
+        assert_eq!(partition.translate(512, 512).unwrap(), 11 * LBA as u64);
+        assert!(partition.translate(0, 0).is_err());
+        assert!(partition.translate(10 * LBA as u64, 1).is_err());
+        assert!(partition.translate(u64::MAX, 2).is_err());
+    }
+    #[test]
+    fn a_header_that_misdescribes_the_disk_is_rejected() {
+        let (block, _) = disk([none(); 4]);
+        assert!(Header::parse(&block, CAPACITY, LBA as u32).is_ok());
+        assert!(Header::parse(&block, CAPACITY, 100).is_err());
+        assert!(Header::parse(&block, CAPACITY + 512, LBA as u32).is_err());
+        assert!(Header::parse(&block[..400], CAPACITY, LBA as u32).is_err());
+        for at in [0usize, 9, 24, 32, 41, 80, 85] {
+            let mut bad = block;
+            bad[at] ^= 0x40;
+            assert!(Header::parse(&bad, CAPACITY, LBA as u32).is_err(), "byte {at}");
+        }
+    }
+    #[test]
+    fn a_bad_entry_array_never_yields_a_partition() {
+        let header = |entries| {
+            let (block, array) = disk(entries);
+            (Header::parse(&block, CAPACITY, LBA as u32).unwrap(), array)
+        };
+        // No Image partition: the namespace is not a ModelOS disk.
+        let (h, a) = header([plain(1, 8, 9), none(), none(), none()]);
+        assert!(matches!(h.image(&a), Err(Error::NoDevice)));
+        // Two Image partitions, overlapping ranges and a range off the usable area.
+        let (h, a) = header([entry(IMAGE, 1, 8, 9), entry(IMAGE, 2, 10, 11), none(), none()]);
+        assert!(h.image(&a).is_err());
+        let (h, a) = header([entry(IMAGE, 1, 8, 12), plain(2, 12, 14), none(), none()]);
+        assert!(h.image(&a).is_err());
+        let (h, a) = header([entry(IMAGE, 1, 8, 51), none(), none(), none()]);
+        assert!(h.image(&a).is_err());
+        // A flipped entry byte fails the array checksum; a short read fails too.
+        let (h, mut a) = header([entry(IMAGE, 1, 8, 9), none(), none(), none()]);
+        assert!(h.image(&a[..511]).is_err());
+        a[300] = 1;
+        assert!(h.image(&a).is_err());
+    }
+}
