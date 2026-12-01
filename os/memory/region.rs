@@ -66,31 +66,6 @@ impl<B> MemoryRegion<B> {
             },
         })
     }
-
-    /// Borrow disjoint writable ranges of the same allocation; the full
-    /// region cannot be borrowed again while either part is live.
-    pub fn split_at_mut(
-        &mut self,
-        at: u64,
-    ) -> Result<[MemoryRegion<RegionWrite<'_, B>>; 2]> {
-        if at == 0 || at >= self.bytes {
-            return Err(Error::Invalid);
-        }
-        let part = |address, bytes| MemoryRegion {
-            address,
-            bytes,
-            object: self.object,
-            offset: self.offset + address - self.address,
-            backing: RegionWrite {
-                backing: &self.backing,
-                exclusive: core::marker::PhantomData,
-            },
-        };
-        Ok([
-            part(self.address, at),
-            part(self.address + at, self.bytes - at),
-        ])
-    }
 }
 
 impl MemoryRegion<&CoherentRam> {
@@ -308,17 +283,10 @@ mod tests {
             assert!(matches!(region.slice(offset, length), Err(Error::Invalid)));
             assert!(matches!(region.slice_mut(offset, length), Err(Error::Invalid)));
         }
-        for at in [0, 32, 33, u64::MAX] {
-            assert!(matches!(region.split_at_mut(at), Err(Error::Invalid)));
-        }
         assert_eq!(region.slice(31, 1).unwrap().address(), 0x401f);
-        let [mut first, mut second] = region.split_at_mut(13).unwrap();
-        assert_eq!((first.address(), first.bytes()), (0x4000, 13));
-        assert_eq!((second.address(), second.bytes()), (0x400d, 19));
-        unsafe {
-            first.cpu_mut().add(12).write(1);
-            second.cpu_mut().write(2);
-        }
-        assert_eq!(&bytes[12..14], &[1, 2]);
+        let mut part = region.slice_mut(13, 19).unwrap();
+        assert_eq!((part.address(), part.bytes()), (0x400d, 19));
+        unsafe { part.cpu_mut().write(2) };
+        assert_eq!(bytes[13], 2);
     }
 }

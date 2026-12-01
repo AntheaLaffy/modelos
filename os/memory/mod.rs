@@ -377,15 +377,6 @@ impl<const R: usize> AddressReservations<R> {
     pub fn is_empty(&self) -> bool {
         self.leases.iter().all(Option::is_none)
     }
-    pub fn covering(&self, range: Range) -> Result<AddressLease> {
-        let end = range.end()?;
-        self.leases
-            .iter()
-            .flatten()
-            .find(|l| l.range.address <= range.address && end <= l.range.address + l.range.bytes)
-            .copied()
-            .ok_or(Error::Invalid)
-    }
     pub fn get(&self, ticket: u64) -> Result<Range> {
         self.leases
             .iter()
@@ -588,12 +579,6 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
     /// The Instance that holds this Object (0: the system).
     pub fn owner(&self, id: ObjectId) -> Result<u64> {
         Ok(u64::from(self.entries[self.index(id)?].owner))
-    }
-    /// Hand an Object to another holder, as a wake hands retained stages.
-    pub fn set_owner(&mut self, id: ObjectId, owner: u64) -> Result<()> {
-        let at = self.index(id)?;
-        self.entries[at].owner = owner_word(owner);
-        Ok(())
     }
     /// How many Objects `owner` holds in `tier`, and their bytes.
     pub fn owned(&self, owner: u64, tier: Tier) -> (usize, u64) {
@@ -1319,11 +1304,9 @@ mod tests {
         m.hold(2, 0).unwrap();
         assert_eq!(m.owned(2, Tier::Ram), (1, 16 * MIB));
         assert_eq!(m.held(), 0);
-        // A handoff names the new holder; a Move keeps it.
-        m.set_owner(body, 3).unwrap();
         let plan = m.begin_move(body, Tier::Vram, 2 * MIB).unwrap();
         m.commit_move(plan).unwrap();
-        assert_eq!(m.owned(3, Tier::Vram), (1, 16 * MIB));
+        assert_eq!(m.owned(2, Tier::Vram), (1, 16 * MIB));
         m.release_holds();
         for owner in 1..=HOLDS as u64 {
             m.hold(owner, MIB).unwrap();
