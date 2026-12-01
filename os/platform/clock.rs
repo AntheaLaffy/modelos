@@ -78,7 +78,7 @@ pub struct Rtc {
 #[cfg(feature = "kernel")]
 impl Rtc {
     /// Use the SAME checksum-checked ACPI finder as CPU topology. An absent
-    /// century/legacy RTC is unsupported, never guessed from the current year.
+    /// century RTC is unsupported, never guessed from the current year.
     /// # Safety
     /// BSP owns CMOS ports 70/71 exclusively across cores and interrupt/NMI
     /// handlers. The retained firmware tables are readable/immutable, the TSC

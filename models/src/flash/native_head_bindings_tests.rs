@@ -46,10 +46,10 @@ print(json.dumps([list(encode(t,global_rows,[],g,**args)),
 }
 
 #[test]
-fn optional_head_suffix_preserves_legacy_and_e9_roles() {
+fn optional_head_suffix_preserves_base_and_e9_roles() {
     for draft in [false, true] {
-        let (legacy, extended) = encoded(draft);
-        let old = crate::flash::weights::parse(&legacy).unwrap();
+        let (base, extended) = encoded(draft);
+        let old = crate::flash::weights::parse(&base).unwrap();
         let new = crate::flash::weights::parse(&extended).unwrap();
         assert_eq!(old.globals(), if draft { 14 } else { 4 });
         assert_eq!(new.globals(), old.globals() + 3);

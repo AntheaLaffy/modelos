@@ -59,7 +59,7 @@ pub struct StateView<'a> {
     pub role: u32,
     pub layer: u32,
     /// This model's charged row, if it retains a complete per-view table.
-    /// A legacy caller can keep its single observation row instead.
+    /// Without one, the single observation row is used instead.
     pub counter: Option<&'a StateCounter>,
 }
 /// Read-only counters for an exact physical state view in a retained Object.

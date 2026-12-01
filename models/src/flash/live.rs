@@ -161,7 +161,7 @@ impl Live {
     pub fn is_declaration(&self) -> bool {
         self.version == 7
     }
-    /// The native numeric attention window is separate from legacy window_R_.
+    /// The native numeric attention window.
     pub fn window_cells(&self, data: &[u8]) -> Result<u64> {
         if !self.is_declaration() {
             return Ok(0);

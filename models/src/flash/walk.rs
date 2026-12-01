@@ -380,11 +380,11 @@ pub struct Filler {
     /// The PLE table's logical offset on the weight source disk (0: none),
     /// the round's rows, how many are decoded, and where they go.
     ple_base: Cell<u64>,
-    /// Retained copies for legacy windows/captured prefill. Composed prompts
+    /// Retained copies for window rounds and captured prefill. Composed prompts
     /// borrow their activation's row-sized metadata instead.
     ple_rows: UnsafeCell<[u32; super::runtime::MAX_PREFILL * super::ple::HEADS]>,
     /// Composed prompts borrow the activation's charged row metadata until
-    /// their Step drains. Legacy window callers use ple_rows above.
+    /// their Step drains. Window rounds use ple_rows above.
     ple_selected: Cell<*const u32>,
     ple_count: Cell<u32>,
     ple_cursor: Cell<u32>,

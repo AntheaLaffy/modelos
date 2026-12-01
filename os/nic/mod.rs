@@ -40,7 +40,7 @@ const NO_VECTOR: u16 = 0xffff;
 const NET_F_MAC: u32 = 1 << 5;
 /// Feature 32, in the second feature word: the modern (version 1) layout.
 const VERSION_1: u32 = 1;
-/// Virtio device ids: the modern net device, then the legacy-transitional one.
+/// Virtio device ids: the modern net device, then the transitional one.
 const NET_MODERN: u32 = 0x1041;
 const NET_TRANSITIONAL: u32 = 0x1000;
 const VIRTIO_VENDOR: u32 = 0x1af4;

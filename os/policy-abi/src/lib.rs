@@ -309,7 +309,7 @@ pub struct Join {
     /// alias now.
     pub probe: [u8; JOIN_BITS],
     /// The policy sets this to 1 to publish its tables; 0 leaves the
-    /// mechanism's own compatibility writer selected.
+    /// mechanism's own writer selected.
     pub publish: u32,
 }
 impl Join {

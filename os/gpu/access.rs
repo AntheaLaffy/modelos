@@ -180,7 +180,7 @@ impl<'a> Buffer<'a> {
             stopped: false,
         })
     }
-    /// Actual program-time readback. A legacy inherited buffer has no value;
+    /// Actual program-time readback. An inherited buffer has no value;
     /// neither metadata nor the GPU's name selects a sampling granule.
     pub fn configuration(&self) -> Option<Configuration> {
         self.configuration

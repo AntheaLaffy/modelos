@@ -145,7 +145,7 @@ impl<'a> Program<'a> {
     pub fn contexts(&self) -> &Contexts<'a> {
         &self.contexts
     }
-    /// Original typed hardware identity, absent on legacy diagnostic tapes.
+    /// Original typed hardware identity, absent on diagnostic tapes.
     /// A real resource factory must refuse absence; it cannot guess a GPU.
     pub fn hardware(&self) -> Option<super::hardware::Facts> {
         self.hardware

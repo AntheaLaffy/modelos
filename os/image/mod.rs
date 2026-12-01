@@ -9,7 +9,7 @@ use core::{mem::size_of, ptr};
 
 /// Image admission and binding failure, independent of a caller's transport.
 /// Discriminants preserve existing control/boot status values at the few
-/// legacy numeric boundaries; Rust callers keep the named failure class.
+/// numeric boundaries; Rust callers keep the named failure class.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(i32)]
 pub enum Error {
