@@ -404,3 +404,43 @@ impl<'a, 'image> Uploaded<'a, 'image> {
         }
     }
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::image::FileRange;
+    fn program(offset: u64, bytes: u64) -> Program<'static> {
+        Program {
+            role: b"graph",
+            entry: b"k",
+            offset,
+            bytes,
+            max_sequences: 0,
+            dynamic_shared: 0,
+            function_only: false,
+            origin: None,
+        }
+    }
+    #[test]
+    fn programs_over_the_same_module_bytes_share_the_first_owner() {
+        let list = [program(0, 64), program(64, 64), program(0, 64), program(0, 32), program(64, 64)];
+        let programs = Programs::Bound { list: &list, key: 1 };
+        let owners: Result<alloc::vec::Vec<usize>> = (0..list.len()).map(|i| owner(&programs, i)).collect();
+        // Same offset with a different length is a different module.
+        assert_eq!(owners.unwrap(), [0, 1, 0, 3, 1]);
+        assert!(owner(&programs, list.len()).is_err());
+    }
+    #[test]
+    fn a_layout_is_refused_for_an_empty_list_or_a_module_that_is_not_an_elf() {
+        let data = [0u8; 64];
+        let payload = ProgramPayload::new(FileRange { offset: 0, bytes: 64 }, &data).unwrap();
+        let empty = Programs::Bound { list: &[], key: 1 };
+        assert!(Layout::for_image(&empty, payload).is_err());
+        let list = [program(0, 64)];
+        let junk = Programs::Bound { list: &list, key: 1 };
+        assert!(Layout::for_image(&junk, payload).is_err());
+        // A program outside the payload view is refused before any parsing.
+        let outside = [program(64, 64)];
+        let outside = Programs::Bound { list: &outside, key: 1 };
+        assert!(Layout::for_image(&outside, payload).is_err());
+    }
+}
