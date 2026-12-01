@@ -188,11 +188,6 @@ impl<'c> Resources<'c> {
                 (Tier::Vram, Ask::from((metadata, 4096))),
             ]))
     }
-    pub(crate) fn restore_needs_room(&self) -> Result<bool> {
-        let requests = self.restore_room_requests()?;
-        unsafe { objects::with_memory(|m| m.needs_room_for_tiered_asks(0, requests.map(Ok))) }
-            .map_err(|_| Error::Capacity)
-    }
     /// After park_state was called, Active with no backup means its actual
     /// RAM grant refused. Derive demand from that owner, not a second ledger.
     pub(crate) fn park_needs_ram(&self) -> bool {
@@ -350,7 +345,7 @@ impl<'c> Resources<'c> {
             // The quiesced RAM pool and its original Mappings survived park.
         } else {
             // The KV comes back in the split it parked in: the extents
-            // `restore_needs_room` counted, each first-fit.
+            // `restore_room_requests` counted, each first-fit.
             let sizes = &self.kv_extents[..self.kv_count];
             let backing = objects::with_memory(|m| {
                 KvBacking::reserve_split(

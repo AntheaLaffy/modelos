@@ -2067,7 +2067,11 @@ impl Owner {
                 self.gpu_space.as_mut(),
             ) {
                 (Some(Ok(code)), Some(Ok(resources)), Some(Ok(space))) => {
-                    if resources.restore_needs_room().unwrap_or(false) {
+                    if !resources
+                        .restore_room_requests()
+                        .and_then(|asks| suspended::fits(0, asks))
+                        .unwrap_or(true)
+                    {
                         wait_room(self.retained_activations.as_mut(), &mut self.pending_room, suspended::Site::Restore, crate::memory::Tier::Vram, code.instance());
                         return;
                     }
@@ -2296,8 +2300,9 @@ impl Owner {
                 (self.native_resources.as_ref(), self.gpu_space.as_mut())
             {
                 if resources.completed_step().is_ok() {
-                    if image::activation::acceptance::Acceptance::needs_room(resources)
-                        .unwrap_or(false)
+                    if !suspended::acceptance_asks(resources)
+                        .and_then(|asks| suspended::fits(suspended::ACCEPTANCE_RECORDS, asks))
+                        .unwrap_or(true)
                     {
                         wait_room(self.retained_activations.as_mut(), &mut self.pending_room, suspended::Site::Acceptance, crate::memory::Tier::Vram, resources.instance());
                         return;

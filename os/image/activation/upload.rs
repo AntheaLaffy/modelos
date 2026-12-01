@@ -32,7 +32,7 @@ fn target_objects<const O: usize, const R: usize>(
     tier: Tier,
     bytes: u64,
 ) -> memory::Result<([Option<ObjectId>; memory::state::kv::KV_EXTENTS], usize)> {
-    super::retirement::allocate_extents(memory, tier, Kind::Tensor, bytes, LARGE)
+    memory::state::kv::reserve_extents(memory, tier, Kind::Tensor, bytes, LARGE)
 }
 /// Intersections of one fenced staging piece with the original target
 /// extents. Both the source and target are pinned by the caller's Move.

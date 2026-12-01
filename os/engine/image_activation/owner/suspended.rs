@@ -11,6 +11,31 @@ use crate::{
 };
 use alloc::vec::Vec;
 
+/// Whether `asks` all fit now, after `preceding` Object records other
+/// allocations of the same stage take first: the one room count every wait
+/// site and its resume use (`ObjectMemory::needs_room_for_tiered_asks`).
+pub(crate) fn fits(
+    preceding: usize,
+    asks: impl Iterator<Item = (Tier, Ask)> + Clone,
+) -> Result<bool> {
+    unsafe {
+        crate::platform::objects::with_memory(|m| {
+            m.needs_room_for_tiered_asks(preceding, asks.map(Ok))
+        })
+    }
+    .map(|short| !short)
+    .map_err(|_| Error::Capacity)
+}
+/// Acceptance's prepare also takes metadata, descriptor source and
+/// push/signal RAM records before its two VRAM arenas.
+pub(crate) const ACCEPTANCE_RECORDS: usize = 3;
+pub(crate) fn acceptance_asks(
+    resources: &Resources<'static>,
+) -> Result<impl Iterator<Item = (Tier, Ask)> + Clone> {
+    Ok(Acceptance::room_requests(resources)?
+        .into_iter()
+        .map(|a| (Tier::Vram, Ask::from(a))))
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Site {
     Upload,
@@ -134,37 +159,32 @@ impl Room {
                     .ok_or(Error::State)?
                     .restore_room_requests()?,
             ),
-            Self::Acceptance => shortfall(
-                Acceptance::room_requests(wake.resources.as_ref().ok_or(Error::State)?)?
-                    .into_iter()
-                    .map(|a| (Tier::Vram, Ask::from(a))),
-            ),
+            Self::Acceptance => shortfall(acceptance_asks(
+                wake.resources.as_ref().ok_or(Error::State)?,
+            )?),
             Self::Changed { tier, .. } => u64::from(*tier == Tier::Vram),
         })
     }
     fn ready(&self, wake: &Wake) -> Result<bool> {
         match self {
-            Self::Allocations { records, asks } => unsafe {
-                crate::platform::objects::with_memory(|m| {
-                    m.needs_room_for_tiered_asks(*records, asks.iter().copied().map(Ok))
-                })
-                .map(|short| !short)
-                .map_err(|_| Error::Capacity)
-            },
+            Self::Allocations { records, asks } => fits(*records, asks.iter().copied()),
             Self::Resources => Ok(Resources::short_tier(
                 wake.code.as_ref().ok_or(Error::State)?,
                 wake.state_tokens,
                 &wake.growth,
             )?
             .is_none()),
-            Self::Restore => Ok(!wake
-                .resources
-                .as_ref()
-                .ok_or(Error::State)?
-                .restore_needs_room()?),
-            Self::Acceptance => Ok(!Acceptance::needs_room(
-                wake.resources.as_ref().ok_or(Error::State)?,
-            )?),
+            Self::Restore => fits(
+                0,
+                wake.resources
+                    .as_ref()
+                    .ok_or(Error::State)?
+                    .restore_room_requests()?,
+            ),
+            Self::Acceptance => fits(
+                ACCEPTANCE_RECORDS,
+                acceptance_asks(wake.resources.as_ref().ok_or(Error::State)?)?,
+            ),
             Self::Changed { tier, stamp } => Ok(Self::stamp(*tier) != *stamp),
         }
     }

@@ -1364,7 +1364,7 @@ impl<'c> Resources<'c> {
     /// and room query use the same split rule, before any mapping is posted.
     unsafe fn reserve_local(&mut self, space: &mut Space<'_>) -> Result<()> {
         let (ids, count) = objects::with_memory(|memory| {
-            super::retirement::allocate_extents(
+            crate::memory::state::kv::reserve_extents(
                 memory,
                 Tier::Vram,
                 Kind::Program,

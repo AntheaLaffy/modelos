@@ -74,13 +74,14 @@ pub(crate) fn split(free: &mut impl Free, bytes: u64, alignment: u64, limit: usi
 struct Charge<'m, const O: usize, const A: usize> {
     memory: &'m mut ObjectMemory<O, A>,
     tier: Tier,
+    kind: Kind,
     extents: Option<Extents>,
 }
 impl<const O: usize, const A: usize> Free for Charge<'_, O, A> {
     fn take(&mut self, bytes: u64, alignment: u64) -> Result<()> {
         let id = self
             .memory
-            .allocate(Kind::KvBlock, self.tier, bytes, alignment)?;
+            .allocate(self.kind, self.tier, bytes, alignment)?;
         let object = self.memory.get(id)?;
         match self.extents.as_mut() {
             Some(extents) => {
@@ -141,9 +142,20 @@ impl Extents {
         alignment: u64,
         limit: usize,
     ) -> Result<Self> {
+        Self::reserve_kind(memory, tier, Kind::KvBlock, bytes, alignment, limit)
+    }
+    fn reserve_kind<const O: usize, const A: usize>(
+        memory: &mut ObjectMemory<O, A>,
+        tier: Tier,
+        kind: Kind,
+        bytes: u64,
+        alignment: u64,
+        limit: usize,
+    ) -> Result<Self> {
         let mut charge = Charge {
             memory,
             tier,
+            kind,
             extents: None,
         };
         let result = split(&mut charge, bytes, alignment, limit);
@@ -182,6 +194,24 @@ impl Extents {
         }
         Ok(())
     }
+}
+
+/// `bytes` of `kind` Objects in `tier` by the one rule (`split`), for a
+/// target that is not a KV (native tensors, shader-local memory): their ids
+/// in VA order and their count. A refusal frees what it took.
+pub(crate) fn reserve_extents<const O: usize, const A: usize>(
+    memory: &mut ObjectMemory<O, A>,
+    tier: Tier,
+    kind: Kind,
+    bytes: u64,
+    alignment: u64,
+) -> Result<([Option<ObjectId>; KV_EXTENTS], usize)> {
+    let extents = Extents::reserve_kind(memory, tier, kind, bytes, alignment, KV_EXTENTS)?;
+    let mut ids = [None; KV_EXTENTS];
+    for (slot, object) in ids.iter_mut().zip(extents.as_slice()) {
+        *slot = Some(object.id);
+    }
+    Ok((ids, extents.count))
 }
 
 /// One pin per extent, held by a live Request reservation.
@@ -306,6 +336,7 @@ impl KvBacking {
         let mut charge = Charge {
             memory,
             tier: tiers[0],
+            kind: Kind::KvBlock,
             extents: None,
         };
         let result = sizes.iter().zip(tiers).try_for_each(|(&bytes, &tier)| {

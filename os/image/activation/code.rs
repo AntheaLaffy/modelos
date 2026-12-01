@@ -226,38 +226,6 @@ fn reserve_ram<T>(
 }
 
 impl<'c> Code<'c> {
-    #[cfg(test)]
-    fn needs_room_in<const O: usize, const R: usize>(
-        programs: crate::image::Programs<'_>,
-        payload: ProgramPayload<'_>,
-        ram: &RamLayout,
-        memory: &memory::ObjectMemory<O, R>,
-    ) -> Result<bool> {
-        let requests = programs.iter().enumerate().map(|(index, source)| {
-            let source = source.map_err(|_| memory::Error::Invalid)?;
-            if crate::image::modules::upload::owner(&programs, index)
-                .map_err(|_| memory::Error::Invalid)?
-                != index
-            {
-                return Ok((Tier::Vram, memory::Ask::from((0, 2 << 20))));
-            }
-            let cubin =
-                gpu::Cubin::parse(payload.module(source).map_err(|_| memory::Error::Invalid)?)
-                    .map_err(|_| memory::Error::Invalid)?;
-            let bytes = large(cubin.image_bytes().map_err(|_| memory::Error::Invalid)? as u64)
-                .map_err(|_| memory::Error::Capacity)?;
-            Ok((Tier::Vram, memory::Ask::from((bytes, 2 << 20))))
-        });
-        memory
-            .needs_room_for_tiered_asks(
-                0,
-                ram.asks
-                    .into_iter()
-                    .map(|ask| Ok((Tier::Ram, memory::Ask::from(ask))))
-                    .chain(requests),
-            )
-            .map_err(|_| Error::Capacity)
-    }
     /// Exact future allocations, not captured source-bank sizes. The same
     /// owner(module) identity and Cubin image extent drive prepare below.
     /// The largest constant bank 0 among the Image's dispatchable entries,

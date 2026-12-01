@@ -148,21 +148,6 @@ impl Acceptance {
             (descriptors as u64, descriptor_alignment(descriptors) as u64),
         ])
     }
-    fn needs_room_in<const O: usize, const R: usize>(
-        execution: ExecutionLayout,
-        memory: &crate::memory::ObjectMemory<O, R>,
-    ) -> Result<bool> {
-        let device_room = memory
-            .needs_room_for_asks(
-                Tier::Vram,
-                Self::device_bytes(execution)?
-                    .into_iter()
-                    .map(|request| Ok(request.into())),
-            )
-            .map_err(|_| Error::Capacity)?;
-        // prepare also retains metadata, descriptor source and push/signal RAM.
-        Ok(device_room || memory.occupancy().1 < 5)
-    }
     fn execution(resources: &Resources<'static>) -> Result<ExecutionLayout> {
         resources
             .model()
@@ -170,12 +155,6 @@ impl Acceptance {
     }
     pub(crate) fn room_requests(resources: &Resources<'static>) -> Result<[(u64, u64); 2]> {
         Self::device_bytes(Self::execution(resources)?)
-    }
-    pub(crate) fn needs_room(resources: &Resources<'static>) -> Result<bool> {
-        let execution = Self::execution(resources)?;
-        unsafe {
-            crate::platform::objects::with_memory(|memory| Self::needs_room_in(execution, memory))
-        }
     }
     /// # Safety
     /// Called by the serialized original entry after Resources' complete Step.
