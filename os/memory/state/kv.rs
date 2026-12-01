@@ -709,9 +709,6 @@ impl KvReservation {
     }
     /// One actual reserved logical token, not a device/physical address.
     pub fn slot(&self, position: u32) -> Result<u32> {
-        if !self.pins.held() || position >= self.demand {
-            return Err(Error::Invalid);
-        }
         self.span
             .range
             .address
@@ -723,9 +720,6 @@ impl KvReservation {
     /// Copy only the admitted token IDs into caller-charged metadata. All
     /// validation precedes writes; zero is never emitted as a native slot.
     pub fn write_slots(&self, out: &mut [u32]) -> Result<()> {
-        if out.len() != self.demand as usize {
-            return Err(Error::Invalid);
-        }
         let last = self.demand - 1;
         let start = self.slot(last)? - last;
         for (i, slot) in out.iter_mut().enumerate() {

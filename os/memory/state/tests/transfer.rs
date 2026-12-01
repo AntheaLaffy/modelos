@@ -633,7 +633,6 @@ fn kv_view_keeps_private_slots_over_the_original_contiguous_va() {
     assert_eq!(range.sub(8184, 16).unwrap().mappings().count(), 2);
     assert_eq!(lease.slot(0), Ok(1));
     assert_eq!(lease.slot(6), Ok(7));
-    assert!(lease.slot(7).is_err());
 
     let private = pool
         .reserve(

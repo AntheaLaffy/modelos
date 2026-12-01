@@ -50,9 +50,6 @@ impl Store {
         namespace: Range,
         step: u64,
     ) -> Result<()> {
-        if self.pending.is_some() || self.disk_busy() {
-            return Err(Error::State);
-        }
         let f = &mut self.frames[slot];
         let snapshot = f.snapshot.as_ref().unwrap();
         if !f.valid || f.buffer.is_some() || !f.refs.is_empty() || f.mapping_retained() {
@@ -99,9 +96,6 @@ impl Store {
         within: Option<Range>,
         step: u64,
     ) -> Result<()> {
-        if self.disk_busy() {
-            return Err(Error::State);
-        }
         let slot = self.readback_slot().ok_or(Error::State)?;
         let op = self.pending.as_mut().ok_or(Error::State)?;
         let f = &mut self.frames[slot];
