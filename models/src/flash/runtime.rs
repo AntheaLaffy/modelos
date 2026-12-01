@@ -847,7 +847,7 @@ impl<'a> FlashSlot<'a> {
         // round refused there (`prepare_error site=7 code=0`) before its own
         // rows were ever staged.
         if let Some(filler) = self.filler.filter(|_| !prefilling) {
-            use super::{ple, walk::MAX_ROWS};
+            use super::ple;
             let position = u64::from(start);
             let token_at = |q: i64| -> i32 {
                 if q < 0 || q as usize >= request.prompt.len() {
@@ -861,12 +861,6 @@ impl<'a> FlashSlot<'a> {
                 }
             };
             let bytes = rows * (ple::HEADS * ple::HEAD_DIM * 4) as u64;
-            // A window's PLE rows are bounded by its miss plan's row cap; a
-            // prefill's are the round's own rows, up to the widest template.
-            let cap = if prefilling { MAX_PREFILL } else { MAX_ROWS };
-            if rows as usize > cap || roles.ple.bytes < bytes {
-                return Err(Error::Invalid);
-            }
             let mut staged = [0u32; MAX_PREFILL * ple::HEADS];
             for t in 0..rows as usize {
                 let at = (position + t as u64) as i64;

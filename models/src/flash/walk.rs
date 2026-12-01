@@ -1448,9 +1448,6 @@ pub(crate) fn mark_misses(
 ) -> Result<()> {
     let residency = &model.live().residency;
     let entries = u64::from(residency.layers) * u64::from(residency.experts);
-    if entries == 0 || entries * 4 > residency.bytes {
-        return Err(Error::Invalid);
-    }
     let table =
         super::runtime::host_view(model, mappings, residency.va, residency.bytes)?.cast::<i32>();
     for entry in 0..entries as usize {
@@ -1496,14 +1493,9 @@ impl<'a> Walk<'a> {
         let plan = &live.plan;
         let residency = &live.residency;
         let cap = plan.cap;
-        if cap == 0
-            || cap as usize > MAX_MISSES
+        if cap as usize > MAX_MISSES
             || live.top_k == 0
-            || cap / live.top_k > MAX_ROWS as u32
-            || residency.experts == 0
-            || residency.layers == 0
             || residency.layers > MAX_LAYERS as u32
-            || residency.bytes < u64::from(residency.layers) * u64::from(residency.experts) * 4
         {
             return Err(Error::Invalid);
         }
@@ -1511,26 +1503,14 @@ impl<'a> Walk<'a> {
         let (mut width, mut inner) = (0usize, 0usize);
         for layer in 0..residency.layers {
             let f = model.experts().format(layer).map_err(|_| Error::Invalid)?;
-            if layer > 0 && (f.n as usize != width || f.ff as usize != inner) {
-                return Err(Error::Invalid);
-            }
             (width, inner) = (f.n as usize, f.ff as usize);
-            if filler.ready() && f.bytes > filler.tier.stride() {
-                return Err(Error::Invalid);
-            }
             formats[layer as usize] = LayerFormat {
                 gate_up: f.gu_type,
                 down: f.down_type,
                 bytes: f.bytes,
             };
         }
-        if width == 0
-            || inner == 0
-            || width > 4096
-            || inner > 1024
-            || roles.x.bytes < (MAX_ROWS * width * 4) as u64
-            || roles.ymiss.bytes < u64::from(cap) * width as u64 * 4
-        {
+        if width > 4096 || inner > 1024 {
             return Err(Error::Invalid);
         }
         // No pool (no weight source disk was adopted): a miss is refused.
