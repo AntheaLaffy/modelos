@@ -183,4 +183,23 @@ mod tests {
             assert!(Sources::parse(&raw).is_err(), "byte {at}");
         }
     }
+    #[test]
+    fn a_catalogue_whose_counts_disagree_with_its_size_or_reads_past_it_is_rejected() {
+        let mut raw = good();
+        put(&mut raw, 44, &3u32.to_le_bytes());
+        assert!(Sources::parse(&raw).is_err());
+        let mut raw = good();
+        put(&mut raw, 40, &u32::MAX.to_le_bytes());
+        assert!(Sources::parse(&raw).is_err());
+        let raw = good();
+        let sources = Sources::parse(&raw).unwrap();
+        assert!(sources.object(2).is_err());
+        assert!(sources.extent(100).is_err());
+        let mut out = [SourceExtent {
+            logical: 0,
+            physical: 0,
+            bytes: 0,
+        }; 40];
+        assert!(sources.copy_extents(&mut out).is_err());
+    }
 }
