@@ -84,6 +84,14 @@ fn forward(rows: u32, outputs: u32, splits: u32) -> Forward<'static> {
         ),
     }
 }
+type Seen = std::collections::HashMap<Vec<u8>, u32>;
+fn n(seen: &Seen, role: &[u8]) -> u32 {
+    seen.get(role).copied().unwrap_or(0)
+}
+/// A matrix launch: any GEMM or GEMV role, the prefill attention excepted.
+fn linear(role: &[u8]) -> bool {
+    role == b"gemv" || role.starts_with(b"gemm") || role.starts_with(b"prefill_") && role != b"prefill_attention"
+}
 fn word(p: &[u8], at: usize) -> u32 {
     u32::from_le_bytes(p[at..at + 4].try_into().unwrap())
 }
@@ -104,36 +112,24 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
     ] {
         let f = forward(rows, outputs, splits);
         let last: Vec<_> = (0..outputs).map(|i| (i + 1) * rows / outputs - 1).collect();
-        let mut seen = [0u32; Role::UnsplitGateUp as usize + 1];
+        let mut seen = Seen::new();
         let mut copies = 0;
         let mut linears = 0;
         let mut resets = 0;
         let mut reductions = 0;
         f.build(&arch(&f), &recipes(), &last, |op| {
             match op {
-                Op::Write { .. } => {
-                    panic!("Triton source attention stages metadata before the round")
-                }
                 Op::Kernel(k) => {
-                    seen[k.role as usize] += 1;
+                    *seen.entry(k.role.to_vec()).or_default() += 1;
                     assert!(!k.grid.contains(&0));
                     assert!(!k.block.contains(&0));
-                    let linear = matches!(
-                        k.role,
-                        Role::Gemm
-                            | Role::Gemv
-                            | Role::Wmma32K128
-                            | Role::Wmma32K64
-                            | Role::Wmma16OneStage
-                    ) || k.role as u32 >= Role::PrefillQkv as u32
-                        && k.role != Role::Prefill;
-                    if linear {
+                    if linear(k.role) {
                         linears += 1;
                         let expected_rows = if linears == 113 { outputs } else { rows };
-                        if k.role != Role::Gemv && word(k.parameters, 32) > 1 {
+                        if k.role != b"gemv" && word(k.parameters, 32) > 1 {
                             reductions += 1;
                         }
-                        if k.role == Role::Gemv {
+                        if k.role == b"gemv" {
                             assert_eq!(expected_rows, 1);
                             assert_eq!(k.block.iter().product::<u32>(), 64);
                         } else {
@@ -141,17 +137,17 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
                         }
                     }
                     match k.role {
-                        Role::Embedding => {
+                        b"embedding" => {
                             assert_eq!(wide(k.parameters, 0), f.residual);
                             assert_eq!(word(k.parameters, 440), rows);
                         }
-                        Role::Metadata => {
+                        b"metadata" => {
                             assert_eq!(wide(k.parameters, 0), f.splits);
                             assert_eq!(word(k.parameters, 32), f.device_cores);
                             assert_eq!(word(k.parameters, 28), 2);
                             assert_eq!(k.shared, 16);
                         }
-                        Role::Qk => {
+                        b"qk_norm" => {
                             assert_eq!(k.parameters.len(), 72);
                             assert_eq!(wide(k.parameters, 0), f.qkv);
                             assert!(f.layers.iter().any(|l| l.q_norm == wide(k.parameters, 48)));
@@ -159,7 +155,7 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
                             assert_eq!(word(k.parameters, 64), rows);
                             assert_eq!(k.grid, [3 * rows, 1, 1]);
                         }
-                        Role::Rope => {
+                        b"rope" => {
                             assert_eq!(k.parameters.len(), 72);
                             assert_eq!(wide(k.parameters, 0), f.qkv);
                             assert_eq!(wide(k.parameters, 16), f.rope);
@@ -167,7 +163,7 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
                             assert_eq!(word(k.parameters, 64), rows);
                             assert_eq!(k.grid, [3 * rows, 1, 1]);
                         }
-                        Role::Kv => {
+                        b"kv_store" => {
                             assert_eq!(k.parameters.len(), 104);
                             assert_eq!(
                                 wide(k.parameters, 0),
@@ -177,10 +173,10 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
                             assert_eq!(word(k.parameters, 80), rows);
                             assert_eq!(k.block, [32, 4, 1]);
                         }
-                        Role::Attention1 => {
+                        b"attention1" => {
                             assert_eq!(k.grid, [f.rows, 8, f.attention_maximum]);
                         }
-                        Role::Argmax => {
+                        b"argmax" => {
                             assert_eq!(wide(k.parameters, 1000), f.logits_f32);
                             assert_eq!(wide(k.parameters, 1008), f.tokens);
                             assert_eq!(word(k.parameters, 32), outputs);
@@ -196,7 +192,7 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
                     if (source, destination) == (f.counter_zero, f.counters) {
                         assert_eq!(bytes, outputs * 4);
                         assert!(
-                            seen.iter().all(|&n| n == 0),
+                            seen.is_empty(),
                             "independent counter preparation precedes compute"
                         );
                         resets += 1;
@@ -217,27 +213,27 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
         .unwrap();
         assert_eq!(linears, 113);
         assert_eq!(copies, outputs as usize);
-        assert_eq!(seen[Role::Embedding as usize], 1);
-        assert_eq!(seen[Role::Rms as usize], 1);
-        assert_eq!(seen[Role::Qk as usize], 28);
-        assert_eq!(seen[Role::Rope as usize], 28);
-        assert_eq!(seen[Role::Kv as usize], 28);
-        assert_eq!(seen[Role::AddRms as usize], 56);
-        assert_eq!(seen[Role::Silu as usize], 28);
-        assert_eq!(seen[Role::Metadata as usize], f.phase);
+        assert_eq!(n(&seen, b"embedding"), 1);
+        assert_eq!(n(&seen, b"rms_norm"), 1);
+        assert_eq!(n(&seen, b"qk_norm"), 28);
+        assert_eq!(n(&seen, b"rope"), 28);
+        assert_eq!(n(&seen, b"kv_store"), 28);
+        assert_eq!(n(&seen, b"add_rms_norm"), 56);
+        assert_eq!(n(&seen, b"silu"), 28);
+        assert_eq!(n(&seen, b"metadata"), f.phase);
         assert_eq!(
-            seen[Role::Prefill as usize],
+            n(&seen, b"prefill_attention"),
             if f.phase == 0 { 28 } else { 0 }
         );
         assert_eq!(
-            seen[Role::Attention1 as usize],
+            n(&seen, b"attention1"),
             if f.phase == 1 { 28 } else { 0 }
         );
         assert_eq!(
-            seen[Role::Attention2 as usize],
+            n(&seen, b"attention2"),
             if f.phase == 1 { 28 } else { 0 }
         );
-        assert_eq!(seen[Role::SplitK as usize], reductions);
+        assert_eq!(n(&seen, b"splitk"), reductions);
         assert_eq!(resets, u32::from(outputs == 1));
     }
 }
@@ -249,24 +245,24 @@ fn mixed_step_runs_decode_attention_on_leading_rows_and_extend_on_the_rest() {
     f.max_extend = 128;
     f.decode_rows = 120;
     let last: Vec<_> = (0..120).chain([247, 375]).collect();
-    let mut seen = [0u32; Role::UnsplitGateUp as usize + 1];
+    let mut seen = Seen::new();
     f.build(&arch(&f), &recipes(), &last, |op| {
         if let Op::Kernel(k) = op {
-            seen[k.role as usize] += 1;
+            *seen.entry(k.role.to_vec()).or_default() += 1;
             match k.role {
-                Role::Attention1 => assert_eq!(k.grid, [120, 8, f.attention_maximum]),
+                b"attention1" => assert_eq!(k.grid, [120, 8, f.attention_maximum]),
                 // Extend grid: its own Requests and heads, prompt tiles of 64.
-                Role::Prefill => assert_eq!(k.grid, [2, 16, 2]),
-                Role::Kv => assert_eq!(word(k.parameters, 80), 376),
+                b"prefill_attention" => assert_eq!(k.grid, [2, 16, 2]),
+                b"kv_store" => assert_eq!(word(k.parameters, 80), 376),
                 _ => {}
             }
         }
         Ok(())
     })
     .unwrap();
-    assert_eq!(seen[Role::Metadata as usize], 1);
-    for role in [Role::Prefill, Role::Attention1, Role::Attention2] {
-        assert_eq!(seen[role as usize], 28);
+    assert_eq!(n(&seen, b"metadata"), 1);
+    for role in [b"prefill_attention" as &[u8], b"attention1", b"attention2"] {
+        assert_eq!(n(&seen, role), 28);
     }
 }
 #[test]
@@ -284,10 +280,7 @@ fn changed_placement_is_used_and_failed_round_stops_emission() {
         f.build(&arch(&f), &recipes(), &last, |op| {
             calls += 1;
             if let Op::Kernel(k) = op {
-                if matches!(
-                    k.role,
-                    Role::Gemm | Role::Wmma32K128 | Role::Wmma32K64 | Role::Wmma16OneStage
-                ) {
+                if linear(k.role) {
                     assert_eq!(wide(k.parameters, 288), f.layers[0].qkv_weight);
                     return Err(Error::Busy);
                 }
@@ -334,14 +327,14 @@ fn every_forward_parameter_extent_matches_the_real_admitted_entry() {
         let f = forward(rows, 5, 8);
         f.build(&arch(&f), &recipes(), &last, |op| {
             if let Op::Kernel(k) = op {
-                let (_, off, n, name) = entries.iter().find(|e| e.0 == k.role.name()).unwrap();
+                let (_, off, n, name) = entries.iter().find(|e| e.0.as_bytes() == k.role).unwrap();
                 let elf = Cubin::parse(&data[*off..off + n]).unwrap();
                 let entry = elf.kernel(name).unwrap();
                 assert_eq!(
                     entry.parameter_bytes as usize,
                     k.parameters.len(),
                     "{}",
-                    k.role.name()
+                    String::from_utf8_lossy(k.role)
                 );
                 // Reuse the real admitted entry and its immutable template, then
                 // construct a complete QMD for this source forward's geometry.

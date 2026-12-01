@@ -12,8 +12,6 @@ use modelos_core::{
 };
 
 impl Model<'_> {
-
-
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn record_native_relocatable<'s>(
         &self,
@@ -42,7 +40,7 @@ impl Model<'_> {
                 let mut found = registry
                     .entries
                     .iter()
-                    .filter(|e| e.source().role == call.role.name().as_bytes());
+                    .filter(|e| e.source().role == call.role);
                 let entry = found.next().ok_or(gpu::Error::Missing)?;
                 // A model-shaped original kernel declares its launch resource
                 // requirement in the Image. The legacy factory's byte count
@@ -69,7 +67,7 @@ impl Model<'_> {
                     shared,
                     None,
                 )?;
-                if call.role == native::model::Role::Argmax {
+                if call.role == b"argmax" {
                     sequence.readback_argument(
                         native::model::ARGMAX_OUTPUT_OFFSET,
                         readback,
@@ -86,9 +84,6 @@ impl Model<'_> {
                 sequence.copy(source, destination, bytes, None)?;
                 Ok(())
             }
-            // No current inference builder emits host writes. They cannot be silently
-            // discarded, moved before their dependencies or replaced by device code.
-            native::model::Op::Write { .. } => Err(gpu::Error::Unsupported),
         };
         let architecture = self.architecture().map_err(|_| gpu::Error::Invalid)?;
         let recipe = self.recipe().map_err(|_| gpu::Error::Invalid)?;

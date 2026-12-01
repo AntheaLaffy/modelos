@@ -3,101 +3,10 @@
 //! placement and causal metadata, never captured launches or an Image DAG.
 //! The owner stages the emitted Ops and publishes only after build succeeds.
 use crate::qwen3::native::{
-    program::Recipe,
+    program::{Launch, Recipe},
     Error, Result,
 };
 
-#[repr(u32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Role {
-    Embedding,
-    Rms,
-    Gemm,
-    Qk,
-    Rope,
-    Kv,
-    Attention1,
-    Attention2,
-    AddRms,
-    Silu,
-    SplitK,
-    Metadata,
-    Argmax,
-    Cast,
-    Prefill,
-    PrefillQkv,
-    PrefillOutput,
-    PrefillGateUp,
-    PrefillDown,
-    Gemv,
-    Wmma32K128,
-    Wmma32K64,
-    Wmma16OneStage,
-    Tensor64K32SixStage,
-    Tensor128x64K64,
-    Tensor128x64K32,
-    Tensor64x128K64,
-    Tensor128x256K32,
-    LoraAddQ,
-    LoraAddV,
-    Tensor64x256K32FourStage,
-    UnsplitOutput,
-    UnsplitDown,
-    UnsplitQkv,
-    UnsplitGateUp,
-}
-impl Role {
-    /// The matrix role a recipe entry names.
-    pub fn named(name: &[u8]) -> Option<Self> {
-        use Role::*;
-        [
-            Gemm, Wmma32K128, Wmma32K64, Wmma16OneStage, PrefillQkv, PrefillOutput, PrefillGateUp,
-            PrefillDown, Tensor64K32SixStage, Tensor128x64K64, Tensor128x64K32, Tensor64x128K64,
-            Tensor128x256K32, Tensor64x256K32FourStage,
-        ]
-        .into_iter()
-        .find(|role| role.name().as_bytes() == name)
-    }
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Embedding => "embedding",
-            Self::Rms => "rms_norm",
-            Self::Gemm => "gemm",
-            Self::Qk => "qk_norm",
-            Self::Rope => "rope",
-            Self::Kv => "kv_store",
-            Self::Attention1 => "attention1",
-            Self::Attention2 => "attention2",
-            Self::AddRms => "add_rms_norm",
-            Self::Silu => "silu",
-            Self::SplitK => "splitk",
-            Self::Metadata => "metadata",
-            Self::Argmax => "argmax",
-            Self::Cast => "cast",
-            Self::Prefill => "prefill_attention",
-            Self::PrefillQkv => "prefill_qkv_gemm",
-            Self::PrefillOutput => "prefill_output_gemm",
-            Self::PrefillGateUp => "prefill_gate_up_gemm",
-            Self::PrefillDown => "prefill_down_gemm",
-            Self::Gemv => "gemv",
-            Self::Wmma32K128 => "gemm_w32_k128",
-            Self::Wmma32K64 => "gemm_w32_k64",
-            Self::Wmma16OneStage => "gemm_w16_stage1",
-            Self::Tensor64K32SixStage => "gemm_t64_k32_s6",
-            Self::Tensor128x64K64 => "gemm_t128x64_k64",
-            Self::Tensor128x64K32 => "gemm_t128x64_k32",
-            Self::Tensor64x128K64 => "gemm_t64x128_k64",
-            Self::Tensor128x256K32 => "gemm_t128x256_k32",
-            Self::LoraAddQ => "lora_add_q",
-            Self::LoraAddV => "lora_add_v",
-            Self::Tensor64x256K32FourStage => "gemm_t64x256_k32",
-            Self::UnsplitOutput => "gemm_unsplit_output",
-            Self::UnsplitDown => "gemm_unsplit_down",
-            Self::UnsplitQkv => "gemm_unsplit_qkv",
-            Self::UnsplitGateUp => "gemm_unsplit_gate_up",
-        }
-    }
-}
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Layer {
@@ -191,39 +100,20 @@ impl core::ops::DerefMut for Forward<'_> {
 /// CUDA launch payload has by-value ABI padding initialized by the source
 /// factories. The consumer checks its length against the admitted ELF entry.
 pub struct Kernel<'a> {
-    pub role: Role,
+    /// The program role the Image's registry runs this launch with.
+    pub role: &'a [u8],
     pub parameters: &'a [u8],
     pub grid: [u32; 3],
     pub block: [u32; 3],
     pub shared: u32,
 }
 pub enum Op<'a> {
-    Write {
-        destination: u64,
-        bytes: &'a [u8],
-    },
     Kernel(Kernel<'a>),
     Copy {
         source: u64,
         destination: u64,
         bytes: u32,
     },
-}
-fn emit(
-    role: Role,
-    p: &[u8],
-    grid: [u32; 3],
-    block: [u32; 3],
-    shared: u32,
-    sink: &mut impl FnMut(Op<'_>) -> Result<()>,
-) -> Result<()> {
-    sink(Op::Kernel(Kernel {
-        role,
-        parameters: p,
-        grid,
-        block,
-        shared,
-    }))
 }
 /// Where the argmax frame carries the token address the readback reads.
 pub const ARGMAX_OUTPUT_OFFSET: usize = 1008;
@@ -245,14 +135,17 @@ fn scale_bits(dim: u32) -> i64 {
 }
 fn launch(
     recipe: &Recipe<'_>,
-    role: Role,
+    role: &[u8],
     entry: &[u8],
     args: &[i64],
     addresses: &[u64],
     sink: &mut impl FnMut(Op<'_>) -> Result<()>,
 ) -> Result<()> {
     let l = recipe.launch(recipe.entry(entry)?, args, addresses)?;
-    emit(role, &l.parameters[..l.bytes], l.grid, l.block, l.shared, sink)
+    kernel(role, &l, sink)
+}
+fn kernel(role: &[u8], l: &Launch, sink: &mut impl FnMut(Op<'_>) -> Result<()>) -> Result<()> {
+    sink(Op::Kernel(Kernel { role, parameters: &l.parameters[..l.bytes], grid: l.grid, block: l.block, shared: l.shared }))
 }
 fn norm(
     f: &Forward,
@@ -262,10 +155,10 @@ fn norm(
     sink: &mut impl FnMut(Op<'_>) -> Result<()>,
 ) -> Result<()> {
     let (role, entry): (_, &[u8]) = match (fused, f.norm_abi == NORM_ABI_UPSTREAM) {
-        (false, false) => (Role::Rms, b"rms_norm"),
-        (true, false) => (Role::AddRms, b"add_rms_norm"),
-        (false, true) => (Role::Rms, b"rms_norm_upstream"),
-        (true, true) => (Role::AddRms, b"add_rms_norm_upstream"),
+        (false, false) => (b"rms_norm" as &[u8], b"rms_norm" as &[u8]),
+        (true, false) => (b"add_rms_norm", b"add_rms_norm"),
+        (false, true) => (b"rms_norm", b"rms_norm_upstream"),
+        (true, true) => (b"add_rms_norm", b"add_rms_norm_upstream"),
     };
     let args = [f.rows.into(), f.hidden_size.into(), f.epsilon_bits.into()];
     launch(recipe, role, entry, &args, &addresses, sink)
@@ -287,18 +180,19 @@ fn gemm(
     if rows == 1 {
         let lanes = if n >= k { 8 } else { 16 };
         let l = recipe.launch(recipe.entry(b"gemv")?, &[m, n, k, lanes, 64 / lanes], &[input, weight, output])?;
-        return emit(Role::Gemv, &l.parameters[..l.bytes], l.grid, l.block, l.shared, sink);
+        return kernel(b"gemv", &l, sink);
     }
     let (entry, splits) = recipe.select(b"gemm_bf16", &[m, n, k, i64::from(split_budget)], f.device_cores)?;
-    let role = Role::named(recipe.entry_name(entry)?).ok_or(Error::Unsupported)?;
+    let role = recipe.entry_name(entry)?;
     let destination = if splits > 1 { partial } else { output };
     let args = [m, n, k, i64::from(splits), 0];
     let l = recipe.launch(entry, &args, &[input, weight, output, destination])?;
-    emit(role, &l.parameters[..l.bytes], l.grid, l.block, l.shared, sink)?;
+    kernel(role, &l, sink)?;
     if splits > 1 {
         let reduce = [m, n, k, i64::from(splits), 16];
-        let l = recipe.launch(recipe.entry(b"splitk")?, &reduce, &[destination, output])?;
-        emit(Role::SplitK, &l.parameters[..l.bytes], l.grid, l.block, 0, sink)?;
+        let mut l = recipe.launch(recipe.entry(b"splitk")?, &reduce, &[destination, output])?;
+        l.shared = 0;
+        kernel(b"splitk", &l, sink)?;
     }
     Ok(())
 }
@@ -377,7 +271,7 @@ impl Forward<'_> {
         let mut lower = |op, i: usize| match op {
             ForwardOp::Embedding => {
                 let args = [f.rows.into(), f.hidden_size.into(), f.vocab_size.into(), 8];
-                launch(recipe, Role::Embedding, b"embedding", &args, &[f.residual, f.embedding, f.ids], &mut sink)
+                launch(recipe, b"embedding", b"embedding", &args, &[f.residual, f.embedding, f.ids], &mut sink)
             }
             ForwardOp::Metadata => {
                 if decode_rows != 0 {
@@ -389,7 +283,7 @@ impl Forward<'_> {
                         f.device_cores.into(),
                         f.metadata_shared.into(),
                     ];
-                    launch(recipe, Role::Metadata, b"metadata", &args, &[f.splits, f.lengths, f.uneven], &mut sink)?;
+                    launch(recipe, b"metadata", b"metadata", &args, &[f.splits, f.lengths, f.uneven], &mut sink)?;
                 }
                 Ok(())
             }
@@ -427,10 +321,10 @@ impl Forward<'_> {
                 // QK norm, rotary (original table) and the KV-slot store.
                 let heads = [f.rows.into(), f.query_heads.into(), f.kv_heads.into(), f.head_dim.into()];
                 let with = |last: i64| [heads[0], heads[1], heads[2], heads[3], last];
-                launch(recipe, Role::Qk, b"qk_norm", &with(f.epsilon_bits.into()), &[f.qkv, l.q_norm, l.k_norm], &mut sink)?;
-                launch(recipe, Role::Rope, b"rope", &heads, &[f.qkv, f.rope, f.positions], &mut sink)?;
+                launch(recipe, b"qk_norm", b"qk_norm", &with(f.epsilon_bits.into()), &[f.qkv, l.q_norm, l.k_norm], &mut sink)?;
+                launch(recipe, b"rope", b"rope", &heads, &[f.qkv, f.rope, f.positions], &mut sink)?;
                 let views = [f.qkv + u64::from(query) * 2, f.qkv + u64::from(query + kv) * 2];
-                launch(recipe, Role::Kv, b"kv_store", &with(f.kv_slots as i64), &[views[0], views[1], l.k, l.v, f.slots], &mut sink)?;
+                launch(recipe, b"kv_store", b"kv_store", &with(f.kv_slots as i64), &[views[0], views[1], l.k, l.v, f.slots], &mut sink)?;
                 if f.phase == 0 {
                     // Extend rows follow the decode rows: offset their Q, new K/V
                     // and output views, and read their own indptr entries.
@@ -458,16 +352,16 @@ impl Forward<'_> {
                         indptr,
                         f.indices,
                     ];
-                    launch(recipe, Role::Prefill, b"extend", &args, &addresses, &mut sink)?;
+                    launch(recipe, b"prefill_attention", b"extend", &args, &addresses, &mut sink)?;
                 }
                 if decode_rows != 0 {
                     let rows = i64::from(decode_rows);
                     let (qh, kvh, hd) = (f.query_heads.into(), f.kv_heads.into(), f.head_dim.into());
                     let args = [rows, qh, kvh, hd, f.attention_maximum.into(), scale_bits(f.head_dim)];
                     let addresses = [f.qkv, l.k, l.v, f.indptr, f.indices, f.mid, f.lse, f.splits, f.uneven];
-                    launch(recipe, Role::Attention1, b"decode_partial", &args, &addresses, &mut sink)?;
+                    launch(recipe, b"attention1", b"decode_partial", &args, &addresses, &mut sink)?;
                     let addresses = [f.mid, f.lse, f.attention, f.indptr, f.splits];
-                    launch(recipe, Role::Attention2, b"decode_merge", &[rows, qh, hd], &addresses, &mut sink)?;
+                    launch(recipe, b"attention2", b"decode_merge", &[rows, qh, hd], &addresses, &mut sink)?;
                 }
                 Ok(())
             }
@@ -514,7 +408,7 @@ impl Forward<'_> {
             }
             ForwardOp::Activation => {
                 let args = [f.rows.into(), f.intermediate_size.into()];
-                launch(recipe, Role::Silu, b"silu", &args, &[f.gate_up, f.activation], &mut sink)?;
+                launch(recipe, b"silu", b"silu", &args, &[f.gate_up, f.activation], &mut sink)?;
                 Ok(())
             }
             ForwardOp::Down => {
@@ -595,9 +489,9 @@ impl Forward<'_> {
                 if !sample {
                     return Ok(());
                 }
-                launch(recipe, Role::Cast, b"cast", &[outputs.into(), f.vocab_size.into()], &[f.logits, f.logits_f32], &mut sink)?;
+                launch(recipe, b"cast", b"cast", &[outputs.into(), f.vocab_size.into()], &[f.logits, f.logits_f32], &mut sink)?;
                 let reduce = reduce.as_ref().ok_or(Error::Invalid)?;
-                emit(Role::Argmax, &reduce.parameters[..reduce.bytes], reduce.grid, reduce.block, reduce.shared, &mut sink)
+                kernel(b"argmax", reduce, &mut sink)
             }
             ForwardOp::Residual => Ok(()),
         };

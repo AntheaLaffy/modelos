@@ -750,17 +750,16 @@ fn actual_image_projection(
                 kernels += 1;
                 let entry = entries
                     .iter()
-                    .find(|e| e.source().role == call.role.name().as_bytes())
+                    .find(|e| e.source().role == call.role)
                     .unwrap();
                 assert_eq!(
                     call.parameters.len(),
                     entry.resources().parameter_bytes as usize,
                     "actual {} argument ABI",
-                    call.role.name()
+                    String::from_utf8_lossy(call.role)
                 );
             }
             Op::Copy { .. } => {}
-            Op::Write { .. } => panic!("unexpected write"),
         };
         Ok(())
     };
