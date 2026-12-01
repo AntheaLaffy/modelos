@@ -211,12 +211,12 @@ impl Owner {
         // as a native Image. Keep its original mappings and program frame
         // while the common pipeline wakes the neighbour holding its room.
         let graph_body_ram = self.graph_body && site == Site::BodyRam
-            && !self.stages.has(Stage::Residency) && self.graph_residency.is_none()
-            && self.graph_programs.is_none() && self.graph_memory.is_empty();
+            && !self.stages.has(Stage::Residency) && self.graph.residency.is_none()
+            && self.graph.programs.is_none() && self.graph.memory.is_empty();
         if self.graph_body && !graph_body_ram
             && (!self.stages.has(Stage::Residency)
-                || !matches!(self.graph_residency, Some(Ok(_)))
-                || self.graph_programs.is_none())
+                || !matches!(self.graph.residency, Some(Ok(_)))
+                || self.graph.programs.is_none())
         {
             return Ok(false);
         }
@@ -262,12 +262,7 @@ impl Owner {
             code: self.native_code.take().and_then(|r| r.ok()),
             resources: self.native_resources.take().and_then(|r| r.ok()),
             graph: if self.graph_body && !graph_body_ram {
-                Some(crate::engine::image_activation::lifecycle::Graph {
-                    residency: self.graph_residency.take().and_then(|r| r.ok()),
-                    programs: self.graph_programs.take(),
-                    bindings: self.graph_code_bindings,
-                    memory: core::mem::replace(&mut self.graph_memory, super::super::GraphMemory::EMPTY),
-                })
+                Some(core::mem::replace(&mut self.graph, super::super::lifecycle::Graph::EMPTY))
             } else {
                 None
             },
@@ -312,7 +307,7 @@ impl Owner {
         self.stages = pause.stages;
         self.body_admitted = pause.site != Site::BodyRam;
         if let Some(graph) = wake.graph {
-            self.put_graph(graph);
+            self.graph = graph;
         }
         self.began = pause.began;
     }

@@ -97,23 +97,18 @@ pub(crate) struct Owner {
     /// Whether that body was a graph Image's, which the residency and
     /// programs stages below belong to.
     graph_body: bool,
-    /// The Image's kernel bindings the graph form bound, for its log line.
-    graph_code_bindings: usize,
-    /// The graph body's tensor and control arenas, mapped for the GPU in
-    /// place; they stand where a native Image's uploaded parts stand.
-    graph_residency:
-        Option<core::result::Result<image::activation::residency::Residency, crate::Error>>,
+    /// The graph Image's loaded parts as they build: its arenas mapped for
+    /// the GPU in place (where a native Image's uploaded parts stand), its
+    /// VRAM banks, cache chunks and RAM pool maps, its kernel bindings, and
+    /// the program list the model binds, in charged RAM that outlives the
+    /// Code reading it.
+    graph: super::lifecycle::Graph,
     /// How many remaining device requests residency found, once an
     /// activation; they stay in `graph_programs` at the layout's `requests`.
     /// Finding them parses every program's cubin and lays out Acceptance,
     /// and residency runs every owner pass while a neighbour parks one map
     /// Step a pass: recomputed, they slowed each pass (R11's park, 626 s).
     graph_remaining: Option<usize>,
-    /// The graph Image's VRAM banks, cache chunks, program copy and RAM pool maps.
-    graph_memory: super::GraphMemory,
-    /// The program list the graph model binds, in charged RAM that
-    /// outlives the Code reading it.
-    graph_programs: Option<crate::memory::MemoryRegion<crate::memory::CoherentRam>>,
     /// The copy-engine probe, once the control plane asked for it.
     copy_probe: Option<copy_probe::CopyProbe>,
     copies: copies::Copies,
@@ -305,11 +300,8 @@ impl Owner {
             body: None,
             body_admitted: false,
             graph_body: false,
-            graph_code_bindings: 0,
-            graph_residency: None,
+            graph: super::lifecycle::Graph::EMPTY,
             graph_remaining: None,
-            graph_memory: super::GraphMemory::EMPTY,
-            graph_programs: None,
             copy_probe: None,
             copies: copies::Copies::new(),
             native_upload: None,
@@ -625,12 +617,6 @@ impl Owner {
         self.restore_growth = wake.growth.take();
         self.next_activation_step = self.next_activation_step.max(wake.next);
     }
-    fn put_graph(&mut self, graph: super::lifecycle::Graph) {
-        self.graph_residency = graph.residency.map(Ok);
-        self.graph_programs = graph.programs;
-        self.graph_code_bindings = graph.bindings;
-        self.graph_memory = graph.memory;
-    }
     /// Move the original retained owners into the already vacant pipeline:
     /// a fully evicted Image starts from its reader, a parked one from what
     /// its park retained (its body, its parked Code and state, a graph
@@ -686,7 +672,7 @@ impl Owner {
             }
         }
         if let Some(graph) = wake.graph {
-            self.put_graph(graph);
+            self.graph = graph;
             self.stages.set(Stage::Residency);
             self.resident_graph = true;
         }
@@ -951,8 +937,8 @@ impl Owner {
         let graph = self.stages.has(Stage::Residency);
         let loaded = if graph {
             matches!(self.body, Some(Ok(_)))
-                && matches!(self.graph_residency, Some(Ok(_)))
-                && self.graph_programs.is_some()
+                && matches!(self.graph.residency, Some(Ok(_)))
+                && self.graph.programs.is_some()
         } else {
             matches!(self.body, Some(Ok(_))) && matches!(self.native_upload, Some(Ok(_)))
         };
@@ -1005,15 +991,10 @@ impl Owner {
             .ok_or(crate::Error::State)?
             .ok()
             .ok_or(crate::Error::State)?;
-        let (upload, residency) = if graph {
-            let residency = self
-                .graph_residency
-                .take()
-                .ok_or(crate::Error::State)?
-                .ok()
-                .ok_or(crate::Error::State)?;
-            let programs = self.graph_programs.take().ok_or(crate::Error::State)?;
-            let memory = core::mem::replace(&mut self.graph_memory, super::GraphMemory::EMPTY);
+        let (upload, graph) = if graph {
+            if !matches!(self.graph.residency, Some(Ok(_))) || self.graph.programs.is_none() {
+                return Err(crate::Error::State);
+            }
             let upload = match self.native_upload.take() {
                 Some(Ok(upload)) => Some(upload),
                 None => None,
@@ -1022,7 +1003,7 @@ impl Owner {
                     return Err(crate::Error::State);
                 }
             };
-            (upload, Some((residency, programs, memory)))
+            (upload, Some(core::mem::replace(&mut self.graph, super::lifecycle::Graph::EMPTY)))
         } else {
             let upload = self
                 .native_upload
@@ -1033,7 +1014,7 @@ impl Owner {
             (Some(upload), None)
         };
         let mut held = crate::engine::image_activation::Completed::new(
-            image, body, upload, code, resources, acceptance, residency,
+            image, body, upload, code, resources, acceptance, graph,
         );
         held.source = self.current_source.ok_or(crate::Error::State)?;
         match self
@@ -1547,7 +1528,8 @@ impl Owner {
                         return;
                     }
                     if !self
-                        .graph_residency
+                        .graph
+                        .residency
                         .as_ref()
                         .is_some_and(|r| r.as_ref().is_ok_and(|r| r.mappings().is_ok()))
                     {
@@ -1590,7 +1572,8 @@ impl Owner {
                             )
                         } else {
                             let mappings = self
-                                .graph_residency
+                                .graph
+                                .residency
                                 .as_ref()
                                 .and_then(|r| r.as_ref().ok())
                                 .and_then(|r| r.mappings().ok())
@@ -1679,7 +1662,7 @@ impl Owner {
             if !self.stages.has(Stage::Uploaded) {
                 return;
             }
-            if matches!(self.graph_residency, Some(Ok(_))) {
+            if matches!(self.graph.residency, Some(Ok(_))) {
                 self.stages.set(Stage::CodeStarted);
                 if let Err(code) = self.graph_code_start() {
                     self.stages.set(Stage::Coded);
@@ -1690,7 +1673,7 @@ impl Owner {
                     // bindings and programs came from the Image's kernel list,
                     // through the same Code the native form uses.
                     crate::log::note(b"ROLE_GRAPH_CODE graph_bound bindings=", &[
-                        (b"", self.graph_code_bindings as u64),
+                        (b"", self.graph.bindings as u64),
                     ]);
                 }
             }

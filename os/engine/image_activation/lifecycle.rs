@@ -132,12 +132,18 @@ impl GraphMemory {
 /// by a parked Image and handed to its wake. Retirement takes the parts
 /// one at a time.
 pub(crate) struct Graph {
-    pub residency: Option<Residency>,
+    pub residency: Option<core::result::Result<Residency, crate::Error>>,
     pub programs: Option<crate::memory::MemoryRegion<crate::memory::CoherentRam>>,
     pub bindings: usize,
     pub memory: GraphMemory,
 }
 impl Graph {
+    pub(crate) const EMPTY: Self = Self {
+        residency: None,
+        programs: None,
+        bindings: 0,
+        memory: GraphMemory::EMPTY,
+    };
     unsafe fn retire(
         &mut self,
         space: &mut crate::gpu::device::space::Space<'_>,
@@ -151,7 +157,7 @@ impl Graph {
             }
             self.memory.pool = None;
         }
-        if let Some(residency) = self.residency.as_mut() {
+        if let Some(Ok(residency)) = self.residency.as_mut() {
             if !residency.retire(space)? {
                 return Ok(false);
             }
@@ -224,19 +230,10 @@ impl Completed {
         code: Code<'static>,
         resources: Resources<'static>,
         acceptance: Acceptance,
-        residency: Option<(Residency, crate::memory::MemoryRegion<crate::memory::CoherentRam>, GraphMemory)>,
+        graph: Option<Graph>,
     ) -> Self {
         let instance = body.instance();
         let state_tokens = resources.kv_tokens();
-        let graph = residency.map(|(residency, programs, memory)| Graph {
-            residency: Some(residency),
-            programs: Some(programs),
-            bindings: match code.programs() {
-                crate::image::Programs::Bound { list, .. } => list.len(),
-                _ => 0,
-            },
-            memory,
-        });
         Self {
             body: Some(body),
             upload,
@@ -1837,7 +1834,7 @@ impl Retained {
             let conflict = owner
                 .graph
                 .as_ref()
-                .and_then(|g| g.residency.as_ref())
+                .and_then(|g| g.residency.as_ref()?.as_ref().ok())
                 .is_some_and(|r| r.conflicts(directory));
             if !conflict {
                 continue;

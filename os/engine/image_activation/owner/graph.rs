@@ -84,8 +84,8 @@ impl Owner {
     /// Demand preview and actual Code construction borrow this SAME list;
     /// no second source table or large owner-stack array is introduced.
     unsafe fn prepare_graph_programs(&mut self) -> crate::Result<()> {
-        if self.graph_programs.is_some() {
-            return if self.graph_code_bindings != 0 {
+        if self.graph.programs.is_some() {
+            return if self.graph.bindings != 0 {
                 Ok(())
             } else {
                 Err(crate::Error::State)
@@ -98,7 +98,7 @@ impl Owner {
             .ok_or(crate::Error::State)?;
         let count = body.model().kernel_bindings(None)?;
         let layout = GraphProgramLayout::new(count)?;
-        self.graph_programs = Some(
+        self.graph.programs = Some(
             crate::memory::MemoryRegion::allocate(
                 4,
                 layout.layout.size() as u64,
@@ -106,7 +106,7 @@ impl Owner {
             )
             .map_err(|_| crate::Error::Capacity)?,
         );
-        let base = self.graph_programs.as_ref().unwrap().pointer();
+        let base = self.graph.programs.as_ref().unwrap().pointer();
         let target = base.cast::<image::KernelBinding<'static>>();
         for i in 0..count {
             target.add(i).write(image::KernelBinding {
@@ -127,19 +127,19 @@ impl Owner {
         for i in 0..layout.request_count {
             requests.add(i).write(crate::memory::Ask::from((0, 4096)));
         }
-        self.graph_code_bindings = count;
+        self.graph.bindings = count;
         Ok(())
     }
     /// The charged table's backing stays pinned through Completed retirement.
     unsafe fn graph_program_list(&self) -> crate::Result<&'static [image::Program<'static>]> {
-        if self.graph_code_bindings == 0 {
+        if self.graph.bindings == 0 {
             return Err(crate::Error::State);
         }
-        let frame = self.graph_programs.as_ref().ok_or(crate::Error::State)?;
-        let at = GraphProgramLayout::new(self.graph_code_bindings)?.programs;
+        let frame = self.graph.programs.as_ref().ok_or(crate::Error::State)?;
+        let at = GraphProgramLayout::new(self.graph.bindings)?.programs;
         Ok(core::slice::from_raw_parts(
             frame.pointer().add(at).cast(),
-            self.graph_code_bindings,
+            self.graph.bindings,
         ))
     }
 
@@ -193,7 +193,7 @@ impl Owner {
             return;
         }
         if let Err(code) = self.prepare_graph_programs() {
-            self.graph_residency = Some(Err(code));
+            self.graph.residency = Some(Err(code));
             self.stages.set(Stage::Residency);
             self.boot.fail();
             crate::log::note(b"ROLE_GRAPH_RESIDENCY_ERROR programs_code=", &[(b"", code as u64)]);
@@ -207,7 +207,7 @@ impl Owner {
         if body.failed().is_some() || body.is_native() {
             return;
         }
-        match self.graph_residency.as_mut() {
+        match self.graph.residency.as_mut() {
             None => {
                 // Every tensor and control bank, at each alias VA the Image
                 // declares for it; part `i` is the `i`-th alias in class
@@ -242,10 +242,10 @@ impl Owner {
                 // arenas stay whole as the VRAM banks' initial content: the
                 // activation's Upload copies it up, and the model puts its
                 // session state back from it at each Request's start.
-                let layout = GraphProgramLayout::new(self.graph_code_bindings)
+                let layout = GraphProgramLayout::new(self.graph.bindings)
                     .expect("prepared graph table");
                 let remaining = core::slice::from_raw_parts_mut(
-                    self.graph_programs
+                    self.graph.programs
                         .as_ref()
                         .unwrap()
                         .pointer()
@@ -275,7 +275,7 @@ impl Owner {
                         &remaining[..found]
                     }
                     Err(code) => {
-                        self.graph_residency = Some(Err(code));
+                        self.graph.residency = Some(Err(code));
                         self.stages.set(Stage::Residency);
                         self.boot.fail();
                         crate::log::note(b"ROLE_GRAPH_RESIDENCY_ERROR demand_code=", &[(b"", code as u64)]);
@@ -288,7 +288,7 @@ impl Owner {
                 {
                     Some(bytes) => bytes,
                     None => {
-                        self.graph_residency = Some(Err(crate::Error::Capacity));
+                        self.graph.residency = Some(Err(crate::Error::Capacity));
                         self.stages.set(Stage::Residency);
                         return;
                     }
@@ -333,7 +333,7 @@ impl Owner {
                         else {
                             break;
                         };
-                        self.graph_memory.banks[g] = Some(id);
+                        self.graph.memory.banks[g] = Some(id);
                     }
                     groups
                 });
@@ -356,7 +356,7 @@ impl Owner {
                     if let Some(bytes) = body.arena_bytes(0) {
                         let bytes = bytes.next_multiple_of(2 << 20);
                         if let Some(id) = place_in_share(space, bytes, reserve, remaining, &room) {
-                            self.graph_memory.programs = Some(id);
+                            self.graph.memory.programs = Some(id);
                         }
                     }
                 }
@@ -368,16 +368,16 @@ impl Owner {
                 } else {
                     Ok((0, 0))
                 };
-                self.graph_memory.cache = cache_vram;
-                let program_vram = self.graph_memory.programs;
+                self.graph.memory.cache = cache_vram;
+                let program_vram = self.graph.memory.programs;
                 let program_staged = usize::from(program_vram.is_some());
                 let prepared = groups
                     .and(placed)
                     .and_then(|(staged, _)| body.prepare_cache(staged));
                 let cache_parts = body.resident.mapping_count();
                 let count = count + cache_parts + program_staged;
-                let vram = self.graph_memory.banks;
-                self.graph_residency = Some(prepared.and_then(|_| {
+                let vram = self.graph.memory.banks;
+                self.graph.residency = Some(prepared.and_then(|_| {
                     image::activation::residency::Residency::new(count, |index| {
                         if index + stages >= count {
                             let class = staging
@@ -467,7 +467,7 @@ impl Owner {
                         Err(crate::Error::Invalid)
                     })
                 }));
-                if let Some(Err(code)) = self.graph_residency.as_ref() {
+                if let Some(Err(code)) = self.graph.residency.as_ref() {
                     self.stages.set(Stage::Residency);
                     self.boot.fail();
                     crate::log::note(b"ROLE_GRAPH_RESIDENCY_ERROR code=", &[(b"", *code as u64)]);
@@ -476,8 +476,8 @@ impl Owner {
             Some(Ok(residency)) => match residency.poll(space) {
                 Ok(true) => {
                     if let Err(code) = residency.bind(|mappings| {
-                        body.bind_cache(&self.graph_memory.cache, mappings)?;
-                        bind_graph_tensors(body, mappings, self.graph_memory.programs.is_some())
+                        body.bind_cache(&self.graph.memory.cache, mappings)?;
+                        bind_graph_tensors(body, mappings, self.graph.memory.programs.is_some())
                     }) {
                         self.stages.set(Stage::Residency);
                         self.boot.fail();
@@ -514,7 +514,7 @@ impl Owner {
     pub(super) unsafe fn graph_code_start(&mut self) -> crate::Result<()> {
         let programs = self.graph_program_list()?;
         let (Some(Ok(body)), Some(Ok(residency))) =
-            (self.body.as_ref(), self.graph_residency.as_mut())
+            (self.body.as_ref(), self.graph.residency.as_mut())
         else {
             return Err(crate::Error::State);
         };
@@ -526,12 +526,12 @@ impl Owner {
             // Park ended the model's operand borrows; these exact aliases
             // stayed mapped. Reborrow only after their original MMU fences.
             residency.bind(|mappings| {
-                bind_graph_tensors(body, mappings, self.graph_memory.programs.is_some())
+                bind_graph_tensors(body, mappings, self.graph.memory.programs.is_some())
             })?;
             // The settled RAM pool also stayed mapped, while retire ended
             // its model view. Restore that view before execution binds it.
-            if self.graph_memory.pool_published {
-                self.graph_memory.pool
+            if self.graph.memory.pool_published {
+                self.graph.memory.pool
                     .as_mut()
                     .ok_or(crate::Error::State)?
                     .bind(|mappings| {
