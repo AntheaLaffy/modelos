@@ -76,7 +76,7 @@ impl<'a, Q: BlockQueue> ExtentQueue<'a, Q> {
             .partition_point(|extent| extent.logical <= source);
         let extent = self
             .extents
-            .get(index.checked_sub(1).ok_or(Error::Invalid)?)
+            .get(index.wrapping_sub(1))
             .ok_or(Error::Invalid)?;
         let offset = source - extent.logical;
         if offset >= extent.bytes {

@@ -455,11 +455,7 @@ impl ModelDisk {
         let root = (&mut *core::ptr::addr_of_mut!(READ_SOURCES))
             .root(index, || Self::open(index, false).map_err(|_| Error::Engine))?;
         let (object, logical, bytes, queues) = root.facts(|disk| {
-            let domain = u32::from(index)
-                .checked_add(3)
-                .filter(|n| *n <= u16::MAX as u32)
-                .ok_or(Error::Invalid)?;
-            let logical = u64::from(domain) << 48;
+            let logical = (u64::from(index) + 3) << 48;
             let bytes = disk.bytes();
             if bytes == 0 || bytes > 1 << 48 {
                 return Err(Error::Invalid);
