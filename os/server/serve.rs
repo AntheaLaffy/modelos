@@ -8,25 +8,13 @@
 //! set of connections and buffers is the only one there is.
 
 use crate::engine::{EngineEvent as Event, PortInstance as Instance};
-#[cfg(any(test, not(feature = "kernel")))]
-pub use crate::net::Transport;
+pub use crate::net::{Flush, Transport};
 use crate::server::body::{self, Request};
 use crate::server::http::{self, Progress};
 use crate::server::stage::{Connection, Phase, Refusal};
 use crate::{Error, Result};
 use alloc::vec::Vec;
 use core::fmt::{self, Write};
-
-#[cfg(all(feature = "kernel", not(test)))]
-macro_rules! transport {
-    (flush $net:expr) => { $net.poll() };
-    ($($bound:tt)*) => { crate::net::Net };
-}
-#[cfg(any(test, not(feature = "kernel")))]
-macro_rules! transport {
-    (flush $net:expr) => { $net.flush() };
-    ($($bound:tt)*) => { impl Transport $($bound)* };
-}
 
 /// Grow only this request's storage. A refused allocation is retryable;
 /// callers have not consumed the socket bytes that need this extra room.
@@ -43,7 +31,7 @@ fn input_resize(input: &mut Vec<u8>, bytes: usize) -> bool {
 
 /// Read into each connection's own buffer and parse a complete head.
 /// Returns the number of connections that changed phase.
-pub fn read(t: &mut transport!(), connections: &mut [Connection], now: u64) -> Result<usize> {
+pub fn read(t: &mut impl Transport, connections: &mut [Connection], now: u64) -> Result<usize> {
     use crate::server::stage::INPUT_BYTES;
     let mut moved = 0;
     for (index, connection) in connections.iter_mut().enumerate() {
@@ -130,7 +118,7 @@ pub fn read(t: &mut transport!(), connections: &mut [Connection], now: u64) -> R
 /// Cancel the Requests of every streaming connection whose peer is gone: it finished or reset
 /// the connection (`Transport::eof`), or a write to it failed.
 pub fn cancel_gone(
-    t: &mut transport!(),
+    t: &mut impl Transport,
     connections: &mut [Connection],
     mut cancel: impl FnMut(u64, u64) -> Result<usize>,
 ) -> usize {
@@ -304,7 +292,6 @@ pub fn admit_body(
                             (b"", connection.session),
                             (b" request=", u64::from(row.id)),
                             (b" handle=", u64::from(handle.slot)),
-                            (b" generation=", u64::from(handle.generation)),
                             (b" prompt=", row.prompt.len() as u64),
                             (b" output=", u64::from(row.budget)),
                             (b" now_ns=", now),
@@ -373,7 +360,7 @@ fn lose_reply(connection: &mut Connection) {
 
 /// Accept every connection the transport has, each with a fresh session.
 pub fn accept(
-    t: &mut transport!(),
+    t: &mut impl Transport,
     connections: &mut [Connection],
     session: u64,
 ) -> usize {
@@ -430,7 +417,7 @@ fn decode_frame(
 pub const UNSENT_BYTES: usize = crate::server::http::BODY_BYTES;
 
 /// Hand `bytes` to the transport behind whatever this connection still owes it (`owed`).
-fn send(t: &mut transport!(), index: usize, connection: &mut Connection, bytes: &[u8]) -> usize {
+fn send(t: &mut impl Transport, index: usize, connection: &mut Connection, bytes: &[u8]) -> usize {
     let owed = &mut connection.unsent;
     if connection.gone {
         return 0;
@@ -463,7 +450,7 @@ fn send(t: &mut transport!(), index: usize, connection: &mut Connection, bytes: 
 
 /// Send what this connection still owes from earlier passes, oldest byte
 /// first, as far as the transport takes it. A gone peer's bytes are dropped.
-fn send_owed(t: &mut transport!(), index: usize, connection: &mut Connection) -> usize {
+fn send_owed(t: &mut impl Transport, index: usize, connection: &mut Connection) -> usize {
     let owed = &mut connection.unsent;
     if connection.gone {
         owed.clear();
@@ -542,7 +529,7 @@ fn frame_event(
 }
 
 pub fn drain(
-    t: &mut transport!(+ Flush),
+    t: &mut (impl Transport + Flush),
     connections: &mut [Connection],
     events: &[Option<Event>],
     output: &mut Vec<u8>,
@@ -605,7 +592,7 @@ pub fn drain(
             }
         }
     }
-    transport!(flush t)?;
+    t.flush()?;
     // The owner already acknowledged the token publication.
     for connection in connections.iter_mut() {
         if !connection.used || (!connection.gone && !connection.unsent.is_empty()) {
@@ -639,11 +626,6 @@ pub fn drain(
     }
     Ok(written)
 }
-
-/// Re-exported so `serve`'s callers name one path. The trait is defined in
-/// `net` beside `Transport`, because the NIC is its only real implementation.
-#[cfg(any(test, not(feature = "kernel")))]
-pub use crate::net::transport::Flush;
 
 #[cfg(test)]
 #[path = "serve_tests.rs"]
@@ -901,7 +883,7 @@ fn write_control(json: &mut Json<'_>, connection: &Connection) -> fmt::Result {
 
 /// Frame and send one control or refusal response per connection.
 pub fn reply(
-    t: &mut transport!(),
+    t: &mut impl Transport,
     connections: &mut [Connection],
     out: &mut [u8],
 ) -> Result<usize> {

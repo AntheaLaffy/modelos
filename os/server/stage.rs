@@ -3,9 +3,9 @@
 //! pass produced. It lives with the server it drives, not with the engine,
 //! so the engine owns the work and this owns the wire.
 //!
-//! The transport is the NIC in the kernel build and absent in the lib, where
-//! `server::serve` is tested through its own transport. One implementation,
-//! so a boot and a test run the same code.
+//! The transport is the NIC in the kernel build; the lib tests
+//! `server::serve` through their own. One serving pass, so a boot and a test
+//! run the same code.
 use crate::server::http::Route;
 use alloc::{vec, vec::Vec};
 
@@ -339,7 +339,7 @@ fn serve(live: &mut Live, now: u64) -> bool {
     let mut net = crate::net::Net { now };
     // Poll is a status-only operation. A successful zero must reach accept
     // even when no connection has ever been admitted.
-    if net.poll().is_err() {
+    if crate::net::Flush::flush(&mut net).is_err() {
         return false;
     }
     let mut moved = 0;

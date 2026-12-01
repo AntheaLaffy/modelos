@@ -4,6 +4,7 @@
 //!
 //! The device under it is `crate::nic`; this module owns the sockets and
 //! the TCP state, and asks the driver for frames.
+use super::transport::{Flush, Transport};
 use crate::{Error, Result};
 use alloc::vec::Vec;
 use core::{
@@ -458,7 +459,7 @@ unsafe fn read(index: u32, out: &mut [u8]) -> Result<usize> {
         return Ok(0);
     }
     if socket.can_recv() {
-        return socket.recv_slice(out).map_err(|_| Error::Stale);
+        return socket.recv_slice(out).map_err(|_| Error::Engine);
     }
     if socket.may_recv() {
         Err(Error::State)
@@ -468,7 +469,7 @@ unsafe fn read(index: u32, out: &mut [u8]) -> Result<usize> {
     ) {
         Ok(0)
     } else {
-        Err(Error::Stale)
+        Err(Error::Engine)
     }
 }
 
@@ -482,12 +483,12 @@ unsafe fn write(index: u32, bytes: &[u8]) -> Result<usize> {
         return Ok(0);
     }
     if !socket.may_send() {
-        return Err(Error::Stale);
+        return Err(Error::Engine);
     }
     if !socket.can_send() {
         return Ok(0);
     }
-    socket.send_slice(bytes).map_err(|_| Error::Stale)
+    socket.send_slice(bytes).map_err(|_| Error::Engine)
 }
 
 unsafe fn release(index: u32, reset: bool) -> Result<()> {
@@ -555,24 +556,24 @@ pub struct Net {
     pub now: u64,
 }
 
-impl Net {
-    pub fn poll(&mut self) -> Result<()> {
-        unsafe { poll(self.now) }
+impl Transport for Net {
+    fn accept(&mut self) -> Option<u32> {
+        unsafe { accept() }
+    }
+    fn read(&mut self, index: u32, out: &mut [u8]) -> Result<usize> {
+        unsafe { read(index, out) }
+    }
+    fn write(&mut self, index: u32, bytes: &[u8]) -> Result<usize> {
+        unsafe { write(index, bytes) }
+    }
+    fn eof(&mut self, index: u32) -> bool {
+        unsafe { eof(index) }
     }
 }
 
-impl Net {
-    pub fn accept(&mut self) -> Option<u32> {
-        unsafe { accept() }
-    }
-    pub fn read(&mut self, index: u32, out: &mut [u8]) -> Result<usize> {
-        unsafe { read(index, out) }
-    }
-    pub fn write(&mut self, index: u32, bytes: &[u8]) -> Result<usize> {
-        unsafe { write(index, bytes) }
-    }
-    pub fn eof(&mut self, index: u32) -> bool {
-        unsafe { eof(index) }
+impl Flush for Net {
+    fn flush(&mut self) -> Result<()> {
+        unsafe { poll(self.now) }
     }
 }
 
