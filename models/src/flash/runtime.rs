@@ -227,9 +227,6 @@ pub(crate) struct FlashSlot<'a> {
     /// A bank change replaces that pass after all earlier readers drained.
     mtp_programs: [Option<Compiled<'a, 'a>>; 2],
     mtp_storage: [Option<Storage<'a>>; 2],
-    /// Owner passes that found this round's Program still running; at a few
-    /// counts the slot names its last completed launch.
-    passes: u64,
     /// The CPU rings the activation gave this slot, device 1 of the round's
     /// Step: the walk's, where each round's per-layer walks run
     /// (`flash::walk`), and the helpers', which compute the CPU share with
@@ -550,7 +547,6 @@ impl<'a> FlashSlot<'a> {
             program: None,
             mtp_programs: [None, None],
             mtp_storage: [None, None],
-            passes: 0,
             uploaded: core::cell::Cell::new(false),
             round: None,
             native: None,
@@ -579,81 +575,6 @@ impl<'a> FlashSlot<'a> {
     }
     fn state_bank(&self, slot: usize) -> Option<&'a modelos_core::image::BankBinding<'a>> {
         self.state_banks.get(slot).copied().flatten()
-    }
-    /// A slot with no device: the state a context holds before activation
-    /// binds one, and the state a caller can drive requests through without a
-    /// GPU. Only `device_mut` distinguishes it.
-    /// The owner polls this round's devices once a pass. A round that runs for
-    /// many passes names how far its launches got.
-    fn note_waiting(&mut self) {
-        if let Some(program) = self.program.as_ref() {
-            self.passes += 1;
-            if matches!(
-                self.passes,
-                0x1_0000 | 0x4_0000 | 0x10_0000 | 0x40_0000 | 0x100_0000 | 0x400_0000
-            ) {
-                // The window's rendezvous words: how far the doorbell rang
-                // (seq) and how far the CPU walks answered (flags).
-                let roles = &self.model().live().roles;
-                let word = |va: u64| {
-                    ram_view(self.mappings, va, 4).map_or(u64::MAX, |p| {
-                        u64::from(unsafe { p.cast::<u32>().read_volatile() })
-                    })
-                };
-                note(
-                    b"ROLE_GRAPH_ROUND waiting serial=",
-                    &[
-                        (b"", self.serial),
-                        (b" passes=", self.passes),
-                        (b" completed=", u64::from(program.progress().unwrap_or(0))),
-                        (b" kernels=", program.recording().kernels as u64),
-                        (
-                            b" flight=",
-                            self.device
-                                .as_ref()
-                                .map_or(u64::MAX, |d| d.in_flight() as u64),
-                        ),
-                        (
-                            b" rel=",
-                            self.device.as_ref().map_or(0, |d| {
-                                let (w, v) = d.release_word();
-                                if w.is_null() {
-                                    0
-                                } else {
-                                    (unsafe { core::ptr::read_volatile(w) } as u64) << 32
-                                        | u64::from(v)
-                                }
-                            }),
-                        ),
-                        (b" ple=", self.model().live().roles.ple.va),
-                        (b" seq=", word(roles.seq.va)),
-                        (b" flag=", word(roles.flag.va)),
-                        (b" flag_a=", word(roles.flag_a.va)),
-                        (b" flag_b=", word(roles.flag_b.va)),
-                    ],
-                );
-                // Where the walk is and what the owner has read for it.
-                if let Some(filler) = self.filler {
-                    let f = filler.state();
-                    note(
-                        b"ROLE_GRAPH_FILLS requested=",
-                        &[
-                            (b"", u64::from(f.requested)),
-                            (b" filled=", u64::from(f.filled)),
-                            (b" layer=", u64::from(f.layer)),
-                            (b" count=", u64::from(f.count)),
-                            (b" failed=", u64::from(f.failed)),
-                            (b" progress=", u64::from(f.progress)),
-                            (b" refused=", u64::from(f.refused)),
-                            (b" cursor=", u64::from(f.cursor)),
-                            (b" reads=", f.reads),
-                            (b" held=", f.held),
-                            (b" tier=", u64::from(f.slots)),
-                        ],
-                    );
-                }
-            }
-        }
     }
     /// The available native window or captured window/prefill capacity.
     /// Composed prompt chunks are offered separately by composed_rows.
@@ -1926,7 +1847,6 @@ impl<'a> FlashSlot<'a> {
         );
         self.round = Some(round);
         self.serial = serial;
-        self.passes = 0;
         *nodes.first_mut().ok_or(Error::Capacity)? = Node {
             device: 0,
             op: Op::Gpu {
@@ -2130,7 +2050,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         &mut GpuDevice<'a, 'a>,
         Option<&mut dyn modelos_core::engine::Device>,
     ) {
-        self.note_waiting();
         (
             self.device
                 .as_mut()
@@ -2141,7 +2060,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         )
     }
     fn device_mut(&mut self) -> &mut GpuDevice<'a, 'a> {
-        self.note_waiting();
         self.device
             .as_mut()
             .expect("a Flash slot's GpuDevice is bound at activation")
@@ -2551,7 +2469,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             // Where the round's Experts came from: `held` is misses the RAM
             // tier answered without a read, `reads` is the ones that reached
             // the disk, and `slots` the RAM tier's own slot count. Printed
-            // here rather than only at 1M passes, so a run shorter than ten
+            // here so a run shorter than ten
             // minutes says which tier served it.
             let held = self.filler.map_or((0, 0, 0), |f| {
                 let s = f.state();
