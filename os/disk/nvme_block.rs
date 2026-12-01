@@ -62,33 +62,21 @@ impl From<nvme::Error> for Error {
     }
 }
 impl<'a, R: ControllerRegisters, A: DmaAddress> NvmeBlockQueue<'a, R, A> {
-    /// Failed admission returns every owner, including the live controller.
     pub fn new(
         controller: Controller<'a, R>,
+        namespace: Namespace,
         prps: PrpLists,
         address: A,
         commands: &'a mut [DmaTransfer],
-    ) -> core::result::Result<
-        Self,
-        (
-            Error,
-            Controller<'a, R>,
-            PrpLists,
-            A,
-            &'a mut [DmaTransfer],
-        ),
-    > {
-        let Some(namespace) = controller.namespace() else {
-            return Err((Error::State, controller, prps, address, commands));
-        };
-        Ok(Self {
+    ) -> Self {
+        Self {
             controller,
             namespace,
             prps,
             address,
             commands,
             next: 1,
-        })
+        }
     }
     /// A completed command is released only once its GPU visibility fence holds.
     fn visibility(&mut self) -> Result<Option<Result<()>>> {

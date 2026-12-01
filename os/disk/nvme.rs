@@ -330,9 +330,6 @@ impl PrpLists {
             slots,
         }
     }
-    pub(super) fn into_region(self) -> MemoryRegion<CoherentRam> {
-        self.region
-    }
     pub fn slots(&self) -> usize {
         self.slots
     }

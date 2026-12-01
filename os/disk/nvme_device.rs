@@ -148,16 +148,7 @@ impl Startup {
         let prps = PrpLists::bind(prp_region, c.page_bytes(), DEPTH);
         let transfers = slots::<DmaTransfer>(&mut held[2]);
         let controller = self.controller.take().ok_or(Refusal::Invalid)?;
-        let queue = match NvmeBlockQueue::new(controller, prps, Ram, transfers) {
-            Ok(queue) => queue,
-            Err((_, controller, prps, _, _)) => {
-                self.prps = Some(prps.into_region());
-                self.controller = Some(controller);
-                self.failed = true;
-                report("block_queue", Refusal::Invalid);
-                return Err(Refusal::Invalid);
-            }
-        };
+        let queue = NvmeBlockQueue::new(controller, namespace, prps, Ram, transfers);
         crate::log::note(b"ROLE_NVME_READY namespace_bytes=", &[(b"", namespace_bytes), (b" block_bytes=", block_bytes as u64)]);
         Ok(Some(Disk {
             queue,
