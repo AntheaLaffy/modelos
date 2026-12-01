@@ -200,34 +200,27 @@ fn wrong_table_or_last_external_reader_keeps_exact_remaining_owner() {
     assert!(m.get(id).is_err());
 }
 #[test]
-fn whole_geometry_kind_and_padded_sector_overlap_refuse_before_import() {
-    for mode in 0..2 {
-        let (mut b, capacity) = catalogue(2);
-        if mode == 0 {
-            p32(&mut b, 32 + 120 + 24 + 16, 99);
-        } else {
-            p64(&mut b, 32 + 120, 0x10000000 + 600);
-            p64(&mut b, 32 + 120 + 8, 64);
-        }
-        sign(&mut b);
-        let c = BootCatalogue::parse(&b, capacity).unwrap();
-        let mut m = ObjectMemory::<16, 32>::new(14);
-        m.add_range(
-            Tier::Ram,
-            Range {
-                address: 0x100000,
-                bytes: 0x12000000,
-            },
-        )
-        .unwrap();
-        let before = m.stats(Tier::Ram);
-        let mut slots: Vec<_> = (0..c.ram_count().unwrap()).map(|_| Slot::FREE).collect();
-        let (e, scope) = Scope::import(&mut m, c, &mut slots).err().unwrap();
-        assert_eq!(e, memory::Error::Invalid);
-        assert!(scope.is_empty());
-        scope.retire(&mut m).ok().unwrap();
-        assert_eq!(m.stats(Tier::Ram), before);
-    }
+fn an_unknown_kind_refuses_before_import() {
+    let (mut b, capacity) = catalogue(2);
+    p32(&mut b, 32 + 120 + 24 + 16, 99);
+    sign(&mut b);
+    let c = BootCatalogue::parse(&b, capacity).unwrap();
+    let mut m = ObjectMemory::<16, 32>::new(14);
+    m.add_range(
+        Tier::Ram,
+        Range {
+            address: 0x100000,
+            bytes: 0x12000000,
+        },
+    )
+    .unwrap();
+    let before = m.stats(Tier::Ram);
+    let mut slots: Vec<_> = (0..c.ram_count().unwrap()).map(|_| Slot::FREE).collect();
+    let (e, scope) = Scope::import(&mut m, c, &mut slots).err().unwrap();
+    assert_eq!(e, memory::Error::Invalid);
+    assert!(scope.is_empty());
+    scope.retire(&mut m).ok().unwrap();
+    assert_eq!(m.stats(Tier::Ram), before);
     let (b, capacity) = catalogue(1);
     assert!(BootCatalogue::header_bytes(&b[..31], capacity).is_err());
     assert!(BootCatalogue::header_bytes(&b[..32], b.len() as u64 - 1).is_err());

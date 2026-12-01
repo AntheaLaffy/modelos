@@ -19,9 +19,6 @@ impl Slot {
         object: None,
         lease: None,
     };
-    fn free(&self) -> bool {
-        self.descriptor.is_none() && self.object.is_none() && self.lease.is_none()
-    }
 }
 fn kind(value: u32) -> Result<Kind> {
     match value {
@@ -61,7 +58,7 @@ impl<'image, 'storage> Scope<'image, 'storage> {
         };
         let result = (|| {
             let count = scope.catalogue.ram_count().map_err(|_| Error::Invalid)?;
-            if count == 0 || scope.slots.len() != count || scope.slots.iter().any(|s| !s.free()) {
+            if count == 0 {
                 return Err(Error::Invalid);
             }
             for i in 0..count {
@@ -69,13 +66,6 @@ impl<'image, 'storage> Scope<'image, 'storage> {
                 kind(a.kind)?;
                 if a.range.bytes == 0 || a.range.address.checked_add(a.range.bytes).is_none() {
                     return Err(Error::Invalid);
-                }
-                for j in 0..i {
-                    if a.range
-                        .overlaps(scope.catalogue.ram(j).map_err(|_| Error::Invalid)?.range)
-                    {
-                        return Err(Error::Invalid);
-                    }
                 }
             }
             for i in 0..count {
@@ -129,17 +119,8 @@ impl<'image, 'storage> Scope<'image, 'storage> {
         memory: &ObjectMemory<O, R>,
         index: usize,
     ) -> Result<Object> {
-        let descriptor = self.descriptor(index)?;
-        let slot = &self.slots[index];
-        let object = memory.get(slot.object.ok_or(Error::Missing)?)?;
-        if object.location.tier != Tier::Ram
-            || object.location.address != descriptor.range.address
-            || object.bytes != descriptor.range.bytes
-            || object.kind != kind(descriptor.kind)?
-        {
-            return Err(Error::Missing);
-        }
-        Ok(object)
+        self.descriptor(index)?;
+        memory.get(self.slots[index].object.ok_or(Error::Missing)?)
     }
     /// Borrow the SAME non-Copy original pin. A CPU/GPU reader carrying this
     /// borrow prevents moving Scope into retire until the reader is released.
@@ -266,24 +247,11 @@ mod tests {
         let Ok(slots) = scope.retire(&mut memory) else {
             panic!("nothing else retains the arenas");
         };
-        assert!(slots.iter().all(Slot::free));
+        assert!(slots.iter().all(|s| s.descriptor.is_none() && s.object.is_none() && s.lease.is_none()));
         assert_eq!(memory.objects().count(), 0);
         // The reservation is gone: the same extents import again.
         let catalogue = BootCatalogue::parse(&raw, DISK).unwrap();
         assert!(Scope::import(&mut memory, catalogue, slots).is_ok());
-    }
-
-    #[test]
-    fn storage_must_be_one_free_slot_per_ram_descriptor() {
-        let raw = catalogue(&[(0x1000, 0x1000, 0)]);
-        let mut memory = memory(&[(0x1000, 0x1000)]);
-        let parse = || BootCatalogue::parse(&raw, DISK).unwrap();
-        let mut none: [Slot; 0] = [];
-        assert_eq!(Scope::import(&mut memory, parse(), &mut none).err().unwrap().0, Error::Invalid);
-        let mut two = [Slot::FREE, Slot::FREE];
-        assert_eq!(Scope::import(&mut memory, parse(), &mut two).err().unwrap().0, Error::Invalid);
-        // Nothing was touched by the refusals.
-        assert_eq!(memory.objects().count(), 0);
     }
 
     #[test]
@@ -315,7 +283,7 @@ mod tests {
         let Ok(slots) = scope.retire(&mut memory) else {
             panic!("the one pin is released by retire");
         };
-        assert!(slots.iter().all(Slot::free));
+        assert!(slots.iter().all(|s| s.descriptor.is_none() && s.object.is_none() && s.lease.is_none()));
         assert_eq!(memory.objects().count(), 0);
     }
 

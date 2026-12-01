@@ -155,9 +155,6 @@ impl Activation {
         first_step: u64,
         factory: &'static dyn crate::model::activation::Factory,
     ) -> core::result::Result<Self, (Error, Option<Self>)> {
-        if first_step == 0 || first_step.checked_add(2).is_none() {
-            return Err((Error::Invalid, None));
-        }
         let extent_at = size_of::<State>().next_multiple_of(align_of::<SourceExtent>());
         let read_at =
             (extent_at + size_of::<SourceExtent>()).next_multiple_of(align_of::<Move>());
@@ -214,9 +211,6 @@ impl Activation {
         first_step: u64,
     ) -> core::result::Result<Self, (Error, Option<Self>)> {
         let parent = &*self.state;
-        if parent.failed.is_some() || !matches!(parent.phase, Phase::Done | Phase::Taken) {
-            return Err((Error::State, None));
-        }
         let owner = Self::frame(first_step, self.factory)?;
         let prepare = (|| -> Result<()> {
             let state = &mut *owner.state;
@@ -273,9 +267,6 @@ impl Activation {
         }
     }
     unsafe fn prepare(&mut self, source: ModelSource) -> Result<()> {
-        if (*self.state).next == 0 || (*self.state).next.checked_add(2).is_none() {
-            return Err(Error::Invalid);
-        }
         // A graph Image sits on one disk exactly as a native one does: the
         // catalogue names the device for whichever variant it produced, and
         // everything below opens that disk and reads its header. Which parts
@@ -293,8 +284,7 @@ impl Activation {
                 true,
             ),
         };
-        let ordinal = device.checked_sub(1).ok_or(Error::Invalid)?;
-        let index = u16::try_from(ordinal).map_err(|_| Error::Capacity)?;
+        let index = u16::try_from(device - 1).map_err(|_| Error::Capacity)?;
         let port = ModelDisk::source(index)?;
         let capacity = port.bytes;
         let logical = port.logical;
@@ -341,9 +331,6 @@ impl Activation {
     }
     unsafe fn start_read(&mut self, source: FileRange) -> Result<()> {
         let state = &mut *self.state;
-        if state.pending.is_some() || self.step.is_some() || source.bytes == 0 {
-            return Err(Error::State);
-        }
         let first = source.offset & !511;
         let leading = (source.offset - first) as usize;
         let total = source
@@ -469,17 +456,7 @@ impl Activation {
     /// pipeline's cursor. Refused RAM wakes may have advanced the ticket while
     /// this Image stayed evicted; no completed/pending Step is renumbered.
     pub(crate) fn resume_steps(&mut self, first: u64) -> Result<u64> {
-        if first == 0 || first.checked_add(2).is_none() {
-            return Err(Error::Capacity);
-        }
         let state = unsafe { &mut *self.state };
-        if state.failed.is_some()
-            || state.pending.is_some()
-            || self.step.is_some()
-            || !matches!(state.phase, Phase::Done | Phase::Taken)
-        {
-            return Err(Error::State);
-        }
         state.next = state.next.max(first);
         Ok(state.next)
     }
@@ -514,9 +491,6 @@ impl Activation {
     /// typed model view. A later activation constructs a fresh private frame.
     pub(crate) unsafe fn retire_graph_context(&mut self) -> Result<()> {
         let state = &mut *self.state;
-        if state.phase != Phase::Done || state.graph.is_none() {
-            return Err(Error::State);
-        }
         if let Some(model) = state.graph_model.take() {
             // The model returned its idle transport and every stage/view has
             // retired; run concrete destructors before releasing its frame.
@@ -611,18 +585,12 @@ impl Activation {
     pub fn take_graph(&mut self, instance: u64) -> Result<crate::image::activation::Parts> {
         let model = self.graph_model()?;
         let state = unsafe { &mut *self.state };
-        if state.phase != Phase::Done || self.step.is_some() || instance == 0 {
-            return Err(Error::State);
-        }
         let segment = state.segment.ok_or(Error::State)?;
         let disk_object = state.source_id.ok_or(Error::State)?;
         let source: &'static Lease =
             unsafe { (&*self.state).source_pin.as_ref().ok_or(Error::State)? };
-        if state.disk.is_none() {
-            return Err(Error::State);
-        }
         let directory = state.graph.ok_or(Error::State)?;
-        let disk = state.disk.take().unwrap();
+        let disk = state.disk.take().ok_or(Error::State)?;
         state.instance = Some(instance);
         state.phase = Phase::Taken;
         let part = state.part.ok_or(Error::State)?;
@@ -646,9 +614,6 @@ impl Activation {
     pub fn take_parts(&mut self, instance: u64) -> Result<Parts> {
         self.directory()?;
         let state = unsafe { &mut *self.state };
-        if state.phase != Phase::Done || self.step.is_some() || instance == 0 {
-            return Err(Error::State);
-        }
         let header = state.header.ok_or(Error::State)?;
         let directory = state.directory.ok_or(Error::State)?;
         let source: &'static Lease =
