@@ -589,9 +589,6 @@ impl<'a> Gpu<'a> {
         }
         let planner = self.program_planner.as_mut().ok_or(Error::State)?;
         let intent = planner.plan_next(ready, budget)?;
-        if intent.entries.is_empty() {
-            return Err(Error::State);
-        }
         self.planned_slot = Some(slot);
         Ok(())
     }
