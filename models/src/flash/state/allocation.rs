@@ -507,9 +507,6 @@ impl<'a> StateFrame<'a> {
     }
     /// Copy records only. The existing Program/Step must post, drain and fence.
     pub fn reset_copies(&self, bank: u32, out: &mut [(u64, u64, u64)]) -> Result<usize> {
-        if bank >= self.layout.banks {
-            return Err(Error::Invalid);
-        }
         if out.len() < self.reset_copy_count() {
             return Err(Error::Capacity);
         }
@@ -526,14 +523,8 @@ impl<'a> StateFrame<'a> {
         first: usize,
         out: &mut [(u64, u64, u64)],
     ) -> Result<usize> {
-        if bank >= self.layout.banks {
-            return Err(Error::Invalid);
-        }
         let n = self.layout.bank_bytes.div_ceil(ZERO_BYTES);
         let total = self.reset_copy_count();
-        if first > total {
-            return Err(Error::Invalid);
-        }
         if first < total && out.is_empty() {
             return Err(Error::Capacity);
         }

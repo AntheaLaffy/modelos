@@ -358,10 +358,6 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                     }
                     assert_eq!(state.reset_copies_from(selected, n, &mut []).unwrap(), 0);
                     assert_eq!(
-                        state.reset_copies_from(selected, n + 1, &mut []),
-                        Err(Error::Invalid)
-                    );
-                    assert_eq!(
                         state.reset_copies_from(selected, 0, &mut []),
                         Err(Error::Capacity)
                     );

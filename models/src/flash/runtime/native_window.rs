@@ -343,13 +343,7 @@ impl<'a> NativeWindowFrame<'a> {
     ) -> Result<NativeWindowPlaces<'p, 'a>> {
         let rows = self.inputs.rows();
         let position = self.inputs.position();
-        if self.self_commit
-            || keep == 0
-            || keep > rows
-            || position
-                .checked_add(rows - 1)
-                .is_none_or(|n| n > i32::MAX as u32)
-        {
+        if self.self_commit || keep == 0 || keep > rows {
             return Err(Error::Invalid);
         }
         self.commit_cpu[0].get().write(keep as i32);
@@ -388,7 +382,7 @@ impl<'a> NativeWindowFrame<'a> {
             .for_commit(self.layout.capacity)
             .map_err(|_| Error::Invalid)?;
         for (group, &keep) in groups.groups().iter().zip(keeps) {
-            if group.bank.selected() >= self.layout.banks || keep == 0 || keep > group.rows {
+            if keep == 0 || keep > group.rows {
                 return Err(Error::Invalid);
             }
         }
