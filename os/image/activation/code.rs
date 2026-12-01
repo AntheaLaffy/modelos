@@ -17,7 +17,6 @@ use crate::{
     },
     memory::{self, Kind, Tier},
     model::activation::{Factory, Model},
-    platform::objects,
     Error, Result,
 };
 use core::{
@@ -286,19 +285,6 @@ impl<'c> Code<'c> {
             asks.push((Tier::Vram, ask?));
         }
         Ok(asks)
-    }
-    pub(crate) fn room(
-        body: &Placed,
-        factory: &'static dyn Factory,
-    ) -> Result<Option<Tier>> {
-        let asks = Self::room_asks(body, factory)?;
-        unsafe {
-            objects::with_memory(|memory| {
-                memory
-                    .short_tier(0, asks.into_iter().map(Ok))
-                    .map_err(|_| Error::Capacity)
-            })
-        }
     }
     /// Consume the exact tensor-initialized owner's channel only after its whole
     /// Step, using the same retained Image bytes and tensor Mapping identities.

@@ -11,20 +11,15 @@ use crate::{
 };
 use alloc::vec::Vec;
 
-/// Whether `asks` all fit now, after `preceding` Object records other
-/// allocations of the same stage take first: the one room count every wait
-/// site and its resume use (`ObjectMemory::needs_room_for_tiered_asks`).
-pub(crate) fn fits(
+/// The tier `asks` cannot be placed in now, after `preceding` Object records
+/// other allocations of the same stage take first: the one room count every
+/// wait site and its resume use (`ObjectMemory::short_tier`).
+pub(crate) fn short_tier(
     preceding: usize,
     asks: impl Iterator<Item = (Tier, Ask)> + Clone,
-) -> Result<bool> {
-    unsafe {
-        crate::platform::objects::with_memory(|m| {
-            m.needs_room_for_tiered_asks(preceding, asks.map(Ok))
-        })
-    }
-    .map(|short| !short)
-    .map_err(|_| Error::Capacity)
+) -> Result<Option<Tier>> {
+    unsafe { crate::platform::objects::with_memory(|m| m.short_tier(preceding, asks.map(Ok))) }
+        .map_err(|_| Error::Capacity)
 }
 /// Acceptance's prepare also takes metadata, descriptor source and
 /// push/signal RAM records before its two VRAM arenas.
@@ -93,7 +88,9 @@ impl Room {
     }
     fn ready(&self, wake: &Wake) -> Result<bool> {
         match self {
-            Self::Allocations { records, asks } => fits(*records, asks.iter().copied()),
+            Self::Allocations { records, asks } => {
+                Ok(short_tier(*records, asks.iter().copied())?.is_none())
+            }
             Self::Resources => Ok(Resources::short_tier(
                 wake.code.as_ref().ok_or(Error::State)?,
                 wake.state_tokens,

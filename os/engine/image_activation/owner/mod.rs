@@ -1706,7 +1706,8 @@ impl Owner {
                     return;
                 };
                 if let Ok(Some(tier)) =
-                    image::activation::code::Code::room(body, self.models)
+                    image::activation::code::Code::room_asks(body, self.models)
+                        .and_then(|asks| suspended::short_tier(0, asks.into_iter()))
                 {
                     wait_room(self.retained_activations.as_mut(), &mut self.pending_room, suspended::Site::Code, tier, body.instance());
                     return;
@@ -1780,10 +1781,10 @@ impl Owner {
                 self.gpu_space.as_mut(),
             ) {
                 (Some(Ok(code)), Some(Ok(resources)), Some(Ok(space))) => {
-                    if !resources
+                    if resources
                         .restore_room_requests()
-                        .and_then(|asks| suspended::fits(0, asks))
-                        .unwrap_or(true)
+                        .and_then(|asks| suspended::short_tier(0, asks))
+                        .is_ok_and(|short| short.is_some())
                     {
                         wait_room(self.retained_activations.as_mut(), &mut self.pending_room, suspended::Site::Restore, crate::memory::Tier::Vram, code.instance());
                         return;
@@ -1961,9 +1962,9 @@ impl Owner {
                 (self.native_resources.as_ref(), self.gpu_space.as_mut())
             {
                 if resources.completed_step().is_ok() {
-                    if !image::activation::acceptance::Acceptance::room_requests(resources)
-                        .and_then(|asks| suspended::fits(suspended::ACCEPTANCE_RECORDS, asks))
-                        .unwrap_or(true)
+                    if image::activation::acceptance::Acceptance::room_requests(resources)
+                        .and_then(|asks| suspended::short_tier(suspended::ACCEPTANCE_RECORDS, asks))
+                        .is_ok_and(|short| short.is_some())
                     {
                         wait_room(self.retained_activations.as_mut(), &mut self.pending_room, suspended::Site::Acceptance, crate::memory::Tier::Vram, resources.instance());
                         return;
