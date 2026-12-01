@@ -38,6 +38,6 @@ No integer status escapes a Flash
 planner. Page-table and kernel `i32` data
 retain their wire representation.
 
-The decision composer uses ordinary `decision/rows.rs` and
-`decision/tests.rs` submodules. This layout change preserves the same
-composition, numerical kernels and test bodies.
+A prompt chunk's routing tables are built on the host from the route
+readback (`walk/prompt.rs`, Strata's prefill grouping); Flash has no
+device-side row composer of its own.

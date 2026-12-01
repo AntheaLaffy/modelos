@@ -490,7 +490,6 @@ pub mod expert;
 
 pub mod prelude;
 
-pub mod decision;
 pub mod hc;
 
 pub mod gdn;

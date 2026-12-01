@@ -178,8 +178,6 @@ pub mod segment {
     pub const INPUT: u32 = 8;
     /// Host-readable Join declaration after route readback, before groups.
     pub const JOIN: u32 = 9;
-    /// Original device count/order/place and fenced integer metadata readback.
-    pub const JOIN_ROWS: u32 = 10;
     /// Captured windows use their actual Live routing-key port.
     pub const WINDOW_JOIN: u32 = 11;
     /// E-9's capacity-sized identity rows, once before its first batch.
@@ -947,29 +945,6 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
             Operand::fact(fact::EXPERTS),
         ],
     )?;
-    {
-        use super::vocabulary as V;
-        w.each(
-            "join_rows",
-            last,
-            segment::JOIN_ROWS,
-            &[
-                b(B::ROUTE_IDS),
-                Operand::live(V::JOIN_SEED),
-                Operand::live(V::JOIN_WORKSPACE),
-                Operand::live(V::JOIN_DEVICE_COUNTS),
-                Operand::live(V::JOIN_DEVICE_SLOTS),
-                Operand::live(V::JOIN_DEVICE_SOURCE),
-                Operand::live(V::JOIN_DEVICE_BOUNDS),
-                Operand::live(V::JOIN_COUNTS),
-                Operand::live(V::JOIN_SLOTS),
-                Operand::live(V::JOIN_SOURCE),
-                Operand::live(V::JOIN_BOUNDS),
-                Operand::live(V::JOIN_ORDER),
-                Operand::live(V::JOIN_TABLE),
-            ],
-        )?;
-    }
     w.each(
         modelos_core::model::join::OPERATION,
         last,

@@ -32,11 +32,6 @@ pub enum DeviceBuffer {
     QuantizedHidden,
     Fixup,
     StreamRing,
-    JoinWorkspace,
-    JoinCounts,
-    JoinSlots,
-    JoinSource,
-    JoinBounds,
 }
 #[derive(Clone, Copy)]
 #[repr(usize)]
@@ -59,7 +54,6 @@ pub enum HostBuffer {
     OperandMappings,
     JoinStrategy,
     JoinTable,
-    JoinSeed,
     JoinWriter,
     StateCounts,
     Tokens,
@@ -82,8 +76,8 @@ pub struct CompositionLayout {
     pub frame: Layout,
     pub staging: StagingLayout,
     copy: CommandLayout,
-    device: [Span; 13],
-    host: [Span; 24],
+    device: [Span; 8],
+    host: [Span; 23],
 }
 fn append(layout: &mut Layout, bytes: u64) -> Result<Span> {
     let part = Layout::from_size_align(usize::try_from(bytes).map_err(|_| Error::Capacity)?, 256)
@@ -140,8 +134,7 @@ impl CompositionLayout {
         }
         // The original gather kernel accepts sixteen Experts. The MMQ
         // stream-k fixup, when needed, has one tile per actual compute unit.
-        let join = super::super::decision::rows_layout(g.experts, entries)?;
-        let mut device = [Span::default(); 13];
+        let mut device = [Span::default(); 8];
         for (slot, size) in device.iter_mut().zip([
             gate_up
                 .checked_mul(16)
@@ -158,16 +151,11 @@ impl CompositionLayout {
             // Original grouped staged walk: two sixteen-Expert intervals.
             // The next copies never overwrite the interval compute still reads.
             bytes(&[blob, super::super::walk::prompt::GROUP as u64, 2])?,
-            join.device_bytes,
-            u64::from(g.experts) * 4,
-            u64::from(entries) * 4,
-            u64::from(entries) * 4,
-            (u64::from(g.experts) + 1) * 4,
         ]) {
             *slot = append(&mut device_layout, size)?;
         }
         let mut frame = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
-        let mut host = [Span::default(); 24];
+        let mut host = [Span::default(); 23];
         let copy = modelos_core::memory::state::transfer::CommandLayout::for_regions(
             super::super::walk::prompt::GROUP as u32,
             bytes(&[blob, super::super::walk::prompt::GROUP as u64])?,
@@ -209,7 +197,6 @@ impl CompositionLayout {
             ])?,
             u64::from(g.layers) * 4,
             bytes(&[u64::from(g.layers), u64::from(g.experts), 4])?,
-            join.host_bytes,
             8,
             bytes(&[
                 state_rows,
@@ -307,18 +294,6 @@ impl<'a> CompositionFrame<'a> {
             rows.add(i)
                 .write(modelos_core::memory::access::StateCounter::new());
         }
-        let seed = layout.host(HostBuffer::JoinSeed);
-        let words = core::slice::from_raw_parts_mut(
-            cpu.as_mut_ptr().add(seed.offset as usize).cast::<u32>(),
-            seed.bytes as usize / 4,
-        );
-        super::super::decision::seed_choice(
-            layout.experts,
-            layout.capacity * layout.top_k,
-            layout.capacity,
-            words,
-        )?;
-        super::super::decision::seed_rows(layout.experts, layout.capacity * layout.top_k, words)?;
         let cpu = core::slice::from_raw_parts(cpu.as_ptr().cast::<UnsafeCell<u8>>(), cpu.len());
         Ok(Self {
             layout,
@@ -924,23 +899,6 @@ impl<'a> Composition<'a> {
             },
         ))
     }
-    /// Read only after JOIN_ROWS' final CE acquires and GPU completion fenced.
-    /// # Safety
-    /// The owner excludes every table writer/reader until these derived views
-    /// are ready, then retains them through all accepted Expert consumers.
-    pub(crate) unsafe fn device_routing<'t>(
-        &'t self,
-        rows: u32,
-    ) -> Result<(super::super::walk::prompt::Summary, &'t [u32])> {
-        let experts = self.frame.layout.experts;
-        let top_k = self.frame.layout.top_k;
-        let pointer = self.host_pointer(HostBuffer::Order).cast::<u32>();
-        let footer = core::array::from_fn(|i| pointer.add(experts as usize + i).read_volatile());
-        let (_, mut tables) = self.routing(rows, top_k, experts)?;
-        let summary =
-            tables.from_device(rows.checked_mul(top_k).ok_or(Error::Capacity)?, footer)?;
-        Ok((summary, &*tables.order))
-    }
     pub fn mappings(&self) -> [&'a Mapping; 2] {
         [self.arena.mapping(), self.mapped.mapping()]
     }
@@ -964,25 +922,7 @@ impl modelos_core::model::graph::Places for Composition<'_> {
             };
             return Ok((range.address(), range.bytes()));
         }
-        let device = match role {
-            vocabulary::JOIN_WORKSPACE => Some(DeviceBuffer::JoinWorkspace),
-            vocabulary::JOIN_DEVICE_COUNTS => Some(DeviceBuffer::JoinCounts),
-            vocabulary::JOIN_DEVICE_SLOTS => Some(DeviceBuffer::JoinSlots),
-            vocabulary::JOIN_DEVICE_SOURCE => Some(DeviceBuffer::JoinSource),
-            vocabulary::JOIN_DEVICE_BOUNDS => Some(DeviceBuffer::JoinBounds),
-            _ => None,
-        };
-        if let Some(id) = device {
-            let range = self.device(id)?;
-            return Ok((range.address(), range.bytes()));
-        }
         let id = match role {
-            vocabulary::JOIN_SEED => HostBuffer::JoinSeed,
-            vocabulary::JOIN_COUNTS => HostBuffer::Counts,
-            vocabulary::JOIN_SLOTS => HostBuffer::Slots,
-            vocabulary::JOIN_SOURCE => HostBuffer::Source,
-            vocabulary::JOIN_BOUNDS => HostBuffer::Bounds,
-            vocabulary::JOIN_ORDER => HostBuffer::Order,
             vocabulary::PLE_INPUT => HostBuffer::Ple,
             vocabulary::MTP_RECORDS => HostBuffer::MtpRecords,
             vocabulary::ROUTE_READBACK => HostBuffer::RouteIds,

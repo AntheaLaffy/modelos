@@ -72,51 +72,6 @@ impl Summary {
     }
 }
 impl Tables<'_> {
-    /// Intersect the existing stable GPU order with one complete Scan interval.
-    /// Empty intervals still transfer their weights; they have no matrix work.
-    pub fn scan_group(
-        &mut self,
-        summary: Summary,
-        first: u32,
-        experts: u32,
-    ) -> Result<Option<GroupRows>> {
-        if first as usize % GROUP != 0
-            || experts == 0
-            || experts as usize > GROUP
-            || first
-                .checked_add(experts)
-                .is_none_or(|end| end > self.counts.len() as u32)
-            || summary.cpu_rows != 0
-            || summary.experts > self.order.len()
-            || self.bounds.len() < bounds_words(self.counts.len())?
-        {
-            return Err(Error::Invalid);
-        }
-        let order = &self.order[..summary.experts];
-        let begin = order.partition_point(|&e| e < first);
-        let end = order.partition_point(|&e| e < first + experts);
-        if begin == end {
-            return Ok(None);
-        }
-        let row = self.bounds[begin];
-        let down = summary.experts + 1 + (first as usize / GROUP) * (GROUP + 1);
-        for i in 0..=GROUP {
-            self.bounds[down + i] = self.bounds[(begin + i).min(end)] - row;
-        }
-        Ok(Some(GroupRows {
-            first: begin,
-            experts: end - begin,
-            row: row as u32,
-            rows: (self.bounds[end] - row) as u32,
-            max_rows: order[begin..end]
-                .iter()
-                .map(|&e| self.counts[e as usize])
-                .max()
-                .ok_or(Error::Invalid)?,
-            gate_up_bounds: begin,
-            down_bounds: down,
-        }))
-    }
     /// `on_cpu` is the placement decision, not a share selected here. The
     /// CPU's rows form the final block; GPU Experts keep ascending ids, and
     /// each Expert's rows keep the original token/top-k traversal order.
@@ -186,57 +141,6 @@ impl Tables<'_> {
             experts: count,
             gpu_rows,
             cpu_rows: row - gpu_rows,
-        })
-    }
-    /// Consume fenced original GPU outputs. Expert membership, order, counts,
-    /// slots, source rows and absolute bounds are already device-produced.
-    /// Only CPU offsets/identity and down-group-relative views are materialized.
-    pub fn from_device(&mut self, pairs: u32, footer: [u32; 3]) -> Result<Summary> {
-        let experts = self.counts.len();
-        let [active, gpu, gpu_rows] = footer;
-        let active = active as usize;
-        let gpu = gpu as usize;
-        if experts == 0
-            || active > experts
-            || gpu > active
-            || gpu_rows > pairs
-            || pairs > i32::MAX as u32
-            || self.offsets.len() < experts + 1
-            || self.order.len() < experts
-            || self.bounds.len() < bounds_words(experts)?
-            || [self.slots.len(), self.source.len(), self.identity.len()]
-                .into_iter()
-                .any(|n| n < pairs as usize)
-        {
-            return Err(Error::Invalid);
-        }
-        if self.bounds[0] != 0
-            || self.bounds[active] != pairs as i32
-            || self.bounds[gpu] != gpu_rows as i32
-        {
-            return Err(Error::Invalid);
-        }
-        self.offsets[..experts].fill(0);
-        for i in 0..active {
-            let e = self.order[i] as usize;
-            if e >= experts
-                || self.bounds[i] < 0
-                || self.bounds[i + 1] < self.bounds[i]
-                || (self.bounds[i + 1] - self.bounds[i]) as u32 != self.counts[e]
-            {
-                return Err(Error::Invalid);
-            }
-            self.offsets[e] = self.bounds[i] as u32;
-        }
-        self.offsets[experts] = pairs;
-        for (i, out) in self.identity[..pairs as usize].iter_mut().enumerate() {
-            *out = i as i32;
-        }
-        self.relative_bounds(gpu);
-        Ok(Summary {
-            experts: gpu,
-            gpu_rows,
-            cpu_rows: pairs - gpu_rows,
         })
     }
     fn relative_bounds(&mut self, count: usize) {
@@ -317,93 +221,6 @@ mod tests {
         assert_eq!(t.bounds[0], 0);
         assert_eq!(t.slots, &[5, 2, 0, 6, 3, 4, 7, 1]);
         assert!(s.group(&t, 0).is_err());
-    }
-    #[test]
-    fn scan_intervals_keep_id_order_gaps_and_relative_rows() {
-        let mut counts = [0; 64];
-        let mut offsets = [0; 65];
-        let mut order = [0; 64];
-        let mut slots = [0; 10];
-        let mut source = [0; 10];
-        let mut identity = [0; 10];
-        let mut bounds = [0; 133];
-        let mut tables = Tables {
-            counts: &mut counts,
-            offsets: &mut offsets,
-            order: &mut order,
-            slots: &mut slots,
-            source: &mut source,
-            bounds: &mut bounds,
-            identity: &mut identity,
-        };
-        let summary = tables
-            .build(&[1, 1, 15, 17, 17, 20, 47, 47, 47, 47], 2, &[false; 64])
-            .unwrap();
-        for (first, rank, members, row, rows, max_rows, down) in [
-            (0, 0, 2, 0, 3, 2, 6),
-            (16, 2, 2, 3, 3, 2, 23),
-            (32, 4, 1, 6, 4, 4, 40),
-        ] {
-            let group = tables.scan_group(summary, first, 16).unwrap().unwrap();
-            assert_eq!(
-                group,
-                GroupRows {
-                    first: rank,
-                    experts: members,
-                    row,
-                    rows,
-                    max_rows,
-                    gate_up_bounds: rank,
-                    down_bounds: down
-                }
-            );
-            assert_eq!(tables.bounds[down], 0);
-            assert_eq!(tables.bounds[down + members], rows as i32);
-            assert!(tables.bounds[down + members..down + 17]
-                .iter()
-                .all(|&v| v == rows as i32));
-        }
-        assert_eq!(tables.scan_group(summary, 48, 16).unwrap(), None);
-        assert_eq!(&tables.order[..5], &[1, 15, 17, 20, 47]);
-    }
-    #[test]
-    fn fenced_device_tables_keep_device_membership_slots_and_order() {
-        let mut counts = [2, 2, 2, 0, 2, 0, 0, 4];
-        let mut offsets = [99; 9];
-        let mut order = [0, 4, 2, 7, 1, 8, 8, 8];
-        let mut slots = [6, 10, 2, 7, 4, 11, 0, 8, 3, 5, 9, 1];
-        let original_slots = slots;
-        let mut source = [3, 5, 1, 4, 2, 4, 0, 1, 3, 5, 0, 2];
-        let original_source = source;
-        let mut bounds = [0; 26];
-        bounds[..9].copy_from_slice(&[0, 2, 4, 6, 10, 12, 12, 12, 12]);
-        let mut identity = [99; 12];
-        let mut tables = Tables {
-            counts: &mut counts,
-            offsets: &mut offsets,
-            order: &mut order,
-            slots: &mut slots,
-            source: &mut source,
-            bounds: &mut bounds,
-            identity: &mut identity,
-        };
-        let summary = tables.from_device(12, [5, 4, 10]).unwrap();
-        assert_eq!(
-            summary,
-            Summary {
-                experts: 4,
-                gpu_rows: 10,
-                cpu_rows: 2
-            }
-        );
-        assert_eq!(tables.offsets, [0, 10, 4, 0, 2, 0, 0, 6, 12]);
-        assert_eq!(tables.order, [0, 4, 2, 7, 1, 8, 8, 8]);
-        assert_eq!(tables.slots, original_slots);
-        assert_eq!(tables.source, original_source);
-        assert_eq!(tables.identity, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
-        assert_eq!(&tables.bounds[5..10], &[0, 2, 4, 6, 10]);
-        assert!(tables.bounds[10..22].iter().all(|&n| n == 10));
-        assert_eq!(summary.group(&tables, 0).unwrap().max_rows, 4);
     }
     #[test]
     fn second_group_uses_absolute_gate_and_relative_down_bounds() {

@@ -32,8 +32,6 @@ enum Phase {
     ConversationSave,
     Route,
     RoutePlan,
-    JoinRows,
-    ResidentPlan,
     GroupSource,
     GroupStage,
     GroupGpu,
@@ -147,86 +145,54 @@ impl Composition<'_> {
     /// Execute the route kernel on the original accepted CPU queue.
     /// # Safety
     /// `args` names an initialized RoutePlan in this Step's charged scratch.
-    /// Its route producer (or Resident JOIN_ROWS readback) fenced, all
-    /// previous table readers drained, and
+    /// Its route producer fenced, all previous table readers drained, and
     /// scratch/model aliases remain exclusive and pinned until CPU completion.
     pub(crate) unsafe fn run_prompt_route(
         args: u64,
         _rows: modelos_core::resources::Rows,
     ) -> Result<()> {
-        use modelos_core::model::join::{Strategy, Target};
+        use modelos_core::model::join::Target;
         let task = &mut *(args as *mut RoutePlan<'_>);
         let c = task.composition;
         let g = c.layout();
-        let policy = if let Some(policy) = task.policy {
-            // This second accepted call follows the actual JOIN_ROWS fence.
-            task.summary = c.device_routing(task.rows)?.0;
-            policy
-        } else {
-            let resident = &task.resident;
-            let probe = &task.probe;
-            let policy = c.publish_join(
-                task.layer, task.rows,
-                &resident[..g.experts as usize], &probe[..g.experts as usize],
-                task.pcie, task.room, &[],
-            )?;
-            task.policy = Some(policy);
-            if policy.table.strategy == Strategy::Resident {
-                return Ok(());
-            }
-            policy
-        };
+        let experts = g.experts as usize;
+        let policy = c.publish_join(
+            task.layer,
+            task.rows,
+            &task.resident[..experts],
+            &task.probe[..experts],
+            task.pcie,
+            task.room,
+            &[],
+        )?;
+        task.policy = Some(policy);
         let (ids, mut tables) = unsafe { c.routing(task.rows, g.top_k, g.experts) }?;
-        if policy.table.strategy != Strategy::Resident {
-            policy.table.cpu_mask(ids, &mut task.on_cpu[..g.experts as usize])?;
-            task.summary = tables.build(ids, g.top_k, &task.on_cpu[..g.experts as usize])?;
-        }
-        if policy.table.strategy != Strategy::Probe && task.summary.cpu_rows != 0 {
-            return Err(Error::State);
-        }
-        if policy.table.strategy == Strategy::Scan {
-            for &e in &tables.order[..task.summary.experts] {
-                if policy.table.target(e)? != Target::Probe {
-                    return Err(Error::State);
-                }
-            }
-            for expert in 0..g.experts {
-                task.source_ids[expert as usize] = expert;
-            }
-            task.gpu_sources = g.experts as usize;
-            task.source_count = task.gpu_sources;
-            for first in (0..g.experts).step_by(GROUP) {
-                let count = (g.experts - first).min(GROUP as u32);
-                task.groups[first as usize / GROUP] =
-                    tables.scan_group(task.summary, first, count)?;
-                task.group_ends[first as usize / GROUP + 1] = (first + count) as usize;
-            }
-        } else {
-            let mut used = 0;
-            for group in 0..task.summary.groups() {
-                let rows = task.summary.group(&tables, group)?;
-                task.groups[group] = Some(rows);
-                for &expert in &tables.order[rows.first..rows.first + rows.experts] {
-                    match policy.table.target(expert)? {
-                        Target::Probe if policy.table.strategy == Strategy::Probe => {
-                            task.source_ids[used] = expert;
-                            used += 1;
-                        }
-                        Target::Resident => {}
-                        _ => return Err(Error::State),
+        policy.table.cpu_mask(ids, &mut task.on_cpu[..experts])?;
+        task.summary = tables.build(ids, g.top_k, &task.on_cpu[..experts])?;
+        let mut used = 0;
+        for group in 0..task.summary.groups() {
+            let rows = task.summary.group(&tables, group)?;
+            task.groups[group] = Some(rows);
+            for &expert in &tables.order[rows.first..rows.first + rows.experts] {
+                match policy.table.target(expert)? {
+                    Target::Probe => {
+                        task.source_ids[used] = expert;
+                        used += 1;
                     }
-                }
-                task.group_ends[group + 1] = used;
-            }
-            task.gpu_sources = used;
-            for expert in 0..g.experts as usize {
-                if task.on_cpu[expert] && tables.counts[expert] != 0 {
-                    task.source_ids[used] = expert as u32;
-                    used += 1;
+                    Target::Resident => {}
+                    _ => return Err(Error::State),
                 }
             }
-            task.source_count = used;
+            task.group_ends[group + 1] = used;
         }
+        task.gpu_sources = used;
+        for expert in 0..experts {
+            if task.on_cpu[expert] && tables.counts[expert] != 0 {
+                task.source_ids[used] = expert as u32;
+                used += 1;
+            }
+        }
+        task.source_count = used;
         Ok(())
     }
 }
@@ -1043,17 +1009,10 @@ impl<'a> FlashSlot<'a> {
     }
     fn group_count(&self) -> Result<usize> {
         let plan = self.route_sources()?;
-        Ok(if plan.policy.ok_or(Error::State)?.table.strategy == modelos_core::model::join::Strategy::Scan {
-            (self.model().experts().experts() as usize).div_ceil(GROUP)
-        } else {
-            plan.summary.groups()
-        })
+        Ok(plan.summary.groups())
     }
     fn group_sources(&self, group: usize) -> Result<&'a [u32]> {
         let plan = self.route_sources()?;
-        if self.layer_policy()?.table.strategy == modelos_core::model::join::Strategy::Resident {
-            return Ok(&[]);
-        }
         let ends = plan.group_ends.get(group..group + 2).ok_or(Error::Invalid)?;
         Ok(&plan.source_ids[ends[0]..ends[1]])
     }
@@ -1334,31 +1293,15 @@ impl<'a> FlashSlot<'a> {
                     }
                     self.prompt_plan(&mut r, nodes)
                 }
-                Phase::RoutePlan | Phase::ResidentPlan => {
+                Phase::RoutePlan => {
                     // continue_round runs only after this exact CPU Op was
-                    // collected. Do not read worker output from mailbox state.
-                    let c = self.composition.ok_or(Error::State)?;
-                    let task = unsafe {
-                        &*c.host_pointer(HostBuffer::MtpBatch).cast::<RoutePlan<'a>>()
-                    };
-                    let policy = task.policy.ok_or(Error::State)?;
+                    // collected; its policy is the worker's publication.
+                    self.layer_policy()?;
                     r.group = 0;
                     r.cpu = 0;
                     r.quantized = false;
                     r.group_rows = None;
-                    match policy.table.strategy {
-                        modelos_core::model::join::Strategy::Resident if phase == Phase::RoutePlan => {
-                            r.phase = Phase::JoinRows;
-                            self.prompt_program(&mut r, 1 << S::JOIN_ROWS, &[], nodes)
-                        }
-                        modelos_core::model::join::Strategy::Resident
-                        | modelos_core::model::join::Strategy::Probe
-                        | modelos_core::model::join::Strategy::Scan => self.prompt_next(&mut r, nodes),
-                    }
-                }
-                Phase::JoinRows => {
-                    r.phase = Phase::ResidentPlan;
-                    node(nodes, 1, self.route_sources()?.op())
+                    self.prompt_next(&mut r, nodes)
                 }
                 Phase::GroupSource => self.prompt_group_stage(&mut r, nodes),
                 Phase::GroupStage => self.group_after_stage(&mut r, nodes),

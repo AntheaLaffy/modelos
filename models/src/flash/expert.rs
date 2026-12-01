@@ -69,14 +69,6 @@ impl<'a, 'image> ExpertBlob<'a, 'image> {
         self.data
     }
 }
-/// One contiguous id-ordered Scan interval. Every source is copied, including
-/// Experts with no routed rows. The ring remains held until compute drains.
-pub struct ScanBatch<'plan, 'a, 'image> {
-    pub layer: u32,
-    pub first: u32,
-    pub sources: &'plan [ExpertBlob<'a, 'image>],
-    pub ring: MappedRange<'a>,
-}
 /// Group membership is borrowed only while recording; blob mappings remain
 /// borrowed by the Program through its retained operands.
 pub struct Gather<'plan, 'a, 'image> {
@@ -88,51 +80,6 @@ pub struct Gather<'plan, 'a, 'image> {
 }
 pub struct Group<'plan, 'a, 'image> {
     pub gather: Gather<'plan, 'a, 'image>,
-    pub product: Product<'a>,
-}
-/// One already-fenced source and one owner-selected ring extent. The source
-/// may reside in RAM; these are actual mappings, never initial-residency VAs.
-pub struct StreamInput<'plan, 'a, 'image> {
-    pub source: &'plan ExpertBlob<'a, 'image>,
-    pub destination: MappedRange<'a>,
-}
-/// Original group gather/MMQ after ordered CE transfers in the SAME Program.
-/// Only the selected phase's source bytes are copied; the other phase is not
-/// declared initialized. Pending disk Moves must fence before source admission.
-pub struct StreamGroup<'plan, 'a, 'image> {
-    pub layer: u32,
-    pub phase: Phase,
-    pub inputs: &'plan [StreamInput<'plan, 'a, 'image>],
-    pub gate_up: MappedRange<'a>,
-    pub down: MappedRange<'a>,
-    pub product: Product<'a>,
-}
-/// Membership in original Expert-id order. Cache hits keep their actual
-/// place; misses have an owner-selected ring destination for this group.
-pub enum GroupInput<'plan, 'a, 'image> {
-    Resident(&'plan ExpertBlob<'a, 'image>),
-    Streamed(StreamInput<'plan, 'a, 'image>),
-}
-impl<'plan, 'a, 'image> GroupInput<'plan, 'a, 'image> {
-    fn source(&self) -> &'plan ExpertBlob<'a, 'image> {
-        match self {
-            Self::Resident(p) => p,
-            Self::Streamed(p) => p.source,
-        }
-    }
-    fn destination(&self) -> Option<MappedRange<'a>> {
-        match self {
-            Self::Resident(_) => None,
-            Self::Streamed(p) => Some(p.destination),
-        }
-    }
-}
-pub struct MixedGroup<'plan, 'a, 'image> {
-    pub layer: u32,
-    pub phase: Phase,
-    pub inputs: &'plan [GroupInput<'plan, 'a, 'image>],
-    pub gate_up: MappedRange<'a>,
-    pub down: MappedRange<'a>,
     pub product: Product<'a>,
 }
 #[derive(Clone, Copy)]
@@ -177,39 +124,6 @@ fn size(a: u64, b: u64, c: u64) -> Result<u64> {
         .ok_or(gpu::Error::Bounds)
 }
 impl<'image> Model<'image> {
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn scan_stage_sequence(
-        &self,
-        p: &ScanBatch<'_, '_, 'image>,
-        batch: &[Work],
-        sequence: &mut Sequence<'_>,
-    ) -> Result<()> {
-        self.validate_work(batch)?;
-        let f = self
-            .experts()
-            .format(p.layer)
-            .map_err(|_| gpu::Error::Invalid)?;
-        if p.sources.is_empty()
-            || p.sources.len() > 16
-            || p.first
-                .checked_add(p.sources.len() as u32)
-                .is_none_or(|end| end > self.experts().experts())
-            || p.sources.iter().enumerate().any(|(i, b)| {
-                !core::ptr::eq(b.model, self)
-                    || b.layer != p.layer
-                    || b.expert != p.first + i as u32
-            })
-        {
-            return Err(gpu::Error::Invalid);
-        }
-        let destination = p.ring.head(size(p.sources.len() as u64, f.bytes, 1)?)?;
-
-        for (i, source) in p.sources.iter().enumerate() {
-            let at = destination.sub(i as u64 * f.bytes, f.bytes)?;
-            super::program::copy_range(source.data.head(f.bytes)?, at, sequence)?;
-        }
-        Ok(())
-    }
     pub(super) fn exchange_control<'a>(
         &self,
         rows: u32,
@@ -445,111 +359,6 @@ impl<'image> Model<'image> {
         let m = &p.product;
         self.gather_calls(g, sink)?;
         self.mmq_calls(m, batch, sink)
-    }
-    /// The owner supplies frozen group membership and real source/ring leases.
-    /// No CPU prefix sum, policy decision, host post or per-layer wait occurs.
-    pub(super) fn streamed_group_sequence(
-        &self,
-        p: &StreamGroup<'_, '_, 'image>,
-        registry: Registry<'_>,
-        batch: &[Work],
-        sequence: &mut Sequence<'_>,
-    ) -> Result<()> {
-        let count = p.inputs.len();
-        let inputs: [GroupInput<'_, '_, 'image>; 16] = core::array::from_fn(|i| {
-            let input = &p.inputs[i.min(count - 1)];
-            GroupInput::Streamed(StreamInput {
-                source: input.source,
-                destination: input.destination,
-            })
-        });
-        self.mixed_group_sequence(
-            &MixedGroup {
-                layer: p.layer,
-                phase: p.phase,
-                inputs: &inputs[..count],
-                gate_up: p.gate_up,
-                down: p.down,
-                product: p.product,
-            },
-            registry,
-            batch,
-            sequence,
-        )
-    }
-    pub(super) fn mixed_group_sequence(
-        &self,
-        p: &MixedGroup<'_, '_, 'image>,
-        registry: Registry<'_>,
-        batch: &[Work],
-        sequence: &mut Sequence<'_>,
-    ) -> Result<()> {
-        let count = p.inputs.len();
-        let f = self
-            .experts()
-            .format(p.layer)
-            .map_err(|_| gpu::Error::Invalid)?;
-        let (_, _, _, gu, _, _) = self.mmq_geometry(p.layer, Phase::GateUp)?;
-        let (_, _, _, down, _, _) = self.mmq_geometry(p.layer, Phase::Down)?;
-        let mut sources = [None; 16];
-        let mut rings = [None; 16];
-
-        for (i, input) in p.inputs.iter().enumerate() {
-            let source = input.source();
-            let from = source.data.head(f.bytes)?;
-            let to = input.destination().map(|to| to.head(f.bytes)).transpose()?;
-
-            // Copy destinations cannot overwrite another live blob, any MMQ
-            // operand or original executable module, including physical aliases.
-
-            sources[i] = Some(from);
-            rings[i] = to;
-        }
-
-        for i in 0..count {
-            let Some(to) = rings[i] else {
-                continue;
-            };
-            let from = sources[i].unwrap().address();
-            let to = to.address();
-            let mut copy = |offset: u64, bytes: u64| {
-                sequence
-                    .copy(
-                        from + offset,
-                        to + offset,
-                        u32::try_from(bytes).map_err(|_| gpu::Error::Bounds)?,
-                        None,
-                    )
-                    .map(drop)
-            };
-            match p.phase {
-                Phase::GateUp => {
-                    copy(0, gu / 2)?;
-                    copy(f.up, gu / 2)?;
-                }
-                Phase::Down => copy(f.down, down)?,
-            }
-        }
-        // These private bindings are valid for this selected-phase gather
-        // only AFTER the recorded CE acquires. They cannot escape as a
-        // public already-fenced ExpertBlob or be used by the other phase.
-        let planned: [ExpertBlob<'_, 'image>; 16] = core::array::from_fn(|i| ExpertBlob {
-            model: self,
-            layer: p.layer,
-            expert: p.inputs[i.min(count - 1)].source().expert,
-            data: rings[i.min(count - 1)].unwrap_or(sources[i.min(count - 1)].unwrap()),
-        });
-        let gather = Gather {
-            layer: p.layer,
-            phase: p.phase,
-            blobs: &planned[..count],
-            gate_up: p.gate_up,
-            down: p.down,
-        };
-        let mut sink = |call: Call<'_>| self.record_call(registry, sequence, call);
-        self.gather_calls(&gather, &mut sink)?;
-        self.mmq_calls(&p.product, batch, &mut sink)?;
-        Ok(())
     }
     pub(super) fn gather_calls(
         &self,

@@ -237,25 +237,6 @@ impl<'a> Prompt<'a> {
         }
         Ok(found)
     }
-    /// Resolve the original operator vocabulary from this Image's symbols.
-    /// Catalogue row numbers are packaging facts, not operation identifiers.
-    pub fn routing_roles(&self) -> Result<([u32; 7], u32)> {
-        let symbols = [
-            "12count_kernelE",
-            "11scan_kernelE",
-            "14map_ids_kernelE",
-            "16res_patch_kernelE",
-            "18gather_rows_kernelI5uint4E",
-            "24copy_rows_strided_kernelE",
-            "27copy_i32_from_mapped_kernelE",
-            "12place_kernelE",
-        ];
-        let mut roles = [0; 8];
-        for (slot, symbol) in symbols.iter().enumerate() {
-            roles[slot] = self.kernel_role(symbol)?.ok_or(Error::Invalid)?;
-        }
-        Ok((roles[..7].try_into().map_err(|_| Error::Invalid)?, roles[7]))
-    }
     pub fn mmq(&self, index: u32) -> Result<PromptMmq> {
         if index >= self.mmq_rows() {
             return Err(Error::Invalid);

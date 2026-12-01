@@ -8,7 +8,7 @@
 //! order of operations, the buffers between them and the layers they run on
 //! are the graph's; nothing here walks layers (`docs/todo.md` item 4).
 use super::{
-    expert::{Combine, CpuExchange, Group, Hidden, MixedGroup, ScanBatch, Shared, StreamGroup},
+    expert::{Combine, CpuExchange, Group, Hidden, Shared},
     gdn::{Buffers as GdnBuffers, Gdn},
     hc::{Buffers as HcBuffers, Half, Next, Output, Read, Write},
     linear::{Input, Projection, WeightId},
@@ -32,65 +32,6 @@ use modelos_core::{
     Work,
 };
 
-/// The operations this vocabulary registers.
-pub const OPERATIONS: [&str; 56] = [
-    "native_hc",
-    "native_hc_write",
-    "native_head_mix",
-    "native_greedy",
-    "native_gdn_commit",
-    "native_qsa_commit",
-    "native_ple_commit",
-    "native_gdn",
-    "native_gdn_phase",
-    "native_qsa_index",
-    "native_qsa_kv",
-    "native_qsa_query",
-    "native_qsa_attention",
-    "native_qsa_index_projection",
-    "native_mmvf",
-    "native_router",
-    "native_mtp_experts",
-    "native_mtp_hc",
-    "native_mtp_attention",
-    "native_mtp_head_tail",
-    "native_shared_swiglu",
-    "native_shared_scale",
-    "native_combine",
-    "native_expert_input",
-    "native_expert_quantize",
-    "native_quantize",
-    "native_interleave",
-    "native_mmvq",
-    "mtp_identity",
-    "mtp_inputs",
-    "mtp_hidden",
-    "mtp_rms",
-    "mtp_projection",
-    "mtp_add",
-    "mtp_hc",
-    "mtp_cache",
-    "dense_mmq",
-    "mapped_i32",
-    "native_embedding",
-    "broadcast_streams",
-    "embedding",
-    "ple",
-    "native_ple",
-    "hc_read",
-    "gdn",
-    "qsa",
-    "hc_write",
-    "hc_output",
-    "mtp_prompt",
-    "router",
-    "route_readback",
-    "join_rows",
-    "expert_input_readback",
-    "shared",
-    "expert_groups",
-    "combine",
-];
 /// The router's weight role (`ffn_gate_inp`, `models/flash/weights.py`) and
 /// its top-k kernel (`route_kernel<16>`, Strata's prompt pass for 512 Experts).
 const ROUTER_ROLE: u32 = 27;
@@ -117,17 +58,6 @@ pub const EXPERT_INPUT: u32 = 7;
 /// Policy-owned Join strategy and per-Expert destination table.
 pub const JOIN_STRATEGY: u32 = 8;
 pub const JOIN_TABLE: u32 = 9;
-pub const JOIN_SEED: u32 = 10;
-pub const JOIN_WORKSPACE: u32 = 11;
-pub const JOIN_DEVICE_COUNTS: u32 = 12;
-pub const JOIN_DEVICE_SLOTS: u32 = 13;
-pub const JOIN_DEVICE_SOURCE: u32 = 14;
-pub const JOIN_DEVICE_BOUNDS: u32 = 15;
-pub const JOIN_COUNTS: u32 = 16;
-pub const JOIN_SLOTS: u32 = 17;
-pub const JOIN_SOURCE: u32 = 18;
-pub const JOIN_BOUNDS: u32 = 19;
-pub const JOIN_ORDER: u32 = 20;
 /// Original captured router's Live ids, independent of prompt readback.
 pub const WINDOW_KEYS: u32 = 21;
 /// CPU-written decode input ports, resolved independently of captured QMDs.
@@ -283,11 +213,6 @@ pub enum ExpertOp<'plan, 'a, 'image> {
     Quantize(Quantize<'a>),
     /// Original gather/MMQ over actual fenced source views.
     Group(Group<'plan, 'a, 'image>),
-    /// Full contiguous id interval into a held ring. Scan includes unrouted
-    /// Experts; a routed Probe group stages each noncontiguous ID separately.
-    ScanStage(ScanBatch<'plan, 'a, 'image>),
-    Streamed(StreamGroup<'plan, 'a, 'image>),
-    Mixed(MixedGroup<'plan, 'a, 'image>),
     /// Original fused GU/Q81 + down over the owner's already-published tables.
     Native {
         groups: &'plan super::native_moe::DeclaredGroups<'plan, 'a, 'image>,
@@ -1286,16 +1211,18 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 }
                 let source = source.head(bytes)?;
 
-                let (roles, _) = self
+                let copy = self
                     .model
                     .prompt()
-                    .routing_roles()
-                    .map_err(|_| gpu::Error::Invalid)?;
+                    .kernel_role("27copy_i32_from_mapped_kernelE")
+                    .ok()
+                    .flatten()
+                    .ok_or(gpu::Error::Invalid)?;
                 let mut args = Args::new();
                 args.wide(destination.address());
                 args.wide(source.address());
                 args.word((bytes / 4) as u32);
-                sink(args.call_with(roles[6], [1, 1, 1], [128, 1, 1], 0))
+                sink(args.call_with(copy, [1, 1, 1], [128, 1, 1], 0))
             }
             "embedding" => {
                 let p = Embedding {
@@ -1494,76 +1421,6 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 a.wide(u64::from(rows));
                 sink(a.call_with(ROUTE_KERNEL, [rows.div_ceil(8), 1, 1], [256, 1, 1], 0))
             }
-            "join_rows" => {
-                use super::decision::{self, ChoiceInput, RowsInput};
-                let g = self.model.geometry();
-                let entries = self
-                    .model
-                    .execution_rows()
-                    .checked_mul(g.top_k)
-                    .ok_or(gpu::Error::Bounds)?;
-                let layout =
-                    decision::rows_layout(g.experts, entries).map_err(|_| gpu::Error::Invalid)?;
-                let (roles, place_role) = self
-                    .model
-                    .prompt()
-                    .routing_roles()
-                    .map_err(|_| gpu::Error::Invalid)?;
-                let seed = range(1)?;
-                let targets = range(12)?;
-                // Publish the policy's first tier vector before any integer
-                // operator reads it. The immutable seed suffix is unchanged.
-                copy_range(
-                    program::locate(self.operands, targets.address(), u64::from(g.experts) * 4)?,
-                    program::locate(
-                        self.operands,
-                        seed.address() + layout.tiers,
-                        u64::from(g.experts) * 4,
-                    )?,
-                    &mut *sequence,
-                )?;
-                let input = ChoiceInput {
-                    experts: g.experts,
-                    entries,
-                    cpu_patches: 0,
-                    gpu_patches: 0,
-                    host: value(1)?,
-                    device: value(2)?,
-                    counts: value(3)?,
-                    roles,
-                };
-                let route = RowsInput {
-                    ids: value(0)?,
-                    slot: value(4)?,
-                    src: value(5)?,
-                    bounds: value(6)?,
-                    rows,
-                    top_k: g.top_k,
-                    place_role,
-                    choice: 0,
-                };
-                self.model
-                    .route_calls(&input, &route, true, self.batch, &mut |call| {
-                        self.model.record_call(self.registry, &mut *sequence, call)
-                    })?;
-                let pairs = u64::from(rows) * u64::from(g.top_k);
-                // Only integer metadata is read back. The Program's tail fence
-                // follows all five CE acquires; launch planning sees no partial rows.
-                for (source, bytes, destination) in [
-                    (value(3)?, u64::from(g.experts) * 4, 7),
-                    (value(4)?, pairs * 4, 8),
-                    (value(5)?, pairs * 4, 9),
-                    (value(6)?, (u64::from(g.experts) + 1) * 4, 10),
-                    (value(2)? + layout.order, (u64::from(g.experts) + 3) * 4, 11),
-                ] {
-                    copy_range(
-                        program::locate(self.operands, source, bytes)?,
-                        range(destination)?,
-                        &mut *sequence,
-                    )?;
-                }
-                Ok(())
-            }
             "route_readback" | "expert_input_readback" => {
                 copy_range(range(0)?, range(1)?, &mut *sequence).map(|_| ())
             }
@@ -1601,9 +1458,6 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                                 self.model.record_call(self.registry, &mut *sequence, call)
                             })?
                         }
-                        ExpertOp::ScanStage(p) if p.layer == layer => self
-                            .model
-                            .scan_stage_sequence(p, self.batch, &mut *sequence)?,
                         ExpertOp::Quantize(p) if p.layer == layer => {
                             self.model.quantize_calls(p, self.batch, &mut |call| {
                                 self.model.record_call(self.registry, &mut *sequence, call)
@@ -1613,22 +1467,6 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                             self.model.group_calls(p, self.batch, &mut |call| {
                                 self.model.record_call(self.registry, &mut *sequence, call)
                             })?
-                        }
-                        ExpertOp::Streamed(p) if p.layer == layer => {
-                            self.model.streamed_group_sequence(
-                                p,
-                                self.registry,
-                                self.batch,
-                                &mut *sequence,
-                            )?
-                        }
-                        ExpertOp::Mixed(p) if p.layer == layer => {
-                            self.model.mixed_group_sequence(
-                                p,
-                                self.registry,
-                                self.batch,
-                                &mut *sequence,
-                            )?;
                         }
                         ExpertOp::Hidden(p) if p.layer == layer => {
                             self.model.hidden_calls(p, self.batch, &mut |call| {
