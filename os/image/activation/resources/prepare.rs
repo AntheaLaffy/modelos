@@ -254,3 +254,90 @@ unsafe fn alias<T>(
         core::slice::from_raw_parts_mut(pointer, region.bytes() as usize / mem::size_of::<T>()),
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::memory::Ask;
+
+    fn region(backing: u8, offset: u64, bytes: u64) -> RegionRequirement {
+        RegionRequirement { backing, offset, bytes }
+    }
+
+    fn requirements(backings: [Option<super::super::plan::BackingRequirement>; PREPARE_BACKINGS]) -> PrepareRequirements {
+        PrepareRequirements {
+            template_descriptors: RegionRequirement::default(),
+            template_push: RegionRequirement::default(),
+            template_relocations: RegionRequirement::default(),
+            slots: [None, None],
+            worker_copy_max: 0,
+            backings,
+        }
+    }
+
+    fn owner(requirements: PrepareRequirements) -> PrepareBackings {
+        PrepareBackings {
+            requirements,
+            ram: [const { None }; PREPARE_BACKINGS],
+            allocations: core::array::from_fn(|_| Allocation::new()),
+            mapped: 0,
+            relocations_initialized: false,
+        }
+    }
+
+    fn backing(tier: Tier) -> Option<super::super::plan::BackingRequirement> {
+        Some(super::super::plan::BackingRequirement {
+            tier,
+            ask: Ask::from((4096, 4096)),
+            held: None,
+        })
+    }
+
+    #[test]
+    fn one_mapping_is_charged_per_backing() {
+        assert_eq!(owner(requirements([None, None])).mapping_count(), 0);
+        assert_eq!(owner(requirements([backing(Tier::Ram), None])).mapping_count(), 1);
+        let both = owner(requirements([backing(Tier::Ram), backing(Tier::Vram)]));
+        assert_eq!(both.mapping_count(), 2);
+    }
+
+    #[test]
+    fn mappings_refuse_a_backing_that_is_not_mapped_yet() {
+        let empty = owner(requirements([None, None]));
+        assert!(unsafe { empty.mappings() }.unwrap().iter().all(Option::is_none));
+        let unmapped = owner(requirements([backing(Tier::Ram), None]));
+        assert!(matches!(unsafe { unmapped.mappings() }, Err(Error::State)));
+    }
+
+    #[test]
+    fn absent_regions_need_no_mapping() {
+        let mappings = [ptr::null(); PREPARE_BACKINGS];
+        assert!(unsafe { mapped_range(region(0, 0, 0), &mappings) }.unwrap().is_none());
+        assert!(matches!(
+            unsafe { mapped_range(region(PREPARE_BACKINGS as u8, 0, 64), &mappings) },
+            Err(Error::Invalid)
+        ));
+    }
+
+    #[test]
+    fn alias_accepts_an_empty_region_and_refuses_a_partial_element() {
+        let mappings = [ptr::null(); PREPARE_BACKINGS];
+        let mut ram = [const { None }; PREPARE_BACKINGS];
+        let empty = unsafe { alias::<u32>(region(0, 0, 0), &mut ram, &mappings) };
+        assert!(empty.is_ok());
+        assert!(matches!(
+            unsafe { alias::<u32>(region(0, 0, 6), &mut ram, &mappings) },
+            Err(Error::Invalid)
+        ));
+        assert!(matches!(
+            unsafe { alias::<u32>(region(PREPARE_BACKINGS as u8, 0, 8), &mut ram, &mappings) },
+            Err(Error::Invalid)
+        ));
+    }
+
+    #[test]
+    fn an_owner_without_regions_hands_off_empty_slots() {
+        let mut empty = owner(requirements([None, None]));
+        assert!(unsafe { empty.handoff() }.is_ok());
+    }
+}
