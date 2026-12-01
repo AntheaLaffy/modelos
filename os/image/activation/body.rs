@@ -875,13 +875,6 @@ impl Body {
     }
 }
 
-/// A bank after its exact disk Step, as a slice of its arena.
-pub struct LoadedBank {
-    pub bank: LoadBank,
-    pub object: ObjectId,
-    pub bytes: &'static [u8],
-}
-
 /// One retained graph body activation.
 #[must_use = "Retain original body/reader/Step owners through actual drainage or reset"]
 pub struct Body {
@@ -2263,14 +2256,6 @@ impl Body {
     pub fn directory(&self) -> crate::image::Directory<'static> {
         self.directory.expect("a graph body carries its directory")
     }
-    /// One program bank's loaded CUBIN: the arena alias's own bytes at the
-    /// plan destination, which is what a registry binds.
-    pub fn program_bank(&self, index: u32) -> Result<LoadedBank> {
-        if index >= self.directory().program_banks() {
-            return Err(Error::Invalid);
-        }
-        self.bank(index as usize)
-    }
     /// Where a module's own body sits in the class arena that holds it:
     /// the class index and the offset inside that arena.
     ///
@@ -2319,27 +2304,6 @@ impl Body {
             }
         }
         None
-    }
-    /// The bank at `index`, once every Step before it drained.
-    pub fn bank(&self, index: usize) -> Result<LoadedBank> {
-        if index >= self.current {
-            return Err(Error::State);
-        }
-        let read = unsafe { &*self.reads.add(index) };
-        let arena = self.arenas[read.arena]
-            .buffer
-            .as_ref()
-            .ok_or(Error::State)?;
-        Ok(LoadedBank {
-            bank: read.bank,
-            object: arena.object(),
-            bytes: unsafe {
-                core::slice::from_raw_parts(
-                    arena.pointer().add(read.destination as usize),
-                    read.bytes as usize,
-                )
-            },
-        })
     }
 }
 
