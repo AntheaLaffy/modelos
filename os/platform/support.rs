@@ -22,58 +22,45 @@
 use core::ffi::{c_char, c_int, c_long, c_ulong, c_void};
 use core::ptr;
 
-// These ABI entries ignore their arguments and do not dereference pointers.
-macro_rules! constant_abi {
-    ($($name:ident($($arg:ident: $kind:ty),*) -> $ret:ty = $value:expr;)*) => {$(
-        #[no_mangle]
-        pub unsafe extern "C" fn $name($($arg: $kind),*) -> $ret { $value }
-    )*};
-}
 
 // The role has no file descriptors, filesystem, or separate mappings.
-constant_abi! {
-    read(_fd: c_int, _buffer: *mut c_void, _bytes: c_ulong) -> c_long = 0;
-    open(_path: *const c_char, _flags: c_int) -> c_int = -1;
-    close(_fd: c_int) -> c_int = -1;
-    poll(_fds: *mut c_void, _count: c_ulong, _timeout: c_int) -> c_int = 0;
-    munmap(_address: *mut c_void, _bytes: usize) -> c_int = -1;
-    open64(_path: *const c_char, _flags: c_int) -> c_int = -1;
-    lseek64(_fd: c_int, _offset: i64, _whence: c_int) -> i64 = -1;
-    fstat64(_fd: c_int, _buffer: *mut c_void) -> c_int = -1;
-    stat64(_path: *const c_char, _buffer: *mut c_void) -> c_int = -1;
-    readlink(_path: *const c_char, _buffer: *mut c_char, _bytes: usize) -> isize = -1;
-}
+#[no_mangle] pub unsafe extern "C" fn read(_: c_int, _: *mut c_void, _: c_ulong) -> c_long { 0 }
+#[no_mangle] pub unsafe extern "C" fn open(_: *const c_char, _: c_int) -> c_int { -1 }
+#[no_mangle] pub unsafe extern "C" fn close(_: c_int) -> c_int { -1 }
+#[no_mangle] pub unsafe extern "C" fn poll(_: *mut c_void, _: c_ulong, _: c_int) -> c_int { 0 }
+#[no_mangle] pub unsafe extern "C" fn munmap(_: *mut c_void, _: usize) -> c_int { -1 }
+#[no_mangle] pub unsafe extern "C" fn open64(_: *const c_char, _: c_int) -> c_int { -1 }
+#[no_mangle] pub unsafe extern "C" fn lseek64(_: c_int, _: i64, _: c_int) -> i64 { -1 }
+#[no_mangle] pub unsafe extern "C" fn fstat64(_: c_int, _: *mut c_void) -> c_int { -1 }
+#[no_mangle] pub unsafe extern "C" fn stat64(_: *const c_char, _: *mut c_void) -> c_int { -1 }
+#[no_mangle] pub unsafe extern "C" fn readlink(_: *const c_char, _: *mut c_char, _: usize) -> isize { -1 }
 
 // The owner runs one thread; these operations have no work to perform.
-constant_abi! {
-    sched_yield() -> c_int = 0;
-    pthread_attr_init(_attr: *mut c_void) -> c_int = 0;
-    pthread_attr_destroy(_attr: *mut c_void) -> c_int = 0;
-    pthread_attr_setstacksize(_attr: *mut c_void, _bytes: usize) -> c_int = 0;
-    pthread_detach(_thread: c_ulong) -> c_int = 0;
-    pthread_key_delete(_key: u32) -> c_int = 0;
-    pthread_setname_np(_thread: c_ulong, _name: *const c_char) -> c_int = 0;
-    __cxa_thread_atexit_impl(_destructor: *mut c_void, _object: *mut c_void, _dso: *mut c_void) -> c_int = 0;
-}
+#[no_mangle] pub unsafe extern "C" fn sched_yield() -> c_int { 0 }
+#[no_mangle] pub unsafe extern "C" fn pthread_attr_init(_: *mut c_void) -> c_int { 0 }
+#[no_mangle] pub unsafe extern "C" fn pthread_attr_destroy(_: *mut c_void) -> c_int { 0 }
+#[no_mangle] pub unsafe extern "C" fn pthread_attr_setstacksize(_: *mut c_void, _: usize) -> c_int { 0 }
+#[no_mangle] pub unsafe extern "C" fn pthread_detach(_: c_ulong) -> c_int { 0 }
+#[no_mangle] pub unsafe extern "C" fn pthread_key_delete(_: u32) -> c_int { 0 }
+#[no_mangle] pub unsafe extern "C" fn pthread_setname_np(_: c_ulong, _: *const c_char) -> c_int { 0 }
+#[no_mangle] pub unsafe extern "C" fn __cxa_thread_atexit_impl(_: *mut c_void, _: *mut c_void, _: *mut c_void) -> c_int { 0 }
 
 // The statically linked role has no loader or unwinder.
-constant_abi! {
-    dlsym(_handle: *mut c_void, _name: *const c_char) -> *mut c_void = ptr::null_mut();
-    dl_iterate_phdr(_callback: *mut c_void, _data: *mut c_void) -> c_int = 0;
-    _Unwind_Backtrace(_callback: *mut c_void, _data: *mut c_void) -> c_int = 5;
-    _Unwind_GetIP(_context: *mut c_void) -> usize = 0;
-    _Unwind_GetLanguageSpecificData(_context: *mut c_void) -> *mut c_void = ptr::null_mut();
-    _Unwind_SetIP(_context: *mut c_void, _ip: usize) -> () = ();
-    _Unwind_SetGR(_context: *mut c_void, _index: c_int, _value: usize) -> () = ();
-    _Unwind_GetGR(_context: *mut c_void, _index: c_int) -> usize = 0;
-    _Unwind_RaiseException(_exception: *mut c_void) -> c_int = 5;
-    rust_eh_personality() -> () = ();
-    _Unwind_GetRegionStart(_context: *mut c_void) -> usize = 0;
-    _Unwind_FindEnclosingFunction(_pc: *mut c_void) -> *mut c_void = ptr::null_mut();
-    _Unwind_GetDataRelBase(_context: *mut c_void) -> usize = 0;
-    _Unwind_GetTextRelBase(_context: *mut c_void) -> usize = 0;
-    getenv(_name: *const c_char) -> *mut c_char = ptr::null_mut();
-}
+#[no_mangle] pub unsafe extern "C" fn dlsym(_: *mut c_void, _: *const c_char) -> *mut c_void { ptr::null_mut() }
+#[no_mangle] pub unsafe extern "C" fn dl_iterate_phdr(_: *mut c_void, _: *mut c_void) -> c_int { 0 }
+#[no_mangle] pub unsafe extern "C" fn _Unwind_Backtrace(_: *mut c_void, _: *mut c_void) -> c_int { 5 }
+#[no_mangle] pub unsafe extern "C" fn _Unwind_GetIP(_: *mut c_void) -> usize { 0 }
+#[no_mangle] pub unsafe extern "C" fn _Unwind_GetLanguageSpecificData(_: *mut c_void) -> *mut c_void { ptr::null_mut() }
+#[no_mangle] pub unsafe extern "C" fn _Unwind_SetIP(_: *mut c_void, _: usize) {}
+#[no_mangle] pub unsafe extern "C" fn _Unwind_SetGR(_: *mut c_void, _: c_int, _: usize) {}
+#[no_mangle] pub unsafe extern "C" fn _Unwind_GetGR(_: *mut c_void, _: c_int) -> usize { 0 }
+#[no_mangle] pub unsafe extern "C" fn _Unwind_RaiseException(_: *mut c_void) -> c_int { 5 }
+#[no_mangle] pub unsafe extern "C" fn rust_eh_personality() {}
+#[no_mangle] pub unsafe extern "C" fn _Unwind_GetRegionStart(_: *mut c_void) -> usize { 0 }
+#[no_mangle] pub unsafe extern "C" fn _Unwind_FindEnclosingFunction(_: *mut c_void) -> *mut c_void { ptr::null_mut() }
+#[no_mangle] pub unsafe extern "C" fn _Unwind_GetDataRelBase(_: *mut c_void) -> usize { 0 }
+#[no_mangle] pub unsafe extern "C" fn _Unwind_GetTextRelBase(_: *mut c_void) -> usize { 0 }
+#[no_mangle] pub unsafe extern "C" fn getenv(_: *const c_char) -> *mut c_char { ptr::null_mut() }
 
 /// `errno`: one word, because one core runs one call at a time.
 static mut ERRNO: c_int = 0;

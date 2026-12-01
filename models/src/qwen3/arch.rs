@@ -66,57 +66,42 @@ pub(super) mod weight {
     pub const GATE_UP: u32 = 9;
     pub const DOWN: u32 = 10;
 }
-macro_rules! l {
-    ($index:expr) => {
-        Operand {
-            kind: Operand::LIVE,
-            index: $index,
-        }
-    };
-}
-macro_rules! w {
-    ($index:expr) => {
-        Operand {
-            kind: Operand::WEIGHT,
-            index: $index,
-        }
-    };
-}
 pub(super) fn arguments(op: Op) -> &'static [Operand] {
     use live::*;
+    use Operand as O;
     match op {
-        Op::Embedding => &[l!(IDS), l!(RESIDUAL), w!(weight::EMBEDDING)],
-        Op::Metadata => &[l!(LENGTHS), l!(SPLITS), l!(UNEVEN)],
-        Op::InputNorm => &[l!(RESIDUAL), l!(HIDDEN), w!(weight::INPUT_NORM)],
-        Op::Qkv => &[l!(HIDDEN), w!(weight::QKV), l!(QKV), l!(PARTIAL)],
-        Op::Attention => &[
-            l!(QKV),
-            w!(weight::QUERY_NORM),
-            w!(weight::KEY_NORM),
-            l!(ROPE),
-            l!(POSITIONS),
-            l!(KEY),
-            l!(VALUE),
-            l!(SLOTS),
-            l!(INDPTR),
-            l!(INDICES),
-            l!(SPLITS),
-            l!(UNEVEN),
-            l!(MID),
-            l!(LSE),
-            l!(ATTENTION),
-            l!(QO),
-        ],
-        Op::Output => &[l!(ATTENTION), w!(weight::OUTPUT), l!(HIDDEN), l!(PARTIAL)],
-        Op::PostNorm => &[l!(HIDDEN), l!(RESIDUAL), w!(weight::POST_NORM)],
-        Op::GateUp => &[l!(HIDDEN), w!(weight::GATE_UP), l!(GATE_UP), l!(PARTIAL)],
-        Op::Activation => &[l!(GATE_UP), l!(ACTIVATION)],
-        Op::Down => &[l!(ACTIVATION), w!(weight::DOWN), l!(HIDDEN), l!(PARTIAL)],
+        Op::Embedding => const { &[O::live(IDS), O::live(RESIDUAL), O::weight(weight::EMBEDDING)] },
+        Op::Metadata => const { &[O::live(LENGTHS), O::live(SPLITS), O::live(UNEVEN)] },
+        Op::InputNorm => const { &[O::live(RESIDUAL), O::live(HIDDEN), O::weight(weight::INPUT_NORM)] },
+        Op::Qkv => const { &[O::live(HIDDEN), O::weight(weight::QKV), O::live(QKV), O::live(PARTIAL)] },
+        Op::Attention => const { &[
+            O::live(QKV),
+            O::weight(weight::QUERY_NORM),
+            O::weight(weight::KEY_NORM),
+            O::live(ROPE),
+            O::live(POSITIONS),
+            O::live(KEY),
+            O::live(VALUE),
+            O::live(SLOTS),
+            O::live(INDPTR),
+            O::live(INDICES),
+            O::live(SPLITS),
+            O::live(UNEVEN),
+            O::live(MID),
+            O::live(LSE),
+            O::live(ATTENTION),
+            O::live(QO),
+        ] },
+        Op::Output => const { &[O::live(ATTENTION), O::weight(weight::OUTPUT), O::live(HIDDEN), O::live(PARTIAL)] },
+        Op::PostNorm => const { &[O::live(HIDDEN), O::live(RESIDUAL), O::weight(weight::POST_NORM)] },
+        Op::GateUp => const { &[O::live(HIDDEN), O::weight(weight::GATE_UP), O::live(GATE_UP), O::live(PARTIAL)] },
+        Op::Activation => const { &[O::live(GATE_UP), O::live(ACTIVATION)] },
+        Op::Down => const { &[O::live(ACTIVATION), O::weight(weight::DOWN), O::live(HIDDEN), O::live(PARTIAL)] },
         Op::Residual => &[], // residual addition is fused into the next norm
-        Op::FinalNorm => &[l!(HIDDEN), l!(RESIDUAL), w!(weight::FINAL_NORM)],
-        Op::Select => &[l!(HIDDEN), l!(SELECTED)],
-        Op::Head => &[l!(SELECTED), w!(weight::HEAD), l!(LOGITS), l!(PARTIAL)],
-        Op::Sample => &[l!(LOGITS), l!(LOGITS_F32), l!(COUNTERS), l!(TOKENS)],
+        Op::FinalNorm => const { &[O::live(HIDDEN), O::live(RESIDUAL), O::weight(weight::FINAL_NORM)] },
+        Op::Select => const { &[O::live(HIDDEN), O::live(SELECTED)] },
+        Op::Head => const { &[O::live(SELECTED), O::weight(weight::HEAD), O::live(LOGITS), O::live(PARTIAL)] },
+        Op::Sample => const { &[O::live(LOGITS), O::live(LOGITS_F32), O::live(COUNTERS), O::live(TOKENS)] },
     }
 }
 /// No new arena: NativeRounds already charges and binds these workspace/KV

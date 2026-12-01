@@ -61,53 +61,46 @@ pub struct Rows {
     pub first: u32,
     pub count: u32,
 }
-/// A retained coherent CPU dependency word. Producer waits may already be
-/// satisfied; a Release must still be pending when its sole producer binds it.
-macro_rules! cpu_flag {
-    ($name:ident, $publishes:expr) => {
-        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-        pub struct $name {
-            pub(crate) address: u64,
-            pub(crate) value: u32,
-        }
-        impl $name {
-            /// # Safety
-            /// `word` is the actual aligned CPU atomic alias of retained coherent
-            /// storage. Retain it and all producers/consumers through Step drainage.
-            /// Values stay in 0..2^31 without reset or reuse until then. A release
-            /// has one producer and never replaces the Op's collected result.
-            pub unsafe fn after_prepare(word: &core::sync::atomic::AtomicU32, value: u32) -> Result<Self> {
-                let flag = Self { address: word.as_ptr() as u64, value };
-                flag.validate()?;
-                let limit = if $publishes { value } else { 1 << 31 };
-                if word.load(core::sync::atomic::Ordering::Acquire) >= limit {
-                    return Err(Error::Invalid);
-                }
-                Ok(flag)
-            }
-            pub const NONE: Self = Self { address: 0, value: 0 };
-            pub fn is_none(&self) -> bool {
-                self.address == 0 && self.value == 0
-            }
-            pub fn validate(&self) -> Result<()> {
-                validate_cpu_flag(self.address, self.value)
-            }
-        }
-    };
+/// A retained coherent CPU dependency word. A `Producer` wait may already be
+/// satisfied; a `Release` must still be pending when its sole producer binds it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Flag<const PUBLISHES: bool> {
+    pub(crate) address: u64,
+    pub(crate) value: u32,
 }
-cpu_flag!(Producer, false);
-cpu_flag!(Release, true);
-fn validate_cpu_flag(address: u64, value: u32) -> Result<()> {
-    if address == 0 && value == 0 {
-        return Ok(());
+pub type Producer = Flag<false>;
+pub type Release = Flag<true>;
+impl<const PUBLISHES: bool> Flag<PUBLISHES> {
+    /// # Safety
+    /// `word` is the actual aligned CPU atomic alias of retained coherent
+    /// storage. Retain it and all producers/consumers through Step drainage.
+    /// Values stay in 0..2^31 without reset or reuse until then. A release
+    /// has one producer and never replaces the Op's collected result.
+    pub unsafe fn after_prepare(word: &core::sync::atomic::AtomicU32, value: u32) -> Result<Self> {
+        let flag = Self { address: word.as_ptr() as u64, value };
+        flag.validate()?;
+        let limit = if PUBLISHES { value } else { 1 << 31 };
+        if word.load(core::sync::atomic::Ordering::Acquire) >= limit {
+            return Err(Error::Invalid);
+        }
+        Ok(flag)
     }
-    // These are canonical CPU aliases, including the guest's upper-half direct map.
-    if address == 0 || address & 3 != 0 || !matches!(address >> 47, 0 | 0x1_ffff)
-        || value == 0 || value >= 1 << 31
-    {
-        return Err(Error::Invalid);
+    pub const NONE: Self = Self { address: 0, value: 0 };
+    pub fn is_none(&self) -> bool {
+        self.address == 0 && self.value == 0
     }
-    Ok(())
+    pub fn validate(&self) -> Result<()> {
+        if self.is_none() {
+            return Ok(());
+        }
+        // These are canonical CPU aliases, including the guest's upper-half direct map.
+        if self.address == 0 || self.address & 3 != 0 || !matches!(self.address >> 47, 0 | 0x1_ffff)
+            || self.value == 0 || self.value >= 1 << 31
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(())
+    }
 }
 /// One network frame: the address the selected device queue reads or writes,
 /// and its byte length.
