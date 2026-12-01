@@ -113,8 +113,17 @@ fn memory() -> ObjectMemory<16, 16> {
     .unwrap();
     m
 }
+fn cache(q: Queue, bytes: u64) -> CacheQueue<Queue> {
+    let range = Range {
+        address: BASE,
+        bytes,
+    };
+    CacheQueue::admit(q, range, &mut ObjectMemory::<16, 16>::new(33))
+        .ok()
+        .unwrap()
+}
 fn job(q: Queue) -> Pin<Box<ObjectMove<CacheQueue<Queue>>>> {
-    Box::pin(ObjectMove::new(CacheQueue::new(q, BASE, 4096), 1024))
+    Box::pin(ObjectMove::new(cache(q, 4096), 1024))
 }
 
 #[test]
@@ -135,7 +144,6 @@ fn writable_cache_admission_uses_the_original_object_namespace_and_queue() {
             bytes: 4096,
         };
         let queue = CacheQueue::admit(q.clone(), range, &mut m).ok().unwrap();
-        assert_eq!(queue.namespace(), range);
         assert_eq!(m.stats(Tier::Disk).total_bytes, 4096);
         let (error, returned) = CacheQueue::admit(q.clone(), range, &mut m).err().unwrap();
         assert_eq!(error, Error::Invalid);
@@ -435,7 +443,7 @@ impl Cached {
     fn operation(&self) -> Pin<Box<Migration<CacheQueue<Queue>>>> {
         Box::pin(
             Migration::new(
-                CacheQueue::new(self.queue.clone(), BASE, 32768),
+                cache(self.queue.clone(), 32768),
                 4 << 20,
             ),
         )
@@ -519,7 +527,7 @@ fn a_transfer_reports_the_time_the_device_held_it() {
         let object = m.get(id).unwrap();
         let q = Queue::new();
         let mut device =
-            DiskDevice::new(CacheQueue::new(q.clone(), BASE, 4096), 512);
+            DiskDevice::new(cache(q.clone(), 4096), 512);
         let plan = crate::memory::Move::reserved(
             object,
             crate::memory::Location {

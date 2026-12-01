@@ -10,15 +10,8 @@ use crate::{
 pub struct CacheQueue<Q> {
     queue: Q,
     base: u64,
-    bytes: u64,
 }
 impl<Q: BlockQueue> CacheQueue<Q> {
-    /// `base` is the ObjectMemory Disk namespace, not an on-device offset.
-    /// Capacity and write authority come from the actual exclusive device.
-    /// The caller keeps that device bound through all objects and queue users.
-    pub fn new(queue: Q, base: u64, bytes: u64) -> Self {
-        Self { queue, base, bytes }
-    }
     /// Introduce an exclusively owned cache medium into the SAME physical
     /// object table. Validate write authority before reserving its namespace;
     /// no command or Move is posted here. A refusal returns the original queue.
@@ -38,16 +31,7 @@ impl<Q: BlockQueue> CacheQueue<Q> {
         Ok(Self {
             queue,
             base: namespace.address,
-            bytes: namespace.bytes,
         })
-    }
-    /// Destination bounds for the original ObjectMemory Move reservation.
-    /// This value is geometry, not another allocator or device capability.
-    pub fn namespace(&self) -> Range {
-        Range {
-            address: self.base,
-            bytes: self.bytes,
-        }
     }
     fn offset(&self, address: u64) -> u64 {
         address - self.base
