@@ -70,9 +70,6 @@ impl SourceDisk {
             *cell = Some(crate::disk::DiskDevice::new(queue, u32::MAX));
             lanes += 1;
         }
-        if lanes == 0 {
-            return Err(Error::Engine);
-        }
         Ok(Self {
             _extents: None,
             devices,
@@ -134,9 +131,6 @@ impl SourceDisk {
     ) -> core::result::Result<Self, Error> {
         let sources = crate::image::Sources::parse(catalogue)?;
         let count = sources.extent_count();
-        if count == 0 {
-            return Err(Error::Invalid);
-        }
         let bytes = u64::from(count) * size_of::<crate::resources::SourceExtent>() as u64;
         let table = MemoryRegion::allocate(
             4,
