@@ -740,13 +740,11 @@ impl<'a> Gpu<'a> {
         self.native.as_ref().ok_or(Error::State)?.version(work)
     }
     /// What keeps this Instance's prefix Store from settling, as bits: 1 a
-    /// Step it still holds (`service_prefix` polls nothing while one is), 2 a
-    /// pending transfer, 4 readers still draining, 8 a disk move or detach.
+    /// Step it still holds, 2 a pending transfer, 8 a disk move or detach.
     pub(crate) fn prefix_wait(&self) -> u64 {
-        let (pending, draining, disk) = self.prefix.wait_state();
+        let (pending, disk) = self.prefix.wait_state();
         u64::from(self.task.is_some())
             | u64::from(pending) << 1
-            | u64::from(draining != 0) << 2
             | u64::from(disk) << 3
     }
     /// Image lends its original Space/mappings after binding and through park.
@@ -759,7 +757,6 @@ impl<'a> Gpu<'a> {
         space: &mut crate::gpu::device::space::Space<'_>,
         live: &'static [&'static crate::gpu::page_tables::Mapping],
         retired: bool,
-        copy: &mut crate::memory::tier::CopyEngine,
     ) -> Result<bool> {
         if self.task.is_some() {
             return Ok(false);
@@ -770,19 +767,7 @@ impl<'a> Gpu<'a> {
             live,
             &mut self.serial,
             retired,
-            copy,
         )
-    }
-    /// A failed owner's Store gives back the copy engine it holds lent once
-    /// its accepted Move fences; nothing else of the Store moves.
-    /// # Safety
-    /// The same owner pass and GPU Space as `service_prefix`.
-    #[cfg(feature = "kernel")]
-    pub(crate) unsafe fn return_prefix_copy(
-        &mut self,
-        copy: &mut crate::memory::tier::CopyEngine,
-    ) -> bool {
-        self.prefix.return_copy(copy)
     }
     /// Query the bound model's state codec while no execution Step owns it.
     /// The returned layout grants no snapshot, transfer fence or cache hit.

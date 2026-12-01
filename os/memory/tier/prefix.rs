@@ -55,9 +55,6 @@ struct Frame {
     mapping: Allocation,
     #[cfg(feature = "kernel")]
     last: Option<Retirement>,
-    /// The Move the copy engine takes from the save's shadow to `buffer`.
-    #[cfg(feature = "kernel")]
-    movement: Option<memory::Move>,
     regions: Vec<crate::memory::Region>,
     schema: Vec<u8>,
     refs: Vec<&'static Mapping>,
@@ -159,22 +156,6 @@ impl Frame {
             _ => Error::Engine,
         }
     }
-    /// Arena and shadow maps are optional snapshot admission too. A
-    /// directory allocation refused before posting is not a failed model or
-    /// copy engine. A finish refusal retains its accepted MMU ownership.
-    #[cfg(feature = "kernel")]
-    fn auxiliary_admission(
-        result: core::result::Result<bool, (memory::Error, bool)>,
-        space_live: bool,
-    ) -> Result<bool> {
-        result.map_err(|(error, finish)| {
-            if finish {
-                Error::Engine
-            } else {
-                Self::admission_error(error, space_live)
-            }
-        })
-    }
     #[cfg(feature = "kernel")]
     /// The frame's RAM backing, allocated once.
     unsafe fn backed(&mut self) -> Result<()> {
@@ -264,194 +245,6 @@ impl Frame {
         })
     }
 }
-/// The VRAM shadows of saves committed and not yet in RAM: `SHADOWS`
-/// slots of one size in one object, mapped once, so a save's commit maps
-/// nothing on the Request's path.
-#[cfg(feature = "kernel")]
-const SHADOWS: usize = 8;
-#[cfg(feature = "kernel")]
-struct Shadows {
-    mapping: Allocation,
-    last: Option<Retirement>,
-    slot: u64,
-    used: [bool; SHADOWS],
-}
-#[cfg(feature = "kernel")]
-impl Shadows {
-    /// A free slot of at least `bytes`: `Ok(Some(slot))` once the ring is
-    /// mapped and a slot is free, `Ok(None)` while it maps or every slot is
-    /// in use. A ring too small retires once no slot is in use, and is
-    /// `Capacity` while one is (or when VRAM refuses): that save then copies
-    /// to RAM directly.
-    unsafe fn take(
-        ring: &mut Option<Box<Shadows>>,
-        space: &mut Space<'_>,
-        serial: &mut u64,
-        bytes: u64,
-    ) -> Result<Option<usize>> {
-        let bytes = bytes.checked_add((2 << 20) - 1).ok_or(Error::Capacity)? & !((2 << 20) - 1);
-        if let Some(shadows) = ring.as_mut() {
-            if shadows.slot >= bytes {
-                if shadows.mapping.mapped.is_none()
-                    && !Frame::auxiliary_admission(
-                        shadows.mapping.map_step(space),
-                        space.domain().is_ok(),
-                    )?
-                {
-                    return Ok(None);
-                }
-                let Some(slot) = shadows.used.iter().position(|used| !used) else {
-                    return Ok(None);
-                };
-                shadows.used[slot] = true;
-                return Ok(Some(slot));
-            }
-            if shadows.used.iter().any(|used| *used) {
-                return Err(Error::Capacity);
-            }
-            if !Self::retire(ring, space, serial)? {
-                return Ok(None);
-            }
-        }
-        let total = bytes.checked_mul(SHADOWS as u64).ok_or(Error::Capacity)?;
-        let id = space
-            .allocate(memory::Kind::Tensor, Tier::Vram, total, 2 << 20)
-            .map_err(|_| Error::Capacity)?;
-        let reservation = match space.reserve_object(id, 2 << 20) {
-            Ok(reservation) => reservation,
-            Err(_) => {
-                space.free(id).map_err(|_| Error::Engine)?;
-                return Err(Error::Capacity);
-            }
-        };
-        let mut shadows = Box::new(Shadows {
-            mapping: Allocation::new(),
-            last: None,
-            slot: bytes,
-            used: [false; SHADOWS],
-        });
-        shadows.mapping.id = Some(id);
-        shadows.mapping.reservation = Some(reservation);
-        *ring = Some(shadows);
-        Ok(None)
-    }
-    fn mapping(&self) -> Result<&'static Mapping> {
-        unsafe {
-            Ok(&*(self.mapping.mapped.as_ref().ok_or(Error::State)?.mapping() as *const Mapping))
-        }
-    }
-    /// Where slot `slot` starts in the ring.
-    fn at(&self, slot: usize) -> u64 {
-        self.slot * slot as u64
-    }
-    fn release(&mut self, slot: usize) {
-        if let Some(used) = self.used.get_mut(slot) {
-            *used = false;
-        }
-    }
-    /// Unmap and free the ring once no slot is in use; true once gone.
-    unsafe fn retire(
-        ring: &mut Option<Box<Shadows>>,
-        space: &mut Space<'_>,
-        serial: &mut u64,
-    ) -> Result<bool> {
-        let Some(shadows) = ring.as_mut() else {
-            return Ok(true);
-        };
-        if shadows.used.iter().any(|used| *used) {
-            return Err(Error::State);
-        }
-        if shadows.mapping.mapped.is_some() {
-            *serial = serial.checked_add(1).ok_or(Error::Capacity)?;
-        }
-        if !shadows.mapping.retire(space, serial, &mut shadows.last)? {
-            return Ok(false);
-        }
-        *ring = None;
-        Ok(true)
-    }
-}
-/// A Store's own command storage for the saves it commits into shadows,
-/// mapped once, so a save's copy needs no RAM frame mapped first.
-#[cfg(feature = "kernel")]
-struct Arena {
-    buffer: Option<MemoryRegion<CoherentRam>>,
-    mapping: Allocation,
-    last: Option<Retirement>,
-}
-#[cfg(feature = "kernel")]
-impl Arena {
-    unsafe fn retire(
-        slot: &mut Option<Box<Self>>,
-        space: &mut Space<'_>,
-        serial: &mut u64,
-    ) -> Result<bool> {
-        if let Some(arena) = slot.as_mut() {
-            if arena.mapping.mapped.is_some() {
-                *serial = serial.checked_add(1).ok_or(Error::Capacity)?;
-            }
-            if !arena.mapping.retire(space, serial, &mut arena.last)? {
-                return Ok(false);
-            }
-            MemoryRegion::retire_slot(&mut arena.buffer).map_err(|_| Error::Engine)?;
-            *slot = None;
-        }
-        Ok(true)
-    }
-    /// Where a frame's copies start here, after its command words.
-    fn copies(frame: &crate::memory::state::abi::FrameLayout) -> u64 {
-        (u64::from(frame.command_capacity) * 4 + 15) & !15
-    }
-    /// Where its release word lies, after its copies.
-    fn release(frame: &crate::memory::state::abi::FrameLayout) -> u64 {
-        Self::copies(frame) + u64::from(frame.copy_capacity) * size_of::<DmaCopy>() as u64
-    }
-    /// Mapped and holding `frame`'s commands: `Ok(true)`. A smaller arena
-    /// retires first; `Capacity` when RAM or the VA refuses a new one.
-    unsafe fn ready(
-        slot: &mut Option<Box<Arena>>,
-        space: &mut Space<'_>,
-        serial: &mut u64,
-        frame: &crate::memory::state::abi::FrameLayout,
-    ) -> Result<bool> {
-        let bytes = Self::release(frame) + 16;
-        if let Some(arena) = slot.as_mut() {
-            if arena
-                .buffer
-                .as_ref()
-                .is_some_and(|b| b.physical().bytes >= bytes)
-            {
-                if arena.mapping.mapped.is_some() {
-                    return Ok(true);
-                }
-                return Frame::auxiliary_admission(
-                    arena.mapping.map_step(space),
-                    space.domain().is_ok(),
-                );
-            }
-            if !Self::retire(slot, space, serial)? {
-                return Ok(false);
-            }
-        }
-        let buffer = MemoryRegion::allocate(4, (bytes.max(64 << 10) + 4095) & !4095, 4096)
-            .map_err(|_| Error::Capacity)?;
-        let mut mapping = Allocation::new();
-        mapping.id = Some(buffer.object());
-        mapping.reservation = Some(match space.reserve_object(buffer.object(), 4096) {
-            Ok(reservation) => reservation,
-            Err(_) => {
-                buffer.retire().map_err(|_| Error::Engine)?;
-                return Err(Error::Capacity);
-            }
-        });
-        *slot = Some(Box::new(Self {
-            buffer: Some(buffer),
-            mapping,
-            last: None,
-        }));
-        Ok(false)
-    }
-}
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Save,
@@ -475,16 +268,6 @@ struct Pending {
     transfer: Option<Transfer>,
     step: Option<Step<'static, 1>>,
     completion: Option<Completion>,
-    shadowed: bool,
-    /// The Version sampled after the save to the VRAM shadow fenced.
-    shadow_version: Option<memory::Version>,
-    /// Its slot in the Store's shadows.
-    ring: usize,
-    /// The copy engine moving the shadow to RAM, and its channel's identity.
-    #[cfg(feature = "kernel")]
-    mover: Option<crate::gpu::device::mover::Mover<'static, 'static>>,
-    #[cfg(feature = "kernel")]
-    lent: Option<(u32, u32, Option<crate::gpu::bootstrap::topology::Compute>)>,
 }
 impl Pending {
     fn new(kind: Kind, slot: usize, work: Work, ticket: u64) -> Self {
@@ -506,13 +289,6 @@ impl Pending {
             transfer: None,
             step: None,
             completion: None,
-            shadowed: false,
-            ring: 0,
-            shadow_version: None,
-            #[cfg(feature = "kernel")]
-            mover: None,
-            #[cfg(feature = "kernel")]
-            lent: None,
         }
     }
 
@@ -575,16 +351,6 @@ impl Pending {
         Ok(true)
     }
 }
-/// The copy channel the activation owner lends each Store's shadow saves.
-/// An absent checkout can be retried. A failed channel stays with its
-/// original owner, so unstarted shadows must retire and new saves copy
-/// straight to RAM on their model's channel.
-#[cfg(feature = "kernel")]
-pub(crate) enum CopyEngine {
-    Absent,
-    Free(crate::gpu::device::channels::Taken<'static>),
-    Lent,
-}
 /// This handle moves; its live radix headers and Entry/node/key storage never
 /// do. Image lends its original Space and mappings once per owner pass.
 pub(crate) struct Store {
@@ -599,17 +365,6 @@ pub(crate) struct Store {
     // Append-only until retirement. Published radix entries name these slots.
     frames: Vec<Box<Frame>>,
     pending: Option<Pending>,
-    /// Saves committed into their shadows, moving to RAM in order.
-    draining: Vec<Pending>,
-    /// The copy engine's flight records while this Store holds it.
-    #[cfg(feature = "kernel")]
-    flights: Option<MemoryRegion<CoherentRam>>,
-    /// Command storage for shadowed saves.
-    #[cfg(feature = "kernel")]
-    arena: Option<Box<Arena>>,
-    /// The VRAM shadows saves commit into.
-    #[cfg(feature = "kernel")]
-    shadows: Option<Box<Shadows>>,
     moving: Option<movement::Moving>,
     #[cfg(feature = "kernel")]
     cache: Option<Medium<crate::disk::virtio_blk::ModelDisk>>,
@@ -632,18 +387,11 @@ impl Store {
             scopes: Vec::new(),
             frames: Vec::new(),
             pending: None,
-            draining: Vec::new(),
             moving: None,
             #[cfg(feature = "kernel")]
             cache: None,
             #[cfg(feature = "kernel")]
             detaching: None,
-            #[cfg(feature = "kernel")]
-            flights: None,
-            #[cfg(feature = "kernel")]
-            arena: None,
-            #[cfg(feature = "kernel")]
-            shadows: None,
         }
     }
     fn disk_busy(&self) -> bool {
@@ -663,16 +411,10 @@ impl Store {
     /// No accepted prefix transfer, disk move or reader handoff owns this
     /// Instance. Pressure must not detach its model while these still drain.
     pub(crate) fn is_idle(&self) -> bool {
-        self.pending.is_none() && self.draining.is_empty() && !self.disk_busy()
+        self.pending.is_none() && !self.disk_busy()
     }
-    /// `is_idle`'s three parts: a pending transfer, how many readers still
-    /// drain, and a disk move or reader detach, for the owner's receipts.
-    pub(crate) fn wait_state(&self) -> (bool, usize, bool) {
-        (
-            self.pending.is_some(),
-            self.draining.len(),
-            self.disk_busy(),
-        )
+    pub(crate) fn wait_state(&self) -> (bool, bool) {
+        (self.pending.is_some(), self.disk_busy())
     }
     /// Bind the logical owner. A model change hides its previous prefixes now.
     pub fn enable(&mut self, owner: ObjectId, image: u64, identity: Identity) -> Result<()> {
@@ -755,7 +497,6 @@ impl Store {
         while freed < reclaim {
             let busy = |slot: usize| {
                 self.pending.as_ref().is_some_and(|p| p.slot == slot)
-                    || self.draining.iter().any(|d| d.slot == slot)
             };
             let Some(slot) = self
                 .frames
@@ -883,7 +624,6 @@ impl Store {
                     return Ok(PrefixPublish::Skipped);
                 }
                 self.frames.try_reserve(1).map_err(|_| Error::Capacity)?;
-                self.draining.try_reserve(1).map_err(|_| Error::Capacity)?;
                 let mut key = Vec::new();
                 key.try_reserve_exact(prefix.len()).map_err(|_| Error::Capacity)?;
                 key.extend_from_slice(prefix);
@@ -915,8 +655,6 @@ impl Store {
                     mapping: Allocation::new(),
                     #[cfg(feature = "kernel")]
                     last: None,
-                    #[cfg(feature = "kernel")]
-                    movement: None,
                     regions,
                     schema,
                     refs: Vec::new(),
@@ -975,11 +713,7 @@ impl Store {
     }
     /// Request cancellation without retiring accepted copy/mapping readers.
     pub fn cancel(&mut self, ticket: u64) -> Result<()> {
-        let op = self
-            .draining
-            .iter_mut()
-            .find(|op| op.ticket == ticket)
-            .or_else(|| self.pending.as_mut().filter(|op| op.ticket == ticket))
+        let op = self.pending.as_mut().filter(|op| op.ticket == ticket)
             .ok_or(Error::State)?;
         op.cancel();
         if op.done && op.kind == Kind::Save && op.published {
@@ -990,24 +724,13 @@ impl Store {
         }
         Ok(())
     }
-    /// A direct save answers after its mapping retires. Consuming a shadow
-    /// save's fenced receipt hands that same SAVE to the background RAM Move.
+    /// SAVE answers after its actual copy and temporary mapping retire.
     pub fn poll_save(&mut self, ticket: u64) -> Result<PrefixPublish> {
         let op = self
             .pending
             .as_ref()
             .filter(|p| p.ticket == ticket && p.kind == Kind::Save)
             .ok_or(Error::State)?;
-        if op.shadow_version.is_some() {
-            let op = self.pending.take().unwrap();
-            let result = if op.cancelled {
-                PrefixPublish::Skipped
-            } else {
-                PrefixPublish::Published
-            };
-            self.draining.push(op);
-            return Ok(result);
-        }
         if !op.done || self.frames[op.slot].mapping_retained() {
             return Ok(PrefixPublish::Pending(ticket));
         }
@@ -1057,20 +780,16 @@ impl Store {
         let saving = self
             .pending
             .as_mut()
-            .filter(|p| !p.done)
-            .map(|p| {
+            .and_then(|p| {
                 p.cancel();
-                p.slot
+                p.published = false;
+                (p.kind == Kind::Save && !p.done).then_some(p.slot)
             });
-        for save in &mut self.draining {
-            save.cancel();
-        }
         for (index, f) in self.frames.iter_mut().enumerate() {
             f.valid = false;
             if !f.entry.cache.is_null()
                 && Some(index) != saving
                 && Some(index) != moving
-                && !self.draining.iter().any(|d| d.slot == index)
             {
                 unsafe { f.invalidate_entry()? };
             }
@@ -1090,7 +809,6 @@ impl Store {
         live: &'static [&'static Mapping],
         serial: &mut u64,
         retired: bool,
-        copy: &mut CopyEngine,
     ) -> Result<bool> {
         // The same owner services its bound disk before any CPU alias or
         // model RESTORE can touch a relocated frame.
@@ -1103,19 +821,8 @@ impl Store {
         if disk.blocked || self.disk_busy() {
             return Ok(disk.progress);
         }
-        let drained = self
-            .drain(space, serial, copy)
-            .map_err(|error| self.service_error(b"drain", error))?;
         if let Some(mut op) = self.pending.take() {
-            let result = if op.shadow_version.is_some() {
-                if retired {
-                    // Retirement has cancelled the request. The background
-                    // path still returns the original shadow and radix key.
-                    self.draining.push(op);
-                    return Ok(true);
-                }
-                Ok(false)
-            } else if op.done {
+            let result = if op.done {
                 let frame = &mut self.frames[op.slot];
                 if frame.mapping_retained() {
                     frame.retire_mapping(space, serial).map(|_| true)
@@ -1128,15 +835,13 @@ impl Store {
                     space,
                     native,
                     live,
-                    serial,
-                    matches!(copy, CopyEngine::Free(_) | CopyEngine::Lent),
                 )
             } else {
                 Ok(false)
             };
             self.pending = Some(op);
             return result
-                .map(|progress| progress || disk.progress || drained)
+                .map(|progress| progress || disk.progress)
                 .map_err(|error| self.service_error(b"pending", error));
         }
         for f in &mut self.frames {
@@ -1149,17 +854,11 @@ impl Store {
             f.retire_backing()?;
         }
         if retired {
-            if !self.draining.is_empty()
-                || !Shadows::retire(&mut self.shadows, space, serial)?
-                || !Arena::retire(&mut self.arena, space, serial)?
-            {
-                return Ok(true);
-            }
             self.scopes.clear();
             self.frames.clear();
             self.identity = None;
         }
-        Ok(disk.progress || drained)
+        Ok(disk.progress)
     }
     /// A declined optional snapshot grants no published SAVE or restored state.
     /// Only an unposted mapping can use the ordinary cache Skipped/Miss path;
@@ -1193,8 +892,6 @@ impl Store {
         space: &mut Space<'_>,
         native: &mut Native<'a>,
         live: &'static [&'static Mapping],
-        serial: &mut u64,
-        shadow: bool,
     ) -> Result<bool> {
         let charged = op.step.is_none().then(|| self.bytes());
         let f = &mut *self.frames[op.slot];
@@ -1210,7 +907,7 @@ impl Store {
                 op.done = true;
                 return Ok(true);
             }
-            let needed = live.len() + 2;
+            let needed = live.len() + 1;
             let more = needed.saturating_sub(f.refs.capacity());
             let can_reserve = charged
                 .checked_add((more * size_of::<&Mapping>()) as u64)
@@ -1224,46 +921,9 @@ impl Store {
                 op.done = true;
                 return Ok(true);
             }
-            // With a copy engine, a save commits into a VRAM shadow on the
-            // model's channel at device bandwidth, its commands in this
-            // Store's own mapped arena, and answers there; the copy engine
-            // moves the shadow to RAM beside the model's next Step, the RAM
-            // frame mapped then (`drain`).
-            op.shadowed = false;
-            if shadow
-                && op.kind == Kind::Save
-                && f.mapping.pending.is_none()
-                && f.mapping.mapped.is_none()
-            {
-                let backing = f.backed().map(|()| true);
-                if !Self::mapping_admission(f, op, backing)? {
-                    return Ok(op.done);
-                }
-                match Arena::ready(&mut self.arena, space, serial, &f.frame) {
-                    Ok(true) => match Shadows::take(
-                        &mut self.shadows,
-                        space,
-                        serial,
-                        f.layout.space.payload_bytes,
-                    ) {
-                        Ok(Some(ring)) => {
-                            op.shadowed = true;
-                            op.ring = ring;
-                        }
-                        Ok(None) => return Ok(false),
-                        Err(Error::Capacity) => {}
-                        Err(error) => return Err(error),
-                    },
-                    Ok(false) => return Ok(false),
-                    Err(Error::Capacity) => {}
-                    Err(error) => return Err(error),
-                }
-            }
-            if !op.shadowed {
-                let mapping = f.mapped(space);
-                if !Self::mapping_admission(f, op, mapping)? {
-                    return Ok(op.done);
-                }
+            let mapping = f.mapped(space);
+            if !Self::mapping_admission(f, op, mapping)? {
+                return Ok(op.done);
             }
             let mut installed = false;
             let prepared = (|| {
@@ -1282,48 +942,11 @@ impl Store {
                     .map(|m| &*(m.mapping() as *const Mapping));
                 let object = f.buffer.as_ref().unwrap().object();
                 let cpu = f.buffer.as_ref().unwrap().pointer();
-                // Where this copy's commands, copies and release word live: the
-                // Store's arena for a shadowed save, the RAM frame otherwise.
-                let (cmd_map, cmd_cpu, commands_at, copies_at, release_at): (
-                    &'static Mapping,
-                    *mut u8,
-                    u64,
-                    u64,
-                    u64,
-                ) = if op.shadowed {
-                    let arena = self.arena.as_ref().ok_or(Error::State)?;
-                    (
-                        &*(arena.mapping.mapped.as_ref().ok_or(Error::State)?.mapping()
-                            as *const Mapping),
-                        arena.buffer.as_ref().ok_or(Error::State)?.pointer(),
-                        0,
-                        Arena::copies(&f.frame),
-                        Arena::release(&f.frame),
-                    )
-                } else {
-                    (
-                        map.ok_or(Error::State)?,
-                        cpu,
-                        f.frame.commands,
-                        f.frame.copies,
-                        f.frame.release,
-                    )
-                };
-                let payload = if op.shadowed {
-                    let shadows = self.shadows.as_ref().ok_or(Error::State)?;
-                    MappedRange::new(
-                        shadows.mapping()?,
-                        shadows.at(op.ring),
-                        f.layout.space.payload_bytes,
-                    )
-                } else {
-                    MappedRange::new(
-                        map.ok_or(Error::State)?,
-                        f.frame.payload,
-                        f.layout.space.payload_bytes,
-                    )
-                }
-                .map_err(|_| Error::Invalid)?;
+                let cmd_map = map.ok_or(Error::State)?;
+                let (cmd_cpu, commands_at, copies_at, release_at) =
+                    (cpu, f.frame.commands, f.frame.copies, f.frame.release);
+                let payload = MappedRange::new(cmd_map, f.frame.payload, f.layout.space.payload_bytes)
+                    .map_err(|_| Error::Invalid)?;
                 let release = MappedRange::new(cmd_map, release_at, 4).map_err(|_| Error::Invalid)?;
                 let plan = CopyPlan::new(
                     &f.regions,
@@ -1351,10 +974,6 @@ impl Store {
                 f.refs.clear();
                 f.refs.extend_from_slice(live);
                 f.refs.push(cmd_map);
-                if op.shadowed {
-                    f.refs
-                        .push(self.shadows.as_ref().ok_or(Error::State)?.mapping()?);
-                }
                 let refs: &'a [&'a Mapping] = slice::from_raw_parts(f.refs.as_ptr(), f.refs.len());
                 let key = Key {
                     program: self.image,
@@ -1444,10 +1063,6 @@ impl Store {
                         native.device_mut().clear_prepared()?;
                     }
                     f.refs.clear();
-                    if op.shadowed {
-                        self.shadows.as_mut().unwrap().release(op.ring);
-                        op.shadowed = false;
-                    }
                     return Err(error);
                 }
             }
@@ -1467,29 +1082,10 @@ impl Store {
         f.refs.clear();
         let Some(completion) = op.completion else {
             objects::with_memory(|m| op.cancel_copy(f, m))?;
-            if op.shadowed {
-                self.shadows.as_mut().unwrap().release(op.ring);
-                op.shadowed = false;
-            }
             return Ok(true);
         };
         let complete = step.status() == Status::Complete;
         if op.kind == Kind::Save {
-            let current = native.version(op.work)?;
-            if op.shadowed && complete && !op.cancelled {
-                // The frozen state is in the shadow. The pending SAVE owns
-                // its receipt until poll_save hands it to the copy engine.
-                op.shadow_version = Some(current);
-                op.step = None;
-                return Ok(true);
-            }
-            // An uncommitted save gives its shadow slot back.
-            if op.shadowed {
-                if let Some(shadows) = self.shadows.as_mut() {
-                    shadows.release(op.ring);
-                }
-                op.shadowed = false;
-            }
             Self::finish_save(f, op, completion, complete)?;
         } else {
             let saved = f.layout.version;
@@ -1514,8 +1110,7 @@ impl Store {
         }
         Ok(true)
     }
-    /// Complete a save's RAM copy. A shadow save still owns its temporary
-    /// view, so it keeps its radix key reserved until that view retires.
+    /// Publish the single RAM copy at its original Step's fence.
     #[cfg(feature = "kernel")]
     unsafe fn finish_save(
         f: &mut Frame,
@@ -1525,9 +1120,7 @@ impl Store {
     ) -> Result<()> {
         let copied = f.finish_transfer(&mut op.transfer, completion)?;
         let published = copied && complete && !op.cancelled;
-        if !published || op.shadow_version.is_none() {
-            Self::finish_radix_save(f, op, published)?;
-        }
+        Self::finish_radix_save(f, op, published)?;
         op.done = true;
         if !copied {
             return Err(Error::Engine);
@@ -1550,320 +1143,6 @@ impl Store {
         );
         Ok(())
     }
-    /// A failed owner settles nothing further, but its accepted Move still
-    /// runs on the copy engine the activation owner lends each Store in turn.
-    /// Once that Move fences, the engine goes back for the other Stores'
-    /// saves; this save stays with the failed Store. A channel that reports
-    /// an error stays here too, and the other Stores then copy on their
-    /// models' own channels (`CopyEngine::Absent`).
-    #[cfg(feature = "kernel")]
-    pub(crate) unsafe fn return_copy(&mut self, copy: &mut CopyEngine) -> bool {
-        use crate::gpu::device::channels::Taken;
-        let Some(op) = self.draining.first_mut() else {
-            return false;
-        };
-        if op.lent.is_none() || !matches!(copy, CopyEngine::Lent) {
-            return false;
-        }
-        let Some(mover) = op.mover.as_mut() else {
-            return false;
-        };
-        if mover.poll().is_err() {
-            crate::log::puts(
-                c"ROLE_PREFIX_COPY failed_owner channel_error; saves_on_model_channels\n",
-            );
-            op.cancel();
-            *copy = CopyEngine::Absent;
-            return true;
-        }
-        let Some(mover) = op.mover.take() else {
-            return false;
-        };
-        let device = match mover.into_device() {
-            Ok(device) => device,
-            Err(mover) => {
-                op.mover = Some(mover);
-                return false;
-            }
-        };
-        let Some((id, rm_handle, compute)) = op.lent.take() else {
-            return false;
-        };
-        *copy = match device.into_channel() {
-            Ok(channel) => {
-                crate::log::puts(c"ROLE_PREFIX_COPY failed_owner returned\n");
-                CopyEngine::Free(Taken {
-                    id,
-                    rm_handle,
-                    compute,
-                    channel,
-                })
-            }
-            Err(_) => {
-                crate::log::puts(
-                    c"ROLE_PREFIX_COPY failed_owner channel_error; saves_on_model_channels\n",
-                );
-                op.cancel();
-                CopyEngine::Absent
-            }
-        };
-        true
-    }
-    #[cfg(feature = "kernel")]
-    unsafe fn finish_shadow_copy(
-        f: &mut Frame,
-        op: &mut Pending,
-        shadows: Option<&mut Shadows>,
-        complete: bool,
-    ) -> Result<()> {
-        if let Some(shadows) = shadows {
-            shadows.release(op.ring);
-        }
-        let completion = op.completion.ok_or(Error::State)?;
-        Self::finish_save(f, op, completion, complete)
-    }
-
-    /// Move committed saves' shadows to RAM on the copy engine, in order and
-    /// one at a time; then publish each, and release its shadow and its
-    /// frame's temporary mapping.
-    #[cfg(feature = "kernel")]
-    unsafe fn drain(
-        &mut self,
-        space: &mut Space<'_>,
-        serial: &mut u64,
-        copy: &mut CopyEngine,
-    ) -> Result<bool> {
-        use crate::gpu::{
-            device::{channels::Taken, mover::Mover},
-            execution::{Flight, GpuDevice},
-        };
-        let Some(op) = self.draining.first_mut() else {
-            return Ok(false);
-        };
-        let f = &mut *self.frames[op.slot];
-        if !op.done {
-            if op.mover.is_none() {
-                // No Move was accepted. Cancel either on retirement or when
-                // the original COPY channel can no longer be lent.
-                if op.cancelled || matches!(copy, CopyEngine::Absent) {
-                    op.cancel();
-                    f.refs.clear();
-                    Self::finish_shadow_copy(f, op, self.shadows.as_deref_mut(), false)?;
-                    return Ok(true);
-                }
-                let CopyEngine::Free(taken) = copy else {
-                    return Ok(false);
-                };
-                let depth = taken.channel.depth();
-                // The RAM frame maps now, off the Request's path. One that
-                // cannot map cancels the save; the commit's completion ends it.
-                match f.mapped(space) {
-                    Ok(true) => {}
-                    Ok(false) => return Ok(true),
-                    Err(Error::Capacity)
-                        if f.mapping.pending.is_none() && f.mapping.mapped.is_none() =>
-                    {
-                        op.cancelled = true;
-                        Self::finish_shadow_copy(f, op, self.shadows.as_deref_mut(), false)?;
-                        return Ok(true);
-                    }
-                    Err(error) => return Err(error),
-                }
-                // The flight records the copy channel's depth needs (its FIFO
-                // is far deeper than a page of them); a refused allocation
-                // waits for a later pass.
-                let need = (depth * size_of::<Flight>()) as u64;
-                if self
-                    .flights
-                    .as_ref()
-                    .is_some_and(|b| b.physical().bytes < need)
-                {
-                    MemoryRegion::retire_slot(&mut self.flights).map_err(|_| Error::Engine)?;
-                }
-                if self.flights.is_none() {
-                    match MemoryRegion::allocate(4, (need.max(1) + 4095) & !4095, 4096) {
-                        Ok(buffer) => self.flights = Some(buffer),
-                        Err(_) => return Ok(false),
-                    }
-                }
-                let map: &'static Mapping =
-                    &*(f.mapping.mapped.as_ref().ok_or(Error::State)?.mapping() as *const Mapping);
-                let shadows = self.shadows.as_ref().ok_or(Error::State)?;
-                let shadow = shadows.mapping()?;
-                if op.step.is_none() {
-                    let from_at = shadow
-                        .object_offset()
-                        .checked_add(shadows.at(op.ring))
-                        .ok_or(Error::Capacity)?;
-                    let to_at = map
-                        .object_offset()
-                        .checked_add(f.frame.payload)
-                        .ok_or(Error::Capacity)?;
-                    let bytes = f.layout.space.payload_bytes;
-                    // The shadow and frame keep these exact Mapping pins through
-                    // the copy engine's fence.
-                    let movement = objects::with_memory(|m| {
-                        m.copy_range(&m.region(shadow.owner(), from_at, bytes), &mut m.region(map.owner(), to_at, bytes))
-                    })
-                    .map_err(|_| Error::Invalid)?;
-                    f.movement = Some(movement);
-                    let plan: &'static memory::Move =
-                        &*(f.movement.as_ref().ok_or(Error::State)? as *const memory::Move);
-                    op.step = Some(Step::new(
-                        op.ticket,
-                        &[Node {
-                            device: 0,
-                            op: Op::Move { plan },
-                            after: &[],
-                        }],
-                        &[],
-                    )?);
-                }
-                f.refs.clear();
-                f.refs.push(map);
-                f.refs.push(shadow);
-                let live: &'static [&'static Mapping] =
-                    slice::from_raw_parts(f.refs.as_ptr(), f.refs.len());
-                let cpu = f.buffer.as_ref().ok_or(Error::State)?.pointer();
-                let signal: &'static UnsafeCell<u32> = &*cpu.add(f.frame.release as usize).cast();
-                let commands = slice::from_raw_parts_mut(
-                    cpu.add(f.frame.commands as usize).cast::<u32>(),
-                    f.frame.command_capacity as usize,
-                );
-                let copies = slice::from_raw_parts_mut(
-                    cpu.add(f.frame.copies as usize).cast::<DmaCopy>(),
-                    f.frame.copy_capacity as usize,
-                );
-                let key = Key {
-                    program: self.image,
-                    segment: u32::MAX - 1,
-                    bindings: op.ticket,
-                };
-                // Everything fallible above is done: lend the copy engine.
-                let CopyEngine::Free(taken) = core::mem::replace(copy, CopyEngine::Lent) else {
-                    return Err(Error::State);
-                };
-                let Taken {
-                    id,
-                    rm_handle,
-                    compute,
-                    channel,
-                } = taken;
-                if channel.depth() != depth {
-                    *copy = CopyEngine::Free(Taken {
-                        id,
-                        rm_handle,
-                        compute,
-                        channel,
-                    });
-                    return Err(Error::State);
-                }
-                let flights = slice::from_raw_parts_mut(
-                    self.flights
-                        .as_ref()
-                        .ok_or(Error::State)?
-                        .pointer()
-                        .cast::<Flight>(),
-                    depth,
-                );
-                flights.fill(Flight::FREE);
-                let device = match GpuDevice::new(channel, &[], flights) {
-                    Ok(device) => device,
-                    Err((error, channel)) => {
-                        *copy = CopyEngine::Free(Taken {
-                            id,
-                            rm_handle,
-                            compute,
-                            channel,
-                        });
-                        return Err(error);
-                    }
-                };
-                match Mover::new(
-                    device,
-                    live,
-                    commands,
-                    map.virtual_address() + f.frame.commands,
-                    signal,
-                    map.virtual_address() + f.frame.release,
-                    copies,
-                    key,
-                    u64::from(u32::MAX),
-                ) {
-                    Ok(mover) => {
-                        op.mover = Some(mover);
-                        op.lent = Some((id, rm_handle, compute));
-                    }
-                    Err((error, device)) => {
-                        if let Ok(channel) = device.into_channel() {
-                            *copy = CopyEngine::Free(Taken {
-                                id,
-                                rm_handle,
-                                compute,
-                                channel,
-                            });
-                        }
-                        return Err(error);
-                    }
-                }
-            }
-            let (Some(mover), Some(step)) = (op.mover.as_mut(), op.step.as_mut()) else {
-                return Err(Error::State);
-            };
-            if let Some(completion) = mover.poll()? {
-                step.complete(0, completion)?;
-                op.completion = Some(completion);
-            }
-            if !step.is_drained() {
-                step.post_ready(&mut [mover])?;
-                return Ok(true);
-            }
-            let complete = step.status() == Status::Complete;
-            // The copy engine goes back for the next shadow.
-            let device = match op.mover.take().ok_or(Error::State)?.into_device() {
-                Ok(device) => device,
-                Err(mover) => {
-                    op.mover = Some(mover);
-                    return Ok(false);
-                }
-            };
-            let (id, rm_handle, compute) = op.lent.take().ok_or(Error::State)?;
-            match device.into_channel() {
-                Ok(channel) => {
-                    *copy = CopyEngine::Free(Taken {
-                        id,
-                        rm_handle,
-                        compute,
-                        channel,
-                    })
-                }
-                Err(_) => return Err(Error::Engine),
-            }
-            f.refs.clear();
-            // The MOVE drained or was cancelled before using the shadow.
-            Self::finish_shadow_copy(f, op, self.shadows.as_deref_mut(), complete)?;
-            return Ok(true);
-        }
-        if f.mapping_retained() && !f.retire_mapping(space, serial)? {
-            return Ok(true);
-        }
-        op.step = None;
-        f.movement = None;
-        // A refused copy has already erased its key. Finish an accepted
-        // copy's reserved key now that its temporary mapping has retired.
-        if !f.entry.cache.is_null() {
-            let published = !op.cancelled;
-            Self::finish_radix_save(f, op, published)?;
-            if op.published {
-                Self::record_timing(op);
-            }
-        }
-        self.draining.remove(0);
-        Ok(true)
-    }
-    // Permanent failure context for the Image's prefix_service_failed line:
-    // distinguish a pending restore from an older save's retirement.
-    #[cfg(feature = "kernel")]
     fn service_error(&self, phase: &[u8], error: Error) -> Error {
         #[cfg(all(target_os = "none", not(test)))]
         {
@@ -1875,7 +1154,6 @@ impl Store {
             at = put_hex(&mut line, at, error as u64);
             for (name, op) in [
                 (b" pending" as &[u8], self.pending.as_ref()),
-                (b" draining" as &[u8], self.draining.first()),
             ] {
                 let Some(op) = op else { continue };
                 for (suffix, value) in [
@@ -2043,8 +1321,6 @@ impl Store {
             mapping: Allocation::new(),
             #[cfg(feature = "kernel")]
             last: None,
-            #[cfg(feature = "kernel")]
-            movement: None,
             regions: Vec::new(),
             schema: alloc::vec![5; 32],
             refs: Vec::new(),
@@ -2242,8 +1518,6 @@ mod tests {
                 mapping: Allocation::new(),
                 #[cfg(feature = "kernel")]
                 last: None,
-                #[cfg(feature = "kernel")]
-                movement: None,
                 regions: Vec::new(),
                 schema,
                 refs: Vec::new(),
@@ -2480,13 +1754,6 @@ mod mapping_lifetime_tests {
                         transfer: None,
                         step: None,
                         completion: None,
-                        shadowed: false,
-                        ring: 0,
-                        shadow_version: None,
-                        #[cfg(feature = "kernel")]
-                        mover: None,
-                        #[cfg(feature = "kernel")]
-                        lent: None,
                     });
                     assert_eq!(store.poll_save(41), Ok(PrefixPublish::Pending(41)));
                 }
@@ -2525,7 +1792,23 @@ mod mapping_lifetime_tests {
                 op.done = true;
                 op.cancelled = true;
                 assert_eq!(store.poll_restore(43), Ok(PrefixRestore::Miss));
+                // An owner change also revokes a fenced copy whose temporary
+                // Mapping still prevents delivery of its publication receipt.
+                store.frames[slot].mapping.id = Some(object);
+                store.pending = Some(Pending {
+                    done: true,
+                    published: !restore,
+                    ..Pending::new(if restore { Kind::Restore } else { Kind::Save }, slot,
+                        super::tests::work(), 44)
+                });
                 store.invalidate().unwrap();
+                assert!(store.pending.as_ref().unwrap().cancelled);
+                store.frames[slot].mapping.id = None;
+                if restore {
+                    assert_eq!(store.poll_restore(44), Ok(PrefixRestore::Miss));
+                } else {
+                    assert_eq!(store.poll_save(44), Ok(PrefixPublish::Skipped));
+                }
                 memory.free(object).unwrap();
                 memory.free(store.owner).unwrap();
             }

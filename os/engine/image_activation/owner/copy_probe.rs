@@ -3,10 +3,8 @@
 //! a mapping in the owner's Space, posted once the GPU is attached (and on
 //! `POST /modelos/control/probe/copy`). It answers whether those channels
 //! see the owner's private Space before any `Move` runs there
-//! (docs/design-status.md parts 8 and 12): a copy that fences with the
-//! source's bytes lends its channel to the prompt checkpoints' shadows
-//! (`memory::tier::CopyEngine`); any other answer keeps them copying to
-//! RAM directly. The buffer and its mapping stay with the owner.
+//! (docs/design-status.md parts 8 and 12). The probe's buffer and mapping
+//! stay with the owner.
 use super::Owner;
 use crate::{
     engine::{Device, Node, Op, Status, Step},

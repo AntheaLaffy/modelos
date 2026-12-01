@@ -564,15 +564,7 @@ impl Owner {
             }
         }
         let placed = match (self.retained_activations.as_mut(), self.gpu_space.as_mut()) {
-            (Some(images), Some(Ok(space))) => match self.copies.prefix(images, space) {
-                Ok(progress) => progress,
-                Err(code) => {
-                    puts(c"ROLE_COPY_POOL prefix_refused code=");
-                    envelope::role_hex(code as u64);
-                    puts(c"; owners_retained\n");
-                    false
-                }
-            },
+            (Some(images), Some(Ok(space))) => images.poll(space),
             _ => false,
         };
         placed

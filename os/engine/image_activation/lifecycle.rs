@@ -463,16 +463,9 @@ impl Completed {
     unsafe fn poll(
         &mut self,
         space: &mut crate::gpu::device::space::Space<'_>,
-        copy: &mut crate::memory::tier::CopyEngine,
     ) -> Result<bool> {
         if self.failed.is_some() {
-            // A failed owner settles nothing further; the copy engine its
-            // Store holds lent goes back once the accepted Move fences, so
-            // the other Instances' saves go on.
-            let Ok(instance) = crate::engine::owner::registry::get(self.instance) else {
-                return Ok(false);
-            };
-            return Ok(instance.engine.return_prefix_copy(copy));
+            return Ok(false);
         }
         let instance = crate::engine::owner::registry::get(self.instance)?;
         // Same Image Space, same resource mappings, and the original model
@@ -485,7 +478,6 @@ impl Completed {
             space,
             maps,
             self.pressure || instance.state() == crate::InstanceState::Retired,
-            copy,
         ) {
             Ok(progress) => progress,
             Err(error) => {
@@ -1431,7 +1423,6 @@ impl Retained {
     pub unsafe fn poll(
         &mut self,
         space: &mut crate::gpu::device::space::Space<'_>,
-        copy: &mut crate::memory::tier::CopyEngine,
     ) -> bool {
         let mut moved = false;
         for i in 0..self.slots.len() {
@@ -1440,7 +1431,7 @@ impl Retained {
             let previous = crate::platform::objects::act_for(exclude);
             let (waiting_save, growth_wait) = {
                 let owner = &mut *self.slots.as_mut_ptr().add(i);
-                match owner.poll(space, copy) {
+                match owner.poll(space) {
                     Ok(progress) => moved |= progress,
                     Err(error) => {
                         owner.failed = Some(error);
