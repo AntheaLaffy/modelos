@@ -34,13 +34,13 @@ compiler. The final `model::runtime::Binding` goes to the original Instance,
 returning the same resources on refusal. This removes architecture names from
 the boot/activation owner without creating a second loader or owner loop.
 
-`loading::NativeSources` selects supported source formats from the admitted
-catalogue without interpreting model names or geometry. `StagingRanges` composes
+`loading::NativeSources` walks the admitted catalogue's models in order
+without interpreting model names or geometry. `StagingRanges` composes
 opaque part extents for the original reader/upload owners. Both are pure views;
 actual runtime ownership, DMA and publication remain in activation.
 
 Metadata, graph templates and retained bank bindings return `image::Result`
-with named `image::Error` classes. Invalid, unsupported, missing and stale
+with named `image::Error` classes. Invalid, missing and no-device
 remain distinct; no parsing or extent predicate changes with this interface.
 Only the existing numeric boot/control boundaries convert the stable error
 representation to their status value. Rust consumers do not use errno aliases.

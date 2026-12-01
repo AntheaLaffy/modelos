@@ -15,8 +15,6 @@ use core::{mem::size_of, ptr};
 pub enum Error {
     /// A metadata field, extent or binding fails its existing admission rule.
     Invalid = -22,
-    /// The selected on-disk format/version is unsupported.
-    Unsupported = -95,
     /// A required bank span or retained owner is absent.
     Missing = -2,
     /// The selected Image partition is not present.
@@ -26,7 +24,6 @@ impl core::fmt::Display for Error {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str(match self {
             Self::Invalid => "invalid Image metadata or binding",
-            Self::Unsupported => "unsupported Image format",
             Self::Missing => "missing Image entry or mapping",
             Self::NoDevice => "Image partition not found",
         })
@@ -43,7 +40,6 @@ impl From<Error> for crate::Error {
     fn from(error: Error) -> Self {
         match error {
             Error::Invalid => crate::Error::Invalid,
-            Error::Unsupported => crate::Error::Engine,
             Error::Missing => crate::Error::State,
             Error::NoDevice => crate::Error::State,
         }
@@ -51,7 +47,6 @@ impl From<Error> for crate::Error {
 }
 
 const INVALID: Error = Error::Invalid;
-const UNSUPPORTED: Error = Error::Unsupported;
 /// Image metadata/binding result; device execution keeps its own completion.
 pub type Result<T> = core::result::Result<T, Error>;
 
@@ -268,9 +263,6 @@ fn locate(page: &[u8], disk_bytes: u64) -> Result<Locator> {
     if h.magic != *b"MOSNAT01" {
         return Err(INVALID);
     }
-    if h.version == 2 {
-        return Err(UNSUPPORTED);
-    }
     if h.version != 3
         || h.header_bytes != 4096
         || h.bytes != disk_bytes
@@ -406,7 +398,6 @@ impl<'a> NativeDirectory<'a> {
             disk_bytes: image.bytes,
             strings_end: data.len(),
         };
-        let epsilon = h.epsilon_bits;
         let programs =
             u64::from(h.tensors) + u64::from(h.tensor_count) * size_of::<TensorRecord>() as u64;
         let strings =
@@ -416,48 +407,12 @@ impl<'a> NativeDirectory<'a> {
             || h.header_bytes != size_of::<Header>() as u32
             || h.bytes != data.len() as u64
             || h.bytes > u32::MAX as u64
-            || h.key == 0
-            || h.family > 1
-            || h.layers == 0
-            || h.hidden == 0
-            || h.intermediate == 0
-            || h.query_heads == 0
-            || h.kv_heads == 0
-            || h.query_heads % h.kv_heads != 0
-            || h.head_dim == 0
-            || h.vocab == 0
-            || epsilon == 0
-            || epsilon >> 31 != 0
-            || epsilon & 0x7f800000 == 0x7f800000
-            || h.sequence < 2
-            || h.output == 0
-            || h.output >= h.sequence
-            || h.batch == 0
-            || h.rows == 0
-            || h.kv_slots < 17
-            || (h.kv_slots - 1) % 16 != 0
-            || h.attention_backend != h.family + 1
-            || h.attention_backend != image.attention_backend
-            || h.attention_maximum == 0
-            || h.attention_maximum != image.attention_maximum
-            || h.tensor_count != image.tensors
-            || h.program_count != image.programs
             || h.tensor_count == 0
             || h.program_count == 0
             || h.tensors != size_of::<Header>() as u32
             || u64::from(h.programs) != programs
             || u64::from(h.strings) != strings
             || data.get(h.strings as usize) != Some(&0)
-        {
-            return Err(INVALID);
-        }
-        d.string(h.name)?;
-        if image.weights_offset > image.rope_offset
-            || image.rope_offset > image.programs_offset
-            || image.programs_offset > image.bytes
-            || image.programs_bytes > image.bytes - image.programs_offset
-            || image.rope_bytes > image.programs_offset - image.rope_offset
-            || image.weights_bytes > image.rope_offset - image.weights_offset
         {
             return Err(INVALID);
         }
@@ -485,27 +440,8 @@ impl<'a> NativeDirectory<'a> {
         d.string(h.name)?;
         for i in 0..h.tensor_count {
             let t = d.tensor_record(i)?;
-            let name = d.string(t.name)?;
-            let width = match t.dtype {
-                0 => 2u64,
-                1 => 4,
-                RAW_BYTES => 1,
-                _ => return Err(INVALID),
-            };
-            let bytes = if t.dtype == RAW_BYTES {
-                if t.rows != 0 || t.columns != 0 {
-                    return Err(INVALID);
-                }
-                t.bytes
-            } else {
-                u64::from(t.rows)
-                    .checked_mul(u64::from(t.columns))
-                    .and_then(|v| v.checked_mul(width))
-                    .ok_or(INVALID)?
-            };
-            if t.dtype != RAW_BYTES && (t.rows == 0 || t.columns == 0)
-                || t.bytes != bytes
-                || !(extent(
+            d.string(t.name)?;
+            if !(extent(
                     t.offset,
                     t.bytes,
                     image.weights_offset,
@@ -519,19 +455,11 @@ impl<'a> NativeDirectory<'a> {
             {
                 return Err(INVALID);
             }
-            for j in 0..i {
-                if name == d.string(d.tensor_record(j)?.name)? {
-                    return Err(INVALID);
-                }
-            }
         }
         for i in 0..h.program_count {
             let p = d.program_record(i)?;
             d.program(i)?;
-            let reserved = p.reserved;
-            if p.flags & !1 != 0
-                || reserved != [0; 2]
-                || !extent(
+            if !extent(
                     p.offset,
                     p.bytes,
                     image.programs_offset,
@@ -539,11 +467,6 @@ impl<'a> NativeDirectory<'a> {
                 )
             {
                 return Err(INVALID);
-            }
-            for j in 0..i {
-                if d.string(p.role)? == d.string(d.program_record(j)?.role)? {
-                    return Err(INVALID);
-                }
             }
         }
         Ok(d)

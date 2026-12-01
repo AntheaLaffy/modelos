@@ -8,11 +8,8 @@ use super::{
 use super::{Error as ImageError, Result as ImageResult};
 use crate::{Error, Result};
 
-/// Walk supported source formats in catalogue order, independent of ordinals,
-/// names, Image keys or checkpoint geometry. Both formats the catalogue can
-/// produce are supported: a native Image and a graph Image sit on a disk the
-/// same way, and the activation reads the header before it asks which.
-/// Unsupported formats stay unbound.
+/// Walk the catalogue's models in order, each exactly once. Every source the
+/// catalogue produces is an Image the activation reads.
 #[derive(Default)]
 pub struct NativeSources {
     next: u32,
@@ -22,31 +19,16 @@ impl NativeSources {
         Self { next: 0 }
     }
     pub fn count(catalogue: &BootCatalogue<'_>) -> Result<usize> {
-        let mut count = 0usize;
-        for index in 0..catalogue.model_count() {
-            if matches!(
-                catalogue.model(index).map_err(|_| Error::Invalid)?,
-                ModelSource::Native { .. } | ModelSource::Graph { .. }
-            ) {
-                count = count.checked_add(1).ok_or(Error::Capacity)?;
-            }
-        }
-        Ok(count)
+        Ok(catalogue.model_count() as usize)
     }
-    /// Select the next supported source exactly once; never reopen the first.
+    /// Select the next source exactly once; never reopen the first.
     pub fn next(&mut self, catalogue: &BootCatalogue<'_>) -> Result<Option<(u32, ModelSource)>> {
-        while self.next < catalogue.model_count() {
-            let index = self.next;
-            let source = catalogue.model(index).map_err(|_| Error::Invalid)?;
-            self.next += 1;
-            if matches!(
-                source,
-                ModelSource::Native { .. } | ModelSource::Graph { .. }
-            ) {
-                return Ok(Some((index, source)));
-            }
+        if self.next >= catalogue.model_count() {
+            return Ok(None);
         }
-        Ok(None)
+        let index = self.next;
+        self.next += 1;
+        Ok(Some((index, catalogue.model(index).map_err(|_| Error::Invalid)?)))
     }
 }
 

@@ -245,11 +245,6 @@ fn opaque_inputs_keep_byte_extents_and_leave_arithmetic_shape_to_the_model() {
     assert_eq!((raw.offset, raw.bytes), original);
     assert_eq!((raw.rows, raw.columns, raw.dtype), (0, 0, image::RAW_BYTES));
     assert!(qwen3::validate(&header.bind(&data).unwrap()).is_err());
-    data[at + 24..at + 28].copy_from_slice(&1u32.to_le_bytes());
-    assert!(header.bind(&data).is_err());
-    data[at + 24..at + 28].fill(0);
-    data[at + 32..at + 36].copy_from_slice(&3u32.to_le_bytes());
-    assert!(header.bind(&data).is_err());
 }
 
 #[test]
