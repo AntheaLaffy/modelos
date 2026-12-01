@@ -254,7 +254,6 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> bool {
     #[cfg(all(feature = "kernel", not(test)))]
     let drained = crate::server::serve::drain(
         &mut crate::net::Net { now }, &mut live.connections, events, &mut live.output,
-        |_, _| None,
         |instance, event| {
             if event.cancelled { Ok(()) }
             else { crate::engine::ack_for(instance, event.session, event.handle, now) }

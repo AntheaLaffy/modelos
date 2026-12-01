@@ -97,7 +97,6 @@ fn cumulative_decoder_frames_grow_the_same_buffer_and_release_after_terminal_flu
         &mut connections,
         &[Some(event)],
         &mut output,
-        |_, _| None,
         |instance, observed| {
             assert_eq!((instance, observed.handle), (9, event.handle));
             released.set(released.get() + 1);
@@ -288,7 +287,6 @@ fn terminal_request_releases_only_after_flush_and_retries_the_same_handle() {
             &mut connections,
             &[Some(event)],
             &mut output,
-            |_, _| Some(0),
             |_, _| {
                 attempts += 1;
                 Ok(())
@@ -309,7 +307,6 @@ fn terminal_request_releases_only_after_flush_and_retries_the_same_handle() {
             &mut connections,
             &[],
             &mut output,
-            |_, _| None,
             |id, e| {
                 assert_eq!(id, 2);
                 assert_eq!(e.handle, event.handle);
@@ -328,7 +325,6 @@ fn terminal_request_releases_only_after_flush_and_retries_the_same_handle() {
         &mut connections,
         &[],
         &mut output,
-        |_, _| None,
         |id, e| {
             assert_eq!((id, e.session, e.handle), (2, 7, event.handle));
             attempts += 1;
@@ -347,7 +343,6 @@ fn terminal_request_releases_only_after_flush_and_retries_the_same_handle() {
         &mut connections,
         &[],
         &mut output,
-        |_, _| None,
         |_, _| panic!("terminal released twice"),
         |_, _, _, _, _| Ok(None),
         |_| {},
@@ -467,7 +462,6 @@ fn one_http_batch_routes_sixteen_decoders_and_finishes_after_every_row_ack() {
             &mut connections,
             &events,
             &mut output,
-            |_, _| panic!("JSON decoder"),
             |instance, e| {
                 assert_eq!(instance, 19);
                 released.borrow_mut().push(e.request);
@@ -501,7 +495,6 @@ fn one_http_batch_routes_sixteen_decoders_and_finishes_after_every_row_ack() {
             &mut connections,
             &[],
             &mut output,
-            |_, _| None,
             |_, e| {
                 if e.request == 108 {
                     return Err(Error::State);
@@ -520,7 +513,6 @@ fn one_http_batch_routes_sixteen_decoders_and_finishes_after_every_row_ack() {
         &mut connections,
         &[],
         &mut output,
-        |_, _| None,
         |_, e| {
             assert!(!released.borrow().contains(&e.request));
             released.borrow_mut().push(e.request);
@@ -773,7 +765,6 @@ fn a_reset_peer_gets_no_frames_and_its_cancelled_row_still_releases() {
             &mut connections,
             &[Some(event)],
             &mut output,
-            |_, _| Some(0),
             |_, e| {
                 assert_eq!(e.handle, event.handle);
                 released += 1;
@@ -880,7 +871,6 @@ fn cumulative_pass(
         connections,
         events,
         output,
-        |_, _| panic!("JSON decoder"),
         |_, e| {
             released.push(e.request);
             Ok(())
@@ -940,7 +930,6 @@ fn a_frame_the_transport_takes_in_parts_reaches_the_peer_whole_and_in_order() {
             &mut connections,
             &events,
             &mut output,
-            |_, _| panic!("JSON decoder"),
             |instance, e| {
                 assert_eq!((instance, e.request, e.sequence), (2, 101, OUTPUT));
                 released += 1;

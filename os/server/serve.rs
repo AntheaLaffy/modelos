@@ -401,14 +401,6 @@ pub fn accept(
     Ok(accepted)
 }
 
-/// Frame one event for its peer.
-pub fn frame(event: &Event, text: &[u8], out: &mut [u8]) -> Option<usize> {
-    if event.terminal {
-        return http::terminal(out);
-    }
-    http::chunk_parts(&[b"data: ", text, b"\n\n"], out)
-}
-
 // The same row decoder and terminal ownership path, injectable for host tests.
 fn decode_frame(
     request: u32,
@@ -512,7 +504,6 @@ fn frame_event(
     last: bool,
     held: u32,
     output: &mut Vec<u8>,
-    text: &mut impl FnMut(&Event, &mut [u8]) -> Option<usize>,
     decode: &mut impl FnMut(u32, u32, u32, u32, &mut [u8]) -> Result<Option<usize>>,
 ) -> Result<Option<usize>> {
     if held != 0 {
@@ -549,23 +540,13 @@ fn frame_event(
             return Ok(Some(bytes));
         }
     }
+    // No decoder text for this event. The body's last terminal still ends the
+    // body, or its peer would wait on a stream that never ends.
+    if !last {
+        return Ok(None);
+    }
     let half = output.len() / 2;
-    let (piece_at, frame_at) = output.split_at_mut(half);
-    let Some(n) = text(event, piece_at) else {
-        // No text for this event. The body's last terminal still ends the
-        // body, or its peer would wait on a stream that never ends.
-        return match last {
-            true => http::terminal(frame_at).map(Some).ok_or(Error::Capacity),
-            false => Ok(None),
-        };
-    };
-    let mut wire_event = *event;
-    wire_event.terminal = last;
-    // A frame that does not fit is never skipped: a skipped token is one
-    // the client did not get.
-    frame(&wire_event, &piece_at[..n], frame_at)
-        .map(Some)
-        .ok_or(Error::Capacity)
+    http::terminal(&mut output[half..]).map(Some).ok_or(Error::Capacity)
 }
 
 pub fn drain(
@@ -573,7 +554,6 @@ pub fn drain(
     connections: &mut [Connection],
     events: &[Option<Event>],
     output: &mut Vec<u8>,
-    mut text: impl FnMut(&Event, &mut [u8]) -> Option<usize>,
     mut release: impl FnMut(u64, &Event) -> Result<()>,
     mut decode: impl FnMut(u32, u32, u32, u32, &mut [u8]) -> Result<Option<usize>>,
     mut drop_decoder: impl FnMut(u32),
@@ -609,7 +589,6 @@ pub fn drain(
                     last,
                     connection.text_id,
                     output,
-                    &mut text,
                     &mut decode,
                 ) {
                     Ok(Some(bytes)) => {

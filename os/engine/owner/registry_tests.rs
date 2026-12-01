@@ -616,7 +616,7 @@ fn workload_class_belongs_to_the_logical_instance_and_survives_owner_passes() {
         assert!(t.bytes.is_empty());
         let mut events_output = std::vec![0; 512];
         crate::server::serve::drain(
-            &mut t, &mut c, &[], &mut events_output, |_, _| None, |_, _| Ok(()),
+            &mut t, &mut c, &[], &mut events_output, |_, _| Ok(()),
             |_, _, _, _, _| Ok(None),
             |_| {},
         ).unwrap();
