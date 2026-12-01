@@ -11,17 +11,13 @@ use qwen3::{
 pub struct NativeInputs<'a> {
     range: MappedRange<'a>,
     /// The KV's one range over every extent (`Model::initialize_metadata`).
-    kv: MappedRange<'a>,
+    pub(super) kv: MappedRange<'a>,
 }
 impl<'a> NativeInputs<'a> {
     /// Bind the device metadata destination and the whole KV range.
     /// Each retained Program supplies its own charged coherent source slot.
     pub fn new(range: MappedRange<'a>, kv: MappedRange<'a>) -> Self {
         Self { range, kv }
-    }
-
-    pub(super) fn kv(&self) -> MappedRange<'a> {
-        self.kv
     }
     /// Serialize the same metadata into an independently charged coherent
     /// source. The Program still copies into this binding's original device

@@ -258,7 +258,7 @@ impl<'a> Native<'a> {
         let assignments = unsafe {
             self.compiler
                 .inputs
-                .prepare_assignments(batch, rounds.inputs.kv())
+                .prepare_assignments(batch, rounds.inputs.kv)
         }?;
         let prepared = (|| unsafe {
             let (source, cpu) = preparation.slot_rows(&slot)?;
