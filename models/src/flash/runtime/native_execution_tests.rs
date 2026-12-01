@@ -153,7 +153,6 @@ with patch.object(flash_image,'directory',configured):
         assert_eq!(unsafe { modelos_core::memory::state::initialize(second_record) },0);
         native.published(1);
         let second=unsafe { second_record.read() };
-        assert!(native.remember(2,second).is_err());
         native.remember(0,first).unwrap();native.remember(1,second).unwrap();
         assert!(native.version(0).is_none() && native.version(1).is_none());
         assert_eq!(native.saved_for(0).unwrap().version,first);

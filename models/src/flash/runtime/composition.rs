@@ -96,9 +96,6 @@ fn bytes(parts: &[u64]) -> Result<u64> {
 }
 impl CompositionLayout {
     pub fn new(model: &Model<'_>, graph: &Graph<'_>, units: u32, bank: usize) -> Result<Self> {
-        if units == 0 {
-            return Err(Error::Invalid);
-        }
         let g = model
             .prompt()
             .weights()
@@ -274,9 +271,6 @@ impl<'a> CompositionFrame<'a> {
     /// # Safety
     /// Exclusive charged frame, pinned through every returned view and Step.
     pub unsafe fn initialize(layout: CompositionLayout, cpu: &'a mut [u8]) -> Result<Self> {
-        if cpu.len() != layout.frame.size() || cpu.as_ptr() as usize % layout.frame.align() != 0 {
-            return Err(Error::Invalid);
-        }
         core::ptr::write_bytes(cpu.as_mut_ptr(), 0, cpu.len());
         cpu.as_mut_ptr()
             .add(layout.host(HostBuffer::JoinWriter).offset as usize)
@@ -484,9 +478,6 @@ impl<'a> Composition<'a> {
     }
     /// One original grouped interval; its reader's fence precedes its next fill.
     pub(super) fn stream_ring(&self, interval: usize) -> Result<MappedRange<'a>> {
-        if interval > 1 {
-            return Err(Error::Invalid);
-        }
         let ring = self.device(DeviceBuffer::StreamRing)?;
         let bytes = ring.bytes() / 2;
         subrange(ring, interval as u64 * bytes, bytes)
@@ -565,9 +556,6 @@ impl<'a> Composition<'a> {
         })
     }
     pub fn buffer(&self, index: u32, rows: u32) -> Result<MappedRange<'a>> {
-        if rows == 0 || rows > self.frame.layout.capacity {
-            return Err(Error::Invalid);
-        }
         let mut offsets = [0; MAX_BUFFERS];
         self.graph.layout(rows, &mut offsets)?;
         let offset = *offsets.get(index as usize).ok_or(Error::Invalid)?;
@@ -856,9 +844,6 @@ impl<'a> Composition<'a> {
         experts: u32,
     ) -> Result<(&[i32], super::super::walk::prompt::Tables<'_>)> {
         use super::super::walk::prompt::{bounds_words, Tables};
-        if rows == 0 || rows > self.frame.layout.capacity || top_k == 0 || experts == 0 {
-            return Err(Error::Invalid);
-        }
         let pairs = (rows as usize)
             .checked_mul(top_k as usize)
             .ok_or(Error::Capacity)?;

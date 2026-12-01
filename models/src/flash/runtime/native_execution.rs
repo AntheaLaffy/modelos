@@ -220,9 +220,6 @@ impl<'a> NativeExecutionArguments<'a> {
         model: &Model<'_>,
         cpu: &'a mut [u8],
     ) -> Result<Self> {
-        if cpu.len() != layout.frame.size() || cpu.as_ptr() as usize % layout.frame.align() != 0 {
-            return Err(Error::Invalid);
-        }
         layout.window.initialize_graphs(
             model,
             &mut cpu[layout.window_host.offset as usize..][..layout.window_host.bytes as usize],
@@ -287,9 +284,6 @@ impl<'a> NativeExecutionArguments<'a> {
         workspace: MappedRange<'a>,
     ) -> Result<(Composition<'a>, NativeExecutionFrame<'a>)> {
         let host = self.host.ok_or(Error::State)?;
-        if workspace.bytes() < self.layout.workspace.size() as u64 || host.overlaps(workspace) {
-            return Err(Error::Invalid);
-        }
         let composition = self.composition.finish(
             graph,
             range(
@@ -473,9 +467,6 @@ impl<'a> NativeExecutionFrame<'a> {
         self.saved.get().get(bank as usize).copied().flatten()
     }
     pub(super) fn remember(&self, bank: u32, version: Version) -> Result<()> {
-        if bank >= self.layout.banks {
-            return Err(Error::Invalid);
-        }
         let mut saved = self.saved.get();
         saved[bank as usize] = Some(SavedBank { bank, version });
         self.saved.set(saved);
@@ -656,9 +647,6 @@ impl<'a> NativeExecutionFrame<'a> {
     /// The caller excludes all metadata users and invokes Memory's canonical
     /// initialize/commit only after the matching actual state/Step fence.
     pub unsafe fn version_record(&self, bank: u32) -> Result<*mut Version> {
-        if bank >= self.layout.banks {
-            return Err(Error::Invalid);
-        }
         Ok(self
             .cpu(self.layout.versions)
             .as_mut_ptr()
@@ -671,9 +659,6 @@ impl<'a> NativeExecutionFrame<'a> {
         range(self.host, self.recovery_span(bank)?)
     }
     fn recovery_span(&self, bank: u32) -> Result<Span> {
-        if bank >= self.layout.banks {
-            return Err(Error::Invalid);
-        }
         Ok(Span {
             offset: self.layout.recovery_host.offset + u64::from(bank) * self.layout.recovery.bytes,
             bytes: self.layout.recovery.bytes,
