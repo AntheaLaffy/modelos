@@ -565,14 +565,11 @@ fn engine(_: Error) -> crate::Error {
     crate::Error::Engine
 }
 impl<H: Hardware> Device for Executor<'_, H> {
-    fn post(&mut self, ticket: Ticket, op: &Op<'_>, batch: &[Work]) -> crate::Result<Posted> {
+    fn post(&mut self, ticket: Ticket, op: &Op<'_>, _batch: &[Work]) -> crate::Result<Posted> {
         if self.ticket.is_some() {
             return Ok(Posted::Busy);
         }
-        if ticket.step == 0
-            || !batch.is_empty()
-            || !matches!(*op,Op::Gpu{program,segment,bindings}if self.key==Key{program,segment,bindings})
-        {
+        if !matches!(*op,Op::Gpu{program,segment,bindings}if self.key==Key{program,segment,bindings}) {
             return Err(crate::Error::Invalid);
         }
         self.ticket = Some(ticket);

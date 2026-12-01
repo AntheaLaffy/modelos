@@ -275,12 +275,7 @@ impl Device for GpuDevice<'_, '_> {
         let (submission, source) =
             Self::select_submission(&self.prepared, self.submissions, key)
                 .ok_or(Error::Invalid)?;
-        // A drained Device can borrow another inherited engine role. Check
-        // the actual selected Program again before any device-visible store.
         let channel = &mut self.channel;
-        if submission.needs_compute && channel.engine() != Engine::Compute {
-            return Err(Error::Invalid);
-        }
         let Some(slot) = self.flights.iter().position(|f| f.step.is_none()) else {
             return Ok(Posted::Busy);
         };

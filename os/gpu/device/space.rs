@@ -1001,7 +1001,7 @@ impl<'a> Space<'a> {
         out: &mut [Option<Reservation>],
     ) -> memory::Result<()> {
         use crate::memory::state::kv::KV_EXTENTS;
-        if ids.is_empty() || ids.len() > KV_EXTENTS || out.len() < ids.len() {
+        if ids.is_empty() || ids.len() > KV_EXTENTS {
             return Err(memory::Error::Invalid);
         }
         let s = unsafe { &mut *self.state };
@@ -1072,9 +1072,6 @@ impl<'a> Space<'a> {
         range: memory::Range,
         alignment: u64,
     ) -> memory::Result<Reservation> {
-        if range.address & (alignment - 1) != 0 {
-            return Err(memory::Error::Invalid);
-        }
         let lease = unsafe {
             (*self.state)
                 .addresses
