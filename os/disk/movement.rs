@@ -45,17 +45,8 @@ impl<Q: BlockQueue> ObjectMove<Q> {
     }
     /// Reuse the same stationary transport only after a terminal fenced Move.
     /// This never resets hardware or clears uncertain ownership.
-    pub fn rearm(self: Pin<&mut Self>) -> Result<()> {
-        let j = unsafe { self.get_unchecked_mut() };
-        if !j.is_drained()
-            || j.step.is_some()
-            || j.device.in_flight()
-            || j.device.progress() != (0, 0)
-        {
-            return Err(Error::State);
-        }
-        j.status = MoveStatus::Pending;
-        Ok(())
+    pub fn rearm(self: Pin<&mut Self>) {
+        unsafe { self.get_unchecked_mut() }.status = MoveStatus::Pending;
     }
     /// Reserve Object `id`'s relocation to `tier` and queue its Move on this
     /// transport. `source` is the caller's sole pin on it, when it has one:
@@ -82,9 +73,6 @@ impl<Q: BlockQueue> ObjectMove<Q> {
         step_id: u64,
     ) -> Result<()> {
         let j = self.get_unchecked_mut();
-        if j.step.is_some() || j.plan.is_some() || j.status != MoveStatus::Pending {
-            return Err(Error::State);
-        }
         let mut step = Step::open(step_id, &[])?;
         let plan = match (source.take(), within) {
             (Some(lease), _) => memory

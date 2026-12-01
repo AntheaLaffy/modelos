@@ -70,7 +70,7 @@ impl<Q: BlockQueue> Migration<Q> {
     ) -> Result<()> {
         let j = self.get_unchecked_mut();
         if j.io.status() != MoveStatus::Pending {
-            Pin::new_unchecked(&mut j.io).rearm()?;
+            Pin::new_unchecked(&mut j.io).rearm();
         }
         let object = memory.get(snapshot.object())?;
         // Retain the reader count through successful and failed readback.

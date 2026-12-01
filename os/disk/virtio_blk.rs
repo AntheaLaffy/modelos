@@ -301,20 +301,9 @@ struct Queues<'a> {
 }
 impl<'a> Queues<'a> {
     fn new(queues: &'a mut [VirtioBlockQueue]) -> Result<Self> {
-        let Some(first) = queues.first() else {
+        if queues.is_empty() {
             return Err(Error::Invalid);
         };
-        let bytes = first.bytes();
-        if queues
-            .iter()
-            .any(|q| q.bytes() != bytes || q.writable != first.writable || q.max_in_flight() == 0)
-            || queues
-                .iter()
-                .try_fold(0usize, |n, q| n.checked_add(q.max_in_flight()))
-                .is_none()
-        {
-            return Err(Error::Invalid);
-        }
         Ok(Self {
             queues,
             post: 0,
