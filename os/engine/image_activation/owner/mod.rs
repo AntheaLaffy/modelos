@@ -558,14 +558,13 @@ impl Owner {
     pub(crate) unsafe fn refuse_wake(
         &mut self,
         instance: u64,
-        request: crate::step::PlacementRequest,
         need: u64,
         free: u64,
     ) -> crate::Result<()> {
         self.retained_activations
             .as_mut()
             .ok_or(crate::Error::State)?
-            .refuse_wake(instance, request, need, free)
+            .refuse_wake(instance, need, free)
     }
     pub(crate) fn creation_state(&self) -> crate::image::activation::registration::CreationState {
         use crate::image::activation::registration::CreationState;
@@ -845,7 +844,7 @@ impl Owner {
             .as_mut()
             .ok_or(crate::Error::State)?
             .reserve()?;
-        crate::engine::owner::registry::get(instance)?.refuse_wake(request.ticket)?;
+        crate::engine::owner::registry::get(instance)?.refuse_wake();
         self.keep_partial(instance, source)?;
         Ok(true)
     }
@@ -1505,7 +1504,7 @@ impl Owner {
             }
             self.next_activation_step = next;
             match wake {
-                Some(request) => registered.refuse_wake(request.ticket)?,
+                Some(_) => registered.refuse_wake(),
                 None => {
                     registered.state = crate::InstanceState::Retained;
                     registered.placement_weights(0, 0)?
@@ -2657,7 +2656,7 @@ mod cold_tests {
         let instance = registry::get(id).unwrap();
         // Same refusal as an evicted body whose RAM cannot be admitted:
         // the Image stays retained while a later request advances the ticket.
-        instance.refuse_wake(first.ticket).unwrap();
+        instance.refuse_wake();
         instance.engine.serial = serial;
         instance.activate().unwrap();
         waking.request = instance.placement_request().unwrap();

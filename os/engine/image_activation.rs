@@ -109,11 +109,10 @@ pub(crate) unsafe fn service_creation(images: &mut owner::Owner) -> bool {
             use crate::engine::policy::budget::{admit_ram, RamAdmission};
             let admission = admit_ram(need, free, || images.request_room_ram(head.instance));
             if admission == RamAdmission::Refuse {
-                if let Some(request) = super::owner::registry::get(head.instance)
-                    .ok()
-                    .and_then(|i| i.placement_request())
+                if super::owner::registry::get(head.instance)
+                    .is_ok_and(|i| i.placement_request().is_some())
                 {
-                    if let Err(error) = images.refuse_wake(head.instance, request, need, free) {
+                    if let Err(error) = images.refuse_wake(head.instance, need, free) {
                         if let Ok(owner) = super::owner::registry::get(head.instance) {
                             owner.fail_model_placement(error);
                         }
@@ -168,7 +167,7 @@ pub(crate) unsafe fn service_creation(images: &mut owner::Owner) -> bool {
             }
             RamAdmission::Wait => {}
             RamAdmission::Refuse => {
-                if let Err(error) = images.refuse_wake(instance, request, need, free) {
+                if let Err(error) = images.refuse_wake(instance, need, free) {
                     if let Ok(owner) = super::owner::registry::get(instance) {
                         owner.fail_model_placement(error);
                     }

@@ -84,7 +84,7 @@ impl Copies {
         while let Some(info) = crate::engine::owner::registry::next(after)? {
             crate::engine::owner::registry::get(info.id)?
                 .engine
-                .bind_copy_pool(pool)?;
+                .bind_copy_pool(pool);
             after = info.id;
         }
         Ok(())

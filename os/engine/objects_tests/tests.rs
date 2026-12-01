@@ -514,9 +514,9 @@ fn a_refused_wake_leaves_the_instance_retained_for_the_next_request() {
     assert_eq!(c.park_idle(), Ok(true));
     finish_park(&mut c);
     c.activate().unwrap();
-    let ticket = c.placement_request().unwrap().ticket;
+    assert!(c.placement_request().is_some());
     // The RAM budget refuses the wake before the activation pipeline takes it.
-    c.refuse_wake(ticket).unwrap();
+    c.refuse_wake();
     assert_eq!(c.state(), InstanceState::Retained);
     assert_eq!(c.placement_request(), None);
     wake(&mut c);

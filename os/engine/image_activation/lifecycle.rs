@@ -1113,11 +1113,10 @@ impl Retained {
     pub(crate) unsafe fn refuse_wake(
         &mut self,
         instance: u64,
-        request: crate::step::PlacementRequest,
         need: u64,
         free: u64,
     ) -> Result<()> {
-        crate::engine::owner::registry::get(instance)?.refuse_wake(request.ticket)?;
+        crate::engine::owner::registry::get(instance)?.refuse_wake();
         let _ = self.refusal(b"ROLE_RAM_REFUSED wake instance=", instance, need, free);
         Ok(())
     }

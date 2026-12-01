@@ -489,16 +489,8 @@ impl<'a> Gpu<'a> {
     /// # Safety
     /// Pool and native Device address the same private Space and are driven
     /// by the same serialized owner. Pool/channel backing outlives the Instance.
-    pub unsafe fn bind_copy_pool(&mut self, pool: &'a crate::gpu::copy::Pool<'a>) -> Result<()> {
-        if let Some(old) = self.copy_pool {
-            return if core::ptr::eq(old, pool) {
-                Ok(())
-            } else {
-                Err(Error::State)
-            };
-        }
+    pub unsafe fn bind_copy_pool(&mut self, pool: &'a crate::gpu::copy::Pool<'a>) {
         self.copy_pool = Some(pool);
-        Ok(())
     }
     /// Take the pending binding, if any, and check it against `image`.
     pub(crate) fn load_model(&mut self, image: &crate::Image) -> Result<()> {
@@ -590,9 +582,6 @@ impl<'a> Gpu<'a> {
         let Some(native) = self.native.as_ref() else {
             return Ok(quantum);
         };
-        if work.len() > self.capacity {
-            return Err(Error::State);
-        }
         let rows = unsafe {
             core::ptr::copy_nonoverlapping(work.as_ptr(), self.batch, work.len());
             core::slice::from_raw_parts_mut(self.batch, work.len())
@@ -970,23 +959,14 @@ impl<'a> crate::Instance<'a> {
     }
     /// A wake the RAM budget refused before the activation pipeline took it
     /// (`Retained::refuse_wake`): the engine forgets the resident placement
-    /// `ticket` and the Instance is `Retained` again,
+    /// and the Instance is `Retained` again,
     /// not `Failed`, so a later request wakes it.
     #[cfg_attr(not(feature = "kernel"), allow(dead_code))]
-    pub(crate) fn refuse_wake(&mut self, ticket: u64) -> Result<()> {
-        if self.engine.placement_request()
-            != Some(PlacementRequest {
-                ticket,
-                resident: true,
-            })
-        {
-            return Err(Error::State);
-        }
+    pub(crate) fn refuse_wake(&mut self) {
         self.activation = None;
         self.engine_activation = false;
         self.state = crate::InstanceState::Retained;
         self.engine.placement = None;
-        Ok(())
     }
     /// Bind a newly rebuilt Image to this SAME retained Instance. The original
     /// completed resource Step must match its returned runtime binding.
