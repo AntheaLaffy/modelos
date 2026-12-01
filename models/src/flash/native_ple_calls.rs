@@ -44,11 +44,7 @@ impl<'image> Model<'image> {
         if groups.rows() != p.rows {
             return Err(Error::Invalid);
         }
-        let g = self
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| Error::Invalid)?;
+        let g = self.geometry();
         let n = u64::from(g.n) * 4;
         let d = n * u64::from(g.hc);
         let (_, history) =
@@ -82,7 +78,7 @@ impl<'image> Model<'image> {
     ) -> Result<()> {
         let projection_key = native_mmvf::key(p.rows)?;
         let w = self.prompt().weights();
-        let g = w.geometry().map_err(|_| Error::Invalid)?;
+        let g = self.geometry();
         if (g.n, g.hc) != (2560, 4) || g.layers < 2 {
             return Err(Error::Unsupported);
         }

@@ -3,49 +3,23 @@
 use super::*;
 pub const ADD_KEY: &str = "15add_hits_kernelEPfPKfPKiS6_i";
 pub const COMBINE_KEY: &str = "16combine_k10_vec4EPK6float4PKfS4_PS2_l";
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct AddHits {
-    pub parts: u64,
-    pub hits: u64,
-    pub destinations: u64,
-    pub count: u64,
-    pub width: u32,
-}
-impl AddHits {
-    pub fn parameters(&self) -> Parameters {
-        let mut a = Arguments::new();
-        for v in [self.parts, self.hits, self.destinations, self.count] {
-            a.wide(v);
-        }
-        a.word(self.width);
-        Parameters(a)
+crate::flash::program::wire_args! {
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    pub struct AddHits => Parameters, Arguments {
+        u64: [parts, hits, destinations, count],
+        u32: [width],
     }
 }
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct Combine {
-    pub parts: u64,
-    pub weights: u64,
-    pub shared: u64,
-    pub output: u64,
-    pub vectors: u64,
-}
-impl Combine {
-    pub fn parameters(&self) -> Parameters {
-        let mut a = Arguments::new();
-        for v in [
-            self.parts,
-            self.weights,
-            self.shared,
-            self.output,
-            self.vectors,
-        ] {
-            a.wide(v);
-        }
-        Parameters(a)
+
+crate::flash::program::wire_args! {
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    pub struct Combine => Parameters, Arguments {
+        u64: [parts, weights, shared, output, vectors],
     }
 }
+
 pub(in crate::flash) struct Hits<'a> {
     pub output: MappedRange<'a>,
     /// Existing device table: count <= rows*10; distinct destinations < rows*10.
@@ -68,11 +42,7 @@ impl super::super::Model<'_> {
         sink: &mut dyn FnMut(super::super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         router_key(p.rows)?;
-        let g = self
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| Error::Invalid)?;
+        let g = self.geometry();
         if (g.n, g.top_k) != (2560, 10) {
             return Err(Error::Unsupported);
         }

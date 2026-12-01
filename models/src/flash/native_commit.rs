@@ -22,69 +22,30 @@ pub fn index_key(table: bool) -> &'static str {
         "13append_layersILb0EEEvPKfxPKiiiifNS0_16QsaIndexerLayersEiffffffS6_NS0_7RopeTabE"
     }
 }
-pub struct Parameters<const N: usize>(pub(super) ArgumentBytes<N>);
-impl<const N: usize> Parameters<N> {
-    pub fn bytes(&self) -> &[u8] {
-        self.0.call(0, [1, 1, 1]).parameters
+use crate::flash::program::Parameters;
+
+crate::flash::program::wire_args! {
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    pub struct ConvLayers => Parameters<CONV_BYTES>, ArgumentBytes {
+        u64: [history, history_stride, qkv, qkv_stride],
+        u32: [channels],
+        u64: [keep],
     }
 }
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct ConvLayers {
-    pub history: u64,
-    pub history_stride: u64,
-    pub qkv: u64,
-    pub qkv_stride: u64,
-    pub channels: u32,
-    pub keep: u64,
-}
-impl ConvLayers {
-    pub fn parameters(&self) -> Parameters<CONV_BYTES> {
-        let mut p = ArgumentBytes::new();
-        for v in [self.history, self.history_stride, self.qkv, self.qkv_stride] {
-            p.wide(v);
-        }
-        p.word(self.channels);
-        p.wide(self.keep);
-        Parameters(p)
+
+crate::flash::program::wire_args! {
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    pub struct StepLayers => Parameters<STEP_BYTES>, ArgumentBytes {
+        u64: [state, state_stride, convolved, convolved_stride],
+        u32: [channels],
+        u64: [gate, beta, gate_beta_stride],
+        u32: [key_heads, value_heads],
+        u64: [keep],
     }
 }
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct StepLayers {
-    pub state: u64,
-    pub state_stride: u64,
-    pub convolved: u64,
-    pub convolved_stride: u64,
-    pub channels: u32,
-    pub gate: u64,
-    pub beta: u64,
-    pub gate_beta_stride: u64,
-    pub key_heads: u32,
-    pub value_heads: u32,
-    pub keep: u64,
-}
-impl StepLayers {
-    pub fn parameters(&self) -> Parameters<STEP_BYTES> {
-        let mut p = ArgumentBytes::new();
-        for v in [
-            self.state,
-            self.state_stride,
-            self.convolved,
-            self.convolved_stride,
-        ] {
-            p.wide(v);
-        }
-        p.word(self.channels);
-        for v in [self.gate, self.beta, self.gate_beta_stride] {
-            p.wide(v);
-        }
-        p.word(self.key_heads);
-        p.word(self.value_heads);
-        p.wide(self.keep);
-        Parameters(p)
-    }
-}
+
 /// Original QsaIndexerLayers, including every supplied snapshot source.
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -153,28 +114,11 @@ impl IndexAppendLayers {
     }
 }
 /// The original indexed copy selects a retained PLE history with keep - 1.
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct CopyIndexed {
-    pub output: u64,
-    pub input: u64,
-    pub elements: u64,
-    pub index: u64,
-    pub stride: u64,
-}
-impl CopyIndexed {
-    pub fn parameters(&self) -> Parameters<COPY_BYTES> {
-        let mut p = ArgumentBytes::new();
-        for v in [
-            self.output,
-            self.input,
-            self.elements,
-            self.index,
-            self.stride,
-        ] {
-            p.wide(v);
-        }
-        Parameters(p)
+crate::flash::program::wire_args! {
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    pub struct CopyIndexed => Parameters<COPY_BYTES>, ArgumentBytes {
+        u64: [output, input, elements, index, stride],
     }
 }
 

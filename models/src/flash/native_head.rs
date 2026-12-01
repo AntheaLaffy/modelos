@@ -21,27 +21,15 @@ pub enum Tensor {
     Vocabulary = 2,
 }
 
-pub struct Parameters(Arguments);
-impl Parameters {
-    pub fn bytes(&self) -> &[u8] {
-        self.0.call(0, [1, 1, 1]).parameters
-    }
-}
+use crate::flash::program::Parameters;
 
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct Greedy {
-    pub logits: u64,
-    pub vocabulary: u32,
-    pub ids: u64,
-}
-impl Greedy {
-    pub fn parameters(&self) -> Parameters {
-        let mut a = Arguments::new();
-        a.wide(self.logits);
-        a.word(self.vocabulary);
-        a.wide(self.ids);
-        Parameters(a)
+crate::flash::program::wire_args! {
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    pub struct Greedy => Parameters, Arguments {
+        u64: [logits],
+        u32: [vocabulary],
+        u64: [ids],
     }
 }
 
@@ -75,7 +63,7 @@ impl<'image> Model<'image> {
         use super::native_hc::{self, Row, MAX_ROWS};
         let keys = [native_hc::down_key(p.rows)?, native_hc::up_key(p.rows)?];
         let weights = self.prompt().weights();
-        let g = weights.geometry().map_err(|_| Error::Invalid)?;
+        let g = self.geometry();
         if (g.n, g.hc, g.lr) != (2560, 4, 320) {
             return Err(Error::Unsupported);
         }

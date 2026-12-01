@@ -78,6 +78,14 @@ pub struct Model<'a> {
     native_live: core::cell::Cell<*const Live>,
 }
 impl<'a> Model<'a> {
+    /// Immutable geometry already admitted with the Image's weight records.
+    pub(crate) fn geometry(&self) -> WeightGeometry {
+        self.prompt
+            .weights()
+            .geometry()
+            .expect("a parsed Flash Image has a geometry")
+    }
+
     /// Physical storage shared by the logical prompt chunk and the original
     /// native HC window ABI. This does not select a round or raise its budget.
     pub(crate) fn execution_rows(&self) -> u32 {
@@ -530,7 +538,8 @@ impl<'a> Model<'a> {
         let schema = self.slot_schema(slot)?;
         if schema.ranges() != 0 {
             for index in 0..schema.ranges() {
-                let (canonical, selected, bytes) = schema.range(index).map_err(|_| Error::Invalid)?;
+                let (canonical, selected, bytes) =
+                    schema.range(index).map_err(|_| Error::Invalid)?;
                 each(canonical, selected, bytes)?;
             }
         } else {

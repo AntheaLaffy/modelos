@@ -24,80 +24,31 @@ struct TopRow {
 }
 pub const TOP_ROW_BYTES: u64 = core::mem::size_of::<TopRow>() as u64;
 
-pub struct Parameters<const N: usize>(ArgumentBytes<N>);
-impl<const N: usize> Parameters<N> {
-    pub fn bytes(&self) -> &[u8] {
-        self.0.call(0, [1, 1, 1]).parameters
+use crate::flash::program::Parameters;
+
+crate::flash::program::wire_args! {
+    #[derive(Clone, Copy, Default)]
+    pub struct TopProbability => Parameters<40>, ArgumentBytes {
+        u64: [logits],
+        u32: [vocabulary],
+        u64: [ids, probabilities, scratch],
     }
 }
 
-#[derive(Clone, Copy, Default)]
-pub struct TopProbability {
-    pub logits: u64,
-    pub vocabulary: u32,
-    pub ids: u64,
-    pub probabilities: u64,
-    pub scratch: u64,
-}
-impl TopProbability {
-    pub fn parameters(&self) -> Parameters<40> {
-        let mut a = ArgumentBytes::new();
-        a.wide(self.logits);
-        a.word(self.vocabulary);
-        a.wide(self.ids);
-        a.wide(self.probabilities);
-        a.wide(self.scratch);
-        Parameters(a)
+crate::flash::program::wire_args! {
+    #[derive(Clone, Copy, Default)]
+    pub struct MapIds => Parameters<20>, ArgumentBytes {
+        u64: [ids, vocabulary],
+        u32: [rows],
     }
 }
 
-#[derive(Clone, Copy, Default)]
-pub struct MapIds {
-    pub ids: u64,
-    pub vocabulary: u64,
-    pub rows: u32,
-}
-impl MapIds {
-    pub fn parameters(&self) -> Parameters<20> {
-        let mut a = ArgumentBytes::new();
-        a.wide(self.ids);
-        a.wide(self.vocabulary);
-        a.word(self.rows);
-        Parameters(a)
-    }
-}
-
-#[derive(Clone, Copy, Default)]
-pub struct Select {
-    pub residual: u64,
-    pub stride: u64,
-    pub ids: u64,
-    pub row: u64,
-    pub next_residual: u64,
-    pub next_token: u64,
-    pub output: u64,
-    pub draft: u32,
-    pub probabilities: u64,
-    pub output_probability: u64,
-}
-impl Select {
-    pub fn parameters(&self) -> Parameters<80> {
-        let mut a = ArgumentBytes::new();
-        for v in [
-            self.residual,
-            self.stride,
-            self.ids,
-            self.row,
-            self.next_residual,
-            self.next_token,
-            self.output,
-        ] {
-            a.wide(v);
-        }
-        a.word(self.draft);
-        a.wide(self.probabilities);
-        a.wide(self.output_probability);
-        Parameters(a)
+crate::flash::program::wire_args! {
+    #[derive(Clone, Copy, Default)]
+    pub struct Select => Parameters<80>, ArgumentBytes {
+        u64: [residual, stride, ids, row, next_residual, next_token, output],
+        u32: [draft],
+        u64: [probabilities, output_probability],
     }
 }
 
@@ -134,7 +85,7 @@ impl<'image> Model<'image> {
             return Err(Error::Invalid);
         }
         let weights = self.prompt().weights();
-        let g = weights.geometry().map_err(|_| Error::Invalid)?;
+        let g = self.geometry();
         if (g.n, g.hc) != (2560, 4) {
             return Err(Error::Unsupported);
         }

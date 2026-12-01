@@ -170,7 +170,7 @@ impl Model<'_> {
     ) -> Result<()> {
         down_key(p.rows)?;
         let weights = self.prompt().weights();
-        let g = weights.geometry().map_err(|_| Error::Invalid)?;
+        let g = self.geometry();
         // These are the unchanged source kernels' compiled dimensions.
         if (g.n, g.hc, g.lr) != (2560, 4, 320) || p.layer >= g.layers {
             return Err(Error::Unsupported);
@@ -216,11 +216,7 @@ impl Model<'_> {
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         down_key(p.rows)?;
-        let g = self
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| Error::Invalid)?;
+        let g = self.geometry();
         if (g.n, g.hc, g.lr) != (2560, 4, 320) {
             return Err(Error::Unsupported);
         }
@@ -329,16 +325,13 @@ impl Model<'_> {
 mod tests;
 
 pub const POST_KEY: &str = "4postEPKfS3_S3_Pfiif";
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct Post {
-    pub residual: u64,
-    pub value: u64,
-    pub injection: u64,
-    pub output: u64,
-    pub width: u32,
-    pub streams: u32,
-    pub scale: u32,
+crate::flash::program::wire_args! {
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    pub struct Post => PostParameters, ArgumentBytes {
+        u64: [residual, value, injection, output],
+        u32: [width, streams, scale],
+    }
 }
 pub struct PostParameters(ArgumentBytes<48>);
 impl PostParameters {
@@ -346,18 +339,7 @@ impl PostParameters {
         self.0.call(0, [1, 1, 1]).parameters
     }
 }
-impl Post {
-    pub fn parameters(&self) -> PostParameters {
-        let mut a = ArgumentBytes::new();
-        for v in [self.residual, self.value, self.injection, self.output] {
-            a.wide(v);
-        }
-        for v in [self.width, self.streams, self.scale] {
-            a.word(v);
-        }
-        PostParameters(a)
-    }
-}
+
 /// Original boundary write; exact residual/output alias is intentional.
 pub(in crate::flash) struct Write<'a> {
     pub rows: u32,
@@ -372,11 +354,7 @@ impl Model<'_> {
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         down_key(p.rows)?;
-        let g = self
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| Error::Invalid)?;
+        let g = self.geometry();
         if (g.n, g.hc) != (2560, 4) {
             return Err(Error::Unsupported);
         }

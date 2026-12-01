@@ -192,7 +192,7 @@ impl<'image> Model<'image> {
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let weights = self.prompt().weights();
-        let g = weights.geometry().map_err(|_| gpu::Error::Invalid)?;
+        let g = self.geometry();
         // Shapes come from this Image's admitted geometry and original
         // kernel registry. Operand extents below are checked against the same
         // state schema and retained mappings, without a model-size whitelist.

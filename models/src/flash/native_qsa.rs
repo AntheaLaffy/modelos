@@ -41,38 +41,17 @@ pub fn chunks_key(mode: u32) -> Result<&'static str> {
     })
 }
 
-pub struct Parameters(Arguments);
-impl Parameters {
-    pub fn bytes(&self) -> &[u8] {
-        self.0.call(0, [1, 1, 1]).parameters
-    }
-    pub(in crate::flash) fn call_with(
-        &self,
-        role: u32,
-        grid: [u32; 3],
-        block: [u32; 3],
-        shared: u32,
-    ) -> super::program::Call<'_> {
-        self.0.call_with(role, grid, block, shared)
-    }
-}
+use crate::flash::program::Parameters;
+
 /// Original float4 copy, used before the first speculative index append.
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct Snapshot {
-    pub output: u64,
-    pub input: u64,
-    pub vectors: u64,
-}
-impl Snapshot {
-    pub fn parameters(&self) -> Parameters {
-        let mut p = Arguments::new();
-        p.wide(self.output);
-        p.wide(self.input);
-        p.wide(self.vectors);
-        Parameters(p)
+crate::flash::program::wire_args! {
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    pub struct Snapshot => Parameters, Arguments {
+        u64: [output, input, vectors],
     }
 }
+
 /// Original RopeTab, separate from the mRoPE position-table operand.
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -114,77 +93,36 @@ impl Scaling {
         }
     }
 }
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct NormRope {
-    pub input: u64,
-    pub input_stride: u32,
-    pub gamma: u64,
-    pub output: u64,
-    pub columns: u32,
-    pub rotated: u32,
-    pub epsilon: u32,
-    pub scaling: Scaling,
-    pub positions: u64,
-    pub mrope: u64,
-    pub table: RopeTable,
-}
-impl NormRope {
-    pub fn parameters(&self) -> Parameters {
-        let mut p = Arguments::new();
-        p.wide(self.input);
-        p.word(self.input_stride);
-        p.wide(self.gamma);
-        p.wide(self.output);
-        for v in [self.columns, self.rotated, self.epsilon] {
-            p.word(v);
-        }
-        self.scaling.write(&mut p);
-        p.wide(self.positions);
-        p.wide(self.mrope);
-        self.table.write(&mut p);
-        Parameters(p)
+crate::flash::program::wire_args! {
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    pub struct NormRope => Parameters, Arguments {
+        u64: [input],
+        u32: [input_stride],
+        u64: [gamma, output],
+        u32: [columns, rotated, epsilon],
+        Scaling: [scaling],
+        u64: [positions, mrope],
+        RopeTable: [table],
     }
 }
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct IndexAppend {
-    pub input: u64,
-    pub positions: u64,
-    pub position_stride: u32,
-    pub steps: u32,
-    pub first: u32,
-    pub gamma: u64,
-    pub epsilon: u32,
-    pub tail: u64,
-    pub dead: u64,
-    pub pooled: u64,
-    pub block_positions: u64,
-    pub max_cells: u32,
-    pub scaling: Scaling,
-    pub mrope: u64,
-    pub table: RopeTable,
-}
-impl IndexAppend {
-    pub fn parameters(&self) -> Parameters {
-        let mut p = Arguments::new();
-        p.wide(self.input);
-        p.wide(self.positions);
-        for v in [self.position_stride, self.steps, self.first] {
-            p.word(v);
-        }
-        p.wide(self.gamma);
-        p.word(self.epsilon);
-        for v in [self.tail, self.dead, self.pooled, self.block_positions] {
-            p.wide(v);
-        }
-        p.word(self.max_cells);
-        self.scaling.write(&mut p);
-        p.wide(self.mrope);
-        self.table.write(&mut p);
-        Parameters(p)
+
+crate::flash::program::wire_args! {
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    pub struct IndexAppend => Parameters, Arguments {
+        u64: [input, positions],
+        u32: [position_stride, steps, first],
+        u64: [gamma],
+        u32: [epsilon],
+        u64: [tail, dead, pooled, block_positions],
+        u32: [max_cells],
+        Scaling: [scaling],
+        u64: [mrope],
+        RopeTable: [table],
     }
 }
+
 /// Original QsaScoreRows, passed by value including the one-sequence case.
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -202,58 +140,26 @@ impl ScoreRows {
         p.word(0);
     }
 }
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct Scores {
-    pub pooled: u64,
-    pub dead: u64,
-    pub query: u64,
-    pub steps: u64,
-    pub rows: u32,
-    pub max_blocks: u64,
-    pub output: u64,
-    pub early_exit: bool,
-    pub slots: ScoreRows,
-}
-impl Scores {
-    pub fn parameters(&self) -> Parameters {
-        let mut p = Arguments::new();
-        for v in [self.pooled, self.dead, self.query, self.steps] {
-            p.wide(v);
-        }
-        p.word(self.rows);
-        p.wide(self.max_blocks);
-        p.wide(self.output);
-        p.byte(u8::from(self.early_exit));
-        // A by-value QsaScoreRows begins on an eight-byte boundary.
-        self.slots.write(&mut p);
-        Parameters(p)
+crate::flash::program::wire_args! {
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    pub struct Scores => Parameters, Arguments {
+        u64: [pooled, dead, query, steps],
+        u32: [rows],
+        u64: [max_blocks, output],
+        bool: [early_exit],
+        ScoreRows: [slots],
     }
 }
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct TopK {
-    pub scores: u64,
-    pub steps: u64,
-    pub max_blocks: u64,
-    pub capacity: u64,
-    pub output: u64,
-}
-impl TopK {
-    pub fn parameters(&self) -> Parameters {
-        let mut p = Arguments::new();
-        for v in [
-            self.scores,
-            self.steps,
-            self.max_blocks,
-            self.capacity,
-            self.output,
-        ] {
-            p.wide(v);
-        }
-        Parameters(p)
+
+crate::flash::program::wire_args! {
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    pub struct TopK => Parameters, Arguments {
+        u64: [scores, steps, max_blocks, capacity, output],
     }
 }
+
 /// Original KvHostPools: null operands mean a fully resident cache.
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -295,144 +201,56 @@ impl Pools {
         p.wide(self.page_table);
     }
 }
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct KvAppend {
-    pub key: u64,
-    pub value: u64,
-    pub key_scale: u64,
-    pub value_scale: u64,
-    pub page_table: u64,
-    pub steps: u64,
-    pub current_key: u64,
-    pub current_value: u64,
-    pub heads: u32,
-    pub dimension: u32,
-    pub page_size: u32,
-    pub host: HostPools,
-    pub step_stride: u32,
-    pub current_stride: u32,
-}
-impl KvAppend {
-    pub fn parameters(&self) -> Parameters {
-        let mut p = Arguments::new();
-        for v in [
-            self.key,
-            self.value,
-            self.key_scale,
-            self.value_scale,
-            self.page_table,
-            self.steps,
-            self.current_key,
-            self.current_value,
-        ] {
-            p.wide(v);
-        }
-        for v in [self.heads, self.dimension, self.page_size] {
-            p.word(v);
-        }
-        self.host.write(&mut p);
-        p.word(self.step_stride);
-        p.word(self.current_stride);
-        Parameters(p)
+crate::flash::program::wire_args! {
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    pub struct KvAppend => Parameters, Arguments {
+        u64: [key, value, key_scale, value_scale, page_table, steps, current_key, current_value],
+        u32: [heads, dimension, page_size],
+        HostPools: [host],
+        u32: [step_stride, current_stride],
     }
 }
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct Chunks {
-    pub query: u64,
-    pub pools: Pools,
-    pub ids: u64,
-    pub steps: u64,
-    pub kv_heads: u32,
-    pub page_size: u32,
-    pub scale: u32,
-    pub accumulators: u64,
-    pub maxima: u64,
-    pub sums: u64,
-    pub chunks: u32,
-    pub capacity: u32,
-    pub scratch_stride: u64,
-}
-impl Chunks {
-    pub fn parameters(&self) -> Parameters {
-        let mut p = Arguments::new();
-        p.wide(self.query);
-        self.pools.write(&mut p);
-        p.wide(self.ids);
-        p.wide(self.steps);
-        for v in [self.kv_heads, self.page_size, self.scale] {
-            p.word(v);
-        }
-        for v in [self.accumulators, self.maxima, self.sums] {
-            p.wide(v);
-        }
-        p.word(self.chunks);
-        p.word(self.capacity);
-        p.wide(self.scratch_stride);
-        Parameters(p)
+
+crate::flash::program::wire_args! {
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    pub struct Chunks => Parameters, Arguments {
+        u64: [query],
+        Pools: [pools],
+        u64: [ids, steps],
+        u32: [kv_heads, page_size, scale],
+        u64: [accumulators, maxima, sums],
+        u32: [chunks, capacity],
+        u64: [scratch_stride],
     }
 }
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct Merge {
-    pub accumulators: u64,
-    pub maxima: u64,
-    pub sums: u64,
-    pub chunks: u32,
-    pub steps: u64,
-    pub output: u64,
-    pub scratch_stride: u64,
-}
-impl Merge {
-    pub fn parameters(&self) -> Parameters {
-        let mut p = Arguments::new();
-        for v in [self.accumulators, self.maxima, self.sums] {
-            p.wide(v);
-        }
-        p.word(self.chunks);
-        p.wide(self.steps);
-        p.wide(self.output);
-        p.wide(self.scratch_stride);
-        Parameters(p)
+
+crate::flash::program::wire_args! {
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    pub struct Merge => Parameters, Arguments {
+        u64: [accumulators, maxima, sums],
+        u32: [chunks],
+        u64: [steps, output, scratch_stride],
     }
 }
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct Gate {
-    pub attention: u64,
-    pub query_gate: u64,
-    pub output: u64,
-    pub heads: u32,
-    pub dimension: u32,
-}
-impl Gate {
-    pub fn parameters(&self) -> Parameters {
-        let mut p = Arguments::new();
-        for v in [self.attention, self.query_gate, self.output] {
-            p.wide(v);
-        }
-        p.word(self.heads);
-        p.word(self.dimension);
-        Parameters(p)
+
+crate::flash::program::wire_args! {
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    pub struct Gate => Parameters, Arguments {
+        u64: [attention, query_gate, output],
+        u32: [heads, dimension],
     }
 }
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct Fwht {
-    pub input: u64,
-    pub output: u64,
-    pub rows: u64,
-    pub scale: u32,
-}
-impl Fwht {
-    pub fn parameters(&self) -> Parameters {
-        let mut p = Arguments::new();
-        p.wide(self.input);
-        p.wide(self.output);
-        p.wide(self.rows);
-        p.word(self.scale);
-        Parameters(p)
+
+crate::flash::program::wire_args! {
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    pub struct Fwht => Parameters, Arguments {
+        u64: [input, output, rows],
+        u32: [scale],
     }
 }
 
@@ -469,11 +287,7 @@ impl super::Model<'_> {
         if groups.rows() != p.rows {
             return Err(Error::Invalid);
         }
-        let g = self
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| Error::Invalid)?;
+        let g = self.geometry();
         let ordinal = p
             .layer
             .checked_div(g.attention_interval)
@@ -513,7 +327,7 @@ impl super::Model<'_> {
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let weights = self.prompt().weights();
-        let g = weights.geometry().map_err(|_| Error::Invalid)?;
+        let g = self.geometry();
         if !(1..=8).contains(&p.rows)
             || p.layer >= g.layers
             || g.attention_interval < 2
@@ -692,11 +506,7 @@ impl super::Model<'_> {
         if groups.rows() != p.rows {
             return Err(Error::Invalid);
         }
-        let g = self
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| Error::Invalid)?;
+        let g = self.geometry();
         let width = u64::from(g.kv_heads) * u64::from(g.head_dim) * 4;
         for group in groups.groups() {
             self.native_qsa_kv_calls(
@@ -730,7 +540,7 @@ impl super::Model<'_> {
         RopeTable,
     )> {
         let w = self.prompt().weights();
-        let g = w.geometry().map_err(|_| Error::Invalid)?;
+        let g = self.geometry();
         if !(1..=8).contains(&rows)
             || layer >= g.layers
             || g.attention_interval < 2
@@ -782,11 +592,7 @@ impl super::Model<'_> {
     ) -> Result<()> {
         let (gamma, tables, scaling, table) =
             self.native_qsa_norm(p.layer, p.rows, 22, operands)?;
-        let g = self
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| Error::Invalid)?;
+        let g = self.geometry();
         let raw = self.state().map_err(|_| Error::Invalid)?;
         let state = super::state::qsa_layer(raw, p.layer / g.attention_interval)
             .map_err(|_| Error::Invalid)?;
@@ -878,11 +684,7 @@ impl super::Model<'_> {
     ) -> Result<()> {
         let (gamma, tables, scaling, table) =
             self.native_qsa_norm(p.layer, p.rows, 21, operands)?;
-        let g = self
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| Error::Invalid)?;
+        let g = self.geometry();
         let vectors = p.rows.checked_mul(g.heads).ok_or(Error::Bounds)?;
         let n = u64::from(vectors) * u64::from(g.head_dim) * 4;
         let qg = p.query_gate.head(n * 2)?;
@@ -957,11 +759,7 @@ impl super::Model<'_> {
         if groups.rows() != p.rows {
             return Err(Error::Invalid);
         }
-        let g = self
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| Error::Invalid)?;
+        let g = self.geometry();
         let capacity = g.idx_top_k.checked_add(3).ok_or(Error::Bounds)?;
         let width = u64::from(g.heads) * u64::from(g.head_dim) * 4;
         let scratch = attention_scratch_floats(g.heads, g.head_dim, capacity)?
@@ -993,11 +791,7 @@ impl super::Model<'_> {
         roles: [u32; 4],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let g = self
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| Error::Invalid)?;
+        let g = self.geometry();
         if !(1..=8).contains(&p.rows)
             || p.layer >= g.layers
             || g.attention_interval < 2
@@ -1129,7 +923,7 @@ impl super::Model<'_> {
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let w = self.prompt().weights();
-        let g = w.geometry().map_err(|_| Error::Invalid)?;
+        let g = self.geometry();
         if g.n != 2560 {
             return Err(Error::Unsupported);
         }

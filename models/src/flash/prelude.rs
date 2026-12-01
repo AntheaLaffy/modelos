@@ -64,11 +64,7 @@ fn size(a: u64, b: u64, c: u64) -> Result<u64> {
 // Exact original native_ple_postops / gr_broadcast binary specialization.
 // The Image supplies these facts; an incompatible Image is refused explicitly.
 fn geometry(model: &Model<'_>) -> Result<super::WeightGeometry> {
-    let g = model
-        .prompt()
-        .weights()
-        .geometry()
-        .map_err(|_| gpu::Error::Invalid)?;
+    let g = model.geometry();
     if (g.n, g.hc) != (2560, 4) {
         return Err(gpu::Error::Unsupported);
     }
@@ -86,7 +82,7 @@ impl<'image> Model<'image> {
         self.validate_work(batch)?;
         let rows = p.rows;
         let weights = self.prompt().weights();
-        let g = weights.geometry().map_err(|_| gpu::Error::Invalid)?;
+        let g = self.geometry();
         let w = weights.global(0).map_err(|_| gpu::Error::Invalid)?;
         if rows == 0 || g.n % 256 != 0 || w.ne0 != g.n || w.ne1 != self.image().description().vocab
         {
@@ -129,11 +125,7 @@ impl<'image> Model<'image> {
     ) -> Result<()> {
         self.validate_work(batch)?;
         let rows = p.rows;
-        let g = self
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| gpu::Error::Invalid)?;
+        let g = self.geometry();
         if rows == 0 {
             return Err(gpu::Error::Invalid);
         }

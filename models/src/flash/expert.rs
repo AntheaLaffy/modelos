@@ -217,11 +217,7 @@ impl<'image> Model<'image> {
         rows: u32,
         cpu: &CpuExchange<'a>,
     ) -> Result<[MappedRange<'a>; 3]> {
-        let g = self
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| gpu::Error::Invalid)?;
+        let g = self.geometry();
         let mirror = cpu.input.head(size(u64::from(rows), u64::from(g.n), 4)?)?;
         let control = [mirror, cpu.h.range(), cpu.x.range()];
 
@@ -244,11 +240,7 @@ impl<'image> Model<'image> {
         cpu: &CpuExchange<'_>,
         sequence: &mut Sequence<'_>,
     ) -> Result<()> {
-        let g = self
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| gpu::Error::Invalid)?;
+        let g = self.geometry();
         let bytes = size(u64::from(rows), u64::from(g.n), 4)?;
         let input = source.head(bytes)?;
         let control = self.exchange_control(rows, cpu)?;
@@ -269,11 +261,7 @@ impl<'image> Model<'image> {
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let g = self
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| gpu::Error::Invalid)?;
+        let g = self.geometry();
         let f = self
             .experts()
             .format(p.layer)
@@ -392,7 +380,7 @@ impl<'image> Model<'image> {
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let weights = self.prompt().weights();
-        let g = weights.geometry().map_err(|_| gpu::Error::Invalid)?;
+        let g = self.geometry();
         if g.ff != 640 {
             return Err(gpu::Error::Unsupported);
         } // original swiglu_pair binary
@@ -734,11 +722,7 @@ impl<'image> Model<'image> {
         batch: &[Work],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let g = self
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| gpu::Error::Invalid)?;
+        let g = self.geometry();
         let rows = self.validate_work(batch)?;
         let total = rows.checked_mul(g.top_k).ok_or(gpu::Error::Bounds)?;
         if p.active_rows == 0 || p.active_rows > total {

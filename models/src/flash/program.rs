@@ -404,6 +404,48 @@ pub(super) struct Call<'a> {
 }
 /// Small scalar/pointer argument lists for original entry ABIs. All stages
 /// use the same natural CUDA argument alignment before sole Entry validation.
+
+// Declare each original ABI once, in wire order. ArgumentBytes supplies the
+// CUDA scalar alignment; nested records keep their explicit tail padding.
+macro_rules! wire_args {
+    ($(#[$attr:meta])* $vis:vis struct $name:ident => $return:ident $(<$size:tt>)?, $storage:ident {
+        $($ty:ident: [$($field:ident),+ $(,)?]),+ $(,)?
+    }) => {
+        $(#[$attr])*
+        $vis struct $name { $($(pub $field: $ty,)+)+ }
+        impl $name {
+            pub fn parameters(&self) -> $return $(<$size>)? {
+                let mut bytes = $storage::new();
+                $($(crate::flash::program::wire_args!(@write bytes, self.$field, $ty);)+)+
+                $return(bytes)
+            }
+        }
+    };
+    (@write $bytes:ident, $value:expr, u64) => { $bytes.wide($value) };
+    (@write $bytes:ident, $value:expr, u32) => { $bytes.word($value) };
+    (@write $bytes:ident, $value:expr, i32) => { $bytes.word($value as u32) };
+    (@write $bytes:ident, $value:expr, bool) => { $bytes.byte(u8::from($value)) };
+    (@write $bytes:ident, $value:expr, $ty:ident) => { $value.write(&mut $bytes) };
+}
+pub(super) use wire_args;
+
+/// Encoded original CUDA arguments, including scalar alignment and padding.
+pub struct Parameters<const N: usize = 256>(pub(super) ArgumentBytes<N>);
+impl<const N: usize> Parameters<N> {
+    pub fn bytes(&self) -> &[u8] {
+        &self.0.bytes[..self.0.used]
+    }
+    pub(super) fn call_with(
+        &self,
+        role: u32,
+        grid: [u32; 3],
+        block: [u32; 3],
+        shared: u32,
+    ) -> Call<'_> {
+        self.0.call_with(role, grid, block, shared)
+    }
+}
+
 pub(super) type Arguments = ArgumentBytes<256>;
 pub(super) struct ArgumentBytes<const N: usize> {
     bytes: [u8; N],
@@ -506,11 +548,7 @@ impl<'image> Model<'image> {
         batch: &[Work],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let g = self
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| gpu::Error::Invalid)?;
+        let g = self.geometry();
         let capacity = self
             .execution_rows()
             .checked_mul(g.top_k)

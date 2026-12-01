@@ -36,7 +36,7 @@ impl<'image> Model<'image> {
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let w = self.prompt().weights();
-        let g = w.geometry().map_err(|_| Error::Invalid)?;
+        let g = self.geometry();
         let options = w.draft_options().ok_or(Error::Missing)?;
         if (g.head_dim, g.rope_dims) != (256, 64) || g.kv_heads.checked_mul(12) != Some(g.heads) {
             return Err(Error::Unsupported);

@@ -27,11 +27,7 @@ pub fn decode_layer(
     hits: bool,
     out: &mut [u8],
 ) -> Result<(usize, NativeLayerBuffers)> {
-    let g = model
-        .prompt()
-        .weights()
-        .geometry()
-        .map_err(|_| Error::Invalid)?;
+    let g = model.geometry();
     if layer >= g.layers || g.attention_interval < 2 {
         return Err(Error::Invalid);
     }
@@ -106,11 +102,7 @@ pub fn decode_layer(
 mod tests;
 
 fn attention_read(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<usize> {
-    let g = model
-        .prompt()
-        .weights()
-        .geometry()
-        .map_err(|_| Error::Invalid)?;
+    let g = model.geometry();
     let scratch =
         g.lr.checked_add(g.hc)
             .and_then(|v| v.checked_mul(2))
@@ -125,12 +117,9 @@ fn attention_read(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<usize
         (3, "attn_mixed", g.n),
         (4, "attn_partials", scratch),
     ] {
-        w.buffer(
-            i,
-            name,
-            4,
-            [Term::rows(), Term::constant(columns), Term::constant(1)],
-        )?;
+        graph_buffers! { w;
+            (i, name, 4) => [Term::rows(), Term::constant(columns), Term::constant(1)];
+        }
     }
     let live = |index| Operand {
         kind: Operand::LIVE,
@@ -148,14 +137,8 @@ fn attention_read(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<usize
         live(V::NATIVE_BLOCK_OUTPUT),
         live(V::NATIVE_INJECTION),
     ];
-    w.stage(
-        "native_hc",
-        layer,
-        layer,
-        0,
-        0,
-        segment::ATTENTION,
-        &args[..if layer > 1 { 10 } else { 8 }],
-    )?;
+    graph_stages! { w, [layer, layer, 0, 0];
+        ("native_hc", segment::ATTENTION) => &args[..if layer > 1 { 10 } else { 8 }];
+    }
     w.finish(out)
 }

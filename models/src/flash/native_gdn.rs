@@ -11,76 +11,28 @@ pub const GROUP_BYTES: usize = 200;
 pub const STEP_BYTES: usize = 312;
 pub const CONV_KEY: &str = "24gdn_conv_l2_multi_kernelEPfPKfS4_S2_iifib";
 
-pub struct Parameters<const N: usize>(ArgumentBytes<N>);
-impl<const N: usize> Parameters<N> {
-    pub fn bytes(&self) -> &[u8] {
-        self.0.call(0, [1, 1, 1]).parameters
-    }
-}
+use crate::flash::program::Parameters;
 
 /// `gdn_conv_l2_multi_kernel`: `commit` advances history only in the
 /// original one-row self-commit case. Multi-row verification leaves it intact.
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct Conv {
-    pub history: u64,
-    pub qkv: u64,
-    pub weight: u64,
-    pub output: u64,
-    pub channels: u32,
-    pub qk_heads: u32,
-    pub eps: u32,
-    pub first: u32,
-    pub commit: bool,
-}
-impl Conv {
-    pub fn parameters(&self) -> Parameters<CONV_BYTES> {
-        let mut a = ArgumentBytes::new();
-        for v in [self.history, self.qkv, self.weight, self.output] {
-            a.wide(v);
-        }
-        for v in [self.channels, self.qk_heads, self.eps, self.first] {
-            a.word(v);
-        }
-        a.byte(u8::from(self.commit));
-        Parameters(a)
+crate::flash::program::wire_args! {
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    pub struct Conv => Parameters<CONV_BYTES>, ArgumentBytes {
+        u64: [history, qkv, weight, output],
+        u32: [channels, qk_heads, eps, first],
+        bool: [commit],
     }
 }
 
 /// Original alpha/beta projections and their gate epilogues, over FP32 mixed
 /// rows and the two learned BF16 matrices.
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct Ab {
-    pub mixed: u64,
-    pub alpha_weight: u64,
-    pub beta_weight: u64,
-    pub dt: u64,
-    pub ssm_a: u64,
-    pub gate: u64,
-    pub beta: u64,
-    pub hidden: u32,
-    pub heads: u32,
-    pub rows: u32,
-}
-impl Ab {
-    pub fn parameters(&self) -> Parameters<AB_BYTES> {
-        let mut a = ArgumentBytes::new();
-        for v in [
-            self.mixed,
-            self.alpha_weight,
-            self.beta_weight,
-            self.dt,
-            self.ssm_a,
-            self.gate,
-            self.beta,
-        ] {
-            a.wide(v);
-        }
-        for v in [self.hidden, self.heads, self.rows] {
-            a.word(v);
-        }
-        Parameters(a)
+crate::flash::program::wire_args! {
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    pub struct Ab => Parameters<AB_BYTES>, ArgumentBytes {
+        u64: [mixed, alpha_weight, beta_weight, dt, ssm_a, gate, beta],
+        u32: [hidden, heads, rows],
     }
 }
 
@@ -216,11 +168,7 @@ impl super::Model<'_> {
         if p.keep.is_some() && groups.groups().iter().any(|g| g.rows != 1) {
             return Err(Error::Unsupported);
         }
-        let geometry = self
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| Error::Invalid)?;
+        let geometry = self.geometry();
         let channels = geometry
             .hk
             .checked_mul(geometry.s)
@@ -281,7 +229,7 @@ impl super::Model<'_> {
     ) -> Result<()> {
         ab_key(p.rows)?;
         let weights = self.prompt().weights();
-        let g = weights.geometry().map_err(|_| Error::Invalid)?;
+        let g = self.geometry();
         let channels =
             g.hk.checked_mul(g.s)
                 .and_then(|n| n.checked_mul(2))

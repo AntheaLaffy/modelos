@@ -49,7 +49,7 @@ impl<'image> Model<'image> {
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let weights = self.prompt().weights();
-        let g = weights.geometry().map_err(|_| gpu::Error::Invalid)?;
+        let g = self.geometry();
         if p.layer >= g.layers
             || p.layer % g.attention_interval == g.attention_interval - 1
             || batch.len() != 1

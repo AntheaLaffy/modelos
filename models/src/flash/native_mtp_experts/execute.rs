@@ -75,7 +75,7 @@ impl<'image> Model<'image> {
     ) -> Result<()> {
         let layout = ScratchLayout::new(p.rows)?;
         let weights = self.prompt().weights();
-        let g = weights.geometry().map_err(|_| Error::Invalid)?;
+        let g = self.geometry();
         if (g.n, g.ff, g.experts, g.top_k) != (EMBEDDING, FF, EXPERTS, 10) {
             return Err(Error::Unsupported);
         }

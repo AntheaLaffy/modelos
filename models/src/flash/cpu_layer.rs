@@ -468,11 +468,7 @@ impl super::Model<'_> {
         bindings: &'a [Binding],
     ) -> Result<Layer<'a>> {
         self.cpu_format(layer)?;
-        let geometry = self
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| Error::Invalid)?;
+        let geometry = self.geometry();
         if placements.len() != self.experts().experts() as usize {
             return Err(Error::Invalid);
         }

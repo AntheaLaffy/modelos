@@ -15,13 +15,8 @@ pub(crate) fn router_key(rows: u32) -> Result<&'static str> {
         _ => return Err(Error::Invalid),
     })
 }
-pub(crate) struct Parameters(Arguments);
-impl Parameters {
-    #[cfg(test)]
-    pub(crate) fn bytes(&self) -> &[u8] {
-        self.0.call(0, [1, 1, 1]).parameters
-    }
-}
+use crate::flash::program::Parameters;
+
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Route {
@@ -56,11 +51,7 @@ impl super::Model<'_> {
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let key = router_key(p.rows)?;
-        let g = self
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| Error::Invalid)?;
+        let g = self.geometry();
         if (g.experts, g.top_k) != (512, 10) {
             return Err(Error::Unsupported);
         }
@@ -147,11 +138,7 @@ impl super::Model<'_> {
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         router_key(p.rows)?;
-        let g = self
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| Error::Invalid)?;
+        let g = self.geometry();
         let elements = p.rows.checked_mul(g.ff).ok_or(Error::Bounds)?;
         let gate = p.gate.head(u64::from(elements) * 4)?;
         let up = p.up.head(gate.bytes())?;
@@ -180,11 +167,7 @@ impl super::Model<'_> {
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         router_key(p.rows)?;
-        let g = self
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| Error::Invalid)?;
+        let g = self.geometry();
         let scalar = p.scalar.head(u64::from(p.rows) * 4)?;
         let output = p.output.head(u64::from(p.rows) * u64::from(g.n) * 4)?;
         if g.n % 4 != 0 || output.address() & 15 != 0 {

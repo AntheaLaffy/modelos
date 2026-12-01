@@ -16,12 +16,7 @@ use modelos_core::{
 pub const QUANTIZE_KEY: &str = "27native_quantize_q8_1_kernelEPKfPNS1_8Q81BlockEi";
 pub const INTERLEAVE_KEY: &str = "29native_q8_1_interleave_kernelEPKNS1_8Q81BlockEPiS5_Pfiii";
 
-pub struct Parameters<const N: usize>(ArgumentBytes<N>);
-impl<const N: usize> Parameters<N> {
-    pub fn bytes(&self) -> &[u8] {
-        self.0.call(0, [1, 1, 1]).parameters
-    }
-}
+use crate::flash::program::Parameters;
 
 fn shape(inputs: u32, columns: u32) -> Result<u32> {
     if inputs == 0 || inputs % 32 != 0 || !(1..=8).contains(&columns) {
@@ -37,33 +32,22 @@ pub fn q8_bytes(inputs: u32, columns: u32) -> Result<u64> {
     Ok(u64::from(shape(inputs, columns)? / 32) * 36)
 }
 
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct Quantize {
-    pub input: u64,
-    pub output: u64,
-    pub elements: u32,
-}
-impl Quantize {
-    pub fn parameters(&self) -> Parameters<20> {
-        let mut p = ArgumentBytes::new();
-        p.wide(self.input);
-        p.wide(self.output);
-        p.word(self.elements);
-        Parameters(p)
+crate::flash::program::wire_args! {
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    pub struct Quantize => Parameters<20>, ArgumentBytes {
+        u64: [input, output],
+        u32: [elements],
     }
 }
 
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct Interleave {
-    pub input: u64,
-    pub block_major: u64,
-    pub position_major: u64,
-    pub scales: u64,
-    pub blocks: u32,
-    pub elements: u32,
-    pub columns_padded: u32,
+crate::flash::program::wire_args! {
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    pub struct Interleave => Parameters<44>, ArgumentBytes {
+        u64: [input, block_major, position_major, scales],
+        u32: [blocks, elements, columns_padded],
+    }
 }
 impl Interleave {
     /// Original q8_1_il_parts: two int32 planes, then FP32 block scales.
@@ -91,21 +75,6 @@ impl Interleave {
     }
     pub fn bytes(&self) -> u64 {
         u64::from(self.blocks) * u64::from(self.columns_padded) * 68
-    }
-    pub fn parameters(&self) -> Parameters<44> {
-        let mut p = ArgumentBytes::new();
-        for v in [
-            self.input,
-            self.block_major,
-            self.position_major,
-            self.scales,
-        ] {
-            p.wide(v);
-        }
-        for v in [self.blocks, self.elements, self.columns_padded] {
-            p.word(v);
-        }
-        Parameters(p)
     }
 }
 

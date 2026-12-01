@@ -104,11 +104,7 @@ impl<'image> Model<'image> {
         layer: u32,
         phase: Phase,
     ) -> Result<(u32, u32, u32, u64, u32, u32)> {
-        let g = self
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| gpu::Error::Invalid)?;
+        let g = self.geometry();
         let f = self
             .experts()
             .format(layer)
@@ -242,11 +238,7 @@ impl<'image> Model<'image> {
         batch: &[Work],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let g = self
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| gpu::Error::Invalid)?;
+        let g = self.geometry();
         let rows = self.validate_work(batch)?;
         if rows > self.prompt().chunk() || p.max_rows > rows {
             return Err(gpu::Error::Invalid);
@@ -428,11 +420,7 @@ impl<'image> Model<'image> {
         batch: &[Work],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let g = self
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| gpu::Error::Invalid)?;
+        let g = self.geometry();
         let rows = self.validate_work(batch)?;
         let total = rows.checked_mul(g.top_k).ok_or(gpu::Error::Bounds)?;
         if rows > self.prompt().chunk() || p.active_rows == 0 || p.active_rows > total {

@@ -56,11 +56,7 @@ impl Model<'_> {
         if p.rows == 0 || p.columns == 0 || p.groups == 0 {
             return Err(gpu::Error::Invalid);
         }
-        let g = self
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| gpu::Error::Invalid)?;
+        let g = self.geometry();
         let input = p
             .input
             .head(size(&[u64::from(p.rows), u64::from(p.columns), 4])?)?;
@@ -120,11 +116,7 @@ impl Model<'_> {
         role: u32,
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let g = self
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| gpu::Error::Invalid)?;
+        let g = self.geometry();
         if rows == 0 {
             return Err(gpu::Error::Invalid);
         }
@@ -151,11 +143,7 @@ impl Model<'_> {
         p: &Projection<'_>,
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let g = self
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| gpu::Error::Invalid)?;
+        let g = self.geometry();
         if p.rows == 0 {
             return Err(gpu::Error::Invalid);
         }
@@ -215,11 +203,7 @@ impl Model<'_> {
         p: &Hc<'_>,
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let g = self
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| gpu::Error::Invalid)?;
+        let g = self.geometry();
         if p.rows == 0 || (g.n, g.hc, g.lr) != (2560, 4, 320) {
             return Err(gpu::Error::Unsupported);
         }
@@ -322,11 +306,7 @@ impl Model<'_> {
         bank: &BankBinding<'_>,
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let g = self
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| gpu::Error::Invalid)?;
+        let g = self.geometry();
         let raw = self.state().map_err(|_| gpu::Error::Invalid)?;
         let pool = state::draft_pool(raw).map_err(|_| gpu::Error::Invalid)?;
         let end = position.checked_add(rows).ok_or(gpu::Error::Bounds)?;

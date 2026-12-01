@@ -2,16 +2,12 @@
 //! Original BF16-weight, FP32-input projection ABI at Flash's compiled N2560.
 //! Kernel bodies and their row specializations are unchanged original entries.
 use super::{linear::WeightId, program::Arguments};
+use crate::flash::program::Parameters;
 use modelos_core::{
     gpu::{page_tables::Mapping, Error, Result},
     memory::state::transfer::MappedRange,
 };
-pub struct Parameters(Arguments);
-impl Parameters {
-    pub fn bytes(&self) -> &[u8] {
-        self.0.call(0, [1, 1, 1]).parameters
-    }
-}
+
 /// The original N2560 index products use the 256-thread MMVF entry. The
 /// single-row ABI differs; 2..6 are exact columns, 7/8 use the generic entry.
 pub fn key(rows: u32) -> Result<&'static str> {

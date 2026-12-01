@@ -49,11 +49,7 @@ impl Model<'_> {
         if groups.rows() != p.rows {
             return Err(Error::Invalid);
         }
-        let g = self
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| Error::Invalid)?;
+        let g = self.geometry();
         let channels =
             g.hk.checked_mul(g.s)
                 .and_then(|n| n.checked_mul(2))
@@ -88,11 +84,7 @@ impl Model<'_> {
         if groups.rows() != p.rows {
             return Err(Error::Invalid);
         }
-        let g = self
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| Error::Invalid)?;
+        let g = self.geometry();
         let ordinal = p
             .layer
             .checked_div(g.attention_interval)
@@ -151,7 +143,7 @@ impl Model<'_> {
     ) -> Result<()> {
         let records = records(p.records, p.rows)?;
         let w = self.prompt().weights();
-        let g = w.geometry().map_err(|_| Error::Invalid)?;
+        let g = self.geometry();
         let channels =
             g.hk.checked_mul(g.s)
                 .and_then(|n| n.checked_mul(2))
@@ -222,7 +214,7 @@ impl Model<'_> {
     ) -> Result<()> {
         let records = records(p.records, p.rows)?;
         let w = self.prompt().weights();
-        let g = w.geometry().map_err(|_| Error::Invalid)?;
+        let g = self.geometry();
         if (g.idx_dim, g.rope_dims) != (128, 64)
             || p.layer >= g.layers
             || g.attention_interval < 2
@@ -303,11 +295,7 @@ impl Model<'_> {
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let records = records(p.records, p.rows)?;
-        let g = self
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| Error::Invalid)?;
+        let g = self.geometry();
         let raw = self.state().map_err(|_| Error::Invalid)?;
         let (canonical, bytes) =
             crate::flash::state::ple_history(raw).map_err(|_| Error::Invalid)?;

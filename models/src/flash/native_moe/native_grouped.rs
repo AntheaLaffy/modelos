@@ -45,11 +45,7 @@ impl<'plan, 'a, 'image> DeclaredGroups<'plan, 'a, 'image> {
         tables: GroupTables<'a>,
     ) -> Result<Self> {
         router_key(rows)?;
-        let g = model
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| Error::Invalid)?;
+        let g = model.geometry();
         if (g.experts, g.top_k) != (512, 10) {
             return Err(Error::Unsupported);
         }

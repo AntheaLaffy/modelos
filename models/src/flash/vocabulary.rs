@@ -784,12 +784,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 Ok(())
             }
             "mtp_hidden" => {
-                let g = self
-                    .model
-                    .prompt()
-                    .weights()
-                    .geometry()
-                    .map_err(|_| gpu::Error::Invalid)?;
+                let g = self.model.geometry();
                 let bytes = u64::from(rows)
                     .checked_mul(u64::from(g.n))
                     .and_then(|v| v.checked_mul(u64::from(g.hc)))
@@ -1131,12 +1126,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 }
             }
             "mtp_projection" => {
-                let g = self
-                    .model
-                    .prompt()
-                    .weights()
-                    .geometry()
-                    .map_err(|_| gpu::Error::Invalid)?;
+                let g = self.model.geometry();
                 let factor = scalar(0)?;
                 if factor != 1 && factor != g.hc {
                     return Err(gpu::Error::Invalid);
@@ -1450,12 +1440,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             "router" => {
                 // Strata: `bf16_proj` of `ffn_gate_inp` over the mixed rows
                 // into the logits, then `route` for each row's top 10.
-                let g = self
-                    .model
-                    .prompt()
-                    .weights()
-                    .geometry()
-                    .map_err(|_| gpu::Error::Invalid)?;
+                let g = self.model.geometry();
                 if g.experts != 512 {
                     return Err(gpu::Error::Unsupported);
                 }
@@ -1484,12 +1469,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             }
             "join_rows" => {
                 use super::decision::{self, ChoiceInput, RowsInput};
-                let g = self
-                    .model
-                    .prompt()
-                    .weights()
-                    .geometry()
-                    .map_err(|_| gpu::Error::Invalid)?;
+                let g = self.model.geometry();
                 let entries = self
                     .model
                     .execution_rows()
@@ -1804,11 +1784,7 @@ impl<'image> Model<'image> {
         sequence: &mut Sequence<'_>,
     ) -> gpu::Result<()> {
         let d = self.live().draft;
-        let g = self
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| gpu::Error::Invalid)?;
+        let g = self.geometry();
         if batch.len() != 1
             || self.validate_work(batch)? != p.rows
             || p.rows == 0

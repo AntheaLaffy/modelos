@@ -32,7 +32,7 @@ pub mod draft_ffn_buffer {
 pub fn draft_ffn(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
     use draft_ffn_buffer::*;
     let weights = model.prompt().weights();
-    let g = weights.geometry().map_err(|_| Error::Invalid)?;
+    let g = model.geometry();
     if (g.n, g.ff, g.experts, g.top_k) != (2560, 640, 512, 10) {
         return Err(Error::Invalid);
     }
@@ -71,97 +71,35 @@ pub fn draft_ffn(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
         (PARTS, "mtp_parts", g.n * g.top_k, 4),
         (OUTPUT, "mtp_combined", g.n, 4),
     ] {
-        w.buffer(
-            i,
-            name,
-            element,
-            [Term::rows(), Term::constant(columns), one],
-        )?;
+        graph_buffers! { w;
+            (i, name, element) => [Term::rows(), Term::constant(columns), one];
+        }
     }
     let mixed = Operand {
         kind: Operand::LIVE,
         index: V::GDN_MIXED,
     };
-    let mut stage = |op, seg, args: &[Operand]| w.stage(op, 0, 0, 0, 0, seg, args);
-    stage(
-        "native_quantize",
-        segment::SHARED,
-        &[mixed, b(SHARED_Q81), c(g.n)],
-    )?;
-    stage(
-        "native_mmvq",
-        segment::SHARED,
-        &[
-            b(SHARED_Q81),
-            c(0),
-            b(GATE),
-            c(global(W::SHARED_GATE)?),
-            c(1),
-        ],
-    )?;
-    stage(
-        "native_mmvq",
-        segment::SHARED,
-        &[b(SHARED_Q81), c(0), b(UP), c(global(W::SHARED_UP)?), c(1)],
-    )?;
-    stage(
-        "native_shared_swiglu",
-        segment::SHARED,
-        &[b(GATE), b(UP), b(HIDDEN_Q81)],
-    )?;
-    stage(
-        "native_mmvq",
-        segment::SHARED,
-        &[
-            b(HIDDEN_Q81),
-            c(0),
-            b(SHARED),
-            c(global(W::SHARED_DOWN)?),
-            c(1),
-        ],
-    )?;
-    stage(
-        "native_mmvf",
-        segment::SHARED,
-        &[mixed, b(SCALAR), c(global(W::SHARED_SCALAR)?), c(1)],
-    )?;
-    stage(
-        "native_shared_scale",
-        segment::SHARED,
-        &[b(SCALAR), b(SHARED)],
-    )?;
-    stage(
-        "native_mmvf",
-        segment::ROUTE,
-        &[mixed, b(LOGITS), c(global(W::ROUTER)?), c(1)],
-    )?;
-    stage(
-        "native_router",
-        segment::ROUTE,
-        &[b(LOGITS), b(IDS), b(WEIGHTS)],
-    )?;
-    stage(
-        "native_mtp_experts",
-        segment::GROUPS,
-        &[
-            mixed,
-            b(IDS),
-            b(POINTERS),
-            b(STARTS),
-            b(COUNTS),
-            b(TOKENS),
-            b(DESTINATIONS),
-            b(ROUTED_Q80),
-            b(ROUTED_SCALES),
-            b(SCRATCH),
-            b(PARTS),
-        ],
-    )?;
-    stage(
-        "native_combine",
-        segment::EXPERTS,
-        &[b(PARTS), b(WEIGHTS), b(SHARED), b(OUTPUT), c(0)],
-    )?;
+
+    graph_stages! { w, [0, 0, 0, 0];
+        ("native_quantize", segment::SHARED) => &[mixed, b(SHARED_Q81), c(g.n)];
+        ("native_mmvq", segment::SHARED) => &[
+            b(SHARED_Q81), c(0), b(GATE), c(global(W::SHARED_GATE)?), c(1),
+        ];
+        ("native_mmvq", segment::SHARED) => &[b(SHARED_Q81), c(0), b(UP), c(global(W::SHARED_UP)?), c(1)];
+        ("native_shared_swiglu", segment::SHARED) => &[b(GATE), b(UP), b(HIDDEN_Q81)];
+        ("native_mmvq", segment::SHARED) => &[
+            b(HIDDEN_Q81), c(0), b(SHARED), c(global(W::SHARED_DOWN)?), c(1),
+        ];
+        ("native_mmvf", segment::SHARED) => &[mixed, b(SCALAR), c(global(W::SHARED_SCALAR)?), c(1)];
+        ("native_shared_scale", segment::SHARED) => &[b(SCALAR), b(SHARED)];
+        ("native_mmvf", segment::ROUTE) => &[mixed, b(LOGITS), c(global(W::ROUTER)?), c(1)];
+        ("native_router", segment::ROUTE) => &[b(LOGITS), b(IDS), b(WEIGHTS)];
+        ("native_mtp_experts", segment::GROUPS) => &[
+            mixed, b(IDS), b(POINTERS), b(STARTS), b(COUNTS), b(TOKENS), b(DESTINATIONS), b(ROUTED_Q80),
+            b(ROUTED_SCALES), b(SCRATCH), b(PARTS),
+        ];
+        ("native_combine", segment::EXPERTS) => &[b(PARTS), b(WEIGHTS), b(SHARED), b(OUTPUT), c(0)];
+    }
     w.finish(out)
 }
 #[cfg(test)]

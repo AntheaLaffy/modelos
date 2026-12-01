@@ -45,15 +45,17 @@ use core::{
     cell::{Cell, UnsafeCell},
     sync::atomic::{fence, AtomicU32, AtomicU64, Ordering},
 };
-#[cfg(feature = "kernel")]
-use modelos_core::WeightReader;
-#[cfg(any(feature = "kernel", test))]
-use modelos_core::memory::{CoherentRam, MemoryRegion};
 #[cfg(any(feature = "kernel", test))]
 use modelos_core::image::FileRange;
+#[cfg(any(feature = "kernel", test))]
+use modelos_core::memory::{CoherentRam, MemoryRegion};
+#[cfg(feature = "kernel")]
+use modelos_core::WeightReader;
 use modelos_core::{
-    engine::CpuKernels, gpu::page_tables::Mapping, resources::Rows,
+    engine::CpuKernels,
+    gpu::page_tables::Mapping,
     model::join::{Strategy, Target},
+    resources::Rows,
     Error, Result,
 };
 
@@ -838,9 +840,7 @@ impl Filler {
         // Assignment pins the whole requested set. Count only actual
         // claimable slots, allowing kept hits and duplicate entries without
         // charging them again. The table's rounded span includes unheld tails.
-        if !experts.is_empty()
-            && self.tier.claimable_prefix(layer, experts)? != experts.len()
-        {
+        if !experts.is_empty() && self.tier.claimable_prefix(layer, experts)? != experts.len() {
             return Err(Error::Capacity);
         }
         if self.fills.failed.load(Ordering::Acquire) != 0 {
@@ -1072,12 +1072,7 @@ impl Filler {
         #[cfg(all(feature = "kernel", target_os = "none"))]
         {
             let format = model.cpu_format(request.layer)?;
-            let top_k = model
-                .prompt()
-                .weights()
-                .geometry()
-                .map_err(|_| Error::Invalid)?
-                .top_k;
+            let top_k = model.geometry().top_k;
             self.fills.compute.stage(
                 compute::Descriptor {
                     format,
@@ -1957,8 +1952,12 @@ impl Filler {
         let fills = &self.fills;
         if result.is_err() {
             fills.failed.store(1, Ordering::Release);
-            fills.filled.store(fills.requested.load(Ordering::Acquire), Ordering::Release);
-            fills.ple_ready.store(fills.ple_round.load(Ordering::Acquire), Ordering::Release);
+            fills
+                .filled
+                .store(fills.requested.load(Ordering::Acquire), Ordering::Release);
+            fills
+                .ple_ready
+                .store(fills.ple_round.load(Ordering::Acquire), Ordering::Release);
         }
         if !busy {
             if fills.failed.load(Ordering::Acquire) != 0 && self.serving.get() != 0 {
@@ -1969,7 +1968,9 @@ impl Filler {
             if fills.ple_ready.load(Ordering::Acquire) == round {
                 fills.ple_quiet.store(round, Ordering::Release);
             }
-            fills.quiet.store(fills.filled.load(Ordering::Acquire), Ordering::Release);
+            fills
+                .quiet
+                .store(fills.filled.load(Ordering::Acquire), Ordering::Release);
         }
     }
 }
@@ -2376,7 +2377,9 @@ impl<'a> Walk<'a> {
             return Err(Error::Invalid);
         }
         let blob = unsafe {
-            let blob = (*self.tier).slot_address(slot as u32).ok_or(Error::Invalid)?;
+            let blob = (*self.tier)
+                .slot_address(slot as u32)
+                .ok_or(Error::Invalid)?;
             core::slice::from_raw_parts(blob, layout.blob_bytes)
         };
         let window = super::cpu_layer::Window {
@@ -2554,7 +2557,11 @@ impl Walk<'_> {
         let mut keys = [0i32; MAX_MISSES];
         let mut count = 0;
         for expert in 0..self.experts as usize {
-            let slot = unsafe { self.residency.add(step as usize * self.experts as usize + expert).read_volatile() };
+            let slot = unsafe {
+                self.residency
+                    .add(step as usize * self.experts as usize + expert)
+                    .read_volatile()
+            };
             resident[expert] = slot >= 0 && (slot as u32) < self.cache_slots;
         }
         for i in 0..n {
@@ -2566,7 +2573,9 @@ impl Walk<'_> {
             if keys[..count].contains(&expert) {
                 continue;
             }
-            if !resident[expert as usize] && tail != 0 && self.tail_eligible
+            if !resident[expert as usize]
+                && tail != 0
+                && self.tail_eligible
                 && routes_only_at_tail(id, n, self.top_k as usize, expert, tail)
             {
                 continue;
@@ -2578,8 +2587,11 @@ impl Walk<'_> {
         let mut priority = [0u32; MAX_MISSES];
         let mut priorities = 0;
         for pending in &fills.pending {
-            let Some(swap) = Pending::unpack(pending.load(Ordering::Acquire)) else { continue };
-            if swap.layer == step && !swap.landed
+            let Some(swap) = Pending::unpack(pending.load(Ordering::Acquire)) else {
+                continue;
+            };
+            if swap.layer == step
+                && !swap.landed
                 && keys[..count].contains(&(swap.incoming as i32))
                 && !(0..n).any(|i| id(i) == swap.outgoing as i32)
                 && probe[swap.incoming as usize]
@@ -2589,9 +2601,15 @@ impl Walk<'_> {
             }
         }
         let policy = unsafe {
-            self.join.route(step, &keys[..count],
-                &resident[..self.experts as usize], &probe[..self.experts as usize],
-                pcie, self.staging_cap.min(64), &priority[..priorities])
+            self.join.route(
+                step,
+                &keys[..count],
+                &resident[..self.experts as usize],
+                &probe[..self.experts as usize],
+                pcie,
+                self.staging_cap.min(64),
+                &priority[..priorities],
+            )
         }?;
         let mut misses = [0u32; MAX_MISSES];
         let (groups, mut entries, mut missed) = unsafe {
@@ -2790,7 +2808,6 @@ fn routes_only_at_tail(
         .all(|i| i % top_k >= tail)
 }
 
-
 /// The adaptive tier's swap table (`policy::SwapTable`): the placement
 /// policy reads the residency table and the pool and writes `pending`; the
 /// walk fetches a pending swap's Expert into its slot (`dst2`) and
@@ -2858,8 +2875,6 @@ impl modelos_core::engine::policy::SwapTable for Filler {
         true
     }
 }
-
-
 
 #[cfg(test)]
 mod test_sources;
