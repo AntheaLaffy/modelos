@@ -546,17 +546,26 @@ impl<'a> Graph<'a> {
     pub(super) fn visit_layout(
         &self,
         rows: u32,
-        mut visit: impl FnMut(usize, core::ops::Range<u64>),
+        visit: impl FnMut(usize, core::ops::Range<u64>),
     ) -> Result<u64> {
-        let mut at = 0u64;
-        for (index, buffer) in self.buffers.iter().map(read).enumerate() {
-            let start = at.checked_add(255).ok_or(Error::Capacity)? & !255;
-            let bytes = self.size_buffer(buffer, rows)?;
-            at = start.checked_add(bytes).ok_or(Error::Capacity)?;
-            visit(index, start..at);
+        let mut sizes = [0; MAX_BUFFERS];
+        for (size, buffer) in sizes.iter_mut().zip(self.buffers.iter().map(read)) {
+            *size = self.size_buffer(buffer, rows)?;
         }
-        Ok(at)
+        place(&sizes[..self.buffers.len()], visit)
     }
+}
+
+/// The one arena placement: buffers in order, each 256-byte aligned as the
+/// kernels' vector loads need. Returns the arena's end.
+pub fn place(sizes: &[u64], mut visit: impl FnMut(usize, core::ops::Range<u64>)) -> Result<u64> {
+    let mut at = 0u64;
+    for (index, &bytes) in sizes.iter().enumerate() {
+        let start = at.checked_add(255).ok_or(Error::Capacity)? & !255;
+        at = start.checked_add(bytes).ok_or(Error::Capacity)?;
+        visit(index, start..at);
+    }
+    Ok(at)
 }
 
 impl StageSpec {

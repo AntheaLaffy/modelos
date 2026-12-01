@@ -3,9 +3,11 @@
 use super::image::{Schema, Template};
 use modelos_core::gpu::{Error, Result};
 use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::model::graph::place;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(usize)]
 pub enum Buffer {
+    MtpTarget,
     Residual,
     Hidden,
     Packed,
@@ -29,13 +31,13 @@ pub enum Buffer {
     GateUp,
     Activation,
     QuantFp4,
+    Logits,
+    LogitsFloat,
     ScaleFp4,
     Fp8Workspace,
     GateWorkspace,
     AttentionPartial,
     AttentionLse,
-    Logits,
-    LogitsFloat,
     SamplePartial,
     Semaphores,
     Tokens,
@@ -56,11 +58,11 @@ pub enum Buffer {
     HeadHidden,
     MtpConcat,
     MtpWorkspace,
-    MtpTarget,
 }
-pub const COUNT: usize = Buffer::MtpTarget as usize + 1;
+pub const COUNT: usize = Buffer::MtpWorkspace as usize + 1;
 impl Buffer {
     pub const ALL: [Self; COUNT] = [
+        Self::MtpTarget,
         Self::Residual,
         Self::Hidden,
         Self::Packed,
@@ -84,13 +86,13 @@ impl Buffer {
         Self::GateUp,
         Self::Activation,
         Self::QuantFp4,
+        Self::Logits,
+        Self::LogitsFloat,
         Self::ScaleFp4,
         Self::Fp8Workspace,
         Self::GateWorkspace,
         Self::AttentionPartial,
         Self::AttentionLse,
-        Self::Logits,
-        Self::LogitsFloat,
         Self::SamplePartial,
         Self::Semaphores,
         Self::Tokens,
@@ -111,10 +113,10 @@ impl Buffer {
         Self::HeadHidden,
         Self::MtpConcat,
         Self::MtpWorkspace,
-        Self::MtpTarget,
     ];
     pub fn name(self) -> &'static str {
         match self {
+            Self::MtpTarget => "MtpTarget",
             Self::Residual => "Residual",
             Self::Hidden => "Hidden",
             Self::Packed => "Packed",
@@ -138,13 +140,13 @@ impl Buffer {
             Self::GateUp => "GateUp",
             Self::Activation => "Activation",
             Self::QuantFp4 => "QuantFp4",
+            Self::Logits => "Logits",
+            Self::LogitsFloat => "LogitsFloat",
             Self::ScaleFp4 => "ScaleFp4",
             Self::Fp8Workspace => "Fp8Workspace",
             Self::GateWorkspace => "GateWorkspace",
             Self::AttentionPartial => "AttentionPartial",
             Self::AttentionLse => "AttentionLse",
-            Self::Logits => "Logits",
-            Self::LogitsFloat => "LogitsFloat",
             Self::SamplePartial => "SamplePartial",
             Self::Semaphores => "Semaphores",
             Self::Tokens => "Tokens",
@@ -165,7 +167,6 @@ impl Buffer {
             Self::HeadHidden => "HeadHidden",
             Self::MtpConcat => "MtpConcat",
             Self::MtpWorkspace => "MtpWorkspace",
-            Self::MtpTarget => "MtpTarget",
         }
     }
 }
@@ -290,25 +291,18 @@ impl Layout {
             bytes: 0,
             spans: [Span::default(); COUNT],
         };
+        let mut sizes = [0; COUNT];
         let mut take = |b: Buffer, elements: u64, width: u64| -> Result<()> {
-            let start = (result.bytes + 255) & !255;
-            let bytes = elements * width;
-            if bytes == 0 {
+            sizes[b as usize] = elements * width;
+            if sizes[b as usize] == 0 {
                 return Err(Error::Bounds);
             }
-            result.spans[b as usize] = Span {
-                offset: start,
-                bytes,
-            };
-            result.bytes = start + bytes;
             Ok(())
         };
-        // Explicit diagnostic builds keep one fixed prefix in this same
-        // owner-charged arena, so retirement observers need no new Mapping.
         if schema.mtp()?.is_some() {
             // A drafter follows the target after its fence. Its 1/16-row
-            // scratch reuses this arena, so preserve all true target rows at
-            // one fixed offset across decode/prompt/draft shape changes.
+            // scratch reuses this arena, so the true target rows come first
+            // and keep one offset across decode/prompt/draft shape changes.
             take(
                 Buffer::MtpTarget,
                 f.rows.min(PROMPT_WAVE_ROWS) as u64 * h,
@@ -418,7 +412,11 @@ impl Layout {
             }
             take(Buffer::MtpWorkspace, bytes, 1)?;
         }
-        result.bytes = (result.bytes + 255) & !255;
+        let end = place(&sizes, |b, span| {
+            result.spans[b] = Span { offset: span.start, bytes: span.end - span.start }
+        })
+        .map_err(|_| Error::Bounds)?;
+        result.bytes = (end + 255) & !255;
         Ok(result)
     }
     pub fn buffer_bytes(&self, buffer: Buffer) -> u64 {
@@ -447,7 +445,6 @@ impl Layout {
         let mut result = *self;
         result.rows = self.sample_rows;
         result.prompt = false;
-        result.spans[Buffer::Hidden as usize] = self.spans[Buffer::HeadHidden as usize];
         Ok(result)
     }
     pub fn bytes(&self) -> u64 {

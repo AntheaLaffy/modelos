@@ -76,3 +76,33 @@ sys.stdout.buffer.write(payload)
     );
     output.stdout
 }
+/// Walk one round's composed stages and lower each, without a Sequence.
+pub fn walk(
+    wave: &modelos_models::qwen3_5::forward::Wave<'_, '_>,
+    places: &dyn modelos_core::model::graph::Places,
+    sample: bool,
+    prompt: Option<(
+        &modelos_models::qwen3_5::prompt_tables::Plan,
+        modelos_models::qwen3_5::prompt::Tables<'_>,
+    )>,
+    mut sink: impl FnMut(modelos_models::qwen3_5::commands::Command<'_>) -> modelos_core::gpu::Result<()>,
+) -> modelos_core::gpu::Result<()> {
+    use modelos_core::{gpu::Error, model::graph::{compose, Graph}};
+    let layout = wave.scratch.layout();
+    let facts = modelos_models::qwen3_5::arch::facts(&layout).unwrap();
+    let graph = Graph::parse(wave.model.architecture().unwrap())
+        .and_then(|graph| graph.with_facts(&facts))
+        .unwrap();
+    let mask = modelos_models::qwen3_5::arch::mask(layout.is_prompt(), wave.model.schema().mtp().unwrap().is_some(), sample);
+    compose(
+        &graph,
+        places,
+        0..wave.model.facts().layers,
+        mask,
+        layout.rows(),
+        wave.scratch.arena(),
+        |_| Error::Invalid,
+        |op, layer, _, o| wave.lower(op, layer, o, prompt, &mut sink),
+    )
+    .map(|_| ())
+}

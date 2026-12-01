@@ -42,4 +42,3 @@ pub mod workspace;
 pub mod mtp;
 
 pub mod arch;
-mod vocabulary;

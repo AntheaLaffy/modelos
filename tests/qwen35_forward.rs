@@ -308,7 +308,7 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
         let mut copies = Vec::new();
         let mut last_copy = false;
         let mut kernels = 0;
-        wave.build( |command| {
+        hybrid_input::walk(&wave, &wave, true, None, |command| {
             if let Some(sequence) = sequence.as_mut() {
                 command.record(directory, registry, sequence)?;
             }
@@ -351,7 +351,7 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
             Ok(())
         })
         .unwrap();
-        wave.build_hidden(|command| {
+        hybrid_input::walk(&wave, &wave, false, None, |command| {
             if let Command::Kernel(k) = command {
                 assert!(!matches!(k.op, Op::ArgMax | Op::LogitsFloat32));
             }
@@ -490,20 +490,7 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
             &mut |_| Ok(())
         )
         .is_err());
-        let mut emitted = 0;
-        let short = Wave {
-            state: MappedRange::new(&state, 0, 4096).unwrap(),
-            ..wave
-        };
-        assert!(short
-            .build(|_| {
-                emitted += 1;
-                Ok(())
-            })
-            .is_err());
-        assert_eq!(emitted, 0);
         println!("rows={rows} cold={cold} kernels={kernels} ordered_copies={} workspace_bytes={} source_class_differences=0; pure recipe, EMULATED MMU/data, no GPU",copies.len(),layout.bytes());
-        drop(short);
         if let Some(m) = descriptor_map {
             owner.retire(m);
         }

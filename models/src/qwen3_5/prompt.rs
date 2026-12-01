@@ -110,16 +110,6 @@ pub struct Wave<'m, 'a> {
     pub plan: super::prompt_tables::Plan,
     pub tables: Tables<'a>,
 }
-impl Wave<'_, '_> {
-    pub fn build(&self, mut sink: impl FnMut(Command<'_>) -> Result<()>) -> Result<()> {
-        self.wave
-            .build_prompt(&self.plan, self.tables, true, &mut sink)
-    }
-    pub fn build_hidden(&self, mut sink: impl FnMut(Command<'_>) -> Result<()>) -> Result<()> {
-        self.wave
-            .build_prompt(&self.plan, self.tables, false, &mut sink)
-    }
-}
 impl Gdn<'_, '_> {
     /// State rows and tables belong to already retained canonical Requests.
     /// Fresh rows and the immutable zero source must be initialized in the

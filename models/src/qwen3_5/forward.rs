@@ -4,17 +4,18 @@
 //! every operand and publishes the Request Version only after Step completion.
 //! Runtime order comes from `arch` through the OS composer.
 use super::{
-    attention,
+    arch, attention,
     binding::{FullAttention, Layer, Mixing},
     commands::{emit, Command},
     gate::record,
     layers::{self, Scratch},
-    norm, plan, sampling, state, tensor, transform,
+    norm, plan, prompt, prompt_tables, sampling, state, tensor, transform,
     workspace::Buffer as B,
     Model, Op,
 };
-use modelos_core::gpu::{Error, Result};
+use modelos_core::gpu::{program::{compose_program, Sequence}, Error, Result};
 use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::model::graph::{Graph, Places, Resolved};
 #[derive(Clone, Copy)]
 pub struct Tables<'a> {
     pub query_indptr: MappedRange<'a>,
@@ -319,13 +320,14 @@ impl Wave<'_, '_> {
     pub(super) fn sample_hidden(
         &self,
         s: &Scratch<'_>,
+        hidden: MappedRange<'_>,
         sink: &mut impl FnMut(Command<'_>) -> Result<()>,
     ) -> Result<()> {
         let m = self.model;
         let f = m.facts();
         let table = m.compiled()?;
         let rows = s.rows();
-        layers::fp4(m, s, &m.head()?, s.get(B::Hidden)?, s.get(B::Logits)?, sink)?;
+        layers::fp4(m, s, &m.head()?, hidden, s.get(B::Logits)?, sink)?;
         let spec = table.unique(Op::LogitsFloat32)?;
         let (_, block, shared) = spec.launch_witness();
         let recipe = m.schema().recipe()?;
@@ -346,51 +348,18 @@ impl Wave<'_, '_> {
             sink,
         )
     }
-    /// One token per live row. Inputs/tables must be CPU-staged from the exact
-    /// retained Request reservation; GDN row indices are exclusive row leases.
-    /// The owner initialized Zeros and every newly reserved state cell through
-    /// real data fences. A later build refusal discards this whole staged DAG.
-    /// There is no second prefix-cache row here. SGLang's explicitly identified
-    /// ReferenceCacheTrack copies only to that separate policy cache; native
-    /// checkpoint/move copies use the same Memory Version and state projector.
-    pub fn build(&self, mut sink: impl FnMut(Command<'_>) -> Result<()>) -> Result<()> {
-        self.graph_mode(true, None, &mut sink)
+    /// Requests in this round: the prompt plan's sequences, the verified
+    /// Requests, or one per row.
+    fn requests(&self, prompt: Option<&super::prompt_tables::Plan>) -> u32 {
+        match (prompt, self.inputs.verification) {
+            (Some(plan), _) => plan.shape().sequences,
+            (None, Some(v)) => v.requests.len() as u32,
+            (None, None) => self.scratch.rows(),
+        }
     }
-    /// A prefill continuation consumes state/hidden only; no sampled output
-    /// is invented or read back before the actual prompt tail.
-    pub fn build_hidden(&self, mut sink: impl FnMut(Command<'_>) -> Result<()>) -> Result<()> {
-        self.graph_mode(false, None, &mut sink)
-    }
-    pub(super) fn build_prompt(
+    fn prelude(
         &self,
-        plan: &super::prompt_tables::Plan,
-        tables: super::prompt::Tables<'_>,
-        sample: bool,
-        sink: &mut impl FnMut(Command<'_>) -> Result<()>,
-    ) -> Result<()> {
-        self.graph_mode(sample, Some((plan, tables)), sink)
-    }
-    pub(super) fn shape(
-        &self,
-        prompt: Option<(&super::prompt_tables::Plan, super::prompt::Tables<'_>)>,
-    ) -> Result<(u32, u32)> {
-        let rows = self.scratch.rows();
-        let (logical, requests) = if let Some((plan, _)) = prompt {
-            let shape = plan.shape();
-            (shape.tokens, shape.sequences)
-        } else if let Some(v) = self.inputs.verification {
-            (
-                v.requests.iter().map(|r| r.tokens).sum(),
-                v.requests.len() as u32,
-            )
-        } else {
-            (rows, rows)
-        };
-        Ok((logical, requests))
-    }
-    pub(super) fn prelude(
-        &self,
-        _logical: u32,
+        residual: MappedRange<'_>,
         sink: &mut impl FnMut(Command<'_>) -> Result<()>,
     ) -> Result<()> {
         let m = self.model;
@@ -416,14 +385,14 @@ impl Wave<'_, '_> {
             grid[0],
             self.inputs.ids,
             m.embedding()?.range(),
-            s.get(B::Residual)?,
+            residual,
             sink,
         )
     }
-    pub(super) fn input_norm(
+    fn input_norm(
         &self,
         i: u32,
-        _logical: u32,
+        [residual, hidden]: [MappedRange<'_>; 2],
         sink: &mut impl FnMut(Command<'_>) -> Result<()>,
     ) -> Result<()> {
         let m = self.model;
@@ -438,25 +407,16 @@ impl Wave<'_, '_> {
         };
         let (program, n) = table.norm(kind)?;
         let views = if i == 0 {
-            [
-                s.get(B::Residual)?,
-                layer.input_norm.range(),
-                s.get(B::Hidden)?,
-            ]
+            [residual, layer.input_norm.range(), hidden]
         } else {
-            [
-                s.get(B::Hidden)?,
-                s.get(B::Residual)?,
-                layer.input_norm.range(),
-            ]
+            [hidden, residual, layer.input_norm.range()]
         };
         emit(program, &n.build(&m.schema().recipe()?, rows, kind, views)?, &mut *sink)?;
         Ok(())
     }
-    pub(super) fn mixing(
+    fn mixing(
         &self,
         i: u32,
-        _logical: u32,
         requests: u32,
         prompt: Option<(&super::prompt_tables::Plan, super::prompt::Tables<'_>)>,
         sink: &mut impl FnMut(Command<'_>) -> Result<()>,
@@ -522,10 +482,10 @@ impl Wave<'_, '_> {
         }
         Ok(())
     }
-    pub(super) fn feed_forward(
+    fn feed_forward(
         &self,
         i: u32,
-        _logical: u32,
+        [residual, hidden]: [MappedRange<'_>; 2],
         prompt: bool,
         sink: &mut impl FnMut(Command<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -551,11 +511,7 @@ impl Wave<'_, '_> {
                 &m.schema().recipe()?,
                 rows,
                 norm::Kind::Residual,
-                [
-                    s.get(B::Hidden)?,
-                    s.get(B::Residual)?,
-                    layer.output_norm.range(),
-                ],
+                [hidden, residual, layer.output_norm.range()],
             )?,
             &mut *sink,
         )?;
@@ -570,8 +526,10 @@ impl Wave<'_, '_> {
         )?;
         Ok(())
     }
-    pub(super) fn final_norm(
+    fn final_norm(
         &self,
+        [residual, hidden]: [MappedRange<'_>; 2],
+        target: Option<MappedRange<'_>>,
         sink: &mut impl FnMut(Command<'_>) -> Result<()>,
     ) -> Result<()> {
         let m = self.model;
@@ -585,21 +543,17 @@ impl Wave<'_, '_> {
                 &m.schema().recipe()?,
                 rows,
                 norm::Kind::Residual,
-                [
-                    s.get(B::Hidden)?,
-                    s.get(B::Residual)?,
-                    m.final_norm()?.range(),
-                ],
+                [hidden, residual, m.final_norm()?.range()],
             )?,
             &mut *sink,
         )?;
-        if self.state_layout.has_mtp() {
+        if let Some(target_rows) = target {
             // vLLM passes the target's final normalized hidden rows to its
             // MTP proposer. Keep every live row before the shared scratch is
             // reused for prompt KV priming and the two draft passes.
             sink(Command::Copy {
-                source: s.get(B::Hidden)?.address(),
-                destination: s.get(B::MtpTarget)?.address(),
+                source: hidden.address(),
+                destination: target_rows.address(),
                 bytes: ((self.inputs.summary.rows * m.facts().hidden) * 2),
             })?;
             let mut row = 0u32;
@@ -624,7 +578,7 @@ impl Wave<'_, '_> {
                         state::MtpField::TargetHidden,
                     )?;
                     sink(Command::Copy {
-                        source: s.get(B::MtpTarget)?.address()
+                        source: target_rows.address()
                             + source_row as u64 * self.state_layout.hidden_row_bytes(),
                         destination: target.address(),
                         bytes: u32::try_from(target.bytes()).map_err(|_| Error::Bounds)?,
@@ -635,20 +589,100 @@ impl Wave<'_, '_> {
         }
         Ok(())
     }
-    pub(super) fn head(
+}
+impl Wave<'_, '_> {
+    /// Record the round through the OS composer: the Image's graph with this
+    /// round's facts and segments, over the scratch arena laid out as the graph.
+    pub(crate) fn compose<'s>(
         &self,
-        prompt: Option<(&super::prompt_tables::Plan, super::prompt::Tables<'_>)>,
+        places: &dyn Places,
+        sequence: &mut Sequence<'s>,
+        sample: bool,
+        prompt: Option<(&prompt_tables::Plan, prompt::Tables<'_>)>,
+        record: &mut impl FnMut(&mut Sequence<'s>, Command<'_>) -> Result<()>,
+    ) -> Result<()> {
+        let layout = self.scratch.layout();
+        let facts = arch::facts(&layout).map_err(|_| Error::Bounds)?;
+        let graph = Graph::parse(self.model.architecture()?)
+            .and_then(|graph| graph.with_facts(&facts))
+            .map_err(|_| Error::Invalid)?;
+        let mtp = self.model.schema().mtp()?.is_some();
+        let mask = arch::mask(layout.is_prompt(), mtp, sample);
+        let layers = 0..self.model.facts().layers;
+        compose_program(sequence, &graph, places, layers, mask, layout.rows(), self.scratch.arena(), |sequence, op, layer, _, o| {
+            self.lower(op, layer, o, prompt, &mut |command| record(sequence, command))
+        })
+        .map(|_| ())
+    }
+    /// Lower one composed stage; its buffer operands are the composer's
+    /// resolved addresses (operand order: `tools/arch/graph.rs`).
+    pub fn lower(
+        &self,
+        op: &str,
+        layer: u32,
+        o: &[Resolved],
+        prompt: Option<(&prompt_tables::Plan, prompt::Tables<'_>)>,
         sink: &mut impl FnMut(Command<'_>) -> Result<()>,
     ) -> Result<()> {
-        let m = self.model;
         let s = &self.scratch;
-        let head = if let Some((plan, _)) = prompt {
-            super::prompt::gather_head(m, s, plan, &mut *sink)?;
-            Some(s.sample()?)
-        } else {
-            None
-        };
-        let s = head.as_ref().unwrap_or(s);
-        self.sample_hidden(s, sink)
+        let v = |i: usize| s.at(o.get(i).ok_or(Error::Invalid)?);
+        match op {
+            "embedding" => self.prelude(v(3)?, sink),
+            "input_norm" => self.input_norm(layer, [v(0)?, v(1)?], sink),
+            "gated_delta" | "attention" => {
+                let requests = self.requests(prompt.map(|(plan, _)| plan));
+                self.mixing(layer, requests, prompt, sink)
+            }
+            "feed_forward" => self.feed_forward(layer, [v(0)?, v(1)?], prompt.is_some(), sink),
+            "final_norm" => self.final_norm([v(0)?, v(1)?], o.get(2).map(|_| v(2)).transpose()?, sink),
+            "sample" => match prompt {
+                Some((plan, _)) => {
+                    prompt::gather_head(self.model, s, plan, &mut *sink)?;
+                    self.sample_hidden(&s.sample()?, v(1)?, sink)
+                }
+                None => self.sample_hidden(s, v(0)?, sink),
+            },
+            _ => Err(Error::Invalid),
+        }
+    }
+}
+fn place(range: Result<MappedRange<'_>>) -> modelos_core::Result<(u64, u64)> {
+    range.map(|r| (r.address(), r.bytes())).map_err(|_| modelos_core::Error::Invalid)
+}
+/// The hybrid graph's state group 0 and Live ports 0..7 (`tools/arch/graph.rs`).
+impl Places for Wave<'_, '_> {
+    fn state(&self, _: u32) -> modelos_core::Result<(u64, u64)> {
+        place(Ok(self.state))
+    }
+    fn live(&self, _: u32, role: u32) -> modelos_core::Result<(u64, u64)> {
+        let i = &self.inputs;
+        place(match role {
+            0 => Ok(i.ids),
+            1 => Ok(i.positions),
+            2 => Ok(i.gdn_indices),
+            3 => Ok(i.store_indices),
+            4 => Ok(i.expert_mask),
+            5 => self.scratch.get(B::Zeros),
+            6 => self.scratch.get(B::Tokens),
+            7 => Ok(i.tables.indices),
+            _ => Err(Error::Invalid),
+        })
+    }
+}
+/// A prompt round adds its chunk tables as Live ports 8..12.
+impl Places for prompt::Wave<'_, '_> {
+    fn state(&self, group: u32) -> modelos_core::Result<(u64, u64)> {
+        self.wave.state(group)
+    }
+    fn live(&self, layer: u32, role: u32) -> modelos_core::Result<(u64, u64)> {
+        let t = &self.tables;
+        place(Ok(match role {
+            8 => t.indices,
+            9 => t.has_initial,
+            10 => t.indptr,
+            11 => t.chunk_indices,
+            12 => t.chunk_offsets,
+            _ => return self.wave.live(layer, role),
+        }))
     }
 }

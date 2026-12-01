@@ -131,11 +131,11 @@ impl<'image> Model<'image> {
     /// The caller controls only declared pass boundaries; there is no second
     /// lowerer, submission path or post-fence graph construction.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn append_recipe<'a>(
+    pub(crate) fn append_recipe<'a, 's>(
         &self,
         recipe: Recipe<'_, '_, 'a>,
         registry: Registry<'a>,
-        sequence: &mut Sequence<'_>,
+        sequence: &mut Sequence<'s>,
         work: &[Work],
         sample: bool,
         upload: Option<InputUpload<'_>>,
@@ -171,7 +171,7 @@ impl<'image> Model<'image> {
         } else {
             work.len()
         };
-        let mut sink = |command: Command<'_>| -> Result<()> {
+        let mut record = |sequence: &mut Sequence<'s>, command: Command<'_>| -> Result<()> {
             let history = if let Command::Copy {
                 source,
                 destination,
@@ -230,21 +230,16 @@ impl<'image> Model<'image> {
             Ok(())
         };
         if let Some(d) = draft {
+            let mut sink = |command: Command<'_>| record(sequence, command);
             if sample {
                 d.build(&mut sink)?;
             } else {
                 d.build_hidden(&mut sink)?;
             }
         } else if let Some(p) = prompt {
-            if sample {
-                p.build(&mut sink)?;
-            } else {
-                p.build_hidden(&mut sink)?;
-            }
-        } else if sample {
-            wave.build(&mut sink)?;
+            wave.compose(p, sequence, sample, Some((&p.plan, p.tables)), &mut record)?;
         } else {
-            wave.build_hidden(&mut sink)?;
+            wave.compose(wave, sequence, sample, None, &mut record)?;
         }
         Ok(copy_count)
     }

@@ -49,6 +49,15 @@ impl<'a> Scratch<'a> {
     pub fn rows(&self) -> u32 {
         self.layout.rows()
     }
+    /// The arena's base: the composer resolves buffers from it.
+    pub fn arena(&self) -> u64 {
+        self.range.address()
+    }
+    /// A buffer operand the composer resolved inside this arena.
+    pub fn at(&self, r: &modelos_core::model::graph::Resolved) -> Result<MappedRange<'a>> {
+        let offset = r.value.checked_sub(self.range.address()).ok_or(Error::Bounds)?;
+        self.range.sub(offset, r.bytes)
+    }
     pub fn get(&self, b: B) -> Result<MappedRange<'a>> {
         match b {
             B::Zeros if self.zeros.is_some() => Ok(self.zeros.unwrap()),

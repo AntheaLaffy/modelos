@@ -312,10 +312,6 @@ fn exercise(record: bool, whole: bool) {
         let head = scratch.sample().unwrap();
         assert_eq!(head.rows(), if requests == 1 { 1 } else { 16 });
         assert_eq!(
-            head.get(B::Hidden).unwrap().address(),
-            scratch.get(B::HeadHidden).unwrap().address()
-        );
-        assert_eq!(
             head.get(B::Logits).unwrap().bytes(),
             head.rows() as u64 * model.facts().vocab as u64 * 2
         );
@@ -503,7 +499,7 @@ fn exercise(record: bool, whole: bool) {
                 (
                     scratch.get(B::Hidden).unwrap().address()
                         + plan.last_row(i as u32).unwrap() as u64 * 10240,
-                    head.get(B::Hidden).unwrap().address() + i as u64 * 10240,
+                    head.get(B::HeadHidden).unwrap().address() + i as u64 * 10240,
                     10240
                 )
             );
@@ -643,7 +639,7 @@ fn exercise(record: bool, whole: bool) {
             ) = (0, 0, 0, 0, 0, 0, 0);
             let mut final_norm = false;
             let mut gathered = 0;
-                full.build( |command|{match command{
+                hybrid_input::walk(&full.wave, &full, true, Some((&full.plan, full.tables)), |command|{match command{
                 Command::Copy{source,destination,bytes:_bytes}=>{
                     copies+=1;if source>=full.wave.scratch.get(B::Hidden).unwrap().address()&&source<full.wave.scratch.get(B::Hidden).unwrap().address()+tokens as u64*10240&&destination>=full.wave.scratch.get(B::HeadHidden).unwrap().address()&&destination<full.wave.scratch.get(B::HeadHidden).unwrap().address()+requests as u64*10240{assert!(final_norm);gathered+=1;}
                 },
@@ -658,7 +654,7 @@ fn exercise(record: bool, whole: bool) {
                     _=>{},
                 }}
             }Ok(())}).unwrap();
-            full.build_hidden(|command| {
+            hybrid_input::walk(&full.wave, &full, false, Some((&full.plan, full.tables)), |command| {
             if let Command::Kernel(k) = command {
                 assert!(!matches!(k.op, Op::ArgMax | Op::LogitsFloat32));
             }
@@ -735,12 +731,12 @@ fn exercise(record: bool, whole: bool) {
             copies[i],
             (
                 scratch.get(B::Hidden).unwrap().address() + last * 10240,
-                head.get(B::Hidden).unwrap().address() + i as u64 * 10240,
+                head.get(B::HeadHidden).unwrap().address() + i as u64 * 10240,
                 10240
             )
         );
     }
-    let target = head.get(B::Hidden).unwrap().address() + 3 * 10240;
+    let target = head.get(B::HeadHidden).unwrap().address() + 3 * 10240;
     let zeros = scratch.get(B::Zeros).unwrap().address();
     let mut cleared = 0u64;
     for &(source, destination, bytes) in &copies[3..] {

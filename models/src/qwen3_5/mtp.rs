@@ -508,9 +508,9 @@ impl Draft<'_, '_> {
                 destination: s.get(B::HeadHidden)?.address(),
                 bytes: u32::try_from(row).map_err(|_| Error::Bounds)?,
             })?;
-            wave.sample_hidden(&s.sample()?, sink)
+            wave.sample_hidden(&s.sample()?, s.get(B::HeadHidden)?, sink)
         } else {
-            wave.sample_hidden(s, sink)
+            wave.sample_hidden(s, s.get(B::Hidden)?, sink)
         }
     }
 }
