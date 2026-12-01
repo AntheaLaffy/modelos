@@ -127,7 +127,7 @@ struct RoutePlan<'a> {
     group_ends: [usize; 1 + EXPERTS.div_ceil(GROUP)],
     gpu_sources: usize,
     source_count: usize,
-    // Probe groups or physical Scan intervals, including empty intervals.
+    // The routed groups, in the host grouping's order.
     groups: [Option<GroupRows>; EXPERTS.div_ceil(GROUP)],
 }
 impl RoutePlan<'_> {

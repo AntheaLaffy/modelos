@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! One fenced source/COPY/ring pipeline for routed and physical Scan groups.
+//! One fenced source/COPY/ring pipeline for a layer's routed groups.
 use super::*;
 use modelos_core::model::join::Target;
 
@@ -155,12 +155,7 @@ impl<'a> FlashSlot<'a> {
     ) -> Result<RoundStage> {
         // The sole source COPY fenced before any ring reader is admitted.
         round.staged = false;
-        let Some(rows) = self.route_sources()?.groups[round.group] else {
-            // Scan keeps every physical source interval, including intervals
-            // without routed rows. Its completed COPY has no compute consumer.
-            round.group += 1;
-            return self.prompt_next(round, nodes);
-        };
+        let rows = self.route_sources()?.groups[round.group].ok_or(Error::State)?;
         round.group_rows = Some(rows);
         let model = self.model();
         let c = self.composition.ok_or(Error::State)?;
@@ -214,8 +209,7 @@ impl<'a> FlashSlot<'a> {
         Ok(stage)
     }
 
-    /// The original gather/MMQ chain over already-fenced GPU blobs. Probe
-    /// groups and physical Scan intervals differ only in their source views.
+    /// The original gather/MMQ chain over already-fenced GPU blobs.
     pub(super) fn mmq_group(
         &mut self,
         round: &mut PromptRound<'a>,
