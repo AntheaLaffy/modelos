@@ -610,9 +610,6 @@ impl Body {
         if let Some(e) = self.failed {
             return Err(e);
         }
-        if index >= self.piece_count(kind)? {
-            return Err(Error::Invalid);
-        }
         let mut at = index;
         for k in [
             NativePart::Weights,

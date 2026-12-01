@@ -133,9 +133,6 @@ impl<'a> Step<'a> {
     /// failed node may never have executed; success is checked by the consumer.
     /// Inspection never replaces actual Device completion or visibility proof.
     pub(crate) fn drained_node(&self, index: u16) -> Result<Node<'a>> {
-        if !self.is_drained() {
-            return Err(Error::State);
-        }
         self.nodes.get(usize::from(index)).copied().ok_or(Error::Invalid)
     }
     /// One node once its own Op fenced, while the rest of the Step may still
