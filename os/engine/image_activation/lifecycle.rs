@@ -1107,11 +1107,7 @@ impl Retained {
     /// held when pressure evicted them (its hold); 0 while its park kept
     /// them in RAM. `None`: no wakeable owner of that Instance here.
     pub(crate) fn wake_need(&self, instance: u64) -> Option<u64> {
-        if self
-            .suspended
-            .iter()
-            .any(|w| w.image.instance() == Some(instance))
-        {
+        if self.suspended_wake(instance).is_some() {
             return Some(0);
         }
         self.slots
@@ -1660,11 +1656,7 @@ impl Retained {
         let Some(head) = wake_next_within(cold.chain(pending), over) else {
             return false;
         };
-        let Some(wake) = self
-            .suspended
-            .iter()
-            .find(|w| w.image.instance() == Some(head.instance))
-        else {
+        let Some(wake) = self.suspended_wake(head.instance) else {
             return false;
         };
         let Some(pause) = wake.suspended.as_ref() else {
@@ -1726,11 +1718,13 @@ impl Retained {
                 r.fixed_vram_bytes().saturating_add(r.kv_vram_bytes())
             })
     }
-    pub(crate) fn suspended_request(&self, instance: u64) -> Option<crate::step::PlacementRequest> {
+    fn suspended_wake(&self, instance: u64) -> Option<&Wake> {
         self.suspended
             .iter()
             .find(|w| w.image.instance() == Some(instance))
-            .map(|w| w.request)
+    }
+    pub(crate) fn suspended_request(&self, instance: u64) -> Option<crate::step::PlacementRequest> {
+        self.suspended_wake(instance).map(|w| w.request)
     }
     /// Move the same selected owner into the vacant common pipeline. Refusing
     /// an input leaves its Frame/channel in this original retained table.

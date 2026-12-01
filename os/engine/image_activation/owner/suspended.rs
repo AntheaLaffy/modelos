@@ -55,8 +55,6 @@ pub(crate) enum Room {
         asks: Vec<(Tier, Ask)>,
     },
     Resources,
-    Restore,
-    Acceptance,
     Changed {
         tier: Tier,
         stamp: (u64, u64, usize),
@@ -109,17 +107,6 @@ impl Room {
                 &wake.growth,
             )?
             .is_none()),
-            Self::Restore => fits(
-                0,
-                wake.resources
-                    .as_ref()
-                    .ok_or(Error::State)?
-                    .restore_room_requests()?,
-            ),
-            Self::Acceptance => fits(
-                ACCEPTANCE_RECORDS,
-                acceptance_asks(wake.resources.as_ref().ok_or(Error::State)?)?,
-            ),
             Self::Changed { tier, stamp } => Ok(Self::stamp(*tier) != *stamp),
         }
     }
@@ -147,6 +134,12 @@ impl Owner {
         self.retained_activations
             .as_ref()?
             .suspended_request(instance)
+    }
+    fn resources_ref(&self) -> Result<&Resources<'static>> {
+        self.native_resources
+            .as_ref()
+            .and_then(|r| r.as_ref().ok())
+            .ok_or(Error::State)
     }
     /// Called only after all stage borrows end. Real accepted I/O must drain
     /// in the original pipeline; a wait never cancels or rebases its Step.
@@ -196,8 +189,10 @@ impl Owner {
                 Room::allocations(0, [(Tier::Ram, Ask::kv(kv.backing()?, 2 << 20))])?
             }
             Site::Resources => Room::Resources,
-            Site::Restore => Room::Restore,
-            Site::Acceptance => Room::Acceptance,
+            Site::Restore => Room::allocations(0, self.resources_ref()?.restore_room_requests()?)?,
+            Site::Acceptance => {
+                Room::allocations(ACCEPTANCE_RECORDS, acceptance_asks(self.resources_ref()?)?)?
+            }
             Site::Map => Room::Changed {
                 tier,
                 stamp: Room::stamp(tier),
