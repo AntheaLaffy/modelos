@@ -496,3 +496,86 @@ impl Draft<'_, '_> {
         }
     }
 }
+#[cfg(test)]
+mod descriptor_tests {
+    use super::{Descriptor, Weight, HEADER, RECORD};
+    extern crate std;
+    use std::{vec, vec::Vec};
+    use modelos_core::gpu::Error;
+
+    fn put(data: &mut [u8], at: usize, value: u32) {
+        data[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    }
+
+    /// Header, then one record per weight kind 0..4 with phase 0 and 1 words.
+    fn descriptor(count: usize) -> Vec<u8> {
+        let mut d = vec![0u8; HEADER + count * RECORD];
+        d[..8].copy_from_slice(b"MOSMTP01");
+        put(&mut d, 8, 1);
+        put(&mut d, 12, HEADER as u32);
+        let length = d.len() as u64;
+        d[16..24].copy_from_slice(&length.to_le_bytes());
+        put(&mut d, 24, count as u32);
+        d
+    }
+
+    fn set_projection(d: &mut [u8], i: usize, weight: u32, phase: u32, program: u32) {
+        let at = HEADER + i * RECORD;
+        put(d, at, weight);
+        put(d, at + 4, phase);
+        put(d, at + 32, program);
+    }
+
+    #[test]
+    fn parse_requires_magic_version_header_and_exact_length() {
+        let d = descriptor(2);
+        assert_eq!(Descriptor::parse(&d).unwrap().count(), 2);
+        assert!(matches!(Descriptor::parse(&d[..d.len() - 1]), Err(Error::Invalid)));
+        let mut magic = d.clone();
+        magic[0] = b'X';
+        assert!(matches!(Descriptor::parse(&magic), Err(Error::Invalid)));
+        let mut version = d.clone();
+        put(&mut version, 8, 2);
+        assert!(matches!(Descriptor::parse(&version), Err(Error::Invalid)));
+        let mut header = d.clone();
+        put(&mut header, 12, HEADER as u32 + 8);
+        assert!(matches!(Descriptor::parse(&header), Err(Error::Invalid)));
+        let mut count = d;
+        put(&mut count, 24, 3);
+        assert!(matches!(Descriptor::parse(&count), Err(Error::Invalid)));
+    }
+
+    #[test]
+    fn get_reads_each_projection_and_rejects_unknown_weights() {
+        let mut d = descriptor(2);
+        set_projection(&mut d, 0, 3, 1, 42);
+        set_projection(&mut d, 1, 5, 0, 0);
+        let t = Descriptor::parse(&d).unwrap();
+        let p = t.get(0).unwrap();
+        assert_eq!((p.weight, p.phase, p.program), (Weight::GateUp, 1, 42));
+        assert!(matches!(t.get(1), Err(Error::Invalid)));
+        assert!(t.get(2).is_err());
+    }
+
+    #[test]
+    fn projection_picks_the_phase_for_the_row_count() {
+        let mut d = descriptor(3);
+        for (i, phase) in [0, 1, 2].into_iter().enumerate() {
+            set_projection(&mut d, i, Weight::Qkv as u32, phase, 10 + phase);
+        }
+        let t = Descriptor::parse(&d).unwrap();
+        for (rows, program) in [(1, 10), (2, 11), (16, 11), (17, 12), (4096, 12)] {
+            assert_eq!(t.projection(Weight::Qkv, rows).unwrap().program, program, "rows {rows}");
+        }
+        assert!(matches!(t.projection(Weight::Down, 1), Err(Error::Missing)));
+    }
+
+    #[test]
+    fn weights_have_one_distinct_tensor_name_each() {
+        let names: Vec<_> = Weight::ALL.iter().map(|w| w.name()).collect();
+        for (i, a) in names.iter().enumerate() {
+            assert!(a.starts_with(b"mtp."));
+            assert!(names[i + 1..].iter().all(|b| a != b));
+        }
+    }
+}

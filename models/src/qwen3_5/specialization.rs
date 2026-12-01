@@ -264,3 +264,143 @@ impl<'a> Table<'a> {
         ))
     }
 }
+#[cfg(test)]
+mod tests {
+    use super::{Op, Table};
+    extern crate std;
+    use std::{vec, vec::Vec};
+    use crate::qwen3_5::norm::Kind;
+    use modelos_core::gpu::Error;
+
+    /// One record: op, program, then grid, block, shared and nine constants.
+    fn record(op: Op, program: u32, grid: [u32; 3], block: [u32; 3], shared: u32, c: [u32; 9]) -> Vec<u8> {
+        let mut words = vec![op as u32, program];
+        words.extend(grid);
+        words.extend(block);
+        words.push(shared);
+        words.extend(c);
+        words.iter().flat_map(|w| w.to_le_bytes()).collect()
+    }
+
+    fn table(records: &[Vec<u8>]) -> Vec<u8> {
+        let mut data = b"MOSSPC01".to_vec();
+        data.extend(1u32.to_le_bytes());
+        data.extend((records.len() as u32).to_le_bytes());
+        for r in records {
+            data.extend(r);
+        }
+        data
+    }
+
+    fn simple(op: Op, program: u32, c: [u32; 9]) -> Vec<u8> {
+        record(op, program, [1, 2, 3], [4, 5, 6], 7, c)
+    }
+
+    #[test]
+    fn table_parse_checks_magic_version_and_exact_length() {
+        let data = table(&[simple(Op::RmsNorm, 1, [0; 9])]);
+        assert_eq!(Table::parse(&data).unwrap().count(), 1);
+        assert!(matches!(Table::parse(&data[..data.len() - 1]), Err(Error::Bounds)));
+        let mut long = data.clone();
+        long.push(0);
+        assert!(matches!(Table::parse(&long), Err(Error::Bounds)));
+        let mut magic = data.clone();
+        magic[7] = b'2';
+        assert!(matches!(Table::parse(&magic), Err(Error::Invalid)));
+        let mut version = data;
+        version[8] = 2;
+        assert!(matches!(Table::parse(&version), Err(Error::Invalid)));
+        assert!(Table::parse(&[]).is_err());
+    }
+
+    #[test]
+    fn spec_exposes_launch_witness_and_constants() {
+        let data = table(&[simple(Op::SigmoidGate, 9, [10, 11, 12, 13, 14, 15, 16, 17, 18])]);
+        let spec = Table::parse(&data).unwrap().get(0).unwrap();
+        assert_eq!((spec.op, spec.program), (Op::SigmoidGate, 9));
+        assert_eq!(spec.launch_witness(), ([1, 2, 3], [4, 5, 6], 7));
+        assert_eq!(spec.constants(), &[10, 11, 12, 13, 14, 15, 16, 17, 18]);
+    }
+
+    #[test]
+    fn get_rejects_unknown_ops_and_out_of_range_indices() {
+        let mut bad = simple(Op::RmsNorm, 1, [0; 9]);
+        bad[..4].copy_from_slice(&47u32.to_le_bytes());
+        let data = table(&[bad]);
+        let t = Table::parse(&data).unwrap();
+        assert!(matches!(t.get(0), Err(Error::Unsupported)));
+        assert!(t.get(1).is_err());
+    }
+
+    #[test]
+    fn select_returns_first_accepted_op_and_unique_the_first_of_its_op() {
+        let data = table(&[
+            simple(Op::Fp8Gemv, 1, [8, 16, 0, 0, 0, 0, 0, 0, 0]),
+            simple(Op::Fp8Gemv, 2, [32, 64, 0, 0, 0, 0, 0, 0, 0]),
+        ]);
+        let t = Table::parse(&data).unwrap();
+        assert_eq!(t.unique(Op::Fp8Gemv).unwrap().program, 1);
+        assert_eq!(t.select(Op::Fp8Gemv, |c| c[0] == 32).unwrap().program, 2);
+        assert!(matches!(t.select(Op::Fp8Gemv, |c| c[0] == 99), Err(Error::Unsupported)));
+        assert!(matches!(t.unique(Op::RmsNorm), Err(Error::Unsupported)));
+    }
+
+    #[test]
+    fn attention_picks_the_decode_or_prefill_op_with_its_query_tile() {
+        let data = table(&[simple(Op::PagedAttention, 3, [0; 9]), simple(Op::PrefillAttention, 4, [0; 9])]);
+        let t = Table::parse(&data).unwrap();
+        let (decode, tile) = t.attention(false).unwrap();
+        assert_eq!((decode.program, tile), (3, 16));
+        let (prefill, tile) = t.attention(true).unwrap();
+        assert_eq!((prefill.program, tile), (4, 64));
+    }
+
+    #[test]
+    fn gate_matrix_matches_columns_inner_and_rows() {
+        // Constants: columns, inner, _, _, rows.
+        let data = table(&[
+            simple(Op::GateMatrix, 1, [100, 200, 0, 0, 0, 0, 0, 0, 0]),
+            simple(Op::GateTensor, 2, [100, 200, 0, 0, 32, 0, 0, 0, 0]),
+        ]);
+        let t = Table::parse(&data).unwrap();
+        // Rows 0 in the record stands for the 16-row decode kernel.
+        assert_eq!(t.gate_matrix(16, 100, 200).unwrap().program, 1);
+        assert_eq!(t.gate_matrix(32, 100, 200).unwrap().program, 2);
+        assert!(matches!(t.gate_matrix(8, 100, 200), Err(Error::Unsupported)));
+        assert!(matches!(t.gate_matrix(32, 100, 201), Err(Error::Unsupported)));
+    }
+
+    #[test]
+    fn leaf_builders_read_their_constants_and_resources() {
+        let data = table(&[
+            simple(Op::RmsNorm, 5, [1024, 2, 77, 0, 0, 0, 0, 0, 0]),
+            simple(Op::Fp8Gemv, 6, [8, 16, 4, 0, 0, 0, 0, 0, 0]),
+            simple(Op::QkRopeGate, 7, [1, 2, 3, 4, 0, 0, 0, 0, 0]),
+            simple(Op::SigmoidGate, 8, [5, 6, 7, 0, 0, 0, 0, 0, 0]),
+        ]);
+        let t = Table::parse(&data).unwrap();
+        let (program, norm) = t.norm(Kind::Rms).unwrap();
+        assert_eq!(program, 5);
+        assert_eq!(
+            (norm.columns, norm.rows_per_cta, norm.threads, norm.shared, norm.epsilon_bits),
+            (1024, 2, 4, 7, 77)
+        );
+        assert!(matches!(t.norm(Kind::Residual), Err(Error::Unsupported)));
+        let (program, gemv) = t.fp8_vector(8, 16).unwrap();
+        assert_eq!(program, 6);
+        assert_eq!(
+            (gemv.columns, gemv.inner, gemv.output_tile, gemv.threads, gemv.shared),
+            (8, 16, 4, 4, 7)
+        );
+        assert!(t.fp8_vector(8, 17).is_err());
+        let (program, rope) = t.qk_rope().unwrap();
+        assert_eq!(program, 7);
+        assert_eq!(
+            (rope.query_heads, rope.kv_heads, rope.head_dim, rope.rotary_dim, rope.threads, rope.shared),
+            (1, 2, 3, 4, 4, 7)
+        );
+        let (program, gate) = t.sigmoid_gate().unwrap();
+        assert_eq!(program, 8);
+        assert_eq!((gate.hidden, gate.head_dim, gate.tile, gate.threads), (5, 6, 7, 4));
+    }
+}
