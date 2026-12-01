@@ -141,9 +141,7 @@ impl<'a> FlashSlot<'a> {
             && work.position == r.frontier
             && work.count != 0
             && work.count <= self.composition.unwrap().layout().rows
-            && (r.frontier as usize)
-                .checked_add(work.count as usize)
-                .is_some_and(|end| end < r.count))
+            && r.frontier as usize + (work.count as usize) < r.count)
     }
     pub(super) fn prepare_prompt(
         &mut self,
@@ -318,7 +316,7 @@ impl<'a> FlashSlot<'a> {
         plans: &[GroupPlan<'_, 'a, 'a>],
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
-        round.sequence = round.sequence.checked_add(1).ok_or(Error::Capacity)?;
+        round.sequence += 1;
         let pass = self.native_execution.and_then(|frame| {
             frame.layout().mtp?;
             match round.phase {
@@ -959,7 +957,7 @@ impl<'a> FlashSlot<'a> {
             }
         } else if publish {
             let request = self.requests[r.request].as_mut().ok_or(Error::State)?;
-            let end = r.position.checked_add(r.rows).ok_or(Error::Capacity)?;
+            let end = r.position + r.rows;
             request.bank = Some(r.bank);
             request.frontier = end;
             request.draft_count = 0;
