@@ -16,26 +16,16 @@ pub trait Visibility {
 }
 pub struct PeerDma<'a, R, C> {
     window: &'a Window,
-    nvme: u32,
     ram: R,
     coherence: C,
 }
 impl<'a, R: DmaAddress, C: Visibility> PeerDma<'a, R, C> {
-    pub fn bind(
-        window: &'a Window,
-        nvme: u32,
-        ram: R,
-        coherence: C,
-    ) -> core::result::Result<Self, (Error, R, C)> {
-        if window.nvme() != nvme {
-            return Err((Error::Invalid, ram, coherence));
-        }
-        Ok(Self {
+    pub fn bind(window: &'a Window, ram: R, coherence: C) -> Self {
+        Self {
             window,
-            nvme,
             ram,
             coherence,
-        })
+        }
     }
 }
 impl<R: DmaAddress, C: Visibility> DmaAddress for PeerDma<'_, R, C> {
@@ -44,7 +34,7 @@ impl<R: DmaAddress, C: Visibility> DmaAddress for PeerDma<'_, R, C> {
             Tier::Ram => self.ram.bus(location, bytes, device_writes),
             Tier::Vram => self
                 .window
-                .bus(self.nvme, location.address, bytes)
+                .bus(self.window.nvme(), location.address, bytes)
                 .map_err(|_| Error::Invalid),
             Tier::Disk => Err(Error::Invalid),
         }

@@ -216,9 +216,7 @@ fn peer_mapper_keeps_ram_bus_domain_and_requires_both_gpu_visibility_actions() {
         };
         let window = finish(pending, &mut memory, &mut tables, &mut hw);
         let coherence = Rc::new(RefCell::new(Coherence::default()));
-        let mut peer = PeerDma::bind(&window, 0x200, Ram, Port(coherence.clone()))
-            .map_err(|e| e.0)
-            .unwrap();
+        let mut peer = PeerDma::bind(&window, Ram, Port(coherence.clone()));
         let vram = Location {
             tier: Tier::Vram,
             address: 0x3000,

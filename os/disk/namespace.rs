@@ -49,12 +49,8 @@ impl<Q: BlockQueue> CacheQueue<Q> {
             bytes: self.bytes,
         }
     }
-    fn offset(&self, address: u64, bytes: u64) -> Result<u64> {
-        let offset = address.checked_sub(self.base).ok_or(Error::Invalid)?;
-        if bytes == 0 || offset >= self.bytes || bytes > self.bytes - offset {
-            return Err(Error::Invalid);
-        }
-        Ok(offset)
+    fn offset(&self, address: u64) -> u64 {
+        address - self.base
     }
 }
 impl<Q: BlockQueue> BlockQueue for CacheQueue<Q> {
@@ -63,15 +59,14 @@ impl<Q: BlockQueue> BlockQueue for CacheQueue<Q> {
     }
     fn post_write(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
         self.queue
-            .post_write(source, self.offset(destination, bytes as u64)?, bytes)
+            .post_write(source, self.offset(destination), bytes)
     }
     fn max_bytes(&self, disk: u64, memory: Location, bytes: u32) -> u32 {
-        self.offset(disk, bytes as u64)
-            .map_or(0, |d| self.queue.max_bytes(d, memory, bytes))
+        self.queue.max_bytes(self.offset(disk), memory, bytes)
     }
     fn post(&mut self, source: u64, destination: Location, bytes: u32) -> Result<Posted> {
         self.queue
-            .post(self.offset(source, bytes as u64)?, destination, bytes)
+            .post(self.offset(source), destination, bytes)
     }
     fn post_flush(&mut self) -> Result<Posted> {
         self.queue.post_flush()

@@ -203,9 +203,6 @@ impl BlockQueue for VirtioBlockQueue {
         bytes.min(REQUEST_BYTES)
     }
     fn post(&mut self, source: u64, destination: Location, bytes: u32) -> Result<Posted> {
-        if destination.tier != Tier::Ram || destination.address == 0 {
-            return Err(Error::Invalid);
-        }
         let Some((head, slot)) = self.free_chain() else {
             return Ok(Posted::Busy);
         };
@@ -228,9 +225,6 @@ impl BlockQueue for VirtioBlockQueue {
     }
     fn post_write(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
         if !self.writable {
-            return Err(Error::Invalid);
-        }
-        if source == 0 || source.checked_add(bytes as u64).is_none() {
             return Err(Error::Invalid);
         }
         let Some((head, slot)) = self.free_chain() else {
