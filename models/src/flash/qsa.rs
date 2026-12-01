@@ -519,3 +519,36 @@ impl<'image> Model<'image> {
         self.projection_calls(&projection(20, qz, g.n, native(ah), out), sink)
     }
 }
+#[cfg(test)]
+mod tests {
+    extern crate std;
+    use super::*;
+    fn rows(positions: &[u32], top_k: u32, block: u32) -> Result<std::vec::Vec<i32>> {
+        let mut out = std::vec![0; positions.len() * 4];
+        PositionRows::write_iter(&mut out, positions.iter().copied(), top_k, block)?;
+        Ok(out)
+    }
+    #[test]
+    fn each_query_gets_position_next_position_block_index_and_capped_span() {
+        // top_k 8, block 4: cap = 8 + 3 = 11.
+        let out = rows(&[0, 3, 40], 8, 4).unwrap();
+        assert_eq!(out, [0, 1, 0, 1, 3, 4, 1, 4, 40, 41, 10, 11]);
+    }
+    #[test]
+    fn invalid_arguments_are_rejected_before_any_write() {
+        let mut out = [7i32; 4];
+        for (top_k, block) in [(0, 4), (8, 1), (8, 0)] {
+            let r = PositionRows::write_iter(&mut out, [1u32].into_iter(), top_k, block);
+            assert!(matches!(r, Err(gpu::Error::Invalid)));
+        }
+        let r = PositionRows::write_iter(&mut out, [i32::MAX as u32].into_iter(), 8, 4);
+        assert!(matches!(r, Err(gpu::Error::Invalid)));
+        let r = PositionRows::write_iter(&mut out, core::iter::empty(), 8, 4);
+        assert!(matches!(r, Err(gpu::Error::Invalid)));
+        let mut wrong = [7i32; 5];
+        let r = PositionRows::write_iter(&mut wrong, [1u32].into_iter(), 8, 4);
+        assert!(matches!(r, Err(gpu::Error::Invalid)));
+        assert_eq!(out, [7; 4]);
+        assert_eq!(wrong, [7; 5]);
+    }
+}
