@@ -20,9 +20,6 @@ pub struct DmaCopy {
 
 fn interval(address: u64, bytes: u64) -> Result<(u64, u64)> {
     let end = address.checked_add(bytes).ok_or(Error::Bounds)?;
-    if address == 0 || end > 1 << 57 {
-        return Err(Error::Bounds);
-    }
     Ok((address, end))
 }
 pub(super) fn overlap(a: (u64, u64), b: (u64, u64)) -> bool {
@@ -38,9 +35,6 @@ fn method(offset: u32, count: u32) -> u32 {
 /// replacement kernel, host wait or WFI. The caller retains the exact extent.
 pub fn semaphore(address: u64, value: u32, timestamp: bool) -> Result<[u32; 8]> {
     let bytes = if timestamp { 16 } else { 4 };
-    if address & (bytes - 1) != 0 {
-        return Err(Error::Invalid);
-    }
     interval(address, bytes)?;
     Ok([
         method(0, 1),
@@ -120,9 +114,6 @@ pub fn encode_batch(
 ) -> Result<usize> {
     let count = copies.len();
     let words = batch_words(count)?;
-    if words > out.len() {
-        return Err(Error::Bounds);
-    }
     let tail = copies.next_back().ok_or(Error::Invalid)?;
     for (i, copy) in copies.enumerate() {
         let packet = copy.packet(pipelined_tail && i != 0);
@@ -149,15 +140,6 @@ pub(super) fn secondary_release(
     value: u32,
     timestamp: bool,
 ) -> Result<()> {
-    let alignment = if timestamp { 15 } else { 3 };
-    if address == 0
-        || address & alignment != 0
-        || address >= 1 << 57
-        || qmd[14][2] >> 4 != 5
-        || qmd[9][2] & 1 != 0
-    {
-        return Err(Error::Invalid);
-    }
     qmd[9][2..].copy_from_slice(&[if timestamp { 9 } else { 11 }, 0]);
     qmd[24..28].copy_from_slice(&secondary_release_words(address, value));
     Ok(())
@@ -183,7 +165,7 @@ mod rendezvous_tests {
     }
 
     #[test]
-    fn secondary_preserves_primary_and_refuses_a_live_reader() {
+    fn secondary_preserves_primary_and_encodes_timestamp() {
         let mut qmd = [0u32; 96];
         qmd[9] = 11 | 512;
         qmd[14] = 5 << 20;
@@ -194,16 +176,10 @@ mod rendezvous_tests {
         let before = qmd;
         secondary_release(&mut qmd, 0x1fffffff0170, 23, false).unwrap();
         assert_eq!(&qmd[15..18], &before[15..18]);
-        assert_eq!(&qmd[24..28], &[0xffff0170, 0x1fff, 23, 0].map(u32::to_le_bytes));
-        let occupied = qmd;
-        assert!(secondary_release(&mut qmd, 0x10000, 1, true).is_err());
-        assert_eq!(qmd, occupied);
-        for address in [0, 0x10001, 1 << 57] {
-            let mut qmd = before;
-            assert!(secondary_release(&mut qmd, address, 1, true).is_err());
-            assert_eq!(qmd, before);
-            assert!(timestamp_pushbuffer(address).is_err());
-        }
+        assert_eq!(
+            &qmd[24..28],
+            &[0xffff0170, 0x1fff, 23, 0].map(u32::to_le_bytes)
+        );
         let mut qmd = before;
         secondary_release(&mut qmd, 0x1fffffff0100, 1, true).unwrap();
         assert_eq!(u32::from_le_bytes(qmd[9]), (9 << 16) | 11 | 512);

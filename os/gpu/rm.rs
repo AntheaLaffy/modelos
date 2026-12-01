@@ -70,9 +70,6 @@ pub const PREEMPTION_MODE_BYTES: usize = 32;
 /// # Safety
 /// `out` is the caller's own buffer; these are plain words.
 pub unsafe fn runlist_schedule_policy(out: &mut [u8]) -> Result<()> {
-    if out.len() < SCHED_POLICY_BYTES {
-        return Err(Error::Bounds);
-    }
     out[..4].copy_from_slice(&0u32.to_le_bytes());
     out[4..8].copy_from_slice(&RUNLIST_SCHED_POLICY_CHANNEL_INTERLEAVED.to_le_bytes());
     Ok(())
@@ -83,15 +80,6 @@ pub unsafe fn runlist_schedule_policy(out: &mut [u8]) -> Result<()> {
 /// # Safety
 /// `out` is the caller's own buffer; these are plain words.
 pub unsafe fn interleave_level(level: u32, out: &mut [u8]) -> Result<()> {
-    if !matches!(
-        level,
-        INTERLEAVE_LEVEL_LOW | INTERLEAVE_LEVEL_MEDIUM | INTERLEAVE_LEVEL_HIGH
-    ) {
-        return Err(Error::Invalid);
-    }
-    if out.len() < INTERLEAVE_LEVEL_BYTES {
-        return Err(Error::Bounds);
-    }
     out[..4].copy_from_slice(&level.to_le_bytes());
     Ok(())
 }
@@ -109,12 +97,6 @@ pub unsafe fn compute_preemption(
     route: u64,
     out: &mut [u8],
 ) -> Result<()> {
-    if !matches!(mode, COMPUTE_WFI | COMPUTE_CTA | COMPUTE_CILP) {
-        return Err(Error::Invalid);
-    }
-    if out.len() < PREEMPTION_MODE_BYTES {
-        return Err(Error::Bounds);
-    }
     let flags = PREEMPTION_FLAGS_CILP_SET;
     out[..4].copy_from_slice(&flags.to_le_bytes());
     out[4..8].copy_from_slice(&channel.to_le_bytes());
@@ -212,9 +194,6 @@ pub unsafe fn control_params(
     out: &mut [u8],
 ) -> Result<usize> {
     let bytes = control_rpc_bytes(control);
-    if out.len() < bytes {
-        return Err(Error::Bounds);
-    }
     out[..bytes].fill(0);
     let put = |out: &mut [u8], at: usize, value: u32| {
         out[at..at + 4].copy_from_slice(&value.to_le_bytes());

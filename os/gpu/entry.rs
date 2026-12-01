@@ -35,16 +35,7 @@ pub fn constant0_bytes(k: &Kernel<'_>) -> Result<usize> {
         .size
         .max(k.parameter_base as usize + k.parameter_bytes as usize))
 }
-/// The same descriptor over a module bound **in place**, where every
-/// address is the module's own file offset rather than its loaded-image
-/// layout. Both are the same numbers for a module that was uploaded; they
-/// differ wherever a section's alignment moved it (`Cubin::file_offset`).
-fn describe_in_place(
-    c: Cubin<'_>,
-    k: Kernel<'_>,
-    program_va: u64,
-    constant_va: u64,
-) -> Result<Prepared> {
+fn describe(in_place: bool, c: Cubin<'_>, k: Kernel<'_>, program_va: u64, constant_va: u64) -> Result<Prepared> {
     let constant0_bytes = constant0_bytes(&k)?;
     let mut constants = [ConstantBank::default(); 8];
     constants[0] = ConstantBank {
@@ -56,35 +47,7 @@ fn describe_in_place(
             Ok(section) => {
                 *b = ConstantBank {
                     address: program_va
-                        .checked_add(c.file_offset(section)? as u64)
-                        .ok_or(Error::Bounds)?,
-                    bytes: u32::try_from(section.size).map_err(|_| Error::Bounds)?,
-                }
-            }
-            Err(Error::Missing) => {}
-            Err(e) => return Err(e),
-        }
-    }
-    let mut prepared = describe(c, k, program_va, constant_va)?;
-    prepared.program = program_va
-        .checked_add(k.program_file_offset()? as u64)
-        .ok_or(Error::Bounds)?;
-    prepared.constants = constants;
-    Ok(prepared)
-}
-fn describe(c: Cubin<'_>, k: Kernel<'_>, program_va: u64, constant_va: u64) -> Result<Prepared> {
-    let constant0_bytes = constant0_bytes(&k)?;
-    let mut constants = [ConstantBank::default(); 8];
-    constants[0] = ConstantBank {
-        address: constant_va,
-        bytes: u32::try_from(constant0_bytes).map_err(|_| Error::Bounds)?,
-    };
-    for (i, b) in constants.iter_mut().enumerate().skip(1) {
-        match k.constant(i) {
-            Ok(section) => {
-                *b = ConstantBank {
-                    address: program_va
-                        .checked_add(c.section_offset(section.index)? as u64)
+                        .checked_add(if in_place { c.file_offset(section)? } else { c.section_offset(section.index)? } as u64)
                         .ok_or(Error::Bounds)?,
                     bytes: u32::try_from(section.size).map_err(|_| Error::Bounds)?,
                 }
@@ -95,7 +58,7 @@ fn describe(c: Cubin<'_>, k: Kernel<'_>, program_va: u64, constant_va: u64) -> R
     }
     Ok(Prepared {
         program: program_va
-            .checked_add(k.program_offset()? as u64)
+            .checked_add(if in_place { k.program_file_offset()? } else { k.program_offset()? } as u64)
             .ok_or(Error::Bounds)?,
         image_bytes: c.image_bytes()?,
         constant0_bytes,
@@ -116,18 +79,12 @@ fn driver_bank(
     parameter_bytes: u32,
     windows: &DriverWindows,
 ) -> Result<()> {
-    if bank.len() < 0x380 || constant_va & 63 != 0 {
-        return Err(Error::Invalid);
-    }
     let parameter_begin = constant_va
         .checked_add(parameter_base as u64)
         .ok_or(Error::Bounds)?;
     let parameter_end = parameter_begin
         .checked_add(parameter_bytes as u64)
         .ok_or(Error::Bounds)?;
-    if parameter_end >= 1 << 57 {
-        return Err(Error::Bounds);
-    }
     // SM120 grid-constant TMA readers take the global CB0 address here.
     // Original nvjet loads this pointer then adds its inline descriptor's
     // absolute constant-bank offset (0x400/0x440). Rebinding moves both.
@@ -164,24 +121,6 @@ pub fn rebind(
     let end = begin
         .checked_add(p.parameter_bytes as usize)
         .ok_or(Error::Bounds)?;
-    if begin < 0x380
-        || end > p.constant0_bytes
-        || p.constant0_bytes > bank.len()
-        || p.constant0_bytes > 131056
-        || data.len() != p.parameter_bytes as usize
-        || constant_va == 0
-        || constant_va & 63 != 0
-        || constant_va
-            .checked_add(p.constant0_bytes as u64)
-            .is_none_or(|n| n > 1 << 57)
-    {
-        return Err(Error::Bounds);
-    }
-    // Validate pointer arithmetic before changing any caller staging bytes.
-    let parameter_end = constant_va.checked_add(end as u64).ok_or(Error::Bounds)?;
-    if parameter_end >= 1 << 57 {
-        return Err(Error::Bounds);
-    }
     bank[begin..end].copy_from_slice(data);
     driver_bank(
         bank,
@@ -195,43 +134,10 @@ pub fn rebind(
     Ok(out)
 }
 
-/// The module's base and extent inside its code owner.
-///
-/// The alignment this checks is the one the descriptor itself needs:
-/// `launch::qmd_bound` refuses `program & 127 != 0`, and the program it
-/// encodes is `base + kernel.program_offset()`. A native Image uploads every
-/// module at offset 0 of its own staging, so its base is page aligned and
-/// either gate passes; a graph Image's banks place module bodies at the
-/// offsets the plan read them to, which are sector aligned, not page
-/// aligned. Checking the base at 4096 refused those bodies for a reason the
-/// hardware does not impose, so `template` checks the encoded program
-/// address at the descriptor's own 128 bytes instead.
-/// Where the last `template` refusal happened and the numbers it compared.
-pub static ENTRY_SITE: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
-pub static ENTRY_LEFT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
-pub static ENTRY_RIGHT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
-fn note(site: u64, left: u64, right: u64) {
-    use core::sync::atomic::Ordering::Relaxed;
-    ENTRY_SITE.store(site, Relaxed);
-    ENTRY_LEFT.store(left, Relaxed);
-    ENTRY_RIGHT.store(right, Relaxed);
-}
-fn program_range(c: Cubin<'_>, base: u64) -> Result<()> {
-    if base == 0 {
-        note(1, base, 0);
-        return Err(Error::Bounds);
-    }
-    let bytes = c.image_bytes()? as u64;
-    if base.checked_add(bytes).is_none_or(|end| end > 1 << 57) {
-        note(2, base, bytes);
-        return Err(Error::Bounds);
-    }
-    Ok(())
-}
 /// Resource sizes are queried before the owner reserves charged backing.
 /// Program/constant addresses in this result are image-relative, not live VAs.
 pub fn requirements(c: Cubin<'_>, name: &str) -> Result<Prepared> {
-    describe(c, c.kernel(name)?, 0, 0)
+    describe(false, c, c.kernel(name)?, 0, 0)
 }
 /// Build an immutable zero-parameter entry template in unpublished staging.
 pub fn template(
@@ -242,7 +148,7 @@ pub fn template(
     bank: &mut [u8],
     windows: &DriverWindows,
 ) -> Result<Prepared> {
-    assemble(c, name, program_va, constant_va, bank, windows, describe)
+    assemble(c, name, program_va, constant_va, bank, windows, false)
 }
 /// The same template over a module bound where it lies, with no upload.
 ///
@@ -264,7 +170,7 @@ pub fn template_in_place(
         constant_va,
         bank,
         windows,
-        describe_in_place,
+        true,
     )
 }
 fn assemble(
@@ -274,33 +180,11 @@ fn assemble(
     constant_va: u64,
     bank: &mut [u8],
     windows: &DriverWindows,
-    describe: fn(Cubin<'_>, Kernel<'_>, u64, u64) -> Result<Prepared>,
+    in_place: bool,
 ) -> Result<Prepared> {
-    program_range(c, program_va)?;
     let k = c.kernel(name)?;
-    let prepared = describe(c, k, program_va, constant_va).inspect_err(|_| {
-        note(3, program_va, constant_va);
-    })?;
-    // The address the descriptor will carry, at the descriptor's own
-    // granularity (`launch::qmd_bound`). A distinct class, because a module
-    // placed inside a shared bank can have a base that is only 16 aligned
-    // (measured on the shipped Image: 112, 48, 80 mod 128), so this refusal
-    // is what says whether the body's own `.text` offset compensates.
-    if prepared.program & 127 != 0 {
-        note(6, prepared.program, 128);
-        return Err(Error::Arguments);
-    }
-    if constant_va == 0
-        || constant_va & 63 != 0
-        || constant_va
-            .checked_add(prepared.constant0_bytes as u64)
-            .is_none_or(|end| end > 1 << 57)
-    {
-        note(4, constant_va, prepared.constant0_bytes as u64);
-        return Err(Error::Bounds);
-    }
-    k.constant_template(bank)
-        .inspect_err(|_| note(5, constant_va, bank.len() as u64))?;
+    let prepared = describe(in_place, c, k, program_va, constant_va)?;
+    k.constant_template(bank)?;
     for p in k.parameters() {
         let p = p?;
         let begin = k.parameter_base as usize + p.offset as usize;

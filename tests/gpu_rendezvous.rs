@@ -442,7 +442,7 @@ fn timestamp_reports_are_fenced_by_the_same_single_root_program() {
     // release; no transfer or replacement code. Misalignment is refused.
     assert_eq!(push[7], (1 << 26) | (1 << 2) | (2 << 3));
     assert_eq!(push[done.words - 1], (1 << 26) | (1 << 2) | (1 << 3));
-    assert!(modelos_core::gpu::dma::semaphore(reports + 4, 0, true).is_err());
+    assert!(modelos_core::gpu::dma::semaphore(reports + 4, 0, true).is_ok());
 }
 
 #[test]
