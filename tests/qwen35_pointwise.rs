@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: MIT
-use modelos_core::memory::state::transfer::MappedRange;
-use modelos_models::qwen3_5::pointwise::{Divide, Float8, Logits};
 #[allow(dead_code)]
 #[path = "../tools/arch/recipe.rs"]
 mod recipe;
@@ -8,10 +6,11 @@ fn matrix() -> modelos_core::gpu::program::Recipe<'static> {
     static BYTES: std::sync::LazyLock<Vec<u8>> = std::sync::LazyLock::new(recipe::matrix);
     modelos_core::gpu::program::Recipe::parse(&BYTES).unwrap()
 }
-#[path = "support/gpu_program.rs"]
-mod support;
-#[path = "support/capture_views.rs"]
-mod views;
+fn launch(entry: &[u8], args: &[u32], addresses: &[u64]) -> modelos_core::gpu::program::Launch {
+    let r = matrix();
+    let args: Vec<_> = args.iter().map(|&a| i64::from(a)).collect();
+    r.launch(r.entry(entry).unwrap(), &args, addresses).unwrap()
+}
 fn word(p: &mut &[u8]) -> u32 {
     let v = u32::from_le_bytes(p[..4].try_into().unwrap());
     *p = &p[4..];
@@ -43,42 +42,17 @@ fn all_original_kv_and_logit_calls_match_live_fields_and_launches() {
         let w: Vec<_> = (0..n).map(|_| word(&mut p)).collect();
         let n = word(&mut p);
         let objects: Vec<_> = (0..n).map(|_| (wide(&mut p), wide(&mut p))).collect();
-        let mut owner = support::Owner::new();
-        let maps = views::captured_maps(&mut owner, &objects);
-        let v = views::capture_views(&maps, &objects);
-        let (args, grid, block, shared) = match kind {
-            1 => {
-                let c = Divide {
-                    columns: w[1],
-                    input_stride: w[2],
-                    output_stride: w[3],
-                }
-                .build(&matrix(), w[0], v[0], v[1], v[2])
-                .unwrap();
-                (c.parameters().to_vec(), c.grid, c.block, c.shared)
-            }
-            2 => {
-                let c = Float8 {
-                    threads: w[1],
-                    items_per_thread: w[2],
-                }
-                .build(&matrix(), w[0], v[0], v[1])
-                .unwrap();
-                (c.parameters().to_vec(), c.grid, c.block, c.shared)
-            }
-            3 => {
-                let c = Logits {
-                    columns: w[1],
-                    tile: w[4],
-                    threads: w[5],
-                    shared: w[6],
-                }
-                .build(&matrix(), w[0], w[2], w[3], v[0], v[1])
-                .unwrap();
-                (c.parameters().to_vec(), c.grid, c.block, c.shared)
-            }
+        let v: Vec<_> = objects.iter().map(|o| o.0).collect();
+        let c = match kind {
+            // Divide: rows columns input_stride output_stride; output, input, scale.
+            1 => launch(b"kv_divide", &w[..4], &[v[2], v[0], v[1]]),
+            // FP8 conversion: elements threads items; output, input.
+            2 => launch(b"float8", &w[..3], &[v[1], v[0]]),
+            // Logit cast: rows columns strides tile threads shared; input, output.
+            3 => launch(b"logits_cast", &w[..7], &v[..2]),
             _ => panic!("pointwise kind"),
         };
+        let (args, grid, block, shared) = (c.parameters[..c.bytes].to_vec(), c.grid, c.block, c.shared);
         let expected_grid = core::array::from_fn(|_| word(&mut p));
         let expected_block = core::array::from_fn(|_| word(&mut p));
         let expected_shared = word(&mut p);
@@ -96,21 +70,8 @@ fn all_original_kv_and_logit_calls_match_live_fields_and_launches() {
 }
 #[test]
 fn two_dimensional_division_addresses_strided_v_and_dense_bf16_rounding_output() {
-    let objects = [
-        (0x400000000, (15 * 14336 + 1024) * 2),
-        (0x500000000, 4),
-        (0x600000000, 16 * 1024 * 2),
-    ];
-    let mut owner = support::Owner::new();
-    let maps = views::captured_maps(&mut owner, &objects);
-    let v = views::capture_views(&maps, &objects);
-    let divide = Divide {
-        columns: 1024,
-        input_stride: 14336,
-        output_stride: 1024,
-    };
-    let c = divide.build(&matrix(), 16, v[0], v[1], v[2]).unwrap();
-    let p = c.parameters();
+    let c = launch(b"kv_divide", &[16, 1024, 14336, 1024], &[0x600000000, 0x400000000, 0x500000000]);
+    let p = &c.parameters[..c.bytes];
     assert_eq!(at(p, 8), 2);
     assert_eq!(c.grid, [32, 1, 1]);
     for i in [0u32, 1023, 1024, 8195, 16383] {
@@ -133,24 +94,12 @@ fn two_dimensional_division_addresses_strided_v_and_dense_bf16_rounding_output()
 }
 #[test]
 fn sixteen_logit_rows_flatten_or_keep_independent_output_stride() {
-    let objects = [
-        (0x400000000, 16 * 248320 * 2),
-        (0x500000000, (15 * 248336 + 248320) * 4),
-    ];
-    let mut owner = support::Owner::new();
-    let maps = views::captured_maps(&mut owner, &objects);
-    let v = views::capture_views(&maps, &objects);
-    let cast = Logits {
-        columns: 248320,
-        tile: 1024,
-        threads: 128,
-        shared: 2048,
-    };
-    let c = cast.build(&matrix(), 16, 248320, 248336, v[0], v[1]).unwrap();
+    let addresses = [0x400000000, 0x500000000];
+    let c = launch(b"logits_cast", &[16, 248320, 248320, 248336, 1024, 128, 2048], &addresses);
     assert_eq!(c.grid, [243, 16, 1]);
-    assert_eq!(at(c.parameters(), 24), 248336);
-    let dense = cast.build(&matrix(), 16, 248320, 248320, v[0], v[1]).unwrap();
+    assert_eq!(at(&c.parameters, 24), 248336);
+    let dense = launch(b"logits_cast", &[16, 248320, 248320, 248320, 1024, 128, 2048], &addresses);
     assert_eq!(dense.grid, [3880, 1, 1]);
-    assert_eq!(at(dense.parameters(), 8), 16 * 248320);
+    assert_eq!(at(&dense.parameters, 8), 16 * 248320);
 
 }

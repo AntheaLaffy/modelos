@@ -8,9 +8,9 @@ use super::{
     attention,
     binding::{FullAttention, Layer, Mixing},
     commands::{emit, Command},
-    kv_store,
+    gate::record,
     layers::{self, Scratch},
-    norm, plan, pointwise, sampling, state, tensor, transform,
+    norm, plan, sampling, state, tensor, transform,
     workspace::Buffer as B,
     Model, Op,
 };
@@ -173,6 +173,8 @@ impl Wave<'_, '_> {
         let t = self.inputs.tables;
         let summary = self.inputs.summary;
         let rows = summary.rows;
+        let recipe = m.schema().recipe()?;
+        let launch = |entry: &[u8], args: &[i64], addresses: &[u64]| recipe.launch(recipe.entry(entry)?, args, addresses);
         let division = table.unique(Op::KvDivide)?.program;
         let conversion = table.unique(Op::KvFloat8)?;
         let c = conversion.constants();
@@ -180,64 +182,21 @@ impl Wave<'_, '_> {
             (s.get(B::Key)?, k, scales[0], B::KeyDiv, B::KeyFp8),
             (value, value_stride, scales[1], B::ValueDiv, B::ValueFp8),
         ] {
-            emit(
-                division,
-                &pointwise::Divide {
-                    columns: k,
-                    input_stride: stride,
-                    output_stride: k,
-                }
-                .build(&m.schema().recipe()?, rows, input, scale, s.get(divided)?)?,
-                sink,
-            )?;
-            emit(
-                conversion.program,
-                &pointwise::Float8 {
-                    threads: c[1],
-                    items_per_thread: c[2],
-                }
-                .build(&m.schema().recipe()?, rows * k, s.get(divided)?, s.get(fp8)?)?,
-                sink,
-            )?;
+            let (divided, fp8) = (s.get(divided)?.address(), s.get(fp8)?.address());
+            let l = launch(b"kv_divide", &[rows, k, stride, k].map(i64::from), &[divided, input.address(), scale.address()])?;
+            record(division, Op::KvDivide, &l, sink)?;
+            let l = launch(b"float8", &[rows * k, c[1], c[2]].map(i64::from), &[fp8, divided])?;
+            record(conversion.program, Op::KvFloat8, &l, sink)?;
         }
         let [key_cache, value_cache] = cache;
         let store = table.unique(Op::KvStore)?;
-        let c = store.constants();
         let (_, block, _) = store.launch_witness();
-        if c[3] != 1 || c[4] != 8 {
-            return Err(Error::Unsupported);
-        }
-        emit(
-            store.program,
-            &kv_store::Store {
-                key_bytes: c[0],
-                value_bytes: c[1],
-                threads: c[2],
-                block_warps: block[1],
-                index: kv_store::Index::I64,
-            }
-            .build(
-                &m.schema().recipe()?,
-                rows,
-                self.state_layout.kv_tokens() as u64 + 1,
-                0,
-                kv_store::Strides {
-                    key: k as u64,
-                    value: k as u64,
-                    key_cache: k as u64,
-                    value_cache: k as u64,
-                    indices: 1,
-                },
-                kv_store::Buffers {
-                    key: s.get(B::KeyFp8)?,
-                    value: s.get(B::ValueFp8)?,
-                    key_cache,
-                    value_cache,
-                    indices: self.inputs.store_indices,
-                },
-            )?,
-            sink,
-        )?;
+        // Strides key, value, key cache, value cache and indices; rows; slots;
+        // no reserved slot; the entry's threads and the CTA's warps.
+        let w = i64::from(k);
+        let args = [w, w, w, w, 1, rows.into(), self.state_layout.kv_tokens() as i64 + 1, 0, store.constants()[2].into(), block[1].into()];
+        let addresses = [s.get(B::KeyFp8)?, s.get(B::ValueFp8)?, key_cache, value_cache, self.inputs.store_indices].map(|v| v.address());
+        record(store.program, Op::KvStore, &launch(b"kv_store_fp8", &args, &addresses)?, sink)?;
         let (spec, _) = table.attention(self.inputs.causal)?;
         let c = spec.constants();
         let (_, block, shared) = spec.launch_witness();
@@ -369,29 +328,11 @@ impl Wave<'_, '_> {
         let rows = s.rows();
         layers::fp4(m, s, &m.head()?, s.get(B::Hidden)?, s.get(B::Logits)?, sink)?;
         let spec = table.unique(Op::LogitsFloat32)?;
-        let c = spec.constants();
         let (_, block, shared) = spec.launch_witness();
-        if c[1..3] != [1, 0] {
-            return Err(Error::Unsupported);
-        }
-        emit(
-            spec.program,
-            &pointwise::Logits {
-                columns: f.vocab,
-                tile: c[0],
-                threads: block[0],
-                shared,
-            }
-            .build(
-                &m.schema().recipe()?,
-                rows,
-                f.vocab,
-                f.vocab,
-                s.get(B::Logits)?,
-                s.get(B::LogitsFloat)?,
-            )?,
-            sink,
-        )?;
+        let recipe = m.schema().recipe()?;
+        let args = [rows, f.vocab, f.vocab, f.vocab, spec.constants()[0], block[0], shared].map(i64::from);
+        let addresses = [s.get(B::Logits)?.address(), s.get(B::LogitsFloat)?.address()];
+        record(spec.program, Op::LogitsFloat32, &recipe.launch(recipe.entry(b"logits_cast")?, &args, &addresses)?, sink)?;
         sampling::build(
             &m.schema().recipe()?,
             table.unique(Op::ArgMax)?.program,

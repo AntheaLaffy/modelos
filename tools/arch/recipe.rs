@@ -556,12 +556,20 @@ fn sigmoid_gate() -> Frame {
     pointers(48, 2, 3, &[(24, 4, 0), (28, 4, 1)])
 }
 /// The SGLang KV store, 104 bytes. Arguments: the five strides, rows, slots,
-/// and the reserved slot to skip. Operands: key, value, key cache, value cache, indices.
+/// the reserved slot to skip, the entry's threads and the CTA's warps.
+/// Operands: key, value, key cache, value cache, indices.
 fn kv_store_fp8() -> Frame {
-    let mut f = pointers(104, 8, 5, &(0..5).map(|i| (40 + 8 * i, 8, i)).collect::<Vec<_>>());
+    let mut f = pointers(104, 10, 5, &(0..5).map(|i| (40 + 8 * i, 8, i)).collect::<Vec<_>>());
     put(&mut f, 80, 4, R::A(5));
     put(&mut f, 88, 8, R::A(6));
     f.fields.push((96, 8, true, R::A(7)));
+    let (threads, warps) = (R::A(8), R::A(9));
+    let p = &mut f.prog;
+    let (zero, one, k32) = (p.k(0), p.k(1), p.k(32));
+    let per_row = p.divf(threads, k32);
+    let lanes = p.mul(R::A(5), per_row);
+    let ctas = p.divc(lanes, warps);
+    (f.grid, f.block, f.shared) = ([ctas, one, one], [k32, warps, one], zero);
     f
 }
 /// The static FP8 quantization, 56 bytes. Arguments: input_stride columns
@@ -639,16 +647,40 @@ fn attention_merge() -> Frame {
     f.slots.extend([(4, 32), (5, 48)]);
     f
 }
-/// The FP8 conversion, 24 bytes. Arguments: elements. Operands: output, input.
+/// The FP8 conversion, 24 bytes. Arguments: elements threads items_per_thread.
+/// Operands: output, input.
 fn float8() -> Frame {
-    let mut f = pointers(24, 1, 0, &[(0, 4, 0)]);
+    let mut f = pointers(24, 3, 0, &[(0, 4, 0)]);
     f.slots = vec![(0, 8), (1, 16)];
+    let (threads, items) = (R::A(1), R::A(2));
+    let p = &mut f.prog;
+    let (zero, one) = (p.k(0), p.k(1));
+    let per = p.mul(threads, items);
+    let ctas = p.divc(R::A(0), per);
+    (f.grid, f.block, f.shared) = ([ctas, one, one], [threads, one, one], zero);
     f
 }
-/// The FP32 logit cast, 48 bytes. Arguments: columns input_stride output_stride.
+/// The FP32 logit cast, 48 bytes. Arguments: rows columns input_stride
+/// output_stride tile threads shared. Dense rows run as one flat row.
 /// Operands: input, output.
 fn logits_cast() -> Frame {
-    let mut f = pointers(48, 3, 0, &[(8, 4, 0), (12, 4, 1), (24, 4, 2)]);
+    let mut p = Prog::new(7, 0, 0);
+    let (rows, columns, input, output) = (R::A(0), R::A(1), R::A(2), R::A(3));
+    let (tile, threads, shared) = (R::A(4), R::A(5), R::A(6));
+    let one = p.k(1);
+    let dense_in = p.eq(input, columns);
+    let dense_out = p.eq(output, columns);
+    let flat = p.and(dense_in, dense_out);
+    let all = p.mul(rows, columns);
+    let width = p.sel(flat, all, columns);
+    let input = p.sel(flat, width, input);
+    let output = p.sel(flat, width, output);
+    let ctas = p.divc(width, tile);
+    let lines = p.sel(flat, one, rows);
+    let mut f = frame(48, p, [ctas, lines, one], [threads, one, one], shared);
+    put(&mut f, 8, 4, width);
+    put(&mut f, 12, 4, input);
+    put(&mut f, 24, 4, output);
     f.slots = vec![(0, 0), (1, 16)];
     f
 }
@@ -694,6 +726,9 @@ fn kv_divide() -> Frame {
     put(&mut f, 642, 1, k15);
     put(&mut f, 643, 1, k6);
     f.slots = vec![(0, 616), (1, 624), (2, 632)];
+    let (k512, k128) = (f.prog.k(512), f.prog.k(128));
+    let ctas = f.prog.divc(n, k512);
+    (f.grid, f.block, f.shared) = ([ctas, one, one], [k128, one, one], zero);
     f
 }
 /// The BF16 to NVFP4 quantization, 52 bytes. Arguments: batches rows columns
