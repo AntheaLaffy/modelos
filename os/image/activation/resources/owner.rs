@@ -210,6 +210,78 @@ mod pressure_tests {
         // An arena the model does not declare asks nothing.
         assert!(!ram_needs_room_in(&[Ask::from((0, ZERO_BYTES))], &memory).unwrap());
     }
+    fn two_tiers(vram: u64, ram: u64) -> memory::ObjectMemory<16, 32> {
+        let mut memory = memory::ObjectMemory::<16, 32>::new(99);
+        for (tier, bytes) in [(Tier::Vram, vram), (Tier::Ram, ram)] {
+            memory
+                .add_range(
+                    tier,
+                    memory::Range {
+                        address: ZERO_BYTES,
+                        bytes,
+                    },
+                )
+                .unwrap();
+        }
+        memory
+    }
+    #[test]
+    fn kv_beyond_the_share_starts_in_ram_while_vram_is_free() {
+        let mut memory = two_tiers(64 << 20, 64 << 20);
+        let weights = memory
+            .allocate(Kind::Tensor, Tier::Vram, 16 << 20, ZERO_BYTES)
+            .unwrap();
+        let rotary = memory
+            .allocate(Kind::Tensor, Tier::Ram, 4 << 20, ZERO_BYTES)
+            .unwrap();
+        // One Object behind two mappings counts once; RAM counts nothing.
+        assert_eq!(held_vram(&memory, &[weights, rotary, weights]), 16 << 20);
+        // A 24 MiB share less 16 MiB held and 2 + 2 MiB still needed: 4 MiB.
+        let others = [16 << 20, 2 << 20, 2 << 20];
+        assert!(kv_over_room(8 << 20, others, 24 << 20));
+        assert!(!kv_over_room(4 << 20, others, 24 << 20));
+        assert!(!kv_over_room(1 << 40, others, 0), "no share, no cap");
+        let kv = Resources::reserve_state(&mut memory, 8 << 20, 8192, 1, Tier::Ram).unwrap();
+        assert_eq!(kv.tier(), Tier::Ram);
+        assert_eq!(memory.stats(Tier::Vram).free_bytes, 48 << 20);
+    }
+    #[test]
+    fn a_growth_reserved_in_ram_moves_to_the_vram_its_park_gave_back() {
+        let mut memory = two_tiers(16 << 20, 64 << 20);
+        let old_kv = memory
+            .allocate(Kind::Tensor, Tier::Vram, 16 << 20, ZERO_BYTES)
+            .unwrap();
+        let held = Resources::reserve_state(&mut memory, 12 << 20, 16384, 1, Tier::Vram).unwrap();
+        assert!(held
+            .extents()
+            .iter()
+            .all(|extent| extent.location.tier == Tier::Ram));
+        // While the old KV still holds VRAM, nothing moves.
+        assert!(Resources::more_in_vram(&mut memory, 12 << 20, 16384, 1, &held).is_none());
+        // The park gives the old KV's VRAM back.
+        memory.free(old_kv).unwrap();
+        let fresh = Resources::more_in_vram(&mut memory, 12 << 20, 16384, 1, &held).unwrap();
+        assert!(fresh
+            .extents()
+            .iter()
+            .all(|extent| extent.location.tier == Tier::Vram));
+        assert_eq!(fresh.bytes(), held.bytes());
+        held.retire(&mut memory).ok().unwrap();
+        assert_eq!(memory.stats(Tier::Ram).free_bytes, 64 << 20);
+        assert_eq!(memory.stats(Tier::Vram).free_bytes, 4 << 20);
+        // A KV already wholly in VRAM stays as it is.
+        assert!(Resources::more_in_vram(&mut memory, 12 << 20, 16384, 1, &fresh).is_none());
+        fresh.retire(&mut memory).ok().unwrap();
+        // VRAM that holds only part of it moves nothing.
+        let held = Resources::reserve_state(&mut memory, 12 << 20, 16384, 1, Tier::Ram).unwrap();
+        let part = memory
+            .allocate(Kind::Tensor, Tier::Vram, 8 << 20, ZERO_BYTES)
+            .unwrap();
+        assert!(Resources::more_in_vram(&mut memory, 12 << 20, 16384, 1, &held).is_none());
+        assert_eq!(memory.stats(Tier::Vram).free_bytes, 8 << 20);
+        memory.free(part).unwrap();
+        held.retire(&mut memory).ok().unwrap();
+    }
 
 
 }
