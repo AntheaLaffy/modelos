@@ -112,10 +112,7 @@ impl<'a> Rounds<'a> {
                 self.device.compute_units,
             )?)
         };
-        let b = match verification {
-            Some(v) => self.metadata.prepare_verification(common, v, chunk)?,
-            None => self.metadata.prepare(common, chunk)?,
-        };
+        let b = self.metadata.prepare(common, chunk, verification, None)?;
         let scratch = match b.prompt.as_ref() {
             Some(p) => Scratch::bind_prompt(
                 self.model,
@@ -179,7 +176,7 @@ impl<'a> Rounds<'a> {
             prompt_stride: f.sequence,
             assignments: assignment,
         };
-        let b = self.metadata.prepare_draft(common, tokens)?;
+        let b = self.metadata.prepare(common, None, None, Some(tokens))?;
 
         let scratch = if shape_rows > 16 {
             Scratch::bind_prompt(self.model, shape_rows, 1, 1, self.workspace)?

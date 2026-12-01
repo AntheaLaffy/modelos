@@ -202,21 +202,7 @@ unsafe fn words<'a>(out: *mut u8, span: Span) -> &'a mut [u32] {
 impl Round<'_> {
     /// Every validation that can refuse precedes writes. No allocation, GPU
     /// publication, reservation, writer claim or Version change occurs here.
-    pub fn write(&self, l: &Layout, out: &mut [u8]) -> Result<Written> {
-        self.write_inner(l, out, None, None)
-    }
-    pub fn write_verification(
-        &self,
-        l: &Layout,
-        out: &mut [u8],
-        verification: Verification<'_>,
-    ) -> Result<Written> {
-        self.write_inner(l, out, Some(verification), None)
-    }
-    pub fn write_draft(&self, l: &Layout, out: &mut [u8], draft: &[u32]) -> Result<Written> {
-        self.write_inner(l, out, None, Some(draft))
-    }
-    fn write_inner(
+    pub fn write(
         &self,
         l: &Layout,
         out: &mut [u8],
@@ -596,34 +582,6 @@ impl<'a> Port<'a> {
         &self,
         common: common::Metadata<'_>,
         chunk: Option<u32>,
-    ) -> Result<Bound<'a>> {
-        self.prepare_inner(common, chunk, None, None)
-    }
-    /// # Safety
-    /// Same drained-owner and retained reservation contract as `prepare`.
-    /// Candidate IDs are known inputs, never a readiness or Commit receipt.
-    pub(crate) unsafe fn prepare_verification(
-        &self,
-        common: common::Metadata<'_>,
-        verification: Verification<'_>,
-        chunk: Option<u32>,
-    ) -> Result<Bound<'a>> {
-        self.prepare_inner(common, chunk, Some(verification), None)
-    }
-    /// # Safety
-    /// The same parent Step owns these reservations and its preceding pass
-    /// has fenced. No old metadata or descriptor reader remains in flight.
-    pub(crate) unsafe fn prepare_draft(
-        &self,
-        common: common::Metadata<'_>,
-        draft: &[u32],
-    ) -> Result<Bound<'a>> {
-        self.prepare_inner(common, None, None, Some(draft))
-    }
-    unsafe fn prepare_inner(
-        &self,
-        common: common::Metadata<'_>,
-        chunk: Option<u32>,
         verification: Option<Verification<'_>>,
         draft: Option<&[u32]>,
     ) -> Result<Bound<'a>> {
@@ -634,11 +592,7 @@ impl<'a> Port<'a> {
             kv: self.kv,
             chunk,
         };
-        let written = match (verification, draft) {
-            (Some(v), _) => round.write_verification(&self.layout, out, v)?,
-            (_, Some(d)) => round.write_draft(&self.layout, out, d)?,
-            _ => round.write(&self.layout, out)?,
-        };
+        let written = round.write(&self.layout, out, verification, draft)?;
         out[written.bytes as usize..].fill(0);
         let bound = written.bind(&self.layout, out, self.destination)?;
         core::sync::atomic::fence(core::sync::atomic::Ordering::Release);

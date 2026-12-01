@@ -532,9 +532,9 @@ fn a_hybrid_kv_in_extents_apart_initializes_and_binds_over_every_extent() {
             kv,
             chunk: None,
         };
-        assert!(round(first).write(&layout, &mut out).is_err());
-        round(kv).write(&layout, &mut out).unwrap();
-        let bound = unsafe { port.prepare(common(), None) }.unwrap();
+        assert!(round(first).write(&layout, &mut out, None, None).is_err());
+        round(kv).write(&layout, &mut out, None, None).unwrap();
+        let bound = unsafe { port.prepare(common(), None, None, None) }.unwrap();
         assert_eq!(bound.inputs.requests.len(), work.len());
     }
     owner.retire(destination);

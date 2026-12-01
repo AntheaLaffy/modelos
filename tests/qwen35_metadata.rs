@@ -108,7 +108,7 @@ fn sixteen_actual_reservations_stage_cold_then_mixed_known_input_waves() {
         kv: whole(&map),
         chunk: None,
     };
-    let written = round(&work, 0).write(&layout, &mut out).unwrap();
+    let written = round(&work, 0).write(&layout, &mut out, None, None).unwrap();
     assert_eq!(
         (
             written.summary.rows,
@@ -150,7 +150,7 @@ fn sixteen_actual_reservations_stage_cold_then_mixed_known_input_waves() {
         warm[i].token = 901 + i as u32;
     }
     let work = warm;
-    let written = round(&work, 8).write(&layout, &mut out).unwrap();
+    let written = round(&work, 8).write(&layout, &mut out, None, None).unwrap();
     assert_eq!(
         (
             written.summary.indices,
@@ -194,7 +194,7 @@ fn sixteen_actual_reservations_stage_cold_then_mixed_known_input_waves() {
             whole(&map),
         )
     };
-    let bound = unsafe { port.prepare(round(&work, 8).common, None) }.unwrap();
+    let bound = unsafe { port.prepare(round(&work, 8).common, None, None, None) }.unwrap();
     assert!(bound.initial_slots.is_empty());
     assert_eq!(
         bound.inputs.ids.mapping().object(),
@@ -280,7 +280,7 @@ fn partial_prefill_and_decode_keep_only_live_reservations_and_state_slots() {
         kv: whole(&map),
         chunk: None,
     }
-    .write(&layout, &mut out)
+    .write(&layout, &mut out, None, None)
     .unwrap();
     assert_eq!(
         (
@@ -349,7 +349,7 @@ fn partial_prefill_and_decode_keep_only_live_reservations_and_state_slots() {
         kv: whole(&map),
         chunk: Some(2),
     }
-    .write(&layout, &mut out)
+    .write(&layout, &mut out, None, None)
     .unwrap();
     assert_eq!(written.physical_rows, 16);
     assert_eq!(written.summary.rows, 16);
@@ -510,7 +510,7 @@ fn parallel_prompt_metadata_uses_exact_reservations_ragged_chunks_and_physical_p
             kv: whole(&map),
             chunk: None,
         }
-        .write(&layout, &mut out)
+        .write(&layout, &mut out, None, None)
         .unwrap();
         let bound = unsafe { written.bind(&layout, &out, dest) }.unwrap();
         let prompt = bound.prompt.as_ref().unwrap();
@@ -679,7 +679,7 @@ fn one_prompt_token_keeps_extend_tables_while_a_real_decode_uses_decode_tables()
             kv: whole(&map),
             chunk: None,
         }
-        .write(&layout, &mut out)
+        .write(&layout, &mut out, None, None)
         .unwrap();
         let bound = unsafe { written.bind(&layout, &out, dest) }.unwrap();
         assert_eq!(
@@ -799,13 +799,14 @@ fn verification_packs_candidate_rows_and_keeps_state_columns_with_the_lease() {
     };
     let candidates = [101, 102, 103, 201, 202];
     let written = round
-        .write_verification(
+        .write(
             &layout,
             &mut out,
-            Verification {
+            Some(Verification {
                 tokens: &candidates,
                 previous: &[Some(2), None],
-            },
+            }),
+            None,
         )
         .unwrap();
     let bound = unsafe { written.bind(&layout, &out, dest) }.unwrap();
@@ -877,13 +878,14 @@ fn verification_packs_candidate_rows_and_keeps_state_columns_with_the_lease() {
     drop(bound);
     round.chunk = Some(2);
     let split = round
-        .write_verification(
+        .write(
             &layout,
             &mut out,
-            Verification {
+            Some(Verification {
                 tokens: &candidates,
                 previous: &[Some(2), None],
-            },
+            }),
+            None,
         )
         .unwrap();
     round.chunk = None;
@@ -959,10 +961,11 @@ fn shifted_draft_ids_keep_target_positions_and_the_same_parent_writer() {
     };
     let shifted_ids = [102, 103, 201];
     let written = round
-        .write_draft(
+        .write(
             &layout,
             &mut out,
-            &shifted_ids,
+            None,
+            Some(&shifted_ids),
         )
         .unwrap();
     let bound = unsafe { written.bind(&layout, &out, dest) }.unwrap();
@@ -1007,10 +1010,11 @@ fn shifted_draft_ids_keep_target_positions_and_the_same_parent_writer() {
         ..round
     };
     let next = round
-        .write_draft(
+        .write(
             &layout,
             &mut out,
-            &[202],
+            None,
+            Some(&[202]),
         )
         .unwrap();
     assert_eq!((next.summary.rows, next.physical_rows), (1, 1));
@@ -1109,13 +1113,14 @@ fn full_context_last_verifier_keeps_all_attention_indices_and_original_fp8_plane
     let dest = MappedRange::new(&destination, 0, layout.bytes()).unwrap();
     let mut out = vec![0xa5; layout.bytes() as usize];
     let written = round
-        .write_verification(
+        .write(
             &layout,
             &mut out,
-            Verification {
+            Some(Verification {
                 tokens: &[101, 102, 103],
                 previous: &[Some(3)],
-            },
+            }),
+            None,
         )
         .unwrap();
     assert_eq!((written.summary.rows, written.physical_rows), (3, 16));
@@ -1168,7 +1173,7 @@ fn full_context_last_verifier_keeps_all_attention_indices_and_original_fp8_plane
         kv: whole(&map),
         chunk: Some(chunk),
     }
-    .write(&layout, &mut out)
+    .write(&layout, &mut out, None, None)
     .unwrap();
     assert_eq!((ordinary.summary.rows, ordinary.physical_rows), (1, 1));
     assert!(ordinary.summary.partial_rows > 64);
