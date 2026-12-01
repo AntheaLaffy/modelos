@@ -290,4 +290,24 @@ mod tests {
         a[300] = 1;
         assert!(h.image(&a).is_err());
     }
+    #[test]
+    fn a_live_entry_with_a_bad_range_or_a_repeated_unique_id_is_rejected() {
+        let header = |entries| {
+            let (block, array) = disk(entries);
+            (Header::parse(&block, CAPACITY, LBA as u32).unwrap(), array)
+        };
+        // The same unique id on two disjoint partitions.
+        let (h, a) = header([plain(1, 8, 9), plain(1, 10, 11), none(), none()]);
+        assert!(h.image(&a).is_err());
+        // Starts before the first usable block, ends before it starts, and a zero unique id.
+        let (h, a) = header([plain(1, 7, 9), none(), none(), none()]);
+        assert!(h.image(&a).is_err());
+        let (h, a) = header([plain(1, 12, 11), none(), none(), none()]);
+        assert!(h.image(&a).is_err());
+        let (h, a) = header([plain(0, 8, 9), none(), none(), none()]);
+        assert!(h.image(&a).is_err());
+        // Disjoint partitions with distinct ids are fine, and an empty slot is skipped.
+        let (h, a) = header([plain(1, 8, 9), none(), plain(2, 10, 11), entry(IMAGE, 3, 12, 13)]);
+        assert_eq!(h.image(&a).unwrap().range().address, 12 * LBA as u64);
+    }
 }
