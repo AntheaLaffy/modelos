@@ -107,22 +107,20 @@ impl Owner {
             .map_err(|_| crate::Error::Capacity)?,
         );
         let base = self.graph.programs.as_ref().unwrap().pointer();
-        let target = base.cast::<image::KernelBinding<'static>>();
+        let target = base.cast::<image::Program<'static>>();
         for i in 0..count {
-            target.add(i).write(image::KernelBinding {
-                bank: 0,
+            target.add(i).write(image::Program {
+                role: b"",
+                entry: b"",
                 offset: 0,
                 bytes: 0,
+                max_sequences: 0,
+                dynamic_shared: 0,
                 function_only: false,
-                symbol: b"",
+                origin: None,
             });
         }
-        let bindings = core::slice::from_raw_parts_mut(target, count);
-        body.model().kernel_bindings(Some(bindings))?;
-        let programs = base.add(layout.programs).cast::<image::Program<'static>>();
-        for (i, binding) in bindings[..count].iter().enumerate() {
-            programs.add(i).write(binding.program());
-        }
+        body.model().kernel_bindings(Some(core::slice::from_raw_parts_mut(target, count)))?;
         let requests = base.add(layout.requests).cast::<crate::memory::Ask>();
         for i in 0..layout.request_count {
             requests.add(i).write(crate::memory::Ask::from((0, 4096)));
@@ -136,9 +134,8 @@ impl Owner {
             return Err(crate::Error::State);
         }
         let frame = self.graph.programs.as_ref().ok_or(crate::Error::State)?;
-        let at = GraphProgramLayout::new(self.graph.bindings)?.programs;
         Ok(core::slice::from_raw_parts(
-            frame.pointer().add(at).cast(),
+            frame.pointer().cast(),
             self.graph.bindings,
         ))
     }

@@ -318,15 +318,9 @@ fn registry_finds_one_entry_and_refuses_missing_or_differently_bound_aliases() {
 }
 
 #[test]
-fn graph_program_layout_places_programs_then_requests_after_the_bindings() {
+fn graph_program_layout_places_requests_after_the_programs() {
     let layout = GraphProgramLayout::new(3).unwrap();
-    let bindings = core::mem::size_of::<crate::image::KernelBinding<'_>>() * 3;
-    assert!(layout.programs >= bindings);
-    assert_eq!(layout.programs % core::mem::align_of::<crate::image::Program<'_>>(), 0);
-    assert!(
-        layout.requests
-            >= layout.programs + core::mem::size_of::<crate::image::Program<'_>>() * 3
-    );
+    assert!(layout.requests >= core::mem::size_of::<crate::image::Program<'_>>() * 3);
     assert_eq!(layout.requests % core::mem::align_of::<memory::Ask>(), 0);
     // One code allocation per Program plus state, local and Acceptance's two.
     assert_eq!(layout.request_count, 8);

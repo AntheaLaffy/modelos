@@ -164,7 +164,7 @@ pub fn register_payload<'a, 'image: 'a>(
     .map(|&(module, name)| {
         unsafe {
             Function::after_module_upload(
-                model.import_binding(module, name).unwrap().program(),
+                model.import_binding(module, name).unwrap(),
                 payload,
                 map(module),
             )
@@ -179,7 +179,7 @@ pub fn register_payload<'a, 'image: 'a>(
             let e = prompt.kernel(i).unwrap().unwrap();
             unsafe {
                 Entry::after_module_upload(
-                    model.kernel_binding(i).unwrap().unwrap().program(),
+                    model.kernel_binding(i).unwrap().unwrap(),
                     payload,
                     map(e.module),
                     t,

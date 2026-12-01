@@ -37,32 +37,27 @@ fn room(error: memory::Error) -> Error {
     }
 }
 
-/// The graph owner's one charged binding/Program/demand table. Its size follows
+/// The graph owner's one charged Program/demand table. Its size follows
 /// the immutable model declaration, including callable imports, not a shape cap.
 pub(crate) struct GraphProgramLayout {
     pub layout: core::alloc::Layout,
-    pub programs: usize,
     pub requests: usize,
     pub request_count: usize,
 }
 impl GraphProgramLayout {
     pub fn new(count: usize) -> Result<Self> {
         use core::alloc::Layout;
-        let bindings =
-            Layout::array::<crate::image::KernelBinding<'_>>(count).map_err(|_| Error::Capacity)?;
-        let (layout, programs) = bindings
-            .extend(Layout::array::<crate::image::Program<'_>>(count).map_err(|_| Error::Capacity)?)
-            .map_err(|_| Error::Capacity)?;
+        let programs =
+            Layout::array::<crate::image::Program<'_>>(count).map_err(|_| Error::Capacity)?;
         // Resources::device_requests supplies the same three state/local
         // allocations after at most one code allocation per declared Program,
         // then Acceptance its workspace and descriptors.
         let request_count = count.checked_add(5).ok_or(Error::Capacity)?;
-        let (layout, requests) = layout
+        let (layout, requests) = programs
             .extend(Layout::array::<memory::Ask>(request_count).map_err(|_| Error::Capacity)?)
             .map_err(|_| Error::Capacity)?;
         Ok(Self {
             layout: layout.pad_to_align(),
-            programs,
             requests,
             request_count,
         })

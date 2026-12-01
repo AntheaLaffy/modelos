@@ -105,26 +105,15 @@ impl<'a> Model<'a> {
     pub fn kernel_binding(
         &self,
         index: u32,
-    ) -> Result<Option<modelos_core::image::KernelBinding<'a>>> {
+    ) -> Result<Option<modelos_core::image::Program<'a>>> {
         let Some(kernel) = self.prompt.kernel(index).map_err(|_| Error::Invalid)? else {
             return Ok(None);
         };
-        let module = self
-            .prompt
-            .module_source(kernel.module)
-            .map_err(|_| Error::Invalid)?;
-        Ok(Some(modelos_core::image::KernelBinding {
-            bank: kernel.module,
-            // The prompt part's own file origin in this Image, plus the
-            // module's offset inside that part.
-            offset: module
-                .offset
-                .checked_add(self.image.prompt_offset())
-                .ok_or(Error::Invalid)?,
-            bytes: module.bytes,
-            function_only: false,
-            symbol: kernel.name.as_bytes(),
-        }))
+        Ok(Some(self.graph_program(
+            kernel.module,
+            false,
+            kernel.name.as_bytes(),
+        )?))
     }
     /// One of the import providers the prompt header names (`vprintf` and
     /// `__assertfail` in its first module, `__cuda_syscall_asmFuncs` in its
@@ -133,26 +122,36 @@ impl<'a> Model<'a> {
         &self,
         module: u32,
         name: &'static str,
-    ) -> Result<modelos_core::image::KernelBinding<'a>> {
+    ) -> Result<modelos_core::image::Program<'a>> {
         let (a, b) = self.prompt.symbol_modules();
         if !((module == a && matches!(name, "vprintf" | "__assertfail"))
             || (module == b && name == "__cuda_syscall_asmFuncs"))
         {
             return Err(Error::Invalid);
         }
-        let source = self
-            .prompt
-            .module_source(module)
-            .map_err(|_| Error::Invalid)?;
-        Ok(modelos_core::image::KernelBinding {
-            bank: module,
+        self.graph_program(module, true, name.as_bytes())
+    }
+    /// One module as the Program the loader uploads: its body sits at the
+    /// prompt part's own file origin plus its offset inside that part.
+    fn graph_program(
+        &self,
+        module: u32,
+        function_only: bool,
+        symbol: &'a [u8],
+    ) -> Result<modelos_core::image::Program<'a>> {
+        let source = self.prompt.module_source(module).map_err(|_| Error::Invalid)?;
+        Ok(modelos_core::image::Program {
+            role: b"graph",
+            entry: symbol,
             offset: source
                 .offset
                 .checked_add(self.image.prompt_offset())
                 .ok_or(Error::Invalid)?,
             bytes: source.bytes,
-            function_only: true,
-            symbol: name.as_bytes(),
+            max_sequences: 0,
+            dynamic_shared: 0,
+            function_only,
+            origin: None,
         })
     }
     /// The Image bytes every binding's offset is relative to.

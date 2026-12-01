@@ -187,42 +187,6 @@ pub const MODULE_BASE: u64 = 584_451_752;
 /// One dispatchable kernel in a graph Image: which program bank holds it and
 /// the original mangled symbol to bind.
 ///
-/// A native Image's directory names a `Program` per module, so the Image
-/// itself says which entry to bind. A graph Image's directory names only its
-/// banks, so the model's prompt names the symbol and this pair carries it
-/// across the trait without `os` parsing a prompt format.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct KernelBinding<'a> {
-    /// Which program bank the kernel's module lives in, 0-based.
-    pub bank: u32,
-    /// The module's own body inside the Image's admitted bytes: its file
-    /// offset and length. A graph Image's `programs` container indexes the
-    /// modules differently from where their ELF bodies actually sit, so the
-    /// model names the real bytes rather than `os` deriving them.
-    pub offset: u64,
-    pub bytes: u64,
-    /// The module has no dispatchable entry, so it binds as a `Function`.
-    pub function_only: bool,
-    pub symbol: &'a [u8],
-}
-impl<'a> KernelBinding<'a> {
-    /// The program record an activation loads for this binding. A graph
-    /// Image's model names its programs this way, so the role is `graph`,
-    /// with no per-sequence limit, dynamic shared memory or origin. The boot
-    /// route and the model's own recorder use this one record.
-    pub fn program(&self) -> Program<'a> {
-        Program {
-            role: b"graph",
-            entry: self.symbol,
-            offset: self.offset,
-            bytes: self.bytes,
-            max_sequences: 0,
-            dynamic_shared: 0,
-            function_only: self.function_only,
-            origin: None,
-        }
-    }
-}
 /// Original module and entry point, with an explicit source identity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Program<'a> {

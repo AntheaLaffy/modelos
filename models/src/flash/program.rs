@@ -511,8 +511,7 @@ impl<'image> Model<'image> {
         let source = self
             .kernel_binding(call.index)
             .map_err(|_| gpu::Error::Invalid)?
-            .ok_or(gpu::Error::Missing)?
-            .program();
+            .ok_or(gpu::Error::Missing)?;
         registry
             .find(|s| s == source)?
             .launch(sequence, call.parameters, call.grid, call.block, call.shared, call.cluster)
@@ -738,8 +737,7 @@ impl<'image> Model<'image> {
         ] {
             let source = self
                 .import_binding(module, name)
-                .map_err(|_| gpu::Error::Invalid)?
-                .program();
+                .map_err(|_| gpu::Error::Invalid)?;
             if registry
                 .functions
                 .iter()

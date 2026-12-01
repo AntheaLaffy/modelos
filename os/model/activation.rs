@@ -318,17 +318,16 @@ pub trait Model<'a> {
     /// Runtime detached its real idle Channel, every Request/output drained,
     /// and no other typed view or accepted user will access this context again.
     unsafe fn retire(&self);
-    /// The (program bank, kernel symbol) pairs this Image dispatches, in the
-    /// model's own order.
+    /// The Programs this Image loads, in the model's own order.
     ///
-    /// A native Image's directory names a `Program` per module, so its entry
-    /// list comes from the Image. A graph Image's directory names banks and
-    /// the model's own prompt names which kernel inside which bank, so the
-    /// model supplies this list and `os` parses no prompt format. Fills
+    /// A graph Image's directory names banks, not kernels. Flash's prompt
+    /// names which kernel sits in which bank, and a native model's own
+    /// directory carries a Program record per module; either way the model
+    /// supplies this list and `os` parses no model format. Fills
     /// `out` in the model's own order and returns how many it wrote. `None`
     /// queries that immutable count before the owner charges its storage; a model
     /// whose Image directory already names its entries writes none.
-    fn kernel_bindings(&self, out: Option<&mut [crate::KernelBinding<'a>]>) -> Result<usize> {
+    fn kernel_bindings(&self, out: Option<&mut [crate::Program<'a>]>) -> Result<usize> {
         let _ = out;
         Ok(0)
     }

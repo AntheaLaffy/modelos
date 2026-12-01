@@ -25,7 +25,7 @@ pub use engine::objects::{
 pub use engine::{policy, step, training, worker};
 pub use gpu::channel::Channel;
 pub use image::activation::body::WeightReader;
-pub use image::{Directory, KernelBinding};
+pub use image::{Directory, Program};
 pub use resources::Device;
 pub use resources::{execution::{Error, Result}, Work};
 /// The Step contract a model's own device implements, and the two names a

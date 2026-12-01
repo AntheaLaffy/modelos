@@ -590,7 +590,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     /// pairs are the prompt's, in the prompt's order.
     fn kernel_bindings(
         &self,
-        mut out: Option<&mut [modelos_core::image::KernelBinding<'a>]>,
+        mut out: Option<&mut [modelos_core::image::Program<'a>]>,
     ) -> modelos_core::Result<usize> {
         let prompt = self.model.prompt();
         let mut count = 0;
