@@ -676,3 +676,120 @@ pub mod gpt;
 
 /// Original uploaded module/source registry and its single upload capability.
 pub mod modules;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DIRECTORY_BYTES: u64 = 8192;
+
+    /// A first page whose three extents are one page each, followed by a
+    /// directory of `DIRECTORY_BYTES`; returns the page and the disk size.
+    fn page() -> ([u8; 4096], u64) {
+        let h = ModelHeader {
+            magic: *b"MOSNAT01",
+            version: 3,
+            header_bytes: 4096,
+            bytes: 4 * 4096 + DIRECTORY_BYTES,
+            weights_offset: 4096,
+            weights_bytes: 4096,
+            rope_offset: 8192,
+            rope_bytes: 4096,
+            programs_offset: 12288,
+            programs_bytes: 4096,
+            reserved_weights: [0; 32],
+            reserved_rope: [0; 32],
+            reserved_programs: [0; 32],
+            tensors: 1,
+            programs: 1,
+            attention_backend: 0,
+            attention_maximum: 0,
+            reserved_numerical: [0; 32],
+        };
+        let d = Locator {
+            magic: *b"MOSDESC1",
+            offset: 16384,
+            bytes: DIRECTORY_BYTES,
+            version: 1,
+            reserved: 0,
+        };
+        let mut page = [0u8; 4096];
+        let at = size_of::<ModelHeader>();
+        // Both are packed integer-and-byte-array records.
+        unsafe {
+            ptr::write_unaligned(page.as_mut_ptr().cast::<ModelHeader>(), h);
+            ptr::write_unaligned(page.as_mut_ptr().add(at).cast::<Locator>(), d);
+        }
+        (page, h.bytes)
+    }
+
+    fn mutate(edit: impl FnOnce(&mut ModelHeader, &mut Locator)) -> Result<NativeHeader> {
+        let (mut page, disk) = page();
+        let at = size_of::<ModelHeader>();
+        let mut h: ModelHeader = record(&page, 0).unwrap();
+        let mut d: Locator = record(&page, at).unwrap();
+        edit(&mut h, &mut d);
+        unsafe {
+            ptr::write_unaligned(page.as_mut_ptr().cast::<ModelHeader>(), h);
+            ptr::write_unaligned(page.as_mut_ptr().add(at).cast::<Locator>(), d);
+        }
+        NativeHeader::parse(&page, disk)
+    }
+
+    #[test]
+    fn a_header_names_its_three_extents_and_directory() {
+        let (page, disk) = page();
+        let header = NativeHeader::parse(&page, disk).expect("a consistent header is admitted");
+        let at = |offset, bytes| FileRange { offset, bytes };
+        assert_eq!(header.weights(), at(4096, 4096));
+        assert_eq!(header.rotary(), at(8192, 4096));
+        assert_eq!(header.programs(), at(12288, 4096));
+        assert_eq!(header.directory(), at(16384, DIRECTORY_BYTES));
+    }
+
+    #[test]
+    fn a_header_page_must_be_one_whole_page_of_the_whole_disk() {
+        let (page, disk) = page();
+        assert!(NativeHeader::parse(&page[..4095], disk).is_err());
+        assert!(NativeHeader::parse(&page, disk + 4096).is_err());
+        assert!(NativeHeader::parse(&page, disk - 1).is_err());
+    }
+
+    #[test]
+    fn a_header_with_a_wrong_identity_or_reserved_field_is_refused() {
+        assert!(mutate(|h, _| h.magic = *b"MOSNAT02").is_err());
+        assert!(mutate(|h, _| h.version = 2).is_err());
+        assert!(mutate(|h, _| h.tensors = 0).is_err());
+        assert!(mutate(|h, _| h.programs = 0).is_err());
+        assert!(mutate(|h, _| h.reserved_rope[31] = 1).is_err());
+        assert!(mutate(|_, d| d.magic = *b"MOSDESC2").is_err());
+        assert!(mutate(|_, d| d.version = 2).is_err());
+        assert!(mutate(|_, d| d.reserved = 1).is_err());
+    }
+
+    #[test]
+    fn an_extent_outside_its_own_range_is_refused() {
+        // The weights must start after the header page and end before the rotary.
+        assert!(mutate(|h, _| h.weights_offset = 0).is_err());
+        assert!(mutate(|h, _| h.weights_bytes = 8192).is_err());
+        assert!(mutate(|h, _| h.weights_bytes = 0).is_err());
+        // The programs must end inside the disk.
+        assert!(mutate(|h, _| h.programs_bytes = u64::MAX).is_err());
+        assert!(mutate(|h, _| h.rope_offset = 8193).is_err());
+    }
+
+    #[test]
+    fn the_directory_must_follow_the_programs_and_hold_its_tables() {
+        assert!(mutate(|_, d| d.offset = 12288).is_err());
+        assert!(mutate(|_, d| d.bytes = 0).is_err());
+        assert!(mutate(|_, d| d.bytes = size_of::<Header>() as u64).is_err());
+        assert!(mutate(|_, d| d.bytes = u64::from(u32::MAX) + 1).is_err());
+    }
+
+    #[test]
+    fn a_directory_of_the_wrong_length_is_not_bound() {
+        let (page, disk) = page();
+        let header = NativeHeader::parse(&page, disk).unwrap();
+        assert!(header.bind(&[0u8; 16]).is_err());
+    }
+}
