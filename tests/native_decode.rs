@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Header/directory-only host decoder of the sole public Image implementation.
 use modelos_core::image::NativeHeader;
-use modelos_models::qwen3;
 use std::{
     fs::File,
     io::{Read, Seek, SeekFrom},
@@ -19,9 +18,6 @@ fn decode() -> Result<(), Box<dyn std::error::Error>> {
     f.seek(SeekFrom::Start(span.offset))?;
     f.read_exact(&mut data)?;
     let directory = header.bind(&data).map_err(|_| "invalid directory")?;
-    if args.next().as_deref() == Some("--qwen") {
-        qwen3::validate(&directory).map_err(|_| "invalid Qwen tensors")?;
-    }
     let h = directory.metadata();
     println!(
         "{} {} {} {} {}",

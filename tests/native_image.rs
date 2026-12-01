@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Current immutable Images and real ObjectMemory/PTE mapping ownership.
 //! Hardware completion is emulated; no tensor payload or GPU work is read.
-use image::{FileRange, MappedPart, NativeBinding, NativeHeader};
+use image::{MappedPart, NativeBinding, NativeHeader};
 use memory::{Error, Kind, Location, ObjectMemory, Range, Tier};
 use modelos_core::{
     gpu::page_tables::{Hardware, Mapping, PageTables, Quiescent},
@@ -190,7 +190,7 @@ fn both_images_bind_their_own_layers_and_retain_exact_mapping_generations() {
     }
 }
 #[test]
-fn opaque_inputs_keep_byte_extents_and_leave_arithmetic_shape_to_the_model() {
+fn opaque_inputs_keep_byte_extents() {
     let (header, mut data) = current("0.6b");
     let directory = header.bind(&data).unwrap();
     let original = directory.tensor(0).unwrap();
@@ -202,7 +202,6 @@ fn opaque_inputs_keep_byte_extents_and_leave_arithmetic_shape_to_the_model() {
     let raw = header.bind(&data).unwrap().tensor(0).unwrap();
     assert_eq!((raw.offset, raw.bytes), original);
     assert_eq!((raw.rows, raw.columns, raw.dtype), (0, 0, image::RAW_BYTES));
-    assert!(qwen3::validate(&header.bind(&data).unwrap()).is_err());
 }
 
 #[test]

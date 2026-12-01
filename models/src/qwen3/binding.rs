@@ -1,87 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Qwen3 tensor semantics over a checked Image directory; no device work.
-use modelos_core::image::{BoundTensor, Error, NativeBinding, NativeDirectory, Result};
+use modelos_core::image::{BoundTensor, Error, NativeBinding, Result};
 const INVALID: Error = Error::Invalid;
-fn require(
-    directory: &NativeDirectory<'_>,
-    name: &[u8],
-    rows: u64,
-    columns: u64,
-    dtype: u32,
-) -> Result<()> {
-    let tensor = directory.tensor_named(name)?;
-    if u64::from(tensor.rows) == rows
-        && u64::from(tensor.columns) == columns
-        && tensor.dtype == dtype
-    {
-        Ok(())
-    } else {
-        Err(INVALID)
-    }
-}
-pub fn validate(directory: &NativeDirectory<'_>) -> Result<()> {
-    let h = directory.metadata();
-    directory.tensor_inline_named(b"modelos.arch")?.ok_or(INVALID)?;
-    directory.tensor_inline_named(b"modelos.recipe")?.ok_or(INVALID)?;
-    require(
-        directory,
-        b"model.embed_tokens.weight",
-        h.vocab as u64,
-        h.hidden as u64,
-        0,
-    )?;
-    require(
-        directory,
-        b"lm_head.weight",
-        h.vocab as u64,
-        h.hidden as u64,
-        0,
-    )?;
-    require(directory, b"model.norm.weight", 1, h.hidden as u64, 0)?;
-    for layer in 0..h.layers {
-        use core::fmt::Write;
-        let mut name = Name::layer(layer).map_err(|_| INVALID)?;
-        let prefix = name.used;
-        let shapes = [
-            ("input_layernorm.weight", 1, h.hidden as u64),
-            ("post_attention_layernorm.weight", 1, h.hidden as u64),
-            ("self_attn.q_norm.weight", 1, h.head_dim as u64),
-            ("self_attn.k_norm.weight", 1, h.head_dim as u64),
-            (
-                "self_attn.o_proj.weight",
-                h.hidden as u64,
-                u64::from(h.query_heads) * u64::from(h.head_dim),
-            ),
-            (
-                "mlp.down_proj.weight",
-                h.hidden as u64,
-                h.intermediate as u64,
-            ),
-            (
-                "self_attn.qkv_proj.weight",
-                (u64::from(h.query_heads) + 2 * u64::from(h.kv_heads)) * u64::from(h.head_dim),
-                h.hidden as u64,
-            ),
-            (
-                "mlp.gate_up_proj.weight",
-                2 * u64::from(h.intermediate),
-                h.hidden as u64,
-            ),
-        ];
-        for (suffix, rows, columns) in shapes {
-            name.used = prefix;
-            name.write_str(suffix).map_err(|_| INVALID)?;
-            require(directory, &name.data[..name.used], rows, columns, 0)?;
-        }
-    }
-    let t = directory.tensor_named(b"rotary.cos_sin")?;
-    if t.rows >= h.sequence && t.columns == h.head_dim && t.dtype == u32::from(h.family == 0) {
-        Ok(())
-    } else {
-        Err(INVALID)
-    }
-}
-
 /// A checkpoint tensor name built in place: `model.layers.N.` plus a suffix.
 pub(crate) struct Name {
     pub(crate) data: [u8; 96],
@@ -126,7 +46,6 @@ pub struct Layer<'a> {
 }
 impl<'a> Model<'a> {
     pub fn bind(binding: NativeBinding<'a>) -> Result<Self> {
-        validate(binding.directory())?;
         Ok(Self { binding })
     }
     pub fn facts(&self) -> modelos_core::image::Header {

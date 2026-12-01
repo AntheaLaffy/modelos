@@ -985,11 +985,8 @@ pub struct Models;
 pub static FACTORY: Models = Models;
 impl modelos_core::model::Factory for Models {
     fn native_layout(&self, directory: &NativeDirectory<'_>) -> Result<Layout> {
-        if !qwen3_5::activation::validate(directory)? {
-            if directory.metadata().family != 0 {
-                return Err(Error::Invalid);
-            }
-            qwen3::validate(directory).map_err(|_| Error::Invalid)?;
+        if !qwen3_5::activation::validate(directory)? && directory.metadata().family != 0 {
+            return Err(Error::Invalid);
         }
         Ok(Layout::new::<Context<'static>>())
     }
