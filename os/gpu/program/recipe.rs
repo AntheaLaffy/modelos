@@ -75,16 +75,20 @@ impl<'a> Recipe<'a> {
         let words = self.words.get(end.checked_sub(bytes.div_ceil(4)).ok_or(Error::Invalid)?..end).ok_or(Error::Invalid)?;
         words.as_flattened().get(..bytes).ok_or(Error::Invalid)
     }
-    /// The entry named `name`: the program role its launches run.
-    pub fn entry(&self, name: &[u8]) -> Result<u32> {
-        let mut at = self.word(5)? as usize;
-        for index in 0..self.word(3)? {
+    /// The index and word offset of the item named `name` in the section of `count` items at `start`.
+    fn named(&self, start: usize, count: u32, name: &[u8]) -> Result<(u32, usize)> {
+        let mut at = start;
+        for index in 0..count {
             if self.name_at(at)? == name {
-                return Ok(index);
+                return Ok((index, at));
             }
             at += self.word(at)? as usize;
         }
         Err(Error::Missing)
+    }
+    /// The entry named `name`: the program role its launches run.
+    pub fn entry(&self, name: &[u8]) -> Result<u32> {
+        Ok(self.named(self.word(5)? as usize, self.word(3)?, name)?.0)
     }
     pub fn entry_name(&self, index: u32) -> Result<&'a [u8]> {
         self.name_at(self.entry_at(index)?)
@@ -208,14 +212,7 @@ impl<'a> Recipe<'a> {
     /// on a device with `cores` compute units. A split count the library
     /// would not use is skipped.
     pub fn select(&self, name: &[u8], args: &[i64], cores: u32) -> Result<(u32, u32)> {
-        let mut at = self.word(6)? as usize;
-        for _ in 0..self.word(4)? {
-            if self.name_at(at)? == name {
-                return self.rank(at, args, cores);
-            }
-            at += self.word(at)? as usize;
-        }
-        Err(Error::Missing)
+        self.rank(self.named(self.word(6)? as usize, self.word(4)?, name)?.1, args, cores)
     }
     fn rank(&self, s: usize, args: &[i64], cores: u32) -> Result<(u32, u32)> {
         let (arguments, candidates, constants, instructions, requires) =
