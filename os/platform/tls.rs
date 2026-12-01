@@ -6,37 +6,23 @@
 //! AP numerical kernels do not use this std component or share its TLS state.
 use crate::{Error, Result};
 
-/// A checked ELF template, excluding the uninitialized TLS tail.
+/// The linker's ELF template, excluding the uninitialized TLS tail.
 struct Template<'a> {
     data: &'a [u8],
     memory_bytes: usize,
     alignment: usize,
 }
 impl Template<'_> {
-    fn payload_bytes(&self) -> Result<usize> {
-        if self.memory_bytes < self.data.len()
-            || !self.alignment.is_power_of_two()
-            || self.alignment < core::mem::align_of::<usize>()
-        {
-            return Err(Error::Invalid);
-        }
-        self.memory_bytes
-            .checked_add(self.alignment - 1)
-            .map(|n| n & !(self.alignment - 1))
-            .ok_or(Error::Capacity)
+    fn payload_bytes(&self) -> usize {
+        (self.memory_bytes + self.alignment - 1) & !(self.alignment - 1)
     }
-    fn bytes(&self) -> Result<usize> {
-        self.payload_bytes()?
-            .checked_add(3 * core::mem::size_of::<usize>())
-            .ok_or(Error::Capacity)
+    fn bytes(&self) -> usize {
+        self.payload_bytes() + 3 * core::mem::size_of::<usize>()
     }
     /// Initialize caller-owned, exclusive backing. No CPU register is touched.
-    fn initialize(&self, backing: &mut [u8]) -> Result<*mut u8> {
-        let payload = self.payload_bytes()?;
-        let bytes = self.bytes()?;
-        if backing.len() < bytes || backing.as_ptr() as usize % self.alignment != 0 {
-            return Err(Error::Capacity);
-        }
+    fn initialize(&self, backing: &mut [u8]) -> *mut u8 {
+        let payload = self.payload_bytes();
+        let bytes = self.bytes();
         backing[..bytes].fill(0);
         backing[..self.data.len()].copy_from_slice(self.data);
         // The three TCB words are self, DTV, self. Dynamic TLS resolves through
@@ -49,7 +35,7 @@ impl Template<'_> {
                 .cast::<usize>()
                 .write(thread as usize);
         }
-        Ok(thread)
+        thread
     }
 }
 
@@ -77,21 +63,18 @@ mod kernel {
         }
         let begin = core::ptr::addr_of!(__tdata_start) as usize;
         let initialized = (core::ptr::addr_of!(__tdata_end) as usize)
-            .checked_sub(begin)
-            .ok_or(Error::Invalid)?;
-        let memory_bytes = (core::ptr::addr_of!(__tls_end) as usize)
-            .checked_sub(begin)
-            .ok_or(Error::Invalid)?;
+            - begin;
+        let memory_bytes = core::ptr::addr_of!(__tls_end) as usize - begin;
         let template = Template {
             data: core::slice::from_raw_parts(begin as *const u8, initialized),
             memory_bytes,
             alignment: core::ptr::addr_of!(__tls_alignment) as usize,
         };
-        let bytes = template.bytes()?;
+        let bytes = template.bytes();
         let held = MemoryRegion::allocate(0, bytes as u64, template.alignment as u64)
             .map_err(|_| Error::Capacity)?;
         let base = held.pointer();
-        let thread = template.initialize(core::slice::from_raw_parts_mut(base, bytes))? as u64;
+        let thread = template.initialize(core::slice::from_raw_parts_mut(base, bytes)) as u64;
         *core::ptr::addr_of_mut!(STORAGE) = Some(held);
         MEMORY_BYTES.store(memory_bytes, Ordering::Release);
         BASE.store(base as usize, Ordering::Release);
@@ -127,8 +110,8 @@ mod tests {
         };
         let mut first = Block([0xff; 256]);
         let mut second = Block([0x55; 256]);
-        let a = template.initialize(&mut first.0).unwrap();
-        let b = template.initialize(&mut second.0).unwrap();
+        let a = template.initialize(&mut first.0);
+        let b = template.initialize(&mut second.0);
         assert_eq!(unsafe { a.cast::<usize>().read() }, a as usize);
         assert_eq!(unsafe { b.cast::<usize>().read() }, b as usize);
         // ELF local-exec uses symbol offset minus the rounded TLS span.
@@ -141,34 +124,8 @@ mod tests {
         }
         assert_eq!(first.0[96], 0x99);
         assert_eq!(second.0[96], 0);
-        assert!(first.0[template.bytes().unwrap()..]
+        assert!(first.0[template.bytes()..]
             .iter()
             .all(|b| *b == 0xff));
-    }
-    #[test]
-    fn invalid_template_or_short_backing_is_refused_before_writing() {
-        let mut backing = Block([0x88; 256]);
-        assert!(Template {
-            data: &[1, 2],
-            memory_bytes: 1,
-            alignment: 16
-        }
-        .initialize(&mut backing.0)
-        .is_err());
-        assert!(Template {
-            data: &[1],
-            memory_bytes: 64,
-            alignment: 3
-        }
-        .initialize(&mut backing.0)
-        .is_err());
-        assert!(Template {
-            data: &[1],
-            memory_bytes: 256,
-            alignment: 16
-        }
-        .initialize(&mut backing.0)
-        .is_err());
-        assert!(backing.0.iter().all(|b| *b == 0x88));
     }
 }

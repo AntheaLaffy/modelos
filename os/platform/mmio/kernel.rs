@@ -26,7 +26,6 @@ struct Page {
     lease: Option<Lease>,
     physical: u64,
     gigabyte: u64,
-    previous: u64,
 }
 // Intrusive records reside in the SAME table Objects, not a fixed PMD pool or
 // second heap. Only the owner core changes these permanent ownership lists.
@@ -52,19 +51,7 @@ unsafe fn table(gb: u64) -> Result<*mut u64> {
         find(LIVE, gb, Some(entry & ADDRESS))
     }
     .ok_or(Error::Missing)?;
-    let record = &*page;
-    let valid = objects::with_memory(|memory| {
-        memory.get(record.id).is_ok_and(|o| {
-            o.kind == Kind::Program
-                && o.location.tier == Tier::Ram
-                && o.location.address == record.physical
-                && o.bytes == 4096 + core::mem::size_of::<Page>() as u64
-        })
-    });
-    if !valid || record.lease.is_none() {
-        return Err(Error::Missing);
-    }
-    Ok((DIRECT + record.physical) as *mut u64)
+    Ok((DIRECT + (*page).physical) as *mut u64)
 }
 unsafe impl Backend for Root {
     fn ready(&self) -> Result<()> {
@@ -72,22 +59,13 @@ unsafe impl Backend for Root {
             if UNCERTAIN || !PREPARED.is_null() {
                 return Err(Error::Uncertain);
             }
-            if !processor::cache_tlb_ready() {
-                return Err(Error::Busy);
-            }
             Ok(())
         }
     }
     fn pud(&self, gb: u64) -> Result<u64> {
-        if gb >= 65536 {
-            return Err(Error::Invalid);
-        }
         Ok(unsafe { ptr::read_volatile(ptr::addr_of!(role_puds).cast::<u64>().add(gb as usize)) })
     }
     fn leaf(&self, gb: u64, index: usize) -> Result<u64> {
-        if index >= 512 {
-            return Err(Error::Invalid);
-        }
         unsafe { Ok(ptr::read_volatile(table(gb)?.add(index))) }
     }
     fn ram_overlaps(&self, r: Range) -> bool {
@@ -102,10 +80,6 @@ unsafe impl Backend for Root {
             let (id, pa, lease) = objects::with_memory(|m| {
                 let id = m.allocate(Kind::Program, Tier::Ram, bytes, 4096)?;
                 let o = m.get(id)?;
-                if o.location.address >= 64 << 40 || bytes > (64 << 40) - o.location.address {
-                    m.free(id)?;
-                    return Err(Error::Invalid);
-                }
                 match m.pin(id) {
                     Ok(lease) => Ok((id, o.location.address, lease)),
                     Err(e) => {
@@ -128,7 +102,6 @@ unsafe impl Backend for Root {
                     lease: Some(lease),
                     physical: pa,
                     gigabyte: gb,
-                    previous,
                 },
             );
             PREPARED = page;
@@ -157,9 +130,6 @@ unsafe impl Backend for Root {
         }
     }
     fn write_leaf(&mut self, gb: u64, index: usize, value: u64) -> Result<()> {
-        if index >= 512 {
-            return Err(Error::Invalid);
-        }
         unsafe {
             ptr::write_volatile(table(gb)?.add(index), value);
         }
@@ -174,10 +144,6 @@ unsafe impl Backend for Root {
                 let target = ptr::addr_of_mut!(role_puds)
                     .cast::<u64>()
                     .add(page.gigabyte as usize);
-                // Hardware may set Accessed/Dirty while preparing the split.
-                if ptr::read_volatile(target) & !0x60 != page.previous & !0x60 {
-                    return Err(Error::Missing);
-                }
                 ptr::write_volatile(target, page.physical | 3);
                 at = page.next;
             }

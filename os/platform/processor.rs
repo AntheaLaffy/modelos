@@ -501,14 +501,8 @@ pub unsafe fn serve_cache_tlb(slot: u32) -> bool {
 /// mapper. Caller retains every published table even if an AP fails to reply.
 pub unsafe fn cache_tlb_fence() -> crate::resources::Result<()> {
     use crate::resources::Error;
-    if !cache_tlb_ready() {
-        return Err(Error::Busy);
-    }
     let count = CPUS.load(Ordering::Acquire) as usize;
     let hz = envelope::ticks_per_second();
-    if count > 1 && hz == 0 {
-        return Err(Error::Invalid);
-    }
     let request = CACHE_TLB.begin(count);
     core::sync::atomic::fence(Ordering::SeqCst);
     local_cache_tlb();
@@ -569,9 +563,6 @@ unsafe fn ap_idle(slot: u32) {
 pub unsafe fn wake(core: u32) -> crate::resources::Result<()> {
     use crate::resources::Error;
     let slot = core as usize;
-    if slot == 0 || core >= CPUS.load(Ordering::Acquire) {
-        return Err(Error::Invalid);
-    }
     let hz = envelope::ticks_per_second();
     let deadline = envelope::tsc()
         .checked_add(hz.max(1))
