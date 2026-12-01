@@ -1318,17 +1318,6 @@ impl<'a> FlashSlot<'a> {
         nodes: &mut [Node<'static>],
     ) -> Result<usize> {
         let first = batch[0];
-        let refuse = |site: u64, code: u64| {
-            note(
-                b"ROLE_GRAPH_ROUND prepare_error site=",
-                &[
-                    (b"", site),
-                    (b" code=", code),
-                    (b" position=", u64::from(first.position)),
-                    (b" works=", batch.len() as u64),
-                ],
-            );
-        };
         let mut round = Round {
             request: self.slot(first)?,
             tokens: [0; MAX_PREFILL],
@@ -1639,34 +1628,6 @@ impl<'a> FlashSlot<'a> {
             Err(error) => {
                 // The compile consumed the storage; the snapshot hands the
                 // same borrows back, so the next round is not refused for it.
-                let shape = model
-                    .image()
-                    .graphs
-                    .get(index)
-                    .map(|t| (t.qmds(), t.pushes()))
-                    .unwrap_or((0, 0));
-                note(
-                    b"ROLE_GRAPH_ROUND compile_refused",
-                    &[
-                        (b" template=", u64::from(index)),
-                        (b" qmds=", u64::from(shape.0)),
-                        (b" pushes=", u64::from(shape.1)),
-                        (b" rows=", round.rows as u64),
-                        (
-                            b" descriptors=",
-                            u64::try_from(keep.descriptor_len).unwrap_or(0),
-                        ),
-                        (b" push_words=", u64::try_from(keep.push_len).unwrap_or(0)),
-                        (b" from=", u64::from(round.packets.0)),
-                        (b" count=", u64::from(round.packets.1)),
-                    ],
-                );
-                // The two numbers a push-bound refusal is about are the
-                // round's packet words (printed just above by
-                // `ROLE_GRAPH_PACKETS`) and the arena it wrote into (the
-                // `push_words` in this same line); the recorder keeps no
-                // state across modules for them.
-                refuse(4, error as u64);
                 self.storage = Some(unsafe { keep.restore() });
                 return Err(Error::Invalid);
             }
@@ -1683,7 +1644,6 @@ impl<'a> FlashSlot<'a> {
         } {
             Ok(submission) => submission,
             Err(error) => {
-                refuse(5, error as u64);
                 self.storage = self.program.take().map(Compiled::into_storage);
                 return Err(Error::Invalid);
             }
@@ -1806,7 +1766,6 @@ impl<'a> FlashSlot<'a> {
             None => Err(Error::State),
         };
         if let Err(error) = prepared {
-            refuse(6, error as u64);
             self.storage = self.program.take().map(Compiled::into_storage);
             return Err(error);
         }
