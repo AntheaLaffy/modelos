@@ -290,6 +290,11 @@ unsafe fn positional_record(raw: *const u8, h: &Schema, i: u32) -> Result<Q8> {
         layer: w.layer,
         page_table_va: w.page_table_va,
     };
+    for p in 0..q.logical_pages {
+        if ptr::read(q.page_table.add(p as usize)) as u32 >= q.physical_slots {
+            return Err(Error::Invalid);
+        }
+    }
     Ok(q)
 }
 /// Borrowed immutable Image operands, not a live-map/checkpoint receipt.

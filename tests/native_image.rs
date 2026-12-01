@@ -204,6 +204,19 @@ fn opaque_inputs_keep_byte_extents() {
 }
 
 #[test]
+fn the_directory_refuses_a_zero_kv_head_count_and_a_tensor_spanning_two_parts() {
+    let (header, mut data) = current("0.6b");
+    let at = header.bind(&data).unwrap().metadata().tensors as usize;
+    let weights = header.weights();
+    let mut bad = data.clone();
+    bad[52..56].fill(0);
+    assert!(header.bind(&bad).is_err());
+    data[at + 8..at + 16].copy_from_slice(&(weights.offset + weights.bytes - 8).to_le_bytes());
+    data[at + 16..at + 24].copy_from_slice(&16u64.to_le_bytes());
+    assert!(header.bind(&data).is_err());
+}
+
+#[test]
 fn readonly_inline_raw_bytes_are_owned_by_the_same_bounded_directory() {
     let (old, mut data) = current("0.6b");
     let tensor_at = old.bind(&data).unwrap().metadata().tensors as usize;

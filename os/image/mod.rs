@@ -427,6 +427,7 @@ impl<'a> NativeDirectory<'a> {
             || h.header_bytes != size_of::<Header>() as u32
             || h.bytes != data.len() as u64
             || h.bytes > u32::MAX as u64
+            || h.kv_heads == 0
             || h.tensor_count == 0
             || h.program_count == 0
             || h.tensors != size_of::<Header>() as u32
