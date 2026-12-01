@@ -49,12 +49,7 @@ impl InputsLayout {
         let total = count * sequence as usize;
         let mut bytes = 0;
         fn place<T>(bytes: &mut usize, n: usize) -> Result<usize> {
-            let at = (*bytes + align_of::<T>() - 1) & !(align_of::<T>() - 1);
-            *bytes = at + (n * size_of::<T>());
-            if *bytes > isize::MAX as usize {
-                return Err(Error::Capacity);
-            }
-            Ok(at)
+            super::activation::append(bytes, n, size_of::<T>(), align_of::<T>())
         }
         let words = place::<u32>(&mut bytes, total)?;
         let ids = place::<u32>(&mut bytes, total)?;

@@ -103,7 +103,7 @@ pub struct ExecutionLayout {
     layer_count: usize,
     batch: usize,
 }
-fn append(at: &mut usize, count: usize, bytes: usize, alignment: usize) -> Result<usize> {
+pub(super) fn append(at: &mut usize, count: usize, bytes: usize, alignment: usize) -> Result<usize> {
     let start = (*at + alignment - 1) & !(alignment - 1);
     *at = count
         .checked_mul(bytes)
