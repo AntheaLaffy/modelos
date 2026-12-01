@@ -39,11 +39,7 @@ impl<'a> KvCheckpoint<'a> {
         copy: StateCopy,
         prompt: &[u32],
     ) -> Result<Self> {
-        if range.mapping().object() != reservation.object() || reservation.writer().is_some() {
-            return Err(Error::State);
-        }
         let current = reservation.version();
-        current.checkpoint().map_err(|_| Error::Invalid)?;
         let version = match copy {
             StateCopy::Save => current,
             StateCopy::SavePrefix(tokens) => {

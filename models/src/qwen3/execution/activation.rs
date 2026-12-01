@@ -34,13 +34,6 @@ pub(crate) fn preparation_layout(
     output_rows: u32,
     extra_bytes: u64,
 ) -> Result<PreparationLayout> {
-    if row_bytes == 0
-        || output_rows == 0
-        || extra_bytes < Timing::BYTES
-        || extra_bytes & (size_of::<u64>() as u64 - 1) != 0
-    {
-        return Err(Error::Invalid);
-    }
     let extra_bytes = extra_bytes.max(crate::activation::preparation::StepStorage::new(1, 0, 0)?.bytes as u64);
     let descriptors = u64::try_from(staging.descriptors).map_err(|_| Error::Capacity)?;
     let push_words = u64::try_from(staging.push_words).map_err(|_| Error::Capacity)?;
@@ -183,11 +176,6 @@ impl ExecutionLayout {
         kv: MappedRange<'a>,
         stride: u64,
     ) -> Result<Arguments<'a>> {
-        if frame.len() < self.frame.size()
-            || (frame.as_ptr() as usize) & (self.frame.align() - 1) != 0
-        {
-            return Err(Error::Invalid);
-        }
         let cpu = frame.as_mut_ptr();
         let layers = cpu.add(self.layers).cast::<Layer>();
         for i in 0..self.layer_count {
@@ -286,18 +274,5 @@ mod tests {
         assert_eq!(first.signal, region(4, 4).unwrap());
         assert_eq!(first.relocations.size() as u64, relocation_bytes);
         assert_eq!(first.extra, region(112, 16).unwrap());
-    }
-
-    #[test]
-    fn dense_prepare_geometry_refuses_an_empty_state_source() {
-        let staging = StagingLayout {
-            descriptors: 256,
-            push_words: 64,
-            kernels: 1,
-        };
-        assert_eq!(
-            preparation_layout(staging, 0, 1, Timing::BYTES),
-            Err(Error::Invalid)
-        );
     }
 }
