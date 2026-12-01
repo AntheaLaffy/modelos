@@ -475,7 +475,7 @@ mod tier {
                     }
                     for mapping in mappings.into_iter().rev() {
                         objects::with_memory(|m| tables.unmap(m, &mut mmu, mapping, &quiet)
-                            .ok().unwrap().finish(m, &mut tables, &mut mmu).ok().unwrap());
+                            .ok().unwrap().finish(&mut tables, &mut mmu).ok().unwrap().release(m));
                     }
                     while tier.retire_next().unwrap() {}
                     for object in placed.into_iter().flatten() {

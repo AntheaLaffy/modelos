@@ -195,9 +195,10 @@ fn only_the_exact_retained_kv_object_receives_a_whole_granule() {
             .unmap(&mut memory, &mut mmu, second_map, &quiet)
             .ok()
             .unwrap()
-            .finish(&mut memory, &mut tables, &mut mmu)
+            .finish(&mut tables, &mut mmu)
             .ok()
-            .unwrap();
+            .unwrap()
+            .release(&mut memory);
         let movement = memory.begin_move(second, Tier::Ram, 4096).unwrap();
         memory.commit_move(movement).ok().unwrap();
         let changed = tables

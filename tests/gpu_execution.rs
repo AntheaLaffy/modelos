@@ -109,9 +109,10 @@ impl Owner {
             .ok()
             .unwrap();
         pending
-            .finish(&mut self.memory, &mut self.tables, &mut self.hw)
+            .finish(&mut self.tables, &mut self.hw)
             .ok()
-            .unwrap();
+            .unwrap()
+            .release(&mut self.memory);
         self.memory.free(id).unwrap();
     }
 }

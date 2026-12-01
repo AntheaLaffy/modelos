@@ -2964,9 +2964,10 @@ mod mapping_pressure_tests {
             .unmap(&mut memory, &mut mmu, mapped, &quiet)
             .ok()
             .unwrap()
-            .finish(&mut memory, &mut tables, &mut mmu)
+            .finish(&mut tables, &mut mmu)
             .ok()
-            .unwrap();
+            .unwrap()
+            .release(&mut memory);
         addresses.release(lease.ticket).unwrap();
         assert!(kv.retire(&mut memory).is_ok());
     }

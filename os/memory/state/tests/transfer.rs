@@ -650,9 +650,10 @@ fn kv_view_keeps_private_slots_over_the_original_contiguous_va() {
             .unmap(&mut world.memory, &mut world.hw, mapping, &quiet)
             .ok()
             .unwrap()
-            .finish(&mut world.memory, &mut world.tables, &mut world.hw)
+            .finish(&mut world.tables, &mut world.hw)
             .ok()
-            .unwrap();
+            .unwrap()
+            .release(&mut world.memory);
     }
     pool.retire(&mut world.memory).ok().unwrap();
 }

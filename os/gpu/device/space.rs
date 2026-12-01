@@ -458,9 +458,10 @@ mod tests {
             .unmap(&mut memory, &mut hw, mapping, &quiet)
             .ok()
             .unwrap()
-            .finish(&mut memory, &mut tables, &mut hw)
+            .finish(&mut tables, &mut hw)
             .ok()
-            .unwrap();
+            .unwrap()
+            .release(&mut memory);
         addresses.release(lease.ticket).unwrap();
         memory.free(id).unwrap();
         assert!(
@@ -530,9 +531,10 @@ mod tests {
             .unmap(&mut memory, &mut hw, small_map, &quiet)
             .ok()
             .unwrap()
-            .finish(&mut memory, &mut tables, &mut hw)
+            .finish(&mut tables, &mut hw)
             .ok()
-            .unwrap();
+            .unwrap()
+            .release(&mut memory);
         memory.free(small).unwrap();
         addresses.release(old_va.ticket).unwrap();
         let big = memory
@@ -600,18 +602,20 @@ mod tests {
             .unmap(&mut memory, &mut hw, mapping, &quiet)
             .ok()
             .unwrap()
-            .finish(&mut memory, &mut tables, &mut hw)
+            .finish(&mut tables, &mut hw)
             .ok()
-            .unwrap();
+            .unwrap()
+            .release(&mut memory);
         addresses.release(chosen.ticket).unwrap();
         memory.free(big).unwrap();
         tables
             .unmap(&mut memory, &mut hw, live_map, &quiet)
             .ok()
             .unwrap()
-            .finish(&mut memory, &mut tables, &mut hw)
+            .finish(&mut tables, &mut hw)
             .ok()
-            .unwrap();
+            .unwrap()
+            .release(&mut memory);
         addresses.release(live_va.ticket).unwrap();
         memory.free(live).unwrap();
         assert!(addresses.is_empty());
@@ -1267,7 +1271,7 @@ impl Mapped {
 /// A mapping whose PTEs are cleared, held with its VA until the MMU fence.
 #[must_use = "Keep the pin and VA until the MMU fence completes"]
 pub struct Unmapping {
-    pending: Option<crate::gpu::page_tables::PendingUnmap<u64>>,
+    pending: Option<PendingMap<u64>>,
     reservation: Option<Reservation>,
 }
 impl Unmapping {
@@ -1284,17 +1288,10 @@ impl Unmapping {
     pub fn poll(&mut self, space: &mut Space<'_>) -> memory::Result<bool> {
         if let Some(pending) = self.pending.take() {
             let state = unsafe { &mut *space.state };
-            let result = unsafe {
-                objects::with_memory(|memory| {
-                    pending.finish(
-                        memory,
-                        state.tables.as_mut().unwrap(),
-                        state.mmu.as_mut().unwrap(),
-                    )
-                })
-            };
+            let result =
+                pending.finish(state.tables.as_mut().unwrap(), state.mmu.as_mut().unwrap());
             match result {
-                Ok(()) => {}
+                Ok(mapping) => unsafe { objects::with_memory(|memory| mapping.release(memory)) },
                 Err((error, pending)) => {
                     self.pending = Some(pending);
                     return match error {

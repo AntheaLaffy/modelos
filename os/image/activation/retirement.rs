@@ -513,7 +513,7 @@ mod backing_tests {
                 .ok()
                 .unwrap();
             let (error, pending) = pending
-                .finish(&mut memory, &mut tables, &mut hw)
+                .finish(&mut tables, &mut hw)
                 .err()
                 .unwrap();
             assert_eq!(error, memory::Error::Busy);
@@ -535,9 +535,10 @@ mod backing_tests {
         hw.ready = true;
         for pending in unmaps {
             pending
-                .finish(&mut memory, &mut tables, &mut hw)
+                .finish(&mut tables, &mut hw)
                 .ok()
-                .unwrap();
+                .unwrap()
+                .release(&mut memory);
         }
         if let Some(request) = request.take() {
             // The mixed Request survives the MMU fence. Its pins still

@@ -189,7 +189,7 @@ fn completed_disk_step_uploads_through_its_own_mapping_and_collects_the_fence() 
         for map in maps {
             objects::with_memory(|memory| {
                 let pending = tables.unmap(memory, &mut mmu, map, &quiet).ok().unwrap();
-                pending.finish(memory, &mut tables, &mut mmu).ok().unwrap();
+                pending.finish(&mut tables, &mut mmu).ok().unwrap().release(memory);
             });
         }
         for region in [command, target, source, disk_bytes] {

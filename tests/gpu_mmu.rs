@@ -107,13 +107,14 @@ fn actual_mmu_publication_requires_map_and_unmap_fences() {
     let quiet = unsafe { Quiescent::after_work_fence() };
     let pending = pt.unmap(&mut m, &mut hw, mapping, &quiet).ok().unwrap();
     assert_eq!(m.free(id), Err(Error::Busy));
-    let (error, pending) = pending.finish(&mut m, &mut pt, &mut hw).err().unwrap();
+    let (error, pending) = pending.finish(&mut pt, &mut hw).err().unwrap();
     assert_eq!(error, Error::Busy);
     assert_eq!(m.free(id), Err(Error::Busy));
     unsafe {
         write_volatile(hwbar.add(INVALIDATE), 0);
     }
-    pending.finish(&mut m, &mut pt, &mut hw).ok().unwrap();
+    pending.finish(&mut pt, &mut hw).ok().unwrap()
+        .release(&mut m);
     m.free(id).unwrap();
     assert!(hw.completed(&1).unwrap());
 

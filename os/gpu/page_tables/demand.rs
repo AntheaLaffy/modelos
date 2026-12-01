@@ -581,7 +581,7 @@ pub struct Tail<const WORDS: usize> {
     pending: Option<PendingMap<u64>>,
     /// The unmap in flight while the tail is released, and the placed
     /// extent it frees once it fences (`release`).
-    unmapping: Option<(PendingUnmap<u64>, Option<ObjectId>)>,
+    unmapping: Option<(PendingMap<u64>, Option<ObjectId>)>,
     /// A placed extent whose free the ledger refused, tried again first.
     freeing: Option<ObjectId>,
 }
@@ -776,8 +776,11 @@ impl<const WORDS: usize> Tail<WORDS> {
                 self.freeing = None;
             }
             if let Some((unmap, free)) = self.unmapping.take() {
-                match unmap.finish(memory, tables, hw) {
-                    Ok(()) => self.freeing = free,
+                match unmap.finish(tables, hw) {
+                    Ok(mapping) => {
+                        mapping.release(memory);
+                        self.freeing = free;
+                    }
                     Err((error, unmap)) => {
                         self.unmapping = Some((unmap, free));
                         return if error == Error::Busy {

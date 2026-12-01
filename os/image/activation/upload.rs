@@ -1425,9 +1425,10 @@ mod pressure_tests {
                 .unmap(&mut memory, &mut hw, mapping, &quiet)
                 .ok()
                 .unwrap()
-                .finish(&mut memory, &mut tables, &mut hw)
+                .finish(&mut tables, &mut hw)
                 .ok()
-                .unwrap();
+                .unwrap()
+                .release(&mut memory);
         }
         for id in ids.into_iter().chain([rotary, metadata, command, neighbor]) {
             memory.free(id).unwrap();

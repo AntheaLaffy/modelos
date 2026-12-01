@@ -448,7 +448,7 @@ impl<const TABLES: usize> PageTables<TABLES> {
         match result {
             Ok(fence) => {
                 // The ledger keeps the physical range these PTEs now name,
-                // until the unmap fences (`PendingUnmap::finish`).
+                // until the unmap fences (`Mapping::release`).
                 let _ = memory.note_mapped(id);
                 Ok(PendingMap {
                     mapping: Mapping {
@@ -545,7 +545,7 @@ impl<const TABLES: usize> PageTables<TABLES> {
         hw: &mut H,
         mapping: Mapping,
         _quiescent: &Quiescent,
-    ) -> Result<PendingUnmap<H::Fence>, (Error, Mapping)> {
+    ) -> Result<PendingMap<H::Fence>, (Error, Mapping)> {
         let result = (|| {
             let zeros = [0; 512];
             for (start, length, leaf) in runs(mapping.bytes, mapping.granule) {
@@ -567,7 +567,7 @@ impl<const TABLES: usize> PageTables<TABLES> {
             }
         })();
         match result {
-            Ok(fence) => Ok(PendingUnmap { mapping, fence }),
+            Ok(fence) => Ok(PendingMap { mapping, fence }),
             Err(e) => Err((e, mapping)),
         }
     }
@@ -608,6 +608,14 @@ impl Mapping {
     pub fn bytes(&self) -> u64 {
         self.bytes
     }
+    /// Once the unmap's fence completed, no PTE names the range any more: it
+    /// leaves the ledger, and only now may the Object be freed or its range
+    /// reused.
+    pub fn release<const O: usize, const R: usize>(self, memory: &mut ObjectMemory<O, R>) {
+        memory.note_unmapped(self.id, self.offset, self.va);
+        // This lease is the one acquired by map(); no caller can fabricate it.
+        assert!(memory.unpin(self.lease).is_ok(), "mapped lease invariant");
+    }
 }
 #[must_use = "Poll the MMU fence before allowing any device to use this VA"]
 pub struct PendingMap<F> {
@@ -643,53 +651,6 @@ impl<F> PendingMap<F> {
             Ok(false) => Err((Error::Busy, self)),
             Err(e) => Err((e, self)),
         }
-    }
-}
-
-#[must_use = "Do not release the model object until the MMU fence completes"]
-pub struct PendingUnmap<F> {
-    mapping: Mapping,
-    fence: Option<F>,
-}
-impl<F> PendingUnmap<F> {
-    /// As for `PendingMap::unfenced`.
-    pub fn unfenced(&self) -> bool {
-        self.fence.is_none()
-    }
-    /// As for `PendingMap::adopt`.
-    pub fn adopt(&mut self, fence: F) {
-        self.fence.get_or_insert(fence);
-    }
-    pub fn finish<const O: usize, const R: usize, const T: usize, H: Hardware<Fence = F>>(
-        mut self,
-        memory: &mut ObjectMemory<O, R>,
-        _tables: &mut PageTables<T>,
-        hw: &mut H,
-    ) -> Result<(), (Error, Self)> {
-        if self.fence.is_none() {
-            match hw.invalidate(self.mapping.root) {
-                Ok(fence) => self.fence = Some(fence),
-                Err(e) => {
-                    return Err((e, self));
-                }
-            }
-        }
-        match hw.completed(self.fence.as_ref().unwrap()) {
-            Ok(false) => return Err((Error::Busy, self)),
-            Err(e) => {
-                return Err((e, self));
-            }
-            Ok(true) => (),
-        }
-        // No PTE names the range any more: it leaves the ledger, and only
-        // now may the Object be freed or its range reused.
-        memory.note_unmapped(self.mapping.id, self.mapping.offset, self.mapping.va);
-        // This lease is the one acquired by map(); no caller can fabricate it.
-        assert!(
-            memory.unpin(self.mapping.lease).is_ok(),
-            "mapped lease invariant"
-        );
-        Ok(())
     }
 }
 
@@ -853,9 +814,10 @@ mod tests {
         pt.unmap(&mut m, &mut hw, mapping, &q)
             .ok()
             .unwrap()
-            .finish(&mut m, &mut pt, &mut hw)
+            .finish(&mut pt, &mut hw)
             .ok()
-            .unwrap();
+            .unwrap()
+            .release(&mut m);
         assert_eq!(large_word(&hw, 0x80000, va), (0, 0));
         assert_eq!(small_word(&hw, 0x80000, va + (6 << 20)), 0);
         m.free(id).unwrap();
@@ -877,11 +839,12 @@ mod tests {
         assert_eq!(small_word(&hw, 0x80000, 0x4000000), pte(old));
         hw.ready = false;
         let pending = pt.unmap(&mut m, &mut hw, mapping, &q).ok().unwrap();
-        let (error, pending) = pending.finish(&mut m, &mut pt, &mut hw).err().unwrap();
+        let (error, pending) = pending.finish(&mut pt, &mut hw).err().unwrap();
         assert_eq!(error, Error::Busy);
         assert_eq!(m.free(id), Err(Error::Busy));
         hw.ready = true;
-        pending.finish(&mut m, &mut pt, &mut hw).ok().unwrap();
+        pending.finish(&mut pt, &mut hw).ok().unwrap()
+            .release(&mut m);
         m.free(id).unwrap();
         let next = pt.allocate(&mut m, Kind::Expert, 8192, PAGE).unwrap();
         assert_eq!(m.get(next).unwrap().location, old);

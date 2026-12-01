@@ -122,9 +122,10 @@ impl Owner {
             .unmap(&mut self.memory, &mut self.hw, m, &self.q)
             .ok()
             .unwrap();
-        p.finish(&mut self.memory, &mut self.tables, &mut self.hw)
+        p.finish(&mut self.tables, &mut self.hw)
             .ok()
-            .unwrap();
+            .unwrap()
+            .release(&mut self.memory);
     }
 }
 fn actual() {
