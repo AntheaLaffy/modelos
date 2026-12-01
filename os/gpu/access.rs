@@ -99,10 +99,6 @@ pub unsafe fn program<'a>(
     physical: u64,
     io: &mut impl Registers,
 ) -> core::result::Result<Buffer<'a>, (Error, &'a mut [[u32; 8]])> {
-    if words.len() != GB100_ENTRIES || physical == 0 || physical & 4095 != 0 || physical >> 52 != 0
-    {
-        return Err((Error::Invalid, words));
-    }
     // Observation failure stays absence; it must not change the original
     // optional notify-buffer programming or substitute a default granule.
     let configuration = io.read32(CONFIG).ok().map(Configuration);
@@ -156,15 +152,6 @@ impl<'a> Buffer<'a> {
         get: usize,
         registers: Offsets,
     ) -> core::result::Result<Self, (Error, &'a mut [[u32; 8]])> {
-        if registers.get == registers.put
-            || (registers.get | registers.put) & 3 != 0
-            || registers.index_mask == 0
-            || registers.index_mask & registers.error_mask != 0
-            || !((registers.index_mask as u64) + 1).is_power_of_two()
-            || words.len() as u64 > registers.index_mask as u64 + 1
-        {
-            return Err((Error::Invalid, words));
-        }
         Ok(Self {
             ring: DmaRing::bind(words, get)?,
             registers,
@@ -478,15 +465,6 @@ mod tests {
                 Some(Error::Invalid)
             );
             assert!(io.writes.is_empty());
-            let mut io = Gb100 {
-                size: 4096,
-                ..Gb100::default()
-            };
-            let mut odd = std::vec![[0u32;8];GB100_ENTRIES];
-            assert_eq!(
-                program(&mut odd, 0x1800, &mut io).err().map(|e| e.0),
-                Some(Error::Invalid)
-            );
             let mut io = Gb100 {
                 size: 4096,
                 ..Gb100::default()

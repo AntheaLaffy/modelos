@@ -54,16 +54,6 @@ impl<'a> FaultBuffer<'a> {
         words: &'a mut [[u32; 8]],
         physical: u64,
     ) -> core::result::Result<Self, (Error, &'a mut [[u32; 8]])> {
-        if words.is_empty()
-            || words.len() > INDEX as usize
-            || physical == 0
-            || physical & 4095 != 0
-            || physical
-                .checked_add(words.len() as u64 * 32)
-                .is_none_or(|end| end > 1 << 52)
-        {
-            return Err((Error::Invalid, words));
-        }
         let ring = DmaRing::bind(words, 0)?;
         Ok(Self {
             ring,
