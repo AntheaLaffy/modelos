@@ -66,11 +66,6 @@ pub(crate) struct Native<'a> {
     pub(crate) device: GpuDevice<'a, 'a>,
     compiler: Compiler<'a>,
     retained: Option<RetainedRound<'a>>,
-    /// First MTP serial and whether its first target was collected. Diagnostic
-    /// only, reset with this binding; later rounds keep the deferred log path.
-    fenced_peak: (u32, u64, u64),
-    /// Last peak actually accepted by the diagnostic ring, not a Request.
-    reported_peak: Option<(u32, u64, u64)>,
     in_place_failed: bool,
 }
 struct RetainedRound<'a> {
@@ -186,8 +181,6 @@ impl<'a> Binding<'a> {
             device: self.device,
             compiler: self.compiler,
             retained: None,
-            fenced_peak: (0, 0, 0),
-            reported_peak: None,
             in_place_failed: false,
         }
     }
@@ -202,8 +195,6 @@ impl<'a> Native<'a> {
             device,
             compiler,
             retained,
-            fenced_peak,
-            reported_peak,
             in_place_failed,
         } = self;
         match device.into_channel() {
@@ -218,8 +209,6 @@ impl<'a> Native<'a> {
                     device,
                     compiler,
                     retained,
-                    fenced_peak,
-                    reported_peak,
                     in_place_failed,
                 },
             )),
@@ -286,14 +275,13 @@ impl<'a> Native<'a> {
             )?;
             Ok((program, upload, output))
         })();
-        let (program, upload, output) = match prepared {
-            Ok(prepared) => prepared,
-            Err(error) => {
-                unsafe { self.compiler.inputs.clear_assignments() };
-                return Err(error);
-            }
-        };
-        self.bind_target_step(program, slot, upload, batch, id, output, sampled)
+        let step = prepared.and_then(|(program, upload, output)| {
+            self.bind_target_step(program, slot, upload, batch, id, output, sampled)
+        });
+        if step.is_err() {
+            unsafe { self.compiler.inputs.clear_assignments() };
+        }
+        step
     }
 
     /// Same slot, writer and device preparation for every retained target Program.
@@ -316,25 +304,13 @@ impl<'a> Native<'a> {
         };
         let step_layout = crate::activation::preparation::StepStorage::new(1, 0, 0)?;
         let (step_area, step_cpu) = unsafe { preparation.step_storage(&slot) }?;
-        let bound = match unsafe {
+        let bound = unsafe {
             preparation.bind_program(program, slot, &[metadata], &self.compiler.storage, &[])
-        } {
-            Ok(bound) => bound,
-            Err(error) => {
-                unsafe { self.compiler.inputs.clear_assignments() };
-                return Err(error);
-            }
-        };
+        }?;
 
         let output = &output[..batch.len()];
         let assignments = self.compiler.inputs.assignments();
-        let submission = match unsafe { bound.submission(self.compiler.mappings) } {
-            Ok(submission) => submission,
-            Err(error) => {
-                unsafe { self.compiler.inputs.clear_assignments() };
-                return Err(error);
-            }
-        };
+        let submission = unsafe { bound.submission(self.compiler.mappings) }?;
         let serial = id.get();
         let key = bound.key();
 
@@ -356,7 +332,6 @@ impl<'a> Native<'a> {
             for assignment in assignments {
                 unsafe { assignment.reservation().release_writer_after_fence() };
             }
-            unsafe { self.compiler.inputs.clear_assignments() };
             return Err(error);
         }
         let destination = unsafe {
@@ -382,7 +357,6 @@ impl<'a> Native<'a> {
                     unsafe { assignment.reservation().release_writer_after_fence() };
                 }
                 drop(bound);
-                unsafe { self.compiler.inputs.clear_assignments() };
                 return Err(error);
             }
         };
@@ -452,13 +426,6 @@ impl<'a> Native<'a> {
                 out.fill(0);
             }
         });
-        if publish && result.is_ok() && batch.len() as u32 > self.fenced_peak.0 {
-            self.fenced_peak = (
-                batch.len() as u32,
-                batch.iter().map(|w| u64::from(w.count)).sum(),
-                step_id,
-            );
-        }
         self.device.clear_prepared()?;
         self.retained = None;
         unsafe { self.compiler.inputs.clear_assignments() };

@@ -1048,16 +1048,6 @@ impl<'a> Native<'a> {
                 .inputs
                 .set_speculation(work, flight.round.states[i]);
         }
-        if batch.len() as u32 > self.fenced_peak.0 {
-            self.fenced_peak = (
-                batch.len() as u32,
-                flight.round.work[..batch.len()]
-                    .iter()
-                    .map(|w| u64::from(w.count))
-                    .sum(),
-                serial,
-            );
-        }
         self.device.clear_prepared()?;
         out.copy_from_slice(&flight.round.answers[..batch.len()]);
         unsafe { worker.clear() }?;

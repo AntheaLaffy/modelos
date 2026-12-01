@@ -123,33 +123,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
         {
             return Err(Error::State);
         }
-        this.compiler.inputs.release(w)?;
-        #[cfg(all(feature = "kernel", target_os = "none"))]
-        {
-            // Keep the already-fenced peak if the per-round ring overflowed,
-            // but identical Request releases contain no new peak observation.
-            // Retry a full ring rather than marking an unrecorded line sent.
-            if this.fenced_peak.0 == 0 || this.reported_peak == Some(this.fenced_peak) {
-                return Ok(());
-            }
-            use modelos_core::log::{put, put_hex, ring};
-            let mut line = [0u8; 224];
-            let mut at = put(&mut line, 0, b"ROLE_NATIVE_SHAPE fenced_peak key=");
-            for (name, value) in [
-                (b"" as &[u8], this.compiler.model.facts().key),
-                (b" serial=", this.fenced_peak.2),
-                (b" requests=", u64::from(this.fenced_peak.0)),
-                (b" logical_rows=", this.fenced_peak.1),
-            ] {
-                at = put(&mut line, at, name);
-                at = put_hex(&mut line, at, value);
-            }
-            at = put(&mut line, at, b"; actual_published_step\n");
-            if ring::try_record(&line[..at]) {
-                this.reported_peak = Some(this.fenced_peak);
-            }
-        }
-        Ok(())
+        this.compiler.inputs.release(w)
     }
     fn normalize(&self, batch: &mut [Work], quantum: u32) -> Result<()> {
         let this = self.native();
