@@ -948,67 +948,12 @@ impl Body {
                 return Err((Error::State, Self::without_handoff(parts, now)));
             }
         };
-        let mut body = Self {
-            disk: parts.disk,
-            source: parts.source,
-            segment: handoff.segment,
-            metadata: None,
-            disk_object: handoff.disk_object,
-            part: handoff.part,
-            arenas: [
-                Arena {
-                    buffer: None,
-                    bytes: 0,
-                    loads: 0,
-                    zeroed: 0,
-                },
-                Arena {
-                    buffer: None,
-                    bytes: 0,
-                    loads: 0,
-                    zeroed: 0,
-                },
-                Arena {
-                    buffer: None,
-                    bytes: 0,
-                    loads: 0,
-                    zeroed: 0,
-                },
-            ],
-            resident: crate::memory::tier::resident::Resident::new(),
-            weight_disk: None,
-            retained: None,
-            reads: ptr::null_mut(),
-            count: 0,
-            current: 0,
-            next,
-            step: None,
-            appended: 0,
-            sealed: false,
-            weight_lane: 0,
-            fill: None,
-            gpu: None,
-            prepared: 0,
-            waiting_ram: None,
-            reserved_ram: alloc::vec::Vec::new(),
-            failed: None,
-            weight: 0,
-            done: false,
-            zero_at: 0,
-            started: now,
-            first_move: None,
-            last_move: 0,
-            model: Some(handoff.model),
-            bag_header: None,
-            native_directory: None,
-            first_dma: None,
-            read_started: None,
-            last_dma: 0,
-            read_ns: 0,
-            read_bytes: 0,
-            directory: Some(directory),
-            instance: parts.instance,
-        };
+        let mut body = Self::empty(parts.disk, parts.source, next, parts.instance, now);
+        body.segment = handoff.segment;
+        body.disk_object = handoff.disk_object;
+        body.part = handoff.part;
+        body.model = Some(handoff.model);
+        body.directory = Some(directory);
         match body.prepare(&directory) {
             Ok(()) => Ok(body),
             Err(e) => {
@@ -1020,83 +965,10 @@ impl Body {
 
     /// The body a native Image starts from, before any read is planned.
     unsafe fn with_native_plan(parts: Parts, header: NativeHeader, now: u64) -> Self {
-        let next = parts.next_step;
-        Self {
-            disk: parts.disk,
-            source: parts.source,
-            segment: ModelSource::Native {
-                image: crate::image::BootSegment {
-                    kind: 0,
-                    device: 0,
-                    physical: 0,
-                    bytes: 0,
-                    sector: 0,
-                    crc: 0,
-                    source_device: 0,
-                },
-            },
-            metadata: None,
-            disk_object: ObjectId {
-                namespace: 0,
-                slot: 0,
-            },
-            part: header.programs(),
-            // One arena holds a native Image's extents: its banks are single
-            // banks of TENSOR and PROGRAM, laid out by `ImageLoads`.
-            arenas: [
-                Arena {
-                    buffer: None,
-                    bytes: 0,
-                    loads: 0,
-                    zeroed: 0,
-                },
-                Arena {
-                    buffer: None,
-                    bytes: 0,
-                    loads: 0,
-                    zeroed: 0,
-                },
-                Arena {
-                    buffer: None,
-                    bytes: 0,
-                    loads: 0,
-                    zeroed: 0,
-                },
-            ],
-            resident: crate::memory::tier::resident::Resident::new(),
-            weight_disk: None,
-            retained: None,
-            reads: ptr::null_mut(),
-            count: 0,
-            current: 0,
-            next,
-            step: None,
-            appended: 0,
-            sealed: false,
-            weight_lane: 0,
-            fill: None,
-            gpu: None,
-            prepared: 0,
-            waiting_ram: None,
-            reserved_ram: alloc::vec::Vec::new(),
-            failed: None,
-            weight: 0,
-            done: false,
-            zero_at: 0,
-            started: now,
-            first_move: None,
-            last_move: 0,
-            model: None,
-            bag_header: Some(header),
-            native_directory: None,
-            first_dma: None,
-            read_started: None,
-            last_dma: 0,
-            read_ns: 0,
-            read_bytes: 0,
-            directory: None,
-            instance: parts.instance,
-        }
+        let mut body = Self::empty(parts.disk, parts.source, parts.next_step, parts.instance, now);
+        body.part = header.programs();
+        body.bag_header = Some(header);
+        body
     }
 
     /// Plan a native Image's three extents into `Read` records.
@@ -1130,9 +1002,28 @@ impl Body {
     /// A body carrying a caller's wrong bag: every read field empty and the
     /// failure recorded, so the caller drains it exactly as it drains any other.
     fn without_handoff(parts: Parts, now: u64) -> Self {
+        let mut body = Self::empty(parts.disk, parts.source, parts.next_step, parts.instance, now);
+        body.failed = Some(Error::State);
+        body
+    }
+
+    /// A body with every read field empty and nothing planned.
+    fn empty(
+        disk: crate::disk::weights::SourceDisk,
+        source: &'static crate::memory::Lease,
+        next: u64,
+        instance: u64,
+        now: u64,
+    ) -> Self {
+        const ARENA: Arena = Arena {
+            buffer: None,
+            bytes: 0,
+            loads: 0,
+            zeroed: 0,
+        };
         Self {
-            disk: parts.disk,
-            source: parts.source,
+            disk,
+            source,
             segment: ModelSource::Native {
                 image: crate::image::BootSegment {
                     kind: 0,
@@ -1153,33 +1044,14 @@ impl Body {
                 offset: 0,
                 bytes: 0,
             },
-            arenas: [
-                Arena {
-                    buffer: None,
-                    bytes: 0,
-                    loads: 0,
-                    zeroed: 0,
-                },
-                Arena {
-                    buffer: None,
-                    bytes: 0,
-                    loads: 0,
-                    zeroed: 0,
-                },
-                Arena {
-                    buffer: None,
-                    bytes: 0,
-                    loads: 0,
-                    zeroed: 0,
-                },
-            ],
+            arenas: [ARENA, ARENA, ARENA],
             resident: crate::memory::tier::resident::Resident::new(),
             weight_disk: None,
             retained: None,
             reads: ptr::null_mut(),
             count: 0,
             current: 0,
-            next: parts.next_step,
+            next,
             step: None,
             appended: 0,
             sealed: false,
@@ -1189,7 +1061,7 @@ impl Body {
             prepared: 0,
             waiting_ram: None,
             reserved_ram: alloc::vec::Vec::new(),
-            failed: Some(Error::State),
+            failed: None,
             weight: 0,
             done: false,
             zero_at: 0,
@@ -1205,7 +1077,7 @@ impl Body {
             read_ns: 0,
             read_bytes: 0,
             directory: None,
-            instance: parts.instance,
+            instance,
         }
     }
 
