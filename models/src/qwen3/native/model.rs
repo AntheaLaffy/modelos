@@ -343,25 +343,6 @@ impl Forward<'_> {
         // Decode-attention rows: all rows of a decode Step, the leading
         // decode_rows of an extend Step (which keeps at least one extend row).
         let decode_rows = if f.phase == 1 { f.rows } else { f.decode_rows };
-        if f.layer_count as usize != f.layers.len()
-            || f.phase > 1
-            || f.phase == 1 && (f.rows != f.outputs || f.decode_rows != 0)
-            || f.phase == 0 && (decode_rows >= f.outputs || decode_rows >= f.rows)
-            || f.attention_maximum == 0
-            || f.attention_maximum > MAX_KV_SPLITS
-            || f.rows == 0
-            || f.rows > f.max_sequences
-            || f.outputs == 0
-            || f.outputs > f.max_sequences
-            || outputs == 0
-            || outputs > f.max_sequences
-            || outputs != f.outputs
-            || last_rows.iter().any(|&r| r >= f.rows)
-            || f.down_splits == 0
-            || f.kv_slots == 0
-        {
-            return Err(Error::Invalid);
-        }
         // Matrix geometry and final-row views belong to this Image.
         let hidden = f.hidden_size;
         let query = f.query_heads * f.head_dim;
@@ -385,16 +366,6 @@ impl Forward<'_> {
             if reduce.semaphore_bytes != 0 {
                 let bytes = u32::try_from(reduce.semaphore_bytes).map_err(|_| Error::Bounds)?;
                 let (source, destination) = (f.counter_zero, f.counters);
-                let a = source + bytes as u64;
-                let b = destination + bytes as u64;
-                if source == 0
-                    || destination == 0
-                    || a > 1 << 57
-                    || b > 1 << 57
-                    || source < b && destination < a
-                {
-                    return Err(Error::Invalid);
-                }
                 sink(Op::Copy {
                     source,
                     destination,
@@ -574,17 +545,11 @@ impl Forward<'_> {
                 // An owner may bind selected to the exact contiguous hidden-row view.
                 // The final norm has completed before the projection reads it, and the
                 // scratch lease covers the whole Step. A distinct selected buffer keeps
-                // the ordinary gather; partial overlaps are still rejected below.
+                // the ordinary gather.
                 let hidden_bytes = u64::from(hidden) * 2;
                 let selected_begin = f.hidden + u64::from(last_rows[0]) * hidden_bytes;
-                let selected_bytes = u64::from(outputs) * hidden_bytes;
                 let selected_alias =
                     f.selected == selected_begin && last_rows.windows(2).all(|r| r[1] == r[0] + 1);
-                if selected_alias
-                    && (selected_begin == 0 || selected_begin > (1 << 57) - selected_bytes)
-                {
-                    return Err(Error::Invalid);
-                }
                 // Copy each adjacent gather run once. Aliased views need no DMA or
                 // cross-engine hand-off; strided/reordered selections retain copies.
                 let mut i = if selected_alias { last_rows.len() } else { 0 };
@@ -598,15 +563,6 @@ impl Forward<'_> {
                         .map_err(|_| Error::Bounds)?;
                     let source = f.hidden + r as u64 * hidden_bytes;
                     let destination = f.selected + i as u64 * hidden_bytes;
-                    if source == 0
-                        || destination == 0
-                        || source > (1 << 57) - u64::from(bytes)
-                        || destination > (1 << 57) - u64::from(bytes)
-                        || source < destination + u64::from(bytes)
-                            && destination < source + u64::from(bytes)
-                    {
-                        return Err(Error::Invalid);
-                    }
                     sink(Op::Copy {
                         source,
                         destination,

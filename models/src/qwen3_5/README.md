@@ -1,5 +1,16 @@
 # Qwen3.5 native architecture
 
+The launch parameter frames of every hybrid kernel except the exact shape
+templates (GDN, prefill GDN, Q/K rotary, KV store, paged attention, FP8 and FP4
+quantization, GEMV, pointwise, norm, SiLU, embedding, sampling and the BF16
+matrices) come from the Image's `modelos.recipe` through `Recipe::launch`;
+`gate::frame` is the one call that turns a frame, its operands and the
+specialization's grid into an `Invocation`. The generator is
+`tools/arch/recipe.rs`. The Image's records (`Schema`, `specialization::Table`,
+`mtp::Descriptor`, the shape templates) are checked only for their own header
+and record bounds; their fields are not cross-checked against each other or
+against the model facts, and operand sizes are not re-checked at build time.
+
 `gdn::Specialization` describes the original SGLang entries selected for the
 Image. Its decode tail takes owner-retained mappings for the projections,
 state, slot indices, weights and scratch. It emits convolution/unpack,
@@ -141,7 +152,7 @@ common copy completion. The projector allocates nothing and grants no read
 lease, snapshot publication or GPU readiness.
 
 `binding::Model` owns architecture semantics over the existing NativeBinding.
-It validates the 64-layer tensor shapes and strides, selects Gemma weights
+It selects Gemma weights
 according to the original norm entry's convention, and returns borrowed
 MappedRanges and exact original B1/B16 matrix templates. It does not allocate,
 upload, pad requests, own state or publish readiness. Non-template kernel
