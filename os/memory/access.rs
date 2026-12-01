@@ -135,7 +135,7 @@ pub unsafe fn observe_state<const O: usize, const R: usize>(
     binding: &crate::gpu::fault::Binding,
     granule: u64,
 ) -> Result<Option<StateUsage>> {
-    let Some((start, end)) = crate::gpu::access::sampled(event, binding, granule)? else {
+    let Some((start, end)) = crate::gpu::access::sampled(event, binding, granule) else {
         return Ok(None);
     };
     let (first, bytes) = (view.range.address(), view.range.bytes());

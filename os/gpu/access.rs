@@ -266,17 +266,16 @@ impl<'a> Observation<'a> {
 }
 /// The VA granule `[start, end)` a sample names, when it is a virtual
 /// notification of this binding's instance; None for any other sample.
-pub fn sampled(event: Event, binding: &Binding, granule: u64) -> Result<Option<(u64, u64)>> {
+pub fn sampled(event: Event, binding: &Binding, granule: u64) -> Option<(u64, u64)> {
     if event.physical
         || binding.roots == 0
         || event.instance != binding.instance
         || event.instance_aperture as u32 != binding.aperture
     {
-        return Ok(None);
+        return None;
     }
     let start = event.address & !(granule - 1);
-    let end = start.saturating_add(granule);
-    Ok(Some((start, end)))
+    Some((start, start.saturating_add(granule)))
 }
 /// # Safety
 /// Binding and mappings belong to the same retained channel/PDB. Before any
@@ -288,7 +287,7 @@ pub unsafe fn attribute<'a>(
     granule: u64,
     mappings: &[&'a Mapping],
 ) -> Result<Option<Observation<'a>>> {
-    let Some((start, end)) = sampled(event, binding, granule)? else {
+    let Some((start, end)) = sampled(event, binding, granule) else {
         return Ok(None);
     };
     let mut selected = None;
