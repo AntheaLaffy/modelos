@@ -259,7 +259,7 @@ impl Disk {
                 .map_err(|_| Refusal::Capacity)?;
         let identify = MemoryRegion::allocate_ram(4, 4096, page_bytes)
             .map_err(|_| Refusal::Capacity)?;
-        let prp_bytes = PrpLists::storage_bytes(page_bytes, DEPTH);
+        let prp_bytes = page_bytes * DEPTH as u64;
         let prps = MemoryRegion::allocate_ram(4, prp_bytes, page_bytes)
             .map_err(|_| Refusal::Capacity)?;
 

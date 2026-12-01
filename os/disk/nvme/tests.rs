@@ -98,7 +98,7 @@ fn depth_cids_out_of_order_and_phase_wrap_are_per_queue() {
 #[test]
 fn prps_keep_bus_addresses_and_disjoint_per_command_lists() {
     unsafe {
-        let bytes = PrpLists::storage_bytes(4096, 4);
+        let bytes = 4096 * 4;
         assert_eq!(bytes, 16384);
         let mut words = std::vec![0u64;(bytes/8) as usize];
         let mut prps = PrpLists::bind(

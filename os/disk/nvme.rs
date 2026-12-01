@@ -320,12 +320,6 @@ pub struct PrpLists {
     slots: usize,
 }
 impl PrpLists {
-    /// Exact charged list storage: one controller page per live metadata slot.
-    /// Used by allocation and admission so their byte geometry cannot diverge.
-    pub fn storage_bytes(page: u64, slots: usize) -> u64 {
-        page * slots as u64
-    }
-
     /// # Safety
     /// Exclusive coherent contiguous DMA list pages, disjoint from SQ/CQ/data;
     /// held through every accepted command, including uncertain completions.
