@@ -323,9 +323,6 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             .then(|| unsafe { (*self.cache_chunks.get())[index] }))
     }
     fn cache_slot_offset(&self, slot: u32) -> Result<u64> {
-        if slot >= self.cache_named.get() {
-            return Err(Error::Invalid);
-        }
         Ok(unsafe { (*self.cache_offsets.get())[slot as usize] })
     }
     fn cache_parts(
@@ -333,9 +330,6 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         slot: u32,
         out: &mut [modelos_core::model::CachePart; 3],
     ) -> Result<usize> {
-        if slot >= self.cache_named.get() {
-            return Err(Error::Invalid);
-        }
         let entry = unsafe { (*self.cache_index.get())[slot as usize] };
         let experts = self.model.live().residency.experts;
         if entry == u32::MAX || experts == 0 {
