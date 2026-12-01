@@ -98,7 +98,6 @@ impl Owner {
             .ok_or(crate::Error::State)?;
         let count = body.model().kernel_bindings(None)?;
         let layout = GraphProgramLayout::new(count)?;
-        self.graph_code_site = 1;
         self.graph_programs = Some(
             crate::memory::MemoryRegion::allocate(
                 4,
@@ -107,7 +106,6 @@ impl Owner {
             )
             .map_err(|_| crate::Error::Capacity)?,
         );
-        self.graph_code_site = 2;
         let base = self.graph_programs.as_ref().unwrap().pointer();
         let target = base.cast::<image::KernelBinding<'static>>();
         for i in 0..count {
@@ -581,7 +579,6 @@ impl Owner {
         }
         let instance = body.instance();
         let Some(Ok(space)) = self.gpu_space.as_mut() else { return Err(crate::Error::State) };
-        self.graph_code_site = 4;
         self.native_code = Some(image::activation::code::Code::new_graph(
             image::Programs::Bound {
                 list: programs,

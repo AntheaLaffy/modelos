@@ -99,8 +99,6 @@ pub(crate) struct Owner {
     /// Whether that body was a graph Image's, which the residency and
     /// programs stages below belong to.
     graph_body: bool,
-    /// The last step graph_code_start reached, beside its refusal.
-    graph_code_site: u8,
     /// The Image's kernel bindings the graph form bound, for its log line.
     graph_code_bindings: usize,
     /// The graph body's tensor and control arenas, mapped for the GPU in
@@ -303,7 +301,6 @@ impl Owner {
             body_done: false,
             body_admitted: false,
             graph_body: false,
-            graph_code_site: 0,
             graph_code_bindings: 0,
             graph_residency: None,
             graph_residency_done: false,
@@ -1729,18 +1726,7 @@ impl Owner {
                 if let Err(code) = self.graph_code_start() {
                     self.native_code_done = true;
                     self.boot.fail();
-                    let ram = crate::platform::objects::with_memory(|m| m.stats(crate::memory::Tier::Ram));
-                    crate::log::note(
-                        b"ROLE_GRAPH_CODE_ERROR start_code=",
-                        &[
-                            (b"", code as u64),
-                            (b" site=", self.graph_code_site as u64),
-                            (b" objects=", crate::platform::objects::with_memory(|m| m.objects().count()) as u64),
-                            (b" ram_objects=", ram.allocations as u64),
-                            (b" ram_free=", ram.free_bytes),
-                            (b" ram_largest=", ram.largest_free),
-                        ],
-                    );
+                    crate::log::note(b"ROLE_GRAPH_CODE_ERROR start_code=", &[(b"", code as u64)]);
                 } else {
                     // The graph form's answer to `graph_code_pending`: its
                     // bindings and programs came from the Image's kernel list,
