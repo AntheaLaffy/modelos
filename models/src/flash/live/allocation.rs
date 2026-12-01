@@ -2,27 +2,10 @@
 //! Verifier::init's coherent window ports, in existing activation storage.
 //! No allocation, mapping, transfer or publication of running state occurs here.
 use super::{Live, Plan, Ports, Residency, Role};
+use crate::flash::state::allocation::{append, array, Span};
 use crate::flash::WeightGeometry;
 use core::{alloc::Layout, cell::UnsafeCell};
 use modelos_core::{memory::state::transfer::MappedRange, Error, Result};
-
-#[derive(Clone, Copy, Default)]
-struct Span {
-    at: usize,
-    bytes: usize,
-}
-fn array<T>(n: u64) -> Result<Layout> {
-    Layout::array::<T>(usize::try_from(n).map_err(|_| Error::Capacity)?)
-        .map_err(|_| Error::Capacity)
-}
-fn append(layout: &mut Layout, field: Layout) -> Result<Span> {
-    let (next, at) = layout.extend(field).map_err(|_| Error::Capacity)?;
-    *layout = next;
-    Ok(Span {
-        at,
-        bytes: field.size(),
-    })
-}
 
 #[derive(Clone, Copy)]
 pub struct WindowPortsLayout {
@@ -48,18 +31,6 @@ impl WindowPortsLayout {
         staging_slots: u32,
         batch_slots: Option<u32>,
     ) -> Result<Self> {
-        if capacity == 0
-            || capacity > 8
-            || staging_slots == 0
-            || batch_slots == Some(0)
-            || g.n == 0
-            || g.layers == 0
-            || g.experts == 0
-            || g.top_k == 0
-            || g.top_k > g.experts
-        {
-            return Err(Error::Invalid);
-        }
         let pairs = capacity.checked_mul(g.top_k).ok_or(Error::Capacity)?;
         let t = u64::from(capacity);
         let n = u64::from(g.n);

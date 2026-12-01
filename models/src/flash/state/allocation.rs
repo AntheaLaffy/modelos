@@ -7,11 +7,11 @@ use modelos_core::{memory::state::transfer::MappedRange, Error, Result};
 
 const ZERO_BYTES: usize = 2 << 20;
 #[derive(Clone, Copy, Default)]
-struct Span {
-    at: usize,
-    bytes: usize,
+pub(crate) struct Span {
+    pub(crate) at: usize,
+    pub(crate) bytes: usize,
 }
-fn array<T>(n: u64) -> Result<Layout> {
+pub(crate) fn array<T>(n: u64) -> Result<Layout> {
     Layout::array::<T>(usize::try_from(n).map_err(|_| Error::Capacity)?)
         .map_err(|_| Error::Capacity)
 }
@@ -20,7 +20,7 @@ fn product(parts: &[u64]) -> Result<u64> {
         .iter()
         .try_fold(1u64, |n, v| n.checked_mul(*v).ok_or(Error::Capacity))
 }
-fn append(layout: &mut Layout, part: Layout) -> Result<Span> {
+pub(crate) fn append(layout: &mut Layout, part: Layout) -> Result<Span> {
     let (next, at) = layout.extend(part).map_err(|_| Error::Capacity)?;
     *layout = next;
     Ok(Span {

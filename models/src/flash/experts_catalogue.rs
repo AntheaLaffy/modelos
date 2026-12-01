@@ -60,50 +60,47 @@ pub struct Experts<'a> {
     data: &'a [u8],
     header: Header,
 }
-fn parse(data: &[u8]) -> Result<Experts<'_>> {
-    let h: Header = record(data, 0)?;
-    let layers = u64::from(h.layers);
-    let count = layers
-        .checked_mul(u64::from(h.experts))
-        .ok_or(Error::Invalid)?;
-    let pcie = u64::from(h.formats)
-        .checked_add(
-            layers
-                .checked_mul(size_of::<Format>() as u64)
-                .ok_or(Error::Invalid)?,
-        )
-        .ok_or(Error::Invalid)?;
-    let initial = pcie
-        .checked_add(layers * 4)
-        .and_then(|n| n.checked_add(7))
-        .ok_or(Error::Invalid)?
-        & !7;
-    let keys = initial
-        .checked_add(
-            count
-                .checked_mul(size_of::<Initial>() as u64)
-                .ok_or(Error::Invalid)?,
-        )
-        .ok_or(Error::Invalid)?;
-    if h.magic != *b"MOSEXPR1"
-        || !matches!(h.version, 1 | 2)
-        || h.header as usize != size_of::<Header>()
-        || h.bytes != data.len() as u64
-        || count == 0
-        || count > u32::MAX as u64
-        || h.formats != h.header
-        || u64::from(h.pcie) != pcie
-        || u64::from(h.initial) != initial
-        || u64::from(h.keys) != keys
-        || keys.checked_add(layers * 48) != Some(h.bytes)
-    {
-        return Err(Error::Invalid);
-    }
-    Ok(Experts { data, header: h })
-}
 impl<'a> Experts<'a> {
     pub fn parse(data: &'a [u8]) -> Result<Self> {
-        parse(data)
+        let h: Header = record(data, 0)?;
+        let layers = u64::from(h.layers);
+        let count = layers
+            .checked_mul(u64::from(h.experts))
+            .ok_or(Error::Invalid)?;
+        let pcie = u64::from(h.formats)
+            .checked_add(
+                layers
+                    .checked_mul(size_of::<Format>() as u64)
+                    .ok_or(Error::Invalid)?,
+            )
+            .ok_or(Error::Invalid)?;
+        let initial = pcie
+            .checked_add(layers * 4)
+            .and_then(|n| n.checked_add(7))
+            .ok_or(Error::Invalid)?
+            & !7;
+        let keys = initial
+            .checked_add(
+                count
+                    .checked_mul(size_of::<Initial>() as u64)
+                    .ok_or(Error::Invalid)?,
+            )
+            .ok_or(Error::Invalid)?;
+        if h.magic != *b"MOSEXPR1"
+            || !matches!(h.version, 1 | 2)
+            || h.header as usize != size_of::<Header>()
+            || h.bytes != data.len() as u64
+            || count == 0
+            || count > u32::MAX as u64
+            || h.formats != h.header
+            || u64::from(h.pcie) != pcie
+            || u64::from(h.initial) != initial
+            || u64::from(h.keys) != keys
+            || keys.checked_add(layers * 48) != Some(h.bytes)
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(Experts { data, header: h })
     }
     /// Cold native Images declare no cache placement or completed fill.
     pub fn disk_initialization(&self) -> bool {

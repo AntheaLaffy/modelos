@@ -81,31 +81,28 @@ pub struct Prompt<'a> {
     weights: super::weights::Weights<'a>,
     native: NativeHeader,
 }
-fn parse(data: &[u8]) -> Result<Prompt<'_>> {
-    let h: Header = read(data, 0)?;
-    if h.magic != *b"MOSPRM01"
-        || !matches!((h.version, h.header), (5, 96) | (6, 112))
-        || h.bytes != data.len() as u64
-        || h.weights > u64::from(h.payload)
-        || h.payload as usize > data.len()
-    {
-        return Err(Error::Invalid);
-    }
-    let native = if h.version == 6 {
-        read(data, size_of::<Header>() as u64)?
-    } else {
-        NativeHeader::default()
-    };
-    Ok(Prompt {
-        data,
-        header: h,
-        weights: super::weights::parse(&data[h.weights as usize..h.payload as usize])?,
-        native,
-    })
-}
 impl<'a> Prompt<'a> {
     pub fn parse(data: &'a [u8]) -> Result<Self> {
-        parse(data)
+        let h: Header = read(data, 0)?;
+        if h.magic != *b"MOSPRM01"
+            || !matches!((h.version, h.header), (5, 96) | (6, 112))
+            || h.bytes != data.len() as u64
+            || h.weights > u64::from(h.payload)
+            || h.payload as usize > data.len()
+        {
+            return Err(Error::Invalid);
+        }
+        let native = if h.version == 6 {
+            read(data, size_of::<Header>() as u64)?
+        } else {
+            NativeHeader::default()
+        };
+        Ok(Prompt {
+            data,
+            header: h,
+            weights: super::weights::parse(&data[h.weights as usize..h.payload as usize])?,
+            native,
+        })
     }
     pub fn modules(&self) -> u32 {
         self.header.modules
