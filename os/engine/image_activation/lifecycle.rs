@@ -1698,8 +1698,11 @@ impl Retained {
             w.image.instance() == Some(instance) && w.suspended.as_ref().is_some_and(|p| p.ready(w))
         }) {
             let initial = self.suspended[index].suspended.as_ref().unwrap().initial;
-            unsafe { crate::engine::owner::registry::get(instance)? }
-                .resume_activation((!initial).then_some(request.ticket));
+            unsafe { crate::engine::owner::registry::get(instance)? }.state = if initial {
+                crate::InstanceState::Activating
+            } else {
+                crate::InstanceState::Restoring
+            };
             let wake = self.suspended.remove(index);
             return Ok(wake);
         }

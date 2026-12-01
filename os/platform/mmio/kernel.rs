@@ -31,7 +31,6 @@ struct Page {
 // second heap. Only the owner core changes these permanent ownership lists.
 static mut LIVE: *mut Page = ptr::null_mut();
 static mut PREPARED: *mut Page = ptr::null_mut();
-static mut UNCERTAIN: bool = false;
 struct Root;
 unsafe fn find(mut at: *mut Page, gb: u64, physical: Option<u64>) -> Option<*mut Page> {
     while !at.is_null() {
@@ -56,7 +55,7 @@ unsafe fn table(gb: u64) -> Result<*mut u64> {
 unsafe impl Backend for Root {
     fn ready(&self) -> Result<()> {
         unsafe {
-            if UNCERTAIN || !PREPARED.is_null() {
+            if !PREPARED.is_null() {
                 return Err(Error::Uncertain);
             }
             Ok(())
@@ -116,14 +115,10 @@ unsafe impl Backend for Root {
                 if let Some(lease) = (*page).lease.take() {
                     if let Err((e, lease)) = objects::with_memory(|m| m.try_unpin(lease)) {
                         (*page).lease = Some(lease);
-                        UNCERTAIN = true;
                         return Err(e);
                     }
                 }
-                if let Err(e) = objects::object_free((*page).id) {
-                    UNCERTAIN = true;
-                    return Err(e);
-                }
+                objects::object_free((*page).id)?;
                 PREPARED = next;
             }
             Ok(())
@@ -161,19 +156,8 @@ unsafe impl Backend for Root {
             }
         }
     }
-    fn quarantine(&mut self) {
-        unsafe {
-            UNCERTAIN = true;
-        }
-    }
     fn flush(&mut self) -> Result<()> {
-        let result = unsafe { processor::cache_tlb_fence() };
-        if result.is_err() {
-            unsafe {
-                UNCERTAIN = true;
-            }
-        }
-        result
+        unsafe { processor::cache_tlb_fence() }
     }
 }
 /// Map an ACTUAL quiescent claimed resource, using the one CPU root/table owner.
@@ -181,7 +165,7 @@ unsafe impl Backend for Root {
 /// Same as map(): BSP/owner only, no concurrent/reentrant mapping, actual PCI
 /// ownership retained and every affected old CPU alias quiesced. Published CPU
 /// tables and their original pins intentionally stay until reboot. A timeout
-/// retains them and refuses further mappings; never turn it into a raw alias.
+/// retains them; never turn it into a raw alias.
 pub unsafe fn map_resource(start: u64, bytes: u64, cache: Cache) -> Result<Mapping> {
     super::map(&mut Root, start, bytes, cache)
 }

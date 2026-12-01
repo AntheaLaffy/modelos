@@ -1458,7 +1458,7 @@ impl Owner {
     /// the Image and the Instance is held as a fully evicted one with its
     /// need as its hold (`Retained::keep`). A wake's placement is withdrawn
     /// (`refuse_wake`) and keeps its channel and grown capacity; a first
-    /// activation is deferred (`Instance::defer_activation`) and the
+    /// activation is deferred (`Retained` with nothing placed) and the
     /// catalogue goes on. Its next request wakes it through the one pipeline
     /// once RAM frees. One `ROLE_RAM_REFUSED` line names it; a refusal
     /// before the body was given back leaves the activation waiting.
@@ -1523,7 +1523,10 @@ impl Owner {
             self.next_activation_step = next;
             match wake {
                 Some(request) => registered.refuse_wake(request.ticket)?,
-                None => registered.defer_activation()?,
+                None => {
+                    registered.state = crate::InstanceState::Retained;
+                    registered.placement_weights(0, 0)?
+                }
             }
             let Some(Ok(image)) = self.native_image.take() else {
                 return Err(crate::Error::State);

@@ -16,7 +16,7 @@ pub struct Fault {
 }
 impl Fault {
     /// Classification only. A service must additionally prove the actual
-    /// instance/aperture, Object generation, declared role and owned VA range,
+    /// instance/aperture, Object, declared role and owned VA range,
     /// then fence placement/mapping before it can post a hardware replay.
     pub fn missing_translation(&self) -> bool {
         self.info & (1 << 7) != 0

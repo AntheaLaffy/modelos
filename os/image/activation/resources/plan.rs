@@ -27,9 +27,8 @@ pub(super) const PREPARE_BACKINGS: usize = 2;
 pub(super) struct BackingRequirement {
     pub tier: Tier,
     pub ask: Ask,
-    /// Existing charged backing retained by the activation owner.  `None`
-    /// asks the allocator for a new Object; `Some` keeps the exact Object/version
-    /// in the grant and only charges its actual bytes to the policy budget.
+    /// The Object the owner retained for this backing.  `None` asks the
+    /// allocator for a new one; `Some` charges its actual bytes.
     pub held: Option<memory::Object>,
 }
 
@@ -41,9 +40,6 @@ impl BackingRequirement {
             || !self.ask.alignment.is_power_of_two()
             || object.location.address & (self.ask.alignment - 1) != 0
         {
-            return Err(Error::Invalid);
-        }
-        if self.held.is_some_and(|held| held != object) {
             return Err(Error::Invalid);
         }
         self.held = Some(object);
@@ -189,9 +185,8 @@ impl PrepareRequirements {
         })
     }
 
-    /// Replace every requested backing with the exact Object/version that the
-    /// C7 owner actually retained. Existing held entries must name that same
-    /// Object; empty backing slots accept no uncharged Object.
+    /// Replace every requested backing with the Object the C7 owner
+    /// retained; empty backing slots accept no uncharged Object.
     pub(crate) fn realize(
         mut self,
         objects: [Option<memory::Object>; PREPARE_BACKINGS],
@@ -210,7 +205,7 @@ impl PrepareRequirements {
 }
 
 /// C6's retained expert declaration together with the exact bytes C7 charges
-/// after validating every already-held Object/version. The declaration's
+/// for the Objects already held. The declaration's
 /// slices remain owned by the activation/model context for the grant's life.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct ExpertCharge {
@@ -583,12 +578,6 @@ mod tests {
         assert!(table.allows(&owner_progress).unwrap());
         assert!(owner_progress.room_asks(Tier::Ram).all(|ask| ask.unwrap().1.bytes == 0));
 
-        let mut stale = object;
-        stale.version += 1;
-        let mut stale_objects = [None; PREPARE_BACKINGS];
-        stale_objects[0] = Some(stale);
-        let held_prepare = prepare.realize(objects).unwrap();
-        assert_eq!(held_prepare.realize(stale_objects), Err(Error::Invalid));
         memory.free(object_id).unwrap();
     }
 }

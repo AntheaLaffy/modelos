@@ -15,7 +15,7 @@ const PDB_HI: usize = 0xb830a4 / 4;
 const INVALIDATE: usize = 0xb830b0 / 4;
 const TRIGGER: u32 = 1 << 31;
 /// The platform/Memory adapter must resolve only retained table Objects,
-/// check their current generation, and publish CPU cache lines in flush.
+/// and publish CPU cache lines in flush.
 pub trait Ram {
     fn read(&mut self, address: u64, words: &mut [u64]) -> Result<(), Error>;
     fn write(&mut self, address: u64, words: &[u64]) -> Result<(), Error>;

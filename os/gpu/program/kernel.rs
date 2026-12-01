@@ -50,7 +50,7 @@ impl<'a> KernelBinding<'a> {
             template: &template[..resources.constant0_bytes],
         })
     }
-    /// Exact uploaded code owner, including its Object generation and MMU pin.
+    /// Exact uploaded code owner, including its Object and MMU pin.
     pub fn code(&self) -> &'a Mapping {
         self.code
     }

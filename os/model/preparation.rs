@@ -22,7 +22,7 @@ impl<'a, T> PreparationAlias<'a, T> {
     ///
     /// # Safety
     /// When `range` is present, `cpu` aliases exactly those bytes in the same
-    /// current-generation RAM Object. The C7 owner excludes every other CPU
+    /// RAM Object. The C7 owner excludes every other CPU
     /// writer and retains the Object, Mapping and pin until all C3 users drain.
     /// An absent range requires an empty slice.
     pub unsafe fn from_parts(range: Option<MappedRange<'a>>, cpu: &'a mut [T]) -> Result<Self> {

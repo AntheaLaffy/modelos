@@ -14,7 +14,7 @@ pub struct KvAssignment<'a> {
 }
 impl<'a> KvAssignment<'a> {
     /// Bind the SAME Memory reservation and the KV's one range over every
-    /// extent's actual mapped Object generation, in the reservation's order
+    /// extent's actual mapped Object, in the reservation's order
     /// (`Model::initialize_metadata`); its first extent alone is refused.
     /// This borrows its non-Copy pin; it cannot be released while this view
     /// lives. IDs must be the exact private span emitted by Memory, not caller
@@ -41,7 +41,7 @@ impl<'a> KvAssignment<'a> {
         self.slots
     }
     /// The KV's one range over every extent's actual MMU-fenced Mapping,
-    /// each pinning its Object generation.
+    /// each pinning its Object.
     pub fn kv(&self) -> MappedRange<'a> {
         self.kv
     }
@@ -155,7 +155,7 @@ pub struct Metadata<'a> {
     /// Reserved prompt storage indexed by handle.slot * prompt_stride.
     pub prompt_words: &'a [u32],
     pub prompt_stride: u32,
-    /// Exactly one actual generation-matched KV reservation per Work row group.
+    /// Exactly one actual KV reservation per Work row group.
     pub assignments: &'a [KvAssignment<'a>],
 }
 fn word(out: &mut [u8], at: u64, value: u32) {

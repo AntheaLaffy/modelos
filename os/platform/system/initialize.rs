@@ -223,7 +223,7 @@ impl<'a, S: BlockQueue> Initialized<'a, S> {
     }
     /// Default selected Image's exact tokenizer bytes, after every original
     /// disk Step and CRC. Sector padding is excluded; the same Scope retains
-    /// its Object generation and immutable pin through the text component.
+    /// its Object and immutable pin through the text component.
     pub fn tokenizer(&self) -> crate::gpu::Result<&'a [u8]> {
         let expected = self
             .owner

@@ -608,7 +608,7 @@ pub struct Instance<'a> {
     instance: u64,
     image: Image,
     pub(crate) engine: crate::engine::Gpu<'a>,
-    state: InstanceState,
+    pub(crate) state: InstanceState,
     policy: Policy,
     /// What the owner has measured of this Instance's Steps. Empty means
     /// nothing is measured yet, so no route is chosen.
@@ -643,8 +643,8 @@ pub struct Instance<'a> {
     waiting_deadline: u64,
     flight: Option<Flight>,
     budget: StepBudget,
-    activation: Option<u64>,
-    engine_activation: bool,
+    pub(crate) activation: Option<u64>,
+    pub(crate) engine_activation: bool,
     batch: Table<Work>,
     output: Table<u32>,
     ready: Table<crate::engine::policy::batch::ReadyRequest>,
@@ -1339,37 +1339,6 @@ impl<'a> Instance<'a> {
         }
         self.state = InstanceState::Ready;
         Ok(())
-    }
-    /// Stop scheduling a quiet activation without withdrawing its original
-    /// placement or making its unfinished Step a readiness proof.
-    pub(crate) fn suspend_activation(&mut self, ticket: Option<u64>) {
-        if ticket.is_some() {
-            self.state = InstanceState::Retained;
-        }
-    }
-    pub(crate) fn resume_activation(&mut self, ticket: Option<u64>) {
-        self.state = if ticket.is_some() {
-            InstanceState::Restoring
-        } else {
-            InstanceState::Activating
-        };
-    }
-    /// A wake the RAM budget refused (`refuse_wake`): the Instance is
-    /// `Retained` again with its Image and retained owners untouched.
-    #[cfg_attr(not(feature = "kernel"), allow(dead_code))]
-    pub(crate) fn withdraw_restore(&mut self) {
-        self.activation = None;
-        self.engine_activation = false;
-        self.state = InstanceState::Retained;
-    }
-    /// A first activation the RAM budget could not admit
-    /// (`Owner::defer_unread`): the registered Instance is `Retained`
-    /// with nothing placed, as a fully evicted one is, and its first request
-    /// wakes it through the same pipeline.
-    #[cfg_attr(not(feature = "kernel"), allow(dead_code))]
-    pub(crate) fn defer_activation(&mut self) -> Result<()> {
-        self.state = InstanceState::Retained;
-        self.placement_weights(0, 0)
     }
     /// The current owner-issued placement operation, without completion proof.
     pub(crate) fn placement_ticket(&self) -> Option<u64> {

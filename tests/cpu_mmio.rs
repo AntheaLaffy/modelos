@@ -23,7 +23,6 @@ struct Root {
     puds: BTreeMap<u64, u64>,
     pages: BTreeMap<u64, Page>,
     ram: Vec<Range>,
-    poison: bool,
     reserves: usize,
     writes: usize,
     fences: usize,
@@ -53,7 +52,6 @@ impl Root {
                 address: 0,
                 bytes: G,
             }],
-            poison: false,
             reserves: 0,
             writes: 0,
             fences: 0,
@@ -75,11 +73,7 @@ impl Root {
 // held in CPU test storage; these are not physical CPU page-table mappings.
 unsafe impl Backend for Root {
     fn ready(&self) -> Result<()> {
-        if self.poison {
-            Err(Error::Uncertain)
-        } else {
-            Ok(())
-        }
+        Ok(())
     }
     fn pud(&self, g: u64) -> Result<u64> {
         if self.fail_read && g == 3 && self.reserves != 0 {
@@ -152,9 +146,6 @@ unsafe impl Backend for Root {
         Ok(())
     }
     fn retain(&mut self) {} // CPU test Root retains every Page/pin in its own map.
-    fn quarantine(&mut self) {
-        self.poison = true;
-    }
     fn flush(&mut self) -> Result<()> {
         self.fences += 1;
         if self.acks == 4 {
@@ -238,7 +229,6 @@ fn failed_preparation_releases_only_unpublished_tables_on_original_allocator() {
         assert!(root.puds.is_empty());
         assert_eq!(root.memory.stats(Tier::Ram).allocated_bytes, 0);
         assert_eq!((root.writes, root.fences), (0, 0));
-        assert!(!root.poison);
     }
 }
 #[test]
@@ -254,14 +244,7 @@ fn possible_write_publication_or_missing_remote_ack_never_grants_a_mapping_or_fr
             unsafe { mmio::map(&mut root, 2 * G, 4096, Cache::Uncached) },
             Err(Error::Uncertain)
         ));
-        assert!(root.poison);
         assert_eq!(root.pages.len(), 1);
         root.assert_pinned();
-        let before = (root.reserves, root.writes, root.fences);
-        assert!(matches!(
-            unsafe { mmio::map(&mut root, 2 * G, 4096, Cache::Uncached) },
-            Err(Error::Uncertain)
-        ));
-        assert_eq!((root.reserves, root.writes, root.fences), before);
     }
 }

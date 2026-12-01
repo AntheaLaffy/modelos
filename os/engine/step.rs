@@ -1067,7 +1067,7 @@ impl<'a> crate::Instance<'a> {
     }
     /// A wake the RAM budget refused before the activation pipeline took it
     /// (`Retained::refuse_wake`): the engine forgets the resident placement
-    /// `ticket` and the Instance is `Retained` again (`withdraw_restore`),
+    /// `ticket` and the Instance is `Retained` again,
     /// not `Failed`, so a later request wakes it.
     #[cfg_attr(not(feature = "kernel"), allow(dead_code))]
     pub(crate) fn refuse_wake(&mut self, ticket: u64) -> Result<()> {
@@ -1079,7 +1079,9 @@ impl<'a> crate::Instance<'a> {
         {
             return Err(Error::State);
         }
-        self.withdraw_restore();
+        self.activation = None;
+        self.engine_activation = false;
+        self.state = crate::InstanceState::Retained;
         self.engine.placement = None;
         Ok(())
     }

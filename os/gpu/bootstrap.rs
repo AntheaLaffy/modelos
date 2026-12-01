@@ -270,7 +270,7 @@ impl<'a> Ram<'a> {
             Err(Error::Unsupported)
         }
     }
-    /// The exact same parent Object generation, not an address-derived ID.
+    /// The same parent Object, not an address-derived ID.
     pub fn object(&self) -> ObjectId {
         self.object
     }
