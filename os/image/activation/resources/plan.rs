@@ -499,15 +499,186 @@ mod tests {
             [EMPTY; DEVICE_ROLES],
         )
     }
+    #[test]
+    fn expert_backings_charge_held_objects_once() {
+        let mut memory = memory::ObjectMemory::<16, 32>::new(98);
+        for tier in [Tier::Ram, Tier::Vram] {
+            memory
+                .add_range(
+                    tier,
+                    Range {
+                        address: 2 * MIB,
+                        bytes: 16 * MIB,
+                    },
+                )
+                .unwrap();
+        }
+        let held = memory
+            .allocate(Kind::Expert, Tier::Ram, 16 * MIB, 2 * MIB)
+            .unwrap();
+        let backings: &'static [ExpertBacking] = Box::leak(Box::new([
+            ExpertBacking {
+                tier: Tier::Ram,
+                bytes: 12 * MIB,
+                alignment: 2 * MIB,
+                object: Some(held),
+            },
+            // A repeated physical backing is still one budget charge.
+            ExpertBacking {
+                tier: Tier::Ram,
+                bytes: 12 * MIB,
+                alignment: 2 * MIB,
+                object: Some(held),
+            },
+            ExpertBacking {
+                tier: Tier::Vram,
+                bytes: 8 * MIB,
+                alignment: 2 * MIB,
+                object: None,
+            },
+        ]));
+        let expert = ModelExpertRequirements {
+            staging: 4,
+            slots: 8,
+            backings,
+        };
+        let asks = requirements(EMPTY)
+            .with_experts_in(expert, &memory)
+            .unwrap();
+        assert_eq!(asks.experts(), Some(expert));
 
+        let budget = BudgetTable {
+            ram_bytes: 16 * MIB,
+            vram_bytes: 8 * MIB,
+        };
+        let plan = resource_plan(&asks, &memory, &budget).unwrap();
+        assert_eq!(plan.state(), PlanState::Ready);
+        plan.begin_activation().unwrap();
+        assert_eq!(
+            resource_plan(
+                &asks,
+                &memory,
+                &BudgetTable {
+                    ram_bytes: 16 * MIB - 1,
+                    ..budget
+                },
+            )
+            .unwrap()
+            .state(),
+            PlanState::DeferredByBudget
+        );
+    }
 
+    #[test]
+    fn aligned_hole_is_a_room_fact_even_when_total_ram_is_enough() {
+        let mut memory = memory::ObjectMemory::<16, 16>::new(41);
+        memory
+            .add_range(
+                Tier::Ram,
+                Range {
+                    address: 2 * MIB,
+                    bytes: 32 * MIB,
+                },
+            )
+            .unwrap();
+        let a = memory
+            .allocate(Kind::Tensor, Tier::Ram, 8 * MIB, 2 * MIB)
+            .unwrap();
+        let _middle = memory
+            .allocate(Kind::Tensor, Tier::Ram, 8 * MIB, 2 * MIB)
+            .unwrap();
+        let c = memory
+            .allocate(Kind::Tensor, Tier::Ram, 8 * MIB, 2 * MIB)
+            .unwrap();
+        let _tail = memory
+            .allocate(Kind::Tensor, Tier::Ram, 8 * MIB, 2 * MIB)
+            .unwrap();
+        memory.free(a).unwrap();
+        memory.free(c).unwrap();
+        assert_eq!(memory.stats(Tier::Ram).free_bytes, 16 * MIB);
+        assert_eq!(memory.stats(Tier::Ram).largest_free, 8 * MIB);
 
+        let asks = requirements(Ask::from((12 * MIB, 2 * MIB)));
 
+        assert_eq!(
+            resource_plan(
+                &asks,
+                &memory,
+                &BudgetTable {
+                    ram_bytes: u64::MAX,
+                    vram_bytes: u64::MAX,
+                },
+            )
+                .unwrap()
+                .state(),
+            PlanState::NeedsRoom(Tier::Ram)
+        );
 
+        let smaller = requirements(Ask::from((8 * MIB, 2 * MIB)));
 
+        assert_eq!(
+            resource_plan(
+                &smaller,
+                &memory,
+                &BudgetTable {
+                    ram_bytes: u64::MAX,
+                    vram_bytes: u64::MAX,
+                },
+            )
+                .unwrap()
+                .state(),
+            PlanState::Ready
+        );
+    }
 
+    #[test]
+    fn policy_and_physical_fit_are_separate() {
+        let mut memory = memory::ObjectMemory::<8, 8>::new(43);
+        memory
+            .add_range(
+                Tier::Ram,
+                Range {
+                    address: 2 * MIB,
+                    bytes: 16 * MIB,
+                },
+            )
+            .unwrap();
+        let asks = requirements(Ask::from((8 * MIB, 2 * MIB)));
 
+        let budget = BudgetTable {
+            ram_bytes: 4 * MIB,
+            vram_bytes: u64::MAX,
+        };
+        let plan = resource_plan(&asks, &memory, &budget).unwrap();
+        assert_eq!(plan.state(), PlanState::DeferredByBudget);
+        assert_eq!(
+            resource_plan(
+                &asks,
+                &memory,
+                &BudgetTable {
+                    ram_bytes: 0,
+                    vram_bytes: u64::MAX,
+                },
+            )
+            .unwrap()
+            .state(),
+            PlanState::DeferredByBudget
+        );
+        assert_eq!(
+            resource_plan(
+                &asks,
+                &memory,
+                &BudgetTable {
+                    ram_bytes: u64::MAX,
+                    vram_bytes: u64::MAX,
+                },
+            )
+            .unwrap()
+            .state(),
+            PlanState::Ready
+        );
 
+    }
 
     #[test]
     fn admission_realizes_prepare_requests_to_exact_object_versions() {
