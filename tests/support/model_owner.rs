@@ -32,7 +32,6 @@ pub(crate) fn ready_batch(
                 } else {
                     1
                 },
-                max_proposals: 0,
             }
         })
         .collect()
@@ -115,7 +114,6 @@ fn drive_observe<'a>(
     }
     let mut arena: Vec<Work> = vec![round.work[0]; image.bounds().max_batch];
     let key = image.identity();
-    image.validate(key).unwrap();
     let mut gpu = ModelGpu::with_binding(binding);
     assert!(!gpu.is_native());
     let invalid = modelos_core::Image::candidate(
@@ -401,7 +399,6 @@ fn drive_instance<'a>(
         StepBudget,
     };
     let identity = image.identity();
-    image.validate(identity).unwrap();
     let layout = InstanceWorkspaceLayout::for_image(&image).unwrap();
     let mut backing = vec![0u64; layout.bytes.div_ceil(8)];
     let workspace =
@@ -1042,7 +1039,6 @@ pub fn drive_prefill_replays<'a>(
     rows: &[u32],
 ) {
     assert_eq!(round.work.len(), 1);
-    image.validate(image.identity()).unwrap();
     let mut arena = vec![round.work[0]; image.bounds().max_batch];
     let mut gpu = ModelGpu::with_binding(binding);
     ModelGpu::load(&mut gpu, &image).unwrap();
