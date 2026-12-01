@@ -3,6 +3,7 @@
 //! Same recorder/Step; live page maps stay on the device in the selected bank.
 use super::{
     linear::{Input, Projection, WeightId},
+    product,
     program::{self, Arguments as Args, Call},
     state, Model, Rotary,
 };
@@ -96,11 +97,6 @@ pub struct Qsa<'a> {
     pub positions: PositionRows<'a>,
     pub buffers: Buffers<'a>,
 }
-fn extent(parts: &[u64]) -> Result<u64> {
-    parts
-        .iter()
-        .try_fold(1u64, |v, &n| v.checked_mul(n).ok_or(gpu::Error::Bounds))
-}
 fn rope_args(a: &mut Args, r: &Rotary) {
     for n in [
         r.theta_scale,
@@ -189,13 +185,17 @@ impl<'image> Model<'image> {
         let index = state.running;
         let kv = state.pool;
         let cap = g.index_capacity().ok_or(gpu::Error::Bounds)?;
-        let steps = p.positions.mapped.head(extent(&[u64::from(p.rows), 16])?)?;
+        let steps = p
+            .positions
+            .mapped
+            .head(product(&[u64::from(p.rows), 16])?)?;
         let row = u64::from(p.rows);
         let qz = g.heads * g.head_dim;
         let kvw = g.kv_heads * g.head_dim;
         let iq = g.idx_heads * g.idx_dim;
         let b = &p.buffers;
-        let matrix = |r, cols, bytes| MappedRange::head(r, extent(&[row, u64::from(cols), bytes])?);
+        let matrix =
+            |r, cols, bytes| MappedRange::head(r, product(&[row, u64::from(cols), bytes])?);
         let mixed = matrix(b.mixed_f16, g.n, 2)?;
         let mixed_bf = matrix(b.mixed_bf16, g.n, 2)?;
         let low = if let Some(v) = b.mixed_low {
@@ -211,12 +211,12 @@ impl<'image> Model<'image> {
         let qi = matrix(b.index_query, iq, 4)?;
         let scores = b
             .scores
-            .head(extent(&[256, u64::from(index.pooled_rows), 4])?)?;
+            .head(product(&[256, u64::from(index.pooled_rows), 4])?)?;
         let ids = matrix(b.ids, cap, 4)?;
         let attn = matrix(b.attention, qz, 4)?;
         let ah = matrix(b.attention_f16, qz, 2)?;
         let out = matrix(b.output, g.n, 4)?;
-        let pool_bytes = extent(&[
+        let pool_bytes = product(&[
             u64::from(kv.physical_slots),
             u64::from(kv.page_size),
             u64::from(g.kv_heads),
@@ -232,7 +232,7 @@ impl<'image> Model<'image> {
             self.bank_operand(
                 p.bank,
                 index.pooled,
-                extent(&[u64::from(index.pooled_rows), u64::from(g.idx_dim), 4])?,
+                product(&[u64::from(index.pooled_rows), u64::from(g.idx_dim), 4])?,
             )?,
             self.bank_operand(p.bank, index.block_position, 4)?,
         ];
@@ -259,7 +259,6 @@ impl<'image> Model<'image> {
             let w = tensor(role)?;
             gamma[i] = Some(program::locate(operands, w.data, u64::from(n) * 4)?);
         }
-
 
         let projection = |role, k, n, input, output| Projection {
             weight: WeightId::Layer {

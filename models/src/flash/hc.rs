@@ -3,6 +3,7 @@
 //! Each segment uses the same retained Program; no device post or host wait.
 use super::{
     linear::{Matrix, Precision},
+    product,
     program::{self, Arguments as Args},
     weights::Weight,
     Model,
@@ -138,31 +139,26 @@ impl<'image> Model<'image> {
         let g = self.geometry();
         let d = g.n.checked_mul(g.hc).ok_or(gpu::Error::Bounds)?;
         let row = u64::from(rows);
-        let extent = |a: u64, b: u64, bytes: u64| {
-            a.checked_mul(b)
-                .and_then(|v| v.checked_mul(bytes))
-                .ok_or(gpu::Error::Bounds)
-        };
         let (wn, wd, wu, wi) = (weights.norm, weights.down, weights.up, weights.injection);
         let b = buffers;
-        let residual = b.residual.head(extent(row, u64::from(d), 4)?)?;
-        let scales = b.scales.head(extent(row, u64::from(g.hc), 4)?)?;
-        let normalized = b.normalized.head(extent(row, u64::from(d), 2)?)?;
-        let low_rank = b.low_rank.head(extent(row, u64::from(g.lr), 4)?)?;
-        let low_bf = b.low_rank_bf16.head(extent(row, u64::from(g.lr), 2)?)?;
-        let mixed = b.mixed.head(extent(row, u64::from(g.n), 4)?)?;
-        let bf = b.mixed_bf16.head(extent(row, u64::from(g.n), 2)?)?;
-        let f16 = b.mixed_f16.head(extent(row, u64::from(g.n), 2)?)?;
-        let low = b.mixed_low.head(extent(row, u64::from(g.n), 2)?)?;
+        let residual = b.residual.head(product(&[row, u64::from(d), 4])?)?;
+        let scales = b.scales.head(product(&[row, u64::from(g.hc), 4])?)?;
+        let normalized = b.normalized.head(product(&[row, u64::from(d), 2])?)?;
+        let low_rank = b.low_rank.head(product(&[row, u64::from(g.lr), 4])?)?;
+        let low_bf = b.low_rank_bf16.head(product(&[row, u64::from(g.lr), 2])?)?;
+        let mixed = b.mixed.head(product(&[row, u64::from(g.n), 4])?)?;
+        let bf = b.mixed_bf16.head(product(&[row, u64::from(g.n), 2])?)?;
+        let f16 = b.mixed_f16.head(product(&[row, u64::from(g.n), 2])?)?;
+        let low = b.mixed_low.head(product(&[row, u64::from(g.n), 2])?)?;
         let inject = wi
-            .map(|_| b.injection.head(extent(row, 8, 4)?))
+            .map(|_| b.injection.head(product(&[row, 8, 4])?))
             .transpose()?;
 
         let gated = if rows < 33 {
             Some(
                 b.gated
                     .ok_or(gpu::Error::Missing)?
-                    .head(extent(row, u64::from(d), 4)?)?,
+                    .head(product(&[row, u64::from(d), 4])?)?,
             )
         } else {
             None
@@ -315,12 +311,8 @@ impl<'image> Model<'image> {
     ) -> Result<()> {
         let g = self.geometry();
         let d = g.n.checked_mul(g.hc).ok_or(gpu::Error::Bounds)?;
-        let extent = |columns: u32, bytes: u64| {
-            u64::from(p.rows)
-                .checked_mul(u64::from(columns))
-                .and_then(|v| v.checked_mul(bytes))
-                .ok_or(gpu::Error::Bounds)
-        };
+        let extent =
+            |columns: u32, bytes: u64| product(&[u64::from(p.rows), u64::from(columns), bytes]);
         let residual = p.residual.head(extent(d, 4)?)?;
         let value = p.value.head(extent(g.n, 4)?)?;
         let inject = p.injection.head(extent(8, 4)?)?;

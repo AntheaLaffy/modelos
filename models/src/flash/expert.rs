@@ -4,6 +4,7 @@
 use super::{
     linear::{Input, Projection, WeightId},
     mmq::{Phase, Product, Quantize},
+    product,
     program::{Arguments as Args, Call},
     Model,
 };
@@ -118,11 +119,6 @@ pub struct CpuExchange<'f, 'a> {
     /// Waited before the combine: the worker's CPU share is in place.
     pub x: &'f CoherentFlag<'a>,
 }
-fn size(a: u64, b: u64, c: u64) -> Result<u64> {
-    a.checked_mul(b)
-        .and_then(|n| n.checked_mul(c))
-        .ok_or(gpu::Error::Bounds)
-}
 impl<'image> Model<'image> {
     pub(super) fn exchange_control<'a>(
         &self,
@@ -130,7 +126,9 @@ impl<'image> Model<'image> {
         cpu: &CpuExchange<'_, 'a>,
     ) -> Result<[MappedRange<'a>; 3]> {
         let g = self.geometry();
-        let mirror = cpu.input.head(size(u64::from(rows), u64::from(g.n), 4)?)?;
+        let mirror = cpu
+            .input
+            .head(product(&[u64::from(rows), u64::from(g.n), 4])?)?;
         let control = [mirror, cpu.h.range(), cpu.x.range()];
 
         Ok(control)
@@ -145,7 +143,7 @@ impl<'image> Model<'image> {
         sequence: &mut Sequence<'_>,
     ) -> Result<()> {
         let g = self.geometry();
-        let bytes = size(u64::from(rows), u64::from(g.n), 4)?;
+        let bytes = product(&[u64::from(rows), u64::from(g.n), 4])?;
         let input = source.head(bytes)?;
         let control = self.exchange_control(rows, cpu)?;
 
@@ -176,13 +174,13 @@ impl<'image> Model<'image> {
         let rows = u64::from(p.rows);
         let entries = rows * u64::from(g.top_k);
         let d = g.n.checked_mul(g.hc).ok_or(gpu::Error::Bounds)?;
-        let routed = p.routed.head(size(entries, u64::from(g.n), 4)?)?;
+        let routed = p.routed.head(product(&[entries, u64::from(g.n), 4])?)?;
         let slots = p.slots.head(entries * 4)?;
         let weights = p.weights.head(entries * 4)?;
-        let shared = p.shared.head(size(rows, u64::from(g.n), 4)?)?;
+        let shared = p.shared.head(product(&[rows, u64::from(g.n), 4])?)?;
         let scalar = p.scalar.head(rows * 4)?;
-        let residual = p.residual.head(size(rows, u64::from(d), 4)?)?;
-        let injection = p.injection.head(size(rows, 8, 4)?)?;
+        let residual = p.residual.head(product(&[rows, u64::from(d), 4])?)?;
+        let injection = p.injection.head(product(&[rows, 8, 4])?)?;
 
         if let Some(next) = &p.next {
             let w = self
@@ -191,8 +189,8 @@ impl<'image> Model<'image> {
                 .tensor(next.layer, 0)
                 .map_err(|_| gpu::Error::Invalid)?;
             let norm = super::program::locate(operands, w.data, u64::from(d) * 4)?;
-            let scales = next.scales.head(size(rows, u64::from(g.hc), 4)?)?;
-            let normalized = next.normalized.head(size(rows, u64::from(d), 2)?)?;
+            let scales = next.scales.head(product(&[rows, u64::from(g.hc), 4])?)?;
+            let normalized = next.normalized.head(product(&[rows, u64::from(d), 2])?)?;
 
             let mut a = Args::new();
             for n in [
@@ -216,10 +214,11 @@ impl<'image> Model<'image> {
             a.word(0);
             sink(a.call(22, [p.rows, 1, 1]))
         } else {
-            let out =
-                p.intermediate
-                    .ok_or(gpu::Error::Missing)?
-                    .head(size(rows, u64::from(g.n), 4)?)?;
+            let out = p.intermediate.ok_or(gpu::Error::Missing)?.head(product(&[
+                rows,
+                u64::from(g.n),
+                4,
+            ])?)?;
 
             let mut a = Args::new();
             for n in [
@@ -277,12 +276,12 @@ impl<'image> Model<'image> {
             return Err(gpu::Error::Unsupported);
         } // original swiglu_pair binary
         let row = u64::from(p.rows);
-        let input = p.input.head(size(row, u64::from(g.n), 4)?)?;
-        let f16 = p.input_f16.head(size(row, u64::from(g.n), 2)?)?;
-        let gate = p.gate.head(size(row, u64::from(g.ff), 4)?)?;
-        let up = p.up.head(size(row, u64::from(g.ff), 4)?)?;
-        let hidden = p.hidden_f16.head(size(row, u64::from(g.ff), 2)?)?;
-        let out = p.output.head(size(row, u64::from(g.n), 4)?)?;
+        let input = p.input.head(product(&[row, u64::from(g.n), 4])?)?;
+        let f16 = p.input_f16.head(product(&[row, u64::from(g.n), 2])?)?;
+        let gate = p.gate.head(product(&[row, u64::from(g.ff), 4])?)?;
+        let up = p.up.head(product(&[row, u64::from(g.ff), 4])?)?;
+        let hidden = p.hidden_f16.head(product(&[row, u64::from(g.ff), 2])?)?;
+        let out = p.output.head(product(&[row, u64::from(g.n), 4])?)?;
         let scalar = p.scalar.head(row * 4)?;
         let w = weights
             .tensor(p.layer, 28)
@@ -373,12 +372,12 @@ impl<'image> Model<'image> {
         let (_, _, _, gu, _, _) = self.mmq_geometry(p.layer, Phase::GateUp)?;
         let (_, _, _, down, _, _) = self.mmq_geometry(p.layer, Phase::Down)?;
         let gout = p.gate_up.head(
-            size(u64::from(n), gu, 1)?
+            product(&[u64::from(n), gu, 1])?
                 .checked_add(4096)
                 .ok_or(gpu::Error::Bounds)?,
         )?;
         let dout = p.down.head(
-            size(u64::from(n), down, 1)?
+            product(&[u64::from(n), down, 1])?
                 .checked_add(4096)
                 .ok_or(gpu::Error::Bounds)?,
         )?;
@@ -420,10 +419,10 @@ impl<'image> Model<'image> {
         let g = self.geometry();
         let input = p
             .gate_up
-            .head(size(u64::from(p.active_rows), u64::from(g.ff), 8)?)?;
+            .head(product(&[u64::from(p.active_rows), u64::from(g.ff), 8])?)?;
         let hidden = p
             .hidden
-            .head(size(u64::from(p.active_rows), u64::from(g.ff), 4)?)?;
+            .head(product(&[u64::from(p.active_rows), u64::from(g.ff), 4])?)?;
 
         let mut a = Args::new();
         for n in [

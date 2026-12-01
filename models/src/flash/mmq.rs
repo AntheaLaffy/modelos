@@ -2,6 +2,7 @@
 //! Original ggml Expert MMQ/quantize ABI, selected from this Image's table.
 //! No GPU implementation, placement policy, allocator, upload or host wait.
 use super::{
+    product,
     program::{Arguments as Args, Call},
     Model, PromptMmq,
 };
@@ -85,11 +86,6 @@ pub struct Dense<'a> {
     pub depth: u32,
     pub units: u32,
     pub buffers: ProductBuffers<'a>,
-}
-fn product(parts: &[u64]) -> Result<u64> {
-    parts
-        .iter()
-        .try_fold(1u64, |a, &b| a.checked_mul(b).ok_or(gpu::Error::Bounds))
 }
 
 impl<'image> Model<'image> {

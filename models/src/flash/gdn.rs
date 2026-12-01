@@ -3,6 +3,7 @@
 //! Selected state is bound through actual retained bank owners, not a VA guess.
 use super::{
     linear::{Input, Projection, WeightId},
+    product,
     program::{self, Arguments as Args},
     state, Model,
 };
@@ -35,11 +36,6 @@ pub struct Gdn<'a> {
     pub bank: &'a BankBinding<'a>,
     pub buffers: Buffers<'a>,
 }
-fn checked_product(parts: &[u64]) -> Result<u64> {
-    parts
-        .iter()
-        .try_fold(1u64, |n, &p| n.checked_mul(p).ok_or(gpu::Error::Bounds))
-}
 impl<'image> Model<'image> {
     pub(super) fn gdn_calls(
         &self,
@@ -68,7 +64,7 @@ impl<'image> Model<'image> {
             .ok_or(gpu::Error::Bounds)?;
         let row = u64::from(p.rows);
         let b = &p.buffers;
-        let extent = |cols: u32, bytes: u64| checked_product(&[row, u64::from(cols), bytes]);
+        let extent = |cols: u32, bytes: u64| product(&[row, u64::from(cols), bytes]);
         let mixed_bf = b.mixed_bf16.head(extent(g.n, 2)?)?;
         let mixed_f16 = b.mixed_f16.head(extent(g.n, 2)?)?;
         let low = if let Some(r) = b.mixed_low {
@@ -87,8 +83,8 @@ impl<'image> Model<'image> {
         let yh = b.value_f16.head(extent(g.zv, 2)?)?;
         let out = b.output.head(extent(g.n, 4)?)?;
         let nb = p.rows.min(2048).div_ceil(32);
-        let plane = checked_product(&[u64::from(nb), u64::from(g.hv), 32, 32, 4])?;
-        let chunk_bytes = checked_product(&[u64::from(nb), u64::from(g.hv), 2 * 32 * 32 + 32, 4])?;
+        let plane = product(&[u64::from(nb), u64::from(g.hv), 32, 32, 4])?;
+        let chunk_bytes = product(&[u64::from(nb), u64::from(g.hv), 2 * 32 * 32 + 32, 4])?;
         let chunks = if p.rows >= 128 {
             Some(b.chunks.ok_or(gpu::Error::Missing)?.head(chunk_bytes)?)
         } else {
@@ -113,10 +109,9 @@ impl<'image> Model<'image> {
             vector[i] = Some(program::locate(
                 operands,
                 w.data,
-                checked_product(&[u64::from(n), u64::from(k), 4])?,
+                product(&[u64::from(n), u64::from(k), 4])?,
             )?);
         }
-
 
         let projection = |role, k, n, input, output| Projection {
             weight: WeightId::Layer {

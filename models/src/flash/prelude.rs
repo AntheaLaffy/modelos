@@ -3,6 +3,7 @@
 //! CPU PLE hash/lookups and activation remain existing owner/device work.
 use super::{
     linear::{Input, Projection, WeightId},
+    product,
     program::{self, Arguments as Args, Call},
     state, Model,
 };
@@ -56,11 +57,6 @@ pub struct Ple<'a> {
     pub residual: MappedRange<'a>,
     pub buffers: PleBuffers<'a>,
 }
-fn size(a: u64, b: u64, c: u64) -> Result<u64> {
-    a.checked_mul(b)
-        .and_then(|v| v.checked_mul(c))
-        .ok_or(gpu::Error::Bounds)
-}
 // Exact original native_ple_postops / gr_broadcast binary specialization.
 // The Image supplies these facts; an incompatible Image is refused explicitly.
 fn geometry(model: &Model<'_>) -> Result<super::WeightGeometry> {
@@ -89,11 +85,15 @@ impl<'image> Model<'image> {
             .ok_or(gpu::Error::Missing)?
             .map_err(|_| gpu::Error::Invalid)?;
         let row_bytes = u64::from(g.n / block.elements) * u64::from(block.bytes);
-        let table = program::locate(operands, w.native, size(row_bytes, u64::from(w.ne1), 1)?)?;
+        let table = program::locate(
+            operands,
+            w.native,
+            product(&[row_bytes, u64::from(w.ne1), 1])?,
+        )?;
         let tokens = p.tokens.sub(0, u64::from(rows) * 4)?;
         let embeddings = p
             .embeddings
-            .sub(0, size(u64::from(rows), u64::from(g.n), 4)?)?;
+            .sub(0, product(&[u64::from(rows), u64::from(g.n), 4])?)?;
 
         let mut a = Args::new();
         a.word(w.kind);
@@ -120,10 +120,10 @@ impl<'image> Model<'image> {
         let wide = g.n.checked_mul(g.hc).ok_or(gpu::Error::Bounds)?;
         let embeddings = p
             .embeddings
-            .sub(0, size(u64::from(rows), u64::from(g.n), 4)?)?;
+            .sub(0, product(&[u64::from(rows), u64::from(g.n), 4])?)?;
         let residual = p
             .residual
-            .sub(0, size(u64::from(rows), u64::from(wide), 4)?)?;
+            .sub(0, product(&[u64::from(rows), u64::from(wide), 4])?)?;
 
         let mut a = Args::new();
         a.wide(embeddings.address());
@@ -149,13 +149,17 @@ impl<'image> Model<'image> {
             .ok_or(gpu::Error::Missing)?
             .map_err(|_| gpu::Error::Invalid)?;
         let row_bytes = u64::from(g.n / block.elements) * u64::from(block.bytes);
-        let table = program::locate(operands, w.native, size(row_bytes, u64::from(w.ne1), 1)?)?;
+        let table = program::locate(
+            operands,
+            w.native,
+            product(&[row_bytes, u64::from(w.ne1), 1])?,
+        )?;
         let emb = p
             .embeddings
-            .sub(0, size(u64::from(rows), u64::from(g.n), 4)?)?;
+            .sub(0, product(&[u64::from(rows), u64::from(g.n), 4])?)?;
         let residual = p.residual.sub(
             0,
-            size(u64::from(rows), u64::from(g.n) * u64::from(g.hc), 4)?,
+            product(&[u64::from(rows), u64::from(g.n) * u64::from(g.hc), 4])?,
         )?;
 
         for (row, &token) in p.tokens.iter().enumerate() {
