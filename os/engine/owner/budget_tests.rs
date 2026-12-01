@@ -52,3 +52,24 @@ fn decode_rows_leave_the_remainder_for_prompts() {
     batch[14].position = 0;
     assert_eq!(quantum(&mut gpu, u32::MAX, &batch), Ok(57));
 }
+#[test]
+fn a_zero_request_or_more_decode_rows_than_the_budget_is_invalid() {
+    let mut gpu = gpu();
+    let prompt = [work(0, 0)];
+    assert_eq!(quantum(&mut gpu, 0, &prompt), Err(crate::Error::Invalid));
+    // 129 decode rows leave the image's 128 rows no room.
+    let decodes: std::vec::Vec<_> = (0..129).map(|slot| work(slot, 128)).collect();
+    assert_eq!(quantum(&mut gpu, 1, &decodes), Err(crate::Error::Invalid));
+    // Sixteen decode rows leave 112 of the 128.
+    let decodes: std::vec::Vec<_> = (0..16).map(|slot| work(slot, 128)).collect();
+    assert_eq!(quantum(&mut gpu, u32::MAX, &decodes), Ok(112));
+}
+#[test]
+fn the_granted_quantum_is_kept_and_never_exceeds_the_request() {
+    let mut gpu = gpu();
+    let prompt = [work(0, 0)];
+    assert_eq!(quantum(&mut gpu, 32, &prompt), Ok(32));
+    assert_eq!(gpu.quantum, 32);
+    assert_eq!(quantum(&mut gpu, u32::MAX, &prompt), Ok(128));
+    assert_eq!(gpu.quantum, 128);
+}
