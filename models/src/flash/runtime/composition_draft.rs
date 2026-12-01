@@ -123,7 +123,7 @@ impl<'a> Composition<'a> {
         if graph_bytes > region.bytes() {
             return Err(Error::Capacity);
         }
-        let row_bytes = bytes(&[u64::from(g.n), u64::from(g.hc), 4])?;
+        let row_bytes = bytes(&[u64::from(g.n), u64::from(g.hc), 4]);
         let work_offset = arch::GRAPH_BYTES as u64;
         let bounds_offset = work_offset + core::mem::size_of::<Work>() as u64;
         Ok(Some(DraftRound {

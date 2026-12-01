@@ -89,10 +89,8 @@ fn append(layout: &mut Layout, bytes: u64) -> Result<Span> {
         bytes,
     })
 }
-fn bytes(parts: &[u64]) -> Result<u64> {
-    parts
-        .iter()
-        .try_fold(1u64, |a, &b| a.checked_mul(b).ok_or(Error::Capacity))
+fn bytes(parts: &[u64]) -> u64 {
+    parts.iter().product()
 }
 impl CompositionLayout {
     pub fn new(model: &Model<'_>, graph: &Graph<'_>, units: u32, bank: usize) -> Result<Self> {
@@ -102,7 +100,7 @@ impl CompositionLayout {
             .geometry()
             .map_err(|_| Error::Invalid)?;
         let rows = model.execution_rows();
-        let entries = rows.checked_mul(g.top_k).ok_or(Error::Capacity)?;
+        let entries = rows * g.top_k;
         let mut offsets = [0; MAX_BUFFERS];
         let graph_bytes = graph.layout(rows, &mut offsets)?;
         let mut device_layout = Layout::from_size_align(
@@ -115,8 +113,8 @@ impl CompositionLayout {
         let mut blob = 0;
         for layer in 0..g.layers {
             let f = model.experts().format(layer).map_err(|_| Error::Invalid)?;
-            gate_up = gate_up.max(bytes(&[u64::from(f.ff), 2, f.gu_row])?);
-            down = down.max(bytes(&[u64::from(f.n), f.down_row])?);
+            gate_up = gate_up.max(bytes(&[u64::from(f.ff), 2, f.gu_row]));
+            down = down.max(bytes(&[u64::from(f.n), f.down_row]));
             blob = blob.max(f.bytes);
         }
         let mut fixup = 0;
@@ -127,27 +125,22 @@ impl CompositionLayout {
                 u64::from(k.i),
                 u64::from(k.j),
                 4,
-            ])?);
+            ]));
         }
         // The original gather kernel accepts sixteen Experts. The MMQ
         // stream-k fixup, when needed, has one tile per actual compute unit.
         let mut device = [Span::default(); 8];
         for (slot, size) in device.iter_mut().zip([
-            gate_up
-                .checked_mul(16)
-                .and_then(|n| n.checked_add(4096))
-                .ok_or(Error::Capacity)?,
-            down.checked_mul(16)
-                .and_then(|n| n.checked_add(4096))
-                .ok_or(Error::Capacity)?,
+            gate_up * 16 + 4096,
+            down * 16 + 4096,
             mmq::q8_bytes(entries, g.n).map_err(|_| Error::Capacity)?,
-            bytes(&[u64::from(entries), u64::from(g.ff), 8])?,
-            bytes(&[u64::from(entries), u64::from(g.ff), 4])?,
+            bytes(&[u64::from(entries), u64::from(g.ff), 8]),
+            bytes(&[u64::from(entries), u64::from(g.ff), 4]),
             mmq::q8_bytes(entries, g.ff).map_err(|_| Error::Capacity)?,
             fixup,
             // Original grouped staged walk: two sixteen-Expert intervals.
             // The next copies never overwrite the interval compute still reads.
-            bytes(&[blob, super::super::walk::prompt::GROUP as u64, 2])?,
+            bytes(&[blob, super::super::walk::prompt::GROUP as u64, 2]),
         ]) {
             *slot = append(&mut device_layout, size)?;
         }
@@ -156,7 +149,7 @@ impl CompositionLayout {
         // The prompt worker's PCIe share: up to the ring's two intervals.
         let copy = modelos_core::memory::state::transfer::CommandLayout::for_regions(
             2 * super::super::walk::prompt::GROUP as u32,
-            bytes(&[blob, 2 * super::super::walk::prompt::GROUP as u64])?,
+            bytes(&[blob, 2 * super::super::walk::prompt::GROUP as u64]),
         )
         .map_err(|_| Error::Capacity)?;
         let state_rows = model.state_access_count()? as u64;
@@ -168,11 +161,11 @@ impl CompositionLayout {
             pairs * 4,
             super::super::walk::prompt::bounds_words(g.experts as usize)? as u64 * 4,
             pairs * 4,
-            bytes(&[row, u64::from(g.n), 4])?,
-            bytes(&[pairs, u64::from(g.n), 4])?,
+            bytes(&[row, u64::from(g.n), 4]),
+            bytes(&[pairs, u64::from(g.n), 4]),
             row * 16,
-            bytes(&[row, u64::from(model.live().draft.heads) + 5, 4])?,
-            bytes(&[row, u64::from(g.n), 4])?,
+            bytes(&[row, u64::from(model.live().draft.heads) + 5, 4]),
+            bytes(&[row, u64::from(g.n), 4]),
             pairs * 4,
             u64::from(g.experts) * 4,
             (u64::from(g.experts) + 1) * 4,
@@ -192,15 +185,15 @@ impl CompositionLayout {
                     + modelos_core::model::MAX_CACHE_CHUNKS
                     + modelos_core::memory::tier::POOL_CHUNKS) as u64,
                 core::mem::size_of::<&Mapping>() as u64,
-            ])?,
+            ]),
             u64::from(g.layers) * 4,
-            bytes(&[u64::from(g.layers), u64::from(g.experts), 4])?,
+            bytes(&[u64::from(g.layers), u64::from(g.experts), 4]),
             4,
             bytes(&[
                 state_rows,
                 u64::from(model.live().slots.count),
                 core::mem::size_of::<modelos_core::memory::access::StateCounter>() as u64,
-            ])?,
+            ]),
             row * 4,
             super::super::arch::GRAPH_BYTES as u64
                 + core::mem::size_of::<modelos_core::Work>() as u64
@@ -211,38 +204,22 @@ impl CompositionLayout {
         }
         // Bound one segment from the existing builders: two group phases
         // (gather/MMQ/fixup), embedding/scalar row launches, or captured MTP.
-        let mut kernels = (g.experts as usize)
-            .checked_mul(6)
-            .and_then(|n| n.checked_add(4))
-            .ok_or(Error::Capacity)?
-            .max(rows as usize + 64);
+        let mut kernels = (g.experts as usize * 6 + 4).max(rows as usize + 64);
         for i in 0..model.image().graphs.count() {
             let t = model.image().graphs.get(i).map_err(|_| Error::Invalid)?;
             if t.kind() == modelos_core::image::TEMPLATE_DRAFT_PROMPT {
-                kernels = kernels.max(
-                    (rows.min(super::MTP_ROWS) as usize)
-                        .checked_mul(t.qmds().div_ceil(t.rows()) as usize)
-                        .ok_or(Error::Capacity)?,
-                );
+                kernels = kernels
+                    .max(rows.min(super::MTP_ROWS) as usize * t.qmds().div_ceil(t.rows()) as usize);
             }
         }
-        let copies = (g.experts as usize)
-            .checked_mul(3)
-            .ok_or(Error::Capacity)?
-            .max(
-                (rows.min(super::MTP_ROWS) as usize)
-                    .checked_mul(4)
-                    .ok_or(Error::Capacity)?,
-            )
+        let copies = (g.experts as usize * 3)
+            .max(rows.min(super::MTP_ROWS) as usize * 4)
             .max(super::MAX_COPIES);
         // A prompt body records every layer (`runtime::prompt_body`): a
         // segment's launches and the worker's reserved groups run, whose
         // 512-byte head and 256-byte alignment take two more descriptors.
         let run = 1 + 8 * (g.experts as usize).div_ceil(super::super::walk::prompt::GROUP);
-        let kernels = kernels
-            .checked_add(run + 2)
-            .and_then(|n| n.checked_mul(g.layers as usize))
-            .ok_or(Error::Capacity)?;
+        let kernels = (kernels + run + 2) * g.layers as usize;
         let staging = StagingLayout::for_launches(bank, kernels, kernels, copies)
             .map_err(|_| Error::Capacity)?;
         Ok(Self {
@@ -561,7 +538,7 @@ impl<'a> Composition<'a> {
         rows: u32,
     ) -> Result<PromptInputs<'a>> {
         use super::super::{ple, qsa::PositionRows, vocabulary::write_mtp_records};
-        let end = position.checked_add(rows).ok_or(Error::Capacity)? as usize;
+        let end = (u64::from(position) + u64::from(rows)) as usize;
         if rows == 0 || rows > self.frame.layout.capacity || end >= sequence.len() {
             return Err(Error::Invalid);
         }
@@ -580,15 +557,11 @@ impl<'a> Composition<'a> {
         let block = u32::try_from(model.live().shape[6]).map_err(|_| Error::Invalid)?;
         let heads = model.live().draft.heads;
         let records = if model.image().graphs.count() != 0 || model.composed_draft_declared()? {
-            (rows as usize)
-                .checked_mul(heads as usize + 5)
-                .ok_or(Error::Capacity)?
+            rows as usize * (heads as usize + 5)
         } else {
             0
         };
-        let hashes = (rows as usize)
-            .checked_mul(ple::HEADS)
-            .ok_or(Error::Capacity)?;
+        let hashes = rows as usize * ple::HEADS;
         for (id, bytes) in [
             (HostBuffer::Tokens, rows as u64 * 4),
             (HostBuffer::Positions, rows as u64 * 16),
@@ -670,7 +643,7 @@ impl<'a> Composition<'a> {
             .weights()
             .geometry()
             .map_err(|_| Error::Invalid)?;
-        let total = rows.checked_mul(g.top_k).ok_or(Error::Capacity)?;
+        let total = rows * g.top_k;
         let bounds = self.host(HostBuffer::Bounds)?;
         let ids = self.host(HostBuffer::Identity)?;
         let mut products = [None, None];
@@ -712,8 +685,8 @@ impl<'a> Composition<'a> {
                     group.down_bounds,
                     subrange(
                         self.host(HostBuffer::Routed)?,
-                        bytes(&[u64::from(group.row), u64::from(g.n), 4])?,
-                        bytes(&[u64::from(group.rows), u64::from(g.n), 4])?,
+                        bytes(&[u64::from(group.row), u64::from(g.n), 4]),
+                        bytes(&[u64::from(group.rows), u64::from(g.n), 4]),
                     )?,
                     group.rows,
                 )
@@ -745,13 +718,13 @@ impl<'a> Composition<'a> {
                 active_rows: group.rows,
                 gate_up: subrange(
                     gate_up.buffers.output,
-                    bytes(&[u64::from(group.row), u64::from(g.ff), 8])?,
-                    bytes(&[u64::from(group.rows), u64::from(g.ff), 8])?,
+                    bytes(&[u64::from(group.row), u64::from(g.ff), 8]),
+                    bytes(&[u64::from(group.rows), u64::from(g.ff), 8]),
                 )?,
                 hidden: subrange(
                     self.device(DeviceBuffer::Hidden)?,
-                    bytes(&[u64::from(group.row), u64::from(g.ff), 4])?,
-                    bytes(&[u64::from(group.rows), u64::from(g.ff), 4])?,
+                    bytes(&[u64::from(group.row), u64::from(g.ff), 4]),
+                    bytes(&[u64::from(group.rows), u64::from(g.ff), 4]),
                 )?,
                 quantized: down.buffers.quantized,
             },
@@ -782,14 +755,10 @@ impl<'a> Composition<'a> {
         experts: u32,
     ) -> Result<(&[i32], super::super::walk::prompt::Tables<'_>)> {
         use super::super::walk::prompt::{bounds_words, Tables};
-        let pairs = (rows as usize)
-            .checked_mul(top_k as usize)
-            .ok_or(Error::Capacity)?;
+        let pairs = rows as usize * top_k as usize;
         let experts = experts as usize;
         let pointer = |id, words: usize| -> Result<*mut i32> {
-            if words.checked_mul(4).ok_or(Error::Capacity)? as u64
-                > self.frame.layout.host(id).bytes
-            {
+            if words as u64 * 4 > self.frame.layout.host(id).bytes {
                 return Err(Error::Capacity);
             }
             Ok(self.host_pointer(id).cast::<i32>())

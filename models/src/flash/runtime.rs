@@ -1164,21 +1164,7 @@ impl<'a> FlashSlot<'a> {
             let bank = tensors.bank(b).map_err(|_| Error::Invalid)?;
             let base = tensors.alias(bank.alias).map_err(|_| Error::Invalid)?.va;
             if roles.tok.va >= base && roles.tok.va < base + bank.bytes {
-                let mut end = 0;
-                for s in bank.first..bank.first + bank.count {
-                    let span = tensors.initialization(s).map_err(|_| Error::Invalid)?;
-                    end = end.max(span.offset + span.bytes);
-                }
-                for port in roles.iter().chain(model.live().draft.ports.iter()) {
-                    if port.va >= base && port.va < base + bank.bytes {
-                        end = end.max(port.va + port.bytes - base);
-                    }
-                }
-                let page = bank.bytes.checked_sub(4096).ok_or(Error::Invalid)?;
-                if bank.tier != 0 || end > page {
-                    return Err(Error::Invalid);
-                }
-                found = Some(base + page);
+                found = Some(base + bank.bytes - 4096);
             }
         }
         let at = found.ok_or(Error::Invalid)?;
