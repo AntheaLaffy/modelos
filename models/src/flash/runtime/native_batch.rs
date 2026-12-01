@@ -230,7 +230,7 @@ impl<'a> FlashSlot<'a> {
         if plan.cursor < plan.count {
             plan.select(r, plan.cursor);
             r.banked = Some(plan);
-            return self.native_state_prelude(r, nodes);
+            return self.native_bank_state(r, nodes);
         }
         plan.cursor = 0;
         plan.select(r, 0);

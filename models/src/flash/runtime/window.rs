@@ -314,9 +314,7 @@ impl<'a> FlashSlot<'a> {
         let word = |va| -> Result<&'a AtomicU32> {
             Ok(unsafe { &*ram_view(mappings, va, 4)?.cast::<AtomicU32>() })
         };
-        if r.reset {
-            self.uploaded.set(true);
-        }
+        self.uploaded.set(true);
         // Every reader of the last body fenced; the walk counts from zero.
         for va in [roles.seq.va, roles.flag.va, roles.flag_a.va, roles.flag_b.va] {
             word(va)?.store(0, Ordering::Release);
@@ -394,7 +392,8 @@ impl<'a> FlashSlot<'a> {
         r.phase = Phase::Body;
         let mut stage = self.prompt_program(
             r,
-            (1 << S::ATTENTION)
+            (1 << S::PRELUDE)
+                | (1 << S::ATTENTION)
                 | (1 << S::ROUTE)
                 | (1 << S::SHARED)
                 | (1 << S::GROUPS)

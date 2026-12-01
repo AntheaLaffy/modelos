@@ -218,44 +218,42 @@ impl<'a> FlashSlot<'a> {
             r.phase = Phase::NativeRestore;
             return self.prompt_program(r, 0, &[], nodes);
         }
-        self.native_state_prelude(r, nodes)
+        self.native_bank_state(r, nodes)
     }
-    pub(super) fn native_state_prelude(
+    /// A bank's state before the body: a reset bank's zeroing copies, then
+    /// the save of what the bank holds, each a copy-only Program.
+    pub(super) fn native_bank_state(
         &mut self,
         r: &mut PromptRound<'a>,
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
+        if !r.reset {
+            return self.native_save(r, nodes);
+        }
         // CPU in-place reset is deferred until the old recovery completed too.
-        r.copied = if r.reset {
-            self.native_execution
-                .ok_or(Error::State)?
-                .resetting(r.bank as u32);
-            if self.model().native_state().is_some() {
-                r.reset_at = 0;
-                return self.native_reset(r, nodes);
-            }
-            self.round_copies(None, &[r.bank], &mut r.copies)?
-        } else {
-            0
-        };
-        r.phase = Phase::Prelude;
-        self.prompt_program(r, 1 << S::PRELUDE, &[], nodes)
+        self.native_execution
+            .ok_or(Error::State)?
+            .resetting(r.bank as u32);
+        r.reset_at = 0;
+        self.native_reset(r, nodes)
     }
+    /// The next bounded prefix of the reset copies; the save once none is left.
     pub(super) fn native_reset(
         &mut self,
         r: &mut PromptRound<'a>,
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
-        let state = self.model().native_state().ok_or(Error::State)?;
-        r.copied = state.reset_copies_from(r.bank as u32, r.reset_at, &mut r.copies)?;
-        r.reset_at += r.copied;
-        if r.reset_at < state.reset_copy_count() {
-            r.phase = Phase::NativeReset;
-            self.prompt_program(r, 0, &[], nodes)
-        } else {
-            r.phase = Phase::Prelude;
-            self.prompt_program(r, 1 << S::PRELUDE, &[], nodes)
+        r.copied = match self.model().native_state() {
+            Some(state) => state.reset_copies_from(r.bank as u32, r.reset_at, &mut r.copies)?,
+            None if r.reset_at == 0 => self.round_copies(None, &[r.bank], &mut r.copies)?,
+            None => 0,
+        };
+        if r.copied == 0 {
+            return self.native_save(r, nodes);
         }
+        r.reset_at += r.copied;
+        r.phase = Phase::NativeReset;
+        self.prompt_program(r, 0, &[], nodes)
     }
     pub(in crate::flash::runtime) fn native_restored(
         &mut self,
@@ -308,12 +306,12 @@ impl<'a> FlashSlot<'a> {
         version.checkpoint().map_err(|_| Error::State)?;
         // Keep the real saved payload until publication OR a later restore.
         frame.remember(r.bank as u32, version)?;
+        // The body's Program carries PRELUDE, which binds the round's
+        // copies; the save copies already ran.
+        r.copied = 0;
         if r.window.is_some() {
             return self.native_body(r, nodes);
         }
-        // A prompt chunk's one Program carries PRELUDE, which binds the
-        // round's copies; the save copies already ran.
-        r.copied = 0;
         self.prompt_body(r, nodes, checkout)
     }
 }

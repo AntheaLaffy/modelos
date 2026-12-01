@@ -16,8 +16,8 @@ pub(crate) use prompt_body::PromptBody;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Phase {
     Inputs,
-    Prelude,
-    /// A window's every layer, PLE and head in one Program, beside the walk.
+    /// A window's prelude, every layer, PLE and head in one Program, beside
+    /// the walk.
     Body,
     BodyComplete,
     NativeCommit,
@@ -482,10 +482,9 @@ impl<'a> FlashSlot<'a> {
                     places,
                 };
                 match round.phase {
-                    Phase::NativeSave
-                    | Phase::NativeRestore
-                    | Phase::NativeReset
-                    | Phase::Prelude => compile(&[Some(inputs(&window.places(c, Stage::Inputs)))]),
+                    Phase::NativeSave | Phase::NativeRestore | Phase::NativeReset => {
+                        compile(&[Some(inputs(&window.places(c, Stage::Inputs)))])
+                    }
                     Phase::NativeCommit => (|| {
                         let commit = |places| Part {
                             graph: window.commit(),
@@ -514,8 +513,9 @@ impl<'a> FlashSlot<'a> {
                             .map_err(|_| modelos_core::gpu::Error::Invalid)?;
                         compile(&[Some(commit(&places))])
                     })(),
-                    // The body: every layer, the PLE projection after layer
-                    // 0 and the head, in one Program the walk runs beside.
+                    // The body: the prelude, every layer, the PLE projection
+                    // after layer 0 and the head, in one Program the walk
+                    // runs beside.
                     _ => (|| {
                         let roles = self.model().live().roles;
                         let body = window.places(
@@ -525,8 +525,17 @@ impl<'a> FlashSlot<'a> {
                             },
                         );
                         let head = window.places(c, Stage::Head);
-                        let mut parts: [Option<Part<'_>>; 2 + crate::flash::walk::MAX_LAYERS] =
-                            [const { None }; 2 + crate::flash::walk::MAX_LAYERS];
+                        let prelude = window.places(c, Stage::Inputs);
+                        let mut parts: [Option<Part<'_>>; 3 + crate::flash::walk::MAX_LAYERS] =
+                            [const { None }; 3 + crate::flash::walk::MAX_LAYERS];
+                        parts[0] = Some(Part {
+                            graph: window.inputs().graph(),
+                            layers: 0..1,
+                            segments: 1 << S::PRELUDE,
+                            arena: window.inputs().arena().address(),
+                            places: &prelude,
+                        });
+                        let segments = segments & !(1 << S::PRELUDE);
                         let count = self.model().experts().layers() as usize;
                         if count > crate::flash::walk::MAX_LAYERS {
                             return Err(modelos_core::gpu::Error::Bounds);
@@ -535,7 +544,7 @@ impl<'a> FlashSlot<'a> {
                             let frame = window
                                 .layer(layer)
                                 .map_err(|_| modelos_core::gpu::Error::Invalid)?;
-                            let at = layer as usize + usize::from(layer > 0);
+                            let at = 1 + layer as usize + usize::from(layer > 0);
                             parts[at] = Some(Part {
                                 graph: frame.graph(),
                                 layers: layer..layer + 1,
@@ -547,14 +556,14 @@ impl<'a> FlashSlot<'a> {
                                 places: &body,
                             });
                         }
-                        parts[1] = Some(Part {
+                        parts[2] = Some(Part {
                             graph: window.ple(),
                             layers: 1..2,
                             segments: 1 << S::ATTENTION,
                             arena: window.ple_arena().address(),
                             places: &head,
                         });
-                        parts[count + 1] = Some(Part {
+                        parts[count + 2] = Some(Part {
                             graph: window.head(),
                             layers: 0..1,
                             segments: 1 << S::HEAD,
@@ -796,8 +805,7 @@ impl<'a> FlashSlot<'a> {
                         return self.native_begin_state(&mut r, nodes);
                     }
                     if r.window.is_some() {
-                        r.phase = Phase::Prelude;
-                        return self.prompt_program(&mut r, 1 << S::PRELUDE, &[], nodes);
+                        return self.native_body(&mut r, nodes);
                     }
                     if r.reset {
                         self.uploaded.set(true);
@@ -807,11 +815,6 @@ impl<'a> FlashSlot<'a> {
                 Phase::NativeRestore => self.native_restored(&mut r, nodes),
                 Phase::NativeReset => self.native_reset(&mut r, nodes),
                 Phase::NativeSave => self.native_saved(&mut r, nodes, checkout),
-                Phase::Prelude if r.owned => self.native_save(&mut r, nodes),
-                Phase::Prelude => {
-                    self.uploaded.set(true);
-                    self.native_body(&mut r, nodes)
-                }
                 Phase::Body if r.banked.is_some() => {
                     r.phase = Phase::NativeCommit;
                     self.prompt_program(&mut r, 1 << S::COMMIT, &[], nodes)
