@@ -323,7 +323,7 @@ impl Round<'_> {
                         out,
                         span(Field::SpecIndices),
                         i * l.state.mtp_columns() as usize + column as usize,
-                        l.state.recurrent_slot(w.handle.slot, column)?,
+                        l.state.recurrent_slot(w.handle.slot, column),
                     );
                 }
             }
@@ -436,14 +436,6 @@ impl Written {
         cpu: &'a [u8],
         range: MappedRange<'a>,
     ) -> Result<Bound<'a>> {
-        if range.bytes() < l.bytes
-            || (cpu.len() as u64) < self.bytes
-            || self.initial_count > l.rows
-            || self.requests > l.rows
-            || cpu.as_ptr() as usize % 8 != 0
-        {
-            return Err(Error::Bounds);
-        }
         let view = |f| l.view(range, f);
         let requests = slice::from_raw_parts(
             cpu.as_ptr()

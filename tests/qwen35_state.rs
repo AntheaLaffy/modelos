@@ -213,13 +213,13 @@ fn mtp_state_charges_candidate_banks_and_initializes_only_positive_canonical_row
     let mut indices = std::collections::BTreeSet::new();
     for lease in 0..16 {
         for c in 0..3 {
-            let slot = small.recurrent_slot(lease, c).unwrap();
+            let slot = small.recurrent_slot(lease, c);
             assert!(slot > 0);
             assert!(indices.insert(slot));
         }
     }
     assert_eq!(indices.len(), 48);
-    assert_eq!(small.recurrent_slot(15, 2).unwrap(), 50);
+    assert_eq!(small.recurrent_slot(15, 2), 50);
     let mut owner = support::Owner::new();
     let map = owner.map(0x400000000, grown.bytes());
     let range = MappedRange::new(&map, 0, grown.bytes()).unwrap();
@@ -371,7 +371,7 @@ fn accepted_mtp_columns_promote_recurrence_convolution_and_true_hidden_together(
             copies[index + 1],
             (
                 recurrence.address()
-                    + u64::from(layout.recurrent_slot(2, 2).unwrap()) * recurrent_bytes,
+                    + u64::from(layout.recurrent_slot(2, 2)) * recurrent_bytes,
                 recurrence.address() + u64::from(slot) * recurrent_bytes,
                 recurrent_bytes as u32,
             )

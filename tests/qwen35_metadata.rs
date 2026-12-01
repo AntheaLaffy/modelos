@@ -869,7 +869,7 @@ fn verification_packs_candidate_rows_and_keeps_state_columns_with_the_lease() {
                     verify.state_indices,
                     i * geometry.mtp_columns() as usize + column as usize
                 ),
-                geometry.recurrent_slot(w.handle.slot, column).unwrap()
+                geometry.recurrent_slot(w.handle.slot, column)
             );
         }
     }
@@ -1106,7 +1106,6 @@ fn full_context_last_verifier_keeps_all_attention_indices_and_original_fp8_plane
                 schema.compiled().unwrap().attention(true).unwrap().1,
                 170,
             )
-            .unwrap(),
         ),
     };
     let destination = owner.map(0x1000000000, layout.bytes());
@@ -1160,8 +1159,7 @@ fn full_context_last_verifier_keeps_all_attention_indices_and_original_fp8_plane
         f.kv_heads,
         schema.compiled().unwrap().attention(false).unwrap().1,
         170,
-    )
-    .unwrap();
+    );
     let ordinary = Round {
         common: Metadata {
             work: &ordinary_work,

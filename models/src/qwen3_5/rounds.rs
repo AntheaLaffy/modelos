@@ -110,7 +110,7 @@ impl<'a> Rounds<'a> {
                 f.kv_heads,
                 tile,
                 self.device.compute_units,
-            )?)
+            ))
         };
         let b = self.metadata.prepare(common, chunk, verification, None)?;
         let scratch = match b.prompt.as_ref() {

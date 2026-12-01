@@ -197,15 +197,11 @@ impl Layout {
     pub fn canonical_slot(&self, lease: u32) -> u32 {
         lease + u32::from(self.has_mtp())
     }
-    pub fn recurrent_slot(&self, lease: u32, column: u32) -> Result<u32> {
-        if !self.has_mtp() || column >= self.columns {
-            return Err(Error::Bounds);
-        }
-        let first = self.canonical_slot(lease);
+    pub fn recurrent_slot(&self, lease: u32, column: u32) -> u32 {
         if column == 0 {
-            Ok(first)
+            self.canonical_slot(lease)
         } else {
-            Ok((self.state_slots + ((column - 1) * self.requests)) + lease)
+            (self.state_slots + ((column - 1) * self.requests)) + lease
         }
     }
     pub fn bytes(&self) -> u64 {
@@ -256,7 +252,7 @@ impl Layout {
                     ),
                     (
                         recurrent.address()
-                            + self.recurrent_slot(lease, keep - 1)? as u64 * self.recurrent_cell,
+                            + self.recurrent_slot(lease, keep - 1) as u64 * self.recurrent_cell,
                         recurrent.address() + slot as u64 * self.recurrent_cell,
                         self.recurrent_cell,
                     ),

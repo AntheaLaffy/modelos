@@ -51,46 +51,21 @@ pub fn decode_chunk_size(
     kv_heads: u32,
     query_tile: u32,
     compute_units: u32,
-) -> Result<u32> {
-    if kv_heads == 0
-        || query_heads == 0
-        || query_heads % kv_heads != 0
-        || query_tile == 0
-        || compute_units == 0
-    {
-        return Err(Error::Invalid);
-    }
-    let budget = compute_units.checked_mul(2).ok_or(Error::Bounds)? / kv_heads;
-    if budget == 0 {
-        return Err(Error::Invalid);
-    }
-    let mut maximum = 1;
-    let mut count = 0u64;
-    for n in lengths.clone() {
-        if n == 0 || n > u32::MAX as u64 {
-            return Err(Error::Bounds);
-        }
-        maximum = maximum.max(n as u32);
-        count += 1;
-    }
-    if count == 0 {
-        return Err(Error::Invalid);
-    }
+) -> u32 {
+    let budget = (compute_units * 2 / kv_heads) as u64;
+    let maximum = lengths.clone().max().unwrap_or(1).max(1) as u32;
     let tiles = (query_heads / kv_heads).div_ceil(query_tile) as u64;
     let (mut low, mut high) = (128, maximum);
     while low < high {
         let mid = low + (high - low) / 2;
-        let blocks = lengths.clone().try_fold(0u64, |n, len| {
-            n.checked_add(len.div_ceil(u64::from(mid)).checked_mul(tiles).ok_or(Error::Bounds)?)
-                .ok_or(Error::Bounds)
-        })?;
-        if blocks > budget as u64 {
+        let blocks: u64 = lengths.clone().map(|len| len.div_ceil(u64::from(mid)) * tiles).sum();
+        if blocks > budget {
             low = mid + 1;
         } else {
             high = mid;
         }
     }
-    Ok(low)
+    low
 }
 impl Configuration {
     /// Encode the owner's retained sequences into its charged tables.

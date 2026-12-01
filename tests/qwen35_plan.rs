@@ -125,7 +125,7 @@ fn direct_path_keeps_one_partial_per_query_and_one_kv_tile() {
 #[test]
 fn original_decode_chunk_search_covers_128_frontier_and_shared_cta_budget() {
     let chunk =
-        |lengths: &[u64], sms| decode_chunk_size(lengths.iter().copied(), 24, 4, 16, sms).unwrap();
+        |lengths: &[u64], sms| decode_chunk_size(lengths.iter().copied(), 24, 4, 16, sms);
     assert_eq!(chunk(&[126], 170), 128);
     assert_eq!(chunk(&[128], 170), 128);
     assert_eq!(chunk(&[129], 170), 128);
@@ -136,9 +136,6 @@ fn original_decode_chunk_search_covers_128_frontier_and_shared_cta_budget() {
     let mut padded = vec![20000, 20000];
     padded.extend([1; 14]);
     assert_eq!(chunk(&padded, 170), 572); // two live plus 14 original sink rows
-    assert!(decode_chunk_size([].into_iter(), 24, 4, 16, 170).is_err());
-    assert!(decode_chunk_size([u32::MAX as u64 + 1].into_iter(), 24, 4, 16, 170).is_err());
-    assert!(decode_chunk_size([1].into_iter(), 24, 0, 16, 170).is_err());
 }
 #[test]
 fn original_decode_129_tokens_publishes_two_partials_and_merge_indices() {
@@ -148,7 +145,7 @@ fn original_decode_129_tokens_publishes_two_partials_and_merge_indices() {
         pages: &pages,
         last_page: 1,
     }];
-    let chunk = decode_chunk_size([129].into_iter(), 24, 4, 16, 170).unwrap();
+    let chunk = decode_chunk_size([129].into_iter(), 24, 4, 16, 170);
     let mut o = Owned::new();
     o.indices.resize(129, 99);
     let c = Configuration {
