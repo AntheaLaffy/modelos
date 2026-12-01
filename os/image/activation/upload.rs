@@ -897,7 +897,7 @@ impl<'c> Upload<'c> {
             return Err(Error::State);
         }
         self.done = false;
-        if !super::retirement::retire_all(self.slots, self.mapped, space)? {
+        if !super::retirement::retire_all(self.slots, 0..self.mapped, space)? {
             return Ok(false);
         }
         self.mapped = 0;
@@ -912,7 +912,7 @@ impl<'c> Upload<'c> {
     pub(crate) fn sources_mapped(&self) -> bool {
         self.cache.is_none() && self.done && self.mapped > self.base_maps()
     }
-    /// Retire its last copy-source mapping, one MMU Step at a time while
+    /// Retire its copy-source mappings as one batch while
     /// its Instance keeps running (no Step of the model reads those VAs),
     /// so the body may free the staging (`Body::drop_copy`); the targets
     /// and the command stay mapped. Ok(true) once none is left.
@@ -926,10 +926,11 @@ impl<'c> Upload<'c> {
         if !self.sources_mapped() {
             return Ok(true);
         }
-        if (*self.slots.add(self.mapped - 1)).retire(space)? {
-            self.mapped -= 1;
+        if !super::retirement::retire_all(self.slots, self.base_maps()..self.mapped, space)? {
+            return Ok(false);
         }
-        Ok(!self.sources_mapped())
+        self.mapped = self.base_maps();
+        Ok(true)
     }
 }
 

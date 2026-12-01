@@ -205,7 +205,7 @@ impl PrepareBackings {
     ) -> Result<bool> {
         if !super::super::retirement::retire_all(
             self.allocations.as_mut_ptr(),
-            PREPARE_BACKINGS,
+            0..PREPARE_BACKINGS,
             space,
         )? {
             return Ok(false);

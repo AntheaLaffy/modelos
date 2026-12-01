@@ -598,7 +598,6 @@ pub(crate) struct Resources<'c> {
     copy_capacity: usize,
     backup: Option<MemoryRegion<CoherentRam>>,
     state_phase: StatePhase,
-    state_cursor: usize,
     state_restored: bool,
     /// The Version of the state of record in VRAM, and of its RAM backup:
     /// a park's or restore's Moves are shadow state until their fence,
@@ -1043,7 +1042,6 @@ impl<'c> Resources<'c> {
             copy_capacity,
             backup: None,
             state_phase: StatePhase::Active,
-            state_cursor: 0,
             state_restored: false,
             state_version: Default::default(),
             parked_version: Default::default(),
@@ -2623,7 +2621,7 @@ impl<'c> Resources<'c> {
             }
         }
         // Every slot, with the KV's and local extents after their first.
-        if !super::retirement::retire_all(self.slots, SLOTS, space)? {
+        if !super::retirement::retire_all(self.slots, 0..SLOTS, space)? {
             return Ok(false);
         }
         self.mapped = 0;
@@ -2750,7 +2748,6 @@ mod mapping_pressure_tests {
                 copy_capacity: 0,
                 backup: None,
                 state_phase: StatePhase::Active,
-                state_cursor: 0,
                 state_restored: false,
                 state_version: Default::default(),
                 parked_version: Default::default(),

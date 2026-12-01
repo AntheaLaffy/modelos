@@ -275,21 +275,14 @@ impl<'c> Resources<'c> {
                 self.pool.write(None);
             }
             self.tensors = &[];
-            self.state_cursor = 0;
             self.state_phase = Phase::Detach;
         }
         if self.state_phase != Phase::Detach {
             return Err(Error::State);
         }
         let plan = self.state_layout()?;
-        if let Some(span) = plan
-            .spans
-            .get(self.state_cursor)
-            .filter(|_| self.state_cursor < plan.count)
-        {
-            if (*self.slots.add(span.slot)).retire(space)? {
-                self.state_cursor += 1;
-            }
+        let spans = plan.spans[..plan.count].iter().map(|span| span.slot);
+        if !super::super::retirement::retire_all(self.slots, spans, space)? {
             return Ok(false);
         }
         if !self.park_tail(space)? {
@@ -301,8 +294,8 @@ impl<'c> Resources<'c> {
     /// A KV that parks unmoved (`kv_parks_unmoved`): its declared tail
     /// unmaps and frees its placed extents and unmaps its heads through the
     /// one ledger (`Space::release_tail`), then the pool's extents and VA
-    /// retire as the KV's slots; `resume_state` declares a fresh tail. A RAM
-    /// KV and its tail stay mapped, as a RAM pool does.
+    /// retire as the KV's slots in one batch; `resume_state` declares a
+    /// fresh tail. A RAM KV and its tail stay mapped, as a RAM pool does.
     unsafe fn park_tail(
         &mut self,
         space: &mut Space<'_>,
@@ -322,12 +315,7 @@ impl<'c> Resources<'c> {
             self.tail = None;
             super::super::retirement::buffer(&mut self.tail_buffer)?;
         }
-        for k in (0..self.kv_count).rev() {
-            if !(*self.slots.add(kv_slot(k))).retire(space)? {
-                return Ok(false);
-            }
-        }
-        Ok(true)
+        super::super::retirement::retire_all(self.slots, (0..self.kv_count).map(kv_slot), space)
     }
     /// Rebind fresh immutable tensor views, then allocate only the VRAM
     /// extents that park freed. Original templates/windows/RAM data stay held.
@@ -407,7 +395,6 @@ impl<'c> Resources<'c> {
         self.appended = false;
         self.activation = None;
         self.step = None;
-        self.state_cursor = 0;
         self.state_phase = Phase::RestoreMap;
         self.started = now;
         Ok(())

@@ -803,7 +803,7 @@ impl<'c> Code<'c> {
         if self.failed.is_some() && !self.slots.is_null() && !self.appended {
             self.mapped = self.layout.modules + STAGING_MAPS;
         }
-        if !super::retirement::retire_all(self.slots, self.mapped, space)? {
+        if !super::retirement::retire_all(self.slots, 0..self.mapped, space)? {
             return Ok(false);
         }
         self.mapped = 0;

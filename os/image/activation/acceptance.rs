@@ -632,7 +632,7 @@ impl Acceptance {
             return Err(Error::State);
         }
         self.done = false;
-        if !super::retirement::retire_all(self.slots, self.mapped, space)? {
+        if !super::retirement::retire_all(self.slots, 0..self.mapped, space)? {
             return Ok(false);
         }
         self.mapped = 0;

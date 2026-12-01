@@ -219,7 +219,7 @@ unsafe fn share_fence(
     }
     Ok(())
 }
-/// Retire the first `count` slots as one batch: all unmaps, one shared MMU
+/// Retire the `slots` at `indices` as one batch: all unmaps, one shared MMU
 /// fence, then each slot's VA and backing released, last slot first.
 /// `Ok(true)` once all of them hold nothing.
 /// # Safety
@@ -227,10 +227,10 @@ unsafe fn share_fence(
 /// charged frame through all MMU operations and uncertain completions.
 pub(crate) unsafe fn retire_all(
     slots: *mut Allocation,
-    count: usize,
+    indices: impl DoubleEndedIterator<Item = usize> + Clone,
     space: &mut Space<'_>,
 ) -> Result<bool> {
-    for slot in (0..count).map(|i| &mut *slots.add(i)) {
+    for slot in indices.clone().map(|i| &mut *slots.add(i)) {
         if slot.pending.is_some() {
             return Err(Error::State);
         }
@@ -244,9 +244,9 @@ pub(crate) unsafe fn retire_all(
             }
         }
     }
-    share_fence(slots, 0..count, space).map_err(|_| Error::Engine)?;
+    share_fence(slots, indices.clone(), space).map_err(|_| Error::Engine)?;
     let mut done = true;
-    for i in (0..count).rev() {
+    for i in indices.rev() {
         done &= (*slots.add(i)).retire(space)?;
     }
     Ok(done)

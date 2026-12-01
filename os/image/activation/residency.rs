@@ -197,20 +197,16 @@ impl Residency {
         &mut self,
         space: &mut Space<'_>,
     ) -> Result<bool> {
-        if self.mapped != 0 {
-            let slot = &mut *self.slots.add(self.mapped - 1);
-            if slot.retire(space)? {
-                self.mapped -= 1;
-            }
+        if !self.retire_to(0, space)? {
             return Ok(false);
         }
         super::retirement::buffer(&mut self._frame)?;
         Ok(true)
     }
-    /// Retire the mappings of parts `keep..` through their MMU Steps, newest
-    /// first and one a call as `retire` goes, while the first `keep` stay
-    /// mapped for their readers: a live pool giving chunks back. True once
-    /// only those remain, which are then this owner's whole count.
+    /// Retire the mappings of parts `keep..` as one batch under one MMU
+    /// fence (`retirement::retire_all`), while the first `keep` stay mapped
+    /// for their readers: a live pool giving chunks back. True once only
+    /// those remain, which are then this owner's whole count.
     /// # Safety
     /// The model stopped naming parts `keep..`, and no Step that could read
     /// them is in flight.
@@ -220,11 +216,10 @@ impl Residency {
         space: &mut Space<'_>,
     ) -> Result<bool> {
         if self.mapped > keep {
-            let slot = &mut *self.slots.add(self.mapped - 1);
-            if slot.retire(space)? {
-                self.mapped -= 1;
+            if !super::retirement::retire_all(self.slots, keep..self.mapped, space)? {
+                return Ok(false);
             }
-            return Ok(false);
+            self.mapped = keep;
         }
         self.count = self.count.min(keep);
         Ok(true)
