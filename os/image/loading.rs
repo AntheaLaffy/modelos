@@ -534,4 +534,33 @@ mod tests {
             assert_eq!(refused(far, capacity, source_capacity), Some(ImageError::Invalid));
         });
     }
+
+    #[test]
+    fn tensor_and_control_loads_read_payload_from_the_initializer_and_source_from_the_logical_disk() {
+        flash_loads(|directory, source, capacity, source_capacity| {
+            let loads = ImageLoads::new(source, directory, capacity, source_capacity).unwrap();
+            let ModelSource::Graph { initializer, .. } = source else { unreachable!() };
+            let start = initializer.sector * 512;
+            let (mut disk, mut logical, mut zero) = (0, 0, 0);
+            for index in directory.program_banks()..loads.load_count() {
+                let load = loads.load(index).unwrap();
+                match load.source {
+                    LoadSource::Zero => zero += 1,
+                    LoadSource::Disk { device, range } => {
+                        disk += 1;
+                        assert_eq!(device, initializer.device);
+                        assert_eq!(range.bytes, load.bytes);
+                        assert!(range.offset >= start);
+                        assert!(range.offset + range.bytes <= start + initializer.bytes);
+                    }
+                    LoadSource::LogicalDisk { device, range } => {
+                        logical += 1;
+                        assert_eq!(device, 11);
+                        assert_eq!(range.bytes, load.bytes);
+                    }
+                }
+            }
+            assert!(disk + logical + zero > 0);
+        });
+    }
 }
