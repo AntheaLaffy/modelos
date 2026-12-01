@@ -138,17 +138,10 @@ impl Clear {
         }
         if self.frame.is_none() {
             let taken = self.taken.as_ref().ok_or(Error::State)?;
-            let bytes = 4096usize
-                .checked_add(
-                    taken
-                        .channel
-                        .depth()
-                        .checked_mul(size_of::<Flight>())
-                        .ok_or(Error::Capacity)?,
-                )
-                .and_then(|bytes| bytes.checked_add(size_of::<&Mapping>()))
-                .ok_or(Error::Capacity)?;
-            let bytes = bytes.checked_add(4095).ok_or(Error::Capacity)? & !4095;
+            let bytes = 4096
+                + taken.channel.depth() * size_of::<Flight>()
+                + size_of::<&Mapping>();
+            let bytes = (bytes + 4095) & !4095;
             self.frame =
                 Some(MemoryRegion::allocate(4, bytes as u64, 4096).map_err(|_| Error::Capacity)?);
             let frame = self.frame.as_ref().unwrap();
@@ -189,11 +182,9 @@ impl Clear {
             for at in 0..depth {
                 flight_pointer.add(at).write(Flight::FREE);
             }
-            let flights: &'static mut [Flight] = core::slice::from_raw_parts_mut(
-                flight_pointer,
-                self.taken.as_ref().ok_or(Error::State)?.channel.depth(),
-            );
             let taken = self.taken.take().ok_or(Error::State)?;
+            let flights: &'static mut [Flight] =
+                core::slice::from_raw_parts_mut(flight_pointer, taken.channel.depth());
             self.device = Some(GpuDevice::new(taken.channel, &[], flights));
         }
         let maps: &'static [&'static Mapping] =
@@ -203,7 +194,7 @@ impl Clear {
             .map_err(|_| Error::Invalid)?;
         let submission = Submission::copy(KEY, push, signal, 1, maps);
         self.device.as_mut().unwrap().prepare(submission)?;
-        self.sequence = self.sequence.checked_add(1).ok_or(Error::Capacity)?;
+        self.sequence += 1;
         space.begin_counter_clear();
         self.step = Some(Step::new(
             self.sequence,
