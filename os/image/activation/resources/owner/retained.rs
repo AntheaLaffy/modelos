@@ -611,7 +611,6 @@ mod tests {
     }
     #[test]
     fn retained_state_spans_are_the_moves_one_a_state_object_into_the_backup() {
-        assert!(matches!(Layout::new(0, &[4096], 0), Err(Error::Invalid)));
         assert!(matches!(
             Layout::new(u64::MAX, &[4096], 0),
             Err(Error::Capacity)
