@@ -320,3 +320,6 @@ pub(super) fn apply(
     recording.first_root = new.descriptor((recording.first_root - old.descriptors) as usize);
     Ok(recording)
 }
+
+#[cfg(test)]
+mod tests;
