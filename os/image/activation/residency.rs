@@ -311,4 +311,76 @@ mod tests {
         let made = unsafe { Residency::new(0, |_| Ok(part(0, 4096))) };
         assert!(matches!(made, Err(Error::Invalid)));
     }
+
+    const MIB: usize = 1 << 20;
+
+    #[test]
+    fn a_new_residency_charges_its_parts_and_maps_none_of_them() {
+        let _pool = crate::platform::objects::HostPool::new(MIB);
+        let residency = unsafe { Residency::new(3, |i| Ok(part(4096 * (i as u64 + 1), 4096))) }
+            .ok()
+            .unwrap();
+        assert_eq!((residency.count(), residency.progress()), (3, 0));
+        for i in 0..3 {
+            assert!(matches!(residency.mapping(i), Err(Error::State)));
+        }
+        assert!(matches!(residency.mappings(), Err(Error::State)));
+    }
+
+    #[test]
+    fn a_zero_byte_part_or_a_part_the_caller_refuses_fails_construction() {
+        let _pool = crate::platform::objects::HostPool::new(MIB);
+        let empty = unsafe { Residency::new(2, |i| Ok(part(4096, if i == 0 { 4096 } else { 0 }))) };
+        assert!(matches!(empty, Err(Error::Invalid)));
+        let refused = unsafe { Residency::new(2, |_| Err(Error::Capacity)) };
+        assert!(matches!(refused, Err(Error::Capacity)));
+    }
+
+    #[test]
+    fn a_binding_before_every_part_is_mapped_is_refused_without_running() {
+        let _pool = crate::platform::objects::HostPool::new(MIB);
+        let mut residency = unsafe { Residency::new(1, |_| Ok(part(4096, 4096))) }
+            .ok()
+            .unwrap();
+        let mut ran = false;
+        let result = residency.bind(|_| {
+            ran = true;
+            Ok(())
+        });
+        assert!(matches!(result, Err(Error::State)));
+        assert!(!ran);
+        // The refusal is not a failure of the owner: it stays pollable.
+        assert!(residency.failed.is_none());
+    }
+
+    mod paths {
+        extern crate std;
+        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/support/paths.rs"));
+    }
+
+    #[test]
+    fn parts_conflict_with_exactly_the_alias_ranges_a_directory_declares() {
+        extern crate std;
+        use std::io::{Read, Seek, SeekFrom};
+        let mut file = std::fs::File::open(paths::present(paths::flash_parts())).unwrap();
+        let mut header = [0u8; 512];
+        file.read_exact(&mut header).unwrap();
+        let u64at = |at: usize| u64::from_le_bytes(header[at..at + 8].try_into().unwrap());
+        let mut input = alloc::vec![0u8; u64at(56) as usize];
+        file.seek(SeekFrom::Start(u64at(48))).unwrap();
+        file.read_exact(&mut input).unwrap();
+        let directory = crate::image::Directory::parse(&input).unwrap();
+        let alias = directory.alias(0).unwrap();
+        let bytes = directory.bank(alias.bank).unwrap().bytes;
+        assert!(alias.va != 0 && bytes > 0);
+
+        let _pool = crate::platform::objects::HostPool::new(MIB);
+        let at = |va: u64, bytes: u64| unsafe { Residency::new(1, |_| Ok(part(va, bytes))) }.ok().unwrap();
+        assert!(at(alias.va, bytes).conflicts(&directory));
+        assert!(at(alias.va + bytes - 1, 1).conflicts(&directory));
+        assert!(at(alias.va.saturating_sub(4096), 4096 + 1).conflicts(&directory));
+        // A broker-placed part (va 0) and one far past every alias do not.
+        assert!(!at(0, bytes).conflicts(&directory));
+        assert!(!at(1 << 62, 4096).conflicts(&directory));
+    }
 }
