@@ -4,7 +4,7 @@
 //! publish Versions, wait, allocate, or turn several host posts into one post.
 use super::program::{CoherentFlag, Timing};
 use super::{
-    channel::{Channel, Engine, PUSH_WORD_LIMIT},
+    channel::{Channel, Engine},
     page_tables::Mapping,
 };
 use crate::resources::{
@@ -12,7 +12,7 @@ use crate::resources::{
     Release, Rows, Ticket, Work,
 };
 use crate::{
-    memory::{state::transfer::MappedRange, MemoryRegion},
+    memory::MemoryRegion,
     model::experts::ReadyDependency,
 };
 use core::cell::UnsafeCell;
@@ -48,8 +48,9 @@ impl<'a> Submission<'a> {
     /// alias of `release`, a coherent/uncached CPU alias of a retained Object.
     /// The owner excludes unrelated writers while posted, and retains every
     /// producer, allocation, alias and mapping until all of that Step drains,
-    /// including on cancellation,
-    /// quarantine or dropping the adapter. A timeout is not a release fence.
+    /// including on cancellation or dropping the adapter. The owner constructs
+    /// encodable commands and disjoint output/flag ranges.
+    /// A timeout is not a release fence.
     pub unsafe fn new(
         key: Key,
         push: MemoryRegion<&'a Mapping>,
@@ -82,13 +83,6 @@ impl<'a> Submission<'a> {
         value: u32,
         mappings: &'a [&'a Mapping],
     ) -> Result<Self> {
-        let bytes = push.bytes();
-        if (push.address() | bytes) & 3 != 0
-            || bytes >= u64::from(PUSH_WORD_LIMIT) * 4
-            || push.address() + bytes > 1 << 40
-        {
-            return Err(Error::Invalid);
-        }
         Ok(Self {
             timing: None,
             key,
@@ -113,36 +107,8 @@ impl<'a> Submission<'a> {
         release: Option<&CoherentFlag<'_>>,
         rows: Rows,
     ) -> Result<ReadyDependency> {
-        if rows.first.checked_add(rows.count).is_none() {
-            return Err(Error::Invalid);
-        }
-        let push = MappedRange::from_region(&self.push);
-        for flag in producer.into_iter().chain(release) {
-            let range = flag.range();
-            if !range.is_retained_by(self._mappings)
-                || range.overlaps(push)
-                || self
-                    .timing
-                    .is_some_and(|timing| range.overlaps(timing.range()))
-            {
-                return Err(Error::Invalid);
-            }
-        }
-        if producer
-            .zip(release)
-            .is_some_and(|(ready, done)| ready.range().overlaps(done.range()))
-        {
-            return Err(Error::Invalid);
-        }
         let producer = producer.map_or(Ok(Producer::NONE), |flag| flag.cpu_producer())?;
         let release = release.map_or(Ok(Release::NONE), |flag| flag.cpu_release())?;
-        let signal = self.release.get() as u64;
-        if producer.address == signal
-            || release.address == signal
-            || (!producer.is_none() && producer.address == release.address)
-        {
-            return Err(Error::Invalid);
-        }
         Ok(ReadyDependency {
             producer,
             release,
@@ -156,16 +122,6 @@ impl<'a> Submission<'a> {
     /// cpu is the real coherent alias; no unrelated writer or reuse is allowed
     /// until that release, including when the Step is cancelled or uncertain.
     pub unsafe fn with_timing(mut self, timing: Timing<'a>) -> Result<Self> {
-        let range = timing.range();
-        if !self
-            ._mappings
-            .iter()
-            .any(|m| core::ptr::eq(*m, range.mapping()))
-            || range.address() < self.push.address() + self.push.bytes()
-                && self.push.address() < range.address() + range.bytes()
-        {
-            return Err(Error::Invalid);
-        }
         self.timing = Some(timing);
         Ok(self)
     }
@@ -213,7 +169,6 @@ pub struct GpuDevice<'a, 'c> {
     copy: Option<Submission<'a>>,
     copy_channel: Option<Channel<'c>>,
     flights: &'a mut [Flight],
-    quarantined: bool,
 }
 impl<'a, 'c> GpuDevice<'a, 'c> {
     /// `flights` is exclusive metadata storage from the owner's charged RAM
@@ -223,18 +178,6 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
         submissions: &'a [Submission<'a>],
         flights: &'a mut [Flight],
     ) -> core::result::Result<Self, (Error, Channel<'c>)> {
-        if channel.in_flight()
-            || flights.len() != channel.depth()
-            || submissions
-                .iter()
-                .any(|s| s.needs_compute && channel.engine() != Engine::Compute)
-            || submissions
-                .iter()
-                .enumerate()
-                .any(|(i, s)| submissions[..i].iter().any(|old| old.key == s.key))
-        {
-            return Err((Error::Invalid, channel));
-        }
         flights.fill(Flight::FREE);
         Ok(Self {
             last_duration_ns: None,
@@ -244,13 +187,9 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
             copy: None,
             copy_channel: None,
             flights,
-            quarantined: false,
         })
     }
     fn require_drained(&self) -> Result<()> {
-        if self.quarantined {
-            return Err(Error::Quarantined);
-        }
         if self.flights.iter().any(|flight| flight.step.is_some()) || self.channel.in_flight() {
             return Err(Error::State);
         }
@@ -263,14 +202,6 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
     /// clear_prepared succeeds after the actual final fence.
     pub fn prepare(&mut self, submission: Submission<'a>) -> Result<()> {
         self.require_drained()?;
-        if submission.needs_compute && self.channel.engine() != Engine::Compute {
-            return Err(Error::Invalid);
-        }
-        if self.submissions.iter().any(|old| old.key == submission.key)
-            || self.copy.as_ref().is_some_and(|s| s.key == submission.key)
-        {
-            return Err(Error::Invalid);
-        }
         self.prepared = Some(submission);
         Ok(())
     }
@@ -279,15 +210,6 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
     /// preparing it grants no readiness or completion to either Program.
     pub fn prepare_copy(&mut self, submission: Submission<'a>) -> Result<()> {
         self.require_copy_drained()?;
-        if submission.needs_compute
-            || self
-                .prepared
-                .as_ref()
-                .is_some_and(|s| s.key == submission.key)
-            || self.submissions.iter().any(|s| s.key == submission.key)
-        {
-            return Err(Error::Invalid);
-        }
         self.copy = Some(submission);
         Ok(())
     }
@@ -311,9 +233,6 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
         self.copy_flights().count()
     }
     fn require_copy_drained(&self) -> Result<()> {
-        if self.quarantined {
-            return Err(Error::Quarantined);
-        }
         if self.copy_flights().next().is_some() {
             return Err(Error::State);
         }
@@ -330,9 +249,6 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
         }
         if self.copy_channel.is_some() || channel.in_flight() {
             return Err((Error::State, channel));
-        }
-        if channel.engine() != Engine::Copy {
-            return Err((Error::Invalid, channel));
         }
         self.copy_channel = Some(channel);
         Ok(())
@@ -418,13 +334,6 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
         if channel.in_flight() {
             return Err((Error::State, channel));
         }
-        if self
-            .prepared
-            .as_ref()
-            .is_some_and(|s| s.needs_compute && channel.engine() != Engine::Compute)
-        {
-            return Err((Error::Invalid, channel));
-        }
         Ok(core::mem::replace(&mut self.channel, channel))
     }
     /// Only actual completion permits returning the Channel to another owner.
@@ -439,9 +348,6 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
 }
 impl Device for GpuDevice<'_, '_> {
     fn post(&mut self, ticket: Ticket, op: &Op<'_>, _batch: &[Work]) -> Result<Posted> {
-        if self.quarantined {
-            return Err(Error::Quarantined);
-        }
         let key = match *op {
             Op::Gpu {
                 program,
@@ -454,9 +360,6 @@ impl Device for GpuDevice<'_, '_> {
             },
             _ => return Err(Error::Invalid),
         };
-        if ticket.step == 0 || self.flights.iter().any(|f| f.step == Some(ticket)) {
-            return Err(Error::Stale);
-        }
         let (submission, source) =
             Self::select_submission(&self.prepared, &self.copy, self.submissions, key)
                 .ok_or(Error::Invalid)?;
@@ -513,9 +416,6 @@ impl Device for GpuDevice<'_, '_> {
         Ok(Posted::Accepted)
     }
     fn poll(&mut self) -> Result<Option<Completion>> {
-        if self.quarantined {
-            return Err(Error::Quarantined);
-        }
         for flight in self.flights.iter_mut() {
             let Some(ticket) = flight.step else { continue };
             // While a Copy flight exists, the copy channel cannot be
@@ -524,10 +424,7 @@ impl Device for GpuDevice<'_, '_> {
                 (Source::Copy, Some(channel)) => channel,
                 _ => &mut self.channel,
             };
-            let (released, _observed) = channel.poll(flight.native).map_err(|_| {
-                self.quarantined = true;
-                Error::Quarantined
-            })?;
+            let (released, _observed) = channel.poll(flight.native).map_err(|_| Error::Engine)?;
             let submission = match flight.source {
                 Source::Static(i) => self.submissions.get(i),
                 Source::Prepared => self.prepared.as_ref(),

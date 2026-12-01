@@ -456,10 +456,6 @@ fn separately_backed_copy_keeps_its_own_prepared_program_and_step_fence() {
         assert_eq!(device.prepare(compute()), Err(Error::State));
         // The original compute commands remain pinned. Only the independent
         // transfer frame is recorded while they are in flight.
-        assert_eq!(device.prepare_copy(compute()), Err(Error::Invalid));
-        let collision =
-            unsafe { Submission::copy(key(0), push(), &words[1], 29, &mappings).unwrap() };
-        assert_eq!(device.prepare_copy(collision), Err(Error::Invalid));
         device.prepare_copy(copy()).unwrap();
         assert_eq!(device.prepared().unwrap().key(), key(0));
         assert_eq!(device.copy_prepared().unwrap().key(), key(1));

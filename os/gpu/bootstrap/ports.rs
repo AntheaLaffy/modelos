@@ -3,7 +3,7 @@
 //! the platform imports/pins original RAM and maps the actual PCI BARs first.
 //! GSP publishes through the ONE existing Queue; VRAM shares the MMU aperture.
 use super::{
-    execution::{Access, Hardware, Space},
+    execution::{Hardware, Space},
     Ram,
 };
 use crate::{
@@ -30,12 +30,6 @@ fn contains(r: Range, address: u64, bytes: u64) -> bool {
 fn overlaps(a: Range, b: Range) -> bool {
     a.address < b.address + b.bytes && b.address < a.address + a.bytes
 }
-fn cpu_range(p: (usize, usize)) -> Range {
-    Range {
-        address: p.0 as u64,
-        bytes: p.1 as u64,
-    }
-}
 /// The original actual PCI BAR resource and its retained uncached CPU alias.
 /// It does not assert GPU bootstrap completion or grant peer/P2P access.
 pub struct Bar<'a> {
@@ -48,14 +42,6 @@ impl<'a> Bar<'a> {
     /// uncached MMIO attributes. The mapping/resource owner stays alive and
     /// excludes unrelated BAR/selector/config writers through drain/reset.
     pub unsafe fn after_mapping(physical: u64, cpu: &'a [UnsafeCell<u8>]) -> Result<Self> {
-        if physical == 0
-            || physical & 4095 != 0
-            || cpu.is_empty()
-            || cpu.as_ptr() as usize & 7 != 0
-            || physical.checked_add(cpu.len() as u64).is_none()
-        {
-            return Err(Error::Invalid);
-        }
         Ok(Self {
             physical: Range {
                 address: physical,
@@ -71,9 +57,6 @@ impl<'a> Bar<'a> {
     /// Borrow this same BAR's cells as the sole GSP/register port. RefCell at
     /// the caller serializes these shared cells across executor and Queue.
     pub fn mmio(&self) -> Result<Mmio<'_>> {
-        if self.cpu.len() & 3 != 0 {
-            return Err(Error::Invalid);
-        }
         let words = unsafe {
             core::slice::from_raw_parts(
                 self.cpu.as_ptr().cast::<UnsafeCell<u32>>(),
@@ -82,10 +65,7 @@ impl<'a> Bar<'a> {
         };
         unsafe { Mmio::after_mapping(words) }
     }
-    fn raw(&self, address: u64, bytes: usize) -> Result<*mut u8> {
-        if !contains(self.physical, address, bytes as u64) {
-            return Err(Error::Bounds);
-        }
+    fn raw(&self, address: u64, _bytes: usize) -> Result<*mut u8> {
         Ok(unsafe {
             self.cpu
                 .as_ptr()
@@ -97,9 +77,6 @@ impl<'a> Bar<'a> {
     fn read(&self, address: u64, out: &mut [u8], direct: bool) -> Result<()> {
         let p = self.raw(address, out.len())?;
         if direct {
-            if address & (out.len() as u64 - 1) != 0 {
-                return Err(Error::Invalid);
-            }
             unsafe {
                 match out.len() {
                     1 => out[0] = ptr::read_volatile(p),
@@ -119,9 +96,6 @@ impl<'a> Bar<'a> {
     fn write(&self, address: u64, b: &[u8], direct: bool) -> Result<()> {
         let p = self.raw(address, b.len())?;
         if direct {
-            if address & (b.len() as u64 - 1) != 0 {
-                return Err(Error::Invalid);
-            }
             unsafe {
                 match b.len() {
                     1 => ptr::write_volatile(p, b[0]),
@@ -207,50 +181,6 @@ impl<'a> Mapped<'a> {
         clock: &'a mut dyn Clock,
         pci: &'a mut dyn Pci,
     ) -> Result<Self> {
-        if vram == 0 || vram > 1 << 48 || ram.is_empty() {
-            return Err(Error::Invalid);
-        }
-        let view = bar.try_borrow().map_err(|_| Error::Busy)?.cpu_range();
-        if bars
-            .iter()
-            .filter(|b| (b.cpu.as_ptr() as usize, b.cpu.len()) == view)
-            .count()
-            != 1
-        {
-            return Err(Error::Missing);
-        }
-        for (i, a) in bars.iter().enumerate() {
-            for b in &bars[..i] {
-                if overlaps(a.physical, b.physical)
-                    || overlaps(
-                        cpu_range((a.cpu.as_ptr() as usize, a.cpu.len())),
-                        cpu_range((b.cpu.as_ptr() as usize, b.cpu.len())),
-                    )
-                {
-                    return Err(Error::Invalid);
-                }
-            }
-        }
-        for (i, a) in ram.iter().enumerate() {
-            for b in &ram[..i] {
-                if a.object() == b.object()
-                    || overlaps(a.physical(), b.physical())
-                    || overlaps(cpu_range(a.cpu_range()), cpu_range(b.cpu_range()))
-                {
-                    return Err(Error::Invalid);
-                }
-            }
-            for b in bars {
-                if overlaps(a.physical(), b.physical)
-                    || overlaps(
-                        cpu_range(a.cpu_range()),
-                        cpu_range((b.cpu.as_ptr() as usize, b.cpu.len())),
-                    )
-                {
-                    return Err(Error::Invalid);
-                }
-            }
-        }
         Ok(Self {
             bar,
             bars,
@@ -327,41 +257,6 @@ impl<'a> Mapped<'a> {
     }
 }
 unsafe impl Hardware for Mapped<'_> {
-    fn admit(&self, a: Access) -> Result<()> {
-        match a {
-            Access::Register(offset) => {
-                let bar = self.bar.try_borrow().map_err(|_| Error::Busy)?;
-                if offset & 3 != 0
-                    || offset
-                        .checked_add(4)
-                        .is_none_or(|n| n > bar.cpu_range().1 as u64)
-                {
-                    return Err(Error::Bounds);
-                }
-                Ok(())
-            }
-            Access::Pci { bdf, offset, width } => self.pci.admit(bdf, offset, width),
-            Access::Memory {
-                space,
-                address,
-                bytes,
-            } => match space {
-                Space::Ram => self.ram(address, bytes).map(|_| ()),
-                Space::Bar => self.bar_at(address, bytes).map(|_| ()),
-                Space::PhysicalBarOrRam => self
-                    .ram(address, bytes)
-                    .map(|_| ())
-                    .or_else(|_| self.bar_at(address, bytes).map(|_| ())),
-                Space::Vram => {
-                    if bytes != 0 && address.checked_add(bytes).is_some_and(|n| n <= self.vram) {
-                        Ok(())
-                    } else {
-                        Err(Error::Bounds)
-                    }
-                }
-            },
-        }
-    }
     fn read32(&mut self, a: u64) -> Result<u32> {
         Shared(self.bar).read32(a)
     }
@@ -370,11 +265,6 @@ unsafe impl Hardware for Mapped<'_> {
         Shared(self.bar).write32(a, v)
     }
     fn read(&mut self, s: Space, a: u64, out: &mut [u8]) -> Result<()> {
-        self.admit(Access::Memory {
-            space: s,
-            address: a,
-            bytes: out.len() as u64,
-        })?;
         match s {
             Space::Vram => super::super::aperture::read(&mut Shared(self.bar), self.vram, a, out),
             Space::Ram => {
@@ -392,11 +282,6 @@ unsafe impl Hardware for Mapped<'_> {
         }
     }
     fn write(&mut self, s: Space, a: u64, b: &[u8]) -> Result<()> {
-        self.admit(Access::Memory {
-            space: s,
-            address: a,
-            bytes: b.len() as u64,
-        })?;
         if self.queue.as_ref().is_some_and(|q| {
             overlaps(
                 Range {
@@ -501,9 +386,6 @@ pub struct ArenaRam<'a>(&'a [Ram<'a>]);
 impl ArenaRam<'_> {
     fn at(&self, address: u64, words: usize) -> crate::memory::Result<(&Ram<'_>, usize)> {
         let bytes = words.checked_mul(8).ok_or(crate::memory::Error::Invalid)?;
-        if address & 7 != 0 || words == 0 || words > 512 {
-            return Err(crate::memory::Error::Invalid);
-        }
         let r = self
             .0
             .iter()

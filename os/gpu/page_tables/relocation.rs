@@ -44,9 +44,6 @@ impl<const T: usize> PageTables<T> {
         tier: Tier,
         _quiescent: &Quiescent,
     ) -> Result<Relocation, (Error, Mapping)> {
-        if mapping.root != self.root {
-            return Err((Error::Stale, mapping));
-        }
         // Relocation moves a whole Object under one mapping; a part mapping
         // shares its Object with others.
         if mapping.offset != 0 {
@@ -247,9 +244,6 @@ impl Relocation {
         })
     }
     fn check<const T: usize>(&self, tables: &PageTables<T>) -> Result<(), Error> {
-        if self.root != tables.root {
-            return Err(Error::Stale);
-        }
         tables.check(self.va, self.plan.object().bytes)
     }
 

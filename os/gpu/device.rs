@@ -154,14 +154,8 @@ impl Claim {
             .get(index)
             .and_then(|m| m.as_ref())
             .ok_or(Error::Missing)?;
-        if mapping.cache() != Cache::Uncached {
-            return Err(Error::Invalid);
-        }
         let range = mapping.physical();
         let bytes = usize::try_from(range.bytes).map_err(|_| Error::Bounds)?;
-        if bytes > isize::MAX as usize {
-            return Err(Error::Bounds);
-        }
         let cells = unsafe {
             core::slice::from_raw_parts(mapping.pointer().cast::<UnsafeCell<u8>>(), bytes)
         };
@@ -175,13 +169,6 @@ impl Claim {
         &self,
         wanted: Range,
     ) -> Result<crate::gpu::bootstrap::Doorbell<'_>> {
-        if !self.enabled
-            || wanted.bytes == 0
-            || wanted.bytes > isize::MAX as u64
-            || wanted.bytes & 3 != 0
-        {
-            return Err(Error::Invalid);
-        }
         for mapping in self.mappings.iter().flatten() {
             let actual = mapping.physical();
             if mapping.cache() == Cache::Uncached

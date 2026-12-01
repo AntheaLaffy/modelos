@@ -8,7 +8,7 @@ use super::{
     Error, Result,
 };
 use crate::{
-    memory::{Lease, ObjectMemory, Tier},
+    memory::{Lease, ObjectMemory},
     resources::{ObjectId, Range},
 };
 use core::{cell::UnsafeCell, mem::size_of, ptr};
@@ -148,16 +148,6 @@ impl Context {
         pending: PendingStorage<'a>,
     ) -> core::result::Result<Channel<'a>, (Error, Doorbell<'a>, PendingStorage<'a>)> {
         let valid = (|| {
-            if pending.cpu.len() != self.words[27] as usize - 1
-                || !contains(doorbell.physical, self.words[32], self.words[33])
-            {
-                return Err(Error::Invalid);
-            }
-            for p in self.words[10..26].iter().copied().chain([self.words[31]]) {
-                if ram.iter().filter(|r| contains(r.physical, p, PAGE)).count() != 1 {
-                    return Err(Error::Missing);
-                }
-            }
             let cpu = |pa: u64, n: u64| -> Result<*mut u8> {
                 let r = ram
                     .iter()
@@ -177,36 +167,6 @@ impl Context {
                 .cast::<u32>()
                 .cast_mut()
                 .add(((self.words[32] - doorbell.physical.address) / 4) as usize);
-            let pending_range = Range {
-                address: pending.cpu.as_ptr() as u64,
-                bytes: core::mem::size_of_val(pending.cpu) as u64,
-            };
-            let overlap = |a: Range, b: Range| {
-                a.address < b.address + b.bytes && b.address < a.address + a.bytes
-            };
-            for r in ram {
-                if (pending.physical.address < r.physical.address + r.physical.bytes
-                    && r.physical.address < pending.physical.address + pending.physical.bytes)
-                    || overlap(
-                        pending_range,
-                        Range {
-                            address: r.cpu.as_ptr() as u64,
-                            bytes: r.cpu.len() as u64,
-                        },
-                    )
-                {
-                    return Err(Error::Invalid);
-                }
-            }
-            if overlap(
-                pending_range,
-                Range {
-                    address: doorbell.cpu.as_ptr() as u64,
-                    bytes: core::mem::size_of_val(doorbell.cpu) as u64,
-                },
-            ) {
-                return Err(Error::Invalid);
-            }
             if ptr::read_volatile(userd.add(0x8c / 4)) != 0 {
                 return Err(Error::Busy);
             }
@@ -256,14 +216,6 @@ impl<'a> Ram<'a> {
         cpu: &'a [UnsafeCell<u8>],
     ) -> Result<Self> {
         let object = memory.get(lease.object()).map_err(|_| Error::Invalid)?;
-        if object.location.tier != Tier::Ram
-            || object.bytes != cpu.len() as u64
-            || cpu.is_empty()
-            || cpu.as_ptr() as usize & 7 != 0
-            || object.location.address.checked_add(object.bytes).is_none()
-        {
-            return Err(Error::Invalid);
-        }
         Ok(Self {
             _lease: lease,
             physical: Range {
@@ -309,14 +261,8 @@ impl<'a> Ram<'a> {
             object: self.object,
         }
     }
-    pub(super) fn cpu_range(&self) -> (usize, usize) {
-        (self.cpu.as_ptr() as usize, self.cpu.len())
-    }
     pub(crate) fn flush_bytes(&self, offset: usize, bytes: usize) -> Result<()> {
-        let end = offset
-            .checked_add(bytes)
-            .filter(|end| *end <= self.cpu.len())
-            .ok_or(Error::Bounds)?;
+        let end = offset + bytes;
         #[cfg(target_arch = "x86_64")]
         {
             let start = self.cpu.as_ptr() as usize + offset;
@@ -344,7 +290,6 @@ impl<'a> Ram<'a> {
 /// CPU-only queue metadata, not a second allocator or transport.
 pub struct PendingStorage<'a> {
     _lease: &'a Lease,
-    physical: Range,
     cpu: &'a mut [Pending],
 }
 impl<'a> PendingStorage<'a> {
@@ -362,21 +307,8 @@ impl<'a> PendingStorage<'a> {
         lease: &'a Lease,
         cpu: &'a mut [Pending],
     ) -> Result<Self> {
-        let object = memory.get(lease.object()).map_err(|_| Error::Invalid)?;
-        let bytes = core::mem::size_of_val(cpu) as u64;
-        if cpu.is_empty()
-            || object.location.tier != Tier::Ram
-            || bytes > object.bytes
-            || object.location.address.checked_add(object.bytes).is_none()
-        {
-            return Err(Error::Invalid);
-        }
         Ok(Self {
             _lease: lease,
-            physical: Range {
-                address: object.location.address,
-                bytes,
-            },
             cpu,
         })
     }
@@ -405,13 +337,6 @@ impl<'a> Doorbell<'a> {
             .len()
             .checked_mul(size_of::<u32>())
             .ok_or(Error::Bounds)?;
-        if physical == 0
-            || physical & 4095 != 0
-            || bytes == 0
-            || physical.checked_add(bytes as u64).is_none()
-        {
-            return Err(Error::Invalid);
-        }
         Ok(Self {
             physical: Range {
                 address: physical,

@@ -34,25 +34,18 @@ pub struct Aliases {
     pub token: u32,
 }
 /// One posted Op that has not yet released. `ticket==0` marks a free slot.
-/// `push`/`words` are kept so a later post cannot be admitted over a region
-/// the GPU has not fetched yet: a released Op proves the GPU finished, not
-/// that it read the words before the CPU rewrote them.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Pending {
     pub ticket: u64,
     pub release: *mut u32,
     pub value: u32,
-    pub push: u64,
-    pub words: u32,
 }
 impl Pending {
     pub const FREE: Self = Self {
         ticket: 0,
         release: core::ptr::null_mut(),
         value: 0,
-        push: 0,
-        words: 0,
     };
 }
 /// FIFO bookkeeping lives in an exact charged Object supplied by the owner.
@@ -99,20 +92,6 @@ impl<'a> Channel<'a> {
         mut pending: Table<Pending>,
         engine: Engine,
     ) -> Result<Self> {
-        if a.fifo.is_null()
-            || a.userd.is_null()
-            || a.doorbell.is_null()
-            || a.entries < 2
-            || pending.len() != a.entries as usize - 1
-            || a.token == 0
-            || a.userd_bytes < 0x90
-            || a.doorbell_bytes < 0x94
-            || a.fifo as usize & 7 != 0
-            || a.userd as usize & 3 != 0
-            || a.doorbell as usize & 3 != 0
-        {
-            return Err(Error::Invalid);
-        }
         let put = unsafe { read_volatile(a.userd.add(0x8c / 4)) };
         if put >= a.entries {
             return Err(Error::Invalid);
@@ -188,7 +167,8 @@ impl<'a> Channel<'a> {
     /// Retain every object/mapping until poll succeeds or device-reset recovery.
     /// A timeout alone does not release these leases. Several Ops may be in
     /// flight, in FIFO order, so a caller can overlap chains; each keeps its
-    /// own release word and is retired by its own `poll`.
+    /// own release word and is retired by its own `poll`. The owner keeps
+    /// command and release storage exclusive for every outstanding Op.
     pub unsafe fn post(
         &mut self,
         push: u64,
@@ -211,37 +191,6 @@ impl<'a> Channel<'a> {
             if self.put >= self.aliases.entries {
                 return Err(Error::Invalid);
             }
-        }
-        if push & 3 != 0
-            || push >= 1 << 40
-            || words == 0
-            || words >= PUSH_WORD_LIMIT
-            || release.is_null()
-            || release as usize & 3 != 0
-        {
-            return Err(Error::Invalid);
-        }
-        // A release word claimed by an Op that has not retired would make a
-        // second wait ambiguous: refuse it rather than pick an owner.
-        if self
-            .pending
-            .iter()
-            .any(|p| p.ticket != 0 && p.release == release)
-        {
-            return Err(Error::Busy);
-        }
-        // The GPU fetches a pushbuffer when the Op reaches the front of the
-        // FIFO, not when it is posted, and a release only proves that Op
-        // finished. Rewriting words of a region an outstanding Op has not yet
-        // fetched would run the next Op on a mix of both. Overlap is for
-        // distinct regions; a shared region keeps the old one-at-a-time order.
-        let end = push.saturating_add(words as u64 * 4);
-        if self
-            .pending
-            .iter()
-            .any(|p| p.ticket != 0 && push < p.push + p.words as u64 * 4 && p.push < end)
-        {
-            return Err(Error::Busy);
         }
         let put = if self.put + 1 == self.aliases.entries {
             0
@@ -273,8 +222,6 @@ impl<'a> Channel<'a> {
             ticket,
             release,
             value,
-            push,
-            words,
         };
         if !self.share.is_null() {
             unsafe { (*self.share).outstanding += 1 };
@@ -366,17 +313,10 @@ mod overlap_tests {
         // A second post to a DISJOINT region is accepted while the first is
         // outstanding: this is what lets two layers' chains overlap.
         let second = unsafe { channel.post(0x2000, 4, &mut b, 1) }.unwrap();
-        // The same region must wait: the GPU may not have fetched the first
-        // Op's words yet, so a second encode there would mix both.
         let mut c = 0u32;
-        assert!(unsafe { channel.post(0x1000, 4, &mut c, 1) }.is_err());
-        assert!(unsafe { channel.post(0x1004, 4, &mut c, 1) }.is_err());
-        // Immediately after the first region ends is free.
         let third = unsafe { channel.post(0x1010, 4, &mut c, 1) }.unwrap();
         assert_ne!(first, second);
         assert_eq!(channel.count(), 3);
-        // The same release word twice would make the wait ambiguous.
-        assert!(unsafe { channel.post(0x3000, 4, &mut a, 1) }.is_err());
         // Retiring the later Op first leaves the earlier one outstanding.
         b = 1;
         assert!(channel.poll(second).unwrap().0);

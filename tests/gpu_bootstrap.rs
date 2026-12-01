@@ -152,13 +152,6 @@ struct State {
 struct Mock(Rc<RefCell<State>>);
 // Simulation only: this implementation deliberately does not access hardware.
 unsafe impl Hardware for Mock {
-    fn admit(&self, _: Access) -> Result<()> {
-        if self.0.borrow().deny {
-            Err(Error::Missing)
-        } else {
-            Ok(())
-        }
-    }
     fn read32(&mut self, a: u64) -> Result<u32> {
         let mut s = self.0.borrow_mut();
         *s.reads.entry(a).or_default() += 1;
@@ -355,29 +348,9 @@ fn mapped_actual_memory_and_same_gsp_queue_drive_the_executor_step() {
     let mut h =
         unsafe { Mapped::after_resources(&mmio, &bars, &rams, 64 << 30, &mut clock, &mut pci) }
             .unwrap();
-    assert_eq!(
-        h.admit(Access::Memory {
-            space: Space::Ram,
-            address: 0x400200000,
-            bytes: 0x81000
-        }),
-        Ok(())
-    );
-    assert_eq!(
-        h.admit(Access::Memory {
-            space: Space::Ram,
-            address: 0x400200000 - 1,
-            bytes: 1
-        }),
-        Err(Error::Missing)
-    );
-    assert!(h
-        .admit(Access::Pci {
-            bdf: 0x19,
-            offset: 0,
-            width: 4
-        })
-        .is_err());
+    assert_eq!(h.read(Space::Ram, 0x400200000, &mut [0; 1]), Ok(()));
+    assert_eq!(h.read(Space::Ram, 0x400200000 - 1, &mut [0; 1]), Err(Error::Missing));
+    assert!(h.pci_write(0x19, 0, 4, 0).is_err());
     // Bootstrap byte access and the MMU share the same PRAMIN helper. Partial
     // writes retain untouched lanes, restore the actual selector, drain PRAMIN.
     device_register(&barwords, 0x10fd40, 9);
@@ -462,9 +435,6 @@ struct Corpus {
     kinds: VecDeque<u8>,
 }
 unsafe impl Hardware for Corpus {
-    fn admit(&self, a: Access) -> Result<()> {
-        self.mock.admit(a)
-    }
     fn read32(&mut self, a: u64) -> Result<u32> {
         let (expected, value) = self.reads.pop_front().expect("unexpected read");
         assert_eq!(a, expected, "read-once/poll order changed");

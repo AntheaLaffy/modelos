@@ -553,28 +553,10 @@ impl<const TABLES: usize> PageTables<TABLES> {
         _quiescent: &Quiescent,
     ) -> Result<PendingMap<H::Fence>, Error> {
         let object = memory.get(id)?;
-        if bytes == 0
-            || offset & (PAGE - 1) != 0
-            || offset > object.bytes
-            || bytes > object.bytes - offset
-        {
-            return Err(Error::Invalid);
-        }
-        self.check(va, bytes)?;
         let location = Location {
             tier: object.location.tier,
-            address: object
-                .location
-                .address
-                .checked_add(offset)
-                .ok_or(Error::Invalid)?,
+            address: object.location.address + offset,
         };
-        if location.tier == Tier::Disk
-            || location.address & (PAGE - 1) != 0
-            || location.address.checked_add(bytes).ok_or(Error::Invalid)? > (1 << 52)
-        {
-            return Err(Error::Invalid);
-        }
         let mut granule = PAGE;
         let body = bytes & !(LARGE - 1);
         if body != 0 && (va | location.address) & (LARGE - 1) == 0 {
@@ -621,22 +603,6 @@ impl<const TABLES: usize> PageTables<TABLES> {
         va: u64,
         granule: u64,
     ) -> Result<Option<H::Fence>, Error> {
-        self.check(va, bytes)?;
-        if !matches!(granule, PAGE | LARGE)
-            || (va | location.address) & (granule - 1) != 0
-            || bytes & (PAGE - 1) != 0
-        {
-            return Err(Error::Invalid);
-        }
-        if location.tier == Tier::Disk
-            || location.address & (PAGE - 1) != 0
-            || location
-                .address
-                .checked_add(bytes)
-                .is_none_or(|end| end > 1 << 52)
-        {
-            return Err(Error::Invalid);
-        }
         let before = core::array::from_fn::<_, TABLES, _>(|i| self.tables[i].is_some());
         let mut prepared = Prepared::<_, TABLES> {
             hw: &mut *hw,
@@ -711,9 +677,6 @@ impl<const TABLES: usize> PageTables<TABLES> {
         mapping: Mapping,
         _quiescent: &Quiescent,
     ) -> Result<PendingUnmap<H::Fence>, (Error, Mapping)> {
-        if mapping.root != self.root {
-            return Err((Error::Stale, mapping));
-        }
         if let Err(e) = self.check(mapping.va, mapping.bytes) {
             return Err((e, mapping));
         }
@@ -794,9 +757,6 @@ impl<F> PendingMap<F> {
         tables: &mut PageTables<T>,
         hw: &mut H,
     ) -> Result<Mapping, (Error, Self)> {
-        if self.mapping.root != tables.root {
-            return Err((Error::Stale, self));
-        }
         if let Err(e) = tables.check(self.mapping.va, self.mapping.bytes) {
             return Err((e, self));
         }
@@ -836,9 +796,6 @@ impl<F> PendingUnmap<F> {
         tables: &mut PageTables<T>,
         hw: &mut H,
     ) -> Result<(), (Error, Self)> {
-        if self.mapping.root != tables.root {
-            return Err((Error::Stale, self));
-        }
         if let Err(e) = tables.check(self.mapping.va, self.mapping.bytes) {
             return Err((e, self));
         }

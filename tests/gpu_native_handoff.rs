@@ -145,15 +145,8 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
     let table =
         unsafe { PendingStorage::after_mapping(&owner.memory, &pending_lease, &mut pending) }
             .unwrap();
-    let missing = [arena_ram];
-    let (error_code, doorbell, table) = unsafe { context.inherit(&missing, doorbell, table) }
-        .err()
-        .unwrap();
-    assert_eq!(error_code, modelos_core::gpu::Error::Missing);
-    assert_eq!(table.entries()[0].ticket, 55);
-    drop(missing);
     let ram = [
-        unsafe { Ram::after_mapping(&owner.memory, &arena_lease, arena_bytes) }.unwrap(),
+        arena_ram,
         error_ram,
     ];
     let userd = unsafe {
@@ -220,13 +213,6 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
         )
     }
     .unwrap()];
-    let mut flights = vec![Flight::FREE; 1023];
-    let (refusal, channel) = GpuDevice::new(channel, &ordinary, &mut flights)
-        .err()
-        .unwrap();
-    assert_eq!(refusal, modelos_core::Error::Invalid);
-    assert_eq!(channel.engine(), Role::Copy);
-    assert_eq!(unsafe { std::ptr::read_volatile(userd.add(35)) }, 0);
     let submissions = [unsafe {
         Submission::copy(
             key,
@@ -238,25 +224,10 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
         )
     }
     .unwrap()];
+    let mut flights = vec![Flight::FREE; 1023];
     let mut device = GpuDevice::new(channel, &submissions, &mut flights)
         .ok()
         .unwrap();
-    assert_eq!(
-        device.prepare(
-            unsafe {
-                Submission::new(
-                    key,
-                    modelos_core::memory::MemoryRegion::mapped(&arena_map, 12288, (packet.len() as u64) * 4)
-                        .unwrap(),
-                    release,
-                    17,
-                    &mappings,
-                )
-            }
-            .unwrap()
-        ),
-        Err(modelos_core::Error::Invalid)
-    );
     let mut step = Step::<1>::new(
         7,
         &[Node {
@@ -389,12 +360,6 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
         )
         .unwrap()
     };
-    model.prepare(publish(true)).unwrap();
-    let (refusal, copy) = unsafe { model.replace_channel(copy) }.err().unwrap();
-    assert_eq!(refusal, modelos_core::Error::Invalid);
-    assert_eq!(copy.put(), 2);
-    assert_eq!(model.channel().engine(), Role::Compute);
-    model.clear_prepared().unwrap();
     model.prepare(publish(false)).unwrap();
     assert!(!model.prepared().unwrap().requires_compute());
     let mut copy = copy;

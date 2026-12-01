@@ -52,15 +52,13 @@ pub enum Access {
 /// Implementations retain the SAME charged RAM Objects/pins, actual PCI/BAR
 /// mappings, firmware ring and exclusive GPU/reset owner through completion or
 /// ACTUAL reset. Errors after possible publication keep those owners; dropping
-/// this value may not free/reuse DMA storage. `admit` checks only metadata and
-/// excludes undeclared RAM, stale generations and aliases of kernel storage.
+/// this value may not free/reuse DMA storage. The owner supplies declared
+/// RAM/BAR ranges from its current mappings.
 /// Memory reads/writes/flushes use real coherence; GSP uses the existing sole
 /// gsp::Queue and its live RX, never an expected reply passed by the executor.
 /// `realtime_ns` is an actual wall-clock sample, not elapsed uptime or tape time.
 /// All operations are bounded; Busy accepts nothing, with no hidden wait loop.
 pub unsafe trait Hardware {
-    /// Check retained ranges/identity without issuing hardware operations.
-    fn admit(&self, access: Access) -> Result<()>;
     /// One actual BAR0 register read; never a hidden retry.
     fn read32(&mut self, offset: u64) -> Result<u32>;
     /// One ordered actual BAR0 write; failure may leave ownership unknown.
@@ -361,9 +359,6 @@ impl<'a> Program<'a> {
     pub fn hardware(&self) -> Option<super::hardware::Facts> {
         self.hardware
     }
-    fn admit<H: Hardware>(&self, h: &H) -> Result<()> {
-        self.visit_accesses(|a| h.admit(a))
-    }
     /// Visit the SAME exact address requirements used by execution admission.
     /// Resource discovery can size its mappings without a fake Hardware port.
     pub fn visit_accesses(&self, mut visit: impl FnMut(Access) -> Result<()>) -> Result<()> {
@@ -511,20 +506,6 @@ impl<'a, H: Hardware> Executor<'a, H> {
             &'a mut [u8],
         ),
     > {
-        let valid = if key.program == 0
-            || key.bindings == 0
-            || key.segment != 0
-            || tx.len() < program.tx
-            || rx.len() < program.rx
-            || copy.len() < CHUNK
-        {
-            Err(Error::Bounds)
-        } else {
-            program.admit(&hardware)
-        };
-        if let Err(e) = valid {
-            return Err((e, program, hardware, tx, rx, copy));
-        }
         Ok(Self {
             program,
             key,

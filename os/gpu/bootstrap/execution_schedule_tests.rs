@@ -20,9 +20,6 @@ struct Recorder {
 // Host-only emulation: all accepted frames and supplied replies stay owned by
 // this fixture. No method maps, publishes to, or releases a physical device.
 unsafe impl Hardware for Recorder {
-    fn admit(&self, _: Access) -> Result<()> {
-        Ok(())
-    }
     fn read32(&mut self, _: u64) -> Result<u32> {
         Ok(0)
     }

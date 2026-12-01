@@ -1009,7 +1009,6 @@ impl<'a> Space<'a> {
         }?;
         Ok(Reservation {
             lease,
-            owner: self.metadata.object(),
         })
     }
     /// Reserve for this actual Object, using its physical alignment and the
@@ -1061,9 +1060,8 @@ impl<'a> Space<'a> {
                 )
             })
         }?;
-        let owner = self.metadata.object();
         for (slot, lease) in out.iter_mut().zip(leases).take(ids.len()) {
-            *slot = lease.map(|lease| Reservation { lease, owner });
+            *slot = lease.map(|lease| Reservation { lease });
         }
         Ok(())
     }
@@ -1101,7 +1099,6 @@ impl<'a> Space<'a> {
         }?;
         Ok(Reservation {
             lease,
-            owner: self.metadata.object(),
         })
     }
     /// Reserve the exact VA range the Image names, in the same broker.
@@ -1128,7 +1125,6 @@ impl<'a> Space<'a> {
         }?;
         Ok(Reservation {
             lease,
-            owner: self.metadata.object(),
         })
     }
     /// Allocate physical backing in the SAME Memory table, with page-rounded
@@ -1194,9 +1190,6 @@ impl<'a> Space<'a> {
         if let Err(e) = self.live() {
             return Err((e, reservation));
         }
-        if reservation.owner != self.metadata.object() {
-            return Err((memory::Error::Stale, reservation));
-        }
         let object = match objects::with_memory(|m| m.get(id)) {
             Ok(o) => o,
             Err(e) => return Err((e, reservation)),
@@ -1238,9 +1231,6 @@ impl<'a> Space<'a> {
         if let Err(e) = self.live() {
             return Err((e, reservation));
         }
-        if reservation.owner != self.metadata.object() {
-            return Err((memory::Error::Stale, reservation));
-        }
         let object = match objects::with_memory(|m| m.get(id)) {
             Ok(o) => o,
             Err(e) => return Err((e, reservation)),
@@ -1272,12 +1262,11 @@ impl<'a> Space<'a> {
         }
     }
 }
-/// One original VA ticket, bound to its original charged Space generation.
+/// One original VA ticket retained through mapping and retirement.
 /// Its private fields cannot be forged by an unrelated safe caller.
 #[must_use = "Retain original VA ownership through mapping/recovery"]
 pub struct Reservation {
     lease: AddressLease,
-    owner: ObjectId,
 }
 impl Reservation {
     /// Reserved actual VA interval, not physical RAM or a Mapping grant.
@@ -1300,9 +1289,6 @@ impl Pending {
     ) -> core::result::Result<Mapped, (memory::Error, Self)> {
         if let Err(e) = space.live() {
             return Err((e, self));
-        }
-        if self.reservation.owner != space.metadata.object() {
-            return Err((memory::Error::Stale, self));
         }
         let s = unsafe { &mut *space.state };
         match self
@@ -1332,10 +1318,9 @@ pub struct Mapped {
 impl Mapped {
     #[cfg(test)]
     pub(crate) fn fenced_fixture(mapping: Mapping, lease: AddressLease) -> Self {
-        let owner = mapping.object();
         Self {
             mapping,
-            reservation: Reservation { lease, owner },
+            reservation: Reservation { lease },
         }
     }
     /// The SAME original PTE Mapping used by model bindings/CE/Programs.
@@ -1370,9 +1355,6 @@ impl Space<'_> {
     ) -> core::result::Result<(), (memory::Error, Reservation)> {
         let result = (|| {
             self.live()?;
-            if reservation.owner != self.metadata.object() {
-                return Err(memory::Error::Stale);
-            }
             unsafe {
                 (*self.state)
                     .addresses
