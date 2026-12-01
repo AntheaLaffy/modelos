@@ -153,9 +153,6 @@ mod tier {
                     va: 0,
                 });
             }
-            if index >= self.active {
-                return Err(Error::Invalid);
-            }
             let (object, bytes, at) = if index < self.vram {
                 let object = vram[index].ok_or(Error::State)?;
                 let (bytes, at) = self.target(index).ok_or(Error::State)?;
