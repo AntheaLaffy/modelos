@@ -318,4 +318,42 @@ mod tests {
         assert!(slots.iter().all(Slot::free));
         assert_eq!(memory.objects().count(), 0);
     }
+
+    #[test]
+    fn payload_count_excludes_arenas_and_needs_a_complete_import() {
+        let raw = catalogue(&[(0x1000, 0x1000, 0), (0x9000, 0x1000, 0)]);
+        let mut small = memory(&[(0x1000, 0x1000)]);
+        let mut slots = [Slot::FREE, Slot::FREE];
+        let first = BootCatalogue::parse(&raw, DISK).unwrap();
+        let (_, partial) = Scope::import(&mut small, first, &mut slots).err().unwrap();
+        assert_eq!(partial.payload_count(), Err(Error::Busy));
+        let Ok(slots) = partial.retire(&mut small) else {
+            panic!("the one pin is released by retire");
+        };
+        let raw = catalogue(&[(0x1000, 0x1000, 0), (0x2000, 0x1000, 2)]);
+        let mut memory = memory(&[(0x1000, 0x2000)]);
+        let parsed = BootCatalogue::parse(&raw, DISK).unwrap();
+        let Ok(scope) = Scope::import(&mut memory, parsed, slots) else {
+            panic!("both arenas are inside the pool");
+        };
+        // Two arenas and no system payload segments.
+        assert_eq!(scope.payload_count(), Ok(0));
+    }
+
+    #[test]
+    fn a_payload_load_needs_a_step_id_and_an_existing_payload() {
+        let raw = catalogue(&[(0x1000, 0x1000, 0)]);
+        let mut memory = memory(&[(0x1000, 0x1000)]);
+        let mut slots = [Slot::FREE];
+        let catalogue = BootCatalogue::parse(&raw, DISK).unwrap();
+        let Ok(scope) = Scope::import(&mut memory, catalogue, &mut slots) else {
+            panic!("the arena is inside the pool");
+        };
+        let source = scope.lease(0).unwrap();
+        // SAFETY: both calls are refused before any byte is read or copied.
+        unsafe {
+            assert_eq!(scope.payload(&memory, source, 0, 0).err(), Some(Error::Invalid));
+            assert_eq!(scope.payload(&memory, source, 0, 1).err(), Some(Error::Invalid));
+        }
+    }
 }
