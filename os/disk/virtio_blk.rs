@@ -132,18 +132,6 @@ impl VirtioBlockQueue {
     pub fn active(&self) -> usize {
         self.live.iter().filter(|held| held.is_some()).count()
     }
-    /// Whether `source..source + bytes` is this namespace's, whole blocks
-    /// only.
-    fn admit(&self, source: u64, bytes: u64) -> Result<()> {
-        let block = self.block as u64;
-        if bytes == 0 || source % block != 0 || bytes % block != 0 {
-            return Err(Error::Invalid);
-        }
-        match source.checked_add(bytes) {
-            Some(end) if end <= self.bytes => Ok(()),
-            _ => Err(Error::Capacity),
-        }
-    }
     /// The descriptor head of a free chain and the slot its header uses.
     fn free_chain(&self) -> Option<(u16, usize)> {
         let chains = self.slots;
@@ -215,7 +203,6 @@ impl BlockQueue for VirtioBlockQueue {
         bytes.min(REQUEST_BYTES)
     }
     fn post(&mut self, source: u64, destination: Location, bytes: u32) -> Result<Posted> {
-        self.admit(source, bytes as u64)?;
         if destination.tier != Tier::Ram || destination.address == 0 {
             return Err(Error::Invalid);
         }
@@ -243,7 +230,6 @@ impl BlockQueue for VirtioBlockQueue {
         if !self.writable {
             return Err(Error::Invalid);
         }
-        self.admit(destination, bytes as u64)?;
         if source == 0 || source.checked_add(bytes as u64).is_none() {
             return Err(Error::Invalid);
         }
