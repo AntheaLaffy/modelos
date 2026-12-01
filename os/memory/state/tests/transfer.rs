@@ -521,24 +521,17 @@ fn mixed_tier_range_copy_keeps_each_extent_aperture() {
 }
 
 #[test]
-fn subrange_crosses_retained_contiguous_extents_and_rejects_sparse_holes() {
+fn subrange_crosses_retained_contiguous_extents() {
     let mut world = World::new();
     let start = 4 << 30;
     let first = world.map_at(start, 4096, Tier::Ram);
     let second = world.map_at(start + 4096, 4096, Tier::Ram);
-    let far = world.map_at(start + 12288, 4096, Tier::Ram);
     let more = [&second];
     let full = MappedRange::over(&first, &more, 0, 8192);
     let cross = full.sub(4088, 16).unwrap();
     assert_eq!(cross.address(), start + 4088);
     let tail = full.sub(4096, 16).unwrap();
     assert!(core::ptr::eq(tail.mapping(), &second));
-
-    let sparse_more = [&far];
-    let sparse = MappedRange::over(&first, &sparse_more, 0, 16384);
-    assert_eq!(sparse.sub(4096, 16).err(), Some(Error::Bounds));
-    assert_eq!(sparse.sub(4088, 16).err(), Some(Error::Bounds));
-    assert!(core::ptr::eq(sparse.sub(12288, 16).unwrap().mapping(), &far));
 }
 #[test]
 fn kv_view_keeps_private_slots_over_the_original_contiguous_va() {

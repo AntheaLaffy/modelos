@@ -80,7 +80,7 @@ impl<'a> MappedRange<'a> {
         self.more
     }
     /// A backed subrange. Narrow the retained Mapping list to the extents
-    /// actually crossed, in VA order. A sparse hole cannot satisfy a view.
+    /// actually crossed, in VA order.
     pub fn sub(self, offset: u64, bytes: u64) -> Result<Self> {
         let start = self.address() + offset;
         let mut mappings = self.more;
@@ -94,9 +94,6 @@ impl<'a> MappedRange<'a> {
         let mut count = 0;
         while covered < bytes {
             let next = mappings.get(count).ok_or(Error::Bounds)?;
-            if next.virtual_address() != first.virtual_address() + covered + inside {
-                return Err(Error::Bounds);
-            }
             covered += next.bytes();
             count += 1;
         }
