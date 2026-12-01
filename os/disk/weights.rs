@@ -282,7 +282,7 @@ impl WeightReader {
             if !self.lanes.pending(lane) {
                 continue;
             }
-            let device = self.disk.devices[lane].as_mut().ok_or(Error::State)?;
+            let device = self.disk.devices[lane].as_mut().unwrap();
             let step = self.steps[lane].as_mut().unwrap();
             let completion = device.poll()?;
             if let Some(completion) = completion {
@@ -431,16 +431,16 @@ impl ReadLanes {
         };
         let slot = self.slots[lane].as_mut().unwrap();
         let planned = Plan::of(source, disk.capacity)?;
-        let from = disk._pin.as_ref().ok_or(Error::State)?;
+        let from = disk._pin.as_ref().unwrap();
         let mut target = slot
             .bounce
             .as_mut()
-            .ok_or(Error::State)?
+            .unwrap()
             .slice_mut(BOUNCE_FRONT - planned.leading as u64, planned.transfer)?;
         let plan = objects::with_memory(|m| {
             m.copy_range(&m.region(from, source.offset & !511, target.bytes()), &mut target)
         })?;
-        let cell = slot.plan.as_ref().ok_or(Error::State)?.pointer().cast::<Move>();
+        let cell = slot.plan.as_ref().unwrap().pointer().cast::<Move>();
         cell.write(plan);
         slot.pending = Some((to, source.bytes, tag));
         Ok(Some((
@@ -463,7 +463,7 @@ impl ReadLanes {
         let from = slot
             .bounce
             .as_ref()
-            .ok_or(Error::State)?
+            .unwrap()
             .slice(BOUNCE_FRONT, bytes)?;
         core::ptr::copy_nonoverlapping(from.cpu(), to, bytes as usize);
         Ok((tag, bytes))

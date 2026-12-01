@@ -119,10 +119,7 @@ impl<'a, Q: BlockQueue> ExtentQueue<'a, Q> {
         let (source, bytes, shift) = self.slice(read.source, read.remaining)?;
         // The command starts `shift` bytes before the requested destination,
         // so the requested byte still lands at `read.destination`.
-        let destination = read
-            .destination
-            .checked_sub(u64::from(shift))
-            .ok_or(Error::Invalid)?;
+        let destination = read.destination - u64::from(shift);
         let bytes = bytes.min(self.queue.max_bytes(
             source,
             Location {
