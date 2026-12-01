@@ -194,4 +194,46 @@ mod tests {
             assert_eq!((169.0 * inv) as u32, 169);
         }
     }
+
+    fn prepared(parameter_base: u32, parameter_bytes: u32) -> Prepared {
+        let mut constants = [ConstantBank::default(); 8];
+        constants[0] = ConstantBank { address: 0x1000, bytes: 0x400 };
+        constants[1] = ConstantBank { address: 0x2000, bytes: 0x40 };
+        Prepared {
+            program: 0x9000,
+            image_bytes: 0x4000,
+            constant0_bytes: 0x400,
+            code_bytes: 0x200,
+            registers: 32,
+            barriers: 1,
+            shared_section_bytes: 0,
+            local_bytes: 16,
+            parameter_base,
+            parameter_bytes,
+            constants,
+        }
+    }
+
+    #[test]
+    fn rebind_writes_parameters_and_driver_fields_and_moves_only_constant_bank_zero() {
+        let before = prepared(0x380, 0x10);
+        let mut bank = [0xa5u8; 0x400];
+        let windows = DriverWindows { shared: 0xb00000000, local: 0xa00000000 };
+        let data = [7u8; 0x10];
+        let out = rebind(&before, 0x5000, &mut bank, &data, &windows);
+        assert_eq!(&bank[0x380..0x390], &data);
+        let u64at = |at: usize| u64::from_le_bytes(bank[at..at + 8].try_into().unwrap());
+        assert_eq!(u64at(0x110), 0x5000);
+        assert_eq!(u64at(0x348), 0x5000 + 0x380);
+        assert_eq!(u64at(0x350), 0x5000 + 0x390);
+        assert_eq!(u64at(0x2f0), windows.shared);
+        assert_eq!(u64at(0x2f8), windows.local);
+        // Only bank 0 follows the new address; every other field is the template's.
+        assert_eq!(out.constants[0].address, 0x5000);
+        assert_eq!(out.constants[0].bytes, 0x400);
+        assert_eq!(out.constants[1].address, 0x2000);
+        assert_eq!(out.program, before.program);
+        assert_eq!(out.parameter_base, before.parameter_base);
+        assert_eq!(before.constants[0].address, 0x1000, "the template is not modified");
+    }
 }
