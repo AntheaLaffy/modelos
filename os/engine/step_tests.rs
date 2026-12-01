@@ -573,6 +573,18 @@ fn an_open_step_grows_until_sealed_and_an_empty_sealed_step_is_complete() {
 }
 
 #[test]
+fn a_step_holds_at_most_a_u16_worth_of_nodes() {
+    let mut step = Step::open(1, &[]).unwrap();
+    for at in 0..=u16::MAX {
+        assert_eq!(step.append(gpu_node()), Ok(at));
+    }
+    assert_eq!(step.append(gpu_node()), Err(Error::Capacity));
+    assert_eq!(step.completed_node(u16::MAX).err(), Some(Error::State));
+    assert!(step.drained_node(u16::MAX).is_ok());
+    assert_eq!(step.status(), Status::Ready);
+}
+
+#[test]
 fn a_cancelled_or_refused_step_takes_no_more_nodes_and_posts_nothing() {
     let mut cancelled = Step::open(1, &[]).unwrap();
     cancelled.append(gpu_node()).unwrap();
