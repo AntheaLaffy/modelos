@@ -12,13 +12,11 @@
 //! addresses, because its kernels read them; this tier owns the chunks'
 //! RAM, the tables, and which slot a key is in.
 mod migration;
-#[cfg(feature = "kernel")]
 mod placement;
 mod prefix;
 pub mod resident;
 pub mod seed;
 pub use migration::Migration;
-#[cfg(feature = "kernel")]
 pub(crate) use placement::{bank_groups, holds_all, place_in_share, share_room, within_room};
 pub(crate) use prefix::{Medium, Store};
 

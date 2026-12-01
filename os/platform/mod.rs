@@ -9,8 +9,8 @@ pub mod envelope;
 pub mod objects;
 
 /// A host test build's definitions of the image's assembly and text symbols,
-/// so `cargo test --features kernel` links. Never compiled into the image.
-#[cfg(all(feature = "kernel", not(target_os = "none")))]
+/// so `cargo test` links. Never compiled into the image.
+#[cfg(not(target_os = "none"))]
 pub mod host_stubs;
 /// GDT, IDT, local APIC and the AP startup sequence.
 pub mod processor;
@@ -32,5 +32,4 @@ pub mod acpi;
 pub mod clock;
 
 /// Original firmware System Image resources and existing disk Step handoff.
-#[cfg(feature = "kernel")]
 pub mod system;

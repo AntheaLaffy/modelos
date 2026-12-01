@@ -624,7 +624,6 @@ impl<'a> NativeDirectory<'a> {
 mod directory;
 
 /// The sole retained runtime activation over original devices and Steps.
-#[cfg(feature = "kernel")]
 pub mod activation;
 /// Pure source selection and logical staging composition for activation.
 pub mod loading;

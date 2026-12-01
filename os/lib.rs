@@ -24,7 +24,6 @@ pub use engine::objects::{
 };
 pub use engine::{policy, step, training, worker};
 pub use gpu::channel::Channel;
-#[cfg(feature = "kernel")]
 pub use image::activation::body::WeightReader;
 pub use image::{Directory, KernelBinding};
 pub use resources::Device;
@@ -41,7 +40,6 @@ pub mod model;
 pub mod net;
 /// The NIC maps device BARs and polls real rings, so it is the kernel
 /// build's. A lib test defines the `mos_nic_*` device calls itself.
-#[cfg(feature = "kernel")]
 pub mod nic;
 pub mod pci;
 pub mod platform;

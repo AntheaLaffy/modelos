@@ -13,7 +13,6 @@ pub mod program;
 pub mod runtime;
 
 /// The architecture adapter presented by an Image's typed factory.
-#[cfg(feature = "kernel")]
 pub use activation::Weights;
 pub use activation::{
     BindFailure, Cache, CacheChunk, CachePart, ExecutionLayout, Factory, Model, PreparationLayout,

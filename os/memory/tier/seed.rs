@@ -9,7 +9,6 @@
 use super::{resident::SlotReads, RamTier, CLASS, KEPT};
 use crate::{image::FileRange, model::CachePart, Error, Result};
 
-#[cfg(feature = "kernel")]
 impl SlotReads for crate::disk::weights::WeightReader {
     unsafe fn landed(&mut self) -> Result<Option<u32>> {
         self.poll()

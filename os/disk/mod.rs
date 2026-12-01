@@ -16,7 +16,6 @@ pub use movement::{MoveStatus, ObjectMove};
 
 pub mod nvme;
 mod nvme_block;
-#[cfg(feature = "kernel")]
 pub mod weights;
 pub use nvme_block::{DmaAddress, DmaTransfer, NvmeBlockQueue};
 mod peer;
@@ -403,7 +402,6 @@ mod tests {
 mod write_tests;
 
 /// The System NVMe device's sole PCI/startup adapter.
-#[cfg(feature = "kernel")]
 pub mod nvme_device;
 /// The catalogue model disks' sole BlockQueue reader.
 pub mod virtio_blk;

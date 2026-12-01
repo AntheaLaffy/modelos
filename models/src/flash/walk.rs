@@ -39,11 +39,8 @@ use core::{
     cell::{Cell, UnsafeCell},
     sync::atomic::{fence, AtomicU32, AtomicU64, Ordering},
 };
-#[cfg(any(feature = "kernel", test))]
 use modelos_core::image::FileRange;
-#[cfg(any(feature = "kernel", test))]
 use modelos_core::memory::{CoherentRam, MemoryRegion};
-#[cfg(feature = "kernel")]
 use modelos_core::WeightReader;
 use modelos_core::{
     engine::CpuKernels,
@@ -73,10 +70,7 @@ pub(crate) const VERDICT: u64 = 0x464c_5644;
 /// Helper cores beside the walk's own: every other online AP, up to this.
 pub(crate) const MAX_HELPERS: usize = 15;
 /// What a weight read in flight is for, as its tag comes back from the reader.
-#[cfg(feature = "kernel")]
 const PLE_LANES: usize = modelos_core::disk::weights::LANES;
-#[cfg(not(feature = "kernel"))]
-const PLE_LANES: usize = 4;
 const TAG_PLE: u32 = 1;
 const TAG_PART: u32 = 2;
 const TAG_PROBE: u32 = 3;
@@ -294,7 +288,6 @@ pub struct FillState {
     pub slots: u32,
 }
 
-#[cfg(any(feature = "kernel", test))]
 struct Seeding {
     metadata: Option<MemoryRegion<CoherentRam>>,
     // The slice points into the retained Object, never into this movable
@@ -304,14 +297,10 @@ struct Seeding {
 
 pub struct Filler {
     fills: Fills,
-    #[cfg(feature = "kernel")]
     reader: UnsafeCell<Option<WeightReader>>,
     /// The reused reader's immutable activation preload is outside service.
-    #[cfg(feature = "kernel")]
     read_base: Cell<u64>,
-    #[cfg(any(feature = "kernel", test))]
     seed: UnsafeCell<Option<Seeding>>,
-    #[cfg(any(feature = "kernel", test))]
     seed_error: Cell<Option<Error>>,
     /// The share of the RAM tier's pool the profile's ranked seed may keep,
     /// as the Instance's placement table writes it (`Placement::ram_keep`):
@@ -353,7 +342,6 @@ pub struct Filler {
     inflight: Cell<u8>,
     /// The captured tables inside slot 0's ranges, kept by the first round
     /// for the ranges a Request's start resets in RAM (`reset_in_place`).
-    #[cfg(feature = "kernel")]
     pub(super) tables: UnsafeCell<Option<MemoryRegion<CoherentRam>>>,
 }
 
@@ -401,13 +389,9 @@ impl Filler {
                 ple_quiet: AtomicU32::new(0),
                 probe: AtomicU32::new(0),
             },
-            #[cfg(feature = "kernel")]
             reader: UnsafeCell::new(None),
-            #[cfg(feature = "kernel")]
             read_base: Cell::new(0),
-            #[cfg(any(feature = "kernel", test))]
             seed: UnsafeCell::new(None),
-            #[cfg(any(feature = "kernel", test))]
             seed_error: Cell::new(None),
             ram_keep: Cell::new(0),
             tier: modelos_core::memory::tier::RamTier::new(),
@@ -425,7 +409,6 @@ impl Filler {
             ple_pending: [const { Cell::new(None) }; PLE_LANES],
             ple_out: Cell::new(core::ptr::null_mut()),
             ple_raw: UnsafeCell::new([[0; 128]; PLE_LANES]),
-            #[cfg(feature = "kernel")]
             tables: UnsafeCell::new(None),
             probe_out: UnsafeCell::new([0.; super::ple::HEAD_DIM]),
             probe_pending: Cell::new(false),
@@ -474,7 +457,6 @@ impl Filler {
     ///
     /// # Safety
     /// Owner core; nothing reads the pool before this returns.
-    #[cfg(feature = "kernel")]
     pub(crate) unsafe fn release_reader(&self) -> modelos_core::Result<Option<WeightReader>> {
         if (*self.seed.get()).is_some() {
             return Err(Error::State);
@@ -489,7 +471,6 @@ impl Filler {
         self.read_base.set(0);
         Ok((*self.reader.get()).take())
     }
-    #[cfg(feature = "kernel")]
     pub(crate) unsafe fn adopt(
         &self,
         model: &super::Model<'_>,
@@ -530,7 +511,6 @@ impl Filler {
             .set(self.prepare_seed(model, resident).err());
         Ok(())
     }
-    #[cfg(any(feature = "kernel", test))]
     unsafe fn prepare_seed(&self, model: &super::Model<'_>, resident: &[u32]) -> Result<()> {
         let experts = model.experts();
         let keys = (experts.layers() as usize)
@@ -564,7 +544,6 @@ impl Filler {
         )?);
         Ok(())
     }
-    #[cfg(any(feature = "kernel", test))]
     unsafe fn poll_seed(
         &self,
         model: &super::Model<'_>,
@@ -599,7 +578,6 @@ impl Filler {
         *self.seed.get() = None;
         Ok(true)
     }
-    #[cfg(any(feature = "kernel", test))]
     unsafe fn drain_seed(
         &self,
         reader: &mut impl modelos_core::memory::tier::resident::SlotReads,
@@ -623,7 +601,6 @@ impl Filler {
     /// # Safety
     /// Activation owner, before binding execution. Retain the Filler through
     /// accepted reads; its ordinary serve path is inactive until completion.
-    #[cfg(feature = "kernel")]
     pub(crate) unsafe fn poll_weights(&self, model: &super::Model<'_>) -> Result<bool> {
         if let Some(error) = self.seed_error.get() {
             return Err(error);
@@ -641,7 +618,6 @@ impl Filler {
     /// Drain preparation before Body returns the same reader or pool backing.
     /// # Safety
     /// Same exclusive retained owners as poll_weights; no serving reader.
-    #[cfg(feature = "kernel")]
     pub(crate) unsafe fn drain_weights(&self) -> Result<bool> {
         if (*self.seed.get()).is_none() {
             return Ok(true);
@@ -653,7 +629,6 @@ impl Filler {
         if self.fills.failed.load(Ordering::Acquire) != 0 {
             // A failure may publish before the other disk lanes drain.
             // Never reuse their pool destinations while a late write exists.
-            #[cfg(feature = "kernel")]
             if (*self.reader.get())
                 .as_ref()
                 .is_some_and(|reader| reader.busy())
@@ -689,7 +664,6 @@ impl Filler {
         {
             return Err(Error::Invalid);
         }
-        #[cfg(feature = "kernel")]
         // The independent startup probe writes probe_out, not this Step's
         // destination. The existing reader serializes PLE behind that probe.
         if self.inflight.get() != 3
@@ -706,7 +680,6 @@ impl Filler {
     /// destination; the caller retries once the reader is quiet.
     pub unsafe fn finish_prompt_inputs(&self) -> Result<()> {
         if self.ple_count.get() != 0 {
-            #[cfg(feature = "kernel")]
             if self.fills.ple_quiet.load(Ordering::Acquire)
                 != self.fills.ple_round.load(Ordering::Acquire)
                 && (*self.reader.get())
@@ -819,7 +792,6 @@ impl Filler {
     /// writes a table between Steps.
     pub(crate) unsafe fn hold_keep_share(&self, model: &super::Model<'_>) -> u32 {
         let share = self.ram_keep.get();
-        #[cfg(any(feature = "kernel", test))]
         {
             if let Some(seed) = (*self.seed.get())
                 .as_mut()
@@ -865,7 +837,6 @@ impl Filler {
     }
     /// Actual pool backing: chunk indices are the GPU-mappable prefix;
     /// POOL_CHUNKS names its CPU tables for C7's charged grant snapshot.
-    #[cfg(feature = "kernel")]
     pub(crate) fn chunk(&self, index: usize) -> Option<(modelos_core::memory::ObjectId, u64)> {
         if index == POOL_CHUNKS {
             unsafe { self.tier.tables_object() }.map(|object| (object.id, object.bytes))
@@ -874,7 +845,6 @@ impl Filler {
         }
     }
     /// Chunk `index`'s GPU address once the activation mapped it (0: none).
-    #[cfg(feature = "kernel")]
     pub(crate) fn set_gpu_chunk(&self, index: usize, va: u64) {
         if let Some(chunk) = self.fills.gpu_chunks.get(index) {
             chunk.store(va, Ordering::Release);
@@ -883,7 +853,6 @@ impl Filler {
     /// Stop naming pool chunks `keep..` (`RamTier::detach`).
     /// # Safety
     /// Owner core, with no round in flight.
-    #[cfg(feature = "kernel")]
     pub(crate) unsafe fn detach_chunks(&self, keep: usize) -> bool {
         unsafe { self.tier.detach(keep, &self.fills.gpu_chunks) }
     }
@@ -937,7 +906,6 @@ impl Filler {
     /// Nanoseconds the weight disk held its reads, and nanoseconds copying
     /// them in, since the reader was adopted; zero off the kernel.
     pub(crate) fn fill(&self) -> (u64, u64) {
-        #[cfg(feature = "kernel")]
         if let Some(reader) = unsafe { (*self.reader.get()).as_ref() } {
             let timing = reader.timing();
             return (timing.busy_ns_sum, timing.copy_ns);
@@ -990,14 +958,11 @@ impl Filler {
     }
     pub fn state(&self) -> FillState {
         let f = &self.fills;
-        #[cfg(feature = "kernel")]
         let reads = unsafe {
             (*self.reader.get())
                 .as_ref()
                 .map_or(0, |r| r.reads().saturating_sub(self.read_base.get()))
         };
-        #[cfg(not(feature = "kernel"))]
-        let reads = 0;
         FillState {
             requested: f.requested.load(Ordering::Relaxed),
             filled: f.filled.load(Ordering::Relaxed),
@@ -1018,15 +983,12 @@ impl Filler {
     ///
     /// # Safety
     /// Owner core.
-    #[cfg(not(feature = "kernel"))]
-    pub(crate) unsafe fn serve(&self, _model: &super::Model<'_>) {}
     /// Count the reads that landed since the last pass: a PLE row or the
     /// probe (the only read of its kind in flight, one raw row buffer), or
     /// a part of the Expert request being served.
     ///
     /// # Safety
     /// Owner core; `reader` is the one weight reader this Filler posts to.
-    #[cfg(any(feature = "kernel", test))]
     unsafe fn land(
         &self,
         reader: &mut impl modelos_core::memory::tier::resident::SlotReads,
@@ -1084,7 +1046,6 @@ impl Filler {
     /// Issue PLE rows on every free lane of the original weight reader.
     /// Each tag retains its output index, so out-of-order disk completions
     /// decode into their own row. A destination is reused only after land().
-    #[cfg(any(feature = "kernel", test))]
     unsafe fn serve_ple(
         &self,
         reader: &mut impl modelos_core::memory::tier::resident::SlotReads,
@@ -1137,7 +1098,6 @@ impl Filler {
     /// Make progress on the accepted input source without one full owner
     /// turn between each disk post and collection. A short service quantum
     /// bounds time borrowed from other Instances; it never completes a read.
-    #[cfg(any(feature = "kernel", test))]
     unsafe fn pump_ple(
         &self,
         reader: &mut impl modelos_core::memory::tier::resident::SlotReads,
@@ -1168,7 +1128,6 @@ impl Filler {
     /// # Safety
     /// Owner core; `reader` is the one weight reader, whose landed parts
     /// this pass counted first (`land`).
-    #[cfg(any(feature = "kernel", test))]
     unsafe fn serve_request(
         &self,
         model: &super::Model<'_>,
@@ -1233,7 +1192,6 @@ impl Filler {
     /// Progress the accepted Expert source through the original reader's
     /// posts and completions within one bounded owner service quantum.
     /// A yielded request retains every accepted writer and assignment.
-    #[cfg(any(feature = "kernel", test))]
     unsafe fn pump_request(
         &self,
         model: &super::Model<'_>,
@@ -1256,7 +1214,6 @@ impl Filler {
     }
     /// # Safety
     /// Owner core.
-    #[cfg(feature = "kernel")]
     pub(crate) unsafe fn serve(&self, model: &super::Model<'_>) {
         let Some(reader) = (*self.reader.get()).as_mut() else {
             return;
@@ -1308,7 +1265,6 @@ impl Filler {
     }
     /// Source failure is delivered by its original worker after all accepted
     /// writers drain; it is not a CPU-device transport failure.
-    #[cfg(any(feature = "kernel", test))]
     fn finish_source_pass(&self, result: Result<()>, busy: bool) {
         let fills = &self.fills;
         if result.is_err() {

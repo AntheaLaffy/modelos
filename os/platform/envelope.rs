@@ -170,9 +170,9 @@ pub unsafe fn role_memory_init() {
 /// # Safety
 /// `at` must be a kernel virtual address.
 pub(crate) unsafe fn physical(at: *const u8) -> u64 {
-    #[cfg(all(feature = "kernel", test))]
+    #[cfg(test)]
     use super::host_stubs::ROLE_PHYS_DELTA as role_phys_delta;
-    #[cfg(not(all(feature = "kernel", test)))]
+    #[cfg(not(test))]
     extern "C" {
         static role_phys_delta: u64;
     }

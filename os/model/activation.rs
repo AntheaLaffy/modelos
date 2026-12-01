@@ -192,7 +192,6 @@ pub trait Factory {
 /// All unsafe calls are serialized by one activation owner, before accepted
 /// readers, and each initialization is performed exactly once.
 /// A model's own later reads of its weights and the RAM tier they fill.
-#[cfg(feature = "kernel")]
 pub trait Weights<'a> {
     /// The weight source disk after the activation's own loads, for a model
     /// that reads its own logical ranges later (Flash's missed Experts). A
@@ -453,7 +452,6 @@ pub trait Model<'a> {
     }
     /// The model's own reads of its weights, for a model that keeps a
     /// weight source after the activation's loads (Flash's missed Experts).
-    #[cfg(feature = "kernel")]
     fn weights(&self) -> Option<&dyn Weights<'a>> {
         None
     }

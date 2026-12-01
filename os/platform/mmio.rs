@@ -237,10 +237,8 @@ pub unsafe fn map<B: Backend>(
         cache,
     })
 }
-#[cfg(feature = "kernel")]
 mod kernel;
 /// Kernel resource adapter over the sole actual CPU root/Memory owner.
-#[cfg(feature = "kernel")]
 pub use kernel::map_resource;
 
 // The one request/acknowledgement bookkeeping a cache/TLB fence uses.

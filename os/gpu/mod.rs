@@ -40,7 +40,6 @@ pub mod gsp;
 mod aperture;
 
 /// The physical GPU's sole PCI claim, bootstrap, private space and channel owner.
-#[cfg(feature = "kernel")]
 pub mod device;
 
 /// The host-to-GPU link's rate in bytes a second, measured once by the copy

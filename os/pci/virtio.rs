@@ -11,7 +11,6 @@
 //! signals only through the used ring and the owner makes progress by
 //! reaching deadlines, never by waiting on an interrupt.
 
-#[cfg(feature = "kernel")]
 use crate::pci;
 
 /// One MMIO window a capability names: which BAR, at what offset, how many
@@ -294,7 +293,6 @@ impl Device {
 /// # Safety
 /// The function's BARs are the firmware's and stay mapped for the device's
 /// life; this is called once, on the owner core, before the device runs.
-#[cfg(feature = "kernel")]
 pub unsafe fn map_capabilities(bdf: u32, device: &mut Device) -> Result<(), i32> {
     let mut window = [Window::default(); 3];
     let mut present = [false; 3];

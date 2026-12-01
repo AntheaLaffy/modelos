@@ -71,11 +71,9 @@ impl Sample {
 }
 /// Firmware-described actual RTC. Its epoch resolution is one second, as
 /// reported by the hardware; this is not a nanosecond accuracy claim.
-#[cfg(feature = "kernel")]
 pub struct Rtc {
     century: u8,
 }
-#[cfg(feature = "kernel")]
 impl Rtc {
     /// Use the SAME checksum-checked ACPI finder as CPU topology. An absent
     /// century RTC is unsupported, never guessed from the current year.
@@ -138,7 +136,6 @@ impl Rtc {
         sample.epoch()
     }
 }
-#[cfg(feature = "kernel")]
 unsafe impl crate::gpu::bootstrap::ports::Clock for Rtc {
     fn realtime_ns(&mut self) -> Result<u64> {
         unsafe { self.sample() }

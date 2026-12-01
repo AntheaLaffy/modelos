@@ -507,7 +507,6 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         }
         flash::walk::mark_misses(&self.model, mappings, self.cache_filled.get())
     }
-    #[cfg(feature = "kernel")]
     fn weights(&self) -> Option<&dyn modelos_core::model::Weights<'a>> {
         Some(self)
     }
@@ -1023,7 +1022,6 @@ impl<'a> Context<'a> {
         unsafe { (&*self.model.get()).as_ref().ok_or(Error::State) }
     }
 }
-#[cfg(feature = "kernel")]
 impl<'a> modelos_core::model::Weights<'a> for FlashContext<'a> {
     /// Keep the weight source disk: the walk's missed Experts are read
     /// through it into the pool.

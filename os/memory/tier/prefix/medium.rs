@@ -18,7 +18,6 @@ pub(crate) struct Medium<Q> {
     io: Pin<Box<Migration<Q>>>,
     active: Option<(ObjectId, u64)>,
     instance: u64,
-    #[cfg(feature = "kernel")]
     returned: Option<Lease>,
 }
 impl<Q: BlockQueue> Medium<Q> {
@@ -43,7 +42,6 @@ impl<Q: BlockQueue> Medium<Q> {
             io,
             active: None,
             instance: 0,
-            #[cfg(feature = "kernel")]
             returned: None,
         })
     }
@@ -71,7 +69,6 @@ impl<Q: BlockQueue> Medium<Q> {
     /// Only idle transport moves between Stores. A selected MMU retirement,
     /// pending disk reader or uncertain pin still belongs to this Store.
     fn can_lend(&self, store: &Store) -> bool {
-        #[cfg(feature = "kernel")]
         if self.returned.is_some() {
             return false;
         }
@@ -314,7 +311,6 @@ mod tests {
                 Ok(PrefixRestore::Pending(81))
             );
             assert_eq!(store.readback_slot(), Some(slot));
-            #[cfg(feature = "kernel")]
             assert!(
                 store.needs_cache(),
                 "a queued disk restore asks boot for the actual medium before RAM access"
@@ -456,14 +452,12 @@ mod tests {
     }
 }
 
-#[cfg(feature = "kernel")]
 #[derive(Default)]
 pub(super) struct Pass {
     pub progress: bool,
     pub blocked: bool,
 }
 
-#[cfg(feature = "kernel")]
 impl Store {
     /// The boot hands the actual queue to one original Store. A refused bind
     /// returns the same medium; no hardware owner is silently discarded.
@@ -649,7 +643,7 @@ impl Store {
     }
 }
 
-#[cfg(all(test, feature = "kernel"))]
+#[cfg(test)]
 mod detach_tests {
     use super::*;
     #[test]
@@ -716,13 +710,6 @@ mod boot_namespace_tests {
         fn poll(&mut self) -> Result<Option<Result<()>>> {
             panic!("admission polls no IO")
         }
-    }
-}
-
-#[cfg(not(feature = "kernel"))]
-impl Store {
-    pub(crate) fn request_spill(&mut self) -> Result<()> {
-        Err(Error::State)
     }
 }
 

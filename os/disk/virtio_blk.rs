@@ -361,7 +361,6 @@ fn accepted_features(offered: u32, writable: bool) -> Result<u32> {
 ///
 /// # Safety
 /// The boot core owns the serial port.
-#[cfg(feature = "kernel")]
 /// `os/pci` reports its own errno-shaped code; this device's class is what
 /// the log and the caller use, and the report names the stage it failed in.
 fn adopted(index: u16, stage: &str, code: i32) -> Refusal {
@@ -388,7 +387,6 @@ pub const FEATURE_FLUSH: u32 = 1 << 9;
 ///
 /// The device is claimed once and its request staging is an object, so the
 /// region the device writes the status into is the same bytes the CPU reads.
-#[cfg(feature = "kernel")]
 /// One model's Image disk: a virtio-blk function and its queue.
 ///
 /// Each model has exactly one Image on its own disk, so this is that disk's
@@ -403,13 +401,11 @@ pub struct ModelDisk {
     staging: crate::memory::MemoryRegion<crate::memory::CoherentRam>,
     read_domain: ReadDomain,
 }
-#[cfg(feature = "kernel")]
 struct ReadDomain {
     range_added: bool,
     object: Option<crate::memory::ObjectId>,
     pin: Option<crate::memory::Lease>,
 }
-#[cfg(feature = "kernel")]
 pub(crate) struct SourcePort {
     pub reader: super::reader::Reader<ModelDisk>,
     pub object: crate::memory::ObjectId,
@@ -417,10 +413,8 @@ pub(crate) struct SourcePort {
     pub bytes: u64,
     pub queues: usize,
 }
-#[cfg(feature = "kernel")]
 static mut READ_SOURCES: super::reader::Sources<ModelDisk> = super::reader::Sources::new();
 
-#[cfg(feature = "kernel")]
 impl ModelDisk {
     /// One read-only physical source, shared by metadata, copies and weights.
     /// Failed domain admission retains the opened queue in the same cache.
@@ -519,7 +513,6 @@ impl ModelDisk {
         // device clear `FEATURES_OK`.
         let offered_low = virtio::device_features(&device, 0);
         let offered_high = virtio::device_features(&device, 1);
-        #[cfg(feature = "kernel")]
         crate::log::note(
             b"ROLE_MODEL_DISK_FEATURES index=",
             &[(b"", index as u64), (b" low=", offered_low as u64), (b" high=", offered_high as u64)],
@@ -667,7 +660,6 @@ mod tests;
 // One owned source port, preserving the very same transport, rings and pins.
 // Image access remains read-only; an explicitly claimed cache uses the same
 // queue's negotiated write and flush operations.
-#[cfg(feature = "kernel")]
 impl BlockQueue for ModelDisk {
     fn post_write(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
         self.queue.post_write(source, destination, bytes)

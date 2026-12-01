@@ -247,7 +247,6 @@ pub fn admit_body(
             prompt: &[],
         }; body::MAX_REQUESTS];
         let count_words = retain_wire(connection, scratch_words, |slice, words| {
-            #[cfg(feature = "kernel")]
             if slice.iter().copied().find(|b| !b.is_ascii_whitespace()) == Some(b'{') {
                 // Do not parse JSON again while the text Model has no ID credit.
                 if crate::server::text_binding::available() == 0 {
@@ -312,7 +311,6 @@ pub fn admit_body(
             .map_or(0, |row| u64::from(row.tokens) + u64::from(row.budget));
         Ok((admitted, refused, decoded.len(), refused_demand))
     })();
-    #[cfg(feature = "kernel")]
     if admission.is_err() && connection.phase == Phase::Body && connection.text_id != 0 {
         crate::server::text_binding::drop(connection.text_id);
         connection.text_id = 0;
@@ -348,7 +346,6 @@ fn lose_reply(connection: &mut Connection) {
     connection.phase = Phase::Lost;
     connection.unsent.clear();
     if connection.live == 0 {
-        #[cfg(feature = "kernel")]
         if connection.text_id != 0 {
             crate::server::text_binding::drop(connection.text_id);
         }
@@ -931,7 +928,6 @@ pub fn reply(
             c.unsent.copy_within(count.., 0);
             c.unsent.truncate(left);
             if left == 0 {
-                #[cfg(feature = "kernel")]
                 if c.text_id != 0 {
                     crate::server::text_binding::drop(c.text_id);
                 }

@@ -513,7 +513,6 @@ impl<'a> Gpu<'a> {
     /// # Safety
     /// One owner serializes all Image/model/Store users and retains every
     /// mapping and frame until its exact accepted copy/unmap users drain.
-    #[cfg(feature = "kernel")]
     pub(crate) unsafe fn service_prefix(
         &mut self,
         space: &mut crate::gpu::device::space::Space<'_>,

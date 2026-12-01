@@ -63,9 +63,7 @@ pub trait SlotReads {
     ) -> crate::Result<bool>;
 }
 
-#[cfg(feature = "kernel")]
 pub use tier::Resident;
-#[cfg(feature = "kernel")]
 mod tier {
     use super::{CacheChunk, CachePart, SlotReads, MAX_CACHE_CHUNKS};
     use crate::{

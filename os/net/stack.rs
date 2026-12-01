@@ -208,7 +208,6 @@ unsafe fn capacity() -> usize {
 /// Returns the status the boot log reports; a NIC that is absent or a stack
 /// that cannot allocate leaves the loop serving nothing rather than faulting,
 /// because the CPU-only fixture test has no device.
-#[cfg(feature = "kernel")]
 pub unsafe fn bring_up(slots: u32, now: u64) -> i32 {
     let mut mac = [0u8; 6];
     if let Err(error) = crate::nic::init(&mut mac) {

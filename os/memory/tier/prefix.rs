@@ -33,13 +33,11 @@ mod medium;
 mod movement;
 pub(crate) use medium::Medium;
 
-#[cfg(feature = "kernel")]
 use crate::{
     gpu::device::space::Space,
     image::activation::retirement::Allocation,
 };
 
-#[cfg(any(feature = "kernel", test))]
 use crate::memory::state::prefix::snapshot::RetiredTransfer;
 struct Frame {
     scope: usize,
@@ -50,7 +48,6 @@ struct Frame {
     layout: CheckpointLayout,
     frame: crate::memory::state::abi::FrameLayout,
     buffer: Option<MemoryRegion<CoherentRam>>,
-    #[cfg(feature = "kernel")]
     mapping: Allocation,
     regions: Vec<crate::memory::Region>,
     schema: Vec<u8>,
@@ -94,18 +91,10 @@ impl Frame {
         Ok(())
     }
     fn mapping_retained(&self) -> bool {
-        #[cfg(feature = "kernel")]
-        {
-            self.mapping.has_ownership()
-        }
-        #[cfg(not(feature = "kernel"))]
-        {
-            false
-        }
+        self.mapping.has_ownership()
     }
     /// Copy users and native prepared borrows have already drained. Retire
     /// only this temporary GPU view; keep the Snapshot and its RAM pin.
-    #[cfg(feature = "kernel")]
     unsafe fn retire_mapping(&mut self, space: &mut Space<'_>) -> Result<bool> {
         // Cancellation can precede the first copy but follow a map post.
         // Join that exact MMU ticket before attempting its unmap.
@@ -118,7 +107,6 @@ impl Frame {
         self.mapping.retire(space)
     }
     /// Settle the original copy, keeping the Snapshot on a failed restore.
-    #[cfg(feature = "kernel")]
     unsafe fn finish_transfer(
         &mut self,
         transfer: &mut Option<Transfer>,
@@ -142,7 +130,6 @@ impl Frame {
         }
     }
     // Admission may fail before PageTables publishes any hardware reference.
-    #[cfg(feature = "kernel")]
     /// The frame's RAM backing, allocated once.
     unsafe fn backed(&mut self) -> Result<()> {
         if self.buffer.is_none() {
@@ -168,7 +155,6 @@ impl Frame {
         }
         Ok(())
     }
-    #[cfg(feature = "kernel")]
     unsafe fn mapped(&mut self, space: &mut Space<'_>) -> Result<bool> {
         self.backed()?;
         let buffer = self.buffer.as_ref().ok_or(Error::State)?;
@@ -247,7 +233,6 @@ impl Pending {
         Ok(())
     }
 
-    #[cfg(any(feature = "kernel", test))]
     unsafe fn cancel_copy<const O: usize, const R: usize>(
         &mut self,
         frame: &mut Frame,
@@ -274,7 +259,6 @@ impl Pending {
         Ok(())
     }
 
-    #[cfg(any(feature = "kernel", test))]
     unsafe fn finish_restore(
         &mut self,
         frame: &mut Frame,
@@ -306,9 +290,7 @@ pub(crate) struct Store {
     frames: Vec<Box<Frame>>,
     pending: Option<Pending>,
     moving: Option<movement::Moving>,
-    #[cfg(feature = "kernel")]
     cache: Option<Medium<crate::disk::virtio_blk::ModelDisk>>,
-    #[cfg(feature = "kernel")]
     detaching: Option<usize>,
 }
 impl Store {
@@ -327,9 +309,7 @@ impl Store {
             frames: Vec::new(),
             pending: None,
             moving: None,
-            #[cfg(feature = "kernel")]
             cache: None,
-            #[cfg(feature = "kernel")]
             detaching: None,
         }
     }
@@ -337,7 +317,6 @@ impl Store {
         if self.moving.is_some() {
             return true;
         }
-        #[cfg(feature = "kernel")]
         if self.detaching.is_some() {
             return true;
         }
@@ -575,7 +554,6 @@ impl Store {
                     layout,
                     frame,
                     buffer: None,
-                    #[cfg(feature = "kernel")]
                     mapping: Allocation::new(),
                     regions,
                     schema,
@@ -693,7 +671,6 @@ impl Store {
     }
     /// Hide future lookup; existing immutable readers keep their leases.
     pub fn invalidate(&mut self) -> Result<()> {
-        #[cfg(feature = "kernel")]
         { self.detaching = None; }
         let moving = self.moving.as_ref().map(|op| op.slot);
         let saving = self
@@ -720,7 +697,6 @@ impl Store {
     /// The single owner excludes all other Store/Native accesses. Mapping,
     /// command/region and key storage remain immovable until all accepted users
     /// drain; old compiler mappings cannot retire while a transfer is pending.
-    #[cfg(feature = "kernel")]
     pub unsafe fn poll<'a>(
         &mut self,
         space: &mut Space<'_>,
@@ -781,7 +757,6 @@ impl Store {
     /// A declined optional snapshot grants no published SAVE or restored state.
     /// Only an unposted mapping can use the ordinary cache Skipped/Miss path;
     /// a pending map/copy remains retained for the existing failure handling.
-    #[cfg(feature = "kernel")]
     fn mapping_admission(f: &mut Frame, op: &mut Pending, result: Result<bool>) -> Result<bool> {
         match result {
             Err(Error::Capacity)
@@ -803,7 +778,6 @@ impl Store {
             other => other,
         }
     }
-    #[cfg(feature = "kernel")]
     unsafe fn advance<'a>(
         &mut self,
         op: &mut Pending,
@@ -1025,7 +999,6 @@ impl Store {
         Ok(true)
     }
     /// Publish the single RAM copy at its original Step's fence.
-    #[cfg(feature = "kernel")]
     unsafe fn finish_save(
         f: &mut Frame,
         op: &mut Pending,
@@ -1042,7 +1015,6 @@ impl Store {
         Ok(())
     }
 
-    #[cfg(feature = "kernel")]
     unsafe fn finish_radix_save(f: &mut Frame, op: &mut Pending, published: bool) -> Result<()> {
         index::finish_save(f.entry(), published)?;
         f.valid = published;
@@ -1172,7 +1144,6 @@ mod tests {
                 },
                 frame,
                 buffer: Some(buffer),
-                #[cfg(feature = "kernel")]
                 mapping: Allocation::new(),
                 regions: Vec::new(),
                 schema: alloc::vec![5; 32],
@@ -1362,7 +1333,6 @@ mod tests {
                 layout,
                 frame,
                 buffer: None,
-                #[cfg(feature = "kernel")]
                 mapping: Allocation::new(),
                 regions: Vec::new(),
                 schema,
@@ -1530,7 +1500,7 @@ mod tests {
     }
 }
 
-#[cfg(all(test, feature = "kernel"))]
+#[cfg(test)]
 mod admission_tests {
     use super::*;
     use crate::{
@@ -1558,7 +1528,7 @@ mod admission_tests {
     }
 }
 
-#[cfg(all(test, feature = "kernel"))]
+#[cfg(test)]
 mod mapping_lifetime_tests {
     use super::*;
     #[test]

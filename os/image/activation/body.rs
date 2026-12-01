@@ -845,7 +845,6 @@ impl crate::memory::tier::resident::SlotReads for Fill<'_> {
 
 /// The source disk and the weight reader over it, and the pad a load plans
 /// with: all four are `os`'s, re-exported where this module's users look.
-#[cfg(feature = "kernel")]
 pub use crate::disk::weights::{
     Plan, SourceDisk, WeightReader,
 };

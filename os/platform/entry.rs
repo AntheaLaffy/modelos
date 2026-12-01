@@ -58,10 +58,8 @@ pub(super) unsafe fn read_e820(zero_page: *const u8, out: &mut [Range; zero_page
 /// jumps to, and the fault handler every exception vector points at. Named
 /// rather than globbed, so a helper added inside the module is not silently
 /// part of the platform's surface.
-#[cfg(feature = "kernel")]
 pub use kernel_entry::{role_fault, start_kernel};
 
-#[cfg(feature = "kernel")]
 mod kernel_entry {
     use super::zero_page;
 

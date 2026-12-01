@@ -812,7 +812,6 @@ impl<'a> FlashSlot<'a> {
     /// Keep the captured tables inside slot 0's ranges, before any round
     /// writes them, for the ranges a Request's start resets in place.
     fn keep_tables(&self) -> Result<()> {
-        #[cfg(feature = "kernel")]
         {
             use modelos_core::memory::MemoryRegion;
             let filler = self.filler.ok_or(Error::State)?;
@@ -850,7 +849,6 @@ impl<'a> FlashSlot<'a> {
     fn reset_in_place(&self, va: u64, canonical: u64, bytes: u64) -> Result<()> {
         let at = self.port(va, bytes)?;
         unsafe { core::ptr::write_bytes(at, 0, bytes as usize) };
-        #[cfg(feature = "kernel")]
         {
             let filler = self.filler.ok_or(Error::State)?;
             let tables = unsafe { &*filler.tables.get() }
