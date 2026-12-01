@@ -16,11 +16,11 @@ use super::Refusal;
 use crate::disk::nvme::{
     self, Controller, ControllerRegisters, Mmio, PrpLists, Queue,
 };
-use crate::disk::{BlockQueue, NvmeBlockQueue};
+use crate::disk::{BlockQueue, DmaAddress, DmaTransfer, NvmeBlockQueue};
 use crate::memory::{CoherentRam, MemoryRegion};
 use crate::pci;
 use crate::platform::boot::{ImageSource, PAGE_BYTES};
-use crate::{step::Posted, Result};
+use crate::{memory::Location, memory::Tier, step::Posted, Error, Result};
 
 /// The NVMe class code: mass storage, non-volatile memory.
 const CLASS: u16 = 0x0108;
@@ -69,6 +69,22 @@ impl ControllerRegisters for Bar {
     }
 }
 
+/// RAM objects as the device's own addresses. Disk DMA is CPU-only, so a RAM
+/// object's physical address is the whole mapping; no peer fence is involved.
+struct Ram;
+
+impl DmaAddress for Ram {
+    fn bus(&self, location: Location, bytes: u64, _device_writes: bool) -> Result<u64> {
+        if location.tier != Tier::Ram || location.address == 0 {
+            return Err(Error::Invalid);
+        }
+        if location.address.checked_add(bytes).is_none() {
+            return Err(Error::Invalid);
+        }
+        Ok(location.address)
+    }
+}
+
 // These CPU-only metadata slices are embedded in the controller or block
 // queue. Disk retains the matching allocator region for that entire life.
 unsafe fn slots<T>(region: &mut MemoryRegion<CoherentRam>) -> &'static mut [T] {
@@ -80,7 +96,7 @@ unsafe fn slots<T>(region: &mut MemoryRegion<CoherentRam>) -> &'static mut [T] {
 
 /// The disk the boot reads its Image from: one controller, one queue.
 pub struct Disk {
-    queue: NvmeBlockQueue<'static, Bar>,
+    queue: NvmeBlockQueue<'static, Bar, Ram>,
     /// Original CPU-only queue/transfer metadata borrowed by the queue.
     _held: [MemoryRegion<CoherentRam>; 3],
     staging: Option<MemoryRegion<CoherentRam>>,
@@ -141,11 +157,11 @@ impl Startup {
             report("prp_storage", Refusal::Invalid);
             Refusal::Invalid
         })?;
-        let transfers = slots::<u64>(&mut held[2]);
+        let transfers = slots::<DmaTransfer>(&mut held[2]);
         let controller = self.controller.take().ok_or(Refusal::Invalid)?;
-        let queue = match NvmeBlockQueue::new(controller, prps, transfers) {
+        let queue = match NvmeBlockQueue::new(controller, prps, Ram, transfers) {
             Ok(queue) => queue,
-            Err((_, controller, prps, _)) => {
+            Err((_, controller, prps, _, _)) => {
                 self.prps = Some(prps.into_region());
                 self.controller = Some(controller);
                 self.failed = true;
@@ -300,7 +316,7 @@ impl Disk {
                 })?;
         let commands = MemoryRegion::allocate_ram(
             4,
-            DEPTH as u64 * core::mem::size_of::<u64>() as u64,
+            DEPTH as u64 * core::mem::size_of::<DmaTransfer>() as u64,
             64,
         )
         .map_err(|_| Refusal::Capacity)?;
@@ -309,9 +325,9 @@ impl Disk {
         for at in 0..DEPTH {
             commands
                 .pointer()
-                .cast::<u64>()
+                .cast::<DmaTransfer>()
                 .add(at)
-                .write(0);
+                .write(DmaTransfer::empty());
         }
         Ok(Startup {
             controller: Some(controller),
@@ -344,8 +360,11 @@ impl Disk {
         let staging =
             unsafe { MemoryRegion::allocate_ram(4, bytes, 4096) }.map_err(|_| Refusal::Capacity)?;
         self.staging = Some(staging);
-        let address = self.staging.as_ref().unwrap().address();
-        match self.queue.post(offset, address, bytes as u32) {
+        let location = Location {
+            tier: Tier::Ram,
+            address: self.staging.as_ref().unwrap().address(),
+        };
+        match self.queue.post_to(offset, location, bytes as u32) {
             Ok(Posted::Accepted) => {}
             Ok(Posted::Busy) => {
                 let buffer = self.staging.take().unwrap();
@@ -448,6 +467,15 @@ impl BlockQueue for Disk {
     }
     fn post(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
         self.queue.post(source, destination, bytes)
+    }
+    fn validate_memory(&self, location: Location, bytes: u64, writes: bool) -> Result<()> {
+        self.queue.validate_memory(location, bytes, writes)
+    }
+    fn max_bytes_to(&self, source: u64, destination: Location, bytes: u32) -> u32 {
+        self.queue.max_bytes_to(source, destination, bytes)
+    }
+    fn post_to(&mut self, source: u64, destination: Location, bytes: u32) -> Result<Posted> {
+        self.queue.post_to(source, destination, bytes)
     }
     fn poll(&mut self) -> Result<Option<Result<()>>> {
         self.queue.poll()

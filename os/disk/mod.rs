@@ -3,7 +3,7 @@
 //! ObjectMemory owns both locations; transport geometry is not a Step Op.
 //! Completion ownership follows each admitted polled queue; no filesystem or page cache.
 use crate::{
-    memory::Tier,
+    memory::{Location, Tier},
     step::{Completion, Device, Op, Posted, Ticket},
 };
 use crate::{Error, Result, Work};
@@ -20,7 +20,9 @@ pub mod nvme;
 mod nvme_block;
 #[cfg(feature = "kernel")]
 pub mod weights;
-pub use nvme_block::NvmeBlockQueue;
+pub use nvme_block::{DmaAddress, DmaTransfer, NvmeBlockQueue};
+mod peer;
+pub use peer::{PeerDma, Visibility};
 
 /// Why a device could not be brought up or read.
 ///
@@ -106,13 +108,13 @@ pub trait BlockQueue {
         &mut self,
         lane: usize,
         source: u64,
-        destination: u64,
+        destination: Location,
         bytes: u32,
     ) -> Result<Posted> {
         if lane != 0 {
             return Err(Error::Invalid);
         }
-        self.post(source, destination, bytes)
+        self.post_to(source, destination, bytes)
     }
     fn poll_read_lane(&mut self, lane: usize) -> Result<Option<Result<()>>> {
         if lane != 0 {
@@ -151,6 +153,28 @@ pub trait BlockQueue {
     fn post_flush(&mut self) -> Result<Posted> {
         Err(Error::Invalid)
     }
+    /// Typed memory-side admission. Transports without peer support reject
+    /// VRAM before accepting any Move; raw VRAM offsets are never RAM PAs.
+    fn validate_memory(&self, location: Location, bytes: u64, _device_writes: bool) -> Result<()> {
+        if location.tier != Tier::Ram || bytes == 0 || location.address.checked_add(bytes).is_none()
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(())
+    }
+    fn max_bytes_to(&self, source: u64, destination: Location, bytes: u32) -> u32 {
+        if destination.tier != Tier::Ram {
+            0
+        } else {
+            self.max_bytes(source, destination.address, bytes)
+        }
+    }
+    fn post_to(&mut self, source: u64, destination: Location, bytes: u32) -> Result<Posted> {
+        if destination.tier != Tier::Ram {
+            return Err(Error::Invalid);
+        }
+        self.post(source, destination.address, bytes)
+    }
     /// Completion of any accepted data/flush command.
     /// Outer error: ownership uncertain. Inner error: operation failed but fenced.
     fn poll(&mut self) -> Result<Option<Result<()>>>;
@@ -161,6 +185,7 @@ struct Transfer {
     destination: u64,
     remaining: u64,
     write: bool,
+    memory_tier: Tier,
     /// The clock when the transport accepted this transfer: the completion's
     /// `busy_ns` is the time the device held it.
     posted_ns: u64,
@@ -209,7 +234,7 @@ impl<Q: BlockQueue> DiskDevice<Q> {
         let object = plan.object();
         let destination = plan.destination();
         let write = match (object.location.tier, destination.tier) {
-            (Tier::Disk, Tier::Ram) => false,
+            (Tier::Disk, Tier::Ram | Tier::Vram) => false,
             (Tier::Ram, Tier::Disk) => true,
             _ => return Err(Error::State),
         };
@@ -226,6 +251,8 @@ impl<Q: BlockQueue> DiskDevice<Q> {
                 .validate_write(destination.address, object.bytes)?;
         } else {
             self.queue.validate(object.location.address, object.bytes)?;
+            self.queue
+                .validate_memory(destination, object.bytes, true)?;
         }
         Ok(write)
     }
@@ -255,6 +282,7 @@ impl<Q: BlockQueue> Device for DiskDevice<Q> {
             destination: destination.address,
             remaining: object.bytes,
             write,
+            memory_tier: destination.tier,
             posted_ns: unsafe { crate::platform::envelope::role_now_ns() },
         });
         Ok(Posted::Accepted)
@@ -321,7 +349,14 @@ impl<Q: BlockQueue> Device for DiskDevice<Q> {
             let limit = if r.write {
                 self.queue.max_write_bytes(r.source, r.destination, requested)
             } else {
-                self.queue.max_bytes(r.source, r.destination, requested)
+                self.queue.max_bytes_to(
+                    r.source,
+                    Location {
+                        tier: r.memory_tier,
+                        address: r.destination,
+                    },
+                    requested,
+                )
             };
             let bytes = requested.min(limit);
             if bytes == 0 {
@@ -330,7 +365,14 @@ impl<Q: BlockQueue> Device for DiskDevice<Q> {
             let result = if r.write {
                 self.queue.post_write(r.source, r.destination, bytes)
             } else {
-                self.queue.post(r.source, r.destination, bytes)
+                self.queue.post_to(
+                    r.source,
+                    Location {
+                        tier: r.memory_tier,
+                        address: r.destination,
+                    },
+                    bytes,
+                )
             };
             match result {
                 Ok(Posted::Busy) => break,

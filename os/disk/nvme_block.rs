@@ -6,23 +6,58 @@ use super::{
     BlockQueue,
 };
 use crate::{
+    memory::{Location, Tier},
     step::Posted,
     Error, Result,
 };
-/// The bus address of an admitted RAM interval: disk DMA is CPU-only, so a RAM
-/// object's physical address is the whole mapping.
-fn bus(address: u64, bytes: u64) -> Result<u64> {
-    if address == 0 || address.checked_add(bytes).is_none() {
-        return Err(Error::Invalid);
+/// Resolve an admitted pinned Object interval to the actual DMA bus domain.
+/// For peer VRAM, prepare/finish must use real GPU data/cache fences. An NVMe
+/// CQ alone does not guarantee GPU L2 visibility. Methods retain their own
+/// hardware leases across false/error; the caller retains the original Move.
+pub trait DmaAddress {
+    fn bus(&self, location: Location, bytes: u64, device_writes: bool) -> Result<u64>;
+    fn prepare(&mut self, location: Location, _bytes: u32, _device_writes: bool) -> Result<bool> {
+        if location.tier == Tier::Ram {
+            Ok(true)
+        } else {
+            Err(Error::Invalid)
+        }
     }
-    Ok(address)
+    fn finish(&mut self, location: Location, _bytes: u32, _device_writes: bool) -> Result<bool> {
+        if location.tier == Tier::Ram {
+            Ok(true)
+        } else {
+            Err(Error::Invalid)
+        }
+    }
 }
-pub struct NvmeBlockQueue<'a, R: ControllerRegisters> {
+#[derive(Clone, Copy)]
+struct Data {
+    location: Location,
+    bytes: u32,
+}
+/// Caller-charged command metadata, separate from the NVMe wire CID and PRPs.
+/// Retained until both device DMA and any peer GPU visibility fence complete.
+pub struct DmaTransfer {
+    cookie: u64,
+    data: Option<Data>,
+    result: Option<Result<()>>,
+}
+impl DmaTransfer {
+    pub const fn empty() -> Self {
+        Self {
+            cookie: 0,
+            data: None,
+            result: None,
+        }
+    }
+}
+pub struct NvmeBlockQueue<'a, R: ControllerRegisters, A: DmaAddress> {
     controller: Controller<'a, R>,
     namespace: Namespace,
     prps: PrpLists,
-    /// The cookie of the command each slot holds, 0 when free.
-    commands: &'a mut [u64],
+    address: A,
+    commands: &'a mut [DmaTransfer],
     next: u64,
 }
 fn status(error: nvme::Error) -> Error {
@@ -33,43 +68,76 @@ fn status(error: nvme::Error) -> Error {
         nvme::Error::Io(_) => Error::Engine,
     }
 }
-impl<'a, R: ControllerRegisters> NvmeBlockQueue<'a, R> {
+impl<'a, R: ControllerRegisters, A: DmaAddress> NvmeBlockQueue<'a, R, A> {
     /// Failed admission returns every owner, including the live controller.
     pub fn new(
         controller: Controller<'a, R>,
         prps: PrpLists,
-        commands: &'a mut [u64],
-    ) -> core::result::Result<Self, (Error, Controller<'a, R>, PrpLists, &'a mut [u64])> {
+        address: A,
+        commands: &'a mut [DmaTransfer],
+    ) -> core::result::Result<
+        Self,
+        (
+            Error,
+            Controller<'a, R>,
+            PrpLists,
+            A,
+            &'a mut [DmaTransfer],
+        ),
+    > {
         let Some(namespace) = controller.namespace() else {
-            return Err((Error::State, controller, prps, commands));
+            return Err((Error::State, controller, prps, address, commands));
         };
         if prps.slots() < controller.io_depth()
             || commands.len() < controller.io_depth()
             || prps.page_bytes() != controller.page_bytes()
-            || commands.iter().any(|c| *c != 0)
+            || commands.iter().any(|c| c.cookie != 0)
         {
-            return Err((Error::Capacity, controller, prps, commands));
+            return Err((Error::Capacity, controller, prps, address, commands));
         }
         Ok(Self {
             controller,
             namespace,
             prps,
+            address,
             commands,
             next: 1,
         })
     }
-    fn limit(&self, disk: u64, memory: u64, bytes: u32) -> u32 {
+    fn limit(&self, disk: u64, memory: Location, bytes: u32) -> u32 {
         let n = self.namespace.limit(disk, bytes);
         if n == 0 {
             return 0;
         }
-        let Ok(bus) = bus(memory, n as u64) else {
+        let Ok(bus) = self.address.bus(memory, n as u64, true) else {
             return 0;
         };
         (self.prps.max_bytes(bus).min(n as u64) & !(self.namespace.alignment() - 1)) as u32
     }
+    /// A completed command is released only once its GPU visibility fence holds.
+    fn visibility(&mut self) -> Result<Option<Result<()>>> {
+        let Some(index) = self
+            .commands
+            .iter()
+            .position(|c| c.cookie != 0 && c.result.is_some())
+        else {
+            return Ok(None);
+        };
+        if let Some(data) = self.commands[index].data {
+            if !self
+                .address
+                .finish(data.location, data.bytes, true)
+                .map_err(|_| Error::Quarantined)?
+            {
+                return Ok(None);
+            }
+        }
+        let result = self.commands[index].result.take().unwrap();
+        self.commands[index] = DmaTransfer::empty();
+        Ok(Some(result))
+    }
 }
-impl<R: ControllerRegisters> BlockQueue for NvmeBlockQueue<'_, R> {
+impl<R: ControllerRegisters, A: DmaAddress> BlockQueue for NvmeBlockQueue<'_, R, A> {
     // The SQ retains one empty entry to distinguish full from empty. The
     // corresponding PRP/command records were already admitted at construction.
     fn max_in_flight(&self) -> usize {
@@ -79,17 +147,45 @@ impl<R: ControllerRegisters> BlockQueue for NvmeBlockQueue<'_, R> {
         self.namespace.validate(source, bytes).map_err(status)
     }
     fn max_bytes(&self, source: u64, destination: u64, bytes: u32) -> u32 {
+        self.max_bytes_to(
+            source,
+            Location {
+                tier: Tier::Ram,
+                address: destination,
+            },
+            bytes,
+        )
+    }
+    fn post(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
+        self.post_to(
+            source,
+            Location {
+                tier: Tier::Ram,
+                address: destination,
+            },
+            bytes,
+        )
+    }
+    fn validate_memory(&self, location: Location, bytes: u64, device_writes: bool) -> Result<()> {
+        self.address.bus(location, bytes, device_writes).map(|_| ())
+    }
+    fn max_bytes_to(&self, source: u64, destination: Location, bytes: u32) -> u32 {
         self.limit(source, destination, bytes)
     }
-    fn post(&mut self, disk: u64, memory: u64, bytes: u32) -> Result<Posted> {
+    fn post_to(&mut self, disk: u64, memory: Location, bytes: u32) -> Result<Posted> {
         self.namespace.validate(disk, bytes as u64).map_err(status)?;
         if self.limit(disk, memory, bytes) != bytes {
             return Err(Error::Invalid);
         }
-        let Some(index) = self.commands.iter().position(|c| *c == 0) else {
+        let Some(index) = self.commands.iter().position(|c| c.cookie == 0) else {
             return Ok(Posted::Busy);
         };
-        let bus = bus(memory, bytes as u64)?;
+        let bus = self.address.bus(memory, bytes as u64, true)?;
+        match self.address.prepare(memory, bytes, true) {
+            Ok(false) => return Ok(Posted::Busy),
+            Err(_) => return Err(Error::Quarantined),
+            Ok(true) => {}
+        }
         let next = self.next.checked_add(1).ok_or(Error::Capacity)?;
         let cookie = self.next;
         let namespace = self.namespace;
@@ -99,7 +195,14 @@ impl<R: ControllerRegisters> BlockQueue for NvmeBlockQueue<'_, R> {
         let result = queue
             .submit(registers, cookie, |slot| {
                 let command = namespace.command(disk, bytes, prps.prepare(slot, bus, bytes)?)?;
-                *record = cookie;
+                *record = DmaTransfer {
+                    cookie,
+                    data: Some(Data {
+                        location: memory,
+                        bytes,
+                    }),
+                    result: None,
+                };
                 Ok(command)
             })
             .map_err(status)?;
@@ -112,18 +215,25 @@ impl<R: ControllerRegisters> BlockQueue for NvmeBlockQueue<'_, R> {
         }
     }
     fn poll(&mut self) -> Result<Option<Result<()>>> {
+        if let Some(done) = self.visibility()? {
+            return Ok(Some(done));
+        }
         let (queue, registers) = self.controller.io().map_err(status)?;
         let Some(done) = queue.poll(registers).map_err(|_| Error::Quarantined)? else {
             return Ok(None);
         };
-        let Some(record) = self.commands.iter_mut().find(|c| **c == done.cookie) else {
+        let Some(record) = self
+            .commands
+            .iter_mut()
+            .find(|c| c.cookie == done.cookie && c.result.is_none())
+        else {
             return Err(Error::Quarantined);
         };
-        *record = 0;
-        Ok(Some(if done.succeeded() {
+        record.result = Some(if done.succeeded() {
             Ok(())
         } else {
             Err(Error::Engine)
-        }))
+        });
+        self.visibility()
     }
 }

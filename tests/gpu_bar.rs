@@ -2,9 +2,10 @@
 //! Full VRAM aperture with actual PageTables preparation and readback; the
 //! hardware port is CPU-only. No physical peer DMA qualification is implied.
 extern crate std;
+use modelos_core::disk::{DmaAddress, PeerDma, Visibility};
 use modelos_core::gpu::page_tables::{bar::*, Hardware, PageTables, Quiescent};
 use modelos_core::memory::{Error, Kind, Location, ObjectMemory, Range, Tier};
-use std::collections::BTreeMap;
+use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 #[derive(Default)]
 struct Mmu {
     words: BTreeMap<u64, u64>,
@@ -157,5 +158,93 @@ fn changed_pte_never_yields_a_peer_dma_window() {
             Err((Error::Uncertain, _))
         ));
 
+    }
+}
+struct Ram;
+impl DmaAddress for Ram {
+    fn bus(&self, location: Location, bytes: u64, _: bool) -> modelos_core::Result<u64> {
+        if location.tier != Tier::Ram || bytes == 0 {
+            return Err(modelos_core::Error::Invalid);
+        }
+        Ok(0x100000000 + location.address)
+    }
+}
+#[derive(Default)]
+struct Coherence {
+    ready: bool,
+    before: usize,
+    after: usize,
+}
+struct Port(Rc<RefCell<Coherence>>);
+impl Visibility for Port {
+    fn before(&mut self, _: u64, _: u32, _: bool) -> modelos_core::Result<bool> {
+        let mut c = self.0.borrow_mut();
+        c.before += 1;
+        Ok(c.ready)
+    }
+    fn after(&mut self, _: u64, _: u32, _: bool) -> modelos_core::Result<bool> {
+        let mut c = self.0.borrow_mut();
+        c.after += 1;
+        Ok(c.ready)
+    }
+}
+#[test]
+fn peer_mapper_keeps_ram_bus_domain_and_requires_both_gpu_visibility_actions() {
+    unsafe {
+        let mut memory = memory();
+        let mut tables = PageTables::<32>::new_in(
+            Location {
+                tier: Tier::Ram,
+                address: 0x1000,
+            },
+            Range {
+                address: 0,
+                bytes: 0x200000000,
+            },
+            Tier::Ram,
+        )
+        .unwrap();
+        let mut hw = Mmu {
+            ready: true,
+            ..Mmu::default()
+        };
+        let pending = match tables.map_bar(
+            &mut memory,
+            &mut hw,
+            resource(0x400000),
+            &Quiescent::after_work_fence(),
+        ) {
+            Ok(p) => p,
+            Err((e, _)) => panic!("{e:?}"),
+        };
+        let window = finish(pending, &mut memory, &mut tables, &mut hw);
+        let coherence = Rc::new(RefCell::new(Coherence::default()));
+        let mut peer = PeerDma::bind(&window, 0x200, Ram, Port(coherence.clone()))
+            .map_err(|e| e.0)
+            .unwrap();
+        let vram = Location {
+            tier: Tier::Vram,
+            address: 0x3000,
+        };
+        let ram = Location {
+            tier: Tier::Ram,
+            address: 0x3000,
+        };
+        assert_eq!(peer.bus(ram, 4096, true), Ok(0x100003000));
+        assert_eq!(peer.bus(vram, 4096, true), Ok(0x380000803000));
+        assert_eq!(peer.prepare(vram, 4096, true), Ok(false));
+        assert_eq!(peer.finish(vram, 4096, true), Ok(false));
+        coherence.borrow_mut().ready = true;
+        assert_eq!(peer.prepare(vram, 4096, true), Ok(true));
+        assert_eq!(peer.finish(vram, 4096, true), Ok(true));
+        assert_eq!(
+            (coherence.borrow().before, coherence.borrow().after),
+            (2, 2)
+        );
+        assert_eq!(peer.prepare(ram, 4096, true), Ok(true));
+        assert_eq!(
+            (coherence.borrow().before, coherence.borrow().after),
+            (2, 2)
+        );
     }
 }
