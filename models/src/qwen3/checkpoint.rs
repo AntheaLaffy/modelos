@@ -89,24 +89,16 @@ impl<'a> KvCheckpoint<'a> {
     pub fn layout(&self) -> CheckpointLayout {
         self.layout
     }
+    // `new` already proved that the whole selection fits, so this is plain arithmetic.
     fn region(&self, index: usize) -> Result<Region> {
-        let layer = self.layers.get(index / 2).ok_or(Error::Invalid)?;
+        let layer = &self.layers[index / 2];
         let base = if index % 2 == 0 { layer.k } else { layer.v };
         let first = self.reservation.slot(0).map_err(|_| Error::Invalid)?;
-        let offset = u64::from(first)
-            .checked_mul(self.row_bytes)
-            .ok_or(Error::Capacity)?;
-        let bytes = self
-            .layout
-            .version
-            .position
-            .checked_mul(self.row_bytes)
-            .ok_or(Error::Capacity)?;
-        let address = base.checked_add(offset).ok_or(Error::Capacity)?;
+        let bytes = self.layout.version.position * self.row_bytes;
         Ok(Region {
-            address,
+            address: base + u64::from(first) * self.row_bytes,
             bytes,
-            offset: (index as u64).checked_mul(bytes).ok_or(Error::Capacity)?,
+            offset: index as u64 * bytes,
             mirror: 0,
             role: (index % 2 + 1) as u32,
             layer: (index / 2) as u32,
