@@ -15,10 +15,7 @@ use crate::{
     platform::objects,
     Error, Result,
 };
-use core::{
-    mem::{align_of, size_of},
-    ptr,
-};
+use core::mem::{align_of, size_of};
 
 /// The front pad a read's arena must leave: one sector, so a payload that
 /// starts part-way into its sector still has its whole command in the arena.
@@ -138,18 +135,6 @@ impl SourceDisk {
                 (bytes.saturating_add(remaining), flight + held)
             })
     }
-    /// The first lane a check quarantined, else lane 0, as `(device site,
-    /// its class, the queue's site)`.
-    pub(crate) fn refusal(&self) -> (u8, u8, u8) {
-        self.devices
-            .iter()
-            .flatten()
-            .find(|device| device.site() != 0)
-            .or(self.devices[0].as_ref())
-            .map_or((0, 0, 0), |device| {
-                (device.site(), device.cause(), device.queue_site())
-            })
-    }
     /// Bring up the device the Image names and project the catalogue's
     /// extents through each of its queues, a lane each.
     ///
@@ -244,7 +229,6 @@ pub struct WeightReader {
     next: u64,
     reads: u64,
     timing: ReadTiming,
-    site: u8,
 }
 /// One lane's read: its bounce, the live Step's `Move` at an address the
 /// Step can borrow, and where the read in flight lands, its payload bytes
@@ -278,15 +262,12 @@ impl WeightReader {
         }
         self.disk.retire()
     }
-    /// Reads completed, and which check last refused one.
+    /// Reads completed.
     pub fn timing(&self) -> ReadTiming {
         self.timing
     }
     pub fn reads(&self) -> u64 {
         self.reads
-    }
-    pub fn site(&self) -> u8 {
-        self.site
     }
     /// Begin reading `source`, a logical range of the weight source disk, to
     /// `to`, on a free lane; `tag` comes back from `poll` when it is done.
@@ -304,13 +285,7 @@ impl WeightReader {
             return Ok(false);
         };
         let slot = self.slots[lane].as_mut().ok_or(Error::State)?;
-        let plan = match slot.plan(&self.disk, source, to, tag) {
-            Ok(plan) => plan,
-            Err((site, error)) => {
-                self.site = site;
-                return Err(error);
-            }
-        };
+        let plan = slot.plan(&self.disk, source, to, tag)?;
         match Step::new(
             self.next,
             &[Node {
@@ -323,7 +298,6 @@ impl WeightReader {
             Ok(step) => slot.step = Some(step),
             Err(_) => {
                 slot.pending = None;
-                self.site = 5;
                 return Err(Error::Invalid);
             }
         }
@@ -345,28 +319,19 @@ impl WeightReader {
             }
             let device = self.disk.devices[lane].as_mut().ok_or(Error::State)?;
             let step = slot.step.as_mut().ok_or(Error::State)?;
-            let completion = device.poll().map_err(|_| {
-                self.site = 6;
-                Error::State
-            })?;
+            let completion = device.poll().map_err(|_| Error::State)?;
             if let Some(completion) = completion {
                 let busy = completion.busy_ns;
-                step.complete(0, completion).map_err(|_| {
-                    self.site = 7;
-                    Error::State
-                })?;
+                step.complete(0, completion).map_err(|_| Error::State)?;
                 self.timing.busy_ns_sum = self.timing.busy_ns_sum.saturating_add(busy);
             }
             let Some(done) = step.retirement() else {
-                step.post_ready(&mut [device]).map_err(|_| {
-                    self.site = 8;
-                    Error::State
-                })?;
+                step.post_ready(&mut [device]).map_err(|_| Error::State)?;
                 continue;
             };
             let status = done.status();
             let start = copy_now_ns();
-            let (tag, bytes) = slot.retire_read(status).inspect_err(|_| self.site = 8)?;
+            let (tag, bytes) = slot.retire_read(status)?;
             self.timing.copy_ns = self
                 .timing
                 .copy_ns
@@ -478,8 +443,7 @@ impl ReaderLane {
     }
     /// Plan one read of `source` from the disk object `from` into this
     /// lane's bounce, its payload at `BOUNCE_FRONT`: the `Move` a Step
-    /// posts on this lane, at an address the Step can borrow. A refusal
-    /// names its check (a reader's `site`).
+    /// posts on this lane, at an address the Step can borrow.
     ///
     /// # Safety
     /// Owner core; no read is in flight on this lane.
@@ -489,26 +453,26 @@ impl ReaderLane {
         source: FileRange,
         to: *mut u8,
         tag: u32,
-    ) -> core::result::Result<&'static Move, (u8, Error)> {
+    ) -> Result<&'static Move> {
         if self.pending.is_some() {
-            return Err((1, Error::State));
+            return Err(Error::State);
         }
-        let planned = Plan::of(source, disk.capacity).map_err(|e| (2, e.code()))?;
-        let from = disk._pin.as_ref().ok_or((1, Error::State))?;
+        let planned = Plan::of(source, disk.capacity).map_err(PlanError::code)?;
+        let from = disk._pin.as_ref().ok_or(Error::State)?;
         let mut target = self
             .bounce
             .as_mut()
-            .ok_or((1, Error::State))?
+            .ok_or(Error::State)?
             .slice_mut(BOUNCE_FRONT - planned.leading as u64, planned.transfer)
-            .map_err(|_| (3, Error::Capacity))?;
+            .map_err(|_| Error::Capacity)?;
         let plan = objects::with_memory(|m| {
             m.copy_range(&m.region(from, source.offset & !511, target.bytes()), &mut target)
         })
-        .map_err(|_| (4, Error::Invalid))?;
+        .map_err(|_| Error::Invalid)?;
         let cell = self
             .plan
             .as_ref()
-            .ok_or((1, Error::State))?
+            .ok_or(Error::State)?
             .pointer()
             .cast::<Move>();
         cell.write(plan);
@@ -595,7 +559,6 @@ impl WeightReader {
             next: first_step,
             reads: 0,
             timing: ReadTiming::default(),
-            site: 0,
         })
     }
 }
@@ -613,8 +576,6 @@ pub struct StepReader {
     nodes: [u16; LANES],
     /// The Step's device index of lane 0.
     first: usize,
-    /// Which check last refused a read (`WeightReader::site`'s numbers).
-    pub site: u8,
 }
 impl StepReader {
     /// A bounce and a plan for each of `disk`'s lanes, whose devices are the
@@ -628,7 +589,6 @@ impl StepReader {
             slots,
             nodes: [0; LANES],
             first,
-            site: 0,
         })
     }
     /// Whether any read is in flight.
@@ -660,13 +620,7 @@ impl StepReader {
             return Ok(false);
         };
         let slot = self.slots[lane].as_mut().ok_or(Error::State)?;
-        let plan = match slot.plan(disk, source, to, tag) {
-            Ok(plan) => plan,
-            Err((site, error)) => {
-                self.site = site;
-                return Err(error);
-            }
-        };
+        let plan = slot.plan(disk, source, to, tag)?;
         match step.append(Node {
             device: self.first + lane,
             op: Op::Move { plan },
@@ -675,7 +629,6 @@ impl StepReader {
             Ok(node) => self.nodes[lane] = node,
             Err(error) => {
                 slot.pending = None;
-                self.site = 5;
                 return Err(error);
             }
         }
@@ -697,20 +650,8 @@ impl StepReader {
             if !slot.busy() {
                 continue;
             }
-            let Ok(node) = step.completed_node(self.nodes[lane]) else {
+            if step.completed_node(self.nodes[lane]).is_err() {
                 continue;
-            };
-            let plan = slot
-                .plan
-                .as_ref()
-                .ok_or(Error::State)?
-                .pointer()
-                .cast::<Move>()
-                .cast_const();
-            if node.device != self.first + lane
-                || !matches!(node.op, Op::Move { plan: p } if ptr::eq(p, plan))
-            {
-                return Err(Error::Stale);
             }
             return Ok(Some(slot.land()?.0));
         }

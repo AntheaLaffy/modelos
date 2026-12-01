@@ -123,13 +123,6 @@ pub trait BlockQueue {
         self.poll()
     }
 
-    /// Which check in this queue quarantined it, 0 while it is healthy. A
-    /// device above the queue can only report that the queue refused; the
-    /// queue is where the reason is known.
-    fn site(&self) -> u8 {
-        0
-    }
-
     /// Validate the complete logical object before accepting a Move ticket.
     /// A transport's source namespace is independent of chunk geometry.
     fn validate(&self, _source: u64, _bytes: u64) -> Result<()> {
@@ -199,67 +192,6 @@ pub trait BlockQueue {
     /// Outer error: ownership uncertain. Inner error: operation failed but fenced.
     fn poll(&mut self) -> Result<Option<Result<()>>>;
 }
-// An owner may retain a heterogeneous admitted device without replacing its
-// transport. Forward every capability, including geometry and peer admission.
-impl<Q: BlockQueue + ?Sized> BlockQueue for alloc::boxed::Box<Q> {
-    fn max_in_flight(&self) -> usize {
-        (**self).max_in_flight()
-    }
-    fn read_lanes(&self) -> usize {
-        (**self).read_lanes()
-    }
-    fn read_lane_capacity(&self, lane: usize) -> usize {
-        (**self).read_lane_capacity(lane)
-    }
-    fn post_read_lane(&mut self, lane: usize, s: u64, d: Location, n: u32) -> Result<Posted> {
-        (**self).post_read_lane(lane, s, d, n)
-    }
-    fn poll_read_lane(&mut self, lane: usize) -> Result<Option<Result<()>>> {
-        (**self).poll_read_lane(lane)
-    }
-    fn site(&self) -> u8 {
-        (**self).site()
-    }
-    fn validate(&self, s: u64, n: u64) -> Result<()> {
-        (**self).validate(s, n)
-    }
-    fn max_bytes(&self, s: u64, d: u64, n: u32) -> u32 {
-        (**self).max_bytes(s, d, n)
-    }
-    fn post(&mut self, s: u64, d: u64, n: u32) -> Result<Posted> {
-        (**self).post(s, d, n)
-    }
-    fn validate_write(&self, d: u64, n: u64) -> Result<()> {
-        (**self).validate_write(d, n)
-    }
-    fn max_write_bytes(&self, s: u64, d: u64, n: u32) -> u32 {
-        (**self).max_write_bytes(s, d, n)
-    }
-    fn post_write(&mut self, s: u64, d: u64, n: u32) -> Result<Posted> {
-        (**self).post_write(s, d, n)
-    }
-    fn post_flush(&mut self) -> Result<Posted> {
-        (**self).post_flush()
-    }
-    fn validate_memory(&self, l: Location, n: u64, w: bool) -> Result<()> {
-        (**self).validate_memory(l, n, w)
-    }
-    fn max_bytes_to(&self, s: u64, d: Location, n: u32) -> u32 {
-        (**self).max_bytes_to(s, d, n)
-    }
-    fn post_to(&mut self, s: u64, d: Location, n: u32) -> Result<Posted> {
-        (**self).post_to(s, d, n)
-    }
-    fn max_bytes_from(&self, s: Location, d: u64, n: u32) -> u32 {
-        (**self).max_bytes_from(s, d, n)
-    }
-    fn post_from(&mut self, s: Location, d: u64, n: u32) -> Result<Posted> {
-        (**self).post_from(s, d, n)
-    }
-    fn poll(&mut self) -> Result<Option<Result<()>>> {
-        (**self).poll()
-    }
-}
 struct Transfer {
     ticket: Ticket,
     source: u64,
@@ -278,13 +210,6 @@ pub struct DiskDevice<Q> {
     flushing: bool,
     error: Option<Error>,
     max_bytes: u32,
-    quarantined: bool,
-    /// Which check quarantined this device. A poll error carries no class, so
-    /// the owner reads this to say what actually refused it.
-    site: u8,
-    /// The class the queue itself returned when it quarantined this device,
-    /// kept next to `site` because `poll` reports only "uncertain".
-    cause: u8,
 }
 impl<Q: BlockQueue> DiskDevice<Q> {
     pub fn new(queue: Q, max_bytes: u32) -> Result<Self> {
@@ -298,9 +223,6 @@ impl<Q: BlockQueue> DiskDevice<Q> {
             flushing: false,
             error: None,
             max_bytes,
-            quarantined: false,
-            site: 0,
-            cause: 0,
         })
     }
     /// A transport accepted at least one command that has not completed.
@@ -308,26 +230,12 @@ impl<Q: BlockQueue> DiskDevice<Q> {
     pub fn in_flight(&self) -> bool {
         self.flight != 0
     }
-    /// Which check quarantined this device, 0 while it is healthy.
-    pub fn site(&self) -> u8 {
-        self.site
-    }
-    /// The queue's own error class at that check.
-    pub fn cause(&self) -> u8 {
-        self.cause
-    }
-    /// Which check quarantined the queue BELOW this device's own checks: a
-    /// device reports "the queue refused", and the queue knows why.
-    pub fn queue_site(&self) -> u8 {
-        self.queue.site()
-    }
-    /// `(remaining, in flight)` of the transfer this device holds, for a
-    /// deadline that must say whether the device is moving or stuck.
-    /// `(0,0)` means no transfer is active.
-    /// No accepted command, transfer or uncertain outcome still owns this port.
+    /// No accepted command or transfer still owns this port.
     pub fn idle(&self) -> bool {
-        self.active.is_none() && self.flight == 0 && !self.flushing && !self.quarantined
+        self.active.is_none() && self.flight == 0 && !self.flushing
     }
+    /// `(remaining, in flight)` of the transfer this device holds; `(0, 0)`
+    /// means no transfer is active.
     pub fn progress(&self) -> (u64, usize) {
         match self.active.as_ref() {
             Some(transfer) => (transfer.remaining, self.flight),
@@ -336,17 +244,11 @@ impl<Q: BlockQueue> DiskDevice<Q> {
     }
     /// Full admission check before a Step borrows the reservation. No I/O.
     fn validate_plan(&self, plan: &crate::memory::Move) -> Result<bool> {
-        if self.quarantined {
-            return Err(Error::Quarantined);
-        }
         let object = plan.object();
         let destination = plan.destination();
         let write = match (object.location.tier, destination.tier) {
             (Tier::Disk, Tier::Ram | Tier::Vram) => false,
             (Tier::Ram | Tier::Vram, Tier::Disk) => true,
-            // Each refusal names its own class, so a post that fails says
-            // which admission check refused it: State for the tier pair,
-            // Capacity for a zero-length object, Stale for an overflow.
             _ => return Err(Error::State),
         };
         if object.bytes == 0 {
@@ -355,7 +257,7 @@ impl<Q: BlockQueue> DiskDevice<Q> {
         if object.location.address.checked_add(object.bytes).is_none()
             || destination.address.checked_add(object.bytes).is_none()
         {
-            return Err(Error::Stale);
+            return Err(Error::Invalid);
         }
         if write {
             self.queue
@@ -369,26 +271,6 @@ impl<Q: BlockQueue> DiskDevice<Q> {
         }
         Ok(write)
     }
-    /// Quarantine at `site`. The FIRST quarantine is the one that matters:
-    /// every later call sees `quarantined` already set and would otherwise
-    /// overwrite the marker with its own position, which names the caller
-    /// rather than the check that failed.
-    fn uncertain_at(&mut self, site: u8) -> Error {
-        if !self.quarantined {
-            self.quarantined = true;
-            self.site = site;
-        }
-        Error::Quarantined
-    }
-    /// Quarantine at `site`, keeping the queue's own class.
-    fn uncertain_from(&mut self, site: u8, cause: Error) -> Error {
-        if !self.quarantined {
-            self.quarantined = true;
-            self.site = site;
-            self.cause = cause as u8;
-        }
-        Error::Quarantined
-    }
     fn finish(&mut self, result: Result<()>) -> Option<Completion> {
         let now = unsafe { crate::platform::envelope::role_now_ns() };
         self.active.take().map(|r| Completion {
@@ -400,9 +282,6 @@ impl<Q: BlockQueue> DiskDevice<Q> {
 }
 impl<Q: BlockQueue> Device for DiskDevice<Q> {
     fn post(&mut self, ticket: Ticket, op: &Op<'_>, _: &[Work]) -> Result<Posted> {
-        if self.quarantined {
-            return Err(Error::Quarantined);
-        }
         if self.active.is_some() {
             return Ok(Posted::Busy);
         }
@@ -428,9 +307,6 @@ impl<Q: BlockQueue> Device for DiskDevice<Q> {
         Ok(Posted::Accepted)
     }
     fn poll(&mut self) -> Result<Option<Completion>> {
-        if self.quarantined {
-            return Err(Error::Quarantined);
-        }
         if self.active.is_none() {
             return Ok(None);
         }
@@ -443,7 +319,7 @@ impl<Q: BlockQueue> Device for DiskDevice<Q> {
             }
             match self.queue.poll() {
                 Ok(None) => break,
-                Err(e) => return Err(self.uncertain_from(2, e)),
+                Err(_) => return Err(Error::Quarantined),
                 Ok(Some(result)) => {
                     self.flight -= 1;
                     if let Err(error) = result {
@@ -479,7 +355,7 @@ impl<Q: BlockQueue> Device for DiskDevice<Q> {
                     self.flight = 1;
                     self.flushing = true;
                 }
-                Err(_) => return Err(self.uncertain_at(3)),
+                Err(_) => return Err(Error::Quarantined),
             }
             return Ok(None);
         }
@@ -510,7 +386,7 @@ impl<Q: BlockQueue> Device for DiskDevice<Q> {
             };
             let bytes = requested.min(limit);
             if bytes == 0 {
-                return Err(self.uncertain_at(4));
+                return Err(Error::Quarantined);
             }
             let result = if r.write {
                 self.queue.post_from(
@@ -540,7 +416,7 @@ impl<Q: BlockQueue> Device for DiskDevice<Q> {
                     r.destination += bytes as u64;
                     r.remaining -= bytes as u64;
                 }
-                Err(_) => return Err(self.uncertain_at(5)),
+                Err(_) => return Err(Error::Quarantined),
             }
         }
         Ok(None)

@@ -77,12 +77,6 @@ pub struct VirtioBlockQueue {
     live: [Option<InFlight>; QUEUE_MAX],
     /// The used-ring index this queue has consumed to, free running.
     seen: u16,
-    /// Set when a device failure left an owner uncertain, so nothing later
-    /// starts on top of it.
-    held: bool,
-    /// Which check held it: 0 healthy, 1 a bad completion head, 2 a
-    /// completion for a chain this queue does not own.
-    site: u8,
 }
 
 impl VirtioBlockQueue {
@@ -120,8 +114,6 @@ impl VirtioBlockQueue {
             writable,
             live: [None; QUEUE_MAX],
             seen: 0,
-            held: false,
-            site: 0,
         })
     }
     /// The namespace's length in bytes.
@@ -136,29 +128,13 @@ impl VirtioBlockQueue {
     pub fn busy(&self) -> bool {
         self.live.iter().any(|held| held.is_some())
     }
-    /// Whether a device failure left an owner uncertain.
-    pub fn uncertain(&self) -> bool {
-        self.held
-    }
     /// How many requests the device holds, for a boot's own count.
     pub fn active(&self) -> usize {
         self.live.iter().filter(|held| held.is_some()).count()
     }
-    /// The queue's own check that made it uncertain. The device above it can
-    /// only say "the transport refused"; this is where the reason is.
-    fn hold(&mut self, site: u8) -> Error {
-        if !self.held {
-            self.held = true;
-            self.site = site;
-        }
-        Error::Quarantined
-    }
     /// Whether `source..source + bytes` is this namespace's, whole blocks
     /// only.
     fn admit(&self, source: u64, bytes: u64) -> Result<()> {
-        if self.held {
-            return Err(Error::Quarantined);
-        }
         let block = self.block as u64;
         if bytes == 0 || source % block != 0 || bytes % block != 0 {
             return Err(Error::Invalid);
@@ -232,9 +208,6 @@ impl VirtioBlockQueue {
 }
 
 impl BlockQueue for VirtioBlockQueue {
-    fn site(&self) -> u8 {
-        self.site
-    }
     fn max_in_flight(&self) -> usize {
         self.slots
     }
@@ -360,9 +333,6 @@ impl BlockQueue for VirtioBlockQueue {
         Ok(Posted::Accepted)
     }
     fn post_flush(&mut self) -> Result<Posted> {
-        if self.held {
-            return Err(Error::Quarantined);
-        }
         if !self.writable {
             return Err(Error::Invalid);
         }
@@ -382,9 +352,6 @@ impl BlockQueue for VirtioBlockQueue {
     /// device is still working; `Err(_)` means this call's ownership is
     /// uncertain and nothing else may start.
     fn poll(&mut self) -> Result<Option<Result<()>>> {
-        if self.held {
-            return Err(Error::Quarantined);
-        }
         if !self.queue.live() {
             return Err(Error::State);
         }
@@ -399,13 +366,13 @@ impl BlockQueue for VirtioBlockQueue {
             let (head, _written) = self.queue.completion(self.seen);
             self.seen = self.seen.wrapping_add(1);
             if head as usize >= self.live.len() || head as usize % CHAIN != 0 {
-                return Ok(Some(Err(self.hold(1))));
+                return Err(Error::Quarantined);
             }
             // The device returns the chain's head, not the status descriptor.
             let Some(entry) = self.live[head as usize].take() else {
                 // A completion for a chain this queue does not own: the ring
                 // and the request table disagree, which is uncertain state.
-                return Ok(Some(Err(self.hold(2))));
+                return Err(Error::Quarantined);
             };
             let status = self.status_of(head as u16);
             let _ = entry;
@@ -452,13 +419,6 @@ impl<'a> Queues<'a> {
     }
 }
 impl BlockQueue for Queues<'_> {
-    fn site(&self) -> u8 {
-        self.queues
-            .iter()
-            .map(BlockQueue::site)
-            .find(|s| *s != 0)
-            .unwrap_or(0)
-    }
     fn max_in_flight(&self) -> usize {
         self.queues.iter().map(BlockQueue::max_in_flight).sum()
     }
@@ -475,24 +435,13 @@ impl BlockQueue for Queues<'_> {
         destination: Location,
         bytes: u32,
     ) -> Result<Posted> {
-        if self.queues.iter().any(VirtioBlockQueue::uncertain) {
-            return Err(Error::Quarantined);
-        }
         self.queues
             .get_mut(lane)
             .ok_or(Error::Invalid)?
             .post_to(source, destination, bytes)
     }
     fn poll_read_lane(&mut self, lane: usize) -> Result<Option<Result<()>>> {
-        if self.queues.iter().any(VirtioBlockQueue::uncertain) {
-            return Err(Error::Quarantined);
-        }
-        let queue = self.queues.get_mut(lane).ok_or(Error::Invalid)?;
-        let result = queue.poll()?;
-        if queue.uncertain() {
-            return Err(Error::Quarantined);
-        }
-        Ok(result)
+        self.queues.get_mut(lane).ok_or(Error::Invalid)?.poll()
     }
     fn validate(&self, source: u64, bytes: u64) -> Result<()> {
         for q in self.queues.iter() {
@@ -508,9 +457,6 @@ impl BlockQueue for Queues<'_> {
             .unwrap_or(0)
     }
     fn post(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
-        if self.queues.iter().any(VirtioBlockQueue::uncertain) {
-            return Err(Error::Quarantined);
-        }
         for _ in 0..self.queues.len() {
             let index = self.post;
             self.post = (index + 1) % self.queues.len();
@@ -535,9 +481,6 @@ impl BlockQueue for Queues<'_> {
             .unwrap_or(0)
     }
     fn post_write(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
-        if self.queues.iter().any(VirtioBlockQueue::uncertain) {
-            return Err(Error::Quarantined);
-        }
         self.validate_write(destination, bytes as u64)?;
         for _ in 0..self.queues.len() {
             let index = self.post;
@@ -550,9 +493,6 @@ impl BlockQueue for Queues<'_> {
         Ok(Posted::Busy)
     }
     fn post_flush(&mut self) -> Result<Posted> {
-        if self.queues.iter().any(VirtioBlockQueue::uncertain) {
-            return Err(Error::Quarantined);
-        }
         // DiskDevice normally calls this only after every data completion.
         // Enforce that ordering over ALL rings, including a direct caller.
         if self.queues.iter().any(|q| q.active() != 0) {
@@ -563,17 +503,10 @@ impl BlockQueue for Queues<'_> {
         self.queues[index].post_flush()
     }
     fn poll(&mut self) -> Result<Option<Result<()>>> {
-        if self.queues.iter().any(VirtioBlockQueue::uncertain) {
-            return Err(Error::Quarantined);
-        }
         for _ in 0..self.queues.len() {
             let index = self.poll;
             self.poll = (index + 1) % self.queues.len();
             let result = self.queues[index].poll()?;
-            // A foreign head is not a fenced request on this or another ring.
-            if self.queues[index].uncertain() {
-                return Err(Error::Quarantined);
-            }
             if result.is_some() {
                 return Ok(result);
             }
@@ -974,9 +907,6 @@ impl BlockQueue for ModelDisk {
     }
     fn post_flush(&mut self) -> Result<Posted> {
         self.queue.post_flush()
-    }
-    fn site(&self) -> u8 {
-        self.queue.site()
     }
     fn max_in_flight(&self) -> usize {
         self.queue.max_in_flight()

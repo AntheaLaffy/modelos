@@ -1419,8 +1419,6 @@ impl Owner {
                         }
                         puts(c" code=");
                         envelope::role_hex(code as u64);
-                        // The disk's own check, then its class, then the
-                        // queue's: a poll error names only "quarantined".
                         // A deadline below 10 s with nothing refused means
                         // the read itself stalled, so name its progress.
                         let (remaining, flight) = image.progress();
@@ -1428,13 +1426,6 @@ impl Owner {
                         envelope::role_hex(remaining);
                         puts(c" in_flight=");
                         envelope::role_hex(flight as u64);
-                        let (site, cause, queue) = image.refusal();
-                        puts(c" site=");
-                        envelope::role_hex(site as u64);
-                        puts(c" cause=");
-                        envelope::role_hex(cause as u64);
-                        puts(c" queue_site=");
-                        envelope::role_hex(queue as u64);
                         puts(c"; owners_retained\n");
                     }
                 },

@@ -128,7 +128,6 @@ fn the_device_status_decides_the_one_request() {
     // The device failed this request and fenced its DMA, so the request fails
     // and the queue still takes the next one.
     assert!(matches!(queue.poll().unwrap(), Some(Err(Error::Engine))));
-    assert!(!queue.uncertain());
     assert_eq!(queue.post(0x200, 0x40, 512), Ok(Posted::Accepted));
 }
 

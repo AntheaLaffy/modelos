@@ -2122,12 +2122,7 @@ impl Body {
             let lane = disk.lane(if device == 0 { 0 } else { device - 1 })?;
             let completion = lane.poll().map_err(|e| {
                 self.site = if device == 0 { 23 } else { 24 };
-                // A poll error names only "quarantined"; the device's own
-                // marker says which of its checks quarantined it.
-                self.diagnostic = e as u64
-                    | (lane.site() as u64) << 8
-                    | (lane.cause() as u64) << 16
-                    | (lane.queue_site() as u64) << 24;
+                self.diagnostic = e as u64;
                 self.extent_bytes = capacity;
                 Error::State
             })?;

@@ -361,7 +361,6 @@ pub struct FillState {
     pub refused: u32,
     pub cursor: u32,
     pub reads: u64,
-    pub site: u32,
     /// Missed Experts the RAM tier held (no read), and its slots.
     pub held: u64,
     pub slots: u32,
@@ -1495,16 +1494,13 @@ impl Filler {
     pub fn state(&self) -> FillState {
         let f = &self.fills;
         #[cfg(feature = "kernel")]
-        let (reads, site) = unsafe {
-            (*self.reader.get()).as_ref().map_or((0, 0), |r| {
-                (
-                    r.reads().saturating_sub(self.read_base.get()),
-                    u32::from(r.site()),
-                )
-            })
+        let reads = unsafe {
+            (*self.reader.get())
+                .as_ref()
+                .map_or(0, |r| r.reads().saturating_sub(self.read_base.get()))
         };
         #[cfg(not(feature = "kernel"))]
-        let (reads, site) = (0, 0);
+        let reads = 0;
         FillState {
             requested: f.requested.load(Ordering::Relaxed),
             filled: f.filled.load(Ordering::Relaxed),
@@ -1515,7 +1511,6 @@ impl Filler {
             refused: f.refused.load(Ordering::Relaxed),
             cursor: self.cursor.get(),
             reads,
-            site,
             held: self.tier.held(),
             slots: self.tier.slots(),
             bad_x: f.bad_x.load(Ordering::Relaxed),
@@ -1935,7 +1930,6 @@ impl Filler {
                     (b" slots=", u64::from(self.tier.slots())),
                     (b" need=", u64::from(self.need_count.get())),
                     (b" cursor=", u64::from(self.cursor.get())),
-                    (b" reader_site=", u64::from(reader.site())),
                 ],
             );
         }

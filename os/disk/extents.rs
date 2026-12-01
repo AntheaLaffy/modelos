@@ -22,11 +22,6 @@ pub struct ExtentQueue<'a, Q> {
     queue: Q,
     extents: &'a [Extent],
     active: Option<Read>,
-    quarantined: bool,
-    /// Which check quarantined this queue, for the device above it to
-    /// report: a device can only say "the queue refused", and the queue is
-    /// where the reason is known.
-    site: u8,
 }
 impl<'a, Q: BlockQueue> ExtentQueue<'a, Q> {
     /// The Image owns the immutable extent table through all reads. Capacity
@@ -73,8 +68,6 @@ impl<'a, Q: BlockQueue> ExtentQueue<'a, Q> {
             queue,
             extents,
             active: None,
-            quarantined: false,
-            site: 0,
         })
     }
     /// One device command's physical source, its length, and how far the
@@ -132,15 +125,7 @@ impl<'a, Q: BlockQueue> ExtentQueue<'a, Q> {
     }
     fn post_slice(&mut self) -> Result<Posted> {
         let read = self.active.as_ref().ok_or(Error::Invalid)?;
-        // Each refusal names its own check, so a quarantined device says
-        // which of them refused rather than only "a slice was not taken".
-        let (source, bytes, shift) = self.slice(read.source, read.remaining).map_err(|e| {
-            if !self.quarantined {
-                self.quarantined = true;
-                self.site = 5;
-            }
-            e
-        })?;
+        let (source, bytes, shift) = self.slice(read.source, read.remaining)?;
         // The command starts `shift` bytes before the requested destination,
         // so the requested byte still lands at `read.destination`.
         let destination = read
@@ -158,10 +143,6 @@ impl<'a, Q: BlockQueue> ExtentQueue<'a, Q> {
         if bytes == 0 {
             // The transport took none of the slice: its own admission
             // refused the destination or the source span.
-            if !self.quarantined {
-                self.quarantined = true;
-                self.site = 6;
-            }
             return Err(Error::Invalid);
         }
         match self.queue.post_to(
@@ -182,10 +163,6 @@ impl<'a, Q: BlockQueue> ExtentQueue<'a, Q> {
                 // smaller than one extent's misalignment, not progress.
                 let covered = bytes.saturating_sub(shift);
                 if covered == 0 {
-                    if !self.quarantined {
-                        self.quarantined = true;
-                        self.site = 4;
-                    }
                     return Err(Error::Quarantined);
                 }
                 let advance = covered.min(read.remaining);
@@ -196,26 +173,14 @@ impl<'a, Q: BlockQueue> ExtentQueue<'a, Q> {
                 Ok(Posted::Accepted)
             }
             Ok(Posted::Busy) => Ok(Posted::Busy),
-            Err(_) => {
-                // A failed post is not a completed read. Keep the descriptor
-                // and the caller's Move reservation until reset recovery.
-                if !self.quarantined {
-                    self.quarantined = true;
-                    self.site = 1;
-                }
-                Err(Error::Quarantined)
-            }
+            // A failed post is not a completed read. Keep the descriptor
+            // and the caller's Move reservation until reset recovery.
+            Err(_) => Err(Error::Quarantined),
         }
     }
 }
 impl<Q: BlockQueue> BlockQueue for ExtentQueue<'_, Q> {
-    fn site(&self) -> u8 {
-        self.site
-    }
     fn validate(&self, source: u64, bytes: u64) -> Result<()> {
-        if self.quarantined {
-            return Err(Error::Quarantined);
-        }
         if bytes == 0 {
             return Err(Error::Invalid);
         }
@@ -242,11 +207,10 @@ impl<Q: BlockQueue> BlockQueue for ExtentQueue<'_, Q> {
         self.queue.validate_memory(location, bytes, true)
     }
     fn max_bytes_to(&self, _source: u64, destination: Location, bytes: u32) -> u32 {
-        if self.quarantined
-            || self
-                .queue
-                .validate_memory(destination, bytes as u64, true)
-                .is_err()
+        if self
+            .queue
+            .validate_memory(destination, bytes as u64, true)
+            .is_err()
         {
             0
         } else {
@@ -264,9 +228,6 @@ impl<Q: BlockQueue> BlockQueue for ExtentQueue<'_, Q> {
         )
     }
     fn post_to(&mut self, source: u64, destination: Location, bytes: u32) -> Result<Posted> {
-        if self.quarantined {
-            return Err(Error::Quarantined);
-        }
         if self.active.is_some() {
             return Ok(Posted::Busy);
         }
@@ -294,9 +255,6 @@ impl<Q: BlockQueue> BlockQueue for ExtentQueue<'_, Q> {
         }
     }
     fn poll(&mut self) -> Result<Option<Result<()>>> {
-        if self.quarantined {
-            return Err(Error::Quarantined);
-        }
         let Some(read) = self.active.as_ref() else {
             return Ok(None);
         };
@@ -314,13 +272,7 @@ impl<Q: BlockQueue> BlockQueue for ExtentQueue<'_, Q> {
                             break;
                         }
                     }
-                    Err(_) => {
-                        if !self.quarantined {
-                            self.quarantined = true;
-                            self.site = 2;
-                        }
-                        return Err(Error::Quarantined);
-                    }
+                    Err(_) => return Err(Error::Quarantined),
                 }
             }
         }
@@ -332,21 +284,11 @@ impl<Q: BlockQueue> BlockQueue for ExtentQueue<'_, Q> {
             .is_some_and(|r| r.remaining != 0 && r.error.is_none())
         {
             // A slice that cannot be posted leaves the device's state
-            // uncertain, exactly as a failed post in `post` does; it must not
-            // surface as a validation error that names no resource.
+            // uncertain, exactly as a failed post in `post` does.
             match self.post_slice() {
                 Ok(Posted::Busy) => break,
                 Ok(Posted::Accepted) => {}
-                Err(Error::Quarantined) => return Err(Error::Quarantined),
-                Err(_) => {
-                    // A slice the transport would not take. `post_slice`
-                    // already named its own check when it set the flag.
-                    if !self.quarantined {
-                        self.quarantined = true;
-                        self.site = 3;
-                    }
-                    return Err(Error::Quarantined);
-                }
+                Err(_) => return Err(Error::Quarantined),
             }
         }
         let read = self.active.as_ref().unwrap();
@@ -532,7 +474,7 @@ mod tests {
     /// This is the shipped weight pack's shape (graph-image-r3): extent
     /// logical 0xa9000000 -> physical 47513075712, both sector-aligned, and
     /// a plan asking for offset +2,058,252 (= 12 mod 512). The unaligned
-    /// post had no bytes admitted and quarantined the queue.
+    /// post had no bytes admitted.
     #[test]
     fn an_aligned_mapping_with_an_unaligned_offset_posts_the_sector_before_it() {
         const MAP: [Extent; 1] = [Extent {
@@ -643,7 +585,6 @@ mod tests {
         let mut q = ExtentQueue::new(Tiny, &MAP, 16384).unwrap();
         // 128 bytes is the transport's slice; the shift is 320.
         assert_eq!(q.post(BASE + 512, 4096, 512), Err(Error::Quarantined));
-        assert_eq!(q.site(), 4);
     }
     const BASE: u64 = 1 << 48;
     const EXTENTS: [Extent; 2] = [
@@ -697,7 +638,6 @@ mod tests {
             Err(Error::Invalid)
         );
         assert!(wrong_device.active.is_none());
-        assert!(!wrong_device.queue.quarantined);
         assert_eq!(wrong_device.queue.queue.count, 0);
         let queue = ExtentQueue::new(Queue::new(), &EXTENTS, 16384).unwrap();
         let mut device = DiskDevice::new(queue, 1536).unwrap();
@@ -791,7 +731,6 @@ mod tests {
         queue.queue.poll_error = true;
         assert_eq!(queue.poll(), Err(Error::Quarantined));
         assert!(queue.active.is_some());
-        assert_eq!(queue.post(BASE, 4096, 512), Err(Error::Quarantined));
         let mut queue = ExtentQueue::new(Queue::new(), &EXTENTS, 16384).unwrap();
         queue.queue.post_error = true;
         assert_eq!(queue.post(BASE, 4096, 512), Err(Error::Quarantined));

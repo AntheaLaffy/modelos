@@ -524,19 +524,12 @@ impl Activation {
         }
         retirement::buffer(&mut state.graph_storage)
     }
-    /// Which check of the disk below this activation quarantined it, as
-    /// `(device site, its class, the queue's site)`. A poll error names only
-    /// "quarantined"; the device and then the queue know why.
+    /// `(remaining, in flight)` of the disk transfer, for a deadline that
+    /// must say whether the device is moving or stuck.
     pub fn progress(&self) -> (u64, usize) {
         match unsafe { (*self.state).disk.as_ref() } {
             Some(disk) => disk.progress(),
             None => (0, 0),
-        }
-    }
-    pub fn refusal(&self) -> (u8, u8, u8) {
-        match unsafe { (*self.state).disk.as_ref() } {
-            Some(disk) => disk.refusal(),
-            None => (0, 0, 0),
         }
     }
     /// Current metadata action for a failure diagnostic, not a readiness flag.

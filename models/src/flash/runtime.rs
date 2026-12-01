@@ -707,7 +707,6 @@ impl<'a> FlashSlot<'a> {
                             (b" refused=", u64::from(f.refused)),
                             (b" cursor=", u64::from(f.cursor)),
                             (b" reads=", f.reads),
-                            (b" site=", u64::from(f.site)),
                             (b" held=", f.held),
                             (b" tier=", u64::from(f.slots)),
                         ],

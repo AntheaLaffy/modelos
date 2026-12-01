@@ -60,7 +60,6 @@ pub struct NvmeBlockQueue<'a, R: ControllerRegisters, A: DmaAddress> {
     address: A,
     commands: &'a mut [DmaTransfer],
     next: u64,
-    held: bool,
 }
 fn status(error: nvme::Error) -> Error {
     match error {
@@ -104,7 +103,6 @@ impl<'a, R: ControllerRegisters, A: DmaAddress> NvmeBlockQueue<'a, R, A> {
             address,
             commands,
             next: 1,
-            held: false,
         })
     }
     /// Every accepted/uncertain DMA and GPU visibility operation remains owned.
@@ -115,17 +113,7 @@ impl<'a, R: ControllerRegisters, A: DmaAddress> NvmeBlockQueue<'a, R, A> {
     pub fn active(&self) -> usize {
         self.commands.iter().filter(|c| c.cookie != 0).count()
     }
-    pub fn uncertain(&self) -> bool {
-        self.held || self.controller.uncertain()
-    }
-    fn hold(&mut self) -> Error {
-        self.held = true;
-        Error::Quarantined
-    }
     fn limit(&self, disk: u64, memory: Location, bytes: u32, write: bool) -> u32 {
-        if self.uncertain() {
-            return 0;
-        }
         let n = self.namespace.limit(disk, bytes);
         if n == 0 {
             return 0;
@@ -143,9 +131,6 @@ impl<'a, R: ControllerRegisters, A: DmaAddress> NvmeBlockQueue<'a, R, A> {
         bytes: u32,
         write: bool,
     ) -> Result<Posted> {
-        if self.uncertain() {
-            return Err(Error::Quarantined);
-        }
         self.namespace
             .validate(disk, bytes as u64, write)
             .map_err(status)?;
@@ -158,7 +143,7 @@ impl<'a, R: ControllerRegisters, A: DmaAddress> NvmeBlockQueue<'a, R, A> {
         let bus = self.address.bus(memory, bytes as u64, !write)?;
         match self.address.prepare(memory, bytes, !write) {
             Ok(false) => return Ok(Posted::Busy),
-            Err(_) => return Err(self.hold()),
+            Err(_) => return Err(Error::Quarantined),
             Ok(true) => {}
         }
         let next = self.next.checked_add(1).ok_or(Error::Capacity)?;
@@ -192,10 +177,7 @@ impl<'a, R: ControllerRegisters, A: DmaAddress> NvmeBlockQueue<'a, R, A> {
         }
     }
     fn visibility(&mut self) -> Result<Option<Result<()>>> {
-        match finish_visible(self.commands, &mut self.address) {
-            Ok(done) => Ok(done),
-            Err(_) => Err(self.hold()),
-        }
+        finish_visible(self.commands, &mut self.address).map_err(|_| Error::Quarantined)
     }
 }
 fn finish_visible(
@@ -275,9 +257,6 @@ impl<R: ControllerRegisters, A: DmaAddress> BlockQueue for NvmeBlockQueue<'_, R,
         )
     }
     fn validate_memory(&self, location: Location, bytes: u64, device_writes: bool) -> Result<()> {
-        if self.uncertain() {
-            return Err(Error::Quarantined);
-        }
         self.address.bus(location, bytes, device_writes).map(|_| ())
     }
     fn max_bytes_to(&self, source: u64, destination: Location, bytes: u32) -> u32 {
@@ -297,9 +276,6 @@ impl<R: ControllerRegisters, A: DmaAddress> BlockQueue for NvmeBlockQueue<'_, R,
         self.post_data(destination, source, bytes, true)
     }
     fn post_flush(&mut self) -> Result<Posted> {
-        if self.uncertain() {
-            return Err(Error::Quarantined);
-        }
         let command = self.namespace.flush().map_err(status)?;
         if self.active() != 0 {
             return Ok(Posted::Busy);
@@ -330,18 +306,11 @@ impl<R: ControllerRegisters, A: DmaAddress> BlockQueue for NvmeBlockQueue<'_, R,
         }
     }
     fn poll(&mut self) -> Result<Option<Result<()>>> {
-        if self.uncertain() {
-            return Err(Error::Quarantined);
-        }
         if let Some(done) = self.visibility()? {
             return Ok(Some(done));
         }
         let (queue, registers) = self.controller.io().map_err(status)?;
-        let done = match queue.poll(registers) {
-            Ok(done) => done,
-            Err(_) => return Err(self.hold()),
-        };
-        let Some(done) = done else {
+        let Some(done) = queue.poll(registers).map_err(|_| Error::Quarantined)? else {
             return Ok(None);
         };
         let Some(record) = self
@@ -349,7 +318,7 @@ impl<R: ControllerRegisters, A: DmaAddress> BlockQueue for NvmeBlockQueue<'_, R,
             .iter_mut()
             .find(|c| c.cookie == done.cookie && c.result.is_none())
         else {
-            return Err(self.hold());
+            return Err(Error::Quarantined);
         };
         record.result = Some(if done.succeeded() {
             Ok(())

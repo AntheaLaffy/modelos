@@ -60,7 +60,6 @@ impl<Q: BlockQueue> ObjectMove<Q> {
             || j.step.is_some()
             || j.device.in_flight()
             || j.device.progress() != (0, 0)
-            || j.device.quarantined
         {
             return Err(Error::State);
         }

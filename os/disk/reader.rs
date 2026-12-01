@@ -23,7 +23,6 @@ struct Shared<Q> {
     owner: u64,
     accepted: usize,
     lanes: Vec<Lane>,
-    quarantined: bool,
 }
 
 /// Retain the original queue and every accepted read through its exact fence.
@@ -69,7 +68,6 @@ impl<Q: BlockQueue> Reader<Q> {
                 owner: 0,
                 accepted: 0,
                 lanes,
-                quarantined: false,
             })),
             id: 1,
             lane: None,
@@ -87,9 +85,6 @@ impl<Q: BlockQueue> Reader<Q> {
     }
     fn fork_port(&self, lane: Option<usize>) -> Result<Self> {
         let mut shared = self.shared.borrow_mut();
-        if shared.quarantined {
-            return Err(Error::Quarantined);
-        }
         if lane.is_some_and(|lane| {
             lane >= shared.lanes.len() || shared.queue.read_lane_capacity(lane) == 0
         }) {
@@ -105,9 +100,6 @@ impl<Q: BlockQueue> Reader<Q> {
     }
     fn post_read(&mut self, source: u64, destination: Location, bytes: u32) -> Result<Posted> {
         let mut shared = self.shared.borrow_mut();
-        if shared.quarantined {
-            return Err(Error::Quarantined);
-        }
         if let Some(lane) = self.lane {
             if shared.owner != 0
                 || (shared.lanes[lane].owner != 0 && shared.lanes[lane].owner != self.id)
@@ -148,10 +140,7 @@ impl<Q: BlockQueue> Reader<Q> {
                 }
                 Ok(Posted::Busy)
             }
-            Err(error) => {
-                shared.quarantined = true;
-                Err(error)
-            }
+            Err(error) => Err(error),
         }
     }
 }
@@ -162,14 +151,6 @@ impl<Q: BlockQueue> BlockQueue for Reader<Q> {
             || shared.queue.max_in_flight(),
             |lane| shared.queue.read_lane_capacity(lane),
         )
-    }
-    fn site(&self) -> u8 {
-        let shared = self.shared.borrow();
-        if shared.quarantined {
-            1
-        } else {
-            shared.queue.site()
-        }
     }
     fn validate(&self, s: u64, n: u64) -> Result<()> {
         self.shared.borrow().queue.validate(s, n)
@@ -214,22 +195,18 @@ impl<Q: BlockQueue> BlockQueue for Reader<Q> {
             Ok(Some(result)) => {
                 if let Some(lane) = self.lane {
                     shared.lanes[lane].accepted -= 1;
-                    if shared.lanes[lane].accepted == 0 && !shared.quarantined {
+                    if shared.lanes[lane].accepted == 0 {
                         shared.lanes[lane].owner = 0;
                     }
                 } else {
                     shared.accepted -= 1;
-                    if shared.accepted == 0 && !shared.quarantined {
+                    if shared.accepted == 0 {
                         shared.owner = 0;
                     }
                 }
                 Ok(Some(result))
             }
-            Ok(None) => Ok(None),
-            Err(error) => {
-                shared.quarantined = true;
-                Err(error)
-            }
+            other => other,
         }
     }
 }
@@ -379,8 +356,7 @@ mod tests {
         first.shared.borrow_mut().queue.uncertain = true;
         assert_eq!(first.poll(), Err(Error::Engine));
         assert_eq!(first.shared.borrow().accepted, 1);
-        assert_eq!(copy.post(0, 0, 4), Err(Error::Quarantined));
-        assert!(matches!(copy.fork(), Err(Error::Quarantined)));
+        assert_eq!(copy.post(0, 0, 4), Ok(Posted::Busy));
         assert_eq!(copy.poll(), Ok(None));
     }
 }
