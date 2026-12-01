@@ -1224,8 +1224,7 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
                 let layout = qwen3_5::metadata::Layout::for_model(m.schema(), tokens)
                     .map_err(|_| Error::Invalid)?;
                 *metadata = Some(Metadata::Hybrid(
-                    qwen3_5::metadata::Port::after_mapping(layout, source, cpu, destination, kv)
-                        .map_err(|_| Error::Invalid)?,
+                    qwen3_5::metadata::Port::after_mapping(layout, source, cpu, destination, kv),
                 ));
                 Arguments::Hybrid(arguments)
             }

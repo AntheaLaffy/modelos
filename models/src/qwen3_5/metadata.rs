@@ -548,20 +548,14 @@ impl<'a> Port<'a> {
         source: MappedRange<'a>,
         cpu: &[core::cell::UnsafeCell<u8>],
         bytes: u32,
-    ) -> Result<crate::qwen3::program::InputUpload<'a>> {
-        if u64::from(bytes) > source.bytes()
-            || bytes as usize > cpu.len()
-            || bytes as usize > self.cpu.len()
-        {
-            return Err(Error::Invalid);
-        }
+    ) -> crate::qwen3::program::InputUpload<'a> {
         core::ptr::copy_nonoverlapping(self.cpu.as_ptr().cast::<u8>(), cpu.as_ptr().cast::<u8>().cast_mut(), bytes as usize);
         core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
-        Ok(crate::qwen3::program::InputUpload {
+        crate::qwen3::program::InputUpload {
             source,
             destination: self.destination,
             bytes,
-        })
+        }
     }
     pub(crate) fn bytes(&self) -> u64 {
         self.layout.bytes
@@ -583,21 +577,14 @@ impl<'a> Port<'a> {
         cpu: &'a [core::cell::UnsafeCell<u8>],
         destination: MappedRange<'a>,
         kv: MappedRange<'a>,
-    ) -> Result<Self> {
-        if (cpu.len() as u64) < layout.bytes
-            || cpu.len() as u64 > source.bytes()
-            || destination.bytes() < layout.bytes
-            || kv.bytes() < layout.state_bytes
-        {
-            return Err(Error::Bounds);
-        }
-        Ok(Self {
+    ) -> Self {
+        Self {
             layout,
             source,
             destination,
             cpu,
             kv,
-        })
+        }
     }
     /// # Safety
     /// This is the sole idle owner's metadata writer. Every old CPU/GPU reader

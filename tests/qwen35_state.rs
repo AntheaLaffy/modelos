@@ -511,10 +511,7 @@ fn a_hybrid_kv_in_extents_apart_initializes_and_binds_over_every_extent() {
             .collect();
         let dest = MappedRange::new(&destination, 0, layout.bytes()).unwrap();
         let input = MappedRange::new(&source, 0, layout.bytes()).unwrap();
-        assert!(
-            unsafe { hybrid::Port::after_mapping(layout, input, &cells, dest, first) }.is_err()
-        );
-        let port = unsafe { hybrid::Port::after_mapping(layout, input, &cells, dest, kv) }.unwrap();
+        let port = unsafe { hybrid::Port::after_mapping(layout, input, &cells, dest, kv) };
         let work = [Work {
             handle,
             request: 7,

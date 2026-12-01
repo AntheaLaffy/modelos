@@ -692,8 +692,7 @@ impl<'a> Native<'a> {
         let (source, cpu) = preparation.slot_rows(&slot)?;
         let upload = rounds
             .metadata
-            .copy_source_into(source, cpu, metadata_bytes)
-            .map_err(invalid)?;
+            .copy_source_into(source, cpu, metadata_bytes);
         let mut stages = [Pass::Target; 1 + 2 * ROWS];
         let mut stage_count = 1;
         if mtp && (batch.len() < ROWS || round.verify) {

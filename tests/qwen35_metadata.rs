@@ -193,8 +193,7 @@ fn sixteen_actual_reservations_stage_cold_then_mixed_known_input_waves() {
             dest,
             whole(&map),
         )
-    }
-    .unwrap();
+    };
     let bound = unsafe { port.prepare(round(&work, 8).common, None) }.unwrap();
     assert!(bound.initial_slots.is_empty());
     assert_eq!(
