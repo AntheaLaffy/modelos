@@ -132,9 +132,7 @@ fn mixed_decode_extend_payload_uses_known_prompt_and_original_indptr_gap() {
         owner.memory.free(pool.object()),
         Err(modelos_core::memory::Error::Busy)
     );
-    assert!(assignments[0]
-        .contains(pool.virtual_address() + 4092, 8)
-        .is_err());
+    assert!(assignments[0].kv().sub(4092, 8).is_err());
     drop(m);
     drop(assignments);
     broker.release(&mut owner.memory, a).ok().unwrap();

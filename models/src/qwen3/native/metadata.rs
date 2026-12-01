@@ -45,11 +45,6 @@ impl<'a> KvAssignment<'a> {
     pub fn kv(&self) -> MappedRange<'a> {
         self.kv
     }
-    /// Verify each layer's K/V full logical pool lies in this SAME KV, over
-    /// every extent it crosses (`MappedRange::sub`).
-    pub fn contains(&self, address: u64, bytes: u64) -> Result<MappedRange<'a>> {
-        self.kv.sub(address.wrapping_sub(self.kv.address()), bytes)
-    }
 }
 
 /// Exact dynamic offsets within ONE owner-charged coherent input buffer.

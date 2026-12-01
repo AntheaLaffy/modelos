@@ -497,17 +497,17 @@ fn a_qwen3_kv_in_extents_apart_initializes_assigns_and_binds_over_every_extent()
         let assignments = [KvAssignment::from_memory(&r, &slots, kv).unwrap()];
         // A layer's K or V plane across a seam binds through both extents.
         let seam = base + (2 << 20);
-        let plane = assignments[0].contains(seam - 4096, 8192).unwrap();
+        let plane = assignments[0].kv().sub((2 << 20) - 4096, 8192).unwrap();
         assert_eq!(
             (plane.address(), plane.bytes(), plane.more().len()),
             (seam - 4096, 8192, 1)
         );
         assert!(core::ptr::eq(plane.mapping(), &maps[0]));
         assert!(core::ptr::eq(plane.more()[0], &maps[1]));
-        let last = assignments[0].contains(base + (4 << 20), 2 << 20).unwrap();
+        let last = assignments[0].kv().sub(4 << 20, 2 << 20).unwrap();
         assert!(core::ptr::eq(last.mapping(), &maps[2]) && last.more().is_empty());
-        assert!(assignments[0].contains(base + (6 << 20) - 4, 8).is_err());
-        assert!(assignments[0].contains(base - 4096, 4096).is_err());
+        assert!(assignments[0].kv().sub((6 << 20) - 4, 8).is_err());
+        assert!(assignments[0].kv().sub(0u64.wrapping_sub(4096), 4096).is_err());
         // The native metadata port initializes over the same KV range.
         let destination = MappedRange::new(&input, 0, layout.bytes).unwrap();
         NativeInputs::new(destination, kv);
