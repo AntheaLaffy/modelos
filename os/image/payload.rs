@@ -43,3 +43,43 @@ impl<'a> ProgramPayload<'a> {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn program(offset: u64, bytes: u64) -> Program<'static> {
+        Program {
+            role: b"role",
+            entry: b"entry",
+            offset,
+            bytes,
+            max_sequences: 1,
+            dynamic_shared: 0,
+            function_only: false,
+            origin: None,
+        }
+    }
+    #[test]
+    fn a_payload_view_must_cover_exactly_the_bytes_it_names() {
+        let data = [0u8; 16];
+        assert!(ProgramPayload::new(FileRange { offset: 4096, bytes: 16 }, &data).is_ok());
+        assert!(ProgramPayload::new(FileRange { offset: 4096, bytes: 0 }, &[]).is_err());
+        assert!(ProgramPayload::new(FileRange { offset: 4096, bytes: 15 }, &data).is_err());
+        assert!(ProgramPayload::new(FileRange { offset: 4096, bytes: 17 }, &data).is_err());
+        assert!(ProgramPayload::new(FileRange { offset: u64::MAX - 8, bytes: 16 }, &data).is_err());
+    }
+    #[test]
+    fn a_program_module_is_the_slice_at_its_file_offset() {
+        let data: [u8; 32] = core::array::from_fn(|i| i as u8);
+        let payload = ProgramPayload::new(FileRange { offset: 1000, bytes: 32 }, &data).unwrap();
+        assert_eq!(payload.module(program(1000, 32)).unwrap(), &data[..]);
+        assert_eq!(payload.module(program(1008, 8)).unwrap(), &data[8..16]);
+        assert_eq!(payload.module(program(1032, 0)).unwrap(), &[] as &[u8]);
+        // Before the view, past its end, and offset or length overflow.
+        assert!(payload.module(program(999, 4)).is_err());
+        assert!(payload.module(program(1028, 5)).is_err());
+        assert!(payload.module(program(1033, 0)).is_err());
+        assert!(payload.module(program(1000, u64::MAX)).is_err());
+        assert!(payload.module(program(u64::MAX, 2)).is_err());
+    }
+}
