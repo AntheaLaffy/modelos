@@ -401,77 +401,34 @@ impl<'c> Code<'c> {
         // Step) and Code takes the device back after it.
         let joined = body.gpu_attached();
         let after = tensors.completed_step().map_err(|e| (e, None))?;
-        let (id, taken, depth, queue, rm_handle, compute) = if joined {
+        let (id, channel) = if joined {
             let (queue, rm_handle, compute, depth) = tensors.channel_facts();
             (
                 body.step_id().ok_or((Error::State, None))?,
-                None,
-                depth,
-                queue,
-                rm_handle,
-                compute,
+                CodeChannel::Joined { queue, rm_handle, compute, depth },
             )
         } else {
             let id = after
                 .checked_add(1)
                 .filter(|n| *n < u64::MAX)
                 .ok_or((Error::Capacity, None))?;
-            let taken = tensors.take_channel().map_err(|e| (e, None))?;
-            let (depth, queue, rm_handle, compute) = (
-                taken.channel.depth(),
-                taken.id,
-                taken.rm_handle,
-                taken.compute,
-            );
-            (id, Some(taken), depth, queue, rm_handle, compute)
+            (id, CodeChannel::Own(tensors.take_channel().map_err(|e| (e, None))?))
         };
-        let mut code = Self {
-            metadata: None,
-            source: None,
-            command: None,
-            model: None,
-            factory,
-            programs: crate::image::Programs::Native(directory),
-            native: Some(directory),
-            slots: ptr::null_mut(),
-            refs: ptr::null_mut(),
-            prepared: ptr::null_mut(),
-            uploaded: ptr::null_mut(),
-            flights: ptr::null_mut(),
+        Self::start(
+            crate::image::Programs::Native(directory),
             payload,
-            parts: Some(parts),
-            operands: &[],
             layout,
-            mapped: 0,
-            depth,
+            None,
+            Some(parts),
+            &[],
+            channel,
             id,
-            queue,
-            instance: body.instance(),
-            rm_handle,
-            compute,
-            taken,
-            device: None,
-            step: None,
-            storage: None,
-            failed: None,
-            mmu_error: None,
-            module_error: None,
-            started: now,
-            done: false,
-            parked: false,
-            tensors_step: after,
-            joined,
-            node: 0,
-            appended: false,
-            fence: None,
-        };
-        match code.prepare(space) {
-            Ok(()) => Ok(code),
-            Err(e) => {
-                code.failed = Some(e);
-                Err((e, Some(code)))
-            }
-        }
+            body.instance(),
+            after,
+            space,
+            now,
+            factory,
+        )
     }
     /// A graph Image's modules through the same loader, registry and Step.
     /// `programs` is the list its model binds (`Model::kernel_bindings`),
@@ -500,6 +457,28 @@ impl<'c> Code<'c> {
         if id == 0 || id == u64::MAX {
             return Err((Error::Invalid, None));
         }
+        Self::start(
+            programs, payload, layout, Some(model), None, operands, channel,
+            id, instance, 0, space, now, factory,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn start(
+        programs: crate::image::Programs<'static>,
+        payload: ProgramPayload<'static>,
+        layout: Layout,
+        model: Option<&'static dyn Model<'static>>,
+        parts: Option<[MappedPart<'static>; 2]>,
+        operands: &'static [&'static gpu::page_tables::Mapping],
+        channel: CodeChannel<'c>,
+        id: u64,
+        instance: u64,
+        tensors_step: u64,
+        space: &mut Space<'_>,
+        now: u64,
+        factory: &'static dyn Factory,
+    ) -> core::result::Result<Self, (Error, Option<Self>)> {
         let (taken, depth, queue, rm_handle, compute) = match channel {
             CodeChannel::Own(taken) => {
                 let (depth, queue, rm_handle, compute) = (
@@ -522,17 +501,20 @@ impl<'c> Code<'c> {
             metadata: None,
             source: None,
             command: None,
-            model: Some(model),
+            model,
             factory,
             programs,
-            native: None,
+            native: match programs {
+                crate::image::Programs::Native(directory) if parts.is_some() => Some(directory),
+                _ => None,
+            },
             slots: ptr::null_mut(),
             refs: ptr::null_mut(),
             prepared: ptr::null_mut(),
             uploaded: ptr::null_mut(),
             flights: ptr::null_mut(),
             payload,
-            parts: None,
+            parts,
             operands,
             layout,
             mapped: 0,
@@ -552,7 +534,7 @@ impl<'c> Code<'c> {
             started: now,
             done: false,
             parked: false,
-            tensors_step: 0,
+            tensors_step,
             joined,
             node: 0,
             appended: false,

@@ -459,10 +459,6 @@ impl<'c> Upload<'c> {
             Some(n) => n,
             None => return Err((Error::Capacity, None, Some(taken))),
         };
-        let ranges = [
-            body.source(NativePart::Weights),
-            body.source(NativePart::Rotary),
-        ];
         let id = match body.next_step_id() {
             Ok(id)
                 if id != 0
@@ -474,12 +470,37 @@ impl<'c> Upload<'c> {
             }
             _ => return Err((Error::Capacity, None, Some(taken))),
         };
+        let ranges = [
+            body.source(NativePart::Weights),
+            body.source(NativePart::Rotary),
+        ];
+        Self::start(
+            body, taken, space, now, id, ranges, source_count, weights_count,
+            map_count, source_count + MAX_TARGETS, None,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn start(
+        body: &Placed,
+        taken: Taken<'c>,
+        space: &mut Space<'_>,
+        now: u64,
+        id: u64,
+        ranges: [crate::image::FileRange; 2],
+        source_count: usize,
+        weights_count: usize,
+        map_count: usize,
+        moves: usize,
+        cache: Option<CacheStream>,
+    ) -> core::result::Result<Self, (Error, Option<Self>, Option<Taken<'c>>)> {
         let depth = taken.channel.depth();
         let queue = taken.id;
         let rm_handle = taken.rm_handle;
         let compute = taken.compute;
+        let copy_count = usize::from(cache.is_some());
         let mut this = Self {
-            cache: None,
+            cache,
             ranges,
             sources: ptr::null_mut(),
             source_count,
@@ -494,7 +515,7 @@ impl<'c> Upload<'c> {
             refs: ptr::null_mut(),
             copies: ptr::null_mut(),
             flights: ptr::null_mut(),
-            copy_count: 0,
+            copy_count,
             depth,
             taken: Some(taken),
             device: None,
@@ -517,22 +538,20 @@ impl<'c> Upload<'c> {
             appended: 0,
             fence: None,
         };
-        if this
-            .moves
-            .try_reserve_exact(source_count + MAX_TARGETS)
-            .is_err()
-            || this
-                .nodes
-                .try_reserve_exact(source_count + MAX_TARGETS)
-                .is_err()
-        {
-            return Err((Error::Capacity, Some(this), None));
-        }
-        match this.prepare(body, space) {
+        let result = (|| {
+            this.moves.try_reserve_exact(moves).map_err(|_| Error::Capacity)?;
+            this.nodes.try_reserve_exact(moves).map_err(|_| Error::Capacity)?;
+            if this.cache.is_some() {
+                this.prepare_cache(space)
+            } else {
+                this.prepare(body, space)
+            }
+        })();
+        match result {
             Ok(()) => Ok(this),
-            Err(e) => {
-                this.failed = Some(e);
-                Err((e, Some(this), None))
+            Err(error) => {
+                this.failed = Some(error);
+                Err((error, Some(this), None))
             }
         }
     }
@@ -726,8 +745,18 @@ impl<'c> Upload<'c> {
         } else {
             body.cache_vram_chunks() + banks
         };
-        let mut this = Self {
-            cache: Some(CacheStream {
+        Self::start(
+            body,
+            taken,
+            space,
+            now,
+            id,
+            [crate::image::FileRange { offset: 0, bytes: 0 }; 2],
+            0,
+            0,
+            1,
+            moves,
+            Some(CacheStream {
                 mappings,
                 chunk: if resident { body.cache_chunks() } else { 0 },
                 cursor: 0,
@@ -736,60 +765,7 @@ impl<'c> Upload<'c> {
                 initial: resident,
                 bank: if resident { banks } else { 0 },
             }),
-            ranges: [crate::image::FileRange {
-                offset: 0,
-                bytes: 0,
-            }; 2],
-            sources: ptr::null_mut(),
-            source_count: 0,
-            weights_count: 0,
-            target_counts: [0; 2],
-            source_appended: 0,
-            copied: 0,
-            map_count: 1,
-            metadata: None,
-            command: None,
-            slots: ptr::null_mut(),
-            refs: ptr::null_mut(),
-            copies: ptr::null_mut(),
-            flights: ptr::null_mut(),
-            copy_count: 1,
-            depth: taken.channel.depth(),
-            queue: taken.id,
-            rm_handle: taken.rm_handle,
-            compute: taken.compute,
-            taken: Some(taken),
-            device: None,
-            mapped: 0,
-            id,
-            failed: None,
-            mmu_error: None,
-            map_waiting: None,
-            done: false,
-            started: now,
-            first_post: None,
-            posted: false,
-            bytes_uploaded: 0,
-            disk_outstanding_at_posts: 0,
-            moves: alloc::vec::Vec::new(),
-            nodes: alloc::vec::Vec::new(),
-            appended: 0,
-            fence: None,
-        };
-        if this.moves.try_reserve_exact(moves).is_err()
-            || this.nodes.try_reserve_exact(moves).is_err()
-        {
-            this.failed = Some(Error::Capacity);
-            return Err((Error::Capacity, Some(this), None));
-        }
-        let result = this.prepare_cache(space);
-        match result {
-            Ok(()) => Ok(this),
-            Err(e) => {
-                this.failed = Some(e);
-                Err((e, Some(this), None))
-            }
-        }
+        )
     }
     unsafe fn prepare_cache(&mut self, space: &mut Space<'_>) -> Result<()> {
         let external = self.cache.as_ref().ok_or(Error::State)?.mappings;
@@ -1238,30 +1214,16 @@ impl Upload<'static> {
     ) -> Result<bool> {
         if self.mapped == 0 {
             let slot = &mut *self.slots;
-            if let Some(pending) = slot.pending.take() {
-                match pending.finish(space) {
-                    Ok(mapped) => {
-                        slot.mapped = Some(mapped);
-                        self.refs
-                            .write(slot.mapped.as_ref().ok_or(Error::State)?.mapping());
-                        self.mapped = 1;
-                    }
-                    Err((memory::Error::Busy, pending)) => slot.pending = Some(pending),
-                    Err((error, pending)) => {
-                        slot.pending = Some(pending);
-                        self.mmu_error = Some(error);
-                        return Err(Error::Engine);
-                    }
+            match slot.map_step(space) {
+                Ok(true) => {
+                    self.refs
+                        .write(slot.mapped.as_ref().ok_or(Error::State)?.mapping());
+                    self.mapped = 1;
                 }
-            } else {
-                let reservation = slot.reservation.take().ok_or(Error::State)?;
-                match space.map(slot.id.ok_or(Error::State)?, reservation) {
-                    Ok(pending) => slot.pending = Some(pending),
-                    Err((error, reservation)) => {
-                        slot.reservation = Some(reservation);
-                        self.mmu_error = Some(error);
-                        return Err(Error::Engine);
-                    }
+                Ok(false) => {}
+                Err((error, _)) => {
+                    self.mmu_error = Some(error);
+                    return Err(Error::Engine);
                 }
             }
             return Ok(false);
