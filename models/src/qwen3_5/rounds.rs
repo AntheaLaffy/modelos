@@ -123,7 +123,7 @@ impl<'a> Rounds<'a> {
             )?,
             None => Scratch::bind(self.model, b.physical_rows, self.workspace)?,
         }
-        .with_auxiliary(b.zeros, output)?;
+        .with_auxiliary(b.zeros, output);
         let wave = Wave {
             model: self.model,
             layers: self.layers,
@@ -183,7 +183,7 @@ impl<'a> Rounds<'a> {
         } else {
             Scratch::bind(self.model, shape_rows, self.workspace)?
         }
-        .with_auxiliary(b.zeros, output)?;
+        .with_auxiliary(b.zeros, output);
         let hidden = scratch.get(workspace::Buffer::Hidden)?;
         let wave = Wave {
             model: self.model,

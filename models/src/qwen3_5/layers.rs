@@ -72,17 +72,17 @@ impl<'a> Scratch<'a> {
         mut self,
         zeros: MappedRange<'a>,
         tokens: MappedRange<'a>,
-    ) -> Result<Self> {
+    ) -> Self {
         self.zeros = Some(zeros);
         self.tokens = Some(tokens);
-        Ok(self)
+        self
     }
     pub fn layout(&self) -> Layout {
         self.layout
     }
     pub fn sample(&self) -> Result<Self> {
         Ok(Self {
-            layout: self.layout.sample_layout()?,
+            layout: self.layout.sample_layout(),
             range: self.range,
             zeros: self.zeros,
             tokens: self.tokens,

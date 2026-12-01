@@ -415,11 +415,11 @@ impl Layout {
     pub fn is_prompt(&self) -> bool {
         self.prompt
     }
-    pub(super) fn sample_layout(&self) -> Result<Self> {
+    pub(super) fn sample_layout(&self) -> Self {
         let mut result = *self;
         result.rows = self.sample_rows;
         result.prompt = false;
-        Ok(result)
+        result
     }
     pub fn bytes(&self) -> u64 {
         self.bytes
