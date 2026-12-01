@@ -658,3 +658,45 @@ fn a_node_is_inspectable_only_after_its_own_op_fenced() {
     assert_eq!(step.completed_node(1).err(), Some(Error::State));
     assert!(step.drained_node(1).is_ok());
 }
+
+#[test]
+fn a_round_continues_only_at_a_successful_frontier_and_a_failed_continuation_fails_the_step() {
+    use crate::model::runtime::RoundStage;
+    let stage = |nodes, sealed| move |_: u64, _: usize, out: &mut [Node<'static>]| {
+        out[..nodes].fill(gpu_node());
+        Ok(RoundStage { nodes, sealed })
+    };
+    let mut step = Step::open(6, &[]).unwrap();
+    // Nothing posted yet, so the frontier is reached: two nodes are appended.
+    step.continue_round(stage(2, false)).unwrap();
+    assert_eq!((step.status(), step.completed_node(0).err()), (Status::Ready, Some(Error::State)));
+    assert!(step.drained_node(1).is_ok());
+    // Two nodes are unfinished: the callback must not run.
+    step.continue_round(|_, _, _| panic!("not at a frontier")).unwrap();
+    let mut q = Queue::default();
+    for _ in 0..2 {
+        step.post_ready(&mut [&mut q]).unwrap();
+        step.complete(0, q.poll().unwrap().unwrap()).unwrap();
+    }
+    // The callback sees the Step id and the node count so far, and may seal.
+    step.continue_round(|id, done, _| {
+        assert_eq!((id, done), (6, 2));
+        Ok(RoundStage::COMPLETE)
+    })
+    .unwrap();
+    assert_eq!(step.status(), Status::Complete);
+    // A sealed Step never asks again.
+    step.continue_round(|_, _, _| panic!("sealed")).unwrap();
+
+    // An error from the callback fails the same Step.
+    let mut failing = Step::open(7, &[]).unwrap();
+    assert_eq!(failing.continue_round(|_, _, _| Err(Error::Engine)), Err(Error::Engine));
+    assert_eq!(failing.status(), Status::Failed(Error::Engine));
+    // A stage larger than the buffer is a capacity error, not a panic.
+    let mut large = Step::open(8, &[]).unwrap();
+    let too_many = |_: u64, _: usize, _: &mut [Node<'static>]| {
+        Ok(RoundStage { nodes: ROUND_NODES + 1, sealed: false })
+    };
+    assert_eq!(large.continue_round(too_many), Err(Error::Capacity));
+    assert_eq!(large.status(), Status::Failed(Error::Capacity));
+}
