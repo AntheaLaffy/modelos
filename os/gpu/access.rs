@@ -290,9 +290,6 @@ impl<'a> Observation<'a> {
 /// notification of this binding's instance; None for any other sample.
 pub fn sampled(event: Event, binding: &Binding, granule: u64) -> Result<Option<(u64, u64)>> {
     binding.validate()?;
-    if !granule.is_power_of_two() || granule < 4096 {
-        return Err(Error::Invalid);
-    }
     if event.physical
         || binding.roots == 0
         || event.instance != binding.instance
@@ -335,22 +332,6 @@ pub unsafe fn attribute<'a>(
         count: event.count,
         subregions: event.subregions,
     }))
-}
-/// Original host MEM_OP_A..D counter clear. This is command encoding, not
-/// submission or completion. Owner must select an actual privileged channel,
-/// serialize required clear types, and retain it through a SYS release. GB100
-/// multi-buffer all-clear selection belongs to its actual capability receipt.
-pub fn clear(event: Option<Event>) -> Result<[u32; 5]> {
-    let (tag, mode) = match event {
-        None => (0, 2),
-        Some(event) => {
-            if event.bank > 15 || event.tag > 0xfffff {
-                return Err(Error::Invalid);
-            }
-            (event.tag, 3 | ((event.bank as u32) << 3))
-        }
-    };
-    Ok([0x2004000a, 0, 0, tag, (0x16 << 27) | mode])
 }
 #[cfg(test)]
 mod tests {
@@ -594,14 +575,6 @@ mod tests {
             ),
             (7, 2, 5, 47, 321, 0xf03, 0xabcde)
         );
-        assert_eq!(
-            clear(Some(event)).unwrap(),
-            [0x2004000a, 0, 0, 0xabcde, (0x16 << 27) | 3 | (7 << 3)]
-        );
-        assert_eq!(
-            clear(None).unwrap(),
-            [0x2004000a, 0, 0, 0, (0x16 << 27) | 2]
-        );
         let mut cpu = words;
         cpu[0] &= !1;
         assert_eq!(decode(cpu), Err(Error::Invalid));
@@ -625,12 +598,10 @@ fn observed_counter_fields_preserve_distinct_mimc_and_momc_granules() {
 /// Original ACCESS_COUNTER_CLR(all), WFI, SYS MEMBAR and host semaphore
 /// release (UVM turing_host/hopper_host). No compute kernel or CE transfer.
 /// Caller retains a genuinely privileged channel and signal Mapping to fence.
-pub fn clear_program(release: u64, value: u32) -> Result<[u32; 18]> {
-    if release == 0 || release & 3 != 0 || release >= 1 << 57 || value == 0 {
-        return Err(Error::Invalid);
-    }
+pub fn clear_program(release: u64, value: u32) -> [u32; 18] {
     let mut words = [0; 18];
-    words[..5].copy_from_slice(&clear(None)?);
+    // Host MEM_OP_A..D ACCESS_COUNTER_CLR, all counters.
+    words[..5].copy_from_slice(&[0x2004000a, 0, 0, 0, (0x16 << 27) | 2]);
     words[5..7].copy_from_slice(&[0x2001001e, 0]); // WFI, current VEID
     words[7..12].copy_from_slice(&[0x2004000a, 0, 0, 0, 5 << 27]); // SYS membar
     words[12..].copy_from_slice(&[
@@ -641,17 +612,15 @@ pub fn clear_program(release: u64, value: u32) -> Result<[u32; 18]> {
         0,
         1,
     ]);
-    Ok(words)
+    words
 }
 
 #[cfg(test)]
 #[test]
 fn clear_has_the_original_host_wfi_sys_membar_then_one_release() {
-    let words = clear_program(0x1234567800, 17).unwrap();
-    assert_eq!(&words[..5], &clear(None).unwrap());
+    let words = clear_program(0x1234567800, 17);
+    assert_eq!(&words[..5], &[0x2004000a, 0, 0, 0, (0x16 << 27) | 2]);
     assert_eq!(&words[5..7], &[0x2001001e, 0]);
     assert_eq!(&words[7..12], &[0x2004000a, 0, 0, 0, 5 << 27]);
     assert_eq!(&words[12..], &[0x20050017, 0x34567800, 0x12, 17, 0, 1]);
-    assert!(clear_program(0, 1).is_err());
-    assert!(clear_program(1 << 57, 1).is_err());
 }

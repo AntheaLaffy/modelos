@@ -237,7 +237,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
     // Reuse the same actual retained Mapping, FIFO and release pin for the
     // original HOST-only counter clear. Only the final release completes it.
     let clear =
-        modelos_core::gpu::access::clear_program(context.arena().address + 16384, 23).unwrap();
+        modelos_core::gpu::access::clear_program(context.arena().address + 16384, 23);
     unsafe {
         std::ptr::write_volatile(release.get(), 0);
         std::ptr::copy_nonoverlapping(

@@ -193,7 +193,7 @@ impl Clear {
         let va = map.virtual_address();
         let signal: &'static UnsafeCell<u32> = &*cpu.add(256).cast();
         ptr::write_volatile(signal.get(), 0);
-        let words = access::clear_program(va + 256, 1).map_err(|_| Error::Invalid)?;
+        let words = access::clear_program(va + 256, 1);
         ptr::copy_nonoverlapping(words.as_ptr(), cpu.cast(), words.len());
         let depth = self.depth;
         if self.device.is_none() {

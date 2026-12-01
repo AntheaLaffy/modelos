@@ -50,7 +50,7 @@ fn idle_clear_returns_its_original_context_only_after_collected_native_work() {
     assert!(clear.can_bind(&taken));
     clear.bind(taken).ok().unwrap();
     let signal = UnsafeCell::new(0);
-    let words = access::clear_program(0x10200, 19).unwrap();
+    let words = access::clear_program(0x10200, 19);
     let native = unsafe {
         clear
             .taken
