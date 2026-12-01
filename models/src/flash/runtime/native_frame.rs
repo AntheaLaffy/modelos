@@ -15,14 +15,6 @@ use modelos_core::{
 };
 
 #[derive(Clone, Copy)]
-#[repr(usize)]
-pub(crate) enum NativeHost {
-    RouteIds,
-    Input,
-    Routed,
-    Keep,
-}
-#[derive(Clone, Copy)]
 pub(crate) struct NativeLayerLayout {
     pub layer: u32,
     pub capacity: u32,
@@ -32,7 +24,9 @@ pub(crate) struct NativeLayerLayout {
     arena: Span,
     hidden: Span,
     graph: Span,
-    fields: [Span; 4],
+    /// The GDN self-commit keep word; the routing, the expert input and the
+    /// routed rows live in the walk's ports.
+    keep: Span,
 }
 pub(super) fn append(layout: &mut Layout, part: Layout) -> Result<Span> {
     let part = part.align_to(256).map_err(|_| Error::Capacity)?;
@@ -76,21 +70,11 @@ impl NativeLayerLayout {
                     * u64::from(g.top_k),
             )?,
         )?;
-        let entries = u64::from(capacity) * u64::from(g.top_k);
-        let rows = u64::from(capacity) * u64::from(g.n);
         let mut host = empty;
         // Only GDN has a self-commit branch; QSA shares it across both modes.
         let variants = if ports.gdn_commit.is_some() { 2 } else { 1 };
         let graph = append(&mut host, array::<u8>(variants * arch::GRAPH_BYTES as u64)?)?;
-        let mut fields = [Span::default(); 4];
-        for (slot, part) in fields.iter_mut().zip([
-            array::<i32>(entries)?,
-            array::<f32>(rows)?,
-            array::<f32>(entries * u64::from(g.n))?,
-            array::<i32>(1)?,
-        ]) {
-            *slot = append(&mut host, part)?;
-        }
+        let keep = append(&mut host, array::<i32>(1)?)?;
         Ok(Self {
             layer,
             capacity,
@@ -100,7 +84,7 @@ impl NativeLayerLayout {
             arena,
             hidden,
             graph,
-            fields,
+            keep,
         })
     }
     pub(super) fn initialize_graphs(&self, model: &Model<'_>, cpu: &mut [u8]) -> Result<()> {
@@ -112,8 +96,8 @@ impl NativeLayerLayout {
         }
         Ok(())
     }
-    pub fn host(&self, id: NativeHost) -> Span {
-        self.fields[id as usize]
+    pub fn keep(&self) -> Span {
+        self.keep
     }
 }
 
@@ -164,9 +148,8 @@ impl<'a> NativeLayerFrame<'a> {
                 bytes: layout.device.size() as u64,
             },
         )?;
-        cpu[layout.host(NativeHost::RouteIds).offset as usize..].fill(0);
         cpu.as_mut_ptr()
-            .add(layout.host(NativeHost::Keep).offset as usize)
+            .add(layout.keep.offset as usize)
             .cast::<u32>()
             .write(1);
         let variant = usize::from(self_commit && layout.ports.gdn_commit.is_some());
@@ -202,20 +185,14 @@ impl<'a> NativeLayerFrame<'a> {
             },
         )
     }
-    pub fn host(&self, id: NativeHost) -> Result<MappedRange<'a>> {
-        range(self.host, self.layout.host(id))
-    }
-    pub(crate) fn group_work(
-        &self,
-        staged: bool,
-        sub16: bool,
-    ) -> Result<GroupWork<'a>> {
+    /// The layer's grouped Experts, writing their routed rows to `output`.
+    pub(crate) fn group_work(&self, output: MappedRange<'a>) -> Result<GroupWork<'a>> {
         Ok(GroupWork {
             mixed: self.buffer(self.layout.ports.expert_q81)?,
             hidden: range(self.device, self.layout.hidden)?,
-            output: self.host(NativeHost::Routed)?,
-            staged,
-            sub16,
+            output,
+            staged: false,
+            sub16: true,
         })
     }
     pub fn places<'p>(
@@ -254,10 +231,7 @@ impl Places for NativeLayerPlaces<'_, '_> {
             V::NATIVE_RESIDUAL => self.residual,
             V::NATIVE_BLOCK_OUTPUT => self.previous.ok_or(Error::Invalid)?.0,
             V::NATIVE_INJECTION => self.previous.ok_or(Error::Invalid)?.1,
-            V::GDN_KEEP => self.frame.host(NativeHost::Keep)?,
-            V::ROUTE_READBACK => self.frame.host(NativeHost::RouteIds)?,
-            V::EXPERT_INPUT => self.frame.host(NativeHost::Input)?,
-            V::ROUTED_OUTPUT => self.frame.host(NativeHost::Routed)?,
+            V::GDN_KEEP => range(self.frame.host, self.frame.layout.keep)?,
             _ => return self.base.live(layer, role),
         };
         Ok((r.address(), r.bytes()))

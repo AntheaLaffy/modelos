@@ -303,7 +303,7 @@ impl<'a> FlashSlot<'a> {
     ) -> Result<RoundStage> {
         use crate::flash::{
             expert::CpuExchange,
-            native_moe::{DeclaredGroups, GroupTables, GroupWork},
+            native_moe::{DeclaredGroups, GroupTables},
             program::{flag_of, locate},
             walk::{ASSIST, MAX_LAYERS, ROUND},
         };
@@ -387,10 +387,7 @@ impl<'a> FlashSlot<'a> {
         for (l, groups) in groups.iter().enumerate() {
             // The groups write the routed rows into the walk's `ymiss`,
             // beside the CPU share; the combine reads them both there.
-            let work = GroupWork {
-                output: ymiss,
-                ..window.layer(l as u32)?.group_work(false, true)?
-            };
+            let work = window.layer(l as u32)?.group_work(ymiss)?;
             ops[l].write(ExpertOp::Native { groups, work });
         }
         let ops = unsafe {
@@ -423,7 +420,6 @@ impl<'a> FlashSlot<'a> {
             r,
             (1 << S::ATTENTION)
                 | (1 << S::ROUTE)
-                | (1 << S::INPUT)
                 | (1 << S::SHARED)
                 | (1 << S::GROUPS)
                 | (1 << S::EXPERTS),
@@ -460,9 +456,9 @@ impl<'a> FlashSlot<'a> {
     }
 }
 
-/// A body's per-layer places, with the walk's Live `ids` port standing
-/// where a layer's frame keeps its routing readback: the walk reads every
-/// layer's routing there. The routed rows come from each layer's plan.
+/// A body's per-layer places, with the walk's Live `ids` port as every
+/// layer's routing readback: the walk reads each layer's routing there.
+/// The routed rows come from each layer's plan.
 pub(super) struct BodyPlaces<'p> {
     pub(super) inner: &'p dyn Places,
     pub(super) ids: (u64, u64),
@@ -475,13 +471,9 @@ impl Places for BodyPlaces<'_> {
         self.inner.state(group)
     }
     fn live(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
-        let (address, bytes) = self.inner.live(layer, role)?;
-        if role != crate::flash::vocabulary::ROUTE_READBACK {
-            return Ok((address, bytes));
+        if role == crate::flash::vocabulary::ROUTE_READBACK {
+            return Ok(self.ids);
         }
-        if self.ids.1 < bytes {
-            return Err(Error::Capacity);
-        }
-        Ok((self.ids.0, bytes))
+        self.inner.live(layer, role)
     }
 }

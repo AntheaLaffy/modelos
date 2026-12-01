@@ -28,25 +28,10 @@ fn native_layout_charges_graph_commit_inputs_and_typed_host_buffers() {
                     assert_eq!(l.arena.offset, 0);
                     assert!(l.hidden.offset >= l.arena.bytes);
                     assert_eq!(l.hidden.bytes, u64::from(capacity) * 10 * 20 * 36);
-                    assert_eq!(
-                        l.host(NativeHost::RouteIds).bytes,
-                        u64::from(capacity) * 10 * 4
-                    );
-                    assert_eq!(
-                        l.host(NativeHost::Input).bytes,
-                        u64::from(capacity) * 2560 * 4
-                    );
-                    assert_eq!(
-                        l.host(NativeHost::Routed).bytes,
-                        u64::from(capacity) * 10 * 2560 * 4
-                    );
-                    let mut end = l.graph.offset + l.graph.bytes;
-                    for span in l.fields {
-                        assert_eq!(span.offset % 256, 0);
-                        assert!(span.offset >= end);
-                        end = span.offset + span.bytes;
-                    }
-                    assert!(end <= l.host.size() as u64);
+                    assert_eq!(l.keep.bytes, 4);
+                    assert_eq!(l.keep.offset % 256, 0);
+                    assert!(l.keep.offset >= l.graph.offset + l.graph.bytes);
+                    assert!(l.keep.offset + l.keep.bytes <= l.host.size() as u64);
 
                 }
             }

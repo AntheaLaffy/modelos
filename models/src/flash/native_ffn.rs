@@ -108,11 +108,6 @@ pub fn decode_ffn(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<usize
                 c(g.experts),
             ],
         ),
-        (
-            "expert_input_readback",
-            segment::INPUT,
-            &[b(MIXED), Operand::live(V::EXPERT_INPUT)],
-        ),
         ("native_expert_input", segment::SHARED, &[b(MIXED)]),
         (
             "native_quantize",
