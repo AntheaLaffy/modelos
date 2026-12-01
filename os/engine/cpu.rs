@@ -184,12 +184,8 @@ impl<'a> Expert<'a> {
             routed_tokens: None,
         })
     }
-    pub fn set_routed_tokens(&mut self, tokens: usize) -> Result<()> {
-        if tokens == 0 || tokens > self.tokens {
-            return Err(Error::Invalid);
-        }
+    pub fn set_routed_tokens(&mut self, tokens: usize) {
         self.routed_tokens = Some(tokens);
-        Ok(())
     }
     pub fn tokens(&self) -> usize {
         self.tokens

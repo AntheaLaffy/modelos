@@ -125,7 +125,6 @@ pub struct Selection {
     pub grid: [u32; 3],
     pub block: [u32; 3],
     binding: PromptNativeMmvq,
-    inputs: u32,
 }
 impl Selection {
     /// Only source wrapper launch geometry lives here. The per-card row
@@ -173,7 +172,6 @@ impl Selection {
                 grid: [blocks, 1, 1],
                 block: [32, 4, 1],
                 binding,
-                inputs,
             });
         }
         if inputs % 256 != 0 {
@@ -241,13 +239,9 @@ impl Selection {
             grid: [blocks, 1, 1],
             block,
             binding,
-            inputs,
         })
     }
     pub fn parameters(&self, dot: Dot, interleave: Option<&Interleave>) -> Result<Parameters<48>> {
-        if (dot.inputs, dot.outputs) != (self.inputs, self.binding.outputs) {
-            return Err(Error::Invalid);
-        }
         let mut p = ArgumentBytes::new();
         p.wide(dot.weights);
         if self.layout == Layout::Interleaved {
@@ -255,15 +249,6 @@ impl Selection {
                 (dot.input, 0)
             } else {
                 let i = interleave.ok_or(Error::Missing)?;
-                if (i.input, i.blocks, i.elements)
-                    != (
-                        dot.input,
-                        self.inputs / 32,
-                        self.inputs / 32 * 8 * self.binding.columns,
-                    )
-                {
-                    return Err(Error::Invalid);
-                }
                 (
                     if self.binding.kind == 23 {
                         i.position_major

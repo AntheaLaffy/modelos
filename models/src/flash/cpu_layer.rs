@@ -144,7 +144,7 @@ pub(crate) unsafe fn gathered(
             &mut scratch.hidden,
         )?;
         if rows.singleton() {
-            job.set_routed_tokens(1)?;
+            job.set_routed_tokens(1);
         }
         let mut jobs = [job];
         let core::task::Poll::Ready(result) = ProductionKernels::new(&mut jobs).run(

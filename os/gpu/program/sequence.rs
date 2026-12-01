@@ -314,9 +314,6 @@ impl<'a> Sequence<'a> {
     /// Extend this recording with an operation that can fail outside the GPU
     /// encoder, such as resolving a later graph operand.
     pub fn append<T>(&mut self, record: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
-        if self.failed {
-            return Err(Error::Invalid);
-        }
         let result = record(self);
         if result.is_err() {
             self.failed = true;
