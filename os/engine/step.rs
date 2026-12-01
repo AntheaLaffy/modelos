@@ -134,8 +134,7 @@ impl<'a> Step<'a> {
     pub fn completed_node(&self, index: u16) -> Result<Node<'a>> {
         match self.states.get(usize::from(index)) {
             Some(State::Complete | State::Failed) => Ok(self.nodes[usize::from(index)]),
-            Some(_) => Err(Error::State),
-            None => Err(Error::Invalid),
+            _ => Err(Error::State),
         }
     }
     /// Append one node and return its index. Requires an open Step with an
