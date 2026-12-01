@@ -157,7 +157,6 @@ impl<'a> FlashSlot<'a> {
         let request = self.slot(work)?;
         let r = self.requests[request].as_ref().ok_or(Error::State)?;
         let bank = r.bank.unwrap_or(0);
-        let frame = self.native_execution.ok_or(Error::State)?;
         let end = work
             .position
             .checked_add(u32::try_from(tokens.len()).map_err(|_| Error::Capacity)?)
@@ -166,11 +165,6 @@ impl<'a> FlashSlot<'a> {
             || tokens.len() > MAX_WINDOW
             || end as u64 > self.model().image().description().context
             || drafts > MAX_WINDOW as u32
-            || self
-                .requests
-                .iter()
-                .enumerate()
-                .any(|(i, r)| i != request && r.as_ref().is_some_and(|r| r.bank == Some(bank)))
         {
             return Err(Error::Invalid);
         }
@@ -180,9 +174,6 @@ impl<'a> FlashSlot<'a> {
             {
                 return Err(Error::Invalid);
             }
-        }
-        if r.bank.is_none() && work.position != 0 {
-            return Err(Error::State);
         }
         self.history_inputs(request, bank, work.position)?;
         let frame = self.native_execution.ok_or(Error::State)?;

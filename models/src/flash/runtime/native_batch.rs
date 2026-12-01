@@ -88,13 +88,9 @@ impl<'a> FlashSlot<'a> {
         let mut used = [false; MAX_REQUESTS];
         for r in self.requests.iter().flatten() {
             if let Some(bank) = r.bank {
-                if bank >= frame.layout().banks as usize {
-                    return Err(Error::State);
-                }
                 used[bank] = true;
             }
         }
-        let mut assigned = [false; MAX_REQUESTS];
         for (index, &work) in batch.iter().enumerate() {
             let request = self.slot(work)?;
             let r = self.requests[request].as_ref().ok_or(Error::State)?;
@@ -128,24 +124,7 @@ impl<'a> FlashSlot<'a> {
                     .position(|&v| !v)
                     .ok_or(Error::Capacity)?
             };
-            if assigned[bank] {
-                return Err(Error::State);
-            }
-            assigned[bank] = true;
             used[bank] = true;
-            self.state_bank(bank).ok_or(Error::State)?;
-            if r.bank.is_some() {
-                let v = frame
-                    .saved_for(bank as u32)
-                    .map(|s| s.version)
-                    .or_else(|| frame.version(bank as u32))
-                    .ok_or(Error::State)?;
-                if v.position != u64::from(work.position) {
-                    return Err(Error::Invalid);
-                }
-            } else if work.position != 0 {
-                return Err(Error::State);
-            }
             let first = plan.rows;
             plan.rows = plan.rows.checked_add(rows).ok_or(Error::Capacity)?;
             if plan.rows > frame.layout().window.capacity.min(MAX_WINDOW as u32) {

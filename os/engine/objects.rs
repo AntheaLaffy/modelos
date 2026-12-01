@@ -19,7 +19,7 @@ pub enum InstanceState {
     Quiescing,
     /// No Request is live; `retire`, `retain` and `park` are legal here.
     Drained,
-    /// The engine unloaded the Image; `reload` is the only way back.
+    /// The engine unloaded the Image; `load` is the only way back.
     Retired,
     /// Parked with its memory and channels intact; `activate` resumes it.
     Retained,
@@ -1232,12 +1232,15 @@ impl<'a> Instance<'a> {
         // the C's unload/load pair, where `load` re-posted the Image from
         // disk to the same service.
         if self.state == InstanceState::Retired {
-            self.reload()?;
+            if self.engine.load(&self.image).is_err() {
+                return Err(Error::Engine);
+            }
+            self.accounting.host = self.image.bounds.weights_host;
+            self.accounting.device = self.image.bounds.weights_device;
             self.state = InstanceState::Activating;
         }
-        // `reload` refills the engine from the Image and publishes `Ready`,
-        // which is a claim this Instance has not earned after an unload: the
-        // C's `load` re-posted the Image and waited for the placement. The
+        // The engine refill above is not a claim the Instance is Ready: the C's
+        // `load` re-posted the Image and waited for the placement. The
         // resident placement below rebuilds the body, resources and
         // acceptance over the same retained owner and fences the activation,
         // so the state it starts from is `Activating`.
@@ -1362,20 +1365,6 @@ impl<'a> Instance<'a> {
             }
         }
         (self.accounting.live - running, running)
-    }
-    /// Reload the validated Image after full retirement. Keep
-    /// lifetime counters.
-    pub fn reload(&mut self) -> Result<()> {
-        if self.state != InstanceState::Retired {
-            return Err(Error::State);
-        }
-        if self.engine.load(&self.image).is_err() {
-            return Err(Error::Engine);
-        }
-        self.accounting.host = self.image.bounds.weights_host;
-        self.accounting.device = self.image.bounds.weights_device;
-        self.state = InstanceState::Ready;
-        Ok(())
     }
     /// Update weight charges only after the Image's placement has completed.
     pub(crate) fn placement_weights(&mut self, host: u64, device: u64) -> Result<()> {
