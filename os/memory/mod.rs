@@ -629,12 +629,6 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
             .iter()
             .fold(0u64, |sum, h| sum.saturating_add(h.1))
     }
-    pub fn held_for(&self, owner: u64) -> u64 {
-        self.holds
-            .iter()
-            .find(|h| owner != 0 && h.0 == owner)
-            .map_or(0, |h| h.1)
-    }
     /// `owner`'s RAM share, which the RAM budget writes each pass
     /// (`policy::budget::divide` over RAM): the RAM it may hold, its caches
     /// included.
@@ -1288,10 +1282,7 @@ mod tests {
         m.free(body).unwrap();
         m.hold(2, 16 * MIB).unwrap();
         assert_eq!(m.owned(2, Tier::Ram), (0, 0));
-        assert_eq!(
-            (m.held(), m.held_for(2), m.held_for(1)),
-            (16 * MIB, 16 * MIB, 0)
-        );
+        assert_eq!(m.held(), 16 * MIB);
         assert_eq!(m.hold(0, MIB), Err(Error::Invalid));
         // Shrink: Flash gives its surplus chunk back once its mapping retired.
         m.act_for(1);
