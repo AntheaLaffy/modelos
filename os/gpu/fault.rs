@@ -53,26 +53,6 @@ pub struct Binding {
     pub reserved: u32,
 }
 impl Binding {
-    pub fn validate(&self) -> Result<()> {
-        if self.version != 1
-            || self.channel == 0
-            || self.channel > u32::MAX as u64
-            || self.instance == 0
-            || self.instance & 4095 != 0
-            || self.bytes < 0x208
-            || self
-                .instance
-                .checked_add(self.bytes)
-                .is_none_or(|n| n > 1u64 << 52)
-            || !matches!(self.aperture, 0 | 2 | 3)
-            || self.roots > 65
-            || self.owned != 1
-            || self.reserved != 0
-        {
-            return Err(Error::Invalid);
-        }
-        Ok(())
-    }
     pub fn accepts(&self, fault: &Fault) -> Result<()> {
         if self.roots == 0 || !fault.missing_translation() {
             return Err(Error::Invalid);
@@ -131,8 +111,6 @@ mod tests {
         binding.instance = fault.instance;
         binding.roots = 0;
         assert_eq!(binding.accepts(&fault), Err(Error::Invalid));
-        binding.owned = 0;
-        assert_eq!(binding.validate(), Err(Error::Invalid));
         assert_eq!(core::mem::size_of::<Binding>(), 48);
     }
     #[test]

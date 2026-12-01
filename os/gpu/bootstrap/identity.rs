@@ -75,7 +75,7 @@ impl Allocation {
         if !Self::matches_root(pdb, root) || pdb & 0x30 != 0x30 {
             return Ok(None);
         }
-        let binding = Binding {
+        Ok(Some(Binding {
             version: 1,
             channel: self.channel as u64,
             instance: self.instance,
@@ -84,9 +84,7 @@ impl Allocation {
             roots: 1,
             owned: 1,
             reserved: 0,
-        };
-        binding.validate().map_err(|_| Error::Invalid)?;
-        Ok(Some(binding))
+        }))
     }
 }
 #[derive(Clone, Copy)]

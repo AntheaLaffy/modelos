@@ -123,8 +123,7 @@ fn two_faults_map_without_fake_work_fence_and_share_one_actual_replay() {
                 tier: Tier::Ram,
                 address: 0x1000,
             },
-        )
-        .unwrap();
+        );
         let first = memory
             .allocate(Kind::KvBlock, Tier::Vram, 0x200000, 0x200000)
             .unwrap();
@@ -191,8 +190,7 @@ fn rejected_binding_does_not_map_or_pin_and_partial_publication_is_retained() {
                 tier: Tier::Ram,
                 address: 0x1000,
             },
-        )
-        .unwrap();
+        );
         let kv = memory
             .allocate(Kind::KvBlock, Tier::Vram, 4096, 4096)
             .unwrap();
@@ -247,8 +245,7 @@ fn replay_post_error_retains_every_mapping_and_never_marks_original_work_complet
                 tier: Tier::Ram,
                 address: 0x1000,
             },
-        )
-        .unwrap();
+        );
         let id = memory
             .allocate(Kind::KvBlock, Tier::Vram, 4096, 4096)
             .unwrap();

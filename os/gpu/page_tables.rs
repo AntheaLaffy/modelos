@@ -896,7 +896,7 @@ mod tests {
             }
         }
         fn context() -> Context<'static> {
-            unsafe { Context::inherit(&BINDING, at(Tier::Vram, 0x80000)) }.unwrap()
+            unsafe { Context::inherit(&BINDING, at(Tier::Vram, 0x80000)) }
         }
         /// The KV pool the tail belongs to: its two backed 12 KiB heads.
         fn pool(m: &mut ObjectMemory<32, 64>) -> KvPool<4> {

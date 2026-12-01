@@ -539,7 +539,7 @@ mod kv_layout_tests {
         // the pool's end is placed in VRAM, owned by the Instance.
         memory.act_for(5);
         let served = unsafe {
-            let context = Context::inherit(&BINDING, ROOT).unwrap();
+            let context = Context::inherit(&BINDING, ROOT);
             tail.fault(
                 &pool,
                 &mut tables,
@@ -597,7 +597,7 @@ mod kv_layout_tests {
         assert_eq!(tail.mappings().len(), 2);
         assert_eq!(mmu.translate(ROOT, VA + MIB + 0x80000), None);
         let served = unsafe {
-            let context = Context::inherit(&BINDING, ROOT).unwrap();
+            let context = Context::inherit(&BINDING, ROOT);
             tail.fault(
                 &pool,
                 &mut tables,

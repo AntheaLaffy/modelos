@@ -827,7 +827,7 @@ impl<'a> Space<'a> {
             tier: if aperture == 0 { Tier::Ram } else { Tier::Vram },
             address,
         };
-        let context = crate::gpu::page_tables::demand::Context::inherit(binding, root)?;
+        let context = crate::gpu::page_tables::demand::Context::inherit(binding, root);
         objects::with_memory(|memory| {
             tail.fault(
                 pool,

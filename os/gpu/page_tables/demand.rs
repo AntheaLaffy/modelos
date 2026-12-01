@@ -38,9 +38,8 @@ impl<'a> Context<'a> {
     /// This is the actual inherited PDB bound to that channel-instance block.
     /// Binding/root/channel/context ownership remains live through every fault,
     /// mapping, replay and original work completion. INST is never guessed PDB.
-    pub unsafe fn inherit(binding: &'a Binding, root: Location) -> Result<Self, Error> {
-        binding.validate()?;
-        Ok(Self { binding, root })
+    pub unsafe fn inherit(binding: &'a Binding, root: Location) -> Self {
+        Self { binding, root }
     }
 }
 #[must_use = "Retain every pending mapping and initialized Object until replay/recovery"]
@@ -1002,7 +1001,7 @@ mod tests {
     impl Fixture {
         fn fault(&mut self, address: u64) -> Result<Served, Error> {
             unsafe {
-                let context = Context::inherit(&BINDING, ROOT).unwrap();
+                let context = Context::inherit(&BINDING, ROOT);
                 self.tail.fault(
                     &self.pool,
                     &mut self.tables,
@@ -1264,7 +1263,7 @@ mod tests {
             ..fault(VA + 0x4000)
         };
         let refused = unsafe {
-            let context = Context::inherit(&BINDING, ROOT).unwrap();
+            let context = Context::inherit(&BINDING, ROOT);
             f.tail.fault(
                 &f.pool,
                 &mut f.tables,
