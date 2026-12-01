@@ -441,3 +441,96 @@ fn a_template_key_names_only_a_declared_shape_and_pass() {
     assert_eq!(graph.template_key(image, ShapeClassId(7), Some(4), 1), None);
     assert_eq!(graph.template_key(image, ShapeClassId(8), None, 1), None);
 }
+
+#[test]
+fn the_reader_refuses_each_unsupported_header_and_record_field() {
+    // The header's version, buffer count and names length are read from the file.
+    let good = toy();
+    let mut data = good.clone();
+    data[8..12].copy_from_slice(&2u32.to_le_bytes());
+    assert!(Graph::parse(&data).is_err(), "a version this reader does not know");
+    let mut data = good.clone();
+    data[16..20].copy_from_slice(&(MAX_BUFFERS as u32 + 1).to_le_bytes());
+    assert!(Graph::parse(&data).is_err(), "more buffers than the arena has slots");
+    let mut data = good.clone();
+    data[24..28].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert!(Graph::parse(&data).is_err(), "names longer than the file");
+
+    let refused = |first, last, every, residues, segment, operands: &[Operand]| {
+        let mut b = Writer::<1, 1, 1, 16>::new([1]);
+        b.buffer(0, "x", 4, [Term::rows(), Term::constant(1), Term::constant(1)]).unwrap();
+        b.stage("op", first, last, every, residues, segment, operands).unwrap();
+        Graph::parse(&finish(b)).is_err()
+    };
+    assert!(!refused(0, 3, 4, 1, 0, &[buffer(0)]), "the baseline stage is accepted");
+    assert!(refused(3, 2, 1, 1, 0, &[]), "a layer range that ends before it starts");
+    assert!(refused(0, 3, 33, 1, 0, &[]), "a period past the 32 residue bits");
+    assert!(refused(0, 3, 1, 1, 32, &[]), "a segment past 31");
+    assert!(refused(0, 0, 0, 0, 0, &[Operand { kind: 9, index: 0 }]), "an unknown operand kind");
+    assert!(refused(0, 0, 0, 0, 0, &[Operand::fact(1)]), "a fact operand past the facts");
+    assert!(!refused(0, 0, 0, 0, 0, &[Operand::fact(0), weight(99), live(99)]));
+    assert!(!refused(0, 0, 0, 0, 0, &[Operand { kind: Operand::CONSTANT, index: u32::MAX }]));
+
+    let mut b = Writer::<0, 1, 0, 8>::new([]);
+    b.buffer(0, "x", 1, [Term { kind: 9, value: 0 }, Term::rows(), Term::rows()]).unwrap();
+    assert!(Graph::parse(&finish(b)).is_err(), "an unknown term kind");
+}
+
+#[test]
+fn a_name_is_one_terminated_string_inside_the_names() {
+    let mut b = Writer::<0, 1, 1, 16>::new([]);
+    b.buffer(0, "x", 1, [Term::rows(), Term::constant(1), Term::constant(1)]).unwrap();
+    b.stage("op", 0, 0, 0, 0, 0, &[]).unwrap();
+    let bytes = finish(b);
+    let graph = Graph::parse(&bytes).unwrap();
+    assert_eq!(graph.name(0), Ok("x"));
+    assert_eq!(graph.name(2), Ok("op"));
+    assert_eq!(graph.name(4), Ok(""), "the padding up to a four-byte multiple is empty names");
+    assert_eq!(graph.name(8), Err(Error::Invalid), "an offset past the names");
+    // Chop the last terminator off the names: the final name has no end.
+    let mut open = bytes.clone();
+    let last = open.iter().rposition(|&b| b == b'p').unwrap();
+    open.truncate(last + 1);
+    let mut header = [0u8; 4];
+    header.copy_from_slice(&open[24..28]);
+    open[24..28].copy_from_slice(&(u32::from_le_bytes(header) - 1).to_le_bytes());
+    assert!(Graph::parse(&open).is_err());
+}
+
+#[test]
+fn the_writer_refuses_what_the_format_cannot_hold() {
+    let dims = [Term::rows(), Term::constant(1), Term::constant(1)];
+    let mut b = Writer::<0, 2, 1, 8>::new([]);
+    assert_eq!(b.buffer(1, "x", 1, dims), Err(Error::Invalid), "indexes come in order");
+    assert_eq!(b.buffer(0, "a\0b", 1, dims), Err(Error::Invalid), "a name with a terminator inside");
+    assert_eq!(b.buffer(0, "abcdefgh", 1, dims), Err(Error::Capacity), "a name past the names");
+    b.buffer(0, "a", 1, dims).unwrap();
+    b.buffer(1, "b", 1, dims).unwrap();
+    assert_eq!(b.buffer(2, "c", 1, dims), Err(Error::Invalid), "a third buffer in two slots");
+    let many = [buffer(0); OPERANDS + 1];
+    assert_eq!(b.once("op", 0, 0, &many), Err(Error::Capacity), "more operands than a stage holds");
+    b.once("op", 0, 0, &[buffer(0)]).unwrap();
+    assert_eq!(b.once("op2", 0, 0, &[]), Err(Error::Capacity), "a second stage in one slot");
+    assert_eq!(b.finish(&mut [0; 8]), Err(Error::Capacity), "a destination too small for the records");
+}
+
+#[test]
+fn facts_and_records_are_read_by_index_and_the_sizes_of_the_layout_follow_the_round() {
+    let mut b = Writer::<2, 2, 1, 16>::new([3, 9]);
+    b.buffer(0, "a", 4, [Term::rows(), Term::fact(0), Term::constant(1)]).unwrap();
+    b.buffer(1, "b", 1, [Term::constant(10), Term::constant(1), Term::constant(1)]).unwrap();
+    b.once("op", 0, 0, &[buffer(0), buffer(1)]).unwrap();
+    let bytes = finish(b);
+    let graph = Graph::parse(&bytes).unwrap();
+    assert_eq!((graph.facts(), graph.buffers(), graph.stages()), (2, 2, 1));
+    assert_eq!((graph.fact(0), graph.fact(1)), (Ok(3), Ok(9)));
+    assert_eq!(graph.fact(2), Err(Error::Invalid));
+    assert_eq!(graph.buffer(2), Err(Error::Invalid));
+    assert_eq!(graph.stage(1), Err(Error::Invalid));
+    assert_eq!(graph.stage(0).unwrap().count, 2);
+    let mut offsets = [0; MAX_BUFFERS];
+    // 5 rows * 3 facts * 4 bytes = 60, then the next buffer starts at 256.
+    assert_eq!(graph.layout(5, &mut offsets), Ok(256 + 10));
+    assert_eq!(&offsets[..2], &[0, 256]);
+    assert_eq!(graph.layout(0, &mut offsets), Ok(10), "an empty first buffer leaves the next at 0");
+}
