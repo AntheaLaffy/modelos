@@ -240,3 +240,79 @@ fn largest_bank_before_code_matches_the_registry_constant0() {
         assert!(bank > 0);
     });
 }
+
+#[test]
+fn registry_finds_one_entry_and_refuses_missing_or_differently_bound_aliases() {
+    use crate::{
+        gpu::{
+            page_tables::{PageTables, Quiescent},
+            simulated::Mmu,
+        },
+        image::modules::{Entry, Function, Registry},
+        memory::{Location, ObjectMemory, Range},
+    };
+    first_program(|programs, payload, _| {
+        let mut memory = ObjectMemory::<128, 128>::new(97);
+        memory
+            .add_range(Tier::Ram, Range { address: 2 << 20, bytes: 64 << 20 })
+            .unwrap();
+        let mut tables = PageTables::<128>::new_in(
+            Location { tier: Tier::Ram, address: 0x1000 },
+            Range { address: 4 << 30, bytes: 16 << 30 },
+            Tier::Ram,
+        );
+        let mut hw = Mmu::default();
+        let mut map = |va: u64| {
+            let id = memory.allocate(Kind::Tensor, Tier::Ram, 4096, 4096).unwrap();
+            let quiet = unsafe { Quiescent::after_work_fence() };
+            tables
+                .map(&mut memory, &mut hw, id, va, &quiet)
+                .unwrap()
+                .finish(&mut tables, &mut hw)
+                .ok()
+                .unwrap()
+        };
+        let (code_a, code_b) = (map(4 << 30), map((4 << 30) + (1 << 20)));
+        let windows = gpu::entry::DriverWindows { shared: 0, local: 0 };
+        let (mut t0, mut t1, mut t2, mut t3) =
+            (std::vec![0u8; 1 << 16], std::vec![0u8; 1 << 16], std::vec![0u8; 1 << 16], std::vec![0u8; 1 << 16]);
+        let template_va = 6 << 30;
+        let program = programs[0];
+        let same_a = unsafe { Entry::after_module_upload(program, payload, &code_a, &mut t0, template_va, &windows) }
+            .ok()
+            .unwrap();
+        let same_b = unsafe { Entry::after_module_upload(program, payload, &code_a, &mut t1, template_va, &windows) }
+            .ok()
+            .unwrap();
+        let other = unsafe { Entry::after_module_upload(program, payload, &code_b, &mut t2, template_va, &windows) }
+            .ok()
+            .unwrap();
+        assert!(same_a.resources().constant0_bytes > 0);
+        assert_eq!(same_a.template(), same_b.template());
+
+        // A function-only source is not an Entry, and an Entry source is not a Function.
+        let mut helper = programs[0];
+        helper.function_only = true;
+        assert_eq!(
+            unsafe { Entry::after_module_upload(helper, payload, &code_a, &mut t3, template_va, &windows) }
+                .err(),
+            Some(gpu::Error::Unsupported)
+        );
+        assert_eq!(
+            unsafe { Function::after_module_upload(programs[0], payload, &code_a) }.err(),
+            Some(gpu::Error::Unsupported)
+        );
+
+        let entries = [same_a, same_b, other];
+        let registry = Registry { entries: &entries[..2], functions: &[] };
+        let found = registry.find(|_| true).ok().unwrap();
+        assert!(core::ptr::eq(found.code(), &code_a));
+        assert_eq!(registry.find(|_| false).err(), Some(gpu::Error::Missing));
+        assert_eq!(registry.code_mappings().count(), 2);
+        assert_eq!(registry.largest_constant_bank(), Some(found.resources().constant0_bytes));
+
+        let registry = Registry { entries: &entries[1..], functions: &[] };
+        assert_eq!(registry.find(|_| true).err(), Some(gpu::Error::Arguments));
+        assert_eq!(Registry { entries: &[], functions: &[] }.largest_constant_bank(), None);
+    });
+}
