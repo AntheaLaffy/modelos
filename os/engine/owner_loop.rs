@@ -635,15 +635,7 @@ impl Live {
         Self {
             events: vec![None; EVENTS],
             posted_at: [0; MAX_INSTANCES],
-            runlists: crate::gpu::runlist::Runlists::of(
-                [
-                    crate::gpu::channel::Engine::Compute,
-                    crate::gpu::channel::Engine::Compute,
-                    crate::gpu::channel::Engine::Copy,
-                    crate::gpu::channel::Engine::Copy,
-                ]
-                .into_iter(),
-            ),
+            runlists: crate::gpu::runlist::Runlists::empty(),
             copy_table: crate::gpu::copy::Table::configured(),
             schedule_table: crate::engine::policy::schedule::Table::configured(),
             activation: None,
