@@ -247,4 +247,175 @@ mod tests {
             .map(|u| u.counts.notifications)
             .eq([4, 5, 6]));
     }
+
+    use crate::gpu::{access::Event, fault::Binding, page_tables::{Hardware, Mapping, PageTables, Quiescent}};
+    use crate::memory::{Location, ObjectMemory, Range, Tier};
+    use std::collections::BTreeMap;
+
+    const VA: u64 = 0x4000_0000_00;
+    const PAGE: u64 = 4096;
+
+    #[derive(Default)]
+    struct Device(BTreeMap<u64, u64>);
+    impl Hardware for Device {
+        type Fence = u64;
+        fn read(&mut self, at: Location) -> Result<u64> {
+            Ok(*self.0.get(&at.address).unwrap_or(&0))
+        }
+        fn write(&mut self, at: Location, value: u64) -> Result<()> {
+            self.0.insert(at.address, value);
+            Ok(())
+        }
+        fn flush(&mut self) -> Result<()> {
+            Ok(())
+        }
+        fn invalidate(&mut self, _: Location) -> Result<u64> {
+            Ok(1)
+        }
+        fn replay(&mut self, _: Location) -> Result<u64> {
+            Ok(1)
+        }
+        fn completed(&mut self, _: &u64) -> Result<bool> {
+            Ok(true)
+        }
+    }
+
+    fn mapped(kind: Kind) -> (ObjectMemory<32, 64>, Mapping) {
+        let mut memory = ObjectMemory::<32, 64>::new(5);
+        memory
+            .add_range(Tier::Vram, Range { address: 0x100000, bytes: 0x100000 })
+            .unwrap();
+        let mut tables = PageTables::<16>::new(
+            Location { tier: Tier::Vram, address: 0x80000 },
+            Range { address: 0x400_0000, bytes: 0x80_0000 },
+        );
+        let mut device = Device::default();
+        let quiet = unsafe { Quiescent::after_work_fence() };
+        let id = tables.allocate(&mut memory, kind, 4 * PAGE, PAGE).unwrap();
+        let mapping = tables
+            .map(&mut memory, &mut device, id, VA, &quiet)
+            .ok()
+            .unwrap()
+            .finish(&mut tables, &mut device)
+            .ok()
+            .unwrap();
+        (memory, mapping)
+    }
+
+    fn binding() -> Binding {
+        Binding { version: 1, channel: 2, instance: 0x77, bytes: 0, aperture: 3, roots: 1, owned: 0, reserved: 0 }
+    }
+
+    fn event(address: u64, count: u16, subregions: u32) -> Event {
+        Event {
+            address,
+            instance: 0x77,
+            subregions,
+            tag: 0,
+            engine: 0,
+            count,
+            bank: 0,
+            aperture: 0,
+            instance_aperture: 3,
+            peer: 0,
+            physical: false,
+        }
+    }
+
+    #[test]
+    fn kv_observations_sum_notifications_accesses_and_subregions() {
+        let (mut memory, mapping) = mapped(Kind::KvBlock);
+        let id = mapping.object();
+        let first = unsafe { observe(&mut memory, &mapping, event(VA + 5, 3, 0b01), &binding(), PAGE) }
+            .unwrap()
+            .unwrap();
+        assert_eq!(first.object, id);
+        assert_eq!(first.counts, AccessCounts { notifications: 1, accesses: 3, subregions: 1 });
+        let second = unsafe { observe(&mut memory, &mapping, event(VA + PAGE, 4, 0b10), &binding(), PAGE) }
+            .unwrap()
+            .unwrap();
+        assert_eq!(second.version, first.version);
+        assert_eq!(second.counts, AccessCounts { notifications: 2, accesses: 7, subregions: 3 });
+    }
+
+    #[test]
+    fn samples_that_are_not_this_bindings_virtual_kv_notifications_change_nothing() {
+        let (mut memory, mapping) = mapped(Kind::KvBlock);
+        let physical = Event { physical: true, ..event(VA, 1, 1) };
+        let other_instance = Event { instance: 0x78, ..event(VA, 1, 1) };
+        let other_aperture = Event { instance_aperture: 0, ..event(VA, 1, 1) };
+        for sample in [physical, other_instance, other_aperture, event(VA - PAGE, 1, 1)] {
+            assert_eq!(unsafe { observe(&mut memory, &mapping, sample, &binding(), PAGE) }, Ok(None));
+        }
+        let unbound = Binding { roots: 0, ..binding() };
+        assert_eq!(unsafe { observe(&mut memory, &mapping, event(VA, 1, 1), &unbound, PAGE) }, Ok(None));
+        let first = unsafe { observe(&mut memory, &mapping, event(VA, 1, 1), &binding(), PAGE) }
+            .unwrap()
+            .unwrap();
+        assert_eq!(first.counts.notifications, 1);
+    }
+
+    #[test]
+    fn an_object_that_is_not_kv_is_not_counted() {
+        let (mut memory, mapping) = mapped(Kind::Tensor);
+        assert_eq!(unsafe { observe(&mut memory, &mapping, event(VA, 1, 1), &binding(), PAGE) }, Ok(None));
+    }
+
+    #[test]
+    fn a_state_view_counts_only_a_whole_granule_inside_it_and_keeps_its_row() {
+        use crate::memory::state::transfer::MappedRange;
+        let (memory, mapping) = mapped(Kind::Tensor);
+        let range = MappedRange::new(&mapping, PAGE, 2 * PAGE);
+        let counter = StateCounter::new();
+        let view = StateView { range, bank: 1, role: 2, layer: 3, counter: Some(&counter) };
+        let mut usage = None;
+        let mut sample = |address, count, subregions| unsafe {
+            observe_state(&memory, &mut usage, &view, event(address, count, subregions), &binding(), PAGE)
+        };
+        assert_eq!(sample(VA, 1, 1), Ok(None)); // before the view
+        assert_eq!(sample(VA + 3 * PAGE, 1, 1), Ok(None)); // after the view
+        let first = sample(VA + PAGE + 9, 2, 0b01).unwrap().unwrap();
+        assert_eq!((first.offset, first.bytes), (PAGE, 2 * PAGE));
+        assert_eq!((first.bank, first.role, first.layer), (1, 2, 3));
+        assert_eq!(first.counts, AccessCounts { notifications: 1, accesses: 2, subregions: 1 });
+        let second = sample(VA + 2 * PAGE, 5, 0b10).unwrap().unwrap();
+        assert_eq!(second.counts, AccessCounts { notifications: 2, accesses: 7, subregions: 3 });
+        assert!(counter.rows().eq([second]));
+    }
+
+    #[test]
+    fn a_state_view_without_a_row_uses_the_single_observation_row() {
+        use crate::memory::state::transfer::MappedRange;
+        let (memory, mapping) = mapped(Kind::Tensor);
+        let view = StateView {
+            range: MappedRange::new(&mapping, 0, 4 * PAGE),
+            bank: 0,
+            role: 0,
+            layer: 0,
+            counter: None,
+        };
+        let mut usage = None;
+        for count in [1, 2] {
+            unsafe { observe_state(&memory, &mut usage, &view, event(VA, count, 0), &binding(), PAGE) }
+                .unwrap();
+        }
+        assert_eq!(usage.unwrap().counts, AccessCounts { notifications: 2, accesses: 3, subregions: 0 });
+    }
+
+    #[test]
+    fn a_granule_larger_than_the_view_is_not_attributed() {
+        use crate::memory::state::transfer::MappedRange;
+        let (memory, mapping) = mapped(Kind::Tensor);
+        let view = StateView {
+            range: MappedRange::new(&mapping, 0, PAGE),
+            bank: 0,
+            role: 0,
+            layer: 0,
+            counter: None,
+        };
+        let mut usage = None;
+        let got = unsafe { observe_state(&memory, &mut usage, &view, event(VA, 1, 1), &binding(), 2 * PAGE) };
+        assert_eq!(got, Ok(None));
+        assert!(usage.is_none());
+    }
 }
