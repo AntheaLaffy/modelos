@@ -1,8 +1,8 @@
 # Qwen3 model builders
 
 The adapter binds the admitted Native Image's tensor geometry and original
-Programs. One `forward::compose` transformer Op order drives both Image-sized native
-kernel lowerings. Original matrix candidates are selected by Op and shape;
+Programs. The OS `compose_program` walks the Image's `modelos.arch` graph and
+`Forward::lower` turns each stage into its kernel launches. Original matrix candidates are selected by Op and shape;
 original entries, parameter ABIs and reduction recipes are retained.
 The Image's `modelos.recipe` record turns M/N/K into each matrix entry's
 parameter frame; no fixed model-shape wrapper remains.

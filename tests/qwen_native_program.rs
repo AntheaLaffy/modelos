@@ -764,9 +764,9 @@ fn actual_image_projection(
         Ok(())
     };
     if sample {
-        f.build(&arch(&f), &recipes(), &last, &mut sink).unwrap();
+        build(&f, &last, true, &mut sink).unwrap();
     } else {
-        f.build_hidden(&arch(&f), &recipes(), &last, &mut sink).unwrap();
+        build(&f, &last, false, &mut sink).unwrap();
     }
     let registry = Registry {
         entries: &entries,
@@ -1429,6 +1429,24 @@ fn recipes() -> modelos_models::qwen3::native::program::Recipe<'static> {
     static BYTES: std::sync::LazyLock<Vec<u8>> = std::sync::LazyLock::new(recipe::matrix);
     modelos_models::qwen3::native::program::Recipe::parse(&BYTES).unwrap()
 }
-fn arch(f: &Forward) -> Vec<u8> {
-    graph::dense(f.layer_count, f.hidden_size, f.intermediate_size, f.query_heads, f.kv_heads, f.head_dim)
+fn build(
+    f: &Forward,
+    last: &[u32],
+    sample: bool,
+    mut sink: impl FnMut(Op<'_>) -> modelos_core::gpu::Result<()>,
+) -> modelos_core::gpu::Result<()> {
+    let arch = graph::dense(f.layer_count, f.hidden_size, f.intermediate_size, f.query_heads, f.kv_heads, f.head_dim);
+    let graph = modelos_core::model::graph::Graph::parse(&arch).unwrap();
+    let segments = if sample { 0b11 } else { 0b01 };
+    modelos_core::model::graph::compose(
+        &graph,
+        f,
+        0..f.layer_count + 1,
+        segments,
+        f.rows,
+        0,
+        |_| modelos_core::gpu::Error::Invalid,
+        |op, layer, _, o| f.lower(&recipes(), last, sample, op, layer, o, &mut sink),
+    )
+    .map(|_| ())
 }

@@ -70,6 +70,7 @@ impl<'a> Preparation<'a, Geometry> {
         let (mut storage, relocations) = self.slot_recording_storage(slot, context)?;
         let (recorded, copy_slot) = model
             .record_native_relocatable(
+                &graph,
                 plan,
                 last_rows,
                 registry,

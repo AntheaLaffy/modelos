@@ -6,7 +6,8 @@ sizes the owner's scratch; `metadata` serializes its current reserved KV rows.
 Both Qwen sizes use this same forward and Program compiler. Original SGLang
 attention and matrix entries retain their declared specialization limits.
 
-The public interface is `Forward::build`, lowered by the model Program compiler
+The public interface is `Forward::lower`: the OS `compose_program` walks the
+Image's graph with `Forward` as its `Places` and records each lowered stage
 into the GPU's sole `Sequence`. These recipes allocate, upload and publish
 nothing. Dependencies are the OS Image, GPU entry and retained Mapping ports.
 The optional adapter tape sizes its per-layer hidden/intermediate storage from

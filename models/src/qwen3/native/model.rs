@@ -6,6 +6,7 @@ use crate::qwen3::native::{
     program::{Launch, Recipe},
     Error, Result,
 };
+use modelos_core::model::graph::{Places, Resolved};
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -197,139 +198,143 @@ fn gemm(
     Ok(())
 }
 
+/// The dense graph's live ports and weight roles, numbered as `modelos.arch`
+/// declares them (`tools/arch/graph.rs`). A layer's K and V are its KV ports.
+impl Places for Forward<'_> {
+    fn weight(&self, layer: u32, role: u32) -> modelos_core::Result<(u64, u64)> {
+        let l = self.layers.get(layer as usize);
+        let at = |pick: fn(&Layer) -> u64| l.map(pick).ok_or(modelos_core::Error::Invalid);
+        Ok((
+            match role {
+                0 => self.embedding,
+                1 => self.final_norm,
+                2 => self.head,
+                3 => at(|l| l.input_norm)?,
+                4 => at(|l| l.qkv_weight)?,
+                5 => at(|l| l.q_norm)?,
+                6 => at(|l| l.k_norm)?,
+                7 => at(|l| l.output_weight)?,
+                8 => at(|l| l.post_norm)?,
+                9 => at(|l| l.gate_up_weight)?,
+                10 => at(|l| l.down_weight)?,
+                _ => return Err(modelos_core::Error::Invalid),
+            },
+            0,
+        ))
+    }
+    fn state(&self, _: u32) -> modelos_core::Result<(u64, u64)> {
+        Err(modelos_core::Error::Invalid)
+    }
+    fn live(&self, layer: u32, role: u32) -> modelos_core::Result<(u64, u64)> {
+        let f = &self.config;
+        let kv = |pick: fn(&Layer) -> u64| {
+            self.layers.get(layer as usize).map(pick).ok_or(modelos_core::Error::Invalid)
+        };
+        let ports = [
+            f.ids, f.positions, f.slots, f.lengths, f.indptr, f.indices, f.splits, f.uneven,
+            f.residual, f.hidden, f.qkv, f.attention, f.gate_up, f.activation, f.mid, f.lse,
+            f.partial, f.selected, f.logits, f.tokens, f.rope, f.logits_f32, f.counters, f.qo,
+        ];
+        Ok((
+            match role {
+                24 => kv(|l| l.k)?,
+                25 => kv(|l| l.v)?,
+                _ => *ports.get(role as usize).ok_or(modelos_core::Error::Invalid)?,
+            },
+            0,
+        ))
+    }
+}
+
 impl Forward<'_> {
-    /// `last_rows` is the current owner-selected final token row for each
-    /// Request that finishes prefill, or each decode row. KV indptr/indices
-    /// must describe its exact causal prefix. The owner validates their
-    /// contents/extents and holds all mapped objects until the final fence.
+    /// Lower one stage the OS composer resolved from the Image's graph; `o`
+    /// holds the stage's operands in the graph's order. A sampled round visits
+    /// segments 0 and 1, a hidden chunk only segment 0 (no gather, LM-head,
+    /// sampler or generated token). `last_rows` is the owner-selected final
+    /// token row of each Request that finishes prefill, or each decode row.
     /// Errors may leave private staging Ops; callers MUST NOT post them.
-    pub fn build(
+    #[allow(clippy::too_many_arguments)]
+    pub fn lower(
         &self,
-        architecture: &[u8],
-        recipe: &Recipe<'_>,
-        last_rows: &[u32],
-        sink: impl FnMut(Op<'_>) -> Result<()>,
-    ) -> Result<()> {
-        self.build_mode(architecture, recipe, last_rows, true, sink)
-    }
-    /// Full intermediate causal chunk. It updates the same retained KV and
-    /// hidden state but emits no gather, LM-head, sampler or generated token.
-    pub fn build_hidden(
-        &self,
-        architecture: &[u8],
-        recipe: &Recipe<'_>,
-        last_rows: &[u32],
-        sink: impl FnMut(Op<'_>) -> Result<()>,
-    ) -> Result<()> {
-        self.build_mode(architecture, recipe, last_rows, false, sink)
-    }
-    fn build_mode(
-        &self,
-        architecture: &[u8],
         recipe: &Recipe<'_>,
         last_rows: &[u32],
         sample: bool,
-        mut sink: impl FnMut(Op<'_>) -> Result<()>,
+        op: &str,
+        layer: u32,
+        o: &[Resolved],
+        sink: &mut impl FnMut(Op<'_>) -> Result<()>,
     ) -> Result<()> {
         let f = self;
-
+        let a = |i: usize| o.get(i).map(|r| r.value).ok_or(Error::Invalid);
         let outputs = last_rows.len() as u32;
         // Decode-attention rows: all rows of a decode Step, the leading
         // decode_rows of an extend Step (which keeps at least one extend row).
         let decode_rows = if f.phase == 1 { f.rows } else { f.decode_rows };
-        // Matrix geometry and final-row views belong to this Image.
         let hidden = f.hidden_size;
         let query = f.query_heads * f.head_dim;
         let kv = f.kv_heads * f.head_dim;
         let qkv = query + (kv * 2);
-        let gate = f.intermediate_size * 2;
-        // Counters are the sampler's dedicated scratch, not transformer data.
-        // Prepare them before compute so their independent CE write does not
-        // split the dependent forward into another host-visible root. The
-        // original ReduceConfig, argument bytes and numerical order stay intact.
-        let reduce = if sample {
-            Some(recipe.launch(
-                recipe.entry(b"argmax")?,
-                &[outputs.into(), f.vocab_size.into(), 1, 512],
-                &[f.logits_f32, f.tokens, f.partial, f.counters],
-            )?)
-        } else {
-            None
+        // The sampler's counters are its dedicated scratch, not transformer
+        // data. Prepare them before compute so their independent CE write does
+        // not split the dependent forward into another host-visible root.
+        let reduce = || {
+            let args = [outputs.into(), f.vocab_size.into(), 1, 512];
+            recipe.launch(recipe.entry(b"argmax")?, &args, &[f.logits_f32, f.tokens, f.partial, f.counters])
         };
-        if let Some(reduce) = &reduce {
-            if reduce.semaphore_bytes != 0 {
-                let bytes = u32::try_from(reduce.semaphore_bytes).map_err(|_| Error::Bounds)?;
-                let (source, destination) = (f.counter_zero, f.counters);
-                sink(Op::Copy {
-                    source,
-                    destination,
-                    bytes,
-                })?;
-            }
-        }
-        use crate::qwen3::forward::Op as ForwardOp;
-        let mut lower = |op, i: usize| match op {
-            ForwardOp::Embedding => {
+        match op {
+            "embedding" => {
+                if sample {
+                    let bytes = reduce()?.semaphore_bytes;
+                    if bytes != 0 {
+                        let bytes = u32::try_from(bytes).map_err(|_| Error::Bounds)?;
+                        sink(Op::Copy { source: f.counter_zero, destination: f.counters, bytes })?;
+                    }
+                }
                 let args = [f.rows.into(), f.hidden_size.into(), f.vocab_size.into(), 8];
-                launch(recipe, b"embedding", b"embedding", &args, &[f.residual, f.embedding, f.ids], &mut sink)
+                launch(recipe, b"embedding", b"embedding", &args, &[a(1)?, a(2)?, a(0)?], sink)
             }
-            ForwardOp::Metadata => {
-                if decode_rows != 0 {
-                    let args = [
-                        decode_rows.into(),
-                        f.query_heads.into(),
-                        f.kv_heads.into(),
-                        f.attention_maximum.into(),
-                        f.device_cores.into(),
-                        f.metadata_shared.into(),
-                    ];
-                    launch(recipe, b"metadata", b"metadata", &args, &[f.splits, f.lengths, f.uneven], &mut sink)?;
-                }
-                Ok(())
+            "metadata" if decode_rows != 0 => {
+                let args = [
+                    decode_rows.into(),
+                    f.query_heads.into(),
+                    f.kv_heads.into(),
+                    f.attention_maximum.into(),
+                    f.device_cores.into(),
+                    f.metadata_shared.into(),
+                ];
+                launch(recipe, b"metadata", b"metadata", &args, &[a(1)?, a(0)?, a(2)?], sink)
             }
-            ForwardOp::InputNorm => {
-                let l = &f.layers[i];
-
-                if i == 0 {
-                    norm(f, recipe, false, [f.residual, l.input_norm, f.hidden], &mut sink)?;
-                } else {
-                    norm(f, recipe, true, [f.hidden, f.residual, l.input_norm], &mut sink)?;
-                }
-                Ok(())
+            "input_norm" if layer == 0 => norm(f, recipe, false, [a(0)?, a(2)?, a(1)?], sink),
+            "input_norm" => norm(f, recipe, true, [a(1)?, a(0)?, a(2)?], sink),
+            "post_norm" | "final_norm" => norm(f, recipe, true, [a(0)?, a(1)?, a(2)?], sink),
+            "qkv" | "output" | "gate_up" | "down" | "head" => {
+                let (rows, n, k, splits) = match op {
+                    "qkv" => (f.rows, qkv, hidden, 1),
+                    "output" => (f.rows, hidden, query, 1),
+                    "gate_up" => (f.rows, f.intermediate_size * 2, hidden, 1),
+                    "down" => (f.rows, hidden, f.intermediate_size, f.down_splits),
+                    _ => (outputs, f.vocab_size, hidden, 1),
+                };
+                gemm(f, recipe, rows, n, k, splits, a(0)?, a(1)?, a(2)?, a(3)?, sink)
             }
-            ForwardOp::Qkv => {
-                let l = &f.layers[i];
-                gemm(
-                    f,
-                    recipe,
-                    f.rows,
-                    qkv,
-                    hidden,
-                    1,
-                    f.hidden,
-                    l.qkv_weight,
-                    f.qkv,
-                    f.partial,
-                    &mut sink,
-                )?;
-
-                Ok(())
-            }
-            ForwardOp::Attention => {
-                let l = &f.layers[i];
+            "attention" => {
+                let [qkv_rows, q_norm, k_norm, rope, positions, k, v, slots] =
+                    [a(0)?, a(1)?, a(2)?, a(3)?, a(4)?, a(5)?, a(6)?, a(7)?];
+                let [indptr, indices, splits, uneven, mid, lse, attention, qo] =
+                    [a(8)?, a(9)?, a(10)?, a(11)?, a(12)?, a(13)?, a(14)?, a(15)?];
                 // The three upstream SGLang launches the fused kernel replaced:
                 // QK norm, rotary (original table) and the KV-slot store.
                 let heads = [f.rows.into(), f.query_heads.into(), f.kv_heads.into(), f.head_dim.into()];
                 let with = |last: i64| [heads[0], heads[1], heads[2], heads[3], last];
-                launch(recipe, b"qk_norm", b"qk_norm", &with(f.epsilon_bits.into()), &[f.qkv, l.q_norm, l.k_norm], &mut sink)?;
-                launch(recipe, b"rope", b"rope", &heads, &[f.qkv, f.rope, f.positions], &mut sink)?;
-                let views = [f.qkv + u64::from(query) * 2, f.qkv + u64::from(query + kv) * 2];
-                launch(recipe, b"kv_store", b"kv_store", &with(f.kv_slots as i64), &[views[0], views[1], l.k, l.v, f.slots], &mut sink)?;
+                launch(recipe, b"qk_norm", b"qk_norm", &with(f.epsilon_bits.into()), &[qkv_rows, q_norm, k_norm], sink)?;
+                launch(recipe, b"rope", b"rope", &heads, &[qkv_rows, rope, positions], sink)?;
+                let views = [qkv_rows + u64::from(query) * 2, qkv_rows + u64::from(query + kv) * 2];
+                launch(recipe, b"kv_store", b"kv_store", &with(f.kv_slots as i64), &[views[0], views[1], k, v, slots], sink)?;
                 if f.phase == 0 {
                     // Extend rows follow the decode rows: offset their Q, new K/V
                     // and output views, and read their own indptr entries.
                     let skip = u64::from(decode_rows);
-                    let base = f.qkv + skip * u64::from(qkv) * 2;
+                    let base = qkv_rows + skip * u64::from(qkv) * 2;
                     let args = [
                         (f.rows - decode_rows).into(),
                         (f.outputs - decode_rows).into(),
@@ -340,177 +345,63 @@ impl Forward<'_> {
                         f.head_dim.into(),
                         scale_bits(f.head_dim),
                     ];
-                    let indptr = if skip == 0 { f.indptr } else { f.indptr + (skip + 1) * 4 };
+                    let extend_indptr = if skip == 0 { indptr } else { indptr + (skip + 1) * 4 };
                     let addresses = [
                         base,
                         base + u64::from(query) * 2,
                         base + u64::from(query + kv) * 2,
-                        f.attention + skip * u64::from(query) * 2,
-                        l.k,
-                        l.v,
-                        f.qo,
-                        indptr,
-                        f.indices,
+                        attention + skip * u64::from(query) * 2,
+                        k,
+                        v,
+                        qo,
+                        extend_indptr,
+                        indices,
                     ];
-                    launch(recipe, b"prefill_attention", b"extend", &args, &addresses, &mut sink)?;
+                    launch(recipe, b"prefill_attention", b"extend", &args, &addresses, sink)?;
                 }
                 if decode_rows != 0 {
                     let rows = i64::from(decode_rows);
                     let (qh, kvh, hd) = (f.query_heads.into(), f.kv_heads.into(), f.head_dim.into());
                     let args = [rows, qh, kvh, hd, f.attention_maximum.into(), scale_bits(f.head_dim)];
-                    let addresses = [f.qkv, l.k, l.v, f.indptr, f.indices, f.mid, f.lse, f.splits, f.uneven];
-                    launch(recipe, b"attention1", b"decode_partial", &args, &addresses, &mut sink)?;
-                    let addresses = [f.mid, f.lse, f.attention, f.indptr, f.splits];
-                    launch(recipe, b"attention2", b"decode_merge", &[rows, qh, hd], &addresses, &mut sink)?;
+                    let addresses = [qkv_rows, k, v, indptr, indices, mid, lse, splits, uneven];
+                    launch(recipe, b"attention1", b"decode_partial", &args, &addresses, sink)?;
+                    let addresses = [mid, lse, attention, indptr, splits];
+                    launch(recipe, b"attention2", b"decode_merge", &[rows, qh, hd], &addresses, sink)?;
                 }
                 Ok(())
             }
-            ForwardOp::Output => {
-                let l = &f.layers[i];
-                gemm(
-                    f,
-                    recipe,
-                    f.rows,
-                    hidden,
-                    query,
-                    1,
-                    f.attention,
-                    l.output_weight,
-                    f.hidden,
-                    f.partial,
-                    &mut sink,
-                )?;
-                Ok(())
-            }
-            ForwardOp::PostNorm => {
-                let l = &f.layers[i];
-
-                norm(f, recipe, true, [f.hidden, f.residual, l.post_norm], &mut sink)?;
-                Ok(())
-            }
-            ForwardOp::GateUp => {
-                let l = &f.layers[i];
-                gemm(
-                    f,
-                    recipe,
-                    f.rows,
-                    gate,
-                    hidden,
-                    1,
-                    f.hidden,
-                    l.gate_up_weight,
-                    f.gate_up,
-                    f.partial,
-                    &mut sink,
-                )?;
-
-                Ok(())
-            }
-            ForwardOp::Activation => {
+            "activation" => {
                 let args = [f.rows.into(), f.intermediate_size.into()];
-                launch(recipe, b"silu", b"silu", &args, &[f.gate_up, f.activation], &mut sink)?;
-                Ok(())
+                launch(recipe, b"silu", b"silu", &args, &[a(0)?, a(1)?], sink)
             }
-            ForwardOp::Down => {
-                let l = &f.layers[i];
-                gemm(
-                    f,
-                    recipe,
-                    f.rows,
-                    hidden,
-                    f.intermediate_size,
-                    f.down_splits,
-                    f.activation,
-                    l.down_weight,
-                    f.hidden,
-                    f.partial,
-                    &mut sink,
-                )?;
-                Ok(())
-            }
-            ForwardOp::FinalNorm => {
-                norm(f, recipe, true, [f.hidden, f.residual, f.final_norm], &mut sink)?;
-                Ok(())
-            }
-            ForwardOp::Select => {
-                if !sample {
-                    return Ok(());
-                }
-                // An owner may bind selected to the exact contiguous hidden-row view.
-                // The final norm has completed before the projection reads it, and the
-                // scratch lease covers the whole Step. A distinct selected buffer keeps
-                // the ordinary gather.
+            "select" => {
+                let (rows, selected) = (a(0)?, a(1)?);
+                // An owner may bind selected to the exact contiguous hidden-row
+                // view; the final norm has completed before the head reads it.
+                // A distinct selected buffer keeps the ordinary gather.
                 let hidden_bytes = u64::from(hidden) * 2;
-                let selected_begin = f.hidden + u64::from(last_rows[0]) * hidden_bytes;
-                let selected_alias =
-                    f.selected == selected_begin && last_rows.windows(2).all(|r| r[1] == r[0] + 1);
-                // Copy each adjacent gather run once. Aliased views need no DMA or
-                // cross-engine hand-off; strided/reordered selections retain copies.
-                let mut i = if selected_alias { last_rows.len() } else { 0 };
+                let alias = selected == rows + u64::from(last_rows[0]) * hidden_bytes
+                    && last_rows.windows(2).all(|r| r[1] == r[0] + 1);
+                // Copy each adjacent gather run once.
+                let mut i = if alias { last_rows.len() } else { 0 };
                 while i < last_rows.len() {
-                    let r = last_rows[i];
                     let mut end = i + 1;
                     while end < last_rows.len() && last_rows[end] == last_rows[end - 1] + 1 {
                         end += 1;
                     }
-                    let bytes = u32::try_from((end - i) as u64 * hidden_bytes)
-                        .map_err(|_| Error::Bounds)?;
-                    let source = f.hidden + r as u64 * hidden_bytes;
-                    let destination = f.selected + i as u64 * hidden_bytes;
-                    sink(Op::Copy {
-                        source,
-                        destination,
-                        bytes,
-                    })?;
+                    let bytes = u32::try_from((end - i) as u64 * hidden_bytes).map_err(|_| Error::Bounds)?;
+                    let source = rows + u64::from(last_rows[i]) * hidden_bytes;
+                    sink(Op::Copy { source, destination: selected + i as u64 * hidden_bytes, bytes })?;
                     i = end;
                 }
                 Ok(())
             }
-            ForwardOp::Head => {
-                if !sample {
-                    return Ok(());
-                }
-                gemm(
-                    f,
-                    recipe,
-                    outputs,
-                    f.vocab_size,
-                    hidden,
-                    1,
-                    f.selected,
-                    f.head,
-                    f.logits,
-                    f.partial,
-                    &mut sink,
-                )?;
-                Ok(())
+            "sample" => {
+                launch(recipe, b"cast", b"cast", &[outputs.into(), f.vocab_size.into()], &[a(0)?, a(1)?], sink)?;
+                kernel(b"argmax", &reduce()?, sink)
             }
-            ForwardOp::Sample => {
-                if !sample {
-                    return Ok(());
-                }
-                launch(recipe, b"cast", b"cast", &[outputs.into(), f.vocab_size.into()], &[f.logits, f.logits_f32], &mut sink)?;
-                let reduce = reduce.as_ref().ok_or(Error::Invalid)?;
-                kernel(b"argmax", reduce, &mut sink)
-            }
-            ForwardOp::Residual => Ok(()),
-        };
-        let facts = crate::qwen3::arch::facts(&f.config, outputs);
-        let graph = modelos_core::model::graph::Graph::parse(architecture)
-            .and_then(|graph| graph.with_facts(&facts))
-            .map_err(|_| Error::Invalid)?;
-        modelos_core::model::graph::visit(
-            &graph,
-            0..f.layer_count + 1,
-            if sample { 3 } else { 1 },
-            |_| Error::Invalid,
-            |name, layer, _| {
-                lower(
-                    ForwardOp::named(name).ok_or(Error::Invalid)?,
-                    layer as usize,
-                )
-            },
-        )
-        .map(|_| ())
+            "metadata" | "residual" => Ok(()),
+            _ => Err(Error::Invalid),
+        }
     }
 }

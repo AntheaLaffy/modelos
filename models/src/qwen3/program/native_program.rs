@@ -6,15 +6,17 @@ use crate::qwen3::native;
 use modelos_core::{
     gpu::{
         self,
-        program::{CopySlot, RecordedProgram, RelocationSlot},
+        program::{compose_program, CopySlot, RecordedProgram, RelocationSlot},
     },
     memory::state::transfer::MappedRange,
+    model::graph::Graph,
 };
 
 impl Model<'_> {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn record_native_relocatable<'s>(
         &self,
+        graph: &Graph<'_>,
         plan: &native::model::Forward<'_>,
         last_rows: &[u32],
         registry: Registry<'_>,
@@ -35,63 +37,40 @@ impl Model<'_> {
             upload.bytes,
             None,
         )?;
-        let mut sink = |op: native::model::Op<'_>| match op {
-            native::model::Op::Kernel(call) => {
-                let mut found = registry
-                    .entries
-                    .iter()
-                    .filter(|e| e.source().role == call.role);
-                let entry = found.next().ok_or(gpu::Error::Missing)?;
-                // A model-shaped original kernel declares its launch resource
-                // requirement in the Image. The legacy factory's byte count
-                // only describes its earlier instantiation, not a cap on this
-                // kernel. Older records omit the hint (0) and retain that
-                // original recipe. ELF, argument and hardware checks stay in
-                // the same encoder; no model-size dispatch or new math.
-                if found.next().is_some()
-                    || entry.resources().parameter_bytes as usize != call.parameters.len()
-                {
-                    return Err(gpu::Error::Arguments);
-                }
-                let shared = if entry.source().dynamic_shared != 0 {
-                    entry.source().dynamic_shared
-                } else {
-                    call.shared
-                };
-                sequence.kernel(
-                    entry.resources(),
-                    entry.template(),
-                    call.parameters,
-                    call.grid,
-                    call.block,
-                    shared,
-                    None,
-                )?;
-                if call.role == b"argmax" {
-                    sequence.readback_argument(
-                        native::model::ARGMAX_OUTPUT_OFFSET,
-                        readback,
-                        u64::from(plan.config.outputs) * 8,
-                    )?;
-                }
-                Ok(())
-            }
-            native::model::Op::Copy {
-                source,
-                destination,
-                bytes,
-            } => {
-                sequence.copy(source, destination, bytes, None)?;
-                Ok(())
-            }
-        };
-        let architecture = self.architecture().map_err(|_| gpu::Error::Invalid)?;
         let recipe = self.recipe().map_err(|_| gpu::Error::Invalid)?;
-        if sample {
-            plan.build(architecture, &recipe, last_rows, &mut sink)?;
-        } else {
-            plan.build_hidden(architecture, &recipe, last_rows, &mut sink)?;
-        }
+        let layers = 0..plan.config.layer_count + 1;
+        let segments = if sample { 0b11 } else { 0b01 };
+        let rows = plan.config.rows;
+        compose_program(&mut sequence, graph, plan, layers, segments, rows, 0, |sequence, op, layer, _, o| {
+            plan.lower(&recipe, last_rows, sample, op, layer, o, &mut |op| match op {
+                native::model::Op::Kernel(call) => {
+                    let mut found = registry.entries.iter().filter(|e| e.source().role == call.role);
+                    let entry = found.next().ok_or(gpu::Error::Missing)?;
+                    // A model-shaped original kernel declares its launch
+                    // resource requirement in the Image; older records omit
+                    // the hint (0) and keep the recipe's shared bytes.
+                    if found.next().is_some()
+                        || entry.resources().parameter_bytes as usize != call.parameters.len()
+                    {
+                        return Err(gpu::Error::Arguments);
+                    }
+                    let shared = match entry.source().dynamic_shared {
+                        0 => call.shared,
+                        shared => shared,
+                    };
+                    let (resources, template) = (entry.resources(), entry.template());
+                    sequence.kernel(resources, template, call.parameters, call.grid, call.block, shared, None)?;
+                    if call.role == b"argmax" {
+                        let bytes = u64::from(plan.config.outputs) * 8;
+                        sequence.readback_argument(native::model::ARGMAX_OUTPUT_OFFSET, readback, bytes)?;
+                    }
+                    Ok(())
+                }
+                native::model::Op::Copy { source, destination, bytes } => {
+                    sequence.copy(source, destination, bytes, None).map(|_| ())
+                }
+            })
+        })?;
         Ok((sequence.finish_template()?, input))
     }
 }

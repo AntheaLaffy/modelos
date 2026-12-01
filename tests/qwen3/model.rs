@@ -5,8 +5,26 @@ pub(super) fn recipes() -> modelos_models::qwen3::native::program::Recipe<'stati
     static BYTES: std::sync::LazyLock<Vec<u8>> = std::sync::LazyLock::new(super::recipe::matrix);
     modelos_models::qwen3::native::program::Recipe::parse(&BYTES).unwrap()
 }
-fn arch(f: &Forward) -> Vec<u8> {
-    super::graph::dense(f.layer_count, f.hidden_size, f.intermediate_size, f.query_heads, f.kv_heads, f.head_dim)
+fn build(
+    f: &Forward,
+    last: &[u32],
+    sample: bool,
+    mut sink: impl FnMut(Op<'_>) -> modelos_core::gpu::Result<()>,
+) -> modelos_core::gpu::Result<()> {
+    let arch = super::graph::dense(f.layer_count, f.hidden_size, f.intermediate_size, f.query_heads, f.kv_heads, f.head_dim);
+    let graph = modelos_core::model::graph::Graph::parse(&arch).unwrap();
+    let segments = if sample { 0b11 } else { 0b01 };
+    modelos_core::model::graph::compose(
+        &graph,
+        f,
+        0..f.layer_count + 1,
+        segments,
+        f.rows,
+        0,
+        |_| modelos_core::gpu::Error::Invalid,
+        |op, layer, _, o| f.lower(&recipes(), last, sample, op, layer, o, &mut sink),
+    )
+    .map(|_| ())
 }
 fn forward(rows: u32, outputs: u32, splits: u32) -> Forward<'static> {
     let mut p = 0x4200000000;
@@ -117,7 +135,7 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
         let mut linears = 0;
         let mut resets = 0;
         let mut reductions = 0;
-        f.build(&arch(&f), &recipes(), &last, |op| {
+        build(&f, &last, true, |op| {
             match op {
                 Op::Kernel(k) => {
                     *seen.entry(k.role.to_vec()).or_default() += 1;
@@ -246,7 +264,7 @@ fn mixed_step_runs_decode_attention_on_leading_rows_and_extend_on_the_rest() {
     f.decode_rows = 120;
     let last: Vec<_> = (0..120).chain([247, 375]).collect();
     let mut seen = Seen::new();
-    f.build(&arch(&f), &recipes(), &last, |op| {
+    build(&f, &last, true, |op| {
         if let Op::Kernel(k) = op {
             *seen.entry(k.role.to_vec()).or_default() += 1;
             match k.role {
@@ -277,7 +295,7 @@ fn changed_placement_is_used_and_failed_round_stops_emission() {
     };
     let mut calls = 0;
     assert_eq!(
-        f.build(&arch(&f), &recipes(), &last, |op| {
+        build(&f, &last, true, |op| {
             calls += 1;
             if let Op::Kernel(k) = op {
                 if linear(k.role) {
@@ -298,7 +316,7 @@ fn the_image_split_policy_may_be_any_count_the_kernels_hold() {
     for maximum in [1, 2, 8] {
         let mut f = forward(1, 1, 1);
         f.attention_maximum = maximum;
-        assert!(f.build(&arch(&f), &recipes(), &[0], |_| Ok(())).is_ok());
+        assert!(build(&f, &[0], true, |_| Ok(())).is_ok());
     }
 }
 #[test]
@@ -325,7 +343,7 @@ fn every_forward_parameter_extent_matches_the_real_admitted_entry() {
         .collect();
     for (rows, last) in [(65, [12, 25, 38, 51, 64]), (5, [0, 1, 2, 3, 4])] {
         let f = forward(rows, 5, 8);
-        f.build(&arch(&f), &recipes(), &last, |op| {
+        build(&f, &last, true, |op| {
             if let Op::Kernel(k) = op {
                 let (_, off, n, name) = entries.iter().find(|e| e.0.as_bytes() == k.role).unwrap();
                 let elf = Cubin::parse(&data[*off..off + n]).unwrap();
@@ -393,7 +411,7 @@ fn parallel_split_linears_need_no_serial_zero_source() {
     f.counters = 0;
     f.counter_zero = 0;
     let last: Vec<_> = (0..64).map(|i| (i + 1) * 128 - 1).collect();
-    f.build(&arch(&f), &recipes(), &last, |op| {
+    build(&f, &last, true, |op| {
         if let Op::Copy {
             source,
             destination,
@@ -417,7 +435,7 @@ fn final_row_copy_runs_preserve_gaps_and_request_order() {
     ] {
         let f = forward(rows, last.len() as u32, 8);
         let mut copies = Vec::new();
-        f.build(&arch(&f), &recipes(), &last, |op| {
+        build(&f, &last, true, |op| {
             if let Op::Copy {
                 source,
                 destination,
@@ -466,7 +484,7 @@ fn exact_contiguous_hidden_view_needs_no_selection_dma() {
         f.selected = f.hidden + u64::from(last[0]) * 2048;
         let mut gathers = 0;
         let mut heads = 0;
-        f.build(&arch(&f), &recipes(), &last, |op| {
+        build(&f, &last, true, |op| {
             match op {
                 Op::Copy { destination, .. }
                     if destination >= f.selected
