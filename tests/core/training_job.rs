@@ -53,7 +53,7 @@ fn gpu() -> Node<'static> {
 fn gradient_lives_until_forward_backward_optimizer_fences() {
     let (mut memory, parameters) = fixture();
     let persistent = memory.stats(Tier::Ram).allocated_bytes;
-    let mut job = Job::bind(&memory, parameters).unwrap();
+    let mut job = Job::bind(parameters);
     let mut round = job
         .begin::<16, 16>(&mut memory, 10, Tier::Ram, 64)
         .unwrap();
@@ -97,7 +97,7 @@ fn gradient_lives_until_forward_backward_optimizer_fences() {
 #[test]
 fn cancellation_drains_before_the_gradient_is_reclaimed() {
     let (mut memory, parameters) = fixture();
-    let mut job = Job::bind(&memory, parameters).unwrap();
+    let mut job = Job::bind(parameters);
     let mut round = job
         .begin::<16, 16>(&mut memory, 12, Tier::Ram, 64)
         .unwrap();
@@ -135,7 +135,7 @@ fn cancellation_drains_before_the_gradient_is_reclaimed() {
 #[test]
 fn failed_admission_rolls_back_and_foreign_finish_keeps_lease() {
     let (mut memory, parameters) = fixture();
-    let mut job = Job::bind(&memory, parameters).unwrap();
+    let mut job = Job::bind(parameters);
     let before = memory.stats(Tier::Ram).allocated_bytes;
     assert!(job
         .begin::<16, 16>(&mut memory, 20, Tier::Vram, 64)
@@ -184,7 +184,7 @@ impl Device for Latch {
 fn the_owner_loop_posts_and_drains_a_training_round() {
     use modelos_core::training::Training;
     let (mut memory, parameters) = fixture();
-    let mut job = Job::bind(&memory, parameters).unwrap();
+    let mut job = Job::bind(parameters);
     let mut device = Latch(Vec::new(), None);
     {
         let mut devices: [&mut dyn Device; 1] = [&mut device];

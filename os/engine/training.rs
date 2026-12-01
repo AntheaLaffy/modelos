@@ -54,41 +54,14 @@ pub struct Job<const P: usize> {
 }
 impl<const P: usize> Job<P> {
     /// Bind P already-initialized parameter triples, pinning nothing yet.
-    /// Every weight and both moments must be Tensor objects of equal byte
-    /// length, distinct within and across parameters, and the weight length
-    /// must be even (BF16 elements). A rejected table leaves the memory
-    /// untouched.
-    pub fn bind<const O: usize, const R: usize>(
-        memory: &ObjectMemory<O, R>,
-        parameters: [Parameter; P],
-    ) -> Result<Self> {
-        if P == 0 {
-            return Err(Error::State);
-        }
-        for (i, parameter) in parameters.iter().enumerate() {
-            let ids = parameter.objects();
-            let weight = memory.get(ids[0])?;
-            if weight.kind != Kind::Tensor || weight.bytes % 2 != 0 {
-                return Err(Error::State);
-            }
-            for (j, id) in ids.iter().enumerate() {
-                let object = memory.get(*id)?;
-                if object.kind != Kind::Tensor
-                    || object.bytes != weight.bytes
-                    || ids[..j].contains(id)
-                    || parameters[..i].iter().any(|p| p.objects().contains(id))
-                {
-                    return Err(Error::State);
-                }
-            }
-        }
-        Ok(Self {
+    pub fn bind(parameters: [Parameter; P]) -> Self {
+        Self {
             parameters,
             last_step: 0,
             active: 0,
             fenced_updates: 0,
             failed: false,
-        })
+        }
     }
     /// True while a Round is open, admitted by `begin` and not yet `finish`ed.
     /// The owner may release persistent operands only after no Round remains.
@@ -427,7 +400,7 @@ mod tests {
                 second_moment: memory.allocate(Kind::Tensor, Tier::Ram, bytes, 1).unwrap(),
             };
         }
-        let job = Job::bind(&memory, parameters).expect("three Tensor objects a parameter");
+        let job = Job::bind(parameters);
         (memory, job)
     }
 
