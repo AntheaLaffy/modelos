@@ -641,16 +641,6 @@ impl ModelDisk {
     pub unsafe fn bring_up(index: u16) -> core::result::Result<Self, Refusal> {
         Self::open(index, false)
     }
-    /// Claim an explicitly selected, exclusive writable cache device. It uses
-    /// the same discovery/rings/Objects as an Image reader, with negotiated
-    /// write/flush authority. The caller confines it through CacheQueue and
-    /// retains it for every original frame Object and accepted DMA user.
-    /// # Safety
-    /// As bring_up; this ordinal is actual writable cache media, never an
-    /// Image disk or a free-sector inference from a read-only catalogue.
-    pub unsafe fn bring_up_cache(index: u16) -> Result<Self> {
-        Self::open(index, true).map_err(|_| Error::Engine)
-    }
     /// Inspect only the separately appended device's write/flush authority.
     /// Read-only Image devices are never reset or re-opened by this probe.
     /// # Safety
@@ -667,7 +657,7 @@ impl ModelDisk {
         if offered & FEATURE_RO != 0 || offered & FEATURE_FLUSH == 0 {
             return Ok(None);
         }
-        Self::bring_up_cache(index).map(Some)
+        Self::open(index, true).map(Some).map_err(|_| Error::Engine)
     }
     unsafe fn open(index: u16, writable: bool) -> core::result::Result<Self, Refusal> {
         let slots = QUEUE_MAX / CHAIN;

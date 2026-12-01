@@ -74,9 +74,6 @@ const fn local_slot(k: usize) -> usize {
         MAPS + KV_EXTENTS + k - 1
     }
 }
-const fn is_local_slot(slot: usize) -> bool {
-    slot == 1 || (slot >= MAPS + KV_EXTENTS && slot < SLOTS)
-}
 /// Allocation slots: the format roles, the park backup and the KV's
 /// extents after its first.
 const SLOTS: usize = MAPS + KV_EXTENTS + LOCAL_EXTENTS - 1;
@@ -100,21 +97,6 @@ fn kv_over_room(kv: u64, others: [u64; 3], share: u64) -> bool {
         .iter()
         .fold(0u64, |sum, &bytes| sum.saturating_add(bytes));
     kv > crate::memory::tier::share_room(share, others)
-}
-
-/// The Objects a live activation keeps besides its KV, which a growth
-/// replaces: `kept` (its code's mappings and buffers) and every Resources
-/// slot but the KV's (slot 4).
-fn besides_kv(
-    kept: impl Iterator<Item = memory::ObjectId>,
-    slots: impl Iterator<Item = Option<memory::ObjectId>>,
-) -> alloc::vec::Vec<memory::ObjectId> {
-    kept.chain(
-        slots
-            .enumerate()
-            .filter_map(|(slot, id)| id.filter(|_| !is_kv_slot(slot))),
-    )
-    .collect()
 }
 
 #[cfg(test)]
@@ -2438,7 +2420,15 @@ impl<'c> Resources<'c> {
         kept: impl Iterator<Item = memory::ObjectId>,
         slots: impl Iterator<Item = Option<memory::ObjectId>>,
     ) -> u64 {
-        held_vram(memory, &besides_kv(kept, slots))
+        // `kept` (the code's mappings and buffers) and every slot but the KV's.
+        let held: alloc::vec::Vec<_> = kept
+            .chain(
+                slots
+                    .enumerate()
+                    .filter_map(|(slot, id)| id.filter(|_| !is_kv_slot(slot))),
+            )
+            .collect();
+        held_vram(memory, &held)
     }
     /// Whether this live activation's KV grown to `state` goes straight to
     /// RAM: its Instance's VRAM `share` (design.md 6, quote 186), less the

@@ -110,12 +110,6 @@ unsafe fn first_tensor_part(body: &Placed, mappings: &[&Mapping]) -> usize {
     programs + usize::from(staged)
 }
 
-/// A mapping onto VRAM.
-unsafe fn maps_vram(m: &Mapping) -> bool {
-    crate::platform::objects::with_memory(|memory| memory.get(m.object()))
-        .is_ok_and(|object| object.location.tier == Tier::Vram)
-}
-
 unsafe fn bank_copy(
     body: &Placed,
     mappings: &[&Mapping],
@@ -180,7 +174,9 @@ unsafe fn bank_copy(
             let Some(&m) = mappings.get(first) else {
                 continue;
             };
-            if !maps_vram(m) {
+            let on_vram = crate::platform::objects::with_memory(|memory| memory.get(m.object()))
+                .is_ok_and(|object| object.location.tier == Tier::Vram);
+            if !on_vram {
                 continue;
             }
             if seen == index {

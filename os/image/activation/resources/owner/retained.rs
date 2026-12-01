@@ -383,7 +383,10 @@ impl<'c> Resources<'c> {
         let plan = self.state_layout()?;
         for span in plan.spans[..plan.count]
             .iter()
-            .filter(|span| !is_kv_slot(span.slot) && !is_local_slot(span.slot))
+            .filter(|span| {
+                let slot = span.slot;
+                !is_kv_slot(slot) && !(slot == 1 || (slot >= MAPS + KV_EXTENTS && slot < SLOTS))
+            })
         {
             let id = space
                 .allocate(

@@ -34,14 +34,6 @@ pub(super) struct BackingRequirement {
 }
 
 impl BackingRequirement {
-    fn room_ask(self) -> Option<(Tier, Ask)> {
-        self.held.is_none().then_some((self.tier, self.ask))
-    }
-
-    fn budget_bytes(self) -> u64 {
-        self.held.map_or(self.ask.bytes, |object| object.bytes)
-    }
-
     fn realize(mut self, object: memory::Object) -> Result<Self> {
         if object.location.tier != self.tier
             || object.bytes < self.ask.bytes
@@ -336,7 +328,7 @@ impl Requirements {
             .flat_map(|prepare| prepare.backings.iter().flatten())
             .filter(|backing| backing.tier == tier)
             .try_fold(base, |sum, backing| {
-                sum.checked_add(backing.budget_bytes())
+                sum.checked_add(backing.held.map_or(backing.ask.bytes, |object| object.bytes))
                     .ok_or(Error::Capacity)
             })?;
         base.checked_add(self.expert.map_or(0, |expert| expert.bytes[tier as usize]))
@@ -360,7 +352,7 @@ impl Requirements {
                 self.prepare
                     .iter()
                     .flat_map(|prepare| prepare.backings.iter().flatten())
-                    .filter_map(|backing| backing.room_ask())
+                    .filter_map(|backing| backing.held.is_none().then_some((backing.tier, backing.ask)))
                     .filter(move |(backing_tier, _)| *backing_tier == tier)
                     .map(Ok),
             )
