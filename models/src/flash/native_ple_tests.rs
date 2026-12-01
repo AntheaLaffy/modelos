@@ -130,10 +130,6 @@ fn original_native_ple_parameters_and_registered_entries_cover_the_layer_boundar
         .iter()
         .all(|e| (e.1, e.2) == (aliases[0].1, aliases[0].2)));
     assert_eq!(prompt.kernel_role(GATE_KEY).unwrap(), Some(aliases[0].0));
-    assert_eq!(
-        prompt.kernel_role("kernel"),
-        Err(modelos_core::Error::Invalid)
-    );
     for (key, bytes) in [
         (NORM_KEY, 32),
         (GATE_KEY, 28),

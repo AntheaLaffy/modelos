@@ -1824,7 +1824,7 @@ impl<'a> FlashSlot<'a> {
         } else {
             1
         };
-        let at = work.position.checked_add(rows).ok_or(Error::Capacity)?;
+        let at = work.position + rows;
         if request.frontier < at {
             return Ok(None);
         }
@@ -2017,7 +2017,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         let request = self.request(work)?;
         if let (Some(frame), Some(bank)) = (self.native_execution, request.bank) {
             if let Some(version) = frame.version(bank as u32) {
-                let end = usize::try_from(version.position).map_err(|_| Error::Capacity)?;
+                let end = version.position as usize;
                 return request.prompt.get(..end).ok_or(Error::State);
             }
         }
@@ -2232,7 +2232,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         };
         let rows = |work: &Work| -> Result<u32> {
             let request = self.request(*work)?;
-            let prompt = u32::try_from(request.count).map_err(|_| Error::Invalid)?;
+            let prompt = request.count as u32;
             // What is left to run is the Request's own frontier, not the
             // Work's position: the engine hands the same position every
             // round (the prompt's length), while the frontier is how far the
@@ -2259,7 +2259,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         };
         let mut total = 0u32;
         for work in batch.iter() {
-            total = total.checked_add(rows(work)?).ok_or(Error::Capacity)?;
+            total += rows(work)?;
         }
         if total > window {
             return Err(Error::Capacity);

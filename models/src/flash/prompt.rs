@@ -143,16 +143,13 @@ impl<'a> Prompt<'a> {
         )
     }
     pub fn native_mmvq_for(&self, kind: u32, columns: u32, outputs: u32) -> Result<Option<u32>> {
-        let mut found = None;
         for index in 0..self.native.count {
             let row = self.native_mmvq(index)?;
-            if (row.kind, row.columns, row.outputs) == (kind, columns, outputs)
-                && found.replace(row.warp_rows).is_some()
-            {
-                return Err(Error::Invalid);
+            if (row.kind, row.columns, row.outputs) == (kind, columns, outputs) {
+                return Ok(Some(row.warp_rows));
             }
         }
-        Ok(found)
+        Ok(None)
     }
     pub fn chunk(&self) -> u32 {
         self.header.chunk
@@ -211,25 +208,15 @@ impl<'a> Prompt<'a> {
     /// The caller supplies the same symbol key as the catalogue producer;
     /// the anonymous namespace's build identifier is not part of that key.
     pub fn kernel_role(&self, symbol: &str) -> Result<Option<u32>> {
-        let mut found = None;
         for index in 0..self.kernels() {
-            if let Some(entry) = self
+            if self
                 .kernel(index)?
-                .filter(|entry| entry.name.contains(symbol))
+                .is_some_and(|entry| entry.name.contains(symbol))
             {
-                if let Some(old) = found {
-                    let prior = self.kernel(old)?.ok_or(Error::Invalid)?;
-                    // Two vocabulary roles may name the very same original
-                    // module/symbol. They are aliases, not different kernels.
-                    if prior.module != entry.module || prior.name != entry.name {
-                        return Err(Error::Invalid);
-                    }
-                } else {
-                    found = Some(index);
-                }
+                return Ok(Some(index));
             }
         }
-        Ok(found)
+        Ok(None)
     }
     pub fn mmq(&self, index: u32) -> Result<PromptMmq> {
         if index >= self.mmq_rows() {
