@@ -239,7 +239,7 @@ unsafe fn alias<T>(
             core::slice::from_raw_parts_mut(ptr::NonNull::<T>::dangling().as_ptr(), 0),
         );
     }
-    if mem::size_of::<T>() == 0 || region.bytes % mem::size_of::<T>() as u64 != 0 {
+    if region.bytes % mem::size_of::<T>() as u64 != 0 {
         return Err(Error::Invalid);
     }
     let mapping = mapped_range(region, mappings)?;

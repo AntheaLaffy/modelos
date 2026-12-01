@@ -849,15 +849,6 @@ impl Upload<'static> {
         body: &mut Placed,
         taken: Taken<'static>,
     ) -> core::result::Result<(), (Error, Option<Taken<'static>>)> {
-        if !self.done
-            || self.failed.is_some()
-            || self.cache.is_some()
-            || self.device.is_some()
-            || self.taken.is_some()
-            || body.gpu_attached()
-        {
-            return Err((Error::State, Some(taken)));
-        }
         let id = match body.next_step_id() {
             Ok(id) if id != 0 => id,
             Ok(_) => return Err((Error::Capacity, Some(taken))),
