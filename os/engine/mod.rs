@@ -27,8 +27,7 @@ pub use objects::{
     Admission, Event as EngineEvent, Handle, Instance as PortInstance,
 };
 pub use owner::loading::{
-    load_image, load_operation, post_image_copy, post_image_copy_classified,
-    post_image_copy_configured, Operation as LoadOperation, Select as ImageSelect,
+    load_image, load_operation, post_image_copy, Operation as LoadOperation, Select as ImageSelect,
 };
 pub use owner::ModelGpu;
 /// The serving owner's pass and the registered Instances it advances, as the

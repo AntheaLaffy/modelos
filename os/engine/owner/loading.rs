@@ -219,28 +219,17 @@ static mut QUEUE: Queue = Queue::new();
 pub(crate) unsafe fn publish(source: u64, key: u64, name: &'static [u8]) -> Result<()> {
     (&mut *core::ptr::addr_of_mut!(QUEUE)).publish(source, key, name)
 }
-pub fn post_image_copy(source: Option<u64>) -> Result<Operation> {
+pub fn post_image_copy(
+    source: Option<u64>,
+    class: Option<crate::engine::policy::schedule::Class>,
+    vram_share: Option<u64>,
+) -> Result<Operation> {
     unsafe {
         (&mut *core::ptr::addr_of_mut!(QUEUE)).copy_configured(
             source,
-            crate::engine::policy::schedule::Class::default(),
-            None,
+            class.unwrap_or_default(),
+            vram_share,
         )
-    }
-}
-pub fn post_image_copy_classified(
-    source: Option<u64>,
-    class: crate::engine::policy::schedule::Class,
-) -> Result<Operation> {
-    unsafe { (&mut *core::ptr::addr_of_mut!(QUEUE)).copy_configured(source, class, None) }
-}
-pub fn post_image_copy_configured(
-    source: Option<u64>,
-    class: crate::engine::policy::schedule::Class,
-    vram_share: u64,
-) -> Result<Operation> {
-    unsafe {
-        (&mut *core::ptr::addr_of_mut!(QUEUE)).copy_configured(source, class, Some(vram_share))
     }
 }
 pub fn load_image(select: Select<'_>) -> Result<Operation> {

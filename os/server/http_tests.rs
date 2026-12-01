@@ -78,11 +78,19 @@ fn an_sse_frame_is_one_chunk_with_its_size_in_hex() {
 fn runtime_creation_routes_separate_source_tokens_from_operation_ids() {
     assert_eq!(
         http::route(b"POST /modelos/control/copies/post HTTP/1.1"),
-        http::Route::Copy(None)
+        http::Route::Copy {
+            source: None,
+            class: None,
+            vram_share: None
+        }
     );
     assert_eq!(
         http::route(b"POST /modelos/control/copies/post/7 HTTP/1.1"),
-        http::Route::Copy(Some(7))
+        http::Route::Copy {
+            source: Some(7),
+            class: None,
+            vram_share: None
+        }
     );
     assert_eq!(
         http::route(b"GET /modelos/control/loads/19 HTTP/1.1"),
@@ -113,19 +121,19 @@ fn vram_shares_use_u64_bytes_and_creation_keeps_class_with_share() {
         let line = std::format!("POST /modelos/control/copies/post/9/batch/{bytes} HTTP/1.1");
         assert_eq!(
             http::route(line.as_bytes()),
-            http::Route::CopyConfigured {
+            http::Route::Copy {
                 source: Some(9),
-                class: Class::Batch,
-                vram_share: bytes
+                class: Some(Class::Batch),
+                vram_share: Some(bytes)
             }
         );
         let line = std::format!("POST /modelos/control/copies/post/class/latency/{bytes} HTTP/1.1");
         assert_eq!(
             http::route(line.as_bytes()),
-            http::Route::CopyConfigured {
+            http::Route::Copy {
                 source: None,
-                class: Class::Latency,
-                vram_share: bytes
+                class: Some(Class::Latency),
+                vram_share: Some(bytes)
             }
         );
     }

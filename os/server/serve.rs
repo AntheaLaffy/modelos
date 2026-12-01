@@ -738,36 +738,21 @@ fn write_class(
 
 fn write_control(json: &mut Json<'_>, connection: &Connection) -> fmt::Result {
     use crate::engine::{self, Management};
-    use http::{ControlPath, Name, Route};
+    use http::{ControlPath, Name, Route, Verb};
     let route = connection.route;
     let name = &connection.name[..connection.named];
     match route {
-        Route::Copy(source) => write_operation(json, engine::post_image_copy(source)),
-        Route::CopyClass { source, class } => {
-            write_operation(json, engine::post_image_copy_classified(source, class))
+        Route::Copy { source, class, vram_share } => {
+            write_operation(json, engine::post_image_copy(source, class, vram_share))
         }
-        Route::CopyConfigured {
-            source,
-            class,
-            vram_share,
-        } => write_operation(
-            json,
-            engine::post_image_copy_configured(source, class, vram_share),
-        ),
         Route::LoadOperation(id) => write_operation(json, engine::load_operation(id)),
-        Route::Park(selector)
-        | Route::Activate(selector)
-        | Route::Load(selector)
-        | Route::Instance(selector)
-        | Route::PrefixFlush(selector)
-        | Route::Unload(selector)
-        | Route::PrefixSpill(selector) => {
+        Route::Lifecycle(verb, selector) => {
             let id = match selector {
                 Name::Id(id) => Some(id),
                 Name::Key => unsafe { engine::owner::registry::id_by_name(name) }.ok(),
                 Name::First => unsafe { engine::first_instance() },
             };
-            if matches!(route, Route::Load(_))
+            if verb == Verb::Load
                 && id.is_none_or(|id| unsafe { engine::owner::registry::get(id) }.is_err())
             {
                 return write_operation(
@@ -782,8 +767,8 @@ fn write_control(json: &mut Json<'_>, connection: &Connection) -> fmt::Result {
             let Some(id) = id else {
                 return write_management(json, 0, 0, 0, Some(Error::Invalid));
             };
-            let error = match route {
-                Route::Unload(_) => {
+            let error = match verb {
+                Verb::Unload => {
                     let outcome = unsafe { engine::stop_for(id) };
                     let info = unsafe { engine::owner::registry::get(id) }.ok();
                     let state = info
@@ -798,7 +783,7 @@ fn write_control(json: &mut Json<'_>, connection: &Connection) -> fmt::Result {
                     };
                     return write_management(json, id, state, live, outcome.err());
                 }
-                Route::PrefixSpill(_) => unsafe { engine::owner::registry::get(id) }
+                Verb::PrefixSpill => unsafe { engine::owner::registry::get(id) }
                     .and_then(|instance| {
                         if instance.state() != crate::InstanceState::Ready
                             || instance.accounting().live != 0
@@ -809,12 +794,11 @@ fn write_control(json: &mut Json<'_>, connection: &Connection) -> fmt::Result {
                     })
                     .err(),
                 _ => {
-                    let management = match route {
-                        Route::Park(_) => Management::Park,
-                        Route::Activate(_) | Route::Load(_) => Management::Activate,
-                        Route::Instance(_) => Management::State,
-                        Route::PrefixFlush(_) => Management::FlushPrefix,
-                        _ => unreachable!(),
+                    let management = match verb {
+                        Verb::Park => Management::Park,
+                        Verb::Activate | Verb::Load => Management::Activate,
+                        Verb::State => Management::State,
+                        _ => Management::FlushPrefix,
                     };
                     match engine::manage(id, management) {
                         Ok(info) => {

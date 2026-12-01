@@ -35,6 +35,22 @@ pub enum Name {
     First,
 }
 
+/// What a lifecycle route asks of its Instance.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Verb {
+    Park,
+    Activate,
+    State,
+    /// Hide cached prefixes from new Requests; existing readers retain ownership.
+    PrefixFlush,
+    /// Request a Move of one saved, unleased RAM prefix onto its bound medium.
+    PrefixSpill,
+    /// Activate a parked Instance, or create one from an Image by name.
+    Load,
+    /// Quiesce, retire and release the registry entry.
+    Unload,
+}
+
 /// The route a request line names. Anything the owner does not serve is
 /// `Unknown`, which it answers 404 to.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -44,33 +60,16 @@ pub enum Route {
     /// `GET|POST /modelos/control/<name>`: a control request, no body.
     Control(ControlPath),
     /// Existing Instance lifecycle: command acceptance is not completion.
-    Park(Name),
-    Activate(Name),
-    Instance(Name),
-    /// Hide cached prefixes from new Requests; existing readers retain ownership.
-    PrefixFlush(Name),
-    /// Request a Move of one saved, unleased RAM prefix onto its bound medium.
-    PrefixSpill(Name),
-    /// `POST /modelos/control/load/<instance or name>`: activate a parked
-    /// Instance, which is the same lifecycle verb `Activate` is.
-    Load(Name),
-    /// Create a new Instance from the first or explicitly selected Image source.
-    Copy(Option<u64>),
-    /// Explicit class is queued with creation before a channel is assigned.
-    CopyClass {
+    Lifecycle(Verb, Name),
+    /// Create a new Instance from the first or explicitly selected Image source;
+    /// an explicit class is queued with creation before a channel is assigned.
+    Copy {
         source: Option<u64>,
-        class: crate::engine::policy::schedule::Class,
-    },
-    CopyConfigured {
-        source: Option<u64>,
-        class: crate::engine::policy::schedule::Class,
-        vram_share: u64,
+        class: Option<crate::engine::policy::schedule::Class>,
+        vram_share: Option<u64>,
     },
     /// Inspect a previously accepted creation, never drive it from HTTP.
     LoadOperation(u64),
-    /// `POST /modelos/control/unload/<instance or name>`: quiesce, retire and
-    /// release the registry entry.
-    Unload(Name),
     /// `GET /modelos_stats`.
     Stats,
     /// `POST /modelos_profile/reset`, `POST /modelos_profile/kernels`.
@@ -178,22 +177,20 @@ fn copy_route(rest: &str) -> Option<Route> {
     let mut parts = rest.splitn(3, '/');
     let first = parts.next()?;
     let Some(class) = parts.next() else {
-        return Some(Route::Copy(Some(instance_id(first)?)));
+        return Some(Route::Copy {
+            source: Some(instance_id(first)?),
+            class: None,
+            vram_share: None,
+        });
     };
-    let source = if first == "class" {
-        None
-    } else {
-        Some(instance_id(first)?)
-    };
-    let class = crate::engine::policy::schedule::Class::named(class)?;
-    match parts.next() {
-        Some(bytes) => Some(Route::CopyConfigured {
-            source,
-            class,
-            vram_share: ordinal(bytes.as_bytes())?,
-        }),
-        None => Some(Route::CopyClass { source, class }),
-    }
+    Some(Route::Copy {
+        source: if first == "class" { None } else { Some(instance_id(first)?) },
+        class: Some(crate::engine::policy::schedule::Class::named(class)?),
+        vram_share: match parts.next() {
+            Some(bytes) => Some(ordinal(bytes.as_bytes())?),
+            None => None,
+        },
+    })
 }
 
 fn route_of(method: &str, path: &str) -> Route {
@@ -226,11 +223,17 @@ fn route_of(method: &str, path: &str) -> Route {
         ("GET", "native-images", false) => Route::Control(ControlPath::NativeImages),
         ("GET", "stats", false) => Route::Control(ControlPath::Stats),
         ("GET", "loads", true) => instance_id(operand).map_or(Route::Unknown, Route::LoadOperation),
-        ("GET", "state", true) => lifecycle(operand).map_or(Route::Unknown, Route::Instance),
+        ("GET", "state", true) => {
+            lifecycle(operand).map_or(Route::Unknown, |name| Route::Lifecycle(Verb::State, name))
+        }
         ("GET" | "POST", "class" | "vram-share", true) => {
             control_value(method, verb, operand).unwrap_or(Route::Unknown)
         }
-        ("POST", "copies", true) if operand == "post" => Route::Copy(None),
+        ("POST", "copies", true) if operand == "post" => Route::Copy {
+            source: None,
+            class: None,
+            vram_share: None,
+        },
         ("POST", "copies", true) if operand.starts_with("post/") => {
             copy_route(&operand[5..]).unwrap_or(Route::Unknown)
         }
@@ -247,27 +250,21 @@ fn route_of(method: &str, path: &str) -> Route {
                 })
             })
             .unwrap_or(Route::Unknown),
-        ("POST", verb @ ("park" | "load" | "unload"), false) => match verb {
-            "park" => Route::Park(Name::First),
-            "load" => Route::Load(Name::First),
-            _ => Route::Unload(Name::First),
-        },
-        (
-            "POST",
-            verb @ ("park" | "activate" | "prefix-flush" | "load" | "unload" | "prefix-spill"),
-            true,
-        ) => {
-            let Some(name) = lifecycle(operand) else {
-                return Route::Unknown;
+        ("POST", "park" | "activate" | "prefix-flush" | "load" | "unload" | "prefix-spill", _) => {
+            let verb = match verb {
+                "park" => Verb::Park,
+                "activate" => Verb::Activate,
+                "prefix-flush" => Verb::PrefixFlush,
+                "load" => Verb::Load,
+                "unload" => Verb::Unload,
+                _ => Verb::PrefixSpill,
             };
-            match verb {
-                "park" => Route::Park(name),
-                "activate" => Route::Activate(name),
-                "prefix-flush" => Route::PrefixFlush(name),
-                "load" => Route::Load(name),
-                "unload" => Route::Unload(name),
-                _ => Route::PrefixSpill(name),
-            }
+            let name = match (explicit, verb) {
+                (true, _) => lifecycle(operand),
+                (false, Verb::Park | Verb::Load | Verb::Unload) => Some(Name::First),
+                _ => None,
+            };
+            name.map_or(Route::Unknown, |name| Route::Lifecycle(verb, name))
         }
         ("GET" | "POST", _, _) => Route::Control(ControlPath::Other),
         _ => Route::Unknown,
@@ -324,13 +321,7 @@ pub fn head(bytes: &[u8], have: usize, capacity: usize) -> Progress<'_> {
             };
             let route = route_of(method, path);
             let name = match route {
-                Route::Park(Name::Key)
-                | Route::Activate(Name::Key)
-                | Route::Instance(Name::Key)
-                | Route::PrefixFlush(Name::Key)
-                | Route::PrefixSpill(Name::Key)
-                | Route::Load(Name::Key)
-                | Route::Unload(Name::Key) => {
+                Route::Lifecycle(_, Name::Key) => {
                     path.rsplit('/').next().unwrap_or_default().as_bytes()
                 }
                 _ => &[],
