@@ -9,21 +9,17 @@ use modelos_core::{
 };
 const HEADER: usize = 88;
 const VIEW: usize = 96;
+fn le<const N: usize>(p: &[u8], at: usize) -> Result<[u8; N]> {
+    p.get(at..at.checked_add(N).ok_or(Error::Bounds)?)
+        .ok_or(Error::Bounds)?
+        .try_into()
+        .map_err(|_| Error::Bounds)
+}
 pub(super) fn word(p: &[u8], at: usize) -> Result<u32> {
-    Ok(u32::from_le_bytes(
-        p.get(at..at.checked_add(4).ok_or(Error::Bounds)?)
-            .ok_or(Error::Bounds)?
-            .try_into()
-            .map_err(|_| Error::Bounds)?,
-    ))
+    le(p, at).map(u32::from_le_bytes)
 }
 pub(super) fn wide(p: &[u8], at: usize) -> Result<u64> {
-    Ok(u64::from_le_bytes(
-        p.get(at..at.checked_add(8).ok_or(Error::Bounds)?)
-            .ok_or(Error::Bounds)?
-            .try_into()
-            .map_err(|_| Error::Bounds)?,
-    ))
+    le(p, at).map(u64::from_le_bytes)
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Layer {
