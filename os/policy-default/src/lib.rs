@@ -32,6 +32,7 @@ use modelos_policy_abi::{
     HOOK_TIER, OK, SWAPS,
 };
 
+#[cfg(not(test))]
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
     loop {}
@@ -258,4 +259,174 @@ fn route(tier: &mut Tier) {
         }
     }
     tier.choice = best;
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+    use super::*;
+    use modelos_policy_abi::{DraftOutcome, USAGE};
+    use std::boxed::Box;
+
+    fn state() -> State {
+        State {
+            pcie: pcie::PcieAuto::new(),
+            pcie_started: false,
+            alone: 0,
+            decode: 0,
+            draft: draft::DraftPolicy::new(draft::MAX_T),
+        }
+    }
+
+    fn tier(latency_ns: [u64; 4]) -> Tier {
+        Tier {
+            bytes: 0,
+            latency_ns,
+            bytes_per_second: [0; 4],
+            variants: 4,
+            choice: -2,
+        }
+    }
+
+    #[test]
+    fn route_takes_the_cheapest_measured_tier_and_a_tie_keeps_the_first() {
+        let mut t = tier([9, 0, 5, 7]);
+        route(&mut t);
+        assert_eq!(t.choice, 2, "a zero latency is unknown, not free");
+        let mut t = tier([0, 5, 5, 0]);
+        route(&mut t);
+        assert_eq!(t.choice, 1);
+        let mut t = tier([3, 0, 0, 0]);
+        route(&mut t);
+        assert_eq!(t.choice, -1, "nothing measured leaves the mechanism's choice");
+    }
+
+    /// Windows the one Request ran alone, as the pool counted them: 35 us a
+    /// missed Expert on a 13 GB/s link with 1.5 MB blobs.
+    fn window(w: u64) -> Counters {
+        Counters {
+            alone_windows: w,
+            pool_ns: w * 350_000,
+            pool_jobs: w * 10,
+            blob_bytes: 1_500_000,
+            pcie_image: pcie::pcie_num(11),
+            ..Counters::default()
+        }
+    }
+
+    #[test]
+    fn pcie_auto_starts_on_a_measured_link_and_refines_after_48_windows() {
+        let mut s = state();
+        let table = Placement::NONE;
+        // An unmeasured link starts nothing.
+        let out = s.place(table, window(1), 0, None);
+        assert_eq!((out, s.pcie_started), (table, false));
+        let mut s = state();
+        let mut out = s.place(table, window(1), 13_000_000_000, None);
+        assert!(s.pcie_started);
+        assert_eq!(out, table, "the first window only starts the reading");
+        for w in 2..=49 {
+            out = s.place(out, window(w), 13_000_000_000, None);
+        }
+        assert_eq!(out.pcie_auto, pcie::pcie_num(3) as i32);
+    }
+
+    #[test]
+    fn a_fixed_share_is_never_refined() {
+        let mut s = state();
+        let table = Placement {
+            pcie_num: 141,
+            ..Placement::NONE
+        };
+        let mut out = table;
+        for w in 1..=60 {
+            out = s.place(out, window(w), 13_000_000_000, None);
+        }
+        assert_eq!(out, table);
+        assert!(!s.pcie_started);
+    }
+
+    #[test]
+    fn the_adaptive_tier_swaps_every_fourth_decode_window_and_decays_its_counts() {
+        let mut swaps = Box::new(Swaps {
+            layers: 1,
+            experts: 4,
+            usage: [0.0; USAGE],
+            resident: [0; USAGE / 8],
+            at_hand: [0; USAGE / 8],
+            entries: [adapt::Swap::default(); SWAPS],
+            rounds: [0; SWAPS],
+        });
+        swaps.usage[..4].copy_from_slice(&[3.0, 0.5, 5.0, 1.0]);
+        swaps.resident[0] = 0b0011;
+        swaps.at_hand[0] = 0b1100;
+        let mut s = state();
+        let seen = |decode_windows| Counters {
+            decode_windows,
+            ..Counters::default()
+        };
+        s.place(Placement::NONE, seen(3), 0, Some(&mut swaps));
+        assert!(swaps.rounds.iter().all(|&r| r == 0), "three windows are not a round");
+        s.place(Placement::NONE, seen(4), 0, Some(&mut swaps));
+        assert_eq!(swaps.rounds[0], 1);
+        assert_eq!(
+            swaps.entries[0],
+            adapt::Swap {
+                gain: 4.5,
+                layer: 0,
+                incoming: 2,
+                outgoing: 1
+            }
+        );
+        assert!((swaps.usage[2] - 3.5).abs() < 1e-5, "every count decays by 0.7");
+        // The pending swap holds its Experts: the next round writes nothing new.
+        s.place(Placement::NONE, seen(8), 0, Some(&mut swaps));
+        assert_eq!(swaps.rounds[1], 0);
+        // A swap that waited eight rounds is dropped and its entry freed.
+        swaps.usage[..4].fill(0.0);
+        adapt_round(&mut swaps, 9);
+        assert_eq!(swaps.rounds[0], 0);
+    }
+
+    fn drafts(history: &[u32], mtp: &[u32], outcome: DraftOutcome) -> Drafts {
+        let mut d = Drafts::EMPTY;
+        d.history = history.as_ptr();
+        d.history_len = history.len() as u32;
+        d.mtp[..mtp.len()].copy_from_slice(mtp);
+        d.mtp_len = mtp.len() as u32;
+        d.widest = 8;
+        d.outcome = outcome;
+        d
+    }
+
+    #[test]
+    fn the_draft_hook_learns_and_writes_a_lookup_only_where_the_mtp_agrees() {
+        let history = [1, 2, 3, 4, 5, 6, 1, 2, 3, 4, 5, 6, 1, 2, 3];
+        let outcome = DraftOutcome {
+            flags: DraftOutcome::LOOKUP,
+            rows: 3,
+            accepted: 2,
+            matched: 8,
+            ms: 0.0,
+        };
+        let mut s = state();
+        let before = s.draft.lookup_rate(8);
+        let mut d = drafts(&history, &[4], outcome);
+        s.draft(&mut d);
+        assert!(s.draft.lookup_rate(8) > before, "an accepted lookup raises its bucket's rate");
+        assert!(d.lookup_len > 0 && d.matched >= 3);
+        assert_eq!(d.lookup[0], 4, "what followed the earlier 1, 2, 3");
+        // The MTP's first guess disagrees: no lookup is written.
+        let mut d = drafts(&history, &[9], DraftOutcome::default());
+        s.draft(&mut d);
+        assert_eq!(d.lookup_len, 0);
+        // A window with no MTP drafts needs no agreement.
+        let mut d = drafts(&history, &[], DraftOutcome::default());
+        s.draft(&mut d);
+        assert!(d.lookup_len > 0);
+        // No history means no next window.
+        let mut d = Drafts::EMPTY;
+        s.draft(&mut d);
+        assert_eq!(d.lookup_len, 0);
+    }
 }
