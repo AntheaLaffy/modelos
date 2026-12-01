@@ -1935,7 +1935,7 @@ unsafe fn code_at(
     offset: u64,
     bytes: u64,
 ) -> Option<(usize, u64)> {
-    let end = offset.checked_add(bytes)?;
+    let end = offset + bytes;
     for index in 0..drained.min(count) {
         let read = unsafe { &*reads.add(index) };
         // A zero fill has a destination but no source range, and a weight
@@ -1943,14 +1943,11 @@ unsafe fn code_at(
         if read.zero || read.logical == 0 || read.weight {
             continue;
         }
-        let source_end = read.source.offset.checked_add(read.logical as u64)?;
+        let source_end = read.source.offset + read.logical as u64;
         if offset < read.source.offset || end > source_end {
             continue;
         }
-        return Some((
-            read.arena,
-            read.destination.checked_add(offset - read.source.offset)?,
-        ));
+        return Some((read.arena, read.destination + (offset - read.source.offset)));
     }
     None
 }
