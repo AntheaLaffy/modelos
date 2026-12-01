@@ -187,9 +187,6 @@ impl<'a> Binding<'a> {
 }
 impl<'a> Native<'a> {
     fn detach(self) -> core::result::Result<Channel<'a>, (Error, Self)> {
-        if !self.is_idle() {
-            return Err((Error::State, self));
-        }
         let Native {
             queue_id,
             device,

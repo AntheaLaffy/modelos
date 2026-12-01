@@ -833,9 +833,6 @@ impl<'a> Native<'a> {
                             shape_rows(n)?,
                         )
                         .map_err(invalid)?;
-                    if draft.wave.inputs.summary.partition {
-                        return Err(Error::State);
-                    }
                     let tile = rounds
                         .model
                         .compiled()

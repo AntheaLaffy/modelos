@@ -240,13 +240,6 @@ impl<'a> Inputs<'a> {
         Ok((w.position + w.count) as usize >= self.prompt(w)?.len())
     }
     pub(super) fn release(&mut self, w: Work) -> Result<()> {
-        if self
-            .assignments()
-            .iter()
-            .any(|a| a.reservation().handle() == w.handle)
-        {
-            return Err(Error::State);
-        }
         let r = self
             .slot_mut(w.handle.slot as usize)
             .reservation
