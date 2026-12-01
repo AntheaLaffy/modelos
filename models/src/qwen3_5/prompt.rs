@@ -83,21 +83,12 @@ pub fn gather_head(
 ) -> Result<()> {
     let layout = scratch.layout();
     let shape = plan.shape();
-    if !layout.is_prompt() || shape.sequences != layout.requests() || shape.tokens > scratch.rows()
-    {
-        return Err(Error::Invalid);
-    }
     let row = (model.facts().hidden as u64) * 2;
     if row > u32::MAX as u64 {
         return Err(Error::Bounds);
     }
     let source = scratch.get(B::Hidden)?;
     let target = scratch.get(B::HeadHidden)?;
-    if source.bytes() < scratch.rows() as u64 * row
-        || target.bytes() < layout.sample_rows() as u64 * row
-    {
-        return Err(Error::Bounds);
-    }
     for i in 0..shape.sequences {
         sink(Command::Copy {
             source: source.address() + plan.last_row(i)? as u64 * row,
@@ -140,15 +131,6 @@ impl Gdn<'_, '_> {
         let w = self.weights;
         let shape = self.shape;
         let t = self.tables;
-        let layout = s.layout();
-        if !layout.is_prompt()
-            || shape.tokens == 0
-            || shape.tokens > s.rows()
-            || shape.sequences > layout.requests()
-            || shape.chunks > layout.chunks()
-        {
-            return Err(Error::Invalid);
-        }
         let table = m.compiled()?;
         let (programs, spec) = table.prefill(m.schema())?;
         let recipe = m.schema().recipe()?;
@@ -289,9 +271,6 @@ impl Gdn<'_, '_> {
         let matrix = s.get(B::PromptA)?;
         let bytes =
             ((u64::from(shape.tokens) * u64::from(spec.value_heads)) * u64::from(spec.chunk)) * 2;
-        if bytes > matrix.bytes() {
-            return Err(Error::Bounds);
-        }
         clear(matrix.address(), bytes, s.get(B::Zeros)?, sink)?;
         build(
             Stage::Kkt,

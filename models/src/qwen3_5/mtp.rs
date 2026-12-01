@@ -365,22 +365,9 @@ impl Draft<'_, '_> {
         let f = m.facts();
         let s = &wave.scratch;
         let rows = s.rows();
-        if !wave.state_layout.has_mtp()
-            || !wave.initialize_slots.is_empty()
-            || wave.inputs.summary.rows == 0
-            || wave.inputs.summary.rows > rows
-            || wave.device.compute_units == 0
-        {
-            return Err(Error::Invalid);
-        }
         let w = m.mtp()?.ok_or(Error::Missing)?;
         let table = m.compiled()?;
         let concat = s.get(B::MtpConcat)?;
-        if self.hidden.overlaps(concat)
-            || self.ids.overlaps(concat)
-        {
-            return Err(Error::Invalid);
-        }
         let (program, input) = w.descriptor.input(m.schema())?;
         let mut call = input.build(
             &m.schema().recipe()?,
