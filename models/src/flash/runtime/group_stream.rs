@@ -20,7 +20,7 @@ impl<'a> FlashSlot<'a> {
     pub(super) fn service_transfer(
         &mut self,
         round: &mut PromptRound<'a>,
-        step: &dyn os_model::RoundStep,
+        step: &modelos_core::step::Step<'_, { modelos_core::step::ROUND_NODES }>,
         nodes: &mut [Node<'static>],
     ) -> Result<usize> {
         if round.transfer.is_some() || nodes.is_empty() {

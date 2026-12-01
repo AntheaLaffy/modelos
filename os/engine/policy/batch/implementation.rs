@@ -11,8 +11,7 @@ use alloc::vec::Vec;
 pub struct RequestKey {
     pub session: u64,
     pub request: u32,
-    pub slot: u32,
-    pub generation: u32,
+    pub handle: Handle,
 }
 
 /// Owner-selected Requests and useful progress for the current turn.
@@ -122,10 +121,7 @@ impl BatchIntent<'_> {
         self.passes
             .iter()
             .find(|p| {
-                p.pass == 0
-                    && p.request.slot == handle.slot
-                    && p.request.generation == handle.generation
-                    && p.request.request == request
+                p.pass == 0 && p.request.handle == handle && p.request.request == request
             })
             .map(|p| p.target_rows)
             .ok_or(Error::Invalid)
@@ -358,8 +354,7 @@ mod tests {
             key: RequestKey {
                 session: 1,
                 request: slot + 10,
-                slot,
-                generation: 1,
+                handle: Handle { slot, generation: 1 },
             },
             ready_tokens: 1,
             ..ReadyRequest::default()
@@ -435,12 +430,12 @@ mod tests {
             TokenBudget { round: StepRound::Slots, useful_tokens: 2, passes: &limits, batch_slots: 2 },
         ).unwrap();
         let mut work = requests.map(|r| Work {
-            handle: Handle { slot: r.key.slot, generation: r.key.generation },
+            handle: r.key.handle,
             request: r.key.request, position: 0, count: 64, token: 7,
         });
         let mut selected = requests;
         assert_eq!(intent.select(&mut work, &mut selected), 1);
-        assert_eq!(work[0].handle.slot, requests[1].key.slot);
+        assert_eq!(work[0].handle.slot, requests[1].key.handle.slot);
         assert_eq!(work[0].count, 64);
         assert_eq!(selected[0].ready_tokens, intent.entries[0].useful_tokens);
 

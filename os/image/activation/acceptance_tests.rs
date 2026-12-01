@@ -274,7 +274,7 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
         Instance::load_into(
             slot.as_mut_ptr(),
             image,
-            crate::engine::ModelGpu::new(),
+            crate::engine::Gpu::new(),
             Policy::RoundRobin,
             workspace,
         )
@@ -446,3 +446,25 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
 // 4 KiB-aligned source/destination needs one new small-leaf table per 2 MiB;
 // an aligned body and small tail need only the original bounded directory
 // path. Exercise the real ObjectMemory/PageTables and its actual fence.
+
+impl Acceptance {
+    pub(crate) unsafe fn joined_fixture(
+        resources: &mut Resources<'static>,
+        storage: Storage<'static>,
+        maps: &'static [&'static Mapping],
+        scratch: MappedRange<'static>,
+    ) -> Self {
+        let mut stage = preparation_fixture(0);
+        stage.instance = resources.instance();
+        stage.depth = resources.channel_depth();
+        stage.flights =
+            alloc::boxed::Box::leak(alloc::boxed::Box::new([Flight::FREE; 7])).as_mut_ptr();
+        assert!(stage.depth <= 7);
+        stage.image_object = maps[0].object();
+        assert_eq!(
+            stage.bind_prepared(resources, storage, maps, scratch),
+            Ok(true)
+        );
+        stage
+    }
+}

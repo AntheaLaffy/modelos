@@ -64,19 +64,6 @@ pub struct StateContract {
     pub recurrent: HistoryWrites,
     pub draft: HistoryWrites,
 }
-/// Read-only owner view of the current round. A completed node has its actual
-/// Device ticket collected; another node may still own live device readers.
-/// This view neither posts work nor lets a runtime reclaim those readers.
-pub trait RoundStep {
-    fn step_id(&self) -> u64;
-    fn status(&self) -> Status;
-    /// Global indices of the descriptors still retained in this Step.
-    fn node_range(&self) -> core::ops::Range<usize>;
-    /// Refuse pending, in-flight or reclaimed descriptors. Success describes
-    /// a collected Op; check the Step's status before discovering more work.
-    fn completed_node(&self, index: u16) -> Result<Node<'_>>;
-}
-
 /// The next part of a routing-dependent Step. Nodes are copied from the
 /// caller's buffer. `sealed` says the round has no more work to discover.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -155,7 +142,11 @@ pub trait Runtime<'a> {
     /// The output slice is the owner's available descriptor capacity. Return
     /// only initialized nodes, without sealing the round. A zero-length slice
     /// still calls the existing I/O service while live readers hold capacity.
-    fn service(&mut self, _step: &dyn RoundStep, _nodes: &mut [Node<'static>]) -> Result<usize> {
+    fn service(
+        &mut self,
+        _step: &crate::step::Step<'_, { crate::step::ROUND_NODES }>,
+        _nodes: &mut [Node<'static>],
+    ) -> Result<usize> {
         Ok(0)
     }
     /// Check the retained Image, dimensions, identity and input envelope.

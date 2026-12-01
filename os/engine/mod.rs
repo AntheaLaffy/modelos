@@ -29,7 +29,7 @@ pub use objects::{
 pub use owner::loading::{
     load_image, load_operation, post_image_copy, Operation as LoadOperation, Select as ImageSelect,
 };
-pub use owner::ModelGpu;
+pub use owner::Gpu;
 /// The serving owner's pass and the registered Instances it advances, as the
 /// one interface a server uses: the modules above stay open for the engine's
 /// own code, and a caller outside the engine names these, not their paths.

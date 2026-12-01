@@ -686,15 +686,6 @@ pub(crate) mod registration;
 
 pub(crate) mod retirement;
 pub(crate) mod timing;
-#[cfg(test)]
-impl Activation {
-    /// A framed activation that has read its Image and names Instance
-    /// `instance`, for the engine owner's park and wake tests.
-    pub(crate) unsafe fn done_fixture(&self, instance: u64) {
-        (*self.state).instance = Some(instance);
-        (*self.state).phase = Phase::Done;
-    }
-}
 
 #[cfg(test)]
 pub(crate) mod joined_acceptance_tests;

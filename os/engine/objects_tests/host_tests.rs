@@ -283,10 +283,10 @@ impl Runtime<'static> for Host {
 pub(crate) fn gpu(
     mixed: bool,
     join: Option<(u32, u32, &[(u32, u32)])>,
-) -> (crate::engine::ModelGpu<'static>, &'static Knobs) {
+) -> (crate::engine::Gpu<'static>, &'static Knobs) {
     let knobs: &'static Knobs = Box::leak(Box::default());
     (
-        crate::engine::ModelGpu::with_binding(binding(knobs, mixed, join, 1)),
+        crate::engine::Gpu::with_binding(binding(knobs, mixed, join, 1)),
         knobs,
     )
 }

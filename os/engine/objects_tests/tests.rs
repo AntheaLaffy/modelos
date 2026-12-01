@@ -42,7 +42,7 @@ pub(crate) fn wake(c: &mut TestInstance) {
 }
 fn load_instance(
     image: Image,
-    (engine, knobs): (crate::engine::ModelGpu<'static>, &'static Knobs),
+    (engine, knobs): (crate::engine::Gpu<'static>, &'static Knobs),
     policy: Policy,
 ) -> Result<TestInstance> {
     let layout = InstanceWorkspaceLayout::for_image(&image)?;

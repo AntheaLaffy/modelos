@@ -2330,7 +2330,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     /// Advance the prompt controller; captured verdicts are CPU Ops.
     fn service(
         &mut self,
-        step: &dyn os_model::RoundStep,
+        step: &modelos_core::step::Step<'_, { modelos_core::step::ROUND_NODES }>,
         nodes: &mut [Node<'static>],
     ) -> Result<usize> {
         self.service_prompt(step, nodes)

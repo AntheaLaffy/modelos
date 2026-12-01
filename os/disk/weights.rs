@@ -53,17 +53,6 @@ pub type SourceQueue = crate::disk::ExtentQueue<
 // `post_lanes` names each lane count up to four.
 const _: () = assert!(LANES <= 4);
 impl SourceDisk {
-    /// Handoff/admission fixture only: no queue exists that could accept I/O.
-    #[cfg(test)]
-    pub(crate) fn without_io_fixture(capacity: u64) -> Self {
-        Self {
-            _extents: None,
-            devices: [const { None }; LANES],
-            lanes: 0,
-            _pin: None,
-            capacity,
-        }
-    }
     /// A device a port, each over the same `extents`, up to `LANES`.
     ///
     /// # Safety
@@ -626,5 +615,22 @@ fn copy_now_ns() -> u64 {
     #[cfg(not(all(feature = "kernel", target_os = "none")))]
     {
         0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    impl SourceDisk {
+        /// Handoff/admission fixture only: no queue exists that could accept I/O.
+        pub(crate) fn without_io_fixture(capacity: u64) -> Self {
+            Self {
+                _extents: None,
+                devices: [const { None }; LANES],
+                lanes: 0,
+                _pin: None,
+                capacity,
+            }
+        }
     }
 }

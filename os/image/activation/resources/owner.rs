@@ -2726,6 +2726,117 @@ mod growth_target_tests {
 #[cfg(test)]
 mod mapping_pressure_tests {
     use super::*;
+
+    impl Resources<'static> {
+        pub(crate) unsafe fn joined_acceptance_fixture(
+            body: &mut Placed,
+            model: &'static dyn Model<'static>,
+            uploaded: &'static Uploaded<'static, 'static>,
+        ) -> Self {
+            let id = body.next_step_id().unwrap();
+            let (device, step) = body.take_gpu_step().unwrap().unwrap();
+            assert_eq!(id, step.id() + 1);
+            assert!(matches!(step.completed_node(0).unwrap().op,Op::Gpu{bindings,..} if bindings==id));
+            let memory = memory::ObjectMemory::<8, 8>::new(998);
+            let empty = Ask::from((0, 1));
+            let asks = Requirements::new(
+                [empty; 6],
+                [empty; 3],
+            );
+            let budget = BudgetTable {
+                ram_bytes: u64::MAX,
+                vram_bytes: u64::MAX,
+            };
+            let mut progress = resource_plan(&asks, &memory, &budget)
+                .unwrap()
+                .begin_activation()
+                .unwrap();
+            Self {
+                metadata: None,
+                templates: None,
+                zero: None,
+                command: None,
+                input_arena: None,
+                native_arena: None,
+                pool: ptr::null_mut(),
+                source: ptr::null_mut(),
+                held_experts: ptr::null_mut(),
+                reserved: None,
+                kv_tokens: 0,
+                kv_page_tokens: 0,
+                kv_stride: 0,
+                kv_bytes: 0,
+                kv_tier: Tier::Vram,
+                kv_extents: [0; KV_EXTENTS],
+                kv_tiers: [Tier::Vram; KV_EXTENTS],
+                kv_count: 0,
+                kv_layout: KvLayout::from(crate::model::StateLayout {
+                    kv_tokens: 0,
+                    kv_stride: 0,
+                    kv_bytes: 0,
+                    input_bytes: 0,
+                    metadata_bytes: 0,
+                    metadata_source_bytes: 0,
+                    page_tokens: 0,
+                }),
+                tail: None,
+                tail_buffer: None,
+                input_bytes: 0,
+                native_bytes: 0,
+                native_source_bytes: 0,
+                windows: [None, None],
+                slots: ptr::null_mut(),
+                refs: ptr::null_mut(),
+                entries: core::ptr::NonNull::dangling().as_ptr(),
+                functions: core::ptr::NonNull::dangling().as_ptr(),
+                flights: ptr::null_mut(),
+                copies: ptr::null_mut(),
+                model: model,
+                uploaded: uploaded,
+                upstream: &[],
+                tensors: &[],
+                entry_count: 0,
+                function_count: 0,
+                templates_bytes: 0,
+                local_thread: 0,
+                local_bytes: 0,
+                local_extents: [0; LOCAL_EXTENTS],
+                local_count: 0,
+                copy_count: 0,
+                copy_capacity: 0,
+                backup: None,
+                state_phase: StatePhase::Active,
+                state_cursor: 0,
+                state_restored: false,
+                state_version: Default::default(),
+                parked_version: Default::default(),
+                depth: device.depth(),
+                id: id,
+                requirements: progress,
+                experts_initialized: true,
+                resource_budget: budget,
+                prepare_backings: None,
+                instance: 11,
+                queue: 0,
+                rm_handle: 0,
+                compute: None,
+                mapped: 0,
+                taken: None,
+                device: Some(device),
+                mover: None,
+                moves: [const { None }; retained::SPANS],
+                step: None,
+                activation: Some(step.id()),
+                appended: true,
+                failed: None,
+                mmu_error: None,
+                map_waiting: None,
+                entry_error: None,
+                done: true,
+                started: 0,
+            }
+        }
+    }
     use crate::gpu::page_tables::{PageTables, Quiescent};
     use crate::gpu::simulated::Mmu;
     use crate::memory::{AddressReservations, Location, ObjectMemory, Range};
@@ -2831,114 +2942,3 @@ mod mapping_pressure_tests {
     }
 }
 
-#[cfg(test)]
-impl Resources<'static> {
-    pub(crate) unsafe fn joined_acceptance_fixture(
-        body: &mut Placed,
-        model: &'static dyn Model<'static>,
-        uploaded: &'static Uploaded<'static, 'static>,
-    ) -> Self {
-        let id = body.next_step_id().unwrap();
-        let (device, step) = body.take_gpu_step().unwrap().unwrap();
-        assert_eq!(id, step.id() + 1);
-        assert!(matches!(step.completed_node(0).unwrap().op,Op::Gpu{bindings,..} if bindings==id));
-        let memory = memory::ObjectMemory::<8, 8>::new(998);
-        let empty = Ask::from((0, 1));
-        let asks = Requirements::new(
-            [empty; 6],
-            [empty; 3],
-        );
-        let budget = BudgetTable {
-            ram_bytes: u64::MAX,
-            vram_bytes: u64::MAX,
-        };
-        let mut progress = resource_plan(&asks, &memory, &budget)
-            .unwrap()
-            .begin_activation()
-            .unwrap();
-        Self {
-            metadata: None,
-            templates: None,
-            zero: None,
-            command: None,
-            input_arena: None,
-            native_arena: None,
-            pool: ptr::null_mut(),
-            source: ptr::null_mut(),
-            held_experts: ptr::null_mut(),
-            reserved: None,
-            kv_tokens: 0,
-            kv_page_tokens: 0,
-            kv_stride: 0,
-            kv_bytes: 0,
-            kv_tier: Tier::Vram,
-            kv_extents: [0; KV_EXTENTS],
-            kv_tiers: [Tier::Vram; KV_EXTENTS],
-            kv_count: 0,
-            kv_layout: KvLayout::from(crate::model::StateLayout {
-                kv_tokens: 0,
-                kv_stride: 0,
-                kv_bytes: 0,
-                input_bytes: 0,
-                metadata_bytes: 0,
-                metadata_source_bytes: 0,
-                page_tokens: 0,
-            }),
-            tail: None,
-            tail_buffer: None,
-            input_bytes: 0,
-            native_bytes: 0,
-            native_source_bytes: 0,
-            windows: [None, None],
-            slots: ptr::null_mut(),
-            refs: ptr::null_mut(),
-            entries: core::ptr::NonNull::dangling().as_ptr(),
-            functions: core::ptr::NonNull::dangling().as_ptr(),
-            flights: ptr::null_mut(),
-            copies: ptr::null_mut(),
-            model: model,
-            uploaded: uploaded,
-            upstream: &[],
-            tensors: &[],
-            entry_count: 0,
-            function_count: 0,
-            templates_bytes: 0,
-            local_thread: 0,
-            local_bytes: 0,
-            local_extents: [0; LOCAL_EXTENTS],
-            local_count: 0,
-            copy_count: 0,
-            copy_capacity: 0,
-            backup: None,
-            state_phase: StatePhase::Active,
-            state_cursor: 0,
-            state_restored: false,
-            state_version: Default::default(),
-            parked_version: Default::default(),
-            depth: device.depth(),
-            id: id,
-            requirements: progress,
-            experts_initialized: true,
-            resource_budget: budget,
-            prepare_backings: None,
-            instance: 11,
-            queue: 0,
-            rm_handle: 0,
-            compute: None,
-            mapped: 0,
-            taken: None,
-            device: Some(device),
-            mover: None,
-            moves: [const { None }; retained::SPANS],
-            step: None,
-            activation: Some(step.id()),
-            appended: true,
-            failed: None,
-            mmu_error: None,
-            map_waiting: None,
-            entry_error: None,
-            done: true,
-            started: 0,
-        }
-    }
-}

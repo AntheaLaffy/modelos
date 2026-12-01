@@ -15,8 +15,8 @@ use crate::{
     memory::{Location, MemoryRegion},
     platform::objects,
     resources::{
-        Completion, Device, ExecutionError as Error, ExecutionResult as Result, Op, Posted, Ticket,
-        Work,
+        execution::{Error, Result},
+        Completion, Device, Op, Posted, Ticket, Work,
     },
 };
 use core::{cell::UnsafeCell, ptr};

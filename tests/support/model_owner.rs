@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Actual retained Engine/Step/Channel path; device fences/results are emulated.
 use modelos_core::{
-    engine::{CpuKernels, CpuQueue, ModelGpu},
+    engine::{CpuKernels, CpuQueue, Gpu},
     model::runtime::Binding,
     step::{Device, Node, Op, Producer, Release, Rows, Step},
     Error, Image, Work,
@@ -24,8 +24,7 @@ pub(crate) fn ready_batch(
                 key: modelos_core::engine::policy::batch::RequestKey {
                     session: 1,
                     request: work.request,
-                    slot: work.handle.slot,
-                    generation: work.handle.generation,
+                    handle: work.handle,
                 },
                 ready_tokens: if prefill {
                     work.count.saturating_sub(work.position).min(quantum)
@@ -116,7 +115,7 @@ fn drive_observe<'a>(
     }
     let mut arena: Vec<Work> = vec![round.work[0]; image.bounds().max_batch];
     let key = image.identity();
-    let mut gpu = ModelGpu::with_binding(binding);
+    let mut gpu = Gpu::with_binding(binding);
     assert!(!gpu.is_native());
     let invalid = modelos_core::Image::candidate(
         modelos_core::Identity {
@@ -125,13 +124,13 @@ fn drive_observe<'a>(
         },
         image.bounds(),
     );
-    assert_eq!(ModelGpu::load(&mut gpu, &invalid), Err(Error::Invalid));
+    assert_eq!(Gpu::load(&mut gpu, &invalid), Err(Error::Invalid));
     assert!(!gpu.is_native());
-    ModelGpu::load(&mut gpu, &image).unwrap();
+    Gpu::load(&mut gpu, &image).unwrap();
     // The fixture retains the mapped preparation storage across every Flight.
     assert!(gpu.is_native());
     assert_eq!(gpu.channel(), 37);
-    unsafe { ModelGpu::bind_batch_storage(&mut gpu, arena.as_mut_ptr(), arena.len()) };
+    unsafe { Gpu::bind_batch_storage(&mut gpu, arena.as_mut_ptr(), arena.len()) };
     let hidden = !round.sampled;
     let mut scheduled = round.work.to_vec();
     let quantum = round.work.iter().map(|w| w.count).max().unwrap();
@@ -236,7 +235,7 @@ fn drive_observe<'a>(
         for (w, v) in round.work.iter().zip(&initial) {
             assert_eq!(gpu.request_version(*w).unwrap(), *v);
         }
-        assert_eq!(ModelGpu::unload(&mut gpu), Err(Error::State));
+        assert_eq!(Gpu::unload(&mut gpu), Err(Error::State));
         assert_ne!(unsafe { std::ptr::read_volatile(signal.get()) }, 1);
         for (i, cell) in tokens.iter().enumerate() {
             unsafe { std::ptr::write_volatile(cell.get(), (17 + i) as i64) }
@@ -378,7 +377,7 @@ fn drive_observe<'a>(
         gpu.release(*w).unwrap();
         assert!(gpu.owned_prompt(*w).unwrap().is_empty());
     }
-    ModelGpu::unload(&mut gpu).unwrap();
+    Gpu::unload(&mut gpu).unwrap();
     assert!(!gpu.is_native());
     drop(gpu);
 }
@@ -406,7 +405,7 @@ fn drive_instance<'a>(
     let workspace =
         unsafe { InstanceWorkspace::bind(&image, backing.as_mut_ptr().cast(), layout.bytes) }
             .unwrap();
-    let gpu = ModelGpu::new();
+    let gpu = Gpu::new();
     let mut cell = Box::<Instance<'a>>::new_uninit();
     unsafe { Instance::load_into(cell.as_mut_ptr(), image, gpu, Policy::Deadline, workspace) }
         .unwrap();
@@ -1000,10 +999,10 @@ pub fn drive_prefill_replays<'a>(
 ) {
     assert_eq!(round.work.len(), 1);
     let mut arena = vec![round.work[0]; image.bounds().max_batch];
-    let mut gpu = ModelGpu::with_binding(binding);
-    ModelGpu::load(&mut gpu, &image).unwrap();
+    let mut gpu = Gpu::with_binding(binding);
+    Gpu::load(&mut gpu, &image).unwrap();
     // The fixture retains the mapped preparation storage across every Flight.
-    unsafe { ModelGpu::bind_batch_storage(&mut gpu, arena.as_mut_ptr(), arena.len()) };
+    unsafe { Gpu::bind_batch_storage(&mut gpu, arena.as_mut_ptr(), arena.len()) };
     for (index, &count) in rows.iter().enumerate() {
         let work = Work {
             handle: modelos_core::Handle {
@@ -1042,7 +1041,7 @@ pub fn drive_prefill_replays<'a>(
         assert_eq!(gpu.poll_batch(&mut output), Ok(false));
         assert_eq!(output, [u32::MAX]);
         assert_eq!(gpu.request_version(work).unwrap(), before);
-        assert_eq!(ModelGpu::unload(&mut gpu), Err(Error::State));
+        assert_eq!(Gpu::unload(&mut gpu), Err(Error::State));
         unsafe {
             std::ptr::write_volatile(tokens[0].get(), 17 + index as i64);
             std::ptr::write_volatile(signal.get(), 1);
@@ -1062,5 +1061,5 @@ pub fn drive_prefill_replays<'a>(
         gpu.release(work).unwrap();
         assert!(gpu.owned_prompt(work).unwrap().is_empty());
     }
-    ModelGpu::unload(&mut gpu).unwrap();
+    Gpu::unload(&mut gpu).unwrap();
 }

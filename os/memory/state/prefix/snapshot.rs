@@ -2,12 +2,12 @@
 //! Snapshot backing and transfer pins. The owner invalidates prepared copies
 //! when its state changes and collects the Step's completion before retirement.
 use crate::memory::{state, Error as MemoryError, Lease, ObjectId, ObjectMemory};
-use crate::resources::{Completion, ExecutionError};
+use crate::resources::{execution, Completion};
 use state::abi::{FrameLayout, Version};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     Storage(MemoryError),
-    Device(ExecutionError),
+    Device(execution::Error),
 }
 #[must_use = "Keep the frame Object until the radix entry and all readers retire"]
 pub struct Snapshot {

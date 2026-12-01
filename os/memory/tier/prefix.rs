@@ -1116,133 +1116,133 @@ impl Store {
     }
 }
 
-#[cfg(test)]
-impl Store {
-    /// A Store holding one saved prefix, key `[9, 10]` in scope 7, with the
-    /// memory its frame was saved into. For the Instance's host tests, which
-    /// restore from it.
-    pub(crate) fn saved_prefix() -> (Store, memory::ObjectMemory<16, 32>) {
-        let (store, memory, _) = tests::saved();
-        (store, memory)
-    }
-    /// What the Image owner's poll leaves when the copy of the pending save or
-    /// restore has fenced: `published` for a save that reached the radix.
-    /// The Instance's host tests stand in for the owner and its copy engine
-    /// with this one call.
-    pub(crate) unsafe fn settle_pending(&mut self, published: bool) -> Result<()> {
-        let op = self.pending.as_mut().filter(|op| !op.done).ok_or(Error::State)?;
-        if op.kind == Kind::Restore {
-            op.release_prefix()?;
-        }
-        op.published = published && !op.cancelled;
-        op.done = true;
-        Ok(())
-    }
-    /// Give this Store, as Instance `instance`'s, one saved prefix under the
-    /// key `[key, key + 1]` with a `payload`-byte payload, as a finished
-    /// save leaves it: its frame a RAM Object of the one ledger held by
-    /// `instance`, in the radix, read by no one. Returns the frame's RAM.
-    /// For the RAM budget's host tests.
-    pub(crate) unsafe fn saved_fixture(
-        &mut self,
-        instance: u64,
-        key: u32,
-        payload: u64,
-    ) -> Result<u64> {
-        if !self.enabled() {
-            self.enable(
-                ObjectId {
-                    namespace: 0,
-                    slot: instance as u32,
-                },
-                9,
-                Identity {
-                    weights: [1; 32],
-                    code: [2; 32],
-                    layout: 9,
-                    platform: 1,
-                    adapter: 3,
-                },
-            )?;
-        }
-        if self.capacity[Tier::Ram as usize] == 0 {
-            self.set_capacity(Tier::Ram, u64::MAX);
-        }
-        let scope = self.scope(7)?;
-        let version = crate::memory::state::Version {
-
-            position: 2,
-            history: [9, 10],
-            valid: 1,
-            reserved: 0,
-        };
-        let space = crate::memory::SchemaWorkspace {
-            records: 32,
-            regions: 32,
-            bytes: 32 + size_of::<memory::Region>() as u64 * 2,
-            region_capacity: 2,
-            map_capacity: 0,
-            map_bytes: 0,
-            payload_bytes: payload,
-        };
-        let frame =
-            crate::memory::state::transfer::frame_layout(space).map_err(|_| Error::Invalid)?;
-        let previous = objects::with_memory(|m| m.act_for(instance));
-        let buffer = MemoryRegion::allocate(4, frame.bytes, 4096);
-        objects::with_memory(|m| m.act_for(previous));
-        let buffer = buffer.map_err(|_| Error::Capacity)?;
-        let (object, bytes) = (buffer.object(), buffer.physical().bytes);
-        let mut f = Box::new(Frame {
-            scope,
-            key: alloc::vec![key, key + 1],
-            entry: core::mem::zeroed(),
-            nodes: core::mem::zeroed(),
-            registered: false,
-            layout: CheckpointLayout {
-                version,
-                frozen: version,
-                schema_bytes: 32,
-                space,
-            },
-            frame,
-            buffer: Some(buffer),
-            #[cfg(feature = "kernel")]
-            mapping: Allocation::new(),
-            #[cfg(feature = "kernel")]
-            last: None,
-            regions: Vec::new(),
-            schema: alloc::vec![5; 32],
-            refs: Vec::new(),
-            snapshot: None,
-            valid: true,
-            planned: false,
-        });
-        let c = &mut *self.scopes[scope];
-        index::extend_nodes(c, f.nodes.as_mut_ptr(), 2).map_err(|_| Error::Capacity)?;
-        f.registered = true;
-        index::begin_save(
-            c,
-            f.entry(),
-            &f.key,
-            2,
-            payload,
-            index::Backing {
-                handle: movement::backing(object, Tier::Ram),
-                bytes,
-                tier: Tier::Ram as u32,
-            },
-        )
-        .map_err(|_| Error::Capacity)?;
-        f.entry.slot = self.frames.len();
-        index::finish_save(f.entry(), true).map_err(|_| Error::Capacity)?;
-        self.frames.push(f);
-        Ok(bytes)
-    }
-}
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    impl Store {
+        /// A Store holding one saved prefix, key `[9, 10]` in scope 7, with the
+        /// memory its frame was saved into. For the Instance's host tests, which
+        /// restore from it.
+        pub(crate) fn saved_prefix() -> (Store, memory::ObjectMemory<16, 32>) {
+            let (store, memory, _) = saved();
+            (store, memory)
+        }
+        /// What the Image owner's poll leaves when the copy of the pending save or
+        /// restore has fenced: `published` for a save that reached the radix.
+        /// The Instance's host tests stand in for the owner and its copy engine
+        /// with this one call.
+        pub(crate) unsafe fn settle_pending(&mut self, published: bool) -> Result<()> {
+            let op = self.pending.as_mut().filter(|op| !op.done).ok_or(Error::State)?;
+            if op.kind == Kind::Restore {
+                op.release_prefix()?;
+            }
+            op.published = published && !op.cancelled;
+            op.done = true;
+            Ok(())
+        }
+        /// Give this Store, as Instance `instance`'s, one saved prefix under the
+        /// key `[key, key + 1]` with a `payload`-byte payload, as a finished
+        /// save leaves it: its frame a RAM Object of the one ledger held by
+        /// `instance`, in the radix, read by no one. Returns the frame's RAM.
+        /// For the RAM budget's host tests.
+        pub(crate) unsafe fn saved_fixture(
+            &mut self,
+            instance: u64,
+            key: u32,
+            payload: u64,
+        ) -> Result<u64> {
+            if !self.enabled() {
+                self.enable(
+                    ObjectId {
+                        namespace: 0,
+                        slot: instance as u32,
+                    },
+                    9,
+                    Identity {
+                        weights: [1; 32],
+                        code: [2; 32],
+                        layout: 9,
+                        platform: 1,
+                        adapter: 3,
+                    },
+                )?;
+            }
+            if self.capacity[Tier::Ram as usize] == 0 {
+                self.set_capacity(Tier::Ram, u64::MAX);
+            }
+            let scope = self.scope(7)?;
+            let version = crate::memory::state::Version {
+
+                position: 2,
+                history: [9, 10],
+                valid: 1,
+                reserved: 0,
+            };
+            let space = crate::memory::SchemaWorkspace {
+                records: 32,
+                regions: 32,
+                bytes: 32 + size_of::<memory::Region>() as u64 * 2,
+                region_capacity: 2,
+                map_capacity: 0,
+                map_bytes: 0,
+                payload_bytes: payload,
+            };
+            let frame =
+                crate::memory::state::transfer::frame_layout(space).map_err(|_| Error::Invalid)?;
+            let previous = objects::with_memory(|m| m.act_for(instance));
+            let buffer = MemoryRegion::allocate(4, frame.bytes, 4096);
+            objects::with_memory(|m| m.act_for(previous));
+            let buffer = buffer.map_err(|_| Error::Capacity)?;
+            let (object, bytes) = (buffer.object(), buffer.physical().bytes);
+            let mut f = Box::new(Frame {
+                scope,
+                key: alloc::vec![key, key + 1],
+                entry: core::mem::zeroed(),
+                nodes: core::mem::zeroed(),
+                registered: false,
+                layout: CheckpointLayout {
+                    version,
+                    frozen: version,
+                    schema_bytes: 32,
+                    space,
+                },
+                frame,
+                buffer: Some(buffer),
+                #[cfg(feature = "kernel")]
+                mapping: Allocation::new(),
+                #[cfg(feature = "kernel")]
+                last: None,
+                regions: Vec::new(),
+                schema: alloc::vec![5; 32],
+                refs: Vec::new(),
+                snapshot: None,
+                valid: true,
+                planned: false,
+            });
+            let c = &mut *self.scopes[scope];
+            index::extend_nodes(c, f.nodes.as_mut_ptr(), 2).map_err(|_| Error::Capacity)?;
+            f.registered = true;
+            index::begin_save(
+                c,
+                f.entry(),
+                &f.key,
+                2,
+                payload,
+                index::Backing {
+                    handle: movement::backing(object, Tier::Ram),
+                    bytes,
+                    tier: Tier::Ram as u32,
+                },
+            )
+            .map_err(|_| Error::Capacity)?;
+            f.entry.slot = self.frames.len();
+            index::finish_save(f.entry(), true).map_err(|_| Error::Capacity)?;
+            self.frames.push(f);
+            Ok(bytes)
+        }
+    }
     use crate::memory::{
         state::{SchemaWorkspace, Version},
         Kind as MemoryKind, ObjectMemory, Range,

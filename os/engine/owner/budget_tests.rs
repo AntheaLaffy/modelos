@@ -2,8 +2,8 @@
 //! Row budgets are shared by all Requests selected for one native Step.
 use super::*;
 extern crate std;
-fn gpu() -> ModelGpu<'static> {
-    let mut gpu = ModelGpu::new();
+fn gpu() -> Gpu<'static> {
+    let mut gpu = Gpu::new();
     gpu.bounds = Some(Envelope {
         host: 100,
         device: 100,
@@ -32,8 +32,8 @@ fn work(slot: u32, position: u32) -> Work {
         token: 17,
     }
 }
-fn quantum(gpu: &mut ModelGpu<'static>, requested: u32, work: &[Work]) -> crate::Result<u32> {
-    ModelGpu::prefill_quantum(gpu, requested, 128, work)
+fn quantum(gpu: &mut Gpu<'static>, requested: u32, work: &[Work]) -> crate::Result<u32> {
+    Gpu::prefill_quantum(gpu, requested, 128, work)
 }
 
 #[test]

@@ -1244,13 +1244,6 @@ pub struct Mapped {
     reservation: Reservation,
 }
 impl Mapped {
-    #[cfg(test)]
-    pub(crate) fn fenced_fixture(mapping: Mapping, lease: AddressLease) -> Self {
-        Self {
-            mapping,
-            reservation: Reservation { lease },
-        }
-    }
     /// The SAME original PTE Mapping used by model bindings/CE/Programs.
     pub fn mapping(&self) -> &Mapping {
         &self.mapping

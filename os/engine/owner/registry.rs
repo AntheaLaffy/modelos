@@ -41,7 +41,7 @@ struct Entry {
     // Public model identity belongs to the logical Instance, including its
     // Retired state. It must not borrow the unloaded backend's directory.
     name: [u8; 256],
-    failed: MaybeUninit<Gpu>,
+    failed: MaybeUninit<Gpu<'static>>,
     instance: MaybeUninit<Instance<'static>>,
 }
 static mut HEAD: *mut Entry = null_mut();
@@ -184,7 +184,7 @@ unsafe fn free_workspace(p: *mut Entry) -> Result<()> {
 pub unsafe fn prepare(
     image_hint: u64,
     policy: Policy,
-    prepare: impl FnOnce(&mut Gpu) -> Result<(u64, Image)>,
+    prepare: impl FnOnce(&mut Gpu<'static>) -> Result<(u64, Image)>,
 ) -> Result<u64> {
     prepare_flagged(image_hint, policy, false, prepare)
 }
@@ -195,7 +195,7 @@ pub unsafe fn prepare(
 pub unsafe fn copy_instance(
     image_hint: u64,
     policy: Policy,
-    prepare: impl FnOnce(&mut Gpu) -> Result<(u64, Image)>,
+    prepare: impl FnOnce(&mut Gpu<'static>) -> Result<(u64, Image)>,
 ) -> Result<u64> {
     prepare_flagged(image_hint, policy, true, prepare)
 }
@@ -203,7 +203,7 @@ unsafe fn prepare_flagged(
     image_hint: u64,
     policy: Policy,
     copy: bool,
-    prepare: impl FnOnce(&mut Gpu) -> Result<(u64, Image)>,
+    prepare: impl FnOnce(&mut Gpu<'static>) -> Result<(u64, Image)>,
 ) -> Result<u64> {
     let id = (*addr_of!(NEXT)).checked_add(1).ok_or(Error::Capacity)?;
     let owner = allocate(size_of::<Entry>() as u64, align_of::<Entry>() as u64)?;
@@ -361,27 +361,7 @@ pub unsafe fn destroy(id: u64) -> Result<()> {
     Ok(())
 }
 
-/// Host fixtures may leave an unexecuted placement ticket; it is not a GPU
-/// binding or accepted work. Retire their real Entry/workspace before releasing
-/// SERIAL, so a later test sees its original registry, including on unwind.
-#[cfg(test)]
-pub(crate) unsafe fn discard_unbound_fixture(id: u64) -> Result<()> {
-    let p = find(id)?;
-    if (*p).ready {
-        let instance = (*p).instance.assume_init_ref();
-        if instance.engine.native.is_some()
-            || instance.step_in_flight()
-            || instance.accounting().live != 0
-        {
-            return Err(Error::State);
-        }
-        core::ptr::drop_in_place((*p).instance.as_mut_ptr());
-        (*p).ready = false;
-        (*p).failed = MaybeUninit::new(Gpu::new());
-    }
-    destroy(id)
-}
 
 #[cfg(test)]
 #[path = "registry_tests.rs"]
-mod tests;
+pub(crate) mod tests;

@@ -3,7 +3,7 @@
 //! Object/MMU/loader/Channel/Step protocols execute; DMA payloads and hardware
 //! SYS releases are explicitly emulated. No model arithmetic is claimed.
 extern crate std;
-use super::{acceptance::Acceptance, body::Body, resources::Resources, ParsedParts, Parts};
+use super::{Activation, Phase, acceptance::Acceptance, body::Body, resources::Resources, ParsedParts, Parts};
 use crate::image::modules::Registry;
 use crate::model::program::test_support as support;
 use crate::{
@@ -278,5 +278,14 @@ pub(crate) unsafe fn accept(
         body,
         source,
         _host: host,
+    }
+}
+
+impl Activation {
+    /// A framed activation that has read its Image and names Instance
+    /// `instance`, for the engine owner's park and wake tests.
+    pub(crate) unsafe fn done_fixture(&self, instance: u64) {
+        (*self.state).instance = Some(instance);
+        (*self.state).phase = Phase::Done;
     }
 }

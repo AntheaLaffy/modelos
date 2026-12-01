@@ -2,10 +2,8 @@
 //! Serialized Instance ports over the one runtime registry.
 use crate::engine::{objects::*, policy::batch::ReadySnapshot};
 /// The step engine a registered Instance drives.
-pub use crate::step::Gpu as ModelGpu;
-pub(crate) type RoleGpu = ModelGpu<'static>;
-type Gpu = RoleGpu;
-impl ModelGpu<'_> {
+pub use crate::step::Gpu;
+impl Gpu<'_> {
 
     pub fn load(&mut self, image: &Image) -> Result<()> {
         // The Image is the record. It carries its own key and format, so a
@@ -329,7 +327,7 @@ unsafe fn create_from_image_kind(
     }
     .named(name)?;
     let identity = image.identity();
-    let prepare = move |engine: &mut ModelGpu<'static>| {
+    let prepare = move |engine: &mut Gpu<'static>| {
         // The typed engine holds the Image it was loaded from, and no context.
         engine.load(&image)?;
         Ok((identity.layout, image))

@@ -130,32 +130,6 @@ pub(crate) const MAX_ROWS: usize = 8;
 const POOL_CHUNK: usize = modelos_core::memory::tier::POOL_CHUNK;
 const POOL_CHUNKS: usize = modelos_core::memory::tier::POOL_CHUNKS;
 
-/// The clock the owner's service times are taken with: the
-/// guest's calibrated TSC (`runtime::now_ns`), and under test the host's
-/// monotonic clock, since `now_ns` reads 0 off the guest.
-fn round_clock() -> u64 {
-    #[cfg(test)]
-    {
-        host_clock::now()
-    }
-    #[cfg(not(test))]
-    {
-        super::runtime::now_ns()
-    }
-}
-#[cfg(test)]
-mod host_clock {
-    extern crate std;
-    pub(super) fn now() -> u64 {
-        static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-        START
-            .get_or_init(std::time::Instant::now)
-            .elapsed()
-            .as_nanos() as u64
-            + 1
-    }
-}
-
 /// The walk's request for missed Experts' blobs, and the owner's answer.
 struct Fills {
     /// The walk's request number, its layer, and `entries[..count]`, the
@@ -1648,7 +1622,7 @@ impl Filler {
             return;
         }
         let fills = &self.fills;
-        let service_start = round_clock();
+        let service_start = super::runtime::now_ns();
         let result = (|| {
             // Every read that landed since the last pass.
             unsafe { self.land(&mut *reader) }?;
@@ -1656,7 +1630,7 @@ impl Filler {
                 return Ok(());
             }
             // The PLE rows first: layer 0's walk waits on them.
-            if self.pump_ple(&mut *reader, round_clock)? {
+            if self.pump_ple(&mut *reader, super::runtime::now_ns)? {
                 return Ok(());
             }
             if self.inflight.get() != 0 {
@@ -1669,7 +1643,7 @@ impl Filler {
             }
             // The Expert request: its blobs together on every free lane.
             let (reads, disk) = (reader.reads(), reader.timing());
-            let served = unsafe { self.pump_request(model, &mut *reader, round_clock) }?;
+            let served = unsafe { self.pump_request(model, &mut *reader, super::runtime::now_ns) }?;
             if let Some(begun) = served.begun {
                 let report = if begun.replacing {
                     !self.replacement_timing_reported.get()
@@ -1693,7 +1667,7 @@ impl Filler {
                 }
             }
             if let Some(mut timing) = self.timing.get() {
-                let service_end = round_clock();
+                let service_end = super::runtime::now_ns();
                 timing.service_ns = timing
                     .service_ns
                     .saturating_add(service_end.saturating_sub(service_start));

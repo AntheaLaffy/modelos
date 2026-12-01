@@ -164,7 +164,7 @@ impl<'a, const N: usize> Step<'a, N> {
     /// One node once its own Op fenced, while the rest of the Step may still
     /// run: the owner finishes what that Op wrote before the Step drains.
     /// A node pending or in flight is refused. Reclaimed descriptors are `Invalid`.
-    pub(crate) fn completed_node(&self, index: u16) -> Result<Node<'a>> {
+    pub fn completed_node(&self, index: u16) -> Result<Node<'a>> {
         let i = (index as usize)
             .checked_sub(self.first)
             .ok_or(Error::Invalid)?;
@@ -234,37 +234,6 @@ impl<'a, const N: usize> Step<'a, N> {
         }
         Ok(())
     }
-    /// Owner I/O service may append independent work after its actual source
-    /// ticket completes. Full live prefixes expose no recording capacity.
-    fn service_round(
-        &mut self,
-        service: impl FnOnce(
-            &dyn crate::model::runtime::RoundStep,
-            &mut [Node<'static>],
-        ) -> Result<usize>,
-    ) -> Result<()> {
-        let mut nodes = [Node {
-            device: 0,
-            op: Op::Gpu {
-                program: 0,
-                segment: 0,
-                bindings: 0,
-            },
-            gated: false,
-        }; N];
-        let capacity = if self.sealed || self.cancelled || self.failure.is_some() {
-            0
-        } else if self.done == self.count {
-            N
-        } else {
-            N - self.count
-        };
-        let count = service(self, &mut nodes[..capacity])?;
-        if count > capacity {
-            return Err(Error::Capacity);
-        }
-        self.append_nodes(&nodes[..count])
-    }
     /// Ask the model for more work only at a successful frontier of an open
     /// Step. Failed/cancelled Steps drain their existing readers without
     /// building another Program. The callback has no device-posting role.
@@ -301,6 +270,10 @@ impl<'a, const N: usize> Step<'a, N> {
             self.failure = Some(error);
         }
         result
+    }
+    /// Global indices of the descriptors still retained in this Step.
+    pub fn node_range(&self) -> core::ops::Range<usize> {
+        self.first..self.first + self.count
     }
     /// The owner-issued Step ID this graph was opened with; every ticket of
     /// this round carries it.
@@ -479,18 +452,38 @@ impl<'a> Step<'a, 0> {
     }
 }
 
-impl<const N: usize> crate::model::runtime::RoundStep for Step<'_, N> {
-    fn step_id(&self) -> u64 {
-        self.id()
-    }
-    fn status(&self) -> Status {
-        self.status()
-    }
-    fn node_range(&self) -> core::ops::Range<usize> {
-        self.first..self.first + self.count
-    }
-    fn completed_node(&self, index: u16) -> Result<Node<'_>> {
-        Step::completed_node(self, index)
+
+impl<'a> Step<'a, ROUND_NODES> {
+    /// Owner I/O service may append independent work after its actual source
+    /// ticket completes. Full live prefixes expose no recording capacity.
+    pub(crate) fn service_round(
+        &mut self,
+        service: impl FnOnce(
+            &Step<'a, ROUND_NODES>,
+            &mut [Node<'static>],
+        ) -> Result<usize>,
+    ) -> Result<()> {
+        let mut nodes = [Node {
+            device: 0,
+            op: Op::Gpu {
+                program: 0,
+                segment: 0,
+                bindings: 0,
+            },
+            gated: false,
+        }; ROUND_NODES];
+        let capacity = if self.sealed || self.cancelled || self.failure.is_some() {
+            0
+        } else if self.done == self.count {
+            ROUND_NODES
+        } else {
+            ROUND_NODES - self.count
+        };
+        let count = service(self, &mut nodes[..capacity])?;
+        if count > capacity {
+            return Err(Error::Capacity);
+        }
+        self.append_nodes(&nodes[..count])
     }
 }
 

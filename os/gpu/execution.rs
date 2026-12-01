@@ -8,8 +8,8 @@ use super::{
     page_tables::Mapping,
 };
 use crate::resources::{
-    Completion, Device, ExecutionError as Error, ExecutionResult as Result, Op, Posted, Producer,
-    Release, Rows, Ticket, Work,
+    execution::{Error, Result},
+    Completion, Device, Op, Posted, Producer, Release, Rows, Ticket, Work,
 };
 use crate::{
     memory::MemoryRegion,

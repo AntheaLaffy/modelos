@@ -2,7 +2,7 @@
 //! Allocation-free model ownership; the caller serializes core entry.
 pub use crate::memory::state::prefix::{PrefixPublish, PrefixReceipt, PrefixRestore};
 use crate::memory::table::Table;
-pub use crate::resources::{ExecutionError as Error, ExecutionResult as Result, Work};
+pub use crate::resources::{execution::{Error, Result}, Work};
 /// Instance lifecycle. Admission, Steps and placement are legal only in
 /// `Ready`; every transition below is published by the core, never by an owner.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -609,7 +609,7 @@ impl InstanceWorkspace {
 pub struct Instance<'a> {
     instance: u64,
     image: Image,
-    pub(crate) engine: crate::engine::ModelGpu<'a>,
+    pub(crate) engine: crate::engine::Gpu<'a>,
     state: InstanceState,
     policy: Policy,
     /// What the owner has measured of this Instance's Steps. Empty means
@@ -734,7 +734,7 @@ impl<'a> Instance<'a> {
     pub unsafe fn load_into(
         storage: *mut Self,
         image: Image,
-        mut engine: crate::engine::ModelGpu<'a>,
+        mut engine: crate::engine::Gpu<'a>,
         policy: Policy,
         workspace: InstanceWorkspace,
     ) -> Result<()> {
@@ -751,7 +751,7 @@ impl<'a> Instance<'a> {
         storage: *mut Self,
         instance: u64,
         image: Image,
-        mut engine: crate::engine::ModelGpu<'a>,
+        mut engine: crate::engine::Gpu<'a>,
         policy: Policy,
         mut workspace: InstanceWorkspace,
     ) {
@@ -2114,8 +2114,7 @@ impl<'a> Instance<'a> {
                 key: crate::engine::policy::batch::RequestKey {
                     session: request.admission.session,
                     request: request.admission.request,
-                    slot: request.handle.slot,
-                    generation: request.handle.generation,
+                    handle: request.handle,
                 },
                 ready_tokens: u32::from(work.position >= work.count),
             };

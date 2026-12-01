@@ -606,72 +606,8 @@ impl Body {
         }
         Ok(bytes)
     }
-    /// Quiet graph RAM admission for owner protocol tests. The source lease,
-    /// arena asks and wait cursor are real; no graph parser, DMA or GPU is simulated.
-    #[cfg(test)]
-    pub(crate) fn graph_ram_fixture(parts: Parts, arenas: [u64; 3], reads: usize) -> Self {
-        let mut body = Self::without_handoff(parts, 0);
-        body.failed = None;
-        body.count = reads;
-        for (arena, bytes) in body.arenas.iter_mut().zip(arenas) {
-            arena.bytes = bytes;
-        }
-        let asks = graph_ram_requests(arenas, reads).unwrap();
-        body.waiting_ram = Some(
-            core::alloc::Layout::from_size_align(asks.iter().map(|a| a.0 as usize).sum(), 2 << 20)
-                .unwrap(),
-        );
-        body
-    }
 
-    #[cfg(test)]
-    pub(crate) fn source_object_fixture(&self) -> ObjectId {
-        self.source.object()
-    }
 
-    /// A drained native staging piece; only disk completion is simulated.
-    #[cfg(test)]
-    pub(crate) unsafe fn parked_piece_fixture(parts: Parts) -> Self {
-        let mut body = Self::new(parts, 0).ok().unwrap();
-        let buffer = MemoryRegion::allocate(4, 4096, 4096).unwrap();
-        let mut read = one_read(buffer, 0, 4096, 4096);
-        read.kind = Some(NativePart::Weights);
-        read.source = FileRange {
-            offset: body.source(NativePart::Weights).offset,
-            bytes: 4096,
-        };
-        body.reads.write(read);
-        body.prepared = 1;
-        body.count = 1;
-        body.current = 1;
-        body.done = true;
-        body
-    }
-    /// Drive the real copy device while the drained disk is absent in a host test.
-    #[cfg(test)]
-    pub(crate) fn gpu_pass_fixture(&mut self) -> Result<()> {
-        struct DrainedDisk;
-        impl Device for DrainedDisk {
-            fn post(
-                &mut self,
-                _: crate::resources::Ticket,
-                _: &Op<'_>,
-                _: &[crate::Work],
-            ) -> Result<crate::resources::Posted> {
-                Err(Error::State)
-            }
-            fn poll(&mut self) -> Result<Option<crate::resources::Completion>> {
-                Ok(None)
-            }
-        }
-        let step = self.step.as_mut().ok_or(Error::State)?;
-        let gpu = self.gpu.as_mut().ok_or(Error::State)?;
-        if let Some(completion) = gpu.poll()? {
-            step.complete(1, completion)?;
-        }
-        step.post_ready(&mut [&mut DrainedDisk, gpu])?;
-        Ok(())
-    }
     /// users retired. No disk read or payload copy occurs here.
     pub(crate) fn resume_ram(&mut self, next: u64, now: u64) -> Result<()> {
         self.retained_ram()?;
@@ -2800,7 +2736,57 @@ fn class(bank: LoadBank) -> usize {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     extern crate std;
+
+    impl Body {
+        pub(crate) unsafe fn joined_acceptance_fixture(
+            parts: Parts,
+            mover: crate::gpu::device::mover::Mover<'static, 'static>,
+            submission: crate::gpu::execution::Submission<'static>,
+            key: crate::gpu::execution::Key,
+            signal: &'static core::cell::UnsafeCell<u32>,
+            value: u32,
+        ) -> Self {
+            struct NoDisk;
+            impl crate::Device for NoDisk {
+                fn post(
+                    &mut self,
+                    _: crate::step::Ticket,
+                    _: &crate::step::Op<'_>,
+                    _: &[crate::Work],
+                ) -> Result<crate::step::Posted> {
+                    panic!("no disk read is emulated by this handoff fixture")
+                }
+                fn poll(&mut self) -> Result<Option<crate::step::Completion>> {
+                    Ok(None)
+                }
+            }
+            let mut body = Self::with_native_plan(parts, 0).ok().unwrap();
+            assert!(body.is_native());
+            body.attach_gpu(mover).ok().unwrap();
+            body.prepare_gpu(submission).unwrap();
+            body.append_gpu_op(crate::step::Node {
+                device: body.gpu_device(),
+                op: crate::step::Op::Gpu {
+                    program: key.program,
+                    segment: key.segment,
+                    bindings: key.bindings,
+                },
+                gated: false,
+            })
+            .unwrap();
+            body.seal_gpu().unwrap();
+            let step = body.step.as_mut().unwrap();
+            let gpu = body.gpu.as_mut().unwrap();
+            assert_eq!(step.post_ready(&mut [&mut NoDisk, gpu]), Ok(1));
+            assert!(gpu.poll().unwrap().is_none());
+            signal.get().write_volatile(value); // Explicit host emulation of final SYS release.
+            step.complete(1, gpu.poll().unwrap().unwrap()).unwrap();
+            assert_eq!(step.status(), crate::step::Status::Complete);
+            body
+        }
+    }
     mod paths {
         include!(concat!(
             env!("CARGO_MANIFEST_DIR"),
@@ -3102,52 +3088,3 @@ mod metadata_admission_tests {
     }
 }
 
-#[cfg(test)]
-impl Body {
-    pub(crate) unsafe fn joined_acceptance_fixture(
-        parts: Parts,
-        mover: crate::gpu::device::mover::Mover<'static, 'static>,
-        submission: crate::gpu::execution::Submission<'static>,
-        key: crate::gpu::execution::Key,
-        signal: &'static core::cell::UnsafeCell<u32>,
-        value: u32,
-    ) -> Self {
-        struct NoDisk;
-        impl crate::Device for NoDisk {
-            fn post(
-                &mut self,
-                _: crate::step::Ticket,
-                _: &crate::step::Op<'_>,
-                _: &[crate::Work],
-            ) -> Result<crate::step::Posted> {
-                panic!("no disk read is emulated by this handoff fixture")
-            }
-            fn poll(&mut self) -> Result<Option<crate::step::Completion>> {
-                Ok(None)
-            }
-        }
-        let mut body = Self::with_native_plan(parts, 0).ok().unwrap();
-        assert!(body.is_native());
-        body.attach_gpu(mover).ok().unwrap();
-        body.prepare_gpu(submission).unwrap();
-        body.append_gpu_op(crate::step::Node {
-            device: body.gpu_device(),
-            op: crate::step::Op::Gpu {
-                program: key.program,
-                segment: key.segment,
-                bindings: key.bindings,
-            },
-            gated: false,
-        })
-        .unwrap();
-        body.seal_gpu().unwrap();
-        let step = body.step.as_mut().unwrap();
-        let gpu = body.gpu.as_mut().unwrap();
-        assert_eq!(step.post_ready(&mut [&mut NoDisk, gpu]), Ok(1));
-        assert!(gpu.poll().unwrap().is_none());
-        signal.get().write_volatile(value); // Explicit host emulation of final SYS release.
-        step.complete(1, gpu.poll().unwrap().unwrap()).unwrap();
-        assert_eq!(step.status(), crate::step::Status::Complete);
-        body
-    }
-}

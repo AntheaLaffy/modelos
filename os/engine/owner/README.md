@@ -19,7 +19,7 @@ state codes `admit` and the boot report.
 
 ## Public interface
 
-`owner::ModelGpu`, the re-exported `Gpu` Step engine, and its
+`owner::Gpu`, the re-exported `Gpu` Step engine, and its
 `impl Engine for ModelGpu`. `registry::{Info, state_code}` for the table.
 
 ## Depends on

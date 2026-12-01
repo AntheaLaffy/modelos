@@ -2,7 +2,7 @@
 //! A retained coherent producer flag, distinct from the native Step release.
 use crate::gpu::Result;
 use crate::memory::state::transfer::MappedRange;
-use crate::resources::{ExecutionResult, Producer, Release};
+use crate::resources::{execution, Producer, Release};
 use core::sync::atomic::AtomicU32;
 
 /// One producer epoch shared by CPU and GPU readers. This supplies ordering,
@@ -32,13 +32,13 @@ impl<'a> CoherentFlag<'a> {
     /// Retain this flag/CPU alias and every producer through all accepted CPU
     /// and GPU Ops of the SAME Step. This descriptor uses the CPU alias, while
     /// the GPU acquire/release packets use range().address().
-    pub unsafe fn cpu_producer(&self) -> ExecutionResult<Producer> {
+    pub unsafe fn cpu_producer(&self) -> execution::Result<Producer> {
         Producer::after_prepare(self.cpu, self.value)
     }
     /// # Safety
     /// As cpu_producer, with exactly one CPU producer Op for this epoch. Its
     /// result is separately collected even though completion releases X on Err.
-    pub unsafe fn cpu_release(&self) -> ExecutionResult<Release> {
+    pub unsafe fn cpu_release(&self) -> execution::Result<Release> {
         Release::after_prepare(self.cpu, self.value)
     }
     pub fn range(&self) -> MappedRange<'a> {

@@ -1301,7 +1301,7 @@ impl<'a> FlashSlot<'a> {
     }
     pub(super) fn service_prompt(
         &mut self,
-        step: &dyn os_model::RoundStep,
+        step: &modelos_core::step::Step<'_, { modelos_core::step::ROUND_NODES }>,
         nodes: &mut [Node<'static>],
     ) -> Result<usize> {
         if nodes.is_empty()

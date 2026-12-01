@@ -670,25 +670,3 @@ impl Acceptance {
     }
 }
 
-#[cfg(test)]
-impl Acceptance {
-    pub(crate) unsafe fn joined_fixture(
-        resources: &mut Resources<'static>,
-        storage: Storage<'static>,
-        maps: &'static [&'static Mapping],
-        scratch: MappedRange<'static>,
-    ) -> Self {
-        let mut stage = tests::preparation_fixture(0);
-        stage.instance = resources.instance();
-        stage.depth = resources.channel_depth();
-        stage.flights =
-            alloc::boxed::Box::leak(alloc::boxed::Box::new([Flight::FREE; 7])).as_mut_ptr();
-        assert!(stage.depth <= 7);
-        stage.image_object = maps[0].object();
-        assert_eq!(
-            stage.bind_prepared(resources, storage, maps, scratch),
-            Ok(true)
-        );
-        stage
-    }
-}

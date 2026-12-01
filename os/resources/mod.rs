@@ -51,7 +51,7 @@ pub struct ObjectId {
 }
 
 /// Generation-checked Request identity local to its owning Instance/pool.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(C)]
 pub struct Handle {
     /// Owner-assigned Request table index.
@@ -76,8 +76,7 @@ pub struct SourceExtent {
 mod placement;
 pub use placement::{Kind, Location, Move, Object, Tier, TIERS};
 /// One shared contract for device work and its exact completion.
-mod execution;
+pub(crate) mod execution;
 pub use execution::{
     Completion, Device, Frame, Op, Posted, Producer, Release, Rows, Status, Ticket, Work,
 };
-pub use execution::{Error as ExecutionError, Result as ExecutionResult};

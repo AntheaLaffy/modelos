@@ -382,19 +382,6 @@ impl<'c> Upload<'c> {
             )
             .map_err(|_| Error::Capacity)
     }
-    /// Pressure may have returned every Body buffer to the Image. Its same
-    /// admitted header still names the exact two target allocations, before
-    /// rebuilding Body or consuming the retained placement channel.
-    #[cfg(test)]
-    pub(crate) fn needs_room_for(
-        header: crate::image::NativeHeader,
-        stats: memory::Stats,
-    ) -> Result<bool> {
-        Self::needs_room_bytes(
-            Self::aligned_device_bytes(header.weights().bytes, header.rotary().bytes)?,
-            stats,
-        )
-    }
     /// Reserve target resources while Body reads. Source mappings and CE work
     /// are admitted only after each exact disk Step fences. Consume one actual
     /// inherited channel exactly once. Failure returns its
@@ -949,96 +936,6 @@ impl<'c> Upload<'c> {
     }
 }
 
-#[cfg(test)]
-impl Upload<'static> {
-    /// Fenced placement owners over the host test's simulated MMU.
-    pub(crate) unsafe fn parked_fixture(
-        body: &Placed,
-        mappings: alloc::vec::Vec<crate::gpu::device::space::Mapped>,
-        command: MemoryRegion<CoherentRam>,
-        queue: u32,
-        depth: usize,
-    ) -> Self {
-        let mapped = mappings.len();
-        let slots = alloc::boxed::Box::leak(
-            mappings
-                .into_iter()
-                .map(|mapping| {
-                    let mut slot = Allocation::new();
-                    slot.id = Some(mapping.mapping().object());
-                    slot.mapped = Some(mapping);
-                    slot
-                })
-                .collect::<alloc::vec::Vec<_>>()
-                .into_boxed_slice(),
-        );
-        let refs = alloc::boxed::Box::leak(
-            slots
-                .iter()
-                .map(|slot| &*(slot.mapped.as_ref().unwrap().mapping() as *const Mapping))
-                .collect::<alloc::vec::Vec<_>>()
-                .into_boxed_slice(),
-        );
-        let copies = alloc::boxed::Box::leak(
-            alloc::vec![DmaCopy {
-                source: 0,
-                destination: 0,
-                release: 0,
-                bytes: 0,
-                value: 0,
-            }]
-            .into_boxed_slice(),
-        );
-        let flights = alloc::boxed::Box::leak(
-            (0..depth)
-                .map(|_| Flight::FREE)
-                .collect::<alloc::vec::Vec<_>>()
-                .into_boxed_slice(),
-        );
-        Self {
-            cache: None,
-            ranges: [
-                body.source(NativePart::Weights),
-                body.source(NativePart::Rotary),
-            ],
-            sources: ptr::null_mut(),
-            source_count: mapped - 3,
-            weights_count: usize::from(mapped > 3),
-            target_counts: [1, 1],
-            source_appended: mapped - 3,
-            copied: 0,
-            map_count: mapped,
-            metadata: None,
-            command: Some(command),
-            slots: slots.as_mut_ptr(),
-            refs: refs.as_mut_ptr(),
-            copies: copies.as_mut_ptr(),
-            flights: flights.as_mut_ptr(),
-            copy_count: 1,
-            depth,
-            taken: None,
-            device: None,
-            mapped,
-            id: 1,
-            queue,
-            rm_handle: 77,
-            compute: None,
-            failed: None,
-            mmu_error: None,
-            map_waiting: None,
-            done: true,
-            started: 0,
-            first_post: None,
-            posted: false,
-            bytes_uploaded: 0,
-            disk_outstanding_at_posts: 0,
-            moves: alloc::vec::Vec::new(),
-            nodes: alloc::vec::Vec::new(),
-            appended: 0,
-            fence: Some(1),
-        }
-    }
-}
 
 impl Upload<'static> {
     /// A growth's wake over the weights it kept mapped. Its body may keep

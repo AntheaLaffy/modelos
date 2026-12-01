@@ -674,3 +674,23 @@ fn the_policy_writes_a_share_only_where_the_operator_set_none() {
         assert_eq!(write_policy_vram_share(id, 1), Err(Error::Invalid));
     }
 }
+
+/// Host fixtures may leave an unexecuted placement ticket; it is not a GPU
+/// binding or accepted work. Retire their real Entry/workspace before releasing
+/// SERIAL, so a later test sees its original registry, including on unwind.
+pub(crate) unsafe fn discard_unbound_fixture(id: u64) -> Result<()> {
+    let p = find(id)?;
+    if (*p).ready {
+        let instance = (*p).instance.assume_init_ref();
+        if instance.engine.native.is_some()
+            || instance.step_in_flight()
+            || instance.accounting().live != 0
+        {
+            return Err(Error::State);
+        }
+        core::ptr::drop_in_place((*p).instance.as_mut_ptr());
+        (*p).ready = false;
+        (*p).failed = MaybeUninit::new(Gpu::new());
+    }
+    destroy(id)
+}

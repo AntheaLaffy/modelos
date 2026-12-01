@@ -2581,7 +2581,7 @@ mod cold_tests {
         fn drop(&mut self) {
             for id in &self.0 {
                 unsafe {
-                    let _ = crate::engine::owner::registry::discard_unbound_fixture(*id);
+                    let _ = crate::engine::owner::registry::tests::discard_unbound_fixture(*id);
                 }
             }
         }
