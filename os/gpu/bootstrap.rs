@@ -5,7 +5,7 @@
 //! operations through the existing Engine Step; it has no owner loop.
 use super::{
     channel::{Aliases, Channel, Pending},
-    Error, Result,
+    gsp, Error, Result,
 };
 use crate::{
     memory::{Lease, ObjectMemory},
@@ -324,10 +324,8 @@ fn record(bytes: &[u8], offset: usize) -> Result<(u32, u64, u64, &[u8], usize)> 
     let head = bytes
         .get(offset..offset.checked_add(24).ok_or(Error::Bounds)?)
         .ok_or(Error::Bounds)?;
-    let kind = u32::from_le_bytes(head[0..4].try_into().unwrap());
-    let n = u32::from_le_bytes(head[4..8].try_into().unwrap()) as usize;
-    let address = u64::from_le_bytes(head[8..16].try_into().unwrap());
-    let value = u64::from_le_bytes(head[16..24].try_into().unwrap());
+    let (kind, n) = (gsp::word(head, 0), gsp::word(head, 4) as usize);
+    let (address, value) = (gsp::wide(head, 8), gsp::wide(head, 16));
     let next = offset
         .checked_add(24)
         .and_then(|n0| n0.checked_add(n))

@@ -43,6 +43,9 @@ fn u16at(b: &[u8], o: usize) -> Result<u16> {
 fn u32at(b: &[u8], o: usize) -> Result<u32> {
     Ok(u32::from_le_bytes(bytes(b, o, 4)?.try_into().unwrap()))
 }
+fn u64at(b: &[u8], o: usize) -> Result<u64> {
+    Ok(u64::from_le_bytes(bytes(b, o, 8)?.try_into().unwrap()))
+}
 #[derive(Clone, Copy)]
 pub struct Cubin<'a> {
     blob: &'a [u8],
@@ -675,30 +678,14 @@ impl<'a> Kernel<'a> {
 }
 /// One relocation entry, whichever table form the module uses.
 fn relocation(kind: u32, entry: &[u8]) -> Result<Relocated> {
-    let offset = |b: &[u8], o: usize| -> Result<usize> {
-        Ok(
-            usize::try_from(u64::from_le_bytes(bytes(b, o, 8)?.try_into().unwrap()))
-                .map_err(|_| Error::Bounds)?,
-        )
-    };
     // `r_info` packs the symbol in the high 32 bits and the type in the low.
-    let info =
-        || -> Result<u64> { Ok(u64::from_le_bytes(bytes(entry, 8, 8)?.try_into().unwrap())) };
-    if kind == SHT_RELA {
-        Ok(Relocated {
-            at: offset(entry, 0)?,
-            kind: info()? as u32,
-            addend: Some(u64::from_le_bytes(bytes(entry, 16, 8)?.try_into().unwrap())),
-            symbol: (info()? >> 32) as usize,
-        })
-    } else {
-        Ok(Relocated {
-            at: offset(entry, 0)?,
-            kind: info()? as u32,
-            addend: None,
-            symbol: (info()? >> 32) as usize,
-        })
-    }
+    let info = u64at(entry, 8)?;
+    Ok(Relocated {
+        at: usize::try_from(u64at(entry, 0)?).map_err(|_| Error::Bounds)?,
+        kind: info as u32,
+        addend: if kind == SHT_RELA { Some(u64at(entry, 16)?) } else { None },
+        symbol: (info >> 32) as usize,
+    })
 }
 #[cfg(test)]
 mod tests {
