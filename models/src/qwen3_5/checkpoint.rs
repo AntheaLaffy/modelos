@@ -155,15 +155,9 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
         Ok(offset)
     }
     fn region(&self, index: usize) -> Result<Region> {
-        if index >= self.layout.space.region_capacity as usize {
-            return Err(Error::Invalid);
-        }
         let layers = self.schema.layers().map_err(invalid)?;
         let main = layers as usize * 2;
         if index >= main {
-            if !self.geometry.has_mtp() {
-                return Err(Error::Invalid);
-            }
             let head = if self.layout.version.position > 1 {
                 index - main
             } else {
@@ -210,9 +204,6 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
                 }
                 _ => return Err(Error::Invalid),
             };
-            if skip > range.bytes() || size > range.bytes() - skip {
-                return Err(Error::Invalid);
-            }
             return Ok(Region {
                 address: range.address().checked_add(skip).ok_or(Error::Capacity)?,
                 bytes: size,
@@ -258,9 +249,6 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
                 )
             }
         };
-        if skip > banks[part].bytes() || pair[part] > banks[part].bytes() - skip {
-            return Err(Error::Invalid);
-        }
         Ok(Region {
             address: banks[part]
                 .address()

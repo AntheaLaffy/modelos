@@ -280,9 +280,6 @@ impl<'a> Model<'a> {
         for i in 0..self.schema.templates()? {
             if let (program, Template::Fp4QuantTma(t)) = self.schema.template(i)? {
                 if (t.rows, t.columns, t.padded_columns) == (rows, columns, columns) {
-                    if selected.is_some() {
-                        return Err(Error::Invalid);
-                    }
                     selected = Some((program, t));
                 }
             }

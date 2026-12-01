@@ -361,9 +361,6 @@ impl Layout {
         column: u32,
         field: MtpField,
     ) -> Result<MappedRange<'a>> {
-        if !self.has_mtp() || column >= self.columns {
-            return Err(Error::Bounds);
-        }
         let slot = self.canonical_slot(lease)?;
         let index = (slot as u64 * self.columns as u64) + column as u64;
         let (base, width) = match field {

@@ -498,9 +498,6 @@ impl Draft<'_, '_> {
             // Only the last known-input row proposes a token. Keep all of
             // its causal KV writes, then gather that row into the original
             // one-request head scratch rather than sample every prompt row.
-            if wave.inputs.requests.len() != 1 || s.layout().requests() != 1 {
-                return Err(Error::Invalid);
-            }
             let row = u64::from(f.hidden) * 2;
             sink(Command::Copy {
                 source: s.get(B::Hidden)?.address() + u64::from(wave.inputs.summary.rows - 1) * row,
