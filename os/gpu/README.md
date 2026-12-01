@@ -5,10 +5,9 @@ and original operator composition. These mechanisms allocate no model state,
 choose no placement policy, and run no independent request owner loop.
 
 `entry`, `cubin`, `program` and `launch` prepare the original device modules,
-arguments, descriptors and dependent launches. `waits` lowers admitted original
-cuts to device semaphore edges, without importing Image containers; unsupported
-side effects are rejected before
-staging changes. No replacement GPU kernel is introduced. `program::Storage` can retain a
+arguments, descriptors and dependent launches. A window's spin waits
+become `Sequence::wait_external` device semaphore acquires where Flash records the
+Program. No replacement GPU kernel is introduced. `program::Storage` can retain a
 separate descriptor destination. `Sequence::upload_descriptors` publishes the
 used bytes through the same CAB5 encoder and device acquire before compute;
 physical-alias checks and the final Step fence cover both source and target.

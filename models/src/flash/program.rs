@@ -777,21 +777,41 @@ impl<'image> Model<'image> {
                 };
                 let split = rendezvous.map(|(launch, _, _)| launch);
                 let mut local = 0u32;
-                // A window replays its QMDs one by one: its handful of waits were
-                // lowered to device semaphores, so the CPU owns the order and the
-                // rendezvous sits between two launches. A prefill publication is
+                // A window replays its QMDs one by one: the CPU owns the order and
+                // the rendezvous sits between two launches. A prefill publication is
                 // the opposite: it carries its copies, schedules the waits it
                 // needs in its own words and launches one QMD inline, and the
                 // hardware follows the waits' own continuation edges from there.
                 // Replaying that template's QMDs as well launches each of them a
                 // second time, on a schedule edge its packet already consumed,
                 // so every launch after the first waits forever.
+                // A window's spin waits (Strata's `wait_flag_ge_kernel` on the Live
+                // `flag`, `flag_a`, `flag_b`) are device semaphore acquires: the
+                // launch whose first argument is one of those flags, with the value
+                // as its second, closes the run and acquires the flag. A window with
+                // a host rendezvous keeps its waits: its publication needs the launch
+                // before the meet in the run.
+                let roles = &self.live().roles;
+                let flags = [roles.flag.va, roles.flag_a.va, roles.flag_b.va];
+                let lower = rendezvous.is_none();
+                let mut wait_program: Option<(u32, u32)> = None;
                 let ranks = 0..if publishing { 0 } else { count };
                 for launch in ranked_launches(&template, ranks) {
                     let (_, words) = launch?;
                     local += 1;
                     if split == Some(local) {
                         meet(sequence)?;
+                    }
+                    if lower {
+                        let program = (words[32], words[33] & 0x1f_ffff);
+                        if wait_program.is_none_or(|p| p == program) {
+                            if let Some((role, value)) = wait_of(self, operands, &words, &flags) {
+                                wait_program = Some(program);
+                                let flag = flag_of(operands, flags[role], value)?;
+                                sequence.wait_external(&flag)?;
+                                continue;
+                            }
+                        }
                     }
                     ordinal += 1;
                     // The launch before the rendezvous publishes `forward`
@@ -990,4 +1010,32 @@ mod tests {
             "the publications cycle all eight ring slots"
         );
     }
+}
+
+/// Which Live flag a captured launch waits on, and for what value, when its
+/// first two arguments (at its constant bank's parameter base, 0x380) are
+/// one of `flags` and a value: Strata's `wait_flag_ge_kernel(flag, value)`.
+fn wait_of(model: &Model<'_>, operands: &[&Mapping], words: &[u32; 96], flags: &[u64; 3]) -> Option<(usize, u32)> {
+    let cb0 = (u64::from(words[42]) << 6) | (u64::from(words[43] & 0x7_ffff) << 38);
+    let at = super::runtime::host_view(model, operands, cb0.checked_add(0x380)?, 16).ok()?;
+    let (pointer, value) = unsafe { (at.cast::<u64>().read_unaligned(), at.add(8).cast::<u32>().read_unaligned()) };
+    let role = flags.iter().position(|&va| va == pointer)?;
+    (value != 0).then_some((role, value))
+}
+
+/// A device semaphore over a Live flag in this Program's operands: the GPU
+/// acquires `value` there, which the walk writes after its step's rows.
+fn flag_of<'m>(operands: &[&'m Mapping], va: u64, value: u32) -> gpu::Result<CoherentFlag<'m>> {
+    let mapping = operands
+        .iter()
+        .copied()
+        .find(|m| va >= m.virtual_address() && va - m.virtual_address() + 4 <= m.bytes())
+        .ok_or(gpu::Error::Invalid)?;
+    let range = MappedRange::new(mapping, va - mapping.virtual_address(), 4)
+        .map_err(|_| gpu::Error::Invalid)?;
+    let cpu = super::runtime::ram_view(operands, va, 4).map_err(|_| gpu::Error::Invalid)?;
+    // Safety: the Live flag is SYS-coherent RAM in this Program's operands,
+    // which the slot keeps mapped through every round; the walk is its one
+    // producer and writes it after its rows.
+    unsafe { CoherentFlag::after_prepare(range, &*cpu.cast::<core::sync::atomic::AtomicU32>(), value) }
 }

@@ -9,7 +9,6 @@ pub mod execution;
 pub mod launch;
 pub mod rm;
 pub mod runlist;
-pub mod waits;
 
 pub mod access;
 pub mod fault;

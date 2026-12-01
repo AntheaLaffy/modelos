@@ -343,7 +343,7 @@ pub(crate) const MTP_ROWS: u32 = 4096;
 /// The CPU view of `bytes` at the Image VA `va`: a RAM bank the activation
 /// mapped there in place (one of `mappings`), through its Object's direct-map
 /// alias.
-fn ram_view(mappings: &[&Mapping], va: u64, bytes: u64) -> Result<*mut u8> {
+pub(super) fn ram_view(mappings: &[&Mapping], va: u64, bytes: u64) -> Result<*mut u8> {
     let mapping = mappings
         .iter()
         .find(|m| {
