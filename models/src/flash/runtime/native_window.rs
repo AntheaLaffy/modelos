@@ -525,14 +525,6 @@ impl<'a> NativeWindowFrame<'a> {
             self.inputs.rows() as usize,
         ))
     }
-    /// The existing shared greedy-prefix mechanism, after target readback.
-    /// # Safety
-    /// Same fence/borrow contract as target_tokens. The admitted inputs are
-    /// one target input followed by the drafts this window actually verified.
-    pub unsafe fn greedy_keep(&self, vocab: u32) -> Result<u32> {
-        crate::verify::accepted_prefix(&self.inputs.tokens()[1..], self.target_tokens(vocab)?)
-            .map_err(|_| Error::Invalid)
-    }
 }
 pub(crate) struct NativeWindowPlaces<'p, 'a> {
     window: &'p NativeWindowFrame<'a>,
