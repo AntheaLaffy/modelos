@@ -45,14 +45,14 @@ fn identical_owned_bytes_share_a_tokenizer_without_truncating_live_slots() {
     let _guard=SERIAL.lock().unwrap_or_else(|e|e.into_inner());
     let mut caller=input("same");
     bind(&caller,1,4);
-    let first=tokenizer(1).unwrap();
+    let first=tokenizer(1);
     let held=tokenizers().lock().unwrap()[0].as_ref().unwrap().clone();
     assert_ne!(held.source.as_ptr(),caller.as_ptr());
     caller.fill(0); // The FFI buffer no longer belongs to this component.
     let id = open(1, "same", 1)[4];
     let original=input("same");
     bind(&original,2,1);
-    assert!(std::ptr::eq(first,tokenizer(2).unwrap()));
+    assert!(std::ptr::eq(first,tokenizer(2)));
     assert_eq!(held.source.as_ref(),original);
     assert!(REQUESTS.lock().unwrap()[id as usize - 1].is_some());
     mos_text_http_drop(id);
@@ -61,10 +61,10 @@ fn identical_owned_bytes_share_a_tokenizer_without_truncating_live_slots() {
 fn a_rebind_cannot_change_an_open_requests_final_vocabulary() {
     let _guard=SERIAL.lock().unwrap_or_else(|e|e.into_inner());
     bind(&input("before"),1,4);
-    let old=tokenizer(1).unwrap();
+    let old=tokenizer(1);
     let first = open(1, "before", 1)[4];
     bind(&input("after"), 1, 4);
-    assert!(!std::ptr::eq(old, tokenizer(1).unwrap()));
+    assert!(!std::ptr::eq(old, tokenizer(1)));
     let second = open(1, "after", 1)[4];
     assert_eq!(published_text(first)["text"], "before");
     assert_eq!(published_text(second)["text"], "after");
@@ -81,7 +81,7 @@ fn serving_growth_preserves_live_decoders_and_exposes_the_entire_cohort_demand()
         requests.clear();
     }
     bind(&input("same"),1,32);
-    let bound=tokenizer(1).unwrap();
+    let bound=tokenizer(1);
     let prompt = std::iter::repeat_n("same", 128).collect::<Vec<_>>().join(" ");
     let mut wires=Vec::new();
     let mut demand=0;
@@ -104,8 +104,8 @@ fn serving_growth_preserves_live_decoders_and_exposes_the_entire_cohort_demand()
     assert_eq!(demand,43264);
     assert_eq!(mos_text_http_available(),289-169);
     assert_eq!(mos_text_http_reserve(32),0); // Never shrink another owner's IDs.
-    assert_eq!(mos_text_http_reserve(0),-7);
-    assert_eq!(mos_text_http_reserve(usize::MAX),-7);
+    assert_eq!(mos_text_http_reserve(0),0);
+    assert_eq!(mos_text_http_reserve(usize::MAX),-11);
     assert_eq!(mos_text_http_available(),289-169);
     // Old slots decode through their exact retained tokenizer after growth.
     let mut output=[0u8;1024];

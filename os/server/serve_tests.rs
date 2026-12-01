@@ -92,7 +92,7 @@ fn cumulative_decoder_frames_grow_the_same_buffer_and_release_after_terminal_flu
     let released = Cell::new(0);
     let dropped = Cell::new(0);
     let mut output = std::vec![0u8; 8192];
-    drain_with_decoder(
+    drain(
         &mut t,
         &mut connections,
         &[Some(event)],
@@ -216,7 +216,7 @@ fn fragmented_body_admits_without_consuming_the_pipelined_request() {
     let next = b"GET /modelos_stats HTTP/1.1\r\n\r\n";
     let mut t = wired(head);
     let mut connections = [Connection::EMPTY; 1];
-    accept(&mut t, &mut connections, 1, 41).unwrap();
+    accept(&mut t, &mut connections, 41).unwrap();
     read(&mut t, &mut connections, 2).unwrap();
     assert_eq!(connections[0].length, head.len());
     assert!(body_range(&connections[0]).is_none());
@@ -292,7 +292,9 @@ fn terminal_request_releases_only_after_flush_and_retries_the_same_handle() {
             |_, _| {
                 attempts += 1;
                 Ok(())
-            }
+            },
+            |_, _, _, _, _| Ok(None),
+            |_| {},
         ),
         Err(Error::State)
     );
@@ -313,7 +315,9 @@ fn terminal_request_releases_only_after_flush_and_retries_the_same_handle() {
                 assert_eq!(e.handle, event.handle);
                 attempts += 1;
                 Err(Error::State)
-            }
+            },
+            |_, _, _, _, _| Ok(None),
+            |_| {},
         ),
         Err(Error::State)
     );
@@ -330,6 +334,8 @@ fn terminal_request_releases_only_after_flush_and_retries_the_same_handle() {
             attempts += 1;
             Ok(())
         },
+        |_, _, _, _, _| Ok(None),
+        |_| {},
     )
     .unwrap();
     assert_eq!(attempts, 2);
@@ -343,6 +349,8 @@ fn terminal_request_releases_only_after_flush_and_retries_the_same_handle() {
         &mut output,
         |_, _| None,
         |_, _| panic!("terminal released twice"),
+        |_, _, _, _, _| Ok(None),
+        |_| {},
     )
     .unwrap();
 }
@@ -454,7 +462,7 @@ fn one_http_batch_routes_sixteen_decoders_and_finishes_after_every_row_ack() {
             events.push(duplicate);
         }
         t.fail_flush = step == 127;
-        let result = drain_with_decoder(
+        let result = drain(
             &mut t,
             &mut connections,
             &events,
@@ -488,7 +496,7 @@ fn one_http_batch_routes_sixteen_decoders_and_finishes_after_every_row_ack() {
     let framed = t.written.clone();
     t.fail_flush = false;
     assert_eq!(
-        drain_with_decoder(
+        drain(
             &mut t,
             &mut connections,
             &[],
@@ -507,7 +515,7 @@ fn one_http_batch_routes_sixteen_decoders_and_finishes_after_every_row_ack() {
         Err(Error::State)
     );
     assert!(connections[0].released < connections[0].ended);
-    drain_with_decoder(
+    drain(
         &mut t,
         &mut connections,
         &[],
@@ -683,7 +691,7 @@ fn a_posted_policy_object_attaches_to_the_instance_it_names() {
     let mut t = wired(&wire);
     let mut connections = [Connection::EMPTY; 1];
     let mut out = std::vec![0u8; 4096];
-    accept(&mut t, &mut connections, 1, 100).unwrap();
+    accept(&mut t, &mut connections, 100).unwrap();
     read(&mut t, &mut connections, 101).unwrap();
     assert_eq!(
         connections[0].route,
@@ -770,7 +778,9 @@ fn a_reset_peer_gets_no_frames_and_its_cancelled_row_still_releases() {
                 assert_eq!(e.handle, event.handle);
                 released += 1;
                 Ok(())
-            }
+            },
+            |_, _, _, _, _| Ok(None),
+            |_| {},
         ),
         Ok(0),
         "a failed write ends nobody else's stream"
@@ -865,7 +875,7 @@ fn cumulative_pass(
     output: &mut std::vec::Vec<u8>,
     released: &mut std::vec::Vec<u32>,
 ) {
-    drain_with_decoder(
+    drain(
         t,
         connections,
         events,
@@ -925,7 +935,7 @@ fn a_frame_the_transport_takes_in_parts_reaches_the_peer_whole_and_in_order() {
             .filter(|s| *s <= OUTPUT)
             .map(|s| Some(token(7, 101, s, OUTPUT)))
             .collect();
-        drain_with_decoder(
+        drain(
             &mut t,
             &mut connections,
             &events,
@@ -1009,7 +1019,7 @@ fn a_request_whose_kv_growth_was_refused_is_answered_507_and_the_connection_serv
 fn a_waiting_requests_deadline_reaches_its_instance() {
     let mut t = wired(b"POST /generate/2 HTTP/1.1\r\nContent-Length: 0\r\nX-Deadline-Ms: 250\r\nX-Token-Interval-Ms: 100\r\n\r\n");
     let mut c = [Connection::EMPTY];
-    accept(&mut t, &mut c, 0, 1).unwrap();
+    accept(&mut t, &mut c, 1).unwrap();
     read(&mut t, &mut c, 1_000).unwrap();
     let deadline = c[0].request_deadline;
     assert_eq!(deadline, 250_001_000);

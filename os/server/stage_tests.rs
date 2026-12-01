@@ -10,12 +10,12 @@ extern crate std;
 use super::*;
 use crate::engine::{EngineEvent as Event, Handle};
 
-fn waiting(instance: u64, arrival: u64) -> Connection {
+fn waiting(instance: u64, deadline: u64) -> Connection {
     let mut connection = Connection::EMPTY;
     connection.used = true;
     connection.phase = Phase::Adopt;
     connection.instance = instance;
-    connection.arrival = arrival;
+    connection.request_deadline = deadline;
     connection
 }
 

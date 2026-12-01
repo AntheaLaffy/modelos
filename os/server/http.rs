@@ -42,13 +42,8 @@ pub enum Route {
     /// `POST /generate` and `POST /generate/<instance>`; carries the ordinal.
     Generate(u64),
     /// `GET|POST /modelos/control/<name>`: a control request, no body.
-    /// The path after `control/` names which answer it gets, so the reply
-    /// does not have to re-parse the line it was classified from: the
-    /// catalogue's Image list, or the Instance snapshot.
     Control(ControlPath),
     /// Existing Instance lifecycle: command acceptance is not completion.
-    /// `Name::Id` names the Instance the registry assigned; `Name::Key` names
-    /// a model, whose Instance is resolved from `Connection::name`.
     Park(Name),
     Activate(Name),
     Instance(Name),
@@ -84,13 +79,8 @@ pub enum Route {
     },
     /// `POST /modelos_gpu_path/<mode>`: auto, captured, native.
     GpuPath(u32),
-    /// `POST /modelos/control/policy/<instance>/<name>`: select the policy
-    /// this Instance runs, answering the name and the placement table it
-    /// now holds.
-    /// `POST /modelos/control/policy-object/<instance>`: the request's body
-    /// is one policy shared object, which the owner maps, relocates and
-    /// attaches to the named Instance between Steps. The only control route
-    /// that reads a body.
+    /// `POST /modelos/control/policy/<instance>/<name>`: select the policy this Instance runs,
+    /// answering the name and the placement table it now holds.
     PolicyObject {
         instance: u64,
     },
@@ -108,18 +98,14 @@ pub enum Route {
         instance: u64,
         bytes: Option<u64>,
     },
-    /// `POST /flush_cache`: the SGLang dialect's cache reset, which the
-    /// harness posts before every measured batch. The C server ran the
-    /// prefix flush and answered `{}`; the Rust port dropped the route, so a
-    /// client got 404 and exited before measuring.
+    /// `POST /flush_cache`: the SGLang dialect's cache reset, which the harness posts before
+    /// every measured batch.
     FlushCache,
-    /// `POST /modelos/control/probe/copy`: post one copy on a copy-engine
-    /// channel over a mapping in the owner's Space; the answer is the
-    /// owner's `ROLE_COPY_PROBE` line (docs/design-status.md part 12).
+    /// `POST /modelos/control/probe/copy`: post one copy on a copy-engine channel over a
+    /// mapping in the owner's Space;
     CopyProbe,
-    /// `GET /server_info`: the harness reads `internal_states` from it and
-    /// fails when the request itself fails. The C server answered
-    /// `{"internal_states":[]}`.
+    /// `GET /server_info`: the harness reads `internal_states` from it and fails when the
+    /// request itself fails.
     ServerInfo,
     /// Anything else: the owner answers 404 and closes.
     Unknown,
@@ -127,21 +113,11 @@ pub enum Route {
 
 impl Route {
     /// Whether the control plane answers this route.
-    ///
-    /// A route the owner classifies and nothing answers is a client waiting
-    /// out its timeout, which is how three scene requests hung (the Instance
-    /// snapshot, the profile reset, the GPU path). `Generate` is the one
-    /// classified route a different stage answers: `stage::drain` frames it,
-    /// so the control plane must leave it alone. Every other route, including
-    /// `Unknown`, is answered here: a client that gets no answer waits, and a
-    /// client that gets 200 believes the verb happened.
     pub fn control_plane(self) -> bool {
         !matches!(self, Route::Generate(_))
     }
 
-    /// Whether this build serves this route. `Unknown` and a `control/` path
-    /// with no handler are answered 404 rather than with a receipt for a verb
-    /// nothing performed.
+    /// Whether this build serves this route.
     pub fn served(self) -> bool {
         !matches!(self, Route::Unknown | Route::Control(ControlPath::Other))
     }
@@ -401,9 +377,7 @@ pub fn head(bytes: &[u8], have: usize, capacity: usize) -> Progress<'_> {
     }
 }
 
-/// The status lines a reply can carry. A route the owner classifies but
-/// does not serve is a 404, never a 200 with a fabricated receipt: a scene
-/// that sees 200 believes the verb happened.
+/// The status lines a reply can carry.
 pub const OK: &[u8] = b"HTTP/1.1 200 OK\r\n";
 pub const NOT_FOUND: &[u8] = b"HTTP/1.1 404 Not Found\r\n";
 /// A `/generate` whose KV growth no reclaimable memory could back
@@ -441,13 +415,6 @@ pub(crate) const SSE_END: &[u8] = b"e\r\ndata: [DONE]\n\n\r\n0\r\n\r\n";
 pub(crate) fn terminal(out: &mut [u8]) -> Option<usize> {
     out.get_mut(..SSE_END.len())?.copy_from_slice(SSE_END);
     Some(SSE_END.len())
-}
-
-/// Write one SSE event frame into `out` as a single chunk. Returns the bytes
-/// written: header, payload, then the chunk delimiter. The payload is the
-/// caller's already-serialized `data: ...\n\n`.
-pub fn chunk(payload: &[u8], out: &mut [u8]) -> Option<usize> {
-    chunk_parts(&[payload], out)
 }
 
 /// Frame borrowed payload pieces through the same HTTP encoder, without a

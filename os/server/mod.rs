@@ -17,34 +17,17 @@ mod http_tests;
 /// The startup caller supplies the Image identity and keeps tokenizer bytes
 /// alive for this call; reactivation reuses the already retained text binding.
 pub fn register_text(tokenizer: &[u8], key: u64, native: bool) -> crate::Result<()> {
-    let binding = usize::try_from(key).map_err(|_| crate::Error::Invalid)?;
+    let binding = key as usize;
     text_binding::reserve_heap(tokenizer.len())?;
     text_binding::init(tokenizer, stage::MIN_CONNECTIONS, binding)?;
-    // Same owner-core diagnostics as before; this is no model readiness proof.
-    unsafe {
-        use crate::log::{role_hex, write_str};
-        write_str(
-            match native {
-                true => c"ROLE_NATIVE_TEXT ready binding=",
-                false => c"ROLE_GRAPH_TEXT ready binding=",
-            }
-            .as_ptr()
-            .cast(),
-        );
-        role_hex(binding as u64);
-        write_str(c" bytes=".as_ptr().cast());
-        role_hex(tokenizer.len() as u64);
-        // A native Image's binding is a KV-prefix producer, so its retained
-        // bytes are the object and payload split; a graph Image keeps a
-        // running bank per slot and has no payload of its own to report.
-        if native {
-            let (retained, free) = text_binding::memory_stats();
-            write_str(c" retained_object_bytes=".as_ptr().cast());
-            role_hex(retained as u64);
-            write_str(c" free_payload_bytes=".as_ptr().cast());
-            role_hex(free as u64);
-        }
-        write_str(c"; model_execution_pending\n".as_ptr().cast());
-    }
+    let (retained, free) = if native { text_binding::memory_stats() } else { (0, 0) };
+    let fields = [
+        (b" binding=" as &[u8], binding as u64), (b" bytes=", tokenizer.len() as u64),
+        (b" retained_object_bytes=", retained as u64), (b" free_payload_bytes=", free as u64),
+    ];
+    crate::log::print_fields(
+        if native { b"ROLE_NATIVE_TEXT ready" } else { b"ROLE_GRAPH_TEXT ready" },
+        &fields[..if native { 4 } else { 2 }],
+    );
     Ok(())
 }

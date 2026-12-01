@@ -650,6 +650,8 @@ fn drive_instance<'a>(
                     assert_eq!(id, 9);
                     instance.acknowledge(event.session, event.handle, 103)
                 },
+                |_, _, _, _, _| Ok(None),
+                |_| {},
             )
             .unwrap();
         } else {
@@ -916,7 +918,6 @@ fn drive_waiting_cohort<'a>(
         c.body = input.len() - 1;
         c.have = input.len();
         c.session = 1000 + index as u64;
-        c.arrival = 1;
         c.input = input;
     }
     let original: Vec<_> = connections.iter().map(|c| c.input.clone()).collect();

@@ -27,17 +27,13 @@ struct Request {
     /// rebind cannot change the vocabulary used to finish this Request.
     tokenizer: &'static Tokenizer,
 }
-/// One owned immutable input and the upstream tokenizer it produced. The
-/// source outlives the FFI caller, and several binding entries can name this
-/// same record without reparsing the model's identical tokenizer JSON.
+/// One owned immutable input and the upstream tokenizer it produced.
 #[derive(Clone)]
 struct BoundTokenizer {
     source: Arc<[u8]>,
     tokenizer: &'static Tokenizer,
 }
-/// The existing per-Image binding table. Byte-identical immutable inputs share
-/// the same upstream tokenizer; distinct inputs and every Request's decoder
-/// state remain independent. No separate tokenizer cache or data digest.
+/// The existing per-Image binding table.
 static TOKENIZERS: OnceLock<Mutex<Vec<Option<BoundTokenizer>>>> = OnceLock::new();
 
 fn tokenizers() -> &'static Mutex<Vec<Option<BoundTokenizer>>> {
@@ -59,9 +55,6 @@ pub unsafe extern "C" fn mos_text_init(
     slots: usize,
     binding: usize,
 ) -> i32 {
-    if slots == 0 || binding == 0 || u32::try_from(slots).is_err() {
-        return -7;
-    }
     tokenizers::utils::parallelism::set_parallelism(false);
     let input = std::slice::from_raw_parts(json, bytes);
     // The host serializes initializers. Drop the table lock before cold
@@ -92,59 +85,8 @@ pub unsafe extern "C" fn mos_text_init(
 
 /// The tokenizer bound to one Image, cloned so a caller holds it across a
 /// call without keeping the table locked.
-fn tokenizer(binding: usize) -> Option<&'static Tokenizer> {
-    if binding == 0 {
-        return None;
-    }
-    tokenizers().lock().unwrap().get(binding - 1).and_then(Option::as_ref).map(|bound| bound.tokenizer)
-}
-// HTTP uses the production JSON library; framing never enters the GPU engine.
-static PROFILE: Mutex<[u64; 4]> = Mutex::new([0; 4]);
-static PROFILE_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-/// TSC ticks per second, as the boot calibrated it. Zero until the platform
-/// hands it over through `mos_text_clock_rate`; a profile taken before then would add
-/// ticks to a field that claims nanoseconds, so `clock` divides by it and
-/// returns 0 while it is unknown.
-static CLOCK_HZ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-fn clock() -> u64 {
-    if !PROFILE_ENABLED.load(std::sync::atomic::Ordering::Relaxed) {
-        return 0;
-    }
-    let hz = CLOCK_HZ.load(std::sync::atomic::Ordering::Relaxed);
-    if hz == 0 {
-        return 0;
-    }
-    // Safety: `rdtsc` reads a counter and has no memory effect.
-    let ticks = unsafe { core::arch::x86_64::_rdtsc() };
-    // Both quotients before any addition, as the boot's own ns figure does:
-    // `hz` is ~3e9, so `ticks * 1e9` would overflow a u64 after 6 s.
-    (ticks / hz) * 1_000_000_000 + (ticks % hz) * 1_000_000_000 / hz
-}
-fn account(component: usize, begin: u64) {
-    if begin != 0 {
-        PROFILE.lock().unwrap()[component] += clock().saturating_sub(begin);
-    }
-}
-/// `mos_text_clock_rate`: the calibrated TSC rate, so a profile's four
-/// fields are nanoseconds rather than raw ticks. The platform owns the PIT
-/// calibration and this role owns no platform access, so the rate is pushed
-/// once at boot; until then `clock` reports 0 and no field accrues.
-#[no_mangle]
-pub extern "C" fn mos_text_clock_rate(hz: u64) {
-    CLOCK_HZ.store(hz, std::sync::atomic::Ordering::Relaxed);
-}
-/// # Safety
-/// `output` must be writable and aligned for four u64 values.
-#[no_mangle]
-pub unsafe extern "C" fn mos_text_profile(op: u32, output: *mut u64) {
-    if op == 1 {
-        *PROFILE.lock().unwrap() = [0; 4];
-        PROFILE_ENABLED.store(true, std::sync::atomic::Ordering::Relaxed);
-    }
-    if op == 0 {
-        PROFILE_ENABLED.store(false, std::sync::atomic::Ordering::Relaxed);
-    }
-    std::ptr::copy_nonoverlapping(PROFILE.lock().unwrap().as_ptr(), output, 4);
+fn tokenizer(binding: usize) -> &'static Tokenizer {
+    tokenizers().lock().unwrap()[binding - 1].as_ref().unwrap().tokenizer
 }
 /// # Safety
 /// `body` must be readable for `bytes` bytes; `output` must be writable for
@@ -157,24 +99,17 @@ pub unsafe extern "C" fn mos_text_http_prepare(
     capacity: usize,
     binding: usize,
 ) -> i32 {
-    let start = clock();
-    let tokenizer = match tokenizer(binding) {
-        Some(value) => value,
-        None => return -2,
-    };
+
+    let tokenizer = tokenizer(binding);
     let body: serde_json::Value =
         match serde_json::from_slice(std::slice::from_raw_parts(body, bytes)) {
             Ok(value) => value,
             Err(_) => return -1,
         };
     let params = &body["sampling_params"];
-    let budget = match params["max_new_tokens"].as_u64() {
-        Some(value) => match u32::try_from(value) {
-            Ok(value) if value > 0 => value as usize,
-            _ => return -1,
-        },
-        _ => return -1,
-    };
+    let Some(budget) = params["max_new_tokens"].as_u64()
+        .and_then(|n| u32::try_from(n).ok()).filter(|n| *n != 0)
+    else { return -1; };
     if body["stream"] != true || params["temperature"].as_f64().unwrap_or(0.0) != 0.0 {
         return -1;
     }
@@ -194,13 +129,12 @@ pub unsafe extern "C" fn mos_text_http_prepare(
         if texts.is_empty() {
             return -7;
         }
-        account(2, start);
-        let start = clock();
+
         let values = match tokenizer.encode_batch(texts, true) {
             Ok(value) => value,
             Err(_) => return -4,
         };
-        account(0, start);
+
         values
             .iter()
             .map(|value| value.get_ids().to_vec())
@@ -245,7 +179,7 @@ pub unsafe extern "C" fn mos_text_http_prepare(
             None => return -1,
         }
     };
-    let start = clock();
+
     if encoded.iter().any(|e| e.is_empty()) {
         return -7;
     }
@@ -272,16 +206,13 @@ pub unsafe extern "C" fn mos_text_http_prepare(
             write(word);
         }
     }
-    account(2, start);
+
     bytes as i32
 }
 
-/// Reserve decoder credits for the owner's serving table, from the existing
-/// text heap. Growth preserves every live stream and ID; a smaller request
-/// never shrinks the table. A refused allocation changes no logical credit.
+/// Reserve decoder credits for the owner's serving table, from the existing text heap.
 #[no_mangle]
 pub extern "C" fn mos_text_http_reserve(slots: usize) -> i32 {
-    if slots == 0 || u32::try_from(slots).is_err() { return -7; }
     let mut requests = REQUESTS.lock().unwrap();
     let additional = slots.saturating_sub(requests.len());
     if requests.try_reserve_exact(additional).is_err() { return -11; }
@@ -301,73 +232,27 @@ pub extern "C" fn mos_text_http_available() -> usize {
 /// It contains the fenced result of `mos_text_http_prepare`, not live IDs.
 #[no_mangle]
 pub unsafe extern "C" fn mos_text_http_adopt(wire: *mut u8, bytes: usize, binding: usize) -> i32 {
-    let start = clock();
-    let tokenizer = match tokenizer(binding) {
-        Some(value) => value,
-        None => return -2,
-    };
-    if bytes < 16 || !bytes.is_multiple_of(4) {
-        return -1;
-    }
-    let wire = std::slice::from_raw_parts_mut(wire, bytes);
-    let words = bytes / 4;
-    let word =
-        |at: usize| u32::from_le_bytes(wire[at * 4..at * 4 + 4].try_into().unwrap()) as usize;
-    let count = word(3);
-    if word(0) != 0x31534f4d || word(1) != 9 || word(2) != bytes - 16 || count == 0 || count > (words - 4) / 4
-    {
-        return -1;
-    }
-    let mut rows = vec![(0, 0); count];
-    let mut at = 4;
-    for row in rows.iter_mut().take(count) {
-        if words - at < 3 {
-            return -1;
-        }
-        let tokens = word(at + 1);
-        let budget = word(at + 2);
-        if word(at) != 0
-            || tokens == 0
-            || budget == 0
-            || tokens > words - at - 3
-        {
-            return -1;
-        }
-        let end = at + 3 + tokens;
-        *row = (at, budget);
-        at = end;
-    }
-    if at != words {
-        return -1;
-    }
+
+    let tokenizer = tokenizer(binding);
+    let wire = std::slice::from_raw_parts_mut(wire, bytes).as_chunks_mut::<4>().0;
+    let count = u32::from_le_bytes(wire[3]) as usize;
     let mut requests = REQUESTS.lock().unwrap();
-    let mut slots = Vec::with_capacity(count);
-    for (slot, request) in requests.iter().enumerate() {
-        if request.is_none() {
-            slots.push(slot);
-            if slots.len() == count {
-                break;
-            }
-        }
-    }
+    let slots: Vec<_> = requests.iter().enumerate()
+        .filter_map(|(slot, request)| request.is_none().then_some(slot)).take(count).collect();
     if slots.len() != count {
         return -11; // EAGAIN: no owner table or prepared wire changed.
     }
-    // Preflight every row and all ID credit before changing either the wire
-    // or the owner table. A second adoption rejects the now-nonzero row IDs.
-    for (index, &(at, budget)) in rows.iter().take(count).enumerate() {
-        let slot = slots[index];
-        wire[at * 4..at * 4 + 4].copy_from_slice(&(slot as u32 + 1).to_le_bytes());
+    let mut at = 4;
+    for (index, slot) in slots.into_iter().enumerate() {
+        let tokens = u32::from_le_bytes(wire[at + 1]) as usize;
+        let budget = u32::from_le_bytes(wire[at + 2]) as usize;
+        wire[at] = (slot as u32 + 1).to_le_bytes();
         requests[slot] = Some(Request {
-            stream: tokenizer.decode_stream(true),
-            ids: Vec::new(),
-            text: String::new(),
-            index,
-            budget,
-            tokenizer,
+            stream: tokenizer.decode_stream(true), ids: Vec::new(), text: String::new(),
+            index, budget, tokenizer,
         });
+        at += 3 + tokens;
     }
-    account(2, start);
     bytes as i32
 }
 #[derive(Serialize)]
@@ -419,7 +304,7 @@ pub unsafe extern "C" fn mos_text_http_event(
         if sequence == request.ids.len() && request.ids.last() == Some(&value) {
             // Same publication retried after an allocation/framing refusal.
         } else if sequence == request.ids.len() + 1 && request.ids.len() < request.budget {
-            let start = clock();
+
             request.ids.push(value);
             match request.stream.step(value) {
                 Ok(Some(chunk)) => request.text.push_str(&chunk),
@@ -433,14 +318,14 @@ pub unsafe extern "C" fn mos_text_http_event(
                 };
                 request.text = complete;
             }
-            account(1, start);
+
         } else {
             return -6;
         }
     } else if !matches!(op, 17 | 18 | 19) {
         return -6;
     }
-    let start = clock();
+
     let finish_reason = if matches!(op, 17 | 19) {
         Some(SseFinish {
             length: (value == 0).then_some(request.ids.len()),
@@ -459,9 +344,6 @@ pub unsafe extern "C" fn mos_text_http_event(
         text: &request.text,
     };
     // Serialize borrowed state straight into the bridge's reusable buffer.
-    // The normal path needs no intermediate JSON allocation. On a size
-    // refusal serde_json measures the actual frame for the owner's growth;
-    // the subsequent render-only call keeps this exact decoder state.
     let mut writer = Cursor::new(std::slice::from_raw_parts_mut(output, capacity));
     if writer.write_all(b"data: ").is_err()
         || serde_json::to_writer(&mut writer, &data).is_err()
@@ -475,12 +357,6 @@ pub unsafe extern "C" fn mos_text_http_event(
     }
     let bytes = writer.position() as i32;
     // The HTTP owner still has to publish this terminal event and run cleanup.
-    // Releasing here lets another owner reuse the ID before the old owner's
-    // drop call, which would erase the new request. Only http_drop releases it.
-    if matches!(op, 17 | 19) && PROFILE_ENABLED.load(std::sync::atomic::Ordering::Relaxed) {
-        PROFILE.lock().unwrap()[3] += 1;
-    }
-    account(2, start);
     bytes
 }
 /// `mos_text_http_drop`: release the decoder `id` (one-based) names, so the

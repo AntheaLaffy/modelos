@@ -564,16 +564,11 @@ mod budget_tests;
 pub unsafe fn attach_policy(
     instance: u64,
     bytes: &[u8],
-) -> crate::Result<crate::server::stage::AttachedPolicy> {
+) -> crate::Result<(u64, u32, crate::engine::policy::Placement)> {
     let object = alloc::boxed::Box::new(crate::engine::policy::loaded::Policy::new(bytes)?);
     let size = object.bytes() as u64;
     let version = object.version();
     let live = registry::get(instance)?;
     live.attach_policy(object)?;
-    Ok(crate::server::stage::AttachedPolicy {
-        instance,
-        bytes: size,
-        version,
-        placement: live.policy_table(),
-    })
+    Ok((size, version, live.policy_table()))
 }

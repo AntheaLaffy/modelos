@@ -68,11 +68,11 @@ fn a_json_response_states_its_own_length() {
 #[test]
 fn an_sse_frame_is_one_chunk_with_its_size_in_hex() {
     let mut out = [0u8; 128];
-    let n = http::chunk(b"data: x\n\n", &mut out).unwrap();
+    let n = http::chunk_parts(&[b"data: x\n\n"], &mut out).unwrap();
     // 9 payload bytes is 9 in hex, so the size line is "9\r\n".
     assert_eq!(&out[..n], b"9\r\ndata: x\n\n\r\n");
     let mut small = [0u8; 4];
-    assert!(http::chunk(b"data: x\n\n", &mut small).is_none());
+    assert!(http::chunk_parts(&[b"data: x\n\n"], &mut small).is_none());
 }
 #[test]
 fn runtime_creation_routes_separate_source_tokens_from_operation_ids() {

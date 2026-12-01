@@ -511,15 +511,14 @@ fn the_control_port_attaches_a_loaded_object_to_the_instance_it_names() {
         .expect("the Image alone must be enough");
         let attached = crate::engine::attach_policy(id, crate::engine::policy::loaded::sample())
             .expect("the built sample attaches");
-        assert_eq!(attached.instance, id);
-        assert_eq!(attached.version, crate::engine::policy::abi::VERSION);
-        assert!(attached.bytes >= crate::engine::policy::loaded::sample().len() as u64);
+        assert_eq!(attached.1, crate::engine::policy::abi::VERSION);
+        assert!(attached.0 >= crate::engine::policy::loaded::sample().len() as u64);
         // The sample's table, on the Instance the route named, at the
         // attachment and not at a later Step.
-        assert_eq!(attached.placement.lru, true);
-        assert_eq!(attached.placement.pcie_num, Some(3));
+        assert_eq!(attached.2.lru, true);
+        assert_eq!(attached.2.pcie_num, Some(3));
         let instance = get(id).unwrap();
-        assert_eq!(instance.policy_table(), attached.placement);
+        assert_eq!(instance.policy_table(), attached.2);
         // An unregistered Instance and a body that is no object are both
         // refusals, and neither touches a live Instance's table.
         assert_eq!(
@@ -530,7 +529,7 @@ fn the_control_port_attaches_a_loaded_object_to_the_instance_it_names() {
             crate::engine::attach_policy(id, b"not an object").err(),
             Some(Error::Invalid)
         );
-        assert_eq!(get(id).unwrap().policy_table(), attached.placement);
+        assert_eq!(get(id).unwrap().policy_table(), attached.2);
         get(id).unwrap().quiesce().unwrap();
         get(id).unwrap().retire().unwrap();
         destroy(id).unwrap();
@@ -618,6 +617,8 @@ fn workload_class_belongs_to_the_logical_instance_and_survives_owner_passes() {
         let mut events_output = std::vec![0; 512];
         crate::server::serve::drain(
             &mut t, &mut c, &[], &mut events_output, |_, _| None, |_, _| Ok(()),
+            |_, _, _, _, _| Ok(None),
+            |_| {},
         ).unwrap();
         assert!(t.bytes.is_empty(), "the stream stage must not take the control reply");
         crate::engine::owner::registry::set_vram_share(id, 8 << 30).unwrap();

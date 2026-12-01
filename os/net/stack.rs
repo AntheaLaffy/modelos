@@ -4,7 +4,6 @@
 //!
 //! The device under it is `crate::nic`; this module owns the sockets and
 //! the TCP state, and asks the driver for frames.
-use super::{Flush, Transport};
 use crate::{Error, Result};
 use alloc::vec::Vec;
 use core::{
@@ -562,23 +561,17 @@ impl Net {
     }
 }
 
-impl Flush for Net {
-    fn flush(&mut self) -> Result<()> {
-        self.poll()
-    }
-}
-
-impl Transport for Net {
-    fn accept(&mut self) -> Option<u32> {
+impl Net {
+    pub fn accept(&mut self) -> Option<u32> {
         unsafe { accept() }
     }
-    fn read(&mut self, index: u32, out: &mut [u8]) -> Result<usize> {
+    pub fn read(&mut self, index: u32, out: &mut [u8]) -> Result<usize> {
         unsafe { read(index, out) }
     }
-    fn write(&mut self, index: u32, bytes: &[u8]) -> Result<usize> {
+    pub fn write(&mut self, index: u32, bytes: &[u8]) -> Result<usize> {
         unsafe { write(index, bytes) }
     }
-    fn eof(&mut self, index: u32) -> bool {
+    pub fn eof(&mut self, index: u32) -> bool {
         unsafe { eof(index) }
     }
 }

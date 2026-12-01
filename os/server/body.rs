@@ -79,17 +79,13 @@ pub fn decode<'a>(
         let tokens = raw[at + 1] as usize;
         let budget = raw[at + 2];
         let start = at + REQUEST_WORDS;
-        // Empty prompts, zero output budgets and body overruns are refused
-        // before any row is admitted.
-        // Adoption assigns an ID from the serving owner's decoder table,
-        // which can outgrow the number of rows in this one body. The ID is
-        // an identity, never an index into `storage`.
+        // Empty prompts, zero output budgets and body overruns are refused before any row is
+        // admitted.
         if tokens == 0 || budget == 0 || start + tokens > raw.len() {
             return Err(Error::Invalid);
         }
-        // Ids name Requests within one session once assigned, so a repeated
-        // nonzero id would leave the second Request unreachable. Zero is
-        // every row before adoption, so it repeats by definition.
+        // Ids name Requests within one session once assigned, so a repeated nonzero id would
+        // leave the second Request unreachable.
         if id != 0 && storage[..index].iter().any(|earlier| earlier.id == id) {
             return Err(Error::Invalid);
         }
@@ -109,12 +105,6 @@ pub fn decode<'a>(
 }
 
 /// The body's bytes as words, copied into the caller's storage.
-///
-/// A body follows an HTTP head in the same buffer, so its start is not
-/// word-aligned and it cannot be read as a `u32` slice in place. This copies
-/// each word into storage the caller owns - no allocation, and the decoder's
-/// own `decode` then validates it unchanged. Returns the word count, which is
-/// also `decode`'s payload bound.
 pub fn align(body: &[u8], out: &mut [u32]) -> Result<usize> {
     let count = body.len() / 4;
     if body.len() % 4 != 0 || count > out.len() {

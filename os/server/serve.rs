@@ -8,6 +8,7 @@
 //! set of connections and buffers is the only one there is.
 
 use crate::engine::{EngineEvent as Event, PortInstance as Instance};
+#[cfg(any(test, not(feature = "kernel")))]
 pub use crate::net::Transport;
 use crate::server::body::{self, Request};
 use crate::server::http::{self, Progress};
@@ -15,6 +16,17 @@ use crate::server::stage::{Connection, Phase, Refusal};
 use crate::{Error, Result};
 use alloc::vec::Vec;
 use core::fmt::{self, Write};
+
+#[cfg(all(feature = "kernel", not(test)))]
+macro_rules! transport {
+    (flush $net:expr) => { $net.poll() };
+    ($($bound:tt)*) => { crate::net::Net };
+}
+#[cfg(any(test, not(feature = "kernel")))]
+macro_rules! transport {
+    (flush $net:expr) => { $net.flush() };
+    ($($bound:tt)*) => { impl Transport $($bound)* };
+}
 
 /// Grow only this request's storage. A refused allocation is retryable;
 /// callers have not consumed the socket bytes that need this extra room.
@@ -31,7 +43,7 @@ fn input_resize(input: &mut Vec<u8>, bytes: usize) -> bool {
 
 /// Read into each connection's own buffer and parse a complete head.
 /// Returns the number of connections that changed phase.
-pub fn read(t: &mut impl Transport, connections: &mut [Connection], now: u64) -> Result<usize> {
+pub fn read(t: &mut transport!(), connections: &mut [Connection], now: u64) -> Result<usize> {
     use crate::server::stage::INPUT_BYTES;
     let mut moved = 0;
     for (index, connection) in connections.iter_mut().enumerate() {
@@ -65,7 +77,6 @@ pub fn read(t: &mut impl Transport, connections: &mut [Connection], now: u64) ->
                 }
                 Ok(n) => {
                     connection.have += n;
-                    connection.arrival = now;
                 }
                 Err(Error::State) => {
                     if connection.have == 0 {
@@ -116,14 +127,10 @@ pub fn read(t: &mut impl Transport, connections: &mut [Connection], now: u64) ->
     Ok(moved)
 }
 
-/// Cancel the Requests of every streaming connection whose peer is gone:
-/// it finished or reset the connection (`Transport::eof`), or a write to
-/// it failed. Each connection's session is cancelled once, through
-/// `cancel(instance, session)`; its cancelled rows then end as terminal
-/// events that `drain` releases without writing. Returns how many
-/// connections were cancelled.
+/// Cancel the Requests of every streaming connection whose peer is gone: it finished or reset
+/// the connection (`Transport::eof`), or a write to it failed.
 pub fn cancel_gone(
-    t: &mut impl Transport,
+    t: &mut transport!(),
     connections: &mut [Connection],
     mut cancel: impl FnMut(u64, u64) -> Result<usize>,
 ) -> usize {
@@ -144,10 +151,7 @@ pub fn cancel_gone(
     cancelled
 }
 
-/// Return only unowned connection slots to the original transport. A peer's
-/// write EOF is allowed while its body/Request still needs a response. The
-/// transport keeps queued bytes through graceful close, and its existing
-/// pressure reclamation refuses unread input or unacknowledged output.
+/// Return only unowned connection slots to the original transport.
 pub fn retire_connections(
     connections: &mut [Connection],
     mut close: impl FnMut(u32, bool) -> Result<()>,
@@ -178,9 +182,7 @@ pub fn retire_connections(
     retired
 }
 
-/// Complete declared body within the buffered HTTP request. `have` includes
-/// the header and may include pipelined bytes; neither changes Content-Length.
-/// The same boundary gates the stage and selects the decoder's exact slice.
+/// Complete declared body within the buffered HTTP request.
 pub fn body_range(connection: &Connection) -> Option<core::ops::Range<usize>> {
     if !connection.used
         || !matches!(connection.phase, Phase::Body | Phase::Adopt | Phase::Stream)
@@ -199,8 +201,6 @@ pub fn body_range(connection: &Connection) -> Option<core::ops::Range<usize>> {
 }
 
 /// Encode at most once into this connection's already charged input span.
-/// A waiting adopter restores that wire into shared scratch without repeating
-/// JSON/tokenizer work or adopting another text slot.
 fn retain_wire(
     connection: &mut Connection,
     words: &mut [u32],
@@ -208,22 +208,16 @@ fn retain_wire(
 ) -> Result<usize> {
     if connection.phase == Phase::Body {
         let range = body_range(connection).ok_or(Error::State)?;
-        let capacity = crate::server::stage::INPUT_BYTES
-            .checked_sub(range.start)
-            .ok_or(Error::Invalid)?
-            / 4;
+        let capacity = (crate::server::stage::INPUT_BYTES - range.start) / 4;
         let capacity = capacity.min(words.len());
         let old_end = range.end;
         let input = &mut connection.input;
         let (count, id) = encode(
-            input.get(range).ok_or(Error::Invalid)?,
+            &input[range],
             &mut words[..capacity],
         )?;
         connection.text_id = id;
-        let bytes = count
-            .checked_mul(4)
-            .filter(|_| count <= capacity)
-            .ok_or(Error::Capacity)?;
+        let bytes = count * 4;
         let end = connection.length + bytes;
         let required = end + (connection.have - old_end);
         if required > input.len() {
@@ -247,17 +241,10 @@ fn retain_wire(
         return Ok(count);
     }
     let range = body_range(connection).ok_or(Error::State)?;
-    body::align(connection.input.get(range).ok_or(Error::Invalid)?, words)
+    body::align(&connection.input[range], words)
 }
 
-/// Decode and admit a connection whose whole body has arrived.
-///
-/// Returns `(admitted, refused)` and leaves the connection in `Stream` when
-/// anything was admitted. `owner` pairs the resolved registry identity with
-/// the Instance receiving this admission. Capacity refusal with no admission
-/// retains the encoded wire and decoder slot in `Adopt`; the same POST resumes
-/// when backing or an owner slot is released. An empty body restarts. The
-/// admitted prefix runs while the remaining suffix stays in the same wire.
+/// Admit a complete body, retaining any suffix that awaits capacity.
 macro_rules! admit_body_owner {
     ($engine:ty; $($generic:tt)*) => {
 pub fn admit_body<$($generic)*>(
@@ -267,9 +254,6 @@ pub fn admit_body<$($generic)*>(
     scratch_words: &mut [u32],
 ) -> Result<(usize, usize)> {
     let (identity, instance) = owner;
-    if !matches!(connection.phase, Phase::Body | Phase::Adopt | Phase::Stream) {
-        return Err(Error::State);
-    }
     connection.instance = identity;
     let admission = (|| -> Result<(usize, Option<Error>, usize, u64)> {
         let mut storage: [Request<'_>; 128] = [Request {
@@ -285,16 +269,9 @@ pub fn admit_body<$($generic)*>(
                 if crate::server::text_binding::available() == 0 {
                     return Err(Error::Capacity);
                 }
-                let binding = usize::try_from(instance.image().identity().layout)
-                    .map_err(|_| Error::Invalid)?;
+                let binding = instance.image().identity().layout as usize;
                 let id = crate::server::text_binding::open(slice, words, binding)?;
-                let bytes = 16usize
-                    .checked_add(words[2] as usize)
-                    .ok_or(Error::Capacity)?;
-                if bytes % 4 != 0 || bytes / 4 > words.len() {
-                    crate::server::text_binding::drop(id);
-                    return Err(Error::Invalid);
-                }
+                let bytes = 16 + words[2] as usize;
                 return Ok((bytes / 4, id));
             }
             Ok((body::align(slice, words)?, 0))
@@ -361,10 +338,6 @@ pub fn admit_body<$($generic)*>(
     if refused.is_some_and(|error| !matches!(error, Error::Capacity | Error::State)) {
         connection.state_tokens = 0;
     }
-    // A request its Instance refuses for good before any row of its body
-    // ran is answered with an explicit error (`refusal_reply`) instead of
-    // waiting: past the most its Instance can hold
-    // (`Instance::state_ceiling`), the answer says the context is exceeded.
     if admitted == 0 && connection.admitted_rows == 0 {
         if refused == Some(Error::Invalid) {
             let ceiling = instance.state_ceiling();
@@ -394,43 +367,6 @@ admit_body_owner!(crate::engine::ModelGpu<'a>; 'a);
 #[cfg(test)]
 admit_body_owner!(E; E: crate::engine::objects::TestEngine);
 
-// A control or refusal response uses the connection's ordinary pending bytes.
-// Its snapshot is complete before the first transport attempt.
-fn queue_reply(connection: &mut Connection, status: &[u8], body: &[u8]) -> Result<()> {
-    let mut head = [0; 128];
-    let count = http::content_length(status, body.len(), &mut head).ok_or(Error::Capacity)?;
-    connection
-        .unsent
-        .try_reserve(count + body.len())
-        .map_err(|_| Error::Capacity)?;
-    connection.unsent.extend_from_slice(&head[..count]);
-    connection.unsent.extend_from_slice(body);
-    Ok(())
-}
-
-fn write_reply(t: &mut impl Transport, index: usize, connection: &mut Connection) -> usize {
-    let count = match t.write(index as u32, &connection.unsent) {
-        Ok(n) if n <= connection.unsent.len() => n,
-        Err(Error::State) => return 0,
-        _ => {
-            lose_reply(connection);
-            return 0;
-        }
-    };
-    let left = connection.unsent.len() - count;
-    connection.unsent.copy_within(count.., 0);
-    connection.unsent.truncate(left);
-    if left == 0 {
-        #[cfg(feature = "kernel")]
-        if connection.text_id != 0 {
-            crate::server::text_binding::drop(connection.text_id);
-        }
-        connection.served = true;
-        connection.restart();
-    }
-    usize::from(count != 0)
-}
-
 fn lose_reply(connection: &mut Connection) {
     connection.phase = Phase::Lost;
     connection.unsent.clear();
@@ -445,9 +381,8 @@ fn lose_reply(connection: &mut Connection) {
 
 /// Accept every connection the transport has, each with a fresh session.
 pub fn accept(
-    t: &mut impl Transport,
+    t: &mut transport!(),
     connections: &mut [Connection],
-    now: u64,
     session: u64,
 ) -> Result<usize> {
     let mut accepted = 0;
@@ -457,81 +392,21 @@ pub fn accept(
         let Some(conn) = connections.get_mut(index as usize) else {
             break;
         };
-        // A transport cannot reissue a live socket. Preserve its Request if
-        // a caller violates that lifetime rather than overwriting its owner.
-        if conn.live != 0 {
-            break;
-        }
         *conn = Connection::EMPTY;
         conn.used = true;
         conn.phase = Phase::Head;
         conn.session = session.wrapping_add(accepted as u64);
-        conn.arrival = now;
         accepted += 1;
     }
     Ok(accepted)
 }
 
-/// Frame one event for its peer. `text` is the event's token detokenized by
-/// the text component, and empty when it produced no visible piece.
-///
-/// Returns the bytes written, or `None` when the output buffer cannot hold
-/// the frame. A terminal event closes the stream.
+/// Frame one event for its peer.
 pub fn frame(event: &Event, text: &[u8], out: &mut [u8]) -> Option<usize> {
     if event.terminal {
         return http::terminal(out);
     }
     http::chunk_parts(&[b"data: ", text, b"\n\n"], out)
-}
-
-/// Write every event a streaming connection has to send, then let the
-/// transport send what it buffered.
-///
-/// A connection that reaches `Stream` was admitted, so its SSE head has not
-/// been written yet: it goes first, once, and the connection remembers it by
-/// moving to `Response` when every row's terminal event leaves. `text` returns the
-/// bytes a token is written as; a token with no text yet writes an empty data
-/// frame, which is what the protocol allows between the head and the first
-/// token.
-///
-/// `unsent` holds, per connection, the framed bytes its transport has not
-/// taken yet (`send`); they leave first on the next pass. `release` performs
-/// the original terminal Request acknowledgement after a successful flush,
-/// once the transport took every byte framed before it. A failure retains
-/// the handle in the same connection. Returns how many bytes left.
-pub fn drain(
-    t: &mut (impl Transport + Flush),
-    connections: &mut [Connection],
-    events: &[Option<Event>],
-    output: &mut Vec<u8>,
-    text: impl FnMut(&Event, &mut [u8]) -> Option<usize>,
-    release: impl FnMut(u64, &Event) -> Result<()>,
-) -> Result<usize> {
-    drain_with_decoder(
-        t,
-        connections,
-        events,
-        output,
-        text,
-        release,
-        |id, op, sequence, value, out| {
-            #[cfg(feature = "kernel")]
-            {
-                crate::server::text_binding::event(id, op, sequence, value, out)
-            }
-            #[cfg(not(feature = "kernel"))]
-            {
-                let _ = (id, op, sequence, value, out);
-                Ok(None)
-            }
-        },
-        |id| {
-            #[cfg(feature = "kernel")]
-            crate::server::text_binding::drop(id);
-            #[cfg(not(feature = "kernel"))]
-            let _ = id;
-        },
-    )
 }
 
 // The same row decoder and terminal ownership path, injectable for host tests.
@@ -552,11 +427,7 @@ fn decode_frame(
         // Both regions must hold the actual payload; the framing region also
         // owes the largest usize chunk header and the existing terminal pair.
         let terminal = http::SSE_END.len();
-        let required = bytes
-            .checked_add(2 * core::mem::size_of::<usize>() + 4)
-            .and_then(|n| n.checked_add(terminal))
-            .and_then(|n| n.checked_mul(2))
-            .ok_or(Error::Capacity)?;
+        let required = (bytes + 2 * core::mem::size_of::<usize>() + 4 + terminal) * 2;
         if required > output.len() {
             output
                 .try_reserve(required - output.len())
@@ -570,24 +441,12 @@ fn decode_frame(
     }
 }
 
-/// The most bytes one connection may owe its transport: as many as it may
-/// receive (`http::BODY_BYTES`). A peer that stops reading for longer is
-/// reset (`send`), never sent a cut stream.
+/// The most bytes one connection may owe its transport: as many as it may receive
+/// (`http::BODY_BYTES`).
 pub const UNSENT_BYTES: usize = crate::server::http::BODY_BYTES;
 
-/// Hand `bytes` to the transport behind whatever this connection still owes
-/// it (`owed`). The transport takes what its send buffer has room for
-/// (`net::stack::write`), so a frame may leave over several passes; its
-/// remainder waits in `owed` and leaves before any later byte, which keeps
-/// every chunk whole and in order on the wire. R14j: Flash's frame 934 left
-/// with 1,265 of its 7.9 KB, the rest was dropped, a later frame's chunk
-/// header landed inside it, and the client's chunked reader stopped there.
-/// Returns how many bytes the transport took. A connection whose peer is
-/// gone takes none. Bytes that cannot be kept (past `UNSENT_BYTES`, or no
-/// memory) leave the stream unable to go on whole: it is marked gone, so it
-/// is written no more, its Requests are cancelled (`cancel_gone`) and it is
-/// reset once they release.
-fn send(t: &mut impl Transport, index: usize, connection: &mut Connection, bytes: &[u8]) -> usize {
+/// Hand `bytes` to the transport behind whatever this connection still owes it (`owed`).
+fn send(t: &mut transport!(), index: usize, connection: &mut Connection, bytes: &[u8]) -> usize {
     let owed = &mut connection.unsent;
     if connection.gone {
         return 0;
@@ -620,7 +479,7 @@ fn send(t: &mut impl Transport, index: usize, connection: &mut Connection, bytes
 
 /// Send what this connection still owes from earlier passes, oldest byte
 /// first, as far as the transport takes it. A gone peer's bytes are dropped.
-fn send_owed(t: &mut impl Transport, index: usize, connection: &mut Connection) -> usize {
+fn send_owed(t: &mut transport!(), index: usize, connection: &mut Connection) -> usize {
     let owed = &mut connection.unsent;
     if connection.gone {
         owed.clear();
@@ -646,9 +505,8 @@ fn send_owed(t: &mut impl Transport, index: usize, connection: &mut Connection) 
     taken
 }
 
-/// Frame one event into the second half of `output` and return its length,
-/// or `None` when the event writes nothing. `held` is the connection's text
-/// adoption (`Connection::text_id`); `last` ends the response body.
+/// Frame one event into the second half of `output` and return its length, or `None` when the
+/// event writes nothing.
 fn frame_event(
     event: &Event,
     last: bool,
@@ -657,9 +515,6 @@ fn frame_event(
     text: &mut impl FnMut(&Event, &mut [u8]) -> Option<usize>,
     decode: &mut impl FnMut(u32, u32, u32, u32, &mut [u8]) -> Result<Option<usize>>,
 ) -> Result<Option<usize>> {
-    // A token produced by an adopted request frames from the text
-    // component, which hands back the whole `data: {...}` frame for
-    // that token; the caller's hook frames anything else.
     if held != 0 {
         let mut payload = None;
         // The terminal successful Event includes its last token.
@@ -687,7 +542,7 @@ fn frame_event(
         if let Some(n) = payload {
             let half = output.len() / 2;
             let (piece_at, frame_at) = output.split_at_mut(half);
-            let mut bytes = http::chunk(&piece_at[..n], frame_at).ok_or(Error::Capacity)?;
+            let mut bytes = http::chunk_parts(&[&piece_at[..n]], frame_at).ok_or(Error::Capacity)?;
             if last {
                 bytes += http::terminal(&mut frame_at[bytes..]).ok_or(Error::Capacity)?;
             }
@@ -713,8 +568,8 @@ fn frame_event(
         .ok_or(Error::Capacity)
 }
 
-fn drain_with_decoder(
-    t: &mut (impl Transport + Flush),
+pub fn drain(
+    t: &mut transport!(+ Flush),
     connections: &mut [Connection],
     events: &[Option<Event>],
     output: &mut Vec<u8>,
@@ -728,9 +583,6 @@ fn drain_with_decoder(
         if !connection.used || !matches!(connection.phase, Phase::Stream | Phase::Response) {
             continue;
         }
-        // What an earlier pass framed and the transport had no room for
-        // leaves before anything new, so every frame reaches the peer whole
-        // and in order.
         written += send_owed(&mut *t, index, connection);
         if connection.phase != Phase::Stream {
             continue;
@@ -765,10 +617,6 @@ fn drain_with_decoder(
                         written += send(&mut *t, index, connection, &output[at..at + bytes]);
                     }
                     Ok(None) => {}
-                    // A frame that cannot be built leaves the stream unable
-                    // to go on whole: it is written no more, its Requests are
-                    // cancelled (`cancel_gone`) and it is reset once they
-                    // release. The other connections still drain this pass.
                     Err(_) => {
                         connection.gone = true;
                         connection.unsent.clear();
@@ -778,11 +626,7 @@ fn drain_with_decoder(
             // A terminal row is recorded whatever its frame did, so its
             // Request always releases.
             if event.terminal {
-                let row = connection
-                    .terminal_rows
-                    .get_mut(connection.ended as usize)
-                    .ok_or(Error::Capacity)?;
-                *row = Some(*event);
+                connection.terminal_rows[connection.ended as usize] = Some(*event);
                 connection.ended += 1;
                 if last {
                     connection.phase = Phase::Response;
@@ -790,13 +634,8 @@ fn drain_with_decoder(
             }
         }
     }
-    t.flush()?;
-    // The owner already acknowledged the token publication. Only after the
-    // transport owns all encoded bytes may this separate acknowledgement
-    // release the terminal Request and its private KV/input reservation, so
-    // a connection that still owes bytes keeps its rows for a later pass.
-    // Failed flush/release retains the exact handle for a later pass; it
-    // neither repeats the token nor invents a new Request reference.
+    transport!(flush t)?;
+    // The owner already acknowledged the token publication.
     for connection in connections.iter_mut() {
         if !connection.used || (!connection.gone && !connection.unsent.is_empty()) {
             continue;
@@ -830,11 +669,9 @@ fn drain_with_decoder(
     Ok(written)
 }
 
-/// The region a token's text may occupy inside the caller's output buffer.
-pub const TEXT_BYTES: usize = 256;
-
 /// Re-exported so `serve`'s callers name one path. The trait is defined in
 /// `net` beside `Transport`, because the NIC is its only real implementation.
+#[cfg(any(test, not(feature = "kernel")))]
 pub use crate::net::transport::Flush;
 
 #[cfg(test)]
@@ -1025,8 +862,8 @@ fn write_control(json: &mut Json<'_>, connection: &Connection) -> fmt::Result {
                 .input
                 .get(connection.length..connection.length + connection.body);
             match body.ok_or(Error::Invalid).and_then(|bytes| unsafe { engine::attach_policy(instance, bytes) }) {
-                Ok(row) => write!(json, "{{\"accepted\":true,\"instance\":{},\"bytes\":{},\"version\":{},\"placement\":{{\"lru\":{},\"pcie_num\":{}}},\"error\":0}}",
-                    row.instance, row.bytes, row.version, row.placement.lru, row.placement.pcie_num.map_or(-1, i32::from)),
+                Ok((bytes, version, placement)) => write!(json, "{{\"accepted\":true,\"instance\":{},\"bytes\":{},\"version\":{},\"placement\":{{\"lru\":{},\"pcie_num\":{}}},\"error\":0}}",
+                    instance, bytes, version, placement.lru, placement.pcie_num.map_or(-1, i32::from)),
                 Err(error) => write!(json, "{{\"accepted\":false,\"error\":{}}}", error as u32),
             }
         }
@@ -1109,7 +946,7 @@ fn write_control(json: &mut Json<'_>, connection: &Connection) -> fmt::Result {
 
 /// Frame and send one control or refusal response per connection.
 pub fn reply(
-    t: &mut impl Transport,
+    t: &mut transport!(),
     connections: &mut [Connection],
     out: &mut [u8],
 ) -> Result<usize> {
@@ -1145,12 +982,35 @@ pub fn reply(
                 None if c.route.served() => (http::OK, write_control(&mut json, c)),
                 None => (http::NOT_FOUND, Ok(())),
             };
-            if written.is_err() || queue_reply(c, status, &json.bytes[..json.used]).is_err() {
+            let mut head = [0; 128];
+            let count = http::content_length(status, json.used, &mut head).unwrap();
+            if written.is_err() || c.unsent.try_reserve(count + json.used).is_err() {
                 lose_reply(c);
                 return Err(Error::Capacity);
             }
+            c.unsent.extend_from_slice(&head[..count]);
+            c.unsent.extend_from_slice(&json.bytes[..json.used]);
         }
-        moved += write_reply(t, index, c);
+        let count = match t.write(index as u32, &c.unsent) {
+                Ok(n) if n <= c.unsent.len() => n,
+                Err(Error::State) => continue,
+                _ => {
+                    lose_reply(c);
+                    continue;
+                }
+            };
+            let left = c.unsent.len() - count;
+            c.unsent.copy_within(count.., 0);
+            c.unsent.truncate(left);
+            if left == 0 {
+                #[cfg(feature = "kernel")]
+                if c.text_id != 0 {
+                    crate::server::text_binding::drop(c.text_id);
+                }
+                c.served = true;
+                c.restart();
+            }
+            moved += usize::from(count != 0);
     }
     Ok(moved)
 }
