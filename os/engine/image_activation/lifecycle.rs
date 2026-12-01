@@ -224,33 +224,15 @@ impl Completed {
             memory,
         });
         Self {
-            image,
-            source: 0,
             body: Some(body),
             upload,
             code: Some(code),
             graph,
             resources: Some(resources),
             acceptance: Some(acceptance),
-            channel: None,
-            returned: None,
-            evicting_ram: false,
-            wake_ram: 0,
-            shrinking: None,
-            pressure: false,
-            yielded_for: None,
-            yield_draining: false,
-            retiring: false,
-            released_meta: None,
             unbound: false,
-            growth: None,
-            growing: false,
             state_tokens,
-            growth_attempt: None,
-            growth_wait: None,
-            operation: None,
-            next: 0,
-            instance,
+            ..Self::deferred(image, 0, instance, 0, 0)
         }
     }
     /// A first activation the RAM budget could not admit, held as a fully
