@@ -2,8 +2,7 @@
 //! Native decode/prompt waves, expressed as original kernels and ordered copies.
 //! The sole owner stages tables from real KV reservations/row leases, retains
 //! every operand and publishes the Request Version only after Step completion.
-//! Runtime order comes from `arch` through the OS composer; the former walk
-//! remains a host-only command reference.
+//! Runtime order comes from `arch` through the OS composer.
 use super::{
     attention,
     binding::{FullAttention, Layer, Mixing},

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! One copy on an inherited copy-engine channel (`COPY4`, then `COPY5`) over
-//! a mapping in the owner's Space, posted once the GPU is attached (and on
-//! `POST /modelos/control/probe/copy`). It answers whether those channels
+//! a mapping in the owner's Space, posted once the GPU is attached. It answers whether those channels
 //! see the owner's private Space before any `Move` runs there
 //! (docs/design-status.md parts 8 and 12). The probe's buffer and mapping
 //! stay with the owner.

@@ -87,9 +87,6 @@ pub enum Route {
     /// `POST /flush_cache`: the SGLang dialect's cache reset, which the harness posts before
     /// every measured batch.
     FlushCache,
-    /// `POST /modelos/control/probe/copy`: post one copy on a copy-engine channel over a
-    /// mapping in the owner's Space;
-    CopyProbe,
     /// `GET /server_info`: the harness reads `internal_states` from it and fails when the
     /// request itself fails.
     ServerInfo,
@@ -221,7 +218,6 @@ fn route_of(method: &str, path: &str) -> Route {
         ("POST", "copies", true) if operand.starts_with("post/") => {
             copy_route(&operand[5..]).unwrap_or(Route::Unknown)
         }
-        ("POST", "probe", true) if operand == "copy" => Route::CopyProbe,
         ("POST", "policy-object", true) => {
             instance_id(operand).map_or(Route::Unknown, |instance| Route::PolicyObject { instance })
         }

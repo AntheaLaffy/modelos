@@ -867,11 +867,6 @@ fn write_control(json: &mut Json<'_>, connection: &Connection) -> fmt::Result {
             }
             json.write_str("]}")
         }
-        Route::CopyProbe => {
-            #[cfg(feature = "kernel")]
-            engine::image_activation::owner::copy_probe::request();
-            json.write_str("{}")
-        }
         Route::ServerInfo => json.write_str("{\"internal_states\":[]}"),
         Route::Ack => json.write_str("{}"),
         _ => json.write_str("{\"control_plane\":true}"),

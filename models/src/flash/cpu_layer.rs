@@ -169,37 +169,6 @@ pub(crate) unsafe fn gathered(
     Ok(())
 }
 
-impl super::Model<'_> {
-    /// CPU geometry belongs to this Image. The backend must agree on every
-    /// packed span before a source blob can be registered with its queue.
-    pub fn cpu_format(&self, layer: u32) -> Result<modelos_core::engine::cpu::Format> {
-        let f = self.experts().format(layer).map_err(|_| Error::Invalid)?;
-        let format = modelos_core::engine::cpu::Format {
-            input: f.n as usize,
-            hidden: f.ff as usize,
-            gate_up: f.gu_type,
-            down: f.down_type,
-        };
-        let layout = format.layout()?;
-        if f.hadamard != 0 {
-            return Err(Error::Engine);
-        }
-        if f.gu_row != layout.gate_up_row_bytes as u64
-            || f.down_row != layout.down_row_bytes as u64
-            || f.bytes != layout.blob_bytes as u64
-            || f.act != layout.activation_bytes as u64
-        {
-            return Err(Error::Invalid);
-        }
-        // The catalogue's hidden activation is the generic native row.
-        // The optimized Q2 backend instead uses its original ActQ scratch
-        // (7424 bytes, versus the captured 680-byte Q8_0 row). Its layout
-        // sizes the CPU buffers, which Expert::new checks before dispatch;
-        // that scratch representation does not change the packed weights.
-        Ok(format)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     extern crate std;

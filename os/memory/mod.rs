@@ -96,15 +96,6 @@ impl<const R: usize> RangeAllocator<R> {
         self.live_count += 1;
         Ok(())
     }
-    fn align(address: u64, alignment: u64) -> Result<u64> {
-        if !alignment.is_power_of_two() {
-            return Err(Error::Invalid);
-        }
-        address
-            .checked_add(alignment - 1)
-            .map(|n| n & !(alignment - 1))
-            .ok_or(Error::NoSpace)
-    }
     fn take(&mut self, bytes: u64, alignment: u64) -> Result<Range> {
         self.take_within(bytes, alignment, None)
     }
@@ -132,7 +123,7 @@ impl<const R: usize> RangeAllocator<R> {
                 if occupied.address + occupied.bytes <= cursor {
                     continue;
                 }
-                if let Ok(start) = Self::align(cursor, alignment) {
+                if let Some(start) = cursor.checked_next_multiple_of(alignment) {
                     if start
                         .checked_add(bytes)
                         .is_some_and(|n| n <= occupied.address)
@@ -147,7 +138,7 @@ impl<const R: usize> RangeAllocator<R> {
                 }
                 cursor = cursor.max(occupied.address + occupied.bytes);
             }
-            if let Ok(start) = Self::align(cursor, alignment) {
+            if let Some(start) = cursor.checked_next_multiple_of(alignment) {
                 if start.checked_add(bytes).is_some_and(|n| n <= end) {
                     let range = Range {
                         address: start,

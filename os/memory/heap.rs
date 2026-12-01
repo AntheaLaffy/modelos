@@ -45,12 +45,9 @@ const EXACT_LIMIT: usize = 16 * EXACT_BINS;
 /// final bin for everything beyond the last power.
 const LARGE_BINS: usize = 24;
 const BINS: usize = EXACT_BINS + LARGE_BINS;
-fn aligned(n: usize, a: usize) -> Option<usize> {
-    n.checked_add(a - 1).map(|n| n & !(a - 1))
-}
 /// Payload capacity that serves a request of `size` bytes.
 fn payload_for(size: usize) -> Option<usize> {
-    aligned(size.max(MIN_PAYLOAD), ALIGN)
+    size.max(MIN_PAYLOAD).checked_next_multiple_of(ALIGN)
 }
 /// The bin serving a payload of `payload` bytes.
 fn bin_of(payload: usize) -> usize {
@@ -110,7 +107,7 @@ impl Heap {
     /// Minimum region extent that can serve this layout, including alignment
     /// and headers. A region provider may add more capacity for later reuse.
     pub fn region_bytes(layout: Layout) -> Option<usize> {
-        let payload = payload_for(aligned(layout.size().max(1), ALIGN)?)?;
+        let payload = payload_for(layout.size().max(1).checked_next_multiple_of(ALIGN)?)?;
         payload
             .checked_add(HEADER + FOOTER)?
             .checked_add(MIN_BLOCK)?
@@ -173,7 +170,7 @@ impl Heap {
     /// Allocate within already admitted regions, or return null. Failure
     /// changes no metadata and never allocates another backing region.
     pub fn allocate(&mut self, layout: Layout) -> *mut u8 {
-        let Some(need) = aligned(layout.size().max(1), ALIGN) else {
+        let Some(need) = layout.size().max(1).checked_next_multiple_of(ALIGN) else {
             return ptr::null_mut();
         };
         let Some(payload) = payload_for(need) else {
@@ -216,13 +213,13 @@ impl Heap {
                     .checked_sub(block)
                     .and_then(|gap| gap.checked_sub(HEADER + FOOTER))
             };
-            let mut wanted = aligned(at, alignment)?;
+            let mut wanted = at.checked_next_multiple_of(alignment)?;
             let mut header = wanted.checked_sub(HEADER)?;
             let mut front_payload = front_of(header);
             // Too little room in front for a block: the nearest aligned
             // payload that does leave one is used instead.
             if front_payload.is_none_or(|payload| payload < MIN_PAYLOAD) {
-                wanted = aligned(block + MIN_BLOCK + HEADER, alignment)?;
+                wanted = (block + MIN_BLOCK + HEADER).checked_next_multiple_of(alignment)?;
                 header = wanted.checked_sub(HEADER)?;
                 front_payload = front_of(header);
             }
@@ -312,7 +309,7 @@ impl Heap {
     /// `pointer` is one live allocation from this heap.
     pub unsafe fn grow(&mut self, pointer: *mut u8, bytes: usize) -> bool {
         let block = pointer as usize - HEADER;
-        let Some(want) = aligned(bytes.max(1), ALIGN) else {
+        let Some(want) = bytes.max(1).checked_next_multiple_of(ALIGN) else {
             return false;
         };
         let size = size_of_block(block);

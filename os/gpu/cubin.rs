@@ -43,13 +43,6 @@ fn u16at(b: &[u8], o: usize) -> Result<u16> {
 fn u32at(b: &[u8], o: usize) -> Result<u32> {
     Ok(u32::from_le_bytes(bytes(b, o, 4)?.try_into().unwrap()))
 }
-/// Checked power-of-two alignment for Program image and parameter layouts.
-pub fn align(n: usize, a: usize) -> Result<usize> {
-    if !a.is_power_of_two() {
-        return Err(Error::Invalid);
-    }
-    Ok(n.checked_add(a - 1).ok_or(Error::Bounds)? & !(a - 1))
-}
 #[derive(Clone, Copy)]
 pub struct Cubin<'a> {
     blob: &'a [u8],
@@ -75,7 +68,7 @@ impl SectionLayout {
             if !section.loaded() {
                 continue;
             }
-            let at = align(end, section.placement_alignment())?;
+            let at = end.checked_next_multiple_of(section.placement_alignment()).ok_or(Error::Bounds)?;
             if i == index {
                 self.index = i;
                 self.at = at;
@@ -225,16 +218,16 @@ impl<'a> Cubin<'a> {
     /// Deterministic placement, preserving every allocated section and alignment.
     /// The returned size includes a zero prefetch guard page.
     pub fn image_bytes(self) -> Result<usize> {
-        let mut end = 0;
+        let mut end = 0usize;
         for i in 0..self.count() {
             let s = self.section(i)?;
             if s.loaded() {
-                end = align(end, s.placement_alignment())?
+                end = end.checked_next_multiple_of(s.placement_alignment()).ok_or(Error::Bounds)?
                     .checked_add(s.size)
                     .ok_or(Error::Bounds)?;
             }
         }
-        align(end, 4096)?.checked_add(4096).ok_or(Error::Bounds)
+        end.checked_next_multiple_of(4096).and_then(|n| n.checked_add(4096)).ok_or(Error::Bounds)
     }
     pub fn section_offset(self, index: usize) -> Result<usize> {
         SectionLayout::default().offset(self, index)

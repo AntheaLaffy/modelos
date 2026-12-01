@@ -171,10 +171,6 @@ fn policy_class_and_control_routes_parse_their_operands() {
         http::route(b"GET /modelos/control/native-images HTTP/1.1"),
         Route::NativeImages
     );
-    assert_eq!(
-        http::route(b"POST /modelos/control/probe/copy HTTP/1.1"),
-        Route::CopyProbe
-    );
 }
 
 #[test]

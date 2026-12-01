@@ -113,9 +113,6 @@ pub struct Graphs<'a> {
     counters: u32,
     waits: u32,
 }
-fn align(n: u64) -> Result<u64> {
-    n.checked_add(7).map(|n| n & !7).ok_or(Error::Invalid)
-}
 fn extent(data: &[u8], at: u64, count: u64, stride: u64) -> Result<u64> {
     let end = count
         .checked_mul(stride)
@@ -124,7 +121,7 @@ fn extent(data: &[u8], at: u64, count: u64, stride: u64) -> Result<u64> {
     if at & 7 != 0 || end > data.len() as u64 {
         return Err(Error::Invalid);
     }
-    align(end)
+    end.checked_next_multiple_of(8).ok_or(Error::Invalid)
 }
 fn address(at: u64, bytes: u64, alignment: u64) -> bool {
     at != 0 && at & (alignment - 1) == 0 && at < 1 << 57 && bytes <= (1 << 57) - at

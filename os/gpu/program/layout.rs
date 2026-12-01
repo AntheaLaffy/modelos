@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: MIT
 use super::{CopySlot, Timing};
 use crate::gpu::{
-    cubin::align,
     entry::DriverWindows,
     launch::{self, LocalStorage},
-    Result,
+    Error, Result,
 };
 
 /// The (bank, qmd, end) offsets of a launch within the descriptor staging
@@ -57,7 +56,7 @@ impl StagingLayout {
     /// enough for at most 7 runs per 8 launches. Add the first context setup,
     /// descriptor/input copies and timer commands.
     pub fn for_launches(bank: usize, kernels: usize, round: usize, copies: usize) -> Result<Self> {
-        let descriptors = kernels * (align(bank, 256)? + 512);
+        let descriptors = kernels * (bank.checked_next_multiple_of(256).ok_or(Error::Bounds)? + 512);
         let push_words = (copies + 2) * CopySlot::WORDS + round * 14
             + CONTEXT_ROOT_WORDS - launch::ROOT_WORDS + Timing::PUSH_WORDS;
         Ok(Self {

@@ -114,11 +114,6 @@ impl ParsedParts {
         }
     }
 }
-fn align(n: usize, a: usize) -> Result<usize> {
-    n.checked_add(a - 1)
-        .map(|n| n & !(a - 1))
-        .ok_or(Error::Capacity)
-}
 impl Activation {
     /// Open only the selected catalogue source; its device ordinal names the
     /// existing frozen attachment. The first selected Native source is the
@@ -149,10 +144,9 @@ impl Activation {
         if first_step == 0 || first_step.checked_add(2).is_none() {
             return Err((Error::Invalid, None));
         }
-        let extent_at =
-            align(size_of::<State>(), align_of::<SourceExtent>()).map_err(|e| (e, None))?;
-        let read_at = align(extent_at + size_of::<SourceExtent>(), align_of::<Move>())
-            .map_err(|e| (e, None))?;
+        let extent_at = size_of::<State>().next_multiple_of(align_of::<SourceExtent>());
+        let read_at =
+            (extent_at + size_of::<SourceExtent>()).next_multiple_of(align_of::<Move>());
         let bytes = read_at
             .checked_add(size_of::<Move>())
             .ok_or((Error::Capacity, None))?;

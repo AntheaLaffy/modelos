@@ -21,11 +21,6 @@ use core::{
     str,
     sync::atomic::{fence, Ordering},
 };
-fn aligned(n: usize, a: usize) -> Result<usize> {
-    n.checked_add(a - 1)
-        .map(|n| n & !(a - 1))
-        .ok_or(gpu::Error::Bounds)
-}
 /// Exact charged storage requirements, from ALL original Image modules.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Layout {
@@ -135,7 +130,7 @@ impl Layout {
                 layout.functions += 1;
             } else {
                 layout.entries += 1;
-                layout.template_bytes = aligned(layout.template_bytes, 256)?
+                layout.template_bytes = layout.template_bytes.checked_next_multiple_of(256).ok_or(gpu::Error::Bounds)?
                     .checked_add(info.template_bytes)
                     .ok_or(gpu::Error::Bounds)?;
                 layout.largest_constant = layout.largest_constant.max(info.template_bytes);
@@ -145,7 +140,7 @@ impl Layout {
             if shared {
                 continue;
             }
-            layout.staging_bytes = aligned(layout.staging_bytes, 256)?
+            layout.staging_bytes = layout.staging_bytes.checked_next_multiple_of(256).ok_or(gpu::Error::Bounds)?
                 .checked_add(info.image_bytes)
                 .ok_or(gpu::Error::Bounds)?;
             layout.copies = layout
@@ -153,7 +148,7 @@ impl Layout {
                 .checked_add(info.image_bytes.div_ceil(u32::MAX as usize))
                 .ok_or(gpu::Error::Bounds)?;
         }
-        layout.copy_offset = aligned(layout.staging_bytes, align_of::<DmaCopy>())?;
+        layout.copy_offset = layout.staging_bytes.checked_next_multiple_of(align_of::<DmaCopy>()).ok_or(gpu::Error::Bounds)?;
         layout.staging_bytes = layout
             .copy_offset
             .checked_add(
@@ -426,13 +421,13 @@ impl<'a, 'image> Uploaded<'a, 'image> {
     pub fn module(&self, index: usize) -> Result<ModuleInfo<'image>> {
         // A shared module's staging bytes are its first program's.
         let first = owner(&self.directory, index)?;
-        let mut offset = 0;
+        let mut offset = 0usize;
         for (i, source) in self.directory.iter().enumerate() {
             let source = source.map_err(|_| gpu::Error::Invalid)?;
             if owner(&self.directory, i)? != i {
                 continue;
             }
-            offset = aligned(offset, 256)?;
+            offset = offset.checked_next_multiple_of(256).ok_or(gpu::Error::Bounds)?;
             if i == first {
                 let target = self
                     .directory

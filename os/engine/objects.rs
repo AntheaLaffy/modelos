@@ -173,12 +173,10 @@ impl Envelope {
     /// The C engine read exactly these words from the loaded source; here they
     /// come from the Image header, so no context has to be asked.
     pub fn declared(image: &crate::image::Envelope, weights: u64) -> Result<Self> {
-        let request = align(
-            u64::from(image.sequence)
-                .checked_mul(8)
-                .ok_or(Error::Capacity)?,
-            REQUEST_BYTES,
-        )?;
+        let request = u64::from(image.sequence)
+            .checked_mul(8)
+            .and_then(|n| n.checked_next_multiple_of(REQUEST_BYTES))
+            .ok_or(Error::Capacity)?;
         let host = weights
             .checked_add(
                 request
@@ -212,12 +210,6 @@ impl Envelope {
 /// Slot indices in round-robin order starting at `start`.
 fn rotation(start: usize, slots: usize) -> impl Iterator<Item = usize> {
     (0..slots).map(move |offset| (start + offset) % slots)
-}
-fn align(value: u64, to: u64) -> Result<u64> {
-    value
-        .checked_add(to - 1)
-        .map(|n| n & !(to - 1))
-        .ok_or(Error::Capacity)
 }
 /// One model generation: what it claims to be, the envelope it may use, its
 /// representation and its directory name. One loaded Instance owns it.

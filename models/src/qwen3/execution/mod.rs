@@ -44,8 +44,7 @@ fn read_cells(cells: &[UnsafeCell<i64>], out: &mut [u32]) {
 }
 
 /// A real fenced model binding. Missing resources cannot be replaced by an
-/// envelope or a non-null context. Flash's incomplete whole-forward builder
-/// does not enter this native Qwen binding as if a stage were a whole model.
+/// envelope or a non-null context.
 pub struct Binding<'a> {
     queue_id: u32,
     device: GpuDevice<'a, 'a>,

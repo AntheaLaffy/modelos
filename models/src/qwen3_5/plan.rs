@@ -41,9 +41,6 @@ pub struct Tables<'a> {
     pub chunk_size: &'a mut u32,
     pub total_rows: &'a mut u32,
 }
-fn ceil(n: u64, d: u32) -> u64 {
-    n / u64::from(d) + u64::from(n % u64::from(d) != 0)
-}
 /// Original FlashInfer PrefillBinarySearchKVChunkSize for one-query Decode,
 /// page_size=1, no sliding window/fixed split, with graph split enabled.
 /// The installed scheduler budgets two CTAs per SM across KV heads and uses
@@ -84,7 +81,7 @@ pub fn decode_chunk_size(
     while low < high {
         let mid = low + (high - low) / 2;
         let blocks = lengths.clone().try_fold(0u64, |n, len| {
-            n.checked_add(ceil(len, mid).checked_mul(tiles).ok_or(Error::Bounds)?)
+            n.checked_add(len.div_ceil(u64::from(mid)).checked_mul(tiles).ok_or(Error::Bounds)?)
                 .ok_or(Error::Bounds)
         })?;
         if blocks > budget as u64 {
@@ -108,12 +105,10 @@ impl Configuration {
         for (request, s) in sequences.iter().enumerate() {
             let len = (s.pages.len() as u64 - 1) * self.page_size as u64 + s.last_page as u64;
             maximum = maximum.max(len);
-            let tiles = ceil(
-                s.queries as u64 * (self.query_heads / self.kv_heads) as u64,
-                self.query_tile,
-            ) as u32;
+            let tiles = (s.queries as u64 * (self.query_heads / self.kv_heads) as u64)
+                .div_ceil(u64::from(self.query_tile)) as u32;
             let chunks = match self.kv_chunk {
-                Some(k) => ceil(len, k) as u32,
+                Some(k) => len.div_ceil(u64::from(k)) as u32,
                 None => 1,
             };
             t.indices[index..index + s.pages.len()].copy_from_slice(s.pages);
