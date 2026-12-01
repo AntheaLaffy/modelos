@@ -28,11 +28,8 @@ impl<'a, Q: BlockQueue> ExtentQueue<'a, Q> {
     /// comes from the actual selected device, not a guessed pack/filesystem
     /// size. Physical overlap is valid for immutable shared source bytes;
     /// logical intervals must be ordered and disjoint. Gaps remain invalid.
-    pub fn new(queue: Q, extents: &'a [SourceExtent], capacity: u64) -> Result<Self> {
-        Self::try_new(queue, extents, capacity).map_err(|(error, _)| error)
-    }
-    /// Preserve the original actual transport on failed metadata admission.
-    /// No I/O or ownership transfer is accepted before this succeeds.
+    /// A failed metadata admission returns the original actual transport; no
+    /// I/O or ownership transfer is accepted before this succeeds.
     pub fn try_new(
         queue: Q,
         extents: &'a [SourceExtent],
@@ -366,7 +363,7 @@ mod tests {
     }
     #[test]
     fn extent_pipeline_fills_queue_and_drains_every_dma_before_failure() {
-        let mut q = ExtentQueue::new(Pipelined::new(), &EXTENTS, 16384).unwrap();
+        let mut q = ExtentQueue::try_new(Pipelined::new(), &EXTENTS, 16384).ok().unwrap();
         assert_eq!(q.post(BASE, ram(4096), 1536), Ok(Posted::Accepted));
         assert_eq!(q.poll(), Ok(None));
         // Both extents are sector-aligned at both ends, so each command
@@ -385,7 +382,7 @@ mod tests {
         assert_eq!(q.poll(), Ok(Some(Err(Error::Engine))));
         assert!(q.active.is_none());
         assert_eq!(q.queue.inflight, 0);
-        let mut q = ExtentQueue::new(Pipelined::new(), &EXTENTS, 16384).unwrap();
+        let mut q = ExtentQueue::try_new(Pipelined::new(), &EXTENTS, 16384).ok().unwrap();
         assert_eq!(q.post(BASE, ram(4096), 1024), Ok(Posted::Accepted));
         assert_eq!(q.poll(), Ok(None));
         assert_eq!(q.queue.posts.len(), 2);
@@ -407,14 +404,14 @@ mod tests {
         }];
         // A request in the extent's first sector may not start before the
         // extent, so it posts from the extent's own first byte.
-        let mut first = ExtentQueue::new(Queue::new(), &MAP, 16384).unwrap();
+        let mut first = ExtentQueue::try_new(Queue::new(), &MAP, 16384).ok().unwrap();
         assert_eq!(first.post(BASE, ram(8192), 128), Ok(Posted::Accepted));
         assert!(
             first.queue.posts[0].0 >= 1024 + 320,
             "a command must not read before its extent: {:?}",
             first.queue.posts[0]
         );
-        let mut q = ExtentQueue::new(Queue::new(), &MAP, 16384).unwrap();
+        let mut q = ExtentQueue::try_new(Queue::new(), &MAP, 16384).ok().unwrap();
         assert_eq!(q.post(BASE + 512, ram(4096), 512), Ok(Posted::Accepted));
         // The command starts at the sector boundary 320 bytes before the
         // requested byte, its destination follows it down by the same 320,
@@ -438,7 +435,7 @@ mod tests {
             physical: 0,
             bytes: 8192,
         }];
-        let mut q = ExtentQueue::new(Queue::new(), &MAP, 16384).unwrap();
+        let mut q = ExtentQueue::try_new(Queue::new(), &MAP, 16384).ok().unwrap();
         assert_eq!(q.post(BASE + 12, ram(4096), 512), Ok(Posted::Accepted));
         // From the sector boundary at or below the physical address 12.
         assert_eq!(q.queue.posts[0], (0, 4096 - 12, 1024));
@@ -481,7 +478,7 @@ mod tests {
             });
         }
         let capacity = u64_at(at + 24);
-        let queue = ExtentQueue::new(Queue::new(), &extents, capacity).unwrap();
+        let queue = ExtentQueue::try_new(Queue::new(), &extents, capacity).ok().unwrap();
         // Every extent at its first byte, its 12th, its middle, and its
         // last: two of the shipped extents end mid-sector, so a read that
         // reaches the end is where a command's length stops being whole.
@@ -535,7 +532,7 @@ mod tests {
             physical: 1024 + 320,
             bytes: 4096,
         }];
-        let mut q = ExtentQueue::new(Tiny, &MAP, 16384).unwrap();
+        let mut q = ExtentQueue::try_new(Tiny, &MAP, 16384).ok().unwrap();
         // 128 bytes is the transport's slice; the shift is 320.
         assert_eq!(q.post(BASE + 512, ram(4096), 512), Err(Error::Engine));
     }
@@ -580,7 +577,7 @@ mod tests {
             physical: 0,
             bytes: 1536,
         }];
-        let queue = ExtentQueue::new(Queue::new(), &foreign, 16384).unwrap();
+        let queue = ExtentQueue::try_new(Queue::new(), &foreign, 16384).ok().unwrap();
         let mut wrong_device = DiskDevice::new(queue, 1536).unwrap();
         assert_eq!(
             wrong_device.post(
@@ -592,7 +589,7 @@ mod tests {
         );
         assert_eq!(wrong_device.poll(), Err(Error::Engine));
         assert_eq!(wrong_device.queue.queue.count, 0);
-        let queue = ExtentQueue::new(Queue::new(), &EXTENTS, 16384).unwrap();
+        let queue = ExtentQueue::try_new(Queue::new(), &EXTENTS, 16384).ok().unwrap();
         let mut device = DiskDevice::new(queue, 1536).unwrap();
         let ticket = Ticket { step: 1, op: 0 };
         assert_eq!(
@@ -655,8 +652,8 @@ mod tests {
                 ..EXTENTS[1]
             },
         ];
-        assert!(ExtentQueue::new(Queue::new(), &overlap, 16384).is_err());
-        assert!(ExtentQueue::new(Queue::new(), &EXTENTS, 8500).is_err());
+        assert!(ExtentQueue::try_new(Queue::new(), &overlap, 16384).is_err());
+        assert!(ExtentQueue::try_new(Queue::new(), &EXTENTS, 8500).is_err());
         let gap = [
             EXTENTS[0],
             SourceExtent {
@@ -664,7 +661,7 @@ mod tests {
                 ..EXTENTS[1]
             },
         ];
-        let mut queue = ExtentQueue::new(Queue::new(), &gap, 16384).unwrap();
+        let mut queue = ExtentQueue::try_new(Queue::new(), &gap, 16384).ok().unwrap();
         for (source, bytes) in [(BASE - 1, 2), (u64::MAX, 2)] {
             assert_eq!(queue.post(source, ram(4096), bytes), Err(Error::Invalid));
         }
@@ -673,16 +670,16 @@ mod tests {
     }
     #[test]
     fn uncertain_transport_retains_state_but_a_fenced_read_error_is_distinct() {
-        let mut queue = ExtentQueue::new(Queue::new(), &EXTENTS, 16384).unwrap();
+        let mut queue = ExtentQueue::try_new(Queue::new(), &EXTENTS, 16384).ok().unwrap();
         assert_eq!(queue.post(BASE, ram(4096), 512), Ok(Posted::Accepted));
         queue.queue.poll_error = true;
         assert_eq!(queue.poll(), Err(Error::Engine));
         assert!(queue.active.is_some());
-        let mut queue = ExtentQueue::new(Queue::new(), &EXTENTS, 16384).unwrap();
+        let mut queue = ExtentQueue::try_new(Queue::new(), &EXTENTS, 16384).ok().unwrap();
         queue.queue.post_error = true;
         assert_eq!(queue.post(BASE, ram(4096), 512), Err(Error::Engine));
         assert!(queue.active.is_some());
-        let mut queue = ExtentQueue::new(Queue::new(), &EXTENTS, 16384).unwrap();
+        let mut queue = ExtentQueue::try_new(Queue::new(), &EXTENTS, 16384).ok().unwrap();
         assert_eq!(queue.post(BASE, ram(4096), 512), Ok(Posted::Accepted));
         queue.queue.ready = true;
         queue.queue.failed_read = true;

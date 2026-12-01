@@ -103,7 +103,7 @@ fn noncontiguous_disk_extents_stay_on_same_typed_vram_move_until_visibility() {
         visible: false,
     }));
     let peer = Peer(state.clone());
-    let queue = ExtentQueue::new(peer, &extents, 0x10000).unwrap();
+    let queue = ExtentQueue::try_new(peer, &extents, 0x10000).ok().unwrap();
     let mut device = DiskDevice::new(queue, 8192).unwrap();
     let ticket = Ticket { step: 5, op: 0 };
     assert_eq!(

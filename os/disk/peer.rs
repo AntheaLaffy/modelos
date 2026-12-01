@@ -37,9 +37,6 @@ impl<'a, R: DmaAddress, C: Visibility> PeerDma<'a, R, C> {
             coherence,
         })
     }
-    pub fn into_parts(self) -> (R, C) {
-        (self.ram, self.coherence)
-    }
 }
 impl<R: DmaAddress, C: Visibility> DmaAddress for PeerDma<'_, R, C> {
     fn bus(&self, location: Location, bytes: u64, device_writes: bool) -> Result<u64> {

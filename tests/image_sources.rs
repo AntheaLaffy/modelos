@@ -131,7 +131,7 @@ fn catalogue_find_and_existing_queue_translate_fragmented_logical_read() {
         reads: reads.clone(),
         flight: false,
     };
-    let mut queue = ExtentQueue::new(queue, &extents, sources.capacity()).unwrap();
+    let mut queue = ExtentQueue::try_new(queue, &extents, sources.capacity()).ok().unwrap();
     assert_eq!(queue.post(2048, ram(0x20000), 4096), Ok(Posted::Accepted));
     assert_eq!(
         queue.post_write(0x20000, 2048, 4096),
