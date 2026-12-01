@@ -59,6 +59,9 @@ impl<'a> Storage<'a> {
         if let Some(source) = self.descriptor_source {
             sequence.upload_descriptors(source.address())?;
         }
+        if let Some(timing) = self.timing {
+            sequence.time_interval(timing.range().address())?;
+        }
         Ok(sequence)
     }
 

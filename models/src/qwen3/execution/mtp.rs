@@ -777,13 +777,7 @@ impl<'a> Native<'a> {
                 preparation.recycle_template();
                 let (mut storage, relocations) =
                     preparation.slot_recording_storage(&slot, &self.compiler.storage)?;
-                let timing = storage.timing;
                 let mut sequence = storage.record(Some(relocations), flags).map_err(invalid)?;
-                if let Some(timing) = timing {
-                    sequence
-                        .time_interval(timing.range().address())
-                        .map_err(invalid)?;
-                }
                 let recipe = match &target {
                     qwen3_5::rounds::Recipe::Decode(w) => Recipe::Decode(w),
                     qwen3_5::rounds::Recipe::Prompt(p) => Recipe::Prompt(p),

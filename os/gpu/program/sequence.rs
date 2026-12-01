@@ -1173,11 +1173,7 @@ struct Invocation {
             argument: [u8; 8],
             readback: MappedRange<'_>,
         ) -> (RecordedProgram<'a>, [CopySlot; 3]) {
-            let timing = storage.timing.unwrap();
             let mut sequence = storage.record(Some(trace), workers).unwrap();
-            sequence
-                .time_interval(timing.range().address())
-                .unwrap();
             let op = op();
             let prepared = prototype();
             let constant = [0; 0x380 + 1144];

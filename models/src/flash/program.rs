@@ -361,7 +361,7 @@ impl<'a, 'image> Program<'a, 'image> {
         } else {
             Submission::new
         };
-        Ok(publish(
+        let submission = publish(
             self.key,
             self.storage
                 .push
@@ -370,7 +370,13 @@ impl<'a, 'image> Program<'a, 'image> {
             self.storage.signal_cpu,
             self.storage.value,
             mappings,
-        ))
+        );
+        // The recording carries the CAB5 reports, so the device's busy time
+        // reaches the round profile.
+        Ok(match self.storage.timing {
+            Some(timing) => unsafe { submission.with_timing(timing) },
+            None => submission,
+        })
     }
 }
 /// One already-qualified original invocation, consumed immediately by the

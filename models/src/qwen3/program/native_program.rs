@@ -25,12 +25,8 @@ impl Model<'_> {
         relocations: (&'s mut [RelocationSlot], MappedRange<'_>),
         sample: bool,
     ) -> Result<(RecordedProgram<'s>, CopySlot)> {
-        let timing = storage.timing;
         let (relocations, readback) = relocations;
         let mut sequence = storage.record(Some(relocations), &[])?;
-        if let Some(timing) = timing {
-            sequence.time_interval(timing.range().address())?;
-        }
         let input = sequence.copy(
             upload.source.address(),
             upload.destination.address(),
