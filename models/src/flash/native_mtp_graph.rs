@@ -114,18 +114,14 @@ pub fn draft_rest(
             [Term::rows(), Term::constant(columns), one],
         )?;
     }
-    let live = |index| Operand {
-        kind: Operand::LIVE,
-        index,
-    };
-    let residual = live(V::NATIVE_RESIDUAL);
+    let residual = Operand::live(V::NATIVE_RESIDUAL);
 
     for (op, segment, operands) in [
         (
             "native_mmvq",
             segment::ATTENTION,
             &[
-                live(V::NATIVE_MTP_QUANTIZED),
+                Operand::live(V::NATIVE_MTP_QUANTIZED),
                 c(0),
                 b(QUERY_GATE),
                 c(global(W::QUERY)?),
@@ -138,10 +134,10 @@ pub fn draft_rest(
             &[
                 c(capacity),
                 b(QUERY_GATE),
-                live(V::NATIVE_WINDOW_POSITIONS),
+                Operand::live(V::NATIVE_WINDOW_POSITIONS),
                 b(QUERY),
-                live(V::NATIVE_WINDOW_STEPS),
-                live(V::NATIVE_MTP_IDS),
+                Operand::live(V::NATIVE_WINDOW_STEPS),
+                Operand::live(V::NATIVE_MTP_IDS),
                 b(ATTENTION_SCRATCH),
                 b(ATTENTION),
                 b(GATED),
@@ -176,7 +172,7 @@ pub fn draft_rest(
                 b(MIXED),
                 b(HC_SCRATCH),
                 b(ATTENTION_OUTPUT),
-                live(V::NATIVE_INJECTION),
+                Operand::live(V::NATIVE_INJECTION),
             ],
         ),
     ] {
@@ -187,7 +183,7 @@ pub fn draft_rest(
     let mut ffn = [Operand::default(); 19];
     w.append(
         &Graph::parse(&raw[..n])?,
-        &[(live(V::GDN_MIXED), b(MIXED))],
+        &[(Operand::live(V::GDN_MIXED), b(MIXED))],
         &mut ffn,
     )?;
     let combined = ffn[draft_ffn_buffer::OUTPUT as usize];
@@ -251,11 +247,11 @@ pub fn draft_rest(
                 b(PROBABILITIES),
                 b(TOP_SCRATCH),
                 residual,
-                live(V::NATIVE_MTP_ROW),
-                live(V::NATIVE_MTP_NEXT_RESIDUAL),
-                live(V::NATIVE_MTP_NEXT_TOKEN),
-                live(V::NATIVE_MTP_OUTPUT),
-                live(V::NATIVE_MTP_PROBABILITY),
+                Operand::live(V::NATIVE_MTP_ROW),
+                Operand::live(V::NATIVE_MTP_NEXT_RESIDUAL),
+                Operand::live(V::NATIVE_MTP_NEXT_TOKEN),
+                Operand::live(V::NATIVE_MTP_OUTPUT),
+                Operand::live(V::NATIVE_MTP_PROBABILITY),
             ],
         ),
     ] {

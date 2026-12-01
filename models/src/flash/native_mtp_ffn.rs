@@ -78,10 +78,7 @@ pub fn draft_ffn(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
             [Term::rows(), Term::constant(columns), one],
         )?;
     }
-    let mixed = Operand {
-        kind: Operand::LIVE,
-        index: V::GDN_MIXED,
-    };
+    let mixed = Operand::live(V::GDN_MIXED);
 
     for (op, segment, operands) in [
         (

@@ -246,13 +246,7 @@ pub fn decode_prelude(model: &Model<'_>, max_rows: u32, out: &mut [u8]) -> Resul
             0,
             0,
             segment::PRELUDE,
-            &[
-                Operand {
-                    kind: Operand::LIVE,
-                    index: source,
-                },
-                b(destination),
-            ],
+            &[Operand::live(source), b(destination)],
         )?;
     }
 
@@ -327,10 +321,6 @@ pub fn decode_qsa_attention(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Re
     ] {
         w.buffer(id, name, bytes, dimensions)?;
     }
-    let live = |index| Operand {
-        kind: Operand::LIVE,
-        index,
-    };
     w.stage(
         "native_qsa_attention",
         layer,
@@ -339,10 +329,10 @@ pub fn decode_qsa_attention(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Re
         0,
         segment::ATTENTION,
         &[
-            live(super::vocabulary::QSA_QUERY),
-            live(super::vocabulary::QSA_QUERY_GATE),
-            live(super::vocabulary::QSA_INDEX_STEPS),
-            live(super::vocabulary::QSA_IDS),
+            Operand::live(super::vocabulary::QSA_QUERY),
+            Operand::live(super::vocabulary::QSA_QUERY_GATE),
+            Operand::live(super::vocabulary::QSA_INDEX_STEPS),
+            Operand::live(super::vocabulary::QSA_IDS),
             b(0),
             b(1),
             b(2),
@@ -363,28 +353,24 @@ pub fn decode_qsa_prepare(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Resu
     }
     let mut w = modelos_core::model::graph::Writer::<2, 1, 2, 128>::new([g.heads, g.head_dim]);
     w.buffer(0, "query", 4, [Term::rows(), Term::fact(0), Term::fact(1)])?;
-    let live = |index| Operand {
-        kind: Operand::LIVE,
-        index,
-    };
 
     for (op, segment, operands) in [
         (
             "native_qsa_kv",
             segment::ATTENTION,
             &[
-                live(super::vocabulary::QSA_KEY),
-                live(super::vocabulary::QSA_VALUE),
-                live(super::vocabulary::QSA_INDEX_STEPS),
-                live(super::vocabulary::QSA_KEY_POSITIONS),
+                Operand::live(super::vocabulary::QSA_KEY),
+                Operand::live(super::vocabulary::QSA_VALUE),
+                Operand::live(super::vocabulary::QSA_INDEX_STEPS),
+                Operand::live(super::vocabulary::QSA_KEY_POSITIONS),
             ] as &[_],
         ),
         (
             "native_qsa_query",
             segment::ATTENTION,
             &[
-                live(super::vocabulary::QSA_QUERY_GATE),
-                live(super::vocabulary::QSA_QUERY_POSITIONS),
+                Operand::live(super::vocabulary::QSA_QUERY_GATE),
+                Operand::live(super::vocabulary::QSA_QUERY_POSITIONS),
                 b(0),
             ],
         ),
@@ -425,10 +411,6 @@ pub fn decode_qsa_index(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result
     ] {
         w.buffer(id, name, bytes, dimensions)?;
     }
-    let live = |index| Operand {
-        kind: Operand::LIVE,
-        index,
-    };
     w.stage(
         "native_qsa_index",
         layer,
@@ -437,10 +419,10 @@ pub fn decode_qsa_index(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result
         0,
         segment::ATTENTION,
         &[
-            live(super::vocabulary::QSA_INDEX_KEY),
-            live(super::vocabulary::QSA_INDEX_QUERY),
-            live(super::vocabulary::QSA_INDEX_STEPS),
-            live(super::vocabulary::QSA_INDEX_POSITIONS),
+            Operand::live(super::vocabulary::QSA_INDEX_KEY),
+            Operand::live(super::vocabulary::QSA_INDEX_QUERY),
+            Operand::live(super::vocabulary::QSA_INDEX_STEPS),
+            Operand::live(super::vocabulary::QSA_INDEX_POSITIONS),
             b(0),
             b(1),
             b(2),
@@ -480,10 +462,6 @@ pub fn decode_gdn_suffix(
     ] {
         w.buffer(i, name, 4, [Term::rows(), Term::fact(fact), one])?;
     }
-    let live = |index| Operand {
-        kind: Operand::LIVE,
-        index,
-    };
     w.stage(
         "native_gdn",
         layer,
@@ -492,11 +470,11 @@ pub fn decode_gdn_suffix(
         0,
         segment::ATTENTION,
         &[
-            live(super::vocabulary::GDN_MIXED),
-            live(super::vocabulary::GDN_QKV),
-            live(super::vocabulary::GDN_Z),
+            Operand::live(super::vocabulary::GDN_MIXED),
+            Operand::live(super::vocabulary::GDN_QKV),
+            Operand::live(super::vocabulary::GDN_Z),
             if self_commit {
-                live(super::vocabulary::GDN_KEEP)
+                Operand::live(super::vocabulary::GDN_KEEP)
             } else {
                 c(0)
             },
@@ -596,17 +574,13 @@ pub fn decode_gdn(
     ] {
         w.buffer(id, name, bytes, dimensions)?;
     }
-    let live = |index| Operand {
-        kind: Operand::LIVE,
-        index,
-    };
 
     for (op, segment, operands) in [
         (
             "native_quantize",
             segment::ATTENTION,
             &[
-                live(super::vocabulary::GDN_MIXED),
+                Operand::live(super::vocabulary::GDN_MIXED),
                 b(MIXED_QUANTIZED),
                 c(g.n),
             ] as &[_],
@@ -625,11 +599,11 @@ pub fn decode_gdn(
         w.stage(op, layer, layer, 0, 0, segment, operands)?;
     }
     let mut gdn = [
-        live(super::vocabulary::GDN_MIXED),
+        Operand::live(super::vocabulary::GDN_MIXED),
         b(QKV),
         b(Z),
         if self_commit {
-            live(super::vocabulary::GDN_KEEP)
+            Operand::live(super::vocabulary::GDN_KEEP)
         } else {
             c(0)
         },
@@ -869,10 +843,7 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
         0,
         ATTENTION,
         &[
-            Operand {
-                kind: Operand::LIVE,
-                index: super::vocabulary::PLE_INPUT,
-            },
+            Operand::live(super::vocabulary::PLE_INPUT),
             b(B::RESIDUAL),
             b(B::MIXED_BF16),
             b(B::MIXED_LOW),
@@ -983,22 +954,13 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
             ROUTE,
             &[
                 b(B::ROUTE_IDS),
-                Operand {
-                    kind: Operand::LIVE,
-                    index: super::vocabulary::ROUTE_READBACK,
-                },
+                Operand::live(super::vocabulary::ROUTE_READBACK),
             ],
         ),
         (
             "expert_input_readback",
             INPUT,
-            &[
-                b(B::MIXED),
-                Operand {
-                    kind: Operand::LIVE,
-                    index: super::vocabulary::EXPERT_INPUT,
-                },
-            ],
+            &[b(B::MIXED), Operand::live(super::vocabulary::EXPERT_INPUT)],
         ),
         (
             "shared",
@@ -1018,18 +980,9 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
             "expert_groups",
             GROUPS,
             &[
-                Operand {
-                    kind: Operand::LIVE,
-                    index: super::vocabulary::GROUP_PLAN,
-                },
-                Operand {
-                    kind: Operand::LIVE,
-                    index: super::vocabulary::JOIN_STRATEGY,
-                },
-                Operand {
-                    kind: Operand::LIVE,
-                    index: super::vocabulary::JOIN_TABLE,
-                },
+                Operand::live(super::vocabulary::GROUP_PLAN),
+                Operand::live(super::vocabulary::JOIN_STRATEGY),
+                Operand::live(super::vocabulary::JOIN_TABLE),
             ],
         ),
     ] {
@@ -1037,14 +990,8 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
     }
     let combine = |next: u32| {
         [
-            Operand {
-                kind: Operand::LIVE,
-                index: super::vocabulary::ROUTED_OUTPUT,
-            },
-            Operand {
-                kind: Operand::LIVE,
-                index: super::vocabulary::EXPERT_SLOTS,
-            },
+            Operand::live(super::vocabulary::ROUTED_OUTPUT),
+            Operand::live(super::vocabulary::EXPERT_SLOTS),
             b(B::ROUTE_WEIGHTS),
             b(B::SHARED_OUTPUT),
             b(B::SHARED_SCALAR),
@@ -1073,14 +1020,8 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
             segment::MTP,
             &[
                 b(B::RESIDUAL),
-                Operand {
-                    kind: Operand::LIVE,
-                    index: super::vocabulary::MTP_INPUT,
-                },
-                Operand {
-                    kind: Operand::LIVE,
-                    index: super::vocabulary::MTP_RECORDS,
-                },
+                Operand::live(super::vocabulary::MTP_INPUT),
+                Operand::live(super::vocabulary::MTP_RECORDS),
             ],
         ),
     ] {
@@ -1095,34 +1036,15 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
         segment::JOIN,
         &[
             c(EXPERT_GROUP),
-            Operand {
-                kind: Operand::LIVE,
-                index: super::vocabulary::ROUTE_READBACK,
-            },
-            Operand {
-                kind: Operand::LIVE,
-                index: super::vocabulary::JOIN_STRATEGY,
-            },
-            Operand {
-                kind: Operand::LIVE,
-                index: super::vocabulary::JOIN_TABLE,
-            },
-            Operand {
-                kind: Operand::FACT,
-                index: fact::TOP_K,
-            },
-            Operand {
-                kind: Operand::FACT,
-                index: fact::EXPERTS,
-            },
+            Operand::live(super::vocabulary::ROUTE_READBACK),
+            Operand::live(super::vocabulary::JOIN_STRATEGY),
+            Operand::live(super::vocabulary::JOIN_TABLE),
+            Operand::fact(fact::TOP_K),
+            Operand::fact(fact::EXPERTS),
         ],
     )?;
     {
         use super::vocabulary as V;
-        let live = |index| Operand {
-            kind: Operand::LIVE,
-            index,
-        };
         w.stage(
             "join_rows",
             0,
@@ -1132,18 +1054,18 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
             segment::JOIN_ROWS,
             &[
                 b(B::ROUTE_IDS),
-                live(V::JOIN_SEED),
-                live(V::JOIN_WORKSPACE),
-                live(V::JOIN_DEVICE_COUNTS),
-                live(V::JOIN_DEVICE_SLOTS),
-                live(V::JOIN_DEVICE_SOURCE),
-                live(V::JOIN_DEVICE_BOUNDS),
-                live(V::JOIN_COUNTS),
-                live(V::JOIN_SLOTS),
-                live(V::JOIN_SOURCE),
-                live(V::JOIN_BOUNDS),
-                live(V::JOIN_ORDER),
-                live(V::JOIN_TABLE),
+                Operand::live(V::JOIN_SEED),
+                Operand::live(V::JOIN_WORKSPACE),
+                Operand::live(V::JOIN_DEVICE_COUNTS),
+                Operand::live(V::JOIN_DEVICE_SLOTS),
+                Operand::live(V::JOIN_DEVICE_SOURCE),
+                Operand::live(V::JOIN_DEVICE_BOUNDS),
+                Operand::live(V::JOIN_COUNTS),
+                Operand::live(V::JOIN_SLOTS),
+                Operand::live(V::JOIN_SOURCE),
+                Operand::live(V::JOIN_BOUNDS),
+                Operand::live(V::JOIN_ORDER),
+                Operand::live(V::JOIN_TABLE),
             ],
         )?;
     }
@@ -1156,26 +1078,11 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
         segment::WINDOW_JOIN,
         &[
             c(EXPERT_GROUP),
-            Operand {
-                kind: Operand::LIVE,
-                index: super::vocabulary::WINDOW_KEYS,
-            },
-            Operand {
-                kind: Operand::LIVE,
-                index: super::vocabulary::JOIN_STRATEGY,
-            },
-            Operand {
-                kind: Operand::LIVE,
-                index: super::vocabulary::JOIN_TABLE,
-            },
-            Operand {
-                kind: Operand::FACT,
-                index: fact::TOP_K,
-            },
-            Operand {
-                kind: Operand::FACT,
-                index: fact::EXPERTS,
-            },
+            Operand::live(super::vocabulary::WINDOW_KEYS),
+            Operand::live(super::vocabulary::JOIN_STRATEGY),
+            Operand::live(super::vocabulary::JOIN_TABLE),
+            Operand::fact(fact::TOP_K),
+            Operand::fact(fact::EXPERTS),
         ],
     )?;
     w.finish(out)
@@ -1293,14 +1200,6 @@ fn draft_prefix_graph(
     ] {
         w.buffer(id, name, bytes, dimensions)?;
     }
-    let live = |index| Operand {
-        kind: Operand::LIVE,
-        index,
-    };
-    let weight = |index| Operand {
-        kind: Operand::WEIGHT,
-        index,
-    };
 
     for (op, segment, operands) in [
         (
@@ -1312,8 +1211,8 @@ fn draft_prefix_graph(
             "mtp_inputs",
             segment::MTP,
             &[
-                live(V::MTP_NEXT_TOKENS),
-                live(V::MTP_BOUNDS),
+                Operand::live(V::MTP_NEXT_TOKENS),
+                Operand::live(V::MTP_BOUNDS),
                 b(B::TOKENS),
                 b(B::BOUNDS),
             ],
@@ -1331,17 +1230,23 @@ fn draft_prefix_graph(
             c(factor),
             c(columns),
             c(units),
-            weight(tensor),
+            Operand::weight(tensor),
             b(input),
             b(output),
             b(B::QUANTIZED),
             b(B::BOUNDS),
             b(B::IDENTITY),
-            live(V::MTP_MMQ_FIXUP),
+            Operand::live(V::MTP_MMQ_FIXUP),
         ]
     };
     let rms = |input, tensor, cols, factor, groups| {
-        [b(input), weight(tensor), c(cols), c(factor), c(groups)]
+        [
+            b(input),
+            Operand::weight(tensor),
+            c(cols),
+            c(factor),
+            c(groups),
+        ]
     };
 
     for (op, segment, operands) in [
@@ -1358,7 +1263,7 @@ fn draft_prefix_graph(
         (
             "mtp_hidden",
             segment::MTP,
-            &[live(V::MTP_RESIDUAL), b(B::HIDDEN)],
+            &[Operand::live(V::MTP_RESIDUAL), b(B::HIDDEN)],
         ),
     ] {
         w.stage(op, 0, 0, 0, 0, segment, operands)?;
@@ -1400,9 +1305,9 @@ fn draft_prefix_graph(
         segment::MTP,
         &[
             b(B::RESIDUAL),
-            weight(W::HC_NORM),
-            weight(W::HC_DOWN),
-            weight(W::HC_UP),
+            Operand::weight(W::HC_NORM),
+            Operand::weight(W::HC_DOWN),
+            Operand::weight(W::HC_UP),
             b(B::SCALES),
             b(B::NORMALIZED),
             b(B::LOW),
@@ -1566,17 +1471,13 @@ pub fn decode_qsa(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<usize
     ] {
         w.buffer(i, name, element, dims)?;
     }
-    let live = |index| Operand {
-        kind: Operand::LIVE,
-        index,
-    };
 
     for (op, segment, operands) in [
         (
             "native_quantize",
             segment::ATTENTION,
             &[
-                live(super::vocabulary::GDN_MIXED),
+                Operand::live(super::vocabulary::GDN_MIXED),
                 b(MIXED_QUANTIZED),
                 c(g.n),
             ] as &[_],
@@ -1589,12 +1490,20 @@ pub fn decode_qsa(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<usize
         (
             "native_qsa_index_projection",
             segment::ATTENTION,
-            &[live(super::vocabulary::GDN_MIXED), b(INDEX_KEY), c(23)],
+            &[
+                Operand::live(super::vocabulary::GDN_MIXED),
+                b(INDEX_KEY),
+                c(23),
+            ],
         ),
         (
             "native_qsa_index_projection",
             segment::ATTENTION,
-            &[live(super::vocabulary::GDN_MIXED), b(INDEX_QUERY), c(24)],
+            &[
+                Operand::live(super::vocabulary::GDN_MIXED),
+                b(INDEX_QUERY),
+                c(24),
+            ],
         ),
     ] {
         w.stage(op, layer, layer, 0, 0, segment, operands)?;
@@ -1624,8 +1533,8 @@ pub fn decode_qsa(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<usize
             &[
                 b(KEY),
                 b(VALUE),
-                live(super::vocabulary::QSA_INDEX_STEPS),
-                live(super::vocabulary::QSA_KEY_POSITIONS),
+                Operand::live(super::vocabulary::QSA_INDEX_STEPS),
+                Operand::live(super::vocabulary::QSA_KEY_POSITIONS),
             ] as &[_],
         ),
         (
@@ -1644,7 +1553,7 @@ pub fn decode_qsa(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<usize
             segment::ATTENTION,
             &[
                 b(QUERY_GATE),
-                live(super::vocabulary::QSA_QUERY_POSITIONS),
+                Operand::live(super::vocabulary::QSA_QUERY_POSITIONS),
                 b(QUERY),
             ],
         ),
@@ -1654,8 +1563,8 @@ pub fn decode_qsa(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<usize
             &[
                 b(INDEX_KEY),
                 b(INDEX_QUERY),
-                live(super::vocabulary::QSA_INDEX_STEPS),
-                live(super::vocabulary::QSA_INDEX_POSITIONS),
+                Operand::live(super::vocabulary::QSA_INDEX_STEPS),
+                Operand::live(super::vocabulary::QSA_INDEX_POSITIONS),
                 b(SNAPSHOT),
                 b(SCORES),
                 b(IDS),
@@ -1667,7 +1576,7 @@ pub fn decode_qsa(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<usize
             &[
                 b(QUERY),
                 b(QUERY_GATE),
-                live(super::vocabulary::QSA_INDEX_STEPS),
+                Operand::live(super::vocabulary::QSA_INDEX_STEPS),
                 b(IDS),
                 b(SCRATCH),
                 b(ATTENTION),
@@ -1770,10 +1679,7 @@ pub fn decode_head(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
             "native_head_mix",
             segment::HEAD,
             &[
-                Operand {
-                    kind: Operand::LIVE,
-                    index: super::vocabulary::MTP_RESIDUAL,
-                },
+                Operand::live(super::vocabulary::MTP_RESIDUAL),
                 b(LOW),
                 b(SCALES),
                 b(MIXED),

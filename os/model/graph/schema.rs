@@ -93,6 +93,15 @@ impl Operand {
     pub const LIVE: u32 = 3;
     pub const FACT: u32 = 4;
     pub const CONSTANT: u32 = 5;
+    pub const fn weight(index: u32) -> Self {
+        Self { kind: Self::WEIGHT, index }
+    }
+    pub const fn live(index: u32) -> Self {
+        Self { kind: Self::LIVE, index }
+    }
+    pub const fn fact(index: u32) -> Self {
+        Self { kind: Self::FACT, index }
+    }
 }
 
 /// One stage: the vocabulary operation it runs, the layers it applies to

@@ -42,14 +42,10 @@ pub fn decode_layer(
     } else {
         decode_gdn(model, layer, self_commit, &mut bytes)
     }?;
-    let live = |index| Operand {
-        kind: Operand::LIVE,
-        index,
-    };
     let mut attention = [Operand::default(); 17];
     writer.append(
         &Graph::parse(&bytes[..n])?,
-        &[(live(V::GDN_MIXED), hc[3])],
+        &[(Operand::live(V::GDN_MIXED), hc[3])],
         &mut attention,
     )?;
     let attention_output = attention[if qsa {
@@ -62,8 +58,8 @@ pub fn decode_layer(
     writer.append(
         &Graph::parse(&bytes[..n])?,
         &[
-            (live(V::NATIVE_BLOCK_OUTPUT), attention_output),
-            (live(V::NATIVE_INJECTION), hc[2]),
+            (Operand::live(V::NATIVE_BLOCK_OUTPUT), attention_output),
+            (Operand::live(V::NATIVE_INJECTION), hc[2]),
         ],
         &mut ffn,
     )?;
@@ -124,21 +120,17 @@ fn attention_read(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<usize
             [Term::rows(), Term::constant(columns), Term::constant(1)],
         )?;
     }
-    let live = |index| Operand {
-        kind: Operand::LIVE,
-        index,
-    };
     let args = [
         c(0),
         c(u32::from(layer > 1)),
-        live(V::NATIVE_RESIDUAL),
+        Operand::live(V::NATIVE_RESIDUAL),
         b(0),
         b(1),
         b(2),
         b(3),
         b(4),
-        live(V::NATIVE_BLOCK_OUTPUT),
-        live(V::NATIVE_INJECTION),
+        Operand::live(V::NATIVE_BLOCK_OUTPUT),
+        Operand::live(V::NATIVE_INJECTION),
     ];
     w.stage(
         "native_hc",

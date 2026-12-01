@@ -63,10 +63,6 @@ pub fn decode_ffn(model: &Model<'_>, layer: u32, hits: bool, out: &mut [u8]) -> 
             [Term::rows(), Term::constant(columns), one],
         )?;
     }
-    let live = |index| Operand {
-        kind: Operand::LIVE,
-        index,
-    };
 
     // Verifier::pre retains a distinct Expert quantizer and image after shared.
     for (op, segment, operands) in [
@@ -76,14 +72,14 @@ pub fn decode_ffn(model: &Model<'_>, layer: u32, hits: bool, out: &mut [u8]) -> 
             &[
                 c(1),
                 c(1),
-                live(V::NATIVE_RESIDUAL),
+                Operand::live(V::NATIVE_RESIDUAL),
                 b(LOW),
                 b(SCALES),
                 b(INJECTION),
                 b(MIXED),
                 b(SCRATCH),
-                live(V::NATIVE_BLOCK_OUTPUT),
-                live(V::NATIVE_INJECTION),
+                Operand::live(V::NATIVE_BLOCK_OUTPUT),
+                Operand::live(V::NATIVE_INJECTION),
             ] as &[_],
         ),
         (
@@ -99,16 +95,16 @@ pub fn decode_ffn(model: &Model<'_>, layer: u32, hits: bool, out: &mut [u8]) -> 
         (
             "route_readback",
             segment::ROUTE,
-            &[b(IDS), live(V::ROUTE_READBACK)],
+            &[b(IDS), Operand::live(V::ROUTE_READBACK)],
         ),
         (
             modelos_core::model::join::OPERATION,
             segment::JOIN,
             &[
                 c(EXPERT_GROUP),
-                live(V::ROUTE_READBACK),
-                live(V::JOIN_STRATEGY),
-                live(V::JOIN_TABLE),
+                Operand::live(V::ROUTE_READBACK),
+                Operand::live(V::JOIN_STRATEGY),
+                Operand::live(V::JOIN_TABLE),
                 c(g.top_k),
                 c(g.experts),
             ],
@@ -116,25 +112,25 @@ pub fn decode_ffn(model: &Model<'_>, layer: u32, hits: bool, out: &mut [u8]) -> 
         (
             "expert_input_readback",
             segment::INPUT,
-            &[b(MIXED), live(V::EXPERT_INPUT)],
+            &[b(MIXED), Operand::live(V::EXPERT_INPUT)],
         ),
         (
             "join_rows",
             segment::JOIN_ROWS,
             &[
                 b(IDS),
-                live(V::JOIN_SEED),
-                live(V::JOIN_WORKSPACE),
-                live(V::JOIN_DEVICE_COUNTS),
-                live(V::JOIN_DEVICE_SLOTS),
-                live(V::JOIN_DEVICE_SOURCE),
-                live(V::JOIN_DEVICE_BOUNDS),
-                live(V::JOIN_COUNTS),
-                live(V::JOIN_SLOTS),
-                live(V::JOIN_SOURCE),
-                live(V::JOIN_BOUNDS),
-                live(V::JOIN_ORDER),
-                live(V::JOIN_TABLE),
+                Operand::live(V::JOIN_SEED),
+                Operand::live(V::JOIN_WORKSPACE),
+                Operand::live(V::JOIN_DEVICE_COUNTS),
+                Operand::live(V::JOIN_DEVICE_SLOTS),
+                Operand::live(V::JOIN_DEVICE_SOURCE),
+                Operand::live(V::JOIN_DEVICE_BOUNDS),
+                Operand::live(V::JOIN_COUNTS),
+                Operand::live(V::JOIN_SLOTS),
+                Operand::live(V::JOIN_SOURCE),
+                Operand::live(V::JOIN_BOUNDS),
+                Operand::live(V::JOIN_ORDER),
+                Operand::live(V::JOIN_TABLE),
             ],
         ),
         ("native_expert_input", segment::SHARED, &[b(MIXED)]),
@@ -182,23 +178,23 @@ pub fn decode_ffn(model: &Model<'_>, layer: u32, hits: bool, out: &mut [u8]) -> 
             "expert_groups",
             segment::GROUPS,
             &[
-                live(V::GROUP_PLAN),
-                live(V::JOIN_STRATEGY),
-                live(V::JOIN_TABLE),
+                Operand::live(V::GROUP_PLAN),
+                Operand::live(V::JOIN_STRATEGY),
+                Operand::live(V::JOIN_TABLE),
             ],
         ),
     ] {
         w.stage(op, layer, layer, 0, 0, segment, operands)?;
     }
     let args = [
-        live(V::ROUTED_OUTPUT),
+        Operand::live(V::ROUTED_OUTPUT),
         b(WEIGHTS),
         b(SHARED),
         b(COMBINED),
         c(u32::from(hits)),
-        live(V::NATIVE_HITS),
-        live(V::NATIVE_HIT_DESTINATIONS),
-        live(V::NATIVE_HIT_COUNT),
+        Operand::live(V::NATIVE_HITS),
+        Operand::live(V::NATIVE_HIT_DESTINATIONS),
+        Operand::live(V::NATIVE_HIT_COUNT),
     ];
     w.stage(
         "native_combine",
@@ -217,7 +213,7 @@ pub fn decode_ffn(model: &Model<'_>, layer: u32, hits: bool, out: &mut [u8]) -> 
             0,
             0,
             segment::EXPERTS,
-            &[live(V::NATIVE_RESIDUAL), b(COMBINED), b(INJECTION)],
+            &[Operand::live(V::NATIVE_RESIDUAL), b(COMBINED), b(INJECTION)],
         )?;
     }
     w.finish(out)

@@ -11,10 +11,6 @@ pub fn decode_commit(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
         return Err(Error::Invalid);
     }
     let mut w = Writer::<0, 0, 50, 2048>::new([]);
-    let live = |index| Operand {
-        kind: Operand::LIVE,
-        index,
-    };
     w.stage(
         "mapped_i32",
         0,
@@ -22,7 +18,10 @@ pub fn decode_commit(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
         0,
         0,
         segment::COMMIT,
-        &[live(V::NATIVE_COMMIT_HOST), live(V::NATIVE_COMMIT_RECORDS)],
+        &[
+            Operand::live(V::NATIVE_COMMIT_HOST),
+            Operand::live(V::NATIVE_COMMIT_RECORDS),
+        ],
     )?;
     for layer in 0..g.layers {
         if layer % g.attention_interval == g.attention_interval - 1 {
@@ -34,9 +33,9 @@ pub fn decode_commit(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
                 0,
                 segment::COMMIT,
                 &[
-                    live(V::NATIVE_COMMIT_RECORDS),
-                    live(V::NATIVE_COMMIT_INDEX),
-                    live(V::NATIVE_COMMIT_SNAPSHOT),
+                    Operand::live(V::NATIVE_COMMIT_RECORDS),
+                    Operand::live(V::NATIVE_COMMIT_INDEX),
+                    Operand::live(V::NATIVE_COMMIT_SNAPSHOT),
                 ],
             )?;
         } else {
@@ -48,11 +47,11 @@ pub fn decode_commit(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
                 0,
                 segment::COMMIT,
                 &[
-                    live(V::NATIVE_COMMIT_RECORDS),
-                    live(V::NATIVE_COMMIT_QKV),
-                    live(V::NATIVE_COMMIT_CONVOLVED),
-                    live(V::NATIVE_COMMIT_GATE),
-                    live(V::NATIVE_COMMIT_BETA),
+                    Operand::live(V::NATIVE_COMMIT_RECORDS),
+                    Operand::live(V::NATIVE_COMMIT_QKV),
+                    Operand::live(V::NATIVE_COMMIT_CONVOLVED),
+                    Operand::live(V::NATIVE_COMMIT_GATE),
+                    Operand::live(V::NATIVE_COMMIT_BETA),
                 ],
             )?;
         }
@@ -64,7 +63,10 @@ pub fn decode_commit(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
         0,
         0,
         segment::COMMIT,
-        &[live(V::NATIVE_COMMIT_RECORDS), live(V::NATIVE_COMMIT_PLE)],
+        &[
+            Operand::live(V::NATIVE_COMMIT_RECORDS),
+            Operand::live(V::NATIVE_COMMIT_PLE),
+        ],
     )?;
     w.finish(out)
 }

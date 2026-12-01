@@ -34,23 +34,19 @@ pub fn decode_ple(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
     ] {
         w.buffer(index, name, 4, [rows, Term::fact(columns), one])?;
     }
-    let live = |index| Operand {
-        kind: Operand::LIVE,
-        index,
-    };
 
     for (op, segment, operands) in [
         (
             "mapped_i32",
             segment::ATTENTION,
-            &[live(super::super::vocabulary::PLE_INPUT), b(INPUT)] as &[_],
+            &[Operand::live(super::super::vocabulary::PLE_INPUT), b(INPUT)] as &[_],
         ),
         (
             "native_ple",
             segment::ATTENTION,
             &[
                 b(INPUT),
-                live(super::super::vocabulary::NATIVE_RESIDUAL),
+                Operand::live(super::super::vocabulary::NATIVE_RESIDUAL),
                 b(KEY),
                 b(VALUE),
                 b(KEY_NORM),

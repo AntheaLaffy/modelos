@@ -101,10 +101,7 @@ pub fn draft_front(
             segment::MTP,
             &[
                 b(15),
-                Operand {
-                    kind: Operand::WEIGHT,
-                    index: W::KEY_NORM,
-                },
+                Operand::weight(W::KEY_NORM),
                 c(g.head_dim),
                 c(g.kv_heads),
                 c(1),
@@ -162,19 +159,15 @@ pub fn draft_forward(
         key: mapped(front.key).index,
         value: mapped(front.value).index,
     };
-    let live = |index| Operand {
-        kind: Operand::LIVE,
-        index,
-    };
     use draft_rest_buffer as R;
     let (n, rest) = draft_rest(model, capacity, draft, &mut raw)?;
     let mut r = [Operand::default(); 36];
     w.append(
         &Graph::parse(&raw[..n])?,
         &[
-            (live(V::NATIVE_RESIDUAL), b(front.residual)),
-            (live(V::NATIVE_INJECTION), b(front.injection)),
-            (live(V::NATIVE_MTP_QUANTIZED), b(front.quantized)),
+            (Operand::live(V::NATIVE_RESIDUAL), b(front.residual)),
+            (Operand::live(V::NATIVE_INJECTION), b(front.injection)),
+            (Operand::live(V::NATIVE_MTP_QUANTIZED), b(front.quantized)),
             (b(R::LOW), b(front.low)),
             (b(R::SCALES), b(front.scales)),
             (b(R::MIXED), b(front.mixed)),
