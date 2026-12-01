@@ -158,7 +158,7 @@ def prepare(item, out):
                             timeout_ms=point.get('request_timeout_ms', 120000)))
         if len(names) > 1:
             windows[-1]['instances'] = {key: point['scene'].get(key) or {} for key in
-                ('model_names', 'model_instances', 'source_copies', 'vram_shares')}
+                ('model_names', 'model_instances', 'source_copies', 'instance_classes', 'vram_shares')}
     if windows:
         cfg["corpus"] = windows[0]["corpus"]
         cfg["scene"]["windows"] = windows
@@ -197,7 +197,7 @@ def prepare(item, out):
         " Quote565 suite: original request lengths and timestamps; arrival prefix only; one repeat. "
         "Consecutive windows share the boot and its cache state. Budget termination is censored, not completion.")
     if len(names) > 1:
-        cfg['boundary'] += " Instance sets grow monotonically; fixed shares are placement intent, without a migration/reset between points. Original per-point response limits and input/output lengths are retained."
+        cfg['boundary'] += " Retained copies require matching source, creation class and placement quota, with drained requests; changed copies are unloaded and recreated. Published unloaded/live=0 is required before reusing their capacity. Base quotas are restored then reapplied. Warm state is not a cold-state equivalence claim. Original per-point response limits and input/output lengths are retained."
     return cfg
 
 

@@ -801,35 +801,68 @@ def scene(job, inputs, cfg):
             measured = dict(pass_=True, windows=[])
             bound = dict(cfg['scene'].get('model_instances') or {})
             last_shares = dict(cfg['scene'].get('vram_shares') or {})
+            copy_specs = {model: (source, cfg['scene'].get('instance_classes', {}).get(model),
+                                 last_shares.get(model, 0)) for source, model, _ in source_copies}
+            last_limits = {}
             for index, window in enumerate(windows):
                 if window.get('instances'):
                     cfg['scene'].update({key: dict(value) for key, value in window['instances'].items()})
-                    cfg['scene']['model_instances'] = dict(bound)
-                    wanted = {model: source for model, source in cfg['scene']['source_copies'].items()
-                              if model not in bound}
                     point_due = time.monotonic() + cfg.get('ready_timeout_s', 600)
-                    _bind_original_models(control, cfg, set(cfg['scene']['source_copies']), point_due)
                     shares = cfg['scene']['vram_shares']
-                    if wanted or shares != last_shares:
-                        setup = job/('window-%d-setup' % index)
-                        setup.mkdir()
-                        replies = []
-                        for model, value in shares.items():
-                            instance = cfg['scene']['model_instances'].get(model)
-                            if instance is not None:
+                    classes = cfg['scene']['instance_classes']
+                    setup = job/('window-%d-setup' % index); setup.mkdir()
+                    with (setup/'setup-events.jsonl').open('a', buffering=1) as journal:
+                        journal.write(json.dumps(dict(event='begin', label=window['label'], at_ns=time.monotonic_ns()))+'\n')
+                        while True:
+                            active = control('GET', '/modelos/control/stats')
+                            rows = {row['instance']: row for row in active['models']}
+                            if all(rows.get(instance, {}).get('live') == 0 for instance in bound.values()):
+                                break
+                            if time.monotonic() >= point_due:
+                                raise RuntimeError('Previous window requests did not drain: '+window['label'])
+                            time.sleep(.1)
+                        journal.write(json.dumps(dict(event='drained', at_ns=time.monotonic_ns(),
+                            models=[rows[instance] for instance in bound.values()]))+'\n')
+                        sources = _source_copies(control, cfg['scene']['source_copies'], setup,
+                            max(0, point_due-time.monotonic())) if cfg['scene']['source_copies'] else []
+                        desired = {model: (source, classes.get(model), shares.get(model, 0))
+                                   for source, model, _ in sources}
+                        retiring = {model: bound[model] for model, spec in copy_specs.items()
+                            if desired.get(model) != spec or rows[bound[model]]['state'] not in ('ready', 'parked')}
+                        pending = set(retiring.values()); accepted = set()
+                        while pending:
+                            rows = {row['instance']: row for row in control('GET', '/modelos/control/stats')['models']}
+                            for instance in tuple(pending):
+                                row = rows.get(instance, {})
+                                if row.get('state') == 'unloaded' and row.get('live') == 0:
+                                    journal.write(json.dumps(dict(event='unloaded', at_ns=time.monotonic_ns(), model=row))+'\n')
+                                    pending.remove(instance)
+                                elif row.get('live') == 0 and instance not in accepted:
+                                    reply = control('POST', '/modelos/control/unload/%d' % instance)
+                                    journal.write(json.dumps(dict(event='unload', at_ns=time.monotonic_ns(), instance=instance, reply=reply))+'\n')
+                                    if reply.get('accepted') is not False: accepted.add(instance)
+                            if pending:
+                                if time.monotonic() >= point_due:
+                                    raise RuntimeError('Copies did not publish unloaded/live=0: '+str(sorted(pending)))
+                                time.sleep(.1)
+                        for model in retiring:
+                            del bound[model]; del copy_specs[model]
+                        cfg['scene']['model_instances'] = {model: bound[model] for model in copy_specs}
+                        _bind_original_models(control, cfg, set(cfg['scene']['source_copies']), point_due)
+                        limits = {instance: shares.get(model, 0) for model, instance in cfg['scene']['model_instances'].items()
+                                  if model not in copy_specs}
+                        if limits != last_limits:
+                            for instance, value in [*( (instance, 0) for instance in last_limits), *limits.items()]:
                                 reply = control('POST', '/modelos/control/vram-share/%d/%d' % (instance, value))
-                                replies.append(dict(model=model, instance=instance, bytes=value, reply=reply))
-                        if replies:
-                            save(setup/'vram-shares.json', dict(controls=replies,
-                                boundary='Placement intent on retained Instances; existing resident groups are not reset/migrated.'))
-                        if wanted:
-                            sources = _source_copies(control, wanted, setup, max(0, point_due-time.monotonic()))
-                            added = _activate_copies(control, sources, [], shares,
-                                cfg['scene'].get('instance_classes'), cfg, setup, point_due)
+                                journal.write(json.dumps(dict(event='share', at_ns=time.monotonic_ns(), instance=instance, bytes=value, reply=reply))+'\n')
+                        missing = [row for row in sources if row[1] not in copy_specs]
+                        if missing:
+                            added = _activate_copies(control, missing, [], shares, classes, cfg, setup, point_due)
                             cfg['scene']['model_instances'].update(added)
-                    bound = dict(cfg['scene']['model_instances'])
-                    last_shares = dict(shares)
-                    active = control('GET', '/modelos/control/stats')
+                        bound = dict(cfg['scene']['model_instances']); copy_specs = desired; last_limits = limits
+                        active = control('GET', '/modelos/control/stats')
+                        journal.write(json.dumps(dict(event='end', at_ns=time.monotonic_ns(),
+                            bindings=bound, copy_specs=copy_specs, models=active['models']))+'\n')
                 row = requests('window-%d' % index, window['corpus'],
                     **{key: window[key] for key in ('slo', 'closed_clients', 'timeout_ms') if key in window})
                 measured['windows'].append(dict(label=window['label'], measurements=row))
