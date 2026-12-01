@@ -14,7 +14,7 @@
 pub use crate::engine::objects::Event;
 use crate::engine::objects::{Admission, Handle, Instance};
 use crate::engine::policy::Observation;
-use crate::{Error, Result};
+use crate::Result;
 use alloc::{vec, vec::Vec};
 
 /// The most Instances one pass visits. The registry's own limit is smaller;
@@ -166,8 +166,9 @@ pub fn pass<'a, S>(
     events.fill(None);
     let count = candidates.len().min(MAX_INSTANCES);
     pass.overflow = candidates.len() > MAX_INSTANCES;
-    let ids =
-        core::array::from_fn::<_, MAX_INSTANCES, _>(|i| candidates.get(i).map_or(0, |c| c.id));
+    // Each Instance's measured Step time and earliest next-token deadline,
+    // which the pacing rule reads (`paced_out`).
+    let mut pace = [(0u64, None::<u64>, None::<u64>); MAX_INSTANCES];
     // Service compute and admission/restore receipts before choosing the
     // next post. Compute-channel occupancy remains a separate observation.
     for index in 0..count {
@@ -206,20 +207,13 @@ pub fn pass<'a, S>(
             }
         }
         candidate.in_flight = u32::from(instance.step_in_flight());
+        pace[index] = (
+            instance.step_ns(),
+            instance.earliest_deadline(),
+            instance.earliest_on_time(now),
+        );
     }
     order_events(&mut events[..pass.events]);
-    // Each Instance's measured Step time and earliest next-token deadline,
-    // which the pacing rule reads (`paced_out`).
-    let mut pace = [(0u64, None::<u64>, None::<u64>); MAX_INSTANCES];
-    for index in 0..count {
-        if let Some(instance) = lookup(storage, candidates[index].id) {
-            pace[index] = (
-                instance.step_ns(),
-                instance.earliest_deadline(),
-                instance.earliest_on_time(now),
-            );
-        }
-    }
     if pass.may_dispatch() {
         pass.posted = post_ranked(
             &mut candidates[..count],
@@ -238,41 +232,25 @@ pub fn pass<'a, S>(
                 (Some(mine), Some(theirs)) => mine.preempts(&theirs),
                 _ => false,
             },
-            |id| {
-                if ids[..count]
-                    .iter()
-                    .position(|other| *other == id)
-                    .is_some_and(|at| paced_out(at, &pace[..count], now))
-                {
+            |index, candidate| {
+                if paced_out(index, &pace[..count], now) {
                     return Ok(0);
                 }
-                let instance = match lookup(storage, id) {
-                    Some(instance) => instance,
-                    None => return Err(Error::State),
+                // Every candidate resolved in the first loop, or the pass
+                // would not dispatch.
+                let Some(instance) = lookup(storage, candidate.id) else {
+                    return Ok(0);
                 };
-                let posted = match post(instance, now) {
-                    Ok(posted) => posted,
-                    Err(error) => return Err(error),
-                };
+                let posted = post(instance, now)?;
+                // A synchronous submit may already have retired its Step; a
+                // post counter is not authoritative channel ownership.
+                candidate.in_flight = u32::from(instance.step_in_flight());
                 if posted != 0 {
-                    let index = ids[..count]
-                        .iter()
-                        .position(|known| *known == id)
-                        .ok_or(Error::State)?;
                     posted_at[index] = now;
                 }
                 Ok(posted as u64)
             },
         )?;
-        // A synchronous submit may already have retired its Step; a post
-        // counter is not authoritative channel ownership.
-        for candidate in &mut candidates[..count] {
-            candidate.in_flight = u32::from(
-                lookup(storage, candidate.id)
-                    .ok_or(Error::State)?
-                    .step_in_flight(),
-            );
-        }
     }
     // A copy engine that is free can take a copy now. A runlist the owner
     // has in flight is busy; one it has never given a Step is free.
@@ -500,7 +478,7 @@ pub fn post_ranked(
     rank: impl Fn(&Candidate) -> Option<usize>,
     rank_priority: impl Fn(usize) -> u8,
     preempts: impl Fn(usize, usize) -> bool,
-    mut post_one: impl FnMut(u64) -> Result<u64>,
+    mut post_one: impl FnMut(usize, &mut Candidate) -> Result<u64>,
 ) -> Result<usize> {
     if all.is_empty() {
         return Ok(0);
@@ -561,14 +539,9 @@ pub fn post_ranked(
         if !postable {
             continue;
         }
-        let id = all[index].id;
-        let count = post_one(id)?;
+        let count = post_one(index, &mut all[index])?;
         if count > 0 {
-            let in_flight = all[index]
-                .in_flight
-                .saturating_add(count.min(u32::MAX as u64) as u32);
-            all[index].in_flight = in_flight;
-            *cursor = id;
+            *cursor = all[index].id;
             posted += count as usize;
         }
     }

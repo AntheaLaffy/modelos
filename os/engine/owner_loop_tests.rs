@@ -8,6 +8,7 @@ use crate::engine::objects::tests::{finish_park, instance, served, wake, TestIns
 use crate::engine::objects::{Admission, InstanceState};
 use crate::gpu::runlist::Runlists;
 use std::collections::BTreeMap;
+use crate::Error;
 
 /// An Instance holding one admitted Request that wants `output` tokens.
 fn serving(output: u32) -> TestInstance {
