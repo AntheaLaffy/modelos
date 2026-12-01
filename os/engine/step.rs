@@ -510,17 +510,11 @@ impl<'a> Gpu<'a> {
                 Err(Error::State)
             };
         }
-        if self.task.is_some() || self.copy_loan.is_some() {
-            return Err(Error::State);
-        }
         self.copy_pool = Some(pool);
         Ok(())
     }
     /// Take the pending binding, if any, and check it against `image`.
     pub(crate) fn load_model(&mut self, image: &crate::Image) -> Result<()> {
-        if self.task.is_some() {
-            return Err(Error::State);
-        }
         if let Some(binding) = self.pending.take() {
             match binding.load(image) {
                 Ok(native) => {
@@ -609,7 +603,7 @@ impl<'a> Gpu<'a> {
         let Some(native) = self.native.as_ref() else {
             return Ok(quantum);
         };
-        if self.task.is_some() || self.batch.is_null() || work.len() > self.capacity {
+        if work.len() > self.capacity {
             return Err(Error::State);
         }
         let rows = unsafe {
@@ -628,9 +622,6 @@ impl<'a> Gpu<'a> {
                     quantum = quantum.min(normalized.count);
                 }
             }
-        }
-        if quantum == 0 {
-            return Err(Error::Invalid);
         }
         Ok(quantum)
     }
@@ -659,9 +650,6 @@ impl<'a> Gpu<'a> {
         ready: &ReadySnapshot<'_>,
         budget: TokenBudget<'_>,
     ) -> Result<()> {
-        if self.planned_slot.is_some() || self.placement.is_some() {
-            return Err(Error::State);
-        }
         let native = self.native.as_ref().ok_or(Error::State)?;
         let slots = native.program_slots().ok_or(Error::State)?;
         let slot = slots.reserve().ok_or(Error::State)?;
@@ -686,9 +674,6 @@ impl<'a> Gpu<'a> {
 
     /// Compile and post the owner's current work, consuming its actual planned slot.
     pub(crate) fn post_gpu(&mut self, phase: Phase, work: &[Work]) -> Result<bool> {
-        if self.task.is_some() {
-            return Err(Error::State);
-        }
         // Once an idle owner tries this plan, every early failure must give
         // back its unposted slot. An outstanding Step can still defer it.
         let reserved = self.planned_slot.take();
@@ -913,16 +898,6 @@ impl<'a> Gpu<'a> {
     }
 
     pub fn post_placement(&mut self, resident: bool) -> Result<u64> {
-        if self.placement.is_some() || self.task.is_some() || self.pending.is_some() {
-            return Err(Error::State);
-        }
-        if resident {
-            if self.native.is_some() {
-                return Err(Error::State);
-            }
-        } else if self.native.as_ref().is_none_or(|n| !n.is_idle()) {
-            return Err(Error::State);
-        }
         let ticket = self
             .serial
             .checked_add(1)
@@ -965,9 +940,6 @@ impl<'a> Gpu<'a> {
         Ok(())
     }
     fn detach_model(&mut self) -> Result<crate::gpu::channel::Channel<'a>> {
-        if self.task.is_some() {
-            return Err(Error::State);
-        }
         let native = self.native.take().ok_or(Error::State)?;
         match native.detach() {
             Ok(channel) => {
@@ -989,9 +961,6 @@ impl<'a> Gpu<'a> {
     /// no channel to hand `Upload::new` (`code=3 phase=body` in
     /// `bench-activation-modelos-qwen-1795077432369153012`).
     pub(crate) fn release_model(&mut self) -> Result<()> {
-        if self.task.is_some() || self.native.as_ref().is_some_and(|n| !n.is_idle()) {
-            return Err(Error::State);
-        }
         // A worker may still own its retained Context during a detach retry.
         // Keep the runtime and its channel until the exact detach succeeds.
         if self.native.is_some() {

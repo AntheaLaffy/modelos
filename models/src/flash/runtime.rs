@@ -2099,9 +2099,6 @@ impl<'a> FlashSlot<'a> {
         let request = self.requests[self.slot(work)?]
             .as_ref()
             .ok_or(Error::State)?;
-        if work.count == 0 {
-            return Err(Error::Invalid);
-        }
         let rows = if (work.position as usize) < request.count {
             work.count
         } else {
@@ -2309,9 +2306,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         if let (Some(frame), Some(bank)) = (self.native_execution, request.bank) {
             if let Some(version) = frame.version(bank as u32) {
                 let end = usize::try_from(version.position).map_err(|_| Error::Capacity)?;
-                if end > request.frontier as usize {
-                    return Err(Error::State);
-                }
                 return request.prompt.get(..end).ok_or(Error::State);
             }
         }
@@ -2420,9 +2414,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             let Some(bank) = bank else {
                 continue;
             };
-            if bank.selected() != slot as u32 {
-                return Err(Error::State);
-            }
             let schema = model.slot_schema(slot as u32)?;
             let mut canonical = (schema.ranges() == 0).then_some(address);
             for index in 0..schema.ranges() {
@@ -2465,9 +2456,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     }
     fn join_source(&self, layer: u32, key: u32) -> Result<modelos_core::model::join::Eligibility> {
         let model = self.model();
-        if layer >= model.experts().layers() || key >= model.experts().experts() {
-            return Err(Error::Invalid);
-        }
         let resident = match self.resident.as_ref() {
             Some(cache) => cache.slot(layer, key)?.is_some(),
             None => false,
@@ -2538,9 +2526,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             | modelos_core::engine::policy::StepRound::Slots => self.widest_window()?,
         };
         let rows = |work: &Work| -> Result<u32> {
-            if work.count == 0 || work.position >= limit {
-                return Err(Error::Invalid);
-            }
             let request = self.requests[self.slot(*work)?]
                 .as_ref()
                 .ok_or(Error::State)?;
@@ -2609,7 +2594,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         nodes: &mut [Node<'static>],
         checkout: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
     ) -> Result<usize> {
-        if self.registry.is_none() { return Err(Error::State); }
         if self.composed_for(batch, self.planned)? {
             return self.prepare_prompt(batch, serial, nodes, checkout);
         }
@@ -2682,9 +2666,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                     (b" tier=", held.2),
                 ],
             );
-        }
-        if out.len() != batch.len() {
-            return Err(Error::Invalid);
         }
         if !proof.succeeded() {
             return Ok(());
@@ -2932,9 +2913,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     }
     /// Park: the drained slot hands its channel back to the Image's owner.
     fn detach(&mut self) -> Result<Channel<'a>> {
-        if !self.is_idle() || self.requests.iter().any(Option::is_some) {
-            return Err(Error::State);
-        }
         if let Some(workers) = self.workers {
             unsafe { workers.stop_walks() }?;
         }
