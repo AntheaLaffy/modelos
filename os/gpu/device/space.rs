@@ -154,7 +154,15 @@ struct State<'a> {
     channels:
         [Option<crate::gpu::bootstrap::identity::Allocation>; crate::gpu::runlist::Runlists::MAX],
     bindings: [Option<crate::gpu::fault::Binding>; crate::gpu::runlist::Runlists::MAX],
-    counter_armed: bool,
+    counter: CounterState,
+}
+/// Sampling follows the counter clear: the owner's mapping change sets `Off`,
+/// which also voids a clear still in flight, so only an unchanged clear arms.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CounterState {
+    Off,
+    Clearing,
+    Armed,
 }
 /// Charged retained GPU address-space owner issued only from actual Booted.
 /// No automatic destructor unpins tables, frees objects or reclaims a VA.
@@ -686,7 +694,7 @@ impl<'a> Space<'a> {
             owner,
             channels: core::array::from_fn(|at| booted.channel_allocation(at)),
             bindings: [None; crate::gpu::runlist::Runlists::MAX],
-            counter_armed: false,
+            counter: CounterState::Off,
         });
         let mut space = Self { metadata, state };
         let result = space.prepare(restore);
@@ -760,7 +768,7 @@ impl<'a> Space<'a> {
         if s.events.is_none() {
             s.events = Some(super::events::Events::start(&mut port)?);
         }
-        let armed = s.counter_armed;
+        let armed = s.counter == CounterState::Armed;
         let bindings = s.bindings;
         Ok(s.events.as_mut().unwrap().service(
             &mut port,
@@ -853,7 +861,7 @@ impl<'a> Space<'a> {
         pool: &crate::memory::state::kv::KvPool<P>,
     ) -> memory::Result<bool> {
         let s = &mut *self.state;
-        s.counter_armed = false;
+        s.counter = CounterState::Off;
         objects::with_memory(|memory| {
             tail.map_heads(
                 pool,
@@ -875,14 +883,19 @@ impl<'a> Space<'a> {
     ) -> memory::Result<bool> {
         let s = &mut *self.state;
         if !tail.is_empty() {
-            s.counter_armed = false;
+            s.counter = CounterState::Off;
         }
         objects::with_memory(|memory| {
             tail.release(s.tables.as_mut().unwrap(), memory, s.mmu.as_mut().unwrap())
         })
     }
     pub fn counter_armed(&self) -> bool {
-        unsafe { &*self.state }.counter_armed
+        unsafe { &*self.state }.counter == CounterState::Armed
+    }
+    /// # Safety
+    /// The serialized owner pass posting the counter clear Step.
+    pub(crate) unsafe fn begin_counter_clear(&mut self) {
+        (*self.state).counter = CounterState::Clearing;
     }
     /// One tick of the original counter notification producer's DMA drainage.
     pub(crate) unsafe fn pause_counter_notifications(&mut self) -> memory::Result<bool> {
@@ -895,16 +908,19 @@ impl<'a> Space<'a> {
     }
     /// # Safety
     /// The exact original clear Step completed after pause returned true.
-    pub(crate) unsafe fn arm_counter_notifications(&mut self) -> memory::Result<()> {
+    pub(crate) unsafe fn arm_counter_notifications(&mut self) -> memory::Result<bool> {
         let state = &mut *self.state;
+        if state.counter != CounterState::Clearing {
+            return Ok(false);
+        }
         let mut port = super::events::Port(state.mmu.as_mut().unwrap().registers());
         state
             .events
             .as_mut()
             .ok_or(memory::Error::Invalid)?
             .restart(&mut port)?;
-        state.counter_armed = true;
-        Ok(())
+        state.counter = CounterState::Armed;
+        Ok(true)
     }
     /// The actual acknowledged private root/identity, not a model-ready flag.
     /// The managed user-VA interval this Space's page tables serve, which is
@@ -1161,7 +1177,7 @@ impl<'a> Space<'a> {
         };
         let s = &mut *self.state;
         if matches!(object.kind, Kind::KvBlock | Kind::Tensor) {
-            s.counter_armed = false;
+            s.counter = CounterState::Off;
         }
         let quiet = Quiescent::after_work_fence();
         match objects::with_memory(|m| {
@@ -1297,7 +1313,7 @@ impl Space<'_> {
                             .get(object)
                             .is_ok_and(|object| matches!(object.kind, Kind::KvBlock | Kind::Tensor))
                         {
-                            state.counter_armed = false;
+                            state.counter = CounterState::Off;
                         }
                     }
                 }

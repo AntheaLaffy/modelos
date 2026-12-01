@@ -136,10 +136,9 @@ impl Clear {
             }
             device.clear_prepared()?;
             self.step = None;
-            space
+            return space
                 .arm_counter_notifications()
-                .map_err(|_| Error::Engine)?;
-            return Ok(true);
+                .map_err(|_| Error::Engine);
         }
         if space.counter_armed() {
             return Ok(false);
@@ -233,6 +232,7 @@ impl Clear {
         let submission = Submission::copy(KEY, push, signal, 1, maps)?;
         self.device.as_mut().unwrap().prepare(submission)?;
         self.sequence = self.sequence.checked_add(1).ok_or(Error::Capacity)?;
+        space.begin_counter_clear();
         self.step = Some(Step::new(
             self.sequence,
             &[Node {
