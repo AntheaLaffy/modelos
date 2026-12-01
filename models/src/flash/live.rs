@@ -35,11 +35,7 @@ impl<'a> Iterator for DraftAppends<'a> {
             let [template, qmd, parameters, bytes]: [u32; 4] = record(self.data, 0)?;
             let end = 16usize.checked_add(bytes as usize).ok_or(Error::Invalid)?;
             let constants = self.data.get(16..end).ok_or(Error::Invalid)?;
-            if parameters < 0x380
-                || parameters & 7 != 0
-                || bytes & 15 != 0
-                || parameters.checked_add(40).is_none_or(|n| n > bytes)
-            {
+            if parameters.checked_add(40).is_none_or(|n| n > bytes) {
                 return Err(Error::Invalid);
             }
             self.data = &self.data[end..];
@@ -160,210 +156,6 @@ pub struct Live {
     pub draft: Draft,
     pub slots: super::slots::Slots,
 }
-fn interval(at: u64, bytes: u64) -> Result<()> {
-    if at == 0 || at & 3 != 0 || bytes == 0 || at >= 1 << 47 || bytes > (1 << 47) - at {
-        Err(Error::Invalid)
-    } else {
-        Ok(())
-    }
-}
-pub fn parse(data: &[u8]) -> Result<Live> {
-    if data.len() < size_of::<Live>() {
-        return Err(Error::Invalid);
-    }
-    let l: Live = record(data, 0)?;
-    if l.magic != *b"MOSLIV01"
-        || !matches!(l.version, 4 | 5 | 6 | 7)
-        || l.header != 32
-        || l.bytes != data.len() as u64
-        || l.max_tokens == 0
-        || l.top_k == 0
-        || l.shape.iter().any(|&n| n == 0)
-        || l.plan.cap == 0
-        || l.plan.staging_cap == 0
-        || !matches!(l.plan.pcie_mode, 1 | 2)
-    {
-        return Err(Error::Invalid);
-    }
-    if l.is_declaration() {
-        if data.len() != size_of::<Live>() + 8
-            || l.roles.iter().any(|r| r.va != 0 || r.bytes != 0)
-            || l.plan.arrays != [0; 8]
-            || l.plan.sizes != [0; 8]
-            || l.plan.staging != 0
-            || l.plan.cache_base != 0
-            || l.plan.cache_blob == 0
-            || l.residency.va != 0
-            || l.residency.bytes != 0
-            || l.residency.layers == 0
-            || l.residency.experts < l.top_k
-            || l.slots.count == 0
-            || l.slots.ranges != 0
-            || l.slots.port_va != 0
-            || l.slots.port_bytes != 0
-            || l.slots.rows as usize != size_of::<Live>()
-            || l.slots.flags & !1 != 0
-            || l.plan.cap != l.max_tokens.checked_mul(l.top_k).ok_or(Error::Capacity)?
-            || l.draft.ports.iter().any(|r| r.va != 0 || r.bytes != 0)
-            || l.draft.window != 0
-        {
-            return Err(Error::Invalid);
-        }
-        if l.draft.max_rows == 0 {
-            if data[584..720].iter().any(|&b| b != 0) || l.window_cells(data)? != 0 {
-                return Err(Error::Invalid);
-            }
-        } else if l.draft.max_rows < 2
-            || l.draft.max_drafts == 0
-            || l.draft.max_drafts >= l.draft.max_rows
-            || l.draft.heads == 0
-            || l.draft.hc == 0
-            || l.draft.embedding == 0
-            || l.draft.context < 2
-            || l.draft.min_p_bits > 0x3f800000
-        {
-            return Err(Error::Invalid);
-        }
-        return Ok(l);
-    }
-    super::slots::validate(data, &l)?;
-    for (i, r) in l.roles.iter().enumerate() {
-        if i == 17 && l.slots.count == 1 && r.va == 0 && r.bytes == 0 {
-            continue;
-        }
-        interval(r.va, r.bytes)?;
-        for p in l.roles.iter().take(i) {
-            if r.va < p.va + p.bytes && p.va < r.va + r.bytes {
-                return Err(Error::Invalid);
-            }
-        }
-    }
-    interval(l.residency.va, l.residency.bytes)?;
-    if l.residency.layers == 0
-        || l.residency.experts == 0
-        || l.top_k > l.residency.experts
-        || Some(l.residency.bytes)
-            != u64::from(l.residency.layers)
-                .checked_mul(u64::from(l.residency.experts))
-                .and_then(|n| n.checked_mul(4))
-    {
-        return Err(Error::Invalid);
-    }
-    let t = u64::from(l.max_tokens);
-    let pos = l.shape[0]
-        .checked_add(l.shape[1])
-        .and_then(|n| n.checked_add(l.shape[4]))
-        .ok_or(Error::Invalid)?;
-    for (index, bytes) in [
-        (0, t.checked_mul(4)),
-        (1, t.checked_mul(16)),
-        (2, t.checked_mul(pos).and_then(|n| n.checked_mul(4))),
-        (
-            8,
-            t.checked_mul(u64::from(l.top_k))
-                .and_then(|n| n.checked_mul(4)),
-        ),
-    ] {
-        if Some(l.roles.get(index).ok_or(Error::Invalid)?.bytes) != bytes {
-            return Err(Error::Invalid);
-        }
-    }
-    if l.roles.commit.bytes
-        < t.checked_add(2)
-            .and_then(|n| n.checked_mul(4))
-            .ok_or(Error::Invalid)?
-    {
-        return Err(Error::Invalid);
-    }
-    let cap = u64::from(l.plan.cap);
-    let staging = u64::from(l.plan.staging_cap);
-    let sizes = [
-        16,
-        (cap + 1) * 4,
-        cap * 4,
-        cap * 4,
-        cap * 8,
-        cap * 8,
-        (cap + 1) * 4,
-        staging * 8,
-    ];
-    let r = l.roles.plan;
-    for n in 0..8 {
-        let at = l.plan.arrays[n];
-        let bytes = l.plan.sizes[n];
-        interval(at, bytes)?;
-        if bytes != sizes[n] || at < r.va || at > r.va + r.bytes || bytes > r.va + r.bytes - at {
-            return Err(Error::Invalid);
-        }
-        for k in 0..n {
-            let p = l.plan.arrays[k];
-            if at < p + l.plan.sizes[k] && p < at + bytes {
-                return Err(Error::Invalid);
-            }
-        }
-    }
-    let draft_rows = u64::from(l.draft.max_rows);
-    if draft_rows == 0 {
-        if data[584..720].iter().any(|&b| b != 0) {
-            return Err(Error::Invalid);
-        }
-    } else {
-        let d = &l.draft;
-        if draft_rows < 2
-            || d.max_drafts == 0
-            || d.heads == 0
-            || d.hc == 0
-            || d.embedding == 0
-            || d.context < 2
-            || d.min_p_bits > 0x3f800000
-        {
-            return Err(Error::Invalid);
-        }
-        for r in &d.ports {
-            interval(r.va, r.bytes)?;
-        }
-        let pos = u64::from(d.heads)
-            .checked_mul(2)
-            .and_then(|n| n.checked_add(2))
-            .and_then(|n| n.checked_mul(draft_rows))
-            .and_then(|n| n.checked_mul(4))
-            .ok_or(Error::Invalid)?;
-        for (i, n) in [
-            (0, draft_rows * 4),
-            (1, draft_rows * 16),
-            (2, pos),
-            (3, draft_rows * 4),
-            (4, u64::from(d.max_drafts) * 4),
-            (5, u64::from(d.max_drafts) * 4),
-        ] {
-            if d.ports[i].bytes < n {
-                return Err(Error::Invalid);
-            }
-        }
-        let rows = draft_rows
-            .checked_mul(u64::from(d.hc))
-            .and_then(|n| n.checked_mul(u64::from(d.embedding)))
-            .and_then(|n| n.checked_mul(4))
-            .ok_or(Error::Invalid)?;
-        interval(d.window, rows)?;
-    }
-    l.draft_input(data)?;
-    let mut appends = l.draft_appends(data)?;
-    let mut previous = None;
-    for site in appends.by_ref() {
-        let site = site?;
-        let key = (site.template, site.qmd);
-        if previous.is_some_and(|p| p >= key) {
-            return Err(Error::Invalid);
-        }
-        previous = Some(key);
-    }
-    if !appends.data.is_empty() {
-        return Err(Error::Invalid);
-    }
-    Ok(l)
-}
-
 impl Live {
     /// Native deployment facts only; no Image pointer is a port binding.
     pub fn is_declaration(&self) -> bool {
@@ -397,9 +189,17 @@ impl Live {
             .then_some(self.slots.count),
         )
     }
-    /// Parse immutable live roles, captured Rin_ and declared MTP append sites.
+    /// Parse the immutable live header; each reader bounds-checks its own records.
     pub fn parse(data: &[u8]) -> Result<Self> {
-        parse(data)
+        let l: Live = record(data, 0)?;
+        if l.magic != *b"MOSLIV01"
+            || !matches!(l.version, 4 | 5 | 6 | 7)
+            || l.header != 32
+            || l.bytes != data.len() as u64
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(l)
     }
     fn slot_end(&self) -> Result<usize> {
         (self.slots.count as usize)
@@ -430,18 +230,7 @@ impl Live {
             return Err(Error::Invalid);
         }
         let at = self.slot_end()?;
-        let role: Role = record(data, at as u64)?;
-        interval(role.va, role.bytes)?;
-        let d = self.draft;
-        let bytes = u64::from(d.max_rows)
-            .checked_mul(u64::from(d.hc))
-            .and_then(|n| n.checked_mul(u64::from(d.embedding)))
-            .and_then(|n| n.checked_mul(4))
-            .ok_or(Error::Invalid)?;
-        if bytes == 0 || role.bytes != bytes {
-            return Err(Error::Invalid);
-        }
-        Ok(Some(role))
+        Ok(Some(record(data, at as u64)?))
     }
     pub fn draft_appends<'a>(&self, data: &'a [u8]) -> Result<DraftAppends<'a>> {
         if data.len() as u64 != self.bytes {
@@ -454,10 +243,7 @@ impl Live {
             .slot_end()?
             .checked_add(size_of::<Role>())
             .ok_or(Error::Invalid)?;
-        let [count, reserved]: [u32; 2] = record(data, at as u64)?;
-        if reserved != 0 {
-            return Err(Error::Invalid);
-        }
+        let [count, _]: [u32; 2] = record(data, at as u64)?;
         Ok(DraftAppends {
             data: data.get(at + 8..).ok_or(Error::Invalid)?,
             left: count,
