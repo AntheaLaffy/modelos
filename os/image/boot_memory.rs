@@ -261,4 +261,58 @@ mod tests {
         // Two arenas and no system payload segments.
         assert_eq!(scope.payload_count(), Ok(0));
     }
+
+    /// A sealed one-sector catalogue holding one internal payload segment.
+    fn payload_catalogue(physical: u64, bytes: u64, sector: u64) -> std::vec::Vec<u8> {
+        let mut raw = std::vec![0u8; 512];
+        put(&mut raw, 0, b"MOSGPU01");
+        put(&mut raw, 8, &5u32.to_le_bytes());
+        put(&mut raw, 16, &1u32.to_le_bytes());
+        put(&mut raw, 24, &512u32.to_le_bytes());
+        put(&mut raw, 28, &40u32.to_le_bytes());
+        put(&mut raw, 32, &1u32.to_le_bytes());
+        put(&mut raw, 40, &physical.to_le_bytes());
+        put(&mut raw, 48, &bytes.to_le_bytes());
+        put(&mut raw, 56, &sector.to_le_bytes());
+        put(&mut raw, 64, &0xdead_beefu32.to_le_bytes());
+        let mut crc = Crc32::new();
+        crc.update(&raw[..12]);
+        crc.update(&[0; 4]);
+        crc.update(&raw[16..]);
+        put(&mut raw, 12, &crc.value().to_le_bytes());
+        raw
+    }
+
+    #[test]
+    fn a_payload_load_copies_its_sector_padded_extent_from_the_disk_to_its_ram_object() {
+        let raw = payload_catalogue(0x2000, 600, 8);
+        let mut memory = memory(&[(0x2000, 0x1000)]);
+        let disk = Range { address: 0x10_0000, bytes: DISK };
+        memory.add_range(Tier::Disk, disk).unwrap();
+        let disk = memory.import(Kind::Tensor, Tier::Disk, disk).unwrap();
+        let source = memory.pin(disk).unwrap();
+        let mut slots = [Slot::FREE];
+        let catalogue = BootCatalogue::parse(&raw, DISK).unwrap();
+        let Ok(scope) = Scope::import(&mut memory, catalogue, &mut slots) else {
+            panic!("the payload extent is inside the pool");
+        };
+        assert_eq!(scope.payload_count(), Ok(1));
+        // SAFETY: the test posts nothing; the Move is only inspected.
+        let load = unsafe { scope.payload(&memory, &source, 0) }.unwrap();
+        assert_eq!(load.segment().sector, 8);
+        assert_eq!(load.segment().bytes, 600);
+        assert_eq!(load.objects(), (source.object(), scope.lease(0).unwrap().object()));
+        let crate::engine::Op::Move { plan } = load.node(3).op else {
+            panic!("a load is one Move");
+        };
+        // The whole padded sector range is read, starting at the segment's sector.
+        let from = plan.object();
+        assert_eq!((from.location.tier, from.location.address, from.bytes), (Tier::Disk, 0x10_0000 + 8 * 512, 1024));
+        assert_eq!((plan.destination().tier, plan.destination().address), (Tier::Ram, 0x2000));
+        assert_eq!(load.node(3).device, 3);
+        assert_eq!(load.fenced().segment().crc, 0xdead_beef);
+        assert_eq!(load.fenced().object(), scope.lease(0).unwrap().object());
+        // An index past the last payload names no descriptor.
+        assert!(unsafe { scope.payload(&memory, &source, 1) }.is_err());
+    }
 }
