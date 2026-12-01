@@ -3,7 +3,7 @@
 use super::*;
 extern crate std;
 use self::std::boxed::Box;
-#[path = "host.rs"]
+#[path = "host_tests.rs"]
 mod host;
 use host::Knobs;
 const TEST_ROWS: usize = 128;
