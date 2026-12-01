@@ -45,7 +45,6 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
     ) -> Result<Self> {
         let physical = geometry.canonical_slot(reservation.handle().slot);
         let current = reservation.version();
-        current.checkpoint().map_err(|_| Error::Invalid)?;
         let version = match copy {
             StateCopy::Save | StateCopy::SavePrefix(_) => current,
             StateCopy::Restore(saved) => restored(saved)?,
@@ -66,46 +65,20 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
         } else {
             0
         };
-        let regions = layers
-            .checked_mul(2)
-            .and_then(|n| n.checked_add(head_regions))
-            .ok_or(Error::Capacity)?;
+        let regions = layers * 2 + head_regions;
         let header_bytes = if geometry.has_mtp() {
             MTP_HEADER
         } else {
             HEADER
         };
-        let schema_bytes = header_bytes
-            .checked_add((layers as usize).checked_mul(4).ok_or(Error::Capacity)?)
-            .and_then(|n| n.checked_add(7))
-            .map(|n| n & !7)
-            .ok_or(Error::Capacity)?;
+        let schema_bytes = (header_bytes + layers as usize * 4 + 7) & !7;
         let [conv, recurrent] = geometry.cell_bytes();
         let [gdn, attention] = geometry.layer_counts();
-        let payload = (conv
-            .checked_add(recurrent)
-            .and_then(|n| n.checked_mul(gdn as u64)))
-        .and_then(|n| {
-            geometry
-                .kv_row_bytes()
-                .checked_mul(tokens as u64)?
-                .checked_mul(attention as u64 * 2)?
-                .checked_add(n)
-        })
-        .ok_or(Error::Capacity)?;
-        let payload = if geometry.has_mtp() {
-            payload
-                .checked_add(
-                    (tokens as u64 - 1)
-                        .checked_mul(geometry.kv_row_bytes())
-                        .and_then(|n| n.checked_mul(2))
-                        .ok_or(Error::Capacity)?,
-                )
-                .and_then(|n| n.checked_add(geometry.hidden_row_bytes()))
-                .ok_or(Error::Capacity)?
-        } else {
-            payload
-        };
+        let mut payload = (conv + recurrent) * gdn as u64
+            + geometry.kv_row_bytes() * tokens as u64 * attention as u64 * 2;
+        if geometry.has_mtp() {
+            payload += (tokens as u64 - 1) * geometry.kv_row_bytes() * 2 + geometry.hidden_row_bytes();
+        }
         let space = workspace(schema_bytes, regions, payload)?;
         Ok(Self {
             schema,
@@ -125,28 +98,17 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
     pub fn layout(&self) -> CheckpointLayout {
         self.layout
     }
-    fn pair_bytes(&self, kind: Layer) -> Result<[u64; 2]> {
+    fn pair_bytes(&self, kind: Layer) -> [u64; 2] {
         match kind {
-            Layer::GatedDelta => Ok(self.geometry.cell_bytes()),
-            Layer::Attention => {
-                let bytes = self
-                    .layout
-                    .version
-                    .position
-                    .checked_mul(self.geometry.kv_row_bytes())
-                    .ok_or(Error::Capacity)?;
-                Ok([bytes; 2])
-            }
+            Layer::GatedDelta => self.geometry.cell_bytes(),
+            Layer::Attention => [self.layout.version.position * self.geometry.kv_row_bytes(); 2],
         }
     }
     fn offset_before(&self, layer: u32) -> Result<u64> {
         let mut offset = 0u64;
         for i in 0..layer {
-            let pair = self.pair_bytes(self.schema.layer(i).map_err(invalid)?)?;
-            offset = offset
-                .checked_add(pair[0])
-                .and_then(|n| n.checked_add(pair[1]))
-                .ok_or(Error::Capacity)?;
+            let pair = self.pair_bytes(self.schema.layer(i).map_err(invalid)?);
+            offset += pair[0] + pair[1];
         }
         Ok(offset)
     }
@@ -159,9 +121,7 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
             } else {
                 2
             };
-            let bytes = (self.layout.version.position - 1)
-                .checked_mul(self.geometry.kv_row_bytes())
-                .ok_or(Error::Capacity)?;
+            let bytes = (self.layout.version.position - 1) * self.geometry.kv_row_bytes();
             let mut offset = self.offset_before(layers)?;
             let (range, size, skip, role) = match head {
                 0 | 1 => {
@@ -170,7 +130,7 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
                         .mtp_kv(self.range)
                         .map_err(invalid)?;
                     if head == 1 {
-                        offset = offset.checked_add(bytes).ok_or(Error::Capacity)?;
+                        offset += bytes;
                     }
                     (
                         if head == 0 { k } else { v },
@@ -180,9 +140,7 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
                     )
                 }
                 2 => {
-                    offset = offset
-                        .checked_add(bytes.checked_mul(2).ok_or(Error::Capacity)?)
-                        .ok_or(Error::Capacity)?;
+                    offset += bytes * 2;
                     (
                         self.geometry
                             .mtp_row(
@@ -201,7 +159,7 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
                 _ => return Err(Error::Invalid),
             };
             return Ok(Region {
-                address: range.address().checked_add(skip).ok_or(Error::Capacity)?,
+                address: range.address() + skip,
                 bytes: size,
                 offset,
                 mirror: 0,
@@ -213,9 +171,9 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
         let part = index % 2;
         let kind = self.schema.layer(layer).map_err(invalid)?;
         let mut offset = self.offset_before(layer)?;
-        let pair = self.pair_bytes(kind)?;
+        let pair = self.pair_bytes(kind);
         if part == 1 {
-            offset = offset.checked_add(pair[0]).ok_or(Error::Capacity)?;
+            offset += pair[0];
         }
         let (banks, skip, role) = match kind {
             Layer::GatedDelta => {
@@ -225,9 +183,7 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
                     .map_err(invalid)?;
                 (
                     [a, b],
-                    (self.slot as u64)
-                        .checked_mul(pair[part])
-                        .ok_or(Error::Capacity)?,
+                    self.slot as u64 * pair[part],
                     part as u32,
                 )
             }
@@ -238,18 +194,13 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
                     .map_err(invalid)?;
                 (
                     [a, b],
-                    (self.first as u64)
-                        .checked_mul(self.geometry.kv_row_bytes())
-                        .ok_or(Error::Capacity)?,
+                    self.first as u64 * self.geometry.kv_row_bytes(),
                     part as u32 + 2,
                 )
             }
         };
         Ok(Region {
-            address: banks[part]
-                .address()
-                .checked_add(skip)
-                .ok_or(Error::Capacity)?,
+            address: banks[part].address() + skip,
             bytes: pair[part],
             offset,
             mirror: 0,
