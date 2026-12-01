@@ -580,7 +580,6 @@ fn a_step_holds_at_most_a_u16_worth_of_nodes() {
     }
     assert_eq!(step.append(gpu_node()), Err(Error::Capacity));
     assert_eq!(step.completed_node(u16::MAX).err(), Some(Error::State));
-    assert!(step.drained_node(u16::MAX).is_ok());
     assert_eq!(step.status(), Status::Ready);
 }
 
@@ -660,7 +659,6 @@ fn a_node_is_inspectable_only_after_its_own_op_fenced() {
     let mut step = Step::new(9, &[gpu_node(), gpu_node()], &[]).unwrap();
     assert_eq!(step.completed_node(0).err(), Some(Error::State));
     assert_eq!(step.completed_node(7).err(), Some(Error::State));
-    assert_eq!(step.drained_node(7).err(), Some(Error::Invalid));
     let mut q = Queue::default();
     step.post_ready(&mut [&mut q]).unwrap();
     // Node 0 is posted, node 1 waits for the single-ticket queue.
@@ -668,7 +666,6 @@ fn a_node_is_inspectable_only_after_its_own_op_fenced() {
     step.complete(0, q.poll().unwrap().unwrap()).unwrap();
     assert_eq!(step.completed_node(0).unwrap().device, 0);
     assert_eq!(step.completed_node(1).err(), Some(Error::State));
-    assert!(step.drained_node(1).is_ok());
 }
 
 #[test]
@@ -682,7 +679,6 @@ fn a_round_continues_only_at_a_successful_frontier_and_a_failed_continuation_fai
     // Nothing posted yet, so the frontier is reached: two nodes are appended.
     step.continue_round(stage(2, false)).unwrap();
     assert_eq!((step.status(), step.completed_node(0).err()), (Status::Ready, Some(Error::State)));
-    assert!(step.drained_node(1).is_ok());
     // Two nodes are unfinished: the callback must not run.
     step.continue_round(|_, _, _| panic!("not at a frontier")).unwrap();
     let mut q = Queue::default();

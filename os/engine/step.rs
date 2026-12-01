@@ -129,12 +129,6 @@ impl<'a> Step<'a> {
     pub fn batch(&self) -> &[Work] {
         self.batch
     }
-    /// An exact admitted node after the WHOLE Step drained. A cancelled or
-    /// failed node may never have executed; success is checked by the consumer.
-    /// Inspection never replaces actual Device completion or visibility proof.
-    pub(crate) fn drained_node(&self, index: u16) -> Result<Node<'a>> {
-        self.nodes.get(usize::from(index)).copied().ok_or(Error::Invalid)
-    }
     /// One node once its own Op fenced, while the rest of the Step may still
     /// run: the owner finishes what that Op wrote before the Step drains.
     /// A node pending or in flight is refused.
