@@ -292,14 +292,9 @@ impl Owner {
     pub(super) fn resume_suspended(&mut self, mut wake: Wake) {
         let pause = wake.suspended.take().unwrap();
         let now = unsafe { crate::platform::envelope::role_now_ns() };
-        self.current_source = Some(wake.source);
         self.runtime_operation = pause.operation;
         self.restoring = (!pause.initial).then_some(wake.request);
-        self.restore_failed = false;
-        self.restore_channel = wake.channel;
-        self.restore_tokens = wake.state_tokens;
-        self.restore_growth = wake.growth;
-        self.next_activation_step = self.next_activation_step.max(wake.next);
+        self.take_wake_owners(&mut wake);
         self.native_image = Some(Ok(wake.image));
         self.body = wake.body.map(Ok);
         if let Some(upload) = wake.upload.as_mut() {
@@ -317,10 +312,7 @@ impl Owner {
         self.stages = pause.stages;
         self.body_admitted = pause.site != Site::BodyRam;
         if let Some(graph) = wake.graph {
-            self.graph_residency = graph.residency.map(Ok);
-            self.graph_programs = graph.programs;
-            self.graph_code_bindings = graph.bindings;
-            self.graph_memory = graph.memory;
+            self.put_graph(graph);
         }
         self.began = pause.began;
     }

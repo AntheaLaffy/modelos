@@ -616,29 +616,37 @@ impl Owner {
         }
     }
 
+    /// The wake's Image, channel and reserved state, in the pipeline's fields.
+    fn take_wake_owners(&mut self, wake: &mut super::lifecycle::Wake) {
+        self.current_source = Some(wake.source);
+        self.restore_failed = false;
+        self.restore_channel = wake.channel.take();
+        self.restore_tokens = wake.state_tokens;
+        self.restore_growth = wake.growth.take();
+        self.next_activation_step = self.next_activation_step.max(wake.next);
+    }
+    fn put_graph(&mut self, graph: super::lifecycle::Graph) {
+        self.graph_residency = graph.residency.map(Ok);
+        self.graph_programs = graph.programs;
+        self.graph_code_bindings = graph.bindings;
+        self.graph_memory = graph.memory;
+    }
     /// Move the original retained owners into the already vacant pipeline:
     /// a fully evicted Image starts from its reader, a parked one from what
     /// its park retained (its body, its parked Code and state, a graph
     /// Image's residency). The same stages run either way, as on first
     /// activation. wake checks that vacancy before taking another wake.
-    fn resume_wake(&mut self, wake: super::lifecycle::Wake) {
+    fn resume_wake(&mut self, mut wake: super::lifecycle::Wake) {
         if wake.suspended.is_some() {
             self.resume_suspended(wake);
             return;
         }
         let now = unsafe { envelope::role_now_ns() };
-        self.current_source = Some(wake.source);
         self.restoring = Some(wake.request);
-        self.restore_failed = false;
         // A deferred first activation has no channel: Upload takes a fresh
         // one for it, as for a first activation.
-        self.restore_channel = wake.channel;
-        self.restore_tokens = wake.state_tokens;
-        self.restore_growth = wake.growth;
-        self.next_activation_step = self
-            .next_activation_step
-            .max(wake.next)
-            .max(wake.request.ticket);
+        self.take_wake_owners(&mut wake);
+        self.next_activation_step = self.next_activation_step.max(wake.request.ticket);
         self.native_image = Some(Ok(wake.image));
         self.reset_image_stages();
         self.began = Some(now);
@@ -678,10 +686,7 @@ impl Owner {
             }
         }
         if let Some(graph) = wake.graph {
-            self.graph_residency = graph.residency.map(Ok);
-            self.graph_programs = graph.programs;
-            self.graph_code_bindings = graph.bindings;
-            self.graph_memory = graph.memory;
+            self.put_graph(graph);
             self.stages.set(Stage::Residency);
             self.resident_graph = true;
         }
