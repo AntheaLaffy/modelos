@@ -409,8 +409,8 @@ impl Pass {
 // walking or its timers. `Candidate` above decides *which* Instance may post;
 // this decides what one Instance's post and poll actually do.
 //
-// A prompt waits its original gather window, an in-flight Step retains its
-// channel, and a refused submission is returned without a shape retry.
+// An in-flight Step retains its channel, and a refused submission is
+// returned without a shape retry.
 
 /// Post one Step for this Instance, if it has work and none is in flight.
 ///
@@ -424,7 +424,8 @@ pub fn $name<$($generic)*>(instance: &mut $owner, now: u64) -> Result<usize> {
         return Ok(0);
     }
     let ready = instance.ready_work();
-    if !instance.gather_ready(ready, 0, now) || ready.idle() {
+    instance.mark_active(ready, now);
+    if ready.idle() {
         return Ok(0);
     }
     // Ready Requests set demand; the Instance clamps it to its Image envelope.

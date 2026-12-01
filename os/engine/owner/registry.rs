@@ -18,11 +18,6 @@ unsafe fn allocate(bytes: u64, alignment: u64) -> Result<ObjectId> {
 unsafe fn free_object(id: ObjectId) -> Result<()> {
     crate::platform::objects::object_free(id).map_err(|_| Error::Engine)
 }
-// The pool stores a PHYSICAL address; writes go through the validated
-// direct-map CPU alias, which is what the boot's own caller uses.
-unsafe fn cpu_address(id: ObjectId, bytes: u64) -> *mut u8 {
-    crate::platform::objects::ram_cpu_address(id, bytes)
-}
 struct Entry {
     owner: ObjectId,
     workspace_owner: ObjectId,
@@ -75,9 +70,6 @@ pub fn state_code(state: InstanceState) -> u64 {
     }
 }
 unsafe fn find(id: u64) -> Result<*mut Entry> {
-    if id == 0 {
-        return Err(Error::Stale);
-    }
     let mut p = *addr_of!(HEAD);
     while !p.is_null() {
         if (*p).id == id {
@@ -89,11 +81,15 @@ unsafe fn find(id: u64) -> Result<*mut Entry> {
 }
 /// The registered Instance `id` names; `Quarantined` if it is not ready.
 pub unsafe fn get(id: u64) -> Result<&'static mut Instance<Gpu>> {
+    Ok((*ready(id)?).instance.assume_init_mut())
+}
+unsafe fn ready(id: u64) -> Result<*mut Entry> {
     let p = find(id)?;
-    if !(*p).ready {
-        return Err(Error::Quarantined);
+    if (*p).ready {
+        Ok(p)
+    } else {
+        Err(Error::Quarantined)
     }
-    Ok((*p).instance.assume_init_mut())
 }
 /// Original logical Instance metadata Object, retained through park/rebind.
 /// # Safety
@@ -101,21 +97,16 @@ pub unsafe fn get(id: u64) -> Result<&'static mut Instance<Gpu>> {
 pub(crate) unsafe fn object(id: u64) -> Result<ObjectId> {
     Ok((*find(id)?).owner)
 }
-/// Borrowed NUL-terminated model name, owned by the registry entry.
-pub unsafe fn model_name(id: u64) -> Result<*const core::ffi::c_char> {
-    let p = find(id)?;
-    if !(*p).ready {
-        return Err(Error::Quarantined);
-    }
-    Ok(core::ptr::addr_of!((*p).name).cast())
+/// The model name as a `&str`, borrowed from the registry entry's own bytes;
+/// invalid after retirement, like every other read of it.
+pub unsafe fn instance_name(id: u64) -> Result<&'static str> {
+    let stored = &(*ready(id)?).name;
+    let end = stored.iter().position(|b| *b == 0).unwrap_or(stored.len());
+    core::str::from_utf8(&stored[..end]).map_err(|_| Error::State)
 }
 /// The Image key the Instance was loaded from.
 pub unsafe fn image_key(id: u64) -> Result<u64> {
-    let p = find(id)?;
-    if !(*p).ready {
-        return Err(Error::Quarantined);
-    }
-    Ok((*p).image)
+    Ok((*ready(id)?).image)
 }
 
 /// Whether `id` is a `copies/post` Instance. `false` for an absent id: a
@@ -179,7 +170,7 @@ unsafe fn workspace(entry: *mut Entry, image: &Image) -> Result<InstanceWorkspac
     // has the original registry Entry, never an unreachable accepted Object.
     (*entry).workspace_owner = id;
     (*entry).workspace_bytes = layout.bytes as u64;
-    let raw = cpu_address(id, layout.bytes as u64);
+    let raw = crate::platform::objects::ram_cpu_address(id, layout.bytes as u64);
     InstanceWorkspace::bind(image, raw, layout.bytes)
 }
 unsafe fn free_workspace(p: *mut Entry) -> Result<()> {
@@ -216,7 +207,7 @@ unsafe fn prepare_flagged(
 ) -> Result<u64> {
     let id = (*addr_of!(NEXT)).checked_add(1).ok_or(Error::Capacity)?;
     let owner = allocate(size_of::<Entry>() as u64, align_of::<Entry>() as u64)?;
-    let p = cpu_address(owner, size_of::<Entry>() as u64).cast::<Entry>();
+    let p = crate::platform::objects::ram_cpu_address(owner, size_of::<Entry>() as u64).cast::<Entry>();
     if p.is_null() {
         let _ = free_object(owner);
         return Err(Error::Engine);

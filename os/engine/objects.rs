@@ -686,7 +686,6 @@ pub struct Instance<E> {
     /// wake is posted.
     waiting_deadline: u64,
     flight: Option<Flight>,
-    gather_since: Option<u64>,
     budget: StepBudget,
     activation: Option<u64>,
     engine_activation: bool,
@@ -840,7 +839,6 @@ macro_rules! instance_methods {
         core::ptr::addr_of_mut!((*storage).placement_order).write(0);
         core::ptr::addr_of_mut!((*storage).waiting_deadline).write(0);
         core::ptr::addr_of_mut!((*storage).flight).write(None);
-        core::ptr::addr_of_mut!((*storage).gather_since).write(None);
         core::ptr::addr_of_mut!((*storage).budget).write(StepBudget {
             prefill_tokens: b.prefill_quantum,
             prefill_batch: b.max_batch,
@@ -1826,22 +1824,9 @@ macro_rules! instance_methods {
         Error::Quarantined
     }
     fn accept_prefix_restore(&mut self, slot: usize, result: PrefixRestore) -> Result<()> {
-        if let PrefixRestore::Pending(ticket) = result {
-            if self
-                .requests
-                .iter()
-                .enumerate()
-                .any(|(other, r)| other != slot && r.is_some_and(|r| r.restoring == Some(ticket)))
-            {
-                return Err(self.reset_restore());
-            }
-        }
         let r = self.requests[slot].as_mut().unwrap();
         match result {
             PrefixRestore::Pending(ticket) => {
-                if ticket == 0 || r.restoring.is_some_and(|old| old != ticket) {
-                    return Err(self.reset_restore());
-                }
                 r.restoring = Some(ticket);
                 if r.state != RequestState::Cancelling {
                     r.state = RequestState::Restoring;
@@ -2030,18 +2015,11 @@ macro_rules! instance_methods {
     pub fn step_in_flight(&self) -> bool {
         self.flight.is_some()
     }
-    /// A prompt batching deadline belongs to this Instance. Idle or decode
-    /// work clears only its own deadline; other Instances cannot restart it.
-    pub fn gather_ready(&mut self, ready: ReadyWork, window: u64, now: u64) -> bool {
+    /// Record that this Instance had ready work at `now`.
+    pub fn mark_active(&mut self, ready: ReadyWork, now: u64) {
         if !ready.idle() {
             self.last_active_ns = now;
         }
-        if ready.prefill == 0 || ready.decode != 0 || window == 0 {
-            self.gather_since = None;
-            return true;
-        }
-        let since = *self.gather_since.get_or_insert(now);
-        now.saturating_sub(since) >= window
     }
     /// Count the Requests waiting to prefill and to decode; restoring, cancelling
     /// and finished Requests are not counted.
@@ -2073,11 +2051,7 @@ macro_rules! instance_methods {
     /// Limits may be updated while a Step runs; only its successor sees them.
     /// Clamp requested upper bounds to the Image's declared capacities.
     pub fn configure_step_budget(&mut self, mut budget: StepBudget) -> Result<()> {
-        if !matches!(self.state, InstanceState::Ready | InstanceState::Quiescing)
-            || budget.prefill_tokens == 0
-            || budget.prefill_batch == 0
-            || budget.decode_batch == 0
-        {
+        if !matches!(self.state, InstanceState::Ready | InstanceState::Quiescing) {
             return Err(Error::Invalid);
         }
         budget.prefill_tokens = budget.prefill_tokens.min(
@@ -2312,7 +2286,6 @@ macro_rules! instance_methods {
                 }
             }
         }
-        self.gather_since = None;
         self.flight = Some(Flight {
             phase,
             first,

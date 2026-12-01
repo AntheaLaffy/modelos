@@ -7,8 +7,7 @@ pub trait OwnerFixture {
         self.step_in_flight()
     }
     fn ready_work(&self) -> Ready;
-    /// Whether the Instance's gather window has passed for this `ready` set.
-    fn gather_ready(&mut self, ready: Ready, window: u64, now: u64) -> bool;
+    fn mark_active(&mut self, ready: Ready, now: u64);
     /// Set the Step's row bounds. `Err` means the Image cannot serve them.
     fn configure_step_budget(&mut self, budget: crate::engine::objects::StepBudget) -> Result<()>;
     fn submit_step(&mut self) -> Result<bool>;
@@ -111,9 +110,7 @@ impl OwnerFixture for Fake {
             decode: 1,
         }
     }
-    fn gather_ready(&mut self, _: Ready, _: u64, _: u64) -> bool {
-        true
-    }
+    fn mark_active(&mut self, _: Ready, _: u64) {}
     fn configure_step_budget(&mut self, _: crate::engine::objects::StepBudget) -> Result<()> {
         Ok(())
     }

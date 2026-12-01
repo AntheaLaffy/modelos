@@ -337,6 +337,7 @@ impl crate::engine::objects::TestEngine for ModelGpu<'_> {
     }
 }
 pub(crate) mod loading;
+pub use registry::instance_name;
 /// Instance-lifetime registry, serialized by the model owner.
 pub mod registry;
 
@@ -398,21 +399,6 @@ unsafe fn create_from_image_kind(
     } else {
         registry::prepare(identity.layout, policy, prepare)
     }
-}
-/// The same name as a `&str`, for a caller that writes it into a reply
-/// rather than handing a C pointer on. Borrowed from the registry entry's
-/// own bytes; invalid after retirement, like every other read of it.
-///
-/// # Safety
-/// Serialized owner core, and the entry for `id` is registered.
-pub unsafe fn instance_name(id: u64) -> Result<&'static str> {
-    let p = registry::model_name(id)?;
-    let mut bytes = 0;
-    while *p.add(bytes) != 0 && bytes < 256 {
-        bytes += 1;
-    }
-    let raw = core::slice::from_raw_parts(p.cast::<u8>(), bytes);
-    core::str::from_utf8(raw).map_err(|_| crate::Error::State)
 }
 
 
