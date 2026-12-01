@@ -565,9 +565,7 @@ fn actual_image_projection(
     let kv_slots = retained_pool
         .then(|| {
             let target = state_tokens.unwrap_or(
-                modelos_models::qwen3::execution::activation::StateLayout::for_model(&selected)
-                    .unwrap()
-                    .kv_tokens,
+                selected.state_layout(facts.sequence).unwrap().kv_tokens,
             );
             let state =
                 modelos_core::model::activation::Model::state_layout_for_tokens(os_model, target)
@@ -880,8 +878,7 @@ fn actual_image_projection(
         &selected, registry,
     )
     .unwrap();
-    let state =
-        modelos_models::qwen3::execution::activation::StateLayout::for_model(&selected).unwrap();
+    let state = selected.state_layout(facts.sequence).unwrap();
     assert_eq!(state.kv_tokens, facts.sequence.min(facts.kv_slots - 1));
     let limit = modelos_core::model::activation::Model::state_layout_for_tokens(os_model, u32::MAX)
         .unwrap();

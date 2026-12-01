@@ -16,7 +16,7 @@ use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
     gpu::program::{RelocationSlot, StagingLayout, Timing},
     image::modules::Registry,
-    model::{PreparationLayout, PreparationSlotLayout},
+    model::{self as port, PreparationLayout, PreparationSlotLayout},
     Error, Result,
 };
 
@@ -67,53 +67,35 @@ pub(crate) fn preparation_layout(
     })
 }
 
-/// Model state extents requested from the common Image resource owner.
-/// Slot zero is the native sentinel; this reserves no Request or Version.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct StateLayout {
-    pub kv_tokens: u32,
-    pub kv_stride: u64,
-    pub kv_bytes: u64,
-    pub input_bytes: usize,
-    pub metadata_bytes: u64,
-    pub page_tokens: u32,
-}
-impl StateLayout {
-    /// One contiguous BF16 state layout, sized from the selected Image.
-    pub fn for_model(model: &Model<'_>) -> Result<Self> {
-        Self::for_tokens(model, model.facts().sequence)
-    }
-    /// Contiguous state geometry for the owner's capacity, bounded by the
+impl Model<'_> {
+    /// Contiguous BF16 state geometry for the owner's capacity, bounded by the
     /// immutable Image ceiling rather than by one Request's sequence length.
-    pub fn for_tokens(model: &Model<'_>, tokens: u32) -> Result<Self> {
-        let f = model.facts();
+    /// Slot zero is the native sentinel; this reserves no Request or Version.
+    pub fn state_layout(&self, tokens: u32) -> Result<port::StateLayout> {
+        let f = self.facts();
         if f.family != 0 {
             return Err(Error::Invalid);
         }
-        let page_tokens = 1;
-        let requested = tokens.min(f.kv_slots.saturating_sub(1));
-        let kv_tokens = requested / page_tokens * page_tokens;
+        let kv_tokens = tokens.min(f.kv_slots.saturating_sub(1));
         if kv_tokens == 0 {
             return Err(Error::Capacity);
         }
         let physical_tokens = u64::from(kv_tokens) + 1;
-        let kv_stride = ((((physical_tokens * u64::from(f.kv_heads)) * u64::from(f.head_dim)) * 2)
-            + 255)
-            & !255;
-        let kv_bytes = (kv_stride * 2) * u64::from(f.layers);
-        let input_bytes = InputsLayout::new(f.sequence, f.batch as usize)?.bytes;
+        let kv_stride =
+            ((physical_tokens * u64::from(f.kv_heads) * u64::from(f.head_dim) * 2) + 255) & !255;
         // Active index total is bounded by the same physical token pool,
         // rather than a fabricated batch*context reservation.
         let metadata_bytes =
             crate::qwen3::native::metadata::Layout::capacity(f.rows, f.batch, kv_tokens)
                 .map_err(|_| Error::Capacity)?;
-        Ok(Self {
+        Ok(port::StateLayout {
             kv_tokens,
             kv_stride,
-            kv_bytes,
-            input_bytes,
+            kv_bytes: kv_stride * 2 * u64::from(f.layers),
+            input_bytes: InputsLayout::new(f.sequence, f.batch as usize)?.bytes,
             metadata_bytes,
-            page_tokens,
+            metadata_source_bytes: 0,
+            page_tokens: 1,
         })
     }
 }

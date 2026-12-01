@@ -54,7 +54,7 @@ pub(crate) struct Arguments<'a> {
 }
 
 impl<'a> Model<'a> {
-    pub(crate) fn state_layout_for(&self, tokens: u32) -> Result<port::StateLayout> {
+    pub(crate) fn state_layout(&self, tokens: u32) -> Result<port::StateLayout> {
         let f = self.facts();
         let tokens = tokens.min(f.kv_slots.saturating_sub(1));
         let s = state::Layout::for_tokens(self.schema(), tokens).map_err(invalid)?;

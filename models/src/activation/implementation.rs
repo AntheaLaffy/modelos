@@ -1191,19 +1191,10 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         })
     }
     fn state_layout_for_tokens(&self, tokens: u32) -> Result<modelos_core::model::StateLayout> {
-        let s = match self.live()? {
-            Live::Hybrid(m) => return m.state_layout_for(tokens),
-            Live::Dense(m) => qwen::activation::StateLayout::for_tokens(m, tokens)?,
-        };
-        Ok(modelos_core::model::StateLayout {
-            kv_tokens: s.kv_tokens,
-            kv_stride: s.kv_stride,
-            kv_bytes: s.kv_bytes,
-            input_bytes: s.input_bytes,
-            metadata_bytes: s.metadata_bytes,
-            metadata_source_bytes: 0,
-            page_tokens: s.page_tokens,
-        })
+        match self.live()? {
+            Live::Dense(m) => m.state_layout(tokens),
+            Live::Hybrid(m) => m.state_layout(tokens),
+        }
     }
     fn execution_layout(
         &self,
