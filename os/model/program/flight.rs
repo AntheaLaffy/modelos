@@ -81,15 +81,7 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
         output: Option<&'d [UnsafeCell<i64>]>,
     ) -> core::result::Result<StepTicket<'d, (Self, R), 0>, (Error, StepId, Self, R)> {
         let validated = (|| {
-            if output.is_some_and(|cells| cells.len() < batch.len()) {
-                return Err(Error::Capacity);
-            }
-            let (scratch_range, scratch) = scratch;
-            let bytes = step_storage_bytes(nodes.len())?;
-            if scratch.len() < bytes as usize / core::mem::size_of::<u64>() {
-                return Err(Error::Capacity);
-            }
-            self.validate_step_scratch(scratch_range, core::mem::size_of_val(scratch))?;
+            let (_, scratch) = scratch;
             let states = scratch.as_mut_ptr().cast::<State>();
             states.write_bytes(State::Pending as u8, nodes.len());
             let step = Step::new_in(
@@ -112,9 +104,9 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
 
 const CPU_PORT: usize = 1;
 /// Bytes in the charged slot for the Step states.
-pub fn step_storage_bytes(nodes: usize) -> Result<u64> {
+pub fn step_storage_bytes(nodes: usize) -> u64 {
     let bytes = nodes * core::mem::size_of::<State>();
-    Ok(bytes.next_multiple_of(core::mem::size_of::<u64>()) as u64)
+    bytes.next_multiple_of(core::mem::size_of::<u64>()) as u64
 }
 
 /// One bound compute Program and its declared worker or copy peers.

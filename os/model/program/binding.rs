@@ -262,18 +262,6 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
         self.workers.get(port).ok_or(Error::Invalid)?.cpu_release()
     }
 
-    pub(super) fn validate_step_scratch(&self, range: MappedRange<'_>, bytes: usize) -> Result<()> {
-        if range.bytes() != bytes as u64
-            || range.address() & (core::mem::align_of::<u64>() as u64 - 1) != 0
-            || !self.slot.storage().contains_extra(range)
-            || self.workers.iter().any(|flag| flag.range().overlaps(range))
-            || self.storage.timing.is_some_and(|timing| timing.range().overlaps(range))
-        {
-            return Err(Error::Invalid);
-        }
-        Ok(())
-    }
-
     pub fn key(&self) -> Key {
         Key {
             program: self.record.program,

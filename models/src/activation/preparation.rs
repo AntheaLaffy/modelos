@@ -76,7 +76,7 @@ impl StepStorage {
             nodes * core::mem::size_of::<modelos_core::step::Node>(),
             core::mem::align_of::<modelos_core::step::Node>(),
         )?;
-        let scratch_bytes = modelos_core::model::program::step_storage_bytes(nodes)? as usize;
+        let scratch_bytes = modelos_core::model::program::step_storage_bytes(nodes) as usize;
         let scratch = add(&mut at, scratch_bytes, 8)?;
         let bytes = add(&mut at, 0, 8)?;
         Ok(Self {
