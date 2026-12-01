@@ -178,20 +178,6 @@ impl<'a, S: BlockQueue> Restore<'a, S> {
             .ok_or(crate::gpu::Error::Missing)?
             .take_mmu()
     }
-    /// Hand the exact original context set to ONE native channel owner.
-    /// A second handoff refuses before allocating or inspecting a FIFO. Even
-    /// partial failure retains that claim and every original resource.
-    /// # Safety
-    /// The one serialized activation owner, with all original Restore resources
-    /// retained through every inherited channel/accepted work or actual reset.
-    pub unsafe fn take_channels(
-        &mut self,
-    ) -> core::result::Result<
-        super::channels::Channels<'a>,
-        (crate::gpu::Error, Option<super::channels::Channels<'a>>),
-    > {
-        super::channels::Channels::new(self)
-    }
     /// Exact completed bootstrap, for the SAME GSP/channel/model resource owner.
     /// Neither its presence nor domain metadata means model weights/KV ready.
     pub fn booted(&self) -> Option<&Booted<'a, Mapped<'a>>> {

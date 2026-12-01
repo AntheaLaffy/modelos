@@ -44,7 +44,7 @@ pub struct Channels<'a> {
 /// registry slot, not the RM handle, model ordinal, role or doorbell token.
 pub use crate::gpu::copy::Taken;
 impl<'a> Channels<'a> {
-    pub(super) unsafe fn new<S: BlockQueue>(
+    pub unsafe fn new<S: BlockQueue>(
         restore: &Restore<'a, S>,
     ) -> core::result::Result<Self, (gpu::Error, Option<Self>)> {
         let count = restore.booted().unwrap().contexts().len();

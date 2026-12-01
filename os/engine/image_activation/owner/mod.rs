@@ -453,7 +453,7 @@ impl Owner {
             crate::log::note(b"ROLE_MEMORY before_models vram_total=", &[
                 (b"", vram.total_bytes as u64), (b" vram_free=", vram.free_bytes as u64), (b" ram_total=", ram.total_bytes as u64), (b" ram_free=", ram.free_bytes as u64),
             ]);
-            self.native_channels = Some(gpu.take_channels());
+            self.native_channels = Some(crate::gpu::device::channels::Channels::new(gpu));
             match self.native_channels.as_mut().unwrap() {
                 Ok(channels) => {
                     // One copy context moves prompt checkpoints' shadows to

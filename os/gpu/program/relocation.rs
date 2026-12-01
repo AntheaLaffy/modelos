@@ -89,12 +89,6 @@ pub(super) fn sites(slots: &[RelocationSlot]) -> impl ExactSizeIterator<Item = R
     slots.iter().map(|slot| slot.0.unwrap())
 }
 
-pub(super) fn copy_site(slots: &[RelocationSlot], target: CopySlot) -> Option<usize> {
-    slots.iter().position(|entry| {
-        matches!(&entry.0, Some(RelocationSite::Copy { slot, .. }) if *slot == target)
-    })
-}
-
 pub(super) fn retain_sites(
     retained: &mut [RelocationSlot],
     original: &[RelocationSlot],
@@ -106,7 +100,10 @@ pub(super) fn retain_sites(
     // The worker events stay in order even when a worker COPY is patchable.
     let mut patch_end = worker_sites;
     for (index, declared) in patch_slots.iter().enumerate() {
-        let found = copy_site(&retained[..data_sites], *declared).expect("validated COPY slot");
+        let found = retained[..data_sites]
+            .iter()
+            .position(|entry| matches!(&entry.0, Some(RelocationSite::Copy { slot, .. }) if slot == declared))
+            .expect("validated COPY slot");
         let Some(RelocationSite::Copy { patch, .. }) = &mut retained[found].0 else {
             unreachable!("validated COPY slot");
         };
