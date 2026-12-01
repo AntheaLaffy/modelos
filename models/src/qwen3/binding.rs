@@ -102,9 +102,6 @@ impl<'a> Model<'a> {
         self.binding.directory().program_named(role)
     }
     pub fn layer(&self, index: u32) -> Result<Layer<'a>> {
-        if index >= self.facts().layers {
-            return Err(INVALID);
-        }
         use core::fmt::Write;
         let mut name = Name::layer(index).map_err(|_| INVALID)?;
         let prefix = name.used;
