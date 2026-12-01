@@ -377,4 +377,353 @@ mod tests {
         assert_eq!(size_of::<WirePush>(), 24);
         assert_eq!(size_of::<Wait>(), 32);
     }
+    const CONTEXT: usize = 16;
+    const TEMPLATE: usize = 88;
+    const QMD: usize = 152;
+    const PUSH: usize = 544;
+    const COUNTER: usize = 568;
+    const FENCE: usize = 592;
+    const FENCE_OF: usize = 616;
+    const WAIT: usize = 624;
+    const RANK: usize = 656;
+    const BYTES: usize = 664;
+    const END: usize = 688;
+
+    fn put<T: Copy>(data: &mut [u8], at: usize, value: T) {
+        let bytes =
+            unsafe { core::slice::from_raw_parts(&value as *const T as *const u8, size_of::<T>()) };
+        data[at..at + bytes.len()].copy_from_slice(bytes);
+    }
+    fn get<T: Copy>(data: &[u8], at: usize) -> T {
+        record(data, at).unwrap()
+    }
+    /// One template of every table at one entry, with canonical addresses.
+    fn image() -> std::vec::Vec<u8> {
+        let mut d = std::vec![0u8; END];
+        put(
+            &mut d,
+            0,
+            Header {
+                count: 1,
+                templates: TEMPLATE as u32,
+                context: CONTEXT as u32,
+                reserved: 0,
+            },
+        );
+        put(
+            &mut d,
+            CONTEXT,
+            Context {
+                local_window: 1 << 20,
+                shared_window: 1 << 40,
+                local_bytes: 4096,
+                valid_bytes: 4096,
+                pool_bytes: 4096,
+                ..Context::default()
+            },
+        );
+        put(
+            &mut d,
+            TEMPLATE,
+            Wire {
+                kind: PREFILL,
+                rows: 1,
+                counters: 1,
+                reserved: 0,
+                qmds: QMD as u32,
+                qmd_count: 1,
+                pushes: PUSH as u32,
+                push_count: 1,
+                counter: COUNTER as u32,
+                fence: FENCE as u32,
+                fence_of: FENCE_OF as u32,
+                waits: WAIT as u32,
+                wait_count: 1,
+                ranks: RANK as u32,
+                padding: [0; 2],
+            },
+        );
+        put(
+            &mut d,
+            QMD,
+            Qmd {
+                source: 1 << 20,
+                words: [0; 96],
+            },
+        );
+        put(
+            &mut d,
+            PUSH,
+            WirePush {
+                bytes: BYTES as u32,
+                reserved: 0,
+                tail: 1 << 20,
+                length: 20,
+                value: 7,
+            },
+        );
+        put(
+            &mut d,
+            COUNTER,
+            Counter {
+                source: 1 << 20,
+                target: 0,
+                bytes: 8,
+                reserved: 0,
+            },
+        );
+        put(
+            &mut d,
+            FENCE,
+            Fence {
+                cpu: 0,
+                value: 0,
+                width: 8,
+                reserved: 0,
+            },
+        );
+        put(
+            &mut d,
+            WAIT,
+            Wait {
+                producer: 0,
+                consumer: 0,
+                publication: 0,
+                mode: 0,
+                flag: 1 << 20,
+                value: 1,
+                reserved: 0,
+            },
+        );
+        d
+    }
+    fn refused(edit: impl FnOnce(&mut std::vec::Vec<u8>)) -> bool {
+        let mut d = image();
+        edit(&mut d);
+        matches!(Graphs::parse(&d, 0), Err(Error::Invalid))
+    }
+    fn edit_wire(d: &mut [u8], f: impl FnOnce(&mut Wire)) {
+        let mut w: Wire = get(d, TEMPLATE);
+        f(&mut w);
+        put(d, TEMPLATE, w);
+    }
+
+    #[test]
+    fn a_well_formed_directory_reads_back_every_record() {
+        let d = image();
+        let g = Graphs::parse(&d, 0).unwrap();
+        assert_eq!(g.count(), 1);
+        assert_eq!(g.context().unwrap().local_bytes, 4096);
+        let t = g.get(0).unwrap();
+        assert_eq!(t.kind(), PREFILL);
+        assert_eq!(
+            (t.qmds(), t.pushes(), t.counters(), t.waits()),
+            (1, 1, 1, 1)
+        );
+        assert_eq!(t.qmd(0).unwrap().source, 1 << 20);
+        let p = t.push(0).unwrap();
+        assert_eq!((p.bytes.len(), p.value, p.tail), (20, 7, 1 << 20));
+        assert_eq!(t.counter(0).unwrap().bytes, 8);
+        assert_eq!(t.fence(0).unwrap().width, 8);
+        assert_eq!(t.fence_of(0).unwrap(), 0);
+        assert_eq!(t.wait(0).unwrap().flag, 1 << 20);
+        assert_eq!(t.rank(0).unwrap(), 0);
+        assert!(g.get(1).is_err());
+        for r in [
+            t.qmd(1).map(|_| ()),
+            t.push(1).map(|_| ()),
+            t.counter(1).map(|_| ()),
+            t.fence(1).map(|_| ()),
+            t.fence_of(1).map(|_| ()),
+            t.wait(1).map(|_| ()),
+            t.rank(1).map(|_| ()),
+        ] {
+            assert!(matches!(r, Err(Error::Invalid)));
+        }
+    }
+
+    #[test]
+    fn an_empty_context_is_missing_and_an_empty_directory_parses() {
+        let mut d = image();
+        put(
+            &mut d,
+            0,
+            Header {
+                count: 0,
+                templates: TEMPLATE as u32,
+                context: CONTEXT as u32,
+                reserved: 0,
+            },
+        );
+        put(&mut d, CONTEXT, Context::default());
+        let g = Graphs::parse(&d, 0).unwrap();
+        assert_eq!(g.count(), 0);
+        assert!(matches!(g.context(), Err(Error::Missing)));
+    }
+
+    #[test]
+    fn the_header_must_chain_context_and_templates_in_place() {
+        assert!(refused(|d| d[12] = 1));
+        assert!(refused(|d| d[8] = (CONTEXT + 8) as u8));
+        assert!(refused(|d| d[4] = (TEMPLATE + 8) as u8));
+        let d = image();
+        assert!(Graphs::parse(&d, 4).is_err());
+        assert!(Graphs::parse(&d[..TEMPLATE + 8], 0).is_err());
+    }
+
+    #[test]
+    fn the_context_windows_must_be_canonical_and_ordered() {
+        let edit = |f: fn(&mut Context)| {
+            refused(|d| {
+                let mut c: Context = get(d, CONTEXT);
+                f(&mut c);
+                put(d, CONTEXT, c);
+            })
+        };
+        assert!(edit(|c| c.local_window = 0));
+        assert!(edit(|c| c.local_window = (1 << 20) + 1));
+        assert!(edit(|c| c.shared_window = c.local_window));
+        assert!(edit(|c| c.shared_window = 1 << 57));
+        assert!(edit(|c| c.local_bytes = 0));
+        assert!(edit(|c| c.valid_bytes = (1 << 57) + 1));
+        assert!(edit(|c| c.pool_bytes = 0));
+    }
+
+    #[test]
+    fn a_template_names_tables_inside_the_file() {
+        assert!(refused(|d| edit_wire(d, |w| w.kind = 5)));
+        assert!(refused(|d| edit_wire(d, |w| w.rows = 0)));
+        assert!(refused(|d| edit_wire(d, |w| w.counters = 0)));
+        assert!(refused(|d| edit_wire(d, |w| w.qmd_count = 0)));
+        assert!(refused(|d| edit_wire(d, |w| w.push_count = 0)));
+        assert!(refused(|d| edit_wire(d, |w| w.qmds = END as u32)));
+        assert!(refused(|d| edit_wire(d, |w| w.qmds = (QMD + 4) as u32)));
+        assert!(refused(|d| edit_wire(d, |w| w.qmd_count = 2)));
+        assert!(refused(|d| edit_wire(d, |w| w.pushes = u32::MAX - 7)));
+        assert!(refused(|d| edit_wire(d, |w| w.wait_count = 3)));
+        assert!(refused(|d| edit_wire(d, |w| w.ranks = (END - 4) as u32)));
+    }
+
+    #[test]
+    fn qmd_counter_and_fence_records_keep_addresses_and_widths_valid() {
+        assert!(refused(|d| put(
+            d,
+            QMD,
+            Qmd {
+                source: (1 << 20) + 128,
+                words: [0; 96]
+            }
+        )));
+        assert!(refused(|d| put(
+            d,
+            QMD,
+            Qmd {
+                source: 0,
+                words: [0; 96]
+            }
+        )));
+        let counter = |source: u64, bytes: u32| {
+            move |d: &mut std::vec::Vec<u8>| {
+                put(
+                    d,
+                    COUNTER,
+                    Counter {
+                        source,
+                        target: 0,
+                        bytes,
+                        reserved: 0,
+                    },
+                )
+            }
+        };
+        assert!(refused(counter(1 << 20, 0)));
+        assert!(refused(counter((1 << 20) + 2, 8)));
+        assert!(refused(counter(1 << 57, 4)));
+        let fence = |width: u32| {
+            move |d: &mut std::vec::Vec<u8>| {
+                put(
+                    d,
+                    FENCE,
+                    Fence {
+                        cpu: 0,
+                        value: 0,
+                        width,
+                        reserved: 0,
+                    },
+                )
+            }
+        };
+        assert!(refused(fence(2)));
+        assert!(refused(fence(16)));
+        let mut d = image();
+        put(
+            &mut d,
+            COUNTER,
+            Counter {
+                source: 1 << 20,
+                target: 0,
+                bytes: 4,
+                reserved: 0,
+            },
+        );
+        assert!(
+            Graphs::parse(&d, 0).is_err(),
+            "a width-8 fence over a 4-byte counter"
+        );
+        put(
+            &mut d,
+            FENCE,
+            Fence {
+                cpu: 0,
+                value: 0,
+                width: 4,
+                reserved: 0,
+            },
+        );
+        assert!(Graphs::parse(&d, 0).is_ok());
+    }
+
+    #[test]
+    fn push_fence_rank_and_wait_indices_stay_inside_their_tables() {
+        assert!(refused(|d| put(d, FENCE_OF, 1u32)));
+        assert!(refused(|d| put(d, RANK, 1u32)));
+        let wait = |f: fn(&mut Wait)| {
+            refused(|d| {
+                let mut w: Wait = get(d, WAIT);
+                f(&mut w);
+                put(d, WAIT, w);
+            })
+        };
+        assert!(wait(|w| w.producer = 1));
+        assert!(wait(|w| w.consumer = 1));
+        assert!(wait(|w| w.publication = 1));
+        assert!(wait(|w| w.flag = 0));
+        assert!(wait(|w| w.flag = (1 << 20) + 2));
+    }
+
+    #[test]
+    fn a_pushbuffer_is_whole_words_inside_the_file_with_an_aligned_tail() {
+        let push = |bytes: u32, tail: u64, length: u32| {
+            move |d: &mut std::vec::Vec<u8>| {
+                put(
+                    d,
+                    PUSH,
+                    WirePush {
+                        bytes,
+                        reserved: 0,
+                        tail,
+                        length,
+                        value: 7,
+                    },
+                )
+            }
+        };
+        assert!(refused(push(BYTES as u32, 1 << 20, 16)));
+        assert!(refused(push(BYTES as u32, 1 << 20, 22)));
+        assert!(refused(push(BYTES as u32, (1 << 20) + 8, 20)));
+        assert!(refused(push(BYTES as u32, 0, 20)));
+        assert!(refused(push(BYTES as u32 + 4, 1 << 20, 20)));
+        assert!(refused(push(END as u32, 1 << 20, 20)));
+        assert!(refused(push(u32::MAX, 1 << 20, 20)));
+    }
 }
