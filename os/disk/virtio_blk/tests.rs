@@ -332,3 +332,16 @@ fn source_lane_ports_run_concurrently_without_stealing_out_of_order_fences() {
     }
     assert_eq!(whole.poll(), Ok(Some(Ok(()))));
 }
+
+#[test]
+fn write_authority_is_explicit_in_the_accepted_features() {
+    // Read-only: only MQ is carried over, and flush is never negotiated.
+    assert_eq!(accepted_features(0, false), Ok(0));
+    assert_eq!(accepted_features(FEATURE_MQ | FEATURE_FLUSH | FEATURE_RO, false), Ok(FEATURE_MQ));
+    // Writable: a flush-capable, writable device negotiates flush.
+    assert_eq!(accepted_features(FEATURE_FLUSH, true), Ok(FEATURE_FLUSH));
+    assert_eq!(accepted_features(FEATURE_FLUSH | FEATURE_MQ, true), Ok(FEATURE_FLUSH | FEATURE_MQ));
+    // Writable is refused on a read-only device and on one with no flush.
+    assert_eq!(accepted_features(FEATURE_FLUSH | FEATURE_RO, true), Err(Error::Invalid));
+    assert_eq!(accepted_features(FEATURE_MQ, true), Err(Error::Invalid));
+}
