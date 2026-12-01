@@ -451,3 +451,95 @@ extern "C" fn gather_fast() -> bool {
 extern "C" fn mos_cpu_getenv(_: *const core::ffi::c_char) -> *const core::ffi::c_char {
     ptr::null()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{abi::*, *};
+
+    fn iq2_iq4(input: usize, hidden: usize) -> Format {
+        Format {
+            input,
+            hidden,
+            gate_up: 16,
+            down: 20,
+        }
+    }
+
+    #[test]
+    fn the_layout_of_an_iq2_gate_up_and_iq4_down_pair_sizes_each_row_and_the_blob() {
+        let n = Q8_K_BLOCK * IQ4_NL_BLOCK;
+        let h = Q8_K_BLOCK * IQ4_NL_BLOCK;
+        let layout = iq2_iq4(n, h).layout().unwrap();
+        let gate_up = n / Q8_K_BLOCK * IQ2_XXS_BYTES;
+        let down = h / IQ4_NL_BLOCK * IQ4_NL_BYTES;
+        assert_eq!(layout.gate_up_row_bytes, gate_up);
+        assert_eq!(layout.down_row_bytes, down);
+        assert_eq!(layout.activation_bytes, n / Q8_K_BLOCK * Q8_K_BYTES);
+        assert_eq!(layout.activation_alignment, Q8_K_ALIGN);
+        assert_eq!(layout.hidden_bytes, h / Q8_0_BLOCK * Q8_0_BYTES);
+        assert_eq!(layout.hidden_alignment, Q8_0_ALIGN);
+        assert_eq!(layout.blob_bytes, gate_up * h * 2 + down * n);
+    }
+
+    #[test]
+    fn a_dimension_that_is_zero_or_not_a_whole_number_of_blocks_is_invalid() {
+        let n = Q8_K_BLOCK * IQ4_NL_BLOCK;
+        assert!(matches!(iq2_iq4(0, n).layout(), Err(Error::Invalid)));
+        assert!(matches!(iq2_iq4(n, 0).layout(), Err(Error::Invalid)));
+        assert!(matches!(iq2_iq4(n + 1, n).layout(), Err(Error::Invalid)));
+        assert!(matches!(iq2_iq4(n, n + 1).layout(), Err(Error::Invalid)));
+        assert!(matches!(
+            iq2_iq4(i32::MAX as usize + 1, n).layout(),
+            Err(Error::Invalid)
+        ));
+    }
+
+    #[test]
+    fn an_unknown_gate_up_format_or_an_unpaired_down_format_is_invalid() {
+        let n = Q8_K_BLOCK * IQ4_NL_BLOCK;
+        let unknown = Format {
+            gate_up: 99,
+            ..iq2_iq4(n, n)
+        };
+        assert!(matches!(unknown.layout(), Err(Error::Invalid)));
+        let down = Format {
+            down: 99,
+            ..iq2_iq4(n, n)
+        };
+        assert!(matches!(down.layout(), Err(Error::Invalid)));
+        // The NVFP4 gate/up entry only pairs with an NVFP4 down projection,
+        // and the other gate/up entries never accept it.
+        let mixed = Format {
+            down: 40,
+            ..iq2_iq4(n, n)
+        };
+        assert!(matches!(mixed.layout(), Err(Error::Invalid)));
+        let mixed = Format {
+            gate_up: 40,
+            ..iq2_iq4(n, n)
+        };
+        assert!(matches!(mixed.layout(), Err(Error::Invalid)));
+    }
+
+    #[test]
+    fn every_supported_gate_up_format_has_a_row_of_its_own_block_size() {
+        let n = Q8_K_BLOCK * IQ4_NL_BLOCK;
+        for (code, bytes) in [
+            (16, IQ2_XXS_BYTES),
+            (17, IQ2_XS_BYTES),
+            (18, IQ3_XXS_BYTES),
+            (21, IQ3_S_BYTES),
+            (22, IQ2_S_BYTES),
+            (23, IQ4_XS_BYTES),
+        ] {
+            let format = Format {
+                gate_up: code,
+                ..iq2_iq4(n, n)
+            };
+            assert_eq!(
+                format.layout().unwrap().gate_up_row_bytes,
+                n / Q8_K_BLOCK * bytes
+            );
+        }
+    }
+}
