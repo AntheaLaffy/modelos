@@ -595,12 +595,6 @@ impl<'a, H: Hardware> Booted<'a, H> {
     pub fn channel_allocation(&self, index: usize) -> Option<super::identity::Allocation> {
         self.identities.get(index)
     }
-    /// Original RM channel/TSG/subdevice allocations with collected live
-    /// success replies, in this bootstrap's actual channel namespace.
-    pub fn schedule_handles(&self) -> super::schedule::Handles {
-        self.scheduling.handles()
-    }
-
     /// Live acknowledged private domain that matched the original expectation.
     pub fn domain(&self) -> Domain {
         self.program.domain
@@ -648,7 +642,7 @@ impl<'a, H: Hardware> Booted<'a, H> {
         &self,
         lists: &crate::gpu::runlist::Runlists,
     ) -> Result<super::posting::Posting> {
-        let handles = self.schedule_handles();
+        let handles = self.scheduling.handles();
         super::posting::Posting::prepare(
             lists,
             handles.client().ok_or(Error::Missing)?,

@@ -150,7 +150,7 @@ fn finish(b: &mut Booted<'_, Recorder>, lists: &Runlists) {
 #[test]
 fn original_handles_and_wire_headers_reach_the_live_queue_once() {
     let mut b = booted();
-    let handles = b.schedule_handles();
+    let handles = b.scheduling.handles();
     let lists = b.runlists();
     assert!(!b.schedule_ready());
     finish(&mut b, &lists);
@@ -223,7 +223,7 @@ fn original_handles_and_wire_headers_reach_the_live_queue_once() {
 #[test]
 fn disabling_preemption_posts_wfi_and_reports_only_collected_modes() {
     let mut b = booted();
-    let handles = b.schedule_handles();
+    let handles = b.scheduling.handles();
     // The initial policy is frozen before any new control is accepted.
     assert_eq!(b.post_initial_schedule(false), Ok(false));
     for _ in 0..12 {
