@@ -2185,9 +2185,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     /// model's own facts — every field read from that same Image — are the
     /// identity it must carry.
     fn load(&mut self, image: &Image) -> Result<()> {
-        if self.model.is_none() {
-            return Err(Error::State);
-        }
         // The admission limits are the Image's: the positions it declares,
         // less the one the next token needs, and the rows its Plan holds.
         // They are read once, here, so `reserve` needs no model.

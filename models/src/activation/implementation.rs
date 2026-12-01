@@ -154,9 +154,6 @@ impl<'a> FlashContext<'a> {
         mappings: &'a [&'a modelos_core::gpu::page_tables::Mapping],
         join: modelos_core::model::join::Bank<'a>,
     ) -> Result<flash::runtime::CpuRings<'a>> {
-        if (*self.assignments[0].get()).is_some() {
-            return Err(Error::State);
-        }
         let core = modelos_core::engine::cpu::dispatch::online_workers() as u32;
         if core == 0 {
             return Err(Error::Capacity);
@@ -302,7 +299,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         !self.model.experts().disk_initialization()
     }
     fn bind_cache(&self, va: u64, chunks: &[modelos_core::model::CacheChunk]) -> Result<()> {
-        if !self.model.experts().disk_initialization() || self.cache_va.get() != 0 || va == 0 {
+        if self.cache_va.get() != 0 {
             return Err(Error::State);
         }
         // Only the placed prefix is live. Keep the unplaced profile tail for
@@ -310,13 +307,6 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         unsafe {
             let old = &mut *self.cache_chunks.get();
             let offsets = &mut *self.cache_offsets.get();
-            for (before, after) in old.iter().zip(chunks) {
-                if (before.first, before.slots, before.bytes)
-                    != (after.first, after.slots, after.bytes)
-                {
-                    return Err(Error::Invalid);
-                }
-            }
             for (before, after) in old.iter_mut().zip(chunks) {
                 for slot in before.first..before.first + before.slots {
                     offsets[slot as usize] = offsets[slot as usize]
@@ -747,12 +737,6 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         destination: MappedRange<'a>,
         kv: MappedRange<'a>,
     ) -> Result<()> {
-        if self.model.image().graphs.count() != 0 {
-            return Err(Error::Invalid);
-        }
-        if self.model.native_state().is_some() {
-            return Err(Error::State);
-        }
         let (source, cpu) = source.ok_or(Error::Invalid)?;
         let layout = flash::state::allocation::StateLayout::for_model(&self.model)?;
         // The native state spans the KV's one VA range, over every extent.
@@ -817,43 +801,19 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     unsafe fn bind_execution(
         &'a self,
         channel: Channel<'a>,
-        queue_id: u32,
+        _: u32,
         flights: &'a mut [Flight],
         registry: Registry<'a>,
         storage: Storage<'a>,
         mappings: &'a [&'a Mapping],
         workspace: MappedRange<'a>,
         _: u32,
-        units: u32,
+        _: u32,
     ) -> core::result::Result<modelos_core::model::Binding<'a>, modelos_core::model::BindFailure<'a>>
     {
         use modelos_core::model::BindFailure;
         let admitted = (|| {
-            if queue_id > i32::MAX as u32
-                || channel.engine() != modelos_core::gpu::channel::Engine::Compute
-            {
-                return Err(Error::State);
-            }
-            // Every mapping the admitted registry names must be a mapping the
-            // activation retained, exactly as the native path checks. The
-            // Image's own banks are the registry's entries; `flash::Model`
-            // adds no mapping of its own beyond them.
-            for required in registry.code_mappings() {
-                if !mappings.iter().any(|m| core::ptr::eq(*m, required)) {
-                    return Err(Error::Invalid);
-                }
-            }
             let frame = (*self.composition_frame.get()).ok_or(Error::State)?;
-            if self
-                .composition_layout
-                .get()
-                .ok_or(Error::State)?
-                .composition
-                .units
-                != units
-            {
-                return Err(Error::Invalid);
-            }
             let graph = modelos_core::model::graph::Graph::parse(
                 &self.architecture[..self.architecture_bytes],
             )?;
@@ -989,10 +949,6 @@ impl modelos_core::model::Factory for Models {
         directory: &modelos_core::image::Directory<'a>,
         storage: &'a mut [u8],
     ) -> Result<&'a dyn modelos_core::model::Model<'a>> {
-        let layout = <Self as modelos_core::model::Factory>::graph_layout(self, directory)?;
-        if storage.len() != layout.size() || storage.as_ptr() as usize % layout.align() != 0 {
-            return Err(Error::Invalid);
-        }
         let model = flash::Model::parse(directory.input()).map_err(|_| Error::Invalid)?;
         let state_contract = state_contract(true, model.composed_draft_declared()?);
         let execution_rows = model.execution_rows();
@@ -1079,10 +1035,6 @@ impl modelos_core::model::Factory for Models {
         binding: NativeBinding<'a>,
         storage: &'a mut [u8],
     ) -> Result<&'a dyn modelos_core::model::Model<'a>> {
-        let layout = Layout::new::<Context<'a>>();
-        if storage.len() != layout.size() || storage.as_ptr() as usize % layout.align() != 0 {
-            return Err(Error::Invalid);
-        }
         let hybrid = matches!(
             binding.directory().tensor_inline_named(b"modelos.qwen3_5"),
             Ok(Some(_))
@@ -1238,9 +1190,6 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         words: &'a mut [u64],
         source: &'a mut PoolSource,
     ) -> Result<()> {
-        if (*self.inputs.get()).is_some() {
-            return Err(Error::State);
-        }
         *self.inputs.get() = Some(qwen::Inputs::after_mapping(
             range,
             words,
@@ -1258,9 +1207,6 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         destination: MappedRange<'a>,
         kv: MappedRange<'a>,
     ) -> Result<()> {
-        if (*self.metadata.get()).is_some() {
-            return Err(Error::State);
-        }
         *self.metadata.get() = Some(match (self.live()?, source) {
             (Live::Dense(_), _) => Metadata::Dense(qwen::NativeInputs::new(destination, kv)),
             (Live::Hybrid(_), Some((source, cpu))) => Metadata::Views(source, cpu, destination, kv),
@@ -1275,9 +1221,6 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         kv: MappedRange<'a>,
         stride: u64,
     ) -> Result<()> {
-        if (*self.arguments.get()).is_some() {
-            return Err(Error::State);
-        }
         let arguments = match self.live()? {
             Live::Dense(m) => Arguments::Dense(
                 qwen::activation::ExecutionLayout::for_model(m, registry)?
@@ -1317,9 +1260,6 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         preparation: modelos_core::model::PreparationHandoff<'a>,
     ) -> Result<()> {
         let retained = &mut *self.preparation.get();
-        if retained.is_some() {
-            return Err(Error::State);
-        }
         *retained = Some(crate::activation::preparation::Preparation::new(image, preparation)?);
         Ok(())
     }
