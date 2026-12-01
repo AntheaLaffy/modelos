@@ -75,9 +75,6 @@ struct Ram;
 
 impl DmaAddress for Ram {
     fn bus(&self, location: Location, _bytes: u64, _device_writes: bool) -> Result<u64> {
-        if location.tier != Tier::Ram {
-            return Err(Error::Invalid);
-        }
         Ok(location.address)
     }
 }

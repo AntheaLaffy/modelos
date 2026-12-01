@@ -94,12 +94,6 @@ impl VirtioBlockQueue {
         block: u32,
         writable: bool,
     ) -> Result<Self> {
-        if staging.cpu.is_null() || slots == 0 || slots > QUEUE_MAX / CHAIN {
-            return Err(Error::Invalid);
-        }
-        if block == 0 || !block.is_power_of_two() || block > 4096 {
-            return Err(Error::Invalid);
-        }
         // A chain needs CHAIN descriptors, so the queue must hold at least one
         // whole chain, and each request needs its own slot.
         if !queue.live() || queue.num as usize / CHAIN < slots {

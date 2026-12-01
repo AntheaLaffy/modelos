@@ -16,19 +16,11 @@ use crate::{
 /// hardware leases across false/error; the caller retains the original Move.
 pub trait DmaAddress {
     fn bus(&self, location: Location, bytes: u64, device_writes: bool) -> Result<u64>;
-    fn prepare(&mut self, location: Location, _bytes: u32, _device_writes: bool) -> Result<bool> {
-        if location.tier == Tier::Ram {
-            Ok(true)
-        } else {
-            Err(Error::Invalid)
-        }
+    fn prepare(&mut self, _: Location, _: u32, _: bool) -> Result<bool> {
+        Ok(true)
     }
-    fn finish(&mut self, location: Location, _bytes: u32, _device_writes: bool) -> Result<bool> {
-        if location.tier == Tier::Ram {
-            Ok(true)
-        } else {
-            Err(Error::Invalid)
-        }
+    fn finish(&mut self, _: Location, _: u32, _: bool) -> Result<bool> {
+        Ok(true)
     }
 }
 #[derive(Clone, Copy)]
