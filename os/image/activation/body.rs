@@ -635,13 +635,6 @@ impl Body {
                 self.sealed = true;
             }
         }
-        if self
-            .step
-            .as_ref()
-            .is_some_and(|s| s.status() != Status::Complete)
-        {
-            return Err(Error::State);
-        }
         self.step = None;
         if let Some(buffer) = self.reserved_ram.iter_mut().find(|buffer| buffer.is_some()) {
             MemoryRegion::retire_slot(buffer).map_err(|_| Error::Engine)?;
@@ -689,13 +682,6 @@ impl Body {
                 {
                     self.sealed = true;
                 }
-            }
-            if self
-                .step
-                .as_ref()
-                .is_some_and(|step| step.status() != Status::Complete)
-            {
-                return Err(Error::State);
             }
             self.step = None;
             if let Some(fill) = self.fill.as_mut() {
