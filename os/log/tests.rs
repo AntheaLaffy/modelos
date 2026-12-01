@@ -7,7 +7,27 @@ static RING_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// Empty the ring between host tests without writing COM1: the tests read
 /// `recorded()`, and a real flush would poll the port with asm.
 fn empty() {
-    unsafe { ring::flush_port_free() };
+    use core::sync::atomic::Ordering::Release;
+    ring::TAIL.store(0, Release);
+    ring::PARTIAL.store(false, Release);
+    ring::HEAD.store(0, Release);
+    ring::DROPPED.store(0, Release);
+}
+
+/// The bytes recorded since the last flush.
+fn recorded() -> &'static [u8] {
+    use core::sync::atomic::Ordering::Relaxed;
+    let used = ring::HEAD.load(Relaxed) as usize;
+    let tail = ring::TAIL.load(Relaxed) as usize;
+    // Safety: the tests hold `RING_TEST`, so they are the ring's only writer.
+    unsafe {
+        core::slice::from_raw_parts(core::ptr::addr_of!(ring::DATA).cast::<u8>().add(tail), used - tail)
+    }
+}
+
+/// Lines dropped since the last flush.
+fn dropped() -> u64 {
+    ring::DROPPED.load(core::sync::atomic::Ordering::Relaxed)
 }
 
 #[test]
@@ -16,7 +36,7 @@ fn the_ring_keeps_a_lines_bytes_and_empties_on_flush() {
     empty();
     ring::record(b"first\n");
     ring::record(b"second\n");
-    assert_eq!(ring::recorded(), b"first\nsecond\n");
+    assert_eq!(recorded(), b"first\nsecond\n");
 }
 
 #[test]
@@ -26,8 +46,8 @@ fn a_line_that_does_not_fit_is_dropped_whole_and_counted() {
     let full = [b'x'; ring::BYTES];
     ring::record(&full);
     ring::record(b"no room\n");
-    assert_eq!(ring::recorded(), &full[..]);
-    assert_eq!(ring::dropped(), 1);
+    assert_eq!(recorded(), &full[..]);
+    assert_eq!(dropped(), 1);
 }
 
 #[test]
@@ -48,12 +68,12 @@ fn the_trace_off_records_nothing() {
         b"TRACE_WINDOW position=",
         &[(b"", 7), (b" rows=", 2)],
     );
-    assert!(ring::recorded().is_empty());
+    assert!(recorded().is_empty());
     if !trace::ON {
         // The default build: every entry is a no-op.
         trace::positions(b"TRACE_COMMIT before=", &[(b"", 1)]);
         unsafe { trace::step_objects(1, &[]) };
-        assert!(ring::recorded().is_empty());
+        assert!(recorded().is_empty());
     }
 }
 
@@ -86,7 +106,7 @@ fn the_trace_on_prints_an_objects_owner_tier_and_physical_range() {
         &[(b"", 0x10), (b" after=", 0x12)],
     );
     assert_eq!(
-        ring::recorded(),
+        recorded(),
         b"TRACE_OBJECT step=0000000000000009 \
 object=0000000000000005 kind=0000000000000001 tier=0000000000000001 \
 address=0000000100000000 bytes=0000000000200000 version=0000000000000003\n\
@@ -122,23 +142,19 @@ fn a_put_stops_at_the_end_of_the_buffer() {
 #[test]
 fn a_rare_event_survives_a_full_round_ring_in_original_order() {
     let _guard = RING_TEST.lock().unwrap_or_else(|e| e.into_inner());
-    unsafe {
-        super::ring::flush_port_free();
-    }
+    empty();
     let full = alloc::vec![b'x';super::ring::BYTES];
     super::ring::record(&full);
     let event = b"ROLE_REQUEST_ADMITTED session=1\n";
     let mut received = alloc::vec::Vec::new();
     super::record_note(event, || {
-        received.extend_from_slice(super::ring::recorded());
-        unsafe {
-            super::ring::flush_port_free();
-        }
+        received.extend_from_slice(recorded());
+        empty();
     });
     assert_eq!(&received[..full.len()], full.as_slice());
     assert_eq!(&received[full.len()..], event);
-    assert_eq!(super::ring::dropped(), 0);
-    assert!(super::ring::recorded().is_empty());
+    assert_eq!(dropped(), 0);
+    assert!(recorded().is_empty());
 }
 
 #[test]
@@ -192,7 +208,7 @@ fn partial_serial_drain_compacts_only_sent_storage_and_keeps_later_records() {
     ring::record(&first);
     let mut received = alloc::vec::Vec::new();
     assert_eq!(ring::drain_chunk(16, |_| 0), 0); // UART not ready.
-    assert_eq!(ring::recorded(), first.as_slice());
+    assert_eq!(recorded(), first.as_slice());
     for _ in 0..2 {
         assert_eq!(
             ring::drain_chunk(16, |bytes| {
@@ -203,15 +219,15 @@ fn partial_serial_drain_compacts_only_sent_storage_and_keeps_later_records() {
         );
     }
     ring::record(&appended); // Compacts the remaining original bytes.
-    assert_eq!(ring::dropped(), 0);
-    assert_eq!(&ring::recorded()[..ring::BYTES - 32], &first[32..]);
+    assert_eq!(dropped(), 0);
+    assert_eq!(&recorded()[..ring::BYTES - 32], &first[32..]);
     ring::finish_partial_with(|| {
         ring::drain_chunk(usize::MAX, |bytes| {
             received.extend_from_slice(bytes);
             bytes.len()
         });
     });
-    assert!(ring::recorded().is_empty());
+    assert!(recorded().is_empty());
     assert_eq!(received, [first, appended].concat());
     empty();
 }
@@ -237,7 +253,7 @@ fn direct_output_finishes_a_partial_ring_line_before_its_own_bytes() {
         received,
         b"original-long-record\nnext-record\nurgent-record\n"
     );
-    assert!(ring::recorded().is_empty());
+    assert!(recorded().is_empty());
     empty();
 }
 
@@ -248,8 +264,8 @@ fn a_rejected_summary_can_retry_after_sent_storage_is_reclaimed() {
     let full = alloc::vec![b'x'; ring::BYTES];
     assert!(ring::try_record(&full));
     assert!(!ring::try_record(b"peak\n"));
-    assert_eq!(ring::recorded(), full.as_slice());
-    assert_eq!(ring::dropped(), 1);
+    assert_eq!(recorded(), full.as_slice());
+    assert_eq!(dropped(), 1);
     let mut received = alloc::vec::Vec::new();
     ring::drain_chunk(16, |bytes| {
         received.extend_from_slice(bytes);
@@ -262,7 +278,7 @@ fn a_rejected_summary_can_retry_after_sent_storage_is_reclaimed() {
     });
     assert_eq!(&received[..full.len()], full.as_slice());
     assert_eq!(&received[full.len()..], b"peak\n");
-    assert!(ring::recorded().is_empty());
+    assert!(recorded().is_empty());
     empty();
 }
 
@@ -273,22 +289,22 @@ fn admission_stays_in_ram_until_the_existing_retirement_flush() {
     let admission = b"ROLE_REQUEST_ADMITTED session=1\n";
     let mut received = alloc::vec::Vec::new();
     super::record_deferred_note(admission, || {
-        received.extend_from_slice(ring::recorded());
-        unsafe { ring::flush_port_free() };
+        received.extend_from_slice(recorded());
+        empty();
     });
     assert!(received.is_empty(), "admission performs no serial flush");
-    assert_eq!(ring::recorded(), admission);
+    assert_eq!(recorded(), admission);
     ring::record(b"original-round-fence\n");
     super::record_note(b"ROLE_REQUEST_RETIRED session=1\n", || {
-        received.extend_from_slice(ring::recorded());
-        unsafe { ring::flush_port_free() };
+        received.extend_from_slice(recorded());
+        empty();
     });
     assert_eq!(
         received,
         b"ROLE_REQUEST_ADMITTED session=1\noriginal-round-fence\nROLE_REQUEST_RETIRED session=1\n"
     );
-    assert_eq!(ring::dropped(), 0);
-    assert!(ring::recorded().is_empty());
+    assert_eq!(dropped(), 0);
+    assert!(recorded().is_empty());
 }
 
 #[test]
@@ -300,13 +316,13 @@ fn a_deferred_admission_drains_only_when_unsent_evidence_fills_the_ring() {
     let admission = b"ROLE_REQUEST_ADMITTED session=1\n";
     let mut received = alloc::vec::Vec::new();
     super::record_deferred_note(admission, || {
-        received.extend_from_slice(ring::recorded());
-        unsafe { ring::flush_port_free() };
+        received.extend_from_slice(recorded());
+        empty();
     });
     assert_eq!(received, full);
-    assert_eq!(ring::recorded(), admission);
+    assert_eq!(recorded(), admission);
     assert_eq!(
-        ring::dropped(),
+        dropped(),
         0,
         "the retained admission was never dropped"
     );
@@ -320,9 +336,9 @@ fn a_deferred_admission_drains_only_when_unsent_evidence_fills_the_ring() {
     super::record_deferred_note(admission, || {
         panic!("already-transmitted space is reusable")
     });
-    assert_eq!(&ring::recorded()[..full.len() - sent], &full[sent..]);
-    assert!(ring::recorded().ends_with(admission));
-    assert_eq!(ring::dropped(), 0);
+    assert_eq!(&recorded()[..full.len() - sent], &full[sent..]);
+    assert!(recorded().ends_with(admission));
+    assert_eq!(dropped(), 0);
     empty();
 }
 

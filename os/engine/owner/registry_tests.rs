@@ -446,10 +446,10 @@ fn the_control_port_attaches_a_loaded_object_to_the_instance_it_names() {
             false,
         )
         .expect("the Image alone must be enough");
-        let attached = crate::engine::attach_policy(id, crate::engine::policy::loaded::sample())
+        let attached = crate::engine::attach_policy(id, crate::engine::policy::loaded::tests::sample())
             .expect("the built sample attaches");
         assert_eq!(attached.1, crate::engine::policy::abi::VERSION);
-        assert!(attached.0 >= crate::engine::policy::loaded::sample().len() as u64);
+        assert!(attached.0 >= crate::engine::policy::loaded::tests::sample().len() as u64);
         // The sample's table, on the Instance the route named, at the
         // attachment and not at a later Step.
         assert_eq!(attached.2.lru, 1);
@@ -459,7 +459,7 @@ fn the_control_port_attaches_a_loaded_object_to_the_instance_it_names() {
         // An unregistered Instance and a body that is no object are both
         // refusals, and neither touches a live Instance's table.
         assert_eq!(
-            crate::engine::attach_policy(id + 100, crate::engine::policy::loaded::sample()).err(),
+            crate::engine::attach_policy(id + 100, crate::engine::policy::loaded::tests::sample()).err(),
             Some(Error::Invalid)
         );
         assert_eq!(

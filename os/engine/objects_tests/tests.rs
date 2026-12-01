@@ -671,7 +671,7 @@ fn a_round_publishes_the_join_table_the_object_wrote() {
     let mut joined = join_instance(Policy::Deadline, 2, 4, &[(0, 1), (1, 3)]);
     assert!(joined.join_policy().is_some(), "the engine owns a bank");
     let object = Box::new(
-        crate::engine::policy::loaded::Policy::new(crate::engine::policy::loaded::sample())
+        crate::engine::policy::loaded::Policy::new(crate::engine::policy::loaded::tests::sample())
             .expect("the built sample loads"),
     );
     joined.attach_policy(object).unwrap();
@@ -704,7 +704,7 @@ fn a_round_publishes_the_join_table_the_object_wrote() {
     let mut plain = instance(Policy::Deadline, 4);
     assert!(plain.join_policy().is_none());
     let object = Box::new(
-        crate::engine::policy::loaded::Policy::new(crate::engine::policy::loaded::sample())
+        crate::engine::policy::loaded::Policy::new(crate::engine::policy::loaded::tests::sample())
             .expect("the built sample loads"),
     );
     plain.attach_policy(object).unwrap();

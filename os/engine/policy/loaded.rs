@@ -605,58 +605,55 @@ fn apply(scratch: &abi::Swaps, table: &dyn crate::engine::policy::SwapTable) {
     }
 }
 
-/// A policy object built in the test: `os/policy-sample`, compiled here with
-/// the pinned toolchain and the shape a policy is built in (`-nostartfiles`,
-/// `panic = "abort"`, `#![no_std]`).
-///
-/// Built once per test binary, into `OUT_DIR`, so every test that loads a
-/// policy loads the same object and no `.so` is checked in.
 #[cfg(test)]
-extern crate std;
-
-#[cfg(test)]
-pub(crate) fn sample() -> &'static [u8] {
-    static BYTES: std::sync::OnceLock<std::vec::Vec<u8>> = std::sync::OnceLock::new();
-    BYTES.get_or_init(|| {
-        let manifest = concat!(env!("CARGO_MANIFEST_DIR"), "/policy-sample/Cargo.toml");
-        let target = concat!(env!("OUT_DIR"), "/policy-sample");
-        let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
-        let output = std::process::Command::new(cargo)
-            .args(["build", "--offline", "--release", "--manifest-path"])
-            .arg(manifest)
-            .args(["--target-dir"])
-            .arg(target)
-            // The link flag is the build shape; a `RUSTFLAGS` inherited from
-            // a kernel build (a different code model, no redzone) would make
-            // this object a different one, so it is set here and not passed.
-            .env_remove("CARGO_ENCODED_RUSTFLAGS")
-            .env("RUSTFLAGS", "-C link-arg=-nostartfiles")
-            .output()
-            .expect("cargo builds the sample policy");
-        assert!(
-            output.status.success(),
-            "the sample policy builds: {}",
-            std::string::String::from_utf8_lossy(&output.stderr)
-        );
-        let bytes = std::fs::read(concat!(
-            env!("OUT_DIR"),
-            "/policy-sample/release/libmodelos_policy_sample.so"
-        ))
-        .expect("the sample's shared object is where cargo put it");
-        assert!(!bytes.is_empty());
-        bytes
-    })
-}
-
-#[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     //! The loader against an object built from `os/policy-sample`.
     //!
     //! The test builds that crate (`cargo build --offline --release` with
     //! `RUSTFLAGS=-C link-arg=-nostartfiles`) and loads its `cdylib`, so the
     //! object under test is this tree's source and not a checked-in binary.
     //! Nothing in the image links it.
+    extern crate std;
     use super::*;
+
+    /// A policy object built in the test: `os/policy-sample`, compiled here with
+    /// the pinned toolchain and the shape a policy is built in (`-nostartfiles`,
+    /// `panic = "abort"`, `#![no_std]`).
+    ///
+    /// Built once per test binary, into `OUT_DIR`, so every test that loads a
+    /// policy loads the same object and no `.so` is checked in.
+    pub(crate) fn sample() -> &'static [u8] {
+        static BYTES: std::sync::OnceLock<std::vec::Vec<u8>> = std::sync::OnceLock::new();
+        BYTES.get_or_init(|| {
+            let manifest = concat!(env!("CARGO_MANIFEST_DIR"), "/policy-sample/Cargo.toml");
+            let target = concat!(env!("OUT_DIR"), "/policy-sample");
+            let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+            let output = std::process::Command::new(cargo)
+                .args(["build", "--offline", "--release", "--manifest-path"])
+                .arg(manifest)
+                .args(["--target-dir"])
+                .arg(target)
+                // The link flag is the build shape; a `RUSTFLAGS` inherited from
+                // a kernel build (a different code model, no redzone) would make
+                // this object a different one, so it is set here and not passed.
+                .env_remove("CARGO_ENCODED_RUSTFLAGS")
+                .env("RUSTFLAGS", "-C link-arg=-nostartfiles")
+                .output()
+                .expect("cargo builds the sample policy");
+            assert!(
+                output.status.success(),
+                "the sample policy builds: {}",
+                std::string::String::from_utf8_lossy(&output.stderr)
+            );
+            let bytes = std::fs::read(concat!(
+                env!("OUT_DIR"),
+                "/policy-sample/release/libmodelos_policy_sample.so"
+            ))
+            .expect("the sample's shared object is where cargo put it");
+            assert!(!bytes.is_empty());
+            bytes
+        })
+    }
 
     /// The table the sample writes with no input: LRU walk, share 3, no auto
     /// share, no KV observation and no state row.

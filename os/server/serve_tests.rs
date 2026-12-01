@@ -595,7 +595,7 @@ fn a_posted_policy_object_attaches_to_the_instance_it_names() {
         before.pcie_num, -1,
         "the Image's own table before the object"
     );
-    let object = crate::engine::policy::loaded::sample();
+    let object = crate::engine::policy::loaded::tests::sample();
     let head = self::std::format!(
         "POST /modelos/control/policy-object/{id} HTTP/1.1\r\nContent-Length: {}\r\n\r\n",
         object.len()

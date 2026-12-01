@@ -182,12 +182,12 @@ pub mod ring {
     /// the owner core inside a round. A Flash job's ~260 round lines are 44 KB.
     pub const BYTES: usize = 65536;
 
-    static mut DATA: [u8; BYTES] = [0; BYTES];
-    static HEAD: AtomicU64 = AtomicU64::new(0);
-    static TAIL: AtomicU64 = AtomicU64::new(0);
-    static PARTIAL: AtomicBool = AtomicBool::new(false);
+    pub(super) static mut DATA: [u8; BYTES] = [0; BYTES];
+    pub(super) static HEAD: AtomicU64 = AtomicU64::new(0);
+    pub(super) static TAIL: AtomicU64 = AtomicU64::new(0);
+    pub(super) static PARTIAL: AtomicBool = AtomicBool::new(false);
     /// Lines dropped because the ring was full between flushes.
-    static DROPPED: AtomicU64 = AtomicU64::new(0);
+    pub(super) static DROPPED: AtomicU64 = AtomicU64::new(0);
 
     pub(super) fn drain_chunk(limit: usize, mut write: impl FnMut(&[u8]) -> usize) -> usize {
         let tail = TAIL.load(Ordering::Relaxed) as usize;
@@ -271,39 +271,6 @@ pub mod ring {
     // The same serialized owner may compact already-sent bytes on append.
     pub(super) fn remaining() -> usize {
         BYTES - (HEAD.load(Ordering::Relaxed) - TAIL.load(Ordering::Relaxed)) as usize
-    }
-
-    /// The bytes recorded since the last flush, for a host test.
-    #[cfg(test)]
-    pub fn recorded() -> &'static [u8] {
-        let used = HEAD.load(Ordering::Acquire) as usize;
-        // Safety: one writer, and the tests are its only writer here.
-        let tail = TAIL.load(Ordering::Relaxed) as usize;
-        unsafe {
-            core::slice::from_raw_parts(
-                core::ptr::addr_of!(DATA).cast::<u8>().add(tail),
-                used - tail,
-            )
-        }
-    }
-
-    /// Lines dropped since the last flush, for a host test.
-    #[cfg(test)]
-    pub fn dropped() -> u64 {
-        DROPPED.load(Ordering::Acquire)
-    }
-
-    /// Empty the ring without writing the port. A host test has no 8250 at
-    /// `0x3f8` to poll, so the flush below is split at the port write.
-    ///
-    /// # Safety
-    /// One writer, as `record` requires.
-    #[cfg(test)]
-    pub unsafe fn flush_port_free() {
-        TAIL.store(0, Ordering::Release);
-        PARTIAL.store(false, Ordering::Release);
-        HEAD.store(0, Ordering::Release);
-        DROPPED.store(0, Ordering::Release);
     }
 
     /// Write what was recorded to the serial line, then empty the ring.
