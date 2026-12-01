@@ -491,17 +491,6 @@ impl<'a> FlashSlot<'a> {
             filler,
         }
     }
-    #[cfg(test)]
-    pub(crate) fn bind_native_execution(&mut self, frame: &'a NativeExecutionFrame<'a>) {
-        self.native_execution = Some(frame);
-    }
-    #[cfg(test)]
-    fn bind_state_banks(
-        &mut self,
-        banks: [Option<&'a modelos_core::image::BankBinding<'a>>; MAX_REQUESTS],
-    ) {
-        self.state_banks = banks;
-    }
     fn state_bank(&self, slot: usize) -> Option<&'a modelos_core::image::BankBinding<'a>> {
         self.state_banks.get(slot).copied().flatten()
     }

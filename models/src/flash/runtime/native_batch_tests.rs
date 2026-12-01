@@ -67,11 +67,11 @@ pub(in crate::flash::runtime) fn exercise(
         },
     ];
     let mut slot = FlashSlot::device_less(Some(model));
-    slot.bind_native_execution(native);
+    slot.native_execution = Some(native);
     let mut bindings = [None; MAX_REQUESTS];
     bindings[0] = Some(&banks[0]);
     bindings[1] = Some(&banks[1]);
-    slot.bind_state_banks(bindings);
+    slot.state_banks = bindings;
     slot.load(&modelos_core::Image::declared(&model.facts().envelope(), 0, false).unwrap())
         .unwrap();
     slot.reserve(works[0], &[11, 12, 13, 14], 3).unwrap();
