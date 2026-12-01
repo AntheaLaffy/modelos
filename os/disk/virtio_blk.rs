@@ -601,23 +601,20 @@ impl ModelDisk {
                 bytes,
             };
             if !disk.read_domain.range_added {
-                crate::platform::objects::with_memory(|m| m.add_range(Tier::Disk, range))
-                    .map_err(|_| Error::Capacity)?;
+                crate::platform::objects::with_memory(|m| m.add_range(Tier::Disk, range))?;
                 disk.read_domain.range_added = true;
             }
             if disk.read_domain.object.is_none() {
                 disk.read_domain.object = Some(
                     crate::platform::objects::with_memory(|m| {
                         m.import(crate::memory::Kind::Program, Tier::Disk, range)
-                    })
-                    .map_err(|_| Error::Capacity)?,
+                    })?,
                 );
             }
             let object = disk.read_domain.object.unwrap();
             if disk.read_domain.pin.is_none() {
                 disk.read_domain.pin = Some(
-                    crate::platform::objects::with_memory(|m| m.pin(object))
-                        .map_err(|_| Error::State)?,
+                    crate::platform::objects::with_memory(|m| m.pin(object))?,
                 );
             }
             Ok((object, logical, bytes, disk.queue.queues.len()))

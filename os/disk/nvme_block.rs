@@ -60,12 +60,13 @@ pub struct NvmeBlockQueue<'a, R: ControllerRegisters, A: DmaAddress> {
     commands: &'a mut [DmaTransfer],
     next: u64,
 }
-fn status(error: nvme::Error) -> Error {
-    match error {
-        nvme::Error::Invalid => Error::Invalid,
-        nvme::Error::Capacity => Error::Capacity,
-        nvme::Error::Uncertain => Error::Engine,
-        nvme::Error::Io(_) => Error::Engine,
+impl From<nvme::Error> for Error {
+    fn from(error: nvme::Error) -> Self {
+        match error {
+            nvme::Error::Invalid => Self::Invalid,
+            nvme::Error::Capacity => Self::Capacity,
+            nvme::Error::Uncertain | nvme::Error::Io(_) => Self::Engine,
+        }
     }
 }
 impl<'a, R: ControllerRegisters, A: DmaAddress> NvmeBlockQueue<'a, R, A> {
@@ -127,7 +128,7 @@ impl<'a, R: ControllerRegisters, A: DmaAddress> NvmeBlockQueue<'a, R, A> {
             if !self
                 .address
                 .finish(data.location, data.bytes, true)
-                .map_err(|_| Error::Engine)?
+                ?
             {
                 return Ok(None);
             }
@@ -144,7 +145,7 @@ impl<R: ControllerRegisters, A: DmaAddress> BlockQueue for NvmeBlockQueue<'_, R,
         self.controller.io_depth().saturating_sub(1)
     }
     fn validate(&self, source: u64, bytes: u64) -> Result<()> {
-        self.namespace.validate(source, bytes).map_err(status)
+        Ok(self.namespace.validate(source, bytes)?)
     }
     fn validate_memory(&self, location: Location, bytes: u64, device_writes: bool) -> Result<()> {
         self.address.bus(location, bytes, device_writes).map(|_| ())
@@ -153,7 +154,7 @@ impl<R: ControllerRegisters, A: DmaAddress> BlockQueue for NvmeBlockQueue<'_, R,
         self.limit(source, destination, bytes)
     }
     fn post(&mut self, disk: u64, memory: Location, bytes: u32) -> Result<Posted> {
-        self.namespace.validate(disk, bytes as u64).map_err(status)?;
+        self.namespace.validate(disk, bytes as u64)?;
         if self.limit(disk, memory, bytes) != bytes {
             return Err(Error::Invalid);
         }
@@ -171,7 +172,7 @@ impl<R: ControllerRegisters, A: DmaAddress> BlockQueue for NvmeBlockQueue<'_, R,
         let namespace = self.namespace;
         let prps = &mut self.prps;
         let record = &mut self.commands[index];
-        let (queue, registers) = self.controller.io().map_err(status)?;
+        let (queue, registers) = self.controller.io()?;
         let result = queue
             .submit(registers, cookie, |slot| {
                 let command = namespace.command(disk, bytes, prps.prepare(slot, bus, bytes)?)?;
@@ -184,8 +185,7 @@ impl<R: ControllerRegisters, A: DmaAddress> BlockQueue for NvmeBlockQueue<'_, R,
                     result: None,
                 };
                 Ok(command)
-            })
-            .map_err(status)?;
+            })?;
         match result {
             Submitted::Busy => Ok(Posted::Busy),
             Submitted::Accepted => {
@@ -198,8 +198,8 @@ impl<R: ControllerRegisters, A: DmaAddress> BlockQueue for NvmeBlockQueue<'_, R,
         if let Some(done) = self.visibility()? {
             return Ok(Some(done));
         }
-        let (queue, registers) = self.controller.io().map_err(status)?;
-        let Some(done) = queue.poll(registers).map_err(|_| Error::Engine)? else {
+        let (queue, registers) = self.controller.io()?;
+        let Some(done) = queue.poll(registers)? else {
             return Ok(None);
         };
         let Some(record) = self

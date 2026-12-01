@@ -160,7 +160,7 @@ mod heap {
             Ok(held) => held,
             Err(_) if preferred > minimum => {
                 MemoryRegion::allocate(0, minimum as u64, alignment as u64)
-                    .map_err(|_| crate::Error::Capacity)?
+                    ?
             }
             Err(_) => return Err(crate::Error::Capacity),
         };
@@ -175,8 +175,7 @@ mod heap {
             .add_region(core::slice::from_raw_parts_mut(
                 base.add(header()),
                 bytes - header(),
-            ))
-            .map_err(|_| crate::Error::Invalid)?;
+            ))?;
         NEXT_BYTES = bytes
             .checked_mul(2)
             .filter(|n| *n <= isize::MAX as usize)

@@ -209,8 +209,7 @@ fn retain_wire(
         let required = end + (connection.have - old_end);
         if required > input.len() {
             input
-                .try_reserve_exact(required - input.len())
-                .map_err(|_| Error::Capacity)?;
+                .try_reserve_exact(required - input.len())?;
             input.resize(required, 0);
         }
         input.copy_within(old_end..connection.have, end);
@@ -400,8 +399,7 @@ fn decode_frame(
         let required = (bytes + 2 * core::mem::size_of::<usize>() + 4 + terminal) * 2;
         if required > output.len() {
             output
-                .try_reserve(required - output.len())
-                .map_err(|_| Error::Capacity)?;
+                .try_reserve(required - output.len())?;
             output.resize(required, 0);
         }
         if bytes <= half {

@@ -26,15 +26,6 @@ pub struct ObjectMove<Q> {
     status: MoveStatus,
     _pin: PhantomPinned,
 }
-fn admission(error: memory::Error) -> Error {
-    match error {
-        memory::Error::Invalid => Error::Invalid,
-        memory::Error::Capacity | memory::Error::NoSpace => Error::Capacity,
-        memory::Error::Missing => Error::Invalid,
-        memory::Error::Busy => Error::State,
-        memory::Error::Uncertain => Error::Engine,
-    }
-}
 impl<Q: BlockQueue> ObjectMove<Q> {
     pub fn new(queue: Q, max_bytes: u32) -> Result<Self> {
         Ok(Self {
@@ -95,7 +86,7 @@ impl<Q: BlockQueue> ObjectMove<Q> {
             return Err(Error::State);
         }
         let mut step = Step::open(step_id, &[])?;
-        let object = memory.get(id).map_err(admission)?;
+        let object = memory.get(id)?;
         if !matches!(
             (object.location.tier, tier),
             (Tier::Ram, Tier::Disk) | (Tier::Disk, Tier::Ram)
@@ -108,12 +99,11 @@ impl<Q: BlockQueue> ObjectMove<Q> {
                 .begin_move_from_lease(lease, tier, alignment, within)
                 .map_err(|(error, lease)| {
                     *source = Some(lease);
-                    admission(error)
+                    error
                 }),
             (None, Some(range)) => memory
-                .begin_move_within(id, tier, alignment, range)
-                .map_err(admission),
-            (None, None) => memory.begin_move(id, tier, alignment).map_err(admission),
+                .begin_move_within(id, tier, alignment, range),
+            (None, None) => memory.begin_move(id, tier, alignment),
         }?;
         if let Err(error) = j.device.validate_plan(&plan) {
             if let Err((_, plan)) = memory.abort_move(plan) {

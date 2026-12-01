@@ -47,7 +47,7 @@ impl<Q: BlockQueue> Sources<Q> {
         let index = match self.roots.iter().position(|(id, _)| *id == key) {
             Some(index) => index,
             None => {
-                self.roots.try_reserve(1).map_err(|_| Error::Capacity)?;
+                self.roots.try_reserve(1)?;
                 self.roots.push((key, Reader::new(open()?)));
                 self.roots.len() - 1
             }

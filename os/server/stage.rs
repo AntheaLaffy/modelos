@@ -207,12 +207,10 @@ impl Live {
             return Ok(false);
         }
         self.connections
-            .try_reserve_exact(connections - self.connections.len())
-            .map_err(|_| crate::Error::Capacity)?;
+            .try_reserve_exact(connections - self.connections.len())?;
         self.engine
             .events
-            .try_reserve_exact(events - self.engine.events.len())
-            .map_err(|_| crate::Error::Capacity)?;
+            .try_reserve_exact(events - self.engine.events.len())?;
         grow_text(connections)?;
         grow_net(connections)?;
         self.connections.resize_with(connections, || Connection::EMPTY);

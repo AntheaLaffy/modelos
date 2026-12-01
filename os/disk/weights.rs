@@ -134,7 +134,7 @@ impl SourceDisk {
         source_device: u32,
         catalogue: &'static [u8],
     ) -> core::result::Result<Self, Error> {
-        let sources = crate::image::Sources::parse(catalogue).map_err(|_| Error::Invalid)?;
+        let sources = crate::image::Sources::parse(catalogue)?;
         let count = sources.extent_count();
         if count == 0 {
             return Err(Error::Invalid);
@@ -146,15 +146,14 @@ impl SourceDisk {
             4,
             bytes,
             align_of::<crate::resources::SourceExtent>() as u64,
-        )
-        .map_err(|_| Error::Capacity)?;
+        )?;
         let slice = core::slice::from_raw_parts_mut(
             table.pointer().cast::<crate::resources::SourceExtent>(),
             count as usize,
         );
-        sources.copy_extents(slice).map_err(|_| Error::Invalid)?;
+        sources.copy_extents(slice)?;
         let ordinal = source_device.checked_sub(1).ok_or(Error::Invalid)?;
-        let index = u16::try_from(ordinal).map_err(|_| Error::Capacity)?;
+        let index = u16::try_from(ordinal)?;
         let port = crate::disk::virtio_blk::ModelDisk::source(index)?;
         let capacity = port.bytes;
         let logical = port.logical;
@@ -175,7 +174,7 @@ impl SourceDisk {
             capacity,
         )?;
         let object = port.object;
-        disk._pin = Some(objects::with_memory(|m| m.pin(object)).map_err(|_| Error::State)?);
+        disk._pin = Some(objects::with_memory(|m| m.pin(object))?);
         disk._extents = Some(table);
         Ok(disk)
     }
@@ -192,7 +191,7 @@ impl SourceDisk {
                 return Err(Error::State);
             }
         }
-        MemoryRegion::retire_slot(&mut self._extents).map_err(|_| Error::State)?;
+        MemoryRegion::retire_slot(&mut self._extents)?;
         Ok(true)
     }
 }
@@ -300,14 +299,14 @@ impl WeightReader {
             }
             let device = self.disk.devices[lane].as_mut().ok_or(Error::State)?;
             let step = self.steps[lane].as_mut().ok_or(Error::State)?;
-            let completion = device.poll().map_err(|_| Error::State)?;
+            let completion = device.poll()?;
             if let Some(completion) = completion {
                 let busy = completion.busy_ns;
-                step.complete(0, completion).map_err(|_| Error::State)?;
+                step.complete(0, completion)?;
                 self.timing.busy_ns_sum = self.timing.busy_ns_sum.saturating_add(busy);
             }
             let Some(done) = step.retirement() else {
-                step.post_ready(&mut [device]).map_err(|_| Error::State)?;
+                step.post_ready(&mut [device])?;
                 continue;
             };
             let status = done.status();
@@ -441,13 +440,12 @@ impl ReadLanes {
         let mut slots = [const { None }; LANES];
         for slot in slots.iter_mut().take(count) {
             let bounce =
-                MemoryRegion::allocate(4, READER_BOUNCE, 2 << 20).map_err(|_| Error::Capacity)?;
+                MemoryRegion::allocate(4, READER_BOUNCE, 2 << 20)?;
             let plan = MemoryRegion::allocate(
                 4,
                 size_of::<Move>() as u64,
                 align_of::<Move>().max(16) as u64,
-            )
-            .map_err(|_| Error::Capacity)?;
+            )?;
             *slot = Some(ReaderLane {
                 bounce: Some(bounce),
                 plan: Some(plan),
@@ -501,12 +499,10 @@ impl ReadLanes {
             .bounce
             .as_mut()
             .ok_or(Error::State)?
-            .slice_mut(BOUNCE_FRONT - planned.leading as u64, planned.transfer)
-            .map_err(|_| Error::Capacity)?;
+            .slice_mut(BOUNCE_FRONT - planned.leading as u64, planned.transfer)?;
         let plan = objects::with_memory(|m| {
             m.copy_range(&m.region(from, source.offset & !511, target.bytes()), &mut target)
-        })
-        .map_err(|_| Error::Invalid)?;
+        })?;
         let cell = slot.plan.as_ref().ok_or(Error::State)?.pointer().cast::<Move>();
         cell.write(plan);
         slot.pending = Some((to, source.bytes, tag));
@@ -531,8 +527,7 @@ impl ReadLanes {
             .bounce
             .as_ref()
             .ok_or(Error::State)?
-            .slice(BOUNCE_FRONT, bytes)
-            .map_err(|_| Error::State)?;
+            .slice(BOUNCE_FRONT, bytes)?;
         core::ptr::copy_nonoverlapping(from.cpu(), to, bytes as usize);
         Ok((tag, bytes))
     }
@@ -598,8 +593,8 @@ impl ReadLanes {
         }
         if let Some(slot) = self.slots.iter_mut().find(|slot| slot.is_some()) {
             let lane = slot.as_mut().ok_or(Error::State)?;
-            MemoryRegion::retire_slot(&mut lane.bounce).map_err(|_| Error::State)?;
-            MemoryRegion::retire_slot(&mut lane.plan).map_err(|_| Error::State)?;
+            MemoryRegion::retire_slot(&mut lane.bounce)?;
+            MemoryRegion::retire_slot(&mut lane.plan)?;
             *slot = None;
             return Ok(false);
         }
