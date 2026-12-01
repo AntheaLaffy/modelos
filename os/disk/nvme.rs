@@ -259,11 +259,8 @@ impl Namespace {
     /// Values come from this explicitly selected namespace's Identify data.
     /// The namespace is read only: model disks are never written through NVMe.
     pub fn new(id: u32, blocks: u64, lba_shift: u8, max_bytes: u32) -> Result<Self> {
-        if id == 0
-            || id == u32::MAX
-            || blocks == 0
+        if blocks == 0
             || !(9..=12).contains(&lba_shift)
-            || max_bytes == 0
             || blocks
                 .checked_shl(lba_shift as u32)
                 .is_none_or(|n| n >> lba_shift != blocks)
