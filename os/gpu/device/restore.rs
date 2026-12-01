@@ -124,17 +124,8 @@ impl<'a, S: BlockQueue> Restore<'a, S> {
             result?;
         }
         if step.status() == Status::Complete {
-            let executor = self.executor.take().unwrap();
-            match executor.finish(step, 0, 0) {
-                Ok(booted) => {
-                    self.booted = Some(booted);
-                    return Ok(false);
-                }
-                Err(executor) => {
-                    self.executor = Some(executor);
-                    return Err(Error::State);
-                }
-            }
+            self.booted = Some(self.executor.take().unwrap().finish());
+            return Ok(false);
         }
         step.post_ready(&mut [executor])?;
         Ok(false)

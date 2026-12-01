@@ -4,7 +4,7 @@
 //! injection, independent owner loop or model-Ready shortcut exists here.
 use super::{domain::Domain, record, Contexts};
 use crate::{
-    engine::{Completion, Device, Op, Posted, Status, Step, Ticket},
+    engine::{Completion, Device, Op, Posted, Ticket},
     gpu::{
         self,
         gsp::{wide, word, Frame, Received},
@@ -503,16 +503,8 @@ impl<'a, H: Hardware> Executor<'a, H> {
     /// Extract the SAME resource owner only after this exact nonempty bootstrap
     /// Op and whole empty-batch activation Step completed, not an empty Step.
     /// Bootstrap completion is not code/weights/KV initialization or model Ready.
-    pub fn finish(
-        self,
-        step: &Step<'_>,
-        _index: usize,
-        _device: usize,
-    ) -> core::result::Result<Booted<'a, H>, Self> {
-        if !self.complete || step.status() != Status::Complete {
-            return Err(self);
-        }
-        Ok(Booted {
+    pub fn finish(self) -> Booted<'a, H> {
+        Booted {
             hardware: self.hardware,
             program: self.program,
             tx: self.tx,
@@ -525,7 +517,7 @@ impl<'a, H: Hardware> Executor<'a, H> {
             identities: self.identities,
             scheduling: self.scheduling,
             posting: None,
-        })
+        }
     }
 }
 impl<H: Hardware> Device for Executor<'_, H> {

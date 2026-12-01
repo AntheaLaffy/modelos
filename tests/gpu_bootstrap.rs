@@ -382,7 +382,7 @@ fn mapped_actual_memory_and_same_gsp_queue_drive_the_executor_step() {
     assert!(replies.is_empty());
     assert_eq!(read_register(&barwords, 0x110c84), 2);
     assert_eq!(memory.free(id), Err(modelos_core::memory::Error::Busy));
-    let mut boot = ex.finish(&s, 0, 0).ok().unwrap();
+    let mut boot = ex.finish();
     assert_eq!(boot.domain().root(), (0x40000, 1));
     // Same original mapped MMIO/GSP/arena owners; only TRIGGER clearing below
     // is explicitly simulated by this CPU fixture, not a physical MMU fence.
@@ -519,7 +519,7 @@ fn original_full_control_flow_and_domain_transcript_execute_only_with_simulated_
         }
     }
     assert_eq!(s.status(), Status::Complete);
-    let boot = ex.finish(&s, 0, 0).ok().unwrap();
+    let boot = ex.finish();
     assert_eq!(boot.contexts().len(), 4);
     for (at, instance) in [0x4b0000, 0x910000, 0x920000, 0x930000]
         .into_iter()
