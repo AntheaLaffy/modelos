@@ -243,3 +243,247 @@ pub use kernel::map_resource;
 
 // The one request/acknowledgement bookkeeping a cache/TLB fence uses.
 pub(crate) mod fence;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{collections::BTreeMap, vec::Vec};
+
+    /// Direct-map tables behind the Backend seam: 1 GiB entries that are either
+    /// huge leaves or demoted to a PMD of 2 MiB leaves.
+    #[derive(Default)]
+    struct Tables {
+        pud: BTreeMap<u64, u64>,
+        pmd: BTreeMap<(u64, usize), u64>,
+        ram: Vec<Range>,
+        staged: Vec<u64>,
+        reserved: Vec<u64>,
+        written: Vec<(u64, usize, u64)>,
+        published: bool,
+        retained: bool,
+        flushed: bool,
+        fail_reserve: bool,
+        fail_discard: bool,
+        fail_publish: bool,
+        fail_flush: bool,
+    }
+    impl Tables {
+        fn huge(gigabytes: &[u64]) -> Self {
+            let mut tables = Self::default();
+            for &gb in gigabytes {
+                tables.pud.insert(gb, gb * GIGA | 0x81);
+            }
+            tables
+        }
+    }
+    unsafe impl Backend for Tables {
+        fn ready(&self) -> Result<()> {
+            Ok(())
+        }
+        fn pud(&self, gigabyte: u64) -> Result<u64> {
+            Ok(self.pud.get(&gigabyte).copied().unwrap_or(0))
+        }
+        fn leaf(&self, gigabyte: u64, index: usize) -> Result<u64> {
+            self.pmd
+                .get(&(gigabyte, index))
+                .copied()
+                .ok_or(Error::Invalid)
+        }
+        fn ram_overlaps(&self, range: Range) -> bool {
+            self.ram.iter().any(|r| {
+                range.address < r.address + r.bytes && r.address < range.address + range.bytes
+            })
+        }
+        fn reserve(&mut self, gigabyte: u64, previous: u64) -> Result<()> {
+            if self.fail_reserve {
+                return Err(Error::Invalid);
+            }
+            let base = previous & HUGE_ADDRESS | previous & 0xfff & !0x80;
+            for index in 0..512 {
+                self.pmd
+                    .insert((gigabyte, index), base + index as u64 * LARGE | 0x80);
+            }
+            self.staged.push(gigabyte);
+            self.reserved.push(gigabyte);
+            Ok(())
+        }
+        fn discard(&mut self) -> Result<()> {
+            for gb in self.staged.drain(..) {
+                self.pmd.retain(|&(g, _), _| g != gb);
+            }
+            if self.fail_discard {
+                Err(Error::Invalid)
+            } else {
+                Ok(())
+            }
+        }
+        fn write_leaf(&mut self, gigabyte: u64, index: usize, value: u64) -> Result<()> {
+            self.pmd.insert((gigabyte, index), value);
+            self.written.push((gigabyte, index, value));
+            Ok(())
+        }
+        fn publish(&mut self) -> Result<()> {
+            if self.fail_publish {
+                return Err(Error::Invalid);
+            }
+            for gb in self.staged.drain(..) {
+                self.pud.insert(gb, 0x1);
+            }
+            self.published = true;
+            Ok(())
+        }
+        fn retain(&mut self) {
+            self.retained = true;
+        }
+        fn flush(&mut self) -> Result<()> {
+            self.flushed = true;
+            if self.fail_flush {
+                Err(Error::Invalid)
+            } else {
+                Ok(())
+            }
+        }
+    }
+
+    unsafe fn map_range(
+        tables: &mut Tables,
+        start: u64,
+        bytes: u64,
+        cache: Cache,
+    ) -> Result<Mapping> {
+        unsafe { map(tables, start, bytes, cache) }
+    }
+
+    #[test]
+    fn mapping_demotes_the_gigabyte_and_sets_only_the_requested_leaves() {
+        let mut tables = Tables::huge(&[4]);
+        let start = 4 * GIGA + 6 * LARGE;
+        let mapping =
+            unsafe { map_range(&mut tables, start, 3 * LARGE, Cache::WriteCombining) }.unwrap();
+        assert_eq!(tables.reserved, [4]);
+        assert_eq!(tables.written.len(), 3);
+        for (n, &(gb, index, value)) in tables.written.iter().enumerate() {
+            assert_eq!((gb, index), (4, 6 + n));
+            assert_eq!(value & CACHE, Cache::WriteCombining.bits());
+        }
+        assert!(tables.published && tables.retained && tables.flushed);
+        assert_eq!(
+            mapping.physical(),
+            Range {
+                address: start,
+                bytes: 3 * LARGE
+            }
+        );
+        assert_eq!(mapping.cache(), Cache::WriteCombining);
+        assert_eq!(mapping.pointer() as u64, 0xffff_8880_0000_0000 + start);
+    }
+
+    #[test]
+    fn mapping_spanning_gigabytes_uses_the_edges_of_the_outer_ones() {
+        let mut tables = Tables::huge(&[1, 2]);
+        let start = GIGA + 511 * LARGE;
+        unsafe { map_range(&mut tables, start, 2 * LARGE, Cache::Uncached) }.unwrap();
+        let indices: Vec<_> = tables.written.iter().map(|&(gb, i, _)| (gb, i)).collect();
+        assert_eq!(indices, [(1, 511), (2, 0)]);
+        assert_eq!(tables.reserved, [1, 2]);
+    }
+
+    #[test]
+    fn bounds_reject_empty_and_out_of_range_requests() {
+        let mut tables = Tables::huge(&[1]);
+        for (start, bytes) in [(GIGA, 0), (64 << 40, 1), ((64 << 40) - 1, 2), (u64::MAX, 1)] {
+            let result = unsafe { map_range(&mut tables, start, bytes, Cache::Uncached) };
+            assert_eq!(result.err(), Some(Error::Invalid), "{start:#x} {bytes:#x}");
+        }
+        assert!(tables.written.is_empty() && tables.reserved.is_empty());
+    }
+
+    #[test]
+    fn admission_rejects_before_any_change() {
+        // A non-present gigabyte.
+        let mut tables = Tables::huge(&[]);
+        let result = unsafe { map_range(&mut tables, GIGA, LARGE, Cache::Uncached) };
+        assert_eq!(result.err(), Some(Error::Invalid));
+        // An interval that touches usable RAM.
+        let mut tables = Tables::huge(&[1]);
+        tables.ram.push(Range {
+            address: GIGA + LARGE + 4096,
+            bytes: 4096,
+        });
+        let result = unsafe { map_range(&mut tables, GIGA, 2 * LARGE, Cache::Uncached) };
+        assert_eq!(result.err(), Some(Error::Invalid));
+        // A huge leaf whose address does not match its gigabyte.
+        let mut tables = Tables::huge(&[1]);
+        tables.pud.insert(1, 2 * GIGA | 0x81);
+        let result = unsafe { map_range(&mut tables, GIGA, LARGE, Cache::Uncached) };
+        assert_eq!(result.err(), Some(Error::Invalid));
+        assert!(tables.reserved.is_empty() && tables.written.is_empty() && !tables.published);
+    }
+
+    #[test]
+    fn a_leaf_with_another_cache_mode_is_busy_and_the_same_mode_is_accepted() {
+        let mut tables = Tables::huge(&[1]);
+        tables.pud.insert(1, GIGA | 0x81 | Cache::Uncached.bits());
+        let result = unsafe { map_range(&mut tables, GIGA, LARGE, Cache::WriteCombining) };
+        assert_eq!(result.err(), Some(Error::Busy));
+        assert!(tables.reserved.is_empty());
+        assert!(unsafe { map_range(&mut tables, GIGA, LARGE, Cache::Uncached) }.is_ok());
+    }
+
+    #[test]
+    fn an_already_demoted_gigabyte_is_not_reserved_again_and_bad_leaves_are_invalid() {
+        let mut tables = Tables::huge(&[]);
+        tables.pud.insert(1, 0x1);
+        tables.pmd.insert((1, 0), GIGA | 0x81);
+        unsafe { map_range(&mut tables, GIGA, LARGE, Cache::Uncached) }.unwrap();
+        assert!(tables.reserved.is_empty());
+        assert_eq!(tables.written.len(), 1);
+        // A PMD entry that is not a present 2 MiB leaf for that address.
+        tables.pmd.insert((1, 1), 0x1);
+        let result = unsafe { map_range(&mut tables, GIGA + LARGE, LARGE, Cache::Uncached) };
+        assert_eq!(result.err(), Some(Error::Invalid));
+    }
+
+    #[test]
+    fn failed_staging_discards_and_reports_the_cause_or_uncertain() {
+        let mut tables = Tables::huge(&[1]);
+        tables.fail_reserve = true;
+        let result = unsafe { map_range(&mut tables, GIGA, LARGE, Cache::Uncached) };
+        assert_eq!(result.err(), Some(Error::Invalid));
+        assert!(!tables.published && tables.written.is_empty());
+        tables.fail_discard = true;
+        let result = unsafe { map_range(&mut tables, GIGA, LARGE, Cache::Uncached) };
+        assert_eq!(result.err(), Some(Error::Uncertain));
+    }
+
+    #[test]
+    fn failed_publication_or_flush_is_uncertain_and_keeps_the_tables() {
+        let mut tables = Tables::huge(&[1]);
+        tables.fail_publish = true;
+        let result = unsafe { map_range(&mut tables, GIGA, LARGE, Cache::Uncached) };
+        assert_eq!(result.err(), Some(Error::Uncertain));
+        assert!(tables.retained && tables.flushed);
+        let mut tables = Tables::huge(&[1]);
+        tables.fail_flush = true;
+        let result = unsafe { map_range(&mut tables, GIGA, LARGE, Cache::Uncached) };
+        assert_eq!(result.err(), Some(Error::Uncertain));
+        assert!(tables.retained);
+    }
+
+    #[test]
+    fn registers_are_checked_for_alignment_and_bounds() {
+        let mut words = [0u32; 4];
+        let base = words.as_mut_ptr().cast::<u8>();
+        assert!(unsafe { Mmio::bind(core::ptr::null_mut(), 16) }.is_err());
+        assert!(unsafe { Mmio::bind(base.wrapping_add(1), 8) }.is_err());
+        let mut mmio = unsafe { Mmio::bind(base, 16) }.unwrap();
+        mmio.write32(8, 0xdead_beef).unwrap();
+        assert_eq!(mmio.read32(8), Ok(0xdead_beef));
+        assert_eq!(mmio.read32(0), Ok(0));
+        for offset in [2, 16, 14, u64::MAX] {
+            assert_eq!(mmio.read32(offset), Err(Error::Invalid), "{offset}");
+            assert_eq!(mmio.write32(offset, 1), Err(Error::Invalid), "{offset}");
+        }
+        assert_eq!(words[2], 0xdead_beef);
+    }
+}
