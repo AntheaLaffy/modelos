@@ -36,13 +36,24 @@ pub(super) fn frame<const N: usize>(
     op: Op,
     args: &[i64],
     operands: &[MappedRange<'_>],
-    (grid, block, shared): ([u32; 3], [u32; 3], u32),
+    shape: ([u32; 3], [u32; 3], u32),
 ) -> Result<super::Invocation<N, Op>> {
-    let mut at = [0; 12];
+    let mut at = [0; 24];
     for (slot, v) in at.iter_mut().zip(operands) {
         *slot = v.address();
     }
-    let l = recipe.launch(recipe.entry(entry)?, args, &at[..operands.len()])?;
+    frame_at(recipe, entry, op, args, &at[..operands.len()], shape)
+}
+/// The same with raw addresses, for operands that may be absent (address zero).
+pub(super) fn frame_at<const N: usize>(
+    recipe: &Recipe<'_>,
+    entry: &[u8],
+    op: Op,
+    args: &[i64],
+    addresses: &[u64],
+    (grid, block, shared): ([u32; 3], [u32; 3], u32),
+) -> Result<super::Invocation<N, Op>> {
+    let l = recipe.launch(recipe.entry(entry)?, args, addresses)?;
     let mut data = [0; N];
     data[..l.bytes].copy_from_slice(&l.parameters[..l.bytes]);
     Ok(super::Invocation { op, data, used: l.bytes, grid, block, shared })

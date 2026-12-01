@@ -573,6 +573,129 @@ fn fp8_quant() -> Frame {
 fn fp8_gemv() -> Frame {
     pointers(32, 0, 4, &[])
 }
+/// FlashInfer's `uint_fastdiv` of `d`: the divisor, multiplier, add and shift,
+/// then the divisor again.
+fn fast_divisor(p: &mut Prog, d: R) -> [R; 5] {
+    let (zero, one) = (p.k(0), p.k(1));
+    let shift = p.bits(d);
+    let shift = p.sub(shift, one);
+    let below = p.sub(d, one);
+    let low = p.and(d, below);
+    let pow2 = p.eq(low, zero);
+    let k32 = p.k(32);
+    let wide = p.add(shift, k32);
+    let power = p.shl(one, wide);
+    let (q, r) = (p.divf(power, d), p.rem(power, d));
+    let top = p.shl(one, shift);
+    let threshold = p.sub(d, top);
+    let carry = p.le(threshold, r);
+    let raw = p.add(q, carry);
+    let mask = p.k(0xffff_ffff);
+    let raw = p.and(raw, mask);
+    let multiplier = p.sel(pow2, zero, raw);
+    let add = p.lt(r, threshold);
+    let add = p.sel(pow2, zero, add);
+    [d, multiplier, add, shift, d]
+}
+/// FlashInfer paged attention, 384 bytes. Arguments: page_size kv_heads
+/// query_dim requests, the six cache strides, heads, the two query strides,
+/// the bits of sm_scale, rope_rcp_scale and rope_rcp_theta, window_left, rows,
+/// blocks and partition. Operands: query, key, value, indices, indptr,
+/// last_page, rope_offsets, query_indptr, output, lse, then the plan's
+/// requests, query_tiles, kv_tiles, merge_indptr, output_indptr, valid_mask,
+/// chunk_size and total_rows; an absent one is address zero.
+fn paged_attention() -> Frame {
+    let mut p = Prog::new(20, 0, 0);
+    let a = |i| R::A(i);
+    let group = p.divf(a(10), a(1));
+    let page = fast_divisor(&mut p, a(0));
+    let heads = fast_divisor(&mut p, group);
+    let one = p.k(1);
+    let mut f = frame(384, p, [one; 3], [one; 3], one);
+    for (i, v) in page.into_iter().enumerate() {
+        put(&mut f, 8 + 4 * i as u32, 4, v);
+    }
+    for (i, v) in heads.into_iter().enumerate() {
+        put(&mut f, 136 + 4 * i as u32, 4, v);
+    }
+    for (at, arg) in [(28, 1), (32, 2), (36, 3), (264, 10), (268, 11), (272, 12), (300, 16), (360, 17), (376, 18)] {
+        put(&mut f, at, 4, a(arg));
+    }
+    for i in 0..6 {
+        put(&mut f, 40 + 4 * i, 4, a(4 + i));
+    }
+    for (at, arg) in [(232, 13), (240, 14), (248, 15)] {
+        put(&mut f, at, 8, a(arg));
+    }
+    put(&mut f, 380, 1, a(19));
+    let at = [0, 64, 72, 80, 88, 96, 104, 112, 120, 128, 304, 312, 320, 328, 336, 344, 352, 368];
+    f.slots = at.into_iter().enumerate().map(|(i, o)| (i as u32, o)).collect();
+    f
+}
+/// The attention split merge, 60 bytes. Arguments: rows heads. Operands:
+/// partial, lse, indptr, output, output_lse, total_rows.
+fn attention_merge() -> Frame {
+    let mut f = pointers(60, 2, 4, &[(40, 4, 0), (56, 4, 1)]);
+    f.slots.extend([(4, 32), (5, 48)]);
+    f
+}
+/// The FP8 conversion, 24 bytes. Arguments: elements. Operands: output, input.
+fn float8() -> Frame {
+    let mut f = pointers(24, 1, 0, &[(0, 4, 0)]);
+    f.slots = vec![(0, 8), (1, 16)];
+    f
+}
+/// The FP32 logit cast, 48 bytes. Arguments: columns input_stride output_stride.
+/// Operands: input, output.
+fn logits_cast() -> Frame {
+    let mut f = pointers(48, 3, 0, &[(8, 4, 0), (12, 4, 1), (24, 4, 2)]);
+    f.slots = vec![(0, 0), (1, 16)];
+    f
+}
+/// The KV division by a scale, 656 bytes. Arguments: rows columns input_stride
+/// output_stride. Operands: output, input, scale. Flat when one row or both
+/// strides are dense; the PyTorch offset calculator then has one dimension.
+fn kv_divide() -> Frame {
+    let mut p = Prog::new(4, 0, 0);
+    let (rows, columns, input, output) = (R::A(0), R::A(1), R::A(2), R::A(3));
+    let (zero, one, two) = (p.k(0), p.k(1), p.k(2));
+    let n = p.mul(rows, columns);
+    let dense_in = p.eq(input, columns);
+    let dense_out = p.eq(output, columns);
+    let dense = p.and(dense_in, dense_out);
+    let single = p.eq(rows, one);
+    let flat = p.max(dense, single);
+    let first = p.sel(flat, n, columns);
+    let second = p.sel(flat, one, rows);
+    let (d0, d1) = (divider(&mut p, first), divider(&mut p, second));
+    let dims = p.sel(flat, one, two);
+    let out2 = p.mul(output, two);
+    let in2 = p.mul(input, two);
+    let strided = p.sub(one, flat);
+    let (k15, k6) = (p.k(15), p.k(6));
+    let mut f = frame(656, p, [one; 3], [one; 3], one);
+    put(&mut f, 0, 4, n);
+    put(&mut f, 8, 4, dims);
+    for i in 0..3 {
+        put(&mut f, 12 + 4 * i, 4, d0[i as usize]);
+    }
+    let mut keep = |f: &mut Frame, at: u32, v: R| {
+        let v = f.prog.mul(v, strided);
+        put(f, at, 4, v);
+    };
+    for i in 0..3 {
+        keep(&mut f, 24 + 4 * i, d1[i as usize]);
+    }
+    keep(&mut f, 312 + 12, out2);
+    keep(&mut f, 312 + 16, in2);
+    put(&mut f, 312, 4, two);
+    put(&mut f, 316, 4, two);
+    put(&mut f, 641, 1, k15);
+    put(&mut f, 642, 1, k15);
+    put(&mut f, 643, 1, k6);
+    f.slots = vec![(0, 616), (1, 624), (2, 632)];
+    f
+}
 /// The nine parallel GDN prefill entries and the strided Q/K/V materialization:
 /// `(name, bytes, pointers, [(offset, width, argument)])`. Arguments are the
 /// words listed, in the order of first use.
@@ -900,6 +1023,7 @@ pub fn matrix() -> Vec<u8> {
         qk_norm(), rope(), kv_store(), silu(), decode_partial(), decode_merge(), metadata(), extend(),
         embedding(), cast(), argmax(), gdn_convolution(), gdn_recurrence(), gdn_norm(), gdn_mtp(),
         rope_mtp(), rope_packed(), sigmoid_gate(), kv_store_fp8(), fp8_quant(), fp8_gemv(),
+        paged_attention(), attention_merge(), float8(), logits_cast(), kv_divide(),
     ]
     .into_iter()
     .chain((0..PREFILL.len()).map(prefill))
@@ -924,7 +1048,7 @@ pub fn matrix() -> Vec<u8> {
         "rms_norm", "add_rms_norm", "rms_norm_upstream", "add_rms_norm_upstream", "qk_norm", "rope", "kv_store", "silu",
         "decode_partial", "decode_merge", "metadata", "extend", "embedding", "cast", "argmax", "gdn_convolution",
         "gdn_recurrence", "gdn_norm", "gdn_mtp", "rope_mtp", "rope_packed", "sigmoid_gate", "kv_store_fp8",
-        "fp8_quant", "fp8_gemv",
+        "fp8_quant", "fp8_gemv", "paged_attention", "attention_merge", "float8", "logits_cast", "kv_divide",
     ].into_iter().chain(PREFILL.map(|p| p.0)).enumerate() {
         entries.push(Entry { name, frame: 4 + frame as u32, consts: vec![] });
     }

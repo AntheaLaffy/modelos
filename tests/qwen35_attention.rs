@@ -2,6 +2,13 @@
 //! Original SDK/ELF packets and owned bounds; no attention arithmetic on CPU.
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_models::qwen3_5::attention::*;
+#[allow(dead_code)]
+#[path = "../tools/arch/recipe.rs"]
+mod recipe;
+fn matrix() -> modelos_core::gpu::program::Recipe<'static> {
+    static BYTES: std::sync::LazyLock<Vec<u8>> = std::sync::LazyLock::new(recipe::matrix);
+    modelos_core::gpu::program::Recipe::parse(&BYTES).unwrap()
+}
 #[path = "support/gpu_program.rs"]
 mod support;
 #[path = "support/capture_views.rs"]
@@ -214,7 +221,11 @@ impl Fixture {
 #[test]
 fn fast_divisor_matches_unsigned_division_at_edges_and_all_bit_widths() {
     for d in [1, 2, 3, 4, 6, 7, 8, 31, 257, 65537, u32::MAX] {
-        let w = fast_divisor(d).unwrap();
+        let recipe = matrix();
+        let mut args = [1i64; 20];
+        args[0] = d.into();
+        let l = recipe.launch(recipe.entry(b"paged_attention").unwrap(), &args, &[0; 18]).unwrap();
+        let w: [u32; 5] = core::array::from_fn(|i| u32::from_le_bytes(l.parameters[8 + 4 * i..12 + 4 * i].try_into().unwrap()));
         assert_eq!((w[0], w[4]), (d, d));
         for n in [0, 1, d - 1, d, u32::MAX - 1, u32::MAX]
             .into_iter()
@@ -242,8 +253,8 @@ fn all_original_attention_and_merge_packets_match_the_generated_sdk_abi() {
         let rv = f.mapped_views();
         let maps = views::captured_maps(&mut owner, &rv);
         let v = views::capture_views(&maps, &rv);
-        let a = f.attention.build(f.buffers(&v)).unwrap();
-        let m = f.merge.build(f.merge_buffers(&v)).unwrap();
+        let a = f.attention.build(&matrix(), f.buffers(&v)).unwrap();
+        let m = f.merge.build(&matrix(), f.merge_buffers(&v)).unwrap();
         assert_eq!(a.parameters(), f.reference[0]);
         assert_eq!(m.parameters(), f.reference[1]);
         for (grid, block, shared, l) in [
@@ -268,8 +279,8 @@ fn sixteen_owned_rows_use_the_original_plan_query_cache_and_lse() {
     let rv = f.mapped_views();
     let maps = views::captured_maps(&mut owner, &rv);
     let v = views::capture_views(&maps, &rv);
-    let a = f.attention.build(f.buffers(&v)).unwrap();
-    let m = f.merge.build(f.merge_buffers(&v)).unwrap();
+    let a = f.attention.build(&matrix(), f.buffers(&v)).unwrap();
+    let m = f.merge.build(&matrix(), f.merge_buffers(&v)).unwrap();
     for at in [36, 360, 376] {
         assert_eq!(
             u32::from_le_bytes(a.parameters()[at..at + 4].try_into().unwrap()),
@@ -311,7 +322,7 @@ fn direct_output_and_optional_arrays_keep_the_original_nonpartitioned_contract()
     let rv = f.mapped_views();
     let maps = views::captured_maps(&mut owner, &rv);
     let v = views::capture_views(&maps, &rv);
-    let a = f.attention.build(f.buffers(&v)).unwrap();
+    let a = f.attention.build(&matrix(), f.buffers(&v)).unwrap();
     assert_eq!(a.parameters()[380], 0);
     for at in [128, 344, 368] {
         assert_eq!(&a.parameters()[at..at + 8], &[0; 8]);

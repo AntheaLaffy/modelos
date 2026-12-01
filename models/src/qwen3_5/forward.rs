@@ -187,7 +187,7 @@ impl Wave<'_, '_> {
                     input_stride: stride,
                     output_stride: k,
                 }
-                .build(rows, input, scale, s.get(divided)?)?,
+                .build(&m.schema().recipe()?, rows, input, scale, s.get(divided)?)?,
                 sink,
             )?;
             emit(
@@ -196,7 +196,7 @@ impl Wave<'_, '_> {
                     threads: c[1],
                     items_per_thread: c[2],
                 }
-                .build(rows * k, s.get(divided)?, s.get(fp8)?)?,
+                .build(&m.schema().recipe()?, rows * k, s.get(divided)?, s.get(fp8)?)?,
                 sink,
             )?;
         }
@@ -277,7 +277,7 @@ impl Wave<'_, '_> {
             rope_rcp_theta: double(&c[6..8]),
             window_left: c[8] as i32,
         };
-        let mut call = a.build(attention::Buffers {
+        let mut call = a.build(&m.schema().recipe()?, attention::Buffers {
             query: s.get(B::Query)?,
             cache: attention::CacheBuffers {
                 key: key_cache,
@@ -323,7 +323,7 @@ impl Wave<'_, '_> {
                         shared,
                     },
                 }
-                .build(attention::MergeBuffers {
+                .build(&m.schema().recipe()?, attention::MergeBuffers {
                     partial: s.get(B::AttentionPartial)?,
                     lse: s.get(B::AttentionLse)?,
                     indptr: t.merge_indptr,
@@ -383,6 +383,7 @@ impl Wave<'_, '_> {
                 shared,
             }
             .build(
+                &m.schema().recipe()?,
                 rows,
                 f.vocab,
                 f.vocab,

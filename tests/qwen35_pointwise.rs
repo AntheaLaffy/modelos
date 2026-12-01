@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: MIT
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_models::qwen3_5::pointwise::{Divide, Float8, Logits};
+#[allow(dead_code)]
+#[path = "../tools/arch/recipe.rs"]
+mod recipe;
+fn matrix() -> modelos_core::gpu::program::Recipe<'static> {
+    static BYTES: std::sync::LazyLock<Vec<u8>> = std::sync::LazyLock::new(recipe::matrix);
+    modelos_core::gpu::program::Recipe::parse(&BYTES).unwrap()
+}
 #[path = "support/gpu_program.rs"]
 mod support;
 #[path = "support/capture_views.rs"]
@@ -46,7 +53,7 @@ fn all_original_kv_and_logit_calls_match_live_fields_and_launches() {
                     input_stride: w[2],
                     output_stride: w[3],
                 }
-                .build(w[0], v[0], v[1], v[2])
+                .build(&matrix(), w[0], v[0], v[1], v[2])
                 .unwrap();
                 (c.parameters().to_vec(), c.grid, c.block, c.shared)
             }
@@ -55,7 +62,7 @@ fn all_original_kv_and_logit_calls_match_live_fields_and_launches() {
                     threads: w[1],
                     items_per_thread: w[2],
                 }
-                .build(w[0], v[0], v[1])
+                .build(&matrix(), w[0], v[0], v[1])
                 .unwrap();
                 (c.parameters().to_vec(), c.grid, c.block, c.shared)
             }
@@ -66,7 +73,7 @@ fn all_original_kv_and_logit_calls_match_live_fields_and_launches() {
                     threads: w[5],
                     shared: w[6],
                 }
-                .build(w[0], w[2], w[3], v[0], v[1])
+                .build(&matrix(), w[0], w[2], w[3], v[0], v[1])
                 .unwrap();
                 (c.parameters().to_vec(), c.grid, c.block, c.shared)
             }
@@ -102,7 +109,7 @@ fn two_dimensional_division_addresses_strided_v_and_dense_bf16_rounding_output()
         input_stride: 14336,
         output_stride: 1024,
     };
-    let c = divide.build(16, v[0], v[1], v[2]).unwrap();
+    let c = divide.build(&matrix(), 16, v[0], v[1], v[2]).unwrap();
     let p = c.parameters();
     assert_eq!(at(p, 8), 2);
     assert_eq!(c.grid, [32, 1, 1]);
@@ -139,10 +146,10 @@ fn sixteen_logit_rows_flatten_or_keep_independent_output_stride() {
         threads: 128,
         shared: 2048,
     };
-    let c = cast.build(16, 248320, 248336, v[0], v[1]).unwrap();
+    let c = cast.build(&matrix(), 16, 248320, 248336, v[0], v[1]).unwrap();
     assert_eq!(c.grid, [243, 16, 1]);
     assert_eq!(at(c.parameters(), 24), 248336);
-    let dense = cast.build(16, 248320, 248320, v[0], v[1]).unwrap();
+    let dense = cast.build(&matrix(), 16, 248320, 248320, v[0], v[1]).unwrap();
     assert_eq!(dense.grid, [3880, 1, 1]);
     assert_eq!(at(dense.parameters(), 8), 16 * 248320);
 
