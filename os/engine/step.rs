@@ -482,6 +482,23 @@ impl<'a> Gpu<'a> {
         self.mixed = native.mixed();
         self.native = Some(native);
     }
+    /// Load `binding` against `image` and hold the model it yields.
+    pub fn bind_model(
+        &mut self,
+        binding: impl Into<Binding<'a>>,
+        image: &crate::Image,
+    ) -> core::result::Result<(), (Error, Binding<'a>)> {
+        self.hold_model(binding.into().load(image)?);
+        Ok(())
+    }
+    /// The bound model, for callers that read its per-Request state.
+    pub fn model(&self) -> Option<&dyn crate::model::Runtime<'a>> {
+        self.native.as_deref()
+    }
+    /// Whether a model is bound.
+    pub fn is_native(&self) -> bool {
+        self.native.is_some()
+    }
     /// Image lends its original Space/mappings after binding and through park.
     /// # Safety
     /// One owner serializes all Image/model/Store users and retains every
