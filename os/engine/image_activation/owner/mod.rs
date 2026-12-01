@@ -294,6 +294,20 @@ fn reserve_cold_state<T>(
 }
 
 
+/// Ask the other Instances for `tier` on `asker`'s behalf; when nothing is
+/// reclaimable the activation waits at `site` for room to appear.
+unsafe fn wait_room(
+    images: Option<&mut crate::engine::image_activation::Retained>,
+    pending: &mut Option<(suspended::Site, crate::memory::Tier)>,
+    site: suspended::Site,
+    tier: crate::memory::Tier,
+    asker: u64,
+) {
+    if !images.is_some_and(|images| images.request_room(tier, asker)) {
+        *pending = Some((site, tier));
+    }
+}
+
 impl Owner {
     /// The one Image pipeline, fed by startup and runtime catalogue requests.
     pub(crate) unsafe fn new(
@@ -1880,12 +1894,11 @@ impl Owner {
                 if let Some((admission, tier)) =
                     admission.and_then(|a| a.tier().map(|tier| (a, tier)))
                 {
-                    let reclaiming = admission.reclaim(|tier| {
+                    if !admission.reclaim(|tier| {
                         self.retained_activations
                             .as_mut()
                             .is_some_and(|images| images.request_room(tier, body.instance()))
-                    });
-                    if !reclaiming {
+                    }) {
                         self.pending_room = Some((suspended::Site::Upload, tier));
                     }
                     return;
@@ -1971,13 +1984,7 @@ impl Owner {
                         }
                         Ok(false) => {
                             if let Some(tier) = upload.map_waiting() {
-                                let reclaiming =
-                                    self.retained_activations.as_mut().is_some_and(|images| {
-                                        images.request_room(tier, body.instance())
-                                    });
-                                if !reclaiming {
-                                    self.pending_room = Some((suspended::Site::UploadMap, tier));
-                                }
+                                wait_room(self.retained_activations.as_mut(), &mut self.pending_room, suspended::Site::UploadMap, tier, body.instance());
                             }
                         }
                         Err(code) => {
@@ -2089,13 +2096,7 @@ impl Owner {
                 if let Ok(Some(tier)) =
                     image::activation::code::Code::room(body, self.models)
                 {
-                    let reclaiming = self
-                        .retained_activations
-                        .as_mut()
-                        .is_some_and(|images| images.request_room(tier, body.instance()));
-                    if !reclaiming {
-                        self.pending_room = Some((suspended::Site::Code, tier));
-                    }
+                    wait_room(self.retained_activations.as_mut(), &mut self.pending_room, suspended::Site::Code, tier, body.instance());
                     return;
                 }
                 self.native_code_started = true;
@@ -2196,13 +2197,7 @@ impl Owner {
             ) {
                 (Some(Ok(code)), Some(Ok(resources)), Some(Ok(space))) => {
                     if resources.restore_needs_room().unwrap_or(false) {
-                        let reclaiming = self.retained_activations.as_mut().is_some_and(|images| {
-                            images.request_room(crate::memory::Tier::Vram, code.instance())
-                        });
-                        if !reclaiming {
-                            self.pending_room =
-                                Some((suspended::Site::Restore, crate::memory::Tier::Vram));
-                        }
+                        wait_room(self.retained_activations.as_mut(), &mut self.pending_room, suspended::Site::Restore, crate::memory::Tier::Vram, code.instance());
                         return;
                     }
                     self.native_resources_started = true;
@@ -2281,19 +2276,7 @@ impl Owner {
                             ) {
                                 Ok(Some(state)) => self.restore_growth = Some(state),
                                 Ok(None) => {
-                                    let reclaiming =
-                                        self.retained_activations.as_mut().is_some_and(|images| {
-                                            images.request_room(
-                                                crate::memory::Tier::Ram,
-                                                code.instance(),
-                                            )
-                                        });
-                                    if !reclaiming {
-                                        self.pending_room = Some((
-                                            suspended::Site::StateRam,
-                                            crate::memory::Tier::Ram,
-                                        ));
-                                    }
+                                    wait_room(self.retained_activations.as_mut(), &mut self.pending_room, suspended::Site::StateRam, crate::memory::Tier::Ram, code.instance());
                                     return;
                                 }
                                 Err(error) => {
@@ -2315,13 +2298,7 @@ impl Owner {
                 )
                 .unwrap_or(None)
                 {
-                    let reclaiming = self
-                        .retained_activations
-                        .as_mut()
-                        .is_some_and(|images| images.request_room(tier, code.instance()));
-                    if !reclaiming {
-                        self.pending_room = Some((suspended::Site::Resources, tier));
-                    }
+                    wait_room(self.retained_activations.as_mut(), &mut self.pending_room, suspended::Site::Resources, tier, code.instance());
                     return;
                 }
                 self.native_resources_started = true;
@@ -2379,13 +2356,7 @@ impl Owner {
                         }
                         Ok(false) => {
                             if let Some(tier) = resources.map_waiting() {
-                                let reclaiming =
-                                    self.retained_activations.as_mut().is_some_and(|images| {
-                                        images.request_room(tier, resources.instance())
-                                    });
-                                if !reclaiming {
-                                    self.pending_room = Some((suspended::Site::ResourcesMap, tier));
-                                }
+                                wait_room(self.retained_activations.as_mut(), &mut self.pending_room, suspended::Site::ResourcesMap, tier, resources.instance());
                             }
                         }
                         Err(error) => {
@@ -2457,13 +2428,7 @@ impl Owner {
                     if image::activation::acceptance::Acceptance::needs_room(resources)
                         .unwrap_or(false)
                     {
-                        let reclaiming = self.retained_activations.as_mut().is_some_and(|images| {
-                            images.request_room(crate::memory::Tier::Vram, resources.instance())
-                        });
-                        if !reclaiming {
-                            self.pending_room =
-                                Some((suspended::Site::Acceptance, crate::memory::Tier::Vram));
-                        }
+                        wait_room(self.retained_activations.as_mut(), &mut self.pending_room, suspended::Site::Acceptance, crate::memory::Tier::Vram, resources.instance());
                         return;
                     }
                     let image_object = match self.native_image.as_ref() {
