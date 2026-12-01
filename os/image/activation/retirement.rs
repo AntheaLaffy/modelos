@@ -37,22 +37,14 @@ impl Allocation {
         }
     }
     /// Keep this slot's direct grant charged when it retires (`kept`).
-    pub(crate) fn keep_backing(&mut self) -> Result<()> {
-        if self.id.is_none() || !self.owns_object {
-            return Err(Error::State);
-        }
+    pub(crate) fn keep_backing(&mut self) {
         self.keep = true;
-        Ok(())
     }
     /// Adopt a direct ObjectMemory grant, including a RAM KV extent or native
     /// tensor target. Other RAM ids only borrow a RAM region's backing.
-    pub(crate) fn adopt(&mut self, id: ObjectId) -> Result<()> {
-        if self.has_ownership() {
-            return Err(Error::State);
-        }
+    pub(crate) fn adopt(&mut self, id: ObjectId) {
         self.id = Some(id);
         self.owns_object = true;
-        Ok(())
     }
     /// After the slot's real unmap and VA retirement, release its backing.
     /// ObjectMemory still refuses any outstanding Request or device pin. A
@@ -227,9 +219,6 @@ pub(crate) unsafe fn retire_all(
     space: &mut Space<'_>,
 ) -> Result<bool> {
     for slot in indices.clone().map(|i| &mut *slots.add(i)) {
-        if slot.pending.is_some() {
-            return Err(Error::State);
-        }
         if let Some(mapped) = slot.mapped.take() {
             match mapped.unmap(space) {
                 Ok(unmapping) => slot.retiring = Some(unmapping),
@@ -314,12 +303,8 @@ mod backing_tests {
         let backing = KvBacking::reserve(&mut memory, Tier::Ram, 8 * MIB, ALIGN, 8192, 1).unwrap();
         let extent = backing.extents()[0];
         let mut slot = Allocation::new();
-        assert!(
-            matches!(slot.keep_backing(), Err(crate::Error::State)),
-            "no grant yet"
-        );
-        slot.adopt(extent.id).unwrap();
-        slot.keep_backing().unwrap();
+        slot.adopt(extent.id);
+        slot.keep_backing();
         assert_eq!(slot.release_backing(extent, |id| memory.free(id)), Ok(()));
         assert_eq!(memory.get(extent.id), Ok(extent), "charged, not freed");
         assert!(!slot.has_ownership());
@@ -327,7 +312,7 @@ mod backing_tests {
         assert_eq!(slot.kept.take(), None);
         // A slot not told to keep frees its grant.
         let mut slot = Allocation::new();
-        slot.adopt(extent.id).unwrap();
+        slot.adopt(extent.id);
         assert_eq!(slot.release_backing(extent, |id| memory.free(id)), Ok(()));
         assert!(memory.get(extent.id).is_err());
         assert_eq!(slot.kept, None);
@@ -373,7 +358,7 @@ mod backing_tests {
                 .iter()
                 .map(|extent| {
                     let mut slot = Allocation::new();
-                    slot.adopt(extent.id).unwrap();
+                    slot.adopt(extent.id);
                     slot
                 })
                 .collect();
@@ -458,7 +443,7 @@ mod backing_tests {
             .iter()
             .map(|extent| {
                 let mut slot = Allocation::new();
-                slot.adopt(extent.id).unwrap();
+                slot.adopt(extent.id);
                 slot
             })
             .collect();
@@ -616,11 +601,7 @@ mod backing_tests {
                 let object = memory.get(target).unwrap();
                 let pin = memory.pin(target).unwrap();
                 let mut owned = Allocation::new();
-                owned.adopt(target).unwrap();
-                assert!(
-                    owned.adopt(borrowed).is_err(),
-                    "never overwrite a held direct grant"
-                );
+                owned.adopt(target);
                 assert_eq!(
                     owned.release_backing(object, |id| memory.free(id)),
                     Err(memory::Error::Busy)

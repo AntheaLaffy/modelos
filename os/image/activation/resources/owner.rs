@@ -1510,7 +1510,7 @@ impl<'c> Resources<'c> {
             self.local_extents[k] = objects::with_memory(|m| m.get(id))
                 .map_err(|_| Error::Invalid)?
                 .bytes;
-            (*self.slots.add(local_slot(k))).adopt(id)?;
+            (*self.slots.add(local_slot(k))).adopt(id);
         }
         let mut reservations = core::array::from_fn::<_, LOCAL_EXTENTS, _>(|_| None);
         space
@@ -1570,7 +1570,7 @@ impl<'c> Resources<'c> {
             ids[k] = extent.id;
             self.kv_extents[k] = extent.bytes;
             self.kv_tiers[k] = extent.location.tier;
-            (*self.slots.add(kv_slot(k))).adopt(extent.id)?;
+            (*self.slots.add(kv_slot(k))).adopt(extent.id);
         }
         self.kv_count = extents.len();
         if self.laid_tail().is_some() {
@@ -2618,11 +2618,10 @@ impl<'c> Resources<'c> {
     /// them charged for the growth (`take_kept_kv`, `ReservedState::adopt`).
     /// # Safety
     /// This original frame's slots are live.
-    pub(crate) unsafe fn keep_kv(&mut self) -> Result<()> {
+    pub(crate) unsafe fn keep_kv(&mut self) {
         for k in 0..self.kv_count {
-            (*self.slots.add(kv_slot(k))).keep_backing()?;
+            (*self.slots.add(kv_slot(k))).keep_backing();
         }
-        Ok(())
     }
     /// The KV extents retirement kept (`keep_kv`), in VA order.
     /// # Safety

@@ -391,7 +391,7 @@ impl Completed {
                             self.growth = Some(growth);
                             self.growing = true;
                             if extends {
-                                self.resources.as_mut().ok_or(Error::State)?.keep_kv()?;
+                                self.resources.as_mut().ok_or(Error::State)?.keep_kv();
                             }
                             instance.quiesce()?;
                             self.log(b"ROLE_IMAGE state_growth_reserved instance=");

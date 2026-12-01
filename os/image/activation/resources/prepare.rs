@@ -64,7 +64,7 @@ impl PrepareBackings {
                         let id = space
                             .allocate(Kind::Program, Tier::Vram, backing.ask.bytes, alignment)
                             .map_err(|_| Error::Capacity)?;
-                        this.allocations[index].adopt(id)?;
+                        this.allocations[index].adopt(id);
                         id
                     }
                     Tier::Disk => return Err(Error::State),
