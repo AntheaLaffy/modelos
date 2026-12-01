@@ -272,6 +272,7 @@ impl<'a> Directory<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use alloc::{vec, vec::Vec};
     #[test]
     fn disk_and_borrowed_program_abi_sizes_are_explicit() {
         assert_eq!(size_of::<Root>(), ROOT_BYTES);
@@ -295,5 +296,109 @@ mod tests {
             core::ptr::write_unaligned(raw[480..].as_mut_ptr().cast(), locator);
         }
         assert!(Directory::parse(&raw).is_err());
+    }
+    /// A graph Image with no tensors, banks or templates: a 4096-byte payload,
+    /// then the directory (root, two tensor tables, graph header and context,
+    /// the state part record, the name), padded to a sector, then the locator.
+    fn image(edit: impl FnOnce(&mut Root, &mut [u8; 16])) -> Vec<u8> {
+        let mut root = Root {
+            magic: *b"MOSFLS01",
+            version: 11,
+            header_bytes: 0,
+            payload_bytes: 4096,
+            key: 7,
+            context: 128,
+            vocab: 32,
+            name: 312,
+            program_bytes: 0,
+            bank_count: 0,
+            map_count: 0,
+            banks: 0,
+            maps: 0,
+            data: 112,
+            controls: 160,
+            graphs: 208,
+            state: 296,
+            text: 0,
+            prompt: 0,
+            catalog: 0,
+            live: 0,
+            experts: 0,
+            reserved: 0,
+        };
+        let mut state = [0u8; 16];
+        state[8..].copy_from_slice(&64u64.to_le_bytes());
+        edit(&mut root, &mut state);
+        let mut input = vec![0u8; 4608];
+        let mut directory = vec![0u8; 314];
+        unsafe { core::ptr::write_unaligned(directory.as_mut_ptr().cast(), root) };
+        // Graph header: no templates, context directly after, templates after it.
+        directory[208 + 4..208 + 8].copy_from_slice(&296u32.to_le_bytes());
+        directory[208 + 8..208 + 12].copy_from_slice(&224u32.to_le_bytes());
+        directory[296..312].copy_from_slice(&state);
+        directory[312] = b'm';
+        input[4096..4096 + 314].copy_from_slice(&directory);
+        let locator = Locator {
+            magic: *b"MOSFLEND",
+            offset: 4096,
+            bytes: 314,
+            version: 1,
+            reserved: 0,
+        };
+        unsafe { core::ptr::write_unaligned(input[4576..].as_mut_ptr().cast(), locator) };
+        input
+    }
+    #[test]
+    fn a_minimal_graph_directory_parses_and_names_its_state_part() {
+        let input = image(|_, _| {});
+        let directory = Directory::parse(&input).unwrap();
+        let d = directory.description();
+        assert_eq!((d.name, d.context, d.vocab, d.key), (&b"m"[..], 128, 32, 7));
+        assert_eq!(directory.part(Part::State).unwrap(), Some(&input[..64]));
+        assert_eq!(directory.part(Part::Prompt).unwrap(), None);
+        assert_eq!(directory.initializer_bytes(), input.len() as u64);
+    }
+    #[test]
+    fn a_part_record_outside_the_payload_or_unaligned_is_rejected() {
+        let past = |offset: u64, bytes: u64| {
+            image(|_, s| {
+                s[..8].copy_from_slice(&offset.to_le_bytes());
+                s[8..].copy_from_slice(&bytes.to_le_bytes());
+            })
+        };
+        assert!(Directory::parse(&past(4096 - 63, 64)).is_err());
+        assert!(Directory::parse(&past(u64::MAX - 7, 16)).is_err());
+        assert!(Directory::parse(&past(4, 8)).is_err());
+        assert!(Directory::parse(&past(0, 0)).is_err());
+        assert!(Directory::parse(&past(4096 - 64, 64)).is_ok());
+    }
+    #[test]
+    fn the_root_identity_fields_and_the_name_string_are_checked_once() {
+        for edit in [
+            (|r: &mut Root| r.version = 10) as fn(&mut Root),
+            |r| r.key = 0,
+            |r| r.vocab = 0,
+            |r| r.context = 1,
+            |r| r.payload_bytes = 0,
+            |r| r.name = 313,
+            |r| r.name = 400,
+        ] {
+            assert!(Directory::parse(&image(|r, _| edit(r))).is_err());
+        }
+        // A name followed by more bytes is not the string table's end.
+        let mut input = image(|_, _| {});
+        input[4096 + 313] = b'x';
+        assert!(Directory::parse(&input).is_err());
+    }
+    #[test]
+    fn the_locator_must_match_and_the_image_must_be_whole_sectors() {
+        let mut input = image(|_, _| {});
+        input[4576] ^= 1;
+        assert!(Directory::parse(&input).is_err());
+        let mut input = image(|_, _| {});
+        input[4576 + 16..4576 + 24].copy_from_slice(&4100u64.to_le_bytes());
+        assert!(Directory::parse(&input).is_err());
+        let input = image(|_, _| {});
+        assert!(Directory::parse(&input[..input.len() - 1]).is_err());
     }
 }
