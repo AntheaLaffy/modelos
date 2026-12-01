@@ -113,7 +113,7 @@ fn activation_uses_the_model_owner_pass_and_preserves_its_ready_instances() {
         // original Instance tests; registration itself must never imply Ready.
         get(id).unwrap().complete_activation().unwrap();
         let turns = Rc::new(RefCell::new(Vec::new()));
-        let mut live = crate::engine::OwnerLive::new();
+        let mut live = crate::engine::Live::new();
         let mut turn = activation(id, turns.clone());
         let actual = crate::gpu::runlist::Runlists::of(
             [
@@ -503,7 +503,7 @@ fn workload_class_belongs_to_the_logical_instance_and_survives_owner_passes() {
             -1,
             "declaring a class cannot manufacture a bound channel"
         );
-        let mut live = crate::engine::OwnerLive::new();
+        let mut live = crate::engine::Live::new();
         live.runlists = crate::gpu::runlist::Runlists::empty();
         crate::engine::pass_once(&mut live, 10).unwrap();
         assert_eq!(
@@ -625,7 +625,7 @@ fn vram_share_belongs_to_the_logical_instance() {
         assert_eq!(vram_share(id), Ok(0), "no share until a policy writes one");
         crate::engine::owner::registry::set_vram_share(id, 3 << 30).unwrap();
         assert_eq!(crate::engine::owner::registry::vram_share(id), Ok(3 << 30));
-        let mut live = crate::engine::OwnerLive::new();
+        let mut live = crate::engine::Live::new();
         live.runlists = crate::gpu::runlist::Runlists::empty();
         crate::engine::pass_once(&mut live, 10).unwrap();
         assert_eq!(vram_share(id), Ok(3 << 30), "an owner pass keeps the table");

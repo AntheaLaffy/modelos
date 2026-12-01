@@ -168,13 +168,13 @@ fn native_qsa_arguments_retain_original_tables_pools_and_row_arrays() {
         assert_eq!(
             registered
                 .iter()
-                .filter(|n| n.ends_with(index_projection_key(rows).unwrap()))
+                .filter(|n| n.ends_with(crate::flash::native_mmvf::key(rows).unwrap()))
                 .count(),
             1
         );
     }
-    assert!(index_projection_key(0).is_err());
-    assert!(index_projection_key(9).is_err());
+    assert!(crate::flash::native_mmvf::key(0).is_err());
+    assert!(crate::flash::native_mmvf::key(9).is_err());
     let calls = source["calls"].as_array().unwrap();
     assert_eq!(calls.len(), 45);
     for call in calls {

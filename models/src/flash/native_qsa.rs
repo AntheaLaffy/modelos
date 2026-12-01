@@ -1003,7 +1003,6 @@ impl super::Model<'_> {
     }
 }
 
-pub use super::native_mmvf::{key as index_projection_key, Projection as IndexProjection};
 pub(in crate::flash) struct IndexProjectionInput<'a> {
     pub layer: u32,
     pub role: u32,

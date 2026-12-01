@@ -9,7 +9,7 @@ use crate::{
     Error, Result,
 };
 
-pub use crate::resources::SourceExtent as Extent;
+pub use crate::resources::SourceExtent;
 struct Read {
     source: u64,
     destination: u64,
@@ -20,7 +20,7 @@ struct Read {
 }
 pub struct ExtentQueue<'a, Q> {
     queue: Q,
-    extents: &'a [Extent],
+    extents: &'a [SourceExtent],
     active: Option<Read>,
 }
 impl<'a, Q: BlockQueue> ExtentQueue<'a, Q> {
@@ -28,14 +28,14 @@ impl<'a, Q: BlockQueue> ExtentQueue<'a, Q> {
     /// comes from the actual selected device, not a guessed pack/filesystem
     /// size. Physical overlap is valid for immutable shared source bytes;
     /// logical intervals must be ordered and disjoint. Gaps remain invalid.
-    pub fn new(queue: Q, extents: &'a [Extent], capacity: u64) -> Result<Self> {
+    pub fn new(queue: Q, extents: &'a [SourceExtent], capacity: u64) -> Result<Self> {
         Self::try_new(queue, extents, capacity).map_err(|(error, _)| error)
     }
     /// Preserve the original actual transport on failed metadata admission.
     /// No I/O or ownership transfer is accepted before this succeeds.
     pub fn try_new(
         queue: Q,
-        extents: &'a [Extent],
+        extents: &'a [SourceExtent],
         capacity: u64,
     ) -> core::result::Result<Self, (Error, Q)> {
         let admit = (|| {
@@ -440,7 +440,7 @@ mod tests {
         // sector, so a request must be posted at the sector before it and the
         // caller's destination moves back by the same amount. This is the
         // shape 22 of the shipped Image's 4,410 extents have.
-        const MAP: [Extent; 1] = [Extent {
+        const MAP: [SourceExtent; 1] = [SourceExtent {
             logical: BASE,
             physical: 1024 + 320,
             bytes: 4096,
@@ -473,7 +473,7 @@ mod tests {
     /// post had no bytes admitted.
     #[test]
     fn an_aligned_mapping_with_an_unaligned_offset_posts_the_sector_before_it() {
-        const MAP: [Extent; 1] = [Extent {
+        const MAP: [SourceExtent; 1] = [SourceExtent {
             logical: BASE,
             physical: 0,
             bytes: 8192,
@@ -511,10 +511,10 @@ mod tests {
         let count = u32_at(at + 40) as usize;
         let table = u64_at(at + 48) as usize;
         assert!(count > 0, "the catalogue names no extents");
-        let mut extents: Vec<Extent> = Vec::with_capacity(count);
+        let mut extents: Vec<SourceExtent> = Vec::with_capacity(count);
         for index in 0..count {
             let base = at + table + index * 24;
-            extents.push(Extent {
+            extents.push(SourceExtent {
                 logical: u64_at(base),
                 physical: u64_at(base + 8),
                 bytes: u64_at(base + 16),
@@ -570,7 +570,7 @@ mod tests {
     }
     #[test]
     fn a_slice_smaller_than_the_shift_is_refused_not_reposted() {
-        const MAP: [Extent; 1] = [Extent {
+        const MAP: [SourceExtent; 1] = [SourceExtent {
             logical: BASE,
             physical: 1024 + 320,
             bytes: 4096,
@@ -580,13 +580,13 @@ mod tests {
         assert_eq!(q.post(BASE + 512, ram(4096), 512), Err(Error::Engine));
     }
     const BASE: u64 = 1 << 48;
-    const EXTENTS: [Extent; 2] = [
-        Extent {
+    const EXTENTS: [SourceExtent; 2] = [
+        SourceExtent {
             logical: BASE,
             physical: 8192,
             bytes: 512,
         },
-        Extent {
+        SourceExtent {
             logical: BASE + 512,
             physical: 2048,
             bytes: 1024,
@@ -615,7 +615,7 @@ mod tests {
             .unwrap();
         let id = memory.allocate(Kind::Expert, Tier::Disk, 1536, 1).unwrap();
         let movement = memory.begin_move(id, Tier::Ram, 1).unwrap();
-        let foreign = [Extent {
+        let foreign = [SourceExtent {
             logical: 0,
             physical: 0,
             bytes: 1536,
@@ -690,7 +690,7 @@ mod tests {
     fn bounds_and_missing_extent_reject_before_any_dma() {
         let overlap = [
             EXTENTS[0],
-            Extent {
+            SourceExtent {
                 logical: BASE + 256,
                 ..EXTENTS[1]
             },
@@ -699,7 +699,7 @@ mod tests {
         assert!(ExtentQueue::new(Queue::new(), &EXTENTS, 8500).is_err());
         let gap = [
             EXTENTS[0],
-            Extent {
+            SourceExtent {
                 logical: BASE + 1024,
                 ..EXTENTS[1]
             },

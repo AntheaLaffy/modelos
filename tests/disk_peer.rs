@@ -83,12 +83,12 @@ fn noncontiguous_disk_extents_stay_on_same_typed_vram_move_until_visibility() {
         .unwrap();
     let plan = memory.begin_move(id, Tier::Vram, 4096).unwrap();
     let extents = [
-        Extent {
+        SourceExtent {
             logical: 0x1000000,
             physical: 0x3000,
             bytes: 4096,
         },
-        Extent {
+        SourceExtent {
             logical: 0x1001000,
             physical: 0x9000,
             bytes: 4096,

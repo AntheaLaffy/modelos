@@ -3,8 +3,8 @@
 //! CPU aliases/MMU/bootstrap/device DMA/release are explicitly simulated.
 use modelos_core::{
     gpu::{
-        bootstrap::{Context, Contexts, Doorbell, PendingStorage, Ram, Role},
-        channel::{Aliases, Channel, Pending, Table},
+        bootstrap::{Context, Contexts, Doorbell, PendingStorage, Ram},
+        channel::{Aliases, Channel, Engine, Pending, Table},
         execution::{Flight, GpuDevice, Key, Submission},
     },
     memory::{self, Kind, Tier},
@@ -39,7 +39,7 @@ fn original_bootstrap_records_decode_native_identities() {
     let tape = std::fs::read(plan()).unwrap();
     let views = Contexts::parse(&tape).unwrap();
     assert!(!views.is_empty());
-    assert_eq!(views.get(0).unwrap().role(), Role::Compute);
+    assert_eq!(views.get(0).unwrap().role(), Engine::Compute);
     let mut channels = Vec::new();
     for i in 0..views.len() {
         let c = views.get(i).unwrap();
@@ -80,7 +80,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
         let kind = u32::from_le_bytes(tape[at..at + 4].try_into().unwrap());
         let n = u32::from_le_bytes(tape[at + 4..at + 8].try_into().unwrap()) as usize;
         let payload = &tape[at + 24..at + 24 + n];
-        if kind == 30 && Context::parse(payload).unwrap().role() == Role::Copy {
+        if kind == 30 && Context::parse(payload).unwrap().role() == Engine::Copy {
             break payload.to_vec();
         }
         at += 24 + n;
@@ -154,7 +154,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
         .ok()
         .unwrap();
     assert_eq!(channel.depth(), 1023);
-    assert_eq!(channel.engine(), Role::Copy);
+    assert_eq!(channel.engine(), Engine::Copy);
     let release = unsafe {
         &*arena_bytes
             .as_ptr()
@@ -353,12 +353,12 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
     assert_eq!(refusal, modelos_core::Error::State);
     assert_eq!(copy.put(), 3);
     assert_eq!(copy.poll(prior).unwrap(), (false, !23u32));
-    assert_eq!(model.channel().engine(), Role::Compute);
+    assert_eq!(model.channel().engine(), Engine::Compute);
     unsafe { std::ptr::write_volatile(release.get(), 23) };
     assert_eq!(copy.poll(prior).unwrap(), (true, 23));
     let compute = unsafe { model.replace_channel(copy) }.ok().unwrap();
     assert_eq!(compute.put(), 0);
-    assert_eq!(model.channel().engine(), Role::Copy);
+    assert_eq!(model.channel().engine(), Engine::Copy);
     // A static compute entry, valid at admission, is still refused after the
     // loan and before a single FIFO/USERD/doorbell write.
     let ticket = modelos_core::step::Ticket { step: 9, op: 0 };
@@ -396,7 +396,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
     let (refusal, compute) = unsafe { model.replace_channel(compute) }.err().unwrap();
     assert_eq!(refusal, modelos_core::Error::State);
     assert_eq!(compute.put(), 0);
-    assert_eq!(model.channel().engine(), Role::Copy);
+    assert_eq!(model.channel().engine(), Engine::Copy);
     assert!(!loan_step.is_drained());
     assert_eq!(owner.memory.free(arena), Err(memory::Error::Busy));
     unsafe { std::ptr::write_volatile(release.get(), 23) };
@@ -406,10 +406,10 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
     assert_eq!(loan_step.status(), modelos_core::step::Status::Cancelled);
     model.clear_prepared().unwrap();
     let copy = unsafe { model.replace_channel(compute) }.ok().unwrap();
-    assert_eq!(copy.engine(), Role::Copy);
+    assert_eq!(copy.engine(), Engine::Copy);
     assert_eq!(copy.put(), 4);
     assert_eq!(copy.count(), 0);
-    assert_eq!(model.channel().engine(), Role::Compute);
+    assert_eq!(model.channel().engine(), Engine::Compute);
     assert_eq!(model.channel().put(), 0);
     drop(copy);
     drop(model.into_channel().ok().unwrap());

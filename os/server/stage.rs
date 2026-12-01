@@ -170,7 +170,7 @@ pub const MAX_CONNECTIONS: usize = 1024;
 
 /// The buffers the serving stage keeps between passes.
 pub struct Live {
-    pub engine: crate::engine::OwnerLive,
+    pub engine: crate::engine::Live,
     /// The connections this stage serves, and the buffers one read admits
     /// from. Growth retains existing sessions and partial input.
     connections: Vec<Connection>,
@@ -187,7 +187,7 @@ impl Live {
     /// the existing allocator backed by original ObjectMemory/pinned regions.
     pub fn new() -> Self {
         Self {
-            engine: crate::engine::OwnerLive::new(),
+            engine: crate::engine::Live::new(),
             connections: (0..MIN_CONNECTIONS).map(|_| Connection::EMPTY).collect(),
             words: vec![0; crate::server::http::BODY_BYTES / 4],
             output: vec![0; OUTPUT_BYTES],
@@ -282,7 +282,7 @@ impl Capacity {
         });
         Self {
             connections: (requests * 2 + 1).max(MIN_CONNECTIONS),
-            events: events.max(crate::engine::OWNER_EVENTS),
+            events: events.max(crate::engine::EVENTS),
         }
     }
     /// The table sized to admit what the stack had to defer, or `None` when the present table

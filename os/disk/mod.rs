@@ -8,7 +8,7 @@ use crate::{
 };
 use crate::{Error, Result, Work};
 mod extents;
-pub use extents::{Extent, ExtentQueue};
+pub use extents::{ExtentQueue, SourceExtent};
 mod namespace;
 pub use namespace::CacheQueue;
 mod reader;

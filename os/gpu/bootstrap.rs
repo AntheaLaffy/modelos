@@ -11,12 +11,11 @@ use crate::{
     memory::{Lease, ObjectMemory},
     resources::{ObjectId, Range},
 };
+use super::channel::Engine;
 use core::{cell::UnsafeCell, mem::size_of, ptr};
 const PAGE: u64 = 4096;
 /// Original wire geometry, not a model or Request capacity.
 pub const CONTEXT_BYTES: usize = 36 * 8;
-/// The actual inherited engine role, independent of ordinal/model.
-pub use super::channel::Engine as Role;
 /// Checked immutable producer metadata. Copying it retains no RAM/BAR owner.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Context {
@@ -84,11 +83,11 @@ impl Context {
         self.words[5] as u32
     }
     /// Actual engine class from the producer, never inferred by position.
-    pub fn role(&self) -> Role {
+    pub fn role(&self) -> Engine {
         if self.words[6] == 0 {
-            Role::Copy
+            Engine::Copy
         } else {
-            Role::Compute
+            Engine::Compute
         }
     }
     /// Actual hardware FIFO capacity from this same validated context record.
@@ -368,7 +367,7 @@ impl<'a> Contexts<'a> {
                     return Err(Error::Invalid);
                 }
                 let context = Context::parse(payload)?;
-                if view.count == 0 && context.role() != Role::Compute {
+                if view.count == 0 && context.role() != Engine::Compute {
                     return Err(Error::Invalid);
                 }
                 for i in 0..view.count {

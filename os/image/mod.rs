@@ -723,7 +723,7 @@ pub use graphs::{
     DRAFT as TEMPLATE_DRAFT, DRAFT_PROMPT as TEMPLATE_DRAFT_PROMPT, PREFILL as TEMPLATE_PREFILL,
     WINDOW as TEMPLATE_WINDOW, WINDOW_SLOTS as TEMPLATE_WINDOW_SLOTS,
 };
-pub use tensors::{Bank as TensorBank, InitSpan, Initialization, Span as TensorSpan, Tensors};
+pub use tensors::{Bank, InitSpan, Initialization, Span, Tensors};
 
 mod payload;
 pub use payload::{NativePart, ProgramPayload};
