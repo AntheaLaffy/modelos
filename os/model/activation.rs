@@ -523,3 +523,127 @@ pub trait Model<'a> {
         compute_units: u32,
     ) -> core::result::Result<Binding<'a>, BindFailure<'a>>;
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn layout(size: usize) -> Layout {
+        Layout::from_size_align(size, 8).unwrap()
+    }
+    fn slot(extra: usize) -> PreparationSlotLayout {
+        PreparationSlotLayout {
+            rows: layout(8),
+            descriptor_source: layout(8),
+            descriptors: layout(8),
+            push: layout(8),
+            readback: layout(8),
+            signal: layout(8),
+            relocations: layout(8),
+            extra: layout(extra),
+        }
+    }
+    fn preparation(copies: usize, slots: [Option<PreparationSlotLayout>; PREPARATION_SLOTS]) -> PreparationLayout {
+        PreparationLayout {
+            template_descriptors: layout(8),
+            template_push: layout(8),
+            template_relocations: layout(8),
+            slots,
+            worker_copy_max: copies,
+        }
+    }
+
+    #[test]
+    fn worker_copy_bytes_is_zero_without_copies_and_counts_the_batch_plus_a_completion_word() {
+        assert_eq!(PreparationLayout::worker_copy_bytes(0), Ok(0));
+        let words = crate::gpu::dma::batch_words(3).unwrap() + 1;
+        assert_eq!(PreparationLayout::worker_copy_bytes(3), Ok((words * 4) as u64));
+    }
+
+    #[test]
+    fn worker_copy_bytes_refuses_a_batch_the_copy_engine_cannot_hold() {
+        assert_eq!(PreparationLayout::worker_copy_bytes(usize::MAX), Err(Error::Capacity));
+    }
+
+    #[test]
+    fn worker_copy_validation_needs_every_slot_to_hold_the_batch() {
+        let bytes = PreparationLayout::worker_copy_bytes(2).unwrap() as usize;
+        assert_eq!(preparation(2, [Some(slot(bytes)), Some(slot(bytes + 64))]).validate_worker_copy(), Ok(()));
+        assert_eq!(
+            preparation(2, [Some(slot(bytes)), Some(slot(bytes - 1))]).validate_worker_copy(),
+            Err(Error::Capacity)
+        );
+        assert_eq!(
+            preparation(2, [Some(slot(bytes - 1)), None]).validate_worker_copy(),
+            Err(Error::Capacity)
+        );
+    }
+
+    #[test]
+    fn worker_copy_validation_needs_the_first_slot() {
+        let bytes = PreparationLayout::worker_copy_bytes(1).unwrap() as usize;
+        assert_eq!(preparation(1, [None, Some(slot(bytes))]).validate_worker_copy(), Err(Error::Capacity));
+    }
+
+    #[test]
+    fn worker_copy_validation_accepts_no_copies_with_no_slots() {
+        assert_eq!(preparation(0, [None, None]).validate_worker_copy(), Ok(()));
+    }
+
+    #[test]
+    fn cache_chunk_rejects_a_zero_blob() {
+        let cache = Cache { va: 0, blob: 0, slots: 4 };
+        assert_eq!(cache.chunk(0), Err(Error::Invalid));
+    }
+
+    #[test]
+    fn cache_chunk_packs_whole_slots_into_two_megabyte_chunks() {
+        // 512 KiB blobs: four slots fill one 2 MiB chunk.
+        let cache = Cache { va: 0, blob: 512 << 10, slots: 10 };
+        assert_eq!(
+            cache.chunk(0),
+            Ok(Some(CacheChunk { first: 0, slots: 4, offset: 0, bytes: 2 << 20 }))
+        );
+        assert_eq!(
+            cache.chunk(1),
+            Ok(Some(CacheChunk { first: 4, slots: 4, offset: 4 * (512 << 10), bytes: 2 << 20 }))
+        );
+        // The last chunk holds only the remaining slots.
+        assert_eq!(
+            cache.chunk(2),
+            Ok(Some(CacheChunk { first: 8, slots: 2, offset: 8 * (512 << 10), bytes: 2 * (512 << 10) }))
+        );
+        assert_eq!(cache.chunk(3), Ok(None));
+    }
+
+    #[test]
+    fn cache_chunk_uses_the_gcd_when_the_blob_does_not_divide_a_chunk() {
+        // 768 KiB and 2 MiB share 256 KiB, so a chunk holds 8 slots per 2 MiB / 256 KiB.
+        let blob = 768u64 << 10;
+        let cache = Cache { va: 0, blob, slots: 5 };
+        let per = (2u64 << 20) / (256 << 10);
+        assert_eq!(per, 8);
+        assert_eq!(
+            cache.chunk(0),
+            Ok(Some(CacheChunk { first: 0, slots: 5, offset: 0, bytes: 5 * blob }))
+        );
+        assert_eq!(cache.chunk(1), Ok(None));
+    }
+
+    #[test]
+    fn cache_chunk_with_a_blob_larger_than_a_chunk_places_one_slot_each() {
+        let blob = 4u64 << 20;
+        let cache = Cache { va: 0, blob, slots: 3 };
+        assert_eq!(
+            cache.chunk(2),
+            Ok(Some(CacheChunk { first: 2, slots: 1, offset: 2 * blob, bytes: blob }))
+        );
+        assert_eq!(cache.chunk(3), Ok(None));
+    }
+
+    #[test]
+    fn cache_chunk_reports_an_index_that_overflows_the_placement() {
+        let cache = Cache { va: 0, blob: 512 << 10, slots: 3 };
+        assert_eq!(cache.chunk(usize::MAX), Err(Error::Capacity));
+    }
+}
