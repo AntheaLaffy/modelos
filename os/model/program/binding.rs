@@ -31,21 +31,6 @@ pub struct SlotStorage<'a> {
     pub extra: Option<MappedRange<'a>>,
 }
 
-impl<'a> SlotStorage<'a> {
-    fn port_offset(data: MappedRange<'_>, range: MappedRange<'_>) -> Option<u64> {
-        let offset = range.address().checked_sub(data.address())?;
-        let expected = data.sub(offset, range.bytes()).ok()?;
-        let actual = range.head(range.bytes()).ok()?;
-        expected.same_view(actual).then_some(offset)
-    }
-
-    fn contains_extra(self, range: MappedRange<'_>) -> bool {
-        self.extra.is_some_and(|extra| Self::port_offset(extra, range).is_some())
-    }
-
-
-}
-
 struct SlotCell<'a> {
     storage: SlotStorage<'a>,
     held: Cell<bool>,
@@ -167,24 +152,6 @@ pub unsafe fn bind<'s, 'a, 'd>(
 ) -> Result<BoundProgram<'s, 'a, 'd>> {
     let areas = slot.storage();
     let relocated = slot.index() != record.recorded_slot;
-    let descriptor_source_matches = match (areas.descriptor_source, storage.descriptor_source) {
-        (Some(area), Some(source)) => area.same_bytes(source),
-        (None, None) => true,
-        _ => false,
-    };
-    let mut extra_ports = storage
-        .timing
-        .map(|timing| timing.range())
-        .into_iter()
-        .chain(workers.iter().map(|flag| flag.range()));
-    if !areas.descriptors.same_bytes(storage.descriptors)
-        || !descriptor_source_matches
-        || !areas.push.same_bytes(storage.push)
-        || !areas.signal.same_bytes(storage.signal)
-        || extra_ports.any(|port| !areas.contains_extra(port))
-    {
-        return Err(Error::Invalid);
-    }
     let current = slot.slot.bound.replace(0) == record.program;
     let recording = record
         .template
