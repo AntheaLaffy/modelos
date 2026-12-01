@@ -1417,9 +1417,7 @@ impl Body {
                 ModelSource::Graph { source_device, .. } => source_device,
                 _ => return Err(Error::Invalid),
             };
-            self.weight_disk = Some(SourceDisk::open(device, catalogue).map_err(|error| {
-                error
-            })?);
+            self.weight_disk = Some(SourceDisk::open(device, catalogue)?);
         }
         // One `Read` per load: every one is either posted to a device or
         // written here.
@@ -1536,9 +1534,7 @@ impl Body {
         // models serve; the next pass continues at `zero_at`.
         if self.current < self.count && (*self.reads.add(self.current)).zero {
             let read = &*self.reads.add(self.current);
-            let arena = self.arenas[read.arena].buffer.as_mut().ok_or_else(|| {
-                Error::State
-            })?;
+            let arena = self.arenas[read.arena].buffer.as_mut().ok_or(Error::State)?;
             let start = self.zero_at;
             let left = read.bytes.saturating_sub(start);
             let chunk = left.min(ZERO_CHUNK as u64);
@@ -1561,9 +1557,7 @@ impl Body {
         }
         if self.step.is_none() {
             let id = self.next;
-            let step = Step::open(id, &[]).map_err(|e| {
-                e
-            })?;
+            let step = Step::open(id, &[])?;
             self.next += 1;
             self.step = Some(step);
             self.appended = self.appended.max(self.current);
@@ -1632,9 +1626,6 @@ impl Body {
                     device,
                     op: Op::Move { plan },
                     gated: false,
-                })
-                .map_err(|e| {
-                    e
                 })?;
             (*self.reads.add(index)).node = node;
             self.appended += 1;
@@ -1851,10 +1842,6 @@ impl Body {
         // goes to the model once that Step left the body.
         self.ensure_weight_reader()?;
         let reader = self.retained.take().ok_or(Error::State)?;
-        if reader.busy() {
-            self.retained = Some(reader);
-            return Err(Error::State);
-        }
         match self.model.ok_or(Error::State)?.adopt_weights(reader, table) {
             None => Ok(true),
             Some(back) => {
