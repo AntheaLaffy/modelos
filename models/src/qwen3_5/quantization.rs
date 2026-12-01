@@ -120,3 +120,44 @@ impl<'a> TmaTemplate<'a> {
         Ok(call)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::TmaTemplate;
+    use modelos_core::gpu::Error;
+
+    fn frame() -> [u8; 320] {
+        let mut f = [0u8; 320];
+        f[..8].copy_from_slice(b"MOSTMQ01");
+        f[8..12].copy_from_slice(&1u32.to_le_bytes());
+        for (i, v) in (100..114u32).enumerate() {
+            let at = 16 + i * 4;
+            f[at..at + 4].copy_from_slice(&v.to_le_bytes());
+        }
+        f
+    }
+
+    #[test]
+    fn tma_template_reads_its_fields_at_fixed_offsets() {
+        let f = frame();
+        let t = TmaTemplate::parse(&f).unwrap();
+        assert_eq!((t.rows, t.columns, t.padded_columns, t.shared), (100, 101, 102, 103));
+        assert_eq!(t.grid, [104, 105, 106]);
+        assert_eq!(t.block, [107, 108, 109]);
+    }
+
+    #[test]
+    fn tma_template_rejects_wrong_length_magic_or_version() {
+        let f = frame();
+        assert!(matches!(TmaTemplate::parse(&f[..319]), Err(Error::Invalid)));
+        let mut long = f.to_vec();
+        long.push(0);
+        assert!(matches!(TmaTemplate::parse(&long), Err(Error::Invalid)));
+        let mut bad_magic = f;
+        bad_magic[7] = b'2';
+        assert!(matches!(TmaTemplate::parse(&bad_magic), Err(Error::Invalid)));
+        let mut bad_version = f;
+        bad_version[8] = 2;
+        assert!(matches!(TmaTemplate::parse(&bad_version), Err(Error::Invalid)));
+    }
+}
