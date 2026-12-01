@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 use modelos_models::qwen3::native;
 use native::{model::*, Cubin, Error};
+fn arch(f: &Forward) -> Vec<u8> {
+    super::graph::dense(f.layer_count, f.hidden_size, f.intermediate_size, f.query_heads, f.kv_heads, f.head_dim)
+}
 fn forward(rows: u32, outputs: u32, splits: u32) -> Forward<'static> {
     let mut p = 0x4200000000;
     let mut next = || {
@@ -102,7 +105,7 @@ fn live_decode_and_causal_prefill_compose_all_classes_and_final_rows() {
         let mut linears = 0;
         let mut resets = 0;
         let mut reductions = 0;
-        f.build(&last, |op| {
+        f.build(&arch(&f), &last, |op| {
             match op {
                 Op::Write { .. } => {
                     panic!("Triton source attention stages metadata before the round")
@@ -243,7 +246,7 @@ fn mixed_step_runs_decode_attention_on_leading_rows_and_extend_on_the_rest() {
     f.decode_rows = 120;
     let last: Vec<_> = (0..120).chain([247, 375]).collect();
     let mut seen = [0u32; Role::UnsplitGateUp as usize + 1];
-    f.build(&last, |op| {
+    f.build(&arch(&f), &last, |op| {
         if let Op::Kernel(k) = op {
             seen[k.role as usize] += 1;
             match k.role {
@@ -263,7 +266,7 @@ fn mixed_step_runs_decode_attention_on_leading_rows_and_extend_on_the_rest() {
     }
     // A mixed Step keeps at least one extend Request.
     f.decode_rows = 122;
-    assert!(f.build(&last, |_| Ok(())).is_err());
+    assert!(f.build(&arch(&f), &last, |_| Ok(())).is_err());
 }
 #[test]
 fn changed_placement_is_used_and_failed_round_stops_emission() {
@@ -277,7 +280,7 @@ fn changed_placement_is_used_and_failed_round_stops_emission() {
     };
     let mut calls = 0;
     assert_eq!(
-        f.build(&last, |op| {
+        f.build(&arch(&f), &last, |op| {
             calls += 1;
             if let Op::Kernel(k) = op {
                 if matches!(
@@ -295,7 +298,7 @@ fn changed_placement_is_used_and_failed_round_stops_emission() {
     assert_eq!(calls, 4);
     let mut visited = false;
     assert_eq!(
-        f.build(&[0, 1, 2, 3, 5], |_| {
+        f.build(&arch(&f), &[0, 1, 2, 3, 5], |_| {
             visited = true;
             Ok(())
         }),
@@ -310,14 +313,14 @@ fn numerical_configuration_is_checked_before_any_round_is_staged() {
     for maximum in [1, 2, 8] {
         let mut f = forward(1, 1, 1);
         f.attention_maximum = maximum;
-        assert!(f.build(&[0], |_| Ok(())).is_ok());
+        assert!(f.build(&arch(&f), &[0], |_| Ok(())).is_ok());
     }
     for maximum in [0, 9] {
         let mut f = forward(1, 1, 1);
         f.attention_maximum = maximum;
         let mut emitted = false;
         assert_eq!(
-            f.build(&[0], |_| {
+            f.build(&arch(&f), &[0], |_| {
                 emitted = true;
                 Ok(())
             }),
@@ -350,7 +353,7 @@ fn every_forward_parameter_extent_matches_the_real_admitted_entry() {
         .collect();
     for (rows, last) in [(65, [12, 25, 38, 51, 64]), (5, [0, 1, 2, 3, 4])] {
         let f = forward(rows, 5, 8);
-        f.build(&last, |op| {
+        f.build(&arch(&f), &last, |op| {
             if let Op::Kernel(k) = op {
                 let (_, off, n, name) = entries.iter().find(|e| e.0 == k.role.name()).unwrap();
                 let elf = Cubin::parse(&data[*off..off + n]).unwrap();
@@ -418,7 +421,7 @@ fn parallel_split_linears_need_no_serial_zero_source() {
     f.counters = 0;
     f.counter_zero = 0;
     let last: Vec<_> = (0..64).map(|i| (i + 1) * 128 - 1).collect();
-    f.build(&last, |op| {
+    f.build(&arch(&f), &last, |op| {
         if let Op::Copy {
             source,
             destination,
@@ -442,7 +445,7 @@ fn final_row_copy_runs_preserve_gaps_and_request_order() {
     ] {
         let f = forward(rows, last.len() as u32, 8);
         let mut copies = Vec::new();
-        f.build(&last, |op| {
+        f.build(&arch(&f), &last, |op| {
             if let Op::Copy {
                 source,
                 destination,
@@ -491,7 +494,7 @@ fn exact_contiguous_hidden_view_needs_no_selection_dma() {
         f.selected = f.hidden + u64::from(last[0]) * 2048;
         let mut gathers = 0;
         let mut heads = 0;
-        f.build(&last, |op| {
+        f.build(&arch(&f), &last, |op| {
             match op {
                 Op::Copy { destination, .. }
                     if destination >= f.selected
@@ -517,7 +520,7 @@ fn exact_contiguous_hidden_view_needs_no_selection_dma() {
     // A shifted overlapping destination is not the same view and cannot be copied safely.
     let mut f = forward(10, 2, 8);
     f.selected = f.hidden + 3 * 2048;
-    assert_eq!(f.build(&[2, 3], |_| Ok(())), Err(Error::Invalid));
+    assert_eq!(f.build(&arch(&f), &[2, 3], |_| Ok(())), Err(Error::Invalid));
     f.selected = f.hidden + 3 * 2048;
-    assert_eq!(f.build(&[3, 2], |_| Ok(())), Err(Error::Invalid));
+    assert_eq!(f.build(&arch(&f), &[3, 2], |_| Ok(())), Err(Error::Invalid));
 }

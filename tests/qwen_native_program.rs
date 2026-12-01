@@ -769,9 +769,9 @@ fn actual_image_projection(
         Ok(())
     };
     if sample {
-        f.build(&last, &mut sink).unwrap();
+        f.build(&arch(&f), &last, &mut sink).unwrap();
     } else {
-        f.build_hidden(&last, &mut sink).unwrap();
+        f.build_hidden(&arch(&f), &last, &mut sink).unwrap();
     }
     let registry = Registry {
         entries: &entries,
@@ -1428,4 +1428,10 @@ fn actual_image_06b_reuses_drained_single_prefills_across_new_requests() {
         .unwrap()
         .join()
         .unwrap();
+}
+
+#[path = "../tools/arch/graph.rs"]
+mod graph;
+fn arch(f: &Forward) -> Vec<u8> {
+    graph::dense(f.layer_count, f.hidden_size, f.intermediate_size, f.query_heads, f.kv_heads, f.head_dim)
 }

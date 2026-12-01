@@ -370,3 +370,16 @@ fn declared_pass_selects_the_expected_stage_and_resolves_its_operands() {
         ],
     );
 }
+
+#[test]
+fn with_facts_replaces_values_but_not_structure() {
+    let mut writer = Writer::<2, 0, 1, 16>::new([1, 2]);
+    writer.stage("a", 0, 0, 0, 0, 0, &[]).unwrap();
+    let bytes = finish(writer);
+    let graph = Graph::parse(&bytes).unwrap();
+    let facts = [[7, 0, 0, 0], [8, 0, 0, 0]];
+    let changed = graph.with_facts(&facts).unwrap();
+    assert_eq!((changed.fact(0).unwrap(), changed.fact(1).unwrap()), (7, 8));
+    assert_eq!(changed.stages(), graph.stages());
+    assert!(graph.with_facts(&facts[..1]).is_err());
+}

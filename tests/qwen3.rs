@@ -18,3 +18,5 @@ mod model;
 mod tensor;
 #[path = "qwen3/tensor_gemm.rs"]
 mod tensor_gemm;
+#[path = "../tools/arch/graph.rs"]
+mod graph;

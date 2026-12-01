@@ -11,3 +11,14 @@ export MODELOS_QWEN35_IMAGE=/local-nvme/model-disks/qwen3.8-27b-nvfp4/image.bin
 cargo build --release --manifest-path tools/arch/Cargo.toml
 $CARGO_TARGET_DIR/release/modelos-arch-host dump q27 <output-dir> 1
 ```
+
+`modelos-arch-host dense-graph <image.bin> <out>` writes the dense `modelos.arch`
+record of an Image from its directory's geometry. `publish.py` then publishes a
+new Image that carries it (and later records) beside the source Image's banks:
+
+```bash
+PYTHONPATH=. python3 tools/arch/publish.py SOURCE_DIR OUTPUT_DIR modelos.arch=<out>
+```
+
+The graph stores structure only: stages, operands, ports. Each round supplies
+its rows, requests and outputs through `Graph::with_facts`.

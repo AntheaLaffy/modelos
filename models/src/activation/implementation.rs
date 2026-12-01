@@ -25,8 +25,7 @@ use modelos_core::{
 struct Context<'a> {
     qwen: UnsafeCell<Option<qwen3::Model<'a>>>,
     facts: Header,
-    architecture: [u8; qwen3::arch::GRAPH_BYTES],
-    architecture_bytes: usize,
+    architecture: &'a [u8],
     inputs: UnsafeCell<Option<qwen::Inputs<'a>>>,
     metadata: UnsafeCell<Option<qwen::NativeInputs<'a>>>,
     arguments: UnsafeCell<Option<qwen::activation::Arguments<'a>>>,
@@ -1147,25 +1146,16 @@ impl modelos_core::model::Factory for Models {
         qwen3::validate(binding.directory()).map_err(|_| Error::Invalid)?;
         let qwen = qwen3::Model::bind(binding).map_err(|_| Error::Invalid)?;
         let facts = qwen.facts();
+        let architecture = qwen.architecture().map_err(|_| Error::Invalid)?;
         context.write(Context {
             qwen: UnsafeCell::new(Some(qwen)),
             facts,
-            architecture: [0; qwen3::arch::GRAPH_BYTES],
-            architecture_bytes: 0,
+            architecture,
             inputs: UnsafeCell::new(None),
             metadata: UnsafeCell::new(None),
             arguments: UnsafeCell::new(None),
             preparation: UnsafeCell::new(None),
         });
-        (*context).architecture_bytes = qwen3::arch::dense_decode(
-            facts.layers,
-            facts.hidden,
-            facts.intermediate,
-            facts.query_heads,
-            facts.kv_heads,
-            facts.head_dim,
-            &mut (*context).architecture,
-        )?;
         Ok(&*context)
     }
 }
@@ -1183,7 +1173,7 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         shape: modelos_core::model::graph::ShapeClassId,
     ) -> modelos_core::gpu::Result<modelos_core::model::ModelGraphBinding<'_>> {
         let graph =
-            modelos_core::model::graph::Graph::parse(&self.architecture[..self.architecture_bytes])
+            modelos_core::model::graph::Graph::parse(self.architecture)
                 .map(|graph| graph.with_shape_classes(qwen3::arch::dense_shapes()))
                 .map_err(|_| modelos_core::gpu::Error::Invalid)?;
         modelos_core::model::ModelGraphBinding::new(graph, shape)

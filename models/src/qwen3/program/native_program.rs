@@ -90,10 +90,11 @@ impl Model<'_> {
             // discarded, moved before their dependencies or replaced by device code.
             native::model::Op::Write { .. } => Err(gpu::Error::Unsupported),
         };
+        let architecture = self.architecture().map_err(|_| gpu::Error::Invalid)?;
         if sample {
-            plan.build(last_rows, &mut sink)?;
+            plan.build(architecture, last_rows, &mut sink)?;
         } else {
-            plan.build_hidden(last_rows, &mut sink)?;
+            plan.build_hidden(architecture, last_rows, &mut sink)?;
         }
         Ok((sequence.finish_template()?, input))
     }

@@ -439,6 +439,16 @@ impl<'a> Graph<'a> {
         self
     }
 
+    /// Replace the Image's fact values with the round's own; the graph's
+    /// structure stays the Image's.
+    pub fn with_facts(mut self, facts: &'a [[u8; size_of::<u32>()]]) -> Result<Self> {
+        if facts.len() != self.facts.len() {
+            return Err(Error::Invalid);
+        }
+        self.facts = facts;
+        Ok(self)
+    }
+
     /// Key a declared shape or one of its passes with the Image owner's ObjectId.
     pub fn template_key(
         &self,

@@ -21,9 +21,7 @@ fn require(
 }
 pub fn validate(directory: &NativeDirectory<'_>) -> Result<()> {
     let h = directory.metadata();
-    if u64::from(h.tensor_count) != u64::from(h.layers) * 8 + 4 {
-        return Err(INVALID);
-    }
+    directory.tensor_inline_named(b"modelos.arch")?.ok_or(INVALID)?;
     require(
         directory,
         b"model.embed_tokens.weight",
@@ -124,6 +122,13 @@ impl<'a> Model<'a> {
     }
     pub fn facts(&self) -> modelos_core::image::Header {
         self.binding.directory().metadata()
+    }
+    /// The Image's dense graph record: stages, operands and ports, not sizes.
+    pub fn architecture(&self) -> Result<&'a [u8]> {
+        self.binding
+            .directory()
+            .tensor_inline_named(b"modelos.arch")?
+            .ok_or(INVALID)
     }
     pub fn envelope(&self) -> Result<modelos_core::image::Envelope> {
         self.binding.directory().envelope()

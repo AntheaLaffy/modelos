@@ -393,20 +393,27 @@ impl Forward<'_> {
     /// must describe its exact causal prefix. The owner validates their
     /// contents/extents and holds all mapped objects until the final fence.
     /// Errors may leave private staging Ops; callers MUST NOT post them.
-    pub fn build(&self, last_rows: &[u32], sink: impl FnMut(Op<'_>) -> Result<()>) -> Result<()> {
-        self.build_mode(last_rows, true, sink)
+    pub fn build(
+        &self,
+        architecture: &[u8],
+        last_rows: &[u32],
+        sink: impl FnMut(Op<'_>) -> Result<()>,
+    ) -> Result<()> {
+        self.build_mode(architecture, last_rows, true, sink)
     }
     /// Full intermediate causal chunk. It updates the same retained KV and
     /// hidden state but emits no gather, LM-head, sampler or generated token.
     pub fn build_hidden(
         &self,
+        architecture: &[u8],
         last_rows: &[u32],
         sink: impl FnMut(Op<'_>) -> Result<()>,
     ) -> Result<()> {
-        self.build_mode(last_rows, false, sink)
+        self.build_mode(architecture, last_rows, false, sink)
     }
     fn build_mode(
         &self,
+        architecture: &[u8],
         last_rows: &[u32],
         sample: bool,
         mut sink: impl FnMut(Op<'_>) -> Result<()>,
@@ -880,11 +887,10 @@ impl Forward<'_> {
             }
             ForwardOp::Residual => Ok(()),
         };
-        let mut data = [0u8; crate::qwen3::arch::GRAPH_BYTES];
-        let n = crate::qwen3::arch::forward(&f.config, outputs, &mut data)
+        let facts = crate::qwen3::arch::facts(&f.config, outputs);
+        let graph = modelos_core::model::graph::Graph::parse(architecture)
+            .and_then(|graph| graph.with_facts(&facts))
             .map_err(|_| Error::Invalid)?;
-        let graph =
-            modelos_core::model::graph::Graph::parse(&data[..n]).map_err(|_| Error::Invalid)?;
         modelos_core::model::graph::visit(
             &graph,
             0..f.layer_count + 1,

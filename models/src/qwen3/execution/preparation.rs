@@ -50,9 +50,7 @@ impl<'a> Preparation<'a, Geometry> {
                 return Ok(program);
             }
         }
-        let mut architecture = [0; crate::qwen3::arch::GRAPH_BYTES];
-        let used =
-            crate::qwen3::arch::forward(&plan.config, plan.config.outputs, &mut architecture)?;
+        let facts = crate::qwen3::arch::facts(&plan.config, plan.config.outputs);
         let passes = [modelos_core::model::graph::PassShape {
             id: 0,
             rows,
@@ -62,7 +60,10 @@ impl<'a> Preparation<'a, Geometry> {
             id: crate::qwen3::arch::DENSE_SAMPLE_CLASS,
             passes: &passes,
         }];
-        let graph = Graph::parse(&architecture[..used])?.with_shape_classes(&shapes);
+        let architecture = model.architecture().map_err(|_| modelos_core::Error::Invalid)?;
+        let graph = Graph::parse(architecture)?
+            .with_facts(&facts)?
+            .with_shape_classes(&shapes);
         // prepare_program_step retains the preceding cache until its actual
         // ticket retires. Only this now-idle owner can reuse its CPU arenas.
         self.recycle_template();
