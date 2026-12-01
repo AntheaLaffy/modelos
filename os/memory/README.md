@@ -1,10 +1,10 @@
 # Model memory
 
-`ObjectMemory` owns physical model allocations and their generation/version
+`ObjectMemory` owns physical model allocations and their version
 pins. `RangeAllocator` and `AddressReservations` are the same range/ticket
 mechanism for backing bytes, GPU VA domains and logical KV token domains.
 Devices own mapping, DMA and completion; Memory owns publication and reuse.
-`pinned` resolves an actual current-generation lease, and
+`pinned` resolves an actual current lease, and
 `begin_move_from_lease_within` exchanges the sole drained pin for a destination
 reservation without an unpinned interval or access to another disk namespace.
 

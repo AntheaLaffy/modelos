@@ -25,4 +25,4 @@ This does not yet overlap the later GPU upload with the body disk pipeline.
 A retained Body exposes its exact failed RAM layout admission to the Engine.
 While a parked body is being reclaimed, accepted reads continue to be polled;
 the unaccepted target can retry. Fully loaded immutable backings expose actual
-charged bytes and validate their original Object generations before reuse.
+charged bytes and validate their original Object versions before reuse.

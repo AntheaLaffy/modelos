@@ -63,7 +63,7 @@ completes every model's initial request, writes all Snapshots before any
 readback, parks/reactivates each original Instance, then serves each again.
 Each model's raw streams stay separate and refer to the same guest log.
 Committed Move records identify the actual Instance as well as Snapshot Object
-and generation, so another Store's completion cannot satisfy the spill wait.
+and version, so another Store's completion cannot satisfy the spill wait.
 Committed Move records also include bytes, begin/commit clock values and elapsed
 nanoseconds. This interval includes admission, data, flush and owner polling;
 it excludes preceding MMU retirement and subsequent model restore. Rates from

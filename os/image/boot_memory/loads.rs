@@ -81,7 +81,7 @@ impl Load<'_> {
     pub fn segment(&self) -> BootSegment {
         self.segment
     }
-    /// Original source and destination Object identities/generations.
+    /// Original source and destination Object identities.
     pub fn objects(&self) -> (crate::resources::ObjectId, crate::resources::ObjectId) {
         (self.source.object(), self.target.object())
     }

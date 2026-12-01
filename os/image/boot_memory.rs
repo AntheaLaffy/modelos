@@ -123,7 +123,7 @@ impl<'image, 'storage> Scope<'image, 'storage> {
             .and_then(|s| s.descriptor)
             .ok_or(Error::Invalid)
     }
-    /// Same current Object generation and placement, not an address-derived id.
+    /// Same current Object version and placement, not an address-derived id.
     pub fn object<const O: usize, const R: usize>(
         &self,
         memory: &ObjectMemory<O, R>,

@@ -493,7 +493,7 @@ impl<const R: usize> state::kv::Free for Snapshot<R> {
 
 /// One Object's record. Besides its placement and pins, the ledger's facts:
 /// the Instance that holds it, the live GPU mappings the page-table owner
-/// published of it.
+/// published of it, and a KV Object's access counts, which end with it.
 #[derive(Clone, Copy)]
 struct Entry {
     object: Option<Object>,
@@ -505,6 +505,7 @@ struct Entry {
     /// The version the slot's last Object ended at; a reused slot's next
     /// Object continues from it, so no holder sees an old (slot, version).
     last: u64,
+    counts: access::AccessCounts,
 }
 impl Entry {
     const EMPTY: Self = Self {
@@ -514,6 +515,11 @@ impl Entry {
         owner: 0,
         maps: 0,
         last: 0,
+        counts: access::AccessCounts {
+            notifications: 0,
+            accesses: 0,
+            subregions: 0,
+        },
     };
 }
 
@@ -827,11 +833,9 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
                 location,
                 version: self.entries[at].last + 1,
             }),
-            pins: 0,
-            pending: false,
-                owner: owner_word(self.acting),
-            maps: 0,
+            owner: owner_word(self.acting),
             last: self.entries[at].last,
+            ..Entry::EMPTY
         };
         id
     }
@@ -886,7 +890,7 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
         e.pins = e.pins.checked_add(1).ok_or(Error::Capacity)?;
         Ok(Lease { id })
     }
-    /// Read the placement covered by this actual current-generation pin.
+    /// Read the placement covered by this actual current pin.
     /// A copied ObjectId or physical address cannot stand in for the lease.
     pub fn pinned(&self, lease: &Lease) -> Result<Object> {
         self.get(lease.id)

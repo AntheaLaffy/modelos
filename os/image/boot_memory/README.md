@@ -30,7 +30,7 @@ This module belongs to Image activation: it consumes Memory mechanisms and
 Engine fences. The Memory allocator does not depend on the Engine Step.
 
 After that exact whole-Step fence, `FencedLoad::checking` admits the same
-Object generation/extent and an actual coherent CPU alias. Each advance checks
+Object/extent and an actual coherent CPU alias. Each advance checks
 at most4KiB of original logical bytes; finish refuses early/bad CRC and retains
 the original pin. Transport sector padding is retained but never checksummed.
 VerifiedPayload exposes the original view, not a second payload copy or GPU

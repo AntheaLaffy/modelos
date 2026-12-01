@@ -4,7 +4,7 @@
 use super::{Error, Result};
 use super::{FileRange, NativeDirectory, Tensor};
 use crate::gpu::page_tables::Mapping;
-/// The owner retains this exact Object generation and its mapping through the
+/// The owner retains this exact Object and its mapping through the
 /// last Step using the binding. A Move/unmap requires ending that borrow first.
 pub struct MappedPart<'a> {
     pub source: FileRange,

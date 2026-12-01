@@ -74,14 +74,6 @@ impl<Q: BlockQueue> BlockQueue for CacheQueue<Q> {
     fn validate(&self, source: u64, bytes: u64) -> Result<()> {
         self.queue.validate(self.offset(source, bytes)?, bytes)
     }
-    fn max_bytes(&self, source: u64, destination: u64, bytes: u32) -> u32 {
-        self.offset(source, bytes as u64)
-            .map_or(0, |s| self.queue.max_bytes(s, destination, bytes))
-    }
-    fn post(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
-        self.queue
-            .post(self.offset(source, bytes as u64)?, destination, bytes)
-    }
     fn validate_write(&self, destination: u64, bytes: u64) -> Result<()> {
         self.queue
             .validate_write(self.offset(destination, bytes)?, bytes)
@@ -97,13 +89,13 @@ impl<Q: BlockQueue> BlockQueue for CacheQueue<Q> {
     fn validate_memory(&self, location: Location, bytes: u64, device_writes: bool) -> Result<()> {
         self.queue.validate_memory(location, bytes, device_writes)
     }
-    fn max_bytes_to(&self, source: u64, destination: Location, bytes: u32) -> u32 {
+    fn max_bytes(&self, source: u64, destination: Location, bytes: u32) -> u32 {
         self.offset(source, bytes as u64)
-            .map_or(0, |s| self.queue.max_bytes_to(s, destination, bytes))
+            .map_or(0, |s| self.queue.max_bytes(s, destination, bytes))
     }
-    fn post_to(&mut self, source: u64, destination: Location, bytes: u32) -> Result<Posted> {
+    fn post(&mut self, source: u64, destination: Location, bytes: u32) -> Result<Posted> {
         self.queue
-            .post_to(self.offset(source, bytes as u64)?, destination, bytes)
+            .post(self.offset(source, bytes as u64)?, destination, bytes)
     }
     fn post_flush(&mut self) -> Result<Posted> {
         self.queue.post_flush()

@@ -594,7 +594,6 @@ pub(crate) struct Resources<'c> {
     /// (`KvBacking::reserve_from`), its head first.
     kv_tiers: [Tier; KV_EXTENTS],
     kv_count: usize,
-    kv_usage: Option<crate::memory::access::KvUsage>,
     /// How the KV is laid out and backed (`KvLayout`): with a tail, its
     /// VA, stride and tokens are the envelope's and its backing the heads.
     kv_layout: KvLayout,
@@ -1081,7 +1080,6 @@ impl<'c> Resources<'c> {
             kv_extents: [0; KV_EXTENTS],
             kv_tiers: [Tier::Vram; KV_EXTENTS],
             kv_count: 0,
-            kv_usage: None,
             kv_layout: kv,
             tail: None,
             tail_buffer: None,
@@ -2122,7 +2120,6 @@ impl<'c> Resources<'c> {
             let usage = objects::with_memory(|memory| {
                 crate::memory::access::observe(
                     memory,
-                    &mut self.kv_usage,
                     mapping,
                     event,
                     binding,
@@ -2934,7 +2931,6 @@ impl Resources<'static> {
             kv_extents: [0; KV_EXTENTS],
             kv_tiers: [Tier::Vram; KV_EXTENTS],
             kv_count: 0,
-            kv_usage: None,
             kv_layout: KvLayout::from(crate::model::StateLayout {
                 kv_tokens: 0,
                 kv_stride: 0,

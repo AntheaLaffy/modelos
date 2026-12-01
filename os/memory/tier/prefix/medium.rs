@@ -224,7 +224,7 @@ mod tests {
                 Err(Error::Invalid)
             }
         }
-        fn post(&mut self, _: u64, _: u64, _: u32) -> Result<Posted> {
+        fn post(&mut self, _: u64, _: crate::memory::Location, _: u32) -> Result<Posted> {
             self.pending.push_back(false);
             Ok(Posted::Accepted)
         }
@@ -763,7 +763,7 @@ mod boot_namespace_tests {
                 Err(Error::Invalid)
             }
         }
-        fn post(&mut self, _: u64, _: u64, _: u32) -> Result<Posted> {
+        fn post(&mut self, _: u64, _: crate::memory::Location, _: u32) -> Result<Posted> {
             panic!("admission posts no IO")
         }
         fn poll(&mut self) -> Result<Option<Result<()>>> {

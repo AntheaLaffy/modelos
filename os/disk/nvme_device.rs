@@ -364,7 +364,7 @@ impl Disk {
             tier: Tier::Ram,
             address: self.staging.as_ref().unwrap().address(),
         };
-        match self.queue.post_to(offset, location, bytes as u32) {
+        match self.queue.post(offset, location, bytes as u32) {
             Ok(Posted::Accepted) => {}
             Ok(Posted::Busy) => {
                 let buffer = self.staging.take().unwrap();
@@ -462,20 +462,14 @@ impl BlockQueue for Disk {
     fn validate(&self, source: u64, bytes: u64) -> Result<()> {
         self.queue.validate(source, bytes)
     }
-    fn max_bytes(&self, source: u64, destination: u64, bytes: u32) -> u32 {
-        self.queue.max_bytes(source, destination, bytes)
-    }
-    fn post(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
-        self.queue.post(source, destination, bytes)
-    }
     fn validate_memory(&self, location: Location, bytes: u64, writes: bool) -> Result<()> {
         self.queue.validate_memory(location, bytes, writes)
     }
-    fn max_bytes_to(&self, source: u64, destination: Location, bytes: u32) -> u32 {
-        self.queue.max_bytes_to(source, destination, bytes)
+    fn max_bytes(&self, source: u64, destination: Location, bytes: u32) -> u32 {
+        self.queue.max_bytes(source, destination, bytes)
     }
-    fn post_to(&mut self, source: u64, destination: Location, bytes: u32) -> Result<Posted> {
-        self.queue.post_to(source, destination, bytes)
+    fn post(&mut self, source: u64, destination: Location, bytes: u32) -> Result<Posted> {
+        self.queue.post(source, destination, bytes)
     }
     fn poll(&mut self) -> Result<Option<Result<()>>> {
         self.queue.poll()

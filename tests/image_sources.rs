@@ -67,16 +67,22 @@ fn normal() -> Vec<u8> {
         65536,
     )
 }
+fn ram(address: u64) -> modelos_core::memory::Location {
+    modelos_core::memory::Location {
+        tier: modelos_core::memory::Tier::Ram,
+        address,
+    }
+}
 struct Queue {
     reads: std::rc::Rc<std::cell::RefCell<Vec<(u64, u64, u32)>>>,
     flight: bool,
 }
 impl BlockQueue for Queue {
-    fn post(&mut self, source: u64, destination: u64, bytes: u32) -> modelos_core::Result<Posted> {
+    fn post(&mut self, source: u64, destination: modelos_core::memory::Location, bytes: u32) -> modelos_core::Result<Posted> {
         if self.flight {
             return Ok(Posted::Busy);
         }
-        self.reads.borrow_mut().push((source, destination, bytes));
+        self.reads.borrow_mut().push((source, destination.address, bytes));
         self.flight = true;
         Ok(Posted::Accepted)
     }
@@ -128,7 +134,7 @@ fn catalogue_find_and_existing_queue_translate_fragmented_logical_read() {
         flight: false,
     };
     let mut queue = ExtentQueue::new(queue, &extents, sources.capacity()).unwrap();
-    assert_eq!(queue.post(2048, 0x20000, 4096), Ok(Posted::Accepted));
+    assert_eq!(queue.post(2048, ram(0x20000), 4096), Ok(Posted::Accepted));
     assert_eq!(
         queue.validate_write(2048, 4096),
         Err(modelos_core::Error::Invalid)

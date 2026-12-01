@@ -57,7 +57,7 @@ impl BlockQueue for Queue {
         }
         self.validate(s, n)
     }
-    fn max_bytes(&self, _: u64, _: u64, _: u32) -> u32 {
+    fn max_bytes(&self, _: u64, _: crate::memory::Location, _: u32) -> u32 {
         512
     }
     fn max_write_bytes(&self, _: u64, _: u64, _: u32) -> u32 {
@@ -76,11 +76,11 @@ impl BlockQueue for Queue {
         q.flush = false;
         Ok(Posted::Accepted)
     }
-    fn post(&mut self, s: u64, d: u64, n: u32) -> Result<Posted> {
+    fn post(&mut self, s: u64, d: crate::memory::Location, n: u32) -> Result<Posted> {
         let mut q = self.0.borrow_mut();
         assert!(!q.pending);
         let n = n as usize;
-        let d = (d - 4096) as usize;
+        let d = (d.address - 4096) as usize;
         let mut bytes = [0; 512];
         bytes[..n].copy_from_slice(&q.disk[s as usize..s as usize + n]);
         q.ram[d..d + n].copy_from_slice(&bytes[..n]);
@@ -191,7 +191,7 @@ fn drain(
     panic!("move did not drain")
 }
 #[test]
-fn flush_publishes_one_object_then_same_generation_restores_at_different_ram_address() {
+fn flush_publishes_one_object_then_restores_at_different_ram_address() {
     unsafe {
         let mut m = memory();
         let id = m.allocate(Kind::KvBlock, Tier::Ram, 1536, 512).unwrap();
@@ -486,7 +486,6 @@ fn disk_readback_returns_the_same_lookup_reader_after_its_data_fence() {
                 &mut source,
                 Tier::Disk,
                 None,
-                4096,
                 11,
                 91,
                 &mut None,
@@ -504,7 +503,6 @@ fn disk_readback_returns_the_same_lookup_reader_after_its_data_fence() {
                 &mut None,
                 Tier::Ram,
                 None,
-                4096,
                 12,
                 92,
                 &mut reader,

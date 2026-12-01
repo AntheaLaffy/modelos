@@ -27,15 +27,15 @@ impl Queue {
     }
 }
 impl BlockQueue for Queue {
-    fn max_bytes(&self, _: u64, _: u64, _: u32) -> u32 {
+    fn max_bytes(&self, _: u64, _: Location, _: u32) -> u32 {
         512
     }
-    fn post(&mut self, s: u64, d: u64, n: u32) -> Result<Posted> {
+    fn post(&mut self, s: u64, d: Location, n: u32) -> Result<Posted> {
         if self.pending {
             return Ok(Posted::Busy);
         }
         let a = (s - 5120) as usize;
-        let b = (d - 4096) as usize;
+        let b = (d.address - 4096) as usize;
         let n = n as usize;
         self.ram[b..b + n].copy_from_slice(&self.disk[a..a + n]);
         self.pending = true;

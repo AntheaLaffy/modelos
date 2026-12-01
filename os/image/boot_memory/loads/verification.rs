@@ -18,7 +18,7 @@ pub struct Verification<'a> {
     failed: bool,
 }
 impl<'a> FencedLoad<'a> {
-    /// Validate the SAME target Object generation/extent and start its logical
+    /// Validate the SAME target Object/extent and start its logical
     /// checksum. Transport padding remains retained but is not checksum input.
     /// # Safety
     /// cpu is the EXACT coherent CPU alias of the original target after this
@@ -101,7 +101,7 @@ impl VerifiedPayload<'_> {
     pub fn bytes(&self) -> &[u8] {
         self.bytes
     }
-    /// Original target identity/generation retained by the SAME source Scope.
+    /// Original target identity retained by the SAME source Scope.
     pub fn object(&self) -> crate::resources::ObjectId {
         self.target.object()
     }

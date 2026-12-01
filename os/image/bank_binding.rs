@@ -12,7 +12,7 @@ pub struct BankBinding<'a> {
 }
 impl<'a> BankBinding<'a> {
     /// Bind the activation's existing state assignment, whose actual mapping
-    /// already pins its Object generation. No extra leases or mappings.
+    /// already pins its Object. No extra leases or mappings.
     ///
     /// # Safety
     /// The activation owner assigned these exact retained mappings to this

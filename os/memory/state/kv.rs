@@ -449,7 +449,7 @@ impl<const R: usize> KvPool<R> {
             ranges,
         })
     }
-    /// The first extent's Object generation, which names this pool: its
+    /// The first extent's Object id, which names this pool: its
     /// mapping starts the KV's VA range. Mapping remains the GPU owner's task.
     pub fn object(&self) -> ObjectId {
         self.extents.objects[0].id

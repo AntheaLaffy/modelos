@@ -114,7 +114,7 @@ pub trait BlockQueue {
         if lane != 0 {
             return Err(Error::Invalid);
         }
-        self.post_to(source, destination, bytes)
+        self.post(source, destination, bytes)
     }
     fn poll_read_lane(&mut self, lane: usize) -> Result<Option<Result<()>>> {
         if lane != 0 {
@@ -129,10 +129,7 @@ pub trait BlockQueue {
         Ok(())
     }
     /// Maximum physical slice at this address, including transport alignment.
-    fn max_bytes(&self, _source: u64, _destination: u64, _bytes: u32) -> u32 {
-        u32::MAX
-    }
-    fn post(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted>;
+    fn post(&mut self, source: u64, destination: Location, bytes: u32) -> Result<Posted>;
     /// Writable destinations must be an exclusively owned cache namespace,
     /// never an immutable Image/model input. Read-only queues reject here
     /// before any Move ticket or DMA is accepted.
@@ -162,18 +159,12 @@ pub trait BlockQueue {
         }
         Ok(())
     }
-    fn max_bytes_to(&self, source: u64, destination: Location, bytes: u32) -> u32 {
+    fn max_bytes(&self, _source: u64, destination: Location, _bytes: u32) -> u32 {
         if destination.tier != Tier::Ram {
             0
         } else {
-            self.max_bytes(source, destination.address, bytes)
+            u32::MAX
         }
-    }
-    fn post_to(&mut self, source: u64, destination: Location, bytes: u32) -> Result<Posted> {
-        if destination.tier != Tier::Ram {
-            return Err(Error::Invalid);
-        }
-        self.post(source, destination.address, bytes)
     }
     /// Completion of any accepted data/flush command.
     /// Outer error: ownership uncertain. Inner error: operation failed but fenced.
@@ -349,7 +340,7 @@ impl<Q: BlockQueue> Device for DiskDevice<Q> {
             let limit = if r.write {
                 self.queue.max_write_bytes(r.source, r.destination, requested)
             } else {
-                self.queue.max_bytes_to(
+                self.queue.max_bytes(
                     r.source,
                     Location {
                         tier: r.memory_tier,
@@ -365,7 +356,7 @@ impl<Q: BlockQueue> Device for DiskDevice<Q> {
             let result = if r.write {
                 self.queue.post_write(r.source, r.destination, bytes)
             } else {
-                self.queue.post_to(
+                self.queue.post(
                     r.source,
                     Location {
                         tier: r.memory_tier,
@@ -399,10 +390,10 @@ mod tests {
         active: bool,
     }
     impl BlockQueue for Queue {
-        fn post(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
+        fn post(&mut self, source: u64, destination: Location, bytes: u32) -> Result<Posted> {
             assert!(!self.active);
             let expected = [(5120, 4096, 512), (5632, 4608, 512), (6144, 5120, 512)];
-            assert_eq!((source, destination, bytes), expected[self.next]);
+            assert_eq!((source, destination.address, bytes), expected[self.next]);
             self.next += 1;
             self.active = true;
             Ok(Posted::Accepted)
@@ -497,11 +488,11 @@ mod pipeline_tests {
         fn max_in_flight(&self) -> usize {
             3
         }
-        fn post(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
+        fn post(&mut self, source: u64, destination: Location, bytes: u32) -> Result<Posted> {
             if self.live == 3 {
                 return Ok(Posted::Busy);
             }
-            self.posted.push((source, destination, bytes));
+            self.posted.push((source, destination.address, bytes));
             self.live += 1;
             Ok(Posted::Accepted)
         }
@@ -512,7 +503,14 @@ mod pipeline_tests {
             bytes
         }
         fn post_write(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
-            self.post(source, destination, bytes)
+            self.post(
+                source,
+                Location {
+                    tier: Tier::Ram,
+                    address: destination,
+                },
+                bytes,
+            )
         }
         fn post_flush(&mut self) -> Result<Posted> {
             assert_eq!(self.live, 0, "flush cannot precede outstanding data");

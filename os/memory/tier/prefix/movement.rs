@@ -66,7 +66,6 @@ impl Store {
             source,
             Tier::Disk,
             Some(namespace),
-            4096,
             backing(snapshot.object(), Tier::Disk),
             step,
             &mut None,
@@ -118,7 +117,6 @@ impl Store {
             &mut None,
             Tier::Ram,
             within,
-            4096,
             backing(snapshot.object(), Tier::Ram),
             step,
             &mut op.lease,
@@ -203,13 +201,13 @@ mod tests {
         fn validate_write(&self, at: u64, bytes: u64) -> Result<()> {
             self.validate(at, bytes)
         }
-        fn max_bytes(&self, _: u64, _: u64, bytes: u32) -> u32 {
+        fn max_bytes(&self, _: u64, _: crate::memory::Location, bytes: u32) -> u32 {
             bytes.min(4096)
         }
         fn max_write_bytes(&self, _: u64, _: u64, bytes: u32) -> u32 {
             bytes.min(4096)
         }
-        fn post(&mut self, _: u64, _: u64, _: u32) -> Result<Posted> {
+        fn post(&mut self, _: u64, _: crate::memory::Location, _: u32) -> Result<Posted> {
             self.pending.push_back(false);
             Ok(Posted::Accepted)
         }

@@ -35,18 +35,18 @@ class PrefixFunction(unittest.TestCase):
             with patch.object(perf,'launch',launch),patch('http.client.HTTPConnection',return_value=connection),patch.object(perf,'_scene_client',side_effect=client),patch.object(perf,'client_affinity',return_value=nullcontext()),patch('eval.scene_prefix.probe',side_effect=observe):
                 with self.assertRaisesRegex(RuntimeError,'post replay probe reached'):perf.scene(job,dict(build=dict(disk='/boot/image.raw',model_disks=[])),cfg)
 
-    def run_case(self, job, *, refused=False, write=True, read_generation=3, copied=False):
+    def run_case(self, job, *, refused=False, write=True, read_object=9, copied=False):
         log=job/'guest/eval-boot.log';log.parent.mkdir();log.write_text('SERVE_READY\n')
         calls=[]
         selected = 8 if copied else 7
         corpus=Path('eval/bench/corpora/agent-trace-2k-swesmith.jsonl')
         original=corpus.read_bytes();cases=[json.loads(line) for line in original.splitlines()]
-        def event(instance,generation,source,destination):
-            with log.open('a') as f:f.write('ROLE_PREFIX_MOVE committed instance=%016x object=0000000000000009 generation=%016x bytes=0000000000000200 from=%s to=%s; original_disk_step\n'%(instance,generation,source,destination))
+        def event(instance,object_id,source,destination):
+            with log.open('a') as f:f.write('ROLE_PREFIX_MOVE committed instance=%016x object=%016x bytes=0000000000000200 from=%s to=%s; original_disk_step\n'%(instance,object_id,source,destination))
         def control(method,path):
             calls.append((method,path))
             if '/prefix-spill/' in path and write:
-                event(17,3,'ram','disk');event(selected,3,'ram','disk')
+                event(17,9,'ram','disk');event(selected,9,'ram','disk')
             return dict(accepted=not refused,instance=selected)
         def wait(control,target,state,timeout):
             calls.append(('wait',state))
@@ -57,7 +57,7 @@ class PrefixFunction(unittest.TestCase):
             self.assertEqual(json.loads(Path(path).read_text()),cases[0])
             self.assertIn(('wait','retained'),calls)
             self.assertIn(('POST','/modelos/control/activate/%d'%selected),calls)
-            event(selected,read_generation,'disk','ram')
+            event(selected,read_object,'disk','ram')
             with log.open('a') as f:f.write('ROLE_PREFIX restored request=0000000000000001 consumed=0000000000000800 tier=ram\n')
             return dict(complete=1,complete_output_tokens=64,exact_gate_unavailable=1)
         try:
@@ -71,7 +71,7 @@ class PrefixFunction(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             job=Path(root);result,calls=self.run_case(job)
             self.assertTrue(result['pass_'])
-            self.assertEqual((result['write_flush']['instance'],result['write_flush']['object'],result['readback']['generation']),(7,9,3))
+            self.assertEqual((result['write_flush']['instance'],result['write_flush']['object'],result['readback']['object']),(7,9,9))
             self.assertEqual(calls,[('wait','ready'),('POST','/modelos/control/prefix-spill/7'),('POST','/modelos/control/park/7'),('wait','retained'),('POST','/modelos/control/activate/7'),('wait','ready'),('request','prefix-probe')])
             self.assertEqual(json.loads((job/'prefix-function.json').read_text())['traffic']['complete'],1)
 
@@ -88,13 +88,13 @@ class PrefixFunction(unittest.TestCase):
         name,route=serving_target(stats,{}, {'':dict(url='http://guest/generate/7')},'Qwen3-0.6B')
         self.assertEqual((name,route['instance']),('Qwen3-0.6B',7))
 
-    def test_completed_probe_with_wrong_generation_does_not_claim_disk_restore(self):
+    def test_completed_probe_with_wrong_object_does_not_claim_disk_restore(self):
         with tempfile.TemporaryDirectory() as root:
             job=Path(root)
-            with self.assertRaisesRegex(RuntimeError,'no readback'):self.run_case(job,read_generation=4)
+            with self.assertRaisesRegex(RuntimeError,'no readback'):self.run_case(job,read_object=4)
             receipt=json.loads((job/'prefix-function.json').read_text())
             self.assertFalse(receipt['pass_']);self.assertEqual(receipt['traffic']['complete'],1)
-            self.assertEqual(receipt['readbacks'][0]['generation'],4)
+            self.assertEqual(receipt['readbacks'][0]['object'],4)
 
     def test_refused_or_unfinished_spill_preserves_receipt_without_park_or_probe(self):
         for refused,write,error in [(True,False,RuntimeError),(False,False,TimeoutError)]:

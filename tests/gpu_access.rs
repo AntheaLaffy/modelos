@@ -3,7 +3,6 @@
 extern crate std;
 use modelos_core::gpu::page_tables::{Hardware, PageTables, Quiescent};
 use modelos_core::gpu::{access::*, fault::Binding};
-use modelos_core::memory::access::KvUsage;
 use modelos_core::memory::{Kind, Location, ObjectMemory, Range, Tier};
 use modelos_core::resources::{Error, Result};
 use std::collections::BTreeMap;
@@ -92,10 +91,6 @@ fn only_the_exact_retained_kv_object_receives_a_whole_granule() {
             Err((e, _)) => panic!("{e:?}"),
         };
         let mappings = [&first_map, &second_map];
-        let mut usage = [
-            KvUsage::new(memory.get(first).unwrap()).unwrap(),
-            KvUsage::new(memory.get(second).unwrap()).unwrap(),
-        ];
         let binding = Binding {
             version: 1,
             channel: 9,
@@ -124,19 +119,8 @@ fn only_the_exact_retained_kv_object_receives_a_whole_granule() {
             .unwrap();
         assert_eq!(hit.object(), second);
         assert_eq!(hit.mapping().object(), second);
-        usage[1]
-            .record(
-                memory.get(hit.object()).unwrap(),
-                hit.count(),
-                hit.subregions(),
-            )
-            .unwrap();
-        assert_eq!(usage[0].counts().notifications, 0);
-        assert_eq!(usage[1].counts().accesses, 37);
-        let mut canonical = None;
         let published = modelos_core::memory::access::observe(
-            &memory,
-            &mut canonical,
+            &mut memory,
             &second_map,
             event,
             &binding,
@@ -152,17 +136,15 @@ fn only_the_exact_retained_kv_object_receives_a_whole_granule() {
             ),
             (second, memory.get(second).unwrap().version, 37)
         );
-        let foreign_memory = ObjectMemory::<32, 32>::new(58);
+        let mut foreign_memory = ObjectMemory::<32, 32>::new(58);
         assert!(modelos_core::memory::access::observe(
-            &foreign_memory,
-            &mut canonical,
+            &mut foreign_memory,
             &second_map,
             event,
             &binding,
             65536
         )
         .is_err());
-        assert_eq!(canonical.as_ref().unwrap().counts().accesses, 37);
         let mut alien = event;
         alien.instance += 4096;
         assert!(attribute(alien, &binding, 65536, &mappings)
@@ -170,8 +152,7 @@ fn only_the_exact_retained_kv_object_receives_a_whole_granule() {
             .is_none());
         assert_eq!(
             modelos_core::memory::access::observe(
-                &memory,
-                &mut canonical,
+                &mut memory,
                 &second_map,
                 alien,
                 &binding,
@@ -180,27 +161,16 @@ fn only_the_exact_retained_kv_object_receives_a_whole_granule() {
             .unwrap(),
             None
         );
-        assert_eq!(canonical.as_ref().unwrap().counts().accesses, 37);
         assert!(matches!(
             attribute(event, &binding, 0x400000, &mappings),
             Err(Error::Invalid)
         ));
-        assert_eq!(usage[1].counts().accesses, 37);
         assert_eq!(
             memory.begin_move(second, Tier::Ram, 4096).err(),
             Some(Error::Busy)
         );
-        assert_eq!(
-            usage[0].record(
-                memory.get(hit.object()).unwrap(),
-                hit.count(),
-                hit.subregions()
-            ),
-            Err(Error::Missing)
-        );
         let continued = modelos_core::memory::access::observe(
-            &memory,
-            &mut canonical,
+            &mut memory,
             &second_map,
             Event {
                 count: 7,
@@ -238,8 +208,7 @@ fn only_the_exact_retained_kv_object_receives_a_whole_granule() {
             .ok()
             .unwrap();
         let next = modelos_core::memory::access::observe(
-            &memory,
-            &mut canonical,
+            &mut memory,
             &changed,
             Event {
                 count: 11,
@@ -259,7 +228,7 @@ fn only_the_exact_retained_kv_object_receives_a_whole_granule() {
                 next.counts.accesses,
                 next.counts.subregions
             ),
-            (1, 11, 2)
+            (3, 55, 15)
         );
         assert_eq!(
             published.counts.accesses, 37,

@@ -45,6 +45,12 @@ impl Wire {
     }
 }
 
+fn ram(address: u64) -> crate::memory::Location {
+    crate::memory::Location {
+        tier: crate::memory::Tier::Ram,
+        address,
+    }
+}
 fn disk(wire: &mut Wire, num: u16, block: u32, writable: bool) -> VirtioBlockQueue {
     let queue = wire.queue(num);
     let staging = wire.staging();
@@ -79,7 +85,10 @@ fn a_whole_block_read_posts_one_chain_with_the_sector_in_the_header() {
     let mut wire = Wire::new();
     let mut queue = disk(&mut wire, 8, 512, false);
     let destination = 0x40;
-    assert_eq!(queue.post(0x1000, destination, 512), Ok(Posted::Accepted));
+    assert_eq!(queue.post(0x1000, crate::memory::Location {
+            tier: crate::memory::Tier::Ram,
+            address: destination,
+        }, 512), Ok(Posted::Accepted));
     let staging = wire.staging();
     // The header names a read and the sector, not the byte offset.
     // Safety: the staging region is live and the driver just wrote it.
@@ -116,19 +125,25 @@ fn the_device_status_decides_the_one_request() {
     let mut queue = disk(&mut wire, 8, 512, false);
     let staging = wire.staging();
     let ring = wire.queue(8);
-    assert_eq!(queue.post(0, 0x40, 512), Ok(Posted::Accepted));
+    assert_eq!(queue.post(0, crate::memory::Location {
+            tier: crate::memory::Tier::Ram,
+            address: 0x40,
+        }, 512), Ok(Posted::Accepted));
     // Safety: the test is the device for this ring.
     unsafe { complete(&ring, 0, STATUS_OK, staging) };
     assert_eq!(queue.poll().unwrap(), Some(Ok(())));
     assert!(!queue.busy());
 
-    assert_eq!(queue.post(0, 0x40, 512), Ok(Posted::Accepted));
+    assert_eq!(queue.post(0, crate::memory::Location {
+            tier: crate::memory::Tier::Ram,
+            address: 0x40,
+        }, 512), Ok(Posted::Accepted));
     // Safety: as above.
     unsafe { complete(&ring, 0, 1, staging) };
     // The device failed this request and fenced its DMA, so the request fails
     // and the queue still takes the next one.
     assert!(matches!(queue.poll().unwrap(), Some(Err(Error::Engine))));
-    assert_eq!(queue.post(0x200, 0x40, 512), Ok(Posted::Accepted));
+    assert_eq!(queue.post(0x200, ram(0x40), 512), Ok(Posted::Accepted));
 }
 
 #[test]
@@ -143,11 +158,11 @@ fn negotiated_read_queues_fill_all_rings_and_drain_out_of_order() {
     assert_eq!(reader.max_in_flight(), 4);
     for i in 0..4 {
         assert_eq!(
-            reader.post(0x1000 + i * 512, 0x10000 + i * 512, 512),
+            reader.post(0x1000 + i * 512, ram(0x10000 + i * 512), 512),
             Ok(Posted::Accepted)
         );
     }
-    assert_eq!(reader.post(0x2000, 0x20000, 512), Ok(Posted::Busy));
+    assert_eq!(reader.post(0x2000, ram(0x20000), 512), Ok(Posted::Busy));
     // Queue1 completes its second command first. These are the exact final
     // RAM addresses in each wire descriptor, without a payload scratch copy.
     unsafe {
@@ -176,7 +191,7 @@ fn negotiated_read_queues_fill_all_rings_and_drain_out_of_order() {
     }
     assert_eq!((success, failure), (3, 1));
     assert_eq!(reader.poll(), Ok(None));
-    assert_eq!(reader.post(0x2000, 0x20000, 512), Ok(Posted::Accepted));
+    assert_eq!(reader.post(0x2000, ram(0x20000), 512), Ok(Posted::Accepted));
 }
 
 #[test]
@@ -270,11 +285,11 @@ fn source_lane_ports_run_concurrently_without_stealing_out_of_order_fences() {
     );
     assert_eq!(first.max_in_flight(), 2);
     assert_eq!(whole.max_in_flight(), 4);
-    assert_eq!(first.post(0, 0x10000, 512), Ok(Posted::Accepted));
+    assert_eq!(first.post(0, ram(0x10000), 512), Ok(Posted::Accepted));
     // This was Busy with four whole-source forks, serializing the device.
-    assert_eq!(second.post(512, 0x20000, 512), Ok(Posted::Accepted));
-    assert_eq!(same.post(1024, 0x30000, 512), Ok(Posted::Busy));
-    assert_eq!(whole.post(1024, 0x40000, 512), Ok(Posted::Busy));
+    assert_eq!(second.post(512, ram(0x20000), 512), Ok(Posted::Accepted));
+    assert_eq!(same.post(1024, ram(0x30000), 512), Ok(Posted::Busy));
+    assert_eq!(whole.post(1024, ram(0x40000), 512), Ok(Posted::Busy));
     assert_eq!(whole.poll(), Ok(None));
     unsafe {
         root.facts(|q| {
@@ -286,7 +301,7 @@ fn source_lane_ports_run_concurrently_without_stealing_out_of_order_fences() {
     assert_eq!(first.poll(), Ok(None));
     assert_eq!(same.poll(), Ok(None));
     assert_eq!(second.poll(), Ok(Some(Ok(()))));
-    assert_eq!(second.post(1024, 0x20000, 512), Ok(Posted::Accepted));
+    assert_eq!(second.post(1024, ram(0x20000), 512), Ok(Posted::Accepted));
     unsafe {
         root.facts(|q| {
             complete(&q.queues[1].queue, 0, 1, b.staging());
@@ -299,7 +314,7 @@ fn source_lane_ports_run_concurrently_without_stealing_out_of_order_fences() {
         Ok(Some(Err(Error::Engine))),
         "a fenced status is not source quarantine"
     );
-    assert_eq!(whole.post(1024, 0x40000, 512), Ok(Posted::Busy));
+    assert_eq!(whole.post(1024, ram(0x40000), 512), Ok(Posted::Busy));
     unsafe {
         root.facts(|q| {
             complete(&q.queues[0].queue, 0, STATUS_OK, a.staging());
@@ -308,9 +323,9 @@ fn source_lane_ports_run_concurrently_without_stealing_out_of_order_fences() {
         .unwrap();
     }
     assert_eq!(first.poll(), Ok(Some(Ok(()))));
-    assert_eq!(whole.post(1024, 0x40000, 512), Ok(Posted::Accepted));
+    assert_eq!(whole.post(1024, ram(0x40000), 512), Ok(Posted::Accepted));
     assert_eq!(
-        second.post(0, 0x20000, 512),
+        second.post(0, ram(0x20000), 512),
         Ok(Posted::Busy),
         "whole-source DMA excludes every lane"
     );

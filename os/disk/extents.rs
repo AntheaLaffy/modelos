@@ -132,7 +132,7 @@ impl<'a, Q: BlockQueue> ExtentQueue<'a, Q> {
             .destination
             .checked_sub(u64::from(shift))
             .ok_or(Error::Invalid)?;
-        let bytes = bytes.min(self.queue.max_bytes_to(
+        let bytes = bytes.min(self.queue.max_bytes(
             source,
             Location {
                 tier: read.tier,
@@ -145,7 +145,7 @@ impl<'a, Q: BlockQueue> ExtentQueue<'a, Q> {
             // refused the destination or the source span.
             return Err(Error::Invalid);
         }
-        match self.queue.post_to(
+        match self.queue.post(
             source,
             Location {
                 tier: read.tier,
@@ -206,7 +206,7 @@ impl<Q: BlockQueue> BlockQueue for ExtentQueue<'_, Q> {
         }
         self.queue.validate_memory(location, bytes, true)
     }
-    fn max_bytes_to(&self, _source: u64, destination: Location, bytes: u32) -> u32 {
+    fn max_bytes(&self, _source: u64, destination: Location, bytes: u32) -> u32 {
         if self
             .queue
             .validate_memory(destination, bytes as u64, true)
@@ -217,17 +217,7 @@ impl<Q: BlockQueue> BlockQueue for ExtentQueue<'_, Q> {
             bytes
         }
     }
-    fn post(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
-        self.post_to(
-            source,
-            Location {
-                tier: Tier::Ram,
-                address: destination,
-            },
-            bytes,
-        )
-    }
-    fn post_to(&mut self, source: u64, destination: Location, bytes: u32) -> Result<Posted> {
+    fn post(&mut self, source: u64, destination: Location, bytes: u32) -> Result<Posted> {
         if self.active.is_some() {
             return Ok(Posted::Busy);
         }
@@ -303,6 +293,12 @@ impl<Q: BlockQueue> BlockQueue for ExtentQueue<'_, Q> {
 
 #[cfg(test)]
 mod tests {
+    fn ram(address: u64) -> Location {
+        Location {
+            tier: crate::memory::Tier::Ram,
+            address,
+        }
+    }
     extern crate std;
     use super::*;
     use crate::{
@@ -335,7 +331,7 @@ mod tests {
         }
     }
     impl BlockQueue for Queue {
-        fn post(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
+        fn post(&mut self, source: u64, destination: Location, bytes: u32) -> Result<Posted> {
             if self.pending {
                 return Ok(Posted::Busy);
             }
@@ -345,7 +341,7 @@ mod tests {
             if self.busy {
                 return Ok(Posted::Busy);
             }
-            self.posts[self.count] = (source, destination, bytes);
+            self.posts[self.count] = (source, destination.address, bytes);
             self.count += 1;
             self.pending = true;
             Ok(Posted::Accepted)
@@ -387,14 +383,14 @@ mod tests {
         // Whole sectors: this layer posts a sector-aligned command, so a
         // transport whose slice is smaller than one sector can never cover
         // the byte after a sector boundary (it would advance by zero).
-        fn max_bytes(&self, _: u64, _: u64, _: u32) -> u32 {
+        fn max_bytes(&self, _: u64, _: Location, _: u32) -> u32 {
             512
         }
-        fn post(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
+        fn post(&mut self, source: u64, destination: Location, bytes: u32) -> Result<Posted> {
             if self.inflight == 3 {
                 return Ok(Posted::Busy);
             }
-            self.posts.push((source, destination, bytes));
+            self.posts.push((source, destination.address, bytes));
             self.inflight += 1;
             Ok(Posted::Accepted)
         }
@@ -411,7 +407,7 @@ mod tests {
     #[test]
     fn extent_pipeline_fills_queue_and_drains_every_dma_before_failure() {
         let mut q = ExtentQueue::new(Pipelined::new(), &EXTENTS, 16384).unwrap();
-        assert_eq!(q.post(BASE, 4096, 1536), Ok(Posted::Accepted));
+        assert_eq!(q.post(BASE, ram(4096), 1536), Ok(Posted::Accepted));
         assert_eq!(q.poll(), Ok(None));
         // Both extents are sector-aligned at both ends, so each command
         // covers exactly the bytes it was given.
@@ -430,7 +426,7 @@ mod tests {
         assert!(q.active.is_none());
         assert_eq!(q.queue.inflight, 0);
         let mut q = ExtentQueue::new(Pipelined::new(), &EXTENTS, 16384).unwrap();
-        assert_eq!(q.post(BASE, 4096, 1024), Ok(Posted::Accepted));
+        assert_eq!(q.post(BASE, ram(4096), 1024), Ok(Posted::Accepted));
         assert_eq!(q.poll(), Ok(None));
         assert_eq!(q.queue.posts.len(), 2);
         q.queue.ready = 2;
@@ -452,14 +448,14 @@ mod tests {
         // A request in the extent's first sector may not start before the
         // extent, so it posts from the extent's own first byte.
         let mut first = ExtentQueue::new(Queue::new(), &MAP, 16384).unwrap();
-        assert_eq!(first.post(BASE, 8192, 128), Ok(Posted::Accepted));
+        assert_eq!(first.post(BASE, ram(8192), 128), Ok(Posted::Accepted));
         assert!(
             first.queue.posts[0].0 >= 1024 + 320,
             "a command must not read before its extent: {:?}",
             first.queue.posts[0]
         );
         let mut q = ExtentQueue::new(Queue::new(), &MAP, 16384).unwrap();
-        assert_eq!(q.post(BASE + 512, 4096, 512), Ok(Posted::Accepted));
+        assert_eq!(q.post(BASE + 512, ram(4096), 512), Ok(Posted::Accepted));
         // The command starts at the sector boundary 320 bytes before the
         // requested byte, its destination follows it down by the same 320,
         // and its length is the requested 512 plus that shift, rounded up to
@@ -483,7 +479,7 @@ mod tests {
             bytes: 8192,
         }];
         let mut q = ExtentQueue::new(Queue::new(), &MAP, 16384).unwrap();
-        assert_eq!(q.post(BASE + 12, 4096, 512), Ok(Posted::Accepted));
+        assert_eq!(q.post(BASE + 12, ram(4096), 512), Ok(Posted::Accepted));
         // From the sector boundary at or below the physical address 12.
         assert_eq!(q.queue.posts[0], (0, 4096 - 12, 1024));
     }
@@ -559,13 +555,10 @@ mod tests {
     /// did, forever; the queue must say so instead.
     struct Tiny;
     impl BlockQueue for Tiny {
-        fn post(&mut self, _: u64, _: u64, _: u32) -> Result<Posted> {
-            Ok(Posted::Accepted)
-        }
-        fn max_bytes(&self, _: u64, _: u64, _: u32) -> u32 {
+        fn max_bytes(&self, _: u64, _: Location, _: u32) -> u32 {
             128
         }
-        fn post_to(&mut self, _: u64, _: Location, _: u32) -> Result<Posted> {
+        fn post(&mut self, _: u64, _: Location, _: u32) -> Result<Posted> {
             Ok(Posted::Accepted)
         }
         fn poll(&mut self) -> Result<Option<Result<()>>> {
@@ -584,7 +577,7 @@ mod tests {
         }];
         let mut q = ExtentQueue::new(Tiny, &MAP, 16384).unwrap();
         // 128 bytes is the transport's slice; the shift is 320.
-        assert_eq!(q.post(BASE + 512, 4096, 512), Err(Error::Engine));
+        assert_eq!(q.post(BASE + 512, ram(4096), 512), Err(Error::Engine));
     }
     const BASE: u64 = 1 << 48;
     const EXTENTS: [Extent; 2] = [
@@ -718,25 +711,25 @@ mod tests {
             (BASE + 1900, 200),
             (u64::MAX, 2),
         ] {
-            assert_eq!(queue.post(source, 4096, bytes), Err(Error::Invalid));
+            assert_eq!(queue.post(source, ram(4096), bytes), Err(Error::Invalid));
             assert_eq!(queue.queue.count, 0);
         }
-        assert_eq!(queue.post(BASE, u64::MAX, 2), Err(Error::Invalid));
+        assert_eq!(queue.post(BASE, ram(u64::MAX), 2), Err(Error::Invalid));
         assert_eq!(queue.queue.count, 0);
     }
     #[test]
     fn uncertain_transport_retains_state_but_a_fenced_read_error_is_distinct() {
         let mut queue = ExtentQueue::new(Queue::new(), &EXTENTS, 16384).unwrap();
-        assert_eq!(queue.post(BASE, 4096, 512), Ok(Posted::Accepted));
+        assert_eq!(queue.post(BASE, ram(4096), 512), Ok(Posted::Accepted));
         queue.queue.poll_error = true;
         assert_eq!(queue.poll(), Err(Error::Engine));
         assert!(queue.active.is_some());
         let mut queue = ExtentQueue::new(Queue::new(), &EXTENTS, 16384).unwrap();
         queue.queue.post_error = true;
-        assert_eq!(queue.post(BASE, 4096, 512), Err(Error::Engine));
+        assert_eq!(queue.post(BASE, ram(4096), 512), Err(Error::Engine));
         assert!(queue.active.is_some());
         let mut queue = ExtentQueue::new(Queue::new(), &EXTENTS, 16384).unwrap();
-        assert_eq!(queue.post(BASE, 4096, 512), Ok(Posted::Accepted));
+        assert_eq!(queue.post(BASE, ram(4096), 512), Ok(Posted::Accepted));
         queue.queue.ready = true;
         queue.queue.failed_read = true;
         assert_eq!(queue.poll(), Ok(Some(Err(Error::Engine))));

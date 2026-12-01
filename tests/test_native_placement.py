@@ -66,7 +66,7 @@ class Placement(unittest.TestCase):
                 submit(method,path,headers)
                 if '/prefix-spill/' in path:
                     target=int(path.rsplit('/',1)[1]);object_id=target+100
-                    with log.open('a') as stream:stream.write('\nROLE_PREFIX_MOVE committed instance=%x object=%x generation=1 from=ram to=disk\n'%(target,object_id))
+                    with log.open('a') as stream:stream.write('\nROLE_PREFIX_MOVE committed instance=%x object=%x from=ram to=disk\n'%(target,object_id))
                 if '/park/' in path:
                     self.assertEqual(sum('/prefix-spill/' in p for _,p in connection.calls),2)
             connection.request=control
@@ -121,7 +121,7 @@ class Placement(unittest.TestCase):
             (job/'native-request.sse').write_bytes(b'first raw stream')
             connection=Connection([1,1,7,5,6,1])
             submit=connection.request
-            fence='ROLE_PREFIX_MOVE committed instance=3 object=actual generation=1 from=ram to=disk'
+            fence='ROLE_PREFIX_MOVE committed instance=3 object=actual from=ram to=disk'
             def command(method,path,headers):
                 submit(method,path,headers)
                 if path.endswith('/prefix-spill/3'):

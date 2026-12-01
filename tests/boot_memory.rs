@@ -7,7 +7,7 @@ use modelos_core::{
         boot_memory::{Scope, Slot},
         BootCatalogue, BootRamSource,
     },
-    memory::{self, Kind, ObjectMemory, Range, Tier},
+    memory::{self, Kind, Location, ObjectMemory, Range, Tier},
 };
 use std::{
     fs::File,
@@ -324,17 +324,17 @@ impl BlockQueue for Queue {
             Err(modelos_core::Error::Invalid)
         }
     }
-    fn max_bytes(&self, _: u64, _: u64, _: u32) -> u32 {
+    fn max_bytes(&self, _: u64, _: Location, _: u32) -> u32 {
         512
     }
-    fn post(&mut self, source: u64, destination: u64, bytes: u32) -> modelos_core::Result<Posted> {
+    fn post(&mut self, source: u64, destination: Location, bytes: u32) -> modelos_core::Result<Posted> {
         let mut s = self.0.borrow_mut();
         if s.busy {
             s.busy = false;
             return Ok(Posted::Busy);
         }
         assert!(s.active.is_none());
-        s.active = Some((source, destination, bytes));
+        s.active = Some((source, destination.address, bytes));
         s.wait = true;
         s.posted += 1;
         Ok(Posted::Accepted)

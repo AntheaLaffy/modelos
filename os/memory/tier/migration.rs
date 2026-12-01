@@ -72,7 +72,6 @@ impl<Q: BlockQueue> Migration<Q> {
         source: &mut Option<Lease>,
         tier: Tier,
         within: Option<Range>,
-        alignment: u64,
         target_handle: u64,
         step_id: u64,
         reader: &mut Option<PrefixLease>,
@@ -94,7 +93,7 @@ impl<Q: BlockQueue> Migration<Q> {
         )
         .map_err(admission)?;
         let io = Pin::new_unchecked(&mut j.io);
-        let result = io.begin(memory, object.id, source, tier, alignment, within, step_id);
+        let result = io.begin(memory, object.id, source, tier, 4096, within, step_id);
         match result {
             Ok(()) => {
                 j.metadata = Some(metadata);

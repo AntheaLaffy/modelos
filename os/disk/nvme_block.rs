@@ -146,33 +146,13 @@ impl<R: ControllerRegisters, A: DmaAddress> BlockQueue for NvmeBlockQueue<'_, R,
     fn validate(&self, source: u64, bytes: u64) -> Result<()> {
         self.namespace.validate(source, bytes).map_err(status)
     }
-    fn max_bytes(&self, source: u64, destination: u64, bytes: u32) -> u32 {
-        self.max_bytes_to(
-            source,
-            Location {
-                tier: Tier::Ram,
-                address: destination,
-            },
-            bytes,
-        )
-    }
-    fn post(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
-        self.post_to(
-            source,
-            Location {
-                tier: Tier::Ram,
-                address: destination,
-            },
-            bytes,
-        )
-    }
     fn validate_memory(&self, location: Location, bytes: u64, device_writes: bool) -> Result<()> {
         self.address.bus(location, bytes, device_writes).map(|_| ())
     }
-    fn max_bytes_to(&self, source: u64, destination: Location, bytes: u32) -> u32 {
+    fn max_bytes(&self, source: u64, destination: Location, bytes: u32) -> u32 {
         self.limit(source, destination, bytes)
     }
-    fn post_to(&mut self, disk: u64, memory: Location, bytes: u32) -> Result<Posted> {
+    fn post(&mut self, disk: u64, memory: Location, bytes: u32) -> Result<Posted> {
         self.namespace.validate(disk, bytes as u64).map_err(status)?;
         if self.limit(disk, memory, bytes) != bytes {
             return Err(Error::Invalid);

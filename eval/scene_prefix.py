@@ -31,7 +31,7 @@ def moves(log, offset, instance, source, destination):
         if fields.get('from') != source or fields.get('to', '').rstrip(';') != destination:
             continue
         row = {key: int(fields[key].rstrip(';'), 16)
-               for key in ('instance', 'object', 'generation', 'bytes')}
+               for key in ('instance', 'object', 'bytes')}
         if row['instance'] == instance:
             result.append(dict(row, raw=line))
     return result
@@ -62,7 +62,7 @@ def probe(job, mode, cases, target, control, requests, wait, timeout, routes=Non
     result = dict(pass_=False, boundary=(
         'Function probe AFTER the original full replay, not an extra timed replay. '
         'One original corpus row is resent unchanged after explicit write/flush '
-        'and park/wake. Matching instance/Object/generation/bytes readback plus '
+        'and park/wake. Matching instance/Object/bytes readback plus '
         'model prefix restore is disk evidence; RAM hits alone are not. '
         'No independent numerical reference is invented.'))
     log = job/'guest/eval-boot.log'
@@ -107,11 +107,11 @@ def probe(job, mode, cases, target, control, requests, wait, timeout, routes=Non
         if result['traffic'].get('complete') != 1:
             raise RuntimeError('Prefix function probe request did not complete')
         reads = moves(log, probe_offset, instance, 'disk', 'ram')
-        identity = lambda row: tuple(row[key] for key in ('instance', 'object', 'generation', 'bytes'))
+        identity = lambda row: tuple(row[key] for key in ('instance', 'object', 'bytes'))
         matching = [row for row in reads if identity(row) == identity(result['write_flush'])]
         result['readbacks'] = reads
         if not matching:
-            raise RuntimeError('Completed probe has no readback of the spilled Object/generation')
+            raise RuntimeError('Completed probe has no readback of the spilled Object')
         with log.open('rb') as stream:
             stream.seek(probe_offset)
             restores = [line for line in stream.read().decode(errors='replace').splitlines()

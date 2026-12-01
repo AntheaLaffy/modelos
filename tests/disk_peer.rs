@@ -18,9 +18,6 @@ struct State {
 }
 struct Peer(Rc<RefCell<State>>);
 impl BlockQueue for Peer {
-    fn post(&mut self, _: u64, _: u64, _: u32) -> Result<Posted> {
-        panic!("peer VRAM must not use RAM interface")
-    }
     fn validate_memory(&self, location: Location, bytes: u64, _: bool) -> Result<()> {
         if location.tier != Tier::Vram
             || location.address < 0x200000
@@ -34,7 +31,7 @@ impl BlockQueue for Peer {
             Ok(())
         }
     }
-    fn max_bytes_to(&self, _: u64, destination: Location, bytes: u32) -> u32 {
+    fn max_bytes(&self, _: u64, destination: Location, bytes: u32) -> u32 {
         if self
             .validate_memory(destination, bytes as u64, true)
             .is_ok()
@@ -44,7 +41,7 @@ impl BlockQueue for Peer {
             0
         }
     }
-    fn post_to(&mut self, source: u64, destination: Location, bytes: u32) -> Result<Posted> {
+    fn post(&mut self, source: u64, destination: Location, bytes: u32) -> Result<Posted> {
         self.validate_memory(destination, bytes as u64, true)?;
         let mut s = self.0.borrow_mut();
         s.posts.push((source, destination, bytes));

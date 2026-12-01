@@ -5,7 +5,7 @@
 //! reset or inferred completion ordering is introduced.
 use super::BlockQueue;
 use crate::{
-    memory::{Location, Tier},
+    memory::Location,
     step::Posted,
     Error, Result,
 };
@@ -119,7 +119,7 @@ impl<Q: BlockQueue> Reader<Q> {
             Some(lane) => shared
                 .queue
                 .post_read_lane(lane, source, destination, bytes),
-            None => shared.queue.post_to(source, destination, bytes),
+            None => shared.queue.post(source, destination, bytes),
         };
         match result {
             Ok(Posted::Accepted) => {
@@ -155,26 +155,13 @@ impl<Q: BlockQueue> BlockQueue for Reader<Q> {
     fn validate(&self, s: u64, n: u64) -> Result<()> {
         self.shared.borrow().queue.validate(s, n)
     }
-    fn max_bytes(&self, s: u64, d: u64, n: u32) -> u32 {
-        self.shared.borrow().queue.max_bytes(s, d, n)
-    }
     fn validate_memory(&self, l: Location, n: u64, w: bool) -> Result<()> {
         self.shared.borrow().queue.validate_memory(l, n, w)
     }
-    fn max_bytes_to(&self, s: u64, d: Location, n: u32) -> u32 {
-        self.shared.borrow().queue.max_bytes_to(s, d, n)
+    fn max_bytes(&self, s: u64, d: Location, n: u32) -> u32 {
+        self.shared.borrow().queue.max_bytes(s, d, n)
     }
-    fn post(&mut self, s: u64, d: u64, n: u32) -> Result<Posted> {
-        self.post_read(
-            s,
-            Location {
-                tier: Tier::Ram,
-                address: d,
-            },
-            n,
-        )
-    }
-    fn post_to(&mut self, s: u64, d: Location, n: u32) -> Result<Posted> {
+    fn post(&mut self, s: u64, d: Location, n: u32) -> Result<Posted> {
         self.post_read(s, d, n)
     }
     // Read-only ports inherit no write or flush authority.
@@ -213,6 +200,12 @@ impl<Q: BlockQueue> BlockQueue for Reader<Q> {
 
 #[cfg(test)]
 mod tests {
+    fn ram(address: u64) -> Location {
+        Location {
+            tier: crate::memory::Tier::Ram,
+            address,
+        }
+    }
     use super::*;
     use alloc::collections::VecDeque;
     struct Queue {
@@ -226,11 +219,11 @@ mod tests {
         fn max_in_flight(&self) -> usize {
             2
         }
-        fn post(&mut self, s: u64, d: u64, n: u32) -> Result<Posted> {
+        fn post(&mut self, s: u64, d: Location, n: u32) -> Result<Posted> {
             if self.pending.len() == 2 {
                 return Ok(Posted::Busy);
             }
-            self.pending.push_back((s, d, n));
+            self.pending.push_back((s, d.address, n));
             self.posts += 1;
             Ok(Posted::Accepted)
         }
@@ -252,7 +245,7 @@ mod tests {
             Ok(())
         }
         fn post_write(&mut self, s: u64, d: u64, n: u32) -> Result<Posted> {
-            self.post(s, d, n)
+            self.post(s, ram(d), n)
         }
     }
     fn source() -> Reader<Queue> {
@@ -273,24 +266,24 @@ mod tests {
         let mut other = [0u8; 4];
         let s = bytes.as_ptr() as u64;
         assert_eq!(
-            first.post(s, out.as_mut_ptr() as u64, 2),
+            first.post(s, ram(out.as_mut_ptr() as u64), 2),
             Ok(Posted::Accepted)
         );
         assert_eq!(
-            first.post(s + 2, out.as_mut_ptr() as u64 + 2, 2),
+            first.post(s + 2, ram(out.as_mut_ptr() as u64 + 2), 2),
             Ok(Posted::Accepted)
         );
-        assert_eq!(copy.post(s, other.as_mut_ptr() as u64, 4), Ok(Posted::Busy));
+        assert_eq!(copy.post(s, ram(other.as_mut_ptr() as u64), 4), Ok(Posted::Busy));
         assert_eq!(copy.poll(), Ok(None));
         assert_eq!(first.shared.borrow().queue.polls, 0);
         assert_eq!(first.poll(), Ok(None));
         first.shared.borrow_mut().queue.ready = true;
         assert_eq!(first.poll(), Ok(Some(Ok(()))));
-        assert_eq!(copy.post(s, other.as_mut_ptr() as u64, 4), Ok(Posted::Busy));
+        assert_eq!(copy.post(s, ram(other.as_mut_ptr() as u64), 4), Ok(Posted::Busy));
         assert_eq!(first.poll(), Ok(Some(Ok(()))));
         assert_eq!(out, bytes);
         assert_eq!(
-            copy.post(s, other.as_mut_ptr() as u64, 4),
+            copy.post(s, ram(other.as_mut_ptr() as u64), 4),
             Ok(Posted::Accepted)
         );
         assert_eq!(first.poll(), Ok(None));
@@ -331,17 +324,17 @@ mod tests {
         let mut out = [0u8; 4];
         let mut other = [0u8; 4];
         assert_eq!(
-            a.post(input.as_ptr() as u64, out.as_mut_ptr() as u64, 4),
+            a.post(input.as_ptr() as u64, ram(out.as_mut_ptr() as u64), 4),
             Ok(Posted::Accepted)
         );
         assert_eq!(
-            b.post(input.as_ptr() as u64, other.as_mut_ptr() as u64, 4),
+            b.post(input.as_ptr() as u64, ram(other.as_mut_ptr() as u64), 4),
             Ok(Posted::Busy)
         );
         assert_eq!(b.poll(), Ok(None));
         assert_eq!(a.poll(), Ok(Some(Ok(()))));
         assert_eq!(
-            b.post(input.as_ptr() as u64, other.as_mut_ptr() as u64, 4),
+            b.post(input.as_ptr() as u64, ram(other.as_mut_ptr() as u64), 4),
             Ok(Posted::Accepted)
         );
         assert_eq!(b.poll(), Ok(Some(Ok(()))));
@@ -352,11 +345,11 @@ mod tests {
     fn uncertain_read_keeps_its_source_and_blocks_other_ports() {
         let mut first = source();
         let mut copy = first.fork().unwrap();
-        assert_eq!(first.post(0, 0, 4), Ok(Posted::Accepted));
+        assert_eq!(first.post(0, ram(0), 4), Ok(Posted::Accepted));
         first.shared.borrow_mut().queue.uncertain = true;
         assert_eq!(first.poll(), Err(Error::Engine));
         assert_eq!(first.shared.borrow().accepted, 1);
-        assert_eq!(copy.post(0, 0, 4), Ok(Posted::Busy));
+        assert_eq!(copy.post(0, ram(0), 4), Ok(Posted::Busy));
         assert_eq!(copy.poll(), Ok(None));
     }
 }

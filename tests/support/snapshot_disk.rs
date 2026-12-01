@@ -8,7 +8,7 @@ use modelos_core::{
         self,
         state::prefix::{self as radix, snapshot::Snapshot},
         tier::Migration,
-        Range, Tier,
+        Location, Range, Tier,
     },
     resources::Posted,
     Error, Result,
@@ -79,14 +79,14 @@ impl BlockQueue for Queue {
         }
         self.validate(a, n)
     }
-    fn max_bytes(&self, _: u64, _: u64, n: u32) -> u32 {
+    fn max_bytes(&self, _: u64, _: Location, n: u32) -> u32 {
         n.min(CHUNK)
     }
     fn max_write_bytes(&self, _: u64, _: u64, n: u32) -> u32 {
         n.min(CHUNK)
     }
-    fn post(&mut self, s: u64, d: u64, n: u32) -> Result<Posted> {
-        Queue::post(self, Command::Read(s, d, n))
+    fn post(&mut self, s: u64, d: Location, n: u32) -> Result<Posted> {
+        Queue::post(self, Command::Read(s, d.address, n))
     }
     fn post_write(&mut self, s: u64, d: u64, n: u32) -> Result<Posted> {
         Queue::post(self, Command::Write(s, d, n))
@@ -198,7 +198,6 @@ pub fn roundtrip(
                     address: BASE,
                     bytes: original.bytes,
                 }),
-                4096,
                 2,
                 71,
                 &mut None,
@@ -267,7 +266,6 @@ pub fn roundtrip(
                     address: destination,
                     bytes: original.bytes,
                 }),
-                4096,
                 3,
                 72,
                 &mut reader,
