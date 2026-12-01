@@ -466,32 +466,7 @@ impl Layout {
     pub(super) fn buffer_bytes(&self, buffer: Buffer) -> u64 {
         self.spans[buffer as usize].bytes
     }
-    /// A graph supplies placements in the same retained workspace; the
-    /// original shape class still determines each builder's byte extent.
-    pub(super) fn from_graph(&self, graph: &modelos_core::model::graph::Graph<'_>) -> Result<Self> {
-        let mut offsets = [0; modelos_core::model::graph::MAX_BUFFERS];
-        let bytes = graph
-            .layout(self.rows, &mut offsets)
-            .map_err(|_| Error::Bounds)?;
-        if graph.buffers() as usize != COUNT {
-            return Err(Error::Invalid);
-        }
-        let mut result = *self;
-        for (i, b) in self.graph_order().into_iter().enumerate() {
-            let n = graph
-                .buffer_bytes(i as u32, self.rows)
-                .map_err(|_| Error::Bounds)?;
-            if n != self.buffer_bytes(b) {
-                return Err(Error::Bounds);
-            }
-            result.spans[b as usize] = Span {
-                offset: offsets[i],
-                bytes: n,
-            };
-        }
-        result.bytes = align(bytes)?;
-        Ok(result)
-    }
+
     pub fn rows(&self) -> u32 {
         self.rows
     }

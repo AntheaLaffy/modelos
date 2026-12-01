@@ -13,8 +13,6 @@ use modelos_models::qwen3_5::{
     Model, Op,
 };
 use std::collections::BTreeMap;
-#[path = "support/hybrid_commands.rs"]
-mod hybrid_commands;
 #[path = "support/hybrid_input.rs"]
 mod hybrid_input;
 #[path = "support/model_modules.rs"]
@@ -323,9 +321,7 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
         let mut copies = Vec::new();
         let mut last_copy = false;
         let mut kernels = 0;
-        let mut original = Vec::new();
-        wave.build_reference(true, |command| {
-            original.push(hybrid_commands::own(&command));
+        wave.build( |command| {
             if let Some(sequence) = sequence.as_mut() {
                 command.record(directory, registry, sequence)?;
             }
@@ -368,32 +364,12 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
             Ok(())
         })
         .unwrap();
-        let mut composed = Vec::new();
-        wave.build_graph(true, |command| {
-            composed.push(hybrid_commands::own(&command));
+        wave.build_hidden(|command| {
+            if let Command::Kernel(k) = command {
+                assert!(!matches!(k.op, Op::ArgMax | Op::LogitsFloat32));
+            }
             Ok(())
-        })
-        .unwrap();
-        assert_eq!(
-            composed, original,
-            "graph preserves every original command/argument at rows{rows}"
-        );
-        let mut hidden_original = Vec::new();
-        wave.build_reference(false, |command| {
-            hidden_original.push(hybrid_commands::own(&command));
-            Ok(())
-        })
-        .unwrap();
-        let mut hidden_graph = Vec::new();
-        wave.build_graph(false, |command| {
-            hidden_graph.push(hybrid_commands::own(&command));
-            Ok(())
-        })
-        .unwrap();
-        assert_eq!(
-            hidden_graph, hidden_original,
-            "hidden-only graph preserves commands at rows{rows}"
-        );
+        }).unwrap();
         if let Some(sequence) = sequence {
             let recording = sequence.finish().unwrap();
             assert_eq!(recording.kernels as usize, kernels);

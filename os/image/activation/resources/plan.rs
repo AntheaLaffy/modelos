@@ -110,11 +110,6 @@ fn packed_backing(tier: Tier, bytes: u64, alignment: u64) -> Result<Option<Backi
     }))
 }
 
-/// One caller-charged relocation table using the encoder's actual ABI and
-/// capacity rule. Template retention and slot recording call this separately;
-/// sharing a returned region is rejected by PrepareRequirements overlap checks.
-#[cfg(test)]
-
 /// C3's writable regions for one known preparation slot.  `extra` covers the
 /// optional retained dependency/timing/worker region; zero bytes means absent.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

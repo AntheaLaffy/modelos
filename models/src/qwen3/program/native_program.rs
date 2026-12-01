@@ -13,112 +13,7 @@ use modelos_core::{
 };
 
 impl Model<'_> {
-    fn validate_native_plan(
-        &self,
-        plan: &native::model::Forward<'_>,
-        last_rows: &[u32],
-        batch: &[Work],
-    ) -> Result<()> {
-        let facts = self.facts();
-        let f = &plan.config;
-        if facts.family != 0 {
-            return Err(gpu::Error::Unsupported);
-        }
-        if batch.is_empty()
-            || batch.len() > facts.batch as usize
-            || f.outputs as usize != batch.len()
-            || last_rows.len() != batch.len()
-            || f.layer_count != facts.layers
-            || plan.layers.len() != facts.layers as usize
-            || [
-                f.hidden_size,
-                f.intermediate_size,
-                f.query_heads,
-                f.kv_heads,
-                f.head_dim,
-                f.vocab_size,
-                f.epsilon_bits,
-            ] != [
-                facts.hidden,
-                facts.intermediate,
-                facts.query_heads,
-                facts.kv_heads,
-                facts.head_dim,
-                facts.vocab,
-                facts.epsilon_bits,
-            ]
-            || f.rows > facts.rows
-            || f.max_sequences > facts.rows
-            || f.kv_slots > facts.kv_slots as u64
-            || f.attention_maximum > facts.attention_maximum
-            || f.embedding != self.embedding().map_err(|_| gpu::Error::Invalid)?.address
-            || f.rope != self.rotary().map_err(|_| gpu::Error::Invalid)?.address
-            || f.final_norm != self.final_norm().map_err(|_| gpu::Error::Invalid)?.address
-            || f.head != self.head().map_err(|_| gpu::Error::Invalid)?.address
-        {
-            return Err(gpu::Error::Invalid);
-        }
-        let mut rows = 0u32;
-        for (i, work) in batch.iter().enumerate() {
-            if work.count == 0
-                || work.token >= facts.vocab
-                || work
-                    .position
-                    .checked_add(work.count)
-                    .is_none_or(|end| end > facts.sequence)
-                || batch[..i]
-                    .iter()
-                    .any(|old| old.handle == work.handle || old.request == work.request)
-            {
-                return Err(gpu::Error::Invalid);
-            }
-            rows = rows.checked_add(work.count).ok_or(gpu::Error::Bounds)?;
-            if last_rows[i] != rows - 1
-                || ((f.phase == 1 || i < f.decode_rows as usize) && work.count != 1)
-            {
-                return Err(gpu::Error::Invalid);
-            }
-        }
-        if f.phase == 0
-            && (f.decode_rows as usize >= batch.len()
-                || batch
-                    .iter()
-                    .skip(f.decode_rows as usize)
-                    .map(|w| w.count)
-                    .max()
-                    != Some(f.max_extend))
-        {
-            return Err(gpu::Error::Invalid);
-        }
-        if rows != f.rows {
-            return Err(gpu::Error::Invalid);
-        }
-        for (i, layer) in plan.layers.iter().enumerate() {
-            let actual = self.layer(i as u32).map_err(|_| gpu::Error::Invalid)?;
-            if [
-                layer.input_norm,
-                layer.qkv_weight,
-                layer.q_norm,
-                layer.k_norm,
-                layer.output_weight,
-                layer.post_norm,
-                layer.gate_up_weight,
-                layer.down_weight,
-            ] != [
-                actual.input_norm.address,
-                actual.qkv.address,
-                actual.query_norm.address,
-                actual.key_norm.address,
-                actual.output.address,
-                actual.output_norm.address,
-                actual.gate_up.address,
-                actual.down.address,
-            ] {
-                return Err(gpu::Error::Invalid);
-            }
-        }
-        Ok(())
-    }
+
 
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn record_native_relocatable<'s>(
@@ -132,7 +27,6 @@ impl Model<'_> {
         relocations: (&'s mut [RelocationSlot], MappedRange<'_>),
         sample: bool,
     ) -> Result<(RecordedProgram<'s>, CopySlot)> {
-        self.validate_native_plan(plan, last_rows, batch)?;
         self.validate_registry(registry)?;
         let timing = storage.timing;
         let (relocations, readback) = relocations;

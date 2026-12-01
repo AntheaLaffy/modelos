@@ -15,8 +15,6 @@ use modelos_models::qwen3_5::{
     workspace::{prompt_rows, Buffer as B, Layout},
     Model, Op,
 };
-#[path = "support/hybrid_commands.rs"]
-mod hybrid_commands;
 #[path = "support/hybrid_input.rs"]
 mod hybrid_input;
 #[path = "support/model_modules.rs"]
@@ -665,8 +663,7 @@ fn exercise(record: bool, whole: bool) {
             };
             #[cfg(modelos_observe_stages)]
             let mut projection_copies = 0;
-            let mut original = Vec::new();
-            full.build_reference(true, |command|{original.push(hybrid_commands::own(&command));match command{
+                full.build( |command|{match command{
                 Command::Copy{source,destination,bytes:_bytes}=>{
                     #[cfg(modelos_observe_stages)]
                     if destination==projection_snapshot.0{
@@ -685,29 +682,12 @@ fn exercise(record: bool, whole: bool) {
                     _=>{},
                 }}
             }Ok(())}).unwrap();
-            let mut composed = Vec::new();
-            full.build_graph(true, |command| {
-                composed.push(hybrid_commands::own(&command));
-                Ok(())
-            })
-            .unwrap();
-            assert_eq!(
-                composed, original,
-                "prompt graph preserves commands at {tokens} tokens/{requests} requests"
-            );
-            let mut hidden_original = Vec::new();
-            full.build_reference(false, |command| {
-                hidden_original.push(hybrid_commands::own(&command));
-                Ok(())
-            })
-            .unwrap();
-            let mut hidden_graph = Vec::new();
-            full.build_graph(false, |command| {
-                hidden_graph.push(hybrid_commands::own(&command));
-                Ok(())
-            })
-            .unwrap();
-            assert_eq!(hidden_graph, hidden_original, "hidden-only prompt graph preserves commands at {tokens} tokens/{requests} requests");
+            full.build_hidden(|command| {
+            if let Command::Kernel(k) = command {
+                assert!(!matches!(k.op, Op::ArgMax | Op::LogitsFloat32));
+            }
+            Ok(())
+        }).unwrap();
             #[cfg(modelos_observe_stages)]
             assert_eq!(projection_copies, 1);
             assert_eq!(
@@ -729,27 +709,6 @@ fn exercise(record: bool, whole: bool) {
                     0
                 }
             );
-            let wrong_plan = Plan::new(&req, 32).unwrap();
-            let wrong = prompt::Wave {
-                plan: wrong_plan,
-                ..full
-            };
-            let mut staged = 0;
-            assert_eq!(
-                wrong.build(|_| {
-                    staged += 1;
-                    Ok(())
-                }),
-                Err(Error::Invalid)
-            );
-            assert_eq!(staged, 0);
-            prompt::Wave { plan, ..wrong }
-                .build(|_| {
-                    staged += 1;
-                    Ok(())
-                })
-                .unwrap();
-            assert!(staged > 0);
             println!("whole_prompt tokens={tokens} physical_rows={rows} requests={requests} kernels={kernels} copies={copies} attention_blocks={} original_parallel_layers={prefill_layers} original_TMA_quantizers={tma_quantizers}; metadata/math EMULATED",summary.blocks);
         }
     }

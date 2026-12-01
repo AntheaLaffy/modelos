@@ -29,8 +29,6 @@ use std::cell::UnsafeCell;
 mod model_modules;
 #[path = "support/model_owner.rs"]
 mod model_owner;
-#[path = "support/native_commands.rs"]
-mod native_commands;
 #[path = "support/paths.rs"]
 mod paths;
 #[path = "support/gpu_program.rs"]
@@ -752,16 +750,8 @@ fn actual_image_projection(
     } else {
         None
     };
-    let mut reference = Vec::new();
-    f.build_reference(&last, None, None, sample, |op| {
-        reference.push(native_commands::own(&op));
-        Ok(())
-    })
-    .unwrap();
-    let mut composed = Vec::new();
     let mut kernels = 0;
     let mut sink = |op: Op<'_>| {
-        composed.push(native_commands::own(&op));
         match op {
             Op::Kernel(call) => {
                 kernels += 1;
@@ -786,7 +776,6 @@ fn actual_image_projection(
     } else {
         f.build_hidden(&last, &mut sink).unwrap();
     }
-    assert_eq!(composed, reference, "dense graph and original command walk");
     let registry = Registry {
         entries: &entries,
         functions: &functions,

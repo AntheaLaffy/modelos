@@ -262,12 +262,7 @@ pub fn round(model: &Model<'_>, layout: &Layout, sample: bool, out: &mut [u8]) -
     }
     w.finish(out)
 }
-pub(super) fn validate_rows(graph: &Graph<'_>, rows: u32) -> Result<()> {
-    if graph.fact(ROWS)? != rows {
-        return Err(Error::Invalid);
-    }
-    Ok(())
-}
+
 
 #[cfg(test)]
 mod tests {

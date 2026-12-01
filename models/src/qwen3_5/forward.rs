@@ -878,43 +878,4 @@ impl Wave<'_, '_> {
         let s = head.as_ref().unwrap_or(s);
         self.sample_hidden(s, sink)
     }
-    #[cfg(not(target_os = "none"))]
-    pub(super) fn tail(
-        &self,
-        sample: bool,
-        prompt: Option<(&super::prompt_tables::Plan, super::prompt::Tables<'_>)>,
-        sink: &mut impl FnMut(Command<'_>) -> Result<()>,
-    ) -> Result<()> {
-        self.final_norm(sink)?;
-        if sample {
-            self.head(prompt, sink)
-        } else {
-            Ok(())
-        }
-    }
-    /// Host comparison only: keep the former walk out of the runtime image.
-    #[cfg(not(target_os = "none"))]
-    pub fn build_reference(
-        &self,
-        sample: bool,
-        mut sink: impl FnMut(Command<'_>) -> Result<()>,
-    ) -> Result<()> {
-        self.build_reference_mode(sample, None, &mut sink)
-    }
-    #[cfg(not(target_os = "none"))]
-    pub(super) fn build_reference_mode(
-        &self,
-        sample: bool,
-        prompt: Option<(&super::prompt_tables::Plan, super::prompt::Tables<'_>)>,
-        sink: &mut impl FnMut(Command<'_>) -> Result<()>,
-    ) -> Result<()> {
-        let (logical, requests) = self.shape(prompt)?;
-        self.prelude(logical, sink)?;
-        for i in 0..self.layers.len() as u32 {
-            self.input_norm(i, logical, sink)?;
-            self.mixing(i, logical, requests, prompt, sink)?;
-            self.feed_forward(i, logical, prompt.is_some(), sink)?;
-        }
-        self.tail(sample, prompt, sink)
-    }
 }
