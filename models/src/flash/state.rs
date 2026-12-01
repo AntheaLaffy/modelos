@@ -127,9 +127,6 @@ unsafe fn running_region(s: &Shape, tokens: u64, n: u32) -> Region {
     }
 }
 unsafe fn running_meta(s: &Shape, tokens: u64) -> Result<(u32, u64)> {
-    if s.gdn_layers == 0 || s.gdn_layer_bytes == 0 || s.index_block < 2 || s.index_width == 0 {
-        return Err(Error::Invalid);
-    }
     let count = s
         .qsa_layers
         .checked_mul(3)
@@ -138,17 +135,6 @@ unsafe fn running_meta(s: &Shape, tokens: u64) -> Result<(u32, u64)> {
     mul(s.gdn_layer_bytes, s.gdn_layers as u64)?;
     let row = s.index_width as u64 * 4;
     mul(row, s.index_block as u64 - 1)?;
-    storage(s.qsa, s.qsa_layers as u64)?;
-    for n in 0..s.qsa_layers {
-        let q = qsa(s, n);
-        if q.pooled_rows == 0
-            || tokens > q.max_cells as u64
-            || tokens / s.index_block as u64 >= q.pooled_rows as u64
-        {
-            return Err(Error::Invalid);
-        }
-        extent(q.pooled, mul(row, q.pooled_rows as u64)?, u64::MAX)?;
-    }
     let mut bytes = 0;
     for n in 0..count {
         bytes = add(bytes, running_region(s, tokens, n).bytes)?;
@@ -234,7 +220,6 @@ unsafe fn schema(raw: *const u8, bytes: u64) -> Result<(Schema, Shape)> {
     if &h.magic != b"MOSCKPT1"
         || h.version != 2
         || h.header_bytes as usize != size_of::<Schema>()
-        || h.context == 0
         || h.bytes < h.header_bytes
         || h.bytes as u64 > bytes
     {
@@ -259,12 +244,6 @@ unsafe fn schema(raw: *const u8, bytes: u64) -> Result<(Schema, Shape)> {
             return Err(Error::Invalid);
         }
     } else {
-        if (h.positional_count != h.qsa_count
-            && Some(h.positional_count) != h.qsa_count.checked_add(1))
-            || h.page_map_bytes % 4 != 0
-        {
-            return Err(Error::Invalid);
-        }
         section(h.positional_offset, pbytes, 8)?;
         section(h.page_map_offset, h.page_map_bytes as u64, 4)?;
     }
@@ -279,12 +258,6 @@ unsafe fn schema(raw: *const u8, bytes: u64) -> Result<(Schema, Shape)> {
         index_block: h.index_block,
         qsa: raw.add(h.qsa_offset as usize).cast::<Qsa>(),
     };
-    running_meta(&shape, 0)?;
-    for i in 0..shape.qsa_layers {
-        if (qsa(&shape, i).max_cells as u64) < h.context {
-            return Err(Error::Invalid);
-        }
-    }
     Ok((h, shape))
 }
 /// One canonical wire-to-positional decoder, shared by the owner scratch
@@ -299,15 +272,12 @@ unsafe fn positional_record(raw: *const u8, h: &Schema, i: u32) -> Result<Q8> {
     );
     let map_bytes = mul(w.logical_pages as u64, 4)?;
     let map_end = add(h.page_map_offset as u64, h.page_map_bytes as u64)?;
-    if w.page_map_offset % 4 != 0
-        || w.page_map_offset < h.page_map_offset
+    if w.page_map_offset < h.page_map_offset
         || w.page_map_offset as u64 > map_end
         || map_bytes > map_end - w.page_map_offset as u64
-        || h.context > mul(w.logical_pages as u64, w.page_size as u64)?
     {
         return Err(Error::Invalid);
     }
-    extent(w.page_table_va, map_bytes, 1 << 57)?;
     let q = Q8 {
         key: w.key,
         value: w.value,
@@ -326,12 +296,6 @@ unsafe fn positional_record(raw: *const u8, h: &Schema, i: u32) -> Result<Q8> {
         layer: w.layer,
         page_table_va: w.page_table_va,
     };
-    for p in 0..q.logical_pages {
-        let value = ptr::read(q.page_table.add(p as usize));
-        if value < 0 || value as u32 >= q.physical_slots {
-            return Err(Error::Invalid);
-        }
-    }
     Ok(q)
 }
 /// Borrowed immutable Image operands, not a live-map/checkpoint receipt.
@@ -348,9 +312,6 @@ pub fn qsa_layer(raw: &[u8], layer: u32) -> Result<QsaSchema> {
         return Err(Error::Invalid);
     }
     let pool = unsafe { positional_record(raw.as_ptr(), &h, layer) }?;
-    if pool.layer != layer {
-        return Err(Error::Invalid);
-    }
     Ok(QsaSchema {
         running: unsafe { qsa(&shape, layer) },
         pool,
@@ -363,19 +324,12 @@ pub fn qsa_layer(raw: &[u8], layer: u32) -> Result<QsaSchema> {
 /// canonical checkpoint schema. Initial page maps are metadata, not live KV.
 pub fn draft_pool(raw: &[u8]) -> Result<Q8> {
     let (h, shape) = unsafe { schema(raw.as_ptr(), raw.len() as u64) }?;
-    let pool = unsafe { positional_record(raw.as_ptr(), &h, shape.qsa_layers) }?;
-    if pool.layer != shape.qsa_layers {
-        return Err(Error::Invalid);
-    }
-    Ok(pool)
+    unsafe { positional_record(raw.as_ptr(), &h, shape.qsa_layers) }
 }
 /// Canonical PLE history from the SAME immutable schema decoder. Metadata
 /// only: actual selected-bank leases/mappings and data fences are still needed.
 pub fn ple_history(raw: &[u8]) -> Result<(u64, u64)> {
     let (_, shape) = unsafe { schema(raw.as_ptr(), raw.len() as u64) }?;
-    if shape.ple == 0 || shape.ple_bytes == 0 {
-        return Err(Error::Invalid);
-    }
     Ok((shape.ple, shape.ple_bytes))
 }
 /// Exact canonical GDN layer extent from the SAME immutable schema decoder.
@@ -397,16 +351,12 @@ pub fn access_region_index(
     address: u64,
     bytes: u64,
 ) -> Result<Option<(usize, Region)>> {
-    extent(address, bytes, 1 << 57)?;
     let mut selected = None;
     visit_access_regions(raw, |index, region| {
         if address >= region.address
             && address - region.address < region.bytes
             && bytes <= region.bytes - (address - region.address)
         {
-            if selected.is_some() {
-                return Err(Error::Invalid);
-            }
             selected = Some((index, region));
         }
         Ok(())
@@ -447,9 +397,6 @@ pub fn visit_access_regions(
     }
     for layer in 0..h.positional_count {
         let q = unsafe { positional_record(raw.as_ptr(), &h, layer) }?;
-        if q.layer != layer {
-            return Err(Error::Invalid);
-        }
         for part in 0..5 {
             let (address, mut bytes) = unsafe { positional_span(&q, 0, part) };
             if part == 4 && address != 0 {

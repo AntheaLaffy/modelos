@@ -57,20 +57,6 @@ impl Layout {
         mut emit: impl FnMut(super::commands::Command<'_>) -> Result<()>,
     ) -> Result<()> {
         use super::commands::Command;
-        if schema.facts().key != self.key
-            || state.bytes() < self.bytes
-            || zeros.bytes() < 4096
-            || state.overlaps(zeros)
-            || rows.len() > schema.facts().batch as usize
-        {
-            return Err(Error::Bounds);
-        }
-        for (i, &row) in rows.iter().enumerate() {
-            self.canonical_slot(row)?;
-            if rows[..i].contains(&row) {
-                return Err(Error::Invalid);
-            }
-        }
         if rows.is_empty() {
             return Ok(());
         }
@@ -261,16 +247,6 @@ impl Layout {
         mut emit: impl FnMut(super::commands::Command<'_>) -> Result<()>,
     ) -> Result<()> {
         use super::commands::Command;
-        if !self.has_mtp() || schema.facts().key != self.key || state.bytes() < self.bytes {
-            return Err(Error::Bounds);
-        }
-        for (i, &(lease, keep)) in keeps.iter().enumerate() {
-            if keep == 0 || keep > self.columns || keeps[..i].iter().any(|&(slot, _)| slot == lease)
-            {
-                return Err(Error::Invalid);
-            }
-            self.recurrent_slot(lease, keep - 1)?;
-        }
         for &(lease, keep) in keeps {
             if keep == 1 {
                 continue;
@@ -321,9 +297,6 @@ impl Layout {
         self.kv_plane
     }
     fn rank(&self, schema: &Schema<'_>, layer: u32, kind: Layer) -> Result<u32> {
-        if schema.facts().key != self.key || schema.layer(layer)? != kind {
-            return Err(Error::Invalid);
-        }
         let mut rank = 0;
         for i in 0..layer {
             if schema.layer(i)? == kind {
@@ -339,9 +312,6 @@ impl Layout {
         state: MappedRange<'a>,
     ) -> Result<(MappedRange<'a>, MappedRange<'a>)> {
         let rank = self.rank(schema, layer, Layer::GatedDelta)? as u64;
-        if state.bytes() < self.bytes {
-            return Err(Error::Bounds);
-        }
         Ok((
             state.sub(rank * self.conv_layer, self.conv_layer)?,
             state.sub(
@@ -357,9 +327,6 @@ impl Layout {
         state: MappedRange<'a>,
     ) -> Result<(MappedRange<'a>, MappedRange<'a>)> {
         let rank = self.rank(schema, layer, Layer::Attention)? as u64;
-        if state.bytes() < self.bytes {
-            return Err(Error::Bounds);
-        }
         let at = self.kv_offset + ((rank * 2) * self.kv_plane);
         Ok((
             state.sub(at, self.kv_plane)?,
@@ -376,9 +343,6 @@ impl Layout {
             return Err(Error::Unsupported);
         }
         let rank = self.rank(schema, layer, Layer::GatedDelta)? as u64;
-        if state.bytes() < self.bytes {
-            return Err(Error::Bounds);
-        }
         state.sub(
             self.history_offset + (rank * self.history_layer),
             self.history_layer,
@@ -391,9 +355,6 @@ impl Layout {
     ) -> Result<(MappedRange<'a>, MappedRange<'a>)> {
         if !self.has_mtp() {
             return Err(Error::Unsupported);
-        }
-        if schema.facts().key != self.key || state.bytes() < self.bytes {
-            return Err(Error::Bounds);
         }
         Ok((
             state.sub(self.mtp_kv_offset, self.kv_plane)?,
@@ -412,9 +373,6 @@ impl Layout {
             return Err(Error::Bounds);
         }
         let slot = self.canonical_slot(lease)?;
-        if schema.facts().key != self.key || state.bytes() < self.bytes {
-            return Err(Error::Bounds);
-        }
         let index = (slot as u64 * self.columns as u64) + column as u64;
         let (base, width) = match field {
             MtpField::TargetHidden => (self.hidden_offset, self.hidden_row),

@@ -801,14 +801,7 @@ impl<'a> FlashSlot<'a> {
         // clears the round's flags and its missed-Expert output.
         let max_t = roles.tok.bytes / 4;
         let rows = tokens.len() as u64;
-        if rows == 0
-            || rows > span
-            || block == 0
-            || (!prefilling && span > max_t)
-            || roles.commit.bytes < 40
-            || roles.step.bytes < max_t * 16
-            || roles.pos.bytes < max_t * (heads + kv_heads + index_heads) * 4
-        {
+        if rows == 0 || rows > span {
             return Err(Error::Invalid);
         }
         let last = tokens[tokens.len() - 1];
@@ -1150,15 +1143,6 @@ impl<'a> FlashSlot<'a> {
         let (heads, kv_heads, index_heads, block, top_k) =
             (shape[0], shape[1], shape[4], shape[6], shape[7]);
         let max_t = roles.tok.bytes / 4;
-        if span > max_t
-            || (MAX_SLOTS as u64) > span
-            || block == 0
-            || roles.commit.bytes < 40
-            || roles.step.bytes < max_t * 16
-            || roles.pos.bytes < max_t * (heads + kv_heads + index_heads) * 4
-        {
-            return Err(Error::Invalid);
-        }
         let tok = self.port(roles.tok.va, max_t * 4)?.cast::<i32>();
         let step = self.port(roles.step.va, max_t * 16)?.cast::<i32>();
         let pos = self
@@ -1244,9 +1228,6 @@ impl<'a> FlashSlot<'a> {
         if let Some(filler) = self.filler {
             use super::{ple, walk::MAX_ROWS};
             let bytes = MAX_SLOTS as u64 * (ple::HEADS * ple::HEAD_DIM * 4) as u64;
-            if MAX_SLOTS > MAX_ROWS || roles.ple.bytes < bytes {
-                return Err(Error::Invalid);
-            }
             let mut staged = [0u32; MAX_ROWS * ple::HEADS];
             for (s, bank) in banks.iter().enumerate() {
                 let mut out = [0u32; ple::HEADS];

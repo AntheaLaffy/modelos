@@ -454,19 +454,6 @@ pub fn compose_choice(
     mut emit: impl FnMut(&ChoiceOp) -> Result<()>,
 ) -> Result<()> {
     let layout = Layout::new(input.experts, input.entries)?;
-    if input.cpu_patches > input.experts
-        || input.gpu_patches > input.experts
-        || input.host % 16 != 0
-        || input.device % 16 != 0
-        || input.counts % 4 != 0
-        || input.host == 0
-        || input.device == 0
-        || input.counts == 0
-        || input.host.checked_add(layout.out.host_bytes).is_none()
-        || input.device.checked_add(layout.out.device_bytes).is_none()
-    {
-        return Err(Error::Invalid);
-    }
     Composer {
         input,
         layout,
