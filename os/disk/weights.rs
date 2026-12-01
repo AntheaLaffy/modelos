@@ -179,9 +179,6 @@ impl SourceDisk {
         Ok(disk)
     }
     pub(crate) unsafe fn retire(&mut self) -> Result<bool> {
-        if self.devices.iter().flatten().any(|device| !device.idle()) {
-            return Err(Error::State);
-        }
         for device in &mut self.devices {
             *device = None;
         }
@@ -251,9 +248,6 @@ impl WeightReader {
         self.lanes.free()
     }
     pub(crate) unsafe fn retire(&mut self) -> Result<bool> {
-        if self.steps.iter().any(Option::is_some) {
-            return Err(Error::State);
-        }
         if !self.lanes.retire()? {
             return Ok(false);
         }
@@ -577,9 +571,6 @@ impl ReadLanes {
     /// # Safety
     /// Owner core; no read in flight.
     pub unsafe fn retire(&mut self) -> Result<bool> {
-        if self.busy() {
-            return Err(Error::State);
-        }
         if let Some(slot) = self.slots.iter_mut().find(|slot| slot.is_some()) {
             let lane = slot.as_mut().ok_or(Error::State)?;
             MemoryRegion::retire_slot(&mut lane.bounce)?;

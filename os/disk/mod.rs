@@ -172,10 +172,6 @@ impl<Q: BlockQueue> DiskDevice<Q> {
     pub fn in_flight(&self) -> bool {
         self.flight != 0
     }
-    /// No accepted command or transfer still owns this port.
-    pub fn idle(&self) -> bool {
-        self.active.is_none() && self.flight == 0 && !self.flushing
-    }
     /// `(remaining, in flight)` of the transfer this device holds; `(0, 0)`
     /// means no transfer is active.
     pub fn progress(&self) -> (u64, usize) {
