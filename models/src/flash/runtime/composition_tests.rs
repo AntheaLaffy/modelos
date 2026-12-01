@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: MIT
+//! The composition layout of the workspace Flash model, and the frame
+//! `initialize` and `bind_mapping` entry checks.
+extern crate std;
+use super::*;
+use std::{vec, vec::Vec};
+
+fn with_layout(check: impl FnOnce(&CompositionLayout) + Send + 'static) {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(move || {
+            let data = crate::flash::runtime::tests::physical_parts().unwrap();
+            let model = Model::parse(&data).unwrap();
+            let mut graph_bytes = vec![0; crate::flash::arch::GRAPH_BYTES];
+            let used = crate::flash::arch::prompt_pass(&model, &mut graph_bytes).unwrap();
+            let graph = Graph::parse(&graph_bytes[..used]).unwrap();
+            check(&CompositionLayout::new(&model, &graph, 170, 512).unwrap());
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+fn disjoint_inside(spans: &[Span], limit: u64) {
+    let mut sorted: Vec<Span> = spans.to_vec();
+    sorted.sort_by_key(|s| s.offset);
+    let mut end = 0;
+    for s in sorted {
+        assert_eq!(s.offset % 256, 0, "{s:?} is not 256-byte aligned");
+        assert!(s.offset >= end, "{s:?} overlaps the span before it");
+        end = s.offset + s.bytes;
+    }
+    assert!(end <= limit, "spans end at {end} past {limit}");
+}
+
+#[test]
+fn layout_spans_are_aligned_disjoint_and_inside_their_storage() {
+    with_layout(|l| {
+        disjoint_inside(&l.device, l.arena_bytes);
+        disjoint_inside(&l.host, l.frame.size() as u64);
+        assert_eq!(l.frame.size() % l.frame.align(), 0);
+        assert!(l.capacity >= l.rows && l.layers > 0 && l.experts > 0 && l.top_k > 0);
+        assert_eq!(l.device(DeviceBuffer::GateUpWeights), l.device[0]);
+        assert_eq!(l.host(HostBuffer::StateCounts), l.host[HostBuffer::StateCounts as usize]);
+    });
+}
+
+#[test]
+fn frame_initialize_makes_every_state_counter_fresh() {
+    with_layout(|l| {
+        let mut cpu = vec![0xaau8; l.frame.size()];
+        let frame = unsafe { CompositionFrame::initialize(*l, &mut cpu) }.unwrap();
+        let span = l.host(HostBuffer::StateCounts);
+        assert_eq!(
+            frame.state_counts().len(),
+            span.bytes as usize / core::mem::size_of::<modelos_core::memory::access::StateCounter>()
+        );
+        assert_eq!(frame.state_counts().observations().count(), 0);
+        // Bytes outside the counters are zeroed.
+        let other = l.host(HostBuffer::RouteIds);
+        assert!(cpu_zero(&frame, other));
+    });
+}
+fn cpu_zero(frame: &CompositionFrame<'_>, span: Span) -> bool {
+    frame.cpu[span.offset as usize..(span.offset + span.bytes) as usize]
+        .iter()
+        .all(|b| unsafe { *b.get() } == 0)
+}

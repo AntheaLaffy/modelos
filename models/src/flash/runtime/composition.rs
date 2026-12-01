@@ -870,3 +870,6 @@ impl modelos_core::model::graph::Places for Composition<'_> {
         Ok((range.address(), range.bytes()))
     }
 }
+#[cfg(test)]
+#[path = "composition_tests.rs"]
+mod tests;
