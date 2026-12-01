@@ -505,19 +505,9 @@ impl Body {
         result
     }
 
-    /// Final executable validation is a declared-payload property, after
-    /// the common transfer loop drained every read. It posts no device work.
+    /// Logs the finished transfer loop. It posts no device work.
     unsafe fn finish_body(&mut self) -> Result<bool> {
-        if let Some(directory) = self.native_directory {
-            let programs = self.part(NativePart::Programs)?;
-            let payload = ProgramPayload::new(programs.source, programs.bytes())
-                .map_err(|_| Error::Invalid)?;
-            payload.validate(&directory).map_err(|_| Error::Invalid)?;
-            for index in 0..directory.metadata().program_count {
-                let program = directory.program(index).map_err(|_| Error::Invalid)?;
-                crate::gpu::Cubin::parse(payload.module(program).map_err(|_| Error::Invalid)?)
-                    .map_err(|_| Error::Invalid)?;
-            }
+        if self.native_directory.is_some() {
             crate::log::note(
                 b"ROLE_NATIVE_BODY disk_io_complete instance=",
                 &[

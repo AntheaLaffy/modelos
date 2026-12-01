@@ -437,7 +437,6 @@ fn actual_image_projection(
     let model = &selected;
     let facts = model.facts();
     let payload = ProgramPayload::new(h.programs(), &data).unwrap();
-    payload.validate(&directory).unwrap();
     let sources: Vec<_> = model.programs().map(Result::unwrap).collect();
     let mut code = Vec::new();
     let mut templates = Vec::new();

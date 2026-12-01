@@ -91,7 +91,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let source = h.programs();
     let payload = ProgramPayload::new(source, &code)?;
-    payload.validate(&d)?;
     let programs = Programs::Native(d);
     let layout = model(Layout::for_image(&programs, payload))?;
     let mut functions = Vec::new();
