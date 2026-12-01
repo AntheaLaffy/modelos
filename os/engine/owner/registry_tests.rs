@@ -554,8 +554,8 @@ fn workload_class_belongs_to_the_logical_instance_and_survives_owner_passes() {
         })
         .unwrap();
         assert_eq!(workload_class(id), Ok(Class::Latency));
-        crate::engine::owner::set_instance_class(id, Class::Batch).unwrap();
-        assert_eq!(crate::engine::owner::instance_class(id), Ok(Class::Batch));
+        crate::engine::owner::registry::set_workload_class(id, Class::Batch).unwrap();
+        assert_eq!(crate::engine::owner::registry::workload_class(id), Ok(Class::Batch));
         assert_eq!(
             get(id).unwrap().engine.channel(),
             -1,
@@ -602,7 +602,7 @@ fn workload_class_belongs_to_the_logical_instance_and_survives_owner_passes() {
         let mut c = [crate::server::stage::Connection::EMPTY];
         c[0].used = true;
         c[0].phase = crate::server::stage::Phase::Body;
-        crate::engine::set_instance_vram_share(id, 9 << 30).unwrap();
+        crate::engine::owner::registry::set_vram_share(id, 9 << 30).unwrap();
         let line = std::format!("POST /modelos/control/class/{id}/batch HTTP/1.1");
         c[0].route = crate::server::http::route(line.as_bytes());
         let mut t = Short {
@@ -620,8 +620,8 @@ fn workload_class_belongs_to_the_logical_instance_and_survives_owner_passes() {
             &mut t, &mut c, &[], &mut events_output, |_, _| None, |_, _| Ok(()),
         ).unwrap();
         assert!(t.bytes.is_empty(), "the stream stage must not take the control reply");
-        crate::engine::set_instance_vram_share(id, 8 << 30).unwrap();
-        crate::engine::owner::set_instance_class(id, Class::Latency).unwrap();
+        crate::engine::owner::registry::set_vram_share(id, 8 << 30).unwrap();
+        crate::engine::owner::registry::set_workload_class(id, Class::Latency).unwrap();
         for _ in 0..200 {
             crate::server::serve::reply(&mut t, &mut c, &mut out).unwrap();
             if c[0].phase == crate::server::stage::Phase::Head {
@@ -633,7 +633,7 @@ fn workload_class_belongs_to_the_logical_instance_and_survives_owner_passes() {
         assert!(text.contains("\"channel\":-1"));
         assert!(text.contains("\"applies\":\"new-channel\""));
         assert!(text.contains("\"vram_share\":9663676416"));
-        assert_eq!(crate::engine::instance_vram_share(id), Ok(8 << 30));
+        assert_eq!(crate::engine::owner::registry::vram_share(id), Ok(8 << 30));
         assert_eq!(
             workload_class(id),
             Ok(Class::Latency),
@@ -674,8 +674,8 @@ fn workload_class_belongs_to_the_logical_instance_and_survives_owner_passes() {
             crate::server::serve::reply(&mut share, &mut c, &mut out),
             Ok(0)
         );
-        assert_eq!(crate::engine::instance_vram_share(id), Ok(2 << 30));
-        crate::engine::set_instance_vram_share(id, 1 << 30).unwrap();
+        assert_eq!(crate::engine::owner::registry::vram_share(id), Ok(2 << 30));
+        crate::engine::owner::registry::set_vram_share(id, 1 << 30).unwrap();
         for _ in 0..200 {
             crate::server::serve::reply(&mut share, &mut c, &mut out).unwrap();
             if c[0].phase == crate::server::stage::Phase::Head {
@@ -686,7 +686,7 @@ fn workload_class_belongs_to_the_logical_instance_and_survives_owner_passes() {
         assert!(text.contains("\"vram_share\":2147483648"));
         assert!(text.contains("\"class\":\"latency\""));
         assert!(text.contains("\"applies\":\"placement\""));
-        assert_eq!(crate::engine::instance_vram_share(id), Ok(1 << 30));
+        assert_eq!(crate::engine::owner::registry::vram_share(id), Ok(1 << 30));
         for (verb, expected) in [("GET", 1 << 30), ("POST", 0)] {
             c[0] = crate::server::stage::Connection::EMPTY;
             c[0].used = true;
@@ -708,7 +708,7 @@ fn workload_class_belongs_to_the_logical_instance_and_survives_owner_passes() {
             }
             let text = std::string::String::from_utf8(reply.bytes).unwrap();
             assert!(text.contains(&std::format!("\"vram_share\":{expected}")));
-            assert_eq!(crate::engine::instance_vram_share(id), Ok(expected));
+            assert_eq!(crate::engine::owner::registry::vram_share(id), Ok(expected));
             assert_eq!(workload_class(id), Ok(Class::Latency));
         }
         get(id).unwrap().quiesce().unwrap();
@@ -731,8 +731,8 @@ fn vram_share_belongs_to_the_logical_instance() {
         })
         .unwrap();
         assert_eq!(vram_share(id), Ok(0), "no share until a policy writes one");
-        crate::engine::owner::set_instance_vram_share(id, 3 << 30).unwrap();
-        assert_eq!(crate::engine::owner::instance_vram_share(id), Ok(3 << 30));
+        crate::engine::owner::registry::set_vram_share(id, 3 << 30).unwrap();
+        assert_eq!(crate::engine::owner::registry::vram_share(id), Ok(3 << 30));
         let mut live = crate::engine::OwnerLive::new();
         live.runlists = crate::gpu::runlist::Runlists::empty();
         crate::engine::pass_once(&mut live, 10).unwrap();
@@ -767,7 +767,7 @@ fn the_policy_writes_a_share_only_where_the_operator_set_none() {
             "a policy share is not the operator's"
         );
         // The control route's share is the operator's: the policy leaves it.
-        crate::engine::owner::set_instance_vram_share(id, 3 << 30).unwrap();
+        crate::engine::owner::registry::set_vram_share(id, 3 << 30).unwrap();
         assert_eq!(explicit_vram_share(id), Ok(Some(3 << 30)));
         assert_eq!(write_policy_vram_share(id, 7 << 30), Ok(false));
         assert_eq!(vram_share(id), Ok(3 << 30));

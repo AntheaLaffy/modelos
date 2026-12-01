@@ -901,16 +901,16 @@ fn write_class(
 ) -> fmt::Result {
     use crate::engine;
     let result: Result<_> = (|| unsafe {
-        let channel = engine::instance_by_id(instance)?.engine.channel();
+        let channel = engine::owner::registry::get(instance)?.engine.channel();
         if let Some(class) = class {
-            engine::set_instance_class(instance, class)?;
+            engine::owner::registry::set_workload_class(instance, class)?;
         }
         if let Some(share) = share {
-            engine::set_instance_vram_share(instance, share)?;
+            engine::owner::registry::set_vram_share(instance, share)?;
         }
         Ok((
-            engine::instance_class(instance)?,
-            engine::instance_vram_share(instance)?,
+            engine::owner::registry::workload_class(instance)?,
+            engine::owner::registry::vram_share(instance)?,
             channel,
         ))
     })();
@@ -948,11 +948,11 @@ fn write_control(json: &mut Json<'_>, connection: &Connection) -> fmt::Result {
         | Route::PrefixSpill(selector) => {
             let id = match selector {
                 Name::Id(id) => Some(id),
-                Name::Key => unsafe { engine::instance_id_by_name(name) }.ok(),
+                Name::Key => unsafe { engine::owner::registry::id_by_name(name) }.ok(),
                 Name::First => unsafe { engine::first_instance() },
             };
             if matches!(route, Route::Load(_))
-                && id.is_none_or(|id| unsafe { engine::instance_by_id(id) }.is_err())
+                && id.is_none_or(|id| unsafe { engine::owner::registry::get(id) }.is_err())
             {
                 return write_operation(
                     json,
@@ -969,7 +969,7 @@ fn write_control(json: &mut Json<'_>, connection: &Connection) -> fmt::Result {
             let error = match route {
                 Route::Unload(_) => {
                     let outcome = unsafe { engine::stop_for(id) };
-                    let info = unsafe { engine::instance_by_id(id) }.ok();
+                    let info = unsafe { engine::owner::registry::get(id) }.ok();
                     let state = info
                         .as_ref()
                         .map_or(if outcome.is_ok() { 0 } else { 4 }, |info| {
@@ -982,7 +982,7 @@ fn write_control(json: &mut Json<'_>, connection: &Connection) -> fmt::Result {
                     };
                     return write_management(json, id, state, live, outcome.err());
                 }
-                Route::PrefixSpill(_) => unsafe { engine::instance_by_id(id) }
+                Route::PrefixSpill(_) => unsafe { engine::owner::registry::get(id) }
                     .and_then(|instance| {
                         if instance.state() != crate::InstanceState::Ready
                             || instance.accounting().live != 0
@@ -1035,7 +1035,7 @@ fn write_control(json: &mut Json<'_>, connection: &Connection) -> fmt::Result {
             write_class(json, instance, None, bytes, "placement")
         }
         Route::Policy { instance, policy } => {
-            let (result, policy, placement) = match unsafe { engine::instance_by_id(instance) } {
+            let (result, policy, placement) = match unsafe { engine::owner::registry::get(instance) } {
                 Ok(instance) => {
                     let result = instance.set_policy(policy);
                     let policy = instance.policy();
@@ -1078,7 +1078,7 @@ fn write_control(json: &mut Json<'_>, connection: &Connection) -> fmt::Result {
             ];
             json.write_str("{\"models\":[")?;
             let mut after = 0;
-            while let Ok(Some(info)) = unsafe { engine::instance_next(after) } {
+            while let Ok(Some(info)) = unsafe { engine::owner::registry::next(after) } {
                 if after != 0 {
                     json.write_char(',')?;
                 }

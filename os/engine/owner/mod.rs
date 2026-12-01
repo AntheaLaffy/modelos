@@ -335,18 +335,8 @@ impl crate::engine::objects::TestEngine for ModelGpu<'_> {
 }
 pub(crate) mod loading;
 /// Instance-lifetime registry, serialized by the model owner.
-pub(crate) mod registry;
+pub mod registry;
 
-pub use registry::{
-    get as instance_by_id,
-    workload_class as instance_class,
-    set_workload_class as set_instance_class,
-    vram_share as instance_vram_share,
-    set_vram_share as set_instance_vram_share,
-    id_by_name as instance_id_by_name,
-    next as instance_next,
-    destroy as instance_destroy,
-};
 
 /// The first live Instance, or `None` while none is registered.
 ///

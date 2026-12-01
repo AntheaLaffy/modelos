@@ -491,9 +491,9 @@ impl Capacity {
 #[cfg(all(feature = "kernel", not(test)))]
 unsafe fn required_capacity() -> crate::Result<Capacity> {
     let (mut requests, mut events, mut after) = (0usize, 0usize, 0u64);
-    while let Some(info) = crate::engine::instance_next(after)? {
+    while let Some(info) = crate::engine::owner::registry::next(after)? {
         after = info.id;
-        if let Ok(instance) = crate::engine::instance_by_id(info.id) {
+        if let Ok(instance) = crate::engine::owner::registry::get(info.id) {
             requests = requests
                 .checked_add(instance.image().bounds().max_batch)
                 .ok_or(crate::Error::Capacity)?;
@@ -617,7 +617,7 @@ pub fn end_refused(connections: &mut [Connection]) -> usize {
         let id = connections[index].instance;
         // Safety: the registry is the same `'static` set `pass` borrows, and
         // this borrow ends before `pass` runs.
-        let Ok(instance) = (unsafe { crate::engine::instance_by_id(id) }) else {
+        let Ok(instance) = (unsafe { crate::engine::owner::registry::get(id) }) else {
             continue;
         };
         if !instance.state_refused() {
@@ -693,7 +693,7 @@ pub fn admit_ready(
         };
         // Safety: the registry is the same `'static` set `pass` borrows, and
         // this borrow ends before `pass` runs.
-        let Ok(instance) = (unsafe { crate::engine::instance_by_id(id) }) else {
+        let Ok(instance) = (unsafe { crate::engine::owner::registry::get(id) }) else {
             continue;
         };
         let parked = match instance.state() {
@@ -722,7 +722,7 @@ pub fn admit_ready(
     for row in rows {
         let (index, id) = (row.pending.key, row.pending.instance);
         // Safety: as above; this borrow too ends before `pass` runs.
-        let Ok(instance) = (unsafe { crate::engine::instance_by_id(id) }) else {
+        let Ok(instance) = (unsafe { crate::engine::owner::registry::get(id) }) else {
             continue;
         };
         if row.late && !connections[index].late {
