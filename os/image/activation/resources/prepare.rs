@@ -5,7 +5,7 @@
 use super::plan::{PrepareRequirements, RegionRequirement, PREPARE_BACKINGS};
 use crate::{
     gpu::{device::space::Space, program::RelocationSlot},
-    image::activation::retirement::{Allocation, Retirement},
+    image::activation::retirement::Allocation,
     memory::{CoherentRam, Kind, MemoryRegion, Object, Tier},
     model::{PreparationAlias, PreparationHandoff, PreparationSlot, PreparationTemplate},
     platform::objects,
@@ -202,11 +202,9 @@ impl PrepareBackings {
     pub(super) unsafe fn retire(
         &mut self,
         space: &mut Space<'_>,
-        next: &mut u64,
-        last: &mut Option<Retirement>,
     ) -> Result<bool> {
         for allocation in self.allocations.iter_mut().rev() {
-            if !allocation.retire(space, next, last)? {
+            if !allocation.retire(space)? {
                 return Ok(false);
             }
         }

@@ -2643,8 +2643,6 @@ impl<'c> Resources<'c> {
     pub(crate) unsafe fn retire(
         &mut self,
         space: &mut Space<'_>,
-        next: &mut u64,
-        last: &mut Option<super::retirement::Retirement>,
     ) -> Result<bool> {
         if self.device.is_some() || self.taken.is_some() {
             return Err(Error::State);
@@ -2670,21 +2668,21 @@ impl<'c> Resources<'c> {
             }
         }
         for k in (1..LOCAL_EXTENTS).rev() {
-            if !(*self.slots.add(local_slot(k))).retire(space, next, last)? {
+            if !(*self.slots.add(local_slot(k))).retire(space)? {
                 return Ok(false);
             }
         }
         // The KV's extents after its first, mapped with slot 4 as one unit.
         for k in (1..KV_EXTENTS).rev() {
-            if !(*self.slots.add(kv_slot(k))).retire(space, next, last)? {
+            if !(*self.slots.add(kv_slot(k))).retire(space)? {
                 return Ok(false);
             }
         }
-        if !super::retirement::allocations(self.slots, &mut self.mapped, space, next, last)? {
+        if !super::retirement::allocations(self.slots, &mut self.mapped, space)? {
             return Ok(false);
         }
         if let Some(owner) = self.prepare_backings.as_mut() {
-            if !owner.retire(space, next, last)? {
+            if !owner.retire(space)? {
                 return Ok(false);
             }
             self.prepare_backings = None;

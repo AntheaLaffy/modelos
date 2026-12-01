@@ -105,7 +105,6 @@ pub struct Completed {
     #[cfg(test)]
     copy_fixture: Option<(Option<crate::memory::MemoryRegion<crate::memory::CoherentRam>>, u64)>,
     operation: Option<crate::step::PlacementRequest>,
-    last: Option<crate::image::activation::retirement::Retirement>,
     next: u64,
     instance: u64,
 }
@@ -138,20 +137,18 @@ impl Graph {
     unsafe fn retire(
         &mut self,
         space: &mut crate::gpu::device::space::Space<'_>,
-        next: &mut u64,
-        last: &mut Option<crate::image::activation::retirement::Retirement>,
     ) -> Result<bool> {
         if let Some(pool) = self.memory.pool.as_mut() {
             if self.memory.pool_published {
                 return Err(Error::State);
             }
-            if !pool.retire(space, next, last)? {
+            if !pool.retire(space)? {
                 return Ok(false);
             }
             self.memory.pool = None;
         }
         if let Some(residency) = self.residency.as_mut() {
-            if !residency.retire(space, next, last)? {
+            if !residency.retire(space)? {
                 return Ok(false);
             }
             self.residency = None;
@@ -270,7 +267,6 @@ impl Completed {
             #[cfg(test)]
             copy_fixture: None,
             operation: None,
-            last: None,
             next: 0,
             instance,
         }
@@ -310,7 +306,6 @@ impl Completed {
             #[cfg(test)]
             copy_fixture: None,
             operation: None,
-            last: None,
             next,
             instance,
         }
@@ -448,7 +443,7 @@ impl Completed {
         {
             // Retirement serials build on the engine's own, as unload's do.
             self.next = self.next.max(serial).max(1);
-            upload.release_source(space, &mut self.next, &mut self.last)?;
+            upload.release_source(space)?;
             return Ok(());
         }
         self.drop_copy().map(|_| ())
@@ -653,7 +648,6 @@ impl Completed {
         if self.operation.is_none() {
             self.operation = Some(request);
             self.next = request.ticket;
-            self.last = None;
             let (id, rm_handle, compute) =
                 self.code.as_ref().ok_or(Error::State)?.channel_metadata();
             let channel = instance.detach_placement_channel(request.ticket)?;
@@ -680,10 +674,7 @@ impl Completed {
         if let Some(body) = self.body.as_ref() {
             body.retained_ram()?;
         }
-        instance.complete_model_park(
-            request.ticket,
-            self.last.as_ref().ok_or(Error::State)?.completed_step()?,
-        )?;
+        instance.complete_model_park(request.ticket, request.ticket)?;
         self.operation = None;
         self.evicting_ram = self.pressure;
         self.log(c"ROLE_IMAGE parked", space);
@@ -816,7 +807,7 @@ impl Completed {
                 // Retirement serials build on the engine's own, as unload's do.
                 self.next = self.next.max(serial).max(1);
                 let pool = memory.pool.as_mut().ok_or(Error::State)?;
-                unsafe { pool.retire_to(keep, space, &mut self.next, &mut self.last) }?;
+                unsafe { pool.retire_to(keep, space) }?;
             }
             Shrink::Free(index) => unsafe { body.give_back_ram_tier(index) }?,
             Shrink::Done => {
@@ -893,28 +884,28 @@ impl Completed {
         // A parked native body can shed its retained modules on real RAM
         // pressure too. Their payload borrows end before Body returns parts.
         if let Some(resources) = self.resources.as_mut() {
-            if !resources.retire(space, &mut self.next, &mut self.last)? {
+            if !resources.retire(space)? {
                 return Ok(true);
             }
             settle_kept_kv(&mut self.growth, resources)?;
             self.resources = None;
         }
         if let Some(code) = self.code.as_mut() {
-            if !code.retire(space, &mut self.next, &mut self.last)? {
+            if !code.retire(space)? {
                 return Ok(true);
             }
             self.code = None;
         }
         // Weights a growth kept mapped (`Upload::rejoin`) go as a park's do.
         if let Some(upload) = self.upload.as_mut() {
-            if !upload.retire(space, &mut self.next, &mut self.last)? {
+            if !upload.retire(space)? {
                 return Ok(true);
             }
             self.upload = None;
         }
         self.take_pool_addresses();
         if let Some(graph) = self.graph.as_mut() {
-            if !graph.retire(space, &mut self.next, &mut self.last)? {
+            if !graph.retire(space)? {
                 return Ok(true);
             }
             self.graph = None;
@@ -959,7 +950,7 @@ impl Completed {
         keep_code: bool,
     ) -> Result<bool> {
         if let Some(owner) = self.acceptance.as_mut() {
-            if !owner.retire(space, &mut self.next, &mut self.last)? {
+            if !owner.retire(space)? {
                 return Ok(false);
             }
             self.acceptance = None;
@@ -969,13 +960,12 @@ impl Completed {
                 space,
                 &mut self.channel,
                 &mut self.next,
-                &mut self.last,
                 crate::platform::envelope::role_now_ns(),
             )? {
                 return Ok(false);
             }
         } else if let Some(owner) = self.resources.as_mut() {
-            if !owner.retire(space, &mut self.next, &mut self.last)? {
+            if !owner.retire(space)? {
                 return Ok(false);
             }
             if let Some(owner) = self.resources.as_mut() {
@@ -986,7 +976,7 @@ impl Completed {
         if keep_code {
             self.code.as_mut().ok_or(Error::State)?.park()?;
         } else if let Some(owner) = self.code.as_mut() {
-            if !owner.retire(space, &mut self.next, &mut self.last)? {
+            if !owner.retire(space)? {
                 return Ok(false);
             }
             self.code = None;
@@ -995,7 +985,7 @@ impl Completed {
         // its wake rejoins them (`Upload::rejoin`).
         let keep_weights = keep_code && self.growth_keeps_weights();
         if let Some(owner) = self.upload.as_mut().filter(|_| !keep_weights) {
-            if !owner.retire(space, &mut self.next, &mut self.last)? {
+            if !owner.retire(space)? {
                 return Ok(false);
             }
             self.upload = None;
@@ -1003,7 +993,7 @@ impl Completed {
         if self.pressure {
             self.take_pool_addresses();
             if let Some(graph) = self.graph.as_mut() {
-                if !graph.retire(space, &mut self.next, &mut self.last)? {
+                if !graph.retire(space)? {
                     return Ok(false);
                 }
                 self.graph = None;

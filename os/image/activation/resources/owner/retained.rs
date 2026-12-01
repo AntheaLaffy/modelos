@@ -218,7 +218,6 @@ impl<'c> Resources<'c> {
         space: &mut Space<'_>,
         channel: &mut Option<Taken<'c>>,
         next: &mut u64,
-        last: &mut Option<super::super::retirement::Retirement>,
         now: u64,
     ) -> Result<bool> {
         if self.state_phase == Phase::Parked {
@@ -292,12 +291,12 @@ impl<'c> Resources<'c> {
             .get(self.state_cursor)
             .filter(|_| self.state_cursor < plan.count)
         {
-            if (*self.slots.add(span.slot)).retire(space, next, last)? {
+            if (*self.slots.add(span.slot)).retire(space)? {
                 self.state_cursor += 1;
             }
             return Ok(false);
         }
-        if !self.park_tail(space, next, last)? {
+        if !self.park_tail(space)? {
             return Ok(false);
         }
         self.state_phase = Phase::Parked;
@@ -311,8 +310,6 @@ impl<'c> Resources<'c> {
     unsafe fn park_tail(
         &mut self,
         space: &mut Space<'_>,
-        next: &mut u64,
-        last: &mut Option<super::super::retirement::Retirement>,
     ) -> Result<bool> {
         if !self.kv_parks_unmoved() {
             return Ok(true);
@@ -330,7 +327,7 @@ impl<'c> Resources<'c> {
             super::super::retirement::buffer(&mut self.tail_buffer)?;
         }
         for k in (0..self.kv_count).rev() {
-            if !(*self.slots.add(kv_slot(k))).retire(space, next, last)? {
+            if !(*self.slots.add(kv_slot(k))).retire(space)? {
                 return Ok(false);
             }
         }

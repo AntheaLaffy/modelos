@@ -38,7 +38,6 @@ impl Retained {
                     shedding: false,
                                     copy_fixture: None,
                     operation: None,
-                    last: None,
                     next: wake.next,
                 })
                 .collect(),

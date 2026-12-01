@@ -36,7 +36,7 @@ pub(crate) use medium::Medium;
 #[cfg(feature = "kernel")]
 use crate::{
     gpu::device::space::Space,
-    image::activation::retirement::{Allocation, Retirement},
+    image::activation::retirement::Allocation,
 };
 
 #[cfg(any(feature = "kernel", test))]
@@ -52,8 +52,6 @@ struct Frame {
     buffer: Option<MemoryRegion<CoherentRam>>,
     #[cfg(feature = "kernel")]
     mapping: Allocation,
-    #[cfg(feature = "kernel")]
-    last: Option<Retirement>,
     regions: Vec<crate::memory::Region>,
     schema: Vec<u8>,
     refs: Vec<&'static Mapping>,
@@ -108,7 +106,7 @@ impl Frame {
     /// Copy users and native prepared borrows have already drained. Retire
     /// only this temporary GPU view; keep the Snapshot and its RAM pin.
     #[cfg(feature = "kernel")]
-    unsafe fn retire_mapping(&mut self, space: &mut Space<'_>, serial: &mut u64) -> Result<bool> {
+    unsafe fn retire_mapping(&mut self, space: &mut Space<'_>) -> Result<bool> {
         if !self.refs.is_empty() {
             return Err(Error::State);
         }
@@ -117,10 +115,7 @@ impl Frame {
         if self.mapping.pending.is_some() && !self.finish_mapping(space)? {
             return Ok(false);
         }
-        if self.mapping.mapped.is_some() {
-            *serial = serial.checked_add(1).ok_or(Error::Capacity)?;
-        }
-        self.mapping.retire(space, serial, &mut self.last)
+        self.mapping.retire(space)
     }
     /// Settle the original copy, keeping the Snapshot on a failed restore.
     #[cfg(feature = "kernel")]
@@ -609,8 +604,6 @@ impl Store {
                     buffer: None,
                     #[cfg(feature = "kernel")]
                     mapping: Allocation::new(),
-                    #[cfg(feature = "kernel")]
-                    last: None,
                     regions,
                     schema,
                     refs: Vec::new(),
@@ -778,7 +771,7 @@ impl Store {
             let result = if op.done {
                 let frame = &mut self.frames[op.slot];
                 if frame.mapping_retained() {
-                    frame.retire_mapping(space, serial).map(|_| true)
+                    frame.retire_mapping(space).map(|_| true)
                 } else {
                     Ok(false)
                 }
@@ -801,7 +794,7 @@ impl Store {
             if f.valid || !f.entry.cache.is_null() {
                 continue;
             }
-            if f.mapping_retained() && !f.retire_mapping(space, serial)? {
+            if f.mapping_retained() && !f.retire_mapping(space)? {
                 return Ok(false);
             }
             f.retire_backing()?;
@@ -1212,8 +1205,6 @@ mod tests {
                 buffer: Some(buffer),
                 #[cfg(feature = "kernel")]
                 mapping: Allocation::new(),
-                #[cfg(feature = "kernel")]
-                last: None,
                 regions: Vec::new(),
                 schema: alloc::vec![5; 32],
                 refs: Vec::new(),
@@ -1405,8 +1396,6 @@ mod tests {
                 buffer: None,
                 #[cfg(feature = "kernel")]
                 mapping: Allocation::new(),
-                #[cfg(feature = "kernel")]
-                last: None,
                 regions: Vec::new(),
                 schema,
                 refs: Vec::new(),

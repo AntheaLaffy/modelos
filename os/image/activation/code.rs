@@ -816,8 +816,6 @@ impl<'c> Code<'c> {
     pub(crate) unsafe fn retire(
         &mut self,
         space: &mut Space<'_>,
-        next: &mut u64,
-        last: &mut Option<super::retirement::Retirement>,
     ) -> Result<bool> {
         if self.device.is_some() {
             return Err(Error::State);
@@ -836,13 +834,13 @@ impl<'c> Code<'c> {
             // prepare may have allocated later slots before the first poll.
             // Retire unposted reservations too, once, using their real owners.
             for index in 0..self.layout.modules + STAGING_MAPS {
-                if !(*self.slots.add(index)).retire(space, next, last)? {
+                if !(*self.slots.add(index)).retire(space)? {
                     return Ok(false);
                 }
             }
             self.mapped = 0;
         }
-        if !super::retirement::allocations(self.slots, &mut self.mapped, space, next, last)? {
+        if !super::retirement::allocations(self.slots, &mut self.mapped, space)? {
             return Ok(false);
         }
         super::retirement::buffer(&mut self.source)?;

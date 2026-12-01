@@ -99,102 +99,17 @@ fn actual_mmu_publication_requires_map_and_unmap_fences() {
     let mapping = pending.finish(&mut pt, &mut hw).ok().unwrap();
     assert_eq!(mapping.object(), id);
     assert_eq!(mapping.granule_bytes(), 2 << 20);
-    // The production retirement device owns this same actual Mapping and
-    // submits PTE retirement as an empty-batch Step, not a CPU completion flag.
-    use modelos_core::{
-        gpu::retirement::Unmap,
-        resources::{Completion, Op, Posted, Ticket},
-        step::{Device, Node, Status, Step},
-    };
-    struct Predecessor(Option<Ticket>);
-    impl Device for Predecessor {
-        fn post(
-            &mut self,
-            ticket: Ticket,
-            op: &Op<'_>,
-            work: &[modelos_core::Work],
-        ) -> modelos_core::Result<Posted> {
-            assert!(matches!(op, Op::Gpu { .. }));
-            assert!(work.is_empty());
-            self.0 = Some(ticket);
-            Ok(Posted::Accepted)
-        }
-        fn poll(&mut self) -> modelos_core::Result<Option<Completion>> {
-            Ok(self.0.take().map(|ticket| Completion {
-                ticket,
-                result: Ok(()),
-                busy_ns: 0,
-            }))
-        }
-    }
-    let mut retirement = unsafe { Unmap::after_work_fence(mapping) };
-    let nodes = [
-        Node {
-            device: 0,
-            op: Op::Gpu { program: 1, segment: 0, bindings: 0 },
-            gated: false,
-        },
-        Node {
-            device: 1,
-            op: retirement.op(),
-            gated: true,
-        },
-    ];
-    let mut step = Step::<2>::new(91, &nodes, &[]).unwrap();
-    let mut predecessor = Predecessor(None);
-    assert_eq!(
-        step.post_ready(&mut [
-            &mut predecessor,
-            &mut retirement.device(&mut m, &mut pt, &mut hw)
-        ]),
-        Ok(1)
-    );
-    assert!(
-        retirement
-            .device(&mut m, &mut pt, &mut hw)
-            .poll()
-            .unwrap()
-            .is_none(),
-        "unmap waits for its caller's predecessor"
-    );
+    // Retirement clears the PTEs and keeps the pin until the MMU fence.
+    let quiet = unsafe { Quiescent::after_work_fence() };
+    let pending = pt.unmap(&mut m, &mut hw, mapping, &quiet).ok().unwrap();
     assert_eq!(m.free(id), Err(Error::Busy));
-    let prior = predecessor.poll().unwrap().unwrap();
-    step.complete(0, prior).unwrap();
-    assert_eq!(
-        step.post_ready(&mut [
-            &mut predecessor,
-            &mut retirement.device(&mut m, &mut pt, &mut hw)
-        ]),
-        Ok(1)
-    );
-    assert_eq!(m.free(id), Err(Error::Busy));
-    assert!(retirement
-        .device(&mut m, &mut pt, &mut hw)
-        .poll()
-        .unwrap()
-        .is_none());
-    assert!(!retirement.finished());
-    assert_ne!(step.status(), Status::Complete);
+    let (error, pending) = pending.finish(&mut m, &mut pt, &mut hw).err().unwrap();
+    assert_eq!(error, Error::Busy);
     assert_eq!(m.free(id), Err(Error::Busy));
     unsafe {
         write_volatile(hwbar.add(INVALIDATE), 0);
     }
-    let completion = retirement
-        .device(&mut m, &mut pt, &mut hw)
-        .poll()
-        .unwrap()
-        .unwrap();
-    assert_eq!(completion.ticket.step, 91);
-    assert_eq!(completion.busy_ns, 0);
-    assert_eq!(completion.ticket.op, 1);
-    step.complete(1, completion).unwrap();
-    assert_eq!(step.status(), Status::Complete);
-    assert!(retirement.finished());
-    assert!(retirement
-        .device(&mut m, &mut pt, &mut hw)
-        .poll()
-        .unwrap()
-        .is_none());
+    pending.finish(&mut m, &mut pt, &mut hw).ok().unwrap();
     m.free(id).unwrap();
     assert!(hw.completed(&1).unwrap());
 

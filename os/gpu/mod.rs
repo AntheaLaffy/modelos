@@ -55,5 +55,3 @@ pub fn set_link_rate(bytes_per_second: u64) {
     LINK_RATE.store(bytes_per_second, core::sync::atomic::Ordering::Relaxed);
 }
 
-/// Fenced retirement through the same Step and MMU device.
-pub mod retirement;

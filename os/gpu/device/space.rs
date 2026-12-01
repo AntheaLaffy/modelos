@@ -1255,17 +1255,85 @@ impl Mapped {
 }
 
 impl Mapped {
-    /// Hand the original mapping and VA reservation to its retirement owner.
-    /// The caller places `Unmap::op()` in its own Step and returns this VA
-    /// reservation only after that exact device fence completes.
+    /// Clear this mapping's PTEs and post one MMU invalidate. The physical
+    /// pin and the VA stay held until `Unmapping::poll` sees the fence.
     /// # Safety
     /// Every compiler, CPU view and accepted user has drained and will not
     /// run again. Keep physical backing through retirement or recovery.
-    pub unsafe fn into_unmap(self) -> (crate::gpu::retirement::Unmap<u64>, Reservation) {
-        (
-            crate::gpu::retirement::Unmap::after_work_fence(self.mapping),
-            self.reservation,
-        )
+    pub unsafe fn unmap(
+        self,
+        space: &mut Space<'_>,
+    ) -> core::result::Result<Unmapping, (memory::Error, Self)> {
+        let state = &mut *space.state;
+        let quiet = Quiescent::after_work_fence();
+        let reservation = self.reservation;
+        objects::with_memory(|memory| {
+            if memory
+                .get(self.mapping.object())
+                .is_ok_and(|object| matches!(object.kind, Kind::KvBlock | Kind::Tensor))
+            {
+                state.counter = state.counter.on(CounterEvent::Remap);
+            }
+            match state.tables.as_mut().unwrap().unmap(
+                memory,
+                state.mmu.as_mut().unwrap(),
+                self.mapping,
+                &quiet,
+            ) {
+                Ok(pending) => Ok(Unmapping {
+                    pending: Some(pending),
+                    reservation: Some(reservation),
+                }),
+                Err((error, mapping)) => Err((
+                    error,
+                    Mapped {
+                        mapping,
+                        reservation,
+                    },
+                )),
+            }
+        })
+    }
+}
+/// A mapping whose PTEs are cleared, held with its VA until the MMU fence.
+#[must_use = "Keep the pin and VA until the MMU fence completes"]
+pub struct Unmapping {
+    pending: Option<crate::gpu::page_tables::PendingUnmap<u64>>,
+    reservation: Option<Reservation>,
+}
+impl Unmapping {
+    /// `Ok(true)` once the MMU fence completed, the pin dropped and the VA
+    /// went back to its address owner. An error keeps what is still held.
+    pub fn poll(&mut self, space: &mut Space<'_>) -> memory::Result<bool> {
+        if let Some(pending) = self.pending.take() {
+            let state = unsafe { &mut *space.state };
+            let result = unsafe {
+                objects::with_memory(|memory| {
+                    pending.finish(
+                        memory,
+                        state.tables.as_mut().unwrap(),
+                        state.mmu.as_mut().unwrap(),
+                    )
+                })
+            };
+            match result {
+                Ok(()) => {}
+                Err((error, pending)) => {
+                    self.pending = Some(pending);
+                    return match error {
+                        memory::Error::Busy => Ok(false),
+                        error => Err(error),
+                    };
+                }
+            }
+        }
+        if let Some(reservation) = self.reservation.take() {
+            if let Err((error, reservation)) = space.release(reservation) {
+                self.reservation = Some(reservation);
+                return Err(error);
+            }
+        }
+        Ok(true)
     }
 }
 impl Space<'_> {
@@ -1282,36 +1350,6 @@ impl Space<'_> {
                 .release(reservation.lease.ticket)
         })();
         result.map_err(|e| (e, reservation))
-    }
-    /// Borrow the original unmap Device for one serialized owner pass.
-    /// The caller owns scheduling and exact completion routing in its Step;
-    /// this mechanism neither builds a graph nor publishes VA retirement.
-    pub fn with_unmap_device<T>(
-        &mut self,
-        unmap: &mut crate::gpu::retirement::Unmap<u64>,
-        action: impl FnOnce(&mut dyn crate::resources::Device) -> crate::Result<T>,
-    ) -> crate::Result<T> {
-        let state = unsafe { &mut *self.state };
-        unsafe {
-            objects::with_memory(|memory| {
-                if !unmap.finished() {
-                    if let crate::resources::Op::Unmap { object, .. } = unmap.op() {
-                        if memory
-                            .get(object)
-                            .is_ok_and(|object| matches!(object.kind, Kind::KvBlock | Kind::Tensor))
-                        {
-                            state.counter = state.counter.on(CounterEvent::Remap);
-                        }
-                    }
-                }
-                let mut device = unmap.device(
-                    memory,
-                    state.tables.as_mut().unwrap(),
-                    state.mmu.as_mut().unwrap(),
-                );
-                action(&mut device)
-            })
-        }
     }
     /// Free only the original unpinned backing after its users/MMU fenced.
     pub fn free(&mut self, id: ObjectId) -> memory::Result<()> {

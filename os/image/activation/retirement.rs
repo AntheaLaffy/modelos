@@ -1,73 +1,13 @@
 // SPDX-License-Identifier: MIT
-//! Resource retirement shared by the original Image stages. Actual map Steps
-//! precede backing release; every refusal returns ownership to the same field.
+//! Resource retirement shared by the original Image stages. A mapping's MMU
+//! fence precedes backing release; every refusal returns ownership to the same field.
 use crate::{
-    engine::{Node, Step},
-    gpu::device::space::{Mapped, Pending, Reservation, Space},
+    gpu::device::space::{Mapped, Pending, Reservation, Space, Unmapping},
     memory::{ObjectId, Tier},
     platform::objects,
     memory::{CoherentRam, MemoryRegion},
-    resources::{Op, Status},
     Error, Result,
 };
-/// One Image-owned retirement Step and its original VA capability.
-#[must_use = "Retain original retirement/VA ownership through failure or reset"]
-pub(crate) struct Retirement {
-    mapping: crate::gpu::retirement::Unmap<u64>,
-    step: Step<'static, 1>,
-    reservation: Option<Reservation>,
-}
-impl Retirement {
-    /// # Safety
-    /// The Image detached and drained every old compiler, CPU and device user.
-    unsafe fn new(mapped: Mapped, step_id: u64) -> core::result::Result<Self, (Error, Mapped)> {
-        let mapping = mapped.mapping();
-        let node = Node {
-            device: 0,
-            op: Op::Unmap {
-                object: mapping.object(),
-                virtual_address: mapping.virtual_address(),
-                bytes: mapping.bytes(),
-            },
-            gated: false,
-        };
-        let step = match Step::new(step_id, &[node], &[]) {
-            Ok(step) => step,
-            Err(error) => return Err((error, mapped)),
-        };
-        let (mapping, reservation) = mapped.into_unmap();
-        Ok(Self {
-            mapping,
-            step,
-            reservation: Some(reservation),
-        })
-    }
-    fn poll(&mut self, space: &mut Space<'_>) -> Result<bool> {
-        let step = &mut self.step;
-        space
-            .with_unmap_device(&mut self.mapping, |device| {
-                if let Some(completion) = device.poll()? {
-                    step.complete(0, completion)?;
-                }
-                if step.status() != Status::Complete {
-                    step.post_ready(&mut [device])?;
-                }
-                Ok(())
-            })
-            ?;
-        if self.step.status() != Status::Complete {
-            return Ok(false);
-        }
-        if let Some(reservation) = self.reservation.take() {
-            if let Err((_, reservation)) = space.release(reservation) {
-                self.reservation = Some(reservation);
-                return Err(Error::Engine);
-            }
-        }
-        Ok(true)
-    }
-}
-
 /// One Image allocation slot shared by initialization and retirement owners.
 /// It stores original capabilities, not another object table or allocator.
 pub(crate) struct Allocation {
@@ -77,7 +17,7 @@ pub(crate) struct Allocation {
     pub reservation: Option<Reservation>,
     pub pending: Option<Pending>,
     pub mapped: Option<Mapped>,
-    retiring: Option<Retirement>,
+    retiring: Option<Unmapping>,
     /// Release keeps this KV extent charged instead of freeing it: a growth
     /// that extends the KV adopts it (`Resources::keep_kv`).
     keep: bool,
@@ -194,38 +134,24 @@ impl Allocation {
     /// # Safety
     /// All old model users and typed views have been detached after actual
     /// drainage. The containing charged frame stays live through this operation.
-    pub unsafe fn retire(
-        &mut self,
-        space: &mut Space<'_>,
-        next: &mut u64,
-        last: &mut Option<Retirement>,
-    ) -> crate::Result<bool> {
+    pub unsafe fn retire(&mut self, space: &mut Space<'_>) -> crate::Result<bool> {
         if self.pending.is_some() {
             return Err(crate::Error::State);
         }
-        if self.mapped.is_some() {
-            let serial = next
-                .checked_add(1)
-                .filter(|_| *next != 0)
-                .ok_or(crate::Error::Capacity)?;
-            if self.retiring.is_some() {
-                return Err(crate::Error::State);
-            }
-            let mapped = self.mapped.take().unwrap();
-            match Retirement::new(mapped, *next) {
-                Ok(r) => self.retiring = Some(r),
-                Err((e, m)) => {
-                    self.mapped = Some(m);
-                    return Err(e);
+        if let Some(mapped) = self.mapped.take() {
+            match mapped.unmap(space) {
+                Ok(unmapping) => self.retiring = Some(unmapping),
+                Err((_, mapped)) => {
+                    self.mapped = Some(mapped);
+                    return Err(crate::Error::Engine);
                 }
             }
-            *next = serial;
         }
         if let Some(retiring) = self.retiring.as_mut() {
-            if !retiring.poll(space)? {
+            if !retiring.poll(space).map_err(|_| crate::Error::Engine)? {
                 return Ok(false);
             }
-            *last = self.retiring.take();
+            self.retiring = None;
         }
         if let Some(reservation) = self.reservation.take() {
             if let Err((_e, r)) = space.release(reservation) {
@@ -264,19 +190,6 @@ impl Allocation {
     }
 }
 
-impl Retirement {
-    /// Original empty-batch Step after actual MMU and VA retirement.
-    pub(crate) fn completed_step(&self) -> crate::Result<u64> {
-        if self.reservation.is_some()
-            || !self.mapping.finished()
-            || self.step.status() != crate::step::Status::Complete
-        {
-            return Err(crate::Error::State);
-        }
-        Ok(self.step.id())
-    }
-}
-
 /// # Safety
 /// The caller detached every old model reader. `slots` remains in its original
 /// charged frame through all MMU operations and uncertain completions.
@@ -284,11 +197,9 @@ pub(super) unsafe fn allocations(
     slots: *mut Allocation,
     cursor: &mut usize,
     space: &mut Space<'_>,
-    next: &mut u64,
-    last: &mut Option<Retirement>,
 ) -> Result<bool> {
     if *cursor != 0 {
-        if (*slots.add(*cursor - 1)).retire(space, next, last)? {
+        if (*slots.add(*cursor - 1)).retire(space)? {
             *cursor -= 1;
         }
         return Ok(false);

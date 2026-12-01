@@ -46,8 +46,6 @@ passed in the actual `native-channels-r1` GPU guest. Fresh model mappings and
 tensor copies are a separate changed-source first-use boundary. Its README describes the exact
 ownership seam and touched CPU checks.
 
-`space::Mapped::into_unmap` hands the original Unmap transaction and VA
-reservation to the caller after old users drain. `Space::with_unmap_device`
-borrows the original Memory, PageTables and hardware MMU for that caller's
-Step. The Image owner builds and progresses retirement Steps; this GPU
-mechanism owns neither an engine graph nor an Image allocation table.
+`space::Mapped::unmap` clears a drained mapping's PTEs and posts one MMU
+invalidate; `Unmapping::poll` returns its VA once that fence completes. This
+GPU mechanism owns neither an engine graph nor an Image allocation table.

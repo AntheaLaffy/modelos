@@ -652,14 +652,12 @@ impl Acceptance {
     pub(crate) unsafe fn retire(
         &mut self,
         space: &mut Space<'_>,
-        next: &mut u64,
-        last: &mut Option<super::retirement::Retirement>,
     ) -> Result<bool> {
         if self.binding.is_some() || self.refused_channel.is_some() {
             return Err(Error::State);
         }
         self.done = false;
-        if !super::retirement::allocations(self.slots, &mut self.mapped, space, next, last)? {
+        if !super::retirement::allocations(self.slots, &mut self.mapped, space)? {
             return Ok(false);
         }
         for owner in &mut self.arenas {

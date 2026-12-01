@@ -196,12 +196,10 @@ impl Residency {
     pub(crate) unsafe fn retire(
         &mut self,
         space: &mut Space<'_>,
-        next: &mut u64,
-        last: &mut Option<super::retirement::Retirement>,
     ) -> Result<bool> {
         if self.mapped != 0 {
             let slot = &mut *self.slots.add(self.mapped - 1);
-            if slot.retire(space, next, last)? {
+            if slot.retire(space)? {
                 self.mapped -= 1;
             }
             return Ok(false);
@@ -220,12 +218,10 @@ impl Residency {
         &mut self,
         keep: usize,
         space: &mut Space<'_>,
-        next: &mut u64,
-        last: &mut Option<super::retirement::Retirement>,
     ) -> Result<bool> {
         if self.mapped > keep {
             let slot = &mut *self.slots.add(self.mapped - 1);
-            if slot.retire(space, next, last)? {
+            if slot.retire(space)? {
                 self.mapped -= 1;
             }
             return Ok(false);

@@ -892,14 +892,12 @@ impl<'c> Upload<'c> {
     pub(crate) unsafe fn retire(
         &mut self,
         space: &mut Space<'_>,
-        next: &mut u64,
-        last: &mut Option<super::retirement::Retirement>,
     ) -> Result<bool> {
         if self.device.is_some() || self.taken.is_some() {
             return Err(Error::State);
         }
         self.done = false;
-        if !super::retirement::allocations(self.slots, &mut self.mapped, space, next, last)? {
+        if !super::retirement::allocations(self.slots, &mut self.mapped, space)? {
             return Ok(false);
         }
         super::retirement::buffer(&mut self.command)?;
@@ -923,13 +921,11 @@ impl<'c> Upload<'c> {
     pub(crate) unsafe fn release_source(
         &mut self,
         space: &mut Space<'_>,
-        next: &mut u64,
-        last: &mut Option<super::retirement::Retirement>,
     ) -> Result<bool> {
         if !self.sources_mapped() {
             return Ok(true);
         }
-        if (*self.slots.add(self.mapped - 1)).retire(space, next, last)? {
+        if (*self.slots.add(self.mapped - 1)).retire(space)? {
             self.mapped -= 1;
         }
         Ok(!self.sources_mapped())

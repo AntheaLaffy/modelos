@@ -78,11 +78,9 @@ park cycles and both Qwen sizes on their recorded artifacts. New MQ and operand
 publication and piecewise upload need their own physical first use. Flash binding and pressure
 fallback remain unqualified; CPU cases do not establish device DMA.
 
-Image's existing retirement owner keeps each allocation's Unmap Step and exact
-VA reservation. `Space` provides the original unmap Device only for one owner
-pass. The Image routes its completion, then returns the VA and finally its
-backing; MMU uncertainty retains every original capability. GPU code constructs
-no retirement Step or Image allocation slot.
+Image's retirement owner unmaps each allocation (`Mapped::unmap`) and waits
+on its MMU fence, then returns the VA and finally its backing; MMU uncertainty
+retains every original capability.
 
 For token-capacity growth, `ReservedState` holds already-charged original KV
 backing before old users drain. `Resources::new_for_tokens` consumes that same
