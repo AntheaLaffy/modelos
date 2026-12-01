@@ -117,11 +117,6 @@ impl<'a, S: BlockQueue> Restore<'a, S> {
         )?);
         Ok(())
     }
-    /// Advance the SAME original Executor at most once per existing owner pass.
-    /// Completion still requires its exact whole nonempty activation Step.
-    pub fn poll(&mut self) -> Result<bool> {
-        self.poll_with_preemption(true)
-    }
     /// Initial schedule policy only; a published schedule is never replaced.
     pub fn poll_with_preemption(&mut self, preemption: bool) -> Result<bool> {
         if let Some(booted) = self.booted.as_mut() {

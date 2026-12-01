@@ -553,13 +553,6 @@ impl<'a, H: Hardware> Executor<'a, H> {
             posting: None,
         })
     }
-    /// Recover original resources only after actual firmware/GPU DMA quiescence.
-    /// # Safety
-    /// The physical reset owner has ACTUALLY stopped every GPU/GSP reader/writer;
-    /// no timeout, parse success, failed Step or TX cursor can prove that fact.
-    pub unsafe fn after_reset(self) -> (H, &'a mut [u8], &'a mut [u8], &'a mut [u8]) {
-        (self.hardware, self.tx, self.rx, self.copy)
-    }
 }
 fn engine(_: Error) -> crate::Error {
     crate::Error::Engine
