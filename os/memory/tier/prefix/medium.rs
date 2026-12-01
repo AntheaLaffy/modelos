@@ -601,13 +601,7 @@ impl Store {
             }
             None => return Ok(pass),
         };
-        if self.pending.is_some() || self.moving.is_some() {
-            return Err(Error::State);
-        }
         let frame = &mut self.frames[slot];
-        if !frame.valid || frame.entry.readers != 0 {
-            return Err(Error::State);
-        }
         if !frame.retire_mapping(space)? {
             pass.progress = true;
             pass.blocked = true;
