@@ -303,7 +303,7 @@ impl Planner {
         costs: SpecCosts,
     ) -> Result<()> {
         for entry in &mut self.entries {
-            let request = ready_request(ready, entry.request).ok_or(Error::Stale)?;
+            let request = ready.ready_requests.iter().find(|r| r.key == entry.request).unwrap();
             entry.proposals = if ready.pass_demands.iter().any(|demand| {
                 demand.request == entry.request
                     && (demand.proposal_rows != 0 || demand.proposal_query_work != 0)
@@ -411,7 +411,7 @@ impl Planner {
     }
 
     fn target_fits(&self, demand: &PassDemand, budget: &TokenBudget<'_>) -> bool {
-        let Some(limit) = pass_limit(budget, demand.pass) else {
+        let Some(limit) = budget.passes.iter().find(|limit| limit.pass == demand.pass) else {
             return false;
         };
         if demand.target_rows == 0
@@ -445,17 +445,6 @@ impl Planner {
             },
         )
     }
-}
-
-fn pass_limit<'a>(budget: &'a TokenBudget<'_>, pass: u16) -> Option<&'a PassLimit> {
-    budget.passes.iter().find(|limit| limit.pass == pass)
-}
-
-fn ready_request<'a>(ready: &'a ReadySnapshot<'_>, key: RequestKey) -> Option<&'a ReadyRequest> {
-    ready
-        .ready_requests
-        .iter()
-        .find(|request| request.key == key)
 }
 
 #[cfg(test)]

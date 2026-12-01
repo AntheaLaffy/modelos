@@ -329,57 +329,24 @@ pub(crate) mod loading;
 /// Instance-lifetime registry, serialized by the model owner.
 pub(crate) mod registry;
 
+pub use registry::{
+    get as instance_by_id,
+    workload_class as instance_class,
+    set_workload_class as set_instance_class,
+    vram_share as instance_vram_share,
+    set_vram_share as set_instance_vram_share,
+    id_by_name as instance_id_by_name,
+    next as instance_next,
+    destroy as instance_destroy,
+};
+
 /// The first live Instance, or `None` while none is registered.
 ///
 /// The registry's own cursor is (id, state, channel) tuples an Instance
 /// manages; a caller that wants to serve the boot's Image asks this, not the
 /// table.
 pub unsafe fn first_instance() -> Option<u64> {
-    match registry::next(0) {
-        Ok(Some(info)) => Some(info.id),
-        _ => None,
-    }
-}
-
-/// The registered Instance `id`, borrowed for the caller's turn.
-///
-/// # Safety
-/// The borrow is `'static` and the registry is the one `pass` drives; the
-/// caller must not hold it across an owner-loop pass that may retire it.
-pub unsafe fn instance_by_id(
-    id: u64,
-) -> crate::Result<&'static mut crate::Instance<ModelGpu<'static>>> {
-    registry::get(id)
-}
-
-/// Workload intent of this logical Instance, independent of its model name.
-/// # Safety
-/// Serialized registry owner; no borrow crosses an owner pass.
-pub unsafe fn instance_class(id: u64) -> Result<crate::engine::policy::schedule::Class> {
-    registry::workload_class(id)
-}
-/// New channel assignments consume this intent. Accepted Steps and retained
-/// park/wake bindings keep their actual channel; this does not migrate them.
-/// # Safety
-/// Serialized registry owner, as for instance_by_id.
-pub unsafe fn set_instance_class(
-    id: u64,
-    class: crate::engine::policy::schedule::Class,
-) -> Result<()> {
-    registry::set_workload_class(id, class)
-}
-/// This Instance's VRAM share (0: none), as a policy or management wrote it.
-/// # Safety
-/// Serialized registry owner, as for instance_by_id.
-pub unsafe fn instance_vram_share(id: u64) -> Result<u64> {
-    registry::vram_share(id)
-}
-/// The share a later activation's placements beyond its demand stay inside;
-/// what an activation already placed stays where it is.
-/// # Safety
-/// Serialized registry owner, as for instance_by_id.
-pub unsafe fn set_instance_vram_share(id: u64, bytes: u64) -> Result<()> {
-    registry::set_vram_share(id, bytes)
+    registry::next(0).ok().flatten().map(|info| info.id)
 }
 
 /// The header an Image is named from: a native Image's decoded envelope, or
@@ -447,29 +414,8 @@ pub unsafe fn instance_name(id: u64) -> Result<&'static str> {
     let raw = core::slice::from_raw_parts(p.cast::<u8>(), bytes);
     core::str::from_utf8(raw).map_err(|_| crate::Error::State)
 }
-/// The Instance the model name `name` identifies.
-///
-/// # Safety
-/// Serialized owner core, and every entry it walks is registered.
-pub unsafe fn instance_id_by_name(name: &[u8]) -> Result<u64> {
-    registry::id_by_name(name)
-}
-/// The Instance after `after`, or `None` at the end of the registry.
-pub unsafe fn instance_next(after: u64) -> Result<Option<registry::Info>> {
-    registry::next(after)
-}
-/// Destroy the retired Instance `id` and its entry.
-pub unsafe fn instance_destroy(id: u64) -> Result<()> {
-    registry::destroy(id)
-}
-/// One entry of an admission batch: prompt tokens and its output budget.
-#[repr(C)]
-pub struct Submission {
-    prompt: *const u32,
-    id: u32,
-    count: u32,
-    budget: u32,
-}
+
+
 /// Cancel every unsettled Request of one connection's session: its peer
 /// is gone (`serve::cancel_gone`).
 pub unsafe fn cancel_session_for(instance: u64, session: u64) -> Result<usize> {

@@ -75,20 +75,12 @@ pub const CAPACITY: i32 = -28;
 /// a copy. Returns 1 with the variant written, or 0 when nothing is measured,
 /// in which case the mechanism keeps its own choice.
 pub fn route_cheapest(costs: Option<&Costs>) -> Option<usize> {
-    let costs = costs?;
-    let mut best: Option<usize> = None;
-    let mut best_ns = 0u64;
-    for i in SELECT_GPU..=SELECT_CPU {
-        let ns = costs.latency_ns[i];
-        if ns == 0 {
-            continue;
-        }
-        if best.is_none() || ns < best_ns {
-            best = Some(i);
-            best_ns = ns;
-        }
-    }
-    best
+    costs?.latency_ns[SELECT_GPU..=SELECT_CPU]
+        .iter()
+        .enumerate()
+        .filter(|(_, ns)| **ns != 0)
+        .min_by_key(|(_, ns)| **ns)
+        .map(|(i, _)| i + SELECT_GPU)
 }
 
 /// The largest row count that fits BOTH the budget and the chunk capacity,
@@ -100,19 +92,9 @@ pub fn route_cheapest(costs: Option<&Costs>) -> Option<usize> {
 /// the rest to the next Step. A caller could not tell zero from "no plan", so
 /// the answer is never zero.
 pub fn batch_work(request: &Request, budget: u64, chunk_capacity: u64) -> (u32, u64) {
-    let mut fit = budget;
-    if chunk_capacity != 0 && fit > chunk_capacity {
-        fit = chunk_capacity;
-    }
-    if fit == 0 {
-        fit = 1;
-    }
-    if fit > request.work {
-        fit = if request.work != 0 { request.work } else { fit };
-    }
-    if fit == 0 {
-        fit = 1;
-    }
+    let capacity = if chunk_capacity == 0 { u64::MAX } else { chunk_capacity };
+    let fit = budget.min(capacity).max(1);
+    let fit = if request.work == 0 { fit } else { fit.min(request.work) };
     (fit as u32, fit)
 }
 
@@ -139,11 +121,7 @@ pub struct Queue {
 /// rest for the next Step. Capacity zero is treated as one row, because a Step
 /// that takes nothing makes no progress.
 pub fn fill(queue: &Queue) -> (u32, u64) {
-    let capacity = if queue.capacity == 0 {
-        1
-    } else {
-        queue.capacity
-    };
+    let capacity = queue.capacity.max(1);
     if queue.waiting == 0 || queue.rows == 0 {
         return (0, 0);
     }
@@ -888,8 +866,6 @@ mod join_tests {
         let (_, out) = split(&[1], &[false; 3], &[true; 3], 256, 1);
         assert_eq!(out, std::vec![2, 1, 2], "excluded nonresident keys stay Cpu");
     }
-
-
 
 }
 
