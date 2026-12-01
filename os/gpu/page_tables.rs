@@ -294,9 +294,6 @@ impl<const TABLES: usize> PageTables<TABLES> {
                 if hw.read(at(slot.tier, slot.address + 8))? != 0 {
                     return Err(Error::Busy);
                 }
-                if entry != 0 && entry & 1 == 0 {
-                    return Err(Error::Invalid);
-                }
                 return Ok(Some(slot));
             }
             if entry & 1 != 0 {
@@ -323,9 +320,6 @@ impl<const TABLES: usize> PageTables<TABLES> {
                 entry
             };
             table = if (existing >> 1) & 3 == 0 {
-                if existing != 0 {
-                    return Err(Error::Invalid);
-                }
                 if staged.is_none() {
                     return Ok(None);
                 }
@@ -389,9 +383,6 @@ impl<const TABLES: usize> PageTables<TABLES> {
                     for (index, entry) in entries[..count * 2].chunks_exact(2).enumerate() {
                         if entry[1] != 0 {
                             return Ok(Some(va + offset + index as u64 * LARGE));
-                        }
-                        if entry[0] != 0 && entry[0] & 1 == 0 {
-                            return Err(Error::Invalid);
                         }
                     }
                 }
