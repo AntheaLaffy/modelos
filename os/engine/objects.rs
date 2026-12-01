@@ -2489,16 +2489,6 @@ impl<'a> Instance<'a> {
         }
         emitted
     }
-    /// The budget has selected this live neighbour for a waiting Image.
-    /// Closing admission does not interrupt an accepted Step; its original
-    /// Requests continue in Quiescing until their terminal acknowledgements.
-    pub(crate) fn yield_for_room(&mut self) -> Result<bool> {
-        if self.state != InstanceState::Ready || self.accounting.live == 0 {
-            return Ok(false);
-        }
-        self.quiesce()?;
-        Ok(true)
-    }
     /// Close admission and drain: `Drained` at once when nothing is live, else
     /// `Quiescing` until the last `acknowledge`. Must precede `retire`, `retain` and
     /// `park`; a registered but never activated Instance drains here.
