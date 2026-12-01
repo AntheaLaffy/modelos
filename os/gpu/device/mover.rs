@@ -24,6 +24,9 @@ use core::{cell::UnsafeCell, ptr};
 pub struct Mover<'a, 'c> {
     device: GpuDevice<'a, 'c>,
     live: &'a [&'a Mapping],
+    /// A later stage's mappings its Moves resolve through as well
+    /// (Resources' restore spans), beside the creator's own.
+    extra: &'a [&'a Mapping],
     commands: &'a mut [u32],
     push: MemoryRegion<&'a Mapping>,
     signal: &'a UnsafeCell<u32>,
@@ -78,6 +81,7 @@ impl<'a, 'c> Mover<'a, 'c> {
         Ok(Self {
             device,
             live,
+            extra: &[],
             commands,
             push,
             signal,
@@ -89,6 +93,17 @@ impl<'a, 'c> Mover<'a, 'c> {
             gpu: None,
             gpu_installed: false,
         })
+    }
+    /// Name the mappings later Moves resolve through: a stage maps its
+    /// sources as their loads fence, so the set grows (the same storage,
+    /// a longer prefix).
+    pub fn set_live(&mut self, live: &'a [&'a Mapping]) {
+        self.live = live;
+    }
+    /// Name a later stage's mappings, which its Moves resolve through
+    /// beside the creator's.
+    pub fn set_extra(&mut self, extra: &'a [&'a Mapping]) {
+        self.extra = extra;
     }
     /// Hold a stage's prepared Program for its `Op::Gpu` node.
     pub fn prepare_gpu(&mut self, submission: Submission<'a>) -> Result<()> {
@@ -116,6 +131,7 @@ impl<'a, 'c> Mover<'a, 'c> {
         let (map, inside) = self
             .live
             .iter()
+            .chain(self.extra.iter())
             .find_map(|map| {
                 // Select the mapping that contains the physical span before
                 // projecting its VA; region construction does not search mappings.

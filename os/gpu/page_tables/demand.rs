@@ -676,6 +676,10 @@ impl<const WORDS: usize> Tail<WORDS> {
     pub fn placed(&self) -> impl Iterator<Item = &Mapping> {
         self.mapped.iter().flatten()
     }
+    /// How many heads' Mappings are kept: the first entries of `mappings`.
+    pub fn head_count(&self) -> usize {
+        self.heads.iter().take_while(|head| head.is_some()).count()
+    }
     /// Keep `mapping` in the run. # Safety: `mapping` is in this tail's
     /// storage and stays there until `release` empties the run.
     unsafe fn list(&mut self, mapping: *const Mapping) -> Result<(), Error> {
