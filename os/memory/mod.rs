@@ -171,11 +171,11 @@ impl<const R: usize> RangeAllocator<R> {
         Ok(())
     }
     pub fn stats(&self) -> Stats {
-        self.stats_aligned(1).0
+        self.stats_aligned(1)
     }
     /// Free extents usable by an allocation with this alignment. Other
     /// accounting remains physical bytes, including unusable prefix slack.
-    fn stats_aligned(&self, alignment: u64) -> (Stats, u64) {
+    fn stats_aligned(&self, alignment: u64) -> Stats {
         let align = |address: u64| {
             address
                 .checked_add(alignment - 1)
@@ -188,7 +188,6 @@ impl<const R: usize> RangeAllocator<R> {
             .sum();
         let allocated_bytes: u64 = self.live[..self.live_count].iter().map(|r| r.bytes).sum();
         let mut largest_free = 0;
-        let mut aligned_free = 0;
         for region in &self.regions[..self.region_count] {
             let mut cursor = region.address;
             let end = region.address + region.bytes;
@@ -201,23 +200,18 @@ impl<const R: usize> RangeAllocator<R> {
                 }
                 let gap = r.address.saturating_sub(align(cursor));
                 largest_free = largest_free.max(gap);
-                aligned_free += gap & !(alignment - 1);
                 cursor = cursor.max(r.address + r.bytes);
             }
             let gap = end.saturating_sub(align(cursor));
             largest_free = largest_free.max(gap);
-            aligned_free += gap & !(alignment - 1);
         }
-        (
-            Stats {
-                total_bytes,
-                allocated_bytes,
-                free_bytes: total_bytes - allocated_bytes,
-                largest_free,
-                allocations: self.live_count,
-            },
-            aligned_free,
-        )
+        Stats {
+            total_bytes,
+            allocated_bytes,
+            free_bytes: total_bytes - allocated_bytes,
+            largest_free,
+            allocations: self.live_count,
+        }
     }
 }
 impl<const R: usize> Default for RangeAllocator<R> {
@@ -502,14 +496,14 @@ impl<const R: usize> state::kv::Free for Snapshot<R> {
         if !alignment.is_power_of_two() {
             return Err(Error::Invalid);
         }
-        Ok(self.ranges.stats_aligned(alignment).0.largest_free)
+        Ok(self.ranges.stats_aligned(alignment).largest_free)
     }
 }
 
 /// One Object's record. Besides its placement and pins, the ledger's facts:
 /// the Instance that holds it, the live GPU mappings the page-table owner
-/// published of it, and the DMA in flight on it outside a Move. The fields
-/// fit the Entry's former size, so the boot table's capacity is unchanged.
+/// published of it. The fields fit the Entry's former size, so the boot
+/// table's capacity is unchanged.
 #[derive(Clone, Copy)]
 struct Entry {
     generation: u32,
@@ -519,7 +513,6 @@ struct Entry {
     /// The holding Instance (0: the system's own memory).
     owner: u32,
     maps: u16,
-    dma: u8,
 }
 impl Entry {
     const EMPTY: Self = Self {
@@ -529,7 +522,6 @@ impl Entry {
         pending: false,
         owner: 0,
         maps: 0,
-        dma: 0,
     };
 }
 
@@ -613,12 +605,10 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
             .filter(|o| o.location.tier == tier)
             .fold((0, 0), |(count, bytes), o| (count + 1, bytes + o.bytes))
     }
-    /// An Object's live GPU mappings and its DMA in flight outside a Move.
-    pub fn ledger(&self, id: ObjectId) -> Result<(u32, u32)> {
-        let e = &self.entries[self.index(id)?];
-        Ok((u32::from(e.maps), u32::from(e.dma)))
+    /// An Object's live GPU mappings.
+    pub fn ledger(&self, id: ObjectId) -> Result<u16> {
+        Ok(self.entries[self.index(id)?].maps)
     }
-    /// How many violations the checks found, and the last one.
     pub fn hold(&mut self, owner: u64, bytes: u64) -> Result<()> {
         if owner == 0 {
             return Err(Error::Invalid);
@@ -703,18 +693,6 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
             ),
             None => free,
         }
-    }
-    /// A transfer outside a Move began reading or writing this Object. Its
-    /// free is refused until `dma_end`, at the transfer's fence.
-    pub fn dma_begin(&mut self, id: ObjectId) -> Result<()> {
-        let at = self.index(id)?;
-        self.entries[at].dma = self.entries[at].dma.checked_add(1).ok_or(Error::Capacity)?;
-        Ok(())
-    }
-    pub fn dma_end(&mut self, id: ObjectId) -> Result<()> {
-        let at = self.index(id)?;
-        self.entries[at].dma = self.entries[at].dma.checked_sub(1).ok_or(Error::Stale)?;
-        Ok(())
     }
     /// Account for a live GPU mapping until its unmap fences.
     pub fn note_mapped(&mut self, id: ObjectId) -> Result<()> {
@@ -820,16 +798,7 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
         }
         Ok(self.pools[tier as usize]
             .stats_aligned(alignment)
-            .0
             .largest_free)
-    }
-    /// Sum of full aligned granules across every currently free extent.
-    /// Unlike largest_free_aligned this admits a bank split across objects.
-    pub fn free_aligned_bytes(&self, tier: Tier, alignment: u64) -> Result<u64> {
-        if !alignment.is_power_of_two() {
-            return Err(Error::Invalid);
-        }
-        Ok(self.pools[tier as usize].stats_aligned(alignment).1)
     }
     /// How many slots hold an object and how many are still free. A
     /// `Capacity` from an allocation names which of the two ran out only if
@@ -880,7 +849,6 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
             pending: false,
                 owner: owner_word(self.acting),
             maps: 0,
-            dma: 0,
         };
         id
     }
@@ -944,9 +912,14 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
     /// Failure returns the exact still-owned lease; an uncertain operation
     /// cannot lose its pin by consuming an error-only result.
     pub fn try_unpin(&mut self, lease: Lease) -> core::result::Result<(), (Error, Lease)> {
-        let e = &mut self.entries[lease.id.slot as usize];
-        e.pins -= 1;
-        Ok(())
+        match self.index(lease.id) {
+            Ok(at) if self.entries[at].pins != 0 => {
+                self.entries[at].pins -= 1;
+                Ok(())
+            }
+            Ok(_) => Err((Error::Stale, lease)),
+            Err(error) => Err((error, lease)),
+        }
     }
     pub fn unpin(&mut self, lease: Lease) -> Result<()> {
         self.try_unpin(lease).map_err(|(e, _)| e)
@@ -954,7 +927,7 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
     fn releasable(&mut self, id: ObjectId) -> Result<usize> {
         let at = self.index(id)?;
         let e = self.entries[at];
-        if e.maps != 0 || e.dma != 0 || e.pending || e.pins != 0 {
+        if e.maps != 0 || e.pending || e.pins != 0 {
             return Err(Error::Busy);
         }
         Ok(at)
@@ -1077,18 +1050,6 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
             }
             Err(error) => Err((error, lease)),
         }
-    }
-    /// Same-tier compaction uses an explicit FREE destination, at object
-    /// granularity. Core schedules its copy Op; this never moves bytes itself.
-    pub fn begin_move_at(&mut self, id: ObjectId, destination: Location) -> Result<Move> {
-        let (at, object) = self.movable(id)?;
-        let range = Range {
-            address: destination.address,
-            bytes: object.bytes,
-        };
-        self.pools[destination.tier as usize].reserve(range)?;
-        self.entries[at].pending = true;
-        Ok(Move::reserved(object, destination))
     }
     /// Caller guarantees all data-copy AND GPU page-table/TLB operations have
     /// completed before publication. Hardware accessors must use pinned objects.
@@ -1363,7 +1324,6 @@ mod tests {
         let plan = m.begin_move(body, Tier::Vram, 2 * MIB).unwrap();
         m.commit_move(plan).unwrap();
         assert_eq!(m.owned(3, Tier::Vram), (1, 16 * MIB));
-        assert_eq!(m.ledger(kept).unwrap(), (0, 0));
         m.release_holds();
         for owner in 1..=HOLDS as u64 {
             m.hold(owner, MIB).unwrap();

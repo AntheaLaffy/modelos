@@ -14,7 +14,7 @@ pub enum MoveStatus {
     Committed,
     Cancelled,
     Failed(Error),
-    Quarantined,
+    DeviceFault,
 }
 /// Stable caller-owned metadata, charged separately from the moving Object.
 /// There is no byte-copy or queue implementation here. The ordinary Step
@@ -113,7 +113,7 @@ impl<Q: BlockQueue> ObjectMove<Q> {
         if let Err(error) = j.device.validate_plan(&plan) {
             if let Err((_, plan)) = memory.abort_move(plan) {
                 j.plan = Some(plan);
-                j.status = MoveStatus::Quarantined;
+                j.status = MoveStatus::DeviceFault;
                 return Err(Error::Quarantined);
             }
             return Err(error);
@@ -172,7 +172,7 @@ impl<Q: BlockQueue> ObjectMove<Q> {
         if let Err(error) = j.device.validate_plan(&plan) {
             if let Err((_, plan)) = memory.abort_move(plan) {
                 j.plan = Some(plan);
-                j.status = MoveStatus::Quarantined;
+                j.status = MoveStatus::DeviceFault;
                 return Err(Error::Quarantined);
             }
             // No callback or external borrower runs in this owner operation.
@@ -180,7 +180,7 @@ impl<Q: BlockQueue> ObjectMove<Q> {
             match memory.pin(object.id) {
                 Ok(lease) => *source = Some(lease),
                 Err(_) => {
-                    j.status = MoveStatus::Quarantined;
+                    j.status = MoveStatus::DeviceFault;
                     return Err(Error::Quarantined);
                 }
             }
@@ -198,7 +198,7 @@ impl<Q: BlockQueue> ObjectMove<Q> {
             .is_err()
         {
             j.step = Some(step);
-            j.status = MoveStatus::Quarantined;
+            j.status = MoveStatus::DeviceFault;
             return Err(Error::Quarantined);
         }
         j.step = Some(step);
@@ -209,14 +209,14 @@ impl<Q: BlockQueue> ObjectMove<Q> {
         j.step.as_mut().ok_or(Error::State)?.cancel();
         Ok(())
     }
-    fn quarantine<const O: usize, const R: usize>(
+    fn fault<const O: usize, const R: usize>(
         &mut self,
         _memory: &mut ObjectMemory<O, R>,
     ) -> MoveStatus {
         if let Some(step) = self.step.as_mut() {
             step.quarantine();
         }
-        self.status = MoveStatus::Quarantined;
+        self.status = MoveStatus::DeviceFault;
         self.status
     }
     /// One prompt owner tick. Publication/abort occurs only after the Step
@@ -238,11 +238,11 @@ impl<Q: BlockQueue> ObjectMove<Q> {
         match j.device.poll() {
             Ok(Some(done)) => {
                 if j.step.as_mut().unwrap().complete(0, done).is_err() {
-                    return Ok(j.quarantine(memory));
+                    return Ok(j.fault(memory));
                 }
             }
             Ok(None) => {}
-            Err(_) => return Ok(j.quarantine(memory)),
+            Err(_) => return Ok(j.fault(memory)),
         }
         if j.step
             .as_mut()
@@ -250,13 +250,13 @@ impl<Q: BlockQueue> ObjectMove<Q> {
             .post_ready(&mut [&mut j.device])
             .is_err()
         {
-            return Ok(j.quarantine(memory));
+            return Ok(j.fault(memory));
         }
         let status = match j.step.as_ref().unwrap().status() {
             Status::Complete => MoveStatus::Committed,
             Status::Cancelled => MoveStatus::Cancelled,
             Status::Failed(error) => MoveStatus::Failed(error),
-            Status::Quarantined => return Ok(j.quarantine(memory)),
+            Status::Quarantined => return Ok(j.fault(memory)),
             _ => return Ok(MoveStatus::Pending),
         };
         // End every Step borrow BEFORE moving the plan or either allocation.
@@ -269,7 +269,7 @@ impl<Q: BlockQueue> ObjectMove<Q> {
         };
         if let Err((_, plan)) = result {
             j.plan = Some(plan);
-            return Ok(j.quarantine(memory));
+            return Ok(j.fault(memory));
         }
         j.status = status;
         Ok(status)

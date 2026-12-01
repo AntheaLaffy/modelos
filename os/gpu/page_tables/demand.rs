@@ -1145,7 +1145,7 @@ mod tests {
         for unplaced in [VA + 0x3000, VA + 0xf000, VA + 0x13000, VA + 0x1f000] {
             assert_eq!(f.translate(unplaced), None);
         }
-        assert_eq!(f.memory.ledger(pool.id), Ok((2, 0)));
+        assert_eq!(f.memory.ledger(pool.id), Ok(2));
         let heads = f.tail.mappings();
         assert_eq!(
             heads
@@ -1206,7 +1206,7 @@ mod tests {
             f.memory.stats(Tier::Vram).free_bytes,
             before.free_bytes + 0x8000
         );
-        assert_eq!(f.memory.ledger(f.pool.extents()[0].id), Ok((0, 0)));
+        assert_eq!(f.memory.ledger(f.pool.extents()[0].id), Ok(0));
         for va in [VA, VA + 0x4000, VA + 0x10000, VA + 0x17000] {
             assert_eq!(f.translate(va), None);
         }
@@ -1288,7 +1288,7 @@ mod tests {
         // The ledger: owned by the Instance the owner acts for, one live
         // mapping, no DMA (a KV row needs no initial copy).
         assert_eq!(f.memory.owner(block.id), Ok(7));
-        assert_eq!(f.memory.ledger(block.id), Ok((1, 0)));
+        assert_eq!(f.memory.ledger(block.id), Ok(1));
         // Mapped, and one replay serves the faulted work.
         assert_eq!(f.replay(), 1);
         assert_eq!(f.mmu.replays, 1);

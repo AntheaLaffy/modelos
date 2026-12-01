@@ -27,16 +27,6 @@ pub struct MappedRange<'a> {
     bytes: u64,
 }
 impl<'a> MappedRange<'a> {
-    pub(crate) fn from_region(region: &crate::memory::MemoryRegion<&'a Mapping>) -> Self {
-        let mapping = region.mapping();
-        Self {
-            mapping,
-            more: &[],
-            offset: region.address() - mapping.virtual_address(),
-            bytes: region.bytes(),
-        }
-    }
-
     /// Command packets occupy one mapped extent.
     pub fn commands(
         &self,
