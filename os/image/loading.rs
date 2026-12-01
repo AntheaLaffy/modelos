@@ -349,3 +349,86 @@ impl<'a, 'image> ImageLoads<'a, 'image> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alloc::vec::Vec;
+
+    fn range(offset: u64, bytes: u64) -> FileRange {
+        FileRange { offset, bytes }
+    }
+
+    #[test]
+    fn staging_keeps_parsed_parts_whole_and_splits_weights_by_leaf_span() {
+        let span = crate::gpu::page_tables::backing_geometry().span;
+        let whole = range(4096, span * 2 + 100);
+        let rotary = StagingRanges::new(NativePart::Rotary, whole).unwrap();
+        assert_eq!(rotary.len().unwrap(), 1);
+        assert_eq!(rotary.get(0).unwrap(), whole);
+        assert!(rotary.get(1).is_err());
+
+        let weights = StagingRanges::new(NativePart::Weights, whole).unwrap();
+        assert_eq!(weights.len().unwrap(), 3);
+        assert_eq!(weights.get(0).unwrap(), range(4096, span));
+        assert_eq!(weights.get(1).unwrap(), range(4096 + span, span));
+        assert_eq!(weights.get(2).unwrap(), range(4096 + 2 * span, 100));
+        assert!(weights.get(3).is_err());
+    }
+
+    #[test]
+    fn staging_refuses_empty_or_overflowing_ranges() {
+        assert!(StagingRanges::new(NativePart::Programs, range(0, 0)).is_err());
+        assert!(StagingRanges::new(NativePart::Programs, range(u64::MAX, 1)).is_err());
+    }
+
+    #[test]
+    fn a_piece_is_placed_by_its_offset_inside_the_whole() {
+        let whole = range(1000, 500);
+        assert_eq!(StagingRanges::destination(whole, range(1000, 500)).unwrap(), 0);
+        assert_eq!(StagingRanges::destination(whole, range(1200, 300)).unwrap(), 200);
+        for bad in [range(999, 10), range(1200, 301), range(1200, 0), range(u64::MAX, 2)] {
+            assert!(StagingRanges::destination(whole, bad).is_err());
+        }
+    }
+
+    /// A directory of banks of the given sizes, each without spans or aliases.
+    fn tensors(banks: &[u64]) -> Vec<u8> {
+        let mut v = Vec::new();
+        for n in [0u64, 0, 0] {
+            v.extend_from_slice(&n.to_le_bytes());
+        }
+        for n in [banks.len() as u32, 0, 0, 0, 0, 0] {
+            v.extend_from_slice(&n.to_le_bytes());
+        }
+        for bytes in banks {
+            v.extend_from_slice(&bytes.to_le_bytes());
+            for n in [0u32; 6] {
+                v.extend_from_slice(&n.to_le_bytes());
+            }
+        }
+        v
+    }
+
+    #[test]
+    fn banks_sit_in_index_order_on_aligned_bases_with_a_gap_after_each() {
+        let d = tensors(&[4096, BANK_ALIGN, 1]);
+        let t = Tensors::parse(&d, 0, 0, 0).unwrap();
+        assert_eq!(bank_base(&t, 0).unwrap(), BANK_ALIGN);
+        assert_eq!(bank_base(&t, 1).unwrap(), 2 * BANK_ALIGN);
+        // A bank that fills its alignment unit still leaves the gap, so the
+        // next base moves to the following unit.
+        assert_eq!(bank_base(&t, 2).unwrap(), 4 * BANK_ALIGN);
+        assert!(bank_base(&t, 3).is_err());
+        assert_eq!(class_extent(&t).unwrap(), 4 * BANK_ALIGN + 1 + BANK_GAP);
+    }
+
+    #[test]
+    fn an_arena_with_no_banks_has_no_extent_and_overflow_is_refused() {
+        let d = tensors(&[]);
+        assert_eq!(class_extent(&Tensors::parse(&d, 0, 0, 0).unwrap()).unwrap(), 0);
+        let d = tensors(&[u64::MAX, 1]);
+        let t = Tensors::parse(&d, 0, 0, 0).unwrap();
+        assert!(bank_base(&t, 1).is_err());
+    }
+}
