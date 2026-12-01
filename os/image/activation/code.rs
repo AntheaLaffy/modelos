@@ -114,7 +114,6 @@ pub struct Code<'c> {
     mmu_error: Option<memory::Error>,
     module_error: Option<gpu::Error>,
     done: bool,
-    parked: bool,
     tensors_step: u64,
     /// A native Code whose module upload is the last node of the body's
     /// Step (the loads and the piece copies before it).
@@ -441,7 +440,6 @@ impl<'c> Code<'c> {
             mmu_error: None,
             module_error: None,
             done: false,
-            parked: false,
             tensors_step,
             node: 0,
             appended: false,
@@ -613,11 +611,12 @@ impl<'c> Code<'c> {
         self.model = None;
         self.operands = &[];
         self.parts = None;
-        self.parked = true;
         Ok(())
     }
+    /// Parked: done, with the model views ended (`park`); a live Code
+    /// always holds its model.
     pub(crate) fn parked(&self) -> bool {
-        self.parked
+        self.done && self.model.is_none()
     }
     /// Actual charged module objects kept in VRAM; shared module slots are
     /// empty and counted once. Staging/control RAM is not included here.
@@ -822,7 +821,6 @@ impl Code<'static> {
         // modules need no upload: Code stays joined to that Step, where
         // Resources' copy follows the pieces.
         self.tensors_step = after;
-        self.parked = false;
         Ok(())
     }
     /// A parked graph Code over its Image's model and the residency's
@@ -837,7 +835,6 @@ impl Code<'static> {
     ) -> Result<()> {
         self.model = Some(body.model());
         self.operands = operands;
-        self.parked = false;
         Ok(())
     }
     /// One original map/fence or GPU Step action on the existing owner pass.
