@@ -302,9 +302,6 @@ impl Body {
         })
     }
     pub(crate) fn staging_room_asks(&self) -> Result<alloc::vec::Vec<(Tier, crate::memory::Ask)>> {
-        if self.prepared != 0 || self.step.is_some() || !self.reserved_ram.is_empty() {
-            return Err(Error::State);
-        }
         if !self.is_native() {
             let requests = self.graph_ram_asks()?;
             let mut asks = alloc::vec::Vec::new();
@@ -332,15 +329,6 @@ impl Body {
     }
     /// Mandatory graph arenas and the read table, before any target or I/O.
     fn graph_ram_asks(&self) -> Result<[(u64, u64); 4]> {
-        if self.is_native()
-            || self.waiting_ram.is_none()
-            || self.metadata.is_some()
-            || self.step.is_some()
-            || self.prepared != 0
-            || self.arenas.iter().any(|a| a.buffer.is_some())
-        {
-            return Err(Error::State);
-        }
         graph_ram_requests(self.arenas.each_ref().map(|a| a.bytes), self.count)
     }
     /// Same ordered preflight the constructor uses, without accepting I/O.
