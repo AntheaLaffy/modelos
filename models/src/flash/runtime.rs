@@ -1812,8 +1812,7 @@ impl<'a> FlashSlot<'a> {
         if request.frontier < at {
             return Ok(None);
         }
-        let token = *request.prompt.get(at as usize).ok_or(Error::State)?;
-        Ok(Some(token))
+        Ok(Some(request.prompt[at as usize]))
     }
     fn request(&self, work: Work) -> Result<&Request<'a>> {
         self.requests[self.slot(work)?].as_ref().ok_or(Error::Invalid)
@@ -2001,8 +2000,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         let request = self.request(work)?;
         if let (Some(frame), Some(bank)) = (self.native_execution, request.bank) {
             if let Some(version) = frame.version(bank as u32) {
-                let end = version.position as usize;
-                return request.prompt.get(..end).ok_or(Error::State);
+                return Ok(&request.prompt[..version.position as usize]);
             }
         }
         Ok(&request.prompt[..request.count])
@@ -2108,7 +2106,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                     let count = super::state::access_region_count(raw).ok()?;
                     composition
                         .state_counts()
-                        .row(slot.checked_mul(count)?.checked_add(index)?)
+                        .row(slot * count + index)
                 }),
             }));
         }
