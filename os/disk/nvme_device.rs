@@ -348,10 +348,7 @@ impl Disk {
         match self.queue.post(offset, location, bytes as u32) {
             Ok(Posted::Accepted) => {}
             Ok(Posted::Busy) => {
-                let buffer = self.staging.take().unwrap();
-                if let Err((_, buffer)) = unsafe { buffer.retire() } {
-                    self.staging = Some(buffer);
-                }
+                self.release_staging();
                 return Err(Refusal::Busy);
             }
             Err(_) => return Err(Refusal::Io), // original staging owner retained after possible publication.
@@ -361,10 +358,7 @@ impl Disk {
             match self.queue.poll() {
                 Ok(Some(Ok(()))) => break,
                 Ok(Some(Err(_))) => {
-                    let buffer = self.staging.take().unwrap();
-                    if let Err((_, buffer)) = unsafe { buffer.retire() } {
-                        self.staging = Some(buffer);
-                    }
+                    self.release_staging();
                     return Err(Refusal::Io);
                 }
                 Ok(None) => {}
@@ -383,15 +377,23 @@ impl Disk {
             }
             core::hint::spin_loop();
         }
-        let staging = self.staging.take().unwrap();
         unsafe {
+            let staging = self.staging.as_ref().unwrap();
             core::ptr::copy_nonoverlapping(staging.pointer(), out.as_mut_ptr(), bytes as usize);
         }
-        if let Err((_, staging)) = unsafe { staging.retire() } {
-            self.staging = Some(staging);
+        self.release_staging();
+        if self.staging.is_some() {
             return Err(Refusal::Io);
         }
         Ok(())
+    }
+    /// Retire the read's staging buffer; a buffer that cannot retire stays owned.
+    fn release_staging(&mut self) {
+        if let Some(buffer) = self.staging.take() {
+            if let Err((_, buffer)) = unsafe { buffer.retire() } {
+                self.staging = Some(buffer);
+            }
+        }
     }
 }
 

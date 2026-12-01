@@ -132,15 +132,9 @@ impl VirtioBlockQueue {
     pub fn active(&self) -> usize {
         self.live.iter().filter(|held| held.is_some()).count()
     }
-    /// The descriptor head of a free chain and the slot its header uses.
-    fn free_chain(&self) -> Option<(u16, usize)> {
-        let chains = self.slots;
-        (0..chains)
-            .map(|chain| ((chain * CHAIN) as u16, chain))
-            .find(|(head, _)| self.live.get(*head as usize).is_none_or(|h| h.is_none()))
-    }
-    /// Post one chain. Every write the device will read is complete before
-    /// the transport publishes the descriptor.
+    /// Post one chain on a free descriptor head, or report `Busy`. Every
+    /// write the device will read is complete before the transport publishes
+    /// the descriptor.
     ///
     /// # Safety
     /// The staging region and the destination both stay live until the device
@@ -148,14 +142,18 @@ impl VirtioBlockQueue {
     /// its device address.
     unsafe fn post_chain(
         &mut self,
-        head: u16,
-        slot: usize,
         kind: u32,
         source: u64,
         destination: u64,
         bytes: u32,
         device_writes: bool,
     ) -> Result<Posted> {
+        let Some((head, slot)) = (0..self.slots)
+            .map(|chain| ((chain * CHAIN) as u16, chain))
+            .find(|(head, _)| self.live.get(*head as usize).is_none_or(|h| h.is_none()))
+        else {
+            return Ok(Posted::Busy);
+        };
         let at = self.staging.cpu.add(slot * SLOT_BYTES);
         core::ptr::write_unaligned(at.cast::<u32>(), kind);
         core::ptr::write_unaligned(at.add(4).cast::<u32>(), 0);
@@ -182,6 +180,7 @@ impl VirtioBlockQueue {
         } else {
             self.queue.submit(head, &chain);
         }
+        self.live[head as usize] = Some(InFlight);
         Ok(Posted::Accepted)
     }
     /// The status byte of the request whose chain head is `head`.
@@ -203,38 +202,16 @@ impl BlockQueue for VirtioBlockQueue {
         bytes.min(REQUEST_BYTES)
     }
     fn post(&mut self, source: u64, destination: Location, bytes: u32) -> Result<Posted> {
-        let Some((head, slot)) = self.free_chain() else {
-            return Ok(Posted::Busy);
-        };
         // Safety: the staging region is the queue's, the destination is live
         // and `bytes` long, and the device writes only that data and this
         // slot's status byte.
-        unsafe {
-            self.post_chain(
-                head,
-                slot,
-                TYPE_IN,
-                source,
-                destination.address,
-                bytes,
-                true,
-            )?;
-        }
-        self.live[head as usize] = Some(InFlight);
-        Ok(Posted::Accepted)
+        unsafe { self.post_chain(TYPE_IN, source, destination.address, bytes, true) }
     }
     fn post_write(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
         if !self.writable {
             return Err(Error::Invalid);
         }
-        let Some((head, slot)) = self.free_chain() else {
-            return Ok(Posted::Busy);
-        };
-        unsafe {
-            self.post_chain(head, slot, TYPE_OUT, destination, source, bytes, false)?;
-        }
-        self.live[head as usize] = Some(InFlight);
-        Ok(Posted::Accepted)
+        unsafe { self.post_chain(TYPE_OUT, destination, source, bytes, false) }
     }
     fn post_flush(&mut self) -> Result<Posted> {
         if !self.writable {
@@ -243,14 +220,7 @@ impl BlockQueue for VirtioBlockQueue {
         if self.active() != 0 {
             return Ok(Posted::Busy);
         }
-        let Some((head, slot)) = self.free_chain() else {
-            return Ok(Posted::Busy);
-        };
-        unsafe {
-            self.post_chain(head, slot, TYPE_FLUSH, 0, 0, 0, false)?;
-        }
-        self.live[head as usize] = Some(InFlight);
-        Ok(Posted::Accepted)
+        unsafe { self.post_chain(TYPE_FLUSH, 0, 0, 0, false) }
     }
     /// One completion, if the device published one. `Ok(None)` means the
     /// device is still working; `Err(_)` means this call's ownership is
