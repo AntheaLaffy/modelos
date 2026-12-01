@@ -178,7 +178,8 @@ pub enum Op<'a> {
     /// A relocation reserves both placements with ObjectMemory::begin_move;
     /// initialization uses copy_range with both existing object leases held.
     /// Keep the plan/leases through every copy, mapping and TLB fence. Drop
-    /// the Step before committing a relocation or returning copy leases.
+    /// the Step before committing a relocation or returning copy leases. The
+    /// plan's flags gate the copy on its producer and publish its release.
     Move { plan: &'a Move },
     /// Transmit or receive work, as the selected device queue defines it.
     Network { frames: &'a [Frame] },
@@ -189,6 +190,7 @@ impl Op<'_> {
     pub(crate) fn flags(&self) -> (Producer, Release) {
         match *self {
             Op::Cpu { producer, release, .. } => (producer, release),
+            Op::Move { plan } => plan.flags(),
             _ => (Producer::NONE, Release::NONE),
         }
     }

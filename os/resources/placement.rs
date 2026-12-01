@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Shared placement descriptions, not an allocator or transaction owner.
-use super::ObjectId;
+use super::{ObjectId, Producer, Release};
 
 /// Backing tier of the current Object placement.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,6 +45,8 @@ pub struct Object {
 pub struct Move {
     object: Object,
     destination: Location,
+    producer: Producer,
+    release: Release,
 }
 impl Move {
     /// A stand-in with no backing, for a node slot a Step may not fill: the
@@ -68,6 +70,8 @@ impl Move {
             tier: Tier::Ram,
             address: 0,
         },
+        producer: Producer::NONE,
+        release: Release::NONE,
     };
     /// Only OS mechanisms construct a plan after retaining its backing. The
     /// Memory transaction still validates its exact pending Object/version.
@@ -75,7 +79,19 @@ impl Move {
         Self {
             object,
             destination,
+            producer: Producer::NONE,
+            release: Release::NONE,
         }
+    }
+    /// Declared at recording: the copy posts once `producer` has reached its
+    /// value, and publishes `release` when it completes.
+    pub fn gated(mut self, producer: Producer, release: Release) -> Self {
+        self.producer = producer;
+        self.release = release;
+        self
+    }
+    pub(crate) fn flags(&self) -> (Producer, Release) {
+        (self.producer, self.release)
     }
     /// Original retained Object/version described by this token.
     pub fn object(&self) -> Object {

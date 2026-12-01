@@ -209,6 +209,45 @@ fn a_node_posts_once_its_producer_reached_and_publishes_its_release_on_completio
     }
 }
 #[test]
+fn a_copy_posts_after_the_worker_publishes_and_its_consumer_waits_for_its_release() {
+    use crate::memory::{Kind, ObjectMemory, Range, Tier};
+    use core::sync::atomic::{AtomicU32, Ordering};
+    let mut memory = ObjectMemory::<4, 4>::new(93);
+    for (tier, address) in [(Tier::Disk, 2048), (Tier::Ram, 4096)] {
+        memory.add_range(tier, Range { address, bytes: 512 }).unwrap();
+    }
+    let object = memory.allocate(Kind::Tensor, Tier::Disk, 512, 1).unwrap();
+    let worker = AtomicU32::new(0);
+    let copied = AtomicU32::new(0);
+    let plan = memory.begin_move(object, Tier::Ram, 1).unwrap().gated(
+        Producer { address: core::ptr::addr_of!(worker) as u64, value: 3 },
+        Release { address: core::ptr::addr_of!(copied) as u64, value: 4 },
+    );
+    let consumer = Op::Cpu {
+        kernel: 1,
+        args: 0,
+        rows: Rows { first: 0, count: 1 },
+        producer: Producer { address: core::ptr::addr_of!(copied) as u64, value: 4 },
+        release: Release::NONE,
+    };
+    let nodes = [
+        Node { device: 0, op: Op::Move { plan: &plan }, gated: false },
+        Node { device: 1, op: consumer, gated: false },
+    ];
+    let mut step = Step::new(5, &nodes, &[]).unwrap();
+    let (mut disk, mut cpu) = (Queue::default(), Queue::default());
+    assert_eq!(step.post_ready(&mut [&mut disk, &mut cpu]), Ok(0), "the worker has not published");
+    assert!(disk.ticket.is_none() && cpu.ticket.is_none());
+    worker.store(3, Ordering::Release);
+    assert_eq!(step.post_ready(&mut [&mut disk, &mut cpu]), Ok(1), "only the copy is posted");
+    assert!(cpu.ticket.is_none(), "the consumer waits for the copy's release");
+    let completion = disk.poll().unwrap().unwrap();
+    step.complete(0, completion).unwrap();
+    assert_eq!(copied.load(Ordering::Acquire), 4);
+    assert_eq!(step.post_ready(&mut [&mut disk, &mut cpu]), Ok(1));
+    assert!(cpu.ticket.is_some());
+}
+#[test]
 fn fenced_failure_blocks_dependents_without_losing_other_ownership() {
     let nodes = [
         Node {
