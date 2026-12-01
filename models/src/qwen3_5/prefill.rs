@@ -136,14 +136,7 @@ impl Specialization {
             ),
         };
         let resource = s.resources[stage as usize];
-        let mut at = [0; 10];
-        for (slot, v) in at.iter_mut().zip(views) {
-            *slot = v.address();
-        }
-        let l = recipe.launch(recipe.entry(name)?, args, &at[..views.len()])?;
-        let mut data = [0; 128];
-        data[..l.bytes].copy_from_slice(&l.parameters[..l.bytes]);
-        Ok(Invocation { op, data, used: l.bytes, grid, block: [resource.threads, 1, 1], shared: resource.shared })
+        super::gate::frame(recipe, name, op, args, views, (grid, [resource.threads, 1, 1], resource.shared))
     }
 }
 

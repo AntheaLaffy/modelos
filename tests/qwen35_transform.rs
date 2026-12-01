@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: MIT
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_models::qwen3_5::transform::{QkBuffers, QkRope, QkStrides, RopeBuffers, SigmoidGate};
+#[allow(dead_code)]
+#[path = "../tools/arch/recipe.rs"]
+mod recipe;
+fn matrix() -> modelos_core::gpu::program::Recipe<'static> {
+    static BYTES: std::sync::LazyLock<Vec<u8>> = std::sync::LazyLock::new(recipe::matrix);
+    modelos_core::gpu::program::Recipe::parse(&BYTES).unwrap()
+}
 #[path = "support/gpu_program.rs"]
 mod support;
 #[path = "support/capture_views.rs"]
@@ -69,7 +76,7 @@ fn every_original_transform_matches_parameters_and_launch() {
                 threads: w[6],
                 shared: w[7],
             }
-            .build(w[1], strides(&w[9..]), buffers(&v))
+            .build(&matrix(), w[1], strides(&w[9..]), buffers(&v))
             .unwrap();
             (c.parameters().to_vec(), c.grid, c.block, c.shared)
         } else if w[0] == 3 {
@@ -92,7 +99,7 @@ fn every_original_transform_matches_parameters_and_launch() {
                 threads: w[6],
                 shared: w[7],
             }
-            .build_rope(w[1], b)
+            .build_rope(&matrix(), w[1], b)
             .unwrap();
             (c.parameters().to_vec(), c.grid, c.block, c.shared)
         } else {
@@ -102,7 +109,7 @@ fn every_original_transform_matches_parameters_and_launch() {
                 tile: w[4],
                 threads: w[5],
             }
-            .build(w[1], w[6], w[7], v[0], v[1], v[2])
+            .build(&matrix(), w[1], w[6], w[7], v[0], v[1], v[2])
             .unwrap();
             (c.parameters().to_vec(), c.grid, c.block, c.shared)
         };
@@ -152,7 +159,7 @@ fn sixteen_rows_use_live_three_axis_positions_and_strided_projection_views() {
         threads: 128,
         shared: 16,
     };
-    let c = qk.build(16, strides(&words), buffers(&v)).unwrap();
+    let c = qk.build(&matrix(), 16, strides(&words), buffers(&v)).unwrap();
     assert_eq!(c.grid, [16, 28, 1]);
     for (i, view) in v.iter().enumerate() {
         assert_eq!(
@@ -179,7 +186,7 @@ fn sigmoid_gate_preserves_head_stride_and_supports_in_place_output() {
         tile: 1024,
         threads: 128,
     };
-    let c = gate.build(16, 12288, 512, v[0], v[1], v[0]).unwrap();
+    let c = gate.build(&matrix(), 16, 12288, 512, v[0], v[1], v[0]).unwrap();
     assert_eq!(c.grid, [16, 6, 1]);
     assert_eq!(&c.parameters()[..8], &c.parameters()[8..16]);
     assert_eq!(&c.parameters()[24..28], &12288u32.to_le_bytes());

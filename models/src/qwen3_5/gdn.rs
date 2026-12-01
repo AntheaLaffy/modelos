@@ -24,26 +24,6 @@ pub struct Specialization {
     pub epsilon_bits: u32,
 }
 
-/// One launch of the Image's frame `entry` over the operands' addresses, with
-/// this specialization's grid, block and shared size.
-fn launch<const N: usize>(
-    recipe: &Recipe<'_>,
-    entry: &[u8],
-    op: Op,
-    args: &[i64],
-    operands: &[MappedRange<'_>],
-    shape: ([u32; 3], [u32; 3], u32),
-) -> Result<Invocation<N, Op>> {
-    let mut at = [0; 12];
-    for (slot, v) in at.iter_mut().zip(operands) {
-        *slot = v.address();
-    }
-    let l = recipe.launch(recipe.entry(entry)?, args, &at[..operands.len()])?;
-    let mut data = [0; N];
-    data[..l.bytes].copy_from_slice(&l.parameters[..l.bytes]);
-    Ok(Invocation { op, data, used: l.bytes, grid: shape.0, block: shape.1, shared: shape.2 })
-}
-
 /// All views borrow the original owner mappings. Callers retain their leases
 /// through the enclosing Step and publish state only at its completion fence.
 pub struct Buffers<'a> {
@@ -85,7 +65,7 @@ impl Specialization {
         let s = self;
         let channels = 2 * s.key_heads * s.key_dim + s.value_heads * s.value_dim;
         let operands = [b.qkv, b.z, b.b, b.a, b.projected_qkvz, b.projected_ba, b.state, b.weight, b.indices];
-        launch(recipe, b"gdn_convolution", Op::Convolution, &[], &operands, ([rows, channels.div_ceil(s.conv_tile), 1], [s.conv_threads, 1, 1], 0))
+        super::gate::frame(recipe, b"gdn_convolution", Op::Convolution, &[], &operands, ([rows, channels.div_ceil(s.conv_tile), 1], [s.conv_threads, 1, 1], 0))
     }
     /// Compose one row per admitted Request. The enclosing model owns slot
     /// selection and checks the contents of state_indices before publication.
@@ -115,7 +95,7 @@ impl Specialization {
                 a: b.a,
             },
         )?;
-        let recurrent = launch(
+        let recurrent = super::gate::frame(
             recipe,
             b"gdn_recurrence",
             Op::Recurrence,
@@ -123,7 +103,7 @@ impl Specialization {
             &[b.qkv, b.a, b.b, b.a_log, b.dt_bias, b.value, b.initial_state, b.final_state, b.state_indices],
             ([s.value_dim.div_ceil(s.recurrent_value_tile), heads, 1], [s.recurrent_threads, 1, 1], s.recurrent_shared),
         )?;
-        let norm = launch(
+        let norm = super::gate::frame(
             recipe,
             b"gdn_norm",
             Op::GatedNorm,
@@ -218,7 +198,7 @@ impl Mtp {
         let operands = [
             b.mixed_qkv, b.a, b.b, b.a_log, b.dt_bias, b.state_indices, b.cu_seqlens, b.accepted, b.state, b.gate, b.norm_weight, b.output,
         ];
-        launch(recipe, b"gdn_mtp", Op::Recurrence, &args, &operands, ([requests, self.value_heads, 1], [256, 1, 1], 0))
+        super::gate::frame(recipe, b"gdn_mtp", Op::Recurrence, &args, &operands, ([requests, self.value_heads, 1], [256, 1, 1], 0))
     }
 }
 

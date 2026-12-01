@@ -108,6 +108,7 @@ impl Wave<'_, '_> {
         emit(
             program,
             &qk.build(
+                &m.schema().recipe()?,
                 rows,
                 transform::QkStrides {
                     query_gate: packed,
@@ -216,6 +217,7 @@ impl Wave<'_, '_> {
                 index: kv_store::Index::I64,
             }
             .build(
+                &m.schema().recipe()?,
                 rows,
                 self.state_layout.kv_tokens() as u64 + 1,
                 0,
@@ -336,6 +338,7 @@ impl Wave<'_, '_> {
         emit(
             program,
             &gate.build(
+                &m.schema().recipe()?,
                 rows,
                 q,
                 q,

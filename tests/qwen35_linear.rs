@@ -3,6 +3,13 @@
 use modelos_core::gpu::Cubin;
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_models::qwen3_5::linear::{Gemv, Quantization};
+#[allow(dead_code)]
+#[path = "../tools/arch/recipe.rs"]
+mod recipe;
+fn matrix() -> modelos_core::gpu::program::Recipe<'static> {
+    static BYTES: std::sync::LazyLock<Vec<u8>> = std::sync::LazyLock::new(recipe::matrix);
+    modelos_core::gpu::program::Recipe::parse(&BYTES).unwrap()
+}
 #[path = "support/gpu_program.rs"]
 mod support;
 #[path = "support/capture_views.rs"]
@@ -74,8 +81,8 @@ fn original_b1_quant_and_gemv_match_every_parameter_byte_and_launch_dimension() 
     let maps = views::captured_maps(&mut owner, &f.views);
     let v = views::capture_views(&maps, &f.views);
     let calls = [
-        f.quant.build(f.rows, v[0], v[1], v[2]).unwrap(),
-        f.gemv.build(v[1], v[3], v[4], v[5]).unwrap(),
+        f.quant.build(&matrix(), f.rows, v[0], v[1], v[2]).unwrap(),
+        f.gemv.build(&matrix(), v[1], v[3], v[4], v[5]).unwrap(),
     ];
     for (call, (grid, block, shared, data)) in calls.iter().zip(&f.launches) {
         assert_eq!(
@@ -95,7 +102,7 @@ fn b16_quantization_uses_source_stride_for_both_input_and_output_extents() {
     let input = MappedRange::new(&map, 0, n * 2).unwrap();
     let out = MappedRange::new(&map, 1 << 20, n).unwrap();
     let scale = MappedRange::new(&map, 2 << 20, 4).unwrap();
-    let call = f.quant.build(16, input, out, scale).unwrap();
+    let call = f.quant.build(&matrix(), 16, input, out, scale).unwrap();
     assert_eq!(call.grid, [16, 1, 1]);
 
 }
@@ -140,8 +147,8 @@ fn every_original_b1_fp8_projection_reconstructs_its_argument_banks() {
         let maps = views::captured_maps(&mut owner, &f.views);
         let v = views::capture_views(&maps, &f.views);
         let calls = [
-            f.quant.build(f.rows, v[0], v[1], v[2]).unwrap(),
-            f.gemv.build(v[1], v[3], v[4], v[5]).unwrap(),
+            f.quant.build(&matrix(), f.rows, v[0], v[1], v[2]).unwrap(),
+            f.gemv.build(&matrix(), v[1], v[3], v[4], v[5]).unwrap(),
         ];
         for (call, (grid, block, shared, reference)) in calls.iter().zip(&f.launches) {
             assert_eq!(

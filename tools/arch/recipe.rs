@@ -531,6 +531,48 @@ fn gdn_mtp() -> Frame {
     words.extend((0..5).map(|i| (128 + 8 * i, 8, 7 + i)));
     pointers(168, 12, 12, &words)
 }
+/// The hybrid Q/K Gemma norm and partial rotary, 120 bytes, for the MTP
+/// layer's dense QKV layout. Arguments: query_heads kv_heads head_dim rotary_dim.
+fn rope_mtp() -> Frame {
+    let mut p = Prog::new(4, 0, 0);
+    let (qh, kvh, hd, rotary) = (R::A(0), R::A(1), R::A(2), R::A(3));
+    let (q, k) = (p.mul(qh, hd), p.mul(kvh, hd));
+    let (q2, k2) = (p.mulk(q, 2), p.mulk(k, 2));
+    let packed = p.add(q2, k2);
+    let (zero, one) = (p.k(0), p.k(1));
+    let mut f = frame(120, p, [one; 3], [one; 3], one);
+    for (i, v) in [packed, packed, q, k, q, rotary, zero].into_iter().enumerate() {
+        put(&mut f, 72 + 4 * i as u32, 4, v);
+    }
+    f.slots = (0..9).map(|i| (i, 8 * i)).collect();
+    f
+}
+/// The same kernel over the packed layout, 128 bytes. Arguments: the seven strides.
+fn rope_packed() -> Frame {
+    pointers(128, 7, 10, &(0..7).map(|i| (80 + 4 * i, 4, i)).collect::<Vec<_>>())
+}
+/// The sigmoid gate, 48 bytes. Arguments: gate_row gate_head. Operands: output, input, gate.
+fn sigmoid_gate() -> Frame {
+    pointers(48, 2, 3, &[(24, 4, 0), (28, 4, 1)])
+}
+/// The SGLang KV store, 104 bytes. Arguments: the five strides, rows, slots,
+/// and the reserved slot to skip. Operands: key, value, key cache, value cache, indices.
+fn kv_store_fp8() -> Frame {
+    let mut f = pointers(104, 8, 5, &(0..5).map(|i| (40 + 8 * i, 8, i)).collect::<Vec<_>>());
+    put(&mut f, 80, 4, R::A(5));
+    put(&mut f, 88, 8, R::A(6));
+    f.fields.push((96, 8, true, R::A(7)));
+    f
+}
+/// The static FP8 quantization, 56 bytes. Arguments: input_stride columns
+/// minimum_bits maximum_bits. Operands: input, output, scale.
+fn fp8_quant() -> Frame {
+    pointers(56, 4, 3, &[(24, 4, 0), (28, 4, 1), (32, 4, 2), (36, 4, 3)])
+}
+/// The single-row FP8 GEMV, 32 bytes. Operands: output, input, weight, alpha.
+fn fp8_gemv() -> Frame {
+    pointers(32, 0, 4, &[])
+}
 /// The nine parallel GDN prefill entries and the strided Q/K/V materialization:
 /// `(name, bytes, pointers, [(offset, width, argument)])`. Arguments are the
 /// words listed, in the order of first use.
@@ -857,6 +899,7 @@ pub fn matrix() -> Vec<u8> {
         wmma(), tensor(), splitk(), gemv(), norm_cute(false), norm_cute(true), norm_upstream(false), norm_upstream(true),
         qk_norm(), rope(), kv_store(), silu(), decode_partial(), decode_merge(), metadata(), extend(),
         embedding(), cast(), argmax(), gdn_convolution(), gdn_recurrence(), gdn_norm(), gdn_mtp(),
+        rope_mtp(), rope_packed(), sigmoid_gate(), kv_store_fp8(), fp8_quant(), fp8_gemv(),
     ]
     .into_iter()
     .chain((0..PREFILL.len()).map(prefill))
@@ -880,7 +923,8 @@ pub fn matrix() -> Vec<u8> {
     for (frame, name) in [
         "rms_norm", "add_rms_norm", "rms_norm_upstream", "add_rms_norm_upstream", "qk_norm", "rope", "kv_store", "silu",
         "decode_partial", "decode_merge", "metadata", "extend", "embedding", "cast", "argmax", "gdn_convolution",
-        "gdn_recurrence", "gdn_norm", "gdn_mtp",
+        "gdn_recurrence", "gdn_norm", "gdn_mtp", "rope_mtp", "rope_packed", "sigmoid_gate", "kv_store_fp8",
+        "fp8_quant", "fp8_gemv",
     ].into_iter().chain(PREFILL.map(|p| p.0)).enumerate() {
         entries.push(Entry { name, frame: 4 + frame as u32, consts: vec![] });
     }

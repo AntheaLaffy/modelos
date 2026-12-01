@@ -611,6 +611,7 @@ impl Draft<'_, '_> {
         let value = view((2 * q + k) as u64 * 2, tail)?;
         let (program, rope, _) = w.descriptor.rotary(m.schema())?;
         let mut call = rope.build_rope(
+            &m.schema().recipe()?,
             rows,
             transform::RopeBuffers {
                 query_gate: packed,

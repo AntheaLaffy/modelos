@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Original Q/K Gemma RMSNorm + partial MRoPE/gate and attention gating ABIs.
 use super::{Invocation, Op};
-use modelos_core::gpu::{Error, Result};
+use super::gate::frame;
+use modelos_core::gpu::{program::Recipe, Result};
 use modelos_core::memory::state::transfer::MappedRange;
 pub struct QkRope {
     /// Selected original constexpr geometry: BF16, gate, partial rotary,
@@ -49,110 +50,21 @@ pub struct RopeBuffers<'a> {
 impl QkRope {
     /// Dense original MTP QKV layout, Gemma shift +1, epsilon1e-6,
     /// BF16 partial rotary cache and one position per live token.
-    pub fn build_rope(
-        &self,
-        rows: u32,
-        b: RopeBuffers<'_>,
-    ) -> Result<Invocation<128, Op>> {
-        let q = self
-            .query_heads
-            .checked_mul(self.head_dim)
-            .ok_or(Error::Bounds)?;
-        let k = self
-            .kv_heads
-            .checked_mul(self.head_dim)
-            .ok_or(Error::Bounds)?;
-        let qg = q.checked_mul(2).ok_or(Error::Bounds)?;
-        let packed = qg
-            .checked_add(k.checked_mul(2).ok_or(Error::Bounds)?)
-            .ok_or(Error::Bounds)?;
-        let strides = [packed, packed, q, k, q, self.rotary_dim, 0];
-        let addresses = [
-            b.query_gate.address(),
-            b.key.address(),
-            b.query_output.address(),
-            b.key_output.address(),
-            b.gate.address(),
-            b.query_weight.address(),
-            b.key_weight.address(),
-            b.cos_sin.address(),
-            b.positions.address(),
-        ];
-        let mut p = Invocation {
-            op: Op::QkRopeGate,
-            data: [0; 128],
-            used: 120,
-            grid: [
-                rows,
-                self.query_heads
-                    .checked_add(self.kv_heads)
-                    .ok_or(Error::Bounds)?,
-                1,
-            ],
-            block: [self.threads, 1, 1],
-            shared: self.shared,
-        };
-        for (i, address) in addresses.into_iter().enumerate() {
-            p.wide(i * 8, address);
-        }
-        for (i, stride) in strides.into_iter().enumerate() {
-            p.word(72 + 4 * i, stride);
-        }
-        Ok(p)
+    pub fn build_rope(&self, recipe: &Recipe<'_>, rows: u32, b: RopeBuffers<'_>) -> Result<Invocation<128, Op>> {
+        let args = [self.query_heads.into(), self.kv_heads.into(), self.head_dim.into(), self.rotary_dim.into()];
+        let operands = [b.query_gate, b.key, b.query_output, b.key_output, b.gate, b.query_weight, b.key_weight, b.cos_sin, b.positions];
+        self.frame(recipe, b"rope_mtp", &args, &operands, rows)
     }
     /// The model stages positions in [0,cache_rows) and axis_map in [0,3)
     /// through its owner's retained aliases; no device readback is required.
-    pub fn build(
-        &self,
-        rows: u32,
-        s: QkStrides,
-        b: QkBuffers<'_>,
-    ) -> Result<Invocation<128, Op>> {
-        let addresses = [
-            b.query_gate.address(),
-            b.key.address(),
-            b.query_output.address(),
-            b.key_output.address(),
-            b.gate.address(),
-            b.query_weight.address(),
-            b.key_weight.address(),
-            b.cos_sin.address(),
-            b.positions.address(),
-            b.axis_map.address(),
-        ];
-        let mut p = Invocation {
-            op: Op::QkRopeGate,
-            data: [0; 128],
-            used: 128,
-            grid: [
-                rows,
-                self.query_heads
-                    .checked_add(self.kv_heads)
-                    .ok_or(Error::Bounds)?,
-                1,
-            ],
-            block: [self.threads, 1, 1],
-            shared: self.shared,
-        };
-        for (i, address) in addresses.into_iter().enumerate() {
-            p.wide(i * 8, address);
-        }
-        for (i, stride) in [
-            s.query_gate,
-            s.key,
-            s.query_output,
-            s.key_output,
-            s.gate,
-            s.cos_sin,
-            s.position_axis,
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            p.word(80 + 4 * i, stride);
-        }
-        // Four alignment bytes and two original null Triton scratch pointers.
-        Ok(p)
+    pub fn build(&self, recipe: &Recipe<'_>, rows: u32, s: QkStrides, b: QkBuffers<'_>) -> Result<Invocation<128, Op>> {
+        let args = [s.query_gate, s.key, s.query_output, s.key_output, s.gate, s.cos_sin, s.position_axis].map(i64::from);
+        let operands = [b.query_gate, b.key, b.query_output, b.key_output, b.gate, b.query_weight, b.key_weight, b.cos_sin, b.positions, b.axis_map];
+        self.frame(recipe, b"rope_packed", &args, &operands, rows)
+    }
+    fn frame(&self, recipe: &Recipe<'_>, entry: &[u8], args: &[i64], operands: &[MappedRange<'_>], rows: u32) -> Result<Invocation<128, Op>> {
+        let grid = [rows, self.query_heads + self.kv_heads, 1];
+        frame(recipe, entry, Op::QkRopeGate, args, operands, (grid, [self.threads, 1, 1], self.shared))
     }
 }
 pub struct SigmoidGate {
@@ -164,6 +76,7 @@ pub struct SigmoidGate {
 impl SigmoidGate {
     pub fn build(
         &self,
+        recipe: &Recipe<'_>,
         rows: u32,
         gate_row: u32,
         gate_head: u32,
@@ -171,22 +84,7 @@ impl SigmoidGate {
         gate: MappedRange<'_>,
         output: MappedRange<'_>,
     ) -> Result<Invocation<96, Op>> {
-        let input = input.address();
-        let output = output.address();
-        let gate = gate.address();
-        let mut p = Invocation {
-            op: Op::SigmoidGate,
-            data: [0; 96],
-            used: 48,
-            grid: [rows, self.hidden.div_ceil(self.tile), 1],
-            block: [self.threads, 1, 1],
-            shared: 0,
-        };
-        p.wide(0, output);
-        p.wide(8, input);
-        p.wide(16, gate);
-        p.word(24, gate_row);
-        p.word(28, gate_head);
-        Ok(p)
+        let grid = [rows, self.hidden.div_ceil(self.tile), 1];
+        frame(recipe, b"sigmoid_gate", Op::SigmoidGate, &[gate_row.into(), gate_head.into()], &[output, input, gate], (grid, [self.threads, 1, 1], 0))
     }
 }

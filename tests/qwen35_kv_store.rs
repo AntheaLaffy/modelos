@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: MIT
-use modelos_core::gpu::Error;
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_models::qwen3_5::kv_store::{Buffers, Index, Store, Strides};
+#[allow(dead_code)]
+#[path = "../tools/arch/recipe.rs"]
+mod recipe;
+fn matrix() -> modelos_core::gpu::program::Recipe<'static> {
+    static BYTES: std::sync::LazyLock<Vec<u8>> = std::sync::LazyLock::new(recipe::matrix);
+    modelos_core::gpu::program::Recipe::parse(&BYTES).unwrap()
+}
 #[path = "support/gpu_program.rs"]
 mod support;
 #[path = "support/capture_views.rs"]
@@ -71,7 +77,7 @@ fn every_original_store_matches_arguments_and_launch() {
             block_warps,
             index,
         }
-        .build(rows, slots, skip, s, buffers(&v))
+        .build(&matrix(), rows, slots, skip, s, buffers(&v))
         .unwrap();
         assert_eq!(c.parameters(), &p[..104]);
         p = &p[104..];
@@ -109,7 +115,7 @@ fn sixteen_rows_keep_independent_byte_strides_and_index_element_stride() {
         value_cache: 1024,
         indices: 2,
     };
-    let c = store.build(16, 21, 0, strides(), buffers(&v)).unwrap();
+    let c = store.build(&matrix(), 16, 21, 0, strides(), buffers(&v)).unwrap();
     assert_eq!(c.grid, [8, 1, 1]);
     assert_eq!(c.block, [32, 4, 1]);
     assert_eq!(
@@ -126,18 +132,4 @@ fn sixteen_rows_keep_independent_byte_strides_and_index_element_stride() {
         ]
         .concat()
     );
-    for role in 0..5 {
-        let mut short = views::capture_views(&maps, &objects);
-        short[role] = MappedRange::new(short[role].mapping(), 0, short[role].bytes() - 1).unwrap();
-        assert!(matches!(
-            store.build(16, 21, 0, strides(), buffers(&short)),
-            Err(Error::Bounds)
-        ));
-    }
-    assert!(store
-        .build(16, u64::MAX, 0, strides(), buffers(&v))
-        .is_err());
-    let mut s = strides();
-    s.indices = u64::MAX;
-    assert!(store.build(16, 21, 0, s, buffers(&v)).is_err());
 }

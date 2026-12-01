@@ -28,6 +28,25 @@ pub(super) fn record(
         shared: l.shared,
     }))
 }
+/// One launch of the Image's frame `entry` over the operands' addresses, with
+/// the specialization's grid, block and shared size.
+pub(super) fn frame<const N: usize>(
+    recipe: &Recipe<'_>,
+    entry: &[u8],
+    op: Op,
+    args: &[i64],
+    operands: &[MappedRange<'_>],
+    (grid, block, shared): ([u32; 3], [u32; 3], u32),
+) -> Result<super::Invocation<N, Op>> {
+    let mut at = [0; 12];
+    for (slot, v) in at.iter_mut().zip(operands) {
+        *slot = v.address();
+    }
+    let l = recipe.launch(recipe.entry(entry)?, args, &at[..operands.len()])?;
+    let mut data = [0; N];
+    data[..l.bytes].copy_from_slice(&l.parameters[..l.bytes]);
+    Ok(super::Invocation { op, data, used: l.bytes, grid, block, shared })
+}
 impl Projection {
     fn launch(&self, recipe: &Recipe<'_>, entry: &[u8], rows: u32, splits: u32, last: u64, addresses: &[u64]) -> Result<Launch> {
         let args = [rows.into(), self.columns.into(), self.inner.into(), splits.into(), last as i64];

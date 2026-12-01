@@ -6,6 +6,13 @@ use modelos_models::qwen3_5::{
     fp8_matrix::{Operands, Template},
     linear::Quantization,
 };
+#[allow(dead_code)]
+#[path = "../tools/arch/recipe.rs"]
+mod recipe;
+fn matrix() -> modelos_core::gpu::program::Recipe<'static> {
+    static BYTES: std::sync::LazyLock<Vec<u8>> = std::sync::LazyLock::new(recipe::matrix);
+    modelos_core::gpu::program::Recipe::parse(&BYTES).unwrap()
+}
 #[path = "support/gpu_program.rs"]
 mod support;
 #[path = "support/capture_views.rs"]
@@ -106,7 +113,7 @@ fn every_original_matrix_and_quantizer_matches_normalized_bytes_and_launches() {
         let maps = views::captured_maps(&mut owner, &f.views);
         let v = views::capture_views(&maps, &f.views);
         let c = template.bind(operands(&v)).unwrap();
-        let q = f.quant.build(f.rows, v[7], v[0], v[3]).unwrap();
+        let q = f.quant.build(&matrix(), f.rows, v[7], v[0], v[3]).unwrap();
         assert_eq!(c.invocation.parameters(), f.reference);
         assert_eq!(q.parameters(), f.qreference);
         assert_eq!((q.grid, q.block, q.shared), (f.qgrid, f.qblock, f.qshared));

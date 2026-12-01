@@ -36,17 +36,8 @@ impl Materialization {
             args[1 + 2 * i] = s.token.into();
             args[2 + 2 * i] = s.head.into();
         }
-        let v = [inputs[0], inputs[1], inputs[2], outputs[0], outputs[1], outputs[2]].map(|v| v.address());
-        let l = recipe.launch(recipe.entry(b"prefill_qkv")?, &args, &v)?;
-        let mut data = [0; 96];
-        data[..l.bytes].copy_from_slice(&l.parameters[..l.bytes]);
-        Ok(Invocation {
-            op: Op::PrefillQkv,
-            grid: [tokens.div_ceil(self.token_tile), self.key_heads + self.value_heads, 1],
-            block: [self.threads, 1, 1],
-            shared: self.shared,
-            data,
-            used: l.bytes,
-        })
+        let v = [inputs[0], inputs[1], inputs[2], outputs[0], outputs[1], outputs[2]];
+        let grid = [tokens.div_ceil(self.token_tile), self.key_heads + self.value_heads, 1];
+        super::gate::frame(recipe, b"prefill_qkv", Op::PrefillQkv, &args, &v, (grid, [self.threads, 1, 1], self.shared))
     }
 }

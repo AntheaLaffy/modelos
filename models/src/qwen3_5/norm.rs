@@ -24,16 +24,6 @@ impl Norm {
             Kind::Residual => (b"add_rms_norm", Op::ResidualNorm),
         };
         let args = [rows.into(), self.columns.into(), self.epsilon_bits.into()];
-        let l = recipe.launch(recipe.entry(entry)?, &args, &views.map(|v| v.address()))?;
-        let mut data = [0; 96];
-        data[..l.bytes].copy_from_slice(&l.parameters[..l.bytes]);
-        Ok(Invocation {
-            op,
-            data,
-            used: l.bytes,
-            grid: [rows.div_ceil(self.rows_per_cta), 1, 1],
-            block: [self.threads, 1, 1],
-            shared: self.shared,
-        })
+        super::gate::frame(recipe, entry, op, &args, &views, ([rows.div_ceil(self.rows_per_cta), 1, 1], [self.threads, 1, 1], self.shared))
     }
 }

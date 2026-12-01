@@ -95,13 +95,15 @@ pub fn fp8(
     let columns = u32::try_from(view.shape[1]).map_err(|_| Error::Bounds)?;
     let table = model.compiled()?;
     let (qp, q) = table.fp8_quant(inner, inner)?;
-    let quant = q.build(rows, input, s.get(B::QuantFp8)?, w.input_scale.range())?;
+    let recipe = model.schema().recipe()?;
+    let quant = q.build(&recipe, rows, input, s.get(B::QuantFp8)?, w.input_scale.range())?;
     emit(qp, &quant, sink)?;
     if rows == 1 {
         let (program, g) = table.fp8_vector(columns, inner)?;
         emit(
             program,
             &g.build(
+                &recipe,
                 s.get(B::QuantFp8)?,
                 w.weight.range(),
                 w.alpha.range(),
