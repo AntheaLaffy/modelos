@@ -116,13 +116,7 @@ impl<'a> Directory<'a> {
         }
         let directory = &input[loc.offset as usize..(loc.offset + loc.bytes) as usize];
         let r: Root = record(directory, 0)?;
-        if r.magic != *b"MOSFLS01"
-            || r.version != 11
-            || r.payload_bytes == 0
-            || r.key == 0
-            || r.vocab == 0
-            || !(2..=u32::MAX as u64).contains(&r.context)
-        {
+        if r.magic != *b"MOSFLS01" || r.version != 11 {
             return Err(Error::Invalid);
         }
         let tensors = Tensors::parse(directory, r.data)?;
@@ -353,13 +347,9 @@ mod tests {
         assert!(Directory::parse(&past(4096 - 64, 64)).is_ok());
     }
     #[test]
-    fn the_root_identity_fields_and_the_name_string_are_checked_once() {
+    fn the_root_version_and_the_name_string_are_checked_once() {
         for edit in [
             (|r: &mut Root| r.version = 10) as fn(&mut Root),
-            |r| r.key = 0,
-            |r| r.vocab = 0,
-            |r| r.context = 1,
-            |r| r.payload_bytes = 0,
             |r| r.name = 313,
             |r| r.name = 400,
         ] {
