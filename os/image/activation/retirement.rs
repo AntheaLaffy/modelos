@@ -161,12 +161,8 @@ pub(crate) unsafe fn map_all(
         if slot.pending.is_some() || slot.mapped.is_some() {
             continue;
         }
-        let (Some(id), Some(reservation)) = (slot.id, slot.reservation.take()) else {
-            if slot.id.is_some() != slot.reservation.is_some() {
-                return Err((crate::memory::Error::Invalid, false));
-            }
-            continue;
-        };
+        let Some(id) = slot.id else { continue };
+        let Some(reservation) = slot.reservation.take() else { continue };
         match space.map(id, reservation) {
             Ok(pending) => slot.pending = Some(pending),
             Err((error, reservation)) => {
