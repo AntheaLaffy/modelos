@@ -205,24 +205,6 @@ impl Runlists {
         }
         lists
     }
-    /// The runlists the producer provisions: two compute contexts and one per
-    /// copy engine (`COPY4`, `COPY5`). A copy list runs to its fence, since a
-    /// copy that was interrupted would have to restart.
-    ///
-    /// This is `of` over the set the producer is documented to create, for a
-    /// caller that has the set but not the channels.
-    pub fn provisioned() -> Self {
-        use crate::gpu::channel::Engine as Channel;
-        Self::of(
-            [
-                Channel::Compute,
-                Channel::Compute,
-                Channel::Copy,
-                Channel::Copy,
-            ]
-            .into_iter(),
-        )
-    }
     /// The first copy runlist with no Step in flight, so a copy can start
     /// beside a compute Step instead of behind it.
     ///
@@ -295,24 +277,8 @@ pub enum Error {
 }
 
 #[test]
-fn the_table_is_derived_from_the_channels_a_boot_inherited() {
+fn a_set_with_one_copy_engine_is_one_copy_list() {
     use crate::gpu::channel::Engine as Channel;
-    // The producer's four contexts, in its order: compute, compute, COPY4,
-    // COPY5. Reading each channel's own role must give the same table as the
-    // documented set, so the priorities follow the hardware rather than a
-    // literal list that could drift from it.
-    let inherited = [
-        Channel::Compute,
-        Channel::Compute,
-        Channel::Copy,
-        Channel::Copy,
-    ];
-    let derived = Runlists::of(inherited.into_iter());
-    let documented = Runlists::provisioned();
-    for at in 0..Runlists::MAX {
-        assert_eq!(derived.get(at), documented.get(at), "runlist {at}");
-    }
-    // And a set with one copy engine is one copy list, not two.
     let one = Runlists::of([Channel::Compute, Channel::Copy].into_iter());
     assert_eq!(one.get(1).map(|l| l.engine), Some(Engine::Copy(0)));
     assert_eq!(one.get(2), None, "no second copy engine was inherited");
@@ -323,7 +289,17 @@ mod tests {
     use super::*;
 
     fn set() -> Runlists {
-        Runlists::provisioned()
+        use crate::gpu::channel::Engine as Channel;
+        // The producer's four contexts: compute, compute, COPY4, COPY5.
+        Runlists::of(
+            [
+                Channel::Compute,
+                Channel::Compute,
+                Channel::Copy,
+                Channel::Copy,
+            ]
+            .into_iter(),
+        )
     }
 
     #[test]

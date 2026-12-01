@@ -199,7 +199,15 @@ mod tests {
     fn the_holders_compute_list_becomes_high_and_the_other_low() {
         use crate::gpu::channel::Engine as Channel;
         // The order's lists: compute 0 Low, compute 1 High, two copy lists.
-        let held = Runlists::provisioned();
+        let held = Runlists::of(
+            [
+                Channel::Compute,
+                Channel::Compute,
+                Channel::Copy,
+                Channel::Copy,
+            ]
+            .into_iter(),
+        );
         let choice = Choice {
             high: 7,
             high_preemption: Preemption::Cta,

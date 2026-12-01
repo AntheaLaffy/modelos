@@ -288,7 +288,15 @@ mod tests {
             }
             let mut channels = Channels {
                 compute: None,
-                runlists: crate::gpu::runlist::Runlists::provisioned(),
+                runlists: crate::gpu::runlist::Runlists::of(
+                [
+                    crate::gpu::channel::Engine::Compute,
+                    crate::gpu::channel::Engine::Compute,
+                    crate::gpu::channel::Engine::Copy,
+                    crate::gpu::channel::Engine::Copy,
+                ]
+                .into_iter(),
+            ),
                 metadata,
                 slots,
                 count: 4,
