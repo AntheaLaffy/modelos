@@ -27,9 +27,6 @@ impl Allocation {
     pub fn flags(self) -> u32 {
         self.flags
     }
-    pub fn instance_bytes(self) -> u64 {
-        self.bytes
-    }
     /// No SYS aperture/coherence is guessed from a CPU cache attribute.
     pub fn framebuffer_instance(self) -> Option<Location> {
         (self.address_space == 2).then_some(Location {

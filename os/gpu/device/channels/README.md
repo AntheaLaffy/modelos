@@ -2,8 +2,8 @@
 
 `Restore::take_channels` hands off the original context set once after its
 actual whole bootstrap Step. `Channels::take` transfers an owner-assigned queue
-ID and its exact compute/copy Channel once; `take_compute` checks actual engine
-role. Every pending table is sized from that FIFO's capacity and pinned in the
+ID and its exact compute/copy Channel once; `take_compute_for` checks the actual compute
+runlist. Every pending table is sized from that FIFO's capacity and pinned in the
 same canonical ObjectMemory. Failed construction retains all partial owners.
 
 Depends on original Context::inherit, completed Restore, original RAM pins and

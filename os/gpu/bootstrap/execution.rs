@@ -774,11 +774,6 @@ impl<'a, H: Hardware> Booted<'a, H> {
             .as_ref()
             .is_some_and(|p| p.complete() || p.settled.is_some())
     }
-    /// Borrow the SAME fenced hardware for a serialized resource handoff.
-    /// This does not release original GSP/RAM/BAR owners or grant model Ready.
-    pub(crate) fn hardware_mut(&mut self) -> &mut H {
-        &mut self.hardware
-    }
     /// Transfer all original owners for subsequent channel/Image activation.
     /// A concrete Hardware owner still enforces its own reset/drain obligations.
     pub fn into_parts(self) -> (H, &'a mut [u8], &'a mut [u8], &'a mut [u8]) {
@@ -797,6 +792,6 @@ impl<'a> Booted<'a, super::ports::Mapped<'a>> {
     ) -> Result<
         crate::gpu::page_tables::mmu::Mmu<'a, super::ports::ArenaRam<'a>, super::ports::Shared<'a>>,
     > {
-        self.hardware_mut().take_mmu()
+        self.hardware.take_mmu()
     }
 }

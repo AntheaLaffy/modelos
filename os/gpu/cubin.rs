@@ -96,7 +96,6 @@ pub struct Section<'a> {
     pub alignment: usize,
     pub link: usize,
     pub info: u32,
-    offset: usize,
     data: &'a [u8],
     entry_size: usize,
 }
@@ -239,23 +238,6 @@ impl<'a> Cubin<'a> {
     }
     pub fn section_offset(self, index: usize) -> Result<usize> {
         SectionLayout::default().offset(self, index)
-    }
-    /// Where this section's bytes actually are in the module blob.
-    ///
-    /// `section_offset` is the *loaded image* layout: it re-aligns every
-    /// loaded section from zero, so a section lands somewhere other than
-    /// where the file put it (measured on the shipped Image's first module:
-    /// all 109 loaded sections move, while 585,050 of 585,053 bytes of
-    /// their content are identical - only the three relocated values
-    /// differ). A module bound **in place**, as a graph Image's arena holds
-    /// it, carries no loaded image at all, so every address in its
-    /// descriptor must be a file offset.
-    pub fn file_offset(self, section: Section<'_>) -> Result<usize> {
-        // A NOBITS section occupies no file bytes, so it has no file offset.
-        if section.kind == SHT_NOBITS {
-            return Err(Error::Invalid);
-        }
-        Ok(section.offset)
     }
     fn symbols(self, table: Section<'_>) -> Result<&'a [Symbol]> {
         if !table.is_symbol_table() || table.entry_size != core::mem::size_of::<Symbol>() {
@@ -613,8 +595,6 @@ impl<'a> Section<'a> {
             alignment,
             link: header.sh_link(ENDIAN) as usize,
             info: header.sh_info(ENDIAN),
-            offset: usize::try_from(u64::from(header.sh_offset(ENDIAN)))
-                .map_err(|_| Error::Bounds)?,
             data: header.data(ENDIAN, blob).map_err(|_| Error::Bounds)?,
             entry_size: usize::try_from(u64::from(header.sh_entsize(ENDIAN)))
                 .map_err(|_| Error::Bounds)?,
@@ -661,14 +641,6 @@ impl<'a> Kernel<'a> {
     pub fn program_offset(self) -> Result<usize> {
         self.cubin
             .section_offset(self.text.index)?
-            .checked_add(self.entry_offset)
-            .ok_or(Error::Bounds)
-    }
-    /// The same program address over the module's bytes in place, for a
-    /// module a caller binds without an upload. See `Cubin::file_offset`.
-    pub fn program_file_offset(self) -> Result<usize> {
-        self.cubin
-            .file_offset(self.text)?
             .checked_add(self.entry_offset)
             .ok_or(Error::Bounds)
     }

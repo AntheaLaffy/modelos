@@ -163,47 +163,6 @@ impl<'a> Channels<'a> {
     pub fn compute_units(&self) -> Option<u32> {
         self.compute.map(|c| c.units())
     }
-    /// First still-owned actual compute context; never infer engine role from
-    /// a model ordinal. Copy-only queues cannot enter the native model binding.
-    pub fn take_compute(&mut self) -> gpu::Result<Taken<'a>> {
-        for at in 0..self.count {
-            let compute = unsafe {
-                (&*ptr::addr_of!((*self.slots.add(at)).channel))
-                    .as_ref()
-                    .is_some_and(|c| c.engine() == Engine::Compute)
-            };
-            if compute {
-                return self.take(at as u32);
-            }
-        }
-        // Every compute channel is taken: the Instance shares one, as a new
-        // view, rather than parking another to free a channel. The channel
-        // with the fewest views lends it.
-        let mut best: Option<usize> = None;
-        for at in 0..self.count {
-            let record = unsafe { self.slots.add(at) };
-            // Taking the first view emptied `channel`, not its actual role.
-            // A copy FIFO's aliases must never be relabelled as compute.
-            if unsafe { ptr::read(ptr::addr_of!((*record).engine)) } != Some(Engine::Compute) {
-                continue;
-            }
-            let (aliases, views) = unsafe {
-                (
-                    ptr::read(ptr::addr_of!((*record).aliases)),
-                    ptr::read(ptr::addr_of!((*record).share)).views,
-                )
-            };
-            let Some(aliases) = aliases else { continue };
-            let _ = aliases;
-            if best.is_none_or(|b| {
-                views < unsafe { ptr::read(ptr::addr_of!((*self.slots.add(b)).share)).views }
-            }) {
-                best = Some(at);
-            }
-        }
-        let at = best.ok_or(gpu::Error::Missing)?;
-        unsafe { self.share(at) }
-    }
     /// Use the actual acknowledged compute runlist of this priority, sharing
     /// that same context when taken. A one-compute device uses its one list.
     /// COPY contexts and another queue's idle status cannot change the choice.
@@ -373,27 +332,7 @@ mod tests {
                 .take_compute_for(Table::DEFAULT.priority(Class::Batch))
                 .unwrap();
             assert_eq!((a.id, b.id), (0, 1));
-            let low = (*slots).backing.as_ref().unwrap().object();
-            let high = (*slots.add(1)).backing.as_ref().unwrap().object();
             assert!((*slots).channel.is_none() && (*slots.add(1)).channel.is_none());
-            let c = channels.take_compute().unwrap();
-            assert_eq!(
-                c.id, 0,
-                "the least-used copy queue cannot become a compute context"
-            );
-            let d = channels.take_compute().unwrap();
-            assert_eq!(d.id, 1);
-            let c_object = channels.views[0].object();
-            let d_object = channels.views[1].object();
-            assert_ne!(c_object, low);
-            assert_ne!(d_object, high);
-            // Two originals, a Graph view and a native copy consumed four
-            // compute views. The fifth model must still share compute, even
-            // though an unused copy context has fewer views.
-            let e = channels.take_compute().unwrap();
-            assert_eq!(e.id, 0);
-            let f = channels.take_compute().unwrap();
-            assert_eq!(f.id, 1);
             let latency = channels
                 .take_compute_for(Table::DEFAULT.priority(Class::Latency))
                 .unwrap();
@@ -444,20 +383,6 @@ mod tests {
                 (single.id, single.rm_handle),
                 (a.id, a.rm_handle),
                 "a one-compute boot uses its actual Low context without relabelling it"
-            );
-            assert_eq!(
-                (
-                    c.channel.engine(),
-                    d.channel.engine(),
-                    e.channel.engine(),
-                    f.channel.engine()
-                ),
-                (
-                    Engine::Compute,
-                    Engine::Compute,
-                    Engine::Compute,
-                    Engine::Compute
-                )
             );
             assert_eq!(
                 ((*slots.add(2)).share.views, (*slots.add(3)).share.views),

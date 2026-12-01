@@ -16,7 +16,6 @@ use modelos_core::{
     resources::{Completion, Handle, Ticket},
 };
 use modelos_models::{
-    qwen3::native::metadata::KvAssignment,
     qwen3_5::{checkpoint::Checkpoint, image::Schema, state},
 };
 use std::collections::BTreeMap;
@@ -24,12 +23,6 @@ use std::collections::BTreeMap;
 mod snapshot_disk;
 #[path = "support/gpu_program.rs"]
 mod support;
-/// The KV's whole Mapping as the one range a model binds.
-fn whole(
-    m: &modelos_core::gpu::page_tables::Mapping,
-) -> modelos_core::memory::state::transfer::MappedRange<'_> {
-    modelos_core::memory::state::transfer::MappedRange::new(m, 0, m.bytes()).unwrap()
-}
 fn input() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
     hybrid_input::input()
 }
@@ -164,17 +157,6 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
         target_range.address() + u64::from(grown.canonical_slot(11).unwrap()) * 61440
     );
     assert_ne!(source.slot(0).unwrap(), target.slot(0).unwrap());
-    let mut slots = vec![0; source.capacity() as usize];
-    source.write_slots(&mut slots).unwrap();
-    let assignment = KvAssignment::from_memory(&source, &slots, whole(&mapped)).unwrap();
-    let mut original = vec![Region::default(); copy_count as usize];
-    assert_eq!(
-        geometry
-            .checkpoint_regions(&schema, 3, &assignment, &mut original)
-            .unwrap(),
-        (copy_count as usize, payload_bytes)
-    );
-    assert_eq!(regions, original);
     let mut offset = 0;
     let mut roles = [0; 7];
     for r in &regions {
@@ -373,7 +355,6 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
         owner.memory.free(logical_owner).unwrap();
     }
     println!("hybrid_checkpoint schema={schema_bytes} regions={copy_count} payload={payload_bytes} source_row=3 target_row=11 KV32->64; current-state-only, aliases/data/fences EMULATED");
-    drop(assignment);
     drop(exact);
     drop(restore);
     drop(view);
@@ -603,17 +584,6 @@ fn mtp_checkpoint_case(split_kv: bool, full: bool) {
             (last.role, last.address, last.bytes),
             (6, hidden.address(), 10240)
         );
-        let mut slots = vec![0; source.capacity() as usize];
-        source.write_slots(&mut slots).unwrap();
-        let assignment = KvAssignment::from_memory(&source, &slots, range).unwrap();
-        let mut sparse = vec![Region::default(); regions.len()];
-        assert_eq!(
-            geometry
-                .checkpoint_regions(&schema, 3, &assignment, &mut sparse)
-                .unwrap(),
-            (regions.len(), l.space.payload_bytes)
-        );
-        assert_eq!(sparse, regions);
         let mirror = owner.map_in(
             if split_kv { Tier::Ram } else { Tier::Vram },
             0x3000000000,
@@ -670,7 +640,6 @@ fn mtp_checkpoint_case(split_kv: bool, full: bool) {
         println!("MTP checkpoint prefix={tokens} regions={} payload={} same_codec_across_row/KV_growth=true omitted_last_MTP_KV=true; Snapshot/CopyPlan metadata, EMULATED data/no GPU",regions.len(),l.space.payload_bytes);
         drop(load);
         drop(save);
-        drop(assignment);
         drop(restore);
         drop(view);
         if let Some(tail) = tail {

@@ -544,7 +544,6 @@ fn original_full_control_flow_and_domain_transcript_execute_only_with_simulated_
             boot.contexts().get(at).unwrap().channel()
         );
         assert_eq!(allocation.framebuffer_instance().unwrap().address, instance);
-        assert_eq!(allocation.instance_bytes(), 4096);
         assert!(allocation.privileged_methods());
     }
     assert!(boot.channel_allocation(4).is_none());

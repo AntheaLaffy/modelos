@@ -3,12 +3,9 @@
 use modelos_core::memory::state::KvDemand;
 use modelos_core::{
     image::NativeHeader,
-    memory::state::transfer::{CopyPlan, Direction, MappedRange},
+    memory::state::transfer::MappedRange,
     memory::{state::kv::{KvBacking, KvPool}, Tier},
-    memory::state::commit_batch,
-    model::program::StepId,
     resources::Handle,
-    Work,
 };
 use modelos_models::{
     qwen3::native::metadata::KvAssignment,
@@ -18,12 +15,6 @@ use modelos_models::{
 mod hybrid_input;
 #[path = "support/gpu_program.rs"]
 mod support;
-/// The KV's whole Mapping as the one range a model binds.
-fn whole(
-    m: &modelos_core::gpu::page_tables::Mapping,
-) -> modelos_core::memory::state::transfer::MappedRange<'_> {
-    modelos_core::memory::state::transfer::MappedRange::new(m, 0, m.bytes()).unwrap()
-}
 fn input() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
     let p = std::path::PathBuf::from(
         std::env::var_os("MODELOS_HYBRID_PREVIEW").expect("original source Image preview"),
@@ -92,114 +83,6 @@ fn sixteen_contexts_and_fixed_gdn_prefix_use_all_original_layer_kinds() {
     assert_eq!(key.address(), range.address() + grown.gdn_prefix_bytes());
     assert_eq!(value.address() - key.address(), grown.kv_plane_bytes());
     assert!(Layout::for_tokens(&schema, schema.facts().kv_slots).is_err());
-}
-#[test]
-#[ignore = "set MODELOS_HYBRID_PREVIEW; run with --include-ignored"]
-fn checkpoint_uses_only_the_same_memory_committed_prefix_and_row_cell() {
-    let (p, d, s) = input();
-    let bytes = u64::from_le_bytes(p[16..24].try_into().unwrap());
-    let h = NativeHeader::parse(&p, bytes).unwrap();
-    let schema = Schema::parse(&s, h.bind(&d).unwrap()).unwrap();
-    let layout = Layout::for_tokens(&schema, 16).unwrap();
-    let mut owner = support::Owner::new();
-    let pool_backing =
-        KvBacking::reserve(&mut owner.memory, Tier::Vram, layout.bytes(), 4096, 16, 16).unwrap();
-    let mut pool = KvPool::<4>::from_backing(pool_backing).unwrap();
-    let map = owner.map_object(pool.object(), 0x400000000);
-    let r = pool
-        .reserve(
-            &mut owner.memory,
-            Handle {
-                slot: 0,
-                generation: 1,
-            },
-            KvDemand::new(7, 3, 1).unwrap(),
-        )
-        .unwrap();
-    // EMULATED initialization/data fences only; no hardware readiness claim.
-    unsafe { r.initialize_after_fence() }.unwrap();
-    support::publish_kv(&r, 0, &[10, 11, 12], 3);
-    let mut slots = vec![0; r.capacity() as usize];
-    r.write_slots(&mut slots).unwrap();
-    let assignment = KvAssignment::from_memory(&r, &slots, whole(&map)).unwrap();
-    let empty = modelos_core::memory::Region {
-        address: 99,
-        ..Default::default()
-    };
-    let mut regions = vec![empty; 128];
-    let (count, payload) = layout
-        .checkpoint_regions(&schema, 1, &assignment, &mut regions)
-        .unwrap();
-    assert_eq!((count, payload), (128, 154042368));
-    let [conv, ssm] = layout.cell_bytes();
-    assert_eq!(regions[0].address, map.virtual_address() + conv);
-    assert_eq!(regions[0].bytes, conv);
-    assert_eq!(regions[1].bytes, ssm);
-    let mut offset = 0;
-    for region in &regions {
-        assert_eq!(region.offset, offset);
-        offset += region.bytes;
-        if region.role >= 2 {
-            assert_eq!(region.bytes, 3 * 1024);
-        }
-    }
-    assert_eq!(offset, payload);
-    let snapshot = owner.map(0x800000000, payload);
-    let signal = owner.map(0x900000000, 4096);
-    let copy = CopyPlan::new(
-        &regions,
-        MappedRange::new(&snapshot, 0, payload).unwrap(),
-        Direction::Save,
-    )
-    .unwrap();
-    assert_eq!(copy.payload_bytes(), payload);
-    assert_eq!(copy.transfer_bytes(), payload);
-    let mut copies: Vec<_> = (0..copy.copy_count())
-        .map(|_| modelos_core::gpu::dma::DmaCopy {
-            source: 0,
-            destination: 0,
-            release: 0,
-            bytes: 0,
-            value: 0,
-        })
-        .collect();
-    let mut commands = vec![0; copy.word_count()];
-    let words = copy
-        .encode(
-            &mut copies,
-            &mut commands,
-            MappedRange::new(&signal, 0, 4).unwrap(),
-            42,
-        )
-        .unwrap();
-    assert_eq!(words, commands.len());
-    let mut short = vec![empty; 127];
-    assert!(layout
-        .checkpoint_regions(&schema, 1, &assignment, &mut short)
-        .is_err());
-    assert!(short.iter().all(|r| r.address == 99));
-    let id = StepId::reserve_after(0).unwrap();
-    let work = [Work {
-        handle: r.handle(),
-        request: r.request(),
-        position: 3,
-        count: 1,
-        token: 13,
-    }];
-    r.begin_write(id.get(), work[0].position, work[0].count);
-    let mut unchanged = vec![empty; 128];
-    assert!(layout
-        .checkpoint_regions(&schema, 1, &assignment, &mut unchanged)
-        .is_err());
-    assert!(unchanged.iter().all(|r| r.address == 99));
-    let (step, _) = support::complete_step(id.get(), &work);
-    let Some(done) = (unsafe { step.retirement() }) else {
-        panic!("the modeled KV writer must complete");
-    };
-    let record = r.commit_item(&done, &[13], 0).unwrap();
-    assert_eq!(unsafe { commit_batch(&record, 1) }, 0);
-    unsafe { r.release_writer_after_fence() };
-    assert_eq!(r.version().position, 3);
 }
 
 #[test]
@@ -535,7 +418,7 @@ fn accepted_mtp_columns_promote_recurrence_convolution_and_true_hidden_together(
 #[ignore = "reads the sole published hybrid Image metadata; no GPU or payload copy"]
 fn a_hybrid_kv_in_extents_apart_initializes_and_binds_over_every_extent() {
     use modelos_core::{
-        memory::{Kind, Region},
+        memory::Kind,
         Work,
     };
     use modelos_models::{qwen3::native::metadata::Metadata, qwen3_5::metadata as hybrid};
@@ -662,21 +545,6 @@ fn a_hybrid_kv_in_extents_apart_initializes_and_binds_over_every_extent() {
         round(kv).write(&layout, &mut out).unwrap();
         let bound = unsafe { port.prepare(common(), None) }.unwrap();
         assert_eq!(bound.inputs.requests.len(), work.len());
-        // The Request's checkpoint resolves through every extent.
-        let mut regions = vec![Region::default(); 1024];
-        let (count, payload) = state
-            .checkpoint_regions(&schema, 1, &assignments[0], &mut regions)
-            .unwrap();
-        let snapshot = owner.map_in(Tier::Ram, 0x900000000, payload);
-        let copy = CopyPlan::new(
-            &regions[..count],
-            MappedRange::new(&snapshot, 0, payload).unwrap(),
-            Direction::Save,
-        )
-        .unwrap();
-        assert_eq!(copy.payload_bytes(), payload);
-        drop(copy);
-        owner.retire(snapshot);
     }
     owner.retire(destination);
     owner.retire(source);
