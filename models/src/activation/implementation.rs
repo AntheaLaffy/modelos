@@ -144,6 +144,25 @@ pub struct FlashContext<'a> {
 pub const MAX_CACHE_SLOTS: usize = 16384;
 pub use modelos_core::model::MAX_CACHE_CHUNKS;
 impl<'a> FlashContext<'a> {
+    /// The native execution geometry for `bank` and `units`, and the
+    /// `ExecutionLayout` it alone describes.
+    fn native_layout(
+        &self,
+        bank: usize,
+        units: u32,
+    ) -> Result<(flash::runtime::NativeExecutionLayout, modelos_core::model::ExecutionLayout)> {
+        let graph = modelos_core::model::graph::Graph::parse(
+            &self.architecture[..self.architecture_bytes],
+        )?;
+        let composition = flash::runtime::CompositionLayout::new(&self.model, &graph, units, bank)?;
+        let native = flash::runtime::NativeExecutionLayout::new(&self.model, composition)?;
+        let layout = modelos_core::model::ExecutionLayout {
+            staging: composition.staging,
+            frame: native.frame,
+            workspace_bytes: native.workspace.size() as u64,
+        };
+        Ok((native, layout))
+    }
     /// Bind the walk over the Live ports, give it a CPU ring and register the
     /// ring on AP 1, then wake it; the helpers take the other APs.
     unsafe fn start_walks(
@@ -617,28 +636,20 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         } else {
             None
         };
-        let graph = modelos_core::model::graph::Graph::parse(
-            &self.architecture[..self.architecture_bytes],
-        )?;
         let bank = registry.largest_constant_bank().ok_or(Error::Invalid)?;
-        let composition = flash::runtime::CompositionLayout::new(&self.model, &graph, units, bank)?;
-        let native = flash::runtime::NativeExecutionLayout::new(&self.model, composition)?;
-        let mut execution = captured.unwrap_or(modelos_core::model::ExecutionLayout {
-            staging: composition.staging,
-            frame: native.frame,
-            workspace_bytes: native.workspace.size() as u64,
-        });
-        execution.frame = native.frame;
-        execution.workspace_bytes = native.workspace.size() as u64;
+        let (native, native_layout) = self.native_layout(bank, units)?;
+        let mut execution = captured.unwrap_or(native_layout);
+        execution.frame = native_layout.frame;
+        execution.workspace_bytes = native_layout.workspace_bytes;
         execution.staging.descriptors = execution
             .staging
             .descriptors
-            .max(composition.staging.descriptors);
+            .max(native_layout.staging.descriptors);
         execution.staging.push_words = execution
             .staging
             .push_words
-            .max(composition.staging.push_words);
-        execution.staging.kernels = execution.staging.kernels.max(composition.staging.kernels);
+            .max(native_layout.staging.push_words);
+        execution.staging.kernels = execution.staging.kernels.max(native_layout.staging.kernels);
         self.composition_layout.set(Some(native));
         Ok(execution)
     }
@@ -653,16 +664,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         if self.model.image().graphs.count() != 0 {
             return Ok(None);
         }
-        let graph = modelos_core::model::graph::Graph::parse(
-            &self.architecture[..self.architecture_bytes],
-        )?;
-        let composition = flash::runtime::CompositionLayout::new(&self.model, &graph, units, bank)?;
-        let native = flash::runtime::NativeExecutionLayout::new(&self.model, composition)?;
-        Ok(Some(modelos_core::model::ExecutionLayout {
-            staging: composition.staging,
-            frame: native.frame,
-            workspace_bytes: native.workspace.size() as u64,
-        }))
+        Ok(Some(self.native_layout(bank, units)?.1))
     }
     unsafe fn initialize_metadata(
         &self,
