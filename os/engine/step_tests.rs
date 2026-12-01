@@ -548,3 +548,113 @@ fn a_step_sorts_the_busy_time_by_the_kind_of_op_that_fenced() {
     assert_eq!((busy.kernel_ns, busy.copy_ns, busy.cpu_ns), (40, 0, 2));
     assert!(!step.flag_blocked());
 }
+
+fn gpu_node() -> Node<'static> {
+    Node {
+        device: 0,
+        op: Op::Gpu { program: 1, segment: 0, bindings: 0 },
+        gated: false,
+    }
+}
+
+#[test]
+fn an_open_step_grows_until_sealed_and_an_empty_sealed_step_is_complete() {
+    let mut step = Step::open(3, &[]).unwrap();
+    assert_eq!(step.status(), Status::Ready);
+    assert_eq!(step.append(gpu_node()), Ok(0));
+    assert_eq!(step.append(gpu_node()), Ok(1));
+    step.seal().unwrap();
+    assert_eq!(step.append(gpu_node()), Err(Error::State));
+    assert_eq!(step.status(), Status::Ready);
+    assert!(!step.is_drained());
+    let empty = Step::new(4, &[], &[]).unwrap();
+    assert_eq!((empty.id(), empty.status()), (4, Status::Complete));
+    assert!(empty.is_drained());
+}
+
+#[test]
+fn a_cancelled_or_refused_step_takes_no_more_nodes_and_posts_nothing() {
+    let mut cancelled = Step::open(1, &[]).unwrap();
+    cancelled.append(gpu_node()).unwrap();
+    cancelled.cancel();
+    assert_eq!(cancelled.append(gpu_node()), Err(Error::State));
+    assert_eq!(cancelled.seal(), Err(Error::State));
+    let mut q = Queue::default();
+    assert_eq!(cancelled.post_ready(&mut [&mut q]), Ok(0));
+    assert!(q.ticket.is_none());
+    // Nothing was in flight, so it drains at once as Cancelled.
+    assert_eq!(cancelled.status(), Status::Cancelled);
+
+    let mut refused = Step::open(2, &[]).unwrap();
+    refused.refuse(Error::Capacity);
+    refused.refuse(Error::Engine);
+    assert_eq!(refused.failure(), Some(Error::Capacity));
+    assert_eq!(refused.append(gpu_node()), Err(Error::State));
+    assert_eq!(refused.status(), Status::Failed(Error::Capacity));
+}
+
+#[test]
+fn a_completion_for_another_step_device_or_an_unposted_op_is_refused() {
+    let mut step = Step::new(5, &[gpu_node(), gpu_node()], &[]).unwrap();
+    let completion = |step, op| Completion {
+        ticket: Ticket { step, op },
+        result: Ok(()),
+        busy_ns: 0,
+    };
+    // Nothing is posted yet.
+    assert_eq!(step.complete(0, completion(5, 0)), Err(Error::Invalid));
+    let mut q = Queue::default();
+    assert_eq!(step.post_ready(&mut [&mut q]), Ok(1));
+    assert_eq!(step.complete(0, completion(6, 0)), Err(Error::Invalid));
+    assert_eq!(step.complete(1, completion(5, 0)), Err(Error::Invalid));
+    assert_eq!(step.complete(0, completion(5, 9)), Err(Error::Invalid));
+    // The second node is still pending, not posted.
+    assert_eq!(step.complete(0, completion(5, 1)), Err(Error::Invalid));
+    step.complete(0, completion(5, 0)).unwrap();
+    // A duplicate of the accepted completion never advances the Step.
+    assert_eq!(step.complete(0, completion(5, 0)), Err(Error::Invalid));
+    assert_eq!(step.status(), Status::Ready);
+}
+
+#[test]
+fn a_post_error_fails_the_step_and_keeps_it_draining_until_the_op_fences() {
+    struct Failing;
+    impl Device for Failing {
+        fn post(&mut self, _: Ticket, _: &Op<'_>, _: &[Work]) -> Result<Posted> {
+            Err(Error::Engine)
+        }
+        fn poll(&mut self) -> Result<Option<Completion>> {
+            Ok(None)
+        }
+    }
+    let mut step = Step::new(8, &[gpu_node()], &[]).unwrap();
+    assert_eq!(step.post_ready(&mut [&mut Failing]), Err(Error::Engine));
+    assert_eq!(step.failure(), Some(Error::Engine));
+    // The device may own the Op: its memory stays reserved.
+    assert_eq!(step.status(), Status::Draining);
+    assert!(!step.is_drained());
+    assert!(step.has_posted_work());
+    step.complete(
+        0,
+        Completion { ticket: Ticket { step: 8, op: 0 }, result: Ok(()), busy_ns: 0 },
+    )
+    .unwrap();
+    assert_eq!(step.status(), Status::Failed(Error::Engine));
+    assert!(step.is_drained());
+}
+
+#[test]
+fn a_node_is_inspectable_only_after_its_own_op_fenced() {
+    let mut step = Step::new(9, &[gpu_node(), gpu_node()], &[]).unwrap();
+    assert_eq!(step.completed_node(0).err(), Some(Error::State));
+    assert_eq!(step.completed_node(7).err(), Some(Error::State));
+    assert_eq!(step.drained_node(7).err(), Some(Error::Invalid));
+    let mut q = Queue::default();
+    step.post_ready(&mut [&mut q]).unwrap();
+    // Node 0 is posted, node 1 waits for the single-ticket queue.
+    assert_eq!(step.completed_node(0).err(), Some(Error::State));
+    step.complete(0, q.poll().unwrap().unwrap()).unwrap();
+    assert_eq!(step.completed_node(0).unwrap().device, 0);
+    assert_eq!(step.completed_node(1).err(), Some(Error::State));
+    assert!(step.drained_node(1).is_ok());
+}
