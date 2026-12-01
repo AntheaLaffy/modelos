@@ -8,7 +8,7 @@ use modelos_core::{
     memory::{state::Version, Error as MemoryError, ObjectId, ObjectMemory},
     step::{Completion, Ticket},
 };
-use modelos_models::flash::state::schema_workspace;
+use modelos_models::flash::state::running_regions;
 use std::{
     fs::File,
     io::{Read, Seek, SeekFrom},
@@ -51,9 +51,13 @@ fn raw(s: &[u64]) -> &[u8] {
 // Model decoding and backend command sizing belong to this caller. Memory
 // retains the resulting opaque layout rather than importing a GPU encoder.
 fn frame(schema: &[u64], position: u64) -> modelos_core::memory::state::abi::FrameLayout {
-    modelos_core::memory::state::transfer::frame_layout(
-        schema_workspace(raw(schema), schema.len() as u64 * 8, position).unwrap(),
-    )
+    let (count, payload_bytes) = running_regions(raw(schema), position, &mut []).unwrap();
+    modelos_core::memory::state::transfer::frame_layout(modelos_core::memory::SchemaWorkspace {
+        bytes: u64::from(count) * std::mem::size_of::<modelos_core::memory::Region>() as u64,
+        region_capacity: count,
+        payload_bytes,
+        ..Default::default()
+    })
     .unwrap()
 }
 fn setup() -> (

@@ -419,60 +419,6 @@ pub fn visit_access_regions(
     }
     Ok(count)
 }
-/// Size the model-declared metadata and payload without allocating or copying.
-/// The returned workspace is opaque to Memory; only Flash decodes these bytes.
-pub fn schema_workspace(raw: &[u8], prefix: u64, tokens: u64) -> Result<SchemaWorkspace> {
-    let (h, shape) = unsafe { schema(raw.as_ptr(), raw.len() as u64) }?;
-    if tokens > h.context || (tokens != 0 && h.positional_count == 0) {
-        return Err(Error::Invalid);
-    }
-    let (mut count, mut payload) = unsafe { running_meta(&shape, tokens) }?;
-    if tokens != 0 {
-        for i in 0..h.positional_count {
-            let w = unsafe {
-                ptr::read(
-                    raw.as_ptr()
-                        .add(h.positional_offset as usize)
-                        .cast::<WireQ8>()
-                        .add(i as usize),
-                )
-            };
-            let pages = (tokens - 1) / w.page_size as u64 + 1;
-            let data = mul(
-                mul(w.page_size as u64, w.kv_heads as u64)?,
-                w.head_dim as u64,
-            )?;
-            let pooled = if w.pooled == 0 {
-                0
-            } else {
-                mul(mul(tokens / w.index_block as u64, w.index_width as u64)?, 4)?
-            };
-            // Each physical page may form its own run in all four planes.
-            let extra = add(mul(pages, 4)?, u64::from(pooled != 0))?;
-            count = u32::try_from(add(count as u64, extra)?).map_err(|_| Error::Invalid)?;
-            payload = add(
-                payload,
-                add(mul(pages, add(mul(data, 2)?, mul(data / 32, 2)?)?)?, pooled)?,
-            )?;
-        }
-    }
-    let q8 = add(prefix, 7)? & !7;
-    let regions = add(q8, mul(h.positional_count as u64, size_of::<Q8>() as u64)?)?;
-    Ok(SchemaWorkspace {
-        records: q8,
-        regions,
-        bytes: add(regions, mul(count as u64, size_of::<Region>() as u64)?)?,
-        region_capacity: count,
-        map_capacity: h.positional_count,
-        map_bytes: if tokens == 0 {
-            0
-        } else {
-            h.page_map_bytes as u64
-        },
-        payload_bytes: payload,
-    })
-}
-
 /// A Flash Snapshot contains only running state, while the bank keeps its
 /// positional K/V (`runtime::history`). Empty output queries requirements.
 pub fn running_regions(raw: &[u8], tokens: u64, regions: &mut [Region]) -> Result<(u32, u64)> {

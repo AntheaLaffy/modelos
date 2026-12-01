@@ -320,11 +320,6 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                 );
                 let maps = [&kv, &destination, &source];
                 let snapshot = owner.map_in(Tier::Ram, 0xe400000000, space.1);
-                // The same canonical schema decoder sizes positional saves
-                // and table readback, without a phantom pool when MTP is off.
-                let tokens = u64::from(context.min(13));
-                let full_space = super::super::schema_workspace(state.schema(), 0, tokens).unwrap();
-                assert_eq!(full_space.map_capacity, positional_count);
                 for selected in 0..banks {
                     let schema = state.bank(selected).unwrap();
                     let bank = unsafe { BankBinding::after_activation(schema, &maps) }.unwrap();
