@@ -33,6 +33,7 @@ impl core::fmt::Write for Name {
 /// its dimensions, selected original Programs and per-Instance tensor VAs.
 pub struct Model<'a> {
     binding: NativeBinding<'a>,
+    graph: modelos_core::model::graph::Graph<'a>,
 }
 pub struct Layer<'a> {
     pub input_norm: BoundTensor<'a>,
@@ -46,17 +47,22 @@ pub struct Layer<'a> {
 }
 impl<'a> Model<'a> {
     pub fn bind(binding: NativeBinding<'a>) -> Result<Self> {
-        Ok(Self { binding })
+        let graph = binding
+            .directory()
+            .tensor_inline_named(b"modelos.arch")?
+            .ok_or(INVALID)
+            .and_then(|bytes| {
+                modelos_core::model::graph::Graph::parse(bytes).map_err(|_| INVALID)
+            })?;
+        Ok(Self { binding, graph })
     }
     pub fn facts(&self) -> modelos_core::image::Header {
         self.binding.directory().metadata()
     }
-    /// The Image's dense graph record: stages, operands and ports, not sizes.
-    pub fn architecture(&self) -> Result<&'a [u8]> {
-        self.binding
-            .directory()
-            .tensor_inline_named(b"modelos.arch")?
-            .ok_or(INVALID)
+    /// The Image's dense graph record, parsed once at bind: stages, operands
+    /// and ports, not sizes.
+    pub fn architecture(&self) -> modelos_core::model::graph::Graph<'a> {
+        self.graph
     }
     /// The Image's kernel launch recipes for the BF16 matrix family.
     pub fn recipe(&self) -> Result<modelos_core::gpu::program::Recipe<'a>> {

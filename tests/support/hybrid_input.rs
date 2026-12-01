@@ -83,12 +83,10 @@ pub fn walk_mask(
     mask: u32,
     mut lower: impl FnMut(&str, u32, &[modelos_core::model::graph::Resolved]) -> modelos_core::gpu::Result<()>,
 ) -> modelos_core::gpu::Result<()> {
-    use modelos_core::{gpu::Error, model::graph::{compose, Graph}};
+    use modelos_core::{gpu::Error, model::graph::compose};
     let layout = wave.scratch.layout();
     let facts = modelos_models::qwen3_5::arch::facts(&layout).unwrap();
-    let graph = Graph::parse(wave.model.architecture().unwrap())
-        .and_then(|graph| graph.with_facts(&facts))
-        .unwrap();
+    let graph = wave.model.architecture().with_facts(&facts).unwrap();
     compose(
         &graph,
         places,

@@ -75,6 +75,7 @@ pub struct Model<'a> {
     schema: Schema<'a>,
     binding: NativeBinding<'a>,
     compiled: Option<super::specialization::Table<'a>>,
+    graph: modelos_core::model::graph::Graph<'a>,
 }
 
 fn suffix(base: &str, end: &str) -> Result<Name> {
@@ -90,13 +91,10 @@ fn suffix(base: &str, end: &str) -> Result<Name> {
 impl<'a> Model<'a> {
     /// Activation needs no CPU alias to a GPU tensor bank. The same Image
     /// directory retains this explicit model-owned opaque metadata input.
-    /// The Image's hybrid graph record: structure and ports, not sizes.
-    pub fn architecture(&self) -> Result<&'a [u8]> {
-        self.binding
-            .directory()
-            .tensor_inline_named(b"modelos.arch")
-            .map_err(|_| Error::Invalid)?
-            .ok_or(Error::Missing)
+    /// The Image's hybrid graph record, parsed once at bind: structure and
+    /// ports, not sizes.
+    pub fn architecture(&self) -> modelos_core::model::graph::Graph<'a> {
+        self.graph
     }
     pub fn bind_inline(binding: NativeBinding<'a>) -> Result<Self> {
         let metadata = binding
@@ -113,10 +111,19 @@ impl<'a> Model<'a> {
             Err(Error::Unsupported) => None,
             Err(e) => return Err(e),
         };
+        let graph = binding
+            .directory()
+            .tensor_inline_named(b"modelos.arch")
+            .map_err(|_| Error::Invalid)?
+            .ok_or(Error::Missing)
+            .and_then(|bytes| {
+                modelos_core::model::graph::Graph::parse(bytes).map_err(|_| Error::Invalid)
+            })?;
         Ok(Self {
             schema,
             binding,
             compiled,
+            graph,
         })
     }
     pub fn schema(&self) -> &Schema<'a> {

@@ -7,7 +7,7 @@ use crate::{
 use modelos_core::{
     gpu::program::Storage,
     image::modules::Registry,
-    model::{graph::Graph, program::{InstalledProgram, SlotLease}},
+    model::program::{InstalledProgram, SlotLease},
     Result,
 };
 
@@ -60,8 +60,8 @@ impl<'a> Preparation<'a, Geometry> {
             id: crate::qwen3::arch::DENSE_SAMPLE_CLASS,
             passes: &passes,
         }];
-        let architecture = model.architecture().map_err(|_| modelos_core::Error::Invalid)?;
-        let graph = Graph::parse(architecture)?
+        let graph = model
+            .architecture()
             .with_facts(&facts)?
             .with_shape_classes(&shapes);
         // prepare_program_step retains the preceding cache until its actual

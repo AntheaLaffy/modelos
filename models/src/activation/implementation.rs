@@ -49,7 +49,7 @@ struct Context<'a> {
     model: UnsafeCell<Option<Live<'a>>>,
     facts: Header,
     state_contract: StateContract,
-    architecture: &'a [u8],
+    architecture: modelos_core::model::graph::Graph<'a>,
     shapes: &'static [ShapeClass<'static>],
     eager: ShapeClassId,
     inputs: UnsafeCell<Option<qwen::Inputs<'a>>>,
@@ -63,14 +63,11 @@ struct Context<'a> {
 
 /// The Image's architecture graph with its shape classes, bound to one.
 fn graph_binding<'g>(
-    architecture: &'g [u8],
+    graph: modelos_core::model::graph::Graph<'g>,
     shapes: &'g [ShapeClass<'g>],
     shape: ShapeClassId,
 ) -> modelos_core::gpu::Result<modelos_core::model::ModelGraphBinding<'g>> {
-    let graph = modelos_core::model::graph::Graph::parse(architecture)
-        .map(|graph| graph.with_shape_classes(shapes))
-        .map_err(|_| modelos_core::gpu::Error::Invalid)?;
-    modelos_core::model::ModelGraphBinding::new(graph, shape)
+    modelos_core::model::ModelGraphBinding::new(graph.with_shape_classes(shapes), shape)
 }
 /// Recurrent state is written in place; a declared draft writes shadowed.
 const fn state_contract(recurrent: bool, draft: bool) -> StateContract {
@@ -259,7 +256,8 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         shape: modelos_core::model::graph::ShapeClassId,
     ) -> modelos_core::gpu::Result<modelos_core::model::ModelGraphBinding<'_>> {
         graph_binding(
-            &self.architecture[..self.architecture_bytes],
+            modelos_core::model::graph::Graph::parse(&self.architecture[..self.architecture_bytes])
+                .map_err(|_| modelos_core::gpu::Error::Invalid)?,
             core::slice::from_ref(&self.execution_shape),
             shape,
         )
@@ -1042,7 +1040,7 @@ impl modelos_core::model::Factory for Models {
         let (model, facts, contract, architecture, shapes, eager) = if hybrid {
             let m = qwen3_5::Model::bind_inline(binding).map_err(|_| Error::Invalid)?;
             let mtp = m.schema().mtp().map_err(|_| Error::Invalid)?.is_some();
-            let architecture = m.architecture().map_err(|_| Error::Invalid)?;
+            let architecture = m.architecture();
             let facts = m.facts();
             (
                 Live::Hybrid(m),
@@ -1054,7 +1052,7 @@ impl modelos_core::model::Factory for Models {
             )
         } else {
             let m = qwen3::Model::bind(binding).map_err(|_| Error::Invalid)?;
-            let architecture = m.architecture().map_err(|_| Error::Invalid)?;
+            let architecture = m.architecture();
             let facts = m.facts();
             (
                 Live::Dense(m),

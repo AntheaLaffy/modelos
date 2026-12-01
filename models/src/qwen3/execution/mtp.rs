@@ -881,10 +881,10 @@ impl<'a> Native<'a> {
                 };
                 let layout = wave.scratch.layout();
                 let facts = qwen3_5::arch::facts(&layout)?;
-                let graph = modelos_core::model::graph::Graph::parse(
-                    rounds.model.architecture().map_err(invalid)?,
-                )?
-                .with_facts(&facts)?
+                let graph = rounds
+                    .model
+                    .architecture()
+                    .with_facts(&facts)?
                 .with_shape_classes(qwen3_5::arch::hybrid_shapes(mtp));
                 let ports = core::slice::from_raw_parts(ports.as_ptr().cast::<CopySlot>(), count);
                 let reference = preparation.retain_and_install(
