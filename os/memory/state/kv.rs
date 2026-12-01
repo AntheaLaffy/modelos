@@ -121,18 +121,9 @@ impl Extents {
     fn bytes(&self) -> u64 {
         self.as_slice().iter().map(|object| object.bytes).sum()
     }
-    /// `bytes` in `tier` by the one rule (`split`): one extent when the
+    /// `bytes` of `kind` in `tier` by the one rule (`split`): one extent when the
     /// tier has one, else pieces. A refusal frees what it took.
     fn reserve<const O: usize, const A: usize>(
-        memory: &mut ObjectMemory<O, A>,
-        tier: Tier,
-        bytes: u64,
-        alignment: u64,
-        limit: usize,
-    ) -> Result<Self> {
-        Self::reserve_kind(memory, tier, Kind::KvBlock, bytes, alignment, limit)
-    }
-    fn reserve_kind<const O: usize, const A: usize>(
         memory: &mut ObjectMemory<O, A>,
         tier: Tier,
         kind: Kind,
@@ -158,9 +149,9 @@ impl Extents {
         alignment: u64,
         limit: usize,
     ) -> Result<Self> {
-        match Self::reserve(memory, first, bytes, alignment, limit) {
+        match Self::reserve(memory, first, Kind::KvBlock, bytes, alignment, limit) {
             Err(Error::NoSpace) if first == Tier::Vram => {
-                Self::reserve(memory, Tier::Ram, bytes, alignment, limit)
+                Self::reserve(memory, Tier::Ram, Kind::KvBlock, bytes, alignment, limit)
             }
             result => result,
         }
@@ -194,7 +185,7 @@ pub(crate) fn reserve_extents<const O: usize, const A: usize>(
     bytes: u64,
     alignment: u64,
 ) -> Result<([Option<ObjectId>; KV_EXTENTS], usize)> {
-    let extents = Extents::reserve_kind(memory, tier, kind, bytes, alignment, KV_EXTENTS)?;
+    let extents = Extents::reserve(memory, tier, kind, bytes, alignment, KV_EXTENTS)?;
     let mut ids = [None; KV_EXTENTS];
     for (slot, object) in ids.iter_mut().zip(extents.as_slice()) {
         *slot = Some(object.id);
@@ -270,7 +261,7 @@ impl KvBacking {
         granule: u32,
     ) -> Result<Self> {
         Ok(Self {
-            extents: Extents::reserve(memory, tier, bytes, alignment, KV_EXTENTS)?,
+            extents: Extents::reserve(memory, tier, Kind::KvBlock, bytes, alignment, KV_EXTENTS)?,
             tokens,
             granule,
         })
@@ -364,7 +355,7 @@ impl KvBacking {
         held: usize,
     ) -> Result<Self> {
         Ok(Self {
-            extents: Extents::reserve(memory, tier, bytes, alignment, KV_EXTENTS - held)?,
+            extents: Extents::reserve(memory, tier, Kind::KvBlock, bytes, alignment, KV_EXTENTS - held)?,
             tokens: 0,
             granule: 0,
         })
