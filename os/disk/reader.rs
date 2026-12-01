@@ -5,7 +5,6 @@
 //! reset or inferred completion ordering is introduced.
 use super::BlockQueue;
 use crate::{
-    memory::{Location, Tier},
     step::Posted,
     Error, Result,
 };
@@ -98,7 +97,7 @@ impl<Q: BlockQueue> Reader<Q> {
             lane,
         })
     }
-    fn post_read(&mut self, source: u64, destination: Location, bytes: u32) -> Result<Posted> {
+    fn post_read(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
         let mut shared = self.shared.borrow_mut();
         if let Some(lane) = self.lane {
             if shared.owner != 0
@@ -119,7 +118,7 @@ impl<Q: BlockQueue> Reader<Q> {
             Some(lane) => shared
                 .queue
                 .post_read_lane(lane, source, destination, bytes),
-            None => shared.queue.post_to(source, destination, bytes),
+            None => shared.queue.post(source, destination, bytes),
         };
         match result {
             Ok(Posted::Accepted) => {
@@ -158,23 +157,7 @@ impl<Q: BlockQueue> BlockQueue for Reader<Q> {
     fn max_bytes(&self, s: u64, d: u64, n: u32) -> u32 {
         self.shared.borrow().queue.max_bytes(s, d, n)
     }
-    fn validate_memory(&self, l: Location, n: u64, w: bool) -> Result<()> {
-        self.shared.borrow().queue.validate_memory(l, n, w)
-    }
-    fn max_bytes_to(&self, s: u64, d: Location, n: u32) -> u32 {
-        self.shared.borrow().queue.max_bytes_to(s, d, n)
-    }
     fn post(&mut self, s: u64, d: u64, n: u32) -> Result<Posted> {
-        self.post_read(
-            s,
-            Location {
-                tier: Tier::Ram,
-                address: d,
-            },
-            n,
-        )
-    }
-    fn post_to(&mut self, s: u64, d: Location, n: u32) -> Result<Posted> {
         self.post_read(s, d, n)
     }
     // Read-only ports inherit no write or flush authority.

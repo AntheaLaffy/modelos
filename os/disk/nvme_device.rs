@@ -20,7 +20,7 @@ use crate::disk::{BlockQueue, NvmeBlockQueue};
 use crate::memory::{CoherentRam, MemoryRegion};
 use crate::pci;
 use crate::platform::boot::{ImageSource, PAGE_BYTES};
-use crate::{memory::Location, memory::Tier, step::Posted, Result};
+use crate::{step::Posted, Result};
 
 /// The NVMe class code: mass storage, non-volatile memory.
 const CLASS: u16 = 0x0108;
@@ -349,11 +349,8 @@ impl Disk {
         let staging =
             unsafe { MemoryRegion::allocate_ram(4, bytes, 4096) }.map_err(|_| Refusal::Capacity)?;
         self.staging = Some(staging);
-        let location = Location {
-            tier: Tier::Ram,
-            address: self.staging.as_ref().unwrap().address(),
-        };
-        match self.queue.post_to(offset, location, bytes as u32) {
+        let address = self.staging.as_ref().unwrap().address();
+        match self.queue.post(offset, address, bytes as u32) {
             Ok(Posted::Accepted) => {}
             Ok(Posted::Busy) => {
                 let buffer = self.staging.take().unwrap();
@@ -456,15 +453,6 @@ impl BlockQueue for Disk {
     }
     fn post(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
         self.queue.post(source, destination, bytes)
-    }
-    fn validate_memory(&self, location: Location, bytes: u64, writes: bool) -> Result<()> {
-        self.queue.validate_memory(location, bytes, writes)
-    }
-    fn max_bytes_to(&self, source: u64, destination: Location, bytes: u32) -> u32 {
-        self.queue.max_bytes_to(source, destination, bytes)
-    }
-    fn post_to(&mut self, source: u64, destination: Location, bytes: u32) -> Result<Posted> {
-        self.queue.post_to(source, destination, bytes)
     }
     fn poll(&mut self) -> Result<Option<Result<()>>> {
         self.queue.poll()

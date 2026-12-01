@@ -6,20 +6,16 @@ use super::{
     BlockQueue,
 };
 use crate::{
-    memory::{Location, Tier},
     step::Posted,
     Error, Result,
 };
 /// The bus address of an admitted RAM interval: disk DMA is CPU-only, so a RAM
 /// object's physical address is the whole mapping.
-fn bus(location: Location, bytes: u64) -> Result<u64> {
-    if location.tier != Tier::Ram
-        || location.address == 0
-        || location.address.checked_add(bytes).is_none()
-    {
+fn bus(address: u64, bytes: u64) -> Result<u64> {
+    if address == 0 || address.checked_add(bytes).is_none() {
         return Err(Error::Invalid);
     }
-    Ok(location.address)
+    Ok(address)
 }
 pub struct NvmeBlockQueue<'a, R: ControllerRegisters> {
     controller: Controller<'a, R>,
@@ -70,7 +66,7 @@ impl<'a, R: ControllerRegisters> NvmeBlockQueue<'a, R> {
     pub fn active(&self) -> usize {
         self.commands.iter().filter(|c| **c != 0).count()
     }
-    fn limit(&self, disk: u64, memory: Location, bytes: u32) -> u32 {
+    fn limit(&self, disk: u64, memory: u64, bytes: u32) -> u32 {
         let n = self.namespace.limit(disk, bytes);
         if n == 0 {
             return 0;
@@ -91,32 +87,9 @@ impl<R: ControllerRegisters> BlockQueue for NvmeBlockQueue<'_, R> {
         self.namespace.validate(source, bytes).map_err(status)
     }
     fn max_bytes(&self, source: u64, destination: u64, bytes: u32) -> u32 {
-        self.limit(
-            source,
-            Location {
-                tier: Tier::Ram,
-                address: destination,
-            },
-            bytes,
-        )
-    }
-    fn post(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
-        self.post_to(
-            source,
-            Location {
-                tier: Tier::Ram,
-                address: destination,
-            },
-            bytes,
-        )
-    }
-    fn validate_memory(&self, location: Location, bytes: u64, _: bool) -> Result<()> {
-        bus(location, bytes).map(|_| ())
-    }
-    fn max_bytes_to(&self, source: u64, destination: Location, bytes: u32) -> u32 {
         self.limit(source, destination, bytes)
     }
-    fn post_to(&mut self, disk: u64, memory: Location, bytes: u32) -> Result<Posted> {
+    fn post(&mut self, disk: u64, memory: u64, bytes: u32) -> Result<Posted> {
         self.namespace.validate(disk, bytes as u64).map_err(status)?;
         if self.limit(disk, memory, bytes) != bytes {
             return Err(Error::Invalid);

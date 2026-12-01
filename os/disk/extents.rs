@@ -4,7 +4,6 @@
 //! allocation or second Move implementation lives in this transport adapter.
 use super::BlockQueue;
 use crate::{
-    memory::{Location, Tier},
     step::Posted,
     Error, Result,
 };
@@ -13,7 +12,6 @@ pub use crate::resources::SourceExtent as Extent;
 struct Read {
     source: u64,
     destination: u64,
-    tier: Tier,
     remaining: u32,
     flight: u32,
     error: Option<Error>,
@@ -132,27 +130,13 @@ impl<'a, Q: BlockQueue> ExtentQueue<'a, Q> {
             .destination
             .checked_sub(u64::from(shift))
             .ok_or(Error::Invalid)?;
-        let bytes = bytes.min(self.queue.max_bytes_to(
-            source,
-            Location {
-                tier: read.tier,
-                address: destination,
-            },
-            bytes,
-        ));
+        let bytes = bytes.min(self.queue.max_bytes(source, destination, bytes));
         if bytes == 0 {
             // The transport took none of the slice: its own admission
             // refused the destination or the source span.
             return Err(Error::Invalid);
         }
-        match self.queue.post_to(
-            source,
-            Location {
-                tier: read.tier,
-                address: destination,
-            },
-            bytes,
-        ) {
+        match self.queue.post(source, destination, bytes) {
             Ok(Posted::Accepted) => {
                 let read = self.active.as_mut().unwrap();
                 // The command was rounded up to a sector at its end too, so
@@ -200,48 +184,19 @@ impl<Q: BlockQueue> BlockQueue for ExtentQueue<'_, Q> {
         }
         Ok(())
     }
-    fn validate_memory(&self, location: Location, bytes: u64, device_writes: bool) -> Result<()> {
-        if !device_writes {
-            return Err(Error::Invalid);
-        }
-        self.queue.validate_memory(location, bytes, true)
-    }
-    fn max_bytes_to(&self, _source: u64, destination: Location, bytes: u32) -> u32 {
-        if self
-            .queue
-            .validate_memory(destination, bytes as u64, true)
-            .is_err()
-        {
-            0
-        } else {
-            bytes
-        }
-    }
     fn post(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
-        self.post_to(
-            source,
-            Location {
-                tier: Tier::Ram,
-                address: destination,
-            },
-            bytes,
-        )
-    }
-    fn post_to(&mut self, source: u64, destination: Location, bytes: u32) -> Result<Posted> {
         if self.active.is_some() {
             return Ok(Posted::Busy);
         }
-        if bytes == 0 || destination.address.checked_add(bytes as u64).is_none() {
+        if bytes == 0 || destination.checked_add(bytes as u64).is_none() {
             return Err(Error::Invalid);
         }
         // Validate the entire logical interval before the first DMA. A gap
         // cannot turn into a partially executed successful object read.
         self.validate(source, bytes as u64)?;
-        self.validate_memory(destination, bytes as u64, true)?;
         self.active = Some(Read {
             source,
-            destination: destination.address,
-            tier: destination.tier,
+            destination,
             remaining: bytes,
             flight: 0,
             error: None,
@@ -564,9 +519,6 @@ mod tests {
         }
         fn max_bytes(&self, _: u64, _: u64, _: u32) -> u32 {
             128
-        }
-        fn post_to(&mut self, _: u64, _: Location, _: u32) -> Result<Posted> {
-            Ok(Posted::Accepted)
         }
         fn poll(&mut self) -> Result<Option<Result<()>>> {
             Ok(Some(Ok(())))

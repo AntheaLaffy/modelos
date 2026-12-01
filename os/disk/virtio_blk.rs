@@ -16,7 +16,7 @@ use super::Refusal;
 use crate::pci::virtio;
 use crate::{
     disk::BlockQueue,
-    memory::{Location, Tier},
+    memory::Tier,
     step::Posted,
     Error, Result,
 };
@@ -216,45 +216,17 @@ impl BlockQueue for VirtioBlockQueue {
         self.admit(source, bytes)
     }
     fn max_bytes(&self, source: u64, destination: u64, bytes: u32) -> u32 {
-        self.max_bytes_to(
-            source,
-            Location {
-                tier: Tier::Ram,
-                address: destination,
-            },
-            bytes,
-        )
-    }
-    fn post(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
-        self.post_to(
-            source,
-            Location {
-                tier: Tier::Ram,
-                address: destination,
-            },
-            bytes,
-        )
-    }
-    fn validate_write(&self, destination: u64, bytes: u64) -> Result<()> {
-        if !self.writable {
-            return Err(Error::Invalid);
-        }
-        self.admit(destination, bytes)
-    }
-    fn max_bytes_to(&self, source: u64, destination: Location, bytes: u32) -> u32 {
-        if destination.tier != Tier::Ram || destination.address == 0 {
-            return 0;
-        }
-        if self.admit(source, bytes as u64).is_err()
-            || destination.address.checked_add(bytes as u64).is_none()
+        if destination == 0
+            || self.admit(source, bytes as u64).is_err()
+            || destination.checked_add(bytes as u64).is_none()
         {
             return 0;
         }
         bytes.min(REQUEST_BYTES)
     }
-    fn post_to(&mut self, source: u64, destination: Location, bytes: u32) -> Result<Posted> {
+    fn post(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
         self.admit(source, bytes as u64)?;
-        if destination.tier != Tier::Ram || destination.address == 0 {
+        if destination == 0 {
             return Err(Error::Invalid);
         }
         let Some((head, slot)) = self.free_chain() else {
@@ -264,33 +236,20 @@ impl BlockQueue for VirtioBlockQueue {
         // and `bytes` long, and the device writes only that data and this
         // slot's status byte.
         unsafe {
-            self.post_chain(
-                head,
-                slot,
-                TYPE_IN,
-                source,
-                destination.address,
-                bytes,
-                true,
-            )?;
+            self.post_chain(head, slot, TYPE_IN, source, destination, bytes, true)?;
         }
         self.live[head as usize] = Some(InFlight);
         Ok(Posted::Accepted)
     }
-    fn max_write_bytes(&self, source: u64, destination: u64, bytes: u32) -> u32 {
-        self.max_bytes_from(
-            Location {
-                tier: Tier::Ram,
-                address: source,
-            },
-            destination,
-            bytes,
-        )
+    fn validate_write(&self, destination: u64, bytes: u64) -> Result<()> {
+        if !self.writable {
+            return Err(Error::Invalid);
+        }
+        self.admit(destination, bytes)
     }
-    fn max_bytes_from(&self, source: Location, destination: u64, bytes: u32) -> u32 {
-        if source.tier != Tier::Ram
-            || source.address == 0
-            || source.address.checked_add(bytes as u64).is_none()
+    fn max_write_bytes(&self, source: u64, destination: u64, bytes: u32) -> u32 {
+        if source == 0
+            || source.checked_add(bytes as u64).is_none()
             || self.validate_write(destination, bytes as u64).is_err()
         {
             return 0;
@@ -298,36 +257,15 @@ impl BlockQueue for VirtioBlockQueue {
         bytes.min(REQUEST_BYTES)
     }
     fn post_write(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
-        self.post_from(
-            Location {
-                tier: Tier::Ram,
-                address: source,
-            },
-            destination,
-            bytes,
-        )
-    }
-    fn post_from(&mut self, source: Location, destination: u64, bytes: u32) -> Result<Posted> {
         self.validate_write(destination, bytes as u64)?;
-        if source.tier != Tier::Ram
-            || source.address == 0
-            || source.address.checked_add(bytes as u64).is_none()
-        {
+        if source == 0 || source.checked_add(bytes as u64).is_none() {
             return Err(Error::Invalid);
         }
         let Some((head, slot)) = self.free_chain() else {
             return Ok(Posted::Busy);
         };
         unsafe {
-            self.post_chain(
-                head,
-                slot,
-                TYPE_OUT,
-                destination,
-                source.address,
-                bytes,
-                false,
-            )?;
+            self.post_chain(head, slot, TYPE_OUT, destination, source, bytes, false)?;
         }
         self.live[head as usize] = Some(InFlight);
         Ok(Posted::Accepted)
@@ -432,13 +370,13 @@ impl BlockQueue for Queues<'_> {
         &mut self,
         lane: usize,
         source: u64,
-        destination: Location,
+        destination: u64,
         bytes: u32,
     ) -> Result<Posted> {
         self.queues
             .get_mut(lane)
             .ok_or(Error::Invalid)?
-            .post_to(source, destination, bytes)
+            .post(source, destination, bytes)
     }
     fn poll_read_lane(&mut self, lane: usize) -> Result<Option<Result<()>>> {
         self.queues.get_mut(lane).ok_or(Error::Invalid)?.poll()
@@ -917,7 +855,7 @@ impl BlockQueue for ModelDisk {
     fn read_lane_capacity(&self, lane: usize) -> usize {
         self.queue.read_lane_capacity(lane)
     }
-    fn post_read_lane(&mut self, lane: usize, s: u64, d: Location, n: u32) -> Result<Posted> {
+    fn post_read_lane(&mut self, lane: usize, s: u64, d: u64, n: u32) -> Result<Posted> {
         self.queue.post_read_lane(lane, s, d, n)
     }
     fn poll_read_lane(&mut self, lane: usize) -> Result<Option<Result<()>>> {
@@ -934,14 +872,5 @@ impl BlockQueue for ModelDisk {
     }
     fn poll(&mut self) -> Result<Option<Result<()>>> {
         self.queue.poll()
-    }
-    fn validate_memory(&self, location: Location, bytes: u64, device_writes: bool) -> Result<()> {
-        self.queue.validate_memory(location, bytes, device_writes)
-    }
-    fn max_bytes_to(&self, source: u64, destination: Location, bytes: u32) -> u32 {
-        self.queue.max_bytes_to(source, destination, bytes)
-    }
-    fn post_to(&mut self, source: u64, destination: Location, bytes: u32) -> Result<Posted> {
-        self.queue.post_to(source, destination, bytes)
     }
 }

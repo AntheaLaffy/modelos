@@ -2,7 +2,7 @@
 //! An exclusively admitted writable cache namespace on the existing queue.
 use super::BlockQueue;
 use crate::{
-    memory::{self, Location, ObjectMemory, Range, Tier},
+    memory::{self, ObjectMemory, Range, Tier},
     step::Posted,
     Error, Result,
 };
@@ -93,25 +93,6 @@ impl<Q: BlockQueue> BlockQueue for CacheQueue<Q> {
     fn post_write(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
         self.queue
             .post_write(source, self.offset(destination, bytes as u64)?, bytes)
-    }
-    fn validate_memory(&self, location: Location, bytes: u64, device_writes: bool) -> Result<()> {
-        self.queue.validate_memory(location, bytes, device_writes)
-    }
-    fn max_bytes_to(&self, source: u64, destination: Location, bytes: u32) -> u32 {
-        self.offset(source, bytes as u64)
-            .map_or(0, |s| self.queue.max_bytes_to(s, destination, bytes))
-    }
-    fn post_to(&mut self, source: u64, destination: Location, bytes: u32) -> Result<Posted> {
-        self.queue
-            .post_to(self.offset(source, bytes as u64)?, destination, bytes)
-    }
-    fn max_bytes_from(&self, source: Location, destination: u64, bytes: u32) -> u32 {
-        self.offset(destination, bytes as u64)
-            .map_or(0, |d| self.queue.max_bytes_from(source, d, bytes))
-    }
-    fn post_from(&mut self, source: Location, destination: u64, bytes: u32) -> Result<Posted> {
-        self.queue
-            .post_from(source, self.offset(destination, bytes as u64)?, bytes)
     }
     fn post_flush(&mut self) -> Result<Posted> {
         self.queue.post_flush()

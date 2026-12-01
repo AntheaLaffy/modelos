@@ -3,7 +3,7 @@
 //! ObjectMemory owns both locations; transport geometry is not a Step Op.
 //! Completion ownership follows each admitted polled queue; no filesystem or page cache.
 use crate::{
-    memory::{Location, Tier},
+    memory::Tier,
     step::{Completion, Device, Op, Posted, Ticket},
 };
 use crate::{Error, Result, Work};
@@ -106,13 +106,13 @@ pub trait BlockQueue {
         &mut self,
         lane: usize,
         source: u64,
-        destination: Location,
+        destination: u64,
         bytes: u32,
     ) -> Result<Posted> {
         if lane != 0 {
             return Err(Error::Invalid);
         }
-        self.post_to(source, destination, bytes)
+        self.post(source, destination, bytes)
     }
     fn poll_read_lane(&mut self, lane: usize) -> Result<Option<Result<()>>> {
         if lane != 0 {
@@ -151,41 +151,6 @@ pub trait BlockQueue {
     fn post_flush(&mut self) -> Result<Posted> {
         Err(Error::Invalid)
     }
-    /// Typed memory-side admission. Transports without peer support reject
-    /// VRAM before accepting any Move; raw VRAM offsets are never RAM PAs.
-    fn validate_memory(&self, location: Location, bytes: u64, _device_writes: bool) -> Result<()> {
-        if location.tier != Tier::Ram || bytes == 0 || location.address.checked_add(bytes).is_none()
-        {
-            return Err(Error::Invalid);
-        }
-        Ok(())
-    }
-    fn max_bytes_to(&self, source: u64, destination: Location, bytes: u32) -> u32 {
-        if destination.tier != Tier::Ram {
-            0
-        } else {
-            self.max_bytes(source, destination.address, bytes)
-        }
-    }
-    fn post_to(&mut self, source: u64, destination: Location, bytes: u32) -> Result<Posted> {
-        if destination.tier != Tier::Ram {
-            return Err(Error::Invalid);
-        }
-        self.post(source, destination.address, bytes)
-    }
-    fn max_bytes_from(&self, source: Location, destination: u64, bytes: u32) -> u32 {
-        if source.tier != Tier::Ram {
-            0
-        } else {
-            self.max_write_bytes(source.address, destination, bytes)
-        }
-    }
-    fn post_from(&mut self, source: Location, destination: u64, bytes: u32) -> Result<Posted> {
-        if source.tier != Tier::Ram {
-            return Err(Error::Invalid);
-        }
-        self.post_write(source.address, destination, bytes)
-    }
     /// Completion of any accepted data/flush command.
     /// Outer error: ownership uncertain. Inner error: operation failed but fenced.
     fn poll(&mut self) -> Result<Option<Result<()>>>;
@@ -196,7 +161,6 @@ struct Transfer {
     destination: u64,
     remaining: u64,
     write: bool,
-    memory_tier: Tier,
     /// The clock when the transport accepted this transfer: the completion's
     /// `busy_ns` is the time the device held it.
     posted_ns: u64,
@@ -260,12 +224,8 @@ impl<Q: BlockQueue> DiskDevice<Q> {
         if write {
             self.queue
                 .validate_write(destination.address, object.bytes)?;
-            self.queue
-                .validate_memory(object.location, object.bytes, false)?;
         } else {
             self.queue.validate(object.location.address, object.bytes)?;
-            self.queue
-                .validate_memory(destination, object.bytes, true)?;
         }
         Ok(write)
     }
@@ -295,11 +255,6 @@ impl<Q: BlockQueue> Device for DiskDevice<Q> {
             destination: destination.address,
             remaining: object.bytes,
             write,
-            memory_tier: if write {
-                object.location.tier
-            } else {
-                destination.tier
-            },
             posted_ns: unsafe { crate::platform::envelope::role_now_ns() },
         });
         Ok(Posted::Accepted)
@@ -364,46 +319,18 @@ impl<Q: BlockQueue> Device for DiskDevice<Q> {
             }
             let requested = r.remaining.min(self.max_bytes as u64) as u32;
             let limit = if r.write {
-                self.queue.max_bytes_from(
-                    Location {
-                        tier: r.memory_tier,
-                        address: r.source,
-                    },
-                    r.destination,
-                    requested,
-                )
+                self.queue.max_write_bytes(r.source, r.destination, requested)
             } else {
-                self.queue.max_bytes_to(
-                    r.source,
-                    Location {
-                        tier: r.memory_tier,
-                        address: r.destination,
-                    },
-                    requested,
-                )
+                self.queue.max_bytes(r.source, r.destination, requested)
             };
             let bytes = requested.min(limit);
             if bytes == 0 {
                 return Err(Error::Quarantined);
             }
             let result = if r.write {
-                self.queue.post_from(
-                    Location {
-                        tier: r.memory_tier,
-                        address: r.source,
-                    },
-                    r.destination,
-                    bytes,
-                )
+                self.queue.post_write(r.source, r.destination, bytes)
             } else {
-                self.queue.post_to(
-                    r.source,
-                    Location {
-                        tier: r.memory_tier,
-                        address: r.destination,
-                    },
-                    bytes,
-                )
+                self.queue.post(r.source, r.destination, bytes)
             };
             match result {
                 Ok(Posted::Busy) => break,
