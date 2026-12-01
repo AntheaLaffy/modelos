@@ -251,7 +251,7 @@ impl<const N: usize> Device for CpuDevice<'_, N> {
 
 /// Glue to existing production row kernels, not a new compute implementation.
 /// args names fixed Image/Instance storage retained through fence or recovery.
-/// Any error completes the Op as failed and still releases its consumer; the
+/// An error completes the Op as failed and does not release its consumer; the
 /// Step then fails and its Instance is reset.
 pub trait CpuKernels {
     /// Pending keeps this ticket and calls the same kernel and arguments on a later AP turn.

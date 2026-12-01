@@ -96,7 +96,7 @@ Full tape/range admission precedes hardware writes. Live timer samples patch
 only the existing wire fields; read-once ports are never retried as polls.
 `bootstrap::domain` accepts the private VAS only from actually sent constructor
 requests and successful live GSP replies, checked against the recorded domain.
-Unknown publication/fault/reply failure quarantines the same Step and retains
+Unknown publication/fault/reply failure fails the same Step and retains
 resources until actual reset. There is no bootstrap owner loop or recorded RX
 injection. The unsafe Hardware port requires real owned RAM, BAR/PCI/coherence,
 wall clock and the one GSP Queue; concrete platform construction and entry

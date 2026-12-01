@@ -31,7 +31,7 @@ impl Copies {
     }
     /// # Safety
     /// The startup owner retains this immovable Box for every registered
-    /// Instance, including failed and quarantined users, through recovery.
+    /// Instance, including failed users, through reset.
     unsafe fn pool(&self) -> &'static Pool<'static> {
         &*(&*self.pool as *const Pool<'static>)
     }

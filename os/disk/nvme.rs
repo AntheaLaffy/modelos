@@ -23,7 +23,7 @@ pub enum Submitted {
     Busy,
 }
 /// Registers are checked BAR offsets. A failed write may have reached hardware:
-/// the queue quarantines rather than assuming rejection or releasing DMA data.
+/// the queue keeps its owners rather than assuming rejection or releasing DMA data.
 pub trait Registers {
     fn read32(&mut self, offset: u64) -> Result<u32>;
     fn write32(&mut self, offset: u64, value: u32) -> Result<()>;

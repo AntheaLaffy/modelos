@@ -59,8 +59,7 @@ impl KvLayout {
     pub fn of(model: &dyn crate::model::Model<'_>, tokens: u32) -> Result<Self> {
         Self::over(model, Self::backed(model, tokens)?)
     }
-    /// `backed`'s tokens as the activation lays them out: by default the
-    /// KV is `backed`, all of it backed. it is laid out
+    /// `backed`'s tokens as the activation lays them out: the KV is laid out
     /// at the Image's envelope (`state_layout_for_tokens` at its `kv_slots`)
     /// when its KV is whole K/V planes of both layouts (`within`): each
     /// plane's head holds `backed`'s tokens, the tokens a default build

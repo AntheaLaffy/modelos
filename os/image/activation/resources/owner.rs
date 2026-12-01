@@ -1476,11 +1476,11 @@ impl<'c> Resources<'c> {
     /// The KV tail this activation lays its pool out with (`KvLayout`), at
     /// VA 0: none by default.
     fn laid_tail(&self) -> Option<crate::gpu::page_tables::demand::KvTail> {
-                self.kv_layout.tail()
+        self.kv_layout.tail()
     }
     /// The KV tail this activation declared, at the KV's VA.
     fn declared(&self) -> Option<crate::gpu::page_tables::demand::KvTail> {
-                self.tail.as_deref().map(|tail| tail.range())
+        self.tail.as_deref().map(|tail| tail.range())
     }
     /// Declare the KV tail its layout has (`KvLayout`) at the KV's VA: the
     /// pool backs each plane's head and a fault places the rest. A declared
@@ -2375,7 +2375,7 @@ impl<'c> Resources<'c> {
     /// backs again: its usable token capacity, or with a tail laid out at
     /// the envelope (whose token range is the pool's) the heads' tokens.
     pub(crate) fn kv_tokens(&self) -> u32 {
-                self.kv_layout.backed_tokens()
+        self.kv_layout.backed_tokens()
     }
     /// The model's token reservation granule for owner demand accounting.
     pub(crate) fn kv_page_tokens(&self) -> u32 {

@@ -9,7 +9,7 @@ The public execution interface is `execution::Executor`, an Engine `Device`.
 Each poll advances one operation or at most 4 KiB of a store/copy. `finish`
 requires the same exact nonempty Op and whole completed activation Step.
 It returns retained `Booted` resources, not initialized weights or model Ready.
-Cancellation drains accepted protocol work; unknown publication quarantines.
+Cancellation drains accepted protocol work; unknown publication retains its resources.
 Only actual reset may justify recovery after uncertainty. The first refusal
 retains its mechanism error, original tape offset/op/part and any live reply
 length/first differing byte before the Device error conversion; observation

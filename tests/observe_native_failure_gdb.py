@@ -376,8 +376,7 @@ def observe(directory):
                 result['work'] = [{field:int(batch['data_ptr'][i][field]) for field in
                     ('request','position','count','token')} for i in range(int(batch['length']))]
                 device = model['device']
-                result['channel'] = dict(put=int(device['channel']['put']), next=int(device['channel']['next']),
-                    quarantined=bool(device['quarantined']))
+                result['channel'] = dict(put=int(device['channel']['put']), next=int(device['channel']['next']))
                 aliases = device['channel']['aliases']
                 result['userd'] = save_bytes('userd.bin', int(aliases['userd']), int(aliases['userd_bytes']))
                 result['fifo'] = save_bytes('fifo.bin', int(aliases['fifo']), int(aliases['entries'])*8)

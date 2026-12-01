@@ -322,7 +322,8 @@ mod tests {
             assert_eq!(verdict.load(Ordering::Acquire), 0);
             assert!(!step.is_drained());
             step.complete(0, device.poll().unwrap().unwrap()).unwrap();
-            assert_eq!(verdict.load(Ordering::Acquire), 7);
+            // A failed Op never releases its consumer.
+            assert_eq!(verdict.load(Ordering::Acquire), if invalid { 0 } else { 7 });
             assert_eq!(
                 step.status(),
                 if invalid {

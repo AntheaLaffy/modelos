@@ -68,6 +68,7 @@ impl<'a, 'c> Mover<'a, 'c> {
                 let offset = push.checked_sub(map.virtual_address())?;
                 MemoryRegion::mapped(map, offset, (commands.len() as u64) * 4).ok()
             })
+            // The owner places the push buffer inside one of `live`'s Mappings.
             .unwrap();
         Self {
             device,

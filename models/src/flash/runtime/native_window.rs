@@ -184,7 +184,7 @@ impl<'a> NativeWindowFrame<'a> {
     /// charged workspace, all MMU-fenced. The layout belongs to this Model.
     /// No prior reader, writer or state Commit is live. Retain both Objects,
     /// mappings and CPU storage through every accepted consumer, including
-    /// cancellation/error/quarantine. Only CPU records are initialized here;
+    /// cancellation and error. Only CPU records are initialized here;
     /// no upload, source publication, state Commit or execution is implied.
     /// initialize_graphs must have initialized this layout before any binding.
     #[allow(clippy::too_many_arguments)]

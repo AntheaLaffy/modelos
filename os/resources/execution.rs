@@ -232,7 +232,7 @@ pub struct Completion {
     pub busy_ns: u64,
 }
 /// All calls return promptly. Busy must accept nothing. A post/poll error can
-/// leave ownership uncertain: the owner quarantines the affected Step(s).
+/// leave ownership uncertain: the owner resets the Instance.
 /// post copies metadata into its queue; referenced buffers live until fenced.
 pub trait Device {
     fn post(&mut self, ticket: Ticket, op: &Op<'_>, batch: &[Work]) -> Result<Posted>;

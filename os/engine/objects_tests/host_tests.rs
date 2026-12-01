@@ -21,6 +21,7 @@ pub(crate) struct Knobs {
     /// Device polls that answer "running" before a Step fences.
     pub polls: Cell<u32>,
     pub fail_poll: Cell<bool>,
+    pub fail_post: Cell<bool>,
     /// The error the next prepared Step refuses with.
     pub fail_prepare: Cell<Option<Error>>,
     /// The most rows of one prompt a Step takes; 0 for no limit.
@@ -42,6 +43,9 @@ struct HostCpu {
 }
 impl Device for HostCpu {
     fn post(&mut self, ticket: Ticket, _: &Op<'_>, _: &[Work]) -> Result<Posted> {
+        if self.knobs.fail_post.get() {
+            return Err(Error::Engine);
+        }
         self.ticket = Some(ticket);
         Ok(Posted::Accepted)
     }

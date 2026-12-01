@@ -94,7 +94,7 @@ impl Load<'_> {
         }
     }
     /// Require the expected nonempty disk Op and WHOLE completed empty-batch
-    /// Step. Early/wrong/cancelled/failed/quarantined Steps grant no data fence.
+    /// Step. Early/wrong/cancelled/failed Steps grant no data fence.
     /// A successful fence does not itself prove CRC or GPU/bootstrap readiness.
     pub fn fenced<'a, const N: usize>(
         &'a self,

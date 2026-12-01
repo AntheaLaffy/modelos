@@ -191,8 +191,8 @@ impl<'a> NativeMtpFrame<'a> {
     /// its charged MMU-fenced workspace, for this immutable Model/layout.
     /// This layout's immutable graphs were initialized at activation. Previous
     /// data readers/writers/Commit have drained; retained graph views may remain.
-    /// Keep all storage through accepted uses, including cancellation/error/
-    /// quarantine. This prepares CPU records only: the recorded iota/counter
+    /// Keep all storage through accepted uses, including cancellation and
+    /// error. This prepares CPU records only: the recorded iota/counter
     /// copy must execute before their device readers. State version staging/rollback stays with Memory.
     #[allow(clippy::too_many_arguments)]
     pub unsafe fn bind(

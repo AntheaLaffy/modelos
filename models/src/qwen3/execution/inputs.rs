@@ -89,7 +89,7 @@ impl<'a> Inputs<'a> {
     /// MMU fence, retained through Instance/Request/accepted-Step retirement.
     /// It is initially private untyped storage, with no live old reservations.
     /// source is the same initialized actual KV pool; no other arena writer or
-    /// move may race its readers, including quarantine/recovery.
+    /// move may race its readers, including a reset.
     pub unsafe fn after_mapping(
         range: MappedRange<'a>,
         backing: &'a mut [u64],

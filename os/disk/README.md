@@ -3,7 +3,7 @@
 `Reader` lends read-only ports over one already admitted BlockQueue. The
 posting port keeps ownership until all accepted commands drain; another port
 receives Busy and cannot poll those completions. An uncertain queue error
-retains quarantine and refuses new readers. ExtentQueue and DiskDevice keep
+keeps its owners and refuses new readers. ExtentQueue and DiskDevice keep
 their original namespace and Move logic. Ports never reopen a ModelDisk,
 duplicate its rings, or inherit write/flush authority. Host fixtures check
 the actual copied bytes, completion ownership and uncertain-error retention;
@@ -34,7 +34,7 @@ the source pin. Accepted or uncertain work never reconstructs a CPU alias.
 CPU fixtures cover delayed flush, exact bytes on readback at a different RAM
 address, pin refusal and unknown completion; these are not guest disk results.
 The stationary Migration and ObjectMove reuse their original transport after
-a terminal fenced operation. Rearming cannot reset quarantined ownership or
+a terminal fenced operation. Rearming cannot reset uncertain ownership or
 discard a live plan. The round-trip fixture uses the same queue for both
 directions; boxed device ownership forwards every transport capability.
 
@@ -81,7 +81,7 @@ Move admission. An enabled peer transport must resolve an actual peer bus
 mapping, not reinterpret a device-local VRAM offset. NVMe command metadata is
 caller-charged and remains live after CQ completion while GPU data/cache
 visibility is pending. Only that second fence permits completion to the same
-Step and ObjectMove. Failed visibility quarantines and retains every owner.
+Step and ObjectMove. Failed visibility retains every owner until the Instance resets.
 Flush waits for all data and visibility records, and remains on this queue.
 The GPU peer mapper and its actual cache-maintenance ports still need wiring;
 these mechanisms do not establish physical BAR/NVMe first use.
@@ -135,5 +135,5 @@ port lends exactly one negotiated physical queue: independent queues may run
 concurrently, while two ports on the same queue cannot consume each other's
 completions. Whole-source traffic waits until every lane drained, and lanes
 wait while a whole-source command is accepted. An uncertain completion keeps
-all accepted destinations owned and quarantines the shared source. No FIFO
+all accepted destinations and the shared source owned until the Instance resets. No FIFO
 ordering across physical queues, reopen/reset, or write authority is inferred.

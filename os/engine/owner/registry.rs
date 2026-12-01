@@ -351,7 +351,7 @@ pub unsafe fn destroy(id: u64) -> Result<()> {
     }
     let next = (*p).next;
     let owner = (*p).owner;
-    // A rejected free keeps the entry reachable, including its quarantine.
+    // A rejected free keeps the entry reachable, including its reset.
     free_object(owner)?;
     if previous.is_null() {
         addr_of_mut!(HEAD).write(next);

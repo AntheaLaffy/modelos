@@ -502,9 +502,6 @@ struct Entry {
     /// The holding Instance (0: the system's own memory).
     owner: u32,
     maps: u16,
-    /// The version the slot's last Object ended at; a reused slot's next
-    /// Object continues from it, so no holder sees an old (slot, version).
-    last: u64,
     counts: access::AccessCounts,
 }
 impl Entry {
@@ -514,7 +511,6 @@ impl Entry {
         pending: false,
         owner: 0,
         maps: 0,
-        last: 0,
         counts: access::AccessCounts {
             notifications: 0,
             accesses: 0,
@@ -825,10 +821,9 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
                 kind,
                 bytes,
                 location,
-                version: self.entries[at].last + 1,
+                version: 1,
             }),
             owner: owner_word(self.acting),
-            last: self.entries[at].last,
             ..Entry::EMPTY
         };
         id
@@ -921,7 +916,6 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
             address: o.location.address,
             bytes: o.bytes,
         })?;
-        self.entries[at].last = o.version;
         self.entries[at].object = None;
         Ok(())
     }
@@ -1151,16 +1145,6 @@ mod tests {
         assert_eq!(moved.version, original.version + 1);
         assert_eq!(m.stats(Tier::Ram).allocated_bytes, 0);
         m.free(id).unwrap();
-    }
-    #[test]
-    fn a_reused_slot_never_repeats_an_object_version() {
-        let mut m = memory();
-        let id = m.allocate(Kind::Gradient, Tier::Ram, 73, 32).unwrap();
-        let first = m.get(id).unwrap();
-        m.free(id).unwrap();
-        let again = m.allocate(Kind::Gradient, Tier::Ram, 73, 32).unwrap();
-        assert_eq!(again, id);
-        assert!(m.get(again).unwrap().version > first.version);
     }
     #[test]
     fn mapped_move_exchanges_only_the_exclusive_lease_and_retains_both_ranges() {

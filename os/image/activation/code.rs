@@ -854,7 +854,7 @@ impl Code<'static> {
         Ok(())
     }
     /// One original map/fence or GPU Step action on the existing owner pass.
-    /// A timer only quarantines; it cannot complete or retire code/DMA ownership.
+    /// A timer cannot complete or retire code/DMA ownership.
     pub fn poll(
         &mut self,
         body: Option<&mut Placed>,

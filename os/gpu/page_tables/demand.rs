@@ -812,6 +812,7 @@ impl<const WORDS: usize> Tail<WORDS> {
                     }
                 },
             };
+            // `placed` and `rposition` both found a Some slot.
             let mapping = slot.take().unwrap();
             let quiet = Quiescent::after_work_fence();
             match tables.unmap(memory, hw, mapping, &quiet) {

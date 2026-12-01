@@ -414,11 +414,13 @@ impl<'a, const N: usize> Step<'a, N> {
         }
         self.flight -= 1;
         self.done += 1;
-        // A failed Op still releases its consumer, so a waiter drains
-        // instead of hanging; the failure travels in the Step's status.
-        node.op.flags().1.publish();
+        // A failed Op never releases its consumer: its output may be
+        // unfinished, so the Step fails and the owner resets the Instance.
         self.states_mut()[i] = match completion.result {
-            Ok(()) => State::Complete,
+            Ok(()) => {
+                node.op.flags().1.publish();
+                State::Complete
+            }
             Err(error) => {
                 self.failure = Some(error);
                 State::Failed

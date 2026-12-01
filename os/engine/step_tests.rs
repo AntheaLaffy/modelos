@@ -171,7 +171,8 @@ fn pending_worker_copy_retains_its_ticket_and_release_until_retirement() {
         let Some(done) = (unsafe { ticket.poll(&mut [&mut device]) }).unwrap() else {
             panic!("the same CPU ticket must retire");
         };
-        assert_eq!(release.load(Ordering::Acquire), 11, "a failed Op releases too");
+        let expected = if result.is_ok() { 11 } else { 0 };
+        assert_eq!(release.load(Ordering::Acquire), expected, "a failed Op never releases");
         assert_eq!(done.succeeded(), result.is_ok());
         assert!(done.was_accepted());
         assert!(ticket.retire().is_ok());

@@ -132,7 +132,7 @@ impl<'a> NativeLayerFrame<'a> {
     /// is the layer's exclusive charged frame. The layout belongs to this
     /// immutable Model. All earlier readers/writers/Commit uses have drained.
     /// Hold both Objects, mappings and CPU bytes through every accepted reader,
-    /// including cancellation/error/quarantine. initialize_graphs ran before
+    /// including cancellation and error. initialize_graphs ran before
     /// binding; this initializes mutable records and no device data.
     pub unsafe fn initialize(
         layout: NativeLayerLayout,

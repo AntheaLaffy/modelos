@@ -374,6 +374,26 @@ fn a_device_failure_resets_the_instance_and_drains_its_requests() {
     assert_eq!(c.accounting().live, 0);
 }
 #[test]
+fn a_failed_post_resets_the_instance_and_it_serves_again() {
+    let mut c = delayed();
+    let mut events = [None; TEST_ROWS];
+    let h = c.admit(admission(1, 10), &[1, 2]).unwrap();
+    c.knobs.fail_post.set(true);
+    assert_eq!(c.submit_step(), Err(Error::Engine));
+    assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
+    assert!(events[0].unwrap().cancelled);
+    c.acknowledge(1, h, 1).unwrap();
+    assert_eq!(c.state(), InstanceState::Drained);
+    c.knobs.fail_post.set(false);
+    c.park().unwrap();
+    finish_park(&mut c);
+    wake(&mut c);
+    let next = c.admit(admission(2, 10), &[3, 4]).unwrap();
+    c.knobs.polls.set(0);
+    assert_eq!(drive_step(&mut c, &mut events), Ok(1));
+    c.acknowledge(1, next, 1).unwrap();
+}
+#[test]
 fn async_cancel_waits_for_the_entire_step_fence() {
     let mut c = delayed();
     let mut events = [None; TEST_ROWS];

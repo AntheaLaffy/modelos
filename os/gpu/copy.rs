@@ -271,7 +271,7 @@ impl<'b, 'op, 'channel> Device<'b, 'op, 'channel> {
     /// # Safety
     /// Pool and Device use the same retained private space. One owner core
     /// serializes all access and retains `loan` across every accepted post,
-    /// cancellation, error and quarantine, until the original final fence.
+    /// cancellation and error, until the original final fence.
     pub unsafe fn new(
         gpu: &'b mut GpuDevice<'op, 'channel>,
         pool: Option<&'channel Pool<'channel>>,
