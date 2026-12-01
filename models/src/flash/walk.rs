@@ -2139,3 +2139,5 @@ impl modelos_core::engine::policy::SwapTable for Filler {
 // `kernel` feature replaces with the guest's direct map.
 #[cfg(all(test, not(feature = "kernel")))]
 mod test_sources;
+#[cfg(test)]
+mod round_tests;
