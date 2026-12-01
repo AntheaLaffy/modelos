@@ -1364,42 +1364,6 @@ impl<'a> Instance<'a> {
     pub fn accounting(&self) -> Accounting {
         self.accounting
     }
-    /// Reserve an entire admission transaction before any engine side effects.
-    pub fn available_admissions(&self) -> usize {
-        if self.state != InstanceState::Ready {
-            return 0;
-        }
-        let b = self.image.bounds;
-        let free = (0..self.request_slots)
-            .filter(|&i| self.requests[i].is_none())
-            .count();
-        free.min(self.request_slots)
-            .min(b.max_batch)
-            .min(
-                b.host
-                    .saturating_sub(b.weights_host)
-                    .checked_div(b.request_host)
-                    .unwrap_or(self.request_slots as u64) as usize,
-            )
-            .min(
-                b.device
-                    .saturating_sub(b.weights_device)
-                    .checked_div(b.request_device)
-                    .unwrap_or(self.request_slots as u64) as usize,
-            )
-            .min(
-                self.host_limit()
-                    .saturating_sub(self.accounting.host)
-                    .checked_div(b.request_host)
-                    .unwrap_or(self.request_slots as u64) as usize,
-            )
-            .min(
-                b.device
-                    .saturating_sub(self.accounting.device)
-                    .checked_div(b.request_device)
-                    .unwrap_or(self.request_slots as u64) as usize,
-            )
-    }
     /// Reserve a Request and return its Handle. The prompt must be nonempty, no
     /// longer than `max_prompt`, every token below the vocabulary, and prompt plus
     /// output within `max_sequence`; `output` must be in `1..=max_output`, and the

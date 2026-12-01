@@ -358,7 +358,6 @@ fn drive_instance<'a>(
     };
     let mut instance = unsafe { cell.assume_init() };
     assert_eq!(instance.state(), InstanceState::Activating);
-    assert_eq!(instance.available_admissions(), 0);
     // This fixture's completed CPU Step stands for EMULATED activation only.
     instance.bind_model_activation(binding).ok().unwrap();
     assert_eq!(instance.state(), InstanceState::Ready);
@@ -576,7 +575,6 @@ fn drive_instance<'a>(
         let channel = instance.detach_placement_channel().unwrap();
         assert!(!channel.in_flight());
         assert_eq!(instance.state(), InstanceState::Parking);
-        assert_eq!(instance.available_admissions(), 0);
         assert_eq!(instance.poll_placement(), Ok(false));
     } else {
         instance.quiesce().unwrap();

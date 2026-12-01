@@ -639,7 +639,6 @@ fn image_capacity_above_128_keeps_every_request_and_event() {
         assert_eq!(h.slot as usize, i);
         handles.push(h);
     }
-    assert_eq!(c.available_admissions(), 0);
     assert_eq!(c.admit(admission(999, 1), &[1]), Err(Error::Capacity));
     assert!(c.submit_step().unwrap());
     let mut short = self::std::vec![None;rows-1];

@@ -275,15 +275,13 @@ mod tests {
         let mut instance = crate::engine::objects::tests::instance(crate::Policy::Deadline, 4);
         let prompt = [1u32];
         let queue = instance.queue();
-        let mut id = 1;
-        while instance.available_admissions() > 1 {
+        // The Instance has eight Request slots; leave one free.
+        for id in 1..8 {
             crate::engine::admit(
                 &mut instance, 1, id, &prompt, 1, &queue, 0, None, None,
             )
             .unwrap();
-            id += 1;
         }
-        assert_eq!(instance.available_admissions(), 1);
         let mut pending = [
             row(10, 1, Some(10), false, 0),
             row(20, 1, Some(1000), false, 0),
@@ -300,7 +298,6 @@ mod tests {
             }
         }
         assert_eq!(accepted, alloc::vec![10]);
-        assert_eq!(instance.available_admissions(), 0);
         assert_eq!(instance.state(), crate::InstanceState::Ready);
     }
     #[test]
