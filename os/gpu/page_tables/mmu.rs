@@ -24,7 +24,6 @@ pub struct Mmu<'a, R, B> {
     bar: B,
     _lifetime: PhantomData<&'a mut [u32]>,
     ram: R,
-    vram_bytes: u64,
     next: u64,
     completed: u64,
 }
@@ -34,12 +33,8 @@ impl<'a, R: Ram, B: Registers> Mmu<'a, R, B> {
     /// No device write, allocation, root change or new invalidation is posted.
     pub fn inherit_ports(
         mut bar: B,
-        vram_bytes: u64,
         ram: R,
     ) -> core::result::Result<Self, (Error, B, R)> {
-        if vram_bytes == 0 || vram_bytes > 1 << 48 {
-            return Err((Error::Invalid, bar, ram));
-        }
         let value = match bar.read32(INVALIDATE as u64 * 4) {
             Ok(v) => v,
             Err(_) => return Err((Error::Uncertain, bar, ram)),
@@ -51,7 +46,6 @@ impl<'a, R: Ram, B: Registers> Mmu<'a, R, B> {
             bar,
             ram,
             _lifetime: PhantomData,
-            vram_bytes,
             next: 0,
             completed: 0,
         })
@@ -71,14 +65,14 @@ impl<'a, R: Ram, B: Registers> Mmu<'a, R, B> {
                 core::mem::size_of_val(words),
             )
         };
-        super::super::aperture::read(&mut self.bar, self.vram_bytes, address, bytes)
+        super::super::aperture::read(&mut self.bar, address, bytes)
             .map_err(|_| Error::Uncertain)
     }
     fn window_write(&mut self, address: u64, words: &[u64]) -> Result<(), Error> {
         let bytes = unsafe {
             core::slice::from_raw_parts(words.as_ptr().cast::<u8>(), core::mem::size_of_val(words))
         };
-        super::super::aperture::write(&mut self.bar, self.vram_bytes, address, bytes)
+        super::super::aperture::write(&mut self.bar, address, bytes)
             .map_err(|_| Error::Uncertain)
     }
     fn invalidate_request(&mut self, root: Location, replay: bool) -> Result<u64, Error> {

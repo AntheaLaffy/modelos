@@ -48,7 +48,7 @@ impl Ram for Tables {
 const INVALIDATE: usize = 0xb830b0 / 4;
 fn inherit(bar: &mut [u32], ram: Tables) -> Result<Mmu<'_, Tables, Mmio<'_>>, Error> {
     let mmio = unsafe { Mmio::bind(bar.as_mut_ptr().cast(), bar.len() * 4) }.unwrap();
-    Mmu::inherit_ports(mmio, 32 << 30, ram).map_err(|(error, _, _)| error)
+    Mmu::inherit_ports(mmio, ram).map_err(|(error, _, _)| error)
 }
 #[test]
 fn actual_mmu_publication_requires_map_and_unmap_fences() {

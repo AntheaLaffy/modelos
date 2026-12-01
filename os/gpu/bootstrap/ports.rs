@@ -144,7 +144,6 @@ pub struct Mapped<'a> {
     bar: &'a RefCell<Mmio<'a>>,
     bars: &'a [Bar<'a>],
     ram: &'a [Ram<'a>],
-    vram: u64,
     clock: &'a mut dyn Clock,
     pci: &'a mut dyn Pci,
     queue: Option<Queue<'a, Shared<'a>>>,
@@ -162,7 +161,6 @@ impl<'a> Mapped<'a> {
         bar: &'a RefCell<Mmio<'a>>,
         bars: &'a [Bar<'a>],
         ram: &'a [Ram<'a>],
-        vram: u64,
         clock: &'a mut dyn Clock,
         pci: &'a mut dyn Pci,
     ) -> Result<Self> {
@@ -170,7 +168,6 @@ impl<'a> Mapped<'a> {
             bar,
             bars,
             ram,
-            vram,
             clock,
             pci,
             queue: None,
@@ -188,7 +185,6 @@ impl<'a> Mapped<'a> {
         }
         let mmu = super::super::page_tables::mmu::Mmu::inherit_ports(
             Shared(self.bar),
-            self.vram,
             ArenaRam(self.ram),
         )
         .map_err(|(e, _, _)| match e {
@@ -243,7 +239,7 @@ unsafe impl Hardware for Mapped<'_> {
     }
     fn read(&mut self, s: Space, a: u64, out: &mut [u8]) -> Result<()> {
         match s {
-            Space::Vram => super::super::aperture::read(&mut Shared(self.bar), self.vram, a, out),
+            Space::Vram => super::super::aperture::read(&mut Shared(self.bar), a, out),
             Space::Ram => {
                 let r = self.ram(a, out.len() as u64)?;
                 r.read_bytes((a - r.physical().address) as usize, out)
@@ -273,7 +269,7 @@ unsafe impl Hardware for Mapped<'_> {
             return Err(Error::Busy);
         }
         match s {
-            Space::Vram => super::super::aperture::write(&mut Shared(self.bar), self.vram, a, b),
+            Space::Vram => super::super::aperture::write(&mut Shared(self.bar), a, b),
             Space::Ram => {
                 let r = self.ram(a, b.len() as u64)?;
                 r.write_bytes((a - r.physical().address) as usize, b)

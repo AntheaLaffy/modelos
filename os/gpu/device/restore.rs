@@ -86,7 +86,6 @@ impl<'a, S: BlockQueue> Restore<'a, S> {
             mmio,
             bars,
             self.initialized.ram(),
-            claim.facts().vram_bytes(),
             clock,
             pci,
         )

@@ -6,18 +6,6 @@ use crate::platform::mmio::Registers;
 use core::sync::atomic::{fence, Ordering};
 const SELECT: u64 = 0x10fd40;
 const WINDOW: u64 = 0x700000;
-fn extent(capacity: u64, address: u64, bytes: usize) -> Result<()> {
-    if capacity == 0
-        || capacity > 1 << 48
-        || bytes > 4096
-        || address
-            .checked_add(bytes as u64)
-            .is_none_or(|end| end > capacity)
-    {
-        return Err(Error::Bounds);
-    }
-    Ok(())
-}
 fn selected<R: Registers, T>(r: &mut R, run: impl FnOnce(&mut R) -> Result<T>) -> Result<T> {
     let saved = r.read32(SELECT)?;
     let result = run(r);
@@ -46,11 +34,9 @@ fn select<R: Registers>(r: &mut R, at: u64) -> Result<()> {
 }
 pub(crate) fn read<R: Registers>(
     r: &mut R,
-    capacity: u64,
     address: u64,
     out: &mut [u8],
 ) -> Result<()> {
-    extent(capacity, address, out.len())?;
     selected(r, |r| {
         let mut i = 0;
         while i < out.len() {
@@ -69,11 +55,9 @@ pub(crate) fn read<R: Registers>(
 }
 pub(crate) fn write<R: Registers>(
     r: &mut R,
-    capacity: u64,
     address: u64,
     bytes: &[u8],
 ) -> Result<()> {
-    extent(capacity, address, bytes.len())?;
     selected(r, |r| {
         let mut i = 0;
         while i < bytes.len() {

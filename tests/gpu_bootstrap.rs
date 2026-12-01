@@ -346,7 +346,7 @@ fn mapped_actual_memory_and_same_gsp_queue_drive_the_executor_step() {
     // All physical BAR/DMA/bootstrap/clock proofs are explicitly EMULATED. RAM
     // allocation/pin/generation, volatile port, Queue and Step code are actual.
     let mut h =
-        unsafe { Mapped::after_resources(&mmio, &bars, &rams, 64 << 30, &mut clock, &mut pci) }
+        unsafe { Mapped::after_resources(&mmio, &bars, &rams, &mut clock, &mut pci) }
             .unwrap();
     assert_eq!(h.read(Space::Ram, 0x400200000, &mut [0; 1]), Ok(()));
     assert_eq!(h.read(Space::Ram, 0x400200000 - 1, &mut [0; 1]), Err(Error::Missing));
