@@ -1,66 +1,15 @@
-//! Serving: connection storage and framing over a transport.
+//! Serving: connection storage and framing over the NIC's sockets.
 extern crate std;
 use super::*;
 use crate::engine::Handle;
+use crate::net::stack::tests::Peer;
 use crate::server::stage::{Connection, Phase};
-
-/// A transport that hands out prepared byte streams, one per connection.
-struct Wired {
-    streams: std::vec::Vec<std::vec::Vec<u8>>,
-    accepted: std::vec::Vec<u32>,
-    written: std::vec::Vec<u8>,
-    fail_flush: bool,
-}
-impl Transport for Wired {
-    fn accept(&mut self) -> Option<u32> {
-        if self.accepted.len() >= self.streams.len() {
-            return None;
-        }
-        let index = self.accepted.len() as u32;
-        self.accepted.push(index);
-        Some(index)
-    }
-    fn read(&mut self, index: u32, out: &mut [u8]) -> Result<usize> {
-        let Some(bytes) = self.streams.get_mut(index as usize) else {
-            return Ok(0);
-        };
-        let n = bytes.len().min(out.len());
-        out[..n].copy_from_slice(&bytes[..n]);
-        bytes.drain(..n);
-        Ok(n)
-    }
-    fn write(&mut self, _: u32, bytes: &[u8]) -> Result<usize> {
-        self.written.extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-    fn eof(&mut self, index: u32) -> bool {
-        self.streams
-            .get(index as usize)
-            .map_or(true, |b| b.is_empty())
-    }
-}
-impl Flush for Wired {
-    fn flush(&mut self) -> Result<()> {
-        if self.fail_flush {
-            Err(Error::State)
-        } else {
-            Ok(())
-        }
-    }
-}
-fn wired(head: &[u8]) -> Wired {
-    Wired {
-        streams: std::vec![head.to_vec()],
-        accepted: std::vec::Vec::new(),
-        written: std::vec::Vec::new(),
-        fail_flush: false,
-    }
-}
 
 #[test]
 fn cumulative_decoder_frames_grow_the_same_buffer_and_release_after_terminal_flush() {
     use core::cell::Cell;
-    let mut t = wired(b"");
+    let mut p = Peer::new(4);
+    let (client, _) = p.connect();
     let mut connections = [Connection::EMPTY];
     let c = &mut connections[0];
     c.used = true;
@@ -93,7 +42,7 @@ fn cumulative_decoder_frames_grow_the_same_buffer_and_release_after_terminal_flu
     let dropped = Cell::new(0);
     let mut output = std::vec![0u8; 8192];
     drain(
-        &mut t,
+        &mut p.net(),
         &mut connections,
         &[Some(event)],
         &mut output,
@@ -136,40 +85,18 @@ fn cumulative_decoder_frames_grow_the_same_buffer_and_release_after_terminal_flu
         (fed.get(), ended.get(), released.get(), dropped.get()),
         (1, 1, 1, 1)
     );
-    assert!(t
-        .written
+    let written = p.received(client);
+    assert!(written
         .windows(finish.len())
         .any(|bytes| bytes == finish.as_bytes()));
-    assert!(t.written.ends_with(b"0\r\n\r\n"));
+    assert!(written.ends_with(b"0\r\n\r\n"));
     assert_eq!(connections[0].phase, Phase::Head);
 }
 
 #[test]
-fn control_plane_reply_survives_short_writes_and_again_without_a_model() {
-    struct Short {
-        bytes: std::vec::Vec<u8>,
-        again: bool,
-    }
-    impl Transport for Short {
-        fn accept(&mut self) -> Option<u32> {
-            None
-        }
-        fn read(&mut self, _: u32, _: &mut [u8]) -> Result<usize> {
-            Err(Error::State)
-        }
-        fn eof(&mut self, _: u32) -> bool {
-            false
-        }
-        fn write(&mut self, _: u32, b: &[u8]) -> Result<usize> {
-            if self.again {
-                self.again = false;
-                return Err(Error::State);
-            }
-            let n = b.len().min(3);
-            self.bytes.extend_from_slice(&b[..n]);
-            Ok(n)
-        }
-    }
+fn control_plane_reply_survives_a_full_send_buffer_and_short_writes_without_a_model() {
+    let mut p = Peer::new(4);
+    let (client, index) = p.connect();
     let mut c = [Connection::EMPTY];
     c[0].used = true;
     c[0].phase = Phase::Body;
@@ -178,32 +105,29 @@ fn control_plane_reply_survives_short_writes_and_again_without_a_model() {
     // rows other tests in this binary also register. An unhandled control
     // path answers 404 with no body, which is a different assertion.
     c[0].route = crate::server::http::Route::Stats;
-    let mut t = Short {
-        bytes: std::vec::Vec::new(),
-        again: true,
-    };
     let mut out = std::vec![0u8; 256];
-    assert_eq!(reply(&mut t, &mut c, &mut out), Ok(0));
-    assert!(t.bytes.is_empty());
+    let mut filler = p.fill(index, 0);
+    assert_eq!(reply(&mut p.net(), &mut c, &mut out), Ok(0));
+    assert!(!c[0].unsent.is_empty(), "the reply waits on its connection");
+    filler += p.fill(index, 3);
     for _ in 0..100 {
-        reply(&mut t, &mut c, &mut out).unwrap();
+        reply(&mut p.net(), &mut c, &mut out).unwrap();
         if c[0].phase == Phase::Head {
             break;
         }
+        p.pump();
     }
     let body = b"{\"control_plane\":true}";
     let mut expected = [0u8; 256];
     let n = crate::server::http::content_length(crate::server::http::OK, body.len(), &mut expected)
         .unwrap();
     expected[n..n + body.len()].copy_from_slice(body);
-    assert_eq!(t.bytes, &expected[..n + body.len()]);
+    assert_eq!(p.received(client)[filler..], expected[..n + body.len()]);
     assert!(c[0].served);
     assert_eq!(c[0].phase, Phase::Head);
-    let old = t.bytes.len();
-    assert_eq!(reply(&mut t, &mut c, &mut out), Ok(0));
-    assert_eq!(t.bytes.len(), old);
+    assert_eq!(reply(&mut p.net(), &mut c, &mut out), Ok(0));
+    assert!(p.received(client).is_empty());
 }
-
 #[test]
 fn fragmented_body_admits_without_consuming_the_pipelined_request() {
     use crate::server::body::{MAGIC, VERSION};
@@ -213,14 +137,16 @@ fn fragmented_body_admits_without_consuming_the_pipelined_request() {
         .collect();
     let head = b"POST /generate HTTP/1.1\r\nContent-Length: 32\r\n\r\n";
     let next = b"GET /modelos_stats HTTP/1.1\r\n\r\n";
-    let mut t = wired(head);
+    let mut p = Peer::new(4);
+    let client = p.dial();
+    p.send(client, head);
     let mut connections = [Connection::EMPTY; 1];
-    accept(&mut t, &mut connections, 41);
-    read(&mut t, &mut connections, 2).unwrap();
+    accept(&mut p.net(), &mut connections, 41);
+    read(&mut p.net(), &mut connections, 2).unwrap();
     assert_eq!(connections[0].length, head.len());
     assert!(body_range(&connections[0]).is_none());
-    t.streams[0].extend_from_slice(&body[..12]);
-    read(&mut t, &mut connections, 3).unwrap();
+    p.send(client, &body[..12]);
+    read(&mut p.net(), &mut connections, 3).unwrap();
     assert!(body_range(&connections[0]).is_none());
     let mut instance = crate::engine::objects::tests::instance(crate::Policy::Deadline, 2);
     let mut words = [0u32; 128];
@@ -234,9 +160,9 @@ fn fragmented_body_admits_without_consuming_the_pipelined_request() {
         Err(Error::State)
     );
     assert_eq!(instance.accounting().live, 0);
-    t.streams[0].extend_from_slice(&body[12..]);
-    t.streams[0].extend_from_slice(next);
-    read(&mut t, &mut connections, 4).unwrap();
+    p.send(client, &body[12..]);
+    p.send(client, next);
+    read(&mut p.net(), &mut connections, 4).unwrap();
     let end = head.len() + body.len();
     assert_eq!(body_range(&connections[0]), Some(head.len()..end));
     assert_ne!(
@@ -254,7 +180,9 @@ fn fragmented_body_admits_without_consuming_the_pipelined_request() {
     );
     assert_eq!(connections[0].phase, Phase::Stream);
     assert_eq!(instance.accounting().live, 1);
-    assert_eq!(t.streams[0], next);
+    let mut left = [0u8; 64];
+    assert_eq!(p.net().read(0, &mut left), Ok(next.len()));
+    assert_eq!(&left[..next.len()], next);
 }
 
 #[test]
@@ -277,13 +205,14 @@ fn terminal_request_releases_only_after_flush_and_retries_the_same_handle() {
     connections[0].instance = 2;
     connections[0].session = 7;
     connections[0].live = 1;
-    let mut t = wired(b"");
-    t.fail_flush = true;
+    let mut p = Peer::new(4);
+    let (client, _) = p.connect();
     let mut output = std::vec![0u8; 1024];
     let mut attempts = 0;
+    // A stack that cannot advance to the pass's instant cannot send.
     assert_eq!(
         drain(
-            &mut t,
+            &mut Net { now: 0 },
             &mut connections,
             &[Some(event)],
             &mut output,
@@ -294,16 +223,14 @@ fn terminal_request_releases_only_after_flush_and_retries_the_same_handle() {
             |_, _, _, _, _| Ok(None),
             |_| {},
         ),
-        Err(Error::State)
+        Err(Error::Engine)
     );
     assert_eq!(attempts, 0);
     assert_eq!(connections[0].live, 1);
     assert_eq!(connections[0].terminal_rows[0].unwrap().handle, event.handle);
-    let framed = t.written.clone();
-    t.fail_flush = false;
     assert_eq!(
         drain(
-            &mut t,
+            &mut p.net(),
             &mut connections,
             &[],
             &mut output,
@@ -321,7 +248,7 @@ fn terminal_request_releases_only_after_flush_and_retries_the_same_handle() {
     assert_eq!(connections[0].live, 1);
     assert!(connections[0].released < connections[0].ended);
     drain(
-        &mut t,
+        &mut p.net(),
         &mut connections,
         &[],
         &mut output,
@@ -337,9 +264,9 @@ fn terminal_request_releases_only_after_flush_and_retries_the_same_handle() {
     assert_eq!(attempts, 2);
     assert_eq!(connections[0].live, 0);
     assert_eq!(connections[0].released, connections[0].ended);
-    assert_eq!(t.written, framed);
+    assert!(!p.received(client).is_empty(), "the frame left once");
     drain(
-        &mut t,
+        &mut p.net(),
         &mut connections,
         &[],
         &mut output,
@@ -348,6 +275,7 @@ fn terminal_request_releases_only_after_flush_and_retries_the_same_handle() {
         |_| {},
     )
     .unwrap();
+    assert!(p.received(client).is_empty());
 }
 
 #[test]
@@ -402,7 +330,9 @@ fn one_http_batch_routes_sixteen_decoders_and_finishes_after_every_row_ack() {
     c.admitted_rows = 16;
     c.text_id = 101;
     let mut connections = [c];
-    let mut t = wired(b"");
+    let mut p = Peer::new(4);
+    let (client, _) = p.connect();
+    let mut written = std::vec::Vec::new();
     let mut output = std::vec![0u8; 4096];
     let seen = RefCell::new([0u32; 16]);
     let finished = RefCell::new([false; 16]);
@@ -456,9 +386,11 @@ fn one_http_batch_routes_sixteen_decoders_and_finishes_after_every_row_ack() {
         if step > 0 {
             events.push(duplicate);
         }
-        t.fail_flush = step == 127;
+        // The last pass's stack cannot advance, so its frames stay queued.
         let result = drain(
-            &mut t,
+            &mut Net {
+                now: if step == 127 { 0 } else { p.net().now },
+            },
             &mut connections,
             &events,
             &mut output,
@@ -471,14 +403,15 @@ fn one_http_batch_routes_sixteen_decoders_and_finishes_after_every_row_ack() {
             drop_row,
         );
         if step == 127 {
-            assert_eq!(result, Err(Error::State));
+            assert_eq!(result, Err(Error::Engine));
         } else {
             result.unwrap();
         }
+        written.extend(p.received(client));
         if step == 0 {
             assert_eq!(connections[0].phase, Phase::Stream);
             assert_eq!(connections[0].live, 15);
-            assert!(!t.written.windows(6).any(|w| w == b"[DONE]"));
+            assert!(!written.windows(6).any(|w| w == b"[DONE]"));
         }
     }
     assert_eq!(seen.borrow()[0], 1);
@@ -487,11 +420,9 @@ fn one_http_batch_routes_sixteen_decoders_and_finishes_after_every_row_ack() {
     assert_eq!(released.borrow().len(), 1);
     assert_eq!(connections[0].ended, 16);
     assert_eq!(connections[0].live, 15);
-    let framed = t.written.clone();
-    t.fail_flush = false;
     assert_eq!(
         drain(
-            &mut t,
+            &mut p.net(),
             &mut connections,
             &[],
             &mut output,
@@ -509,7 +440,7 @@ fn one_http_batch_routes_sixteen_decoders_and_finishes_after_every_row_ack() {
     );
     assert!(connections[0].released < connections[0].ended);
     drain(
-        &mut t,
+        &mut p.net(),
         &mut connections,
         &[],
         &mut output,
@@ -524,19 +455,19 @@ fn one_http_batch_routes_sixteen_decoders_and_finishes_after_every_row_ack() {
     .unwrap();
     assert_eq!(released.borrow().len(), 16);
     assert_eq!(dropped.borrow().len(), 16);
-    assert_eq!(t.written, framed);
+    assert!(p.received(client).is_empty(), "the releases wrote nothing");
     assert_eq!(connections[0].phase, Phase::Head);
     assert_eq!(connections[0].text_id, 0);
     assert_eq!(connections[0].released, connections[0].ended);
     assert_eq!(
-        t.written
+        written
             .windows(http::SSE_HEAD.len())
             .filter(|w| *w == http::SSE_HEAD)
             .count(),
         1
     );
-    assert_eq!(t.written.windows(6).filter(|w| *w == b"[DONE]").count(), 1);
-    assert!(t.written.ends_with(b"0\r\n\r\n"));
+    assert_eq!(written.windows(6).filter(|w| *w == b"[DONE]").count(), 1);
+    assert!(written.ends_with(b"0\r\n\r\n"));
 }
 
 #[test]
@@ -683,21 +614,24 @@ fn a_posted_policy_object_attaches_to_the_instance_it_names() {
     );
     let mut wire = head.into_bytes();
     wire.extend_from_slice(object);
-    let mut t = wired(&wire);
+    let mut p = Peer::new(4);
+    let client = p.dial();
+    p.send(client, &wire);
     let mut connections = [Connection::EMPTY; 1];
     let mut out = std::vec![0u8; 4096];
-    accept(&mut t, &mut connections, 100);
-    read(&mut t, &mut connections, 101).unwrap();
+    accept(&mut p.net(), &mut connections, 100);
+    read(&mut p.net(), &mut connections, 101).unwrap();
     assert_eq!(
         connections[0].route,
         crate::server::http::Route::PolicyObject { instance: id }
     );
     assert_eq!(connections[0].body, object.len());
     for now in 102..104 {
-        read(&mut t, &mut connections, now).unwrap();
-        reply(&mut t, &mut connections, &mut out).unwrap();
+        p.pump();
+        read(&mut p.net(), &mut connections, now).unwrap();
+        reply(&mut p.net(), &mut connections, &mut out).unwrap();
     }
-    let text = std::string::String::from_utf8_lossy(&t.written).into_owned();
+    let text = std::string::String::from_utf8_lossy(&p.received(client)).into_owned();
     assert!(text.contains("\"accepted\":true"), "{text}");
     // The object's table, at the attachment.
     let after = unsafe { registry::get(id).unwrap().policy_table() };
@@ -707,28 +641,6 @@ fn a_posted_policy_object_attaches_to_the_instance_it_names() {
         registry::get(id).unwrap().quiesce().unwrap();
         registry::get(id).unwrap().retire().unwrap();
         registry::destroy(id).unwrap();
-    }
-}
-
-/// A transport whose every write fails, as a reset peer's does.
-struct Reset;
-impl Transport for Reset {
-    fn accept(&mut self) -> Option<u32> {
-        None
-    }
-    fn read(&mut self, _: u32, _: &mut [u8]) -> Result<usize> {
-        Err(Error::Engine)
-    }
-    fn write(&mut self, _: u32, _: &[u8]) -> Result<usize> {
-        Err(Error::Engine)
-    }
-    fn eof(&mut self, _: u32) -> bool {
-        true
-    }
-}
-impl Flush for Reset {
-    fn flush(&mut self) -> Result<()> {
-        Ok(())
     }
 }
 
@@ -759,12 +671,14 @@ fn a_reset_peer_gets_no_frames_and_its_cancelled_row_still_releases() {
         cancelled: true,
     };
     let mut connections = [streaming(7)];
-    let mut t = Reset;
+    let mut p = Peer::new(4);
+    let (client, _) = p.connect();
+    p.abort(client);
     let mut output = std::vec![0u8; 1024];
     let mut released = 0;
     assert_eq!(
         drain(
-            &mut t,
+            &mut p.net(),
             &mut connections,
             &[Some(event)],
             &mut output,
@@ -786,37 +700,6 @@ fn a_reset_peer_gets_no_frames_and_its_cancelled_row_still_releases() {
         Phase::Lost,
         "reset by retirement, never a quiet end of an unfinished response"
     );
-}
-
-/// A transport whose send buffers take at most `room[index]` more bytes,
-/// as the NIC's TCP state does (`net::stack::write`): a frame may leave in
-/// parts, or not at all (`AGAIN`, which the NIC reports as `Ok(0)`).
-struct Trickle {
-    written: std::vec::Vec<std::vec::Vec<u8>>,
-    room: std::vec::Vec<usize>,
-}
-impl Transport for Trickle {
-    fn accept(&mut self) -> Option<u32> {
-        None
-    }
-    fn read(&mut self, _: u32, _: &mut [u8]) -> Result<usize> {
-        Err(Error::State)
-    }
-    fn write(&mut self, index: u32, bytes: &[u8]) -> Result<usize> {
-        let index = index as usize;
-        let n = bytes.len().min(self.room[index]);
-        self.room[index] -= n;
-        self.written[index].extend_from_slice(&bytes[..n]);
-        Ok(n)
-    }
-    fn eof(&mut self, _: u32) -> bool {
-        false
-    }
-}
-impl Flush for Trickle {
-    fn flush(&mut self) -> Result<()> {
-        Ok(())
-    }
 }
 
 /// The SSE frames a chunked response carries after its head, in order, and
@@ -861,29 +744,6 @@ fn cumulative(op: u32, sequence: u32, value: u32, out: &mut [u8]) -> Result<Opti
     Ok(Some(frame.len()))
 }
 
-/// One drain pass over `cumulative` decoders, recording each released row.
-fn cumulative_pass(
-    t: &mut Trickle,
-    connections: &mut [Connection],
-    events: &[Option<Event>],
-    output: &mut std::vec::Vec<u8>,
-    released: &mut std::vec::Vec<u32>,
-) {
-    drain(
-        t,
-        connections,
-        events,
-        output,
-        |_, e| {
-            released.push(e.request);
-            Ok(())
-        },
-        |_, op, sequence, value, out| cumulative(op, sequence, value, out),
-        |_| {},
-    )
-    .unwrap();
-}
-
 fn token(session: u64, request: u32, sequence: u32, output: u32) -> Event {
     Event {
         handle: Handle {
@@ -900,7 +760,7 @@ fn token(session: u64, request: u32, sequence: u32, output: u32) -> Event {
 }
 
 #[test]
-fn a_frame_the_transport_takes_in_parts_reaches_the_peer_whole_and_in_order() {
+fn a_frame_the_send_buffer_takes_in_parts_reaches_the_peer_whole_and_in_order() {
     // R14j: Flash's frame 934 left with 1,265 of its 7.9 KB and drain
     // returned; the rest was never sent, the next frame's chunk header
     // landed inside it, the client's chunked reader stopped there and
@@ -912,24 +772,21 @@ fn a_frame_the_transport_takes_in_parts_reaches_the_peer_whole_and_in_order() {
     let mut c = streaming(7);
     c.text_id = 101;
     let mut connections = [c];
-    let mut t = Trickle {
-        written: std::vec![std::vec::Vec::new()],
-        room: std::vec![0],
-    };
+    let mut p = Peer::new(4);
+    let (client, _) = p.connect();
     let mut output = std::vec![0u8; 8192];
     let mut released = 0;
-    // Three tokens a pass while the send buffer's room changes from pass to
-    // pass, down to none at all; the last passes only drain what is owed.
-    let rooms = [100usize, 1265, 0, 30_000, 5, 9_000, 50, 1 << 20];
-    for (pass, room) in rooms.into_iter().enumerate() {
-        t.room[0] = room;
-        let first = 3 * pass as u32 + 1;
+    // Three tokens a pass to a client that reads nothing: the frames pass the
+    // send buffer's 32 KB in the fourth pass, which leaves with only part of
+    // a frame. Then the client reads and the passes only drain what is owed.
+    for pass in 0..30 {
+        let first = 3 * pass + 1;
         let events: std::vec::Vec<Option<Event>> = (first..first + 3)
             .filter(|s| *s <= OUTPUT)
             .map(|s| Some(token(7, 101, s, OUTPUT)))
             .collect();
         drain(
-            &mut t,
+            &mut p.net(),
             &mut connections,
             &events,
             &mut output,
@@ -945,17 +802,23 @@ fn a_frame_the_transport_takes_in_parts_reaches_the_peer_whole_and_in_order() {
             |id| assert_eq!(id, 101),
         )
         .unwrap();
-        if pass + 1 < rooms.len() {
-            assert!(!connections[0].unsent.is_empty(), "pass {pass} still owes bytes");
+        if pass == 3 {
+            assert!(!connections[0].unsent.is_empty(), "pass {pass} owes bytes");
             assert_eq!(released, 0, "no release while its bytes are owed");
             assert_eq!(connections[0].live, 1);
+        }
+        if pass > 3 {
+            p.pump();
+        }
+        if released == 1 {
+            break;
         }
     }
     assert_eq!(released, 1);
     assert!(connections[0].unsent.is_empty());
     assert_eq!(connections[0].live, 0);
     assert_eq!(connections[0].phase, Phase::Head, "the socket serves again");
-    let (frames, ended) = chunked_frames(&t.written[0]).expect("every chunk whole");
+    let (frames, ended) = chunked_frames(&p.received(client)).expect("every chunk whole");
     assert!(ended, "the zero chunk ends the response");
     assert_eq!(
         frames.len(),
@@ -969,10 +832,10 @@ fn a_frame_the_transport_takes_in_parts_reaches_the_peer_whole_and_in_order() {
     assert!(frames[OUTPUT as usize - 1].contains("\"finish_reason\":\"length\""));
     assert_eq!(frames[OUTPUT as usize], "data: [DONE]\n\n");
 }
-
 #[test]
 fn a_request_whose_kv_growth_was_refused_is_answered_507_and_the_connection_serves_again() {
-    let mut t = wired(b"");
+    let mut p = Peer::new(4);
+    let (client, _) = p.connect();
     let mut connections = [Connection::EMPTY];
     let c = &mut connections[0];
     c.used = true;
@@ -984,8 +847,9 @@ fn a_request_whose_kv_growth_was_refused_is_answered_507_and_the_connection_serv
         tokens: 262_144,
     });
     let mut out = [0u8; 512];
-    assert_eq!(reply(&mut t, &mut connections, &mut out), Ok(1));
-    let text = std::str::from_utf8(&t.written).unwrap();
+    assert_eq!(reply(&mut p.net(), &mut connections, &mut out), Ok(1));
+    let written = p.received(client);
+    let text = std::str::from_utf8(&written).unwrap();
     assert!(
         text.starts_with("HTTP/1.1 507 Insufficient Storage\r\n"),
         "{text}"
@@ -1001,7 +865,7 @@ fn a_request_whose_kv_growth_was_refused_is_answered_507_and_the_connection_serv
     assert_eq!(c.phase, Phase::Head);
     assert_eq!(c.session, 3);
     assert_eq!(
-        reply(&mut t, &mut connections, &mut out),
+        reply(&mut p.net(), &mut connections, &mut out),
         Ok(0),
         "answered once"
     );
@@ -1009,10 +873,12 @@ fn a_request_whose_kv_growth_was_refused_is_answered_507_and_the_connection_serv
 
 #[test]
 fn a_waiting_requests_deadline_reaches_its_instance() {
-    let mut t = wired(b"POST /generate/2 HTTP/1.1\r\nContent-Length: 0\r\nX-Deadline-Ms: 250\r\nX-Token-Interval-Ms: 100\r\n\r\n");
+    let mut p = Peer::new(4);
+    let client = p.dial();
+    p.send(client, b"POST /generate/2 HTTP/1.1\r\nContent-Length: 0\r\nX-Deadline-Ms: 250\r\nX-Token-Interval-Ms: 100\r\n\r\n");
     let mut c = [Connection::EMPTY];
-    accept(&mut t, &mut c, 1);
-    read(&mut t, &mut c, 1_000).unwrap();
+    accept(&mut p.net(), &mut c, 1);
+    read(&mut p.net(), &mut c, 1_000).unwrap();
     let deadline = c[0].request_deadline;
     assert_eq!(deadline, 250_001_000);
     assert_eq!(c[0].token_interval, 100_000_000);
@@ -1051,6 +917,38 @@ fn the_harness_routes_answer_without_a_model() {
     ] {
         assert_eq!(control_body(line), "{}");
     }
+}
+
+/// The whole reply a client reads for `request`, sent through the NIC and
+/// taken by accept, read and reply.
+fn answered(request: &str) -> std::string::String {
+    let mut p = Peer::new(4);
+    let client = p.dial();
+    p.send(client, request.as_bytes());
+    let mut c = [Connection::EMPTY];
+    accept(&mut p.net(), &mut c, 1);
+    read(&mut p.net(), &mut c, 2).unwrap();
+    let mut out = std::vec![0u8; 512];
+    for _ in 0..4 {
+        reply(&mut p.net(), &mut c, &mut out).unwrap();
+        p.pump();
+    }
+    std::string::String::from_utf8(p.received(client)).unwrap()
+}
+
+#[test]
+fn the_harness_routes_reach_a_client_through_the_stack() {
+    let missing = answered("GET /nowhere HTTP/1.1\r\n\r\n");
+    assert!(missing.starts_with("HTTP/1.1 404 Not Found\r\n"), "{missing}");
+    let info = answered("GET /server_info HTTP/1.1\r\n\r\n");
+    assert!(info.starts_with("HTTP/1.1 200 OK\r\n"), "{info}");
+    assert!(info.ends_with("\r\n\r\n{\"internal_states\":[]}"), "{info}");
+    let flushed = answered("POST /flush_cache HTTP/1.1\r\nContent-Length: 0\r\n\r\n");
+    assert!(flushed.starts_with("HTTP/1.1 200 OK\r\n"), "{flushed}");
+    assert!(
+        flushed.contains("{\"accepted\":") && flushed.contains("\"instance\":0,\"state\":0,\"live\":0"),
+        "{flushed}"
+    );
 }
 
 #[test]

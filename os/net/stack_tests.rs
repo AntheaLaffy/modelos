@@ -77,21 +77,151 @@ fn pump(iface: &mut Interface, nic: &mut ClientNic, sockets: &mut SocketSet<'_>,
     iface.poll(instant(*now), nic, sockets);
     assert_eq!(unsafe { poll(*now) }, Ok(()));
 }
-// The owner chooses the count at run time; any count behaves the same.
-const SLOTS: usize = 5;
-#[test]
-fn full_listener_defers_syn_without_resetting_existing_connections() {
-    let mut now = 0;
+static SERIAL: Mutex<()> = Mutex::new(());
+/// The stack is one per process, so a test that drives the NIC holds this for
+/// its whole run; it starts from a stack of `slots` with no socket in use.
+pub(crate) fn exclusive(slots: usize) -> std::sync::MutexGuard<'static, ()> {
+    let guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    unsafe {
+        if *addr_of!(READY) {
+            core::ptr::drop_in_place(stack());
+            *addr_of_mut!(READY) = false;
+        }
+    }
+    SERVER_RX.lock().unwrap().clear();
+    CLIENT_RX.lock().unwrap().clear();
     let config = NetConfig {
         mac: [2, 0, 0, 0, 0, 15],
         ipv4: [10, 0, 2, 15],
         gateway: [0; 4],
         prefix_len: 24,
         port: 8000,
-        slots: SLOTS as u32,
+        slots: slots as u32,
         random_seed: 1,
     };
-    assert_eq!(unsafe { init(&config, now) }, 0);
+    assert_eq!(unsafe { init(&config, 0) }, 0);
+    guard
+}
+
+/// A client over the frame link, for tests that serve through `Net`: it
+/// holds the stack, connects sockets to it and moves bytes both ways.
+pub(crate) struct Peer {
+    _stack: std::sync::MutexGuard<'static, ()>,
+    nic: ClientNic,
+    iface: Interface,
+    sockets: SocketSet<'static>,
+    handles: Vec<SocketHandle>,
+    received: Vec<Vec<u8>>,
+    now: u64,
+}
+impl Peer {
+    pub(crate) fn new(slots: usize) -> Self {
+        let _stack = exclusive(slots);
+        let mut nic = ClientNic;
+        let mut iface = Interface::new(
+            Config::new(EthernetAddress([2, 0, 0, 0, 0, 2]).into()),
+            &mut nic,
+            instant(0),
+        );
+        iface.update_ip_addrs(|ips| {
+            ips.push(IpCidr::new(Ipv4Address::new(10, 0, 2, 2).into(), 24))
+                .unwrap()
+        });
+        Self {
+            _stack,
+            nic,
+            iface,
+            sockets: SocketSet::new(Vec::new()),
+            handles: Vec::new(),
+            received: Vec::new(),
+            now: 0,
+        }
+    }
+    /// The server's side at the peer's clock; a `Net` at an earlier instant
+    /// fails its flush, as a stack that cannot advance does.
+    pub(crate) fn net(&self) -> Net {
+        Net { now: self.now }
+    }
+    /// Move frames both ways until both sides are idle, and collect what each
+    /// client has received.
+    pub(crate) fn pump(&mut self) {
+        for _ in 0..8 {
+            self.now += 1_000_000;
+            self.iface
+                .poll(instant(self.now), &mut self.nic, &mut self.sockets);
+            assert_eq!(unsafe { poll(self.now) }, Ok(()));
+        }
+        for (client, handle) in self.handles.iter().enumerate() {
+            let socket = self.sockets.get_mut::<tcp::Socket>(*handle);
+            while socket.can_recv() {
+                let mut chunk = [0u8; 4096];
+                let n = socket.recv_slice(&mut chunk).unwrap();
+                self.received[client].extend_from_slice(&chunk[..n]);
+            }
+        }
+    }
+    /// A new client connected and established, not yet accepted by the server.
+    pub(crate) fn dial(&mut self) -> usize {
+        let mut socket = tcp::Socket::new(
+            tcp::SocketBuffer::new(vec![0; 65536]),
+            tcp::SocketBuffer::new(vec![0; 65536]),
+        );
+        socket
+            .connect(
+                self.iface.context(),
+                (Ipv4Address::new(10, 0, 2, 15), 8000),
+                10000 + self.handles.len() as u16,
+            )
+            .unwrap();
+        let handle = self.sockets.add(socket);
+        self.handles.push(handle);
+        self.received.push(Vec::new());
+        self.pump();
+        assert_eq!(
+            self.sockets.get::<tcp::Socket>(handle).state(),
+            tcp::State::Established
+        );
+        self.handles.len() - 1
+    }
+    /// A dialed client the server has accepted, with its server-side index.
+    pub(crate) fn connect(&mut self) -> (usize, u32) {
+        let client = self.dial();
+        (client, self.net().accept().expect("the server accepts"))
+    }
+    pub(crate) fn send(&mut self, client: usize, bytes: &[u8]) {
+        let socket = self.sockets.get_mut::<tcp::Socket>(self.handles[client]);
+        assert_eq!(socket.send_slice(bytes), Ok(bytes.len()));
+        self.pump();
+    }
+    /// Fill the connection's send buffer with filler, leaving `room` bytes of
+    /// it free once the client has taken what was queued before. The filler
+    /// is the next thing the client receives; its length is returned.
+    pub(crate) fn fill(&mut self, index: u32, room: usize) -> usize {
+        self.pump();
+        let filler = vec![b'x'; TX - room];
+        assert_eq!(self.net().write(index, &filler), Ok(filler.len()));
+        filler.len()
+    }
+    /// Everything the client has received since it last asked.
+    pub(crate) fn received(&mut self, client: usize) -> Vec<u8> {
+        self.pump();
+        core::mem::take(&mut self.received[client])
+    }
+    /// The client resets its connection.
+    pub(crate) fn abort(&mut self, client: usize) {
+        self.sockets
+            .get_mut::<tcp::Socket>(self.handles[client])
+            .abort();
+        self.pump();
+    }
+}
+
+// The owner chooses the count at run time; any count behaves the same.
+const SLOTS: usize = 5;
+#[test]
+fn full_listener_defers_syn_without_resetting_existing_connections() {
+    let mut now = 0;
+    let _stack = exclusive(SLOTS);
     let mut nic = ClientNic;
     let mut iface = Interface::new(
         Config::new(EthernetAddress([2, 0, 0, 0, 0, 2]).into()),

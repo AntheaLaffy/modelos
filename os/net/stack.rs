@@ -4,7 +4,6 @@
 //!
 //! The device under it is `crate::nic`; this module owns the sockets and
 //! the TCP state, and asks the driver for frames.
-use super::transport::{Flush, Transport};
 use crate::{Error, Result};
 use alloc::vec::Vec;
 use core::{
@@ -27,16 +26,16 @@ const FRAME: usize = 1536;
 const INVALID: i32 = -22;
 /// The device, as the stack calls it.
 ///
-/// The image calls the NIC's Rust functions direct. A test replaces the whole
-/// device by defining the `mos_nic_*` C names, which is what it can do from
-/// outside this module, so under `test` the calls go through those names.
-#[cfg(not(test))]
+/// The image calls the NIC's Rust functions direct. Any other build has no
+/// device: a test supplies the whole device by defining the `mos_nic_*` C
+/// names, which is what it can do from outside this module.
+#[cfg(all(feature = "kernel", not(test)))]
 mod device {
     // Re-exports, not wrappers: a wrapper body is one more place to write the
     // wrong path, and a self-call there is legal Rust with no warning.
     pub use crate::nic::{poll, receive, tx_acquire, tx_commit, tx_ready};
 }
-#[cfg(test)]
+#[cfg(not(all(feature = "kernel", not(test))))]
 mod device {
     extern "C" {
         pub fn mos_nic_poll();
@@ -209,6 +208,7 @@ unsafe fn capacity() -> usize {
 /// Returns the status the boot log reports; a NIC that is absent or a stack
 /// that cannot allocate leaves the loop serving nothing rather than faulting,
 /// because the CPU-only fixture test has no device.
+#[cfg(feature = "kernel")]
 pub unsafe fn bring_up(slots: u32, now: u64) -> i32 {
     let mut mac = [0u8; 6];
     if let Err(error) = crate::nic::init(&mut mac) {
@@ -553,27 +553,31 @@ pub struct Net {
     pub now: u64,
 }
 
-impl Transport for Net {
-    fn accept(&mut self) -> Option<u32> {
+impl Net {
+    /// Next accepted socket index, also used by read/write/eof. It may be
+    /// reissued after the old socket closes, but never while that socket lives.
+    pub fn accept(&mut self) -> Option<u32> {
         unsafe { accept() }
     }
-    fn read(&mut self, index: u32, out: &mut [u8]) -> Result<usize> {
+    /// Bytes readable on a connection, into `out`. `Ok(0)` is the peer's EOF,
+    /// `Err(State)` is nothing yet.
+    pub fn read(&mut self, index: u32, out: &mut [u8]) -> Result<usize> {
         unsafe { read(index, out) }
     }
-    fn write(&mut self, index: u32, bytes: &[u8]) -> Result<usize> {
+    /// Write `bytes` to a connection; `Ok(0)` is a full send buffer.
+    pub fn write(&mut self, index: u32, bytes: &[u8]) -> Result<usize> {
         unsafe { write(index, bytes) }
     }
-    fn eof(&mut self, index: u32) -> bool {
+    /// Whether nothing more will arrive on this connection.
+    pub fn eof(&mut self, index: u32) -> bool {
         unsafe { eof(index) }
     }
-}
-
-impl Flush for Net {
-    fn flush(&mut self) -> Result<()> {
+    /// Advance the stack once, which sends everything queued.
+    pub fn flush(&mut self) -> Result<()> {
         unsafe { poll(self.now) }
     }
 }
 
 #[cfg(test)]
 #[path = "stack_tests.rs"]
-mod tests;
+pub(crate) mod tests;

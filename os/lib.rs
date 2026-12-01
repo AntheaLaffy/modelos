@@ -37,11 +37,10 @@ pub mod disk;
 pub mod gpu;
 /// Architecture interfaces consumed by the OS and implemented by models.
 pub mod model;
-/// The serving pass's `Transport`, which the kernel build implements over
-/// the NIC; the trait is device-free, so the module is in every build.
+/// The serving pass's sockets, over the NIC.
 pub mod net;
-/// The NIC and the stack over it are the kernel build's: they map device
-/// BARs and poll real rings. A lib test supplies its own transport.
+/// The NIC maps device BARs and polls real rings, so it is the kernel
+/// build's. A lib test defines the `mos_nic_*` device calls itself.
 #[cfg(feature = "kernel")]
 pub mod nic;
 pub mod pci;

@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: MIT
-//! The owner uses the same serving transport for the NIC and host fixtures.
+//! The owner's one serving transport: sockets over the NIC.
 
-#[cfg(feature = "kernel")]
 pub mod stack;
-pub mod transport;
 
 #[cfg(feature = "kernel")]
-pub use stack::{abort, bring_up, close, grow, reclaim_idle, take_deferred_syns, Net};
-pub use transport::{Flush, Transport};
+pub use stack::bring_up;
+pub use stack::{abort, close, grow, reclaim_idle, take_deferred_syns, Net};

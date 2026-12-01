@@ -2,18 +2,17 @@
 
 ## What it is
 
-The network stack the serving stage runs its transport on, and nothing more.
+The network stack the serving stage runs on, and nothing more.
 `stack.rs` owns smoltcp and the sockets; `nic` owns the device under them.
-`bring_up` maps both over the one object pool and translates their result
-codes onto the `Result` the serving stage already handles. The module is the
-kernel build's, because it maps device BARs and polls real rings; a lib test
-supplies its own transport.
+`bring_up` (kernel build) maps both over the one object pool and translates
+their result codes onto the `Result` the serving stage already handles. A
+build without `nic` has no device: a test defines the `mos_nic_*` calls.
 
 ## Public interface
 
-`transport::{Transport, Flush}` - the two traits `server::serve` takes - and
-`Net`, the implementation over the NIC: `poll` advances the stack once,
-`flush` sends what it has queued, `close` releases a slot.
+`Net`, the one transport `server::serve` takes: `accept`, `read`, `write`,
+`eof`, `flush` (advances the stack once, sending what it has queued), and
+`close` / `abort` to release a slot.
 
 ## Depends on
 

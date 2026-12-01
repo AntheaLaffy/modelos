@@ -3,12 +3,11 @@
 //!
 //! `sched::Connection` is the state one connection passes through and
 //! `http`/`body`/`event` are the pure parsers and framers. This is the step
-//! that advances a connection from one to the next, using whatever transport
-//! the caller supplies. It keeps no storage of its own, so the owner's one
+//! that advances a connection from one to the next, over the NIC's sockets. It keeps no storage of its own, so the owner's one
 //! set of connections and buffers is the only one there is.
 
 use crate::engine::{EngineEvent as Event, PortInstance as Instance};
-pub use crate::net::{Flush, Transport};
+use crate::net::Net;
 use crate::server::body::{self, Request};
 use crate::server::http::{self, Progress};
 use crate::server::stage::{Connection, Phase, Refusal};
@@ -31,7 +30,7 @@ fn input_resize(input: &mut Vec<u8>, bytes: usize) -> bool {
 
 /// Read into each connection's own buffer and parse a complete head.
 /// Returns the number of connections that changed phase.
-pub fn read(t: &mut impl Transport, connections: &mut [Connection], now: u64) -> Result<usize> {
+pub fn read(t: &mut Net, connections: &mut [Connection], now: u64) -> Result<usize> {
     use crate::server::stage::INPUT_BYTES;
     let mut moved = 0;
     for (index, connection) in connections.iter_mut().enumerate() {
@@ -116,9 +115,9 @@ pub fn read(t: &mut impl Transport, connections: &mut [Connection], now: u64) ->
 }
 
 /// Cancel the Requests of every streaming connection whose peer is gone: it finished or reset
-/// the connection (`Transport::eof`), or a write to it failed.
+/// the connection (`Net::eof`), or a write to it failed.
 pub fn cancel_gone(
-    t: &mut impl Transport,
+    t: &mut Net,
     connections: &mut [Connection],
     mut cancel: impl FnMut(u64, u64) -> Result<usize>,
 ) -> usize {
@@ -360,7 +359,7 @@ fn lose_reply(connection: &mut Connection) {
 
 /// Accept every connection the transport has, each with a fresh session.
 pub fn accept(
-    t: &mut impl Transport,
+    t: &mut Net,
     connections: &mut [Connection],
     session: u64,
 ) -> usize {
@@ -417,7 +416,7 @@ fn decode_frame(
 pub const UNSENT_BYTES: usize = crate::server::http::BODY_BYTES;
 
 /// Hand `bytes` to the transport behind whatever this connection still owes it (`owed`).
-fn send(t: &mut impl Transport, index: usize, connection: &mut Connection, bytes: &[u8]) -> usize {
+fn send(t: &mut Net, index: usize, connection: &mut Connection, bytes: &[u8]) -> usize {
     let owed = &mut connection.unsent;
     if connection.gone {
         return 0;
@@ -450,7 +449,7 @@ fn send(t: &mut impl Transport, index: usize, connection: &mut Connection, bytes
 
 /// Send what this connection still owes from earlier passes, oldest byte
 /// first, as far as the transport takes it. A gone peer's bytes are dropped.
-fn send_owed(t: &mut impl Transport, index: usize, connection: &mut Connection) -> usize {
+fn send_owed(t: &mut Net, index: usize, connection: &mut Connection) -> usize {
     let owed = &mut connection.unsent;
     if connection.gone {
         owed.clear();
@@ -529,7 +528,7 @@ fn frame_event(
 }
 
 pub fn drain(
-    t: &mut (impl Transport + Flush),
+    t: &mut Net,
     connections: &mut [Connection],
     events: &[Option<Event>],
     output: &mut Vec<u8>,
@@ -883,7 +882,7 @@ fn write_control(json: &mut Json<'_>, connection: &Connection) -> fmt::Result {
 
 /// Frame and send one control or refusal response per connection.
 pub fn reply(
-    t: &mut impl Transport,
+    t: &mut Net,
     connections: &mut [Connection],
     out: &mut [u8],
 ) -> Result<usize> {
@@ -930,7 +929,6 @@ pub fn reply(
         }
         let count = match t.write(index as u32, &c.unsent) {
                 Ok(n) if n <= c.unsent.len() => n,
-                Err(Error::State) => continue,
                 _ => {
                     lose_reply(c);
                     continue;

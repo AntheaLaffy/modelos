@@ -339,7 +339,7 @@ fn serve(live: &mut Live, now: u64) -> bool {
     let mut net = crate::net::Net { now };
     // Poll is a status-only operation. A successful zero must reach accept
     // even when no connection has ever been admitted.
-    if crate::net::Flush::flush(&mut net).is_err() {
+    if net.flush().is_err() {
         return false;
     }
     let mut moved = 0;
