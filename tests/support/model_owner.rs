@@ -87,9 +87,10 @@ fn drive_observe<'a>(
     }
     let mut arena: Vec<Work> = vec![round.work[0]; image.bounds().max_batch];
     let key = image.identity();
-    let mut gpu = Gpu::with_binding(binding);
-    assert!(!gpu.is_native());
+    let mut gpu = Gpu::new();
     Gpu::load(&mut gpu, &image).unwrap();
+    assert!(!gpu.is_native());
+    gpu.bind_model(binding, &image).ok().unwrap();
     // The fixture retains the mapped preparation storage across every Flight.
     assert!(gpu.is_native());
     assert_eq!(gpu.channel(), 37);
@@ -933,8 +934,9 @@ pub fn drive_prefill_replays<'a>(
 ) {
     assert_eq!(round.work.len(), 1);
     let mut arena = vec![round.work[0]; image.bounds().max_batch];
-    let mut gpu = Gpu::with_binding(binding);
+    let mut gpu = Gpu::new();
     Gpu::load(&mut gpu, &image).unwrap();
+    gpu.bind_model(binding, &image).ok().unwrap();
     // The fixture retains the mapped preparation storage across every Flight.
     unsafe { Gpu::bind_batch_storage(&mut gpu, arena.as_mut_ptr(), arena.len()) };
     for (index, &count) in rows.iter().enumerate() {

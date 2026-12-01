@@ -42,7 +42,7 @@ pub(crate) fn wake(c: &mut TestInstance) {
 }
 fn load_instance(
     image: Image,
-    (engine, knobs): (crate::engine::Gpu<'static>, &'static Knobs),
+    (binding, knobs): (crate::model::runtime::Binding<'static>, &'static Knobs),
     policy: Policy,
 ) -> Result<TestInstance> {
     let layout = InstanceWorkspaceLayout::for_image(&image)?;
@@ -51,7 +51,7 @@ fn load_instance(
     unsafe {
         let workspace =
             InstanceWorkspace::bind(&image, arena.as_mut_ptr().cast(), arena.len() * 8)?;
-        let mut engine = engine;
+        let mut engine = crate::engine::Gpu::new();
         engine.load(&image)?;
         let loaded = Box::new(crate::engine::policy::loaded::Policy::new(
             crate::engine::policy::loaded::DEFAULT,
@@ -60,7 +60,7 @@ fn load_instance(
         let mut instance = storage.assume_init();
         // Registration is not readiness: every test that admits a Request
         // holds an activated Instance, as the owner does after its fence.
-        instance.complete_activation();
+        instance.bind_model_activation(binding).ok().unwrap();
         Ok(TestInstance {
             instance,
             _workspace: arena,

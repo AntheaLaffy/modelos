@@ -275,16 +275,13 @@ impl Runtime<'static> for Host {
         true
     }
 }
-/// A production Gpu bound to a host model, and the knobs that steer it.
+/// A host model binding and the knobs that steer it.
 pub(crate) fn gpu(
     mixed: bool,
     join: Option<(u32, u32, &[(u32, u32)])>,
-) -> (crate::engine::Gpu<'static>, &'static Knobs) {
+) -> (Binding<'static>, &'static Knobs) {
     let knobs: &'static Knobs = Box::leak(Box::default());
-    (
-        crate::engine::Gpu::with_binding(binding(knobs, mixed, join)),
-        knobs,
-    )
+    (binding(knobs, mixed, join), knobs)
 }
 /// A host model: what the Image owner hands an Instance at its first
 /// activation or at a wake.

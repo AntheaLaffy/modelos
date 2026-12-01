@@ -409,7 +409,6 @@ pub struct Gpu<'a> {
     /// The table the Instance's policy wrote last; the owner reads its
     /// `prefill` bit when it picks each Step's prompt round.
     pub(crate) table: crate::engine::policy::abi::Placement,
-    pending: Option<Binding<'a>>,
     /// The channel `unload` detached from this model, held for the rebuild a
     /// later `load` performs over the same retained Image stages. A park hands
     /// its channel to the Image owner the same way; an unload had nowhere to
@@ -454,7 +453,6 @@ impl<'a> Gpu<'a> {
             prefix: crate::memory::tier::Store::new(),
             placement: None,
             table: crate::engine::policy::abi::Placement::NONE,
-            pending: None,
             released: None,
             mixed: false,
             busy: Busy { kernel_ns: 0, copy_ns: 0, cpu_ns: 0 },
@@ -478,12 +476,6 @@ impl<'a> Gpu<'a> {
             capacity: 0,
         }
     }
-    /// A `Gpu` holding `binding` until `load_model` takes it.
-    pub fn with_binding(binding: impl Into<Binding<'a>>) -> Self {
-        let mut gpu = Self::new();
-        gpu.pending = Some(binding.into());
-        gpu
-    }
     /// Bind the one owner's original copy contexts before this Instance posts
     /// work. Repeating the SAME binding leaves accepted work untouched.
     /// # Safety
@@ -492,30 +484,22 @@ impl<'a> Gpu<'a> {
     pub unsafe fn bind_copy_pool(&mut self, pool: &'a crate::gpu::copy::Pool<'a>) {
         self.copy_pool = Some(pool);
     }
-    /// Take the pending binding, if any, and check it against `image`.
-    pub(crate) fn load_model(&mut self, image: &crate::Image) -> Result<()> {
-        if let Some(binding) = self.pending.take() {
-            match binding.load(image) {
-                Ok(native) => {
-                    self.mixed = native.mixed();
-                    self.native = Some(native);
-                }
-                Err((error, binding)) => {
-                    self.pending = Some(binding);
-                    return Err(error);
-                }
-            }
-        }
-        if let Some(native) = self.native.as_ref() {
-            if !native.is_idle() {
-                return Err(Error::State);
-            }
-        }
+    fn hold_model(&mut self, native: Native<'a>) {
+        self.mixed = native.mixed();
+        self.native = Some(native);
+    }
+    /// Load `binding` against `image` and hold the model it yields.
+    pub fn bind_model(
+        &mut self,
+        binding: impl Into<Binding<'a>>,
+        image: &crate::Image,
+    ) -> core::result::Result<(), (Error, Binding<'a>)> {
+        self.hold_model(binding.into().load(image)?);
         Ok(())
     }
-    /// Whether this `Gpu` can take a binding: no model, binding or Step held.
+    /// Whether this `Gpu` can take a binding: no model or Step held.
     pub(crate) fn can_bind_model(&self) -> bool {
-        self.native.is_none() && self.pending.is_none() && self.task.is_none()
+        self.native.is_none() && self.task.is_none()
     }
     /// The bound model, for callers that read its per-Request state.
     pub fn model(&self) -> Option<&dyn crate::model::Runtime<'a>> {
@@ -920,7 +904,6 @@ impl<'a> Gpu<'a> {
         if self.native.is_some() {
             self.released = Some(self.detach_model()?);
         }
-        self.pending = None;
         self.mixed = false;
         Ok(())
     }
@@ -980,8 +963,7 @@ impl<'a> crate::Instance<'a> {
         if let Err(error) = self.engine.complete_placement(step) {
             return Err((error, native.into_binding()));
         }
-        self.engine.mixed = native.mixed();
-        self.engine.native = Some(native);
+        self.engine.hold_model(native);
         // The bound model reads its Instance's policy table from the first Step.
         let table = self.restart_placement();
         self.engine.set_placement(table);
@@ -1012,13 +994,9 @@ impl<'a> crate::Instance<'a> {
         {
             return Err((Error::State, binding));
         }
-        let native = match binding.load(self.image()) {
-            Ok(native) => native,
-            Err(pair) => return Err(pair),
-        };
+        let native = binding.load(self.image())?;
         self.complete_activation();
-        self.engine.mixed = native.mixed();
-        self.engine.native = Some(native);
+        self.engine.hold_model(native);
         // A bound model installs its policy's table before its first Step
         // (design: "Policies produce tables ... the mechanism only reads
         // it"); a control request replaces it between Steps (`set_policy`).
