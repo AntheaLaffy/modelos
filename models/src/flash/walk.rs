@@ -319,7 +319,7 @@ pub struct Filler {
     /// (`set_placement`). Nothing is kept before a table names a share.
     ram_keep: Cell<u16>,
     /// The RAM tier: its pool, tables and eviction policy.
-    tier: modelos_core::memory::tier::RamTier,
+    pub(crate) tier: modelos_core::memory::tier::RamTier,
     /// The entries of the request being served that need a read.
     need: UnsafeCell<[usize; MAX_MISSES]>,
     need_count: Cell<u32>,
@@ -883,25 +883,12 @@ impl Filler {
             chunk.store(va, Ordering::Release);
         }
     }
-    /// The leading pool chunks to keep when the pool holds more than its
-    /// share of RAM (`RamTier::surplus`).
-    #[cfg(feature = "kernel")]
-    pub(crate) fn ram_tier_surplus(&self) -> Option<usize> {
-        self.tier.surplus()
-    }
     /// Stop naming pool chunks `keep..` (`RamTier::detach`).
     /// # Safety
     /// Owner core, with no round in flight.
     #[cfg(feature = "kernel")]
     pub(crate) unsafe fn detach_chunks(&self, keep: usize) -> bool {
         unsafe { self.tier.detach(keep, &self.fills.gpu_chunks) }
-    }
-    /// Free detached pool chunk `index` (`RamTier::give_back`).
-    /// # Safety
-    /// Its GPU mapping, if it had one, was retired and fenced.
-    #[cfg(feature = "kernel")]
-    pub(crate) unsafe fn give_back_chunk(&self, index: usize) -> Result<()> {
-        unsafe { self.tier.give_back(index) }
     }
     /// After a round fenced: the swaps it fetched take their slots, since a
     /// later round must not read an outgoing Expert from a slot its fetch

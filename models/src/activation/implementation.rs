@@ -1062,13 +1062,13 @@ impl<'a> modelos_core::model::Weights<'a> for FlashContext<'a> {
         self.pool_mappings.set(mappings);
     }
     fn ram_tier_surplus(&self) -> Option<usize> {
-        self.filler.ram_tier_surplus()
+        self.filler.tier.surplus()
     }
     unsafe fn detach_ram_tier(&self, keep: usize) -> bool {
         unsafe { self.filler.detach_chunks(keep) }
     }
     unsafe fn give_back_ram_tier(&self, index: usize) -> Result<()> {
-        unsafe { self.filler.give_back_chunk(index) }
+        unsafe { self.filler.tier.give_back(index) }
     }
 }
 impl<'a> modelos_core::model::Model<'a> for Context<'a> {
