@@ -1274,7 +1274,7 @@ impl Default for Gpu<'_> {
 }
 
 /// Serialized owner data port over the existing Instance and native compiler.
-impl<'a> crate::Instance<crate::engine::ModelGpu<'a>> {
+impl<'a> crate::Instance<'a> {
     /// The same Instance's requested park/restore, without publishing completion.
     pub fn placement_request(&self) -> Option<PlacementRequest> {
         self.engine.placement_request()

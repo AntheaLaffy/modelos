@@ -5,10 +5,9 @@ use crate::engine::{objects::*, policy::batch::ReadySnapshot};
 pub use crate::step::Gpu as ModelGpu;
 pub(crate) type RoleGpu = ModelGpu<'static>;
 type Gpu = RoleGpu;
-macro_rules! gpu_methods {
-    ($($visibility:tt)*) => {
+impl ModelGpu<'_> {
 
-    $($visibility)* fn load(&mut self, image: &Image) -> Result<()> {
+    pub fn load(&mut self, image: &Image) -> Result<()> {
         // The Image is the record. It carries its own key and format, so a
         // reload of the same Image is the only reload admitted, and a
         // different one is a caller error rather than a silent replacement.
@@ -24,31 +23,31 @@ macro_rules! gpu_methods {
         self.name = image.name();
         Ok(())
     }
-    $($visibility)* fn reserve(&mut self, w: Work, prompt: &[u32], budget: u32) -> Result<()> {
+    pub fn reserve(&mut self, w: Work, prompt: &[u32], budget: u32) -> Result<()> {
         self.native
             .as_mut()
             .ok_or(Error::State)?
             .reserve(w, prompt, budget)
     }
-    $($visibility)* fn resumed(&self, w: Work) -> u32 {
+    pub fn resumed(&self, w: Work) -> u32 {
         self.native.as_ref().map_or(0, |native| native.resumed(w))
     }
-    $($visibility)* fn set_placement(&mut self, table: crate::engine::policy::Placement) {
+    pub fn set_placement(&mut self, table: crate::engine::policy::Placement) {
         self.table = table;
         if let Some(native) = self.native.as_mut() {
             native.set_placement(table)
         }
     }
-    $($visibility)* fn join_policy(&self) -> Option<crate::model::join::Bank<'_>> {
+    pub fn join_policy(&self) -> Option<crate::model::join::Bank<'_>> {
         self.native.as_ref().and_then(|native| native.join_policy())
     }
-    $($visibility)* fn join_source(&self, layer: u32, key: u32) -> Result<crate::model::join::Eligibility> {
+    pub fn join_source(&self, layer: u32, key: u32) -> Result<crate::model::join::Eligibility> {
         self.native
             .as_ref()
             .ok_or(Error::State)?
             .join_source(layer, key)
     }
-    $($visibility)* fn access_view(
+    pub fn access_view(
         &self,
         address: u64,
         bytes: u64,
@@ -58,23 +57,23 @@ macro_rules! gpu_methods {
             None => Ok(None),
         }
     }
-    $($visibility)* fn state_counts(&self) -> Option<crate::memory::access::StateCounters<'_>> {
+    pub fn state_counts(&self) -> Option<crate::memory::access::StateCounters<'_>> {
         self.native
             .as_ref()
             .and_then(|native| native.state_counts())
     }
-    $($visibility)* fn placement_counters(&self) -> Option<crate::engine::policy::Counters> {
+    pub fn placement_counters(&self) -> Option<crate::engine::policy::Counters> {
         self.native
             .as_ref()
             .and_then(|native| native.placement_counters())
     }
-    $($visibility)* fn swap_table(&self) -> Option<&dyn crate::engine::policy::SwapTable> {
+    pub fn swap_table(&self) -> Option<&dyn crate::engine::policy::SwapTable> {
         self.native.as_ref().and_then(|native| native.swap_table())
     }
-    $($visibility)* fn draft_table(&mut self) -> Option<&mut dyn crate::engine::policy::DraftTable> {
+    pub fn draft_table(&mut self) -> Option<&mut dyn crate::engine::policy::DraftTable> {
         self.native.as_mut().and_then(|native| native.draft_table())
     }
-    $($visibility)* fn prefill_quantum(&mut self, requested: u32, _initial: u32, work: &[Work]) -> Result<u32> {
+    pub fn prefill_quantum(&mut self, requested: u32, _initial: u32, work: &[Work]) -> Result<u32> {
         // One row budget belongs to the entire Step. Decode consumes one row
         // per Request; divide the remaining rows among the prompt Requests.
         // The round's own bound comes first: a round advances a Request by
@@ -129,7 +128,7 @@ macro_rules! gpu_methods {
         self.quantum = quantum;
         Ok(quantum)
     }
-    $($visibility)* fn submit_batch(
+    pub fn submit_batch(
         &mut self,
         instance: u64,
         live: u32,
@@ -211,16 +210,16 @@ macro_rules! gpu_methods {
         native.plan_round(round);
         self.post_gpu(phase, work).map(|done| (work.len(), done))
     }
-    $($visibility)* fn poll_batch(&mut self, output: &mut [u32]) -> Result<bool> {
+    pub fn poll_batch(&mut self, output: &mut [u32]) -> Result<bool> {
         self.poll_gpu(output)
     }
-    $($visibility)* fn mixed_steps(&self) -> bool {
+    pub fn mixed_steps(&self) -> bool {
         self.mixed
     }
-    $($visibility)* fn release(&mut self, w: Work) -> Result<()> {
+    pub fn release(&mut self, w: Work) -> Result<()> {
         self.native.as_mut().ok_or(Error::State)?.release(w)
     }
-    $($visibility)* fn channel(&self) -> i32 {
+    pub fn channel(&self) -> i32 {
         if let Some(loan) = self.copy_loan.as_ref() {
             return loan.id() as i32;
         }
@@ -228,25 +227,25 @@ macro_rules! gpu_methods {
             .as_ref()
             .map_or(-1, |native| native.queue_id() as i32)
     }
-    $($visibility)* fn device_busy_ns(&self) -> u64 {
+    pub fn device_busy_ns(&self) -> u64 {
         self.device_busy_ns
     }
-    $($visibility)* fn dynamic_prefix(&self) -> bool {
+    pub fn dynamic_prefix(&self) -> bool {
         self.prefix.enabled()
     }
-    $($visibility)* fn preferred_prefix_tokens(&self, position: u32, maximum: u32) -> Result<Option<u32>> {
+    pub fn preferred_prefix_tokens(&self, position: u32, maximum: u32) -> Result<Option<u32>> {
         match self.native.as_ref() {
             Some(native) => native.preferred_prefix_tokens(position, maximum),
             None => Ok(Some(maximum)),
         }
     }
-    $($visibility)* fn prefix_host_bytes(&self) -> u64 {
+    pub fn prefix_host_bytes(&self) -> u64 {
         self.prefix.bytes()
     }
-    $($visibility)* fn set_prefix_budget(&mut self, bytes: u64) {
+    pub fn set_prefix_budget(&mut self, bytes: u64) {
         self.prefix.set_capacity(crate::memory::Tier::Ram, bytes);
     }
-    $($visibility)* fn start_prefix_publish(&mut self, w: Work, scope: u64) -> Result<PrefixPublish> {
+    pub fn start_prefix_publish(&mut self, w: Work, scope: u64) -> Result<PrefixPublish> {
         let ticket = self.serial.checked_add(1).ok_or(Error::Capacity)?;
         let native = match self.native.as_ref() {
             Some(native) => native,
@@ -273,22 +272,22 @@ macro_rules! gpu_methods {
         }
         Ok(result)
     }
-    $($visibility)* fn poll_prefix_publish(&mut self, ticket: u64) -> Result<PrefixPublish> {
+    pub fn poll_prefix_publish(&mut self, ticket: u64) -> Result<PrefixPublish> {
         self.prefix.poll_save(ticket)
     }
-    $($visibility)* fn cancel_prefix_publish(&mut self, ticket: u64) -> Result<()> {
+    pub fn cancel_prefix_publish(&mut self, ticket: u64) -> Result<()> {
         self.prefix.cancel(ticket)
     }
-    $($visibility)* fn invalidate_prefix(&mut self) -> Result<()> {
+    pub fn invalidate_prefix(&mut self) -> Result<()> {
         self.prefix.invalidate()
     }
-    $($visibility)* fn prefix_restore_serializes_steps(&self) -> bool {
+    pub fn prefix_restore_serializes_steps(&self) -> bool {
         self.prefix.enabled() || !self.publishes_prefix
     }
-    $($visibility)* fn cancel_prefix_restore(&mut self, ticket: u64) -> Result<()> {
+    pub fn cancel_prefix_restore(&mut self, ticket: u64) -> Result<()> {
         self.prefix.cancel(ticket)
     }
-    $($visibility)* fn start_prefix_restore(
+    pub fn start_prefix_restore(
         &mut self,
         w: Work,
         prompt: &[u32],
@@ -301,39 +300,23 @@ macro_rules! gpu_methods {
         }
         Ok(result)
     }
-    $($visibility)* fn poll_prefix_restore(&mut self, ticket: u64) -> Result<PrefixRestore> {
+    pub fn poll_prefix_restore(&mut self, ticket: u64) -> Result<PrefixRestore> {
         self.prefix.poll_restore(ticket)
     }
 
 
-    $($visibility)* fn committed_output(&self, work: Work) -> Result<Option<u32>> {
+    pub fn committed_output(&self, work: Work) -> Result<Option<u32>> {
         self.native
             .as_ref()
             .map_or(Ok(None), |native| native.committed_output(work))
     }
-    $($visibility)* fn unload(&mut self) -> Result<()> {
+    pub fn unload(&mut self) -> Result<()> {
         self.prefix.invalidate()?;
         self.release_model()?;
         self.image_key = 0;
         self.bounds = None;
         self.identity = None;
         Ok(())
-    }
-    };
-}
-impl ModelGpu<'_> {
-    gpu_methods!(pub);
-}
-#[cfg(test)]
-impl crate::engine::objects::TestEngine for ModelGpu<'_> {
-    fn post_placement(&mut self, resident: bool) -> Result<u64> { self.post_placement(resident) }
-    fn poll_placement(&mut self, ticket: u64) -> Result<bool> { self.poll_placement(ticket) }
-    gpu_methods!();
-    fn discard_step(&mut self) {
-        self.discard_step();
-    }
-    unsafe fn bind_batch_storage(&mut self, storage: *mut Work, capacity: usize) {
-        self.bind_batch_storage(storage, capacity);
     }
 }
 pub(crate) mod loading;

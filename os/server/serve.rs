@@ -245,10 +245,8 @@ fn retain_wire(
 }
 
 /// Admit a complete body, retaining any suffix that awaits capacity.
-macro_rules! admit_body_owner {
-    ($engine:ty; $($generic:tt)*) => {
-pub fn admit_body<$($generic)*>(
-    owner: (u64, &mut Instance<$engine>),
+pub fn admit_body(
+    owner: (u64, &mut Instance<'_>),
     now: u64,
     connection: &mut Connection,
     scratch_words: &mut [u32],
@@ -360,12 +358,6 @@ pub fn admit_body<$($generic)*>(
     }
     Ok((admitted, usize::from(refused.is_some())))
 }
-    };
-}
-#[cfg(not(test))]
-admit_body_owner!(crate::engine::ModelGpu<'a>; 'a);
-#[cfg(test)]
-admit_body_owner!(E; E: crate::engine::objects::TestEngine);
 
 fn lose_reply(connection: &mut Connection) {
     connection.phase = Phase::Lost;

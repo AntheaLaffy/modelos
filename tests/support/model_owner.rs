@@ -405,7 +405,7 @@ fn drive_instance<'a>(
         unsafe { InstanceWorkspace::bind(&image, backing.as_mut_ptr().cast(), layout.bytes) }
             .unwrap();
     let gpu = ModelGpu::new();
-    let mut cell = Box::<Instance<ModelGpu<'a>>>::new_uninit();
+    let mut cell = Box::<Instance<'a>>::new_uninit();
     unsafe { Instance::load_into(cell.as_mut_ptr(), image, gpu, Policy::Deadline, workspace) }
         .unwrap();
     let mut instance = unsafe { cell.assume_init() };
@@ -526,7 +526,7 @@ fn drive_instance<'a>(
     let mut owner_events = [None; owner_loop::EVENTS];
     let mut posted = [0; owner_loop::MAX_INSTANCES];
     let mut cursor = 0;
-    let mut tick = |held: &mut Instance<ModelGpu<'a>>, now| {
+    let mut tick = |held: &mut Instance<'a>, now| {
         let pass = owner_loop::pass(
             &mut candidates,
             held,
@@ -729,7 +729,7 @@ pub fn drive_automatic<'a>(
 /// are in flight. Math and the release word alone are emulated. No manual
 /// round or guessed shape is queued after activation.
 fn drive_late_cohort<'a>(
-    instance: &mut modelos_core::Instance<ModelGpu<'a>>,
+    instance: &mut modelos_core::Instance<'a>,
     work: &[Work],
     signal: &UnsafeCell<u32>,
     tokens: &[UnsafeCell<i64>],
@@ -740,7 +740,7 @@ fn drive_late_cohort<'a>(
         Admission,
     };
     let mut handles = Vec::new();
-    let admit = |instance: &mut modelos_core::Instance<ModelGpu<'a>>, w: &Work| {
+    let admit = |instance: &mut modelos_core::Instance<'a>, w: &Work| {
         let prompt: Vec<_> = (0..w.count)
             .map(|i| (i + 7) % instance.image().bounds().vocab)
             .collect();
@@ -770,7 +770,7 @@ fn drive_late_cohort<'a>(
     let mut events = vec![None; work.len()];
     let mut posted = [0; owner_loop::MAX_INSTANCES];
     let mut cursor = 0;
-    let mut tick = |instance: &mut modelos_core::Instance<ModelGpu<'a>>, now| {
+    let mut tick = |instance: &mut modelos_core::Instance<'a>, now| {
         owner_loop::pass(
             &mut candidates,
             instance,
@@ -873,7 +873,7 @@ pub fn drive_automatic_pressure<'a>(
 }
 
 fn drive_waiting_cohort<'a>(
-    instance: &mut modelos_core::Instance<ModelGpu<'a>>,
+    instance: &mut modelos_core::Instance<'a>,
     work: &[Work],
     signal: &UnsafeCell<u32>,
     tokens: &[UnsafeCell<i64>],

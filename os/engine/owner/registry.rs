@@ -42,7 +42,7 @@ struct Entry {
     // Retired state. It must not borrow the unloaded backend's directory.
     name: [u8; 256],
     failed: MaybeUninit<Gpu>,
-    instance: MaybeUninit<Instance<Gpu>>,
+    instance: MaybeUninit<Instance<'static>>,
 }
 static mut HEAD: *mut Entry = null_mut();
 static mut NEXT: u64 = 0;
@@ -80,7 +80,7 @@ unsafe fn find(id: u64) -> Result<*mut Entry> {
     Err(Error::Stale)
 }
 /// The registered Instance `id` names; `Quarantined` if it is not ready.
-pub unsafe fn get(id: u64) -> Result<&'static mut Instance<Gpu>> {
+pub unsafe fn get(id: u64) -> Result<&'static mut Instance<'static>> {
     Ok((*ready(id)?).instance.assume_init_mut())
 }
 unsafe fn ready(id: u64) -> Result<*mut Entry> {

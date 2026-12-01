@@ -281,7 +281,7 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
     );
     let workspace = InstanceWorkspaceLayout::for_image(&image).unwrap();
     let mut arena = vec![0u64; workspace.bytes.div_ceil(8)].into_boxed_slice();
-    let mut slot = Box::<Instance<crate::engine::ModelGpu<'_>>>::new_uninit();
+    let mut slot = Box::<Instance<'_>>::new_uninit();
     let mut instance = unsafe {
         let workspace =
             InstanceWorkspace::bind(&image, arena.as_mut_ptr().cast(), arena.len() * 8).unwrap();

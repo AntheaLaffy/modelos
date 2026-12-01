@@ -240,7 +240,7 @@ pub(crate) unsafe fn consume(images: &mut owner::Owner) -> bool {
 /// The registered Engine consumes the same prepared Binding for first load and
 /// wake. Refusal returns it to Acceptance, with every original mapping intact.
 pub(crate) fn bind_to(
-    instance: &mut crate::Instance<super::ModelGpu<'static>>,
+    instance: &mut crate::Instance<'static>,
     prepared: crate::image::activation::registration::PreparedBinding<'_>,
 ) -> Result<()> {
     let acceptance = prepared.acceptance;

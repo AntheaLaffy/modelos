@@ -12,9 +12,7 @@
 
 /// The event a pass publishes; public because the serving stage frames it.
 pub use crate::engine::objects::Event;
-use crate::engine::objects::{Admission, Handle};
-#[cfg(test)]
-use tests::OwnerFixture;
+use crate::engine::objects::{Admission, Handle, Instance};
 use crate::engine::policy::Observation;
 use crate::{Error, Result};
 use alloc::{vec, vec::Vec};
@@ -156,14 +154,10 @@ pub unsafe fn schedule_plan(
 /// outlive the closure. An Instance with a Step
 /// in flight that `lookup` cannot find is reported in `lost`, because the
 /// driver cannot see its channel and must not post another Step alongside it.
-macro_rules! owner_pass {
-    ($owner:ty; $name:ident, $post:ident, $poll:ident; $($generic:tt)*) => {
-pub fn $name<
-$($generic)*
->(
+pub fn pass<'a, S>(
     candidates: &mut [Candidate],
     storage: &mut S,
-    mut lookup: impl for<'b> FnMut(&'b mut S, u64) -> Option<&'b mut $owner>,
+    mut lookup: impl for<'b> FnMut(&'b mut S, u64) -> Option<&'b mut Instance<'a>>,
     events: &mut [Option<Event>],
     runlists: &crate::gpu::runlist::Runlists,
     posted_at: &mut [u64; MAX_INSTANCES],
@@ -187,7 +181,7 @@ $($generic)*
         };
         let was_in_flight = instance.step_in_flight();
         if instance.needs_poll() {
-            let emitted = match $poll(instance, &mut events[pass.events..], now) {
+            let emitted = match poll(instance, &mut events[pass.events..], now) {
                 Ok(emitted) => emitted,
                 Err(error) => {
                     #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
@@ -289,7 +283,7 @@ $($generic)*
                         return Err(Error::State);
                     }
                 };
-                let posted = match $post(instance, now) {
+                let posted = match post(instance, now) {
                     Ok(posted) => posted,
                     Err(error) => {
                         #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
@@ -344,11 +338,6 @@ $($generic)*
     });
     Ok(pass)
 }
-    };
-}
-owner_pass!(crate::engine::objects::Instance<crate::engine::ModelGpu<'a>>; pass, post, poll; 'a, S);
-#[cfg(test)]
-owner_pass!(dyn OwnerFixture + 'b; pass_fixture, post_fixture, poll_fixture; S);
 
 /// What one pass did.
 #[derive(Clone, Copy, Debug)]
@@ -417,9 +406,7 @@ impl Pass {
 /// Returns how many Steps were posted, which is 0 or 1: an Instance has at
 /// most one Step posted at a time, and a Step with a fence outstanding blocks
 /// the next.
-macro_rules! owner_post {
-    ($owner:ty; $name:ident; $($generic:tt)*) => {
-pub fn $name<$($generic)*>(instance: &mut $owner, now: u64) -> Result<usize> {
+pub fn post(instance: &mut Instance<'_>, now: u64) -> Result<usize> {
     if instance.step_in_flight() {
         return Ok(0);
     }
@@ -436,21 +423,14 @@ pub fn $name<$($generic)*>(instance: &mut $owner, now: u64) -> Result<usize> {
     })?;
     instance.submit_step().map(usize::from)
 }
-    };
-}
-owner_post!(crate::engine::objects::Instance<crate::engine::ModelGpu<'a>>; post; 'a);
-#[cfg(test)]
-owner_post!(I; post_fixture; I: OwnerFixture + ?Sized);
 
 /// Observe one Instance's Step and account every event it published.
 ///
 /// `ack` runs for each event after its token is recorded, because the next
 /// Step may not become eligible before this one is acknowledged. It returns
 /// how many events were seen.
-macro_rules! owner_poll {
-    ($owner:ty; $name:ident; $($generic:tt)*) => {
-pub fn $name<$($generic)*>(
-    instance: &mut $owner,
+pub fn poll(
+    instance: &mut Instance<'_>,
     events: &mut [Option<Event>],
     now: u64,
 ) -> Result<usize> {
@@ -462,11 +442,6 @@ pub fn $name<$($generic)*>(
     }
     Ok(count)
 }
-    };
-}
-owner_poll!(crate::engine::objects::Instance<crate::engine::ModelGpu<'a>>; poll; 'a);
-#[cfg(test)]
-owner_poll!(I; poll_fixture; I: OwnerFixture + ?Sized);
 
 // ---- Which Instance posts next --------------------------------------------
 
@@ -690,10 +665,8 @@ pub fn order_events(slots: &mut [Option<Event>]) -> usize {
 /// the mechanism (this function) only supplies them. A request that carries
 /// its own deadline (`deadline`, from `X-Deadline-Ms`) starts with it as its
 /// first deadline; one without starts with the engine's default.
-macro_rules! admit_owner {
-    ($engine:ty; $($generic:tt)*) => {
-pub fn admit<$($generic)*>(
-    instance: &mut crate::engine::objects::Instance<$engine>,
+pub fn admit(
+    instance: &mut Instance<'_>,
     session: u64,
     request: u32,
     prompt: &[u32],
@@ -706,12 +679,6 @@ pub fn admit<$($generic)*>(
         instance, session, request, prompt, budget, queue, now, deadline, None,
     )
 }
-    };
-}
-#[cfg(not(test))]
-admit_owner!(crate::engine::ModelGpu<'a>; 'a);
-#[cfg(test)]
-admit_owner!(E; E: crate::engine::objects::TestEngine);
 
 /// `admit` with the request's token interval (`X-Token-Interval-Ms`, in ns),
 /// the time each output token after the first is due after the one before
@@ -719,10 +686,8 @@ admit_owner!(E; E: crate::engine::objects::TestEngine);
 /// deadlines order the `deadline` policy's batches and the owner's Step
 /// pacing (`paced_out`).
 #[allow(clippy::too_many_arguments)]
-macro_rules! admit_paced_owner {
-    ($engine:ty; $($generic:tt)*) => {
-pub fn admit_paced<$($generic)*>(
-    instance: &mut crate::engine::objects::Instance<$engine>,
+pub fn admit_paced(
+    instance: &mut Instance<'_>,
     session: u64,
     request: u32,
     prompt: &[u32],
@@ -752,12 +717,6 @@ pub fn admit_paced<$($generic)*>(
         prompt,
     )
 }
-    };
-}
-#[cfg(not(test))]
-admit_paced_owner!(crate::engine::ModelGpu<'a>; 'a);
-#[cfg(test)]
-admit_paced_owner!(E; E: crate::engine::objects::TestEngine);
 
 /// The output budget an admission gets, from the policy's plan.
 ///

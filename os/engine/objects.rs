@@ -419,12 +419,6 @@ pub struct Event {
     pub terminal: bool,
     pub cancelled: bool,
 }
-#[cfg(test)]
-#[path = "objects_tests/engine_tests.rs"]
-mod test_engine;
-#[cfg(test)]
-pub(crate) use test_engine::TestEngine;
-
 #[derive(Clone, Copy)]
 struct Request {
     cacheable: bool,
@@ -638,10 +632,10 @@ impl InstanceWorkspace {
 }
 
 /// One loaded image generation, owning the engine and all request resources.
-pub struct Instance<E> {
+pub struct Instance<'a> {
     instance: u64,
     image: Image,
-    pub(crate) engine: E,
+    pub(crate) engine: crate::engine::ModelGpu<'a>,
     state: InstanceState,
     policy: Policy,
     /// What the owner has measured of this Instance's Steps. Empty means
@@ -714,10 +708,7 @@ pub struct Instance<E> {
 }
 
 
-// Compile the owner against its concrete GPU; host fixtures reuse this body.
-macro_rules! instance_methods {
-    ($engine:ty; $($generic:tt)*) => {
-        impl<$($generic)*> Instance<$engine> {
+impl<'a> Instance<'a> {
 
     /// A device failure resets the Instance (design.md, Execution validity).
     /// The failed Step is abandoned, every accepted Request is cancelled
@@ -776,7 +767,7 @@ macro_rules! instance_methods {
     pub unsafe fn load_into(
         storage: *mut Self,
         image: Image,
-        mut engine: $engine,
+        mut engine: crate::engine::ModelGpu<'a>,
         policy: Policy,
         workspace: InstanceWorkspace,
     ) -> Result<()> {
@@ -793,7 +784,7 @@ macro_rules! instance_methods {
         storage: *mut Self,
         instance: u64,
         image: Image,
-        mut engine: $engine,
+        mut engine: crate::engine::ModelGpu<'a>,
         policy: Policy,
         mut workspace: InstanceWorkspace,
     ) {
@@ -2751,13 +2742,7 @@ macro_rules! instance_methods {
     pub fn device_busy_ns(&self) -> u64 {
         self.engine.device_busy_ns()
     }
-        }
-    };
 }
-#[cfg(not(test))]
-instance_methods!(crate::engine::ModelGpu<'a>; 'a);
-#[cfg(test)]
-instance_methods!(E; E: TestEngine);
 
 /// Resident placement requests posted so far, across all Instances: the
 /// clock-free order the VRAM budget wakes parked Instances in.

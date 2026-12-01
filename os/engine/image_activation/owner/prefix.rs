@@ -86,7 +86,7 @@ impl PrefixCache {
     pub(super) unsafe fn fit_share(
         &mut self,
         id: u64,
-        instance: &mut crate::Instance<crate::engine::ModelGpu<'static>>,
+        instance: &mut crate::Instance<'static>,
     ) {
         let store = instance.engine.prefix.ram_bytes();
         let room = crate::platform::objects::with_memory(|m| {
