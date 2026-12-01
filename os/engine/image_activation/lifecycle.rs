@@ -394,7 +394,7 @@ impl Completed {
                                 self.resources.as_mut().ok_or(Error::State)?.keep_kv()?;
                             }
                             instance.quiesce()?;
-                            self.log(c"ROLE_IMAGE state_growth_reserved", space);
+                            self.log(c"ROLE_IMAGE state_growth_reserved");
                         }
                         // `Retained::grow_room` asks for what it lacks.
                         Growth::Lacking { tokens, bytes } => {
@@ -510,7 +510,7 @@ impl Completed {
         instance.complete_model_park(request.ticket, request.ticket)?;
         self.operation = None;
         self.evicting_ram = self.pressure;
-        self.log(c"ROLE_IMAGE parked", space);
+        self.log(c"ROLE_IMAGE parked");
         Ok(true)
     }
     /// Map the model's RAM tier pool for the GPU in place, one MMU step a
@@ -739,7 +739,7 @@ impl Completed {
         crate::engine::owner::registry::get(self.instance)?.release_prefix_ram()?;
         self.evicting_ram = false;
         self.pressure = false;
-        self.log(c"ROLE_IMAGE ram_evicted", space);
+        self.log(c"ROLE_IMAGE ram_evicted");
         Ok(true)
     }
     /// Retire the four stage owners over the Image, newest first, each
@@ -805,7 +805,7 @@ impl Completed {
         }
         Ok(true)
     }
-    fn log(&self, label: &core::ffi::CStr, _space: &crate::gpu::device::space::Space<'_>) {
+    fn log(&self, label: &core::ffi::CStr) {
         unsafe {
             use crate::log::{role_hex, write_str};
             write_str(label.as_ptr().cast());
@@ -821,35 +821,6 @@ impl Completed {
                 write_str(c" reserved_state_bytes=".as_ptr().cast());
                 role_hex(growth.bytes());
             }
-            let phase = if self.operation.is_some_and(|r| r.resident) {
-                if self.acceptance.is_some() {
-                    c"acceptance"
-                } else if self.resources.is_some() {
-                    c"resources"
-                } else if self.code.is_some() {
-                    c"code"
-                } else if self.upload.is_some() {
-                    c"upload"
-                } else {
-                    c"body"
-                }
-            } else {
-                if self.acceptance.is_some() {
-                    c"commands"
-                } else if self.resources.is_some() {
-                    c"state"
-                } else if self.code.is_some() {
-                    c"code"
-                } else if self.upload.is_some() {
-                    c"tensors"
-                } else if self.body.is_some() {
-                    c"source"
-                } else {
-                    c"reader"
-                }
-            };
-            write_str(c" phase=".as_ptr().cast());
-            write_str(phase.as_ptr().cast());
             for (tier, name) in [
                 (crate::memory::Tier::Vram, c" vram_free="),
                 (crate::memory::Tier::Ram, c" ram_free="),
@@ -857,37 +828,6 @@ impl Completed {
                 let free = crate::platform::objects::with_memory(|m| m.stats(tier).free_bytes);
                 write_str(name.as_ptr().cast());
                 role_hex(free);
-            }
-            if let Some(upload) = self.upload.as_ref() {
-                if let Some(error) = upload.mmu_error() {
-                    write_str(c" upload_memory_error=".as_ptr().cast());
-                    role_hex(error as u64);
-                }
-            }
-            write_str(c" objects=".as_ptr().cast());
-            role_hex(crate::platform::objects::with_memory(|m| m.objects().count()) as u64);
-            if let Some(resources) = self.resources.as_ref() {
-                let bytes = resources.retained_state_bytes();
-                if bytes != 0 {
-                    write_str(c" retained_state_ram_bytes=".as_ptr().cast());
-                    role_hex(bytes);
-                }
-            }
-            if let Some(code) = self.code.as_ref() {
-                if let Ok((objects, bytes)) = code.resident_modules() {
-                    write_str(c" resident_code_objects=".as_ptr().cast());
-                    role_hex(objects as u64);
-                    write_str(c" resident_code_bytes=".as_ptr().cast());
-                    role_hex(bytes);
-                }
-            }
-            if let Some(body) = self.body.as_ref() {
-                if let Ok((objects, bytes)) = body.retained_ram() {
-                    write_str(c" retained_ram_objects=".as_ptr().cast());
-                    role_hex(objects as u64);
-                    write_str(c" retained_ram_bytes=".as_ptr().cast());
-                    role_hex(bytes);
-                }
             }
             write_str(c"; original_image_and_instance\n".as_ptr().cast());
         }
