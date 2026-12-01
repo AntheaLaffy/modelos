@@ -441,9 +441,6 @@ impl<'a> Sequence<'a> {
         shared: u32,
         cluster: Option<launch::Cluster>,
     ) -> Result<()> {
-        if parameters.len() != entry.parameter_bytes as usize {
-            return Err(Error::Arguments);
-        }
         self.append(|sequence| {
             let count = sequence.next_kernel()?;
             let chained = sequence.list.last.is_some();

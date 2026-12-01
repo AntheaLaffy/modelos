@@ -62,7 +62,7 @@ impl<'a, R: Ram, B: Registers> Mmu<'a, R, B> {
         if self.get(INVALIDATE)? & TRIGGER != 0 {
             return Err(Error::Busy);
         }
-        let next = self.next.checked_add(1).ok_or(Error::Capacity)?;
+        let next = self.next + 1;
         self.completed = self.next;
         self.flush()?;
         self.put(
