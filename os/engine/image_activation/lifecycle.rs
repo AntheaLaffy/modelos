@@ -728,35 +728,9 @@ impl Completed {
                 self.next = self.next.max(code.retry_next_step_id()?);
             }
         }
-        // A parked native body can shed its retained modules on real RAM
-        // pressure too. Their payload borrows end before Body returns parts.
-        if let Some(resources) = self.resources.as_mut() {
-            if !resources.retire(space)? {
-                return Ok(true);
-            }
-            settle_kept_kv(&mut self.growth, resources)?;
-            self.resources = None;
-        }
-        if let Some(code) = self.code.as_mut() {
-            if !code.retire(space)? {
-                return Ok(true);
-            }
-            self.code = None;
-        }
-        // Weights a growth kept mapped (`Upload::rejoin`) go as a park's do.
-        if let Some(upload) = self.upload.as_mut() {
-            if !upload.retire(space)? {
-                return Ok(true);
-            }
-            self.upload = None;
-        }
-        self.take_pool_addresses();
-        if let Some(graph) = self.graph.as_mut() {
-            if !graph.retire(space)? {
-                return Ok(true);
-            }
-            self.graph = None;
-            self.shrinking = None;
+        // The same Down as a pressure park (`retire_stages`), then the body.
+        if !self.retire_stages(space, false)? {
+            return Ok(true);
         }
         if let Some(body) = self.body.as_mut() {
             if !body.retire()? {
@@ -837,7 +811,7 @@ impl Completed {
             }
             self.upload = None;
         }
-        if self.pressure {
+        if self.pressure || self.evicting_ram {
             self.take_pool_addresses();
             if let Some(graph) = self.graph.as_mut() {
                 if !graph.retire(space)? {
