@@ -468,7 +468,8 @@ impl Completed {
             // rebuild that follows an unload.
             if self.released_meta.is_none() && instance.engine.released.is_some() {
                 if let Some(code) = self.code.as_ref() {
-                    self.released_meta = Some(code.channel_metadata());
+                    let (id, rm_handle, compute, _) = code.channel_facts();
+                    self.released_meta = Some((id, rm_handle, compute));
                 }
             }
             self.next = self.next.max(instance.engine.serial).max(1);
@@ -490,8 +491,8 @@ impl Completed {
         if self.operation.is_none() {
             self.operation = Some(request);
             self.next = request.ticket;
-            let (id, rm_handle, compute) =
-                self.code.as_ref().ok_or(Error::State)?.channel_metadata();
+            let (id, rm_handle, compute, _) =
+                self.code.as_ref().ok_or(Error::State)?.channel_facts();
             let channel = instance.detach_placement_channel()?;
             self.channel = Some(crate::gpu::device::channels::Taken {
                 id,

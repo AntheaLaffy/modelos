@@ -616,8 +616,6 @@ impl<'c> Code<'c> {
             .filter(|n| *n < u64::MAX)
             .ok_or(Error::Capacity)
     }
-    /// Whether this Code's upload is a node of the body's activation Step,
-    /// whose copy engine still holds the channel.
     /// The channel's queue, handle, compute and depth, for a stage joining
     /// the activation Step instead of taking the channel.
     pub(crate) fn channel_facts(
@@ -629,11 +627,6 @@ impl<'c> Code<'c> {
         usize,
     ) {
         (self.queue, self.rm_handle, self.compute, self.depth)
-    }
-    pub(crate) fn channel_metadata(
-        &self,
-    ) -> (u32, u32, Option<crate::gpu::bootstrap::topology::Compute>) {
-        (self.queue, self.rm_handle, self.compute)
     }
     /// The program list this Code was built over, for a rebuild after park.
     pub(crate) fn programs(&self) -> crate::image::Programs<'static> {

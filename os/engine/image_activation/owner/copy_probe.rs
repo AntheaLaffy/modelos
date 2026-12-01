@@ -72,54 +72,7 @@ impl CopyProbe {
             return Ok(None);
         }
         if self.step.is_none() {
-            let map: &'static Mapping = &*(self
-                .slot
-                .mapped
-                .as_ref()
-                .ok_or(crate::Error::State)?
-                .mapping() as *const Mapping);
-            let va = map.virtual_address();
-            let cpu = self.buffer.pointer();
-            let signal: &'static UnsafeCell<u32> = &*cpu.add(3 * PAGE as usize).cast();
-            ptr::write_volatile(signal.get(), 0);
-            let copy = [DmaCopy {
-                source: va,
-                destination: va + PAGE,
-                release: va + 3 * PAGE,
-                value: 1,
-                bytes: PAGE as u32,
-            }];
-            let out = core::slice::from_raw_parts_mut(
-                cpu.add(2 * PAGE as usize).cast::<u32>(),
-                PAGE as usize / 4,
-            );
-            let words = dma::batch(&copy, out).map_err(|_| crate::Error::Invalid)?;
-            let maps: &'static [&'static Mapping] =
-                alloc::boxed::Box::leak(alloc::boxed::Box::new([map]));
-            let push = crate::memory::MemoryRegion::mapped(map, 2 * PAGE, (words as u64) * 4)
-                .map_err(|_| crate::Error::Invalid)?;
-            let submission = Submission::copy(KEY, push, signal, 1, maps);
-            let Taken { channel, .. } = self.taken.take().ok_or(crate::Error::State)?;
-            let flights: &'static mut [Flight] = (0..channel.depth())
-                .map(|_| Flight::FREE)
-                .collect::<alloc::vec::Vec<_>>()
-                .leak();
-            let mut device = GpuDevice::new(channel, &[], flights);
-            device.prepare(submission)?;
-            self.device = Some(device);
-            self.step = Some(Step::new(
-                1,
-                &[Node {
-                    device: 0,
-                    op: Op::Gpu {
-                        program: KEY.program,
-                        segment: KEY.segment,
-                        bindings: KEY.bindings,
-                    },
-                    gated: false,
-                }],
-                &[],
-            )?);
+            self.post(0, PAGE, PAGE, 1)?;
         }
         let device = self.device.as_mut().ok_or(crate::Error::State)?;
         let step = self.step.as_mut().ok_or(crate::Error::State)?;
@@ -149,12 +102,18 @@ impl CopyProbe {
         // The link's rate, as Strata probes it at start: one timed copy of
         // `TIMED` bytes on the same channel. A copy that cannot post leaves
         // the rate unmeasured and the channel's answer as it is.
-        match self.post_timed(now) {
-            Ok(()) => Ok(None),
+        match self.post(4 * PAGE, 4 * PAGE + TIMED, TIMED, 2) {
+            Ok(()) => {
+                self.timed = Some(now);
+                Ok(None)
+            }
             Err(_) => Ok(Some(true)),
         }
     }
-    unsafe fn post_timed(&mut self, now: u64) -> crate::Result<()> {
+    /// Post one copy of `bytes` from `source` to `destination` (offsets into
+    /// the probe's mapping) that fences `value`: the first takes the channel,
+    /// the timed one reuses it.
+    unsafe fn post(&mut self, source: u64, destination: u64, bytes: u64, value: u32) -> crate::Result<()> {
         let map: &'static Mapping = &*(self
             .slot
             .mapped
@@ -164,12 +123,15 @@ impl CopyProbe {
         let va = map.virtual_address();
         let cpu = self.buffer.pointer();
         let signal: &'static UnsafeCell<u32> = &*cpu.add(3 * PAGE as usize).cast();
+        if self.device.is_none() {
+            ptr::write_volatile(signal.get(), 0);
+        }
         let copy = [DmaCopy {
-            source: va + 4 * PAGE,
-            destination: va + 4 * PAGE + TIMED,
+            source: va + source,
+            destination: va + destination,
             release: va + 3 * PAGE,
-            value: 2,
-            bytes: TIMED as u32,
+            value,
+            bytes: bytes as u32,
         }];
         let out = core::slice::from_raw_parts_mut(
             cpu.add(2 * PAGE as usize).cast::<u32>(),
@@ -180,10 +142,18 @@ impl CopyProbe {
             alloc::boxed::Box::leak(alloc::boxed::Box::new([map]));
         let push = crate::memory::MemoryRegion::mapped(map, 2 * PAGE, (words as u64) * 4)
             .map_err(|_| crate::Error::Invalid)?;
-        let submission = Submission::copy(KEY, push, signal, 2, maps);
-        let device = self.device.as_mut().ok_or(crate::Error::State)?;
-        device.clear_prepared().map_err(|_| crate::Error::State)?;
-        device.prepare(submission)?;
+        let submission = Submission::copy(KEY, push, signal, value, maps);
+        if self.device.is_none() {
+            let Taken { channel, .. } = self.taken.take().ok_or(crate::Error::State)?;
+            let flights: &'static mut [Flight] = (0..channel.depth())
+                .map(|_| Flight::FREE)
+                .collect::<alloc::vec::Vec<_>>()
+                .leak();
+            self.device = Some(GpuDevice::new(channel, &[], flights));
+        } else {
+            self.device.as_mut().unwrap().clear_prepared().map_err(|_| crate::Error::State)?;
+        }
+        self.device.as_mut().unwrap().prepare(submission)?;
         self.step = Some(Step::new(
             1,
             &[Node {
@@ -197,7 +167,6 @@ impl CopyProbe {
             }],
             &[],
         )?);
-        self.timed = Some(now);
         Ok(())
     }
 }
