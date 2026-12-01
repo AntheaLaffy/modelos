@@ -296,29 +296,17 @@ pub trait Model<'a> {
     ) -> Result<Option<ExecutionLayout>> {
         Ok(None)
     }
-    /// Shape-specific immutable-template and writable-slot geometry. The
-    /// supplied state is the owner's already selected logical capacity; this
-    /// query cannot allocate it or publish readiness. `None` means this model
-    /// has no fixed Program preparation for the shape.
+    /// Shape-specific immutable-template and writable-slot geometry, from
+    /// the largest constant bank among Code's entries (known before Code
+    /// exposes a Registry). The supplied state is the owner's already
+    /// selected logical capacity; this query cannot allocate it or publish
+    /// readiness. `None` means this model has no fixed Program preparation
+    /// for the shape.
     fn preparation_layout(
-        &self,
-        _shape: crate::model::graph::ShapeClassId,
-        _registry: Registry<'_>,
-        _state: StateLayout,
-        _compute_units: u32,
-    ) -> Result<Option<PreparationLayout>> {
-        Ok(None)
-    }
-    /// The same preparation geometry before Code can expose a Registry. The
-    /// caller supplies the largest admitted constant bank from Code's actual
-    /// entries. Implementations must share their staging formula with
-    /// `preparation_layout`; `None` means there is no fixed preparation.
-    fn preparation_layout_before_code(
         &self,
         _shape: crate::model::graph::ShapeClassId,
         _state: StateLayout,
         _bank: usize,
-        _compute_units: u32,
     ) -> Result<Option<PreparationLayout>> {
         Ok(None)
     }

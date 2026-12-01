@@ -885,12 +885,7 @@ impl<'c> Resources<'c> {
                     .template_bytes,
             );
         }
-        let compute_units = code
-            .channel_facts()
-            .2
-            .ok_or(Error::State)?
-            .units();
-        model.preparation_layout_before_code(shape, state, bank, compute_units)
+        model.preparation_layout(shape, state, bank)
     }
 
     /// The one ordered resource demand used by both the room check and the

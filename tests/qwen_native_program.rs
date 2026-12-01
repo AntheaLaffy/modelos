@@ -930,9 +930,8 @@ fn actual_image_projection(
     let preparation_layout = modelos_core::model::activation::Model::preparation_layout(
         os_model,
         qwen3::arch::DENSE_SAMPLE_CLASS,
-        registry,
         limit,
-        simulated_compute_units,
+        registry.largest_constant_bank().unwrap(),
     )
     .unwrap()
     .expect("dense Factory declares its fixed Program preparation");

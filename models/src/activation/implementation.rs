@@ -1118,45 +1118,11 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
     fn preparation_layout(
         &self,
         shape: ShapeClassId,
-        registry: Registry<'_>,
-        state: modelos_core::model::StateLayout,
-        compute_units: u32,
-    ) -> Result<Option<modelos_core::model::PreparationLayout>> {
-        match self.live()? {
-            Live::Hybrid(m) => m.preparation_layout(shape, state, |m, mtp| {
-                let bank = registry.largest_constant_bank().ok_or(modelos_core::gpu::Error::Missing)?;
-                if mtp {
-                    m.mtp_program_staging_layout_for_bank(bank)
-                } else {
-                    m.staging_layout_for_bank(bank)
-                }
-            }),
-            Live::Dense(_) if shape != qwen3::arch::DENSE_SAMPLE_CLASS => Ok(None),
-            Live::Dense(_) => {
-                let layout = modelos_core::model::Model::execution_layout(
-                    self,
-                    registry,
-                    compute_units,
-                )?;
-                self.dense_preparation(layout.staging, state)
-            }
-        }
-    }
-    fn preparation_layout_before_code(
-        &self,
-        shape: ShapeClassId,
         state: modelos_core::model::StateLayout,
         bank: usize,
-        _compute_units: u32,
     ) -> Result<Option<modelos_core::model::PreparationLayout>> {
         match self.live()? {
-            Live::Hybrid(m) => m.preparation_layout(shape, state, |m, mtp| {
-                if mtp {
-                    m.mtp_program_staging_layout_for_bank(bank)
-                } else {
-                    m.staging_layout_for_bank(bank)
-                }
-            }),
+            Live::Hybrid(m) => m.preparation_layout(shape, state, bank),
             Live::Dense(_) if shape != qwen3::arch::DENSE_SAMPLE_CLASS => Ok(None),
             Live::Dense(m) => self.dense_preparation(
                 m.native_staging_layout_for_bank(bank)

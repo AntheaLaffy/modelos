@@ -80,13 +80,13 @@ impl<'a> Model<'a> {
                 .bytes(),
         })
     }
-    /// The decode (or MTP) Program's fixed preparation; `staging` is the
-    /// Program's staging from the registry or from Code's largest bank.
+    /// The decode (or MTP) Program's fixed preparation, staged at Code's
+    /// largest constant bank.
     pub(crate) fn preparation_layout(
         &self,
         shape: ShapeClassId,
         state: port::StateLayout,
-        staging: impl FnOnce(&Self, bool) -> modelos_core::gpu::Result<StagingLayout>,
+        bank: usize,
     ) -> Result<Option<port::PreparationLayout>> {
         let mtp = self.schema().mtp().map_err(invalid)?.is_some();
         if !super::arch::hybrid_shapes(mtp)
@@ -111,7 +111,12 @@ impl<'a> Model<'a> {
         };
         let extra = crate::activation::preparation::StepStorage::new(steps, rows, copies)?.bytes;
         let mut layout = crate::qwen3::execution::activation::preparation_layout(
-            staging(self, mtp).map_err(invalid)?,
+            if mtp {
+                self.mtp_program_staging_layout_for_bank(bank)
+            } else {
+                self.staging_layout_for_bank(bank)
+            }
+            .map_err(invalid)?,
             state.metadata_bytes,
             batch * if mtp { 3 } else { 1 },
             extra as u64,
