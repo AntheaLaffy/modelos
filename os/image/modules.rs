@@ -7,7 +7,7 @@ use crate::{
         self,
         entry::{DriverWindows, Prepared},
         page_tables::Mapping,
-        program::KernelBinding,
+        program::{KernelBinding, Sequence},
         Result,
     },
     image::{Program, ProgramPayload},
@@ -70,6 +70,18 @@ impl<'a> Entry<'a> {
     pub fn template(&self) -> &'a [u8] {
         self.kernel.template()
     }
+    /// Append this entry's launch to `sequence`.
+    pub fn launch(
+        &self,
+        sequence: &mut Sequence<'_>,
+        parameters: &[u8],
+        grid: [u32; 3],
+        block: [u32; 3],
+        shared: u32,
+        cluster: Option<gpu::launch::Cluster>,
+    ) -> Result<()> {
+        sequence.kernel(self.resources(), self.template(), parameters, grid, block, shared, cluster)
+    }
 }
 /// A callable device function is not a dispatchable kernel: it has no QMD
 /// entry resources/constant0 requirement. Its full module and exact target are
@@ -129,6 +141,18 @@ pub struct Registry<'a> {
 }
 
 impl<'a> Registry<'a> {
+    /// The entry whose source satisfies `matches`. Roles may alias one original
+    /// kernel: such entries are interchangeable only with the same retained
+    /// code mapping and constant template; differing bindings are ambiguous.
+    pub fn find(self, matches: impl Fn(Program<'a>) -> bool) -> Result<&'a Entry<'a>> {
+        let mut found = self.entries.iter().filter(|e| matches(e.source()));
+        let first = found.next().ok_or(gpu::Error::Missing)?;
+        if found.any(|alias| !core::ptr::eq(alias.code(), first.code()) || alias.template() != first.template()) {
+            return Err(gpu::Error::Arguments);
+        }
+        Ok(first)
+    }
+
     /// The exact uploaded mappings for entries and their callable dependencies.
     pub fn code_mappings(self) -> impl Iterator<Item = &'a Mapping> + 'a {
         self.entries

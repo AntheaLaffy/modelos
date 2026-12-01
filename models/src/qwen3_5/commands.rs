@@ -41,20 +41,10 @@ impl Command<'_> {
             }
             Self::Kernel(k) => {
                 let source = directory.program(k.program).map_err(|_| Error::Invalid)?;
-                let entry = registry
-                    .entries
-                    .iter()
-                    .find(|e| e.source() == source)
-                    .ok_or(Error::Missing)?;
-                sequence.kernel(
-                    entry.resources(),
-                    entry.template(),
-                    k.parameters,
-                    k.grid,
-                    k.block,
-                    k.shared,
-                    None,
-                ).map(|_| None)
+                registry
+                    .find(|s| s == source)?
+                    .launch(sequence, k.parameters, k.grid, k.block, k.shared, None)
+                    .map(|_| None)
             }
         }
     }

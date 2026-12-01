@@ -40,20 +40,15 @@ impl Model<'_> {
         sequence.append(|sequence| compose(graph, plan, layers, segments, rows, 0, gpu::Error::from, |op, layer, _, o| {
             plan.lower(&recipe, last_rows, sample, op, layer, o, &mut |op| match op {
                 native::model::Op::Kernel(call) => {
-                    let mut found = registry.entries.iter().filter(|e| e.source().role == call.role);
-                    let entry = found.next().ok_or(gpu::Error::Missing)?;
+                    let entry = registry.find(|s| s.role == call.role)?;
                     // A model-shaped original kernel declares its launch
                     // resource requirement in the Image; older records omit
                     // the hint (0) and keep the recipe's shared bytes.
-                    if found.next().is_some() {
-                        return Err(gpu::Error::Arguments);
-                    }
                     let shared = match entry.source().dynamic_shared {
                         0 => call.shared,
                         shared => shared,
                     };
-                    let (resources, template) = (entry.resources(), entry.template());
-                    sequence.kernel(resources, template, call.parameters, call.grid, call.block, shared, None)?;
+                    entry.launch(sequence, call.parameters, call.grid, call.block, shared, None)?;
                     if call.role == b"argmax" {
                         let bytes = u64::from(plan.config.outputs) * 8;
                         sequence.readback_argument(native::model::ARGMAX_OUTPUT_OFFSET, readback, bytes)?;

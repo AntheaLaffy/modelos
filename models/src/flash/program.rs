@@ -513,23 +513,9 @@ impl<'image> Model<'image> {
             .map_err(|_| gpu::Error::Invalid)?
             .ok_or(gpu::Error::Missing)?
             .program();
-        let mut found = registry.entries.iter().filter(|e| e.source() == source);
-        let e = found.next().ok_or(gpu::Error::Missing)?;
-        // Vocabulary roles may alias the exact same original kernel. Such
-        // admitted entries are interchangeable only with the same retained
-        // code mapping and constant template; differing bindings stay ambiguous.
-        if found.any(|alias| !core::ptr::eq(alias.code(), e.code()) || alias.template() != e.template()) {
-            return Err(gpu::Error::Arguments);
-        }
-        sequence.kernel(
-            e.resources(),
-            e.template(),
-            call.parameters,
-            call.grid,
-            call.block,
-            call.shared,
-            call.cluster,
-        )
+        registry
+            .find(|s| s == source)?
+            .launch(sequence, call.parameters, call.grid, call.block, call.shared, call.cluster)
     }
     /// Template `index` of the Image's graph part as one Program: its captured
     /// QMDs in rank order (ties by index) through the one recorder
