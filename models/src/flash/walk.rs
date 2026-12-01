@@ -972,10 +972,6 @@ impl Filler {
     pub(crate) fn blob_bytes(&self) -> u64 {
         self.tier.stride()
     }
-    /// The CPU address of pool slot `slot`.
-    fn slot_address(&self, slot: u32) -> Option<*mut u8> {
-        self.tier.slot_address(slot)
-    }
     /// Give each entry of the request its slot; `need` receives the entry
     /// indexes that need a read, and its length count is the return.
     fn assign(&self, layer: u32, count: u32) -> Result<()> {
@@ -1229,7 +1225,7 @@ impl Filler {
                 .expert_parts(layer, expert)
                 .map_err(|_| Error::Invalid)?;
             let p = expert_parts[part];
-            let to = self
+            let to = self.tier
                 .slot_address(slot)
                 .ok_or(Error::Invalid)?
                 .add(p.destination as usize);

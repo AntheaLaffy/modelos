@@ -245,15 +245,6 @@ impl super::Model<'_> {
         }
         Ok(())
     }
-    pub(in crate::flash) fn native_gdn_calls(
-        &self,
-        p: &Read<'_, '_>,
-        roles: [u32; 3],
-        operands: &[&modelos_core::gpu::page_tables::Mapping],
-        sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
-    ) -> Result<()> {
-        self.native_gdn_phase_calls(p, roles, Phase::All, operands, sink)
-    }
     pub(in crate::flash) fn native_gdn_phase_calls(
         &self,
         p: &Read<'_, '_>,

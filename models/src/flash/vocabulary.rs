@@ -1021,9 +1021,6 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     }
                 };
                 match self.banks {
-                    StateBanks::One(_) if phase == super::native_gdn::Phase::All => self
-                        .model
-                        .native_gdn_calls(&input, roles, self.operands, &mut sink),
                     StateBanks::One(_) => self.model.native_gdn_phase_calls(
                         &input,
                         roles,
