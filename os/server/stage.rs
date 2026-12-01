@@ -254,7 +254,7 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> bool {
         &mut crate::net::Net { now }, &mut live.connections, events, &mut live.output,
         |instance, event| {
             if event.cancelled { Ok(()) }
-            else { crate::engine::ack_for(instance, event.session, event.handle, now) }
+            else { unsafe { crate::engine::owner::registry::get(instance)?.acknowledge(event.session, event.handle, now) } }
         },
         crate::server::text_binding::event, |id| crate::server::text_binding::drop(id),
     ).is_ok_and(|written| written > 0);
@@ -350,7 +350,7 @@ fn serve(live: &mut Live, now: u64) -> bool {
     // A client that went away stops its Requests, as vLLM and SGLang abort
     // on a disconnect, so a turn nobody reads frees its slot.
     moved += crate::server::serve::cancel_gone(&mut net, connections, |instance, session| unsafe {
-        crate::engine::cancel_session_for(instance, session)
+        crate::engine::owner::registry::get(instance)?.cancel_session(session)
     });
     moved += crate::server::serve::reply(&mut net, connections, output).unwrap_or(0);
     moved += admit_ready(connections, words, now);

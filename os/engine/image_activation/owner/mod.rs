@@ -819,10 +819,7 @@ impl Owner {
     /// wake placement, retain all original owners for asynchronous drainage,
     /// and leave this same Instance eligible for a later wake.
     unsafe fn defer_code_capacity(&mut self) -> crate::Result<bool> {
-        let Some(request) = self.restoring else {
-            return Ok(false);
-        };
-        if self.runtime_operation.is_some()
+        if self.restoring.is_none() || self.runtime_operation.is_some()
             || self.graph_body
             || self.native_resources.is_some()
             || self.native_acceptance.is_some()

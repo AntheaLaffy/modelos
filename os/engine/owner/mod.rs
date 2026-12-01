@@ -180,9 +180,6 @@ impl Gpu<'_> {
         native.plan_round(round);
         self.post_gpu(phase, work).map(|done| (work.len(), done))
     }
-    pub fn poll_batch(&mut self, output: &mut [u32]) -> Result<bool> {
-        self.poll_gpu(output)
-    }
     pub fn release(&mut self, w: Work) -> Result<()> {
         self.native.as_mut().ok_or(Error::State)?.release(w)
     }
@@ -308,15 +305,6 @@ unsafe fn create_from_image_kind(
 }
 
 
-/// Cancel every unsettled Request of one connection's session: its peer
-/// is gone (`serve::cancel_gone`).
-pub unsafe fn cancel_session_for(instance: u64, session: u64) -> Result<usize> {
-    registry::get(instance)?.cancel_session(session)
-}
-/// Acknowledge one event of `h` at `now`.
-pub unsafe fn ack_for(instance: u64, session: u64, h: Handle, now: u64) -> Result<()> {
-    registry::get(instance)?.acknowledge(session, h, now)
-}
 /// Retire the Instance; `State` while any request is still live.
 pub unsafe fn stop_for(instance: u64) -> Result<()> {
     let s = registry::get(instance)?;

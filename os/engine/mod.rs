@@ -34,7 +34,7 @@ pub use owner::Gpu;
 /// one interface a server uses: the modules above stay open for the engine's
 /// own code, and a caller outside the engine names these, not their paths.
 pub use owner::{
-    ack_for, attach_policy, cancel_session_for, first_instance, flush_all_prefixes, instance_name, manage, sources, stop_for,
+    attach_policy, first_instance, flush_all_prefixes, instance_name, manage, sources, stop_for,
     Management, SourceRow, SOURCE_ROWS,
 };
 pub use owner_loop::{admit, admit_paced, pass_once, Live, EVENTS};

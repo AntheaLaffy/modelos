@@ -753,7 +753,7 @@ impl<'a> Gpu<'a> {
     }
     /// Drain the current Step into `output`. Returns whether it completed; a
     /// device whose poll failed leaves the `Gpu` unusable until it is released.
-    pub(crate) fn poll_gpu(&mut self, output: &mut [u32]) -> Result<bool> {
+    pub fn poll_batch(&mut self, output: &mut [u32]) -> Result<bool> {
         let native = self.native.as_mut().ok_or_else(|| {
             #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
             crate::log::note(b"ROLE_ENGINE_NONATIVE_POLL serial=", &[(b"", self.serial)]);
