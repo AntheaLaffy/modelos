@@ -96,10 +96,7 @@ impl<const R: usize> RangeAllocator<R> {
         self.live_count += 1;
         Ok(())
     }
-    fn take(&mut self, bytes: u64, alignment: u64) -> Result<Range> {
-        self.take_within(bytes, alignment, None)
-    }
-    fn take_within(&mut self, bytes: u64, alignment: u64, within: Option<Range>) -> Result<Range> {
+    fn take(&mut self, bytes: u64, alignment: u64, within: Option<Range>) -> Result<Range> {
         let bounds = within
             .map(|r| r.end().map(|end| (r.address, end)))
             .transpose()?;
@@ -336,7 +333,7 @@ impl<const R: usize> AddressReservations<R> {
             .position(Option::is_none)
             .ok_or(Error::Capacity)?;
         let ticket = self.next.checked_add(1).ok_or(Error::Capacity)?;
-        let range = self.ranges.take_within(bytes, alignment, within)?;
+        let range = self.ranges.take(bytes, alignment, within)?;
         let lease = AddressLease { ticket, range };
         self.next = ticket;
         self.leases[index] = Some(lease);
@@ -470,7 +467,7 @@ impl<const R: usize> state::kv::Free for Snapshot<R> {
         if self.records == 0 {
             return Err(Error::Capacity);
         }
-        self.ranges.take(bytes, alignment)?;
+        self.ranges.take(bytes, alignment, None)?;
         self.records -= 1;
         Ok(())
     }
@@ -815,7 +812,7 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
         alignment: u64,
     ) -> Result<ObjectId> {
         let at = self.available_slot()?;
-        let range = self.pools[tier as usize].take(bytes, alignment)?;
+        let range = self.pools[tier as usize].take(bytes, alignment, None)?;
         Ok(self.insert(
             at,
             kind,
@@ -957,7 +954,7 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
         alignment: u64,
         within: Option<Range>,
     ) -> Result<Move> {
-        let range = self.pools[tier as usize].take_within(object.bytes, alignment, within)?;
+        let range = self.pools[tier as usize].take(object.bytes, alignment, within)?;
         let destination = Location {
             tier,
             address: range.address,
