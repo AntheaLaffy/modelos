@@ -185,6 +185,19 @@ impl<'a> Binding<'a> {
         }
     }
 }
+/// Name the dense Step preparation stage that refused, for the diagnostic ring.
+fn stage(stage: u64) -> impl Fn(Error) -> Error {
+    move |error| {
+        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+        modelos_core::log::note(
+            b"ROLE_NATIVE_PREPARE stage=",
+            &[(b"", stage), (b" code=", error as u64)],
+        );
+        let _ = stage;
+        error
+    }
+}
+
 impl<'a> Native<'a> {
     fn detach(self) -> core::result::Result<Channel<'a>, (Error, Self)> {
         let Native {
@@ -254,22 +267,23 @@ impl<'a> Native<'a> {
         let rounds = self.compiler.automatic.ok_or(Error::State)?;
         let output_range = slot.storage().readback;
         let (mut forward, last_rows, sampled) =
-            unsafe { rounds.prepare(&self.compiler, phase, batch, output_range)? };
+            unsafe { rounds.prepare(&self.compiler, phase, batch, output_range) }.map_err(stage(1))?;
         let assignments = unsafe {
             self.compiler
                 .inputs
                 .prepare_assignments(batch, rounds.inputs.kv)
-        }?;
+        }
+        .map_err(stage(2))?;
         let prepared = (|| unsafe {
-            let (source, cpu) = preparation.slot_rows(&slot)?;
+            let (source, cpu) = preparation.slot_rows(&slot).map_err(stage(3))?;
             let upload = rounds.inputs.prepare_in(
                 &self.compiler, &mut forward, batch, assignments, source, cpu,
-            )?;
-            let (_, output) = preparation.slot_readback(&slot)?;
+            ).map_err(stage(4))?;
+            let (_, output) = preparation.slot_readback(&slot).map_err(stage(5))?;
             let program = preparation.record_dense(
                 rounds.model, &forward, last_rows, self.compiler.registry,
                 &slot, &upload, &self.compiler.storage, sampled,
-            )?;
+            ).map_err(stage(6))?;
             Ok((program, upload, output))
         })();
         let step = prepared.and_then(|(program, upload, output)| {
@@ -303,11 +317,12 @@ impl<'a> Native<'a> {
         let (step_area, step_cpu) = unsafe { preparation.step_storage(&slot) }?;
         let bound = unsafe {
             preparation.bind_program(program, slot, &[metadata], &self.compiler.storage, &[])
-        }?;
+        }
+        .map_err(stage(7))?;
 
         let output = &output[..batch.len()];
         let assignments = self.compiler.inputs.assignments();
-        let submission = unsafe { bound.submission(self.compiler.mappings) }?;
+        let submission = unsafe { bound.submission(self.compiler.mappings) }.map_err(stage(8))?;
         let serial = id.get();
         let key = bound.key();
 
@@ -329,7 +344,7 @@ impl<'a> Native<'a> {
             for assignment in assignments {
                 unsafe { assignment.reservation().release_writer_after_fence() };
             }
-            return Err(error);
+            return Err(stage(9)(error));
         }
         let destination = unsafe {
             step_cpu
@@ -354,7 +369,7 @@ impl<'a> Native<'a> {
                     unsafe { assignment.reservation().release_writer_after_fence() };
                 }
                 drop(bound);
-                return Err(error);
+                return Err(stage(10)(error));
             }
         };
         self.retained = Some(RetainedRound {

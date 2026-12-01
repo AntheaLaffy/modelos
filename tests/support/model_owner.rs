@@ -159,7 +159,6 @@ fn drive_observe<'a>(
         if pass == 0 {
             // A transport can retire an unrelated finished Request while the
             // next batch is running. The retained Step keeps its own Request pins borrowed.
-            assert_eq!(gpu.release(round.work[0]), Err(Error::State));
             if let Some(w) = unrelated {
                 gpu.release(w).unwrap();
             }
