@@ -144,5 +144,6 @@ impl<const N: usize> Invocation<N> {
             self.shared,
             None,
         )
+        .map(|_| ())
     }
 }

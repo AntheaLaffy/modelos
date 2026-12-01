@@ -15,7 +15,7 @@ use super::{
     mmq::{Dense, ProductBuffers, Quantize},
     mtp,
     prelude::{self, Broadcast, Embedding, NativeEmbedding, Ple, PleBuffers},
-    program::{self, copy_range, ranked_launches, Arguments as Args, Call, Program, Registry},
+    program::{self, copy_range, ranked_launches, Arguments as Args, Call, Invocations, Program, Registry},
     qsa::{Buffers as QsaBuffers, PositionRows, Qsa},
     Model,
 };
@@ -27,7 +27,7 @@ use modelos_core::{
         self,
         execution::Key,
         page_tables::Mapping,
-        program::{compose_program, CopySlot, Sequence, Storage},
+        program::{CopySlot, Storage},
     },
     Work,
 };
@@ -318,7 +318,7 @@ pub struct GroupPlan<'plan, 'a, 'image> {
 struct PlanPlaces<'p, 'a, 'image> {
     model: &'p Model<'image>,
     places: &'p dyn Places,
-    plans: &'p [GroupPlan<'p, 'a, 'image>],
+    pub(super) plans: &'p [GroupPlan<'p, 'a, 'image>],
 }
 impl Places for PlanPlaces<'_, '_, '_> {
     fn weight(&self, layer: u32, role: u32) -> modelos_core::Result<(u64, u64)> {
@@ -486,20 +486,20 @@ impl<'plan, 'a> StateBanks<'plan, 'a> {
     }
 }
 
-struct Vocabulary<'plan, 'a, 'image> {
-    model: &'a Model<'image>,
-    banks: StateBanks<'plan, 'a>,
+pub(super) struct Vocabulary<'plan, 'a, 'image> {
+    pub(super) model: &'a Model<'image>,
+    pub(super) banks: StateBanks<'plan, 'a>,
     /// Kernel input metadata consumed only while the common recorder runs.
-    batch: &'plan [Work],
-    operands: &'a [&'a Mapping],
-    registry: Registry<'a>,
-    plans: &'plan [GroupPlan<'plan, 'a, 'image>],
-    tokens: &'plan [u32],
+    pub(super) batch: &'plan [Work],
+    pub(super) operands: &'a [&'a Mapping],
+    pub(super) registry: Registry<'a>,
+    pub(super) plans: &'plan [GroupPlan<'plan, 'a, 'image>],
+    pub(super) tokens: &'plan [u32],
     /// The rows the MTP segment drafts in this Program.
-    mtp: MtpRows,
+    pub(super) mtp: MtpRows,
     /// The round's QSA position records, published by the caller.
-    positions: Option<PositionRows<'a>>,
-    mtp_inputs: &'plan core::cell::Cell<[Option<(CopySlot, MappedRange<'a>)>; 2]>,
+    pub(super) positions: Option<PositionRows<'a>>,
+    pub(super) mtp_inputs: &'plan core::cell::Cell<[Option<(CopySlot, MappedRange<'a>)>; 2]>,
 }
 
 fn half(value: u64) -> gpu::Result<Half> {
@@ -511,6 +511,34 @@ fn half(value: u64) -> gpu::Result<Half> {
 }
 
 impl<'a> Vocabulary<'_, 'a, '_> {
+    /// Resolve original operation arguments without owning a command recorder.
+    /// Cold recording and the declared CPU data producer consume this same walk.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn compose(
+        &self,
+        graph: &Graph<'_>,
+        places: &dyn Places,
+        layers: core::ops::Range<u32>,
+        segments: u32,
+        rows: u32,
+        arena: u64,
+        invocations: &mut dyn Invocations,
+    ) -> gpu::Result<usize> {
+        modelos_core::model::graph::compose(
+            graph,
+            &PlanPlaces { model: self.model, places, plans: self.plans },
+            layers,
+            segments,
+            rows,
+            arena,
+            |error| match error {
+                modelos_core::Error::Capacity => gpu::Error::Bounds,
+                _ => gpu::Error::Invalid,
+            },
+            |op, layer, rows, operands| self.emit(invocations, op, layer, rows, operands),
+        )
+    }
+
     /// Operand `i` as the retained mapping range it names.
     fn range(&self, o: &[Resolved], i: usize) -> gpu::Result<MappedRange<'a>> {
         let r = o.get(i).ok_or(gpu::Error::Invalid)?;
@@ -518,7 +546,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
     }
     fn emit(
         &self,
-        sequence: &mut Sequence<'_>,
+        sequence: &mut dyn Invocations,
         op: &str,
         layer: u32,
         rows: u32,
@@ -1781,7 +1809,7 @@ impl<'image> Model<'image> {
         &self,
         p: &MtpPrompt<'_>,
         batch: &[Work],
-        sequence: &mut Sequence<'_>,
+        sequence: &mut dyn Invocations,
     ) -> gpu::Result<()> {
         let d = self.live().draft;
         let g = self.geometry();
@@ -1965,21 +1993,8 @@ impl<'image> Model<'image> {
                     positions,
                     mtp_inputs: &mtp_inputs,
                 };
-                compose_program(
-                    sequence,
-                    graph,
-                    &PlanPlaces {
-                        model: self,
-                        places,
-                        plans,
-                    },
-                    layers,
-                    segments,
-                    rows,
-                    arena,
-                    |sequence, op, layer, rows, operands| {
-                        vocabulary.emit(sequence, op, layer, rows, operands)
-                    },
+                vocabulary.compose(
+                    graph, places, layers, segments, rows, arena, sequence,
                 )
                 .map(|_| ())
             })?

@@ -57,7 +57,7 @@ impl Command<'_> {
                     k.block,
                     k.shared,
                     None,
-                ).map(|()| None)
+                ).map(|_| None)
             }
         }
     }

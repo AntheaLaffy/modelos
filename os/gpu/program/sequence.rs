@@ -142,7 +142,6 @@ impl RecordedProgram<'_> {
         self.recording
     }
 
-    #[cfg(test)]
     pub(crate) fn descriptors(&self) -> &[u8] {
         self.descriptors
     }
@@ -540,7 +539,7 @@ impl<'a> Sequence<'a> {
         block: [u32; 3],
         shared: u32,
         cluster: Option<launch::Cluster>,
-    ) -> Result<()> {
+    ) -> Result<KernelSite> {
         self.append(|sequence| {
             let count = sequence.next_kernel()?;
             let chained = sequence.list.last.is_some();
@@ -591,13 +590,14 @@ impl<'a> Sequence<'a> {
                 start: bank + entry.parameter_base as usize,
                 bytes: entry.parameter_bytes as usize,
                 qmd,
+                cluster,
                 next: None,
             };
             sequence.kernels = count;
             if let Some(trace) = &mut sequence.relocations {
                 trace.kernel(RelocationSite::Kernel(arguments), arguments.qmd, chained);
             }
-            Ok(())
+            Ok(arguments)
         })
     }
     /// Declare the slot-local output address in the preceding native kernel.
@@ -1205,6 +1205,119 @@ struct Invocation {
             &original_push[23 + 9..done.words]
         );
         assert_eq!(&storage.push_words[..23], &original_push[..23]);
+    }
+
+    #[test]
+    fn selected_native_run_matches_the_original_encoder_and_keeps_its_real_tail() {
+        use crate::memory::{state::transfer::MappedRange, Tier};
+        use super::super::Storage;
+        use core::cell::UnsafeCell;
+
+        #[repr(align(16))]
+        struct Reports([UnsafeCell<u64>; 4]);
+
+        let mut owner = test_support::Owner::new();
+        let descriptors = owner.map(0x500000000, 8192);
+        let source = owner.map_in(Tier::Ram, 0x400000000, 8192);
+        let commands = owner.map_in(Tier::Ram, 0x600000000, 4096);
+        let signal = MappedRange::new(&commands, 512, 4).unwrap();
+        let signal_cpu = UnsafeCell::new(0);
+        let reports = Reports(core::array::from_fn(|_| UnsafeCell::new(0)));
+        let report_range = MappedRange::new(&commands, 1024, Timing::BYTES).unwrap();
+        let prototype = prototype();
+        let template = [0; 0x380 + 1144];
+        let model_data = [[1; 1144], [2; 1144], [3; 1144]];
+        let original = op();
+        let grids = [[6, 7, 1], [64, 6, 2], [17, 3, 1]];
+        let clusters = [None, Some(launch::Cluster { dimensions: [2, 2, 1] }), None];
+
+        for timed in [false, true] {
+            let mut cold = Stage([0; 8192]);
+            let mut cold_push = [0; 128];
+            let mut relocations = [RelocationSlot::EMPTY; 16];
+            let mut sequence = Sequence::new(
+                &mut cold.0,
+                0x700000000,
+                &mut cold_push,
+                &original.windows,
+                &original.local,
+                0x710000000,
+                91,
+                true,
+            ).unwrap().with_relocations(&mut relocations, &[]).unwrap();
+            sequence.upload_descriptors(0x720000000).unwrap();
+            if timed {
+                sequence.time_interval(0x730000000).unwrap();
+            }
+            let sites = clusters.map(|cluster| sequence.kernel(
+                &prototype, &template, &[0; 1144], [8, 8, 1],
+                original.block, 0, cluster,
+            ).unwrap());
+            let recorded = sequence.finish_template().unwrap();
+            let run = recorded.selectable_run().unwrap();
+            let mut staged = Stage([0; 8192]);
+            let mut push = [0; 128];
+            let mut storage = Storage {
+                descriptors: MappedRange::new(&descriptors, 0, 8192).unwrap(),
+                descriptor_source: Some(MappedRange::new(&source, 0, 8192).unwrap()),
+                descriptor_bytes: &mut staged.0,
+                push: MappedRange::new(&commands, 0, 512).unwrap(),
+                push_words: &mut push,
+                signal,
+                signal_cpu: &signal_cpu,
+                value: 91,
+                windows: original.windows,
+                local: original.local,
+                timing: timed.then(|| unsafe { Timing::after_mapping(report_range, &reports.0).unwrap() }),
+                initialize_context: true,
+            };
+            let recording = run.bind(&mut storage).unwrap();
+            let original_push = storage.push_words[..recording.words].to_vec();
+            let root = CopySlot::WORDS + usize::from(timed) * 22;
+            let base = storage.descriptors.address();
+            for choice in [&[1][..], &[2, 0], &[1, 2]] {
+                let mut selection = unsafe { run.select(&mut storage) };
+                for &index in choice {
+                    selection.kernel(sites[index], grids[index], &model_data[index]).unwrap();
+                }
+                selection.finish().unwrap();
+
+                let mut expected = Stage([0; 8192]);
+                let mut expected_commands = [0; 128];
+                let mut direct = Sequence::new(
+                    &mut expected.0, base, &mut expected_commands,
+                    &original.windows, &original.local,
+                    signal.address(), 91, true,
+                ).unwrap();
+                direct.upload_descriptors(0x720000000).unwrap();
+                if timed {
+                    direct.time_interval(0x730000000).unwrap();
+                }
+                for &index in choice {
+                    direct.list.used = sites[index].bank;
+                    let site = direct.kernel(
+                        &prototype, &template, &model_data[index], grids[index],
+                        original.block, 0, clusters[index],
+                    ).unwrap();
+                    assert_eq!(site.qmd, sites[index].qmd);
+                }
+                let direct_root = direct.list.root.unwrap();
+                direct.finish().unwrap();
+                for &index in choice {
+                    let site = sites[index];
+                    assert_eq!(
+                        &storage.descriptor_bytes[site.bank..site.qmd + 384],
+                        &expected.0[site.bank..site.qmd + 384],
+                    );
+                }
+                let mut expected_push = original_push.clone();
+                emit_root(direct_root, Some((&original.windows, &original.local)), |words| {
+                    expected_push[root..root + words.len()].copy_from_slice(words);
+                    Ok(())
+                }).unwrap();
+                assert_eq!(storage.push_words[..recording.words], expected_push);
+            }
+        }
     }
 
     #[test]

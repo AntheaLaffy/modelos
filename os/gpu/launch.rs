@@ -106,10 +106,6 @@ fn qmd_bound(launch: &Launch, local_capacity: u32, cluster: Option<Cluster>) -> 
         || l.block[0] > 1024
         || l.block[1] > 1024
         || l.block[2] > 64
-        || l.grid.contains(&0)
-        || l.grid[0] > 0x7fffffff
-        || l.grid[1] > 65535
-        || l.grid[2] > 65535
         || l.release_address & 3 != 0
         || l.release_address == 0
         || l.release_address >= 1 << 57
@@ -130,10 +126,7 @@ fn qmd_bound(launch: &Launch, local_capacity: u32, cluster: Option<Cluster>) -> 
     // The stock CUDA descriptors use full capacity for these large shared
     // kernels. Keep the existing32KiB setting for small allocations.
     let config = if shared > 8 * 1024 { 26 } else { 9 };
-    let grid = match cluster {
-        Some(c) => c.grid(l.grid)?,
-        None => l.grid,
-    };
+    let grid = grid_dimensions(l.grid, cluster)?;
     let mut q = [0; 96];
     for (hi, lo, value) in [
         (149, 144, 63),
@@ -207,6 +200,14 @@ fn qmd_bound(launch: &Launch, local_capacity: u32, cluster: Option<Cluster>) -> 
     }
     Ok(q)
 }
+
+pub(super) fn grid_dimensions(ctas: [u32; 3], cluster: Option<Cluster>) -> Result<[u32; 3]> {
+    if ctas.contains(&0) || ctas[0] > 0x7fff_ffff || ctas[1] > 65_535 || ctas[2] > 65_535 {
+        return Err(Error::Invalid);
+    }
+    cluster.map_or(Ok(ctas), |cluster| cluster.grid(ctas))
+}
+
 /// A captured QMD (an Image's own) as one launch of this Program. Its program,
 /// constant banks, geometry and resources stay as captured: they address code
 /// and constants at the alias VAs the Image declares. Its scheduling words
@@ -281,6 +282,28 @@ pub(super) fn chain(qmd: &mut [[u8; 4]], consumer: u64) {
     // Enable dependent QMD0 with the schedule action and prefetch.
     qmd[10] = ((dependent & !(7 << 17)) | (1 << 16) | (1 << 17) | (1 << 20)).to_le_bytes();
     qmd[9][0] &= !1;
+}
+
+/// Restore a QMD as the tail of its run. It may previously have pointed at
+/// an optional kernel that the route did not select.
+pub(super) fn chain_tail(qmd: &mut [[u8; 4]], value: [u8; 4]) {
+    qmd[9][0] |= 1;
+    let dependent = u32::from_le_bytes(qmd[10]);
+    qmd[10] = (dependent & !(31 << 16)).to_le_bytes();
+    qmd[12] = [0; 4];
+    qmd[17] = value;
+}
+
+/// Reproduce the native root/child cache and memory-barrier distinction
+/// without re-encoding the immutable launch descriptor.
+pub(super) fn select_chain_inputs(qmd: &mut [[u8; 4]], first: bool) {
+    if first {
+        qmd[14][3] |= 0x30;
+        qmd[19][2] &= !2;
+    } else {
+        qmd[14][3] &= !0x30;
+        qmd[19][2] |= 2;
+    }
 }
 
 /// Reuse immutable Program/CB uploads after their first root refresh. Data

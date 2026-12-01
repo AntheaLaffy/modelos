@@ -4,7 +4,7 @@
 use super::{
     linear::{Input, Projection, WeightId},
     mmq::{Phase, Product, Quantize},
-    program::{Arguments as Args, Call, Registry},
+    program::{Arguments as Args, Call, Invocations, Registry},
     Model,
 };
 use modelos_core::memory::state::transfer::MappedRange;
@@ -12,7 +12,7 @@ use modelos_core::{
     gpu::{
         self,
         page_tables::Mapping,
-        program::{CoherentFlag, Sequence},
+        program::CoherentFlag,
     },
     Work,
 };
@@ -184,7 +184,7 @@ impl<'image> Model<'image> {
         &self,
         p: &ScanBatch<'_, '_, 'image>,
         batch: &[Work],
-        sequence: &mut Sequence<'_>,
+        sequence: &mut dyn Invocations,
     ) -> Result<()> {
         self.validate_work(batch)?;
         let f = self
@@ -228,7 +228,7 @@ impl<'image> Model<'image> {
         &self,
         shared: &Shared<'_>,
         cpu: &CpuExchange<'_>,
-        sequence: &mut Sequence<'_>,
+        sequence: &mut dyn Invocations,
     ) -> Result<()> {
         self.exchange_input_download(shared.rows, shared.input, cpu, sequence)
     }
@@ -238,7 +238,7 @@ impl<'image> Model<'image> {
         rows: u32,
         source: MappedRange<'_>,
         cpu: &CpuExchange<'_>,
-        sequence: &mut Sequence<'_>,
+        sequence: &mut dyn Invocations,
     ) -> Result<()> {
         let g = self.geometry();
         let bytes = size(u64::from(rows), u64::from(g.n), 4)?;
@@ -512,7 +512,7 @@ impl<'image> Model<'image> {
         p: &StreamGroup<'_, '_, 'image>,
         registry: Registry<'_>,
         batch: &[Work],
-        sequence: &mut Sequence<'_>,
+        sequence: &mut dyn Invocations,
     ) -> Result<()> {
         let count = p.inputs.len();
         if count == 0 || count > 16 {
@@ -544,7 +544,7 @@ impl<'image> Model<'image> {
         p: &MixedGroup<'_, '_, 'image>,
         registry: Registry<'_>,
         batch: &[Work],
-        sequence: &mut Sequence<'_>,
+        sequence: &mut dyn Invocations,
     ) -> Result<()> {
         let count = p.inputs.len();
         let weights = match p.phase {

@@ -1,16 +1,136 @@
 // SPDX-License-Identifier: MIT
 //! Immutable command sources and declared relocation for dense bindings.
 use super::{
-    flag::worker_ports_alias, relocation, CoherentFlag, CopyOperands, CopySlot, RecordedProgram,
+    flag::worker_ports_alias, relocation, CoherentFlag, CopyOperands, CopySlot, KernelSite, RecordedProgram,
     Recording, RelocationSlot, Storage, WorkerEvent,
 };
-#[cfg(all(feature = "kernel", target_os = "none", not(test)))]
 use super::RelocationSite;
 use crate::{
-    gpu::{Error, Result},
+    gpu::{launch, Error, Result},
     memory::state::transfer::MappedRange,
     model::graph::TemplateKey,
 };
+
+/// One predeclared native compute run with a fixed pushbuffer extent.
+/// The route can omit cold candidates without submitting a different stream.
+pub struct KernelRun<'a> {
+    original: &'a RecordedProgram<'a>,
+    root_word: usize,
+    run_value: [u8; 4],
+    tail_value: [u8; 4],
+}
+
+impl RecordedProgram<'_> {
+    pub fn selectable_run(&self) -> Result<KernelRun<'_>> {
+        let recording = self.recording();
+        if recording.roots != 1
+            || recording.copies != u32::from(self.addresses.descriptor_source.is_some())
+            || self.worker_count != 0
+            || self.layout.readback.is_some()
+        {
+            return Err(Error::Unsupported);
+        }
+        let mut root_word = None;
+        let mut tail = None;
+        for site in relocation::sites(self.relocations) {
+            match site {
+                RelocationSite::Kernel(site) if site.next.is_none() => tail = Some(site.qmd),
+                RelocationSite::Root { words, initialize, .. } => {
+                    let count = if initialize { super::layout::CONTEXT_ROOT_WORDS } else { launch::ROOT_WORDS };
+                    root_word = Some(words + count - 3);
+                }
+                RelocationSite::Captured { .. } => return Err(Error::Unsupported),
+                _ => {}
+            }
+        }
+        let tail = tail.ok_or(Error::Invalid)?;
+        let first = (recording.first_root - self.addresses.descriptors) as usize;
+        let value = |qmd: usize| self.descriptors()[qmd + 68..qmd + 72].try_into().unwrap();
+        Ok(KernelRun {
+            original: self,
+            root_word: root_word.ok_or(Error::Invalid)?,
+            run_value: value(first),
+            tail_value: value(tail),
+        })
+    }
+}
+
+impl KernelRun<'_> {
+    /// Install the original command image into its charged candidate slot.
+    /// The owner's candidate Submission uses the returned fixed word count.
+    pub fn bind(&self, storage: &mut Storage<'_>) -> Result<Recording> {
+        let original = self.original;
+        let moved = relocation::SlotAddresses::for_storage(storage) != original.addresses;
+        let addresses = original.restore(storage, moved)?;
+        relocation::apply(original, storage, addresses, &[], original.relocations, &[], moved, None)
+    }
+
+    /// Open worker writes in the bound, unpublished command slot.
+    /// # Safety
+    /// Storage is the slot bound by this run. Each site passed to the writer
+    /// belongs to this recording and occurs only once per chain. The caller
+    /// excludes device readers until the CPU job succeeds and owns storage
+    /// and operands until the selected Op drains.
+    pub unsafe fn select<'s, 'd>(&self, storage: &'s mut Storage<'d>) -> KernelSelection<'_, 's, 'd> {
+        KernelSelection { run: self, storage, chain: None }
+    }
+}
+
+/// The route's in-place argument sink. Input bytes need only live for a call.
+pub struct KernelSelection<'r, 's, 'd> {
+    run: &'r KernelRun<'r>,
+    storage: &'s mut Storage<'d>,
+    chain: Option<(usize, usize)>,
+}
+
+impl KernelSelection<'_, '_, '_> {
+    /// Write one selected original invocation. Propagate failures to the
+    /// enclosing CPU job so it cannot publish a partially linked run.
+    pub fn kernel(&mut self, site: KernelSite, grid: [u32; 3], parameters: &[u8]) -> Result<()> {
+        if parameters.len() != site.bytes {
+            return Err(Error::Arguments);
+        }
+        let qmd_grid = launch::grid_dimensions(grid, site.cluster)?;
+        let addresses = relocation::SlotAddresses::for_storage(self.storage);
+        let bytes = &mut *self.storage.descriptor_bytes;
+        // Restore any device-owned QMD progress words from the cold image.
+        let data = site.bank..site.qmd + 384;
+        bytes[data.clone()].copy_from_slice(&self.run.original.descriptors()[data]);
+        relocation::kernel(site, addresses, bytes)?;
+        for (axis, value) in grid.into_iter().enumerate() {
+            let at = site.bank + 0x370 + 4 * axis;
+            bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        bytes[site.start..site.start + site.bytes].copy_from_slice(parameters);
+        let words = bytes[site.qmd..site.qmd + 384].as_chunks_mut::<4>().0;
+        words[39] = qmd_grid[0].to_le_bytes();
+        words[40][..2].copy_from_slice(&(qmd_grid[1] as u16).to_le_bytes());
+        words[41][..2].copy_from_slice(&(qmd_grid[2] as u16).to_le_bytes());
+        launch::select_chain_inputs(words, self.chain.is_none());
+
+        let first = if let Some((first, previous)) = self.chain {
+            let words = bytes[previous..previous + 384].as_chunks_mut::<4>().0;
+            words[17] = self.run.run_value;
+            launch::chain(words, addresses.descriptors + site.qmd as u64);
+            first
+        } else {
+            site.qmd
+        };
+        self.chain = Some((first, site.qmd));
+        Ok(())
+    }
+
+    /// Link the actual final SYS release and publish the root operand locally.
+    /// The CPU job publishes the predeclared C3 index after this call succeeds.
+    pub fn finish(self) -> Result<()> {
+        let (root, tail) = self.chain.ok_or(Error::Invalid)?;
+        let words = self.storage.descriptor_bytes[tail..tail + 384].as_chunks_mut::<4>().0;
+        launch::chain_tail(words, self.run.tail_value);
+        self.storage.push_words[self.run.root_word] =
+            ((self.storage.descriptors.address() + root as u64) >> 8) as u32;
+        Ok(())
+    }
+}
 
 /// The owner's separate CPU destinations for a retained Program.
 pub struct TemplateStorage<'a> {
