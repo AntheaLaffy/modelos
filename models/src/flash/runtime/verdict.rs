@@ -138,11 +138,8 @@ impl Verdict {
             let keep = if self.prompt {
                 self.rows
             } else {
-                let mut a = 0;
-                while a + 1 < self.rows && self.candidates[a + 1] == picks[a] {
-                    a += 1;
-                }
-                a + 1
+                crate::verify::accepted_prefix(&self.candidates[1..self.rows], &picks[..self.rows])
+                    .map_err(|_| Error::Invalid)? as usize
             };
             let emitted = &mut *self.emitted.get();
             let count = &mut *self.emitted_count.get();

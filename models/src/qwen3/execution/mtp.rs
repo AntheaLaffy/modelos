@@ -79,7 +79,7 @@ impl<'a> MtpRound<'a> {
         for i in 0..self.batch.len() {
             let w = self.work[i];
             let keep = if self.verify {
-                qwen3_5::rounds::accepted_prefix(
+                crate::verify::accepted_prefix(
                     &self.states[i].proposals(w.position, w.token)[..w.count as usize - 1],
                     &samples[row..row + w.count as usize],
                 )
