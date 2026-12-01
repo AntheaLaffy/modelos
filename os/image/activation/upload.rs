@@ -389,24 +389,11 @@ impl<'c> Upload<'c> {
             (Ok(w), Ok(r)) if w != 0 && r != 0 => (w, r),
             _ => return Err((Error::State, None, Some(taken))),
         };
-        let source_count = match weights_count.checked_add(rotary_count) {
-            Some(n) => n,
-            None => return Err((Error::Capacity, None, Some(taken))),
-        };
-        let map_count = match source_count.checked_add(MAX_TARGETS + 1) {
-            Some(n) => n,
-            None => return Err((Error::Capacity, None, Some(taken))),
-        };
+        let source_count = weights_count + rotary_count;
+        let map_count = source_count + MAX_TARGETS + 1;
         let id = match body.next_step_id() {
-            Ok(id)
-                if id != 0
-                    && id
-                        .checked_add(source_count as u64)
-                        .is_some_and(|end| end < u64::MAX) =>
-            {
-                id
-            }
-            _ => return Err((Error::Capacity, None, Some(taken))),
+            Ok(id) => id,
+            Err(_) => return Err((Error::Capacity, None, Some(taken))),
         };
         let ranges = [
             body.source(NativePart::Weights),
@@ -507,7 +494,7 @@ impl<'c> Upload<'c> {
             }
         }
         // Every target boundary may split one additional source copy.
-        count = count.checked_add(MAX_TARGETS).ok_or(Error::Capacity)?;
+        count += MAX_TARGETS;
         let words = count
             .checked_mul(11)
             .and_then(|n| n.checked_add(6))
@@ -963,10 +950,7 @@ impl Upload<'static> {
                 if !body.gpu_node_done(node) {
                     return Ok(false);
                 }
-                self.bytes_uploaded = self
-                    .bytes_uploaded
-                    .checked_add(body.resident.target(chunk).ok_or(Error::State)?.0)
-                    .ok_or(Error::Capacity)?;
+                self.bytes_uploaded += body.resident.target(chunk).ok_or(Error::State)?.0;
                 self.copied += 1;
             }
             let cache = self.cache.as_mut().ok_or(Error::State)?;
@@ -998,10 +982,7 @@ impl Upload<'static> {
         }
         body.step_pass()?;
         while self.copied < self.appended && body.gpu_node_done(self.nodes[self.copied]) {
-            self.bytes_uploaded = self
-                .bytes_uploaded
-                .checked_add(self.moves[self.copied].object().bytes)
-                .ok_or(Error::Capacity)?;
+            self.bytes_uploaded += self.moves[self.copied].object().bytes;
             self.copied += 1;
         }
         if self.copied < self.appended {
@@ -1104,10 +1085,7 @@ impl Upload<'static> {
             self.disk_outstanding_at_posts += usize::from(body.disk_in_flight());
         }
         while self.copied < self.appended && body.gpu_node_done(self.nodes[self.copied]) {
-            self.bytes_uploaded = self
-                .bytes_uploaded
-                .checked_add(self.moves[self.copied].object().bytes)
-                .ok_or(Error::Capacity)?;
+            self.bytes_uploaded += self.moves[self.copied].object().bytes;
             self.copied += 1;
         }
         if self.source_appended < self.source_count || self.copied < self.appended {
