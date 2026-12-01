@@ -822,12 +822,9 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
     )?;
     // The write adds the half's output back into the streams and fuses the
     // feed-forward half's norm of the same layer.
-    w.stage(
+    w.each(
         "hc_write",
-        0,
         last,
-        1,
-        1,
         ATTENTION,
         &[
             c(0),
@@ -896,7 +893,7 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
             ],
         ),
     ] {
-        w.stage(op, 0, last, 1, 1, segment, operands)?;
+        w.each(op, last, segment, operands)?;
     }
     let combine = |next: u32| {
         [
@@ -937,12 +934,9 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
     ] {
         w.once(op, last, segment, operands)?;
     }
-    w.stage(
+    w.each(
         modelos_core::model::join::OPERATION,
-        0,
         last,
-        1,
-        1,
         segment::JOIN,
         &[
             c(EXPERT_GROUP),
@@ -955,12 +949,9 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
     )?;
     {
         use super::vocabulary as V;
-        w.stage(
+        w.each(
             "join_rows",
-            0,
             last,
-            1,
-            1,
             segment::JOIN_ROWS,
             &[
                 b(B::ROUTE_IDS),
@@ -979,12 +970,9 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
             ],
         )?;
     }
-    w.stage(
+    w.each(
         modelos_core::model::join::OPERATION,
-        0,
         last,
-        1,
-        1,
         segment::WINDOW_JOIN,
         &[
             c(EXPERT_GROUP),

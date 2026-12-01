@@ -207,6 +207,11 @@ impl<const F: usize, const B: usize, const S: usize, const N: usize> Writer<F, B
         self.stage(op, layer, layer, 0, 0, segment, operands)
     }
 
+    /// A stage that runs at every layer up to `last`.
+    pub fn each(&mut self, op: &str, last: u32, segment: u32, operands: &[Operand]) -> Result<()> {
+        self.stage(op, 0, last, 1, 1, segment, operands)
+    }
+
     fn push_stage(&mut self, op: &str, mut stage: StageSpec) -> Result<()> {
         if self.stage_count == self.stages.len() {
             return Err(Error::Capacity);
