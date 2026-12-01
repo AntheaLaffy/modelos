@@ -21,9 +21,6 @@ impl<'image, 'storage> Scope<'image, 'storage> {
     /// Count only the actual internal system-disk payloads, excluding arenas
     /// and external Native/Graph model disks.
     pub fn payload_count(&self) -> Result<usize> {
-        if !self.complete {
-            return Err(Error::Busy);
-        }
         self.catalogue
             .ram_count()
             .map(|n| n - self.catalogue.arena_count() as usize)

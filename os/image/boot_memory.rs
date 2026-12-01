@@ -38,7 +38,6 @@ pub struct Scope<'image, 'storage> {
     catalogue: BootCatalogue<'image>,
     slots: &'storage mut [Slot],
     imported: usize,
-    complete: bool,
 }
 impl<'image, 'storage> Scope<'image, 'storage> {
     /// Admit catalogue geometry/kinds and storage BEFORE changing the table.
@@ -54,7 +53,6 @@ impl<'image, 'storage> Scope<'image, 'storage> {
             catalogue,
             slots,
             imported: 0,
-            complete: false,
         };
         let result = (|| {
             let count = scope.catalogue.ram_count().map_err(|_| Error::Invalid)?;
@@ -70,7 +68,6 @@ impl<'image, 'storage> Scope<'image, 'storage> {
                 scope.imported += 1;
                 slot.lease = Some(memory.pin(object)?);
             }
-            scope.complete = true;
             Ok(())
         })();
         match result {
@@ -91,16 +88,8 @@ impl<'image, 'storage> Scope<'image, 'storage> {
     pub fn is_empty(&self) -> bool {
         self.imported == 0
     }
-    /// All declared RAM extents have original table reservations and pins.
-    /// This is NOT a CPU mapping, initialized data, DMA/MMU fence or Ready.
-    pub fn complete(&self) -> bool {
-        self.complete
-    }
     /// Original descriptor, without inferring a model or canonical bank.
     pub fn descriptor(&self, index: usize) -> Result<RamDescriptor> {
-        if !self.complete {
-            return Err(Error::Busy);
-        }
         self.slots
             .get(index)
             .and_then(|s| s.descriptor)
@@ -118,9 +107,6 @@ impl<'image, 'storage> Scope<'image, 'storage> {
     /// Borrow the SAME non-Copy original pin. A CPU/GPU reader carrying this
     /// borrow prevents moving Scope into retire until the reader is released.
     pub fn lease(&self, index: usize) -> Result<&Lease> {
-        if !self.complete {
-            return Err(Error::Busy);
-        }
         self.slots
             .get(index)
             .and_then(|s| s.lease.as_ref())
@@ -133,7 +119,6 @@ impl<'image, 'storage> Scope<'image, 'storage> {
         mut self,
         memory: &mut ObjectMemory<O, R>,
     ) -> core::result::Result<&'storage mut [Slot], (Error, Self)> {
-        self.complete = false;
         while self.imported != 0 {
             let i = self.imported - 1;
             let slot = &mut self.slots[i];
@@ -214,7 +199,7 @@ mod tests {
         let Ok(scope) = Scope::import(&mut memory, catalogue, &mut slots) else {
             panic!("both arenas are inside the pool");
         };
-        assert!(scope.complete() && !scope.is_empty());
+        assert!(!scope.is_empty());
         assert_eq!(scope.len(), 2);
         let object = scope.object(&memory, 1).unwrap();
         assert_eq!((object.kind, object.bytes), (Kind::Program, 0x800));
@@ -256,10 +241,6 @@ mod tests {
         let catalogue = BootCatalogue::parse(&raw, DISK).unwrap();
         let (_, scope) = Scope::import(&mut memory, catalogue, &mut slots).err().unwrap();
         assert_eq!(scope.len(), 1);
-        assert!(!scope.complete());
-        // An incomplete owner hands out no descriptor or lease.
-        assert_eq!(scope.descriptor(0), Err(Error::Busy));
-        assert!(scope.lease(0).is_err());
         assert_eq!(memory.objects().count(), 1);
         let Ok(slots) = scope.retire(&mut memory) else {
             panic!("the one pin is released by retire");
@@ -269,20 +250,12 @@ mod tests {
     }
 
     #[test]
-    fn payload_count_excludes_arenas_and_needs_a_complete_import() {
-        let raw = catalogue(&[(0x1000, 0x1000, 0), (0x9000, 0x1000, 0)]);
-        let mut small = memory(&[(0x1000, 0x1000)]);
-        let mut slots = [Slot::FREE, Slot::FREE];
-        let first = BootCatalogue::parse(&raw, DISK).unwrap();
-        let (_, partial) = Scope::import(&mut small, first, &mut slots).err().unwrap();
-        assert_eq!(partial.payload_count(), Err(Error::Busy));
-        let Ok(slots) = partial.retire(&mut small) else {
-            panic!("the one pin is released by retire");
-        };
+    fn payload_count_excludes_arenas() {
         let raw = catalogue(&[(0x1000, 0x1000, 0), (0x2000, 0x1000, 2)]);
         let mut memory = memory(&[(0x1000, 0x2000)]);
+        let mut slots = [Slot::FREE, Slot::FREE];
         let parsed = BootCatalogue::parse(&raw, DISK).unwrap();
-        let Ok(scope) = Scope::import(&mut memory, parsed, slots) else {
+        let Ok(scope) = Scope::import(&mut memory, parsed, &mut slots) else {
             panic!("both arenas are inside the pool");
         };
         // Two arenas and no system payload segments.
