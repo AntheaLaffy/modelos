@@ -589,23 +589,6 @@ impl<'a> Gpu<'a> {
             .ok_or(Error::State)?
             .checkpoint(work, copy, schema, regions)
     }
-    /// # Safety
-    /// The exact known-input KV prefix was restored into this private span and
-    /// all data/MMU/visibility users drained in step. No new state copy occurs.
-    pub unsafe fn restore_request_prefix(
-        &mut self,
-        work: Work,
-        version: &crate::memory::Version,
-        done: &crate::model::program::CompletedStep<'_>,
-    ) -> Result<()> {
-        if self.task.is_some() {
-            return Err(Error::State);
-        }
-        self.native
-            .as_ref()
-            .ok_or(Error::State)?
-            .restore(work, version, done)
-    }
     /// Abandon the current Step and placement after a device failure; the
     /// Image owner retires the device state they held.
     pub(crate) fn discard_step(&mut self) {

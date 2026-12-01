@@ -35,33 +35,9 @@ pub(crate) fn ready_batch(
         })
         .collect()
 }
-/// A completed CPU fixture Step standing for an emulated restore copy.
-fn fenced_step(id: u64) -> Step<'static> {
-    struct Init;
-    impl CpuKernels for Init {
-        fn run(&mut self, k: u64, a: u64, r: Rows) -> core::task::Poll<modelos_core::Result<()>> {
-            assert_eq!((k, a, r.first, r.count), (91, 19, 0, 1));
-            core::task::Poll::Ready(Ok(()))
-        }
-    }
-    let nodes = [Node {
-        device: 0,
-        op: Op::Cpu {
-            kernel: 91,
-            args: 19,
-            rows: Rows { first: 0, count: 1 },
-            producer: Producer::NONE,
-            release: Release::NONE,
-        },
-        gated: false,
-    }];
-    let mut step = Step::new(id, &nodes, &[]).unwrap();
-    let mut queue = CpuQueue::<1>::new();
-    let (mut device, mut worker) = queue.split().unwrap();
-    assert_eq!(step.post_ready(&mut [&mut device]), Ok(1));
-    assert!(worker.run_one(&mut Init));
-    step.complete(0, device.poll().unwrap().unwrap()).unwrap();
-    step
+/// The fenced id of the emulated activation Step.
+pub fn activation() -> u64 {
+    9001
 }
 // Activation's code/weights/initial values and CPU alias-to-Mapping relation
 // are emulated by the caller. A completed CPU fixture Step is NOT a device
@@ -147,27 +123,6 @@ fn drive_observe<'a>(
         prompt.fill(0);
         assert_eq!(gpu.owned_prompt(*w).unwrap(), &owned);
         assert_ne!(gpu.owned_prompt(*w).unwrap(), prompt.as_slice());
-        if w.position > 0 {
-            let n = w.position as usize;
-            let version = modelos_core::memory::Version {
-
-                position: n as u64,
-                history: [
-                    if n < 2 { -1 } else { owned[n - 2] as i32 },
-                    owned[n - 1] as i32,
-                ],
-                valid: 1,
-                reserved: 0,
-            };
-            // Explicit simulated restore of prior KV rows; metadata never stands
-            // in for a physical copy or the actual copy/MMU visibility fence.
-            let copy = fenced_step(9001);
-            let Some(done) = (unsafe { copy.retirement() }) else {
-                panic!("the emulated restore must fence");
-            };
-            assert!(done.succeeded());
-            unsafe { gpu.restore_request_prefix(*w, &version, &done) }.unwrap();
-        }
     }
 
     if round.phase == modelos_core::Phase::Prefill {

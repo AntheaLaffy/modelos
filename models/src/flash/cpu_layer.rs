@@ -163,65 +163,6 @@ impl<'a> Layer<'a> {
         }
         Ok(())
     }
-    /// Dispatch through the existing unified CPU port over provisioned APs.
-    /// Tables must have been prepared before publication. This bounded owner
-    /// form drains each accepted ticket before advancing; it makes no timing
-    /// or overlap claim, and computes no kernel on the owner core.
-    /// Every CPU pair on the worker cores, kept in flight: post while a ring
-    /// has capacity, drain one completion when none does.
-    ///
-    /// One pair per core at a time is the ring depth, so this is as wide as
-    /// the cores the caller provisioned and no wider. Each completion is
-    /// checked against the ticket it belongs to, so a ring that reports
-    /// another pair's work reports a device error.
-    pub fn run_workers(
-        &self,
-        devices: &mut [modelos_core::engine::CpuDevice<'_, 1>],
-    ) -> Result<()> {
-        use modelos_core::engine::CpuPool;
-        use modelos_core::step::{Device, Posted, Ticket};
-        let mut port = CpuPool::new(devices)?;
-        let mut next = 0usize;
-        let mut outstanding = 0usize;
-        while next < self.pairs() || outstanding != 0 {
-            // Fill: each accepted post is one pair in flight on some ring.
-            let mut posted = false;
-            while next < self.pairs() {
-                let Some(route) = self.route(next)? else {
-                    next += 1;
-                    continue;
-                };
-                let ticket = Ticket { step: 1, op: 0 };
-                match port.post(ticket, &route.op(), &[])? {
-                    Posted::Accepted => {
-                        next += 1;
-                        outstanding += 1;
-                        posted = true;
-                    }
-                    Posted::Busy => break,
-                }
-            }
-            if outstanding == 0 {
-                if !posted && next >= self.pairs() {
-                    break;
-                }
-                continue;
-            }
-            // Drain one, then try to refill the ring it freed.
-            let completed = loop {
-                if let Some(completed) = port.poll()? {
-                    break completed;
-                }
-                core::hint::spin_loop();
-            };
-            if completed.ticket != (Ticket { step: 1, op: 0 }) {
-                return Err(Error::Engine);
-            }
-            completed.result?;
-            outstanding -= 1;
-        }
-        Ok(())
-    }
     /// Serial owner form, for a core that retains this layer's registered
     /// storage itself. Uses the same queue and backend as a provisioned worker;
     /// callers needing overlap instead post `Route::node` in their owner Step.
