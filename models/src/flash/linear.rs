@@ -280,3 +280,98 @@ impl<'image> Model<'image> {
         }
     }
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn matrix(precision: Precision, rows: u32, columns: u32, accumulate: bool) -> Matrix {
+        Matrix {
+            precision,
+            rows,
+            columns,
+            depth: 64,
+            input: 0x1000,
+            input_stride: 64,
+            weight: 0x20000,
+            output: 0x400000,
+            output_stride: columns,
+            accumulate,
+        }
+    }
+    fn with(edit: impl FnOnce(&mut Matrix)) -> Result<Launch> {
+        let mut m = matrix(Precision::Bf16, 64, 128, false);
+        edit(&mut m);
+        m.build()
+    }
+    fn word(l: &Launch, at: usize) -> u32 {
+        u32::from_le_bytes(l.parameters[at..at + 4].try_into().unwrap())
+    }
+    #[test]
+    fn library_index_follows_precision_and_column_width() {
+        for (precision, columns, index) in [
+            (Precision::Bf16, 256, BF16_WIDE),
+            (Precision::F16, 256, F16_WIDE),
+            (Precision::Bf16, 192, BF16_NARROW),
+            (Precision::F16, 192, F16_NARROW),
+        ] {
+            let l = matrix(precision, 64, columns, false).build().unwrap();
+            assert_eq!(l.index, index);
+        }
+        let wide = matrix(Precision::Bf16, 64, 256, false).build().unwrap();
+        let narrow = matrix(Precision::Bf16, 64, 192, false).build().unwrap();
+        assert_eq!((wide.shared, narrow.shared), (73728, 98304));
+    }
+    #[test]
+    fn grid_tiles_rows_by_64_and_columns_by_tile_width() {
+        let l = matrix(Precision::Bf16, 65, 128, false).build().unwrap();
+        assert_eq!((word(&l, 0), word(&l, 4), word(&l, 8)), (65, 128, 64));
+        assert_eq!((word(&l, 12), word(&l, 16)), (2, 1));
+        assert_eq!(l.grid, [2, 1, 1]);
+        // Six column tiles swizzle by eight: grid x multiplies, grid y divides.
+        let l = matrix(Precision::Bf16, 64, 768, false).build().unwrap();
+        assert_eq!(word(&l, 16), 6);
+        assert_eq!(word(&l, 24), 3);
+        assert_eq!(l.grid, [8, 1, 1]);
+    }
+    #[test]
+    fn accumulate_selects_beta_and_addresses_are_recorded() {
+        let first = matrix(Precision::Bf16, 64, 128, false).build().unwrap();
+        let second = matrix(Precision::Bf16, 64, 128, true).build().unwrap();
+        assert_eq!((word(&first, 248), word(&first, 252)), (0x3f800000, 0));
+        assert_eq!(word(&second, 252), 0x3f800000);
+        assert_eq!(
+            u64::from_le_bytes(first.parameters[280..288].try_into().unwrap()),
+            0x1000
+        );
+        assert_eq!(
+            u64::from_le_bytes(first.parameters[304..312].try_into().unwrap()),
+            0x400000
+        );
+        let call = first.call();
+        assert_eq!((call.block, call.index), ([128, 1, 1], first.index));
+    }
+    #[test]
+    fn shapes_and_spans_outside_the_kernel_contract_are_rejected() {
+        assert!(with(|_| {}).is_ok());
+        let invalid: [fn(&mut Matrix); 7] = [
+            |m| m.rows = 0,
+            |m| m.columns = 0,
+            |m| m.depth = 60,
+            |m| m.input_stride = 68,
+            |m| m.output_stride = 130,
+            |m| m.input_stride = 32,
+            |m| m.depth = u32::MAX - 7,
+        ];
+        for edit in invalid {
+            assert_eq!(with(edit).err(), Some(gpu::Error::Invalid));
+        }
+        let bounds: [fn(&mut Matrix); 4] = [
+            |m| m.input = 0,
+            |m| m.weight = 0x20008,
+            |m| m.output = 0x400004,
+            |m| m.output = 1 << 57,
+        ];
+        for edit in bounds {
+            assert_eq!(with(edit).err(), Some(gpu::Error::Bounds));
+        }
+    }
+}
