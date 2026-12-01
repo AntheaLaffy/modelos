@@ -959,7 +959,7 @@ impl Store {
                     signal,
                     1,
                     refs,
-                )?;
+                );
                 let step = Step::new(
                     op.ticket,
                     &[Node {

@@ -2034,7 +2034,7 @@ impl<'c> Resources<'c> {
         };
         let push = crate::memory::MemoryRegion::mapped(maps[own + 3], 0, u64::from(words) * 4)
             .map_err(|_| Error::Invalid)?;
-        let submission = Submission::copy(key, push, signal, 1, maps)?;
+        let submission = Submission::copy(key, push, signal, 1, maps);
         let body = body.ok_or(Error::State)?;
         body.prepare_gpu(submission)?;
         let device = body.gpu_device();

@@ -102,7 +102,7 @@ impl CopyProbe {
                 alloc::boxed::Box::leak(alloc::boxed::Box::new([map]));
             let push = crate::memory::MemoryRegion::mapped(map, 2 * PAGE, (words as u64) * 4)
                 .map_err(|_| crate::Error::Invalid)?;
-            let submission = Submission::copy(KEY, push, signal, 1, maps)?;
+            let submission = Submission::copy(KEY, push, signal, 1, maps);
             let Taken { channel, .. } = self.taken.take().ok_or(crate::Error::State)?;
             let flights: &'static mut [Flight] = (0..channel.depth())
                 .map(|_| Flight::FREE)
@@ -190,7 +190,7 @@ impl CopyProbe {
             alloc::boxed::Box::leak(alloc::boxed::Box::new([map]));
         let push = crate::memory::MemoryRegion::mapped(map, 2 * PAGE, (words as u64) * 4)
             .map_err(|_| crate::Error::Invalid)?;
-        let submission = Submission::copy(KEY, push, signal, 2, maps)?;
+        let submission = Submission::copy(KEY, push, signal, 2, maps);
         let device = self.device.as_mut().ok_or(crate::Error::State)?;
         device.clear_prepared().map_err(|_| crate::Error::State)?;
         device.prepare(submission)?;

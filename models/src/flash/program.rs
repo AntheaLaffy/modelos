@@ -367,7 +367,7 @@ impl<'a, 'image> Program<'a, 'image> {
         } else {
             Submission::new
         };
-        publish(
+        Ok(publish(
             self.key,
             self.storage
                 .push
@@ -376,7 +376,7 @@ impl<'a, 'image> Program<'a, 'image> {
             self.storage.signal_cpu,
             self.storage.value,
             mappings,
-        )
+        ))
     }
 }
 /// One already-qualified original invocation, consumed immediately by the

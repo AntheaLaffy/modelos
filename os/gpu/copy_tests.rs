@@ -179,8 +179,7 @@ fn both_copy_roles_follow_actual_tickets_and_ablation_keeps_compute_fallback() {
                         11,
                         &mappings,
                     )
-                }
-                .unwrap(),
+                },
             )
             .unwrap();
             gpu
@@ -338,8 +337,7 @@ fn a_separate_transfer_posts_beside_compute_and_returns_its_own_copy_context() {
                 unsafe {
                     let push = crate::memory::MemoryRegion::mapped(&map, 0, 32).unwrap();
                     Submission::new(keys[0], push, &signals[0], 11, &mappings)
-                }
-                .unwrap(),
+                },
             )
             .unwrap();
             let mut loan = None;
@@ -358,8 +356,7 @@ fn a_separate_transfer_posts_beside_compute_and_returns_its_own_copy_context() {
                 unsafe {
                     let push = crate::memory::MemoryRegion::mapped(&map, 64, 32).unwrap();
                     Submission::copy(keys[1], push, &signals[1], 17, &mappings)
-                }
-                    .unwrap(),
+                },
             )
             .unwrap();
             step.append(node(keys[1])).unwrap();

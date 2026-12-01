@@ -197,8 +197,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
             17,
             &mappings,
         )
-    }
-    .unwrap()];
+    }];
     let submissions = [unsafe {
         Submission::copy(
             key,
@@ -208,8 +207,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
             17,
             &mappings,
         )
-    }
-    .unwrap()];
+    }];
     let mut flights = vec![Flight::FREE; 1023];
     let mut device = GpuDevice::new(channel, &submissions, &mut flights);
     let mut step = Step::<1>::new(
@@ -266,8 +264,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
                     23,
                     &mappings,
                 )
-            }
-            .unwrap(),
+            },
         )
         .unwrap();
     let mut clear_step = Step::<1>::new(
@@ -338,7 +335,6 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
             23,
             &mappings,
         )
-        .unwrap()
     };
     model.prepare(publish(false)).unwrap();
     assert!(!model.prepared().unwrap().requires_compute());

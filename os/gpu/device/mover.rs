@@ -190,7 +190,7 @@ impl Device for Mover<'_, '_> {
             (words as u64) * 4,
         )
         .map_err(|_| Error::Invalid)?;
-        let submission = unsafe { Submission::copy(self.key, push, self.signal, 1, self.live)? };
+        let submission = unsafe { Submission::copy(self.key, push, self.signal, 1, self.live) };
         self.device.prepare(submission)?;
         let op = Op::Gpu {
             program: self.key.program,

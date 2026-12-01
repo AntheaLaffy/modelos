@@ -57,7 +57,7 @@ impl<'a> Submission<'a> {
         release: &'a UnsafeCell<u32>,
         value: u32,
         mappings: &'a [&'a Mapping],
-    ) -> Result<Self> {
+    ) -> Self {
         Self::commands(key, true, push, release, value, mappings)
     }
 
@@ -71,7 +71,7 @@ impl<'a> Submission<'a> {
         release: &'a UnsafeCell<u32>,
         value: u32,
         mappings: &'a [&'a Mapping],
-    ) -> Result<Self> {
+    ) -> Self {
         Self::commands(key, false, push, release, value, mappings)
     }
 
@@ -82,8 +82,8 @@ impl<'a> Submission<'a> {
         release: &'a UnsafeCell<u32>,
         value: u32,
         mappings: &'a [&'a Mapping],
-    ) -> Result<Self> {
-        Ok(Self {
+    ) -> Self {
+        Self {
             timing: None,
             key,
             needs_compute,
@@ -91,7 +91,7 @@ impl<'a> Submission<'a> {
             release,
             value,
             _mappings: mappings,
-        })
+        }
     }
 
     /// Declare a worker's peers using the actual flags consumed by this
@@ -121,9 +121,9 @@ impl<'a> Submission<'a> {
     /// The SAME commands write both reports before their final SYS release.
     /// cpu is the real coherent alias; no unrelated writer or reuse is allowed
     /// until that release, including when the Step is cancelled or uncertain.
-    pub unsafe fn with_timing(mut self, timing: Timing<'a>) -> Result<Self> {
+    pub unsafe fn with_timing(mut self, timing: Timing<'a>) -> Self {
         self.timing = Some(timing);
-        Ok(self)
+        self
     }
     pub fn key(&self) -> Key {
         self.key

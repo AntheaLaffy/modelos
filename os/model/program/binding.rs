@@ -284,9 +284,9 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
             self.storage.signal_cpu,
             self.storage.value,
             mappings,
-        )?;
+        );
         if let Some(timing) = self.storage.timing {
-            submission = submission.with_timing(timing)?;
+            submission = submission.with_timing(timing);
         }
         Ok(submission)
     }

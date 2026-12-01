@@ -581,7 +581,7 @@ impl<'a> Composition<'a> {
                 .cast::<UnsafeCell<u32>>(),
             value,
             operands,
-        )?;
+        );
         device.prepare_copy(submission)?;
         Ok(modelos_core::resources::Op::Gpu {
             program: key.program,

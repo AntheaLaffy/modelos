@@ -251,7 +251,7 @@ pub(crate) unsafe fn accept(
         bindings: 8,
     };
     let push = crate::memory::MemoryRegion::mapped(command, 0, 16).unwrap();
-    let submission = Submission::copy(key, push, signal, 1, command_maps).unwrap();
+    let submission = Submission::copy(key, push, signal, 1, command_maps);
     let mover = crate::gpu::device::mover::Mover::new(
         device,
         command_maps,
