@@ -20,9 +20,7 @@ pub mod nvme;
 mod nvme_block;
 #[cfg(feature = "kernel")]
 pub mod weights;
-pub use nvme_block::{DmaAddress, DmaTransfer, NvmeBlockQueue};
-mod peer;
-pub use peer::{PeerDma, Visibility};
+pub use nvme_block::NvmeBlockQueue;
 
 /// Why a device could not be brought up or read.
 ///
@@ -247,8 +245,8 @@ impl<Q: BlockQueue> DiskDevice<Q> {
         let object = plan.object();
         let destination = plan.destination();
         let write = match (object.location.tier, destination.tier) {
-            (Tier::Disk, Tier::Ram | Tier::Vram) => false,
-            (Tier::Ram | Tier::Vram, Tier::Disk) => true,
+            (Tier::Disk, Tier::Ram) => false,
+            (Tier::Ram, Tier::Disk) => true,
             _ => return Err(Error::State),
         };
         if object.bytes == 0 {

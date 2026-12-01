@@ -58,10 +58,6 @@ name = "gpu_bar"
 path = "../tests/gpu_bar.rs"
 
 [[test]]
-name = "disk_peer"
-path = "../tests/disk_peer.rs"
-
-[[test]]
 name = "gpu_mmu"
 path = "../tests/gpu_mmu.rs"
 
