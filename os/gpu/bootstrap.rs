@@ -62,20 +62,6 @@ impl Context {
         {
             return Err(Error::Invalid);
         }
-        for i in 0..16 {
-            let page = w[10 + i];
-            if page == 0
-                || page & 4095 != 0
-                || page.checked_add(PAGE).is_none()
-                || page == w[31]
-                || w[10..10 + i].contains(&page)
-            {
-                return Err(Error::Invalid);
-            }
-        }
-        if w[10].checked_add(PAGE) != Some(w[11]) {
-            return Err(Error::Invalid);
-        }
         Ok(c)
     }
     /// Actual RM resource identity, NOT an OS runlist channel index.
@@ -369,25 +355,6 @@ impl<'a> Contexts<'a> {
                 let context = Context::parse(payload)?;
                 if view.count == 0 && context.role() != Engine::Compute {
                     return Err(Error::Invalid);
-                }
-                for i in 0..view.count {
-                    let old = view.get(i)?;
-                    if context.words[1..5] != old.words[1..5]
-                        || context.doorbell() != old.doorbell()
-                        || context.channel() == old.channel()
-                        || context.words[7] == old.words[7]
-                    {
-                        return Err(Error::Invalid);
-                    }
-                    for p in context.words[10..26]
-                        .iter()
-                        .copied()
-                        .chain([context.error_page()])
-                    {
-                        if old.words[10..26].contains(&p) || old.error_page() == p {
-                            return Err(Error::Invalid);
-                        }
-                    }
                 }
                 view.count = view.count.checked_add(1).ok_or(Error::Bounds)?;
             }

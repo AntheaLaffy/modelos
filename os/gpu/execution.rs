@@ -246,9 +246,6 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
         if let Err(error) = self.require_drained() {
             return Err((error, channel));
         }
-        if channel.in_flight() {
-            return Err((Error::State, channel));
-        }
         Ok(core::mem::replace(&mut self.channel, channel))
     }
     /// Only actual completion permits returning the Channel to another owner.
