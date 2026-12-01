@@ -168,7 +168,7 @@ macro_rules! gpu_methods {
             let mut demands = core::mem::take(&mut self.program_demands);
             let mut limits = core::mem::take(&mut self.program_limits);
             let planned: Result<_> = (|| {
-                let (demand_count, budget, costs) = self
+                let (demand_count, budget) = self
                     .native
                     .as_ref()
                     .ok_or(Error::State)?
@@ -177,7 +177,7 @@ macro_rules! gpu_methods {
                     ready_requests: ready,
                     pass_demands: demands.get(..demand_count).ok_or(Error::Capacity)?,
                 };
-                self.plan_program_batch(&snapshot, budget, &costs)?;
+                self.plan_program_batch(&snapshot, budget)?;
                 Ok(())
             })();
             self.program_demands = demands;

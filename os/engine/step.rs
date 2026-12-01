@@ -9,7 +9,7 @@
 //! has no further work to discover. Neither graphs nor placement belong to an
 //! immutable Image. Only the bounded storage capacity N is chosen at build time.
 use crate::engine::policy::batch::{
-    PassDemand, PassLimit, Planner, ReadySnapshot, SpecCosts, TokenBudget,
+    PassDemand, PassLimit, Planner, ReadySnapshot, TokenBudget,
 };
 use crate::model::{
     program::{ProgramStep, SlotLease, StepId},
@@ -892,7 +892,6 @@ impl<'a> Gpu<'a> {
         &mut self,
         ready: &ReadySnapshot<'_>,
         budget: TokenBudget<'_>,
-        costs: &SpecCosts,
     ) -> Result<()> {
         if self.planned_slot.is_some() || self.placement.is_some() {
             return Err(Error::State);
@@ -911,7 +910,7 @@ impl<'a> Gpu<'a> {
             self.program_planner = Some(Planner::new(entries, passes)?);
         }
         let planner = self.program_planner.as_mut().ok_or(Error::State)?;
-        let intent = planner.plan_next(ready, budget, costs)?;
+        let intent = planner.plan_next(ready, budget)?;
         if intent.entries.is_empty() {
             return Err(Error::State);
         }

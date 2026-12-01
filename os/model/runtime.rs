@@ -4,7 +4,7 @@
 use super::program::{BindingSlots, CompletedStep, ProgramStep, SlotLease, StepId};
 use crate::{
     engine::policy::batch::{
-        BatchIntent, PassDemand, PassLimit, ReadyRequest, SpecCosts, TokenBudget,
+        BatchIntent, PassDemand, PassLimit, ReadyRequest, TokenBudget,
     },
     gpu::execution::GpuDevice,
     memory::Region,
@@ -250,9 +250,9 @@ pub trait Runtime<'a> {
 
     /// Describe the retained Program shape for the full ready batch.
     /// `ready` is in Work order and carries the current Request and Version.
-    /// Fill each candidate's useful progress and proposal capacity there.
-    /// Return the filled prefix of `demands`, the selected budget borrowing
-    /// the filled limits, and the model's measured speculation costs.
+    /// Fill each candidate's useful progress there.
+    /// Return the filled prefix of `demands` and the selected budget borrowing
+    /// the filled limits.
     /// The owner calls this only for a binding that declares retained passes.
     fn program_facts<'p>(
         &self,
@@ -261,7 +261,7 @@ pub trait Runtime<'a> {
         _ready: &mut [ReadyRequest],
         _demands: &mut [PassDemand],
         _limits: &'p mut [PassLimit],
-    ) -> Result<(usize, TokenBudget<'p>, SpecCosts)> {
+    ) -> Result<(usize, TokenBudget<'p>)> {
         Err(Error::Invalid)
     }
 

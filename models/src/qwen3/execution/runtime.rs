@@ -5,7 +5,7 @@
 use super::{Binding, Native};
 use modelos_core::{
     engine::policy::{
-        batch::{PassDemand, PassLimit, ReadyRequest, SpecCosts, TokenBudget},
+        batch::{PassDemand, PassLimit, ReadyRequest, TokenBudget},
         StepRound,
     },
     gpu::execution::GpuDevice,
@@ -187,7 +187,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
         ready: &mut [ReadyRequest],
         demands: &mut [PassDemand],
         limits: &'p mut [PassLimit],
-    ) -> Result<(usize, TokenBudget<'p>, SpecCosts)> {
+    ) -> Result<(usize, TokenBudget<'p>)> {
         let native = self.native();
         if native.compiler.model.hybrid() {
             let passes = if native.uses_mtp() { 3 } else { 1 };
@@ -214,7 +214,6 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
                     useful
                 };
                 request.ready_tokens = useful;
-                request.max_proposals = 0;
                 let end = w.position + rows;
                 let capacity = native.compiler.inputs.reservation(*w).capacity();
 
@@ -236,8 +235,6 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
                         target_rows: physical,
                         target_query_work: u64::from(physical)
                             * (u64::from(end) + u64::from(pass == 2)),
-                        proposal_rows: 0,
-                        proposal_query_work: 0,
                     };
                     used += 1;
                 }
@@ -255,7 +252,6 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
                     physical_rows: rows,
                     query_work: u64::from(rows) * u64::from(native.compiler.model.facts().sequence),
                     per_request_rows: rows,
-                    proposal_rows: 0,
                 };
             }
             return Ok((
@@ -272,7 +268,6 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
                     passes: &limits[..passes],
                     batch_slots: 16,
                 },
-                SpecCosts::default(),
             ));
         }
 
@@ -294,14 +289,11 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
 
         let limit = limits.first_mut().ok_or(Error::Capacity)?;
         for (request, demand) in ready.iter_mut().zip(demands.iter_mut()) {
-            request.max_proposals = 0;
             *demand = PassDemand {
                 request: request.key,
                 pass: 0,
                 target_rows: request.ready_tokens,
                 target_query_work: u64::from(request.ready_tokens),
-                proposal_rows: 0,
-                proposal_query_work: 0,
             };
         }
         *limit = PassLimit {
@@ -309,7 +301,6 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
             physical_rows: rows,
             query_work,
             per_request_rows: if prompt { rows } else { 1 },
-            proposal_rows: 0,
         };
         Ok((
             work.len(),
@@ -319,7 +310,6 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
                 passes: &limits[..1],
                 batch_slots: work.len() as u32,
             },
-            SpecCosts::default(),
         ))
     }
     fn program_slots(&self) -> Option<&'a os_model::program::BindingSlots<'a>> {

@@ -30,7 +30,6 @@ pub mod kv;
 pub mod loaded;
 pub mod pcie;
 pub mod schedule;
-mod speculation;
 
 pub use join::join_split;
 

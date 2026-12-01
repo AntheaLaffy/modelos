@@ -2373,7 +2373,6 @@ macro_rules! instance_methods {
                     generation: request.handle.generation,
                 },
                 ready_tokens: u32::from(work.position >= work.count),
-                max_proposals: 0,
             };
         }
         if phase == Phase::Prefill {
