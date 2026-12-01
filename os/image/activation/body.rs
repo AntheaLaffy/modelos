@@ -2,13 +2,12 @@
 //! One loader for either Image format: its parts into pinned RAM through the
 //! SAME reader and DiskDevice/Move/Step. A native header names three extents;
 //! a graph directory names banks that alias each other, so each class gets one
-//! arena. Both end as the same `<bank, destination, source>` plan (`Loads`),
-//! and one bounded transfer lifecycle reads every projected record.
+//! arena. One bounded transfer lifecycle reads every projected record.
 use super::Parts;
 use crate::{
     engine::{Device, Node, Op, Status, Step},
     image::{
-        loading::{ImageLoads, LoadBank, LoadSource, Loads, StagingRanges},
+        loading::{ImageLoads, LoadBank, LoadSource, StagingRanges},
         FileRange, ModelSource, NativeDirectory, NativeHeader, NativePart, ProgramPayload,
     },
     memory::{CoherentRam, MemoryRegion, Move, ObjectId, Tier},
@@ -190,29 +189,12 @@ impl Body {
         }
     }
     unsafe fn prepare_native_parts(&mut self) -> Result<()> {
-        // The one plan, not a second list: a native header's three extents are
-        // three single-bank class loads, and this body reads that plan.
-        // The header's own extents are the plan; its declared disk is what
-        // bounds them, which the activation already admitted.
-        let plan = Loads::native(self.header_of(), self.header_of().weights(), u64::MAX)
-            .map_err(|_| Error::Invalid)?;
-        let mut loads = [(
-            NativePart::Weights,
-            FileRange {
-                offset: 0,
-                bytes: 0,
-            },
-        ); 3];
-        for (index, kind) in [
-            NativePart::Weights,
-            NativePart::Rotary,
-            NativePart::Programs,
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            loads[index] = (kind, plan.covers(index as u32).map_err(|_| Error::Invalid)?);
-        }
+        let header = self.header_of();
+        let loads = [
+            (NativePart::Weights, header.weights()),
+            (NativePart::Rotary, header.rotary()),
+            (NativePart::Programs, header.programs()),
+        ];
         // Only weights are opaque bytes. A chunk is bounded by the original
         // large-page leaf span, so a model never needs one enormous contiguous
         // RAM Object. Modules/rotary retain their existing complete CPU views.
