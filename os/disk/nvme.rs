@@ -299,16 +299,6 @@ impl Namespace {
     pub fn alignment(&self) -> u64 {
         1u64 << self.lba_shift
     }
-    pub fn validate(&self, offset: u64, bytes: u64) -> Result<()> {
-        if bytes == 0
-            || offset >= self.capacity()
-            || bytes > self.capacity() - offset
-            || (offset | bytes) & (self.alignment() - 1) != 0
-        {
-            return Err(Error::Invalid);
-        }
-        Ok(())
-    }
     pub fn limit(&self, offset: u64, bytes: u32) -> u32 {
         if offset >= self.capacity() || offset & (self.alignment() - 1) != 0 {
             return 0;
@@ -319,21 +309,17 @@ impl Namespace {
             .min(bytes as u64);
         (bound & !(self.alignment() - 1)) as u32
     }
-    pub fn command(&self, offset: u64, bytes: u32, prp: Prp) -> Result<Command> {
-        self.validate(offset, bytes as u64)?;
-        if self.limit(offset, bytes) != bytes || prp.first == 0 {
-            return Err(Error::Invalid);
-        }
+    pub fn command(&self, offset: u64, bytes: u32, prp: Prp) -> Command {
         let lba = offset >> self.lba_shift;
         let blocks = (bytes >> self.lba_shift) - 1;
-        Ok(Command {
+        Command {
             opcode: 2,
             namespace: self.id,
             prp1: prp.first,
             prp2: prp.second,
             words: [lba as u32, (lba >> 32) as u32, blocks, 0, 0, 0],
             ..Command::default()
-        })
+        }
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

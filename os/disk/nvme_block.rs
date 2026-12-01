@@ -168,7 +168,7 @@ impl<R: ControllerRegisters, A: DmaAddress> BlockQueue for NvmeBlockQueue<'_, R,
         let (queue, registers) = self.controller.io()?;
         let result = queue
             .submit(registers, cookie, |slot| {
-                let command = namespace.command(disk, bytes, prps.prepare(slot, bus, bytes)?)?;
+                let command = namespace.command(disk, bytes, prps.prepare(slot, bus, bytes)?);
                 *record = DmaTransfer {
                     cookie,
                     data: Some(Data {
