@@ -158,3 +158,53 @@ impl super::FlashSlot<'_> {
         Ok(bank)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+    use super::*;
+
+    fn with_history(banks: u32, check: impl FnOnce(&History<'_>, u64)) {
+        let data = crate::flash::runtime::tests::physical_parts().expect("Workspace Flash parts");
+        let model = Model::parse(&data).unwrap();
+        let layout = HistoryLayout::new(&model, banks).unwrap();
+        let capacity = layout.capacity;
+        let cells: std::vec::Vec<UnsafeCell<u8>> =
+            (0..layout.storage.size() + 8).map(|_| UnsafeCell::new(0xaa)).collect();
+        let at = cells.as_ptr().align_offset(8);
+        let history = unsafe { History::initialize(layout, &cells[at..at + layout.storage.size()]) };
+        check(&history, capacity);
+    }
+
+    #[test]
+    fn each_bank_keeps_its_own_tokens_across_stage_and_append() {
+        with_history(2, |h, _| {
+            assert!(h.tokens(0).is_empty() && h.tokens(1).is_empty());
+            h.stage(0, &[1, 2, 3]);
+            h.append(0, &[4]);
+            h.stage(1, &[9]);
+            assert_eq!((h.tokens(0), h.tokens(1)), (&[1, 2, 3, 4][..], &[9][..]));
+            // Staging replaces what the bank held; an empty stage forgets it.
+            h.stage(0, &[7, 8]);
+            assert_eq!(h.tokens(0), &[7, 8]);
+            h.stage(0, &[]);
+            assert!(h.tokens(0).is_empty());
+            assert_eq!(h.tokens(1), &[9]);
+        });
+    }
+
+    #[test]
+    fn a_bank_past_the_context_holds_nothing_and_an_unknown_bank_is_ignored() {
+        with_history(2, |h, capacity| {
+            h.stage(0, &[5, 6]);
+            h.append(0, &std::vec![1; capacity as usize]);
+            assert!(h.tokens(0).is_empty(), "rows past the context leave no known cells");
+            h.stage(1, &std::vec![3; capacity as usize]);
+            assert_eq!(h.tokens(1).len(), capacity as usize);
+            h.stage(2, &[1]);
+            h.append(2, &[1]);
+            assert!(h.tokens(2).is_empty());
+            assert_eq!(h.tokens(1).len(), capacity as usize);
+        });
+    }
+}

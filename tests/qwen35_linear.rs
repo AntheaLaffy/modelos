@@ -12,6 +12,8 @@ fn matrix() -> modelos_core::gpu::program::Recipe<'static> {
 }
 #[path = "support/gpu_program.rs"]
 mod support;
+#[path = "support/hybrid_input.rs"]
+mod hybrid_input;
 #[path = "support/capture_views.rs"]
 mod views;
 struct Fixture {
@@ -159,4 +161,36 @@ fn every_original_b1_fp8_projection_reconstructs_its_argument_banks() {
         }
     }
     assert!(raw.is_empty());
+}
+
+/// The published 27B Image carries the compiler's record byte for byte, and
+/// the original B1 frames built from the Image's own record match the capture.
+#[test]
+fn the_published_27b_image_recipe_is_the_compilers_record_and_reproduces_the_capture() {
+    let (page, directory, _) = hybrid_input::published_input();
+    let header = modelos_core::image::NativeHeader::parse(
+        &page,
+        u64::from_le_bytes(page[16..24].try_into().unwrap()),
+    )
+    .unwrap();
+    let carried = header
+        .bind(&directory)
+        .unwrap()
+        .tensor_inline_named(b"modelos.recipe")
+        .unwrap()
+        .expect("the Image carries modelos.recipe");
+    assert!(carried == &recipe::matrix()[..], "the Image's recipe differs from the compiler's record");
+    let image = modelos_core::gpu::program::Recipe::parse(carried).unwrap();
+    let f = fixture();
+    let mut owner = support::Owner::new();
+    let maps = views::captured_maps(&mut owner, &f.views);
+    let v = views::capture_views(&maps, &f.views);
+    let calls = [
+        f.quant.build(&image, f.rows, v[0], v[1], v[2]).unwrap(),
+        f.gemv.build(&image, v[1], v[3], v[4], v[5]).unwrap(),
+    ];
+    for (call, (grid, block, shared, data)) in calls.iter().zip(&f.launches) {
+        assert_eq!((&call.grid, &call.block, call.shared), (grid, block, *shared));
+        assert_eq!(call.parameters(), data);
+    }
 }

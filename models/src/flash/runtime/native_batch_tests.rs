@@ -216,6 +216,22 @@ pub(in crate::flash::runtime) fn exercise(
     assert!(frame.saved().is_none());
     slot.native = None;
 
+    // A SAVE takes the Request's own bank at its committed Version; a prefix
+    // save must name exactly that position, and a bank whose recovery frame
+    // is still held, or a Request with no bank, has nothing to save.
+    let held = frame.version(0).unwrap();
+    assert_eq!(slot.snapshot_bank(works[0], StateCopy::Save), Ok(0));
+    assert_eq!(slot.snapshot_bank(works[0], StateCopy::SavePrefix(held.position as u32)), Ok(0));
+    assert_eq!(slot.snapshot_bank(works[0], StateCopy::SavePrefix(1)), Err(Error::Capacity));
+    let layout = slot.checkpoint_layout(works[0], StateCopy::Save).unwrap().unwrap();
+    assert_eq!((layout.version, layout.frozen), (held, held));
+    frame.remember(0, held).unwrap();
+    assert_eq!(slot.snapshot_bank(works[0], StateCopy::Save), Err(Error::Capacity));
+    assert_eq!(slot.checkpoint_layout(works[0], StateCopy::Save), Ok(None));
+    frame.release_saved(0);
+    assert_eq!(slot.snapshot_bank(works[0], StateCopy::Save), Ok(0));
+    assert_eq!(slot.snapshot_bank(replacement, StateCopy::Save), Err(Error::Capacity));
+
     slot.release(works[0]).unwrap();
     slot.release(replacement).unwrap();
     // A Store Snapshot restores only into a free bank whose cells hold its
