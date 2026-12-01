@@ -174,58 +174,12 @@ impl<'a> Model<'a> {
             .map_err(|_| Error::Invalid)?
             .ok_or(Error::Invalid)?;
         let live = Live::parse(slot_data)?;
-        if (live.is_declaration() || prompt.weights().is_relative()) && image.graphs.count() != 0 {
-            return Err(Error::Invalid);
-        }
-        for site in live.draft_appends(slot_data)? {
-            let site = site?;
-            let template = image
-                .graphs
-                .get(site.template)
-                .map_err(|_| Error::Invalid)?;
-            let qmd = template.qmd(site.qmd).map_err(|_| Error::Invalid)?.words;
-            if template.kind() != modelos_core::image::TEMPLATE_DRAFT_PROMPT
-                || site.constants.len() != (qmd[43] >> 19) as usize * 16
-            {
-                return Err(Error::Invalid);
-            }
-            let pool = state::draft_pool(
-                image
-                    .part(Part::State)
-                    .map_err(|_| Error::Invalid)?
-                    .ok_or(Error::Invalid)?,
-            )?;
-            for (i, pointer) in [
-                pool.key,
-                pool.value,
-                pool.key_scale,
-                pool.value_scale,
-                pool.page_table_va,
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                let at = site.parameters as usize + i * 8;
-                if u64::from_le_bytes(site.constants[at..at + 8].try_into().unwrap()) != pointer {
-                    return Err(Error::Invalid);
-                }
-            }
-        }
         let experts = Experts::parse(
             image
                 .part(Part::Experts)
                 .map_err(|_| Error::Invalid)?
                 .ok_or(Error::Invalid)?,
         )?;
-        let g = prompt.weights().geometry()?;
-        if g.layers != experts.layers()
-            || g.layers != live.residency.layers
-            || g.experts != experts.experts()
-            || g.experts != live.residency.experts
-            || g.top_k != live.top_k
-        {
-            return Err(Error::Invalid);
-        }
         let sources = modelos_core::image::Sources::parse(
             image
                 .part(Part::Catalogue)
@@ -233,21 +187,6 @@ impl<'a> Model<'a> {
                 .ok_or(Error::Invalid)?,
         )
         .map_err(|_| Error::Invalid)?;
-        if sources.logical_bytes() != image.tensors.pack_bytes() {
-            return Err(Error::Invalid);
-        }
-        for i in 0..sources.object_count() {
-            let object = sources.object(i).map_err(|_| Error::Invalid)?;
-            if object.kind == 1 {
-                let block = (0..prompt.weights().blocks())
-                    .map(|i| prompt.weights().block(i))
-                    .find(|b| b.as_ref().is_ok_and(|b| b.kind == object.dtype))
-                    .ok_or(Error::Invalid)??;
-                object
-                    .validate_tensor(block.elements, block.bytes)
-                    .map_err(|_| Error::Invalid)?;
-            }
-        }
         Ok(Self {
             sources,
             image,

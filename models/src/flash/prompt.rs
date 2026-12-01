@@ -63,7 +63,7 @@ struct NativeHeader {
     count: u32,
     offset: u32,
     device_class: u32,
-    reserved: u32,
+    _reserved: u32,
 }
 /// Original native_mmvq_il_rows_for result. Zero selects the plain kernel;
 /// it is distinct from a missing Image binding.
@@ -86,151 +86,24 @@ fn parse(data: &[u8]) -> Result<Prompt<'_>> {
     if h.magic != *b"MOSPRM01"
         || !matches!((h.version, h.header), (5, 96) | (6, 112))
         || h.bytes != data.len() as u64
-        || h.modules < 2
-        || h.kernels == 0
-        || h.mmq == 0
-        || h.quantize == 0
-        || h.chunk == 0
-        || h.flags & !1 != 0
-        || h.nv_module >= h.modules
-        || h.nv_asm >= h.modules
-        || h.nv_module == h.nv_asm
+        || h.weights > u64::from(h.payload)
+        || h.payload as usize > data.len()
     {
         return Err(Error::Invalid);
     }
-    let native: NativeHeader = if h.version == 6 {
-        let extension: NativeHeader = read(data, size_of::<Header>() as u64)?;
-        if extension.device_class == 0 || extension.reserved != 0 {
-            return Err(Error::Invalid);
-        }
-        extension
+    let native = if h.version == 6 {
+        read(data, size_of::<Header>() as u64)?
     } else {
         NativeHeader::default()
     };
-    let tables = [
-        (h.module_at, h.modules, 16u64),
-        (h.entry_at, h.kernels, 8),
-        (h.mmq_at, h.mmq, 40),
-        (h.quantize_at, h.quantize, 8),
-    ];
-    let mut cursor = u64::from(h.header);
-    for (at, count, stride) in tables {
-        if u64::from(at) != cursor {
-            return Err(Error::Invalid);
-        }
-        cursor = cursor
-            .checked_add(u64::from(count) * stride)
-            .ok_or(Error::Invalid)?;
-    }
-    if h.version == 6 {
-        if u64::from(native.offset) != cursor {
-            return Err(Error::Invalid);
-        }
-        cursor = cursor
-            .checked_add(u64::from(native.count) * size_of::<PromptNativeMmvq>() as u64)
-            .ok_or(Error::Invalid)?;
-    }
-    if cursor != u64::from(h.names)
-        || cursor > h.weights
-        || h.weights > u64::from(h.payload)
-        || h.weights & 7 != 0
-        || h.weight_bytes != u64::from(h.payload) - h.weights
-        || h.weight_bytes == 0
-        || h.payload as usize > data.len()
-        || h.payload & 7 != 0
-    {
-        return Err(Error::Invalid);
-    }
-    let present = |index: u32| -> Result<bool> {
-        if index >= h.kernels {
-            return Err(Error::Invalid);
-        }
-        let e: Entry = read(data, u64::from(h.entry_at) + u64::from(index) * 8)?;
-        Ok(e.module != u32::MAX)
-    };
-    for k in 0..h.kernels {
-        let e: Entry = read(data, u64::from(h.entry_at) + u64::from(k) * 8)?;
-        if e.module == u32::MAX {
-            if e.name != 0 {
-                return Err(Error::Invalid);
-            }
-            continue;
-        }
-        if e.module >= h.modules || u64::from(e.name) != cursor || cursor >= h.weights {
-            return Err(Error::Invalid);
-        }
-        let bytes = &data[cursor as usize..h.weights as usize];
-        let n = bytes.iter().position(|&b| b == 0).ok_or(Error::Invalid)?;
-        if n == 0 || !bytes[..n].iter().all(|&b| b.is_ascii() && b != 0) {
-            return Err(Error::Invalid);
-        }
-        cursor += n as u64 + 1;
-    }
-    let padding = &data[cursor as usize..h.weights as usize];
-    if padding.len() >= 8 || padding.iter().any(|&b| b != 0) {
-        return Err(Error::Invalid);
-    }
-    let weights = super::weights::parse(&data[h.weights as usize..h.payload as usize])?;
-    for n in 0..h.mmq {
-        let row: PromptMmq = read(data, u64::from(h.mmq_at) + u64::from(n) * 40)?;
-        if row.j == 0
-            || row.i == 0
-            || row.threads == 0
-            || row.threads > 1024
-            || row.fallback > 1
-            || row.stream_k > 1
-            || row.layout >= h.quantize
-            || !present(row.kernel)?
-            || !present(row.fixup)?
-        {
-            return Err(Error::Invalid);
-        }
-    }
-    for n in 0..h.quantize {
-        let row: [u32; 2] = read(data, u64::from(h.quantize_at) + u64::from(n) * 8)?;
-        for k in row {
-            if k != h.kernels && !present(k)? {
-                return Err(Error::Invalid);
-            }
-        }
-    }
-    for n in 0..native.count {
-        let row: PromptNativeMmvq = read(data, u64::from(native.offset) + u64::from(n) * 16)?;
-        if !(1..=8).contains(&row.columns)
-            || row.outputs == 0
-            || !matches!(row.warp_rows, 0 | 1 | 2 | 4)
-        {
-            return Err(Error::Invalid);
-        }
-    }
-    cursor = u64::from(h.payload);
-    for n in 0..h.modules {
-        let m: PromptModule = read(data, u64::from(h.module_at) + u64::from(n) * 16)?;
-        if m.offset != cursor || m.bytes == 0 {
-            return Err(Error::Invalid);
-        }
-        let end = cursor.checked_add(m.bytes).ok_or(Error::Invalid)?;
-        cursor = end.checked_add(7).ok_or(Error::Invalid)? & !7;
-        if cursor > h.bytes || data[end as usize..cursor as usize].iter().any(|&b| b != 0) {
-            return Err(Error::Invalid);
-        }
-    }
-    if cursor != h.bytes {
-        return Err(Error::Invalid);
-    }
     Ok(Prompt {
         data,
         header: h,
-        weights,
+        weights: super::weights::parse(&data[h.weights as usize..h.payload as usize])?,
         native,
     })
 }
 impl<'a> Prompt<'a> {
-    #[cfg(test)]
-    pub(crate) fn test_with_chunk(mut self, chunk: u32) -> Self {
-        self.header.chunk = chunk;
-        self
-    }
     pub fn parse(data: &'a [u8]) -> Result<Self> {
         parse(data)
     }
