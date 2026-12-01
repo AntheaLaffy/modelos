@@ -505,7 +505,7 @@ mod tests {
             .unwrap_or_else(|| std::path::PathBuf::from("/local-nvme"));
         for model in ["0.6b", "8b"] {
             let path = root.join("assets").join(format!(
-                "qwen3-{model}-native-image-recipe-r2/image.bin"
+                "qwen3-{model}-native-image-recipe-r3/image.bin"
             ));
             plan_one(&path);
         }
