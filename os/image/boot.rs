@@ -346,3 +346,91 @@ impl<'a> BootCatalogue<'a> {
         Ok(segment)
     }
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const DISK: u64 = 1 << 20;
+    fn put(raw: &mut [u8], at: usize, bytes: &[u8]) {
+        raw[at..at + bytes.len()].copy_from_slice(bytes);
+    }
+    fn seal(raw: &mut [u8]) {
+        let sum = crc(raw);
+        put(raw, 12, &sum.to_le_bytes());
+    }
+    /// A one-sector catalogue: one native model segment on external device
+    /// `device`, and the given arenas as (address, bytes).
+    fn catalogue(device: u32, arenas: &[(u64, u64)]) -> std::vec::Vec<u8> {
+        let mut raw = std::vec![0u8; 512];
+        put(&mut raw, 0, b"MOSGPU01");
+        put(&mut raw, 8, &5u32.to_le_bytes());
+        put(&mut raw, 16, &1u32.to_le_bytes());
+        put(&mut raw, 20, &(arenas.len() as u32).to_le_bytes());
+        put(&mut raw, 24, &512u32.to_le_bytes());
+        put(&mut raw, 28, &40u32.to_le_bytes());
+        put(&mut raw, 32, &6u32.to_le_bytes());
+        put(&mut raw, 36, &device.to_le_bytes());
+        put(&mut raw, 48, &4096u64.to_le_bytes());
+        for (i, &(address, bytes)) in arenas.iter().enumerate() {
+            let at = 72 + i * 24;
+            put(&mut raw, at, &address.to_le_bytes());
+            put(&mut raw, at + 8, &bytes.to_le_bytes());
+        }
+        seal(&mut raw);
+        raw
+    }
+    #[test]
+    fn a_catalogue_exposes_its_native_model_and_arenas() {
+        let raw = catalogue(1, &[(0x1000, 0x1000), (0x2000, 0x800)]);
+        assert_eq!(BootCatalogue::header_bytes(&raw[..32], DISK).unwrap(), 512);
+        let boot = BootCatalogue::parse(&raw, DISK).unwrap();
+        assert_eq!(boot.capacity(), DISK);
+        assert_eq!((boot.segment_count(), boot.arena_count()), (1, 2));
+        assert_eq!(boot.model_count(), 1);
+        let ModelSource::Native { image } = boot.model(0).unwrap() else {
+            panic!("segment kind 6 is a native Image");
+        };
+        assert_eq!((image.device, image.bytes), (1, 4096));
+        assert!(boot.model(1).is_err());
+        assert_eq!(
+            boot.arena(1).unwrap().range,
+            Range {
+                address: 0x2000,
+                bytes: 0x800
+            }
+        );
+        assert!(boot.arena(2).is_err());
+        assert!(boot.segment(1).is_err());
+        // The only RAM owners are the arenas; the model lives on its own disk.
+        assert_eq!(boot.ram_count().unwrap(), 2);
+    }
+    #[test]
+    fn a_catalogue_that_misstates_itself_is_rejected() {
+        let raw = catalogue(1, &[(0x1000, 0x1000)]);
+        assert!(BootCatalogue::parse(&raw[..256], DISK).is_err());
+        assert!(BootCatalogue::parse(&raw, 256).is_err());
+        assert!(BootCatalogue::header_bytes(&raw[..31], DISK).is_err());
+        for (at, value) in [(0usize, b'X'), (8, 4), (24, 100), (28, 41), (200, 1)] {
+            let mut bad = raw.clone();
+            bad[at] = value;
+            if at != 200 {
+                seal(&mut bad);
+            }
+            assert!(BootCatalogue::parse(&bad, DISK).is_err(), "byte {at}");
+        }
+        // A flipped byte fails the checksum when the stored one is not redone.
+        let mut bad = raw.clone();
+        bad[48] ^= 1;
+        assert!(BootCatalogue::parse(&bad, DISK).is_err());
+    }
+    #[test]
+    fn overlapping_or_empty_arenas_and_an_internal_model_disk_are_rejected() {
+        assert!(
+            BootCatalogue::parse(&catalogue(1, &[(0x1000, 0x1000), (0x1800, 0x1000)]), DISK)
+                .is_err()
+        );
+        assert!(BootCatalogue::parse(&catalogue(1, &[(0x1000, 0)]), DISK).is_err());
+        assert!(BootCatalogue::parse(&catalogue(1, &[(u64::MAX, 2)]), DISK).is_err());
+        // A native model segment must name an external device.
+        assert!(BootCatalogue::parse(&catalogue(0, &[]), DISK).is_err());
+    }
+}

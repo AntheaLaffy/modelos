@@ -260,7 +260,10 @@ mod tests {
         for at in [0usize, 9, 24, 32, 41, 80, 85] {
             let mut bad = block;
             bad[at] ^= 0x40;
-            assert!(Header::parse(&bad, CAPACITY, LBA as u32).is_err(), "byte {at}");
+            assert!(
+                Header::parse(&bad, CAPACITY, LBA as u32).is_err(),
+                "byte {at}"
+            );
         }
     }
     #[test]
@@ -273,7 +276,12 @@ mod tests {
         let (h, a) = header([plain(1, 8, 9), none(), none(), none()]);
         assert!(matches!(h.image(&a), Err(Error::NoDevice)));
         // Two Image partitions, overlapping ranges and a range off the usable area.
-        let (h, a) = header([entry(IMAGE, 1, 8, 9), entry(IMAGE, 2, 10, 11), none(), none()]);
+        let (h, a) = header([
+            entry(IMAGE, 1, 8, 9),
+            entry(IMAGE, 2, 10, 11),
+            none(),
+            none(),
+        ]);
         assert!(h.image(&a).is_err());
         let (h, a) = header([entry(IMAGE, 1, 8, 12), plain(2, 12, 14), none(), none()]);
         assert!(h.image(&a).is_err());

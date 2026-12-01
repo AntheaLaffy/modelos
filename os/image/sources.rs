@@ -239,7 +239,10 @@ mod tests {
             bytes: 9,
         }];
         sources.copy_extents(&mut out).unwrap();
-        assert_eq!((out[0].logical, out[0].physical, out[0].bytes), (0, 512, 4096));
+        assert_eq!(
+            (out[0].logical, out[0].physical, out[0].bytes),
+            (0, 512, 4096)
+        );
         assert!(sources.copy_extents(&mut []).is_err());
         assert!(sources.extent(1).is_err());
         assert!(sources.object(2).is_err());
