@@ -8,13 +8,12 @@ use core::{mem::MaybeUninit, num::NonZeroUsize};
 
 /// Offsets written by the native encoder and consumed by slot relocation.
 #[derive(Clone, Copy)]
-pub struct KernelSite {
+pub(super) struct KernelSite {
     pub(super) bank: usize,
     pub(super) bank_bytes: usize,
     pub(super) start: usize,
     pub(super) bytes: usize,
     pub(super) qmd: usize,
-    pub(super) cluster: Option<launch::Cluster>,
     pub(super) next: Option<NonZeroUsize>,
 }
 
@@ -260,7 +259,7 @@ fn patch_qmd(
     Ok(())
 }
 
-pub(super) fn kernel(site: KernelSite, to: SlotAddresses, descriptors: &mut [u8]) -> Result<()> {
+fn kernel(site: KernelSite, to: SlotAddresses, descriptors: &mut [u8]) -> Result<()> {
     let bank = to.descriptor(site.bank);
     let params_begin = to.descriptor(site.start);
     let params_end = to.descriptor(site.start + site.bytes);

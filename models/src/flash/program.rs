@@ -633,7 +633,7 @@ impl<'image> Model<'image> {
             call.block,
             call.shared,
             call.cluster,
-        ).map(drop)
+        )
     }
     /// Template `index` of the Image's graph part as one Program: its captured
     /// QMDs in rank order (ties by index) through the one recorder
