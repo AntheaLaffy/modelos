@@ -1958,12 +1958,6 @@ unsafe fn settle_kept_kv(
     Ok(())
 }
 
-unsafe fn has_demand(instance: u64) -> bool {
-    crate::engine::owner::registry::get(instance).is_ok_and(|registered| {
-        registered.placement_request().is_some() || registered.pending_state_tokens() != 0
-    })
-}
-
 /// The protocol every change to memory another Instance holds goes through
 /// (its wake hold, its pool's shrink, reclaim and pressure, its park and RAM
 /// eviction): it changes only at that Instance's Step boundary, no Step in
