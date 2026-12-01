@@ -215,7 +215,7 @@ impl<'image> Model<'image> {
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let g = self.geometry();
-        let rows = self.validate_work(batch)?;
+        let rows: u32 = batch.iter().map(|w| w.count).sum();
         let pairs = rows.checked_mul(g.top_k).ok_or(gpu::Error::Bounds)?;
         let total = p.total_rows;
         let plan = self.select_mmq(p.layer, p.phase, p.experts, p.max_rows, p.units)?;
@@ -374,7 +374,7 @@ impl<'image> Model<'image> {
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let g = self.geometry();
-        let rows = self.validate_work(batch)?;
+        let rows: u32 = batch.iter().map(|w| w.count).sum();
         let total = rows.checked_mul(g.top_k).ok_or(gpu::Error::Bounds)?;
         let (kind, _, cols, _, _, _) = self.mmq_geometry(p.layer, p.phase)?;
         let mut chosen = None;

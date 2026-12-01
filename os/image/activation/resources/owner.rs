@@ -502,9 +502,6 @@ impl ReservedState {
     /// (`Resources::keep_kv`), before the added bytes. On an error the
     /// held extents stay the caller's.
     pub(crate) fn adopt(&mut self, held: &[memory::ObjectId]) -> Result<()> {
-        if held.len() != self.kept {
-            return Err(Error::State);
-        }
         let backing = self.backing.take().ok_or(Error::State)?;
         let (tokens, granule) = (self.layout.state.kv_tokens, self.layout.state.page_tokens);
         match unsafe {
@@ -728,9 +725,6 @@ impl<'c> Resources<'c> {
                     .map_err(|_| Error::Invalid)?
                     .template_bytes,
             );
-        }
-        if bank == 0 {
-            return Err(Error::Invalid);
         }
         let compute_units = code
             .channel_facts()

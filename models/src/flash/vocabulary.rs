@@ -1119,7 +1119,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                 &mut sink,
             ),
             "mtp_cache" => {
-                if self.batch.len() != 1 || self.model.validate_work(self.batch)? != rows {
+                if self.batch.len() != 1 || self.batch[0].count != rows {
                     return Err(gpu::Error::Invalid);
                 }
                 self.model.mtp_cache_calls(
@@ -1644,7 +1644,7 @@ impl<'image> Model<'image> {
         let d = self.live().draft;
         let g = self.geometry();
         if batch.len() != 1
-            || self.validate_work(batch)? != p.rows
+            || batch[0].count != p.rows
             || p.rows == 0
             || p.rows > self.prompt().chunk()
             || d.max_rows == 0

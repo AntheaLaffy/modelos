@@ -662,11 +662,7 @@ impl Body {
     /// Initialized logical data only after ALL actual part Steps and original
     /// module-source bounds/ELF parsing. This is not upload or model readiness.
     pub fn part(&self, kind: NativePart) -> Result<LoadedPart> {
-        let p = self.part_at(kind, 0)?;
-        if p.source != self.source(kind) {
-            return Err(Error::Invalid);
-        }
-        Ok(p)
+        self.part_at(kind, 0)
     }
     /// An original disk Move still owns accepted DMA. Observation only;
     /// it grants no access to a source that has not passed `fenced_part`.
@@ -1491,10 +1487,6 @@ impl Body {
             Error::Invalid
         })?;
         let planned = loads.load_count();
-        if planned == 0 {
-            self.site = 6;
-            return Err(Error::Invalid);
-        }
         self.count = usize::try_from(planned).map_err(|_| Error::Capacity)?;
         // A deferred admission has not allocated any arena or posted I/O.
         // Recompute this original plan after another idle body releases RAM;
@@ -1650,10 +1642,6 @@ impl Body {
         }
         // One `Read` per load: every one is either posted to a device or
         // written here.
-        if self.count == 0 {
-            self.site = 8;
-            return Err(Error::Invalid);
-        }
         let bytes = self
             .count
             .checked_mul(size_of::<Read>())

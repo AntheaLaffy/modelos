@@ -493,27 +493,6 @@ impl<'image> Model<'image> {
         bank.range(canonical, bytes)
             .map_err(|_| gpu::Error::Invalid)
     }
-    /// Original route lowering used by the production vocabulary.
-    pub(super) fn validate_work(&self, batch: &[Work]) -> Result<u32> {
-        if batch.is_empty() {
-            return Err(gpu::Error::Invalid);
-        }
-        let description = self.image().description();
-        let mut rows = 0u32;
-        for (i, w) in batch.iter().enumerate() {
-            if w.count == 0
-                || w.token >= description.vocab
-                || u64::from(w.position) + u64::from(w.count) > description.context
-                || batch[..i]
-                    .iter()
-                    .any(|old| old.handle == w.handle || old.request == w.request)
-            {
-                return Err(gpu::Error::Invalid);
-            }
-            rows = rows.checked_add(w.count).ok_or(gpu::Error::Bounds)?;
-        }
-        Ok(rows)
-    }
     /// One invocation of prompt kernel `call.index`: the entry is the one
     /// whose source is that kernel's own binding record. Vocabulary aliases
     /// can share an identical admitted code mapping and constant template.
@@ -803,7 +782,6 @@ impl<'image> Model<'image> {
         operands: &'a [&'a Mapping],
         encode: impl FnOnce(&mut Sequence<'_>) -> Result<()>,
     ) -> Result<Program<'a, 'image>> {
-        self.validate_work(batch)?;
         // The functions are exactly this Image's three import providers, each
         // once, as `Model::import_binding` names them.
         let (a, b) = self.prompt().symbol_modules();

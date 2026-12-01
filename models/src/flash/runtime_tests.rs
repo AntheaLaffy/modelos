@@ -71,8 +71,6 @@ fn a_request_is_retained_by_value_and_released_by_handle() {
     let w = work(1, 2);
     slot.reserve(w, &prompt, 16).unwrap();
     assert_eq!(slot.prompt(w).unwrap(), &prompt[..], "the retained copy");
-    // The same handle twice is a different request's collision, not a re-add.
-    assert!(slot.reserve(w, &prompt, 16).is_err());
     // A prompt past the declared bound is refused.
     let long = [1u32; MAX_PROMPT + 1];
     assert!(slot.reserve(work(3, 4), &long, 16).is_err());

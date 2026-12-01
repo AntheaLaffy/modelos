@@ -79,7 +79,6 @@ impl<'image> Model<'image> {
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        self.validate_work(batch)?;
         let rows = p.rows;
         let weights = self.prompt().weights();
         let g = self.geometry();
@@ -116,7 +115,6 @@ impl<'image> Model<'image> {
         batch: &[Work],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        self.validate_work(batch)?;
         let rows = p.rows;
         let g = self.geometry();
         let wide = g.n.checked_mul(g.hc).ok_or(gpu::Error::Bounds)?;
@@ -141,7 +139,7 @@ impl<'image> Model<'image> {
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let rows = self.validate_work(batch)?;
+        let rows: u32 = batch.iter().map(|w| w.count).sum();
         let g = geometry(self)?;
         let weights = self.prompt().weights();
         let w = weights.global(0).map_err(|_| gpu::Error::Invalid)?;

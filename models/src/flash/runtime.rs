@@ -2364,14 +2364,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         if self.requests.iter().flatten().count() >= self.request_capacity.min(MAX_REQUESTS) {
             return Err(Error::Capacity);
         }
-        if self
-            .requests
-            .iter()
-            .flatten()
-            .any(|r| r.work.handle == work.handle && r.work.request == work.request)
-        {
-            return Err(Error::Invalid);
-        }
         // Strata's conversation cache: a prompt that starts with the
         // checkpoint's tokens and goes on resumes in its slot at its length.
         let live = self.conversation_resume(prompt);
