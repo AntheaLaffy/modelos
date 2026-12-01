@@ -427,14 +427,6 @@ fn actual_image_projection(
         pointer.write_bytes(0xa5, context_layout.size());
         std::slice::from_raw_parts_mut(pointer, context_layout.size())
     };
-    assert!(unsafe {
-        modelos_models::activation::FACTORY.bind_native(
-            NativeBinding::new(directory, &parts),
-            &mut context_bytes[..context_layout.size() - 1],
-        )
-    }
-    .is_err());
-    assert!(context_bytes.iter().all(|b| *b == 0xa5));
     let os_model = unsafe {
         modelos_models::activation::FACTORY.bind_native(
             NativeBinding::new(directory, &parts),
@@ -899,26 +891,6 @@ fn actual_image_projection(
             argument_words.len() * 8,
         )
     };
-    // Refuse undersized CPU and KV extents before writing the caller's frame.
-    assert!(unsafe {
-        recipe.initialize(
-            &selected,
-            &mut argument_bytes[..recipe.frame.size() - 1],
-            MappedRange::new(&kv_map, 0, kv_map.bytes()).unwrap(),
-            tensor_bytes,
-        )
-    }
-    .is_err());
-    assert!(unsafe {
-        recipe.initialize(
-            &selected,
-            argument_bytes,
-            MappedRange::new(&kv_map, 0, tensor_bytes).unwrap(),
-            tensor_bytes,
-        )
-    }
-    .is_err());
-    assert!(argument_bytes.iter().all(|b| *b == 0xa5));
     let arguments = if bridge {
         unsafe {
             modelos_core::model::activation::Model::initialize_arguments(

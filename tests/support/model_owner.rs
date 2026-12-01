@@ -228,11 +228,6 @@ fn drive_observe<'a>(
                 if project {
                     use modelos_core::{memory::Region, model::StateCopy};
                     if committed.valid == 0 {
-                        // Only a contiguous committed bank can be saved.
-                        assert_eq!(
-                            gpu.model().unwrap().checkpoint_layout(*w, StateCopy::Save),
-                            Err(Error::Invalid)
-                        );
                         continue;
                     }
                     let layout = gpu

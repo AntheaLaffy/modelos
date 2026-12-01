@@ -1438,6 +1438,17 @@ struct Invocation {
             fresh.descriptors
         );
         assert_eq!(&target.push_words[..rebound.words], fresh.push_words);
+        // A later bind of the same Program into the slot its last bind left it
+        // in writes only the per-Step sites and still equals a fresh bind.
+        template
+            .prepare(&mut target, &old_copies, true, &old_workers, moved_readback)
+            .unwrap();
+        let again = template
+            .prepare(&mut target, &new_copies, true, &workers, moved_readback)
+            .unwrap();
+        assert_eq!(again, fresh.recording);
+        assert_eq!(&target.descriptor_bytes[..again.bytes], fresh.descriptors);
+        assert_eq!(&target.push_words[..again.words], fresh.push_words);
 
         // An ordinary port and a worker port may be patched together, in
         // declared order independent of the worker event's recording order.

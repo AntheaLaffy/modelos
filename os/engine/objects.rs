@@ -1719,11 +1719,10 @@ impl<'a> Instance<'a> {
         budget.decode_batch = budget.decode_batch.min(self.image.bounds.max_batch);
         self.budget = budget;
     }
-    fn reset_batch(&mut self) -> Error {
-        self.reset(
-            b"ROLE_INSTANCE_FAILED step=batch image_layout=",
-            Error::Engine,
-        );
+    /// Reset after a failed batch step; the log line names the failing call
+    /// and the underlying error.
+    fn reset_batch(&mut self, label: &[u8], cause: Error) -> Error {
+        self.reset(label, cause);
         Error::Engine
     }
     /// Publish one step. Admission may continue while its fence is outstanding.
@@ -1910,7 +1909,7 @@ impl<'a> Instance<'a> {
                 if count != n { flight.first = self.batch[0].handle.slot as usize; }
                 flight.complete = complete;
             },
-            Err(_) => return Err(self.reset_batch()),
+            Err(error) => return Err(self.reset_batch(b"ROLE_INSTANCE_FAILED step=batch_submit image_layout=", error)),
         }
         Ok(true)
     }
@@ -1978,7 +1977,7 @@ impl<'a> Instance<'a> {
                     return Ok(false);
                 }
                 Ok(PrefixPublish::Published | PrefixPublish::Skipped) => {}
-                _ => return Err(self.reset_batch()),
+                _ => return Err(self.reset_batch(b"ROLE_INSTANCE_FAILED step=batch_publish image_layout=", Error::Engine)),
             }
             flight.publish_cursor += 1;
             flight.publish_ticket = None;
@@ -2037,7 +2036,7 @@ impl<'a> Instance<'a> {
                     continue;
                 };
                 if token >= self.image.bounds.vocab {
-                    return Err(self.reset_batch());
+                    return Err(self.reset_batch(b"ROLE_INSTANCE_FAILED step=batch_committed image_layout=", Error::Engine));
                 }
                 let r = self.requests[slot].as_mut().unwrap();
                 r.position += 1;
@@ -2073,7 +2072,7 @@ impl<'a> Instance<'a> {
                     return Ok(None);
                 }
                 Ok(true) => {}
-                Err(_) => return Err(self.reset_batch()),
+                Err(error) => return Err(self.reset_batch(b"ROLE_INSTANCE_FAILED step=batch_poll image_layout=", error)),
             }
             flight.complete = true;
             self.flight = Some(flight);
@@ -2082,7 +2081,7 @@ impl<'a> Instance<'a> {
             .iter()
             .any(|t| *t >= self.image.bounds.vocab)
         {
-            return Err(self.reset_batch());
+            return Err(self.reset_batch(b"ROLE_INSTANCE_FAILED step=batch_output image_layout=", Error::Engine));
         }
         // The Step answers at its compute fence. The prompt checkpoints it
         // publishes (design.md: "prompt checkpoints ... use `Commit`") copy

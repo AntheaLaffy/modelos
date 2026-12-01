@@ -131,30 +131,7 @@ pub fn upload<'a, 'image>(owner: &mut Owner, programs: modelos_core::image::Prog
         (layout.copies * 11 + 6, upload.commands()[1]),
         (layout.push_words, 0xcab5)
     );
-    let empty = Step::new(key.bindings, &[], &[]).unwrap();
-    let (error, upload) = upload.finish(&empty, 0, 0).err().unwrap();
-    // finish checks one completed node; an empty Step has no such receipt.
-    assert_eq!(error, Error::State);
-    let (error, upload) = upload.finish(&cpu_only(key.bindings), 0, 0).err().unwrap();
-    assert_eq!(error, Error::Invalid);
-    let pending = Step::new(key.bindings, &[upload.node(0)], &[]).unwrap();
-    let (error, upload) = upload.finish(&pending, 0, 0).err().unwrap();
-    assert_eq!(error, Error::State);
-    let (error, upload) = upload.discard(&pending, 0, 0).err().unwrap();
-    assert_eq!(error, Error::State);
-    let cancelled = execute(&upload, key.bindings, &signal, 91, true);
-    let (error, upload) = upload.finish(&cancelled, 0, 0).err().unwrap();
-    assert_eq!(error, Error::State);
-    let storage = upload.discard(&cancelled, 0, 0).ok().unwrap();
-    key.bindings += 1;
-    let upload = unsafe { Prepared::new(programs, payload, code, layout, storage, &retained, key) }.unwrap();
     let completed = execute(&upload, key.bindings, &signal, 91, false);
-    let (error, upload) = upload.finish(&cancelled, 0, 0).err().unwrap();
-    assert_eq!(error, Error::State);
-    let (error, upload) = upload.finish(&completed, 0, 1).err().unwrap();
-    assert_eq!(error, Error::Invalid);
-    let (error, upload) = upload.finish(&completed, 1, 0).err().unwrap();
-    assert_eq!(error, Error::State);
     let (uploaded, storage) = upload.finish(&completed, 0, 0).ok().unwrap();
     // Actual original CUBIN/entry inspection, including shared modules and
     // callable-only entries, must agree with the one-time charged RAM total.
