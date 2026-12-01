@@ -676,7 +676,7 @@ impl ReservedState {
         let backing = self.backing.take().ok_or(Error::State)?;
         let (tokens, granule) = (self.layout.state.kv_tokens, self.layout.state.page_tokens);
         match unsafe {
-            objects::with_memory(|m| backing.adopt(m, held, ZERO_BYTES, tokens, granule))
+            objects::with_memory(|m| backing.adopt(m, held, tokens, granule))
         } {
             Ok(backing) => {
                 self.backing = Some(backing);

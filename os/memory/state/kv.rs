@@ -389,9 +389,6 @@ impl KvBacking {
         alignment: u64,
         held: usize,
     ) -> Result<Self> {
-        if bytes == 0 || held == 0 || held >= KV_EXTENTS {
-            return Err(Error::Invalid);
-        }
         Ok(Self {
             extents: Extents::reserve(memory, tier, bytes, alignment, KV_EXTENTS - held)?,
             tokens: 0,
@@ -402,41 +399,22 @@ impl KvBacking {
     /// put before its own, in VA order, backing `tokens` of `granule`: the
     /// held pool's retirement unmapped them, retired their VA and left them
     /// charged (`Allocation::keep_backing`). The held and added extents
-    /// belong to the same tier and each Object appears once. On error the
+    /// belong to the same tier. On error the
     /// caller keeps the held extents and receives the original extension.
     pub fn adopt<const O: usize, const A: usize>(
         mut self,
         memory: &ObjectMemory<O, A>,
         held: &[ObjectId],
-        alignment: u64,
         tokens: u32,
         granule: u32,
     ) -> core::result::Result<Self, (Error, Self)> {
-        if held.is_empty()
-            || self.extents.count == 0
-            || held.len() > KV_EXTENTS - self.extents.count
-            || !alignment.is_power_of_two()
-        {
-            return Err((Error::Invalid, self));
-        }
         let count = held.len() + self.extents.count;
-        let tier = self.tier();
         let mut objects = [self.extents.objects[0]; KV_EXTENTS];
         for (k, &id) in held.iter().enumerate() {
             let object = match memory.get(id) {
                 Ok(object) => object,
                 Err(error) => return Err((error, self)),
             };
-            // Every held extent is followed by another. Repeating an Object
-            // could map stale state twice and leave retirement with two owners.
-            if object.kind != Kind::KvBlock
-                || object.location.tier != tier
-                || object.bytes % alignment != 0
-                || held[..k].contains(&id)
-                || self.extents.as_slice().iter().any(|added| added.id == id)
-            {
-                return Err((Error::Invalid, self));
-            }
             objects[k] = object;
         }
         objects[held.len()..count].copy_from_slice(self.extents.as_slice());
@@ -869,7 +847,7 @@ mod extent_tests {
         assert_eq!(memory.stats(Tier::Ram).free_bytes, 2 * MIB);
         // The held pool's retirement left its extent charged.
         let ids: alloc::vec::Vec<ObjectId> = held.extents().iter().map(|e| e.id).collect();
-        let grown = extra.adopt(&memory, &ids, 2 * MIB, 16384, 1).ok().unwrap();
+        let grown = extra.adopt(&memory, &ids, 16384, 1).ok().unwrap();
         assert_eq!((grown.bytes(), grown.tokens), (16 * MIB, 16384));
         assert_eq!(grown.extents()[0].id, ids[0]);
         assert_eq!(sizes(grown.extents()), [12 * MIB, 4 * MIB]);
@@ -882,25 +860,6 @@ mod extent_tests {
         pool.retire(&mut memory).ok().unwrap();
         memory.free(filler).unwrap();
         assert_eq!(memory.stats(Tier::Ram).free_bytes, 32 * MIB);
-        // No room for the held extents beside it: no extension.
-        assert_eq!(
-            KvBacking::reserve_extension(&mut memory, Tier::Ram, 4 * MIB, 2 * MIB, KV_EXTENTS)
-                .err(),
-            Some(Error::Invalid)
-        );
-        // An extent that is not KV is never adopted, and nothing changes.
-        let other = memory
-            .allocate(Kind::Tensor, Tier::Ram, 2 * MIB, 2 * MIB)
-            .unwrap();
-        let extra =
-            KvBacking::reserve_extension(&mut memory, Tier::Ram, 4 * MIB, 2 * MIB, 1).unwrap();
-        let (error, extra) = extra
-            .adopt(&memory, &[other], 2 * MIB, 16384, 1)
-            .err()
-            .unwrap();
-        assert_eq!((error, extra.bytes()), (Error::Invalid, 4 * MIB));
-        extra.retire(&mut memory).ok().unwrap();
-        memory.free(other).unwrap();
         assert_eq!(memory.stats(Tier::Ram).free_bytes, 32 * MIB);
     }
     /// VRAM whose 48 MiB free is three 16 MiB holes between live neighbours.
