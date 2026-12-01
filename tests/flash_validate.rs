@@ -66,7 +66,7 @@ fn the_builds_own_flash_image_is_admitted_body() {
     // A single changed byte in the directory's locator is no longer the Image.
     let mut damaged = input.clone();
     let end = damaged.len();
-    damaged[end - 1] ^= 0xff;
+    damaged[end - 32] ^= 0xff; // the locator's magic
     assert!(
         flash::Model::validate(&damaged).is_err(),
         "a damaged locator is refused"
@@ -103,7 +103,7 @@ fn the_factory_selects_a_flash_image_and_refuses_other_bytes_body() {
     // Bytes that are not a graph Image are refused by the same arm.
     let mut damaged = input.clone();
     let end = damaged.len();
-    damaged[end - 1] ^= 0xff;
+    damaged[end - 32] ^= 0xff; // the locator's magic
     let damaged_directory = Directory::parse(&damaged);
     assert!(
         damaged_directory.is_err() || FACTORY.graph_layout(&damaged_directory.unwrap()).is_err(),

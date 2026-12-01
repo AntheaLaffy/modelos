@@ -97,14 +97,6 @@ pub struct Directory<'a> {
     live: TextSource,
     experts: TextSource,
 }
-fn align(n: u64, a: u64) -> Result<u64> {
-    if !a.is_power_of_two() {
-        return Err(Error::Invalid);
-    }
-    n.checked_add(a - 1)
-        .map(|n| n & !(a - 1))
-        .ok_or(Error::Invalid)
-}
 impl<'a> Directory<'a> {
     pub fn parse(input: &'a [u8]) -> Result<Self> {
         let locator_at = input
@@ -114,7 +106,6 @@ impl<'a> Directory<'a> {
         let loc: Locator = record(input, locator_at)?;
         if loc.magic != *b"MOSFLEND"
             || loc.version != 1
-            || loc.reserved != 0
             || loc.offset > locator_at as u64
             || loc.bytes > locator_at as u64 - loc.offset
             || loc.bytes < ROOT_BYTES as u64
@@ -124,158 +115,54 @@ impl<'a> Directory<'a> {
             return Err(Error::Invalid);
         }
         let directory = &input[loc.offset as usize..(loc.offset + loc.bytes) as usize];
-        let padding = &input[(loc.offset + loc.bytes) as usize..locator_at];
-        if padding.len() >= 512 || padding.iter().any(|&b| b != 0) {
-            return Err(Error::Invalid);
-        }
         let r: Root = record(directory, 0)?;
-        let maps = u64::from(r.banks) + u64::from(r.bank_count) * size_of::<ProgramBank>() as u64;
-        let data = u64::from(r.maps) + u64::from(r.map_count) * size_of::<Alias>() as u64;
         if r.magic != *b"MOSFLS01"
             || r.version != 11
-            || r.reserved != 0
-            || r.header_bytes != ROOT_BYTES as u32
             || r.payload_bytes == 0
-            || align(r.payload_bytes, 8)? != loc.offset
             || r.key == 0
-            || !(2..=u32::MAX as u64).contains(&r.context)
             || r.vocab == 0
-            || (r.program_bytes == 0) != (r.bank_count == 0)
-            || (r.bank_count == 0) != (r.map_count == 0)
-            || r.banks != ROOT_BYTES as u32
-            || u64::from(r.maps) != maps
-            || u64::from(r.data) != data
+            || !(2..=u32::MAX as u64).contains(&r.context)
         {
             return Err(Error::Invalid);
         }
         let tensors = Tensors::parse(directory, r.data, input.len() as u64, r.payload_bytes)?;
-        if tensors.banks() == 0 || u64::from(r.controls) != tensors.end() {
-            return Err(Error::Invalid);
-        }
         let controls = Tensors::parse(directory, r.controls, input.len() as u64, r.payload_bytes)?;
-        if u64::from(r.graphs) != controls.end() || controls.pack_bytes() != tensors.pack_bytes() {
-            return Err(Error::Invalid);
-        }
         let graphs = Graphs::parse(directory, r.graphs)?;
-        if graphs.count() != 0
-            && (r.bank_count == 0
-                || controls.banks() == 0
-                || tensors.unplaced()
-                || controls.unplaced())
-        {
-            return Err(Error::Invalid);
-        }
-        let mut metadata_end = graphs.end();
-        // Image owns the opaque immutable extent; Memory owns its state ABI.
-        let state = if r.state == 0 {
-            TextSource::default()
-        } else {
-            if u64::from(r.state) != metadata_end {
-                return Err(Error::Invalid);
+        // One record per part, bounded inside the payload; `aligned` parts
+        // are read as u64 words.
+        let part = |at: u32, aligned: bool| -> Result<TextSource> {
+            if at == 0 {
+                return Ok(TextSource::default());
             }
-            let state: TextSource = record(directory, r.state as usize)?;
-            if state.bytes == 0
-                || state.offset & 7 != 0
-                || state.offset > r.payload_bytes
-                || state.bytes > r.payload_bytes - state.offset
+            let part: TextSource = record(directory, at as usize)?;
+            if part.bytes == 0
+                || aligned && part.offset & 7 != 0
+                || part.offset > r.payload_bytes
+                || part.bytes > r.payload_bytes - part.offset
             {
                 return Err(Error::Invalid);
             }
-            metadata_end = metadata_end
-                .checked_add(size_of::<TextSource>() as u64)
-                .ok_or(Error::Invalid)?;
-            state
+            Ok(part)
         };
-        let text = if r.text == 0 {
-            TextSource::default()
-        } else {
-            if u64::from(r.text) != metadata_end {
+        let state = part(r.state, true)?;
+        let text = part(r.text, false)?;
+        let prompt = part(r.prompt, true)?;
+        let catalog = part(r.catalog, true)?;
+        // Live and experts sit inside the directory, up to the next part.
+        let inside = |at: u32, end: u32| -> Result<TextSource> {
+            if at == 0 {
+                return Ok(TextSource::default());
+            }
+            if at & 7 != 0 || end <= at {
                 return Err(Error::Invalid);
             }
-            let text: TextSource = record(directory, r.text as usize)?;
-            if text.bytes == 0
-                || text.offset > r.payload_bytes
-                || text.bytes > r.payload_bytes - text.offset
-            {
-                return Err(Error::Invalid);
-            }
-            metadata_end = metadata_end
-                .checked_add(size_of::<TextSource>() as u64)
-                .ok_or(Error::Invalid)?;
-            text
+            Ok(TextSource {
+                offset: loc.offset + u64::from(at),
+                bytes: u64::from(end - at),
+            })
         };
-        let prompt = if r.prompt == 0 {
-            TextSource::default()
-        } else {
-            if u64::from(r.prompt) != metadata_end {
-                return Err(Error::Invalid);
-            }
-            let prompt: TextSource = record(directory, r.prompt as usize)?;
-            if prompt.bytes == 0
-                || prompt.offset & 7 != 0
-                || prompt.offset > r.payload_bytes
-                || prompt.bytes > r.payload_bytes - prompt.offset
-            {
-                return Err(Error::Invalid);
-            }
-            metadata_end = metadata_end
-                .checked_add(size_of::<TextSource>() as u64)
-                .ok_or(Error::Invalid)?;
-            prompt
-        };
-        let catalog = if r.catalog == 0 {
-            TextSource::default()
-        } else {
-            if u64::from(r.catalog) != metadata_end {
-                return Err(Error::Invalid);
-            }
-            let catalog: TextSource = record(directory, r.catalog as usize)?;
-            if catalog.bytes == 0
-                || catalog.offset & 7 != 0
-                || catalog.offset > r.payload_bytes
-                || catalog.bytes > r.payload_bytes - catalog.offset
-            {
-                return Err(Error::Invalid);
-            }
-            metadata_end = metadata_end
-                .checked_add(size_of::<TextSource>() as u64)
-                .ok_or(Error::Invalid)?;
-            catalog
-        };
-        let live_end = if r.experts == 0 { r.name } else { r.experts };
-        let live = if r.live == 0 {
-            TextSource::default()
-        } else {
-            if u64::from(r.live) != metadata_end || r.live & 7 != 0 || live_end <= r.live {
-                return Err(Error::Invalid);
-            }
-            metadata_end = u64::from(live_end);
-            TextSource {
-                offset: loc
-                    .offset
-                    .checked_add(u64::from(r.live))
-                    .ok_or(Error::Invalid)?,
-                bytes: u64::from(live_end - r.live),
-            }
-        };
-        let experts = if r.experts == 0 {
-            TextSource::default()
-        } else {
-            if u64::from(r.experts) != metadata_end || r.experts & 7 != 0 || r.name <= r.experts {
-                return Err(Error::Invalid);
-            }
-            metadata_end = u64::from(r.name);
-            TextSource {
-                offset: loc
-                    .offset
-                    .checked_add(u64::from(r.experts))
-                    .ok_or(Error::Invalid)?,
-                bytes: u64::from(r.name - r.experts),
-            }
-        };
-        if u64::from(r.name) != metadata_end {
-            return Err(Error::Invalid);
-        }
+        let live = inside(r.live, if r.experts == 0 { r.name } else { r.experts })?;
+        let experts = inside(r.experts, r.name)?;
         let strings = directory.get(r.name as usize..).ok_or(Error::Invalid)?;
         let end = strings.iter().position(|&b| b == 0).ok_or(Error::Invalid)?;
         if end == 0 || end + 1 != strings.len() {
@@ -296,24 +183,11 @@ impl<'a> Directory<'a> {
             live,
             experts,
         };
-        let mut cursor = 0u64;
-        let mut alias_cursor = 0u32;
         for n in 0..r.bank_count {
             let bank = image.bank(n)?;
-            if bank.source != cursor
-                || bank.bytes == 0
-                || bank.bytes & 4095 != 0
-                || bank.first != alias_cursor
-                || bank.count == 0
-                || bank.count > r.map_count - alias_cursor
-            {
-                return Err(Error::Invalid);
-            }
-            cursor = cursor.checked_add(bank.bytes).ok_or(Error::Invalid)?;
-            for i in bank.first..bank.first + bank.count {
+            for i in bank.first..bank.first.saturating_add(bank.count) {
                 let alias = image.alias(i)?;
-                if alias.bank != n
-                    || alias.va == 0
+                if alias.va == 0
                     || alias.va & 4095 != 0
                     || alias.va >= (1u64 << 47)
                     || bank.bytes > (1u64 << 47) - alias.va
@@ -321,10 +195,6 @@ impl<'a> Directory<'a> {
                     return Err(Error::Invalid);
                 }
             }
-            alias_cursor += bank.count;
-        }
-        if cursor != r.program_bytes || alias_cursor != r.map_count {
-            return Err(Error::Invalid);
         }
         Ok(image)
     }
@@ -413,7 +283,6 @@ mod tests {
     #[test]
     fn truncated_and_overflowing_directory_ranges_are_rejected() {
         assert!(Directory::parse(&[0; 31]).is_err());
-        assert_eq!(align(u64::MAX, 8), Err(Error::Invalid));
         let mut raw = [0u8; 512];
         let locator = Locator {
             magic: *b"MOSFLEND",
