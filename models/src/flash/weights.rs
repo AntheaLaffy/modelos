@@ -420,3 +420,6 @@ impl Weights<'_> {
         self.mapping_count.set(0);
     }
 }
+#[cfg(test)]
+#[path = "weights_tests.rs"]
+mod tests;
