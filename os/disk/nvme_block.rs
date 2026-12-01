@@ -98,16 +98,6 @@ impl<'a, R: ControllerRegisters, A: DmaAddress> NvmeBlockQueue<'a, R, A> {
             next: 1,
         })
     }
-    fn limit(&self, disk: u64, memory: Location, bytes: u32) -> u32 {
-        let n = self.namespace.limit(disk, bytes);
-        if n == 0 {
-            return 0;
-        }
-        let Ok(bus) = self.address.bus(memory, n as u64, true) else {
-            return 0;
-        };
-        (self.prps.max_bytes(bus).min(n as u64) & !(self.namespace.alignment() - 1)) as u32
-    }
     /// A completed command is released only once its GPU visibility fence holds.
     fn visibility(&mut self) -> Result<Option<Result<()>>> {
         let Some(index) = self
@@ -137,8 +127,15 @@ impl<R: ControllerRegisters, A: DmaAddress> BlockQueue for NvmeBlockQueue<'_, R,
     fn max_in_flight(&self) -> usize {
         self.controller.io_depth().saturating_sub(1)
     }
-    fn max_bytes(&self, source: u64, destination: Location, bytes: u32) -> u32 {
-        self.limit(source, destination, bytes)
+    fn max_bytes(&self, disk: u64, memory: Location, bytes: u32) -> u32 {
+        let n = self.namespace.limit(disk, bytes);
+        if n == 0 {
+            return 0;
+        }
+        let Ok(bus) = self.address.bus(memory, n as u64, true) else {
+            return 0;
+        };
+        (self.prps.max_bytes(bus).min(n as u64) & !(self.namespace.alignment() - 1)) as u32
     }
     fn post(&mut self, disk: u64, memory: Location, bytes: u32) -> Result<Posted> {
         let Some(index) = self.commands.iter().position(|c| c.cookie == 0) else {

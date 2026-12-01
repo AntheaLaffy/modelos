@@ -489,7 +489,7 @@ impl ModelDisk {
     /// through its accepted Move. Writable cache media use their own authority.
     pub(crate) unsafe fn source(index: u16) -> Result<SourcePort> {
         let root = (&mut *core::ptr::addr_of_mut!(READ_SOURCES))
-            .root(index, || Self::bring_up(index).map_err(|_| Error::Engine))?;
+            .root(index, || Self::open(index, false).map_err(|_| Error::Engine))?;
         let (object, logical, bytes, queues) = root.facts(|disk| {
             let domain = u32::from(index)
                 .checked_add(3)
@@ -532,15 +532,6 @@ impl ModelDisk {
         })
     }
 
-    /// Find the virtio-blk function at `index` (in PCI enumeration order),
-    /// reset it, bind every negotiated queue, and read its declared capacity.
-    ///
-    /// # Safety
-    /// Once, on the boot core, before any other device is claimed. The RAM
-    /// pool is live and the function's BARs stay mapped for its life.
-    pub unsafe fn bring_up(index: u16) -> core::result::Result<Self, Refusal> {
-        Self::open(index, false)
-    }
     /// Inspect only the separately appended device's write/flush authority.
     /// Read-only Image devices are never reset or re-opened by this probe.
     /// # Safety
@@ -559,6 +550,12 @@ impl ModelDisk {
         }
         Self::open(index, true).map(Some).map_err(|_| Error::Engine)
     }
+    /// Find the virtio-blk function at `index` (in PCI enumeration order),
+    /// reset it, bind every negotiated queue, and read its declared capacity.
+    ///
+    /// # Safety
+    /// Once, on the boot core, before any other device is claimed. The RAM
+    /// pool is live and the function's BARs stay mapped for its life.
     unsafe fn open(index: u16, writable: bool) -> core::result::Result<Self, Refusal> {
         let slots = QUEUE_MAX / CHAIN;
         let bdf = virtio_block_function(index as usize).ok_or(Refusal::Missing)?;
