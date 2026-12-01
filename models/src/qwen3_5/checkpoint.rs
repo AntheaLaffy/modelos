@@ -212,9 +212,6 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
     /// Short inputs change neither schema nor any output Region.
     pub fn encode(&self, schema: &mut [u8], regions: &mut [Region]) -> Result<CheckpointLayout> {
         let count = self.layout.space.region_capacity as usize;
-        if schema.len() < self.layout.schema_bytes || regions.len() < count {
-            return Err(Error::Capacity);
-        }
         let f = self.schema.facts();
         let [kh, vh, kd, vd, width] = self.schema.linear_geometry().map_err(invalid)?;
         let [conv, recurrent] = self.geometry.cell_bytes();

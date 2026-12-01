@@ -170,16 +170,6 @@ impl Projection {
     /// Conservative split-K extent for the original1/16-row draft entries.
     /// The original factory may use fewer than the requested split count.
     pub fn workspace_bytes(&self, rows: u32) -> Result<u64> {
-        let phase = if rows == 1 {
-            0
-        } else if rows <= 16 {
-            1
-        } else {
-            2
-        };
-        if self.phase != phase {
-            return Err(Error::Unsupported);
-        }
         if !matches!(self.mode, 2 | 3) {
             return Ok(0);
         }

@@ -399,7 +399,7 @@ impl Wave<'_, '_> {
         let s = &self.scratch;
         let rows = s.rows();
         let table = m.compiled()?;
-        let layer = self.layers.get(i as usize).ok_or(Error::Bounds)?;
+        let layer = &self.layers[i as usize];
         let kind = if i == 0 {
             norm::Kind::Rms
         } else {
@@ -423,7 +423,7 @@ impl Wave<'_, '_> {
     ) -> Result<()> {
         let m = self.model;
         let s = &self.scratch;
-        let layer = self.layers.get(i as usize).ok_or(Error::Bounds)?;
+        let layer = &self.layers[i as usize];
         match &layer.mixing {
             Mixing::GatedDelta(w) => {
                 let (conv, recurrent) = self.state_layout.gdn(m.schema(), i, self.state)?;
@@ -493,7 +493,7 @@ impl Wave<'_, '_> {
         let s = &self.scratch;
         let rows = s.rows();
         let table = m.compiled()?;
-        let layer = self.layers.get(i as usize).ok_or(Error::Bounds)?;
+        let layer = &self.layers[i as usize];
         // Use original dense SiLU and the witnessed shape quantizer for prompt rows;
         // the decode fused masked quantizer keeps its witnessed policy.
         let activation = if prompt {
