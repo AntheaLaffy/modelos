@@ -251,3 +251,50 @@ fn disabling_preemption_posts_wfi_and_reports_only_collected_modes() {
         );
     }
 }
+
+fn tape_record(kind: u32, payload: &[u8]) -> Vec<u8> {
+    let mut r = Vec::new();
+    r.extend_from_slice(&kind.to_le_bytes());
+    r.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+    r.extend_from_slice(&[0; 16]);
+    r.extend_from_slice(payload);
+    r
+}
+fn words(w: &[u64]) -> Vec<u8> {
+    w.iter().flat_map(|v| v.to_le_bytes()).collect()
+}
+fn owner_words() -> Vec<u8> {
+    words(&[0, 0x4000, 0x8000, 0, 0, 0, 0, 7])
+}
+#[test]
+fn program_parse_reads_scratch_sizes_owner_and_domain() {
+    let mut tape = tape_record(4, &[0; 5000]);
+    tape.extend(tape_record(10, &[0; 100]));
+    tape.extend(tape_record(5, &[0; 300]));
+    tape.extend(tape_record(5, &[0; 200]));
+    tape.extend(tape_record(29, &owner_words()));
+    tape.extend(tape_record(31, &words(&[0; 9])));
+    let program = Program::parse(&tape).unwrap();
+    // Kind 4 rounds payload plus its 24-byte header up to a page; the largest
+    // reply wins for the receive side.
+    assert_eq!(program.scratch(), (8192, 300));
+    let vram = program.owner.vram();
+    assert_eq!((vram.address, vram.bytes), (0x4000, 0x8000));
+    assert_eq!(program.owner.channel(), 7);
+    assert!(program.contexts().is_empty());
+    assert!(program.hardware().is_none());
+}
+#[test]
+fn program_parse_rejects_missing_owner_or_domain_and_bad_records() {
+    let owner = tape_record(29, &owner_words());
+    let domain = tape_record(31, &words(&[0; 9]));
+    assert_eq!(Program::parse(&domain).err(), Some(Error::Missing));
+    assert_eq!(Program::parse(&owner).err(), Some(Error::Missing));
+    let short_owner = [tape_record(29, &[0; 56]), domain.clone()].concat();
+    assert_eq!(Program::parse(&short_owner).err(), Some(Error::Invalid));
+    let short_domain = [owner.clone(), tape_record(31, &[0; 64])].concat();
+    assert_eq!(Program::parse(&short_domain).err(), Some(Error::Invalid));
+    let mut truncated = [owner, domain].concat();
+    truncated.pop();
+    assert_eq!(Program::parse(&truncated).err(), Some(Error::Bounds));
+}
