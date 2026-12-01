@@ -6,10 +6,10 @@ use crate::qwen3::native;
 use modelos_core::{
     gpu::{
         self,
-        program::{compose_program, CopySlot, RecordedProgram, RelocationSlot},
+        program::{CopySlot, RecordedProgram, RelocationSlot},
     },
     memory::state::transfer::MappedRange,
-    model::graph::Graph,
+    model::graph::{compose, Graph},
 };
 
 impl Model<'_> {
@@ -41,7 +41,7 @@ impl Model<'_> {
         let layers = 0..plan.config.layer_count + 1;
         let segments = if sample { 0b11 } else { 0b01 };
         let rows = plan.config.rows;
-        compose_program(&mut sequence, graph, plan, layers, segments, rows, 0, |sequence, op, layer, _, o| {
+        sequence.append(|sequence| compose(graph, plan, layers, segments, rows, 0, gpu::Error::from, |op, layer, _, o| {
             plan.lower(&recipe, last_rows, sample, op, layer, o, &mut |op| match op {
                 native::model::Op::Kernel(call) => {
                     let mut found = registry.entries.iter().filter(|e| e.source().role == call.role);
@@ -70,7 +70,7 @@ impl Model<'_> {
                     sequence.copy(source, destination, bytes, None).map(|_| ())
                 }
             })
-        })?;
+        }))?;
         Ok((sequence.finish_template()?, input))
     }
 }

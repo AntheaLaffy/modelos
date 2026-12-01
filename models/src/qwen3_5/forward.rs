@@ -13,9 +13,9 @@ use super::{
     workspace::Buffer as B,
     Model, Op,
 };
-use modelos_core::gpu::{program::{compose_program, Sequence}, Error, Result};
+use modelos_core::gpu::{program::Sequence, Error, Result};
 use modelos_core::memory::state::transfer::MappedRange;
-use modelos_core::model::graph::{Graph, Places, Resolved};
+use modelos_core::model::graph::{compose, Graph, Places, Resolved};
 #[derive(Clone, Copy)]
 pub struct Tables<'a> {
     pub query_indptr: MappedRange<'a>,
@@ -608,8 +608,10 @@ impl Wave<'_, '_> {
             .and_then(|graph| graph.with_facts(&facts))
             .map_err(|_| Error::Invalid)?;
         let layers = 0..self.model.facts().layers;
-        compose_program(sequence, &graph, places, layers, mask, layout.rows(), self.scratch.arena(), |sequence, op, layer, _, o| {
-            lower(op, layer, o, &mut |command| record(sequence, command))
+        sequence.append(|sequence| {
+            compose(&graph, places, layers, mask, layout.rows(), self.scratch.arena(), Error::from, |op, layer, _, o| {
+                lower(op, layer, o, &mut |command| record(sequence, command))
+            })
         })
         .map(|_| ())
     }

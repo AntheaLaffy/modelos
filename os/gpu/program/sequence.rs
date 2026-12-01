@@ -313,7 +313,7 @@ impl<'a> Sequence<'a> {
     }
     /// Extend this recording with an operation that can fail outside the GPU
     /// encoder, such as resolving a later graph operand.
-    pub(super) fn append<T>(&mut self, record: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+    pub fn append<T>(&mut self, record: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
         if self.failed {
             return Err(Error::Invalid);
         }
@@ -1100,11 +1100,11 @@ struct Invocation {
             gpu::{
                 page_tables::Mapping,
                 program::{
-                    compose_program, ProgramTemplate, Storage,
+                    ProgramTemplate, Storage,
                 },
             },
             memory::{state::transfer::MappedRange, Tier},
-            model::graph::{Graph, Operand, Places, ShapeClassId, TemplateKey, Writer},
+            model::graph::{compose, Graph, Operand, Places, ShapeClassId, TemplateKey, Writer},
         };
         use core::{cell::UnsafeCell, mem::MaybeUninit, sync::atomic::AtomicU32};
 
@@ -1218,7 +1218,7 @@ struct Invocation {
                 Ok(())
             };
             assert_eq!(
-                compose_program(&mut sequence, &graph, &ports, 0..1, 1, 1, 0, &mut emit),
+                sequence.append(|s| compose(&graph, &ports, 0..1, 1, 1, 0, crate::gpu::Error::from, |op, l, r, o| emit(s, op, l, r, o))),
                 Ok(1)
             );
             let captured = launch::qmd_with_local(
@@ -1265,7 +1265,7 @@ struct Invocation {
                 )
                 .unwrap();
             assert_eq!(
-                compose_program(&mut sequence, &graph, &ports, 0..1, 2, 1, 0, emit),
+                sequence.append(|s| compose(&graph, &ports, 0..1, 2, 1, 0, crate::gpu::Error::from, |op, l, r, o| emit(s, op, l, r, o))),
                 Ok(1)
             );
             (sequence.finish_template().unwrap(), [first_copy, second_copy, worker_copy])

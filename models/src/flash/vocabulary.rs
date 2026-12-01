@@ -21,13 +21,13 @@ use super::{
 };
 use modelos_core::image::BankBinding;
 use modelos_core::memory::state::transfer::MappedRange;
-use modelos_core::model::graph::{Graph, Operand, Places, Resolved};
+use modelos_core::model::graph::{compose, Graph, Operand, Places, Resolved};
 use modelos_core::{
     gpu::{
         self,
         execution::Key,
         page_tables::Mapping,
-        program::{compose_program, CopySlot, Sequence, Storage, WorkerRun},
+        program::{CopySlot, Sequence, Storage, WorkerRun},
     },
     Work,
 };
@@ -1779,18 +1779,18 @@ impl<'image> Model<'image> {
                     mtp_inputs: &mtp_inputs,
                 };
                 for part in parts {
-                    compose_program(
-                        sequence,
-                        part.graph,
-                        &PlanPlaces { model: self, places: part.places, plans },
-                        part.layers.clone(),
-                        part.segments,
-                        rows,
-                        part.arena,
-                        |sequence, op, layer, rows, operands| {
-                            vocabulary.emit(sequence, op, layer, rows, operands)
-                        },
-                    )?;
+                    sequence.append(|sequence| {
+                        compose(
+                            part.graph,
+                            &PlanPlaces { model: self, places: part.places, plans },
+                            part.layers.clone(),
+                            part.segments,
+                            rows,
+                            part.arena,
+                            gpu::Error::from,
+                            |op, layer, rows, operands| vocabulary.emit(sequence, op, layer, rows, operands),
+                        )
+                    })?;
                 }
                 Ok(())
             })?

@@ -10,6 +10,14 @@ pub enum Error {
     Arguments,
 }
 pub type Result<T> = core::result::Result<T, Error>;
+impl From<crate::Error> for Error {
+    fn from(error: crate::Error) -> Self {
+        match error {
+            crate::Error::Capacity => Self::Bounds,
+            _ => Self::Invalid,
+        }
+    }
+}
 impl From<crate::resources::Error> for Error {
     fn from(error: crate::resources::Error) -> Self {
         match error {
