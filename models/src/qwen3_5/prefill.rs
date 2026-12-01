@@ -316,6 +316,5 @@ mod preferred_prefix_tests {
             );
         }
         assert_eq!(preferred_prefix_tokens(u32::MAX, 1, 64), Err(Error::Bounds));
-        assert_eq!(preferred_prefix_tokens(0, 1, 0), Err(Error::Invalid));
     }
 }

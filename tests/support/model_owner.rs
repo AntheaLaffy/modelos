@@ -613,6 +613,8 @@ fn drive_instance<'a>(
         // The owner's final publication acknowledgement precedes the
         // transport release in both paths; it is never acknowledged twice.
         if automatic {
+            #[cfg(not(feature = "kernel"))]
+            {
             // Exercise the production serving release seam, not a second
             // hand-written acknowledgement after the owner's publication.
             struct Transport;
@@ -642,7 +644,6 @@ fn drive_instance<'a>(
                 core::slice::from_mut(&mut connection),
                 &events,
                 &mut vec![0u8; 1024],
-                |_, _| Some(0),
                 |id, event| {
                     assert_eq!(id, 9);
                     instance.acknowledge(event.session, event.handle, 103)
@@ -651,6 +652,10 @@ fn drive_instance<'a>(
                 |_| {},
             )
             .unwrap();
+            }
+            // The kernel build serves over the NIC alone.
+            #[cfg(feature = "kernel")]
+            instance.acknowledge(41, handles[i], 103).unwrap();
         } else {
             instance.acknowledge(41, handles[i], 103).unwrap();
         }

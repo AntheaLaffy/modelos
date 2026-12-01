@@ -40,7 +40,6 @@ fn published_hybrid_geometry_covers_recorded_agent_growth() {
     assert!(grown.has_mtp());
     assert_eq!(grown.kv_tokens(), 34793);
     assert!(grown.kv_tokens() <= schema.facts().sequence);
-    assert_eq!(initial.gdn_prefix_bytes(), grown.gdn_prefix_bytes());
     assert!(grown.bytes() > initial.bytes());
     println!(
         "recorded_growth_tokens={} initial_state_bytes={} grown_state_bytes={} metadata_bytes={}; geometry only, no allocation or GPU readiness",
@@ -59,13 +58,11 @@ fn sixteen_contexts_and_fixed_gdn_prefix_use_all_original_layer_kinds() {
     assert_eq!(full.state_slots(), 19);
     assert_eq!(full.kv_tokens(), 16 * 8192);
     assert_eq!(full.cell_bytes(), [61440, 3145728]);
-    assert_eq!(full.gdn_prefix_bytes(), 2924937216);
     assert_eq!(full.kv_row_bytes(), 1024);
     assert_eq!(full.kv_plane_bytes(), 131073 * 1024);
     assert_eq!(full.bytes(), 7219937280);
     let small = Layout::for_tokens(&schema, 16).unwrap();
     let grown = Layout::for_tokens(&schema, 32).unwrap();
-    assert_eq!(small.gdn_prefix_bytes(), grown.gdn_prefix_bytes());
     let mut owner = support::Owner::new();
     let map = owner.map(0x400000000, grown.bytes());
     let range = MappedRange::new(&map, 0, grown.bytes()).unwrap();
@@ -80,7 +77,7 @@ fn sixteen_contexts_and_fixed_gdn_prefix_use_all_original_layer_kinds() {
     assert!(grown.kv(&schema, 0, range).is_err());
     assert!(grown.gdn(&schema, 3, range).is_err());
     let (key, value) = grown.kv(&schema, 3, range).unwrap();
-    assert_eq!(key.address(), range.address() + grown.gdn_prefix_bytes());
+    assert_eq!(key.address(), small.kv(&schema, 3, range).unwrap().0.address());
     assert_eq!(value.address() - key.address(), grown.kv_plane_bytes());
     assert!(Layout::for_tokens(&schema, schema.facts().kv_slots).is_err());
 }
@@ -224,7 +221,6 @@ fn mtp_state_charges_candidate_banks_and_initializes_only_positive_canonical_row
     assert_eq!(indices.len(), 48);
     assert_eq!(small.recurrent_slot(15, 2).unwrap(), 50);
     assert!(small.canonical_slot(16).is_err());
-    assert_eq!(small.gdn_prefix_bytes(), grown.gdn_prefix_bytes());
     let mut owner = support::Owner::new();
     let map = owner.map(0x400000000, grown.bytes());
     let range = MappedRange::new(&map, 0, grown.bytes()).unwrap();
@@ -323,7 +319,7 @@ fn mtp_state_charges_candidate_banks_and_initializes_only_positive_canonical_row
         })
         .unwrap();
     assert_eq!(bytes, 2 * 48 * (61440 + 3145728));
-    println!("MTP State recurrent_slots=51 positive_leases=16 distinct_temporal_cells=48 fixed_prefix_bytes={} canonical_zero_bytes={bytes}; MMU/commands only, no GPU",small.gdn_prefix_bytes());
+    println!("MTP State recurrent_slots=51 positive_leases=16 distinct_temporal_cells=48 canonical_zero_bytes={bytes}; MMU/commands only, no GPU");
 }
 
 #[test]

@@ -136,7 +136,8 @@ fn original_nvjet_calls_encode_through_the_common_sequence_with_fresh_cb0_bases(
             c.image_bytes().unwrap() as u64,
         );
         let mut loaded = vec![0; c.image_bytes().unwrap()];
-        c.load(&mut loaded, m.virtual_address()).unwrap();
+        c.load_with(&mut loaded, m.virtual_address(), |_| None)
+            .unwrap();
         code.push(m);
         originals.push(loaded);
     }

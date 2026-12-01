@@ -10,14 +10,14 @@ pub mod objects;
 
 /// A host test build's definitions of the image's assembly and text symbols,
 /// so `cargo test --features kernel` links. Never compiled into the image.
-#[cfg(all(feature = "kernel", test))]
+#[cfg(all(feature = "kernel", not(target_os = "none")))]
 pub mod host_stubs;
 /// GDT, IDT, local APIC and the AP startup sequence.
 pub mod processor;
 /// The C library surface a `std` staticlib names, at plain `extern "C"` names.
 /// A host test build links the real library, so these are the kernel's alone:
 /// defining them there would collide with it (`rust_eh_personality` first).
-#[cfg(all(feature = "kernel", not(test)))]
+#[cfg(all(feature = "kernel", target_os = "none"))]
 pub mod support;
 /// The serving owner's charged ELF TLS block and x86-64 thread pointer.
 pub(crate) mod tls;

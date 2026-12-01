@@ -111,8 +111,8 @@ for n in json.load(open(sys.argv[1]))['nodes']:
             assert_eq!(
                 l.ranges[i],
                 [
-                    f[15 + i * 2].parse().unwrap(),
-                    f[16 + i * 2].parse().unwrap()
+                    f[15 + i * 2].parse::<u32>().unwrap(),
+                    f[16 + i * 2].parse::<u32>().unwrap()
                 ]
             );
         }

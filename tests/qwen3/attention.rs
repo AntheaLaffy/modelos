@@ -20,6 +20,18 @@ fn config(rows: u32) -> DecodeAttention {
         output: 0xd000000,
     }
 }
+const METADATA_RANGES: [[u32; 2]; 10] = [
+    [0, 8],
+    [8, 8],
+    [16, 4],
+    [20, 4],
+    [24, 4],
+    [28, 4],
+    [32, 4],
+    [40, 8],
+    [48, 8],
+    [56, 8],
+];
 fn word(p: &[u8], at: usize) -> u32 {
     u32::from_le_bytes(p[at..at + 4].try_into().unwrap())
 }
@@ -124,8 +136,8 @@ for n in s['nodes']:
             assert_eq!(
                 l.ranges[i],
                 [
-                    f[16 + 2 * i].parse().unwrap(),
-                    f[17 + 2 * i].parse().unwrap()
+                    f[16 + 2 * i].parse::<u32>().unwrap(),
+                    f[17 + 2 * i].parse::<u32>().unwrap()
                 ]
             );
         }
@@ -202,7 +214,7 @@ fn offline_max64_engine_cubin_loads_and_accepts_the_fresh_b5_parameters() {
         .map(|&[at, n]| &p[at as usize..(at + n) as usize])
         .collect();
     let mut image = vec![0; c.image_bytes().unwrap()];
-    c.load(&mut image, 0x4000000000).unwrap();
+    c.load_with(&mut image, 0x4000000000, |_| None).unwrap();
     let mut cb = vec![0; 4096];
     k.arguments(&mut cb, &args).unwrap();
     assert_eq!(

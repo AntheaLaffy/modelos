@@ -51,7 +51,7 @@ pub mod server;
 /// envelope supplies the serial writer as a Rust function; this handler
 /// stops with interrupts off. Nothing unwinds, because there is no
 /// unwinder in the archive and no thread to unwind to.
-#[cfg(all(feature = "kernel", not(test)))]
+#[cfg(all(feature = "kernel", target_os = "none"))]
 #[panic_handler]
 fn panic(info: &core::panic::PanicInfo<'_>) -> ! {
     use crate::log::{puts, write_bytes};

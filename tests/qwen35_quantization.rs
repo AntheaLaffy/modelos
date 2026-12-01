@@ -349,7 +349,8 @@ fn original_tma_quantizer_sparse_parameters_encode_with_fresh_tensor_views() {
             c.image_bytes().unwrap() as u64,
         );
         let mut loaded = vec![0; c.image_bytes().unwrap()];
-        c.load(&mut loaded, mapping.virtual_address()).unwrap();
+        c.load_with(&mut loaded, mapping.virtual_address(), |_| None)
+            .unwrap();
         loaded_modules.push(loaded);
         code.push(mapping);
     }
