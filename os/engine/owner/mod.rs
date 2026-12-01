@@ -140,7 +140,6 @@ impl Gpu<'_> {
                     b"ROLE_PROGRAM_PLANNING instance=",
                     &[
                         (b"", instance),
-                        (b" serial_floor=", self.serial),
                         (b" requests=", work.len() as u64),
                     ],
                 );

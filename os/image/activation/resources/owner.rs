@@ -604,7 +604,6 @@ pub(crate) struct Resources<'c> {
     requirements: Requirements,
     experts_initialized: bool,
     /// The policy limits used to charge the actual retained backing.
-    /// Actual prepare Objects are rechecked against this same table.
     resource_budget: BudgetTable,
     /// Fixed compiler preparation storage when the model declares it.
     prepare_backings: Option<prepare::PrepareBackings>,

@@ -15,7 +15,7 @@ use crate::resources::Range;
 
 /// Sixteen physical pages of boot Object records. The kernel's static image
 /// charges this storage before usable RAM is admitted. Full Entry size (pins,
-/// Move state and generations included) determines capacity, not a guess about
+/// Move state included) determines capacity, not a guess about
 /// the number of model allocations. Range records cover each Object's current
 /// and pending destination. Exhaustion is explicit admission failure.
 ///
@@ -52,8 +52,8 @@ pub const NAMESPACE: u64 = 1;
 /// loop is one core, so a `static mut` reached only from that core is the
 /// whole of its synchronization; the accessors state that.
 static mut MEMORY: ObjectMemory<OBJECTS, RANGES> = ObjectMemory::new(NAMESPACE);
-/// The next id. `namespace/slot/generation` identifies an object, and the
-/// registry never reuses an Instance id, so a plain counter is enough.
+/// The next id. The registry never reuses an Instance id, so a plain counter
+/// is enough.
 static mut NEXT_SLOT: u32 = 0;
 
 /// Borrow the SAME canonical table for a bounded resource-factory operation.

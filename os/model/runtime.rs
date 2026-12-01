@@ -228,8 +228,8 @@ pub trait Runtime<'a> {
     }
 
     /// Prepare one retained Program and its declared peers with the owner's StepId.
-    /// The owner has rechecked the resource epoch and exact slot. Recheck the
-    /// selected committed inputs before claiming the model's state writers.
+    /// Recheck the selected committed inputs before claiming the model's
+    /// state writers.
     /// On success the Step owns the Program, dependencies and charged slot.
     /// Only the engine launches or polls
     /// it. The model keeps its Work/readback/state owners through `retire`,
