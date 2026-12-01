@@ -18,34 +18,17 @@ use core::sync::atomic::{AtomicU64, Ordering};
 pub use crate::log::{put, put_hex, ring, role_hex, role_puts, write_byte, write_str, COM1};
 
 /// TSC ticks per second, calibrated once at boot. Zero until then.
-#[cfg(not(test))]
 static TSC_HZ: AtomicU64 = AtomicU64::new(0);
-// Host tests simulate separate boots. A worker timing test must not clear
-// the calibration while a disk timing test holds its original transfer.
-#[cfg(test)]
-extern crate std;
-#[cfg(test)]
-std::thread_local! { static TSC_HZ: core::cell::Cell<u64> = const { core::cell::Cell::new(0) }; }
 
 /// Record the calibration. Split out because the PIT sequence that measures
 /// it lives with the rest of the processor state (`platform::processor`).
 pub fn set_ticks_per_second(hz: u64) {
-    #[cfg(not(test))]
     TSC_HZ.store(hz, Ordering::Release);
-    #[cfg(test)]
-    TSC_HZ.with(|clock| clock.set(hz));
 }
 
 /// The calibrated frequency, or zero before calibration.
 pub fn ticks_per_second() -> u64 {
-    #[cfg(not(test))]
-    {
-        TSC_HZ.load(Ordering::Acquire)
-    }
-    #[cfg(test)]
-    {
-        TSC_HZ.with(core::cell::Cell::get)
-    }
+    TSC_HZ.load(Ordering::Acquire)
 }
 
 /// The TSC, for the elapsed figures a boot reports.
@@ -207,21 +190,4 @@ pub(crate) unsafe fn physical(at: *const u8) -> u64 {
 pub unsafe fn mos_net_panic() -> ! {
     write_str(c"ROLE_NET_ERROR\n".as_ptr().cast());
     crate::platform::processor::halt()
-}
-
-#[cfg(test)]
-mod clock_tests {
-    extern crate std;
-    #[test]
-    fn one_test_calibration_cannot_reset_another_tests_clock() {
-        super::set_ticks_per_second(2_500_000_000);
-        std::thread::spawn(|| {
-            super::set_ticks_per_second(0);
-            assert_eq!(super::ticks_per_second(), 0);
-        })
-        .join()
-        .unwrap();
-        assert_eq!(super::ticks_per_second(), 2_500_000_000);
-        super::set_ticks_per_second(0);
-    }
 }

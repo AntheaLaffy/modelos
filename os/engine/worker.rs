@@ -326,7 +326,6 @@ mod tests {
         let completion = run_once(&mut queue, &mut Spin, Ticket { step: 1, op: 0 }, &op)
             .expect("a one-slot post completes in this call");
         assert!(completion.busy_ns > 0, "the Op took at least one tick");
-        crate::platform::envelope::set_ticks_per_second(0);
     }
 
     #[test]
