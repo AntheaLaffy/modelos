@@ -327,4 +327,109 @@ mod tests {
         bad[48] ^= 1;
         assert!(BootCatalogue::parse(&bad, DISK).is_err());
     }
+    /// A catalogue of the given segments as (kind, device, physical, bytes,
+    /// sector, source_device), padded to the one-sector header.
+    fn segments(rows: &[(u32, u32, u64, u64, u64, u32)]) -> std::vec::Vec<u8> {
+        let mut raw = std::vec![0u8; 512];
+        put(&mut raw, 0, b"MOSGPU01");
+        put(&mut raw, 8, &5u32.to_le_bytes());
+        put(&mut raw, 16, &(rows.len() as u32).to_le_bytes());
+        put(&mut raw, 24, &512u32.to_le_bytes());
+        put(&mut raw, 28, &40u32.to_le_bytes());
+        for (i, &(kind, device, physical, bytes, sector, source)) in rows.iter().enumerate() {
+            let at = 32 + i * 40;
+            put(&mut raw, at, &kind.to_le_bytes());
+            put(&mut raw, at + 4, &device.to_le_bytes());
+            put(&mut raw, at + 8, &physical.to_le_bytes());
+            put(&mut raw, at + 16, &bytes.to_le_bytes());
+            put(&mut raw, at + 24, &sector.to_le_bytes());
+            put(&mut raw, at + 36, &source.to_le_bytes());
+        }
+        seal(&mut raw);
+        raw
+    }
+    #[test]
+    fn internal_payloads_are_ram_extents_rounded_up_to_whole_sectors() {
+        // Tokenizer (kind 1) and bootstrap (kind 4) on the system disk, and
+        // one external native model that never becomes a RAM owner.
+        let raw = segments(&[
+            (1, 0, 0x10000, 700, 8, 0),
+            (4, 0, 0x20000, 1024, 16, 0),
+            (6, 1, 0, 4096, 0, 0),
+        ]);
+        let boot = BootCatalogue::parse(&raw, DISK).unwrap();
+        assert_eq!(boot.ram_count().unwrap(), 2);
+        let first = boot.ram(0).unwrap();
+        assert_eq!(first.range, Range { address: 0x10000, bytes: 1024 });
+        assert_eq!((first.kind, first.source), (4, RamSource::Segment(0)));
+        let second = boot.ram(1).unwrap();
+        assert_eq!(second.range, Range { address: 0x20000, bytes: 1024 });
+        assert_eq!(second.source, RamSource::Segment(1));
+        assert!(boot.ram(2).is_err());
+        assert_eq!(boot.tokenizer().unwrap().bytes, 700);
+        assert_eq!(boot.bootstrap().unwrap().sector, 16);
+    }
+    #[test]
+    fn arenas_come_before_payloads_in_the_ram_index() {
+        let mut raw = segments(&[(4, 0, 0x20000, 512, 1, 0)]);
+        put(&mut raw, 20, &1u32.to_le_bytes());
+        put(&mut raw, 72, &0x8000u64.to_le_bytes());
+        put(&mut raw, 80, &0x1000u64.to_le_bytes());
+        put(&mut raw, 88, &2u32.to_le_bytes());
+        seal(&mut raw);
+        let boot = BootCatalogue::parse(&raw, DISK).unwrap();
+        assert_eq!(boot.ram_count().unwrap(), 2);
+        let arena = boot.ram(0).unwrap();
+        assert_eq!((arena.kind, arena.source), (2, RamSource::Arena(0)));
+        assert_eq!(boot.ram(1).unwrap().source, RamSource::Segment(0));
+    }
+    #[test]
+    fn an_internal_segment_must_lie_inside_the_disk_but_an_external_one_need_not() {
+        let at_end = segments(&[(4, 0, 0x1000, 512, DISK / 512 - 1, 0)]);
+        assert!(BootCatalogue::parse(&at_end, DISK).is_ok());
+        let past_end = segments(&[(4, 0, 0x1000, 513, DISK / 512 - 1, 0)]);
+        assert!(BootCatalogue::parse(&past_end, DISK).is_err());
+        let overflow = segments(&[(4, 0, 0x1000, 512, u64::MAX / 256, 0)]);
+        assert!(BootCatalogue::parse(&overflow, DISK).is_err());
+        let external = segments(&[(6, 1, 0, 1 << 40, u64::MAX / 256, 0)]);
+        assert!(BootCatalogue::parse(&external, DISK).is_ok());
+    }
+    #[test]
+    fn a_misplaced_payload_is_rejected_when_its_ram_extent_is_read() {
+        let unaligned = segments(&[(4, 0, 0x20001, 512, 1, 0)]);
+        assert!(BootCatalogue::parse(&unaligned, DISK).unwrap().ram(0).is_err());
+        let wraps = segments(&[(4, 0, u64::MAX - 255, 512, 1, 0)]);
+        // The physical address is also unaligned here, so the extent is refused.
+        assert!(BootCatalogue::parse(&wraps, DISK).unwrap().ram(0).is_err());
+        let overflowing_size = segments(&[(4, 0, 0x1000, u64::MAX - 1, 0, 0)]);
+        assert!(BootCatalogue::parse(&overflowing_size, DISK).is_err());
+    }
+    #[test]
+    fn the_tokenizer_and_bootstrap_must_each_be_unique_internal_segments() {
+        let none = segments(&[(6, 1, 0, 4096, 0, 0)]);
+        let boot = BootCatalogue::parse(&none, DISK).unwrap();
+        assert!(boot.tokenizer().is_err() && boot.bootstrap().is_err());
+        let twice = segments(&[(4, 0, 0x1000, 512, 1, 0), (4, 0, 0x2000, 512, 2, 0)]);
+        assert!(BootCatalogue::parse(&twice, DISK).unwrap().bootstrap().is_err());
+        // The same kind on an external device is not an internal payload.
+        let external = segments(&[(4, 1, 0, 512, 0, 0), (4, 0, 0x2000, 512, 2, 0)]);
+        assert_eq!(BootCatalogue::parse(&external, DISK).unwrap().bootstrap().unwrap().physical, 0x2000);
+    }
+    #[test]
+    fn a_graph_model_pairs_its_initializer_with_the_programs_on_the_same_device() {
+        let raw = segments(&[
+            (7, 2, 0, 1024, 0, 0),
+            (8, 2, 0, 2048, 0, 9),
+            (7, 3, 0, 512, 0, 0),
+            (8, 4, 0, 256, 0, 5),
+        ]);
+        let boot = BootCatalogue::parse(&raw, DISK).unwrap();
+        assert_eq!(boot.model_count(), 2);
+        let ModelSource::Graph { programs, initializer, source_device } = boot.model(0).unwrap() else {
+            panic!("segment kind 8 is a graph initializer");
+        };
+        assert_eq!((programs.bytes, initializer.bytes, source_device), (1024, 2048, 9));
+        // Device 4 has an initializer but no programs segment.
+        assert!(boot.model(1).is_err());
+    }
 }
