@@ -540,21 +540,17 @@ impl<'a> Gpu<'a> {
         }
         Ok(())
     }
-    /// The token ids `work` carries, as the bound model recorded them.
-    pub fn owned_prompt(&self, work: Work) -> Result<&[u32]> {
-        self.native.as_ref().ok_or(Error::State)?.prompt(work)
-    }
     /// Whether this `Gpu` can take a binding: no model, binding or Step held.
     pub(crate) fn can_bind_model(&self) -> bool {
         self.native.is_none() && self.pending.is_none() && self.task.is_none()
     }
+    /// The bound model, for callers that read its per-Request state.
+    pub fn model(&self) -> Option<&dyn crate::model::Runtime<'a>> {
+        self.native.as_deref()
+    }
     /// Whether a model is bound.
     pub fn is_native(&self) -> bool {
         self.native.is_some()
-    }
-    /// A private metadata observation, not a checkpoint or copied KV lease.
-    pub fn request_version(&self, work: Work) -> Result<crate::memory::Version> {
-        self.native.as_ref().ok_or(Error::State)?.version(work)
     }
     /// Image lends its original Space/mappings after binding and through park.
     /// # Safety
@@ -577,38 +573,6 @@ impl<'a> Gpu<'a> {
             &mut self.serial,
             retired,
         )
-    }
-    /// Query the bound model's state codec while no execution Step owns it.
-    /// The returned layout grants no snapshot, transfer fence or cache hit.
-    pub fn request_checkpoint_layout(
-        &self,
-        work: Work,
-        copy: crate::model::StateCopy,
-    ) -> Result<Option<crate::model::CheckpointLayout>> {
-        if self.task.is_some() {
-            return Err(Error::State);
-        }
-        self.native
-            .as_ref()
-            .ok_or(Error::State)?
-            .checkpoint_layout(work, copy)
-    }
-    /// Fill caller-charged schema/ranges. The owning Flight keeps this Request
-    /// and the same Mapping/Version frozen through all later transfer fences.
-    pub fn encode_request_checkpoint(
-        &self,
-        work: Work,
-        copy: crate::model::StateCopy,
-        schema: &mut [u8],
-        regions: &mut [crate::memory::Region],
-    ) -> Result<crate::model::CheckpointLayout> {
-        if self.task.is_some() {
-            return Err(Error::State);
-        }
-        self.native
-            .as_ref()
-            .ok_or(Error::State)?
-            .checkpoint(work, copy, schema, regions)
     }
     /// Abandon the current Step and placement after a device failure; the
     /// Image owner retires the device state they held.
