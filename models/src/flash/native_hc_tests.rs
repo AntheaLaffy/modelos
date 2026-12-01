@@ -198,3 +198,87 @@ impl Slice<'_, '_> {
             .map_err(|_| modelos_core::Error::Invalid)
     }
 }
+
+fn word_at(bytes: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap())
+}
+fn wide_at(bytes: &[u8], at: usize) -> u64 {
+    u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap())
+}
+
+#[test]
+fn parameters_pad_unused_rows_and_put_the_row_count_before_the_tail_pointers() {
+    let row = Row {
+        residual: 0x11,
+        residual_out: 0x22,
+        apply: true,
+        eps: 7,
+        up_scale: 0x99,
+        ..Row::default()
+    };
+    let parameters = Parameters::new(&[row, Row::default()], 0xaa, 0xbb, 0xcc).unwrap();
+    let bytes = parameters.bytes();
+    assert_eq!(bytes.len(), PARAMETERS);
+    assert_eq!(wide_at(bytes, 0), 0x11);
+    assert_eq!(wide_at(bytes, 8), 0x22);
+    assert_eq!(bytes[16], 1);
+    assert_eq!(bytes[ROW_BYTES], 0, "the second row stays zeroed");
+    assert!(bytes[ROW_BYTES..MAX_ROWS * ROW_BYTES].iter().all(|b| *b == 0));
+    assert_eq!(wide_at(bytes, ROW_BYTES - 8), 0x99);
+    let tail = MAX_ROWS * ROW_BYTES;
+    assert_eq!(wide_at(bytes, tail), 0xaa);
+    assert_eq!(word_at(bytes, tail + 8), 2);
+    assert_eq!(wide_at(bytes, MULTI_BYTES), 0xbb);
+    assert_eq!(wide_at(bytes, MULTI_BYTES + 8), 0xcc);
+}
+
+#[test]
+fn parameters_accept_one_to_eight_rows_only() {
+    assert!(matches!(
+        Parameters::new(&[], 0, 0, 0),
+        Err(Error::Invalid)
+    ));
+    let rows = [Row::default(); MAX_ROWS + 1];
+    assert!(Parameters::new(&rows[..MAX_ROWS], 0, 0, 0).is_ok());
+    assert!(matches!(
+        Parameters::new(&rows, 0, 0, 0),
+        Err(Error::Invalid)
+    ));
+}
+
+#[test]
+fn entry_keys_cover_one_to_eight_rows_and_share_the_eight_row_variant() {
+    for rows in 1..=8 {
+        assert!(down_key(rows).unwrap().contains("gr_down_v4_kernel"));
+        assert!(up_key(rows).unwrap().contains("gr_up_v4_kernel"));
+    }
+    assert_ne!(down_key(1).unwrap(), down_key(2).unwrap());
+    assert_eq!(down_key(7).unwrap(), down_key(8).unwrap());
+    assert_eq!(up_key(7).unwrap(), up_key(8).unwrap());
+    for rows in [0, 9] {
+        assert!(matches!(down_key(rows), Err(Error::Invalid)));
+        assert!(matches!(up_key(rows), Err(Error::Invalid)));
+    }
+}
+
+#[test]
+fn post_parameters_are_the_four_pointers_then_three_words() {
+    let post = Post {
+        residual: 1,
+        value: 2,
+        injection: 3,
+        output: 4,
+        width: 5,
+        streams: 6,
+        scale: 0.25f32.to_bits(),
+    };
+    let parameters = post.parameters();
+    let bytes = parameters.bytes();
+    assert_eq!(bytes.len(), 44);
+    for (i, want) in [1, 2, 3, 4].into_iter().enumerate() {
+        assert_eq!(wide_at(bytes, i * 8), want);
+    }
+    assert_eq!(word_at(bytes, 32), 5);
+    assert_eq!(word_at(bytes, 36), 6);
+    assert_eq!(f32::from_bits(word_at(bytes, 40)), 0.25);
+}
