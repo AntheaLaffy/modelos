@@ -3,9 +3,10 @@
 //! charged immutable catalogue and original Scope/Object pins. Only small
 //! metadata reads are synchronous. Payload initialization uses the existing
 //! ExtentQueue -> DiskDevice -> Step path, with no second transport or loop.
+use crate::memory::{CoherentRam, MemoryRegion};
 use super::{
     boot::ImageSource,
-    objects::{self, RamBuffer},
+    objects,
 };
 use crate::{
     disk::{BlockQueue, DiskDevice, ExtentQueue},
@@ -34,9 +35,9 @@ fn partition_error(_: crate::image::Error) -> crate::Error {
 pub struct System<S> {
     source: Option<S>,
     partition: Option<Partition>,
-    arrays: Option<RamBuffer>,
-    header: Option<RamBuffer>,
-    metadata: Option<RamBuffer>,
+    arrays: Option<MemoryRegion<CoherentRam>>,
+    header: Option<MemoryRegion<CoherentRam>>,
+    metadata: Option<MemoryRegion<CoherentRam>>,
     scope: Option<Scope<'static, 'static>>,
     source_object: Option<ObjectId>,
     source_pin: Option<Lease>,
@@ -86,7 +87,7 @@ impl<S: ImageSource> System<S> {
         let header = Header::parse(block, capacity, block_bytes).map_err(crate::Error::from)?;
         let array = header.entry_read();
         let owned =
-            RamBuffer::allocate(4, array.bytes, 4096).map_err(|_| crate::Error::Capacity)?;
+            MemoryRegion::allocate(4, array.bytes, 4096).map_err(|_| crate::Error::Capacity)?;
         self.arrays = Some(owned);
         let target = core::slice::from_raw_parts_mut(
             self.arrays.as_ref().unwrap().pointer(),
@@ -113,7 +114,7 @@ impl<S: ImageSource> System<S> {
             return Err(crate::Error::Capacity);
         }
         self.header =
-            Some(RamBuffer::allocate(4, retained, 4096).map_err(|_| crate::Error::Capacity)?);
+            Some(MemoryRegion::allocate(4, retained, 4096).map_err(|_| crate::Error::Capacity)?);
         let cpu = self.header.as_ref().unwrap().pointer();
         source.read(
             partition.translate(0, retained).map_err(partition_error)?,
@@ -139,7 +140,7 @@ impl<S: ImageSource> System<S> {
             return Err(crate::Error::Capacity);
         }
         self.metadata = Some(
-            RamBuffer::allocate(
+            MemoryRegion::allocate(
                 4,
                 bytes as u64,
                 align_of::<Slot>().max(align_of::<SourceExtent>()) as u64,

@@ -56,13 +56,13 @@ impl Template<'_> {
 #[cfg(all(feature = "kernel", not(test)))]
 mod kernel {
     use super::*;
-    use crate::platform::objects::RamBuffer;
+    use crate::memory::{CoherentRam, MemoryRegion};
     use core::sync::atomic::{AtomicUsize, Ordering};
     static BASE: AtomicUsize = AtomicUsize::new(0);
     static MEMORY_BYTES: AtomicUsize = AtomicUsize::new(0);
     // One retained serving owner. Its Object/pin is never freed while the std
     // component or any of its destructors could still access this TLS block.
-    static mut STORAGE: Option<RamBuffer> = None;
+    static mut STORAGE: Option<MemoryRegion<CoherentRam>> = None;
     /// Install on the serialized serving core after original Memory setup,
     /// before any std call. Does not pretend an AP owns this component.
     pub(crate) unsafe fn initialize() -> Result<()> {
@@ -88,7 +88,7 @@ mod kernel {
             alignment: core::ptr::addr_of!(__tls_alignment) as usize,
         };
         let bytes = template.bytes()?;
-        let held = RamBuffer::allocate(0, bytes as u64, template.alignment as u64)
+        let held = MemoryRegion::allocate(0, bytes as u64, template.alignment as u64)
             .map_err(|_| Error::Capacity)?;
         let base = held.pointer();
         let thread = template.initialize(core::slice::from_raw_parts_mut(base, bytes))? as u64;

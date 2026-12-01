@@ -10,7 +10,7 @@ use super::retirement::Allocation;
 use crate::{
     gpu::{device::space::Space, page_tables::Mapping},
     memory::{self, ObjectId},
-    platform::objects::RamBuffer,
+    memory::{CoherentRam, MemoryRegion},
     Error, Result,
 };
 use core::mem::{align_of, size_of};
@@ -40,7 +40,7 @@ impl Part {
 
 #[must_use = "Retain the mappings through every reader, then retire them"]
 pub struct Residency {
-    _frame: Option<RamBuffer>,
+    _frame: Option<MemoryRegion<CoherentRam>>,
     parts: *mut Part,
     slots: *mut Allocation,
     refs: *mut &'static Mapping,
@@ -78,7 +78,7 @@ impl Residency {
         let align = align_of::<Part>()
             .max(align_of::<Allocation>())
             .max(align_of::<&Mapping>());
-        let frame = RamBuffer::allocate(4, end as u64, align as u64).map_err(|error| {
+        let frame = MemoryRegion::allocate(4, end as u64, align as u64).map_err(|error| {
             unsafe {
                 use crate::log::{role_hex, write_str};
                 write_str(c"ROLE_GRAPH_RESIDENCY_FRAME memory_error=".as_ptr().cast());

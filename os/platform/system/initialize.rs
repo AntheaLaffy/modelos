@@ -2,7 +2,8 @@
 //! Original boot payload activation driven once per EXISTING owner pass. One
 //! retained disk Device posts original Moves through real Steps; logical CRC
 //! advances only after the exact whole Step fence. No second owner loop.
-use super::{objects, Parts, RamBuffer};
+use super::{objects, Parts};
+use crate::memory::{CoherentRam, MemoryRegion};
 use crate::{
     disk::BlockQueue,
     engine::{Device, Status, Step},
@@ -21,7 +22,7 @@ use core::{
 #[must_use = "Keep activation owners through actual DMA drainage or reset"]
 pub struct Initialize<'a, S: BlockQueue> {
     parts: Parts<'a, S>,
-    metadata: Option<RamBuffer>,
+    metadata: Option<MemoryRegion<CoherentRam>>,
     loads: *mut Load<'a>,
     ram: *mut Ram<'a>,
     count: usize,
@@ -97,7 +98,7 @@ impl<'a, S: BlockQueue> Initialize<'a, S> {
             return Err(Error::Capacity);
         }
         self.metadata = Some(
-            RamBuffer::allocate(
+            MemoryRegion::allocate(
                 4,
                 bytes as u64,
                 align_of::<Load>().max(align_of::<Ram>()) as u64,

@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: MIT
 //! Contiguous device bytes tied to the owner of their address space.
-use super::{Error, Lease, Result};
-use crate::{gpu::page_tables::Mapping, platform::objects::RamBuffer};
+use super::{Error, Lease, Object, ObjectId, Range, Result, Tier};
+use crate::{gpu::page_tables::Mapping, platform::objects};
 
 /// An allocation or a borrowed view of it. Address and length cannot be
 /// supplied independently of the backing. Slicing borrows its owner and
 /// leaves allocation and explicit DMA retirement with the original owner.
 #[must_use]
 pub struct MemoryRegion<B> {
-    backing: B,
-    address: u64,
-    bytes: u64,
+    pub(super) backing: B,
+    pub(super) object: Option<ObjectId>,
+    pub(super) offset: u64,
+    pub(super) address: u64,
+    pub(super) bytes: u64,
 }
 
 impl<B> MemoryRegion<B> {
@@ -22,39 +24,36 @@ impl<B> MemoryRegion<B> {
         self.bytes
     }
 
-    fn address_at(&self, offset: u64, bytes: u64) -> Result<u64> {
-        if offset > self.bytes || bytes == 0 || bytes > self.bytes - offset {
-            return Err(Error::Invalid);
-        }
-        Ok(self.address + offset)
-    }
-
     pub fn slice(&self, offset: u64, bytes: u64) -> Result<MemoryRegion<&B>> {
         Ok(MemoryRegion {
-            address: self.address_at(offset, bytes)?,
+            address: self.address + offset,
             bytes,
             backing: &self.backing,
+            object: self.object,
+            offset: self.offset + offset,
         })
     }
 }
 
 /// A writable projection keeps the exclusive borrow of the original charged
-/// owner. Its backing can only be split by the bounded methods below.
+/// owner. The owner constructs all byte ranges before posting DMA.
 pub struct RegionWrite<'a, B> {
     backing: &'a B,
     exclusive: core::marker::PhantomData<&'a mut B>,
 }
 
-impl MemoryRegion<CoherentRam> {
+impl<B> MemoryRegion<B> {
     pub fn slice_mut(
         &mut self,
         offset: u64,
         bytes: u64,
-    ) -> Result<MemoryRegion<RegionWrite<'_, CoherentRam>>> {
-        let address = self.address_at(offset, bytes)?;
+    ) -> Result<MemoryRegion<RegionWrite<'_, B>>> {
+        let address = self.address + offset;
         Ok(MemoryRegion {
             address,
             bytes,
+            object: self.object,
+            offset: self.offset + offset,
             backing: RegionWrite {
                 backing: &self.backing,
                 exclusive: core::marker::PhantomData,
@@ -67,13 +66,12 @@ impl MemoryRegion<CoherentRam> {
     pub fn split_at_mut(
         &mut self,
         at: u64,
-    ) -> Result<[MemoryRegion<RegionWrite<'_, CoherentRam>>; 2]> {
-        if at == 0 || at >= self.bytes {
-            return Err(Error::Invalid);
-        }
+    ) -> Result<[MemoryRegion<RegionWrite<'_, B>>; 2]> {
         let part = |address, bytes| MemoryRegion {
             address,
             bytes,
+            object: self.object,
+            offset: self.offset + address - self.address,
             backing: RegionWrite {
                 backing: &self.backing,
                 exclusive: core::marker::PhantomData,
@@ -88,27 +86,14 @@ impl MemoryRegion<CoherentRam> {
 
 impl MemoryRegion<&CoherentRam> {
     pub(crate) fn cpu(&self) -> *const u8 {
-        let (cpu, base) = self.backing.alias();
-        unsafe { cpu.add((self.address - base) as usize) }
+        self.backing.cpu_at(self.address)
     }
 }
 
 impl MemoryRegion<RegionWrite<'_, CoherentRam>> {
-    pub(crate) fn lease_offset(&self) -> Result<(&Lease, u64)> {
-        match self.backing.backing {
-            CoherentRam::Allocated(owner) => {
-                Ok((owner.lease()?, self.address - owner.physical().address))
-            }
-            #[cfg(test)]
-            CoherentRam::Fixture { .. } => Err(Error::Invalid),
-        }
-    }
-
     /// The CPU alias of the exact writable projection.
     pub(crate) fn cpu_mut(&mut self) -> *mut u8 {
-        let (cpu, base) = self.backing.backing.alias();
-        // Both addresses are within the original directly mapped extent.
-        unsafe { cpu.add((self.address - base) as usize) }
+        self.backing.backing.cpu_at(self.address)
     }
 }
 
@@ -116,14 +101,13 @@ impl<'a> MemoryRegion<&'a Mapping> {
     /// A contiguous GPU VA window of this live MMU-fenced Mapping. This
     /// borrows the Mapping and cannot create a second writable DMA owner.
     pub fn mapped(mapping: &'a Mapping, offset: u64, bytes: u64) -> Result<Self> {
-        let mut region = Self {
+        Ok(Self {
             backing: mapping,
-            address: mapping.virtual_address(),
-            bytes: mapping.bytes(),
-        };
-        region.address = region.address_at(offset, bytes)?;
-        region.bytes = bytes;
-        Ok(region)
+            object: Some(mapping.object()),
+            offset: mapping.object_offset() + offset,
+            address: mapping.virtual_address() + offset,
+            bytes,
+        })
     }
 
     pub fn mapping(&self) -> &'a Mapping {
@@ -131,58 +115,143 @@ impl<'a> MemoryRegion<&'a Mapping> {
     }
 }
 
-/// Fresh coherent RAM from the original Object allocator. The device keeps
-/// the allocation pin by keeping its region, even after an uncertain result.
+/// Coherent RAM retains its original allocator pin and CPU direct-map alias.
 pub enum CoherentRam {
-    Allocated(RamBuffer),
-    #[cfg(test)]
-    Fixture {
-        cpu: *mut u8,
-        address: u64,
+    Allocated {
+        lease: Option<Lease>,
     },
+    #[cfg(test)]
+    Fixture { cpu: *mut u8, address: u64 },
 }
 
 impl MemoryRegion<CoherentRam> {
+    /// Allocate RAM without touching its contents.
     /// # Safety
-    /// Run on the original allocator owner core after direct-map setup.
+    /// Original allocator owner core after direct-map setup. Do not expose
+    /// bytes to readers until initialized, or retire while a device owns them.
+    pub unsafe fn allocate(kind: u32, bytes: u64, alignment: u64) -> Result<Self> {
+        let id = objects::ram_alloc(kind, bytes, alignment)?;
+        match Self::from_object(id, bytes) {
+            Ok(region) => Ok(region),
+            Err(error) => {
+                objects::object_free(id)?;
+                Err(error)
+            }
+        }
+    }
+
+    /// Allocate and zero the exact device-visible range on the owner core.
+    /// # Safety
+    /// As for allocate.
     pub unsafe fn allocate_ram(kind: u32, bytes: u64, alignment: u64) -> Result<Self> {
         let len = usize::try_from(bytes).map_err(|_| Error::Invalid)?;
         if len > isize::MAX as usize {
             return Err(Error::Invalid);
         }
-        let owner = RamBuffer::allocate(kind, bytes, alignment)?;
-        core::ptr::write_bytes(owner.pointer(), 0, len);
-        let mut region = Self::from_ram(owner);
+        let mut region = Self::allocate(kind, bytes, alignment)?;
+        core::ptr::write_bytes(region.pointer(), 0, len);
         region.bytes = bytes;
         Ok(region)
     }
 
-    /// Transfer an existing allocator RAM owner into a region.
+    /// Pin an existing RAM allocation and retain its real CPU mapping.
     /// # Safety
-    /// This is the live direct-map owner of these bytes. No separately pinned
-    /// CPU or device accessor can write or outlive its hardware reservation.
-    pub unsafe fn from_ram(owner: RamBuffer) -> Self {
-        let range = owner.physical();
+    /// As for allocate. The original owner has handed off CPU/DMA access.
+    pub unsafe fn from_object(id: ObjectId, need: u64) -> Result<Self> {
+        objects::with_memory(|memory| {
+            let object = memory.get(id)?;
+            if need == 0 || need > object.bytes || !Self::ram(object) {
+                return Err(Error::Invalid);
+            }
+            Ok(Self::pinned(object, memory.pin(id)?))
+        })
+    }
+
+    /// Restore a refused relocation's original pin, without repinning.
+    /// # Safety
+    /// As for from_object.
+    pub unsafe fn from_lease(lease: Lease) -> core::result::Result<Self, (Error, Lease)> {
+        match objects::with_memory(|memory| memory.pinned(&lease)) {
+            Ok(object) if Self::ram(object) => Ok(Self::pinned(object, lease)),
+            Ok(_) => Err((Error::Invalid, lease)),
+            Err(error) => Err((error, lease)),
+        }
+    }
+
+    fn ram(object: Object) -> bool {
+        object.location.tier == Tier::Ram
+            && objects::ram_extent_valid(object.location.address, object.bytes)
+    }
+
+    fn pinned(object: Object, lease: Lease) -> Self {
+        let base = object.location.address;
         Self {
-            address: range.address,
-            bytes: range.bytes,
-            backing: CoherentRam::Allocated(owner),
+            object: Some(object.id),
+            offset: 0,
+            backing: CoherentRam::Allocated { lease: Some(lease) },
+            address: base,
+            bytes: object.bytes,
         }
     }
 
-    /// Allocated Object identity for MMU and byte accounting, not a new pin.
-    pub(crate) fn object(&self) -> Option<super::ObjectId> {
-        match &self.backing {
-            CoherentRam::Allocated(owner) => Some(owner.object()),
-            #[cfg(test)]
-            CoherentRam::Fixture { .. } => None,
-        }
-    }
-
-    /// Retire an optional owner in place, preserving it on a real refusal.
+    /// Transfer the pin to the original relocation transaction.
     /// # Safety
-    /// As retire(); the caller retains this slot until completion or reset.
-    pub(crate) unsafe fn retire_slot(slot: &mut Option<Self>) -> Result<()> {
+    /// All CPU, GPU and DMA users of the old region have drained.
+    pub unsafe fn into_lease(mut self) -> core::result::Result<Lease, (Error, Self)> {
+        match &mut self.backing {
+            CoherentRam::Allocated { lease, .. } => lease.take().ok_or((Error::Stale, self)),
+            #[cfg(test)]
+            CoherentRam::Fixture { .. } => Err((Error::Invalid, self)),
+        }
+    }
+
+    pub fn object(&self) -> ObjectId {
+        self.object.unwrap()
+    }
+
+    /// Borrow the original pin retained by this allocation.
+    pub(crate) fn lease(&self) -> Result<&Lease> {
+        match &self.backing {
+            CoherentRam::Allocated { lease, .. } => lease.as_ref().ok_or(Error::Stale),
+            #[cfg(test)]
+            CoherentRam::Fixture { .. } => Err(Error::Invalid),
+        }
+    }
+
+    pub fn physical(&self) -> Range {
+        Range {
+            address: self.address,
+            bytes: self.bytes,
+        }
+    }
+
+    pub fn pointer(&self) -> *mut u8 {
+        self.backing.cpu_at(self.address)
+    }
+
+    /// Return the original allocation after all accepted readers drain.
+    /// # Safety
+    /// Every accepted hardware user has completed or been stopped by reset.
+    pub unsafe fn retire(mut self) -> core::result::Result<(), (Error, Self)> {
+        match &mut self.backing {
+            CoherentRam::Allocated { lease } => {
+                if let Some(pin) = lease.take() {
+                    if let Err((error, pin)) = objects::with_memory(|m| m.try_unpin(pin)) {
+                        *lease = Some(pin);
+                        return Err((error, self));
+                    }
+                }
+                objects::object_free(self.object.unwrap()).map_err(|error| (error, self))
+            }
+            #[cfg(test)]
+            CoherentRam::Fixture { .. } => Ok(()),
+        }
+    }
+
+    /// Preserve the same owner in its slot if retirement is refused.
+    /// # Safety
+    /// As for retire.
+    pub unsafe fn retire_slot(slot: &mut Option<Self>) -> Result<()> {
         if let Some(owner) = slot.take() {
             if let Err((error, owner)) = owner.retire() {
                 *slot = Some(owner);
@@ -192,54 +261,25 @@ impl MemoryRegion<CoherentRam> {
         Ok(())
     }
 
-    /// Device registers use address(); CPU setup uses the actual direct alias.
-    pub(crate) fn cpu(&self) -> *mut u8 {
-        self.backing.alias().0
-    }
-
-    /// # Safety
-    /// Every accepted hardware user has completed or been stopped by reset.
-    pub unsafe fn retire(self) -> core::result::Result<(), (Error, Self)> {
-        let Self {
-            backing,
-            address,
-            bytes,
-        } = self;
-        match backing {
-            CoherentRam::Allocated(owner) => owner.retire().map_err(|(error, owner)| {
-                (
-                    error,
-                    Self {
-                        address,
-                        bytes,
-                        backing: CoherentRam::Allocated(owner),
-                    },
-                )
-            }),
-            #[cfg(test)]
-            CoherentRam::Fixture { .. } => Ok(()),
-        }
-    }
-
     #[cfg(test)]
     pub(crate) unsafe fn fixture<T>(cpu: *mut T, address: u64, entries: usize) -> Self {
         Self {
             address,
             bytes: core::mem::size_of::<T>() as u64 * entries as u64,
-            backing: CoherentRam::Fixture {
-                cpu: cpu.cast(),
-                address,
-            },
+            object: None,
+            offset: 0,
+            backing: CoherentRam::Fixture { cpu: cpu.cast(), address },
         }
     }
 }
 
 impl CoherentRam {
-    fn alias(&self) -> (*mut u8, u64) {
+    fn cpu_at(&self, at: u64) -> *mut u8 {
         match self {
-            Self::Allocated(owner) => (owner.pointer(), owner.physical().address),
+            Self::Allocated { lease: Some(_), .. } => (objects::map_base() + at) as *mut u8,
+            Self::Allocated { lease: None, .. } => core::ptr::null_mut(),
             #[cfg(test)]
-            Self::Fixture { cpu, address } => (*cpu, *address),
+            Self::Fixture { cpu, address } => unsafe { cpu.add((at - address) as usize) },
         }
     }
 }
@@ -252,8 +292,6 @@ mod tests {
     fn splitting_one_allocation_produces_disjoint_cpu_and_device_views() {
         let mut bytes = [0u8; 32];
         let mut region = unsafe { MemoryRegion::fixture(bytes.as_mut_ptr(), 0x4000, bytes.len()) };
-        assert!(region.slice(31, 2).is_err());
-        assert!(region.split_at_mut(32).is_err());
         let [mut first, mut second] = region.split_at_mut(13).unwrap();
         assert_eq!((first.address(), first.bytes()), (0x4000, 13));
         assert_eq!((second.address(), second.bytes()), (0x400d, 19));

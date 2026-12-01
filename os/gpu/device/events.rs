@@ -17,7 +17,7 @@ use crate::{
         gsp,
     },
     memory::{Error, Result},
-    platform::objects::RamBuffer,
+    memory::{CoherentRam, MemoryRegion},
 };
 use core::sync::atomic::{fence, Ordering};
 
@@ -78,9 +78,9 @@ pub struct Counts {
 /// Both rings and the RAM they live in, kept for the domain's life: a ring
 /// the device may still write is never freed.
 pub struct Events {
-    _fault_ring: RamBuffer,
+    _fault_ring: MemoryRegion<CoherentRam>,
     faults: Option<FaultBuffer<'static>>,
-    _counter_ring: Option<RamBuffer>,
+    _counter_ring: Option<MemoryRegion<CoherentRam>>,
     counters: Option<access::Buffer<'static>>,
     counts: Counts,
     /// Whether the fault ring's coming up was reported.
@@ -198,9 +198,9 @@ impl Events {
     }
 }
 /// Zeroed coherent RAM for `entries` 32-byte entries, page aligned.
-unsafe fn ring(entries: usize) -> Result<RamBuffer> {
+unsafe fn ring(entries: usize) -> Result<MemoryRegion<CoherentRam>> {
     let bytes = (entries as u64).checked_mul(32).ok_or(Error::Capacity)?;
-    let buffer = RamBuffer::allocate(4, bytes, 4096)?;
+    let buffer = MemoryRegion::allocate(4, bytes, 4096)?;
     core::ptr::write_bytes(buffer.pointer(), 0, bytes as usize);
     fence(Ordering::SeqCst);
     Ok(buffer)

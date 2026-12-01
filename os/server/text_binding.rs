@@ -222,18 +222,18 @@ fn status_of(code: i32) -> Error {
 /// The heap the `std` crate allocates from.
 ///
 /// std/libc allocator adapter over the ONE Memory heap. Each extent comes
-/// from the original ObjectMemory, and its exact RamBuffer/pin is retained
+/// from the original ObjectMemory, and its exact RAM region/pin is retained
 /// inside that same extent. Growth is driven by actual allocation pressure,
 /// bounded by original RAM/object admission rather than a model-size constant.
 mod heap {
-    use crate::{memory::heap::Heap as Arena, platform::objects::RamBuffer};
+    use crate::{memory::{heap::Heap as Arena, CoherentRam, MemoryRegion}};
     use core::{
         alloc::{GlobalAlloc, Layout},
         mem::{align_of, size_of},
     };
     struct Chunk {
         next: *mut Chunk,
-        _owner: RamBuffer,
+        _owner: MemoryRegion<CoherentRam>,
     }
     static mut ARENA: Arena = Arena::new();
     static mut CHUNKS: *mut Chunk = core::ptr::null_mut();
@@ -258,10 +258,10 @@ mod heap {
             .ok_or(crate::Error::Capacity)?;
         let preferred = NEXT_BYTES.max(minimum).max(4096);
         let alignment = layout.align().max(4096).max(align_of::<Chunk>());
-        let held = match RamBuffer::allocate(0, preferred as u64, alignment as u64) {
+        let held = match MemoryRegion::allocate(0, preferred as u64, alignment as u64) {
             Ok(held) => held,
             Err(_) if preferred > minimum => {
-                RamBuffer::allocate(0, minimum as u64, alignment as u64)
+                MemoryRegion::allocate(0, minimum as u64, alignment as u64)
                     .map_err(|_| crate::Error::Capacity)?
             }
             Err(_) => return Err(crate::Error::Capacity),

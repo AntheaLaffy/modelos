@@ -20,7 +20,6 @@ use crate::disk::{BlockQueue, DmaTransfer, NvmeBlockQueue};
 use crate::memory::{CoherentRam, MemoryRegion};
 use crate::pci;
 use crate::platform::boot::{ImageSource, PAGE_BYTES};
-use crate::platform::objects;
 use crate::{disk::DmaAddress, memory::Location, memory::Tier, step::Posted, Error, Result};
 
 /// The NVMe class code: mass storage, non-volatile memory.
@@ -90,7 +89,7 @@ impl DmaAddress for Ram {
 // queue. Disk retains the matching allocator region for that entire life.
 unsafe fn slots<T>(region: &mut MemoryRegion<CoherentRam>) -> &'static mut [T] {
     core::slice::from_raw_parts_mut(
-        region.cpu().cast(),
+        region.pointer().cast(),
         region.bytes() as usize / core::mem::size_of::<T>(),
     )
 }
@@ -330,7 +329,7 @@ impl Disk {
         // assuming all-zero bytes are the Option/Result representation.
         for at in 0..DEPTH {
             commands
-                .cpu()
+                .pointer()
                 .cast::<DmaTransfer>()
                 .add(at)
                 .write(DmaTransfer::empty());
@@ -418,7 +417,7 @@ impl Disk {
         }
         let staging = self.staging.take().unwrap();
         unsafe {
-            core::ptr::copy_nonoverlapping(staging.cpu(), out.as_mut_ptr(), bytes as usize);
+            core::ptr::copy_nonoverlapping(staging.pointer(), out.as_mut_ptr(), bytes as usize);
         }
         if let Err((_, staging)) = unsafe { staging.retire() } {
             self.staging = Some(staging);

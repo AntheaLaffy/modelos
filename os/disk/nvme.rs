@@ -159,8 +159,8 @@ impl<'a> Queue<'a> {
         let sq_doorbell = 0x1000 + (qid as u64 * 2) * stride as u64;
         let cq_doorbell = sq_doorbell + stride as u64;
         for i in 0..depth {
-            ptr::write(sq.cpu().cast::<Command>().add(i), Command::default());
-            ptr::write(cq.cpu().cast::<Completion>().add(i), Completion::default());
+            ptr::write(sq.pointer().cast::<Command>().add(i), Command::default());
+            ptr::write(cq.pointer().cast::<Completion>().add(i), Completion::default());
             slots[i] = Slot::default();
         }
         Ok(Self {
@@ -220,7 +220,7 @@ impl<'a> Queue<'a> {
         }
         if self.active == 0 {
             let status =
-                unsafe { ptr::read_volatile(ptr::addr_of!((*self.cq.cpu().cast::<Completion>().add(self.head)).status)) };
+                unsafe { ptr::read_volatile(ptr::addr_of!((*self.cq.pointer().cast::<Completion>().add(self.head)).status)) };
             if status & 1 == self.phase {
                 self.uncertain = true;
                 return Err(Error::Uncertain);
@@ -247,7 +247,7 @@ impl<'a> Queue<'a> {
         };
         self.active += 1;
         unsafe {
-            ptr::write_volatile(self.sq.cpu().cast::<Command>().add(self.tail), command);
+            ptr::write_volatile(self.sq.pointer().cast::<Command>().add(self.tail), command);
         }
         fence(Ordering::Release);
         self.tail = (self.tail + 1) % self.depth;
@@ -267,7 +267,7 @@ impl<'a> Queue<'a> {
         if self.active == 0 {
             return Ok(None);
         }
-        let at = unsafe { self.cq.cpu().cast::<Completion>().add(self.head) };
+        let at = unsafe { self.cq.pointer().cast::<Completion>().add(self.head) };
         let status = unsafe { ptr::read_volatile(ptr::addr_of!((*at).status)) };
         if status & 1 != self.phase {
             return Ok(None);

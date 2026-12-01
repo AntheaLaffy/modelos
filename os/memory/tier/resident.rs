@@ -71,7 +71,7 @@ mod tier {
     use crate::{
         image::FileRange,
         memory::{CoherentRam, MemoryRegion, Tier},
-        platform::objects::{self, RamBuffer},
+        platform::objects,
         Error, Result,
     };
 
@@ -148,7 +148,7 @@ mod tier {
             if index == self.active && self.vram != 0 {
                 let staging = self.staging.as_ref().ok_or(Error::State)?;
                 return Ok(Part {
-                    object: staging.object().unwrap(),
+                    object: staging.object(),
                     offset: 0,
                     bytes: staging.bytes(),
                     va: 0,
@@ -222,9 +222,7 @@ mod tier {
                     .ok_or(Error::Invalid)?;
                 let bytes = bytes.checked_add(LARGE - 1).ok_or(Error::Capacity)? & !(LARGE - 1);
                 self.staging =
-                    Some(MemoryRegion::from_ram(
-                        RamBuffer::allocate(2, bytes, LARGE).map_err(|_| Error::Capacity)?,
-                    ));
+                    Some(MemoryRegion::allocate(2, bytes, LARGE).map_err(|_| Error::Capacity)?);
             }
             self.vram = vram;
             self.active = vram;
@@ -238,10 +236,10 @@ mod tier {
                 if free < bytes.saturating_add(reserve) {
                     break;
                 }
-                let Ok(buffer) = RamBuffer::allocate(2, bytes, LARGE) else {
+                let Ok(buffer) = MemoryRegion::allocate(2, bytes, LARGE) else {
                     break;
                 };
-                self.chunks[c] = Some(MemoryRegion::from_ram(buffer));
+                self.chunks[c] = Some(buffer);
                 self.active += 1;
             }
             Ok(())
@@ -267,11 +265,8 @@ mod tier {
             objects::with_memory(|memory| {
                 memory
                     .copy_range(
-                        source.owner(),
-                        target.owner(),
-                        source.object_offset(),
-                        target.object_offset(),
-                        chunk.bytes,
+                        &MemoryRegion::mapped(source, 0, chunk.bytes).map_err(|_| Error::Invalid)?,
+                        &mut MemoryRegion::mapped(target, 0, chunk.bytes).map_err(|_| Error::Invalid)?,
                     )
                     .map_err(|_| Error::Invalid)
             })
@@ -292,11 +287,11 @@ mod tier {
         pub fn chunk(&self, index: usize) -> Option<(crate::memory::ObjectId, u64, u64)> {
             let buffer = self.chunks.get(index)?.as_ref()?;
             let chunk = self.layout.get(index).filter(|_| index < self.active)?;
-            Some((buffer.object()?, chunk.bytes, chunk.offset))
+            Some((buffer.object(), chunk.bytes, chunk.offset))
         }
         /// The staging chunk VRAM chunks fill through.
         pub fn staging(&self) -> Option<crate::memory::ObjectId> {
-            self.staging.as_ref().and_then(MemoryRegion::object)
+            self.staging.as_ref().map(MemoryRegion::object)
         }
         /// Every RAM buffer this tier holds.
         pub fn buffers(&self) -> impl Iterator<Item = &MemoryRegion<CoherentRam>> {
@@ -361,7 +356,7 @@ mod tier {
                         offset: part.logical,
                         bytes: part.bytes,
                     },
-                    target.cpu().add(at as usize),
+                    target.pointer().add(at as usize),
                     *cursor,
                 )?;
                 if !posted {
@@ -471,7 +466,7 @@ mod tier {
                             let at = offsets[slot as usize] - chunk.offset;
                             for part in 0..3 {
                                 assert_eq!(core::slice::from_raw_parts(
-                                    target.cpu().add(at as usize + part * 16), 16),
+                                    target.pointer().add(at as usize + part * 16), 16),
                                     &[(slot * 3 + part as u32) as u8; 16]);
                             }
                         }

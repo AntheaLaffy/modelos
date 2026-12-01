@@ -12,7 +12,7 @@ use crate::{
         FileRange, ModelSource, NativeDirectory, NativeHeader, NativePart, ProgramPayload,
     },
     memory::{CoherentRam, MemoryRegion, Move, ObjectId, Tier},
-    platform::objects::{self, RamBuffer},
+    platform::objects,
     Error, Result,
 };
 use core::{
@@ -30,7 +30,7 @@ impl LoadedPart {
     /// Whole original backing identity, not an address-derived copy.
     pub fn object(&self) -> ObjectId {
         // This private payload owner is constructed only from allocator RAM.
-        unsafe { self.owner.object().unwrap_unchecked() }
+        self.owner.object()
     }
     /// Logical payload's byte offset inside its SAME full RAM backing.
     pub fn offset(&self) -> u64 {
@@ -230,7 +230,7 @@ impl Body {
             .ok_or(Error::Capacity)?;
         let layout = core::alloc::Layout::from_size_align(bytes, align_of::<Read>())
             .map_err(|_| Error::Capacity)?;
-        self.metadata = match RamBuffer::allocate(4, bytes as u64, layout.align() as u64).map(|owner| MemoryRegion::from_ram(owner)) {
+        self.metadata = match MemoryRegion::allocate(4, bytes as u64, layout.align() as u64) {
             Ok(buffer) => Some(buffer),
             Err(error @ (crate::memory::Error::NoSpace | crate::memory::Error::Capacity)) => {
                 if self.waiting_ram != Some(layout) {
@@ -255,7 +255,7 @@ impl Body {
         };
         self.waiting_ram = None;
         self.staging_refusal = None;
-        self.reads = self.metadata.as_ref().unwrap().cpu().cast::<Read>();
+        self.reads = self.metadata.as_ref().unwrap().pointer().cast::<Read>();
         Ok(())
     }
     /// One staging piece's sector-aligned read and its RAM backing: the
@@ -420,7 +420,7 @@ impl Body {
             let allocation = if held.try_reserve(1).is_err() {
                 Err(crate::memory::Error::Capacity)
             } else {
-                RamBuffer::allocate(4, bytes, alignment).map(|owner| MemoryRegion::from_ram(owner))
+                MemoryRegion::allocate(4, bytes, alignment)
             };
             match allocation {
                 Ok(buffer) => held.push(Some(buffer)),
@@ -492,7 +492,7 @@ impl Body {
         let reserved = self.reserved_ram.get_mut(index).and_then(Option::take);
         let buffer = match reserved
             .map(Ok)
-            .unwrap_or_else(|| RamBuffer::allocate(4, backing, alignment).map(|owner| MemoryRegion::from_ram(owner)))
+            .unwrap_or_else(|| MemoryRegion::allocate(4, backing, alignment))
         {
             Ok(buffer) => buffer,
             Err(crate::memory::Error::NoSpace | crate::memory::Error::Capacity) => {
@@ -648,7 +648,7 @@ impl Body {
     #[cfg(test)]
     pub(crate) unsafe fn parked_piece_fixture(parts: Parts) -> Self {
         let mut body = Self::new(parts, 0).ok().unwrap();
-        let buffer = RamBuffer::allocate(4, 4096, 4096).map(|owner| MemoryRegion::from_ram(owner)).unwrap();
+        let buffer = MemoryRegion::allocate(4, 4096, 4096).unwrap();
         let mut read = one_read(buffer, 0, 4096, 4096);
         read.kind = Some(NativePart::Weights);
         read.source = FileRange {
@@ -1805,7 +1805,7 @@ impl Body {
             // transfer against the OBJECT's bytes, so the rounding must be
             // in the size, not only in the alignment request.
             arena.bytes = bytes;
-            arena.buffer = Some(RamBuffer::allocate(4, bytes, alignment).map(|owner| MemoryRegion::from_ram(owner)).map_err(|error| {
+            arena.buffer = Some(MemoryRegion::allocate(4, bytes, alignment).map_err(|error| {
                 self.site = 53 + index as u8;
                 self.diagnostic = error as u64;
                 self.span = bytes;
@@ -1839,7 +1839,7 @@ impl Body {
             .filter(|n| *n > 0 && *n <= isize::MAX as usize)
             .ok_or(Error::Capacity)?;
         self.metadata = Some(
-            RamBuffer::allocate(4, bytes as u64, align_of::<Read>() as u64).map(|owner| MemoryRegion::from_ram(owner)).map_err(|error| {
+            MemoryRegion::allocate(4, bytes as u64, align_of::<Read>() as u64).map_err(|error| {
                 self.site = 57;
                 self.diagnostic = error as u64;
                 self.span = bytes as u64;
@@ -1847,7 +1847,7 @@ impl Body {
                 Error::Capacity
             })?,
         );
-        self.reads = self.metadata.as_ref().unwrap().cpu().cast::<Read>();
+        self.reads = self.metadata.as_ref().unwrap().pointer().cast::<Read>();
         let mut count = 0usize;
         // Zero fills first, then reads: 491 of the Image's zero spans are
         // followed by a payload span they overlap, and every zero byte lies
@@ -2591,44 +2591,13 @@ impl Body {
                 self.site = 21;
                 Error::State
             })?;
-        // A fresh pin: a Move that committed onto this object moved it, and
-        // the version the lease was taken at is no longer the object's.
-        let (source_id, first) = if read.weight {
-            let disk = self.weight_disk.as_ref().ok_or_else(|| {
-                self.site = 22;
-                Error::State
-            })?;
-            (
-                disk._pin.as_ref().ok_or(Error::State)?.object(),
-                read.source.offset & !511,
-            )
-        } else {
-            (self.source.object(), read.source.offset & !511)
-        };
-        let write = target.slice_mut(destination, read.transfer).map_err(|_| Error::Invalid)?;
-        let (held, destination) = write.lease_offset().map_err(|_| Error::State)?;
-        let arena_object = held.object();
+        let source = if read.weight {
+            self.weight_disk.as_ref().ok_or(Error::State)?._pin.as_ref().ok_or(Error::State)?
+        } else { &self.source };
+        let mut write = target.slice_mut(destination, read.transfer).map_err(|_| Error::Invalid)?;
         let plan = objects::with_memory(|m| {
-            let lease = m.pin(source_id)?;
-            let target = m.pin(arena_object)?;
-            // The transfer starts at the sector the image's offset falls in,
-            // so the payload lands `leading` bytes into it. The destination is
-            // the earlier sector boundary, which keeps the payload at
-            // `read.destination` exactly as the Image names it.
-            let plan = m.copy_range(&lease, &target, first, destination, read.transfer);
-            // `copy_range` reserves nothing: the arena stays alive through
-            // its MemoryRegion<CoherentRam>'s own pin. This extra pin only supplied a current
-            // version, so it is returned here; a Move's commit bumps the
-            // object's version, which is why the stored lease cannot be
-            // reused.
-            let _ = m.unpin(target);
-            let _ = m.unpin(lease);
-            plan
-        })
-        .map_err(|e| {
-            self.site = 16 + e as u8;
-            Error::Invalid
-        })?;
+            m.copy_range(&m.region(source, read.source.offset & !511, read.transfer), &mut write)
+        }).map_err(|_| Error::Invalid)?;
         read.plan.write(plan);
         // The transfer starts `leading` bytes before the payload and ends at a
         // sector boundary after it; those bytes are a neighbour's.
@@ -2704,7 +2673,7 @@ impl Body {
     pub fn arena(&self, class: usize) -> Result<(ObjectId, u64)> {
         let arena = self.arenas.get(class).ok_or(Error::Invalid)?;
         Ok((
-            unsafe { arena.buffer.as_ref().ok_or(Error::State)?.object().unwrap_unchecked() },
+            arena.buffer.as_ref().ok_or(Error::State)?.object(),
             arena.bytes,
         ))
     }
@@ -2800,10 +2769,10 @@ impl Body {
             .ok_or(Error::State)?;
         Ok(LoadedBank {
             bank: read.bank,
-            object: unsafe { arena.object().unwrap_unchecked() },
+            object: arena.object(),
             bytes: unsafe {
                 core::slice::from_raw_parts(
-                    arena.cpu().add(read.destination as usize),
+                    arena.pointer().add(read.destination as usize),
                     read.bytes as usize,
                 )
             },
@@ -2942,12 +2911,12 @@ mod tests {
         }
         for owned in [true, false] {
             unsafe {
-                let source = RamBuffer::allocate(4, 4096, 512).map(|owner| MemoryRegion::from_ram(owner)).unwrap();
-                let target = RamBuffer::allocate(4, 4096, 512).map(|owner| MemoryRegion::from_ram(owner)).unwrap();
+                let source = MemoryRegion::allocate(4, 4096, 512).unwrap();
+                let target = MemoryRegion::allocate(4, 4096, 512).unwrap();
                 for i in 0..4096 {
-                    *source.cpu().add(i) = (i % 251 + 1) as u8;
+                    *source.pointer().add(i) = (i % 251 + 1) as u8;
                 }
-                ptr::write_bytes(target.cpu(), 0x5a, 4096);
+                ptr::write_bytes(target.pointer(), 0x5a, 4096);
                 let mut read = one_read(target, 21, 700, 1024);
                 let mut arena = None;
                 if !owned {
@@ -2961,12 +2930,8 @@ mod tests {
                 let target = read.buffer.as_ref().or(arena.as_ref()).unwrap();
                 let offset = read.target_offset();
                 let plan = objects::with_memory(|m| {
-                    let from = m.pin(source.object().unwrap())?;
-                    let to = m.pin(target.object().unwrap())?;
-                    let plan = m.copy_range(&from, &to, 0, offset, read.transfer);
-                    m.unpin(to)?;
-                    m.unpin(from)?;
-                    plan
+                    m.copy_range(&source.slice(0, read.transfer).unwrap(),
+                        &mut m.region(target.lease().unwrap(), offset, read.transfer))
                 }).unwrap();
                 read.plan.write(plan);
                 let plan = &*read.plan.as_ptr();
@@ -2985,7 +2950,7 @@ mod tests {
                 assert!(step.completed_node(read.node).is_err());
                 if !owned {
                     assert_ne!(
-                        *target.cpu().add(256),
+                        *target.pointer().add(256),
                         0x5a,
                         "accepted data cannot restore alias neighbours before its fence"
                     );
@@ -2996,25 +2961,25 @@ mod tests {
                 let target = read.buffer.as_ref().or(arena.as_ref()).unwrap();
                 let payload = if owned { 21 } else { 277 };
                 assert_eq!(
-                    core::slice::from_raw_parts(target.cpu().add(payload), 700),
-                    core::slice::from_raw_parts(source.cpu().add(21), 700)
+                    core::slice::from_raw_parts(target.pointer().add(payload), 700),
+                    core::slice::from_raw_parts(source.pointer().add(21), 700)
                 );
                 if !owned {
-                    assert!(core::slice::from_raw_parts(target.cpu(), 277)
+                    assert!(core::slice::from_raw_parts(target.pointer(), 277)
                         .iter()
                         .all(|v| *v == 0x5a));
                     assert!(
-                        core::slice::from_raw_parts(target.cpu().add(977), 4096 - 977)
+                        core::slice::from_raw_parts(target.pointer().add(977), 4096 - 977)
                             .iter()
                             .all(|v| *v == 0x5a)
                     );
                 }
                 drop(step);
-                let id = target.object().unwrap();
+                let id = target.object();
                 let extra = objects::with_memory(|m| m.pin(id)).unwrap();
                 let slot = if owned { &mut read.buffer } else { &mut arena };
                 assert!(MemoryRegion::retire_slot(slot).is_err());
-                assert_eq!(slot.as_ref().unwrap().object(), Some(id));
+                assert_eq!(slot.as_ref().unwrap().object(), id);
                 objects::with_memory(|m| m.unpin(extra)).unwrap();
                 MemoryRegion::retire_slot(slot).unwrap();
                 assert!(slot.is_none());

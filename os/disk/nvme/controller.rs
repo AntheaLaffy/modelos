@@ -186,7 +186,7 @@ impl<'a, R: ControllerRegisters> Controller<'a, R> {
         }
     }
     fn byte(&self, offset: usize) -> u8 {
-        unsafe { ptr::read_volatile(self.identify.cpu().add(offset)) }
+        unsafe { ptr::read_volatile(self.identify.pointer().add(offset)) }
     }
     fn namespace_data(&self) -> Result<Namespace> {
         let mut blocks = [0u8; 8];

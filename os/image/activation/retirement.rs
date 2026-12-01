@@ -6,7 +6,7 @@ use crate::{
     gpu::device::space::{Mapped, Pending, Reservation, Space},
     memory::{ObjectId, Tier},
     platform::objects,
-    platform::objects::RamBuffer,
+    memory::{CoherentRam, MemoryRegion},
     resources::{Op, Status},
     Error, Result,
 };
@@ -78,7 +78,7 @@ impl Retirement {
 /// It stores original capabilities, not another object table or allocator.
 pub(crate) struct Allocation {
     pub id: Option<ObjectId>,
-    // Direct allocator grants (KV and native targets) have no RamBuffer owner.
+    // Direct allocator grants (KV and native targets) have no RAM region owner.
     owns_object: bool,
     pub reservation: Option<Reservation>,
     pub pending: Option<Pending>,
@@ -115,7 +115,7 @@ impl Allocation {
         self.kept.take()
     }
     /// Adopt a direct ObjectMemory grant, including a RAM KV extent or native
-    /// tensor target. Other RAM ids only borrow a RamBuffer's backing.
+    /// tensor target. Other RAM ids only borrow a RAM region's backing.
     pub(crate) fn adopt(&mut self, id: ObjectId) -> Result<()> {
         if self.has_ownership() {
             return Err(Error::State);
@@ -126,7 +126,7 @@ impl Allocation {
     }
     /// After the slot's real unmap and VA retirement, release its backing.
     /// ObjectMemory still refuses any outstanding Request or device pin. A
-    /// refusal keeps the exact grant here; borrowed RAM stays with RamBuffer.
+    /// refusal keeps the exact grant here; borrowed RAM stays with RAM region.
     fn release_backing(
         &mut self,
         object: crate::memory::Object,
@@ -310,12 +310,12 @@ pub(super) unsafe fn allocations(
 }
 /// # Safety
 /// Every original CPU/device/mapping user has actually drained or retired.
-pub(crate) unsafe fn buffer(slot: &mut Option<RamBuffer>) -> Result<()> {
-    objects::retire_buffer(slot).map_err(|error| {
+pub(crate) unsafe fn buffer(slot: &mut Option<MemoryRegion<CoherentRam>>) -> Result<()> {
+    MemoryRegion::retire_slot(slot).map_err(|error| {
         refusal(
             c"retire_ram",
             error,
-            slot.as_ref().map(RamBuffer::object),
+            slot.as_ref().map(MemoryRegion::object),
             slot.as_ref().map_or(0, |owner| owner.physical().bytes),
         );
         Error::Engine
@@ -598,9 +598,9 @@ mod backing_tests {
 
     #[test]
     fn raw_ram_target_refusals_keep_the_grant_but_a_borrowed_buffer_keeps_its_owner() {
-        use crate::platform::objects::{self, HostPool, RamBuffer};
+        use crate::{memory::MemoryRegion, platform::objects::{self, HostPool}};
         let _host = HostPool::new((32 * MIB) as usize);
-        let mut buffer = Some(unsafe { RamBuffer::allocate(1, 8 * MIB, ALIGN) }.unwrap());
+        let mut buffer = Some(unsafe { MemoryRegion::allocate(1, 8 * MIB, ALIGN) }.unwrap());
         let borrowed = buffer.as_ref().unwrap().object();
         let mut alias = Allocation::new();
         alias.id = Some(borrowed);

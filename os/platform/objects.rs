@@ -175,15 +175,15 @@ pub unsafe fn ram_cpu_address(id: ObjectId, need: u64) -> *mut u8 {
 /// one direct map; a host test's ranges are its own host allocations, so
 /// there the physical address IS the CPU address and the base is zero.
 #[cfg(all(feature = "kernel", not(test)))]
-const fn map_base() -> u64 {
+pub(crate) const fn map_base() -> u64 {
     crate::platform::entry::zero_page::DIRECT
 }
 #[cfg(any(not(feature = "kernel"), test))]
-const fn map_base() -> u64 {
+pub(crate) const fn map_base() -> u64 {
     0
 }
 
-fn ram_extent_valid(address: u64, bytes: u64) -> bool {
+pub(crate) fn ram_extent_valid(address: u64, bytes: u64) -> bool {
     #[cfg(all(feature = "kernel", not(test)))]
     {
         address < 64 << 40 && bytes <= (64 << 40) - address
@@ -200,157 +200,6 @@ fn ram_extent_valid(address: u64, bytes: u64) -> bool {
 /// Same single-owner rule; nothing may still map or reference the object.
 pub unsafe fn object_free(id: ObjectId) -> crate::resources::Result<()> {
     with_memory(|memory| memory.free(id))
-}
-
-/// A retained original RAM Object pin and its actual direct-map CPU alias.
-/// No automatic Drop frees a possibly active DMA buffer. Physical addresses
-/// and CPU pointers are separate values; neither is a peer bus address.
-#[must_use = "Retain RAM through actual DMA drainage/reset and explicitly retire"]
-pub struct RamBuffer {
-    id: ObjectId,
-    lease: Option<crate::memory::Lease>,
-    range: Range,
-    cpu: *mut u8,
-}
-impl RamBuffer {
-    /// Allocate in the SAME canonical table and pin its current generation.
-    /// # Safety
-    /// Owner core only, after actual RAM/direct-map setup. Keep exclusive CPU/
-    /// device accesses and initialize bytes before readers. This is not a DMA
-    /// completion, cache publication, CPU/GPU alias equivalence or peer grant.
-    pub unsafe fn allocate(
-        kind: u32,
-        bytes: u64,
-        alignment: u64,
-    ) -> crate::resources::Result<Self> {
-        let id = ram_alloc(kind, bytes, alignment)?;
-        match Self::from_object(id, bytes) {
-            Ok(buffer) => Ok(buffer),
-            Err(e) => {
-                object_free(id)?;
-                Err(e)
-            }
-        }
-    }
-    /// Pin an existing actual RAM Object with a CPU-visible direct-map extent.
-    /// # Safety
-    /// Same mapping/owner/access contract as allocate. This creates only an
-    /// original-table pin, never a copied allocation or mutable Rust slice.
-    pub unsafe fn from_object(id: ObjectId, need: u64) -> crate::resources::Result<Self> {
-        with_memory(|m| {
-            let o = m.get(id)?;
-            if need == 0
-                || o.location.tier != Tier::Ram
-                || need > o.bytes
-                || !ram_extent_valid(o.location.address, o.bytes)
-            {
-                return Err(crate::resources::Error::Invalid);
-            }
-            let lease = m.pin(id)?;
-            Ok(Self {
-                id,
-                lease: Some(lease),
-                range: Range {
-                    address: o.location.address,
-                    bytes: o.bytes,
-                },
-                cpu: (map_base() + o.location.address) as *mut u8,
-            })
-        })
-    }
-    /// Transfer this exact pin without freeing, unpinning or copying its
-    /// Object. Consuming the handle makes its old CPU alias inaccessible.
-    /// # Safety
-    /// Every CPU, GPU mapping and DMA user has actually drained. The caller
-    /// retains the returned pin through admission or a terminal Move/reset.
-    pub unsafe fn into_lease(
-        mut self,
-    ) -> core::result::Result<crate::memory::Lease, (crate::resources::Error, Self)> {
-        match self.lease.take() {
-            Some(lease) => Ok(lease),
-            None => Err((crate::resources::Error::Stale, self)),
-        }
-    }
-    /// Recover the same RAM owner after refused relocation, without creating
-    /// another pin or allocation. Successful readback obtains its new pin
-    /// through from_object, after ObjectMemory publishes the RAM destination.
-    /// # Safety
-    /// As for from_object: exclusive serialized owner and actual direct map.
-    pub unsafe fn from_lease(
-        lease: crate::memory::Lease,
-    ) -> core::result::Result<Self, (crate::resources::Error, crate::memory::Lease)> {
-        let object = match with_memory(|m| m.pinned(&lease)) {
-            Ok(object) => object,
-            Err(error) => return Err((error, lease)),
-        };
-        if object.location.tier != Tier::Ram
-            || !ram_extent_valid(object.location.address, object.bytes)
-        {
-            return Err((crate::resources::Error::Invalid, lease));
-        }
-        Ok(Self {
-            id: object.id,
-            lease: Some(lease),
-            range: Range {
-                address: object.location.address,
-                bytes: object.bytes,
-            },
-            cpu: (map_base() + object.location.address) as *mut u8,
-        })
-    }
-    /// Original current Object identity; copying it does not copy this pin.
-    pub fn object(&self) -> ObjectId {
-        self.id
-    }
-    /// Borrow the original current-generation pin; never create another
-    /// allocation or reconstruct a pin from an address. A stable backing owner
-    /// must outlive every resource that borrows it.
-    pub(crate) fn lease(&self) -> crate::resources::Result<&crate::memory::Lease> {
-        self.lease.as_ref().ok_or(crate::resources::Error::Stale)
-    }
-    /// Physical RAM extent for the original DMA address resolver.
-    pub fn physical(&self) -> Range {
-        self.range
-    }
-    /// Actual direct-map pointer. Dereference only under the unsafe constructor
-    /// contract, and never reuse a buffer whose retirement failed.
-    pub fn pointer(&self) -> *mut u8 {
-        if self.lease.is_some() {
-            self.cpu
-        } else {
-            core::ptr::null_mut()
-        }
-    }
-    /// Retire only after actual DMA/mapping/user drainage, never a timeout.
-    /// # Safety
-    /// All this buffer's CPU/device users have ACTUALLY fenced or reset. Failure
-    /// returns the same remaining owner; another pin can still prevent free.
-    pub unsafe fn retire(mut self) -> core::result::Result<(), (crate::resources::Error, Self)> {
-        if let Some(lease) = self.lease.take() {
-            if let Err((e, lease)) = with_memory(|m| m.try_unpin(lease)) {
-                self.lease = Some(lease);
-                return Err((e, self));
-            }
-        }
-        if let Err(e) = object_free(self.id) {
-            return Err((e, self));
-        }
-        Ok(())
-    }
-}
-
-/// Release an original optional RAM owner after its callers have drained.
-/// A refusal restores the same owner, pin and address for recovery.
-/// # Safety
-/// No CPU/device/Move or mapping can still use the backing.
-pub unsafe fn retire_buffer(slot: &mut Option<RamBuffer>) -> crate::memory::Result<()> {
-    if let Some(owner) = slot.take() {
-        if let Err((error, owner)) = owner.retire() {
-            *slot = Some(owner);
-            return Err(error);
-        }
-    }
-    Ok(())
 }
 
 /// A host test's own boot pool: the canonical table is swapped for an empty
@@ -410,6 +259,7 @@ impl Drop for HostPool {
 mod tests {
     extern crate std;
     use super::*;
+    use crate::memory::MemoryRegion;
     use crate::resources::Error;
 
     #[test]
@@ -421,7 +271,7 @@ mod tests {
                 bytes: 0x100000,
             })
             .unwrap();
-            let buffer = RamBuffer::allocate(4, 4096, 4096).unwrap();
+            let buffer = MemoryRegion::allocate(4, 4096, 4096).unwrap();
             let id = buffer.object();
             assert_eq!(
                 buffer.pointer() as u64,
@@ -437,7 +287,7 @@ mod tests {
             with_memory(|m| m.unpin(extra)).unwrap();
             buffer.retire().ok().unwrap();
             assert!(ram_address(id, 1).is_null());
-            assert!(RamBuffer::from_object(id, 4096).is_err());
+            assert!(MemoryRegion::from_object(id, 4096).is_err());
         }
     }
 
@@ -450,7 +300,7 @@ mod tests {
                 bytes: 0x100000,
             })
             .unwrap();
-            let buffer = RamBuffer::allocate(4, 4096, 4096).unwrap();
+            let buffer = MemoryRegion::allocate(4, 4096, 4096).unwrap();
             let id = buffer.object();
             let physical = buffer.physical();
             let pointer = buffer.pointer();
@@ -459,7 +309,7 @@ mod tests {
             assert_eq!(lease.object(), id);
             assert_eq!(object_free(id), Err(Error::Busy));
             assert!(with_memory(|m| m.begin_move(id, Tier::Ram, 4096)).is_err());
-            let buffer = RamBuffer::from_lease(lease).ok().unwrap();
+            let buffer = MemoryRegion::from_lease(lease).ok().unwrap();
             assert_eq!(buffer.object(), id);
             assert_eq!(buffer.physical(), physical);
             assert_eq!(buffer.pointer(), pointer);

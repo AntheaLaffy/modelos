@@ -112,7 +112,7 @@ impl Owner {
         let layout = GraphProgramLayout::new(count)?;
         self.graph_code_site = 1;
         self.graph_programs = Some(
-            crate::platform::objects::RamBuffer::allocate(
+            crate::memory::MemoryRegion::allocate(
                 4,
                 layout.layout.size() as u64,
                 layout.layout.align() as u64,

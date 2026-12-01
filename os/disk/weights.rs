@@ -12,7 +12,7 @@ use crate::{
     engine::{Device, Node, Op, Status, Step},
     image::FileRange,
     memory::{CoherentRam, MemoryRegion, Move},
-    platform::objects::{self, RamBuffer},
+    platform::objects,
     Error, Result,
 };
 use core::{
@@ -34,7 +34,7 @@ const BOUNCE_FRONT: u64 = FRONT;
 /// device at zero. Nothing here guesses a physical offset.
 pub struct SourceDisk {
     /// Extent table, borrowed by the queues for the disk's whole life.
-    _extents: Option<RamBuffer>,
+    _extents: Option<MemoryRegion<CoherentRam>>,
     /// The devices, their rings and queue records, for every lane's life:
     /// a weight disk has one a negotiated queue, so a Step's reads run one
     /// a lane at once; an Image's own disk has one over every queue, so its
@@ -168,7 +168,7 @@ impl SourceDisk {
         let bytes = u64::from(count)
             .checked_mul(size_of::<crate::resources::SourceExtent>() as u64)
             .ok_or(Error::Capacity)?;
-        let table = RamBuffer::allocate(
+        let table = MemoryRegion::allocate(
             4,
             bytes,
             align_of::<crate::resources::SourceExtent>() as u64,
@@ -218,7 +218,7 @@ impl SourceDisk {
                 return Err(Error::State);
             }
         }
-        objects::retire_buffer(&mut self._extents).map_err(|_| Error::State)?;
+        MemoryRegion::retire_slot(&mut self._extents).map_err(|_| Error::State)?;
         Ok(true)
     }
 }
@@ -251,7 +251,7 @@ pub struct WeightReader {
 /// and the caller's tag.
 pub struct ReaderLane {
     bounce: Option<MemoryRegion<CoherentRam>>,
-    plan: Option<RamBuffer>,
+    plan: Option<MemoryRegion<CoherentRam>>,
     step: Option<Step<'static, 1>>,
     pending: Option<(*mut u8, u64, u32)>,
 }
@@ -468,7 +468,7 @@ pub(crate) fn status_code(status: Status) -> u64 {
 }
 /// A lane's read state, allocated by the body that opens the disk.
 impl ReaderLane {
-    fn new(bounce: MemoryRegion<CoherentRam>, plan: RamBuffer) -> Self {
+    fn new(bounce: MemoryRegion<CoherentRam>, plan: MemoryRegion<CoherentRam>) -> Self {
         Self {
             bounce: Some(bounce),
             plan: Some(plan),
@@ -495,15 +495,14 @@ impl ReaderLane {
         }
         let planned = Plan::of(source, disk.capacity).map_err(|e| (2, e.code()))?;
         let from = disk._pin.as_ref().ok_or((1, Error::State))?;
-        let target = self
+        let mut target = self
             .bounce
             .as_mut()
             .ok_or((1, Error::State))?
             .slice_mut(BOUNCE_FRONT - planned.leading as u64, planned.transfer)
             .map_err(|_| (3, Error::Capacity))?;
-        let (lease, offset) = target.lease_offset().map_err(|_| (1, Error::State))?;
         let plan = objects::with_memory(|m| {
-            m.copy_range(from, lease, source.offset & !511, offset, target.bytes())
+            m.copy_range(&m.region(from, source.offset & !511, target.bytes()), &mut target)
         })
         .map_err(|_| (4, Error::Invalid))?;
         let cell = self
@@ -554,9 +553,8 @@ impl ReaderLane {
         let mut slots = [const { None }; LANES];
         for slot in slots.iter_mut().take(count) {
             let bounce =
-                RamBuffer::allocate(4, READER_BOUNCE, 2 << 20).map_err(|_| Error::Capacity)?;
-            let bounce = MemoryRegion::from_ram(bounce);
-            let plan = RamBuffer::allocate(
+                MemoryRegion::allocate(4, READER_BOUNCE, 2 << 20).map_err(|_| Error::Capacity)?;
+            let plan = MemoryRegion::allocate(
                 4,
                 size_of::<Move>() as u64,
                 align_of::<Move>().max(16) as u64,
@@ -571,7 +569,7 @@ impl ReaderLane {
         if let Some(slot) = slots.iter_mut().find(|slot| slot.is_some()) {
             let lane = slot.as_mut().ok_or(Error::State)?;
             MemoryRegion::retire_slot(&mut lane.bounce).map_err(|_| Error::State)?;
-            objects::retire_buffer(&mut lane.plan).map_err(|_| Error::State)?;
+            MemoryRegion::retire_slot(&mut lane.plan).map_err(|_| Error::State)?;
             *slot = None;
             return Ok(false);
         }

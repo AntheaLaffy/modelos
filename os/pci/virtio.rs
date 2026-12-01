@@ -13,7 +13,6 @@
 
 #[cfg(feature = "kernel")]
 use crate::pci;
-use crate::platform::objects;
 
 /// One MMIO window a capability names: which BAR, at what offset, how many
 /// bytes.
@@ -479,7 +478,7 @@ pub unsafe fn bind_queue(
     device: &Device,
     index: u16,
     maximum_entries: u16,
-    ring: &objects::RamBuffer,
+    ring: &crate::memory::MemoryRegion<crate::memory::CoherentRam>,
     queue: &mut Queue,
 ) -> Result<u16, i32> {
     bind_queue_at(device, index, maximum_entries, ring, 0, queue)
@@ -493,7 +492,7 @@ pub unsafe fn bind_queue_at(
     device: &Device,
     index: u16,
     maximum_entries: u16,
-    ring: &objects::RamBuffer,
+    ring: &crate::memory::MemoryRegion<crate::memory::CoherentRam>,
     offset: u64,
     queue: &mut Queue,
 ) -> Result<u16, i32> {

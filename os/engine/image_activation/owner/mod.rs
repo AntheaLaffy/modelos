@@ -124,7 +124,7 @@ pub(crate) struct Owner {
     graph_program_vram: Option<crate::memory::ObjectId>,
     /// The program list the graph model binds, in charged RAM that
     /// outlives the Code reading it.
-    graph_programs: Option<crate::platform::objects::RamBuffer>,
+    graph_programs: Option<crate::memory::MemoryRegion<crate::memory::CoherentRam>>,
     /// The copy-engine probe, once the control plane asked for it.
     copy_probe: Option<copy_probe::CopyProbe>,
     copies: copies::Copies,
@@ -3219,7 +3219,7 @@ mod cold_tests {
                 owner.retained_activations =
                     Some(super::super::Retained::evicted_fixture(vec![small]));
                 let filler =
-                    crate::platform::objects::RamBuffer::allocate(4, 32 << 20, 4096).unwrap();
+                    crate::memory::MemoryRegion::allocate(4, 32 << 20, 4096).unwrap();
                 assert!(owner
                     .suspend_native(
                         Room::allocations(0, [(Tier::Ram, Ask::from((48 << 20, 4096)))]).unwrap(),
@@ -3658,9 +3658,9 @@ mod cold_tests {
     const MIB: u64 = 1 << 20;
     /// Take the free RAM down to `left` bytes, as the other models' RAM
     /// would.
-    unsafe fn fill_to(left: u64) -> crate::platform::objects::RamBuffer {
+    unsafe fn fill_to(left: u64) -> crate::memory::MemoryRegion<crate::memory::CoherentRam> {
         let free = crate::platform::objects::free_bytes();
-        crate::platform::objects::RamBuffer::allocate(4, (free - left) & !4095, 4096).unwrap()
+        crate::memory::MemoryRegion::allocate(4, (free - left) & !4095, 4096).unwrap()
     }
     unsafe fn registry_head() -> Option<u64> {
         crate::engine::owner::registry::next(0)

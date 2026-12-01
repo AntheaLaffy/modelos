@@ -674,9 +674,9 @@ pub struct ModelDisk {
     /// The mapped device windows, as `pci` found and mapped them.
     pub device: virtio::Device,
     queue: Queues<'static>,
-    records: crate::platform::objects::RamBuffer,
-    ring: crate::platform::objects::RamBuffer,
-    staging: crate::platform::objects::RamBuffer,
+    records: crate::memory::MemoryRegion<crate::memory::CoherentRam>,
+    ring: crate::memory::MemoryRegion<crate::memory::CoherentRam>,
+    staging: crate::memory::MemoryRegion<crate::memory::CoherentRam>,
     read_domain: ReadDomain,
 }
 #[cfg(feature = "kernel")]
@@ -838,7 +838,7 @@ impl ModelDisk {
         // slots, and stationary queue records. Payload DMA never uses scratch.
         let ring_stride = (virtio::Queue::ring_bytes(QUEUE_MAX as u16) as u64 + 4095) & !4095;
         let staging_stride = (slots * SLOT_BYTES) as u64;
-        let records = crate::platform::objects::RamBuffer::allocate(
+        let records = crate::memory::MemoryRegion::allocate(
             4,
             (count as u64)
                 .checked_mul(core::mem::size_of::<VirtioBlockQueue>() as u64)
@@ -846,7 +846,7 @@ impl ModelDisk {
             4096,
         )
         .map_err(|_| Refusal::Capacity)?;
-        let ring = crate::platform::objects::RamBuffer::allocate(
+        let ring = crate::memory::MemoryRegion::allocate(
             4,
             ring_stride
                 .checked_mul(count as u64)
@@ -854,7 +854,7 @@ impl ModelDisk {
             4096,
         )
         .map_err(|_| Refusal::Capacity)?;
-        let staging = crate::platform::objects::RamBuffer::allocate(
+        let staging = crate::memory::MemoryRegion::allocate(
             4,
             staging_stride
                 .checked_mul(count as u64)
@@ -937,9 +937,9 @@ impl ModelDisk {
     pub fn held(
         &self,
     ) -> (
-        &crate::platform::objects::RamBuffer,
-        &crate::platform::objects::RamBuffer,
-        &crate::platform::objects::RamBuffer,
+        &crate::memory::MemoryRegion<crate::memory::CoherentRam>,
+        &crate::memory::MemoryRegion<crate::memory::CoherentRam>,
+        &crate::memory::MemoryRegion<crate::memory::CoherentRam>,
     ) {
         (&self.ring, &self.staging, &self.records)
     }

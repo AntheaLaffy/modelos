@@ -14,7 +14,8 @@ use crate::{
         execution::Key,
         gsp::Mmio,
     },
-    platform::{clock::Rtc, objects::RamBuffer, system::Initialized},
+    platform::{clock::Rtc, system::Initialized},
+    memory::{CoherentRam, MemoryRegion},
     Error, Result,
 };
 use core::{
@@ -34,7 +35,7 @@ struct Resources<'a> {
 #[must_use = "Retain every original bootstrap owner through actual drain/reset"]
 pub struct Restore<'a, S: BlockQueue> {
     initialized: Initialized<'a, S>,
-    metadata: Option<RamBuffer>,
+    metadata: Option<MemoryRegion<CoherentRam>>,
     claim_failure: Option<Failure>,
     channels_taken: bool,
     executor: Option<Executor<'a, Mapped<'a>>>,
@@ -83,7 +84,7 @@ impl<'a, S: BlockQueue> Restore<'a, S> {
             return Err(Error::Capacity);
         }
         self.metadata =
-            Some(RamBuffer::allocate(4, bytes as u64, 4096).map_err(|_| Error::Capacity)?);
+            Some(MemoryRegion::allocate(4, bytes as u64, 4096).map_err(|_| Error::Capacity)?);
         let base = self.metadata.as_ref().unwrap().pointer();
         ptr::write_bytes(base, 0, bytes);
         let resources = base.cast::<Resources<'a>>();

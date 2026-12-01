@@ -13,8 +13,8 @@ use crate::{
         },
         page_tables::{mmu::Mmu, Mapping, PageTables, PendingMap, Quiescent},
     },
-    memory::{self, AddressLease, AddressReservations, Kind, Location, ObjectId, Range, Tier},
-    platform::objects::{self, RamBuffer},
+    memory::{CoherentRam, MemoryRegion, self, AddressLease, AddressReservations, Kind, Location, ObjectId, Range, Tier},
+    platform::objects,
 };
 use core::mem::{align_of, size_of};
 type ActualMmu<'a> = Mmu<'a, ArenaRam<'a>, Shared<'a>>;
@@ -158,7 +158,7 @@ struct State<'a> {
 /// No automatic destructor unpins tables, frees objects or reclaims a VA.
 #[must_use = "Retain the original GPU domain and MMU owner through every mapped user"]
 pub struct Space<'a> {
-    metadata: RamBuffer,
+    metadata: MemoryRegion<CoherentRam>,
     state: *mut State<'a>,
 }
 
@@ -671,7 +671,7 @@ impl<'a> Space<'a> {
         let domain = booted.domain();
         let owner = booted.owner();
         let metadata =
-            RamBuffer::allocate(4, size_of::<State>() as u64, align_of::<State>() as u64)
+            MemoryRegion::allocate(4, size_of::<State>() as u64, align_of::<State>() as u64)
                 .map_err(|e| (e, None))?;
         let state = metadata.pointer().cast::<State>();
         state.write(State {

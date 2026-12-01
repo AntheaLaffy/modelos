@@ -18,7 +18,8 @@ use crate::{
     },
     image::activation::retirement::Allocation,
     log::puts,
-    platform::{envelope, objects::RamBuffer},
+    platform::envelope,
+    memory::{CoherentRam, MemoryRegion},
 };
 use core::{
     cell::UnsafeCell,
@@ -48,7 +49,7 @@ const KEY: Key = Key {
 };
 
 pub(super) struct CopyProbe {
-    buffer: RamBuffer,
+    buffer: MemoryRegion<CoherentRam>,
     slot: Allocation,
     taken: Option<Taken<'static>>,
     /// The channel's queue, handle and compute, to hand it on whole.
@@ -314,7 +315,7 @@ impl Owner {
         let result = (|| {
             let t = taken.as_ref().unwrap();
             let meta = (t.id, t.rm_handle, t.compute);
-            let buffer = RamBuffer::allocate(4, BYTES, PAGE).map_err(|_| crate::Error::Capacity)?;
+            let buffer = MemoryRegion::allocate(4, BYTES, PAGE).map_err(|_| crate::Error::Capacity)?;
             let cpu = buffer.pointer();
             for i in 0..PAGE as usize {
                 cpu.add(i).write(CopyProbe::pattern(i));

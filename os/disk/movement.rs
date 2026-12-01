@@ -134,7 +134,7 @@ impl<Q: BlockQueue> ObjectMove<Q> {
     /// Atomically exchange the caller's sole source pin for this original
     /// relocation plan. No unpinned window exists before reservation. A normal
     /// admission refusal restores the pin in `source`; uncertainty retains the
-    /// plan here and leaves it empty. The caller can reconstruct its RamBuffer
+    /// plan here and leaves it empty. The caller can reconstruct its RAM region
     /// from the returned pin without another allocation or pin count change.
     /// # Safety
     /// As for begin_within. In particular every old GPU mapping and CPU/DMA
@@ -212,13 +212,10 @@ impl<Q: BlockQueue> ObjectMove<Q> {
     }
     fn quarantine<const O: usize, const R: usize>(
         &mut self,
-        memory: &mut ObjectMemory<O, R>,
+        _memory: &mut ObjectMemory<O, R>,
     ) -> MoveStatus {
         if let Some(step) = self.step.as_mut() {
             step.quarantine();
-        }
-        if let Some(plan) = self.plan.as_ref() {
-            let _ = memory.quarantine(plan);
         }
         self.status = MoveStatus::Quarantined;
         self.status

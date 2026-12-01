@@ -16,7 +16,7 @@
 //! direct map makes reachable at `DIRECT + address`.
 
 use crate::pci::virtio;
-use crate::{pci, platform::objects, Error};
+use crate::{memory::{CoherentRam, MemoryRegion}, pci, Error};
 
 /// Ring entries per queue. The device may offer more; the C driver capped at
 /// this, and every extra entry is a 2 KiB buffer held forever.
@@ -49,8 +49,8 @@ const VIRTIO_VENDOR: u32 = 0x1af4;
 /// the buffers, who owns each one, and the transmit free list.
 struct Nic {
     queue: virtio::Queue,
-    held_ring: Option<objects::RamBuffer>,
-    held_buffers: Option<objects::RamBuffer>,
+    held_ring: Option<MemoryRegion<CoherentRam>>,
+    held_buffers: Option<MemoryRegion<CoherentRam>>,
     buffers: *mut u8,
     buffers_bus: u64,
     /// Owned by the device right now, indexed by descriptor.
@@ -179,7 +179,7 @@ unsafe fn init_one(device: &mut Device, index: u16) -> Result<(), Error> {
         return Err(Error::State);
     }
     let held =
-        objects::RamBuffer::allocate(4, RING_BYTES as u64, PAGE).map_err(|_| Error::Capacity)?;
+        MemoryRegion::allocate(4, RING_BYTES as u64, PAGE).map_err(|_| Error::Capacity)?;
     let ring = held.pointer();
     for at in 0..RING_BYTES {
         ring.add(at).write_volatile(0);
@@ -197,7 +197,7 @@ unsafe fn init_one(device: &mut Device, index: u16) -> Result<(), Error> {
     // The receive ring is only as large as the device accepted.
     let buffer_bytes = num as usize * BUFFER_BYTES;
     let held =
-        objects::RamBuffer::allocate(4, buffer_bytes as u64, PAGE).map_err(|_| Error::Capacity)?;
+        MemoryRegion::allocate(4, buffer_bytes as u64, PAGE).map_err(|_| Error::Capacity)?;
     let buffers = held.pointer();
     for at in 0..buffer_bytes {
         buffers.add(at).write_volatile(0);

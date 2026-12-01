@@ -674,7 +674,7 @@ impl Store {
         });
         if let Some(pin) = pin {
             let frame = &mut self.frames[slot];
-            match super::RamBuffer::from_lease(pin) {
+            match super::MemoryRegion::from_lease(pin) {
                 Ok(buffer) => frame.buffer = Some(buffer),
                 Err((_, pin)) => {
                     // Retain the original pin even if recovery cannot build a

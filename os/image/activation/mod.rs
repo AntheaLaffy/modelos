@@ -7,7 +7,7 @@ use crate::{
     engine::{Device, Node, Op, Status, Step},
     image::{FileRange, ModelSource, NativeDirectory, NativeHeader},
     memory::{CoherentRam, MemoryRegion, Lease, Move, ObjectId},
-    platform::objects::{self, RamBuffer},
+    platform::objects,
     resources::SourceExtent,
     Error, Result,
 };
@@ -37,7 +37,7 @@ struct State {
     /// reader below asks that rather than re-parsing the header.
     graph: Option<crate::image::Directory<'static>>,
     graph_model: Option<&'static dyn crate::model::Model<'static>>,
-    graph_storage: Option<RamBuffer>,
+    graph_storage: Option<MemoryRegion<CoherentRam>>,
     /// Independent pins on borrowed immutable metadata. Private activation
     /// state and every later Body/Resources remain this Instance's own.
     shared_metadata: alloc::vec::Vec<Lease>,
@@ -59,7 +59,7 @@ struct State {
 /// No allocator/cache/transport or synchronous payload loop is duplicated here.
 #[must_use = "Retain selected Image and every accepted DMA owner through recovery"]
 pub struct Activation {
-    metadata: RamBuffer,
+    metadata: MemoryRegion<CoherentRam>,
     factory: &'static dyn crate::model::activation::Factory,
     state: *mut State,
     extent: *mut SourceExtent,
@@ -159,7 +159,7 @@ impl Activation {
         let bytes = read_at
             .checked_add(size_of::<Move>())
             .ok_or((Error::Capacity, None))?;
-        let metadata = RamBuffer::allocate(
+        let metadata = MemoryRegion::allocate(
             4,
             bytes as u64,
             align_of::<State>().max(align_of::<Move>()) as u64,
@@ -228,8 +228,8 @@ impl Activation {
             // Pin each actual metadata backing, not merely its parent handle.
             for id in [
                 Some(self.metadata.object()),
-                parent.header_buffer.as_ref().and_then(MemoryRegion::object),
-                parent.directory_buffer.as_ref().and_then(MemoryRegion::object),
+                parent.header_buffer.as_ref().map(MemoryRegion::object),
+                parent.directory_buffer.as_ref().map(MemoryRegion::object),
             ]
             .into_iter()
             .flatten()
@@ -351,19 +351,17 @@ impl Activation {
             .filter(|n| *n <= isize::MAX as u64)
             .ok_or(Error::Capacity)?;
         let logical = usize::try_from(source.bytes).map_err(|_| Error::Capacity)?;
-        let buffer = RamBuffer::allocate(4, total, 4096).map(|owner| MemoryRegion::from_ram(owner)).map_err(|_| Error::Capacity)?;
+        let buffer = MemoryRegion::allocate(4, total, 4096).map_err(|_| Error::Capacity)?;
         let id = state.next;
         state.next = state.next.checked_add(1).ok_or(Error::Capacity)?;
         state.pending = Some(buffer);
         state.leading = leading;
         state.logical = logical;
-        let target = state.pending.as_mut().unwrap().slice_mut(0, total)
+        let mut target = state.pending.as_mut().unwrap().slice_mut(0, total)
             .map_err(|_| Error::Invalid)?;
-        let (held, offset) = target.lease_offset().map_err(|_| Error::State)?;
         let plan = objects::with_memory(|m| {
-            m.copy_range(state.source_pin.as_ref().unwrap(), held, first, offset, total)
-        })
-        .map_err(|_| Error::Invalid)?;
+            m.copy_range(&m.region(state.source_pin.as_ref().unwrap(), first, total), &mut target)
+        }).map_err(|_| Error::Invalid)?;
         self.read.write(plan);
         let plan: &'static Move = &*self.read;
         self.step = Some(Step::new(
@@ -602,7 +600,7 @@ impl Activation {
         let directory = state.graph.as_ref().ok_or(Error::State)?;
         let layout = self.factory.graph_layout(directory)?;
         let storage =
-            unsafe { RamBuffer::allocate(4, layout.size() as u64, layout.align() as u64) }
+            unsafe { MemoryRegion::allocate(4, layout.size() as u64, layout.align() as u64) }
                 .map_err(|_| Error::Capacity)?;
         let base = storage.pointer();
         state.graph_storage = Some(storage);

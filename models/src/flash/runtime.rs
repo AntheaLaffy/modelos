@@ -1098,7 +1098,7 @@ impl<'a> FlashSlot<'a> {
     fn keep_tables(&self) -> Result<()> {
         #[cfg(feature = "kernel")]
         {
-            use modelos_core::platform::objects::RamBuffer;
+            use modelos_core::memory::MemoryRegion;
             let filler = self.filler.ok_or(Error::State)?;
             let tables = unsafe { &mut *filler.tables.get() };
             if tables.is_some() {
@@ -1110,7 +1110,7 @@ impl<'a> FlashSlot<'a> {
                 Ok(())
             })?;
             let buffer =
-                unsafe { RamBuffer::allocate(2, total.max(1).next_multiple_of(4096), 4096) }
+                unsafe { MemoryRegion::allocate(2, total.max(1).next_multiple_of(4096), 4096) }
                     .map_err(|_| Error::Capacity)?;
             let mut at = 0u64;
             self.slot_payload(|va, bytes| {

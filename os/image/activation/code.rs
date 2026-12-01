@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Bind the actual tensor mappings, relocate the Image's original full modules
 //! with the one loader, then upload through the SAME GpuDevice and whole Step.
+use crate::memory::{CoherentRam, MemoryRegion};
 use super::retirement::Allocation;
 use super::{body::Placed, upload::Upload};
 use crate::memory::state::transfer::MappedRange;
@@ -17,7 +18,7 @@ use crate::{
     },
     memory::{self, Kind, Tier},
     model::activation::{Factory, Model},
-    platform::objects::{self, RamBuffer},
+    platform::objects,
     Error, Result,
 };
 use core::{
@@ -81,9 +82,9 @@ impl GraphProgramLayout {
 /// Objects, MMU tickets, channel and accepted work. No Drop frees or resets.
 #[must_use = "Keep original code and every accepted reader through actual drainage or reset"]
 pub struct Code<'c> {
-    metadata: Option<RamBuffer>,
-    source: Option<RamBuffer>,
-    command: Option<RamBuffer>,
+    metadata: Option<MemoryRegion<CoherentRam>>,
+    source: Option<MemoryRegion<CoherentRam>>,
+    command: Option<MemoryRegion<CoherentRam>>,
     model: Option<&'static dyn Model<'static>>,
     factory: &'static dyn Factory,
     /// The programs this Code uploads, and the native directory when the
@@ -562,7 +563,7 @@ impl<'c> Code<'c> {
         let admitted = reserve_ram(
             &mut held,
             ram.asks,
-            |bytes, alignment| RamBuffer::allocate(4, bytes, alignment),
+            |bytes, alignment| MemoryRegion::allocate(4, bytes, alignment),
             |owner| super::retirement::buffer(owner),
         );
         [self.metadata, self.source, self.command] = held;

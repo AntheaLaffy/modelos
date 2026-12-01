@@ -103,43 +103,33 @@ impl Layout {
     /// extent, each at that extent's offset in the KV's part of the backup.
     /// # Safety
     /// As for `ObjectMemory::copy_range`.
-    pub(super) unsafe fn moves<const O: usize, const R: usize>(
+    pub(super) unsafe fn moves<'a, const O: usize, const R: usize>(
         &self,
-        memory: &mut memory::ObjectMemory<O, R>,
-        state: impl Fn(usize) -> Option<memory::ObjectId>,
-        backup: memory::ObjectId,
+        memory: &memory::ObjectMemory<O, R>,
+        state: impl Fn(usize) -> Option<MemoryRegion<&'a memory::Lease>>,
+        mut backup: MemoryRegion<&memory::Lease>,
         direction: Direction,
         out: &mut [Option<crate::memory::Move>],
     ) -> memory::Result<()> {
         for (index, span) in self.spans[..self.count].iter().enumerate() {
-            let state = state(span.slot).ok_or(memory::Error::Invalid)?;
-            let (from, to, at, into) = match direction {
-                Direction::Save => (state, backup, 0, span.offset),
-                Direction::Restore => (backup, state, span.offset, 0),
-            };
-            let source = memory.pin(from)?;
-            let target = match memory.pin(to) {
-                Ok(target) => target,
-                Err(error) => {
-                    let _ = memory.unpin(source);
-                    return Err(error);
-                }
-            };
-            let movement = memory.copy_range(&source, &target, at, into, span.bytes);
-            let _ = memory.unpin(target);
-            let _ = memory.unpin(source);
-            *out.get_mut(index).ok_or(memory::Error::Capacity)? = Some(movement?);
+            let mut owner = state(span.slot).unwrap();
+            let mut state = owner.slice_mut(0, span.bytes)?;
+            let mut backup = backup.slice_mut(span.offset, span.bytes)?;
+            out[index] = Some(match direction {
+                Direction::Save => memory.copy_range(&state, &mut backup)?,
+                Direction::Restore => memory.copy_range(&backup, &mut state)?,
+            });
         }
         Ok(())
     }
     /// A missing RAM extent is pressure, not a lost state or a completed park.
     /// No state/command owner is changed until this actual allocation succeeds.
-    unsafe fn admit_backup(&self, backup: &mut Option<RamBuffer>) -> Result<bool> {
+    unsafe fn admit_backup(&self, backup: &mut Option<MemoryRegion<CoherentRam>>) -> Result<bool> {
         if backup.is_some() {
             return Ok(true);
         }
         let (bytes, alignment) = self.backup_request()?;
-        match RamBuffer::allocate(4, bytes, alignment) {
+        match MemoryRegion::allocate(4, bytes, alignment) {
             Ok(buffer) => {
                 *backup = Some(buffer);
                 Ok(true)
@@ -535,16 +525,13 @@ impl<'c> Resources<'c> {
         self.refs.add(at).write(backup);
         let retained = core::slice::from_raw_parts(self.refs, at + 1);
         let plan = self.state_layout()?;
-        let backup_id = self.backup.as_ref().ok_or(Error::State)?.object();
-        for span in plan.spans[..plan.count].iter() {
-            if self.mapping(span.slot)?.bytes() < span.bytes {
-                return Err(Error::State);
-            }
-        }
         let slots = self.slots;
         let moves = &mut self.moves;
         objects::with_memory(|m| {
-            plan.moves(m, |slot| (*slots.add(slot)).id, backup_id, direction, moves)
+            plan.moves(m, |slot| {
+                let map = (*slots.add(slot)).mapped.as_ref()?.mapping();
+                Some(m.region(map.owner(), map.object_offset(), map.bytes()))
+            }, m.region(backup.owner(), backup.object_offset(), backup.bytes()), direction, moves)
         })
         .map_err(|_| Error::Invalid)?;
         Ok(retained)
@@ -742,8 +729,8 @@ mod tests {
                 _backing: backing,
                 _serial: serial,
             };
-            let source = RamBuffer::allocate(4, 8 << 20, ZERO_BYTES).unwrap();
-            let mut victim = Some(RamBuffer::allocate(4, 8 << 20, ZERO_BYTES).unwrap());
+            let source = MemoryRegion::allocate(4, 8 << 20, ZERO_BYTES).unwrap();
+            let mut victim = Some(MemoryRegion::allocate(4, 8 << 20, ZERO_BYTES).unwrap());
             source.pointer().write(0x5a);
             source.pointer().add((8 << 20) - 1).write(0xa5);
             let plan = Layout::new(12 << 20, &[6 << 20], 4096).unwrap();
@@ -759,11 +746,11 @@ mod tests {
             // Another original user still owns the victim. A refused retirement
             // cannot turn its bytes into an admission or a fabricated save fence.
             let lease = objects::with_memory(|m| m.pin(victim.as_ref().unwrap().object())).unwrap();
-            assert!(objects::retire_buffer(&mut victim).is_err());
+            assert!(MemoryRegion::retire_slot(&mut victim).is_err());
             assert!(victim.is_some());
             assert!(!plan.admit_backup(&mut backup).unwrap());
             assert!(objects::with_memory(|m| m.try_unpin(lease)).is_ok());
-            objects::retire_buffer(&mut victim).unwrap();
+            MemoryRegion::retire_slot(&mut victim).unwrap();
             assert!(plan.admit_backup(&mut backup).unwrap());
             let id = backup.as_ref().unwrap().object();
             let charged = objects::free_bytes();
@@ -778,9 +765,9 @@ mod tests {
                     .bytes,
                 8 << 20
             );
-            objects::retire_buffer(&mut backup).unwrap();
+            MemoryRegion::retire_slot(&mut backup).unwrap();
             let mut source = Some(source);
-            objects::retire_buffer(&mut source).unwrap();
+            MemoryRegion::retire_slot(&mut source).unwrap();
             assert_eq!(objects::free_bytes(), 32 << 20);
         }
     }
@@ -895,9 +882,14 @@ mod tests {
             s if s == kv_slot(1) => Some(kv.extents()[1].id),
             _ => None,
         };
+        let pins = spans.iter().map(|span| memory.pin(ids(span.slot).unwrap()).unwrap()).collect::<alloc::vec::Vec<_>>();
+        let backup_pin = memory.pin(backup).unwrap();
         for direction in [Direction::Save, Direction::Restore] {
             let mut moves: [Option<crate::memory::Move>; SPANS] = [const { None }; SPANS];
-            unsafe { plan.moves(&mut memory, &ids, backup, direction, &mut moves) }.unwrap();
+            unsafe { plan.moves(&memory, |slot| {
+                let index = spans.iter().position(|s| s.slot == slot).unwrap();
+                Some(memory.region(&pins[index], 0, spans[index].bytes))
+            }, memory.region(&backup_pin, 0, bytes), direction, &mut moves) }.unwrap();
             for (span, movement) in spans.iter().zip(&moves) {
                 let movement = movement.as_ref().unwrap();
                 let state = memory.get(ids(span.slot).unwrap()).unwrap().location;
@@ -920,7 +912,8 @@ mod tests {
             }
             assert!(moves[spans.len()..].iter().all(Option::is_none));
         }
-        // Every pin the Moves took is returned.
+        for pin in pins { memory.unpin(pin).unwrap(); }
+        memory.unpin(backup_pin).unwrap();
         memory.free(backup).unwrap();
         memory.free(local).unwrap();
         kv.retire(&mut memory).ok().unwrap();

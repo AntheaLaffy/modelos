@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Original uploaded entries and private shader-local backing, prepared on
 //! the SAME address broker, MMU, Channel, CAB5 and whole initialization Step.
+use crate::memory::{CoherentRam, MemoryRegion};
 use super::{
     body::Placed,
     code::Code,
@@ -34,7 +35,7 @@ use crate::{
         Ask, Kind, Tier,
     },
     model::activation::{Model, PreparationLayout},
-    platform::objects::{self, RamBuffer},
+    platform::objects,
     Error, Result,
 };
 use core::{
@@ -595,12 +596,12 @@ pub(crate) enum Growth {
 /// Windows are leased VA apertures, not fabricated physical Mapping objects.
 #[must_use = "Retain original model resources through every reader or actual reset"]
 pub(crate) struct Resources<'c> {
-    metadata: Option<RamBuffer>,
-    templates: Option<RamBuffer>,
-    zero: Option<RamBuffer>,
-    command: Option<RamBuffer>,
-    input_arena: Option<RamBuffer>,
-    native_arena: Option<RamBuffer>,
+    metadata: Option<MemoryRegion<CoherentRam>>,
+    templates: Option<MemoryRegion<CoherentRam>>,
+    zero: Option<MemoryRegion<CoherentRam>>,
+    command: Option<MemoryRegion<CoherentRam>>,
+    input_arena: Option<MemoryRegion<CoherentRam>>,
+    native_arena: Option<MemoryRegion<CoherentRam>>,
     pool: *mut Option<Pool>,
     source: *mut Option<Source>,
     held_experts: *mut HeldExperts,
@@ -627,7 +628,7 @@ pub(crate) struct Resources<'c> {
     #[cfg(feature = "demand-faults")]
     tail: Option<&'static mut crate::gpu::page_tables::demand::Tail<TAIL_WORDS>>,
     #[cfg(feature = "demand-faults")]
-    tail_buffer: Option<RamBuffer>,
+    tail_buffer: Option<MemoryRegion<CoherentRam>>,
     input_bytes: usize,
     native_bytes: u64,
     native_source_bytes: u64,
@@ -651,7 +652,7 @@ pub(crate) struct Resources<'c> {
     local_count: usize,
     copy_count: usize,
     copy_capacity: usize,
-    backup: Option<RamBuffer>,
+    backup: Option<MemoryRegion<CoherentRam>>,
     state_phase: StatePhase,
     state_cursor: usize,
     state_restored: bool,
@@ -1242,7 +1243,7 @@ impl<'c> Resources<'c> {
             align_of::<HeldExperts>(),
         )?;
         self.metadata = Some(
-            RamBuffer::allocate(
+            MemoryRegion::allocate(
                 4,
                 end as u64,
                 align_of::<Allocation>()
@@ -1323,11 +1324,11 @@ impl<'c> Resources<'c> {
             }
         }
         self.templates = Some(
-            RamBuffer::allocate(4, page(self.templates_bytes as u64)?, 4096)
+            MemoryRegion::allocate(4, page(self.templates_bytes as u64)?, 4096)
                 .map_err(|_| Error::Capacity)?,
         );
         self.zero =
-            Some(RamBuffer::allocate(4, ZERO_BYTES, ZERO_BYTES).map_err(|_| Error::Capacity)?);
+            Some(MemoryRegion::allocate(4, ZERO_BYTES, ZERO_BYTES).map_err(|_| Error::Capacity)?);
         ptr::write_bytes(
             self.zero.as_ref().unwrap().pointer(),
             0,
@@ -1346,7 +1347,7 @@ impl<'c> Resources<'c> {
                 .ok_or(Error::Capacity)? as u64,
         )?;
         self.command =
-            Some(RamBuffer::allocate(4, command_bytes, 4096).map_err(|_| Error::Capacity)?);
+            Some(MemoryRegion::allocate(4, command_bytes, 4096).map_err(|_| Error::Capacity)?);
         let input_backing = self
             .input_bytes
             .checked_add(ZERO_BYTES as usize - 1)
@@ -1357,7 +1358,7 @@ impl<'c> Resources<'c> {
         // mapping or initialization for them; only declared parts exist.
         if input_backing != 0 {
             self.input_arena = Some(
-                RamBuffer::allocate(4, input_backing as u64, ZERO_BYTES)
+                MemoryRegion::allocate(4, input_backing as u64, ZERO_BYTES)
                     .map_err(|_| Error::Capacity)?,
             );
         }
@@ -1368,7 +1369,7 @@ impl<'c> Resources<'c> {
             .ok_or(Error::Capacity)?;
         if native_backing != 0 {
             self.native_arena = Some(
-                RamBuffer::allocate(4, native_backing, ZERO_BYTES).map_err(|_| Error::Capacity)?,
+                MemoryRegion::allocate(4, native_backing, ZERO_BYTES).map_err(|_| Error::Capacity)?,
             );
         }
         if let Some(arena) = self.input_arena.as_ref() {
@@ -1646,7 +1647,7 @@ impl<'c> Resources<'c> {
             .max(align_of::<Option<Mapping>>())
             .max(align_of::<Option<&Mapping>>());
         let buffer =
-            RamBuffer::allocate(4, end as u64, alignment as u64).map_err(|_| Error::Capacity)?;
+            MemoryRegion::allocate(4, end as u64, alignment as u64).map_err(|_| Error::Capacity)?;
         let slots = buffer.pointer().add(mapped).cast::<Option<Mapping>>();
         for i in 0..extents + heads {
             slots.add(i).write(None);

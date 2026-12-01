@@ -9,7 +9,7 @@ use crate::{
         page_tables::Mapping,
     },
     image::activation::retirement::Allocation,
-    platform::objects::RamBuffer,
+    memory::{CoherentRam, MemoryRegion},
     resources::{Device, Op, Status},
     step::{Node, Step},
     Error, Result,
@@ -22,7 +22,7 @@ const KEY: Key = Key {
 };
 /// All physical owners remain here on failure; DMA storage is never dropped.
 pub(crate) struct Clear {
-    frame: Option<RamBuffer>,
+    frame: Option<MemoryRegion<CoherentRam>>,
     mapping: Allocation,
     taken: Option<Taken<'static>>,
     device: Option<GpuDevice<'static, 'static>>,
@@ -173,7 +173,7 @@ impl Clear {
                 .ok_or(Error::Capacity)?;
             let bytes = bytes.checked_add(4095).ok_or(Error::Capacity)? & !4095;
             self.frame =
-                Some(RamBuffer::allocate(4, bytes as u64, 4096).map_err(|_| Error::Capacity)?);
+                Some(MemoryRegion::allocate(4, bytes as u64, 4096).map_err(|_| Error::Capacity)?);
             let frame = self.frame.as_ref().unwrap();
             self.mapping.id = Some(frame.object());
             self.mapping.reservation = Some(

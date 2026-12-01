@@ -100,7 +100,7 @@ pub struct Completed {
     /// A host test's stand-in for a native body's weights copy, and the
     /// RAM its whole body reads into.
     #[cfg(test)]
-    copy_fixture: Option<(Option<crate::platform::objects::RamBuffer>, u64)>,
+    copy_fixture: Option<(Option<crate::memory::MemoryRegion<crate::memory::CoherentRam>>, u64)>,
     operation: Option<crate::step::PlacementRequest>,
     last: Option<crate::image::activation::retirement::Retirement>,
     next: u64,
@@ -128,7 +128,7 @@ pub(crate) struct GraphMemory {
 }
 struct Graph {
     residency: Option<Residency>,
-    _programs: Option<crate::platform::objects::RamBuffer>,
+    _programs: Option<crate::memory::MemoryRegion<crate::memory::CoherentRam>>,
     programs: crate::image::Programs<'static>,
     memory: GraphMemory,
 }
@@ -229,7 +229,7 @@ impl Completed {
         code: Code<'static>,
         resources: Resources<'static>,
         acceptance: Acceptance,
-        residency: Option<(Residency, crate::platform::objects::RamBuffer, GraphMemory)>,
+        residency: Option<(Residency, crate::memory::MemoryRegion<crate::memory::CoherentRam>, GraphMemory)>,
     ) -> Self {
         let instance = body.instance();
         let state_tokens = resources.kv_tokens();
@@ -454,7 +454,7 @@ impl Completed {
         if let Some((copy, _)) = self.copy_fixture.as_mut() {
             bytes += copy.as_ref().map_or(0, |copy| copy.physical().bytes);
             // SAFETY: a host test's buffer, which nothing maps.
-            unsafe { crate::platform::objects::retire_buffer(copy) }.map_err(|_| Error::Engine)?;
+            unsafe { crate::memory::MemoryRegion::retire_slot(copy) }.map_err(|_| Error::Engine)?;
         }
         if let Some(body) = self.body.as_mut() {
             // SAFETY: no Step reads the weights' staging, nothing maps it.
@@ -1251,7 +1251,7 @@ pub(crate) struct Wake {
 /// A parked graph Image's mapped banks, its program table and their objects.
 pub(crate) struct WakeGraph {
     pub residency: Residency,
-    pub programs: crate::platform::objects::RamBuffer,
+    pub programs: crate::memory::MemoryRegion<crate::memory::CoherentRam>,
     pub bindings: usize,
     pub memory: GraphMemory,
 }
@@ -1419,7 +1419,7 @@ impl Retained {
     pub(crate) fn copy_fixture(
         &mut self,
         instance: u64,
-        copy: crate::platform::objects::RamBuffer,
+        copy: crate::memory::MemoryRegion<crate::memory::CoherentRam>,
         need: u64,
     ) {
         if let Some(owner) = self.slots.iter_mut().find(|o| o.instance == instance) {

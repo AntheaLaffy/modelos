@@ -8,7 +8,7 @@ use crate::{
     image::activation::retirement::{Allocation, Retirement},
     memory::{CoherentRam, Kind, MemoryRegion, Object, Tier},
     model::{PreparationAlias, PreparationHandoff, PreparationSlot, PreparationTemplate},
-    platform::objects::{self, RamBuffer},
+    platform::objects,
     Error, Result,
 };
 use core::{mem, ptr};
@@ -48,7 +48,7 @@ impl PrepareBackings {
                 let id = match backing.tier {
                     Tier::Ram => {
                         let bytes = usize::try_from(backing.ask.bytes).map_err(|_| Error::Capacity)?;
-                        let buffer = RamBuffer::allocate(
+                        let buffer = MemoryRegion::allocate(
                             Kind::Program as u32,
                             backing.ask.bytes,
                             alignment,
@@ -56,7 +56,7 @@ impl PrepareBackings {
                         .map_err(|_| Error::Capacity)?;
                         ptr::write_bytes(buffer.pointer(), 0, bytes);
                         let id = buffer.object();
-                        this.ram[index] = Some(MemoryRegion::from_ram(buffer));
+                        this.ram[index] = Some(buffer);
                         this.allocations[index].id = Some(id);
                         id
                     }
@@ -216,7 +216,7 @@ impl PrepareBackings {
                 super::super::retirement::refusal(
                     c"retire_ram",
                     error,
-                    region.and_then(MemoryRegion::object),
+                    region.map(MemoryRegion::object),
                     region.map_or(0, MemoryRegion::bytes),
                 );
                 Error::Engine

@@ -15,7 +15,7 @@ use crate::{
     memory::{Kind, Tier},
     model::activation::{BindFailure, ExecutionLayout},
     model::runtime::Binding,
-    platform::objects::RamBuffer,
+    memory::{CoherentRam, MemoryRegion},
     Error, Result,
 };
 use core::{
@@ -75,9 +75,9 @@ fn descriptor_alignment(bytes: usize) -> usize {
 /// A successful bind transfers the original Channel and compiler to Core only.
 #[must_use = "Keep command and Mapping owners through the last accepted reader or actual reset"]
 pub(crate) struct Acceptance {
-    metadata: Option<RamBuffer>,
+    metadata: Option<MemoryRegion<CoherentRam>>,
     arguments: usize,
-    arenas: [Option<RamBuffer>; MAPS],
+    arenas: [Option<MemoryRegion<CoherentRam>>; MAPS],
     slots: *mut Allocation,
     refs: *mut &'static Mapping,
     flights: *mut Flight,
@@ -248,7 +248,7 @@ impl Acceptance {
             self.depth,
         )?;
         self.metadata = Some(
-            RamBuffer::allocate(
+            MemoryRegion::allocate(
                 4,
                 backing.allocation.size() as u64,
                 backing.allocation.align() as u64,
@@ -293,7 +293,7 @@ impl Acceptance {
                 4096
             };
             let ram =
-                RamBuffer::allocate(4, bytes as u64, alignment).map_err(|_| Error::Capacity)?;
+                MemoryRegion::allocate(4, bytes as u64, alignment).map_err(|_| Error::Capacity)?;
             self.arenas[i] = Some(ram);
             (*self.slots.add(i)).id = Some(self.arenas[i].as_ref().unwrap().object());
             ptr::write_bytes(self.arenas[i].as_ref().unwrap().pointer(), 0, bytes);

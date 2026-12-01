@@ -36,7 +36,7 @@ impl Store {
             })
     }
     /// Reserve the physical Move and radix transition together. `source` is
-    /// the original RamBuffer's pin, already detached from every GPU mapping.
+    /// the original RAM region's pin, already detached from every GPU mapping.
     /// # Safety
     /// Retain Store, Snapshot/Entry and pinned Migration through drainage or
     /// reset. The one owner excludes all old CPU/GPU users and services this
@@ -148,7 +148,7 @@ impl Store {
             .get(f.snapshot.as_ref().ok_or(Error::State)?.object())
             .map_err(|_| Error::Stale)?;
         // A refused/cancelled spill and successful readback still consume RAM
-        // even before the original RamBuffer owner is reconstructed.
+        // even before the original RAM region owner is reconstructed.
         f.planned = current.location.tier == Tier::Ram;
         if moving.readback {
             let op = self

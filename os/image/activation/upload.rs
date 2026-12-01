@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Original immutable tensor payloads -> real VRAM through the SAME private
 //! Space, inherited Channel, CAB5 builder, GpuDevice and whole activation Step.
+use crate::memory::{CoherentRam, MemoryRegion};
 use super::body::{LoadedPart, Placed};
 use super::retirement::Allocation;
 use crate::{
@@ -12,7 +13,7 @@ use crate::{
     },
     image::{MappedPart, NativePart},
     memory::{self, Kind, ObjectId, Tier},
-    platform::objects::{self, RamBuffer},
+    platform::objects,
     Error, Result,
 };
 use core::{
@@ -35,56 +36,27 @@ fn target_objects<const O: usize, const R: usize>(
 }
 /// Intersections of one fenced staging piece with the original target
 /// extents. Both the source and target are pinned by the caller's Move.
-fn target_moves<const O: usize, const R: usize>(
-    memory: &mut memory::ObjectMemory<O, R>,
-    source: ObjectId,
-    source_offset: u64,
-    targets: &[ObjectId],
+fn target_moves<const O: usize, const R: usize, S, D>(
+    memory: &memory::ObjectMemory<O, R>,
+    source: &MemoryRegion<S>,
+    targets: &mut [MemoryRegion<D>],
     destination: u64,
-    bytes: u64,
 ) -> memory::Result<alloc::vec::Vec<memory::Move>> {
-    let end = destination
-        .checked_add(bytes)
-        .ok_or(memory::Error::Invalid)?;
-    let mut base = 0u64;
-    let mut done = 0u64;
+    let end = destination + source.bytes();
+    let mut base = 0;
     let mut moves = alloc::vec::Vec::new();
-    moves
-        .try_reserve_exact(targets.len())
-        .map_err(|_| memory::Error::Capacity)?;
-    for &id in targets {
-        let target_end = base
-            .checked_add(memory.get(id)?.bytes)
-            .ok_or(memory::Error::Invalid)?;
+    moves.try_reserve_exact(targets.len()).map_err(|_| memory::Error::Capacity)?;
+    for target in targets {
+        let target_end = base + target.bytes();
         let start = destination.max(base);
         let stop = end.min(target_end);
         if start < stop {
-            let from = memory.pin(source)?;
-            let to = match memory.pin(id) {
-                Ok(to) => to,
-                Err(error) => {
-                    let _ = memory.unpin(from);
-                    return Err(error);
-                }
-            };
-            let movement = unsafe {
-                memory.copy_range(
-                    &from,
-                    &to,
-                    source_offset + start - destination,
-                    start - base,
-                    stop - start,
-                )
-            };
-            let _ = memory.unpin(to);
-            let _ = memory.unpin(from);
-            moves.push(movement?);
-            done += stop - start;
+            moves.push(unsafe { memory.copy_range(
+                &source.slice(start - destination, stop - start)?,
+                &mut target.slice_mut(start - base, stop - start)?,
+            )? });
         }
         base = target_end;
-    }
-    if done != bytes {
-        return Err(memory::Error::Invalid);
     }
     Ok(moves)
 }
@@ -238,8 +210,8 @@ pub struct Upload<'c> {
     source_appended: usize,
     copied: usize,
     map_count: usize,
-    metadata: Option<RamBuffer>,
-    command: Option<RamBuffer>,
+    metadata: Option<MemoryRegion<CoherentRam>>,
+    command: Option<MemoryRegion<CoherentRam>>,
     slots: *mut Allocation,
     refs: *mut &'static Mapping,
     copies: *mut DmaCopy,
@@ -632,7 +604,7 @@ impl<'c> Upload<'c> {
             align_of::<LoadedPart>(),
         )?;
         self.metadata = Some(
-            RamBuffer::allocate(
+            MemoryRegion::allocate(
                 4,
                 end as u64,
                 align_of::<Allocation>().max(align_of::<Flight>()) as u64,
@@ -653,7 +625,7 @@ impl<'c> Upload<'c> {
             self.flights.add(i).write(Flight::FREE);
         }
         self.command =
-            Some(RamBuffer::allocate(4, command_bytes as u64, 4096).map_err(|_| Error::Capacity)?);
+            Some(MemoryRegion::allocate(4, command_bytes as u64, 4096).map_err(|_| Error::Capacity)?);
         // Distinct original RAM Objects and newly charged device Objects.
         // Never fabricate a Mapping or infer a GPU alias from a physical/CPU
         // pointer. A part beyond the Instance's VRAM share is charged in RAM
@@ -786,7 +758,7 @@ impl<'c> Upload<'c> {
             align_of::<Flight>(),
         )?;
         self.metadata = Some(
-            RamBuffer::allocate(
+            MemoryRegion::allocate(
                 4,
                 end as u64,
                 align_of::<Allocation>().max(align_of::<Flight>()) as u64,
@@ -805,7 +777,7 @@ impl<'c> Upload<'c> {
         for (i, mapping) in external.iter().enumerate() {
             self.refs.add(1 + i).write(*mapping);
         }
-        self.command = Some(RamBuffer::allocate(4, 4096, 4096).map_err(|_| Error::Capacity)?);
+        self.command = Some(MemoryRegion::allocate(4, 4096, 4096).map_err(|_| Error::Capacity)?);
         let id = self.command.as_ref().unwrap().object();
         let slot = &mut *self.slots;
         slot.id = Some(id);
@@ -1041,7 +1013,7 @@ impl Upload<'static> {
     pub(crate) unsafe fn parked_fixture(
         body: &Placed,
         mappings: alloc::vec::Vec<crate::gpu::device::space::Mapped>,
-        command: RamBuffer,
+        command: MemoryRegion<CoherentRam>,
         queue: u32,
         depth: usize,
     ) -> Self {
@@ -1356,14 +1328,11 @@ impl Upload<'static> {
         };
         let ((from, from_offset), (to, to_offset)) = (at(source)?, at(destination)?);
         objects::with_memory(|m| {
-            let source = m.pin(from)?;
-            let target = m.pin(to)?;
-            let movement = m.copy_range(&source, &target, from_offset, to_offset, bytes);
-            let _ = m.unpin(target);
-            let _ = m.unpin(source);
-            movement
-        })
-        .map_err(|_| Error::Invalid)
+            let source = live.iter().find(|p| p.object() == from).unwrap();
+            let target = live.iter().find(|p| p.object() == to).unwrap();
+            m.copy_range(&m.region(source.owner(), from_offset, bytes),
+                &mut m.region(target.owner(), to_offset, bytes))
+        }).map_err(|_| Error::Invalid)
     }
     pub fn poll(&mut self, body: &mut Placed, space: &mut Space<'_>, now: u64) -> Result<bool> {
         if let Some(e) = self.failed {
@@ -1567,28 +1536,17 @@ impl Upload<'static> {
         let target = usize::from(index >= self.weights_count);
         let base =
             crate::image::loading::StagingRanges::destination(self.ranges[target], part.source)?;
-        let source = (*self.slots.add(self.base_maps() + index))
-            .id
-            .ok_or(Error::State)?;
-        let start = if target == 0 {
-            0
-        } else {
-            self.target_counts[0]
-        };
+        let source = (*self.slots.add(self.base_maps() + index)).mapped.as_ref().unwrap().mapping();
+        let start = if target == 0 { 0 } else { self.target_counts[0] };
         let count = self.target_counts[target];
-        let mut ids = [source; memory::state::kv::KV_EXTENTS];
-        for (i, id) in ids.iter_mut().enumerate().take(count) {
-            *id = (*self.slots.add(start + i)).id.ok_or(Error::State)?;
-        }
         objects::with_memory(|memory| {
-            target_moves(
-                memory,
-                source,
-                part.offset(),
-                &ids[..count],
-                base,
-                part.source.bytes,
-            )
+            let mut targets = alloc::vec::Vec::new();
+            targets.try_reserve_exact(count).map_err(|_| memory::Error::Capacity)?;
+            for i in 0..count {
+                let target = (*self.slots.add(start + i)).mapped.as_ref().unwrap().mapping();
+                targets.push(memory.region(target.owner(), target.object_offset(), target.bytes()));
+            }
+            target_moves(memory, &memory.region(source.owner(), source.object_offset() + part.offset(), part.source.bytes), &mut targets, base)
         })
         .map_err(|_| Error::Invalid)
     }
@@ -1778,7 +1736,10 @@ mod pressure_tests {
             .allocate(Kind::Tensor, Tier::Ram, 8192, 4096)
             .unwrap();
         let source_address = memory.get(source).unwrap().location.address;
-        let moves = target_moves(&mut memory, source, 0, &ids, largest - 4096, 8192).unwrap();
+        let source_pin = memory.pin(source).unwrap();
+        let mut targets = maps[..ids.len()].iter().map(|m| memory.region(m.owner(), m.object_offset(), m.bytes())).collect::<alloc::vec::Vec<_>>();
+        let moves = target_moves(&memory, &memory.region(&source_pin, 0, 8192), &mut targets, largest - 4096).unwrap();
+        memory.unpin(source_pin).unwrap();
         assert_eq!(moves.len(), 2);
         assert_eq!(moves.iter().map(|m| m.object().bytes).sum::<u64>(), 8192);
         let input: std::vec::Vec<u8> = (0..8192).map(|i| (i % 251) as u8).collect();

@@ -25,7 +25,7 @@ pub(crate) use prefix::CopyEngine;
 pub(crate) use prefix::{Medium, Store};
 
 use crate::memory::{CoherentRam, MemoryRegion};
-use crate::platform::objects::{self, RamBuffer};
+use crate::platform::objects;
 use core::{
     cell::{Cell, UnsafeCell},
     sync::atomic::{AtomicU64, Ordering},
@@ -326,7 +326,7 @@ impl RamTier {
     /// # Safety
     /// The owner core, as every `objects::with_memory` call.
     unsafe fn owner(&self) -> u64 {
-        let first = (*self.pool.get())[0].as_ref().and_then(MemoryRegion::object);
+        let first = (*self.pool.get())[0].as_ref().map(MemoryRegion::object);
         objects::with_memory(|m| match first {
             Some(id) => m.owner(id).unwrap_or(0),
             None => m.acting(),
@@ -348,7 +348,7 @@ impl RamTier {
     pub unsafe fn adopt(
         &self,
         sizing: Sizing,
-        granted: &mut [Option<RamBuffer>],
+        granted: &mut [Option<MemoryRegion<CoherentRam>>],
     ) -> Option<u32> {
         let stride = sector_stride(sizing.stride)?;
         let experts = sizing.experts;
@@ -369,17 +369,16 @@ impl RamTier {
             let bytes = stride * slots as u64;
             let taken = match granted.get_mut(have / POOL_CHUNK).and_then(Option::take) {
                 Some(held) => Ok(held),
-                None => RamBuffer::allocate(2, bytes, 2 << 20),
+                None => MemoryRegion::allocate(2, bytes, 2 << 20),
             };
             match taken {
-                Ok(buffer) => *chunk = Some(MemoryRegion::from_ram(buffer)),
+                Ok(buffer) => *chunk = Some(buffer),
                 Err(_) => break,
             }
             have += slots;
         }
-        let mut tables = RamBuffer::allocate(2, layout.bytes as u64, 4096)
-            .ok()
-            .map(|owner| MemoryRegion::from_ram(owner));
+        let mut tables = MemoryRegion::allocate(2, layout.bytes as u64, 4096)
+            .ok();
         if have < minimum || tables.is_none() {
             // No address was published and no reader exists yet. Return these
             // actual pins instead of dropping owner handles and leaking RAM.
@@ -389,7 +388,7 @@ impl RamTier {
             return None;
         }
         if let Some(tables) = tables {
-            core::ptr::write_bytes(tables.cpu(), 0, layout.bytes);
+            core::ptr::write_bytes(tables.pointer(), 0, layout.bytes);
             *self.tables.get() = Some(tables);
         }
         self.key_count.set(keys);
@@ -435,10 +434,9 @@ impl RamTier {
         {
             let start = index * POOL_CHUNK;
             let slots = (want - start).min(POOL_CHUNK);
-            let Ok(buffer) = RamBuffer::allocate(2, stride * slots as u64, 2 << 20) else {
+            let Ok(buffer) = MemoryRegion::allocate(2, stride * slots as u64, 2 << 20) else {
                 break;
             };
-            let buffer = MemoryRegion::from_ram(buffer);
             *chunk = Some(buffer);
             if let Some((_, _, clock)) = self.tier() {
                 clock[start..start + slots].fill(0);
@@ -550,13 +548,13 @@ impl RamTier {
         chunk
             .slice(offset, self.stride.get())
             .ok()
-            .map(|slot| slot.cpu() as *mut u8)
+            .map(|slot| slot.cpu().cast_mut())
     }
     /// The tier's tables: the slot (+ 1) each key is in, the key (+ 1) each
     /// slot holds, and each slot's clock state.
     #[allow(clippy::mut_from_ref)]
     pub fn tier(&self) -> Option<(&mut [u32], &mut [usize], &mut [u8])> {
-        let base = unsafe { (*self.tables.get()).as_ref()? }.cpu();
+        let base = unsafe { (*self.tables.get()).as_ref()? }.pointer();
         let layout = Tables::new(self.key_count.get())?;
         unsafe {
             Some((
@@ -593,7 +591,7 @@ impl RamTier {
         chunks
             .get(index)?
             .as_ref()
-            .and_then(|buffer| buffer.object().map(|object| (object, buffer.bytes())))
+            .map(|buffer| (buffer.object(), buffer.bytes()))
     }
     /// The tables' own Object: the pool names every slot in them, and C7
     /// charges them as the pool's last backing. `None` before adoption.
@@ -601,7 +599,7 @@ impl RamTier {
     /// # Safety
     /// Owner core, as every `objects::with_memory` call.
     pub unsafe fn tables_object(&self) -> Option<crate::memory::Object> {
-        let tables = unsafe { (*self.tables.get()).as_ref().and_then(MemoryRegion::object) }?;
+        let tables = unsafe { (*self.tables.get()).as_ref().map(MemoryRegion::object) }?;
         objects::with_memory(|memory| memory.get(tables).ok())
     }
     /// The slot that holds (`layer`, `expert`)'s blob now, with no read and
@@ -639,7 +637,7 @@ impl RamTier {
     /// key, zero at adoption (`docs/algorithms.md` F2).
     #[allow(clippy::mut_from_ref)]
     pub fn usage(&self) -> Option<&mut [f32]> {
-        let base = unsafe { (*self.tables.get()).as_ref()? }.cpu();
+        let base = unsafe { (*self.tables.get()).as_ref()? }.pointer();
         let layout = Tables::new(self.key_count.get())?;
         Some(unsafe {
             core::slice::from_raw_parts_mut(
@@ -969,9 +967,9 @@ mod tests {
         unsafe {
             objects::with_memory(|m| m.act_for(7));
             let free = objects::free_bytes();
-            let borrowed = RamBuffer::allocate(2, 4096, 4096).unwrap();
+            let borrowed = MemoryRegion::allocate(2, 4096, 4096).unwrap();
             let borrowed_id = borrowed.object();
-            let grant = RamBuffer::allocate(2, POOL_CHUNK as u64 * 4096, 2 << 20).unwrap();
+            let grant = MemoryRegion::allocate(2, POOL_CHUNK as u64 * 4096, 2 << 20).unwrap();
             let grant_id = grant.object();
             let gpu = core::array::from_fn(|_| AtomicU64::new(0));
             let tier = RamTier::new();

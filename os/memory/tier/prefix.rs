@@ -9,6 +9,7 @@ use crate::{
         page_tables::Mapping,
     },
     memory::{
+        CoherentRam, MemoryRegion,
         self,
         state::{
             prefix::{
@@ -21,7 +22,7 @@ use crate::{
         ObjectId, Tier, TIERS,
     },
     model::{runtime::Native, CheckpointLayout, StateCopy},
-    platform::objects::{self, RamBuffer},
+    platform::objects,
     resources::{Completion, Device, Op, Status, Ticket},
     step::{Node, Step},
     Error, Identity, Result, Work,
@@ -49,7 +50,7 @@ struct Frame {
     registered: bool,
     layout: CheckpointLayout,
     frame: crate::memory::state::abi::FrameLayout,
-    buffer: Option<RamBuffer>,
+    buffer: Option<MemoryRegion<CoherentRam>>,
     #[cfg(feature = "kernel")]
     mapping: Allocation,
     #[cfg(feature = "kernel")]
@@ -93,7 +94,7 @@ impl Frame {
         if let (None, Some(snapshot)) = (&self.buffer, &self.snapshot) {
             objects::with_memory(|m| m.free(snapshot.object())).map_err(|_| Error::Engine)?;
         }
-        objects::retire_buffer(&mut self.buffer).map_err(|_| Error::Engine)?;
+        MemoryRegion::retire_slot(&mut self.buffer).map_err(|_| Error::Engine)?;
         self.snapshot = None;
         self.planned = false;
         Ok(())
@@ -188,15 +189,15 @@ impl Frame {
             // Readback relocates the same Snapshot Object. A fresh allocation
             // would not contain the bytes the disk actually restored.
             let b = match self.snapshot.as_ref() {
-                Some(snapshot) => RamBuffer::from_object(snapshot.object(), bytes),
+                Some(snapshot) => MemoryRegion::from_object(snapshot.object(), bytes),
                 None => {
                     // Keep the exact charged frame size, but let the existing
                     // MMU use large leaves for its body and4KiB for its tail.
                     // Fragmented RAM may still admit the original small pages.
                     let alignment = if bytes >= 2 << 20 { 2 << 20 } else { 4096 };
-                    match RamBuffer::allocate(4, bytes, alignment) {
+                    match MemoryRegion::allocate(4, bytes, alignment) {
                         Err(crate::resources::Error::NoSpace) if alignment > 4096 => {
-                            RamBuffer::allocate(4, bytes, 4096)
+                            MemoryRegion::allocate(4, bytes, 4096)
                         }
                         result => result,
                     }
@@ -380,7 +381,7 @@ impl Shadows {
 /// mapped once, so a save's copy needs no RAM frame mapped first.
 #[cfg(feature = "kernel")]
 struct Arena {
-    buffer: Option<RamBuffer>,
+    buffer: Option<MemoryRegion<CoherentRam>>,
     mapping: Allocation,
     last: Option<Retirement>,
 }
@@ -398,7 +399,7 @@ impl Arena {
             if !arena.mapping.retire(space, serial, &mut arena.last)? {
                 return Ok(false);
             }
-            objects::retire_buffer(&mut arena.buffer).map_err(|_| Error::Engine)?;
+            MemoryRegion::retire_slot(&mut arena.buffer).map_err(|_| Error::Engine)?;
             *slot = None;
         }
         Ok(true)
@@ -438,7 +439,7 @@ impl Arena {
                 return Ok(false);
             }
         }
-        let buffer = RamBuffer::allocate(4, (bytes.max(64 << 10) + 4095) & !4095, 4096)
+        let buffer = MemoryRegion::allocate(4, (bytes.max(64 << 10) + 4095) & !4095, 4096)
             .map_err(|_| Error::Capacity)?;
         let mut mapping = Allocation::new();
         mapping.id = Some(buffer.object());
@@ -612,7 +613,7 @@ pub(crate) struct Store {
     draining: Vec<Pending>,
     /// The copy engine's flight records while this Store holds it.
     #[cfg(feature = "kernel")]
-    flights: Option<RamBuffer>,
+    flights: Option<MemoryRegion<CoherentRam>>,
     /// Command storage for shadowed saves.
     #[cfg(feature = "kernel")]
     arena: Option<Box<Arena>>,
@@ -1706,10 +1707,10 @@ impl Store {
                     .as_ref()
                     .is_some_and(|b| b.physical().bytes < need)
                 {
-                    objects::retire_buffer(&mut self.flights).map_err(|_| Error::Engine)?;
+                    MemoryRegion::retire_slot(&mut self.flights).map_err(|_| Error::Engine)?;
                 }
                 if self.flights.is_none() {
-                    match RamBuffer::allocate(4, (need.max(1) + 4095) & !4095, 4096) {
+                    match MemoryRegion::allocate(4, (need.max(1) + 4095) & !4095, 4096) {
                         Ok(buffer) => self.flights = Some(buffer),
                         Err(_) => return Ok(false),
                     }
@@ -1731,7 +1732,7 @@ impl Store {
                     // The shadow and frame keep these exact Mapping pins through
                     // the copy engine's fence.
                     let movement = objects::with_memory(|m| {
-                        m.copy_range(shadow.owner(), map.owner(), from_at, to_at, bytes)
+                        m.copy_range(&m.region(shadow.owner(), from_at, bytes), &mut m.region(map.owner(), to_at, bytes))
                     })
                     .map_err(|_| Error::Invalid)?;
                     f.movement = Some(movement);
@@ -2049,7 +2050,7 @@ impl Store {
         let frame =
             crate::memory::state::transfer::frame_layout(space).map_err(|_| Error::Invalid)?;
         let previous = objects::with_memory(|m| m.act_for(instance));
-        let buffer = RamBuffer::allocate(4, frame.bytes, 4096);
+        let buffer = MemoryRegion::allocate(4, frame.bytes, 4096);
         objects::with_memory(|m| m.act_for(previous));
         let buffer = buffer.map_err(|_| Error::Capacity)?;
         let (object, bytes) = (buffer.object(), buffer.physical().bytes);

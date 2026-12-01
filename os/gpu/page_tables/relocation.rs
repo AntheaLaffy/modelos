@@ -155,9 +155,6 @@ impl Relocation {
             Err(error) => {
                 if tables.uncertain {
                     self.copy_alias = va;
-                    memory
-                        .quarantine(&self.plan)
-                        .expect("retained copy alias invariant");
                 }
                 Err((error, self))
             }
@@ -357,9 +354,6 @@ impl Relocation {
             }),
             Err(error) => {
                 tables.uncertain = true;
-                memory
-                    .quarantine(&self.plan)
-                    .expect("relocation reservation invariant");
                 Err((error, self))
             }
         }
@@ -423,9 +417,6 @@ impl<F> PendingCopyDestination<F> {
         if let Err(error) = result {
             if error != Error::Busy {
                 tables.uncertain = true;
-                memory
-                    .quarantine(&self.movement.plan)
-                    .expect("retained copy alias invariant");
             }
             return Err((error, self));
         }
@@ -455,9 +446,6 @@ impl<F> PendingRelocation<F> {
         if let Err(error) = result {
             if error != Error::Busy {
                 tables.uncertain = true;
-                memory
-                    .quarantine(&self.movement.plan)
-                    .expect("relocation reservation invariant");
             }
             return Err((error, self));
         }

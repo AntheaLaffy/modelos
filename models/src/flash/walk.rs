@@ -48,9 +48,11 @@ use core::{
 #[cfg(feature = "kernel")]
 use modelos_core::WeightReader;
 #[cfg(any(feature = "kernel", test))]
+use modelos_core::memory::{CoherentRam, MemoryRegion};
+#[cfg(any(feature = "kernel", test))]
 use modelos_core::image::FileRange;
 use modelos_core::{
-    engine::CpuKernels, gpu::page_tables::Mapping, platform::objects::RamBuffer, resources::Rows,
+    engine::CpuKernels, gpu::page_tables::Mapping, resources::Rows,
     model::join::{Strategy, Target},
     Error, Result,
 };
@@ -419,7 +421,7 @@ struct FillTiming {
 
 #[cfg(any(feature = "kernel", test))]
 struct Seeding {
-    metadata: Option<RamBuffer>,
+    metadata: Option<MemoryRegion<CoherentRam>>,
     // The slice points into the retained Object, never into this movable
     // handle. Drop the cursor before retiring that Object.
     cursor: Option<modelos_core::memory::tier::seed::Seed<'static>>,
@@ -490,7 +492,7 @@ pub struct Filler {
     /// The captured tables inside slot 0's ranges, kept by the first round
     /// for the ranges a Request's start resets in RAM (`reset_in_place`).
     #[cfg(feature = "kernel")]
-    pub(super) tables: UnsafeCell<Option<RamBuffer>>,
+    pub(super) tables: UnsafeCell<Option<MemoryRegion<CoherentRam>>>,
 }
 
 impl Filler {
@@ -701,7 +703,7 @@ impl Filler {
             .checked_mul(experts.experts() as usize)
             .ok_or(Error::Capacity)?;
         let layout = core::alloc::Layout::array::<u32>(keys).map_err(|_| Error::Capacity)?;
-        let metadata = match RamBuffer::allocate(2, layout.size() as u64, 4096) {
+        let metadata = match MemoryRegion::allocate(2, layout.size() as u64, 4096) {
             Ok(metadata) => metadata,
             // As Strata's what-fits fallback, unavailable optional rank
             // storage leaves ordinary source reads in the existing pool.
@@ -758,7 +760,7 @@ impl Filler {
             );
             state.cursor = None;
         }
-        modelos_core::platform::objects::retire_buffer(&mut state.metadata)
+        modelos_core::memory::MemoryRegion::retire_slot(&mut state.metadata)
             .map_err(|_| Error::State)?;
         *self.seed.get() = None;
         Ok(true)
@@ -777,7 +779,7 @@ impl Filler {
             }
             state.cursor = None;
         }
-        modelos_core::platform::objects::retire_buffer(&mut state.metadata)
+        modelos_core::memory::MemoryRegion::retire_slot(&mut state.metadata)
             .map_err(|_| Error::State)?;
         *self.seed.get() = None;
         self.seed_error.set(None);

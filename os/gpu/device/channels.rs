@@ -2,6 +2,7 @@
 //! One retained channel registry after the actual original bootstrap fence.
 //! Hardware FIFO capacity sizes metadata in canonical pinned Objects. No
 //! duplicate transport, BAR owner, fixed model table or implicit retirement.
+use crate::memory::{CoherentRam, MemoryRegion};
 use super::Restore;
 use crate::{
     disk::BlockQueue,
@@ -10,7 +11,7 @@ use crate::{
         bootstrap::PendingStorage,
         channel::{Channel, Engine, Pending},
     },
-    platform::objects::{self, RamBuffer},
+    platform::objects,
 };
 use alloc::vec::Vec;
 use core::{
@@ -18,7 +19,7 @@ use core::{
     ptr,
 };
 struct Slot<'a> {
-    backing: Option<RamBuffer>,
+    backing: Option<MemoryRegion<CoherentRam>>,
     channel: Option<Channel<'a>>,
     rm_handle: u32,
     /// Original inherited capability, retained after the first view leaves.
@@ -36,12 +37,12 @@ struct Slot<'a> {
 pub struct Channels<'a> {
     compute: Option<crate::gpu::bootstrap::topology::Compute>,
     runlists: crate::gpu::runlist::Runlists,
-    metadata: RamBuffer,
+    metadata: MemoryRegion<CoherentRam>,
     slots: *mut Slot<'a>,
     count: usize,
     failed: Option<gpu::Error>,
     /// The pending tables of the views lent beyond each channel's first.
-    views: Vec<RamBuffer>,
+    views: Vec<MemoryRegion<CoherentRam>>,
 }
 /// An owner-assigned queue ID and the actual inherited channel. The ID is a
 /// registry slot, not the RM handle, model ordinal, role or doorbell token.
@@ -58,7 +59,7 @@ impl<'a> Channels<'a> {
         if count > i32::MAX as usize {
             return Err((gpu::Error::Bounds, None));
         }
-        let metadata = RamBuffer::allocate(4, bytes as u64, align_of::<Slot>() as u64)
+        let metadata = MemoryRegion::allocate(4, bytes as u64, align_of::<Slot>() as u64)
             .map_err(|_| (gpu::Error::Bounds, None))?;
         let slots = metadata.pointer().cast::<Slot>();
         for at in 0..count {
@@ -103,7 +104,7 @@ impl<'a> Channels<'a> {
                 .checked_mul(size_of::<Pending>())
                 .filter(|n| *n > 0 && *n <= isize::MAX as usize)
                 .ok_or(gpu::Error::Bounds)?;
-            let held = RamBuffer::allocate(4, bytes as u64, align_of::<Pending>() as u64)
+            let held = MemoryRegion::allocate(4, bytes as u64, align_of::<Pending>() as u64)
                 .map_err(|_| gpu::Error::Bounds)?;
             let cpu = held.pointer().cast::<Pending>();
             for slot in 0..entries {
@@ -113,7 +114,7 @@ impl<'a> Channels<'a> {
             ptr::addr_of_mut!((*record).backing).write(Some(held));
             // All references below derive from the SAME immovable pinned frame.
             // Do not form &mut Slot: its backing pin is borrowed by the channel.
-            let backing: &'a RamBuffer = (&*ptr::addr_of!((*record).backing)).as_ref().unwrap();
+            let backing: &'a MemoryRegion<CoherentRam> = (&*ptr::addr_of!((*record).backing)).as_ref().unwrap();
             let lease = backing.lease().map_err(|_| gpu::Error::Invalid)?;
             let pending = objects::with_memory(|memory| {
                 PendingStorage::after_mapping(
@@ -283,7 +284,7 @@ impl<'a> Channels<'a> {
             .checked_mul(size_of::<Pending>())
             .filter(|n| *n > 0)
             .ok_or(gpu::Error::Bounds)?;
-        let held = RamBuffer::allocate(4, bytes as u64, align_of::<Pending>() as u64)
+        let held = MemoryRegion::allocate(4, bytes as u64, align_of::<Pending>() as u64)
             .map_err(|_| gpu::Error::Bounds)?;
         let cpu = held.pointer().cast::<Pending>();
         for slot in 0..entries {
@@ -319,7 +320,7 @@ mod tests {
         unsafe {
             let _pool = objects::HostPool::new(16384 * 8);
             let metadata =
-                RamBuffer::allocate(4, (4 * size_of::<Slot>()) as u64, align_of::<Slot>() as u64)
+                MemoryRegion::allocate(4, (4 * size_of::<Slot>()) as u64, align_of::<Slot>() as u64)
                     .unwrap();
             let slots = metadata.pointer().cast::<Slot>();
             for (at, engine) in [Engine::Compute, Engine::Compute, Engine::Copy, Engine::Copy]
@@ -338,7 +339,7 @@ mod tests {
                     doorbell_bytes: 160,
                     token: at as u32 + 1,
                 };
-                let backing = RamBuffer::allocate(
+                let backing = MemoryRegion::allocate(
                     4,
                     (3 * size_of::<Pending>()) as u64,
                     align_of::<Pending>() as u64,

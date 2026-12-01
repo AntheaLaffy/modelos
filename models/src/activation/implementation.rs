@@ -86,7 +86,7 @@ pub struct FlashContext<'a> {
         UnsafeCell<Option<modelos_core::engine::cpu::dispatch::Assignment<'a, 'a>>>;
         1 + flash::walk::MAX_HELPERS
     ],
-    helper_scratch: UnsafeCell<Option<modelos_core::platform::objects::RamBuffer>>,
+    helper_scratch: UnsafeCell<Option<modelos_core::memory::MemoryRegion<modelos_core::memory::CoherentRam>>>,
     /// `layer * experts + expert` per cache slot the residency table names,
     /// how many it names, and how many the activation filled.
     cache_index: UnsafeCell<[u32; MAX_CACHE_SLOTS]>,
@@ -140,7 +140,7 @@ impl<'a> FlashContext<'a> {
         let helpers = (core as usize - 1).min(flash::walk::MAX_HELPERS);
         let scratch_bytes = core::mem::size_of::<flash::walk::Scratch>() as u64;
         if helpers != 0 && (*self.helper_scratch.get()).is_none() {
-            if let Ok(buffer) = modelos_core::platform::objects::RamBuffer::allocate(
+            if let Ok(buffer) = modelos_core::memory::MemoryRegion::allocate(
                 2,
                 scratch_bytes * helpers as u64,
                 4096,
