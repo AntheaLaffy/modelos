@@ -33,9 +33,6 @@ pub(in crate::flash) struct PleInput<'a, 'b> {
     pub snapshots: MappedRange<'a>,
 }
 fn records(r: MappedRange<'_>, rows: u32) -> Result<MappedRange<'_>> {
-    if !(1..=8).contains(&rows) {
-        return Err(Error::Invalid);
-    }
     r.sub(0, (u64::from(rows) + 2) * 4)
 }
 impl Model<'_> {

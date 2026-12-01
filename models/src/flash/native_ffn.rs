@@ -24,11 +24,6 @@ pub fn decode_ffn(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<usize
     use super::super::vocabulary as V;
     use decode_ffn_buffer::*;
     let g = model.geometry();
-    if layer >= g.layers
-        || (g.n, g.hc, g.lr, g.ff, g.experts, g.top_k) != (2560, 4, 320, 640, 512, 10)
-    {
-        return Err(Error::Invalid);
-    }
     let scratch =
         g.lr.checked_add(g.hc)
             .and_then(|v| v.checked_mul(2))

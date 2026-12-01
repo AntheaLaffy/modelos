@@ -26,16 +26,12 @@ pub fn decode_layer(
     self_commit: bool,
     out: &mut [u8],
 ) -> Result<(usize, NativeLayerBuffers)> {
-    let g = model.geometry();
-    if layer >= g.layers {
-        return Err(Error::Invalid);
-    }
     let mut writer = Writer::<0, 48, 40, 2048>::new([]);
     let mut bytes = [0; GRAPH_BYTES];
     let n = attention_read(model, layer, &mut bytes)?;
     let mut hc = [Operand::default(); 5];
     writer.append(&Graph::parse(&bytes[..n])?, &[], &mut hc)?;
-    let qsa = g.is_qsa(layer);
+    let qsa = model.geometry().is_qsa(layer);
     let n = if qsa {
         decode_qsa(model, layer, &mut bytes)
     } else {

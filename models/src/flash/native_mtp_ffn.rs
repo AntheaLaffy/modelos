@@ -33,9 +33,6 @@ pub fn draft_ffn(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
     use draft_ffn_buffer::*;
     let weights = model.prompt().weights();
     let g = model.geometry();
-    if (g.n, g.ff, g.experts, g.top_k) != (2560, 640, 512, 10) {
-        return Err(Error::Invalid);
-    }
     for role in [
         W::ROUTER,
         W::SHARED_GATE,

@@ -38,9 +38,6 @@ pub fn draft_front(
     let weights = model.prompt().weights();
     let g = model.geometry();
     let options = weights.draft_options().ok_or(Error::Invalid)?;
-    if (g.n, g.hc, g.lr) != (2560, 4, 320) {
-        return Err(Error::Invalid);
-    }
     let kv = g.kv_heads.checked_mul(g.head_dim).ok_or(Error::Capacity)?;
     let mut w = Writer::<0, 17, 16, 2048>::new([]);
     let mut raw = [0; GRAPH_BYTES];

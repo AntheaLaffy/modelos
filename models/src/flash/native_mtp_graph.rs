@@ -49,13 +49,6 @@ pub fn draft_rest(
     use draft_rest_buffer::*;
     let weights = model.prompt().weights();
     let g = model.geometry();
-    if (g.n, g.hc, g.lr) != (2560, 4, 320)
-        || capacity == 0
-        || capacity > i32::MAX as u32
-        || draft > i32::MAX as u32
-    {
-        return Err(Error::Invalid);
-    }
     for role in [
         W::QUERY,
         W::OUTPUT,

@@ -206,9 +206,6 @@ pub fn decode_prelude(model: &Model<'_>, max_rows: u32, out: &mut [u8]) -> Resul
         .checked_add(g.kv_heads)
         .and_then(|n| n.checked_add(g.idx_heads))
         .ok_or(Error::Invalid)?;
-    if max_rows == 0 || heads == 0 {
-        return Err(Error::Invalid);
-    }
     let mut w =
         modelos_core::model::graph::Writer::<4, 5, 5, 256>::new([max_rows, heads, g.n, g.hc]);
     let one = Term::constant(1);
@@ -454,9 +451,6 @@ pub fn decode_gdn(
 /// into `out`; returns the graph's bytes.
 pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
     let g = model.geometry();
-    if g.layers == 0 || g.attention_interval < 2 || g.attention_interval > 32 {
-        return Err(Error::Invalid);
-    }
     let (_, _, pooled) = model.index_shape(0)?;
     let product = |a: u32, b: u32| a.checked_mul(b).ok_or(Error::Invalid);
     let channels = product(g.hk, g.s)?
@@ -843,9 +837,6 @@ pub fn draft_prefix_graph(
     use super::{mtp::tensor as W, vocabulary as V};
     use draft_buffer as B;
     let g = model.geometry();
-    if capacity == 0 || capacity > model.prompt().chunk() || units == 0 {
-        return Err(Error::Invalid);
-    }
     let wide = g.n.checked_mul(g.hc).ok_or(Error::Invalid)?;
     let kv = g.kv_heads.checked_mul(g.head_dim).ok_or(Error::Invalid)?;
     let stream_rows = capacity.checked_mul(g.hc).ok_or(Error::Invalid)?;
@@ -1058,9 +1049,6 @@ pub mod decode_qsa_buffer {
 pub fn decode_qsa(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<usize> {
     use decode_qsa_buffer::*;
     let g = model.geometry();
-    if layer >= g.layers || !g.is_qsa(layer) {
-        return Err(Error::Invalid);
-    }
     let q = g.heads.checked_mul(g.head_dim).ok_or(Error::Capacity)?;
     let kv = g.kv_heads.checked_mul(g.head_dim).ok_or(Error::Capacity)?;
     let iq = g.idx_heads.checked_mul(g.idx_dim).ok_or(Error::Capacity)?;
@@ -1085,9 +1073,6 @@ pub fn decode_qsa(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<usize
         u32::try_from(scratch).map_err(|_| Error::Capacity)?,
     ]);
     let one = Term::constant(1);
-    if g.n % 32 != 0 || q % 32 != 0 {
-        return Err(Error::Invalid);
-    }
     for (i, name, element, dims) in [
         (
             MIXED_QUANTIZED,
