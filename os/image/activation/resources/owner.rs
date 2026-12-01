@@ -2,6 +2,7 @@
 //! Original uploaded entries and private shader-local backing, prepared on
 //! the SAME address broker, MMU, Channel, CAB5 and whole initialization Step.
 use crate::memory::{CoherentRam, MemoryRegion};
+use crate::image::activation::region;
 use super::{
     body::Placed,
     code::Code,
@@ -620,18 +621,6 @@ mod kv_layout_tests {
     }
 }
 
-fn region(at: usize, count: usize, bytes: usize, alignment: usize) -> Result<(usize, usize)> {
-    let start = at
-        .checked_add(alignment - 1)
-        .map(|n| n & !(alignment - 1))
-        .ok_or(Error::Capacity)?;
-    let end = count
-        .checked_mul(bytes)
-        .and_then(|n| start.checked_add(n))
-        .filter(|n| *n <= isize::MAX as usize)
-        .ok_or(Error::Capacity)?;
-    Ok((start, end))
-}
 /// Only an unposted map can run out of Object records without a device
 /// reference escaping: PageTables rolls its prepared directory transaction
 /// back. Keep its original object/VA and ask the existing RAM reclaim path

@@ -90,7 +90,7 @@ impl<Q: BlockQueue> Medium<Q> {
     ) -> Result<()> {
         self.available()?;
         store.set_capacity(Tier::Disk, self.namespace_bytes());
-        let started = move_now_ns();
+        let started = crate::platform::envelope::now_ns();
         let result = store.begin_spill(self.io.as_mut(), memory, slot, pin, self.namespace, step);
         if store.moving.is_some() {
             self.active = Some((store.owner, started));
@@ -109,7 +109,7 @@ impl<Q: BlockQueue> Medium<Q> {
         step: u64,
     ) -> Result<()> {
         self.available()?;
-        let started = move_now_ns();
+        let started = crate::platform::envelope::now_ns();
         let result = store.begin_readback(self.io.as_mut(), memory, within, step);
         if store.moving.is_some() {
             self.active = Some((store.owner, started));
@@ -151,25 +151,14 @@ impl<Q: BlockQueue> Medium<Q> {
         }
         self.io.as_mut().cancel()
     }
-}
-fn move_now_ns() -> u64 {
-    #[cfg(all(feature = "kernel", target_os = "none"))]
-    {
-        unsafe { crate::platform::envelope::role_now_ns() }
-    }
-    #[cfg(not(all(feature = "kernel", target_os = "none")))]
-    {
-        0
-    }
-}
-fn record_move(instance: u64, object: ObjectId, bytes: u64, readback: bool, started: u64) {
+}fn record_move(instance: u64, object: ObjectId, bytes: u64, readback: bool, started: u64) {
     let label: &[u8] = if readback {
         b"ROLE_PREFIX_MOVE committed from=disk to=ram instance="
     } else {
         b"ROLE_PREFIX_MOVE committed from=ram to=disk instance="
     };
     // Same calibrated clock from admission to the terminal data/flush fence.
-    let ended = move_now_ns();
+    let ended = crate::platform::envelope::now_ns();
     crate::log::note(
         label,
         &[

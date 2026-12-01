@@ -3,7 +3,7 @@
 //! Space, inherited Channel, CAB5 builder, GpuDevice and whole activation Step.
 use crate::memory::{CoherentRam, MemoryRegion};
 use super::body::{LoadedPart, Placed};
-use super::retirement::Allocation;
+use super::{region, retirement::Allocation};
 use crate::{
     gpu::device::{channels::Taken, space::Space},
     gpu::{
@@ -61,19 +61,6 @@ fn target_moves<const O: usize, const R: usize, S, D>(
     Ok(moves)
 }
 
-fn layout(at: usize, n: usize, a: usize) -> Result<(usize, usize)> {
-    let start = at
-        .checked_add(a - 1)
-        .map(|v| v & !(a - 1))
-        .ok_or(Error::Capacity)?;
-    Ok((
-        start,
-        start
-            .checked_add(n)
-            .filter(|n| *n <= isize::MAX as usize)
-            .ok_or(Error::Capacity)?,
-    ))
-}
 /// The cursor of the graph's deferred expert payload in the same uploader.
 struct CacheStream {
     mappings: &'static [&'static Mapping],
@@ -546,39 +533,34 @@ impl<'c> Upload<'c> {
             .and_then(|n| n.checked_add(4095))
             .map(|n| n & !4095)
             .ok_or(Error::Capacity)?;
-        let (slots, end) = layout(
+        let (slots, end) = region(
             0,
-            self.map_count
-                .checked_mul(size_of::<Allocation>())
-                .ok_or(Error::Capacity)?,
+            self.map_count,
+            size_of::<Allocation>(),
             align_of::<Allocation>(),
         )?;
-        let (refs, end) = layout(
+        let (refs, end) = region(
             end,
-            self.map_count
-                .checked_mul(size_of::<&Mapping>())
-                .ok_or(Error::Capacity)?,
+            self.map_count,
+            size_of::<&Mapping>(),
             align_of::<&Mapping>(),
         )?;
-        let (copies, end) = layout(
+        let (copies, end) = region(
             end,
-            count
-                .checked_mul(size_of::<DmaCopy>())
-                .ok_or(Error::Capacity)?,
+            count,
+            size_of::<DmaCopy>(),
             align_of::<DmaCopy>(),
         )?;
-        let (flights, end) = layout(
+        let (flights, end) = region(
             end,
-            self.depth
-                .checked_mul(size_of::<Flight>())
-                .ok_or(Error::Capacity)?,
+            self.depth,
+            size_of::<Flight>(),
             align_of::<Flight>(),
         )?;
-        let (sources, end) = layout(
+        let (sources, end) = region(
             end,
-            self.source_count
-                .checked_mul(size_of::<LoadedPart>())
-                .ok_or(Error::Capacity)?,
+            self.source_count,
+            size_of::<LoadedPart>(),
             align_of::<LoadedPart>(),
         )?;
         self.metadata = Some(
@@ -708,20 +690,18 @@ impl<'c> Upload<'c> {
     }
     unsafe fn prepare_cache(&mut self, space: &mut Space<'_>) -> Result<()> {
         let external = self.cache.as_ref().ok_or(Error::State)?.mappings;
-        let (slots, end) = layout(0, size_of::<Allocation>(), align_of::<Allocation>())?;
-        let (refs, end) = layout(
+        let (slots, end) = region(0, 1, size_of::<Allocation>(), align_of::<Allocation>())?;
+        let (refs, end) = region(
             end,
-            (external.len() + 1)
-                .checked_mul(size_of::<&Mapping>())
-                .ok_or(Error::Capacity)?,
+            (external.len() + 1),
+            size_of::<&Mapping>(),
             align_of::<&Mapping>(),
         )?;
-        let (copies, end) = layout(end, size_of::<DmaCopy>(), align_of::<DmaCopy>())?;
-        let (flights, end) = layout(
+        let (copies, end) = region(end, 1, size_of::<DmaCopy>(), align_of::<DmaCopy>())?;
+        let (flights, end) = region(
             end,
-            self.depth
-                .checked_mul(size_of::<Flight>())
-                .ok_or(Error::Capacity)?,
+            self.depth,
+            size_of::<Flight>(),
             align_of::<Flight>(),
         )?;
         self.metadata = Some(

@@ -14,6 +14,20 @@ use crate::{
 use core::{
     mem::{align_of, size_of},
 };
+/// `count` records of `bytes` at `alignment`, placed from offset `at`:
+/// the start and end of that range in one metadata block.
+pub(crate) fn region(at: usize, count: usize, bytes: usize, alignment: usize) -> Result<(usize, usize)> {
+    let start = at
+        .checked_add(alignment - 1)
+        .map(|n| n & !(alignment - 1))
+        .ok_or(Error::Capacity)?;
+    let end = count
+        .checked_mul(bytes)
+        .and_then(|n| start.checked_add(n))
+        .filter(|n| *n <= isize::MAX as usize)
+        .ok_or(Error::Capacity)?;
+    Ok((start, end))
+}
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Phase {
     Header,

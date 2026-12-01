@@ -311,13 +311,13 @@ impl WeightReader {
                 continue;
             };
             let status = done.status();
-            let start = copy_now_ns();
+            let start = crate::platform::envelope::now_ns();
             self.steps[lane] = None;
             let (tag, bytes) = self.lanes.finish(lane, status)?;
             self.timing.copy_ns = self
                 .timing
                 .copy_ns
-                .saturating_add(copy_now_ns().saturating_sub(start));
+                .saturating_add(crate::platform::envelope::now_ns().saturating_sub(start));
             self.timing.bytes = self.timing.bytes.saturating_add(bytes);
             self.reads += 1;
             return Ok(Some(tag));
@@ -588,17 +588,6 @@ impl ReadLanes {
             return Ok(false);
         }
         Ok(true)
-    }
-}
-
-fn copy_now_ns() -> u64 {
-    #[cfg(all(feature = "kernel", target_os = "none"))]
-    {
-        unsafe { crate::platform::envelope::role_now_ns() }
-    }
-    #[cfg(not(all(feature = "kernel", target_os = "none")))]
-    {
-        0
     }
 }
 

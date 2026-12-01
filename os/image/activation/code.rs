@@ -2,7 +2,7 @@
 //! Bind the actual tensor mappings, relocate the Image's original full modules
 //! with the one loader, then upload through the SAME GpuDevice and whole Step.
 use crate::memory::{CoherentRam, MemoryRegion};
-use super::retirement::Allocation;
+use super::{region, retirement::Allocation};
 use super::{body::Placed, upload::Upload};
 use crate::memory::state::transfer::MappedRange;
 use crate::{
@@ -28,18 +28,6 @@ use core::{
 
 use crate::model::activation::CODE_STAGING_MAPS as STAGING_MAPS;
 
-fn region(at: usize, count: usize, bytes: usize, alignment: usize) -> Result<(usize, usize)> {
-    let start = at
-        .checked_add(alignment - 1)
-        .map(|n| n & !(alignment - 1))
-        .ok_or(Error::Capacity)?;
-    let end = count
-        .checked_mul(bytes)
-        .and_then(|n| start.checked_add(n))
-        .filter(|n| *n <= isize::MAX as usize)
-        .ok_or(Error::Capacity)?;
-    Ok((start, end))
-}
 fn large(bytes: u64) -> Result<u64> {
     bytes
         .checked_add((2 << 20) - 1)

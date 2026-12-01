@@ -3,7 +3,7 @@
 //! The resource Step initializes model state; coherent command Objects need
 //! their own real MMU fences. No new GPU packet, Step or owner loop is invented.
 use super::resources::Resources;
-use super::retirement::Allocation;
+use super::{region, retirement::Allocation};
 use crate::memory::state::transfer::MappedRange;
 use crate::{
     gpu::device::{channels::Taken, space::Space},
@@ -41,18 +41,6 @@ struct MetadataLayout {
 #[path = "acceptance_tests.rs"]
 mod tests;
 
-fn place(at: usize, count: usize, bytes: usize, alignment: usize) -> Result<(usize, usize)> {
-    let start = at
-        .checked_add(alignment - 1)
-        .map(|n| n & !(alignment - 1))
-        .ok_or(Error::Capacity)?;
-    let end = count
-        .checked_mul(bytes)
-        .and_then(|n| start.checked_add(n))
-        .filter(|n| *n <= isize::MAX as usize)
-        .ok_or(Error::Capacity)?;
-    Ok((start, end))
-}
 fn pages(bytes: usize) -> Result<usize> {
     bytes
         .checked_add(4095)
@@ -107,8 +95,8 @@ impl Acceptance {
         prepare_mappings: usize,
         depth: usize,
     ) -> Result<MetadataLayout> {
-        let (slots, end) = place(0, MAPS, size_of::<Allocation>(), align_of::<Allocation>())?;
-        let (refs, end) = place(
+        let (slots, end) = region(0, MAPS, size_of::<Allocation>(), align_of::<Allocation>())?;
+        let (refs, end) = region(
             end,
             upstream
                 .checked_add(MAPS)
@@ -117,8 +105,8 @@ impl Acceptance {
             size_of::<&Mapping>(),
             align_of::<&Mapping>(),
         )?;
-        let (flights, end) = place(end, depth, size_of::<Flight>(), align_of::<Flight>())?;
-        let (arguments, end) = place(end, 1, execution.frame.size(), execution.frame.align())?;
+        let (flights, end) = region(end, depth, size_of::<Flight>(), align_of::<Flight>())?;
+        let (arguments, end) = region(end, 1, execution.frame.size(), execution.frame.align())?;
         let bytes = pages(end)?;
         let alignment = descriptor_alignment(bytes)
             .max(align_of::<Allocation>())
