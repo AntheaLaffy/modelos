@@ -88,7 +88,7 @@ fn clone_preserves_the_complete_published_state() {
     let mut source = initial();
     assert_eq!(apply(&mut source, &[7, 8, 9], 3, 0), 0);
     let mut destination = initial();
-    assert_eq!(unsafe { copy_version(&mut destination, &source) }, 0);
+    unsafe { copy_version(&mut destination, &source) };
     assert_eq!(
         (destination.position, destination.history, destination.valid),
         (3, [8, 9], 1)
@@ -96,10 +96,10 @@ fn clone_preserves_the_complete_published_state() {
     assert_eq!(destination, source);
     let saved = destination;
     let p = &mut destination as *mut Version;
-    assert_eq!(unsafe { copy_version(p, p) }, 0);
+    unsafe { copy_version(p, p) };
     assert_eq!(destination, saved);
     destination = Version::default();
-    assert_eq!(unsafe { copy_version(&mut destination, &source) }, 0);
+    unsafe { copy_version(&mut destination, &source) };
     assert_eq!(destination, source);
 }
 #[test]

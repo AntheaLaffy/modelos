@@ -255,11 +255,7 @@ impl<'c> Resources<'c> {
                 return Ok(false);
             }
             // The backup's Moves fenced: Commit them as the state's Version.
-            if crate::memory::state::copy_version(&mut self.parked_version, &self.state_version)
-                != 0
-            {
-                return Err(Error::Invalid);
-            }
+            crate::memory::state::copy_version(&mut self.parked_version, &self.state_version);
             *channel = Some(self.detach_completed_channel()?);
             // No Request survives park. End the old broker/pool and every
             // current Program reference BEFORE retiring their physical VRAM.
@@ -415,9 +411,7 @@ impl<'c> Resources<'c> {
         self.attach_model_views()?;
         // The restore's Moves fenced: Commit the backup's Version as the
         // state of record again.
-        if crate::memory::state::copy_version(&mut self.state_version, &self.parked_version) != 0 {
-            return Err(Error::Invalid);
-        }
+        crate::memory::state::copy_version(&mut self.state_version, &self.parked_version);
         self.state_restored = true;
         self.state_phase = Phase::Active;
         self.done = true;

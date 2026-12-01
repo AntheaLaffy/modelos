@@ -777,11 +777,8 @@ impl KvReservation {
         if !done.succeeded() || !done.was_accepted() || !done.batch().is_empty() {
             return Err(Error::Invalid);
         }
-        match super::copy_version(self.version.get(), source) {
-            0 => Ok(()),
-            -75 => Err(Error::Capacity),
-            _ => Err(Error::Invalid),
-        }
+        super::copy_version(self.version.get(), source);
+        Ok(())
     }
     /// Release this exact writer once publication or recovery is settled.
     /// # Safety

@@ -1405,21 +1405,6 @@ impl<'a> FlashSlot<'a> {
         serial: u64,
         nodes: &mut [Node<'static>],
     ) -> Result<usize> {
-        if self.program.is_some() || self.round.is_some() || self.native.is_some() {
-            note(
-                b"ROLE_GRAPH_BUSY serial=",
-                &[
-                    (b"", serial),
-                    (b" program=", u64::from(self.program.is_some())),
-                    (b" round=", u64::from(self.round.is_some())),
-                    (
-                        b" round_pos=",
-                        self.round.as_ref().map_or(0, |r| u64::from(r.position)),
-                    ),
-                ],
-            );
-            return Err(Error::State);
-        }
         let first = batch[0];
         let refuse = |site: u64, code: u64| {
             note(
@@ -1450,13 +1435,6 @@ impl<'a> FlashSlot<'a> {
             lookup_match: 0,
             started: now_ns(),
         };
-        // Already committed answers belong to the owner's output path.
-        // They must never allocate a second, empty execution Step.
-        if batch.iter().try_fold(true, |answered, &work| {
-            Ok::<_, Error>(answered && self.answer(work)?.is_some())
-        })? {
-            return Err(Error::State);
-        }
         self.native_untracked()?;
         // One live Request runs single-sequence windows on state slot 0;
         // several live Requests run the slot window, each in its own state
@@ -2055,9 +2033,6 @@ impl<'a> FlashSlot<'a> {
             return Ok(None);
         }
         let token = *request.prompt.get(at as usize).ok_or(Error::State)?;
-        if token >= self.model().image().description().vocab {
-            return Err(Error::Invalid);
-        }
         Ok(Some(token))
     }
     fn slot(&self, work: Work) -> Result<usize> {
@@ -2282,7 +2257,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             return Ok(None);
         }
         match version {
-            Some(version) if version.position != u64::from(request.frontier) => Err(Error::Invalid),
             None if self.model().image().graphs.count() == 0 => Ok(None),
             _ => self.answer(work),
         }
@@ -2788,9 +2762,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     ) -> Result<()> {
         let bank = self.snapshot_bank(work, StateCopy::Restore(*version))?;
         let native = self.native_execution.ok_or(Error::State)?;
-        if modelos_core::memory::state::copy_version(native.version_record(bank)?, version) != 0 {
-            return Err(Error::Invalid);
-        }
+        modelos_core::memory::state::copy_version(native.version_record(bank)?, version);
         native.release_saved(bank);
         native.published(bank);
         let index = self.slot(work)?;

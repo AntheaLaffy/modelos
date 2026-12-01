@@ -487,11 +487,7 @@ impl<'a> NativeExecutionFrame<'a> {
     /// drained. No other writer changes its saved record or Version here.
     pub(super) unsafe fn restore_version_after_fence(&self, bank: u32) -> Result<()> {
         let saved = self.saved_for(bank).ok_or(Error::State)?;
-        if modelos_core::memory::state::copy_version(self.version_record(bank)?, &saved.version)
-            != 0
-        {
-            return Err(Error::Invalid);
-        }
+        modelos_core::memory::state::copy_version(self.version_record(bank)?, &saved.version);
         self.release_saved(bank);
         Ok(())
     }
