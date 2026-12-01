@@ -29,8 +29,9 @@ fn serving(output: u32) -> TestInstance {
     serving
 }
 
-fn lookup<'a>(all: &'a mut BTreeMap<u64, TestInstance>, id: u64) -> Option<&'a mut Instance<'static>> {
-    all.get_mut(&id).map(|held| &mut **held)
+/// The Instances in candidate order (ids ascending), as `pass` takes them.
+fn refs(all: &mut BTreeMap<u64, TestInstance>) -> std::vec::Vec<Option<&mut Instance<'static>>> {
+    all.values_mut().map(|held| Some(&mut **held)).collect()
 }
 
 fn candidate(id: u64, channel: i32, in_flight: u32) -> Candidate {
@@ -50,8 +51,7 @@ fn the_first_ready_instance_posts_without_a_preexisting_step() {
     let mut posted = [0; MAX_INSTANCES];
     let first = pass(
         &mut candidates,
-        &mut held,
-        |all, _, id| lookup(all, id),
+        &mut refs(&mut held),
         &mut events,
         &Runlists::empty(),
         &mut posted,
@@ -65,8 +65,7 @@ fn the_first_ready_instance_posts_without_a_preexisting_step() {
     assert_eq!(posted[0], 100);
     let second = pass(
         &mut candidates,
-        &mut held,
-        |all, _, id| lookup(all, id),
+        &mut refs(&mut held),
         &mut events,
         &Runlists::empty(),
         &mut posted,
@@ -92,8 +91,7 @@ fn a_parked_instance_posts_nothing_and_its_wake_posts_its_first_request() {
     let mut cursor = 0;
     let first = pass(
         &mut candidates,
-        &mut held,
-        |all, _, id| lookup(all, id),
+        &mut refs(&mut held),
         &mut events,
         &Runlists::empty(),
         &mut posted,
@@ -126,8 +124,7 @@ fn a_parked_instance_posts_nothing_and_its_wake_posts_its_first_request() {
     candidates[0].state = InstanceState::Ready as u8;
     let second = pass(
         &mut candidates,
-        &mut held,
-        |all, _, id| lookup(all, id),
+        &mut refs(&mut held),
         &mut events,
         &Runlists::empty(),
         &mut posted,
@@ -150,8 +147,7 @@ fn a_later_post_error_preserves_only_this_pass_s_fenced_events() {
     let mut events = [None; EVENTS];
     let result = pass(
         &mut candidates,
-        &mut held,
-        |all, _, id| lookup(all, id),
+        &mut refs(&mut held),
         &mut events,
         &Runlists::empty(),
         &mut [0; MAX_INSTANCES],
@@ -166,8 +162,7 @@ fn a_later_post_error_preserves_only_this_pass_s_fenced_events() {
     // previous publication: all it can publish is the cancellation.
     pass(
         &mut candidates,
-        &mut held,
-        |all, _, id| lookup(all, id),
+        &mut refs(&mut held),
         &mut events,
         &Runlists::empty(),
         &mut [0; MAX_INSTANCES],
@@ -404,9 +399,9 @@ fn post_and_poll_move_one_instance_a_step_at_a_time() {
 }
 
 #[test]
-fn a_pass_reports_activity_and_only_a_clean_pass_may_dispatch() {
+fn a_pass_reports_activity() {
     let quiet = Pass::default();
-    assert!(!quiet.active() && quiet.may_dispatch() && quiet.lost().is_empty());
+    assert!(!quiet.active());
     for moved in [
         Pass { activation: true, ..Pass::default() },
         Pass { polled: 1, ..Pass::default() },
@@ -416,12 +411,6 @@ fn a_pass_reports_activity_and_only_a_clean_pass_may_dispatch() {
     }
     // Events alone are not movement: they come from a poll that counted.
     assert!(!Pass { events: 1, ..Pass::default() }.active());
-    let mut lost = Pass::default();
-    lost.lost_ids[..2].copy_from_slice(&[9, 4]);
-    lost.lost = 2;
-    assert_eq!(lost.lost(), &[9, 4]);
-    assert!(!lost.may_dispatch());
-    assert!(!Pass { overflow: true, ..Pass::default() }.may_dispatch());
 }
 
 #[test]

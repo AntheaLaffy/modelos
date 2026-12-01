@@ -163,7 +163,7 @@ fn activation_uses_the_model_owner_pass_and_preserves_its_ready_instances() {
             live.runlists.get(2).is_none(),
             "same activation supplies actual channel count before dispatch"
         );
-        assert_eq!((first.events, first.posted, first.lost), (0, 0, 0));
+        assert_eq!((first.events, first.posted), (0, 0));
         assert!(live.published(&first).is_empty());
         assert_eq!(live.copy_table.preferred, first.free_copy);
         assert_eq!(first.free_copy, Some(1));

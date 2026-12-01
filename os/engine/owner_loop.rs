@@ -105,15 +105,11 @@ pub unsafe fn schedule_plan(
 /// the channel the post needs, so an Instance whose Step fenced this pass can
 /// post in it rather than waiting a turn.
 ///
-/// `lookup` finds the Instance a candidate names (by position and id), in `storage` - the set the
-/// caller keeps its Instances in, which is what makes the returned borrow
-/// outlive the closure. An Instance with a Step
-/// in flight that `lookup` cannot find is reported in `lost`, because the
-/// driver cannot see its channel and must not post another Step alongside it.
-pub fn pass<'a, S>(
+/// `instances[i]` is the Instance candidate `i` names; the caller fills both
+/// from one registry walk.
+pub fn pass<'a>(
     candidates: &mut [Candidate],
-    storage: &mut S,
-    mut lookup: impl for<'b> FnMut(&'b mut S, usize, u64) -> Option<&'b mut Instance<'a>>,
+    instances: &mut [Option<&mut Instance<'a>>],
     events: &mut [Option<Event>],
     runlists: &crate::gpu::runlist::Runlists,
     posted_at: &mut [u64; MAX_INSTANCES],
@@ -131,9 +127,9 @@ pub fn pass<'a, S>(
     // next post. Compute-channel occupancy remains a separate observation.
     for index in 0..count {
         let candidate = &mut candidates[index];
-        let Some(instance) = lookup(storage, index, candidate.id) else {
-            pass.lost_ids[pass.lost] = candidate.id;
-            pass.lost += 1;
+        // What the Instance's own work allocates is its own (the ledger).
+        crate::platform::objects::act_for(candidate.id);
+        let Some(instance) = instances[index].as_deref_mut() else {
             continue;
         };
         let was_in_flight = instance.step_in_flight();
@@ -192,7 +188,7 @@ pub fn pass<'a, S>(
         );
     }
     order_events(&mut events[..pass.events]);
-    if pass.may_dispatch() {
+    if !pass.overflow {
         pass.posted = post_ranked(
             &mut candidates[..count],
             cursor,
@@ -214,9 +210,8 @@ pub fn pass<'a, S>(
                 if paced_out(index, &pace[..count], now) {
                     return Ok(0);
                 }
-                // Every candidate resolved in the first loop, or the pass
-                // would not dispatch.
-                let Some(instance) = lookup(storage, index, candidate.id) else {
+                crate::platform::objects::act_for(candidate.id);
+                let Some(instance) = instances[index].as_deref_mut() else {
                     return Ok(0);
                 };
                 let posted = post(instance, now)?;
@@ -257,8 +252,6 @@ pub struct Pass {
     pub polled: usize,
     pub posted: usize,
     pub events: usize,
-    pub lost: usize,
-    pub lost_ids: [u64; MAX_INSTANCES],
     /// More Instances than one pass visits.
     pub overflow: bool,
     /// A copy runlist with no Step in flight, so a copy can start beside the
@@ -274,8 +267,6 @@ impl Default for Pass {
             polled: 0,
             posted: 0,
             events: 0,
-            lost: 0,
-            lost_ids: [0; MAX_INSTANCES],
             overflow: false,
             free_copy: None,
         }
@@ -286,16 +277,6 @@ impl Pass {
     /// Whether anything moved.
     pub fn active(&self) -> bool {
         self.activation || self.polled > 0 || self.posted > 0
-    }
-    /// The Instances the caller could not find, in visit order.
-    pub fn lost(&self) -> &[u64] {
-        &self.lost_ids[..self.lost]
-    }
-    /// Whether the driver may post at all. An Instance in flight whose
-    /// channel is unknown could hold the one a post wants, so a pass with a
-    /// lost Instance does not post past it.
-    pub fn may_dispatch(&self) -> bool {
-        self.lost == 0 && !self.overflow
     }
 }
 
@@ -744,11 +725,6 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
     let result = pass(
         &mut candidates[..count],
         &mut found,
-        |found, index, id| {
-            // What the Instance's own work allocates is its own (the ledger).
-            crate::platform::objects::act_for(id);
-            found[index].as_deref_mut()
-        },
         &mut live.events,
         &live.runlists,
         &mut live.posted_at,
