@@ -102,10 +102,6 @@ impl Layout {
         }
         Ok(())
     }
-    /// Charge every admitted row/context from the Image's common capacity.
-    pub fn for_image(schema: &Schema<'_>) -> Result<Self> {
-        Self::for_tokens(schema, schema.facts().kv_slots - 1)
-    }
     /// GDN state is a fixed prefix. Changing KV capacity never changes its
     /// relative addresses; the owner still fences any physical relocation.
     pub fn for_tokens(schema: &Schema<'_>, tokens: u32) -> Result<Self> {

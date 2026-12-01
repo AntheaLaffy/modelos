@@ -53,7 +53,7 @@ fn sixteen_contexts_and_fixed_gdn_prefix_use_all_original_layer_kinds() {
     let bytes = u64::from_le_bytes(p[16..24].try_into().unwrap());
     let h = NativeHeader::parse(&p, bytes).unwrap();
     let schema = Schema::parse(&s, h.bind(&d).unwrap()).unwrap();
-    let full = Layout::for_image(&schema).unwrap();
+    let full = Layout::for_tokens(&schema, schema.facts().kv_slots - 1).unwrap();
     assert_eq!(full.layer_counts(), [48, 16]);
     assert_eq!(full.state_slots(), 19);
     assert_eq!(full.kv_tokens(), 16 * 8192);

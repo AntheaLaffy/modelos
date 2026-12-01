@@ -1032,7 +1032,7 @@ fn full_context_last_verifier_keeps_all_attention_indices_and_original_fp8_plane
     let schema = Schema::parse(&s, h.bind(&d).unwrap()).unwrap();
     let f = schema.facts();
     assert_eq!((f.sequence, f.kv_slots, f.rows), (262144, 262145, 8192));
-    let geometry = state::Layout::for_image(&schema).unwrap();
+    let geometry = state::Layout::for_tokens(&schema, f.kv_slots - 1).unwrap();
     assert!(geometry.has_mtp());
     assert_eq!(geometry.kv_row_bytes(), 1024);
     assert_eq!(geometry.kv_plane_bytes(), 262145 * 1024);
