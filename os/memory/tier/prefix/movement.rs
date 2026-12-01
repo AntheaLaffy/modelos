@@ -52,7 +52,7 @@ impl Store {
     ) -> Result<()> {
         let f = &mut self.frames[slot];
         let snapshot = f.snapshot.as_ref().unwrap();
-        if !f.valid || f.buffer.is_some() || !f.refs.is_empty() || f.mapping_retained() {
+        if !f.valid || f.buffer.is_some() || !f.refs.is_empty() || f.mapping.has_ownership() {
             return Err(Error::State);
         }
         f.planned = true; // The detached original pin still consumes RAM.

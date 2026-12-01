@@ -90,9 +90,6 @@ impl Frame {
         self.planned = false;
         Ok(())
     }
-    fn mapping_retained(&self) -> bool {
-        self.mapping.has_ownership()
-    }
     /// Copy users and native prepared borrows have already drained. Retire
     /// only this temporary GPU view; keep the Snapshot and its RAM pin.
     unsafe fn retire_mapping(&mut self, space: &mut Space<'_>) -> Result<bool> {
@@ -424,7 +421,7 @@ impl Store {
                         && f.entry.readers == 0
                         && f.entry.backing.tier == Tier::Ram as u32
                         && f.refs.is_empty()
-                        && !f.mapping_retained()
+                        && !f.mapping.has_ownership()
                         && !busy(*slot)
                 })
                 .min_by_key(|(_, f)| f.entry.last_used)
@@ -630,7 +627,7 @@ impl Store {
             .as_ref()
             .filter(|p| p.ticket == ticket && p.kind == Kind::Save)
             .ok_or(Error::State)?;
-        if !op.done || self.frames[op.slot].mapping_retained() {
+        if !op.done || self.frames[op.slot].mapping.has_ownership() {
             return Ok(PrefixPublish::Pending(ticket));
         }
         let result = if op.published {
@@ -648,7 +645,7 @@ impl Store {
             .as_ref()
             .filter(|p| p.ticket == ticket && p.kind == Kind::Restore)
             .ok_or(Error::State)?;
-        if !op.done || self.frames[op.slot].mapping_retained() {
+        if !op.done || self.frames[op.slot].mapping.has_ownership() {
             return Ok(PrefixRestore::Pending(ticket));
         }
         let result = if let Some(error) = op.restore_error {
@@ -718,7 +715,7 @@ impl Store {
         if let Some(mut op) = self.pending.take() {
             let result = if op.done {
                 let frame = &mut self.frames[op.slot];
-                if frame.mapping_retained() {
+                if frame.mapping.has_ownership() {
                     frame.retire_mapping(space).map(|_| true)
                 } else {
                     Ok(false)
@@ -742,7 +739,7 @@ impl Store {
             if f.valid || !f.entry.cache.is_null() {
                 continue;
             }
-            if f.mapping_retained() && !f.retire_mapping(space)? {
+            if f.mapping.has_ownership() && !f.retire_mapping(space)? {
                 return Ok(false);
             }
             f.retire_backing()?;

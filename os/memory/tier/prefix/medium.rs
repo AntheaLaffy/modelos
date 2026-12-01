@@ -140,11 +140,6 @@ impl<Q: BlockQueue> Medium<Q> {
         }
         Ok(status)
     }
-    /// Cancellation requests drainage; it does not hand the binding to another
-    /// Store or release the original reader before the terminal data fence.
-    pub fn cancel(&mut self) {
-        self.io.as_mut().cancel()
-    }
 }fn record_move(instance: u64, object: ObjectId, bytes: u64, readback: bool, started: u64) {
     let label: &[u8] = if readback {
         b"ROLE_PREFIX_MOVE committed from=disk to=ram instance="
@@ -546,7 +541,9 @@ impl Store {
         }
         if medium.active.is_some() {
             if retired || self.pending.as_ref().is_some_and(|p| p.cancelled) {
-                medium.cancel();
+                // Cancellation requests drainage; the binding stays with this
+                // Store and the reader is held until the terminal data fence.
+                medium.io.as_mut().cancel();
             }
             let slot = self.moving.as_ref().ok_or(Error::State)?.slot;
             crate::platform::objects::with_memory(|m| medium.poll(self, m))?;
