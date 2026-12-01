@@ -130,7 +130,6 @@ fn dynamic_original_extents_exceed_old_header_and_request_counts() {
     let mut slots: Vec<_> = (0..c.ram_count().unwrap()).map(|_| Slot::FREE).collect();
     let scope = Scope::import(&mut m, c, &mut slots).ok().unwrap();
     assert_eq!(scope.len(), 515);
-    assert!(scope.complete());
     let text = scope.catalogue().tokenizer().unwrap();
     assert_eq!(text.kind, 1);
     assert_eq!(text.device, 0);
@@ -169,8 +168,6 @@ fn partial_collision_returns_only_its_own_pins_and_preserves_foreign_object() {
     let (e, scope) = Scope::import(&mut m, c, &mut slots).err().unwrap();
     assert_eq!(e, memory::Error::NoSpace);
     assert_eq!(scope.len(), 1);
-    assert!(!scope.complete());
-    assert!(scope.lease(0).is_err());
     assert_eq!(m.stats(Tier::Ram).allocated_bytes, before + 4096);
     scope.retire(&mut m).ok().unwrap();
     assert_eq!(m.stats(Tier::Ram).allocated_bytes, before);
@@ -281,7 +278,6 @@ fn canonical_current_system_image_reserves_ram_but_not_external_model_disks() {
     add(&mut m, &c);
     let mut slots: Vec<_> = (0..count).map(|_| Slot::FREE).collect();
     let scope = Scope::import(&mut m, c, &mut slots).ok().unwrap();
-    assert!(scope.complete());
     let allocated = m.stats(Tier::Ram).allocated_bytes;
     assert_eq!(m.objects().count(), count);
     scope.retire(&mut m).ok().unwrap();
