@@ -1407,7 +1407,7 @@ impl<'a> Instance<'a> {
         self.state = InstanceState::Retained;
     }
     /// A first activation the RAM budget could not admit
-    /// (`Owner::defer_activation`): the registered Instance is `Retained`
+    /// (`Owner::defer_unread`): the registered Instance is `Retained`
     /// with nothing placed, as a fully evicted one is, and its first request
     /// wakes it through the same pipeline.
     #[cfg_attr(not(feature = "kernel"), allow(dead_code))]

@@ -1351,7 +1351,7 @@ impl Owner {
         // waits while lower-value RAM is reclaimed for it, held out of the
         // RAM caches meanwhile (`Retained::hold_activation`), and, when
         // nothing is reclaimable, the Instance is deferred
-        // (`defer_activation`) instead of waiting out its 120 s admission in
+        // (`defer_unread`) instead of waiting out its 120 s admission in
         // the one pipeline, which no wake could then use (rq1-count-2's
         // fourth Image, `ROLE_NATIVE_BODY_ERROR code=5 phase=ram_admission`).
         if !self.body_admitted && self.restoring.is_none() && self.runtime_operation.is_none() {
@@ -1367,7 +1367,7 @@ impl Owner {
                         RamAdmission::Start => {}
                         RamAdmission::Wait => return,
                         RamAdmission::Refuse => {
-                            self.defer_activation(instance, need, free);
+                            self.defer_unread(instance, need, free);
                             return;
                         }
                     }
@@ -1429,10 +1429,8 @@ impl Owner {
                                     puts(c"; before_unposted_rollback_no_io_accepted\n");
                                 }
                             }
-                            if self.restoring.is_some() {
-                                let _ = self.defer_cold_staging(need, free);
-                            } else if self.runtime_operation.is_none() {
-                                self.defer_activation(instance, need, free);
+                            if self.restoring.is_some() || self.runtime_operation.is_none() {
+                                self.defer_unread(instance, need, free);
                             } else {
                                 // Nothing was read: retain this same Body and
                                 // control operation in the ordinary room queue.
@@ -1532,110 +1530,22 @@ impl Owner {
         }
     }
 
-    /// Return a cold wake whose unposted staging reservation was refused.
-    unsafe fn defer_cold_staging(&mut self, need: u64, free: u64) -> crate::Result<()> {
-        if !matches!(self.native_image, Some(Ok(_))) || self.native_upload_started {
-            return Err(crate::Error::State);
-        }
-        self.retained_activations
-            .as_mut()
-            .ok_or(crate::Error::State)?
-            .reserve()?;
-        let mut body = match self.body.take() {
-            Some(Ok(body)) => body,
-            other => {
-                self.body = other;
-                return Err(crate::Error::State);
-            }
-        };
-        let next = match body.next_step_id() {
-            Ok(next) => next.max(self.next_activation_step),
-            Err(error) => {
-                self.body = Some(Ok(body));
-                return Err(error);
-            }
-        };
-        match body.retire() {
-            Ok(true) => {}
-            Ok(false) => {
-                self.body = Some(Ok(body));
-                return Err(crate::Error::State);
-            }
-            Err(error) => {
-                self.body = Some(Ok(body));
-                return Err(error);
-            }
-        }
-        let parts = match body.into_parts(next) {
-            Ok(parts) => parts,
-            Err((error, body)) => {
-                self.body = Some(Ok(body));
-                return Err(error);
-            }
-        };
-        let Some(Ok(image)) = self.native_image.as_mut() else {
-            unreachable!()
-        };
-        match image.return_parts(parts) {
-            Ok(()) => {}
-            Err((error, parts)) => {
-                self.body = Some(image::activation::body::Body::new(
-                    parts,
-                    envelope::role_now_ns(),
-                ));
-                return Err(error);
-            }
-        }
-        self.next_activation_step = next;
-        let instance = self
-            .native_image
-            .as_ref()
-            .and_then(|r| r.as_ref().ok())
-            .and_then(|image| image.instance())
-            .ok_or(crate::Error::State)?;
-        let request = self.restoring.ok_or(crate::Error::State)?;
-        let source = self.current_source.ok_or(crate::Error::State)?;
-        let retained = self
-            .retained_activations
-            .as_mut()
-            .ok_or(crate::Error::State)?;
-        super::super::owner::registry::get(instance)?.refuse_wake(request.ticket)?;
-        let Some(Ok(image)) = self.native_image.take() else {
-            unreachable!()
-        };
-        retained.keep(
-            image,
-            source,
-            instance,
-            need,
-            self.next_activation_step,
-            (None, None, None),
-            self.restore_channel.take(),
-            self.restore_growth.take(),
-            self.restore_tokens,
-        );
-        let _ = retained.refusal(c"wake_staging", instance, need, free);
-        self.restoring = None;
-        self.restore_failed = false;
-        self.current_source = None;
-        self.reset_image_stages();
-        Ok(())
-    }
-
-    /// A catalogue Image's first activation whose RAM nothing reclaimable
-    /// can provide: no read was posted, so its body gives its reader back
-    /// to the Image, the Instance is held as a fully evicted one with its
-    /// need as its hold (`Retained::keep`, `Instance::defer_activation`),
-    /// and the catalogue goes on. Its first request wakes it through the one
-    /// pipeline once RAM frees. One `ROLE_RAM_REFUSED what=activation` line
-    /// names it; a deferral refused before its body was given back leaves
-    /// the activation waiting, as before.
-    unsafe fn defer_activation(&mut self, instance: u64, need: u64, free: u64) {
+    /// An activation or a cold wake whose RAM nothing reclaimable can
+    /// provide, before its first read: its body gives its reader back to
+    /// the Image and the Instance is held as a fully evicted one with its
+    /// need as its hold (`Retained::keep`). A wake's placement is withdrawn
+    /// (`refuse_wake`) and keeps its channel and grown capacity; a first
+    /// activation is deferred (`Instance::defer_activation`) and the
+    /// catalogue goes on. Its next request wakes it through the one pipeline
+    /// once RAM frees. One `ROLE_RAM_REFUSED` line names it; a refusal
+    /// before the body was given back leaves the activation waiting.
+    unsafe fn defer_unread(&mut self, instance: u64, need: u64, free: u64) {
+        let wake = self.restoring;
         let deferred = (|| -> crate::Result<()> {
             let registered = super::super::owner::registry::get(instance)?;
-            if registered.state() != crate::InstanceState::Activating
-                || registered.holds_requests()
-                || !matches!(self.native_image, Some(Ok(_)))
+            if wake.is_none()
+                && (registered.state() != crate::InstanceState::Activating
+                    || registered.holds_requests())
             {
                 return Err(crate::Error::State);
             }
@@ -1662,18 +1572,18 @@ impl Owner {
             match body.retire() {
                 Ok(true) => {}
                 Ok(false) => {
-                    self.body = Some(Err((crate::Error::State, body)));
+                    self.body = Some(Ok(body));
                     return Err(crate::Error::State);
                 }
                 Err(error) => {
-                    self.body = Some(Err((error, body)));
+                    self.body = Some(Ok(body));
                     return Err(error);
                 }
             }
             let parts = match body.into_parts(next) {
                 Ok(parts) => parts,
                 Err((error, body)) => {
-                    self.body = Some(Err((error, body)));
+                    self.body = Some(Ok(body));
                     return Err(error);
                 }
             };
@@ -1681,13 +1591,17 @@ impl Owner {
                 return Err(crate::Error::State);
             };
             if let Err((error, parts)) = image.return_parts(parts) {
-                // The reader cannot go back: keep it, posted nothing, unused.
-                core::mem::forget(parts);
-                self.body_done = true;
-                self.boot.fail();
+                self.body = Some(image::activation::body::Body::new(
+                    parts,
+                    envelope::role_now_ns(),
+                ));
                 return Err(error);
             }
-            registered.defer_activation()?;
+            self.next_activation_step = next;
+            match wake {
+                Some(request) => registered.refuse_wake(request.ticket)?,
+                None => registered.defer_activation()?,
+            }
             let Some(Ok(image)) = self.native_image.take() else {
                 return Err(crate::Error::State);
             };
@@ -1695,15 +1609,24 @@ impl Owner {
                 .retained_activations
                 .as_mut()
                 .ok_or(crate::Error::State)?;
-            images.keep(image, source, instance, need, next, (None, None, None), None, None, 0);
-            let _ = images.refusal(c"activation", instance, need, free);
-            self.next_activation_step = self.next_activation_step.max(next);
-            self.start_next_image(
-                self.next_activation_step
-                    .checked_add(1)
-                    .ok_or(crate::Error::Capacity)?,
-            )?;
-            if !self.native_catalogue_done {
+            let (channel, growth, tokens) = match wake {
+                Some(_) => (
+                    self.restore_channel.take(),
+                    self.restore_growth.take(),
+                    self.restore_tokens,
+                ),
+                None => (None, None, 0),
+            };
+            images.keep(image, source, instance, need, next, (None, None, None), channel, growth, tokens);
+            let what = if wake.is_some() { c"wake_staging" } else { c"activation" };
+            let _ = images.refusal(what, instance, need, free);
+            self.restoring = None;
+            self.restore_failed = false;
+            self.current_source = None;
+            if wake.is_none() {
+                self.start_next_image(next.checked_add(1).ok_or(crate::Error::Capacity)?)?;
+            }
+            if wake.is_some() || !self.native_catalogue_done {
                 self.reset_image_stages();
             }
             Ok(())
