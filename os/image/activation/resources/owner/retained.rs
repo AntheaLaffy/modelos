@@ -217,10 +217,6 @@ impl<'c> Resources<'c> {
             return Ok(true);
         }
         if self.state_phase == Phase::Active {
-            if !self.done || self.failed.is_some() || self.device.is_some() || self.taken.is_some()
-            {
-                return Err(Error::State);
-            }
             let plan = self.state_layout()?;
             if !plan.admit_backup(&mut self.backup)? {
                 return Ok(false);
@@ -273,9 +269,6 @@ impl<'c> Resources<'c> {
             }
             self.tensors = &[];
             self.state_phase = Phase::Detach;
-        }
-        if self.state_phase != Phase::Detach {
-            return Err(Error::State);
         }
         let plan = self.state_layout()?;
         let spans = plan.spans[..plan.count].iter().map(|span| span.slot);
@@ -413,9 +406,6 @@ impl<'c> Resources<'c> {
             }
             self.append_state_moves(body.as_deref_mut().ok_or(Error::State)?)?;
             self.state_phase = Phase::RestoreCopy;
-        }
-        if self.state_phase != Phase::RestoreCopy {
-            return Err(Error::State);
         }
         let body = body.ok_or(Error::State)?;
         body.step_pass()?;

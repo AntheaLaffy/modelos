@@ -132,9 +132,6 @@ impl PrepareBackings {
     /// The serialized activation owner keeps this backing and every other CPU
     /// writer excluded through the returned model Binding's full lifetime.
     pub(super) unsafe fn handoff(&mut self) -> Result<PreparationHandoff<'static>> {
-        if self.mapped != PREPARE_BACKINGS || !self.relocations_initialized {
-            return Err(Error::State);
-        }
         let mappings = core::array::from_fn(|index| {
             self.allocations[index]
                 .mapped
@@ -179,9 +176,6 @@ impl PrepareBackings {
     pub(super) unsafe fn mappings(
         &self,
     ) -> Result<[Option<&'static crate::gpu::page_tables::Mapping>; PREPARE_BACKINGS]> {
-        if self.mapped != PREPARE_BACKINGS || !self.relocations_initialized {
-            return Err(Error::State);
-        }
         let mut mappings = [None; PREPARE_BACKINGS];
         for (index, backing) in self.requirements.backings.iter().enumerate() {
             if backing.is_none() {
@@ -229,9 +223,6 @@ unsafe fn mapped_range<'a>(
     let mapping = *mappings
         .get(region.backing as usize)
         .ok_or(Error::Invalid)?;
-    if mapping.is_null() {
-        return Err(Error::State);
-    }
     crate::memory::state::transfer::MappedRange::new(&*mapping, region.offset, region.bytes)
         .map(Some)
         .map_err(|_| Error::Invalid)
