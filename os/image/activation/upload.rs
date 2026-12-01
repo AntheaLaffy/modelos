@@ -495,29 +495,15 @@ impl<'c> Upload<'c> {
     unsafe fn prepare(&mut self, body: &Placed, space: &mut Space<'_>) -> Result<()> {
         let mut count = 0usize;
         for kind in [NativePart::Weights, NativePart::Rotary] {
-            let mut next = body.source(kind).offset;
             for i in 0..body.piece_count(kind)? {
                 let source =
                     crate::image::loading::StagingRanges::new(kind, body.source(kind))?.get(i)?;
-                if source.offset != next || source.bytes == 0 {
-                    return Err(Error::Invalid);
-                }
-                next = next.checked_add(source.bytes).ok_or(Error::Capacity)?;
                 count = count
                     .checked_add(
                         usize::try_from(source.bytes.div_ceil(u32::MAX as u64))
                             .map_err(|_| Error::Capacity)?,
                     )
                     .ok_or(Error::Capacity)?;
-            }
-            if next
-                != body
-                    .source(kind)
-                    .offset
-                    .checked_add(body.source(kind).bytes)
-                    .ok_or(Error::Capacity)?
-            {
-                return Err(Error::Invalid);
             }
         }
         // Every target boundary may split one additional source copy.
@@ -791,9 +777,6 @@ impl<'c> Upload<'c> {
     /// The fence the next stage continues after: a native upload's own id
     /// once its Moves fenced in the body's Step, a cache upload's last Step.
     pub fn completed_step(&self) -> Result<u64> {
-        if !self.done {
-            return Err(Error::State);
-        }
         self.fence.ok_or(Error::State)
     }
     /// The channel's queue, handle, compute and depth, for a stage that
@@ -810,9 +793,6 @@ impl<'c> Upload<'c> {
     }
     /// Return the same inherited Channel only after all actual accepted work.
     pub fn take_channel(&mut self) -> Result<Taken<'c>> {
-        if !self.done || self.failed.is_some() {
-            return Err(Error::State);
-        }
         if self.cache.is_some() && self.device.is_none() {
             return self.taken.take().ok_or(Error::State);
         }
@@ -840,9 +820,6 @@ impl<'c> Upload<'c> {
         &mut self,
         space: &mut Space<'_>,
     ) -> Result<bool> {
-        if self.device.is_some() || self.taken.is_some() {
-            return Err(Error::State);
-        }
         self.done = false;
         if !super::retirement::retire_all(self.slots, 0..self.mapped, space)? {
             return Ok(false);

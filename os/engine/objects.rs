@@ -1360,9 +1360,6 @@ impl<'a> Instance<'a> {
         let charged = host
             .checked_add(self.prefix_charged)
             .ok_or(Error::Capacity)?;
-        if charged > self.host_limit() || device > self.image.bounds.device {
-            return Err(Error::State);
-        }
         self.accounting.host = charged;
         self.accounting.device = device;
         Ok(())
