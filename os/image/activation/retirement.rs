@@ -295,6 +295,105 @@ mod backing_tests {
 
 
     #[test]
+    fn retired_ram_kv_extents_return_staging_room_after_request_and_mmu_fences() {
+        retired_kv_extents_return_staging_room(false);
+    }
+
+    #[test]
+    fn a_kept_kv_extent_stays_charged_for_the_growth_that_extends_it() {
+        let mut memory = ObjectMemory::<16, 32>::new(197);
+        memory
+            .add_range(
+                Tier::Ram,
+                Range {
+                    address: ALIGN,
+                    bytes: 16 * MIB,
+                },
+            )
+            .unwrap();
+        let backing = KvBacking::reserve(&mut memory, Tier::Ram, 8 * MIB, ALIGN, 8192, 1).unwrap();
+        let extent = backing.extents()[0];
+        let mut slot = Allocation::new();
+        assert!(
+            matches!(slot.keep_backing(), Err(crate::Error::State)),
+            "no grant yet"
+        );
+        slot.adopt(extent.id).unwrap();
+        slot.keep_backing().unwrap();
+        assert_eq!(slot.release_backing(extent, |id| memory.free(id)), Ok(()));
+        assert_eq!(memory.get(extent.id), Ok(extent), "charged, not freed");
+        assert!(!slot.has_ownership());
+        assert_eq!(slot.kept.take(), Some(extent.id));
+        assert_eq!(slot.kept.take(), None);
+        // A slot not told to keep frees its grant.
+        let mut slot = Allocation::new();
+        slot.adopt(extent.id).unwrap();
+        assert_eq!(slot.release_backing(extent, |id| memory.free(id)), Ok(()));
+        assert!(memory.get(extent.id).is_err());
+        assert_eq!(slot.kept, None);
+        assert_eq!(memory.stats(Tier::Ram).free_bytes, 16 * MIB);
+    }
+
+    #[test]
+    fn repeated_ram_pool_replacements_return_bytes_and_records_without_touching_neighbours() {
+        let mut memory = ObjectMemory::<8, 16>::new(194);
+        memory
+            .add_range(
+                Tier::Ram,
+                Range {
+                    address: ALIGN,
+                    bytes: 64 * MIB,
+                },
+            )
+            .unwrap();
+        let neighbour = memory
+            .allocate(Kind::Tensor, Tier::Ram, 16 * MIB, ALIGN)
+            .unwrap();
+        let baseline = (memory.stats(Tier::Ram), memory.occupancy());
+        for tokens in [8192, 16384, 32768, 8192, 16384, 32768] {
+            let backing = KvBacking::reserve(
+                &mut memory,
+                Tier::Ram,
+                u64::from(tokens) * 1024,
+                ALIGN,
+                tokens,
+                1,
+            )
+            .unwrap();
+            let mut pool = KvPool::<8>::from_backing(backing).ok().unwrap();
+            let extents = pool.extents().to_vec();
+            let request = pool
+                .reserve(
+                    &mut memory,
+                    crate::Handle { slot: 0 },
+                    crate::memory::state::KvDemand::new(1, 100, 100).unwrap(),
+                )
+                .unwrap();
+            let mut slots: alloc::vec::Vec<_> = extents
+                .iter()
+                .map(|extent| {
+                    let mut slot = Allocation::new();
+                    slot.adopt(extent.id).unwrap();
+                    slot
+                })
+                .collect();
+            for (slot, extent) in slots.iter_mut().zip(&extents) {
+                assert_eq!(
+                    slot.release_backing(*extent, |id| memory.free(id)),
+                    Err(memory::Error::Busy)
+                );
+            }
+            pool.release(&mut memory, request).ok().unwrap();
+            for (slot, extent) in slots.iter_mut().zip(&extents) {
+                slot.release_backing(*extent, |id| memory.free(id)).unwrap();
+            }
+            drop(pool);
+            assert_eq!((memory.stats(Tier::Ram), memory.occupancy()), baseline);
+        }
+        memory.free(neighbour).unwrap();
+    }
+
+    #[test]
     fn retired_mixed_tier_kv_returns_each_direct_grant_after_request_and_mmu_fences() {
         retired_kv_extents_return_staging_room(true);
     }
