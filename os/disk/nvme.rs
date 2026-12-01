@@ -3,8 +3,8 @@
 //! driver heap. Each controller has its own queues, CIDs and register owner.
 //! A completion phase is a DMA fence; an unknown completion retains all leases.
 use crate::memory::{CoherentRam, MemoryRegion};
+use crate::platform::mmio::Registers;
 use core::{
-    marker::PhantomData,
     mem::size_of,
     ptr,
     sync::atomic::{fence, Ordering},
@@ -22,54 +22,12 @@ pub enum Submitted {
     Accepted,
     Busy,
 }
-/// Registers are checked BAR offsets. A failed write may have reached hardware:
-/// the queue keeps its owners rather than assuming rejection or releasing DMA data.
-pub trait Registers {
-    fn read32(&mut self, offset: u64) -> Result<u32>;
-    fn write32(&mut self, offset: u64, value: u32) -> Result<()>;
-}
-/// Actual mapped PCI BAR, borrowed from the platform's resource owner.
-/// No address discovery, allocation or unchecked process-global mapping.
-pub struct Mmio<'a> {
-    base: *mut u8,
-    bytes: usize,
-    _lease: PhantomData<&'a mut [u8]>,
-}
-impl<'a> Mmio<'a> {
-    /// # Safety
-    /// Live device BAR mapping, exclusively serialized and retained through all
-    /// register accesses and outstanding queue DMA, including reset/recovery.
-    pub unsafe fn bind(base: *mut u8, bytes: usize) -> Result<Self> {
-        if base.is_null()
-            || base as usize & 3 != 0
-            || bytes < 0x1008
-            || (base as usize).checked_add(bytes).is_none()
-        {
-            return Err(Error::Invalid);
+impl From<crate::resources::Error> for Error {
+    fn from(error: crate::resources::Error) -> Self {
+        match error {
+            crate::resources::Error::Uncertain => Self::Uncertain,
+            _ => Self::Invalid,
         }
-        Ok(Self {
-            base,
-            bytes,
-            _lease: PhantomData,
-        })
-    }
-    fn address(&self, offset: u64) -> Result<*mut u32> {
-        let offset = usize::try_from(offset).map_err(|_| Error::Invalid)?;
-        if offset & 3 != 0 || offset.checked_add(4).is_none_or(|end| end > self.bytes) {
-            return Err(Error::Invalid);
-        }
-        Ok(unsafe { self.base.add(offset).cast() })
-    }
-}
-impl Registers for Mmio<'_> {
-    fn read32(&mut self, offset: u64) -> Result<u32> {
-        Ok(unsafe { ptr::read_volatile(self.address(offset)?) })
-    }
-    fn write32(&mut self, offset: u64, value: u32) -> Result<()> {
-        unsafe {
-            ptr::write_volatile(self.address(offset)?, value);
-        }
-        Ok(())
     }
 }
 

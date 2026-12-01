@@ -6,7 +6,9 @@ use super::{
     fault::{self, Fault},
     notification::DmaRing,
 };
+use crate::platform::mmio::Registers;
 use crate::resources::{Error, Result};
+use core::sync::atomic::{fence, Ordering};
 const LO: u64 = 0xb83020;
 const HI: u64 = 0xb83024;
 const GET: u64 = 0xb83028;
@@ -14,13 +16,12 @@ const PUT: u64 = 0xb8302c;
 const SIZE: u64 = 0xb83030;
 const ENABLE: u32 = 1 << 31;
 const INDEX: u32 = 0xfffff;
-pub trait Registers {
-    fn read32(&mut self, offset: u64) -> Result<u32>;
-    fn write32(&mut self, offset: u64, value: u32) -> Result<()>;
-    /// Actual fault producer stopped and preceding DMA writes drained. A work
-    /// fence is not this proof, and faulted work is not assumed complete.
-    fn fault_dma_stopped(&mut self) -> Result<bool>;
-    fn publish_dma(&mut self) -> Result<()>;
+/// `MMU_FAULT_STATUS`: bit 30 (BUSY) is clear once the fault unit wrote
+/// nothing more. The actual fault producer has then stopped and its preceding
+/// DMA writes drained; a work fence is not this proof.
+const FAULT_STATUS: u64 = 0xb83094;
+fn fault_dma_stopped(io: &mut impl Registers) -> Result<bool> {
+    Ok(io.read32(FAULT_STATUS)? & 1 << 30 == 0)
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Stage {
@@ -86,7 +87,7 @@ impl<'a> FaultBuffer<'a> {
                 self.stage = Stage::Drain;
             }
             Stage::Drain => {
-                if io.fault_dma_stopped()? {
+                if fault_dma_stopped(io)? {
                     self.stage = Stage::Configure;
                 }
             }
@@ -98,7 +99,9 @@ impl<'a> FaultBuffer<'a> {
                 unsafe {
                     self.ring.reset(get as usize)?;
                 }
-                io.publish_dma()?;
+                // The ring is coherent RAM: a full fence orders its cleared entries
+                // before the register writes that hand it to the device.
+                fence(Ordering::SeqCst);
                 io.write32(HI, (self.physical >> 32) as u32)?;
                 io.write32(LO, self.physical as u32 | 5)?; // SYS_COH physical
                 io.write32(GET, get)?;
@@ -117,7 +120,7 @@ impl<'a> FaultBuffer<'a> {
                 self.stage = Stage::StopDrain;
             }
             Stage::StopDrain => {
-                if io.fault_dma_stopped()? {
+                if fault_dma_stopped(io)? {
                     self.stage = Stage::Stopped;
                     return Ok(Progress::Stopped);
                 }

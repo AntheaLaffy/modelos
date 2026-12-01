@@ -13,13 +13,13 @@
 //! through the direct map.
 
 use super::Refusal;
-use crate::disk::nvme::{
-    self, Controller, ControllerRegisters, Mmio, PrpLists, Queue,
-};
+use crate::disk::nvme::{self, Controller, ControllerRegisters, PrpLists, Queue};
 use crate::disk::{BlockQueue, DmaAddress, DmaTransfer, NvmeBlockQueue};
 use crate::memory::{CoherentRam, MemoryRegion};
 use crate::pci;
 use crate::platform::boot::{ImageSource, PAGE_BYTES};
+use crate::platform::mmio::{Mmio, Registers};
+use crate::resources;
 use crate::{memory::Location, memory::Tier, step::Posted, Error, Result};
 
 /// The NVMe class code: mass storage, non-volatile memory.
@@ -39,12 +39,12 @@ struct Bar {
     bdf: u32,
 }
 
-impl nvme::Registers for Bar {
-    fn read32(&mut self, offset: u64) -> nvme::Result<u32> {
-        nvme::Registers::read32(&mut self.mmio, offset)
+impl Registers for Bar {
+    fn read32(&mut self, offset: u64) -> resources::Result<u32> {
+        self.mmio.read32(offset)
     }
-    fn write32(&mut self, offset: u64, value: u32) -> nvme::Result<()> {
-        nvme::Registers::write32(&mut self.mmio, offset, value)
+    fn write32(&mut self, offset: u64, value: u32) -> resources::Result<()> {
+        self.mmio.write32(offset, value)
     }
 }
 
@@ -65,7 +65,7 @@ impl ControllerRegisters for Bar {
     /// clear. A controller that is still ready is still the bus master, so no
     /// object it can write is freed until this answers true.
     fn dma_stopped(&mut self) -> nvme::Result<bool> {
-        Ok(nvme::Registers::read32(&mut self.mmio, 0x1c)? & 1 == 0)
+        Ok(self.mmio.read32(0x1c)? & 1 == 0)
     }
 }
 
@@ -407,11 +407,11 @@ impl Bar {
     /// The controller's capability register, read once before the queues are
     /// bound because the doorbell stride comes from it.
     fn mmio_capability(&mut self) -> core::result::Result<u64, Refusal> {
-        let low = nvme::Registers::read32(&mut self.mmio, 0).map_err(|_| {
+        let low = self.mmio.read32(0).map_err(|_| {
             unsafe { report("cap_low", Refusal::Invalid) };
             Refusal::Invalid
         })? as u64;
-        let high = nvme::Registers::read32(&mut self.mmio, 4).map_err(|_| {
+        let high = self.mmio.read32(4).map_err(|_| {
             unsafe { report("cap_high", Refusal::Invalid) };
             Refusal::Invalid
         })? as u64;

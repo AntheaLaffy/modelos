@@ -131,7 +131,7 @@ impl<'a, R: ControllerRegisters> Controller<'a, R> {
     }
     fn write64(&mut self, offset: u64, value: u64) -> Result<()> {
         self.registers.write32(offset, value as u32)?;
-        self.registers.write32(offset + 4, (value >> 32) as u32)
+        Ok(self.registers.write32(offset + 4, (value >> 32) as u32)?)
     }
     fn post_admin(&mut self, command: Command, poll: Stage) -> Result<Progress> {
         let next = self.next.checked_add(1).ok_or(Error::Capacity)?;

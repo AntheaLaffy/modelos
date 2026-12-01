@@ -8,7 +8,6 @@ struct Port {
     get: u32,
     put: u32,
     drained: bool,
-    published: usize,
     lo: u32,
     hi: u32,
     fail_ack: bool,
@@ -19,6 +18,7 @@ impl Registers for Port {
             SIZE => Ok(self.size),
             GET => Ok(self.get),
             PUT => Ok(self.put),
+            FAULT_STATUS => Ok(if self.drained { 0 } else { 1 << 30 }),
             _ => Err(Error::Invalid),
         }
     }
@@ -35,13 +35,6 @@ impl Registers for Port {
             }
             _ => return Err(Error::Invalid),
         }
-        Ok(())
-    }
-    fn fault_dma_stopped(&mut self) -> Result<bool> {
-        Ok(self.drained)
-    }
-    fn publish_dma(&mut self) -> Result<()> {
-        self.published += 1;
         Ok(())
     }
 }
@@ -61,12 +54,11 @@ fn physical_ring_bind_and_actual_get_ack_precede_fault_publication() {
         assert_eq!(buffer.progress(&mut io), Ok(Progress::Pending));
         assert_eq!(io.size, 2);
         assert_eq!(buffer.progress(&mut io), Ok(Progress::Pending));
-        assert_eq!(io.published, 0);
         assert_eq!(ptr::read_volatile(ptr::addr_of!((*at)[0])), 0x1234); // not reset while DMA may run
         io.drained = true;
         buffer.progress(&mut io).unwrap();
         assert_eq!(buffer.progress(&mut io), Ok(Progress::Live));
-        assert_eq!((io.lo, io.hi, io.get, io.published), (0x23450005, 1, 1, 1));
+        assert_eq!((io.lo, io.hi, io.get), (0x23450005, 1, 1));
         assert_eq!(buffer.poll(&mut io), Ok(None));
         ptr::write_volatile(
             at.add(1),

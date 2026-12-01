@@ -4,6 +4,7 @@
 //! admission precedes writes, and a Mapping needs actual all-core cache/TLB
 //! completion. There is no device owner loop or independent physical allocator.
 use crate::resources::{Error, Range, Result};
+use core::{marker::PhantomData, ptr};
 const GIGA: u64 = 1 << 30;
 const LARGE: u64 = 2 << 20;
 const CACHE: u64 = 0x1018;
@@ -21,6 +22,52 @@ impl Cache {
             Self::Uncached => 0x18,
             Self::WriteCombining => 0x1000,
         }
+    }
+}
+/// Checked 32-bit BAR register access: the one hardware seam NVMe, the GSP
+/// queue, the MMU and both notification rings go through. A failed write may
+/// have reached hardware, so a caller keeps its owners instead of assuming
+/// rejection.
+pub trait Registers {
+    fn read32(&mut self, offset: u64) -> Result<u32>;
+    fn write32(&mut self, offset: u64, value: u32) -> Result<()>;
+}
+/// Actual mapped PCI BAR, borrowed from the platform's resource owner.
+pub struct Mmio<'a> {
+    base: *mut u8,
+    bytes: usize,
+    _lease: PhantomData<&'a mut [u8]>,
+}
+impl<'a> Mmio<'a> {
+    /// # Safety
+    /// Live device BAR mapping, exclusively serialized and retained through all
+    /// register accesses, outstanding DMA and reset/recovery.
+    pub unsafe fn bind(base: *mut u8, bytes: usize) -> Result<Self> {
+        if base.is_null() || base as usize & 3 != 0 || (base as usize).checked_add(bytes).is_none()
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(Self {
+            base,
+            bytes,
+            _lease: PhantomData,
+        })
+    }
+    fn address(&self, offset: u64) -> Result<*mut u32> {
+        let offset = usize::try_from(offset).map_err(|_| Error::Invalid)?;
+        if offset & 3 != 0 || offset.checked_add(4).is_none_or(|end| end > self.bytes) {
+            return Err(Error::Invalid);
+        }
+        Ok(unsafe { self.base.add(offset).cast() })
+    }
+}
+impl Registers for Mmio<'_> {
+    fn read32(&mut self, offset: u64) -> Result<u32> {
+        Ok(unsafe { ptr::read_volatile(self.address(offset)?) })
+    }
+    fn write32(&mut self, offset: u64, value: u32) -> Result<()> {
+        unsafe { ptr::write_volatile(self.address(offset)?, value) };
+        Ok(())
     }
 }
 /// Permanent direct-map observation after the actual cache/TLB fence. CPU

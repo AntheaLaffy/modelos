@@ -14,9 +14,9 @@ use crate::{
         access,
         fault::Fault,
         fault_buffer::{self, FaultBuffer, Progress},
-        gsp,
     },
     memory::{Error, Result},
+    platform::mmio::Registers,
     memory::{CoherentRam, MemoryRegion},
 };
 use core::sync::atomic::{fence, Ordering};
@@ -25,44 +25,6 @@ use core::sync::atomic::{fence, Ordering};
 const FAULT_ENTRIES: usize = 1024;
 /// The most entries one pass drains from each ring, so a pass stays bounded.
 pub const PER_PASS: usize = 64;
-/// `MMU_FAULT_STATUS`: bit 30 (BUSY) is clear once the fault unit wrote
-/// nothing more.
-const FAULT_STATUS: u64 = 0xb83094;
-
-/// The two rings' register port over the GPU's one BAR0 port.
-pub struct Port<'b, B: gsp::Registers>(pub &'b mut B);
-impl<B: gsp::Registers> fault_buffer::Registers for Port<'_, B> {
-    fn read32(&mut self, offset: u64) -> Result<u32> {
-        self.0.read32(offset).map_err(|_| Error::Uncertain)
-    }
-    fn write32(&mut self, offset: u64, value: u32) -> Result<()> {
-        self.0.write32(offset, value).map_err(|_| Error::Uncertain)
-    }
-    fn fault_dma_stopped(&mut self) -> Result<bool> {
-        Ok(fault_buffer::Registers::read32(self, FAULT_STATUS)? & 1 << 30 == 0)
-    }
-    fn publish_dma(&mut self) -> Result<()> {
-        // The ring is coherent RAM: a full fence orders its cleared entries
-        // before the register writes that hand it to the device.
-        fence(Ordering::SeqCst);
-        Ok(())
-    }
-}
-impl<B: gsp::Registers> access::Io for Port<'_, B> {
-    fn read32(&mut self, offset: u64) -> Result<u32> {
-        self.0.read32(offset).map_err(|_| Error::Uncertain)
-    }
-    fn write32(&mut self, offset: u64, value: u32) -> Result<()> {
-        self.0.write32(offset, value).map_err(|_| Error::Uncertain)
-    }
-    fn disable_counter(&mut self) -> Result<()> {
-        access::disable(self)
-    }
-    fn counter_dma_stopped(&mut self) -> Result<bool> {
-        Ok(access::Io::read32(self, access::NOTIFY_INFO)? & 1 << 1 != 0)
-    }
-}
-
 /// What the rings reported since the domain came up.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Counts {
@@ -92,7 +54,7 @@ impl Events {
     /// at once. A counter buffer the device refuses leaves the fault ring.
     /// # Safety
     /// `port` is the domain MMU's own BAR0 port, serialized with it.
-    pub unsafe fn start<B: gsp::Registers>(port: &mut Port<'_, B>) -> Result<Self> {
+    pub unsafe fn start(port: &mut impl Registers) -> Result<Self> {
         let fault_ring = ring(FAULT_ENTRIES)?;
         let words =
             core::slice::from_raw_parts_mut(fault_ring.pointer().cast::<[u32; 8]>(), FAULT_ENTRIES);
@@ -126,7 +88,7 @@ impl Events {
         Ok(events)
     }
     /// Notification producer only; fault service keeps its original lifecycle.
-    pub fn pause(&mut self, port: &mut impl access::Io) -> Result<bool> {
+    pub fn pause(&mut self, port: &mut impl Registers) -> Result<bool> {
         match self.counters.as_mut() {
             Some(buffer) => buffer.stop(port),
             None => Ok(false),
@@ -134,7 +96,7 @@ impl Events {
     }
     /// # Safety
     /// The real privileged clear Step fenced after notification DMA stopped.
-    pub unsafe fn restart(&mut self, port: &mut impl access::Io) -> Result<()> {
+    pub unsafe fn restart(&mut self, port: &mut impl Registers) -> Result<()> {
         let buffer = self.counters.as_mut().ok_or(Error::Invalid)?;
         buffer.restart(port)?;
         self.counts.counter_configuration = buffer.configuration();
@@ -143,9 +105,9 @@ impl Events {
     /// One bounded action a pass: bring the fault ring up, then drain up to
     /// `PER_PASS` entries from each ring. Each fault is reported and handed
     /// to `faulted`, where a declared demand range can place it.
-    pub fn service<B: gsp::Registers>(
+    pub fn service(
         &mut self,
-        port: &mut Port<'_, B>,
+        port: &mut impl Registers,
         mut observed: impl FnMut(access::Event, Option<access::Configuration>),
         mut faulted: impl FnMut(Fault),
     ) -> Counts {

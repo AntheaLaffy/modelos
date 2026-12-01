@@ -8,10 +8,11 @@ use super::{
 };
 use crate::{
     gpu::{
-        gsp::{Frame, Mmio, Queue, Received, Registers},
+        gsp::{Frame, Queue, Received},
         Error, Result,
     },
-    resources::Range,
+    platform::mmio::{Mmio, Registers},
+    resources::{self, Range},
 };
 use core::{
     cell::{RefCell, UnsafeCell},
@@ -45,13 +46,7 @@ impl<'a> Bar<'a> {
     /// Borrow this same BAR's cells as the sole GSP/register port. RefCell at
     /// the caller serializes these shared cells across executor and Queue.
     pub fn mmio(&self) -> Result<Mmio<'_>> {
-        let words = unsafe {
-            core::slice::from_raw_parts(
-                self.cpu.as_ptr().cast::<UnsafeCell<u32>>(),
-                self.cpu.len() / 4,
-            )
-        };
-        unsafe { Mmio::after_mapping(words) }
+        Ok(unsafe { Mmio::bind(self.cpu.as_ptr() as *mut u8, self.cpu.len())? })
     }
     fn raw(&self, address: u64) -> *mut u8 {
         unsafe {
@@ -129,13 +124,16 @@ pub unsafe trait Pci {
 /// Same retained serialized BAR register port used by GSP and MMU.
 pub struct Shared<'a>(&'a RefCell<Mmio<'a>>);
 impl Registers for Shared<'_> {
-    fn read32(&mut self, a: u64) -> Result<u32> {
-        self.0.try_borrow_mut().map_err(|_| Error::Busy)?.read32(a)
-    }
-    fn write32(&mut self, a: u64, v: u32) -> Result<()> {
+    fn read32(&mut self, a: u64) -> resources::Result<u32> {
         self.0
             .try_borrow_mut()
-            .map_err(|_| Error::Busy)?
+            .map_err(|_| resources::Error::Busy)?
+            .read32(a)
+    }
+    fn write32(&mut self, a: u64, v: u32) -> resources::Result<()> {
+        self.0
+            .try_borrow_mut()
+            .map_err(|_| resources::Error::Busy)?
             .write32(a, v)
     }
 }
@@ -237,11 +235,11 @@ impl<'a> Mapped<'a> {
 }
 unsafe impl Hardware for Mapped<'_> {
     fn read32(&mut self, a: u64) -> Result<u32> {
-        Shared(self.bar).read32(a)
+        Ok(Shared(self.bar).read32(a)?)
     }
     fn write32(&mut self, a: u64, v: u32) -> Result<()> {
         fence(Ordering::SeqCst);
-        Shared(self.bar).write32(a, v)
+        Ok(Shared(self.bar).write32(a, v)?)
     }
     fn read(&mut self, s: Space, a: u64, out: &mut [u8]) -> Result<()> {
         match s {

@@ -4,6 +4,7 @@
 use memory::{Error, Kind, Location, ObjectMemory, Range, Tier};
 use modelos_core::gpu::page_tables;
 use modelos_core::memory;
+use modelos_core::platform::mmio::{Mmio, Registers};
 use page_tables::{
     mmu::{Mmu, Ram},
     Hardware, PageTables, Quiescent,
@@ -45,11 +46,15 @@ impl Ram for Tables {
     }
 }
 const INVALIDATE: usize = 0xb830b0 / 4;
+fn inherit(bar: &mut [u32], ram: Tables) -> Result<Mmu<'_, Tables, Mmio<'_>>, Error> {
+    let mmio = unsafe { Mmio::bind(bar.as_mut_ptr().cast(), bar.len() * 4) }.unwrap();
+    Mmu::inherit_ports(mmio, 32 << 30, ram).map_err(|(error, _, _)| error)
+}
 #[test]
 fn actual_mmu_publication_requires_map_and_unmap_fences() {
     let mut bar = vec![0u32; INVALIDATE + 1];
     let hwbar = bar.as_mut_ptr();
-    let mut hw = Mmu::inherit(&mut bar, 32 << 30, Tables::default()).unwrap();
+    let mut hw = inherit(&mut bar, Tables::default()).unwrap();
     let root = Location {
         tier: Tier::Ram,
         address: 0x1000,
@@ -129,13 +134,12 @@ fn actual_mmu_publication_requires_map_and_unmap_fences() {
     // Inherited outstanding work is refused, never assigned a fresh ticket.
     bar[INVALIDATE] = 1 << 31;
     assert!(matches!(
-        Mmu::inherit(&mut bar, 32 << 30, Tables::default()),
+        inherit(&mut bar, Tables::default()),
         Err(Error::Busy)
     ));
     bar[INVALIDATE] = 0;
-    let mut hw = Mmu::inherit(
+    let mut hw = inherit(
         &mut bar,
-        32 << 30,
         Tables {
             fail_flush: true,
             ..Tables::default()
@@ -166,25 +170,25 @@ impl Ports {
         })))
     }
 }
-impl modelos_core::gpu::gsp::Registers for Ports {
-    fn read32(&mut self, offset: u64) -> modelos_core::gpu::Result<u32> {
+impl Registers for Ports {
+    fn read32(&mut self, offset: u64) -> modelos_core::resources::Result<u32> {
         self.0
             .borrow()
             .words
             .get(offset as usize / 4)
             .copied()
-            .ok_or(modelos_core::gpu::Error::Bounds)
+            .ok_or(modelos_core::resources::Error::Invalid)
     }
-    fn write32(&mut self, offset: u64, value: u32) -> modelos_core::gpu::Result<()> {
+    fn write32(&mut self, offset: u64, value: u32) -> modelos_core::resources::Result<()> {
         let mut p = self.0.borrow_mut();
         let i = offset as usize / 4;
         if i >= p.words.len() {
-            return Err(modelos_core::gpu::Error::Bounds);
+            return Err(modelos_core::resources::Error::Invalid);
         }
         p.words[i] = value;
         p.writes += 1;
         if i == INVALIDATE && p.fail_after_trigger {
-            return Err(modelos_core::gpu::Error::Invalid);
+            return Err(modelos_core::resources::Error::Invalid);
         }
         Ok(())
     }

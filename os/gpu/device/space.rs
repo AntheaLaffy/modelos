@@ -776,15 +776,14 @@ impl<'a> Space<'a> {
         mut faulted: impl FnMut(crate::gpu::fault::Fault, crate::gpu::fault::Binding),
     ) -> memory::Result<super::events::Counts> {
         let s = &mut *self.state;
-        let mut port =
-            super::events::Port(s.mmu.as_mut().ok_or(memory::Error::Uncertain)?.registers());
+        let port = s.mmu.as_mut().ok_or(memory::Error::Uncertain)?.registers();
         if s.events.is_none() {
-            s.events = Some(super::events::Events::start(&mut port)?);
+            s.events = Some(super::events::Events::start(&mut *port)?);
         }
         let armed = s.counter == CounterState::Armed;
         let bindings = s.bindings;
         Ok(s.events.as_mut().unwrap().service(
-            &mut port,
+            &mut *port,
             |event, configuration| {
                 let (true, Some(configuration)) = (armed, configuration) else {
                     return;
@@ -909,11 +908,11 @@ impl<'a> Space<'a> {
     /// One tick of the original counter notification producer's DMA drainage.
     pub(crate) unsafe fn pause_counter_notifications(&mut self) -> memory::Result<bool> {
         let state = &mut *self.state;
-        let mut port = super::events::Port(state.mmu.as_mut().unwrap().registers());
+        let port = state.mmu.as_mut().unwrap().registers();
         if state.events.is_none() {
-            state.events = Some(super::events::Events::start(&mut port)?);
+            state.events = Some(super::events::Events::start(&mut *port)?);
         }
-        state.events.as_mut().unwrap().pause(&mut port)
+        state.events.as_mut().unwrap().pause(&mut *port)
     }
     /// # Safety
     /// The exact original clear Step completed after pause returned true.
@@ -922,12 +921,12 @@ impl<'a> Space<'a> {
         if state.counter != CounterState::Clearing {
             return Ok(false);
         }
-        let mut port = super::events::Port(state.mmu.as_mut().unwrap().registers());
+        let port = state.mmu.as_mut().unwrap().registers();
         state
             .events
             .as_mut()
             .ok_or(memory::Error::Invalid)?
-            .restart(&mut port)?;
+            .restart(&mut *port)?;
         state.counter = state.counter.on(CounterEvent::Cleared);
         Ok(true)
     }

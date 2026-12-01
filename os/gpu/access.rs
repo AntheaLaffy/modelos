@@ -4,6 +4,7 @@
 //! path. The caller supplies the actual RM buffer registers and granularity;
 //! no support flag, register offset or threshold is inferred from a GPU name.
 use super::{fault::Binding, notification::DmaRing, page_tables::Mapping};
+use crate::platform::mmio::Registers;
 use crate::resources::{Error, ObjectId, Result};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Event {
@@ -39,7 +40,7 @@ pub fn decode(words: [u32; 8]) -> Result<Event> {
     })
 }
 #[derive(Clone, Copy)]
-pub struct Registers {
+pub struct Offsets {
     pub get: u64,
     pub put: u64,
     pub index_mask: u32,
@@ -50,7 +51,7 @@ pub struct Registers {
 /// GET,PUT,INFO}` at 0x3108 to 0x311C of the VF register interface, which
 /// BAR0 maps at its full physical offset 0xB80000 (the fault ring at 0x3020
 /// is the same block). GET and PUT are entry indices in bits 11:0.
-pub const GB100: Registers = Registers {
+pub const GB100: Offsets = Offsets {
     get: 0xb83114,
     put: 0xb83118,
     index_mask: 0xfff,
@@ -102,7 +103,7 @@ pub const GB100_ENTRIES: usize = 4096;
 pub unsafe fn program<'a>(
     words: &'a mut [[u32; 8]],
     physical: u64,
-    io: &mut impl Io,
+    io: &mut impl Registers,
 ) -> core::result::Result<Buffer<'a>, (Error, &'a mut [[u32; 8]])> {
     if words.len() != GB100_ENTRIES || physical == 0 || physical & 4095 != 0 || physical >> 52 != 0
     {
@@ -131,23 +132,21 @@ pub unsafe fn program<'a>(
         Err(error) => Err((error, words)),
     }
 }
+/// Counter 0's last notification write landed once `NOTIFY_INFO` bit 1 is set.
+fn counter_dma_stopped(io: &mut impl Registers) -> Result<bool> {
+    Ok(io.read32(NOTIFY_INFO)? & 1 << 1 != 0)
+}
 /// Turn access counter 0's notifications off; `NOTIFY_INFO` then says when
 /// the last write landed.
-pub fn disable(io: &mut impl Io) -> Result<()> {
+pub fn disable(io: &mut impl Registers) -> Result<()> {
     let lo = io.read32(NOTIFY_LO)?;
     io.write32(NOTIFY_LO, lo & !1)
-}
-pub trait Io {
-    fn read32(&mut self, offset: u64) -> Result<u32>;
-    fn write32(&mut self, offset: u64, value: u32) -> Result<()>;
-    fn disable_counter(&mut self) -> Result<()>;
-    fn counter_dma_stopped(&mut self) -> Result<bool>;
 }
 /// Ring and source device remain owned independently of compute work. A GET
 /// acknowledgement releases a notification slot, not the hardware counter.
 pub struct Buffer<'a> {
     ring: DmaRing<'a>,
-    registers: Registers,
+    registers: Offsets,
     configuration: Option<Configuration>,
     physical: Option<u64>,
     stopping: bool,
@@ -161,7 +160,7 @@ impl<'a> Buffer<'a> {
     pub unsafe fn inherit(
         words: &'a mut [[u32; 8]],
         get: usize,
-        registers: Registers,
+        registers: Offsets,
     ) -> core::result::Result<Self, (Error, &'a mut [[u32; 8]])> {
         if registers.get == registers.put
             || (registers.get | registers.put) & 3 != 0
@@ -189,7 +188,7 @@ impl<'a> Buffer<'a> {
     pub fn pending(&self) -> Option<[u32; 8]> {
         self.ring.pending()
     }
-    pub fn poll(&mut self, io: &mut impl Io) -> Result<Option<Event>> {
+    pub fn poll(&mut self, io: &mut impl Registers) -> Result<Option<Event>> {
         if self.stopping || self.stopped {
             return Err(Error::Busy);
         }
@@ -211,17 +210,17 @@ impl<'a> Buffer<'a> {
         })();
         result
     }
-    pub fn stop(&mut self, io: &mut impl Io) -> Result<bool> {
+    pub fn stop(&mut self, io: &mut impl Registers) -> Result<bool> {
         if self.stopped {
             return Ok(true);
         }
         if !self.stopping {
-            if let Err(error) = io.disable_counter() {
+            if let Err(error) = disable(io) {
                 return Err(error);
             }
             self.stopping = true;
         }
-        if io.counter_dma_stopped()? {
+        if counter_dma_stopped(io)? {
             self.stopped = true;
         }
         Ok(self.stopped)
@@ -231,7 +230,7 @@ impl<'a> Buffer<'a> {
     /// # Safety
     /// The original privileged clear Step fenced after stop. Serialized owner
     /// excludes mapping reuse/config writers until the counter restarts.
-    pub unsafe fn restart(&mut self, io: &mut impl Io) -> Result<()> {
+    pub unsafe fn restart(&mut self, io: &mut impl Registers) -> Result<()> {
         if !self.stopped {
             return Err(Error::Busy);
         }
@@ -343,15 +342,21 @@ mod tests {
         disabled: bool,
         drained: bool,
     }
-    impl Io for Port {
+    impl Registers for Port {
         fn read32(&mut self, at: u64) -> Result<u32> {
             match at {
                 0x10 => Ok(self.get),
                 0x14 => Ok(self.put),
+                NOTIFY_LO => Ok(1),
+                NOTIFY_INFO => Ok(if self.disabled && self.drained { 2 } else { 0 }),
                 _ => Err(Error::Invalid),
             }
         }
         fn write32(&mut self, at: u64, value: u32) -> Result<()> {
+            if at == NOTIFY_LO {
+                self.disabled = true;
+                return Ok(());
+            }
             if at != 0x10 {
                 return Err(Error::Invalid);
             }
@@ -361,20 +366,13 @@ mod tests {
             self.get = value;
             Ok(())
         }
-        fn disable_counter(&mut self) -> Result<()> {
-            self.disabled = true;
-            Ok(())
-        }
-        fn counter_dma_stopped(&mut self) -> Result<bool> {
-            Ok(self.disabled && self.drained)
-        }
     }
     #[test]
     fn inherited_registers_acknowledge_only_complete_notifications_and_retain_errors() {
         unsafe {
             let mut words = [[0u32; 8]; 2];
             words[0] = [1 | (2 << 10), 1, 0x200000, 0, 3, 5, 7, 1 << 31];
-            let config = Registers {
+            let config = Offsets {
                 get: 0x10,
                 put: 0x14,
                 index_mask: 3,
@@ -408,13 +406,14 @@ mod tests {
         drained: bool,
         fail_enable: bool,
     }
-    impl Io for Gb100 {
+    impl Registers for Gb100 {
         fn read32(&mut self, at: u64) -> Result<u32> {
             match at {
                 CONFIG => self.configuration.ok_or(Error::Uncertain),
                 0xb83114 => Ok(self.get),
                 0xb83110 => Ok(self.size),
                 0xb83118 => Ok(self.put),
+                NOTIFY_INFO => Ok(if self.drained { 2 } else { 0 }),
                 0xb83108 => Ok(self
                     .writes
                     .iter()
@@ -433,12 +432,6 @@ mod tests {
             }
             self.writes.push((at, value));
             Ok(())
-        }
-        fn disable_counter(&mut self) -> Result<()> {
-            disable(self)
-        }
-        fn counter_dma_stopped(&mut self) -> Result<bool> {
-            Ok(self.drained)
         }
     }
     extern crate std;

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 extern crate std;
 use super::*;
+use crate::resources;
 use std::{cell::RefCell, rc::Rc, vec::Vec};
 struct Hardware {
     cap: u64,
@@ -19,20 +20,20 @@ struct Hardware {
 }
 struct Port(Rc<RefCell<Hardware>>);
 impl Registers for Port {
-    fn read32(&mut self, at: u64) -> Result<u32> {
+    fn read32(&mut self, at: u64) -> resources::Result<u32> {
         let h = self.0.borrow();
         match at {
             0 => Ok(h.cap as u32),
             4 => Ok((h.cap >> 32) as u32),
             0x1c => Ok(h.status),
-            _ => Err(Error::Invalid),
+            _ => Err(resources::Error::Invalid),
         }
     }
-    fn write32(&mut self, at: u64, value: u32) -> Result<()> {
+    fn write32(&mut self, at: u64, value: u32) -> resources::Result<()> {
         let mut h = self.0.borrow_mut();
         h.writes.push((at, value));
         if h.fail == Some(at) {
-            return Err(Error::Uncertain);
+            return Err(resources::Error::Uncertain);
         }
         if at == 0x14 {
             h.status = value & 1;

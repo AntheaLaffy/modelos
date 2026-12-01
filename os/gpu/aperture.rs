@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! The ONE Blackwell PRAMIN window mechanism, shared by bootstrap byte stores
 //! and post-boot MMU table access. Caller serializes the actual BAR selector.
-use super::{gsp::Registers, Error, Result};
+use super::{Error, Result};
+use crate::platform::mmio::Registers;
 use core::sync::atomic::{fence, Ordering};
 const SELECT: u64 = 0x10fd40;
 const WINDOW: u64 = 0x700000;
@@ -22,13 +23,14 @@ fn selected<R: Registers, T>(r: &mut R, run: impl FnOnce(&mut R) -> Result<T>) -
     let result = run(r);
     // Even a failed transfer tries to restore the owner's selector. Any error
     // still propagates as unknown ownership; no success/fence is fabricated.
-    let restore = r.write32(SELECT, saved).and_then(|_| {
+    let restore = (|| {
+        r.write32(SELECT, saved)?;
         if r.read32(SELECT)? == saved {
             Ok(())
         } else {
             Err(Error::Invalid)
         }
-    });
+    })();
     match (result, restore) {
         (Ok(v), Ok(())) => Ok(v),
         (Err(e), _) | (_, Err(e)) => Err(e),

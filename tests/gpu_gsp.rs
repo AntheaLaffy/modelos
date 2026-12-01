@@ -4,10 +4,11 @@
 use modelos_core::{
     gpu::{
         bootstrap::Ram,
-        gsp::{self, Frame, Queue, Registers},
+        gsp::{self, Frame, Queue},
         Error,
     },
     memory::{Kind, ObjectMemory, Range, Tier},
+    platform::mmio::Registers,
 };
 #[path = "support/paths.rs"]
 mod paths;
@@ -30,23 +31,22 @@ struct State {
 #[derive(Clone, Default)]
 struct Bar(Rc<RefCell<State>>);
 impl Registers for Bar {
-    fn read32(&mut self, at: u64) -> GspResult<u32> {
+    fn read32(&mut self, at: u64) -> modelos_core::resources::Result<u32> {
         let mut state = self.0.borrow_mut();
         state.reads.push(at);
         Ok(*state.registers.get(&at).unwrap_or(&0))
     }
-    fn write32(&mut self, at: u64, value: u32) -> GspResult<()> {
+    fn write32(&mut self, at: u64, value: u32) -> modelos_core::resources::Result<()> {
         let mut s = self.0.borrow_mut();
         s.writes.push((at, value));
         s.registers.insert(at, value);
         if s.fail {
-            Err(Error::Invalid)
+            Err(modelos_core::resources::Error::Invalid)
         } else {
             Ok(())
         }
     }
 }
-type GspResult<T> = Result<T, Error>;
 fn memory() -> (
     ObjectMemory<8, 16>,
     modelos_core::resources::ObjectId,

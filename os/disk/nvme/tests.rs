@@ -1,19 +1,20 @@
 // SPDX-License-Identifier: MIT
 extern crate std;
 use super::*;
+use crate::resources;
 #[derive(Default)]
 struct Bar {
     writes: std::vec::Vec<(u64, u32)>,
     fail: Option<u64>,
 }
 impl Registers for Bar {
-    fn read32(&mut self, _: u64) -> Result<u32> {
+    fn read32(&mut self, _: u64) -> resources::Result<u32> {
         Ok(0)
     }
-    fn write32(&mut self, at: u64, value: u32) -> Result<()> {
+    fn write32(&mut self, at: u64, value: u32) -> resources::Result<()> {
         self.writes.push((at, value));
         if self.fail == Some(at) {
-            Err(Error::Uncertain)
+            Err(resources::Error::Uncertain)
         } else {
             Ok(())
         }

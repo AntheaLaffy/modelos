@@ -82,7 +82,7 @@ This is runtime resource admission, not a packet classifier or new scheduler.
 
 `gsp::Queue` is the one retained firmware MCTP ring transport. It posts original
 framed bytes, bounds TX credit, reads fresh coherent RX memory and returns every
-reply/event without filtering. `gsp::Mmio` accesses the actual retained BAR0;
+reply/event without filtering. `platform::mmio::Mmio` (the one `Registers` implementation) accesses the actual retained BAR0;
 all ring bytes use the same Memory pin. Full/incomplete/corrupt/short-buffer
 cases preserve ownership; unknown publication requires actual reset. No sleep,
 allocation, RM link or bootstrap owner loop. The actual bootstrap dispatcher,

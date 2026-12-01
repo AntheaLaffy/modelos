@@ -5,11 +5,8 @@
 //! ABI sources: NVIDIA message_queue_cpu.c and mctp_format.h in the pinned
 //! nvidia-capture source, plus the admitted original native-capacity boot tape.
 use super::{bootstrap::Ram, Error, Result};
-use core::{
-    cell::UnsafeCell,
-    ptr,
-    sync::atomic::{fence, Ordering},
-};
+use crate::platform::mmio::Registers;
+use core::sync::atomic::{fence, Ordering};
 /// Original firmware queue ABI, not a model/Request bound.
 pub const PAGE: usize = 4096;
 /// Slots in each original firmware direction.
@@ -120,44 +117,6 @@ impl<'a> Frame<'a> {
         self.slots
     }
 }
-/// One actual BAR register read/write, separate from cached CPU RAM views.
-pub trait Registers {
-    /// Read actual MMIO. A failed read may not invent a completion.
-    fn read32(&mut self, offset: u64) -> Result<u32>;
-    /// Publish actual MMIO. Failure after a doorbell may leave ownership unknown.
-    fn write32(&mut self, offset: u64, value: u32) -> Result<()>;
-}
-/// Retained actual strong-uncached BAR0 mapping; no PCI address discovery.
-pub struct Mmio<'a> {
-    words: &'a [UnsafeCell<u32>],
-}
-impl<'a> Mmio<'a> {
-    /// # Safety
-    /// words is the actual exclusively serialized GPU BAR0 mapping with correct
-    /// MMIO attributes. Retain its PCI/mapping owner through GPU reset/drain.
-    pub unsafe fn after_mapping(words: &'a [UnsafeCell<u32>]) -> Result<Self> {
-        if words.len() <= RX_TAIL as usize / 4 {
-            return Err(Error::Bounds);
-        }
-        Ok(Self { words })
-    }
-    fn at(&self, offset: u64) -> Result<*mut u32> {
-        let i = usize::try_from(offset).map_err(|_| Error::Bounds)?;
-        if i & 3 != 0 {
-            return Err(Error::Invalid);
-        }
-        Ok(self.words.get(i / 4).ok_or(Error::Bounds)?.get())
-    }
-}
-impl Registers for Mmio<'_> {
-    fn read32(&mut self, offset: u64) -> Result<u32> {
-        Ok(unsafe { ptr::read_volatile(self.at(offset)?) })
-    }
-    fn write32(&mut self, offset: u64, value: u32) -> Result<()> {
-        unsafe { ptr::write_volatile(self.at(offset)?, value) };
-        Ok(())
-    }
-}
 /// One real DMA-received frame. The caller dispatches every event/reply itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Received {
@@ -256,9 +215,7 @@ impl<'a, R: Registers> Queue<'a, R> {
                 .write_bytes(self.offset + TX_BASE + slot as usize * PAGE, page)?;
         }
         fence(Ordering::Release);
-        if let Err(error) = self.registers.write32(TX_HEAD, next) {
-            return Err(error);
-        }
+        self.registers.write32(TX_HEAD, next)?;
         self.tx = next;
         Ok(())
     }
@@ -315,9 +272,7 @@ impl<'a, R: Registers> Queue<'a, R> {
         // returning credit. A stale DMA kickoff must never become a fresh reply.
         self.ram.write_bytes(first, &0x5345454eu32.to_le_bytes())?;
         fence(Ordering::Release);
-        if let Err(error) = self.registers.write32(RX_TAIL, next) {
-            return Err(error);
-        }
+        self.registers.write32(RX_TAIL, next)?;
         self.rx = next;
         Ok(Some(Received { kind, bytes }))
     }

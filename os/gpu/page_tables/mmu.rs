@@ -3,10 +3,9 @@
 //! The owner borrows the real BAR0 mapping and charged RAM access together;
 //! there is no RM call, C callback, allocator, timer or polling loop here.
 use super::{Error, Hardware, Location, Tier};
-use crate::gpu::gsp::Registers;
+use crate::platform::mmio::Registers;
 use core::{
     marker::PhantomData,
-    ptr::{read_volatile, write_volatile},
     sync::atomic::{fence, Ordering},
 };
 const WINDOW: usize = 0x700000 / 4;
@@ -21,20 +20,13 @@ pub trait Ram {
     fn write(&mut self, address: u64, words: &[u64]) -> Result<(), Error>;
     fn flush(&mut self) -> Result<(), Error>;
 }
-pub struct Mmu<'a, R, B = BarWords<'a>> {
+pub struct Mmu<'a, R, B> {
     bar: B,
     _lifetime: PhantomData<&'a mut [u32]>,
     ram: R,
     vram_bytes: u64,
     next: u64,
     completed: u64,
-}
-impl<'a, R: Ram> Mmu<'a, R> {
-    /// Borrow the actual exclusive register slice, using the SAME MMU path as
-    /// retained register ports. Bring-up and prior work must already be fenced.
-    pub fn inherit(bar: &'a mut [u32], vram_bytes: u64, ram: R) -> Result<Self, Error> {
-        Self::inherit_ports(BarWords(bar), vram_bytes, ram).map_err(|(e, _, _)| e)
-    }
 }
 impl<'a, R: Ram, B: Registers> Mmu<'a, R, B> {
     /// Use the same actual claimed BAR port as bootstrap/GSP without creating
@@ -166,32 +158,10 @@ impl<R: Ram, B: Registers> Hardware for Mmu<'_, R, B> {
     }
 }
 
-// The existing borrowed MMU BAR, adapted to the one physical aperture helper.
-/// Original exclusive word-slice adapter; no second register/MMU protocol.
-pub struct BarWords<'a>(&'a mut [u32]);
 impl<R: Ram, B: Registers> Mmu<'_, R, B> {
     /// The BAR0 port this MMU owns, lent for one action to the same
     /// domain's notification rings (`gpu::device::events`).
     pub(crate) fn registers(&mut self) -> &mut B {
         &mut self.bar
-    }
-}
-impl super::super::gsp::Registers for BarWords<'_> {
-    fn read32(&mut self, offset: u64) -> super::super::Result<u32> {
-        let i = usize::try_from(offset).map_err(|_| super::super::Error::Bounds)?;
-        if i & 3 != 0 {
-            return Err(super::super::Error::Invalid);
-        }
-        let p = self.0.get(i / 4).ok_or(super::super::Error::Bounds)?;
-        Ok(unsafe { read_volatile(p) })
-    }
-    fn write32(&mut self, offset: u64, value: u32) -> super::super::Result<()> {
-        let i = usize::try_from(offset).map_err(|_| super::super::Error::Bounds)?;
-        if i & 3 != 0 {
-            return Err(super::super::Error::Invalid);
-        }
-        let p = self.0.get_mut(i / 4).ok_or(super::super::Error::Bounds)?;
-        unsafe { write_volatile(p, value) };
-        Ok(())
     }
 }
