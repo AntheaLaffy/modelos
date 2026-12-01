@@ -642,13 +642,6 @@ pub struct Instance<'a> {
     /// The placement policy's state between Steps and the table it last
     /// wrote (`policy::PlacementState`).
     placement: crate::engine::policy::PlacementState,
-    kv_pending: Option<crate::memory::access::Usage>,
-    kv_usage: Option<crate::memory::access::Usage>,
-    /// Its row in the KV hot/cold table (`policy::kv`): the heat its
-    /// published KV observations add up to, decayed by owner time.
-    kv_heat: crate::engine::policy::kv::Heat,
-    state_pending: Option<crate::memory::access::StateUsage>,
-    state_usage: Option<crate::memory::access::StateUsage>,
     /// Strata's draft policy for this Instance's decode windows
     /// (`policy::draft_round`).
     draft: crate::engine::policy::draft::DraftPolicy,
@@ -808,11 +801,6 @@ impl<'a> Instance<'a> {
         core::ptr::addr_of_mut!((*storage).placement).write(
             crate::engine::policy::PlacementState::new(policy.placement()),
         );
-        core::ptr::addr_of_mut!((*storage).kv_pending).write(None);
-        core::ptr::addr_of_mut!((*storage).kv_usage).write(None);
-        core::ptr::addr_of_mut!((*storage).kv_heat).write(crate::engine::policy::kv::Heat::new());
-        core::ptr::addr_of_mut!((*storage).state_pending).write(None);
-        core::ptr::addr_of_mut!((*storage).state_usage).write(None);
         core::ptr::addr_of_mut!((*storage).draft).write(
             crate::engine::policy::draft::DraftPolicy::new(crate::engine::policy::draft::MAX_T),
         );
@@ -1087,17 +1075,19 @@ impl<'a> Instance<'a> {
     /// and placement version. It is input to policy hooks, never a pin,
     /// current-placement grant or a reason to attribute a later event.
     pub fn kv_usage(&self) -> Option<crate::memory::access::Usage> {
-        self.kv_usage
+        self.engine.native.as_ref().and_then(|native| native.seen.kv)
     }
     /// This Instance's KV heat at `now` (`policy::kv`), which the VRAM
     /// pressure path reads: 0 is cold.
     pub fn kv_heat(&self, now: u64) -> u64 {
-        self.kv_heat.at(now)
+        self.engine.native.as_ref().map_or(0, |native| native.seen.heat.at(now))
     }
     /// The mechanism accumulates observations beside accepted work. Publication
     /// remains at the existing between-Step observe hook below.
     pub(crate) fn stage_kv_usage(&mut self, usage: crate::memory::access::Usage) {
-        self.kv_pending = Some(usage);
+        if let Some(native) = self.engine.native.as_mut() {
+            native.seen.kv_pending = Some(usage);
+        }
     }
     /// All independently accumulated physical-state views, borrowed from
     /// the retained model for a policy hook. The latest-row API above is a
@@ -1116,10 +1106,13 @@ impl<'a> Instance<'a> {
     ) {
         let granule = configuration.mimc_granule_bytes();
         let address = event.address & !(granule - 1);
-        let Ok(Some(view)) = self.engine.access_view(address, granule) else {
+        let Some(native) = self.engine.native.as_mut() else {
             return;
         };
-        let mut usage = self.state_pending.or(self.state_usage);
+        let Ok(Some(view)) = native.access_view(address, granule) else {
+            return;
+        };
+        let mut usage = native.seen.state_pending.or(native.seen.state);
         if crate::platform::objects::with_memory(|memory| {
             crate::memory::access::observe_state(
                 memory, &mut usage, &view, event, binding, granule,
@@ -1127,7 +1120,7 @@ impl<'a> Instance<'a> {
         })
         .is_ok_and(|observation| observation.is_some())
         {
-            self.state_pending = usage;
+            native.seen.state_pending = usage;
         }
     }
     /// Set the policy a control request names. Legal between Steps only: the
@@ -1304,14 +1297,15 @@ impl<'a> Instance<'a> {
     /// Record what the owner measured of this Instance's last Step, so
     /// `activate` can route by it.
     pub fn observe(&mut self, seen: &crate::engine::policy::Observation) {
-        if let Some(usage) = self.kv_pending.take() {
-            self.kv_usage = Some(usage);
-            // The same publication folds it into the KV hot/cold table.
-            self.kv_heat
-                .observe(usage, crate::platform::envelope::now_ns());
-        }
-        if let Some(usage) = self.state_pending.take() {
-            self.state_usage = Some(usage);
+        if let Some(seen) = self.engine.native.as_mut().map(|native| &mut native.seen) {
+            if let Some(usage) = seen.kv_pending.take() {
+                seen.kv = Some(usage);
+                // The same publication folds it into the KV hot/cold table.
+                seen.heat.observe(usage, crate::platform::envelope::now_ns());
+            }
+            if let Some(usage) = seen.state_pending.take() {
+                seen.state = Some(usage);
+            }
         }
         self.step_ns = step_baseline(self.step_ns, seen.elapsed_ns);
         self.costs.observe(seen, crate::engine::policy::SELECT_GPU);

@@ -384,22 +384,35 @@ impl<'a> Binding<'a> {
     }
     pub(crate) fn load(self, image: &Image) -> core::result::Result<Native<'a>, (Error, Self)> {
         match self.port.load(image) {
-            Ok(()) => Ok(Native(self)),
+            Ok(()) => Ok(Native { binding: self, seen: Observed::default() }),
             Err(e) => Err((e, self)),
         }
     }
 }
+/// What the access counters last read from the model's own KV and state
+/// Objects; it dies with the binding, so a rebound model starts clean.
+#[derive(Default)]
+pub(crate) struct Observed {
+    pub(crate) kv_pending: Option<crate::memory::access::Usage>,
+    pub(crate) kv: Option<crate::memory::access::Usage>,
+    pub(crate) state_pending: Option<crate::memory::access::StateUsage>,
+    pub(crate) state: Option<crate::memory::access::StateUsage>,
+    pub(crate) heat: crate::engine::policy::kv::Heat,
+}
 /// The same exclusive model reference after successful Image admission.
-pub(crate) struct Native<'a>(Binding<'a>);
+pub(crate) struct Native<'a> {
+    binding: Binding<'a>,
+    pub(crate) seen: Observed,
+}
 
 impl<'a> Native<'a> {
     pub(crate) fn detach(mut self) -> core::result::Result<crate::Channel<'a>, (Error, Self)> {
-        self.0.detach().map_err(|error| (error, self))
+        self.binding.detach().map_err(|error| (error, self))
     }
 
     pub(crate) fn into_binding(self, activation_id: u64) -> Binding<'a> {
-        self.0.port.retain_binding(activation_id);
-        self.0
+        self.binding.port.retain_binding(activation_id);
+        self.binding
     }
 }
 
@@ -407,13 +420,13 @@ impl<'a> Deref for Native<'a> {
     type Target = dyn Runtime<'a> + 'a;
 
     fn deref(&self) -> &Self::Target {
-        self.0.port
+        self.binding.port
     }
 }
 
 impl DerefMut for Native<'_> {
     fn deref_mut(&mut self) -> &mut Self::Target {
-        self.0.port
+        self.binding.port
     }
 }
 
