@@ -723,15 +723,6 @@ impl<'a> Gpu<'a> {
     /// Compile and post the owner's current work, consuming its actual planned slot.
     pub(crate) fn post_gpu(&mut self, phase: Phase, work: &[Work]) -> Result<bool> {
         if self.task.is_some() {
-            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-            {
-                use crate::log::{put, put_hex};
-                let mut line = [0u8; 96];
-                let mut at = put(&mut line, 0, b"ROLE_ENGINE_BUSY serial=");
-                at = put_hex(&mut line, at, self.serial);
-                at = put(&mut line, at, b" task=1\n");
-                unsafe { crate::log::write_bytes(&line[..at]) };
-            }
             return Err(Error::State);
         }
         // Once an idle owner tries this plan, every early failure must give

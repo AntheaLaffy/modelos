@@ -373,6 +373,27 @@ pub fn fields(line: &mut [u8], label: &[u8], values: &[(&[u8], u64)]) -> usize {
     at + 1
 }
 
+/// How many times in a row `line` has been noted, if this one should print:
+/// the first, then each power of two. The serial line is the owner core's own
+/// (rq1-count-2-modelos printed 514,832 identical pass-failure lines and every
+/// other Instance waited behind them).
+#[cfg(any(test, all(feature = "kernel", target_os = "none")))]
+fn repeat_of(line: &[u8]) -> Option<u64> {
+    use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let key = line
+        .iter()
+        .fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x100_0000_01b3));
+    let n = if LAST.swap(key, Relaxed) == key {
+        COUNT.fetch_add(1, Relaxed) + 1
+    } else {
+        COUNT.store(1, Relaxed);
+        1
+    };
+    n.is_power_of_two().then_some(n)
+}
+
 #[cfg(any(test, all(feature = "kernel", target_os = "none")))]
 fn record_note(line: &[u8], mut flush: impl FnMut()) {
     flush();
@@ -414,7 +435,17 @@ pub fn note(label: &[u8], values: &[(&[u8], u64)]) {
         // A line wider than the buffer would lose its newline, and the next
         // line's text would be glued onto it.
         let mut line = [0u8; NOTE_LINE];
-        let at = fields(&mut line, label, values);
+        let mut at = fields(&mut line, label, values);
+        // The same line again and again prints at powers of two, with its count.
+        let Some(n) = repeat_of(&line[..at]) else {
+            return;
+        };
+        if n > 1 && at + 26 < line.len() {
+            at = put(&mut line, at - 1, b" repeats=");
+            at = put_hex(&mut line, at, n);
+            line[at] = b'\n';
+            at += 1;
+        }
         // A rare event must not be dropped because earlier deferred round
         // lines filled the ring. Keep their order and the same fixed storage.
         record_note(&line[..at], || unsafe { ring::flush() });

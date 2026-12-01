@@ -325,3 +325,12 @@ fn a_deferred_admission_drains_only_when_unsent_evidence_fills_the_ring() {
     assert_eq!(ring::dropped(), 0);
     empty();
 }
+
+#[test]
+fn a_repeated_note_prints_at_powers_of_two_and_a_new_one_at_once() {
+    let _guard = RING_TEST.lock().unwrap();
+    let printed: std::vec::Vec<u64> = (0..20).filter_map(|_| repeat_of(b"a\n")).collect();
+    assert_eq!(printed, [1, 2, 4, 8, 16]);
+    assert_eq!(repeat_of(b"b\n"), Some(1));
+    assert_eq!(repeat_of(b"b\n"), Some(2));
+}
