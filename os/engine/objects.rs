@@ -869,9 +869,6 @@ impl<'a> Instance<'a> {
     /// reservation granule. Reading this ledger does not borrow a backend's
     /// exclusive reservation source or claim that any bytes are unpinned.
     pub fn reserved_state_tokens(&self, granule: u32) -> Result<u64> {
-        if !granule.is_power_of_two() {
-            return Err(Error::Invalid);
-        }
         self.requests.iter().flatten().try_fold(0u64, |sum, r| {
             let demand = u64::from(r.prompt) + u64::from(r.admission.output);
             sum.checked_add(demand.div_ceil(u64::from(granule)) * u64::from(granule))
@@ -1910,9 +1907,6 @@ impl<'a> Instance<'a> {
                             .engine
                             .preferred_prefix_tokens(r.position, remaining - 1)?
                         {
-                            if tokens == 0 || tokens >= remaining {
-                                return Err(Error::Invalid);
-                            }
                             requested = requested.min(tokens);
                         }
                     }
@@ -1923,9 +1917,6 @@ impl<'a> Instance<'a> {
                 self.image.bounds.prefill_quantum,
                 &self.batch[..n],
             )?;
-            if chosen == 0 || chosen > requested {
-                return Err(Error::Invalid);
-            }
             for index in 0..n {
                 let work = self.batch[index];
                 if work.position < work.count {

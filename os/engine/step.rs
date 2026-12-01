@@ -93,9 +93,6 @@ impl<'a> Step<'a> {
     /// `open` over storage a drained Step gave back, so a round reuses the
     /// capacity of the one before it.
     fn open_in(id: u64, batch: &'a [Work], storage: Storage<'a>) -> Result<Self> {
-        if id == 0 {
-            return Err(Error::Invalid);
-        }
         let Storage { nodes, states } = storage;
         Ok(Self {
             id,
@@ -276,10 +273,6 @@ impl<'a> Step<'a> {
     pub fn post_ready(&mut self, devices: &mut [&mut dyn Device]) -> Result<usize> {
         if (self.cancelled || self.failure.is_some()) && !self.draining_peers() {
             return Ok(0);
-        }
-        if self.nodes.iter().any(|n| n.device >= devices.len())
-        {
-            return Err(Error::Invalid);
         }
         let mut posted = 0;
         for i in 0..self.nodes.len() {
