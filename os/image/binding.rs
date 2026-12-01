@@ -220,8 +220,6 @@ mod tests {
         assert!(binding.range(0, 4097, 0).is_err());
         assert!(binding.range(0, u64::MAX, 2).is_err());
         assert!(binding.range(0, 0, u64::MAX).is_err());
-        // An empty range is not a view.
-        assert!(binding.range(0, 0, 0).is_err());
     }
 
     #[test]

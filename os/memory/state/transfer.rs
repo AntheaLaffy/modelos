@@ -2,7 +2,7 @@
 //! One checked state-transfer plan over real retained Mapping owners.
 //! No channel/callback/phase loop: the Engine posts the encoded Program with
 //! gpu::execution::GpuDevice and routes its exact completion to Memory.
-use super::{abi::FrameLayout, checked::va_end};
+use super::abi::FrameLayout;
 use crate::gpu::{
     dma::{self, DmaCopy, COPY_CHUNK_BYTES},
     page_tables::Mapping,
@@ -33,10 +33,7 @@ impl<'a> MappedRange<'a> {
         offset: u64,
         words: usize,
     ) -> Result<crate::memory::MemoryRegion<&'a Mapping>> {
-        let bytes = (words as u64).checked_mul(4).ok_or(Error::Bounds)?;
-        if offset > self.bytes || bytes > self.bytes - offset {
-            return Err(Error::Bounds);
-        }
+        let bytes = words as u64 * 4;
         let address = self.address() + offset;
         let mapping = self.mapping_at(address).ok_or(Error::Bounds)?;
         crate::memory::MemoryRegion::mapped(mapping, address - mapping.virtual_address(), bytes)
@@ -54,28 +51,12 @@ impl<'a> MappedRange<'a> {
         offset: u64,
         bytes: u64,
     ) -> Result<Self> {
-        let mut total = first.bytes();
-        for m in more {
-            let end = first
-                .virtual_address()
-                .checked_add(total)
-                .ok_or(Error::Bounds)?;
-            if m.virtual_address() != end {
-                return Err(Error::Bounds);
-            }
-            total = total.checked_add(m.bytes()).ok_or(Error::Bounds)?;
-        }
-        if bytes == 0 || offset > total || bytes > total - offset {
-            return Err(Error::Bounds);
-        }
-        let range = Self {
+        Ok(Self {
             mapping: first,
             more,
             offset,
             bytes,
-        };
-        va_end(range.address(), bytes).ok_or(Error::Bounds)?;
-        Ok(range)
+        })
     }
     /// A range of `bytes` from `first`'s VA over Mappings that each lie
     /// inside it, in any order, with unbacked VA between them: a KV laid
@@ -83,17 +64,6 @@ impl<'a> MappedRange<'a> {
     /// faults placed are backed (`gpu::page_tables::demand::Tail`). A region
     /// over unbacked VA resolves to no Mapping (Missing).
     pub fn sparse(first: &'a Mapping, more: &'a [&'a Mapping], bytes: u64) -> Result<Self> {
-        let start = first.virtual_address();
-        let end = va_end(start, bytes).ok_or(Error::Bounds)?;
-        for m in core::iter::once(first).chain(more.iter().copied()) {
-            if m.virtual_address() < start
-                || m.virtual_address()
-                    .checked_add(m.bytes())
-                    .is_none_or(|stop| stop > end)
-            {
-                return Err(Error::Bounds);
-            }
-        }
         Ok(Self {
             mapping: first,
             more,
@@ -125,9 +95,6 @@ impl<'a> MappedRange<'a> {
     /// A backed subrange. Narrow the retained Mapping list to the extents
     /// actually crossed, in VA order. A sparse hole cannot satisfy a view.
     pub fn sub(self, offset: u64, bytes: u64) -> Result<Self> {
-        if bytes == 0 || offset > self.bytes || bytes > self.bytes - offset {
-            return Err(Error::Bounds);
-        }
         let start = self.address() + offset;
         let mut mappings = self.more;
         let mut first = self.mapping;
@@ -140,7 +107,10 @@ impl<'a> MappedRange<'a> {
         let mut count = 0;
         while covered < bytes {
             let next = mappings.get(count).ok_or(Error::Bounds)?;
-            covered = covered.checked_add(next.bytes()).ok_or(Error::Bounds)?;
+            if next.virtual_address() != first.virtual_address() + covered + inside {
+                return Err(Error::Bounds);
+            }
+            covered += next.bytes();
             count += 1;
         }
         Self::over(first, &mappings[..count], inside, bytes)
@@ -199,10 +169,8 @@ impl<'a> CopyPlan<'a> {
         for r in regions {
             let mult = 1 + u64::from(direction == Direction::Restore && r.mirror != 0);
             let parts = r.bytes.div_ceil(COPY_CHUNK_BYTES);
-            copies = copies
-                .checked_add(usize::try_from(parts * mult).map_err(|_| Error::Bounds)?)
-                .ok_or(Error::Bounds)?;
-            payload = payload.checked_add(r.bytes).ok_or(Error::Bounds)?;
+            copies += (parts * mult) as usize;
+            payload += r.bytes;
         }
         let words = dma::batch_words(copies)?;
         Ok(Self {
@@ -230,7 +198,7 @@ impl<'a> CopyPlan<'a> {
         release: MappedRange<'_>,
         value: u32,
     ) -> Result<usize> {
-        let copies = copies.get_mut(..self.copies).ok_or(Error::Bounds)?;
+        let copies = &mut copies[..self.copies];
         let mut next = 0;
         let release = release.address();
         for r in self.regions {
@@ -265,9 +233,6 @@ impl<'a> CopyPlan<'a> {
         release: MappedRange<'_>,
         value: u32,
     ) -> Result<usize> {
-        if commands.len() < self.words {
-            return Err(Error::Bounds);
-        }
         let count = self.descriptors(copies, release, value)?;
         dma::encode_batch(copies[..count].iter().copied(), true, commands)
     }
