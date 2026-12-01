@@ -17,7 +17,7 @@ pub mod policy;
 pub use step::{Completion, Device, Frame, Node, Op, Posted, Rows, Status, Step, Ticket};
 #[cfg(target_arch = "x86_64")]
 pub use worker::enable_role_fpu;
-pub use worker::{CpuDevice, CpuKernels, CpuPool, CpuQueue, Worker};
+pub use worker::{CpuDevice, CpuKernels, CpuQueue, Worker};
 
 /// The Step engine a registered Instance drives.
 pub mod owner;
