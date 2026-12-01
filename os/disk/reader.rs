@@ -98,7 +98,19 @@ impl<Q: BlockQueue> Reader<Q> {
             lane,
         })
     }
-    fn post_read(&mut self, source: u64, destination: Location, bytes: u32) -> Result<Posted> {
+}
+impl<Q: BlockQueue> BlockQueue for Reader<Q> {
+    fn max_in_flight(&self) -> usize {
+        let shared = self.shared.borrow();
+        self.lane.map_or_else(
+            || shared.queue.max_in_flight(),
+            |lane| shared.queue.read_lane_capacity(lane),
+        )
+    }
+    fn max_bytes(&self, s: u64, d: Location, n: u32) -> u32 {
+        self.shared.borrow().queue.max_bytes(s, d, n)
+    }
+    fn post(&mut self, source: u64, destination: Location, bytes: u32) -> Result<Posted> {
         let mut shared = self.shared.borrow_mut();
         if let Some(lane) = self.lane {
             if shared.owner != 0
@@ -142,21 +154,6 @@ impl<Q: BlockQueue> Reader<Q> {
             }
             Err(error) => Err(error),
         }
-    }
-}
-impl<Q: BlockQueue> BlockQueue for Reader<Q> {
-    fn max_in_flight(&self) -> usize {
-        let shared = self.shared.borrow();
-        self.lane.map_or_else(
-            || shared.queue.max_in_flight(),
-            |lane| shared.queue.read_lane_capacity(lane),
-        )
-    }
-    fn max_bytes(&self, s: u64, d: Location, n: u32) -> u32 {
-        self.shared.borrow().queue.max_bytes(s, d, n)
-    }
-    fn post(&mut self, s: u64, d: Location, n: u32) -> Result<Posted> {
-        self.post_read(s, d, n)
     }
     // Read-only ports inherit no write or flush authority.
     fn poll(&mut self) -> Result<Option<Result<()>>> {
