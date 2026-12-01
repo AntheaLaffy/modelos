@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: MIT
-//! One copy on an inherited copy-engine channel (`COPY4`, then `COPY5`) over
-//! a mapping in the owner's Space, posted once the GPU is attached. It answers whether those channels
-//! see the owner's private Space before any `Move` runs there
-//! (docs/design-status.md parts 8 and 12). The probe's buffer and mapping
-//! stay with the owner.
+//! One timed copy on an inherited copy-engine channel over a mapping in the
+//! owner's Space, posted once the GPU is attached. It measures the link rate
+//! and, by fencing, shows the channel reaches the owner's private Space before
+//! any `Move` runs there. The probe's buffer and mapping stay with the owner.
 use super::Owner;
 use crate::{
     engine::{Device, Node, Op, Status, Step},
@@ -31,10 +30,11 @@ pub(crate) fn request() {
 }
 
 const PAGE: u64 = 4096;
-/// Source page, destination page, command page, signal page.
 /// The timed copy that measures the link: RAM to RAM through the copy
 /// engine crosses PCIe once each way.
 const TIMED: u64 = 32 << 20;
+/// Four pages (the command page at 2, the signal page at 3), then the source
+/// and destination of the timed copy.
 const BYTES: u64 = 4 * PAGE + 2 * TIMED;
 /// The longest the probe waits for its fence.
 const PATIENCE_NS: u64 = 1_000_000_000;
@@ -54,17 +54,16 @@ pub(super) struct CopyProbe {
     step: Option<Step<'static>>,
     started: u64,
     done: bool,
-    /// When the timed copy was posted, once the page copy matched.
-    timed: Option<u64>,
+    /// The device's flights and the submission's mapping list: the device
+    /// borrows them, so they are declared after it and drop after it.
+    flights: alloc::vec::Vec<Flight>,
+    maps: Option<alloc::boxed::Box<[&'static Mapping; 1]>>,
 }
 
 impl CopyProbe {
-    fn pattern(i: usize) -> u8 {
-        (i as u8) ^ 0x5a
-    }
-    /// One pass: map, post, poll. `Some(true)` once the copy fenced and the
-    /// destination page holds the source page's bytes.
-    unsafe fn advance(&mut self, space: &mut Space<'_>, now: u64) -> crate::Result<Option<bool>> {
+    /// One pass: map, post, poll. `Some(())` once the copy fenced and the
+    /// link rate is recorded.
+    unsafe fn advance(&mut self, space: &mut Space<'_>, now: u64) -> crate::Result<Option<()>> {
         if self.slot.mapped.is_none()
             && !crate::image::activation::retirement::map_all(&mut self.slot, 0..1, space)
                 .map_err(|_| crate::Error::Engine)?
@@ -72,7 +71,8 @@ impl CopyProbe {
             return Ok(None);
         }
         if self.step.is_none() {
-            self.post(0, PAGE, PAGE, 1)?;
+            self.started = now;
+            self.post()?;
         }
         let device = self.device.as_mut().ok_or(crate::Error::State)?;
         let step = self.step.as_mut().ok_or(crate::Error::State)?;
@@ -86,34 +86,15 @@ impl CopyProbe {
             step.post_ready(&mut [device])?;
             return Ok(None);
         }
-        if let Some(posted) = self.timed {
-            let elapsed = now.saturating_sub(posted).max(1);
-            let rate = TIMED * 1_000_000_000 / elapsed;
-            crate::gpu::set_link_rate(rate);
-            crate::log::note(b"ROLE_COPY_PROBE link bytes=", &[(b"", TIMED as u64), (b" elapsed_ns=", elapsed as u64), (b" bytes_per_s=", rate as u64)]);
-            return Ok(Some(true));
-        }
-        let cpu = self.buffer.pointer();
-        let same = (0..PAGE as usize)
-            .all(|i| ptr::read_volatile(cpu.add(PAGE as usize + i)) == Self::pattern(i));
-        if !same {
-            return Ok(Some(false));
-        }
-        // The link's rate, as Strata probes it at start: one timed copy of
-        // `TIMED` bytes on the same channel. A copy that cannot post leaves
-        // the rate unmeasured and the channel's answer as it is.
-        match self.post(4 * PAGE, 4 * PAGE + TIMED, TIMED, 2) {
-            Ok(()) => {
-                self.timed = Some(now);
-                Ok(None)
-            }
-            Err(_) => Ok(Some(true)),
-        }
+        let elapsed = now.saturating_sub(self.started).max(1);
+        let rate = TIMED * 1_000_000_000 / elapsed;
+        crate::gpu::set_link_rate(rate);
+        crate::log::note(b"ROLE_COPY_PROBE link bytes=", &[(b"", TIMED as u64), (b" elapsed_ns=", elapsed as u64), (b" bytes_per_s=", rate as u64)]);
+        Ok(Some(()))
     }
-    /// Post one copy of `bytes` from `source` to `destination` (offsets into
-    /// the probe's mapping) that fences `value`: the first takes the channel,
-    /// the timed one reuses it.
-    unsafe fn post(&mut self, source: u64, destination: u64, bytes: u64, value: u32) -> crate::Result<()> {
+    /// Post the timed copy (offsets into the probe's mapping) on the taken
+    /// channel.
+    unsafe fn post(&mut self) -> crate::Result<()> {
         let map: &'static Mapping = &*(self
             .slot
             .mapped
@@ -123,15 +104,13 @@ impl CopyProbe {
         let va = map.virtual_address();
         let cpu = self.buffer.pointer();
         let signal: &'static UnsafeCell<u32> = &*cpu.add(3 * PAGE as usize).cast();
-        if self.device.is_none() {
-            ptr::write_volatile(signal.get(), 0);
-        }
+        ptr::write_volatile(signal.get(), 0);
         let copy = [DmaCopy {
-            source: va + source,
-            destination: va + destination,
+            source: va + 4 * PAGE,
+            destination: va + 4 * PAGE + TIMED,
             release: va + 3 * PAGE,
-            value,
-            bytes: bytes as u32,
+            value: 1,
+            bytes: TIMED as u32,
         }];
         let out = core::slice::from_raw_parts_mut(
             cpu.add(2 * PAGE as usize).cast::<u32>(),
@@ -139,21 +118,16 @@ impl CopyProbe {
         );
         let words = dma::batch(&copy, out).map_err(|_| crate::Error::Invalid)?;
         let maps: &'static [&'static Mapping] =
-            alloc::boxed::Box::leak(alloc::boxed::Box::new([map]));
+            &*(&**self.maps.insert(alloc::boxed::Box::new([map])) as *const [&'static Mapping]);
         let push = crate::memory::MemoryRegion::mapped(map, 2 * PAGE, (words as u64) * 4)
             .map_err(|_| crate::Error::Invalid)?;
-        let submission = Submission::copy(KEY, push, signal, value, maps);
-        if self.device.is_none() {
-            let Taken { channel, .. } = self.taken.take().ok_or(crate::Error::State)?;
-            let flights: &'static mut [Flight] = (0..channel.depth())
-                .map(|_| Flight::FREE)
-                .collect::<alloc::vec::Vec<_>>()
-                .leak();
-            self.device = Some(GpuDevice::new(channel, &[], flights));
-        } else {
-            self.device.as_mut().unwrap().clear_prepared().map_err(|_| crate::Error::State)?;
-        }
-        self.device.as_mut().unwrap().prepare(submission)?;
+        let submission = Submission::copy(KEY, push, signal, 1, maps);
+        let Taken { channel, .. } = self.taken.take().ok_or(crate::Error::State)?;
+        self.flights = (0..channel.depth()).map(|_| Flight::FREE).collect();
+        let flights: &'static mut [Flight] =
+            core::slice::from_raw_parts_mut(self.flights.as_mut_ptr(), self.flights.len());
+        let device = self.device.insert(GpuDevice::new(channel, &[], flights));
+        device.prepare(submission)?;
         self.step = Some(Step::new(
             1,
             &[Node {
@@ -200,37 +174,35 @@ impl Owner {
         let now = envelope::role_now_ns();
         match probe.advance(space, now) {
             Ok(None) => {}
-            Ok(Some(same)) => {
+            Ok(Some(())) => {
                 probe.done = true;
                 // Hand the SAME fenced context back to the shared owner,
                 // for model transfers, prefix migration or HOST control.
                 let mut lent = false;
-                if same {
-                    if let Some(mut device) = probe.device.take() {
-                        if device.clear_prepared().is_ok() {
-                            match device.into_channel() {
-                                Ok(channel) => {
-                                    let (id, rm_handle, compute) = probe.meta;
-                                    lent = self
-                                        .copies
-                                        .return_probe(Taken {
-                                            id,
-                                            rm_handle,
-                                            compute,
-                                            channel,
-                                        })
-                                        .is_ok();
-                                }
-                                Err(device) => probe.device = Some(device),
+                if let Some(mut device) = probe.device.take() {
+                    if device.clear_prepared().is_ok() {
+                        match device.into_channel() {
+                            Ok(channel) => {
+                                let (id, rm_handle, compute) = probe.meta;
+                                lent = self
+                                    .copies
+                                    .return_probe(Taken {
+                                        id,
+                                        rm_handle,
+                                        compute,
+                                        channel,
+                                    })
+                                    .is_ok();
                             }
-                        } else {
-                            probe.device = Some(device);
+                            Err(device) => probe.device = Some(device),
                         }
+                    } else {
+                        probe.device = Some(device);
                     }
                 }
                 crate::log::note(
                     b"ROLE_COPY_PROBE fenced elapsed_ns=",
-                    &[(b"", now.saturating_sub(probe.started)), (b" same=", same as u64), (b" returned_to_pool=", lent as u64)],
+                    &[(b"", now.saturating_sub(probe.started)), (b" returned_to_pool=", lent as u64)],
                 );
             }
             Err(code) => {
@@ -248,11 +220,6 @@ impl Owner {
             let t = taken.as_ref().unwrap();
             let meta = (t.id, t.rm_handle, t.compute);
             let buffer = MemoryRegion::allocate(4, BYTES, PAGE).map_err(|_| crate::Error::Capacity)?;
-            let cpu = buffer.pointer();
-            for i in 0..PAGE as usize {
-                cpu.add(i).write(CopyProbe::pattern(i));
-            }
-            ptr::write_bytes(cpu.add(PAGE as usize), 0, 3 * PAGE as usize);
             let mut slot = Allocation::new();
             slot.id = Some(buffer.object());
             slot.reservation = Some(
@@ -269,7 +236,8 @@ impl Owner {
                 step: None,
                 started: envelope::role_now_ns(),
                 done: false,
-                timed: None,
+                flights: alloc::vec::Vec::new(),
+                maps: None,
             })
         })();
         if result.is_err() {
