@@ -26,9 +26,6 @@ impl Posting {
         subdevice: u32,
         sequence: u32,
     ) -> Result<Self> {
-        if client == 0 || subdevice == 0 {
-            return Err(Error::Missing);
-        }
         // A missing channel must not silently drop its preemption control.
         for at in 0..Runlists::MAX {
             if lists
@@ -40,7 +37,6 @@ impl Posting {
             }
         }
         let (controls, count) = lists.controls(channel);
-        sequence.checked_add(count as u32).ok_or(Error::Bounds)?;
         let mut posting = Self {
             frames: [[0; 128]; Runlists::MAX],
             lengths: [0; Runlists::MAX],
