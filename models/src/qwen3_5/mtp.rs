@@ -177,7 +177,7 @@ impl Projection {
         } else {
             2
         };
-        if rows == 0 || self.phase != phase {
+        if self.phase != phase {
             return Err(Error::Unsupported);
         }
         if !matches!(self.mode, 2 | 3) {

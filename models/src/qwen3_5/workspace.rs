@@ -256,9 +256,6 @@ impl Layout {
                 workspace = workspace.max(t.workspace_bytes());
             }
         }
-        if workspace == 0 {
-            return Err(Error::Missing);
-        }
         // Original PyTorch setReduceConfig's maximum vector4 CTA split count.
         // Actual SM/thread geometry still selects the live call's split count.
         let max_sample_splits = (f.vocab as u64).div_ceil(512).div_ceil(16);
@@ -277,9 +274,6 @@ impl Layout {
         let mut sizes = [0; COUNT];
         let mut take = |b: Buffer, elements: u64, width: u64| -> Result<()> {
             sizes[b as usize] = elements * width;
-            if sizes[b as usize] == 0 {
-                return Err(Error::Bounds);
-            }
             Ok(())
         };
         if schema.mtp()?.is_some() {
@@ -432,9 +426,6 @@ impl Layout {
     }
     pub fn view<'a>(&self, range: MappedRange<'a>, buffer: Buffer) -> Result<MappedRange<'a>> {
         let s = self.spans[buffer as usize];
-        if s.bytes == 0 {
-            return Err(Error::Missing);
-        }
         range.sub(s.offset, s.bytes)
     }
 }
