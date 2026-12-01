@@ -2488,9 +2488,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             .map(|filler| filler as &dyn modelos_core::engine::policy::SwapTable)
     }
     fn normalize(&self, batch: &mut [Work], quantum: u32) -> Result<()> {
-        if quantum == 0 {
-            return Err(Error::Invalid);
-        }
         // Positions run to the Image's context, not the window's rows.
         let limit = u32::try_from(self.model().image().description().context).unwrap_or(u32::MAX);
         // A prompt round takes up to the largest window's rows: the 6- and
