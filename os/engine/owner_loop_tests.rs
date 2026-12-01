@@ -177,3 +177,98 @@ fn a_later_post_error_preserves_only_this_pass_s_fenced_events() {
     .unwrap();
     assert!(events.iter().flatten().all(|event| event.cancelled));
 }
+
+#[test]
+fn an_instance_is_blocked_only_by_another_in_flight_step_on_its_channel() {
+    let mine = candidate(1, 0, 1);
+    // Its own in-flight Step does not block it.
+    assert!(mine.channel_free(&[mine]));
+    // Another Instance's in-flight Step on the same channel does.
+    assert!(!mine.channel_free(&[mine, candidate(2, 0, 1)]));
+    // Another channel, or nothing in flight, does not.
+    assert!(mine.channel_free(&[mine, candidate(2, 1, 1)]));
+    assert!(mine.channel_free(&[mine, candidate(2, 0, 0)]));
+    // The captured path (-1) reaches every channel, from either side.
+    assert!(!mine.channel_free(&[mine, candidate(2, -1, 1)]));
+    let captured = candidate(3, -1, 0);
+    assert!(!captured.channel_free(&[captured, candidate(2, 5, 1)]));
+}
+
+#[test]
+fn a_longer_step_yields_to_a_shorter_one_whose_token_is_due_first() {
+    let now = 1_000;
+    // Instance 1 runs 500 ns Steps; instance 0 has a token due in 100 ns.
+    let pace = [(100, Some(now + 100), Some(now + 100)), (500, None, Some(1))];
+    assert!(paced_out(1, &pace, now));
+    // The short Step is never held for the long one.
+    assert!(!paced_out(0, &pace, now));
+    // A token due after the long Step would end does not hold it.
+    let late = [(100, Some(now + 600), Some(now + 600)), (500, None, Some(1))];
+    assert!(!paced_out(1, &late, now));
+    // An unmeasured Step (0) neither holds nor is held.
+    let unmeasured = [(0, Some(now), Some(now)), (500, None, Some(1))];
+    assert!(!paced_out(1, &unmeasured, now));
+    assert!(!paced_out(0, &unmeasured, now));
+    // Equal Steps never hold each other.
+    let equal = [(500, Some(now), Some(now)), (500, None, Some(1))];
+    assert!(!paced_out(1, &equal, now));
+    // An index outside the table holds nothing.
+    assert!(!paced_out(9, &pace, now));
+}
+
+#[test]
+fn late_work_yields_to_a_shorter_step_that_has_on_time_work() {
+    let now = 1_000;
+    // Both Instances' due times are far off; the long one has no on-time work.
+    let pace = [(100, None, Some(now + 9_999)), (500, None, None)];
+    assert!(paced_out(1, &pace, now));
+    // If it has on-time work itself, it is not held.
+    let on_time = [(100, None, Some(now + 9_999)), (500, None, Some(now + 9_999))];
+    assert!(!paced_out(1, &on_time, now));
+    // If the shorter Instance has none either, nobody yields.
+    let both_late = [(100, None, None), (500, None, None)];
+    assert!(!paced_out(1, &both_late, now));
+}
+
+fn event(request: u32, sequence: u32) -> Option<Event> {
+    Some(Event {
+        handle: Handle { slot: 0 },
+        request,
+        session: 1,
+        token: 0,
+        sequence,
+        terminal: false,
+        cancelled: false,
+    })
+}
+
+#[test]
+fn events_are_packed_to_the_front_and_ordered_by_request_then_sequence() {
+    let mut slots = [None, event(2, 1), None, event(1, 5), event(2, 0), event(1, 4), None];
+    assert_eq!(order_events(&mut slots), 4);
+    let order: std::vec::Vec<_> = slots[..4]
+        .iter()
+        .map(|slot| {
+            let slot = slot.unwrap();
+            (slot.request, slot.sequence)
+        })
+        .collect();
+    assert_eq!(order, [(1, 4), (1, 5), (2, 0), (2, 1)]);
+    assert!(slots[4..].iter().all(Option::is_none));
+    // Nothing collected is nothing written.
+    let mut empty = [None; 3];
+    assert_eq!(order_events(&mut empty), 0);
+}
+
+#[test]
+fn a_plan_can_only_lower_the_output_budget_and_never_to_zero() {
+    use crate::engine::policy::Plan;
+    let plan = |rows, chunk| Plan { rows, chunk, tokens: 0 };
+    // No rows planned: the request's own budget stands.
+    assert_eq!(admitted_output(&plan(0, 3), 40), 40);
+    // A chunk below the budget lowers it; above it, the budget caps it.
+    assert_eq!(admitted_output(&plan(1, 8), 40), 8);
+    assert_eq!(admitted_output(&plan(1, 400), 40), 40);
+    // A zero chunk still produces one token.
+    assert_eq!(admitted_output(&plan(1, 0), 40), 1);
+}
