@@ -75,14 +75,7 @@ pub struct Owner {
 }
 impl Owner {
     fn parse(p: &[u8]) -> Result<Self> {
-        if p.len() != 64 {
-            return Err(Error::Invalid);
-        }
-        let mut w = [0; 8];
-        for (i, v) in w.iter_mut().enumerate() {
-            *v = wide(p, i * 8);
-        }
-        Ok(Self { words: w })
+        Ok(Self { words: super::le_words(p)? })
     }
     /// Actual physical VRAM allocation, separate from virtual scope.
     pub fn vram(&self) -> crate::resources::Range {
