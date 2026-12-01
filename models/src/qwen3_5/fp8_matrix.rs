@@ -119,3 +119,67 @@ impl Call {
         self.invocation.record(entry, sequence)
     }
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    extern crate std;
+    use std::{vec, vec::Vec};
+
+    fn put(data: &mut [u8], at: usize, v: u32) {
+        data[at..at + 4].copy_from_slice(&v.to_le_bytes());
+    }
+    fn put_wide(data: &mut [u8], at: usize, v: u64) {
+        data[at..at + 8].copy_from_slice(&v.to_le_bytes());
+    }
+    fn image() -> Vec<u8> {
+        let mut d = vec![0u8; HEADER + 9 * PATCH_BYTES + PARAMETER_BYTES];
+        d[..8].copy_from_slice(b"MOSF8P01");
+        put(&mut d, 8, 1);
+        for (at, v) in [(32, 64), (36, 128), (40, 256), (44, 2), (48, 3), (52, 4), (56, 32), (60, 5), (64, 6), (68, 4096), (72, 512)] {
+            put(&mut d, at, v);
+        }
+        put_wide(&mut d, 76, 1 << 20);
+        put_wide(&mut d, 84, 2048);
+        for i in 0..9 {
+            let p = HEADER + i * PATCH_BYTES;
+            put(&mut d, p, i as u32);
+            put(&mut d, p + 4, 8 * i as u32);
+            put_wide(&mut d, p + 8, 8);
+            put_wide(&mut d, p + 16, 100 + i as u64);
+        }
+        d
+    }
+
+    #[test]
+    fn parse_reads_shape_geometry_workspace_and_patches() {
+        let d = image();
+        let t = Template::parse(&d).unwrap();
+        assert_eq!(t.shape(), Shape { rows: 64, columns: 128, inner: 256 });
+        assert_eq!(t.workspace_bytes(), 1 << 20);
+        assert_eq!((t.reset_offset, t.reset_bytes), (2048, 512));
+        assert_eq!((t.recipe.grid, t.recipe.block, t.recipe.shared), ([2, 3, 4], [32, 5, 6], 4096));
+        assert_eq!(t.recipe.parameters.len(), PARAMETER_BYTES);
+        for (i, p) in t.recipe.patches.iter().enumerate() {
+            assert_eq!((p.operand, p.offset, p.bytes, p.addend), (i, 8 * i, 8, 100 + i as u64));
+            // Only the two scale operands are four-byte aligned.
+            assert_eq!(p.alignment, if i == 3 || i == 4 { 4 } else { 16 });
+        }
+    }
+
+    #[test]
+    fn parse_rejects_a_bad_magic_a_bad_version_and_a_wrong_length() {
+        let mut d = image();
+        d[0] = b'X';
+        assert!(matches!(Template::parse(&d), Err(Error::Invalid)));
+        let mut d = image();
+        put(&mut d, 8, 2);
+        assert!(matches!(Template::parse(&d), Err(Error::Invalid)));
+        let mut d = image();
+        d.push(0);
+        assert!(matches!(Template::parse(&d), Err(Error::Bounds)));
+        let mut d = image();
+        d.pop();
+        assert!(matches!(Template::parse(&d), Err(Error::Bounds)));
+        assert!(Template::parse(&[]).is_err());
+    }
+}
