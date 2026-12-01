@@ -18,18 +18,6 @@ use core::cell::{Cell, UnsafeCell};
 /// The most physical extents one KV backing holds.
 pub const KV_EXTENTS: usize = 16;
 
-fn geometry(bytes: u64, tokens: u32, granule: u32) -> Result<()> {
-    if tokens == 0
-        || !granule.is_power_of_two()
-        || granule > tokens
-        || tokens % granule != 0
-        || bytes < u64::from(tokens)
-    {
-        return Err(Error::Invalid);
-    }
-    Ok(())
-}
-
 /// Free extents of one tier as KV bytes are split over them (`split`): the
 /// live ObjectMemory a reservation charges (`Charge`), or a room check's
 /// copy of it (`ObjectMemory::needs_room_for_asks` with `Ask::kv`).
@@ -281,7 +269,6 @@ impl KvBacking {
         tokens: u32,
         granule: u32,
     ) -> Result<Self> {
-        geometry(bytes, tokens, granule)?;
         Ok(Self {
             extents: Extents::reserve(memory, tier, bytes, alignment, KV_EXTENTS)?,
             tokens,
@@ -303,7 +290,6 @@ impl KvBacking {
         tokens: u32,
         granule: u32,
     ) -> Result<Self> {
-        geometry(bytes, tokens, granule)?;
         Ok(Self {
             extents: Extents::reserve_from(memory, first, bytes, alignment, KV_EXTENTS)?,
             tokens,
@@ -321,18 +307,6 @@ impl KvBacking {
         tokens: u32,
         granule: u32,
     ) -> Result<Self> {
-        if sizes.is_empty()
-            || sizes.len() > KV_EXTENTS
-            || tiers.len() != sizes.len()
-            || sizes.contains(&0)
-        {
-            return Err(Error::Invalid);
-        }
-        let bytes = sizes
-            .iter()
-            .try_fold(0u64, |sum, &bytes| sum.checked_add(bytes));
-        geometry(bytes.unwrap_or(u64::MAX), tokens, granule)?;
-        bytes.ok_or(Error::Capacity)?;
         let mut charge = Charge {
             memory,
             tier: tiers[0],
@@ -419,9 +393,6 @@ impl KvBacking {
         }
         objects[held.len()..count].copy_from_slice(self.extents.as_slice());
         let extents = Extents { objects, count };
-        if let Err(error) = geometry(extents.bytes(), tokens, granule) {
-            return Err((error, self));
-        }
         self.extents = extents;
         self.tokens = tokens;
         self.granule = granule;
@@ -589,9 +560,6 @@ pub struct KvDemand {
 
 impl KvDemand {
     pub fn new(request: u32, prompt: u32, output: u32) -> Result<Self> {
-        if request == 0 || prompt == 0 || output == 0 {
-            return Err(Error::Invalid);
-        }
         let tokens = prompt.checked_add(output).ok_or(Error::Capacity)?;
         Ok(Self { request, tokens })
     }

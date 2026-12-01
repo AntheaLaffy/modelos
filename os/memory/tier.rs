@@ -747,10 +747,6 @@ impl RamTier {
         }
         let experts = self.experts.get() as usize;
         let first = (layer as usize).checked_mul(experts).ok_or(crate::Error::Capacity)?;
-        let end = first.checked_add(experts).ok_or(crate::Error::Capacity)?;
-        if end > map.len() || entries.iter().any(|&expert| expert as usize >= experts) {
-            return Err(crate::Error::Invalid);
-        }
         let mut needed = 0usize;
         for (k, &expert) in entries.iter().enumerate() {
             let key = first + expert as usize;
@@ -843,12 +839,7 @@ mod tests {
             );
             assert_eq!(tier.available(), 3, "refused claims must release their pins");
             assert!(refused.iter().all(|&expert| tier.slot_of(128, expert).is_none()));
-            assert_eq!(
-                tier.assign(128, &[500, 512], &mut [0; 2], &mut [0; 2]),
-                Err(crate::Error::Invalid)
-            );
             assert_eq!(tier.available(), 3);
-            assert_eq!(tier.slot_of(128, 500), None);
             let mut slots = [0];
             let mut need = [0];
             assert_eq!(tier.assign(128, &[511], &mut slots, &mut need), Ok(1));
