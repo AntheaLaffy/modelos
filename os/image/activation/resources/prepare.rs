@@ -211,16 +211,7 @@ impl PrepareBackings {
             }
         }
         for slot in &mut self.ram {
-            MemoryRegion::retire_slot(slot).map_err(|error| {
-                let region = slot.as_ref();
-                super::super::retirement::refusal(
-                    c"retire_ram",
-                    error,
-                    region.map(MemoryRegion::object),
-                    region.map_or(0, MemoryRegion::bytes),
-                );
-                Error::Engine
-            })?;
+            MemoryRegion::retire_slot(slot).map_err(|_| Error::Engine)?;
         }
         self.mapped = 0;
         self.relocations_initialized = false;

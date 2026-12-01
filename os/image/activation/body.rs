@@ -232,10 +232,7 @@ impl Body {
             .map_err(|_| Error::Capacity)?;
         self.metadata = match MemoryRegion::allocate(4, bytes as u64, layout.align() as u64) {
             Ok(buffer) => Some(buffer),
-            Err(error @ (crate::memory::Error::NoSpace | crate::memory::Error::Capacity)) => {
-                if self.waiting_ram != Some(layout) {
-                    super::retirement::refusal(c"body_read_metadata", error, None, bytes as u64);
-                }
+            Err(crate::memory::Error::NoSpace | crate::memory::Error::Capacity) => {
                 self.waiting_ram = Some(layout);
                 self.staging_refusal = Some(objects::with_memory(|memory| {
                     (

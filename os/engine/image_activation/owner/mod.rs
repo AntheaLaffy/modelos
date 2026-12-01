@@ -186,53 +186,21 @@ pub(crate) struct Owner {
     events_refused: bool,
 }
 
-/// These are sequential owner wall intervals, including scheduling gaps and
-/// earlier-stage re-polls. Upload includes the body's streaming read work;
-/// they are not CPU-only counters or an extra activation Step.
+/// A wake's measured time is what waking this Instance again costs, and it
+/// opens the window its demand is counted over (`policy::budget::value`).
 fn activation_stage(
     timing: &mut crate::image::activation::timing::Timing,
     stage: crate::image::activation::timing::Stage,
     instance: u64,
-    ticket: u64,
 ) {
     unsafe {
         let Some(row) = timing.enter(stage, envelope::role_now_ns()) else {
             return;
         };
-        use crate::log::{role_hex, write_str};
-        write_str(c"ROLE_IMAGE activation_stage instance=".as_ptr().cast());
-        role_hex(instance);
-        write_str(c" ticket=".as_ptr().cast());
-        role_hex(ticket);
-        write_str(c" stage=".as_ptr().cast());
-        write_str(row.stage.name().as_ptr().cast());
-        write_str(c" start_ns=".as_ptr().cast());
-        role_hex(row.start);
-        write_str(c" end_ns=".as_ptr().cast());
-        role_hex(row.end);
-        write_str(c" elapsed_ns=".as_ptr().cast());
-        role_hex(row.elapsed);
-        write_str(c" step_elapsed_ns=".as_ptr().cast());
-        role_hex(row.total);
-        write_str(
-            c"; owner_wall_interval_includes_poll_gaps\n"
-                .as_ptr()
-                .cast(),
-        );
         if row.ready {
-            // The wake's measured time is what waking this Instance again
-            // costs, and it opens the window its demand is counted over
-            // (`policy::budget::value`).
             if let Ok(registered) = crate::engine::owner::registry::get(instance) {
                 registered.observe_wake(row.total, row.end);
             }
-            write_str(c"ROLE_IMAGE activation_total instance=".as_ptr().cast());
-            role_hex(instance);
-            write_str(c" ticket=".as_ptr().cast());
-            role_hex(ticket);
-            write_str(c" elapsed_ns=".as_ptr().cast());
-            role_hex(row.total);
-            write_str(c"; prepare_through_ready_owner_wall\n".as_ptr().cast());
         }
     }
 }
@@ -832,9 +800,9 @@ impl Owner {
     /// A wake's stage boundary, read from the stage flags once a pass.
     fn mark_stages(&mut self) {
         use crate::image::activation::timing::Stage;
-        let Some(request) = self.restoring else {
+        if self.restoring.is_none() {
             return;
-        };
+        }
         let bind = self
             .native_acceptance
             .as_ref()
@@ -857,7 +825,7 @@ impl Owner {
             Some(Err((_, body))) => body.instance(),
             None => 0,
         };
-        activation_stage(&mut self.timing, stage, instance, request.ticket);
+        activation_stage(&mut self.timing, stage, instance);
     }
 
     /// A failed cold native activation does not own the serving pipeline
@@ -2614,25 +2582,11 @@ impl Owner {
         // this pass bound. `Stage::` has had these two
         // names since the C boot log and nothing entered
         // them, so a reader could not see serving begin.
-        let now = envelope::role_now_ns();
-        if let Some(request) = self.restoring {
-            activation_stage(
-                &mut self.timing,
-                crate::image::activation::timing::Stage::Ready,
-                instance,
-                request.ticket,
-            );
-        } else if let Some(row) = self
-            .timing
-            .enter(crate::image::activation::timing::Stage::Ready, now)
-        {
-            // A first activation's prepare-to-ready time is what waking this
-            // Instance costs until its first wake measures one, and it opens
-            // the window its demand is counted over (`policy::budget::value`).
-            if let Ok(registered) = crate::engine::owner::registry::get(instance) {
-                registered.observe_wake(row.total, row.end);
-            }
-        }
+        activation_stage(
+            &mut self.timing,
+            crate::image::activation::timing::Stage::Ready,
+            instance,
+        );
         self.boot.enter(crate::platform::boot::Stage::TextOwner);
         self.boot.enter(crate::platform::boot::Stage::Serving);
         if let Err(code) = self.continue_images() {

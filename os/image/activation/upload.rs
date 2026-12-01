@@ -826,24 +826,10 @@ impl<'c> Upload<'c> {
         &mut self,
         result: core::result::Result<bool, (memory::Error, bool)>,
     ) -> Result<bool> {
-        let waiting = self.map_waiting.is_some();
         let result = super::resources::mapping_progress(
             &mut self.map_waiting,
             result.map_err(|(error, finish)| (error, finish, self.mapped)),
         );
-        if self.map_waiting.is_some() && !waiting {
-            unsafe {
-                let slot = &*self.slots.add(self.mapped);
-                super::retirement::refusal(
-                    c"upload_map_wait",
-                    memory::Error::Capacity,
-                    slot.id,
-                    slot.id
-                        .and_then(|id| objects::with_memory(|m| m.get(id)).ok())
-                        .map_or(0, |object| object.bytes),
-                );
-            }
-        }
         match result {
             Ok(done) => {
                 self.mmu_error = None;

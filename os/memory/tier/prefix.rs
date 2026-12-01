@@ -114,7 +114,7 @@ impl Frame {
         }
         // Cancellation can precede the first copy but follow a map post.
         // Join that exact MMU ticket before attempting its unmap.
-        if self.mapping.pending.is_some() && !self.finish_mapping(space, c"prefix_retire_map_finish")? {
+        if self.mapping.pending.is_some() && !self.finish_mapping(space)? {
             return Ok(false);
         }
         if self.mapping.mapped.is_some() {
@@ -211,37 +211,17 @@ impl Frame {
                 );
                 self.mapping.id = Some(object);
             }
-            self.mapping.map_step(space).map_err(|(error, _)| {
-                crate::image::activation::retirement::refusal(
-                    c"prefix_map",
-                    error,
-                    self.mapping.id,
-                    self.frame.bytes,
-                );
-                Self::admission_error(error)
-            })?;
+            self.mapping.map_step(space).map_err(|(error, _)| Self::admission_error(error))?;
         }
-        self.finish_mapping(space, c"prefix_map_finish")
+        self.finish_mapping(space)
     }
 
     #[cfg(feature = "kernel")]
-    unsafe fn finish_mapping(
-        &mut self,
-        space: &mut Space<'_>,
-        operation: &core::ffi::CStr,
-    ) -> Result<bool> {
+    unsafe fn finish_mapping(&mut self, space: &mut Space<'_>) -> Result<bool> {
         if self.mapping.pending.is_none() {
             return Err(Error::State);
         }
-        self.mapping.map_step(space).map_err(|(error, _)| {
-            crate::image::activation::retirement::refusal(
-                operation,
-                error,
-                self.mapping.id,
-                self.frame.bytes,
-            );
-            Error::Engine
-        })
+        self.mapping.map_step(space).map_err(|_| Error::Engine)
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq)]

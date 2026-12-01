@@ -12,19 +12,6 @@ pub(crate) enum Stage {
     Bind,
     Ready,
 }
-impl Stage {
-    pub(crate) fn name(self) -> &'static core::ffi::CStr {
-        match self {
-            Self::Prepare => c"prepare",
-            Self::Upload => c"upload",
-            Self::Code => c"code",
-            Self::State => c"state",
-            Self::Acceptance => c"acceptance",
-            Self::Bind => c"bind",
-            Self::Ready => c"ready",
-        }
-    }
-}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Interval {
     pub stage: Stage,

@@ -189,18 +189,6 @@ pub mod ring {
     static PARTIAL: AtomicBool = AtomicBool::new(false);
     /// Lines dropped because the ring was full between flushes.
     static DROPPED: AtomicU64 = AtomicU64::new(0);
-    static FLUSHES: AtomicU64 = AtomicU64::new(0);
-    static FLUSH_CPU_NS: AtomicU64 = AtomicU64::new(0);
-    static POLLS: AtomicU64 = AtomicU64::new(0);
-    static POLL_CPU_NS: AtomicU64 = AtomicU64::new(0);
-
-    /// Bounded serial service while the same owner waits on a device fence.
-    pub fn poll_cost() -> (u64, u64) {
-        (
-            POLLS.load(Ordering::Relaxed),
-            POLL_CPU_NS.load(Ordering::Relaxed),
-        )
-    }
 
     pub(super) fn drain_chunk(limit: usize, mut write: impl FnMut(&[u8]) -> usize) -> usize {
         let tail = TAIL.load(Ordering::Relaxed) as usize;
@@ -245,22 +233,7 @@ pub mod ring {
         if TAIL.load(Ordering::Relaxed) == HEAD.load(Ordering::Acquire) {
             return;
         }
-        let started = crate::platform::envelope::now_ns();
         drain_chunk(16, |bytes| super::try_write_serial_raw(bytes));
-        POLLS.fetch_add(1, Ordering::Relaxed);
-        POLL_CPU_NS.fetch_add(
-            crate::platform::envelope::now_ns().saturating_sub(started),
-            Ordering::Relaxed,
-        );
-    }
-
-    /// Cumulative nonempty serial flushes and their owner CPU wall time.
-    /// Reading these counters neither writes the port nor empties evidence.
-    pub fn flush_cost() -> (u64, u64) {
-        (
-            FLUSHES.load(Ordering::Relaxed),
-            FLUSH_CPU_NS.load(Ordering::Relaxed),
-        )
     }
 
     /// Append bytes; a line that does not fit is dropped whole.
@@ -345,7 +318,6 @@ pub mod ring {
         if used == tail && dropped == 0 {
             return;
         }
-        let started = crate::platform::envelope::now_ns();
         // Safety: one writer, so the recorded range is stable across the read.
         let data = core::slice::from_raw_parts(
             core::ptr::addr_of!(DATA).cast::<u8>().add(tail),
@@ -360,11 +332,6 @@ pub mod ring {
             super::role_hex(dropped);
             super::write_str(c";\n".as_ptr().cast());
         }
-        FLUSHES.fetch_add(1, Ordering::Relaxed);
-        FLUSH_CPU_NS.fetch_add(
-            crate::platform::envelope::now_ns().saturating_sub(started),
-            Ordering::Relaxed,
-        );
     }
 }
 

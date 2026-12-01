@@ -1780,39 +1780,11 @@ impl<'c> Resources<'c> {
                     .map_step(space)
                     .map_err(|(e, finish)| (e, finish, index))
             };
-            if matches!(step, Err((memory::Error::Capacity, false, _)))
-                && self.map_waiting.is_none()
-            {
-                let slot = &*self.slots.add(index);
-                super::retirement::refusal(
-                    c"state_map_wait",
-                    memory::Error::Capacity,
-                    slot.id,
-                    slot.id
-                        .and_then(|id| objects::with_memory(|m| m.get(id)).ok())
-                        .map_or(0, |object| object.bytes),
-                );
-            }
             match mapping_progress(&mut self.map_waiting, step) {
                 Ok(true) => self.mapped += 1,
                 Ok(false) => return Ok(false),
-                Err((e, finish, index)) => {
+                Err((e, _, _)) => {
                     self.mmu_error = Some(e);
-                    let slot = &*self.slots.add(index);
-                    let bytes = slot
-                        .id
-                        .and_then(|id| objects::with_memory(|m| m.get(id)).ok())
-                        .map_or(0, |o| o.bytes);
-                    super::retirement::refusal(
-                        if finish {
-                            c"state_map_finish"
-                        } else {
-                            c"state_map"
-                        },
-                        e,
-                        slot.id,
-                        bytes,
-                    );
                     return Err(Error::Engine);
                 }
             }
@@ -2708,7 +2680,6 @@ impl<'c> Resources<'c> {
                 Ok(true) => {}
                 Ok(false) => return Ok(false),
                 Err(error) => {
-                    super::retirement::refusal(c"release_tail", error, None, 0);
                     self.mmu_error = Some(error);
                     return Err(Error::Engine);
                 }
