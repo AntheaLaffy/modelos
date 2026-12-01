@@ -470,7 +470,7 @@ impl Completed {
             self.next = request.ticket;
             let (id, rm_handle, compute) =
                 self.code.as_ref().ok_or(Error::State)?.channel_metadata();
-            let channel = instance.detach_placement_channel(request.ticket)?;
+            let channel = instance.detach_placement_channel()?;
             self.channel = Some(crate::gpu::device::channels::Taken {
                 id,
                 rm_handle,
@@ -488,7 +488,7 @@ impl Completed {
         if let Some(body) = self.body.as_ref() {
             body.retained_ram()?;
         }
-        instance.complete_model_park(request.ticket, request.ticket)?;
+        instance.complete_model_park(request.ticket)?;
         self.operation = None;
         self.evicting_ram = self.pressure;
         self.log(b"ROLE_IMAGE parked instance=");

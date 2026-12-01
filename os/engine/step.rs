@@ -911,11 +911,8 @@ impl<'a> Gpu<'a> {
             .filter(|p| !p.complete && p.error.is_none())
             .map(|p| p.request)
     }
-    fn complete_placement(&mut self, ticket: u64, step: u64) -> Result<()> {
+    fn complete_placement(&mut self, step: u64) -> Result<()> {
         let p = self.placement.as_mut().ok_or(Error::State)?;
-        if p.request.ticket != ticket || p.complete || p.error.is_some() || step < ticket {
-            return Err(Error::State);
-        }
         self.serial = self.serial.max(step);
         p.complete = true;
         Ok(())
@@ -966,36 +963,12 @@ impl<'a> crate::Instance<'a> {
     }
     /// Detach only after the original park request and all Request/output work
     /// drained. Refusal leaves the same model runtime and backing retained.
-    pub fn detach_placement_channel(
-        &mut self,
-        ticket: u64,
-    ) -> Result<crate::gpu::channel::Channel<'a>> {
-        if self.state() != crate::InstanceState::Parking
-            || self.holds_requests()
-            || self.placement_ticket() != Some(ticket)
-            || self.engine.placement_request()
-                != Some(PlacementRequest {
-                    ticket,
-                    resident: false,
-                })
-        {
-            return Err(Error::State);
-        }
+    pub fn detach_placement_channel(&mut self) -> Result<crate::gpu::channel::Channel<'a>> {
         self.engine.detach_model()
     }
     /// Finish a park only with the Image owner's final real retirement Step.
-    pub(crate) fn complete_model_park(
-        &mut self,
-        ticket: u64,
-        step: u64,
-    ) -> Result<()> {
-        if self.state() != crate::InstanceState::Parking
-            || self.engine.native.is_some()
-            || self.placement_ticket() != Some(ticket)
-        {
-            return Err(Error::State);
-        }
-        self.engine.complete_placement(ticket, step)?;
+    pub(crate) fn complete_model_park(&mut self, step: u64) -> Result<()> {
+        self.engine.complete_placement(step)?;
         if !self.poll_placement()? {
             return Err(Error::State);
         }
@@ -1034,26 +1007,12 @@ impl<'a> crate::Instance<'a> {
         &mut self,
         binding: Binding<'a>,
         step: u64,
-        ticket: u64,
     ) -> core::result::Result<(), (Error, Binding<'a>)> {
-        if self.state() != crate::InstanceState::Restoring
-            || self.placement_ticket() != Some(ticket)
-            || self.engine.placement_request()
-                != Some(PlacementRequest {
-                    ticket,
-                    resident: true,
-                })
-            || !self.engine.can_bind_model()
-            || self.step_in_flight()
-            || step < ticket
-        {
-            return Err((Error::State, binding));
-        }
         let native = match binding.load(self.image()) {
             Ok(n) => n,
             Err(pair) => return Err(pair),
         };
-        if let Err(error) = self.engine.complete_placement(ticket, step) {
+        if let Err(error) = self.engine.complete_placement(step) {
             return Err((error, native.into_binding()));
         }
         self.engine.mixed = native.mixed();

@@ -308,13 +308,11 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
     assert_eq!(instance.pending_state_tokens(), 0x8000);
     instance.park().unwrap();
     let ticket = instance.placement_request().unwrap().ticket;
-    let channel = instance.detach_placement_channel(ticket).unwrap();
+    let channel = instance.detach_placement_channel().unwrap();
     assert!(
         crate::engine::image_activation::Completed::recycled_acceptance(&stage, &instance.engine)
     );
-    instance
-        .complete_model_park(ticket, ticket + 1)
-        .unwrap();
+    instance.complete_model_park(ticket + 1).unwrap();
     assert_eq!(instance.state(), InstanceState::Retained);
     instance.activate().unwrap();
     let ticket = instance.placement_request().unwrap().ticket;

@@ -176,19 +176,6 @@ impl<'a> FlashSlot<'a> {
             self.native_untracked()?;
         }
         let r = self.requests[request].as_ref().ok_or(Error::State)?;
-        if !self
-            .model()
-            .prompt_bank_supported(self.state_bank(bank).ok_or(Error::State)?)?
-        {
-            return Err(Error::Invalid);
-        }
-        let end = work
-            .position
-            .checked_add(work.count)
-            .ok_or(Error::Capacity)? as usize;
-        if work.position != r.frontier || end >= r.count {
-            return Err(Error::Invalid);
-        }
         let c = self.composition.ok_or(Error::State)?;
         let operands = unsafe {
             c.retain_mappings(

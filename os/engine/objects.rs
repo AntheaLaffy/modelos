@@ -1281,10 +1281,6 @@ impl<'a> Instance<'a> {
         self.state = InstanceState::Ready;
         Ok(())
     }
-    /// The current owner-issued placement operation, without completion proof.
-    pub(crate) fn placement_ticket(&self) -> Option<u64> {
-        self.engine_activation.then_some(self.activation).flatten()
-    }
     /// Poll the placement Step `activate` or `park` posted: `Ok(false)` while it is
     /// outstanding, `Ok(true)` once it fenced, publishing `Ready` for a restore and
     /// `Retained` for a park. An engine error records `Failed`.
