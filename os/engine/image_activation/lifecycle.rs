@@ -1729,14 +1729,13 @@ impl Retained {
             let _ = registry::write_policy_vram_share(id, bytes);
         }
     }
-    /// Serve the faults the GPU's ring drained this pass (`demand-faults`):
+    /// Serve the faults the GPU's ring drained this pass:
     /// each goes to the Instance whose channel its binding names, whose
     /// Resources place it in the KV tail they declared, owned by that
     /// Instance in the memory ledger; then every declared tail's replay
     /// advances one step. Each placement and each refusal is one line.
     /// # Safety
     /// Same serialized owner, Space and retained-stage table as poll.
-    #[cfg(feature = "demand-faults")]
     pub(crate) unsafe fn serve_faults(
         &mut self,
         space: &mut crate::gpu::device::space::Space<'_>,

@@ -297,7 +297,6 @@ impl<'c> Resources<'c> {
             }
             return Ok(false);
         }
-        #[cfg(feature = "demand-faults")]
         if !self.park_tail(space, next, last)? {
             return Ok(false);
         }
@@ -309,7 +308,6 @@ impl<'c> Resources<'c> {
     /// one ledger (`Space::release_tail`), then the pool's extents and VA
     /// retire as the KV's slots; `resume_state` declares a fresh tail. A RAM
     /// KV and its tail stay mapped, as a RAM pool does.
-    #[cfg(feature = "demand-faults")]
     unsafe fn park_tail(
         &mut self,
         space: &mut Space<'_>,
@@ -379,7 +377,6 @@ impl<'c> Resources<'c> {
             // The slots name the exact extents through any later refusal.
             self.reserve_kv(space)?;
             // A KV that parked unmoved declares its tail again at its VA.
-            #[cfg(feature = "demand-faults")]
             self.declare_tail()?;
         }
         self.reserve_local(space)?;
@@ -433,7 +430,6 @@ impl<'c> Resources<'c> {
                 return Ok(false);
             }
             // A declared tail's heads map over the KV's extents.
-            #[cfg(feature = "demand-faults")]
             if self.tail.is_some() {
                 match self.map_kv(space) {
                     Ok(true) => {}

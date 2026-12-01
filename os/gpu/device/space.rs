@@ -818,7 +818,6 @@ impl<'a> Space<'a> {
     /// # Safety
     /// The serialized owner pass; `tail` is the faulting Instance's own
     /// declaration over its KV `pool`.
-    #[cfg(feature = "demand-faults")]
     pub unsafe fn place_fault<const W: usize, const P: usize>(
         &mut self,
         tail: &mut crate::gpu::page_tables::demand::Tail<W>,
@@ -858,7 +857,6 @@ impl<'a> Space<'a> {
     /// (`demand::Tail::poll`): how many extents a finished replay served.
     /// # Safety
     /// The serialized owner pass.
-    #[cfg(feature = "demand-faults")]
     pub unsafe fn replay_faults<const W: usize>(
         &mut self,
         tail: &mut crate::gpu::page_tables::demand::Tail<W>,
@@ -872,7 +870,6 @@ impl<'a> Space<'a> {
     /// # Safety
     /// The serialized owner pass; the tail's VA is its activation's own KV
     /// reservation in this Space, unused until this returns true.
-    #[cfg(feature = "demand-faults")]
     pub unsafe fn map_tail_heads<const W: usize, const P: usize>(
         &mut self,
         tail: &mut crate::gpu::page_tables::demand::Tail<W>,
@@ -894,7 +891,6 @@ impl<'a> Space<'a> {
     /// `Ok(true)` once nothing is mapped.
     /// # Safety
     /// The serialized owner pass, once every user of the tail's VA drained.
-    #[cfg(feature = "demand-faults")]
     pub unsafe fn release_tail<const W: usize>(
         &mut self,
         tail: &mut crate::gpu::page_tables::demand::Tail<W>,

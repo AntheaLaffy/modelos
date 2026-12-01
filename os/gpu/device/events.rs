@@ -4,7 +4,7 @@
 //! buffer (C365, `gpu::access`), both over the domain MMU's BAR0 port.
 //!
 //! A fault is drained, decoded, reported and handed to the owner, which
-//! with `demand-faults` places it in the KV tail its Instance declared
+//! places it in the KV tail its Instance declared
 //! (`page_tables::demand::Tail`); outside a declared tail the fault stays
 //! the Step's own failure, which its fence deadline reports. An access
 //! notification is drained and counted, so the hot spans the counters name

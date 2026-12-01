@@ -8,7 +8,6 @@ use crate::{
 
 pub const ZERO_BYTES: u64 = 2 << 20;
 /// Maximum number of backed ranges the original first-touch bitmap can name.
-#[cfg(feature = "demand-faults")]
 pub const TAIL_WORDS: usize = 64;
 
 fn kv_extent_bytes(bytes: u64) -> Result<u64> {
@@ -28,10 +27,9 @@ pub struct KvLayout {
     /// The layout the activation follows: the KV's VA, plane stride and
     /// token range, its inputs and its native metadata.
     pub state: crate::model::StateLayout,
-    /// With `demand-faults`, a KV laid out at the Image's envelope backs
+    /// A KV laid out at the Image's envelope backs
     /// each plane's head only: the tail beyond the heads (at VA 0 until the
     /// activation reserves the KV's VA) and the tokens the heads hold.
-    #[cfg(feature = "demand-faults")]
     tail: Option<(crate::gpu::page_tables::demand::KvTail, u32)>,
 }
 impl From<crate::model::StateLayout> for KvLayout {
@@ -39,7 +37,6 @@ impl From<crate::model::StateLayout> for KvLayout {
     fn from(state: crate::model::StateLayout) -> Self {
         Self {
             state,
-            #[cfg(feature = "demand-faults")]
             tail: None,
         }
     }
@@ -63,7 +60,7 @@ impl KvLayout {
         Self::over(model, Self::backed(model, tokens)?)
     }
     /// `backed`'s tokens as the activation lays them out: by default the
-    /// KV is `backed`, all of it backed. With `demand-faults` it is laid out
+    /// KV is `backed`, all of it backed. it is laid out
     /// at the Image's envelope (`state_layout_for_tokens` at its `kv_slots`)
     /// when its KV is whole K/V planes of both layouts (`within`): each
     /// plane's head holds `backed`'s tokens, the tokens a default build
@@ -72,13 +69,12 @@ impl KvLayout {
     /// plane is the tail a GPU fault places. A model without a larger
     /// envelope keeps `backed` whole.
     pub fn over(
-        _model: &dyn crate::model::Model<'_>,
+        model: &dyn crate::model::Model<'_>,
         backed: crate::model::StateLayout,
     ) -> Result<Self> {
-        #[cfg(feature = "demand-faults")]
         {
-            let ceiling = _model.facts().kv_slots.saturating_sub(1);
-            match _model.state_layout_for_tokens(ceiling) {
+            let ceiling = model.facts().kv_slots.saturating_sub(1);
+            match model.state_layout_for_tokens(ceiling) {
                 Ok(envelope) => return Self::within(backed, envelope),
                 Err(Error::Capacity) => {}
                 Err(error) => return Err(error),
@@ -91,7 +87,6 @@ impl KvLayout {
     /// (`TAIL_WORDS`); else `backed`, backed whole. Qwen3.5's KV holds its
     /// recurrent prefix before the K/V planes, which is not whole planes,
     /// so it stays backed whole.
-    #[cfg(feature = "demand-faults")]
     pub fn within(
         backed: crate::model::StateLayout,
         envelope: crate::model::StateLayout,
@@ -106,14 +101,12 @@ impl KvLayout {
         }
     }
     /// The KV's tail beyond its heads, at VA 0.
-    #[cfg(feature = "demand-faults")]
     pub fn tail(&self) -> Option<crate::gpu::page_tables::demand::KvTail> {
         self.tail.map(|(tail, _)| tail)
     }
     /// The KV bytes reserved at activation, in whole 2 MiB extents: all of
     /// `state`'s KV, or with a tail, each plane's head.
     pub fn backing(&self) -> Result<u64> {
-        #[cfg(feature = "demand-faults")]
         if let Some((tail, _)) = self.tail {
             return kv_extent_bytes(tail.head_bytes());
         }
@@ -125,7 +118,6 @@ impl KvLayout {
     }
     /// The tokens backed at activation, which a later wake backs again.
     pub fn backed_tokens(&self) -> u32 {
-        #[cfg(feature = "demand-faults")]
         if let Some((_, tokens)) = self.tail {
             return tokens;
         }
@@ -134,7 +126,6 @@ impl KvLayout {
     /// The initial copy's writes, 2 MiB at most each, that zero the backed
     /// KV: the whole backing, or with a tail each plane's head.
     pub fn zero_copies(&self) -> Result<u64> {
-        #[cfg(feature = "demand-faults")]
         if let Some((tail, _)) = self.tail {
             return Ok((0..tail.planes())
                 .map(|plane| {
@@ -246,7 +237,6 @@ mod tests {
         delta.retire(&mut memory).ok().unwrap();
     }
 
-    #[cfg(feature = "demand-faults")]
     #[test]
     fn head_backing_retains_the_model_envelope_at_room_check() {
         let mut memory = memory();
