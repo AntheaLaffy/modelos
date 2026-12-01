@@ -28,3 +28,22 @@ pub(super) fn crc(bytes: &[u8]) -> u32 {
     c.update(bytes);
     c.value()
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn crc_matches_the_ieee_check_values() {
+        assert_eq!(crc(b""), 0);
+        assert_eq!(crc(b"123456789"), 0xcbf4_3926);
+    }
+    #[test]
+    fn incremental_updates_equal_one_pass_and_value_does_not_consume_state() {
+        let mut c = Crc32::new();
+        c.update(b"1234");
+        let mid = c.value();
+        assert_eq!(mid, crc(b"1234"));
+        assert_eq!(c.value(), mid);
+        c.update(b"56789");
+        assert_eq!(c.value(), crc(b"123456789"));
+    }
+}
