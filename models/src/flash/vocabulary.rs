@@ -1805,3 +1805,6 @@ impl<'image> Model<'image> {
         Ok(program)
     }
 }
+#[cfg(test)]
+#[path = "vocabulary_tests.rs"]
+mod tests;
