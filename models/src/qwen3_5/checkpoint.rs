@@ -5,12 +5,12 @@ use super::{
     image::{Layer, Schema},
     state,
 };
+use crate::qwen3::checkpoint::{history_matches, mapping, restored, workspace};
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
     gpu::page_tables::Mapping,
     memory::KvReservation,
     memory::Region,
-    memory::SchemaWorkspace,
     model::{CheckpointLayout, StateCopy},
     Error, Result,
 };
@@ -70,22 +70,13 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
                 }
                 current
             }
-            StateCopy::Restore(saved) => {
-                if current.position != 0 {
-                    return Err(Error::State);
-                }
-                saved.checkpoint().map_err(|_| Error::Invalid)?;
-                saved
-            }
+            StateCopy::Restore(saved) => restored(current, saved)?,
         };
         let tokens = u32::try_from(version.position).map_err(|_| Error::Capacity)?;
-        let n = tokens as usize;
         if tokens == 0
             || tokens > reservation.capacity()
             || tokens > geometry.kv_tokens()
-            || n > sequence.len()
-            || version.history[1] != sequence[n - 1] as i32
-            || version.history[0] != (if n < 2 { -1 } else { sequence[n - 2] as i32 })
+            || !history_matches(&version, sequence)
         {
             return Err(Error::Invalid);
         }
@@ -150,21 +141,7 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
         } else {
             payload
         };
-        let space = SchemaWorkspace {
-            records: schema_bytes as u64,
-            regions: schema_bytes as u64,
-            bytes: (schema_bytes as u64)
-                .checked_add(
-                    (regions as u64)
-                        .checked_mul(core::mem::size_of::<Region>() as u64)
-                        .ok_or(Error::Capacity)?,
-                )
-                .ok_or(Error::Capacity)?,
-            region_capacity: regions,
-            map_capacity: 0,
-            map_bytes: 0,
-            payload_bytes: payload,
-        };
+        let space = workspace(schema_bytes, regions, payload)?;
         let view = Self {
             schema,
             geometry,
@@ -413,7 +390,7 @@ impl<'a> super::rounds::Rounds<'a> {
         copy: StateCopy,
         sequence: &[u32],
     ) -> Result<Option<Checkpoint<'r, 'a>>> {
-        let range = crate::qwen3::checkpoint::mapping(live, reservation)?;
+        let range = mapping(live, reservation)?;
         if !core::ptr::eq(range.mapping(), self.state.mapping()) {
             return Err(Error::Invalid);
         }

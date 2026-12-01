@@ -2,6 +2,7 @@
 //! Hybrid tensor semantics over the one Image and its retained mappings.
 //! No allocation, upload, state ownership or device submission lives here.
 use super::image::{Layer as Kind, Schema, Template, View};
+use crate::qwen3::binding::Name;
 use core::fmt::Write;
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
@@ -14,28 +15,8 @@ const F32: u32 = 1;
 const FP8: u32 = 2;
 const U8: u32 = 3;
 const I64: u32 = 4;
-struct Name {
-    data: [u8; 96],
-    used: usize,
-}
-impl Write for Name {
-    fn write_str(&mut self, s: &str) -> core::fmt::Result {
-        let end = self.used.checked_add(s.len()).ok_or(core::fmt::Error)?;
-        self.data
-            .get_mut(self.used..end)
-            .ok_or(core::fmt::Error)?
-            .copy_from_slice(s.as_bytes());
-        self.used = end;
-        Ok(())
-    }
-}
 fn prefix(layer: u32) -> Result<Name> {
-    let mut name = Name {
-        data: [0; 96],
-        used: 0,
-    };
-    write!(&mut name, "model.layers.{layer}.").map_err(|_| Error::Bounds)?;
-    Ok(name)
+    Name::layer(layer).map_err(|_| Error::Bounds)
 }
 pub(super) fn exact(view: View, dtype: u32, shape: &[u64], stride: &[u64]) -> Result<View> {
     if view.dtype != dtype

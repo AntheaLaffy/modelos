@@ -40,11 +40,7 @@ pub fn validate(directory: &NativeDirectory<'_>) -> Result<()> {
     require(directory, b"model.norm.weight", 1, h.hidden as u64, 0)?;
     for layer in 0..h.layers {
         use core::fmt::Write;
-        let mut name = Name {
-            data: [0; 96],
-            used: 0,
-        };
-        write!(&mut name, "model.layers.{layer}.").map_err(|_| INVALID)?;
+        let mut name = Name::layer(layer).map_err(|_| INVALID)?;
         let prefix = name.used;
         let shapes = [
             ("input_layernorm.weight", 1, h.hidden as u64),
@@ -86,9 +82,21 @@ pub fn validate(directory: &NativeDirectory<'_>) -> Result<()> {
     }
 }
 
-struct Name {
-    data: [u8; 96],
-    used: usize,
+/// A checkpoint tensor name built in place: `model.layers.N.` plus a suffix.
+pub(crate) struct Name {
+    pub(crate) data: [u8; 96],
+    pub(crate) used: usize,
+}
+impl Name {
+    pub(crate) fn layer(layer: u32) -> core::result::Result<Self, core::fmt::Error> {
+        use core::fmt::Write;
+        let mut name = Name {
+            data: [0; 96],
+            used: 0,
+        };
+        write!(&mut name, "model.layers.{layer}.")?;
+        Ok(name)
+    }
 }
 impl core::fmt::Write for Name {
     fn write_str(&mut self, s: &str) -> core::fmt::Result {
@@ -173,11 +181,7 @@ impl<'a> Model<'a> {
             return Err(INVALID);
         }
         use core::fmt::Write;
-        let mut name = Name {
-            data: [0; 96],
-            used: 0,
-        };
-        write!(&mut name, "model.layers.{index}.").map_err(|_| INVALID)?;
+        let mut name = Name::layer(index).map_err(|_| INVALID)?;
         let prefix = name.used;
         let mut tensor = |suffix: &str| -> Result<BoundTensor<'a>> {
             name.used = prefix;

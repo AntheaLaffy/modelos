@@ -66,20 +66,10 @@ impl<'a> KvCheckpoint<'a> {
                     ..current
                 }
             }
-            StateCopy::Restore(saved) => {
-                if current.position != 0 {
-                    return Err(Error::State);
-                }
-                saved.checkpoint().map_err(|_| Error::Invalid)?;
-                saved
-            }
+            StateCopy::Restore(saved) => restored(current, saved)?,
         };
         let n = usize::try_from(version.position).map_err(|_| Error::Capacity)?;
-        if n == 0
-            || n > prompt.len()
-            || version.history[1] != prompt[n - 1] as i32
-            || version.history[0] != (if n < 2 { -1 } else { prompt[n - 2] as i32 })
-        {
+        if n == 0 || !history_matches(&version, prompt) {
             return Err(Error::Invalid);
         }
         let tokens = u32::try_from(version.position).map_err(|_| Error::Capacity)?;
@@ -102,21 +92,7 @@ impl<'a> KvCheckpoint<'a> {
             .checked_mul(row_bytes)
             .and_then(|n| n.checked_mul(u64::from(regions)))
             .ok_or(Error::Capacity)?;
-        let space = SchemaWorkspace {
-            records: SCHEMA_BYTES as u64,
-            regions: SCHEMA_BYTES as u64,
-            bytes: (SCHEMA_BYTES as u64)
-                .checked_add(
-                    u64::from(regions)
-                        .checked_mul(core::mem::size_of::<Region>() as u64)
-                        .ok_or(Error::Capacity)?,
-                )
-                .ok_or(Error::Capacity)?,
-            region_capacity: regions,
-            map_capacity: 0,
-            map_bytes: 0,
-            payload_bytes: payload,
-        };
+        let space = workspace(SCHEMA_BYTES, regions, payload)?;
         let view = Self {
             range,
             layers,
@@ -207,6 +183,37 @@ impl<'a> KvCheckpoint<'a> {
         schema[..SCHEMA_BYTES].copy_from_slice(&header);
         Ok(self.layout)
     }
+}
+/// Restore targets a fresh reservation and rebinds a saved, checkpointable Version.
+pub(crate) fn restored(current: Version, saved: Version) -> Result<Version> {
+    if current.position != 0 {
+        return Err(Error::State);
+    }
+    saved.checkpoint().map_err(|_| Error::Invalid)?;
+    Ok(saved)
+}
+/// The Version's position and last two tokens must be a prefix of `prompt`.
+pub(crate) fn history_matches(version: &Version, prompt: &[u32]) -> bool {
+    let n = version.position as usize;
+    n <= prompt.len()
+        && version.history[1] == prompt[n - 1] as i32
+        && version.history[0] == (if n < 2 { -1 } else { prompt[n - 2] as i32 })
+}
+/// Metadata bytes, then one Region per selected range, as the Engine sizes them.
+pub(crate) fn workspace(schema_bytes: usize, regions: u32, payload: u64) -> Result<SchemaWorkspace> {
+    let schema_bytes = schema_bytes as u64;
+    Ok(SchemaWorkspace {
+        records: schema_bytes,
+        regions: schema_bytes,
+        bytes: u64::from(regions)
+            .checked_mul(core::mem::size_of::<Region>() as u64)
+            .and_then(|n| n.checked_add(schema_bytes))
+            .ok_or(Error::Capacity)?,
+        region_capacity: regions,
+        map_capacity: 0,
+        map_bytes: 0,
+        payload_bytes: payload,
+    })
 }
 /// Locate the initialized Mappings of this reservation's pool: its first
 /// extent's, then its other extents' in VA order.
