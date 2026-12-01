@@ -4,8 +4,8 @@
 extern crate std;
 
 use super::*;
-use crate::engine::objects::tests::{instance, TestInstance};
-use crate::engine::objects::Admission;
+use crate::engine::objects::tests::{finish_park, instance, served, wake, TestInstance};
+use crate::engine::objects::{Admission, InstanceState};
 use crate::gpu::runlist::Runlists;
 use std::collections::BTreeMap;
 
@@ -75,6 +75,68 @@ fn the_first_ready_instance_posts_without_a_preexisting_step() {
     .unwrap();
     assert_eq!((second.polled, second.events), (1, 1));
     assert!(events[0].is_some());
+}
+
+#[test]
+fn a_parked_instance_posts_nothing_and_its_wake_posts_its_first_request() {
+    let mut parked = served();
+    parked.park_idle().unwrap();
+    finish_park(&mut parked);
+    assert_eq!(parked.state(), InstanceState::Retained);
+    let mut held = BTreeMap::from([(1, parked), (2, serving(2))]);
+    let mut candidates = [candidate(1, 0, 0), candidate(2, 1, 0)];
+    candidates[0].state = InstanceState::Retained as u8;
+    let mut events = [None; EVENTS];
+    let mut posted = [0; MAX_INSTANCES];
+    let mut cursor = 0;
+    let first = pass(
+        &mut candidates,
+        &mut held,
+        |all, id| lookup(all, id),
+        &mut events,
+        &Runlists::empty(),
+        &mut posted,
+        &mut cursor,
+        100,
+    )
+    .unwrap();
+    // Only the Ready Instance posts; the parked one holds no Step and does
+    // not stand in the other's way.
+    assert_eq!(first.posted, 1);
+    assert!(held[&2].step_in_flight() && !held[&1].step_in_flight());
+    assert_eq!(held[&1].state(), InstanceState::Retained);
+    // The wake gives the parked Instance a model again; its first request
+    // posts on the next pass beside the other's fence.
+    wake(held.get_mut(&1).unwrap());
+    held.get_mut(&1)
+        .unwrap()
+        .admit(
+            Admission {
+                session: 1,
+                sharing_scope: 1,
+                request: 5,
+                output: 2,
+                first_deadline: 10,
+                token_interval: 5,
+            },
+            &[3, 4],
+        )
+        .unwrap();
+    candidates[0].state = InstanceState::Ready as u8;
+    let second = pass(
+        &mut candidates,
+        &mut held,
+        |all, id| lookup(all, id),
+        &mut events,
+        &Runlists::empty(),
+        &mut posted,
+        &mut cursor,
+        130,
+    )
+    .unwrap();
+    assert_eq!(second.events, 1);
+    assert!(held[&1].step_in_flight());
+    assert_eq!(candidates[0].in_flight, 1);
 }
 
 #[test]

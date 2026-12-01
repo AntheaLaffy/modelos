@@ -1138,6 +1138,26 @@ impl Store {
 
 #[cfg(test)]
 impl Store {
+    /// A Store holding one saved prefix, key `[9, 10]` in scope 7, with the
+    /// memory its frame was saved into. For the Instance's host tests, which
+    /// restore from it.
+    pub(crate) fn saved_prefix() -> (Store, memory::ObjectMemory<16, 32>) {
+        let (store, memory, _) = tests::saved();
+        (store, memory)
+    }
+    /// What the Image owner's poll leaves when the copy of the pending save or
+    /// restore has fenced: `published` for a save that reached the radix.
+    /// The Instance's host tests stand in for the owner and its copy engine
+    /// with this one call.
+    pub(crate) unsafe fn settle_pending(&mut self, published: bool) -> Result<()> {
+        let op = self.pending.as_mut().filter(|op| !op.done).ok_or(Error::State)?;
+        if op.kind == Kind::Restore {
+            op.release_prefix()?;
+        }
+        op.published = published && !op.cancelled;
+        op.done = true;
+        Ok(())
+    }
     /// Give this Store, as Instance `instance`'s, one saved prefix under the
     /// key `[key, key + 1]` with a `payload`-byte payload, as a finished
     /// save leaves it: its frame a RAM Object of the one ledger held by

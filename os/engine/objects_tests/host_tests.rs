@@ -6,7 +6,9 @@ use self::std::{boxed::Box, collections::BTreeMap, vec::Vec};
 use super::*;
 use crate::gpu::channel::{Aliases, Pending};
 use crate::gpu::execution::{Flight, GpuDevice};
+use crate::memory::state::{SchemaWorkspace, Version};
 use crate::model::runtime::{Binding, Runtime};
+use crate::model::{CheckpointLayout, StateCopy};
 use crate::resources::{
     table::Table, Completion, Device, Op, Posted, Producer, Release, Rows, Ticket,
 };
@@ -26,6 +28,13 @@ pub(crate) struct Knobs {
     pub committed: Cell<Option<(Work, u32)>>,
     /// Every Step's phase and its rows as (request, position).
     pub steps: RefCell<Vec<(Phase, Vec<(u32, u32)>)>>,
+    /// The tokens the model's state codec says a request has consumed when a
+    /// save is asked; 0 for a model with no codec.
+    pub consumed: Cell<u64>,
+    /// The model has no preferred block boundary for a prefix split.
+    pub plain: Cell<bool>,
+    /// The quantum each Step's rows were bounded by.
+    pub quanta: RefCell<Vec<u32>>,
 }
 struct HostCpu {
     knobs: &'static Knobs,
@@ -62,6 +71,8 @@ struct Join {
 }
 struct Host {
     knobs: &'static Knobs,
+    /// The activation Step this binding was built under.
+    activation: u64,
     mixed: bool,
     prompts: BTreeMap<u32, Vec<u32>>,
     batch: Vec<Work>,
@@ -93,7 +104,7 @@ fn channel() -> crate::Channel<'static> {
 }
 impl Runtime<'static> for Host {
     fn activation_id(&self) -> u64 {
-        1
+        self.activation
     }
     fn load(&mut self, _: &Image) -> Result<()> {
         Ok(())
@@ -133,7 +144,41 @@ impl Runtime<'static> for Host {
         self.prompts.remove(&work.handle.slot);
         Ok(())
     }
+    fn preferred_prefix_tokens(&self, _position: u32, maximum: u32) -> Result<Option<u32>> {
+        Ok((!self.knobs.plain.get()).then_some(maximum))
+    }
+    fn checkpoint_layout(&self, _: Work, copy: StateCopy) -> Result<Option<CheckpointLayout>> {
+        let position = match copy {
+            StateCopy::Save => self.knobs.consumed.get(),
+            StateCopy::SavePrefix(n) => u64::from(n),
+            _ => return Ok(None),
+        };
+        if self.knobs.consumed.get() == 0 {
+            return Ok(None);
+        }
+        let version = Version {
+            position,
+            history: [9, 10],
+            valid: 1,
+            reserved: 0,
+        };
+        Ok(Some(CheckpointLayout {
+            version,
+            frozen: version,
+            schema_bytes: 32,
+            space: SchemaWorkspace {
+                records: 32,
+                regions: 32,
+                bytes: 32 + core::mem::size_of::<crate::memory::Region>() as u64 * 2,
+                region_capacity: 2,
+                map_capacity: 0,
+                map_bytes: 0,
+                payload_bytes: 16,
+            },
+        }))
+    }
     fn normalize(&self, batch: &mut [Work], quantum: u32) -> Result<()> {
+        self.knobs.quanta.borrow_mut().push(quantum);
         let cap = match self.knobs.cap.get() {
             0 => u32::MAX,
             cap => cap,
@@ -240,6 +285,19 @@ pub(crate) fn gpu(
     join: Option<(u32, u32, &[(u32, u32)])>,
 ) -> (crate::engine::ModelGpu<'static>, &'static Knobs) {
     let knobs: &'static Knobs = Box::leak(Box::default());
+    (
+        crate::engine::ModelGpu::with_binding(binding(knobs, mixed, join, 1)),
+        knobs,
+    )
+}
+/// A host model built under activation Step `activation`: what the Image
+/// owner hands an Instance at its first activation or at a wake.
+pub(crate) fn binding(
+    knobs: &'static Knobs,
+    mixed: bool,
+    join: Option<(u32, u32, &[(u32, u32)])>,
+    activation: u64,
+) -> Binding<'static> {
     let join = join.map(|(layers, entries, resident)| {
         let cells = (layers * entries) as usize;
         let mut facts = self::std::vec![false; cells];
@@ -260,6 +318,7 @@ pub(crate) fn gpu(
     let flights = Box::leak(Box::new([Flight::FREE; 7]));
     let host = Box::leak(Box::new(Host {
         knobs,
+        activation,
         mixed,
         prompts: BTreeMap::new(),
         batch: Vec::new(),
@@ -270,8 +329,5 @@ pub(crate) fn gpu(
         },
         join,
     }));
-    (
-        crate::engine::ModelGpu::with_binding(Binding::after_retention(host).unwrap()),
-        knobs,
-    )
+    Binding::after_retention(host).unwrap()
 }

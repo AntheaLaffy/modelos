@@ -1020,3 +1020,73 @@ fn a_waiting_requests_deadline_reaches_its_instance() {
     }
     assert_eq!(instance.waiting_deadline(), Some(deadline));
 }
+
+/// The body the control plane writes for the route `line` names.
+fn control_body(line: &str) -> std::string::String {
+    let mut c = Connection::EMPTY;
+    c.route = http::route(line.as_bytes());
+    let mut out = std::vec![0u8; 512];
+    let mut json = Json {
+        bytes: &mut out,
+        used: 0,
+    };
+    write_control(&mut json, &c).unwrap();
+    let used = json.used;
+    std::string::String::from_utf8(out[..used].to_vec()).unwrap()
+}
+
+#[test]
+fn the_harness_routes_answer_without_a_model() {
+    assert_eq!(
+        control_body("GET /server_info HTTP/1.1"),
+        "{\"internal_states\":[]}"
+    );
+    for line in [
+        "POST /modelos_profile/reset HTTP/1.1",
+        "POST /modelos_profile/kernels HTTP/1.1",
+        "POST /modelos_gpu_path/native HTTP/1.1",
+    ] {
+        assert_eq!(control_body(line), "{}");
+    }
+}
+
+#[test]
+fn control_commands_for_an_instance_nobody_holds_are_refused_in_their_own_shape() {
+    // Instance numbers count up from 1, so this one is never registered.
+    let none = u64::MAX;
+    for verb in ["park", "activate", "prefix-flush", "unload"] {
+        let body = control_body(&std::format!(
+            "POST /modelos/control/{verb}/{none} HTTP/1.1"
+        ));
+        assert!(
+            body.starts_with(&std::format!("{{\"accepted\":false,\"instance\":{none},")),
+            "{verb}: {body}"
+        );
+    }
+    let body = control_body(&std::format!("GET /modelos/control/state/{none} HTTP/1.1"));
+    assert!(body.starts_with("{\"accepted\":false,"), "{body}");
+    let body = control_body(&std::format!(
+        "POST /modelos/control/class/{none}/batch HTTP/1.1"
+    ));
+    assert!(
+        body.contains("\"accepted\":false")
+            && body.contains("\"class\":null")
+            && body.contains("\"applies\":\"new-channel\""),
+        "{body}"
+    );
+    let body = control_body(&std::format!(
+        "POST /modelos/control/vram-share/{none}/0 HTTP/1.1"
+    ));
+    assert!(
+        body.contains("\"accepted\":false") && body.contains("\"applies\":\"placement\""),
+        "{body}"
+    );
+    // A policy for no instance echoes what was asked and applies nothing.
+    let body = control_body(&std::format!(
+        "POST /modelos/control/policy/{none}/deadline HTTP/1.1"
+    ));
+    assert!(
+        body.contains("\"accepted\":false") && body.contains("\"policy\":\"deadline\""),
+        "{body}"
+    );
+}

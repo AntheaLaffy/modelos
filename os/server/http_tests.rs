@@ -75,6 +75,145 @@ fn an_sse_frame_is_one_chunk_with_its_size_in_hex() {
     assert!(http::chunk_parts(&[b"data: x\n\n"], &mut small).is_none());
 }
 #[test]
+fn every_lifecycle_route_names_its_verb_and_its_instance() {
+    use http::{Name, Route, Verb};
+    for (verb, text) in [
+        (Verb::Park, "park"),
+        (Verb::Activate, "activate"),
+        (Verb::PrefixFlush, "prefix-flush"),
+        (Verb::Load, "load"),
+        (Verb::Unload, "unload"),
+        (Verb::PrefixSpill, "prefix-spill"),
+    ] {
+        let line = |rest: &str| std::format!("POST /modelos/control/{text}{rest} HTTP/1.1");
+        // By registry ordinal, or by a model name the connection carries.
+        assert_eq!(
+            http::route(line("/7").as_bytes()),
+            Route::Lifecycle(verb, Name::Id(7))
+        );
+        assert_eq!(
+            http::route(line("/qwen").as_bytes()),
+            Route::Lifecycle(verb, Name::Key)
+        );
+        // Ordinal zero, a nested path and an empty operand name no Instance.
+        for rest in ["/0", "/1/2", "/", "/0123456789012345678901234567890123456789"] {
+            assert_eq!(http::route(line(rest).as_bytes()), Route::Unknown, "{text}{rest}");
+        }
+        // Naming no Instance means the boot's first one, but only for the
+        // verbs that take it.
+        let bare = http::route(line("").as_bytes());
+        match verb {
+            Verb::Park | Verb::Load | Verb::Unload => {
+                assert_eq!(bare, Route::Lifecycle(verb, Name::First))
+            }
+            _ => assert_eq!(bare, Route::Unknown),
+        }
+        // A lifecycle command is a POST.
+        let get = std::format!("GET /modelos/control/{text}/7 HTTP/1.1");
+        assert_eq!(http::route(get.as_bytes()), Route::Unknown);
+    }
+    assert_eq!(
+        http::route(b"GET /modelos/control/state/7 HTTP/1.1"),
+        Route::Lifecycle(Verb::State, Name::Id(7))
+    );
+    assert_eq!(
+        http::route(b"POST /modelos/control/state/7 HTTP/1.1"),
+        Route::Unknown
+    );
+}
+
+#[test]
+fn policy_class_and_control_routes_parse_their_operands() {
+    use crate::engine::{policy::schedule::Class, Policy};
+    use http::Route;
+    assert_eq!(
+        http::route(b"POST /modelos/control/policy/3/deadline HTTP/1.1"),
+        Route::Policy { instance: 3, policy: Policy::Deadline }
+    );
+    assert_eq!(
+        http::route(b"POST /modelos/control/policy/3/round-robin HTTP/1.1"),
+        Route::Policy { instance: 3, policy: Policy::RoundRobin }
+    );
+    assert_eq!(
+        http::route(b"POST /modelos/control/policy-object/5 HTTP/1.1"),
+        Route::PolicyObject { instance: 5 }
+    );
+    for line in [
+        b"POST /modelos/control/policy/3/fastest HTTP/1.1".as_slice(),
+        b"POST /modelos/control/policy/0/deadline HTTP/1.1",
+        b"POST /modelos/control/policy/3 HTTP/1.1",
+        b"GET /modelos/control/policy/3/deadline HTTP/1.1",
+        b"POST /modelos/control/policy-object/0 HTTP/1.1",
+    ] {
+        assert_eq!(http::route(line), Route::Unknown);
+    }
+    assert_eq!(
+        http::route(b"POST /modelos/control/class/4/batch HTTP/1.1"),
+        Route::Class { instance: 4, class: Some(Class::Batch) }
+    );
+    assert_eq!(
+        http::route(b"GET /modelos/control/class/4 HTTP/1.1"),
+        Route::Class { instance: 4, class: None }
+    );
+    for line in [
+        b"POST /modelos/control/class/4/fast HTTP/1.1".as_slice(),
+        b"POST /modelos/control/class/4 HTTP/1.1",
+        b"POST /modelos/control/class/0/batch HTTP/1.1",
+        b"GET /modelos/control/class/4/batch HTTP/1.1",
+    ] {
+        assert_eq!(http::route(line), Route::Unknown);
+    }
+    assert_eq!(
+        http::route(b"GET /modelos/control/stats HTTP/1.1"),
+        Route::ControlStats
+    );
+    assert_eq!(
+        http::route(b"GET /modelos/control/native-images HTTP/1.1"),
+        Route::NativeImages
+    );
+    assert_eq!(
+        http::route(b"POST /modelos/control/probe/copy HTTP/1.1"),
+        Route::CopyProbe
+    );
+}
+
+#[test]
+fn the_harness_routes_and_unknown_paths() {
+    use http::Route;
+    assert_eq!(http::route(b"GET /server_info HTTP/1.1"), Route::ServerInfo);
+    assert_eq!(http::route(b"POST /flush_cache HTTP/1.1"), Route::FlushCache);
+    assert_eq!(http::route(b"GET /modelos_stats HTTP/1.1"), Route::Stats);
+    assert_eq!(http::route(b"POST /generate HTTP/1.1"), Route::Generate(0));
+    assert_eq!(http::route(b"POST /generate/5 HTTP/1.1"), Route::Generate(5));
+    for line in [
+        b"POST /modelos_profile/reset HTTP/1.1".as_slice(),
+        b"POST /modelos_profile/kernels HTTP/1.1",
+        b"POST /modelos_gpu_path/auto HTTP/1.1",
+        b"POST /modelos_gpu_path/native HTTP/1.1",
+    ] {
+        assert_eq!(http::route(line), Route::Ack);
+    }
+    // The wrong method, a bad operand and a path nobody serves are Unknown,
+    // which the owner answers 404 to.
+    for line in [
+        b"POST /server_info HTTP/1.1".as_slice(),
+        b"GET /flush_cache HTTP/1.1",
+        b"GET /generate HTTP/1.1",
+        b"POST /generate/x HTTP/1.1",
+        b"POST /modelos_gpu_path/sideways HTTP/1.1",
+        b"GET /nowhere HTTP/1.1",
+        b"POST /modelos/control/drain HTTP/1.1",
+    ] {
+        let route = http::route(line);
+        assert_eq!(route, Route::Unknown);
+        assert!(!route.served());
+    }
+    assert!(http::NOT_FOUND.starts_with(b"HTTP/1.1 404 "));
+    assert!(Route::ServerInfo.served() && Route::ServerInfo.control_plane());
+    assert!(Route::Generate(0).served() && !Route::Generate(0).control_plane());
+}
+
+#[test]
 fn runtime_creation_routes_separate_source_tokens_from_operation_ids() {
     assert_eq!(
         http::route(b"POST /modelos/control/copies/post HTTP/1.1"),
