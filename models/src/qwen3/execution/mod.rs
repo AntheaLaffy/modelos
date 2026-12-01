@@ -519,28 +519,6 @@ impl<'a> Native<'a> {
         proof: modelos_core::model::program::CompletedStep<'_>,
         out: &mut [u32],
     ) -> Result<()> {
-        #[cfg(all(feature = "kernel", target_os = "none"))]
-        let cpu_started = modelos_core::platform::envelope::now_ns();
-        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-        if proof.batch().iter().any(|work| work.position == 0) {
-            modelos_core::log::note(
-                b"ROLE_NATIVE_RETIRE enter serial=",
-                &[
-                    (b"", proof.id()),
-                    (b" success=", u64::from(proof.succeeded())),
-                    (b" accepted=", u64::from(proof.was_accepted())),
-                    (b" device_flight=", self.device.in_flight() as u64),
-                    (
-                        b" channel_flight=",
-                        u64::from(self.device.channel().in_flight()),
-                    ),
-                    (
-                        b" mtp=",
-                        u64::from(self.compiler.mtp_worker.is_some_and(|w| w.active())),
-                    ),
-                ],
-            );
-        }
         if self.device.in_flight() != 0 || self.device.channel().in_flight() {
             return Err(Error::State);
         }
@@ -569,17 +547,6 @@ impl<'a> Native<'a> {
         if self.compiler.model.hybrid() && proof.was_accepted() && validation.is_err() {
             self.in_place_failed = true;
             return Err(Error::Quarantined);
-        }
-        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-        if batch.iter().any(|work| work.position == 0) {
-            modelos_core::log::note(
-                b"ROLE_NATIVE_RETIRE commit serial=",
-                &[
-                    (b"", step_id),
-                    (b" publish=", u64::from(validation.is_ok())),
-                    (b" rows=", batch.len() as u64),
-                ],
-            );
         }
         let state = if validation.is_ok() {
             unsafe { self.compiler.inputs.commit_work(&proof, step_batch, &[]) }
@@ -615,49 +582,9 @@ impl<'a> Native<'a> {
                 step_id,
             );
         }
-        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-        if batch.iter().any(|work| work.position == 0) {
-            modelos_core::log::note(
-                b"ROLE_NATIVE_RETIRE readback serial=",
-                &[(b"", step_id), (b" outputs=", out.len() as u64)],
-            );
-        }
         self.device.clear_prepared()?;
         self.retained.take().ok_or(Error::State)?;
         unsafe { self.compiler.inputs.clear_assignments() };
-        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-        if batch.iter().any(|work| work.position == 0) {
-            modelos_core::log::note(
-                b"ROLE_NATIVE_RETIRE delivered serial=",
-                &[
-                    (b"", step_id),
-                    (b" outputs=", out.len() as u64),
-                    (b" published=", u64::from(result.is_ok() && publish)),
-                ],
-            );
-        }
-        #[cfg(all(feature = "kernel", target_os = "none"))]
-        let cpu_elapsed = modelos_core::platform::envelope::now_ns().saturating_sub(cpu_started);
-        #[cfg(all(feature = "kernel", target_os = "none"))]
-        {
-            use modelos_core::log::{put, put_hex, ring};
-            // Keep the device-clock field and original readback suffix intact
-            // at maximum-width serials; record to RAM, never per-token COM1.
-            let mut line = [0u8; 192];
-            let mut at = 0;
-            at = put(&mut line, at, b"ROLE_NATIVE_ROUND fenced serial=");
-            at = put_hex(&mut line, at, step_id);
-            at = put(&mut line, at, b" published=");
-            at = put_hex(&mut line, at, u64::from(result.is_ok() && publish));
-            at = put(&mut line, at, b" gpu_ns=");
-            at = put_hex(&mut line, at, self.device.last_duration_ns().unwrap_or(0));
-            at = put(&mut line, at, b" cpu_ns=");
-            at = put_hex(&mut line, at, cpu_elapsed);
-            at = put(&mut line, at, b"; original_commit_and_readback\n");
-            ring::record(&line[..at]);
-            // No flush here: a round happens per token, and the line waits in
-            // the ring until the server releases the request (or it fails).
-        }
         result
     }
     pub(crate) unsafe fn restore(

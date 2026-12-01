@@ -158,7 +158,6 @@ impl Flight {
 /// Operation metadata ('a) and the original Channel resources ('c) have
 /// independent borrows. Admission failure and hand-back preserve 'c exactly.
 pub struct GpuDevice<'a, 'c> {
-    last_duration_ns: Option<u64>,
     channel: Channel<'c>,
     submissions: &'a [Submission<'a>],
     prepared: Option<Submission<'a>>,
@@ -176,7 +175,6 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
     ) -> core::result::Result<Self, (Error, Channel<'c>)> {
         flights.fill(Flight::FREE);
         Ok(Self {
-            last_duration_ns: None,
             channel,
             submissions,
             prepared: None,
@@ -281,10 +279,6 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
             .map(|(submission, _)| submission.requires_compute())
     }
 
-    /// Device-clock duration from the last fenced Op's valid reports.
-    pub fn last_duration_ns(&self) -> Option<u64> {
-        self.last_duration_ns
-    }
     pub fn depth(&self) -> usize {
         self.flights.len()
     }
@@ -416,12 +410,11 @@ impl Device for GpuDevice<'_, '_> {
                 Source::Copy => self.copy.as_ref(),
             };
             if released {
-                self.last_duration_ns = submission.and_then(|s| s.timing)
-                    .and_then(|t| unsafe { t.elapsed_ns_after_fence() });
+                let busy_ns = submission.and_then(|s| s.timing)
+                    .and_then(|t| unsafe { t.elapsed_ns_after_fence() })
+                    .unwrap_or(0);
                 *flight = Flight::FREE;
-                return Ok(Some(Completion {
-                    ticket, result: Ok(()), busy_ns: self.last_duration_ns.unwrap_or(0),
-                }));
+                return Ok(Some(Completion { ticket, result: Ok(()), busy_ns }));
             }
         }
         Ok(None)

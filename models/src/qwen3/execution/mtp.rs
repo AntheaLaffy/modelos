@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Retained hybrid passes and data-only peers in the engine's original Step.
 use super::{
-    kv_error,
     preparation::Geometry,
     read_cells, validate_cells, Native, RetainedRound,
 };
@@ -1053,47 +1052,10 @@ impl<'a> Native<'a> {
         if flight.stage_count > 1 {
             flight.collect(flight.stage_count - 1)?;
         }
-        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-        {
-            modelos_core::log::defer_note(b"ROLE_NATIVE_MTP_RETIRE collected serial=", &[
-                (b"", serial), (b" peers=", flight.next_peer as u64),
-                (b" stages=", flight.stage_count as u64),
-            ]);
-        }
         // Every descriptor has completed, so no AP can still borrow transport
         // words or its mailbox payload. The registration itself stays pinned.
         unsafe { worker.reclaim_copy() }?;
         let flight = unsafe { (&mut *worker.mailbox.get()).as_mut() }.ok_or(Error::State)?;
-        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-        if flight.round.verify {
-            // The AP peer never writes the owner-only log ring. Its original
-            // target bank and staged candidates remain retained after fence.
-            let rows: usize = flight.round.work[..batch.len()].iter().map(|w| w.count as usize).sum();
-            let mut samples = [0; ROWS];
-            read_cells(&flight.output[..rows], &mut samples[..rows]);
-            let mut row = 0;
-            for (i, w) in flight.round.work[..batch.len()].iter().enumerate() {
-                let keep = flight.round.keep[i];
-                if keep < w.count {
-                    let known = flight.round.known[i];
-                    let p0 = unsafe { core::ptr::read_volatile(known[1].get()) };
-                    let p1 = if w.count > 2 { unsafe { core::ptr::read_volatile(known[2].get()) } } else { 0 };
-                    modelos_core::log::defer_note(b"ROLE_NATIVE_MTP_VERIFY", &[
-                        (b" serial=", serial), (b" request=", u64::from(w.request)),
-                        (b" slot=", u64::from(w.handle.slot)), (b" pos=", u64::from(w.position)),
-                        (b" in=", u64::from(w.token)), (b" rows=", u64::from(w.count)),
-                        (b" p0=", u64::from(p0)), (b" p1=", u64::from(p1)),
-                        (b" t0=", u64::from(samples[row])), (b" t1=", u64::from(samples[row + 1])),
-                        (b" t2=", u64::from(samples[row + w.count as usize - 1])), (b" keep=", u64::from(keep)),
-                    ]);
-                }
-                row += w.count as usize;
-            }
-        }
-        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-        {
-            modelos_core::log::defer_note(b"ROLE_NATIVE_MTP_RETIRE commit serial=", &[(b"", serial)]);
-        }
         unsafe {
             self.compiler.inputs.commit_work(
                 &proof,
@@ -1118,69 +1080,6 @@ impl<'a> Native<'a> {
         }
         self.device.clear_prepared()?;
         out.copy_from_slice(&flight.round.answers[..batch.len()]);
-        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-        for (i, w) in flight.round.work[..batch.len()].iter().enumerate() {
-            if flight.round.verify && flight.round.keep[i] < w.count {
-                modelos_core::log::defer_note(b"ROLE_NATIVE_MTP_OUTPUT", &[
-                    (b" serial=", serial), (b" request=", u64::from(w.request)),
-                    (b" slot=", u64::from(w.handle.slot)), (b" pos=", u64::from(w.position)),
-                    (b" keep=", u64::from(flight.round.keep[i])),
-                    (b" token=", u64::from(out[i])),
-                ]);
-            }
-        }
-        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-        {
-            modelos_core::log::defer_note(b"ROLE_NATIVE_MTP_RETIRE readback serial=", &[
-                (b"", serial), (b" outputs=", out.len() as u64),
-            ]);
-        }
-        #[cfg(all(feature = "kernel", target_os = "none"))]
-        modelos_core::log::defer_note(
-            b"ROLE_NATIVE_MTP",
-            &[
-                (b" serial=", serial),
-                (b" verify=", u64::from(flight.round.verify)),
-                (
-                    b" accepted_inputs=",
-                    flight.round.keep[..batch.len()]
-                        .iter()
-                        .map(|&n| u64::from(n))
-                        .sum(),
-                ),
-                (b" requests=", batch.len() as u64),
-                (
-                    b" target_rows=",
-                    flight.round.work[..batch.len()]
-                        .iter()
-                        .map(|w| u64::from(w.count))
-                        .sum(),
-                ),
-                (
-                    b" prime_rows=",
-                    flight.stages[..flight.stage_count]
-                        .iter()
-                        .filter_map(|p| {
-                            if let Pass::Prime(i) = p {
-                                Some(u64::from(flight.round.keep[*i]))
-                            } else {
-                                None
-                            }
-                        })
-                        .sum(),
-                ),
-                (
-                    b" draft_rows=",
-                    flight.stages[..flight.stage_count]
-                        .iter()
-                        .filter(|p| matches!(p, Pass::Second(_)))
-                        .count() as u64,
-                ),
-                (b" cpu_peers=", flight.next_peer as u64),
-                (b" copy_posts=", u64::from(flight.copy_posts)),
-                (b" copy_bytes=", flight.copy_bytes),
-            ],
-        );
         unsafe { worker.clear() }?;
         self.retained = None;
         unsafe { self.compiler.inputs.clear_assignments() };
