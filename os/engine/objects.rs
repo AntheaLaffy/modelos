@@ -569,7 +569,7 @@ pub struct InstanceWorkspace {
 impl InstanceWorkspace {
     /// # Safety
     /// Exclusive charged storage, disjoint from Image/Instance and all operands.
-    /// Keep it fixed and owned through destruction, including quarantine.
+    /// Keep it fixed and owned through destruction, including a reset.
     pub unsafe fn bind(image: &Image, raw: *mut u8, bytes: usize) -> Result<Self> {
         let l = InstanceWorkspaceLayout::for_image(image)?;
         if raw.is_null()

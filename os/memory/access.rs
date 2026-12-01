@@ -82,7 +82,9 @@ const VIEW_OBJECTS: usize = crate::memory::state::kv::KV_EXTENTS;
 /// One caller-charged counter row a view, with one entry for each Object the
 /// view runs through, in VA order (a KV's extents; one entry for a view inside
 /// one Mapping). Only the serialized attribution mechanism writes it; a
-/// policy borrows its read-only value between Steps.
+/// policy borrows its read-only value between Steps. A row lives in the
+/// activation's composition and is rebuilt with it, so it ends with the Objects
+/// it names, as an Object's own access counts do.
 pub struct StateCounter([core::cell::Cell<Option<StateUsage>>; VIEW_OBJECTS]);
 impl StateCounter {
     pub const fn new() -> Self {

@@ -408,8 +408,8 @@ impl modelos_core::engine::CpuKernels for MtpKernel<'_> {
             flight.next_peer += 1;
             Ok(Poll::Ready(Ok(())))
         })();
-        // Failed metadata cannot release a live GPU consumer. Pending COPY
-        // stays the same CPU descriptor; only its exact fence publishes X.
+        // Failed metadata never releases a GPU consumer: the Op fails and the
+        // owner resets. A pending COPY stays the same CPU descriptor.
         result.unwrap_or(Poll::Ready(Err(Error::Engine)))
     }
 }
