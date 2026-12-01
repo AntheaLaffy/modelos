@@ -184,3 +184,138 @@ impl<'image, 'storage> Scope<'image, 'storage> {
 mod loads;
 /// Retained initialization Move and its exact whole-Step fence observation.
 pub use loads::{FencedLoad, Load, Verification, VerifiedPayload};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{image::checksum::Crc32, resources::Range};
+
+    const DISK: u64 = 1 << 20;
+
+    fn put(raw: &mut [u8], at: usize, bytes: &[u8]) {
+        raw[at..at + bytes.len()].copy_from_slice(bytes);
+    }
+
+    /// A sealed one-sector catalogue with one native model on external device 1
+    /// and the given arenas as (address, bytes, kind).
+    fn catalogue(arenas: &[(u64, u64, u32)]) -> std::vec::Vec<u8> {
+        let mut raw = std::vec![0u8; 512];
+        put(&mut raw, 0, b"MOSGPU01");
+        put(&mut raw, 8, &5u32.to_le_bytes());
+        put(&mut raw, 16, &1u32.to_le_bytes());
+        put(&mut raw, 20, &(arenas.len() as u32).to_le_bytes());
+        put(&mut raw, 24, &512u32.to_le_bytes());
+        put(&mut raw, 28, &40u32.to_le_bytes());
+        put(&mut raw, 32, &6u32.to_le_bytes());
+        put(&mut raw, 36, &1u32.to_le_bytes());
+        put(&mut raw, 48, &4096u64.to_le_bytes());
+        for (i, &(address, bytes, kind)) in arenas.iter().enumerate() {
+            let at = 72 + i * 24;
+            put(&mut raw, at, &address.to_le_bytes());
+            put(&mut raw, at + 8, &bytes.to_le_bytes());
+            put(&mut raw, at + 16, &kind.to_le_bytes());
+        }
+        let mut crc = Crc32::new();
+        crc.update(&raw[..12]);
+        crc.update(&[0; 4]);
+        crc.update(&raw[16..]);
+        put(&mut raw, 12, &crc.value().to_le_bytes());
+        raw
+    }
+
+    fn memory(ranges: &[(u64, u64)]) -> ObjectMemory<8, 16> {
+        let mut memory = ObjectMemory::new(7);
+        for &(address, bytes) in ranges {
+            memory.add_range(Tier::Ram, Range { address, bytes }).unwrap();
+        }
+        memory
+    }
+
+    #[test]
+    fn imported_arenas_are_pinned_objects_at_their_declared_placement() {
+        let raw = catalogue(&[(0x1000, 0x1000, 1), (0x4000, 0x800, 4)]);
+        let mut memory = memory(&[(0x1000, 0x1000), (0x4000, 0x1000)]);
+        let mut slots = [Slot::FREE, Slot::FREE];
+        let catalogue = BootCatalogue::parse(&raw, DISK).unwrap();
+        let Ok(scope) = Scope::import(&mut memory, catalogue, &mut slots) else {
+            panic!("both arenas are inside the pool");
+        };
+        assert!(scope.complete() && !scope.is_empty());
+        assert_eq!(scope.len(), 2);
+        let object = scope.object(&memory, 1).unwrap();
+        assert_eq!((object.kind, object.bytes), (Kind::Program, 0x800));
+        assert_eq!(object.location.tier, Tier::Ram);
+        assert_eq!(object.location.address, 0x4000);
+        assert_eq!(scope.descriptor(0).unwrap().kind, 1);
+        assert_eq!(memory.pinned(scope.lease(0).unwrap()).unwrap().kind, Kind::KvBlock);
+        assert_eq!(scope.descriptor(2), Err(Error::Invalid));
+        assert!(scope.lease(2).is_err());
+    }
+
+    #[test]
+    fn retire_frees_every_reservation_and_returns_the_slots() {
+        let raw = catalogue(&[(0x1000, 0x1000, 0), (0x2000, 0x1000, 2)]);
+        let mut memory = memory(&[(0x1000, 0x2000)]);
+        let mut slots = [Slot::FREE, Slot::FREE];
+        let catalogue = BootCatalogue::parse(&raw, DISK).unwrap();
+        let Ok(scope) = Scope::import(&mut memory, catalogue, &mut slots) else {
+            panic!("both arenas are inside the pool");
+        };
+        let ids: std::vec::Vec<_> = memory.objects().map(|o| o.id).collect();
+        assert_eq!(ids.len(), 2);
+        let Ok(slots) = scope.retire(&mut memory) else {
+            panic!("nothing else retains the arenas");
+        };
+        assert!(slots.iter().all(Slot::free));
+        assert_eq!(memory.objects().count(), 0);
+        // The reservation is gone: the same extents import again.
+        let catalogue = BootCatalogue::parse(&raw, DISK).unwrap();
+        assert!(Scope::import(&mut memory, catalogue, slots).is_ok());
+    }
+
+    #[test]
+    fn storage_must_be_one_free_slot_per_ram_descriptor() {
+        let raw = catalogue(&[(0x1000, 0x1000, 0)]);
+        let mut memory = memory(&[(0x1000, 0x1000)]);
+        let parse = || BootCatalogue::parse(&raw, DISK).unwrap();
+        let mut none: [Slot; 0] = [];
+        assert_eq!(Scope::import(&mut memory, parse(), &mut none).err().unwrap().0, Error::Invalid);
+        let mut two = [Slot::FREE, Slot::FREE];
+        assert_eq!(Scope::import(&mut memory, parse(), &mut two).err().unwrap().0, Error::Invalid);
+        // Nothing was touched by the refusals.
+        assert_eq!(memory.objects().count(), 0);
+    }
+
+    #[test]
+    fn an_unknown_kind_is_refused_before_the_table_changes() {
+        let raw = catalogue(&[(0x1000, 0x1000, 0), (0x2000, 0x1000, 5)]);
+        let mut memory = memory(&[(0x1000, 0x2000)]);
+        let mut slots = [Slot::FREE, Slot::FREE];
+        let catalogue = BootCatalogue::parse(&raw, DISK).unwrap();
+        let (error, scope) = Scope::import(&mut memory, catalogue, &mut slots).err().unwrap();
+        assert_eq!(error, Error::Invalid);
+        assert!(scope.is_empty() && !scope.complete());
+        assert_eq!(memory.objects().count(), 0);
+    }
+
+    #[test]
+    fn a_partial_import_returns_the_owner_that_can_roll_it_back() {
+        // The second arena is outside the pool, so only the first is imported.
+        let raw = catalogue(&[(0x1000, 0x1000, 0), (0x9000, 0x1000, 0)]);
+        let mut memory = memory(&[(0x1000, 0x1000)]);
+        let mut slots = [Slot::FREE, Slot::FREE];
+        let catalogue = BootCatalogue::parse(&raw, DISK).unwrap();
+        let (_, scope) = Scope::import(&mut memory, catalogue, &mut slots).err().unwrap();
+        assert_eq!(scope.len(), 1);
+        assert!(!scope.complete());
+        // An incomplete owner hands out no descriptor or lease.
+        assert_eq!(scope.descriptor(0), Err(Error::Busy));
+        assert!(scope.lease(0).is_err());
+        assert_eq!(memory.objects().count(), 1);
+        let Ok(slots) = scope.retire(&mut memory) else {
+            panic!("the one pin is released by retire");
+        };
+        assert!(slots.iter().all(Slot::free));
+        assert_eq!(memory.objects().count(), 0);
+    }
+}
