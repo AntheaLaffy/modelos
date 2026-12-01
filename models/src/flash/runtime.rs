@@ -2419,7 +2419,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     fn plan_round(&mut self, round: modelos_core::engine::policy::StepRound) {
         self.planned = round;
     }
-    fn set_placement(&mut self, table: modelos_core::engine::policy::Placement) {
+    fn set_placement(&mut self, table: modelos_core::engine::policy::abi::Placement) {
         if let Some(filler) = self.filler {
             filler.set_placement(table);
             // The Instance writes a table between Steps on the owner core,

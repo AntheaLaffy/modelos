@@ -393,7 +393,7 @@ pub struct Gpu<'a> {
     placement: Option<Placement>,
     /// The table the Instance's policy wrote last; the owner reads its
     /// `prefill` bit when it picks each Step's prompt round.
-    pub(crate) table: crate::engine::policy::Placement,
+    pub(crate) table: crate::engine::policy::abi::Placement,
     pending: Option<Binding<'a>>,
     /// The channel `unload` detached from this model, held for the rebuild a
     /// later `load` performs over the same retained Image stages. A park hands
@@ -432,14 +432,7 @@ impl<'a> Gpu<'a> {
             copy_loan: None,
             prefix: crate::memory::tier::Store::new(),
             placement: None,
-            table: crate::engine::policy::Placement {
-                lru: false,
-                pcie_num: None,
-                pcie_auto: None,
-                prefill: false,
-                tail_skip: 0,
-                ram_keep: 0,
-            },
+            table: crate::engine::policy::abi::Placement::NONE,
             pending: None,
             released: None,
             mixed: false,

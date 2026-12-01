@@ -275,16 +275,16 @@ impl Policy {
     /// (`INVALID`/`UNSUPPORTED` from the object) leaves both as they were.
     pub(crate) fn place(
         &mut self,
-        placement: crate::engine::policy::Placement,
+        placement: crate::engine::policy::abi::Placement,
         counters: crate::engine::policy::Counters,
         link: u64,
         table: Option<&dyn crate::engine::policy::SwapTable>,
         inputs: &Inputs,
         join: Option<(&dyn Fn(u32, u32) -> crate::Result<crate::model::join::Eligibility>, crate::model::join::Bank<'_>)>,
-    ) -> Option<crate::engine::policy::Placement> {
+    ) -> Option<crate::engine::policy::abi::Placement> {
         let mut context = abi::Context {
-            placement: to_abi(placement),
-            placement_out: to_abi(placement),
+            placement,
+            placement_out: placement,
             counters,
             link,
             hooks: abi::HOOK_PLACEMENT,
@@ -317,7 +317,7 @@ impl Policy {
         if let Some(join) = join {
             self.publish_join(join.1);
         }
-        let next = from_abi(context.placement_out);
+        let next = context.placement_out;
         (next != placement).then_some(next)
     }
     /// Fill the Join scratch with the mechanism's tables and facts.
@@ -467,31 +467,6 @@ impl Policy {
             return;
         }
         table.set_lookup(&drafts.lookup[..len], drafts.matched as usize);
-    }
-}
-
-/// The ABI form of the placement table.
-fn to_abi(p: crate::engine::policy::Placement) -> abi::Placement {
-    abi::Placement {
-        lru: u32::from(p.lru),
-        pcie_num: p.pcie_num.map_or(-1, i32::from),
-        pcie_auto: p.pcie_auto.map_or(-1, i32::from),
-        prefill: u32::from(p.prefill),
-        tail_skip: u32::from(p.tail_skip),
-        ram_keep: u32::from(p.ram_keep),
-    }
-}
-
-/// The engine form of the placement table. A share a policy wrote outside
-/// `u16` (or -1) names none, which is the table's own "unset".
-fn from_abi(p: abi::Placement) -> crate::engine::policy::Placement {
-    crate::engine::policy::Placement {
-        lru: p.lru != 0,
-        pcie_num: u16::try_from(p.pcie_num).ok(),
-        pcie_auto: u16::try_from(p.pcie_auto).ok(),
-        prefill: p.prefill != 0,
-        tail_skip: p.tail_skip.min(u32::from(u8::MAX)) as u8,
-        ram_keep: p.ram_keep.min(u32::from(crate::memory::tier::seed::WHOLE)) as u16,
     }
 }
 
@@ -692,14 +667,11 @@ mod tests {
 
     /// The table the sample writes with no input: LRU walk, share 3, no auto
     /// share, no KV observation and no state row.
-    fn sample_table() -> crate::engine::policy::Placement {
-        crate::engine::policy::Placement {
-            lru: true,
-            pcie_num: Some(3),
-            pcie_auto: None,
-            prefill: false,
-            tail_skip: 0,
-            ram_keep: 0,
+    fn sample_table() -> crate::engine::policy::abi::Placement {
+        crate::engine::policy::abi::Placement {
+            lru: 1,
+            pcie_num: 3,
+            ..crate::engine::policy::abi::Placement::NONE
         }
     }
 
@@ -708,7 +680,7 @@ mod tests {
         let mut policy = Policy::new(sample()).expect("a built object loads");
         assert_eq!(policy.version(), abi::VERSION);
         assert!(policy.bytes() >= sample().len(), "its segments cover it");
-        let before = crate::engine::policy::Placement::default();
+        let before = crate::engine::policy::abi::Placement::NONE;
         let next = policy
             .place(before, Default::default(), 0, None, &Inputs::none(), None)
             .expect("the sample writes a different table");
@@ -730,7 +702,7 @@ mod tests {
         let table = Table::new();
         let next = policy
             .place(
-                crate::engine::policy::Placement::default(),
+                crate::engine::policy::abi::Placement::NONE,
                 Default::default(),
                 1024,
                 Some(&table),
@@ -787,7 +759,7 @@ mod tests {
         inputs.states = states.into_boxed_slice();
         let next = policy
             .place(
-                crate::engine::policy::Placement::default(),
+                crate::engine::policy::abi::Placement::NONE,
                 Default::default(),
                 0,
                 None,
@@ -795,7 +767,7 @@ mod tests {
                 None,
             )
             .expect("the sample writes a table");
-        assert!(next.prefill, "the KV observation reached the object");
+        assert!(next.prefill != 0, "the KV observation reached the object");
         assert_eq!(next.tail_skip, 12, "all twelve state rows reached it");
         // The draft hook carries the same inputs.
         let mut drafts = Drafts::new();
@@ -901,7 +873,7 @@ mod tests {
     fn the_default_object_refines_the_one_request_share_and_a_fixed_share_holds() {
         // Strata's measured case (`pcie.rs`): a 13 GB/s link, 1.5 MB blobs,
         // 35 us a missed Expert, 0.55 refined to 0.15 after 48 windows.
-        let run = |table: crate::engine::policy::Placement| {
+        let run = |table: crate::engine::policy::abi::Placement| {
             let mut policy = Policy::new(DEFAULT).expect("the default object loads");
             let mut seen = crate::engine::policy::Counters {
                 alone_windows: 1,
@@ -925,10 +897,10 @@ mod tests {
             }
             changed
         };
-        let open = crate::engine::policy::Placement::default();
-        assert_eq!(run(open).and_then(|t| t.pcie_auto), Some(38), "3/20 of 256");
-        let fixed = crate::engine::policy::Placement {
-            pcie_num: Some(0),
+        let open = crate::engine::policy::abi::Placement::NONE;
+        assert_eq!(run(open).and_then(|t| t.automatic()), Some(38), "3/20 of 256");
+        let fixed = crate::engine::policy::abi::Placement {
+            pcie_num: 0,
             ..open
         };
         assert_eq!(run(fixed), None, "a share the table fixes is never refined");
@@ -939,7 +911,7 @@ mod tests {
         let mut policy = Policy::new(DEFAULT).expect("the default object loads");
         let mut table = Table::new();
         table.usage = [3.0, 0.5, 5.0, 1.0];
-        let open = crate::engine::policy::Placement::default();
+        let open = crate::engine::policy::abi::Placement::NONE;
         let mut seen = crate::engine::policy::Counters::default();
         for _ in 0..3 {
             seen.decode_windows += 1;

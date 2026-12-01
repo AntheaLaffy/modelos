@@ -797,7 +797,7 @@ fn write_control(json: &mut Json<'_>, connection: &Connection) -> fmt::Result {
                 .get(connection.length..connection.length + connection.body);
             match body.ok_or(Error::Invalid).and_then(|bytes| unsafe { engine::attach_policy(instance, bytes) }) {
                 Ok((bytes, version, placement)) => write!(json, "{{\"accepted\":true,\"instance\":{},\"bytes\":{},\"version\":{},\"placement\":{{\"lru\":{},\"pcie_num\":{}}},\"error\":0}}",
-                    instance, bytes, version, placement.lru, placement.pcie_num.map_or(-1, i32::from)),
+                    instance, bytes, version, placement.lru != 0, placement.pcie_num),
                 Err(error) => write!(json, "{{\"accepted\":false,\"error\":{}}}", error as u32),
             }
         }
@@ -812,11 +812,11 @@ fn write_control(json: &mut Json<'_>, connection: &Connection) -> fmt::Result {
                     let policy = instance.policy();
                     (result, policy, policy.placement())
                 }
-                Err(error) => (Err(error), policy, Default::default()),
+                Err(error) => (Err(error), policy, engine::policy::abi::Placement::NONE),
             };
             write!(json, "{{\"accepted\":{},\"instance\":{instance},\"policy\":\"{}\",\"placement\":{{\"lru\":{},\"pcie_num\":{}}},\"error\":{}}}",
-                result.is_ok(), policy.name().to_str().unwrap_or("unknown"), placement.lru,
-                placement.pcie_num.map_or(-1, i32::from), result.err().map_or(0, |error| error as u32))
+                result.is_ok(), policy.name().to_str().unwrap_or("unknown"), placement.lru != 0,
+                placement.pcie_num, result.err().map_or(0, |error| error as u32))
         }
         Route::NativeImages => {
             json.write_str("{\"native_sources\":[")?;

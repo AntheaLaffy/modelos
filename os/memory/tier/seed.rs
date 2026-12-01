@@ -3,7 +3,7 @@
 //! The caller supplies ranked keys after excluding the actually filled GPU
 //! cache. A blob becomes kept only after all three original parts land.
 //! How many stay kept is the placement table's share
-//! (`policy::Placement::ram_keep`) through one rule, `budget`: the cursor
+//! (`policy::abi::Placement::ram_keep`) through one rule, `budget`: the cursor
 //! reads it at its start and at a later table (`Seed::limit`), and a smaller
 //! share gives its surplus back to the clock (`return_surplus`).
 use super::{resident::SlotReads, RamTier, CLASS, KEPT};

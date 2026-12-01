@@ -182,6 +182,10 @@ impl Placement {
     pub fn automatic(self) -> Option<u16> {
         u16::try_from(self.pcie_auto).ok()
     }
+    /// The keep share, at most the whole pool (256).
+    pub fn keep(self) -> u16 {
+        self.ram_keep.min(256) as u16
+    }
 }
 
 /// One adaptive-tier swap: `incoming` takes `outgoing`'s VRAM slot in `layer`.

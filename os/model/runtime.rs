@@ -151,7 +151,7 @@ pub trait Runtime<'a> {
     fn plan_round(&mut self, _round: crate::engine::policy::StepRound) {}
     /// The placement table the Instance's policy writes, for a model that
     /// owns a cache. A model with no cache ignores it.
-    fn set_placement(&mut self, _table: crate::engine::policy::Placement) {}
+    fn set_placement(&mut self, _table: crate::engine::policy::abi::Placement) {}
     /// The Image-declared Join dictionaries. Policy hooks may publish through
     /// this borrowed port between Steps; models without Joins expose none.
     fn join_policy(&self) -> Option<super::join::Bank<'_>> {

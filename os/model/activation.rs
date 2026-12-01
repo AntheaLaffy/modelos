@@ -427,7 +427,7 @@ pub trait Model<'a> {
     fn adopt_weights(
         &self,
         reader: crate::WeightReader,
-        table: crate::engine::policy::Placement,
+        table: crate::engine::policy::abi::Placement,
     ) -> Option<crate::WeightReader> {
         let _ = table;
         Some(reader)

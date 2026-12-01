@@ -591,7 +591,7 @@ fn a_posted_policy_object_attaches_to_the_instance_it_names() {
     };
     let before = unsafe { registry::get(id).unwrap().policy_table() };
     assert_eq!(
-        before.pcie_num, None,
+        before.pcie_num, -1,
         "the Image's own table before the object"
     );
     let object = crate::engine::policy::loaded::sample();
@@ -622,8 +622,8 @@ fn a_posted_policy_object_attaches_to_the_instance_it_names() {
     assert!(text.contains("\"accepted\":true"), "{text}");
     // The object's table, at the attachment.
     let after = unsafe { registry::get(id).unwrap().policy_table() };
-    assert!(after.lru);
-    assert_eq!(after.pcie_num, Some(3));
+    assert!(after.lru != 0);
+    assert_eq!(after.pcie_num, 3);
     unsafe {
         registry::get(id).unwrap().quiesce().unwrap();
         registry::get(id).unwrap().retire().unwrap();

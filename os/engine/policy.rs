@@ -375,22 +375,22 @@ mod hook_tests {
 
     #[test]
     fn a_long_lone_prompt_takes_the_prefill_when_the_table_allows_it() {
-        let on = Placement {
-            prefill: true,
-            ..Placement::default()
+        let on = abi::Placement {
+            prefill: 1,
+            ..abi::Placement::NONE
         };
         assert_eq!(prompt_round(on, 8, 505, 1, 0, 158), StepRound::Prefill);
         assert_eq!(
-            prompt_round(Placement::default(), 8, 505, 1, 0, 158),
+            prompt_round(abi::Placement::NONE, 8, 505, 1, 0, 158),
             StepRound::Window
         );
     }
 
     #[test]
     fn a_short_shared_or_mixed_step_stays_on_the_window() {
-        let on = Placement {
-            prefill: true,
-            ..Placement::default()
+        let on = abi::Placement {
+            prefill: 1,
+            ..abi::Placement::NONE
         };
         assert_eq!(
             prompt_round(on, 8, 505, 1, 0, 8),
@@ -421,38 +421,6 @@ mod hook_tests {
     }
 }
 
-/// The placement table a policy writes between Steps and a model's
-/// mechanism reads each round (design.md: "Policies produce tables ... the
-/// mechanism only reads it"). `lru` orders the RAM tier's eviction by its
-/// clock instead of the mechanism's random draw; `pcie_num` is the share of
-/// a layer's missed Experts that go over PCIe, as Strata's `pcie_num` (the
-/// share x 256), `None` for the Image's own captured value; the old
-/// `pcie_share` named the `probe`
-/// Join's share over PCIe, in eighths of a round's misses whose blob the GPU
-/// maps (0 keeps every miss on the CPU workers); `prefill` lets the owner
-/// run a Step's prompt rows as the model's prefill template instead of its
-/// window (`prompt_round`); `tail_skip` is the route tail skip's rank
-/// (Strata's `STRATA_ROUTE_TAIL_SKIP`, 7 by default on one CUDA GPU): in a
-/// decode window of one Request, a missed Expert that every row routes at
-/// that rank or lower is neither read nor computed (0 turns it off);
-/// `pcie_auto` is the share the placement policy refined for one-Request
-/// windows from the CPU pool's rate (Strata's `PcieAuto`, `os/policy-default`),
-/// `None` until it reads one; a fixed `pcie_num` holds over it.
-/// `ram_keep` is how much of the RAM tier's pool the profile's ranked seed
-/// may keep (`docs/algorithms.md` F3), in 256ths of the pool's usable slots
-/// (`memory::tier::seed::budget`: 0 keeps nothing, 256 all but the Image's
-/// miss set); a smaller share written later gives the surplus back to the
-/// clock (`memory::tier::seed::return_surplus`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Placement {
-    pub lru: bool,
-    pub pcie_num: Option<u16>,
-    pub pcie_auto: Option<u16>,
-    pub prefill: bool,
-    pub tail_skip: u8,
-    pub ram_keep: u16,
-}
-
 /// The keep share every policy writes (`Placement::ram_keep`): a quarter of
 /// the RAM tier's pool, 64 of 256, for the profile's ranked seed (F3), and
 /// three quarters for the clock. The clock is the only RAM cache of the
@@ -475,7 +443,7 @@ pub struct Placement {
 ///   that served 11-22's decode at 49 ms, with the hottest keys held apart
 ///   so they take none of it; the kept quarter is Strata's pinned set for
 ///   the GPU's in-place reads.
-pub const RAM_KEEP: u16 = 64;
+pub const RAM_KEEP: u32 = 64;
 
 /// Which round the owner runs a Step's prompt rows as, picked for each
 /// Step (design.md: the owner picks window or prefill per Step at run
@@ -485,14 +453,14 @@ pub const RAM_KEEP: u16 = 64;
 /// runs one Request's own rows, so a Step with decode rows or several
 /// prompts stays on the window.
 pub fn prompt_round(
-    table: Placement,
+    table: abi::Placement,
     window: u32,
     prefill: u32,
     prompts: u32,
     decodes: u32,
     left: u32,
 ) -> StepRound {
-    if table.prefill && prefill > window && prompts == 1 && decodes == 0 && left > window {
+    if table.prefill != 0 && prefill > window && prompts == 1 && decodes == 0 && left > window {
         StepRound::Prefill
     } else {
         StepRound::Window

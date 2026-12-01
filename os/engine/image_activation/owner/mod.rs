@@ -1994,7 +1994,7 @@ impl Owner {
                                 let table =
                                     crate::engine::owner::registry::get(resources.instance())
                                         .map(|instance| instance.policy_table())
-                                        .unwrap_or_default();
+                                        .unwrap_or(modelos_policy_abi::Placement::NONE);
                                 match body.hand_over_weights(table) {
                                     Ok(adopted) => {
                                         crate::log::note(b"ROLE_GRAPH_WEIGHTS adopted=", &[

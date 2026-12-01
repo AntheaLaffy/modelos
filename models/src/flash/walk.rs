@@ -864,22 +864,22 @@ impl Filler {
     /// warm first token 2.32 s against 2.09, `co22`), so the policies'
     /// default share is 0. The seed's keep share (`ram_keep`) is taken here
     /// and applied by `hold_keep_share`.
-    pub(crate) fn set_placement(&self, table: modelos_core::engine::policy::Placement) {
-        self.tier.set_lru(table.lru);
+    pub(crate) fn set_placement(&self, table: modelos_core::engine::policy::abi::Placement) {
+        self.tier.set_lru(table.lru != 0);
         self.fills.pcie_num.store(
-            table.pcie_num.map_or(PCIE_IMAGE, |n| u32::from(n.min(256))),
+            table.share().map_or(PCIE_IMAGE, |n| u32::from(n.min(256))),
             Ordering::Relaxed,
         );
         self.fills.pcie_auto.store(
             table
-                .pcie_auto
+                .automatic()
                 .map_or(PCIE_IMAGE, |n| u32::from(n.min(256))),
             Ordering::Relaxed,
         );
         self.fills
             .tail_skip
-            .store(u32::from(table.tail_skip), Ordering::Relaxed);
-        self.ram_keep.set(table.ram_keep);
+            .store(table.tail_skip, Ordering::Relaxed);
+        self.ram_keep.set(table.keep());
     }
     /// The keep share `set_placement` took, between Steps: a seed still
     /// running stops at it (`Seed::limit`), and kept blobs past it go back

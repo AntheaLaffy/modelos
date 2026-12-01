@@ -26,7 +26,7 @@ impl Gpu<'_> {
             .ok_or(Error::State)?
             .reserve(w, prompt, budget)
     }
-    pub fn set_placement(&mut self, table: crate::engine::policy::Placement) {
+    pub fn set_placement(&mut self, table: crate::engine::policy::abi::Placement) {
         self.table = table;
         if let Some(native) = self.native.as_mut() {
             native.set_placement(table)
@@ -471,7 +471,7 @@ mod budget_tests;
 pub unsafe fn attach_policy(
     instance: u64,
     bytes: &[u8],
-) -> crate::Result<(u64, u32, crate::engine::policy::Placement)> {
+) -> crate::Result<(u64, u32, crate::engine::policy::abi::Placement)> {
     let object = alloc::boxed::Box::new(crate::engine::policy::loaded::Policy::new(bytes)?);
     let size = object.bytes() as u64;
     let version = object.version();

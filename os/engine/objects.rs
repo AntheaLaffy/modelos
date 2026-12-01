@@ -102,12 +102,12 @@ impl Policy {
     ///
     /// Every policy lets the profile's ranked RAM seed keep a quarter of the
     /// pool (`policy::RAM_KEEP`, reasoned there; `docs/algorithms.md` F3).
-    pub const fn placement(self) -> crate::engine::policy::Placement {
-        crate::engine::policy::Placement {
-            lru: matches!(self, Self::Lru),
-            pcie_num: None,
-            pcie_auto: None,
-            prefill: true,
+    pub const fn placement(self) -> crate::engine::policy::abi::Placement {
+        crate::engine::policy::abi::Placement {
+            lru: matches!(self, Self::Lru) as u32,
+            pcie_num: -1,
+            pcie_auto: -1,
+            prefill: 1,
             tail_skip: 7,
             ram_keep: crate::engine::policy::RAM_KEEP,
         }
@@ -117,9 +117,9 @@ impl Policy {
     /// only then: `set_policy` may switch an Instance to such a policy
     /// between Steps, and the arena must already be there.
     pub const fn any_prefill() -> bool {
-        Self::RoundRobin.placement().prefill
-            || Self::Deadline.placement().prefill
-            || Self::Lru.placement().prefill
+        Self::RoundRobin.placement().prefill != 0
+            || Self::Deadline.placement().prefill != 0
+            || Self::Lru.placement().prefill != 0
     }
     /// The policy a control request names, or `None` for one this build does
     /// not run. Only names that exist above are accepted: a name accepted and
@@ -571,7 +571,7 @@ pub struct Instance<'a> {
     /// nothing is measured yet, so no route is chosen.
     pub(crate) costs: crate::engine::policy::Costs,
     /// The placement table its policy object last wrote.
-    placement: crate::engine::policy::Placement,
+    placement: crate::engine::policy::abi::Placement,
     /// Its policy object (`policy::loaded`): the default one from
     /// registration (`os/policy-default`) until the control port attaches
     /// another. It writes the placement, adaptive-tier and draft tables
@@ -1056,7 +1056,7 @@ impl<'a> Instance<'a> {
         Ok(())
     }
     /// The placement table this Instance's mechanism reads now.
-    pub fn policy_table(&self) -> crate::engine::policy::Placement {
+    pub fn policy_table(&self) -> crate::engine::policy::abi::Placement {
         self.placement
     }
     /// One round of the policy object: the placement and adaptive-tier
@@ -1213,7 +1213,7 @@ impl<'a> Instance<'a> {
     /// A newly bound model counts from zero, so its policy object starts
     /// over, from the Instance's policy's table. A refused mapping keeps the
     /// one that runs, with what it learned.
-    pub(crate) fn restart_placement(&mut self) -> crate::engine::policy::Placement {
+    pub(crate) fn restart_placement(&mut self) -> crate::engine::policy::abi::Placement {
         let _ = self.loaded.restart();
         self.placement = self.policy.placement();
         self.placement

@@ -1958,7 +1958,7 @@ impl Body {
     /// Owner core, after `poll` reported every load drained.
     pub unsafe fn hand_over_weights(
         &mut self,
-        table: crate::engine::policy::Placement,
+        table: crate::engine::policy::abi::Placement,
     ) -> Result<bool> {
         if !self.done {
             return Err(Error::State);
