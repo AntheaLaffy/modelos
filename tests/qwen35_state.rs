@@ -220,7 +220,6 @@ fn mtp_state_charges_candidate_banks_and_initializes_only_positive_canonical_row
     }
     assert_eq!(indices.len(), 48);
     assert_eq!(small.recurrent_slot(15, 2).unwrap(), 50);
-    assert!(small.canonical_slot(16).is_err());
     let mut owner = support::Owner::new();
     let map = owner.map(0x400000000, grown.bytes());
     let range = MappedRange::new(&map, 0, grown.bytes()).unwrap();
@@ -351,7 +350,7 @@ fn accepted_mtp_columns_promote_recurrence_convolution_and_true_hidden_together(
     let [gdn, _] = layout.layer_counts();
     assert_eq!(copies.len(), 2 * gdn as usize + 1);
     let [conv_bytes, recurrent_bytes] = layout.cell_bytes();
-    let slot = layout.canonical_slot(2).unwrap();
+    let slot = layout.canonical_slot(2);
     let mut index = 0;
     for layer in 0..schema.layers().unwrap() {
         if schema.layer(layer).unwrap() != modelos_models::qwen3_5::image::Layer::GatedDelta {

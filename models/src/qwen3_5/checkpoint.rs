@@ -43,9 +43,7 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
         copy: StateCopy,
         sequence: &[u32],
     ) -> Result<Self> {
-        let physical = geometry
-            .canonical_slot(reservation.handle().slot)
-            .map_err(invalid)?;
+        let physical = geometry.canonical_slot(reservation.handle().slot);
         let current = reservation.version();
         current.checkpoint().map_err(|_| Error::Invalid)?;
         let version = match copy {

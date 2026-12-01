@@ -147,11 +147,11 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
     assert_ne!(regions[0].address, target_regions[0].address);
     assert_eq!(
         regions[0].address,
-        range.address() + u64::from(geometry.canonical_slot(3).unwrap()) * 61440
+        range.address() + u64::from(geometry.canonical_slot(3)) * 61440
     );
     assert_eq!(
         target_regions[0].address,
-        target_range.address() + u64::from(grown.canonical_slot(11).unwrap()) * 61440
+        target_range.address() + u64::from(grown.canonical_slot(11)) * 61440
     );
     assert_ne!(source.slot(0).unwrap(), target.slot(0).unwrap());
     let mut offset = 0;

@@ -194,14 +194,14 @@ impl Layout {
     }
     /// Source SG slot0 is legal; original CUDA MTP slot0 is reserved. The
     /// source's primary capacity and stride stay intact with a one-slot bias.
-    pub fn canonical_slot(&self, lease: u32) -> Result<u32> {
-        Ok(lease + u32::from(self.has_mtp()))
+    pub fn canonical_slot(&self, lease: u32) -> u32 {
+        lease + u32::from(self.has_mtp())
     }
     pub fn recurrent_slot(&self, lease: u32, column: u32) -> Result<u32> {
         if !self.has_mtp() || column >= self.columns {
             return Err(Error::Bounds);
         }
-        let first = self.canonical_slot(lease)?;
+        let first = self.canonical_slot(lease);
         if column == 0 {
             Ok(first)
         } else {
@@ -239,7 +239,7 @@ impl Layout {
             if keep == 1 {
                 continue;
             }
-            let slot = self.canonical_slot(lease)?;
+            let slot = self.canonical_slot(lease);
             for layer in 0..schema.layers()? {
                 if schema.layer(layer)? != Layer::GatedDelta {
                     continue;
@@ -357,7 +357,7 @@ impl Layout {
         column: u32,
         field: MtpField,
     ) -> Result<MappedRange<'a>> {
-        let slot = self.canonical_slot(lease)?;
+        let slot = self.canonical_slot(lease);
         let index = (slot as u64 * self.columns as u64) + column as u64;
         let (base, width) = match field {
             MtpField::TargetHidden => (self.hidden_offset, self.hidden_row),
