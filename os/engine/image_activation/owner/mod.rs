@@ -1449,13 +1449,7 @@ impl Owner {
             let Some(Ok(image)) = self.native_image.as_mut() else {
                 return Err(crate::Error::State);
             };
-            if let Err((error, parts)) = image.return_parts(parts) {
-                self.body = Some(image::activation::body::Body::new(
-                    parts,
-                    envelope::role_now_ns(),
-                ));
-                return Err(error);
-            }
+            image.return_parts(parts);
             self.next_activation_step = next;
             match wake {
                 Some(_) => registered.refuse_wake(),

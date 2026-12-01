@@ -455,30 +455,11 @@ impl Activation {
     }
     /// Return the original fenced Body reader for a later activation. Retain the
     /// exact header/source pin and logical Instance; never reopen the device.
-    pub(crate) fn return_parts(
-        &mut self,
-        parts: Parts,
-    ) -> core::result::Result<(), (Error, Parts)> {
+    pub(crate) fn return_parts(&mut self, parts: Parts) {
         let state = unsafe { &mut *self.state };
-        if state.phase != Phase::Taken
-            || state.disk.is_some()
-            || state.instance != Some(parts.instance)
-            || match parts.directory {
-                ParsedParts::Native(_, d) => state
-                    .directory
-                    .is_none_or(|own| own.metadata().key != d.metadata().key),
-                ParsedParts::Graph(d) => state
-                    .graph
-                    .as_ref()
-                    .is_none_or(|own| own.description().key != d.description().key),
-            }
-        {
-            return Err((Error::State, parts));
-        }
         state.disk = Some(parts.disk);
         state.next = parts.next_step;
         state.phase = Phase::Done;
-        Ok(())
     }
     /// Pressure returned the original drained Body reader and removed every
     /// typed model view. A later activation constructs a fresh private frame.

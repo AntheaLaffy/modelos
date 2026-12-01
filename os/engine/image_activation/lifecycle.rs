@@ -721,10 +721,7 @@ impl Completed {
             }
         }
         if let Some(parts) = self.returned.take() {
-            if let Err((error, parts)) = self.image.return_parts(parts) {
-                self.returned = Some(parts);
-                return Err(error);
-            }
+            self.image.return_parts(parts);
         }
         if self.image.graph().is_some() {
             self.image.retire_graph_context()?;
