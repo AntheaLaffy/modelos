@@ -222,18 +222,6 @@ pub struct Metadata {
     pub query_heads: u32,
     pub kv_heads: u32,
 }
-pub const METADATA_RANGES: [[u32; 2]; 10] = [
-    [0, 8],
-    [8, 8],
-    [16, 4],
-    [20, 4],
-    [24, 4],
-    [28, 4],
-    [32, 4],
-    [40, 8],
-    [48, 8],
-    [56, 8],
-];
 impl Metadata {
     /// The maximum is model numerical configuration, bounded by this
     /// admitted kernel's eight-partition capacity. It is not a captured shape.

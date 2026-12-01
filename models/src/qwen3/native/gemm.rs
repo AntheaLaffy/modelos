@@ -5,7 +5,6 @@
 use crate::qwen3::native::{Error, Result};
 
 pub const WMMA_PARAMETER_BYTES: usize = 360;
-pub const WMMA_DYNAMIC_SHARED: u32 = 16896;
 #[derive(Clone, Copy)]
 pub enum WmmaVariant {
     Tile16K128TwoStage,

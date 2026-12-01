@@ -318,9 +318,6 @@ impl Layout {
         }
         Ok(())
     }
-    pub fn gdn_prefix_bytes(&self) -> u64 {
-        self.kv_offset
-    }
     pub fn kv_row_bytes(&self) -> u64 {
         self.kv_row
     }

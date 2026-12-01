@@ -377,10 +377,6 @@ impl<'a, const N: usize> Step<'a, N> {
         self.cancelled = true;
     }
 
-    pub(crate) fn has_declared_peers(&self) -> bool {
-        self.declared_peers
-    }
-
     fn draining_peers(&self) -> bool {
         self.declared_peers
             && (self.flight != 0 || self.sealed && self.done != 0 && self.failure.is_none())
