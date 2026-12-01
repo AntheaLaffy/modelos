@@ -394,6 +394,7 @@ fn every_forward_parameter_extent_matches_the_real_admitted_entry() {
                         bytes_per_thread: per_thread,
                         tpc_slots: 512,
                     },
+                    None,
                 )
                 .unwrap();
                 launch::constant_geometry(&mut bank, &config);

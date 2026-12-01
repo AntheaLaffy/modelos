@@ -475,15 +475,11 @@ impl<'a> Sequence<'a> {
                 release_address: sequence.signal,
                 release_value: sequence.run_value,
             };
-            let mut words = if let Some(cluster) = cluster {
-                let words = launch::qmd_cluster_with_local(&config, &*sequence.local, cluster)?;
-                launch::constant_geometry_cluster(constants, &config, cluster, shared);
-                words
-            } else {
-                let words = launch::qmd_with_local(&config, &*sequence.local)?;
-                launch::constant_geometry(constants, &config);
-                words
-            };
+            let mut words = launch::qmd_with_local(&config, &*sequence.local, cluster)?;
+            match cluster {
+                Some(cluster) => launch::constant_geometry_cluster(constants, &config, cluster, shared),
+                None => launch::constant_geometry(constants, &config),
+            }
             constants[0x37c..0x380]
                 .copy_from_slice(&(config.local_bytes.div_ceil(16) * 16).to_le_bytes());
             sequence.list.record(sequence.stage, sequence.base, qmd, end, &mut words, true);
@@ -1235,6 +1231,7 @@ struct Invocation {
                     release_value: 42,
                 },
                 &op.local,
+                None,
             ).unwrap();
             sequence.captured(&captured, None, None).unwrap();
             sequence.publish(workers[0]).unwrap();
@@ -1499,7 +1496,7 @@ struct Invocation {
             release_address: 0x206a3eedc,
             release_value: 6,
         };
-        let original = launch::qmd_with_local(&config, &op.local).unwrap();
+        let original = launch::qmd_with_local(&config, &op.local, None).unwrap();
         let stage = &mut Stage([0; 8192]).0[1..];
         let mut push = [0u32; 128];
         let base = 0x500000000;

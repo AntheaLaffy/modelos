@@ -54,25 +54,15 @@ fn set(q: &mut [u32; 96], hi: usize, lo: usize, value: u64) {
         at += bits;
     }
 }
-pub fn qmd(launch: &Launch) -> Result<[u32; 96]> {
-    qmd_bound(launch, None)
-}
 /// The channel owner must retain the explicit local backing and its mapping
 /// through the final release, and publish local_pushbuffer before this QMD.
-pub fn qmd_with_local(launch: &Launch, local: &LocalStorage) -> Result<[u32; 96]> {
-    local.layout()?;
-    qmd_bound(launch, None)
-}
-/// The same generated descriptor with explicit original cluster geometry.
-pub fn qmd_cluster_with_local(
+/// A `cluster` gives the original cluster geometry.
+pub fn qmd_with_local(
     launch: &Launch,
     local: &LocalStorage,
-    cluster: Cluster,
+    cluster: Option<Cluster>,
 ) -> Result<[u32; 96]> {
     local.layout()?;
-    qmd_bound(launch, Some(cluster))
-}
-fn qmd_bound(launch: &Launch, cluster: Option<Cluster>) -> Result<[u32; 96]> {
     let l = launch;
     let shared = l
         .shared_bytes
@@ -481,7 +471,7 @@ mod cluster_tests {
             bytes_per_thread: 256,
             tpc_slots: 512,
         };
-        let template = qmd_cluster_with_local(&l, &local, c).unwrap();
+        let template = qmd_with_local(&l, &local, Some(c)).unwrap();
         assert_eq!((template[4] >> 23) & 7, 3);
         assert_eq!(template[64], 0x20202);
         assert_eq!(template[65], 1 << 31);
@@ -499,12 +489,12 @@ mod cluster_tests {
         assert_eq!(&bank[0x36c..0x370], &1u32.to_le_bytes());
         for dimensions in [[1, 1, 1], [2, 1, 1], [2, 2, 2]] {
             let c = Cluster { dimensions };
-            let q = qmd_cluster_with_local(&l, &local, c).unwrap();
+            let q = qmd_with_local(&l, &local, Some(c)).unwrap();
             constant_geometry_cluster(&mut bank, &l, c, 1028);
             for axis in 0..3 {
                 assert_eq!(q[39 + axis], l.grid[axis] / dimensions[axis]);
             }
         }
-        assert_eq!((qmd(&l).unwrap()[4] >> 23) & 7, 2);
+        assert_eq!((qmd_with_local(&l, &local, None).unwrap()[4] >> 23) & 7, 2);
     }
 }
