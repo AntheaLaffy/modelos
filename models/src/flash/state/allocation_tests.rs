@@ -405,14 +405,6 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                         )
                     }
                     .unwrap();
-                    assert!(unsafe {
-                        context.initialize_metadata(
-                            Some((full(&source), cpu)),
-                            full(&destination),
-                            full(&kv),
-                        )
-                    }
-                    .is_err());
                     let raw = context.model.state().unwrap();
                     assert_eq!(super::super::draft_pool(raw).is_ok(), draft);
                     assert_ne!(

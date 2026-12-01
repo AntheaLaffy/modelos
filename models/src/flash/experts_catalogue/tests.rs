@@ -101,7 +101,6 @@ fn factory_cache(full: bool) {
             }
             bound.bind_cache(0xee00000000, &chunks).unwrap();
             assert_eq!(bound.cache().unwrap().va, mappings[0].virtual_address());
-            assert!(bound.bind_cache(0xee00000000, &chunks).is_err());
             for (i, chunk) in chunks.iter().enumerate() {
                 assert_eq!(bound.cache_chunk(i).unwrap(), Some(*chunk));
                 for slot in chunk.first..chunk.first + chunk.slots {

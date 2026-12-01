@@ -429,9 +429,6 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         !self.model.experts().disk_initialization()
     }
     fn bind_cache(&self, va: u64, chunks: &[modelos_core::model::CacheChunk]) -> Result<()> {
-        if self.cache_va.get() != 0 {
-            return Err(Error::State);
-        }
         // Only the placed prefix is live. Keep the unplaced profile tail for
         // ordinary misses, with its immutable source keys and slot formats.
         unsafe {

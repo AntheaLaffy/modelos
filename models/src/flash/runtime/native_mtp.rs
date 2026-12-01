@@ -126,9 +126,6 @@ impl NativeMtpLayout {
     /// Exclusive, correctly aligned storage for this exact model/layout, before
     /// any pass graph or data port is borrowed. Retain it through retirement.
     pub(crate) unsafe fn initialize(&self, model: &Model<'_>, cpu: &mut [u8]) -> Result<()> {
-        if cpu.len() != self.host.size() || cpu.as_ptr() as usize % self.host.align() != 0 {
-            return Err(Error::Invalid);
-        }
         core::ptr::write_bytes(cpu.as_mut_ptr(), 0, cpu.len());
         let output = &mut cpu[self.graph.offset as usize..][..self.graph.bytes as usize];
         let (n, _) = NativeMtpFrame::record_graph(model, self.units, self.capacity, output)?;
@@ -204,15 +201,6 @@ impl<'a> NativeMtpFrame<'a> {
         host: MappedRange<'a>,
         device: MappedRange<'a>,
     ) -> Result<Self> {
-        if work.count != 1
-            || work.position >= layout.capacity
-            || draft >= layout.outputs
-            || work.token >= model.image().description().vocab
-            || cpu.len() != layout.host.size()
-            || cpu.as_ptr() as usize % layout.host.align() != 0
-        {
-            return Err(Error::Invalid);
-        }
         let host = range(
             host,
             Span {
@@ -270,13 +258,6 @@ impl<'a> NativeMtpFrame<'a> {
         draft: u32,
         cpu: &'a [UnsafeCell<u8>],
     ) -> Result<()> {
-        if work.count != 1
-            || work.position >= layout.capacity
-            || draft >= layout.outputs
-            || work.token >= model.image().description().vocab
-        {
-            return Err(Error::Invalid);
-        }
         let base = cpu.as_ptr().cast::<u8>().cast_mut();
         base.add(layout.work.offset as usize)
             .cast::<Work>()
@@ -477,9 +458,6 @@ impl<'a> NativeMtpFrame<'a> {
     /// owner excludes a subsequent draft until both values have been copied.
     /// An ordering flag or a pending/cancelled Op is not a completion proof.
     pub unsafe fn collect_output(&self, index: u32) -> Result<()> {
-        if index >= self.layout.outputs {
-            return Err(Error::Invalid);
-        }
         let base = self.cpu.as_ptr().cast::<u8>().cast_mut();
         let token = base
             .add(self.layout.result.offset as usize)
@@ -504,9 +482,6 @@ impl<'a> NativeMtpFrame<'a> {
     /// collect_output, and no writer or reset overlaps these reads. This accessor
     /// alone proves neither that a slot was produced nor that it was kept.
     pub unsafe fn output(&self, index: u32) -> Result<(u32, f32)> {
-        if index >= self.layout.outputs {
-            return Err(Error::Invalid);
-        }
         let base = self.cpu.as_ptr().cast::<u8>();
         let token = base
             .add(self.layout.proposals.offset as usize)

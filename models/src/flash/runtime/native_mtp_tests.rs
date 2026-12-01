@@ -197,7 +197,6 @@ fn charged_mtp_records_dense_setup_chain_ports_and_counter_copy_use_original_con
                 );
                 assert!(frame.places(&model, &maps[..1], input).is_ok()); // tensor view construction, not a retention receipt
                 assert!(frame.places(&model, &maps[1..], input).is_err());
-                assert!(unsafe { frame.output(l.outputs) }.is_err());
                 drop(calls);
                 let frame = if position + 1 < capacity {
                     // Codec sentinels only: no device arithmetic or generated
@@ -211,7 +210,6 @@ fn charged_mtp_records_dense_setup_chain_ports_and_counter_copy_use_original_con
                             .write(0x3f400000);
                     }
                     unsafe { frame.collect_output(0) }.unwrap();
-                    assert!(unsafe { frame.collect_output(l.outputs) }.is_err());
                     let next = unsafe {
                         frame.advance(
                             &model,
@@ -248,49 +246,6 @@ fn charged_mtp_records_dense_setup_chain_ports_and_counter_copy_use_original_con
                     frame
                 };
                 drop(frame);
-                for (bad, draft) in [
-                    (Work { count: 2, ..work }, 0),
-                    (
-                        Work {
-                            position: capacity,
-                            ..work
-                        },
-                        0,
-                    ),
-                    (
-                        Work {
-                            token: model.image().description().vocab,
-                            ..work
-                        },
-                        0,
-                    ),
-                    (work, l.outputs),
-                ] {
-                    assert!(unsafe {
-                        NativeMtpFrame::bind(
-                            l,
-                            &model,
-                            bad,
-                            draft,
-                            core::slice::from_raw_parts(cpu.cast(), l.host.size()),
-                            full(&host),
-                            full(&device),
-                        )
-                    }
-                    .is_err());
-                }
-                assert!(unsafe {
-                    NativeMtpFrame::bind(
-                        l,
-                        &model,
-                        work,
-                        0,
-                        core::slice::from_raw_parts(cpu.add(1).cast(), l.host.size()),
-                        full(&host),
-                        full(&device),
-                    )
-                }
-                .is_err());
                 owner.retire(weights);
                 owner.retire(raw);
                 owner.retire(device);

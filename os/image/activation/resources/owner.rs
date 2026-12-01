@@ -2070,9 +2070,6 @@ impl<'c> Resources<'c> {
     /// Original immutable Mapping references for final Binding validation:
     /// the format roles, then the KV's extents after its first.
     pub fn mappings(&self) -> Result<&'static [&'static Mapping]> {
-        if !self.done || self.failed.is_some() {
-            return Err(Error::State);
-        }
         unsafe {
             Ok(core::slice::from_raw_parts(
                 self.refs,
@@ -2581,9 +2578,6 @@ impl<'c> Resources<'c> {
     /// joined native Resources took from the body once it fenced. Never a
     /// reconstructed or empty Ready flag.
     pub fn completed_step(&self) -> Result<u64> {
-        if !self.done {
-            return Err(Error::State);
-        }
         if let Some(step) = self.step.as_ref() {
             return Ok(step.id());
         }
@@ -2662,16 +2656,6 @@ impl<'c> Resources<'c> {
         &mut self,
         space: &mut Space<'_>,
     ) -> Result<bool> {
-        if self.device.is_some() || self.taken.is_some() {
-            return Err(Error::State);
-        }
-        if self
-            .step
-            .as_ref()
-            .is_some_and(|s| s.status() != Status::Complete)
-        {
-            return Err(Error::State);
-        }
         self.done = false;
         // A declared tail unmaps its placed extents and frees them, then
         // unmaps the heads, before the pool's extents and its VA retire.

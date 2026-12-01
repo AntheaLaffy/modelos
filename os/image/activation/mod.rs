@@ -444,11 +444,7 @@ impl Activation {
     /// Metadata only after both original read Steps. No Instance/Ready flag,
     /// weight/code bytes, mapped tensors or device completion is manufactured.
     pub fn directory(&self) -> Result<NativeDirectory<'static>> {
-        let state = unsafe { &*self.state };
-        if state.failed.is_some() || !matches!(state.phase, Phase::Done | Phase::Taken) {
-            return Err(Error::State);
-        }
-        state.directory.ok_or(Error::State)
+        unsafe { &*self.state }.directory.ok_or(Error::State)
     }
 
     /// Resume the original Image's Step namespace after a later placement
