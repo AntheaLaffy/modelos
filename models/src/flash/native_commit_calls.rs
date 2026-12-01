@@ -47,11 +47,7 @@ impl Model<'_> {
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let g = self.geometry();
-        let channels =
-            g.hk.checked_mul(g.s)
-                .and_then(|n| n.checked_mul(2))
-                .and_then(|n| n.checked_add(g.zv))
-                .ok_or(Error::Bounds)?;
+        let channels = g.channels().ok_or(Error::Bounds)?;
         for group in groups.groups() {
             self.native_gdn_commit_calls(
                 &GdnInput {
@@ -135,11 +131,7 @@ impl Model<'_> {
         let records = records(p.records, p.rows)?;
         let w = self.prompt().weights();
         let g = self.geometry();
-        let channels =
-            g.hk.checked_mul(g.s)
-                .and_then(|n| n.checked_mul(2))
-                .and_then(|n| n.checked_add(g.zv))
-                .ok_or(Error::Bounds)?;
+        let channels = g.channels().ok_or(Error::Bounds)?;
         let raw = self.state().map_err(|_| Error::Invalid)?;
         let (canonical, bytes) =
             crate::flash::state::gdn_layer(raw, p.layer - p.layer / g.attention_interval)

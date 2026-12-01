@@ -265,11 +265,7 @@ impl super::Model<'_> {
         ab_key(p.rows)?;
         let weights = self.prompt().weights();
         let g = self.geometry();
-        let channels =
-            g.hk.checked_mul(g.s)
-                .and_then(|n| n.checked_mul(2))
-                .and_then(|n| n.checked_add(g.zv))
-                .ok_or(Error::Bounds)?;
+        let channels = g.channels().ok_or(Error::Bounds)?;
         let tensor = |role, ne0, ne1, kind| {
             let w = weights.tensor(p.layer, role).map_err(|_| Error::Invalid)?;
             super::program::locate(

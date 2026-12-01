@@ -28,7 +28,7 @@ pub fn decode_layer(
     out: &mut [u8],
 ) -> Result<(usize, NativeLayerBuffers)> {
     let g = model.geometry();
-    if layer >= g.layers || g.attention_interval < 2 {
+    if layer >= g.layers {
         return Err(Error::Invalid);
     }
     let mut writer = Writer::<0, 48, 40, 2048>::new([]);
@@ -36,7 +36,7 @@ pub fn decode_layer(
     let n = attention_read(model, layer, &mut bytes)?;
     let mut hc = [Operand::default(); 5];
     writer.append(&Graph::parse(&bytes[..n])?, &[], &mut hc)?;
-    let qsa = layer % g.attention_interval == g.attention_interval - 1;
+    let qsa = g.is_qsa(layer);
     let n = if qsa {
         decode_qsa(model, layer, &mut bytes)
     } else {

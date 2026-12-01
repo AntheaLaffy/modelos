@@ -202,7 +202,7 @@ impl<'image> Model<'image> {
             .map_err(|_| gpu::Error::Invalid)?;
         let index = state.running;
         let kv = state.pool;
-        let cap = g.idx_top_k.checked_add(3).ok_or(gpu::Error::Bounds)?;
+        let cap = g.index_capacity().ok_or(gpu::Error::Bounds)?;
         let steps = p.positions.mapped.head(extent(&[u64::from(p.rows), 16])?)?;
         let row = u64::from(p.rows);
         let qz = g.heads * g.head_dim;

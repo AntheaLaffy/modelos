@@ -477,7 +477,7 @@ impl super::Model<'_> {
                     scores: group.slice(p.scores, u64::from(pooled) * 4)?,
                     ids: group.slice(
                         p.ids,
-                        u64::from(g.idx_top_k.checked_add(3).ok_or(Error::Bounds)?) * 4,
+                        u64::from(g.index_capacity().ok_or(Error::Bounds)?) * 4,
                     )?,
                 },
                 roles,
@@ -504,7 +504,7 @@ impl super::Model<'_> {
         let rows = u64::from(p.rows);
         let width = u64::from(g.idx_dim);
         let blocks = u64::from(r.pooled_rows);
-        let capacity = u64::from(g.idx_top_k.checked_add(3).ok_or(Error::Bounds)?);
+        let capacity = u64::from(g.index_capacity().ok_or(Error::Bounds)?);
         let tail_bytes = u64::from(state.index_block - 1) * width * 4;
         let tail = self.bank_operand(p.bank, r.tail, tail_bytes)?;
         let dead = self.bank_operand(p.bank, r.dead, width * 4)?;
@@ -869,7 +869,7 @@ impl super::Model<'_> {
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let g = self.geometry();
-        let capacity = g.idx_top_k.checked_add(3).ok_or(Error::Bounds)?;
+        let capacity = g.index_capacity().ok_or(Error::Bounds)?;
         let width = u64::from(g.heads) * u64::from(g.head_dim) * 4;
         let scratch = attention_scratch_floats(g.heads, g.head_dim, capacity)?
             .checked_mul(4)
@@ -915,7 +915,7 @@ impl super::Model<'_> {
         let key_scale = self.bank_operand(p.bank, s.key_scale, pool_bytes / 32)?;
         let value_scale = self.bank_operand(p.bank, s.value_scale, pool_bytes / 32)?;
         let pages = self.bank_operand(p.bank, s.page_table_va, u64::from(s.logical_pages) * 4)?;
-        let capacity = g.idx_top_k.checked_add(3).ok_or(Error::Bounds)?;
+        let capacity = g.index_capacity().ok_or(Error::Bounds)?;
         let chunks = capacity.div_ceil(64);
         let stride = attention_scratch_floats(g.heads, g.head_dim, capacity)?;
         let n = u64::from(p.rows) * u64::from(g.heads) * u64::from(g.head_dim) * 4;

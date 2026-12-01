@@ -51,6 +51,20 @@ pub struct Geometry {
     pub ple_scale: u32,
     pub attn_scale: u32,
 }
+impl Geometry {
+    /// A GDN layer's mixed channels: two key planes and the values.
+    pub fn channels(&self) -> Option<u32> {
+        self.hk.checked_mul(self.s)?.checked_mul(2)?.checked_add(self.zv)
+    }
+    /// The QSA index's selection capacity: its top-k and three extra ids.
+    pub fn index_capacity(&self) -> Option<u32> {
+        self.idx_top_k.checked_add(3)
+    }
+    /// The last layer of every attention interval is QSA; the rest are GDN.
+    pub fn is_qsa(&self, layer: u32) -> bool {
+        layer % self.attention_interval == self.attention_interval - 1
+    }
+}
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Weight {

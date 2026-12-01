@@ -289,13 +289,10 @@ pub fn decode_prelude(model: &Model<'_>, max_rows: u32, out: &mut [u8]) -> Resul
 /// four launches share one recorder and undo V's rotation before the gate.
 pub fn decode_qsa_attention(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<usize> {
     let g = model.geometry();
-    if layer >= g.layers
-        || g.attention_interval < 2
-        || layer % g.attention_interval != g.attention_interval - 1
-    {
+    if layer >= g.layers || !g.is_qsa(layer) {
         return Err(Error::Invalid);
     }
-    let capacity = g.idx_top_k.checked_add(3).ok_or(Error::Capacity)?;
+    let capacity = g.index_capacity().ok_or(Error::Capacity)?;
     let scratch = super::native_qsa::attention_scratch_floats(g.heads, g.head_dim, capacity)
         .map_err(|_| Error::Invalid)?;
     let mut w = modelos_core::model::graph::Writer::<3, 3, 1, 128>::new([
@@ -345,10 +342,7 @@ pub fn decode_qsa_attention(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Re
 /// Position planes and the four-word Steps are owner-published Live operands.
 pub fn decode_qsa_prepare(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<usize> {
     let g = model.geometry();
-    if layer >= g.layers
-        || g.attention_interval < 2
-        || layer % g.attention_interval != g.attention_interval - 1
-    {
+    if layer >= g.layers || !g.is_qsa(layer) {
         return Err(Error::Invalid);
     }
     let mut w = modelos_core::model::graph::Writer::<2, 1, 2, 128>::new([g.heads, g.head_dim]);
@@ -384,10 +378,7 @@ pub fn decode_qsa_prepare(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Resu
 /// layer's frame through Commit; query normalization updates its Live product.
 pub fn decode_qsa_index(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<usize> {
     let g = model.geometry();
-    if layer >= g.layers
-        || g.attention_interval < 2
-        || layer % g.attention_interval != g.attention_interval - 1
-    {
+    if layer >= g.layers || !g.is_qsa(layer) {
         return Err(Error::Invalid);
     }
     let (block, width, pooled) = model.index_shape(layer / g.attention_interval)?;
@@ -395,7 +386,7 @@ pub fn decode_qsa_index(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result
         .checked_sub(1)
         .and_then(|n| n.checked_mul(width))
         .ok_or(Error::Capacity)?;
-    let capacity = g.idx_top_k.checked_add(3).ok_or(Error::Capacity)?;
+    let capacity = g.index_capacity().ok_or(Error::Capacity)?;
     let mut w = modelos_core::model::graph::Writer::<3, 3, 1, 128>::new([tail, pooled, capacity]);
     let one = Term::constant(1);
 
@@ -441,17 +432,10 @@ pub fn decode_gdn_suffix(
     out: &mut [u8],
 ) -> Result<usize> {
     let g = model.geometry();
-    if layer >= g.layers
-        || g.attention_interval < 2
-        || layer % g.attention_interval == g.attention_interval - 1
-    {
+    if layer >= g.layers || g.is_qsa(layer) {
         return Err(Error::Invalid);
     }
-    let channels =
-        g.hk.checked_mul(g.s)
-            .and_then(|n| n.checked_mul(2))
-            .and_then(|n| n.checked_add(g.zv))
-            .ok_or(Error::Capacity)?;
+    let channels = g.channels().ok_or(Error::Capacity)?;
     let mut w = modelos_core::model::graph::Writer::<3, 4, 1, 128>::new([channels, g.hv, g.zv]);
     let one = Term::constant(1);
     for (i, name, fact) in [
@@ -515,8 +499,7 @@ pub fn decode_gdn(
     use decode_gdn_buffer::*;
     let g = model.geometry();
     if layer >= g.layers
-        || g.attention_interval < 2
-        || layer % g.attention_interval == g.attention_interval - 1
+        || g.is_qsa(layer)
         || g.n == 0
         || g.n % 32 != 0
         || g.zv == 0
@@ -524,11 +507,7 @@ pub fn decode_gdn(
     {
         return Err(Error::Invalid);
     }
-    let channels =
-        g.hk.checked_mul(g.s)
-            .and_then(|n| n.checked_mul(2))
-            .and_then(|n| n.checked_add(g.zv))
-            .ok_or(Error::Capacity)?;
+    let channels = g.channels().ok_or(Error::Capacity)?;
     let mut w =
         modelos_core::model::graph::Writer::<4, 11, 10, 512>::new([g.n, channels, g.hv, g.zv]);
     let one = Term::constant(1);
@@ -697,7 +676,7 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
         g.idx_dim,
         product(g.idx_heads, g.idx_dim)?,
         pooled,
-        g.idx_top_k.checked_add(3).ok_or(Error::Invalid)?,
+        g.index_capacity().ok_or(Error::Invalid)?,
         g.experts,
         g.top_k,
         g.ff,
@@ -1372,16 +1351,13 @@ pub mod decode_qsa_buffer {
 pub fn decode_qsa(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<usize> {
     use decode_qsa_buffer::*;
     let g = model.geometry();
-    if layer >= g.layers
-        || g.attention_interval < 2
-        || layer % g.attention_interval != g.attention_interval - 1
-    {
+    if layer >= g.layers || !g.is_qsa(layer) {
         return Err(Error::Invalid);
     }
     let q = g.heads.checked_mul(g.head_dim).ok_or(Error::Capacity)?;
     let kv = g.kv_heads.checked_mul(g.head_dim).ok_or(Error::Capacity)?;
     let iq = g.idx_heads.checked_mul(g.idx_dim).ok_or(Error::Capacity)?;
-    let cap = g.idx_top_k.checked_add(3).ok_or(Error::Capacity)?;
+    let cap = g.index_capacity().ok_or(Error::Capacity)?;
     let (block, width, pooled) = model.index_shape(layer / g.attention_interval)?;
     let tail = block
         .checked_sub(1)

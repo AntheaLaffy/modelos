@@ -50,11 +50,7 @@ impl<'image> Model<'image> {
     ) -> Result<()> {
         let weights = self.prompt().weights();
         let g = self.geometry();
-        let channels =
-            g.hk.checked_mul(g.s)
-                .and_then(|n| n.checked_mul(2))
-                .and_then(|n| n.checked_add(g.zv))
-                .ok_or(gpu::Error::Bounds)?;
+        let channels = g.channels().ok_or(gpu::Error::Bounds)?;
         let heads = g.hv / g.hk;
         // Original compiled launch tiling, not a new policy or model geometry.
         let index = p.layer - p.layer / g.attention_interval;
