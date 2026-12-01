@@ -919,9 +919,6 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
         self.entries[at].object = None;
         Ok(())
     }
-    fn movable(&self, id: ObjectId) -> Result<(usize, Object)> {
-        self.movable_with_pins(id, 0)
-    }
     fn movable_with_pins(&self, id: ObjectId, pins: u32) -> Result<(usize, Object)> {
         let at = self.index(id)?;
         let e = self.entries[at];
@@ -932,7 +929,7 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
         Ok((at, object))
     }
     pub fn begin_move(&mut self, id: ObjectId, tier: Tier, alignment: u64) -> Result<Move> {
-        let (at, object) = self.movable(id)?;
+        let (at, object) = self.movable_with_pins(id, 0)?;
         self.reserve_move(at, object, tier, alignment, None)
     }
     /// Place a relocation within an explicitly admitted namespace in the SAME
@@ -944,7 +941,7 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
         alignment: u64,
         within: Range,
     ) -> Result<Move> {
-        let (at, object) = self.movable(id)?;
+        let (at, object) = self.movable_with_pins(id, 0)?;
         self.reserve_move(at, object, tier, alignment, Some(within))
     }
     /// Borrow the owner's retained placement for an initialization transfer.

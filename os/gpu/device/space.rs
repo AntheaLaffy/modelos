@@ -931,10 +931,6 @@ impl<'a> Space<'a> {
         state.counter = state.counter.on(CounterEvent::Cleared);
         Ok(true)
     }
-    /// The retained metadata Object that scopes this Space's reservations.
-    pub fn metadata_object(&self) -> ObjectId {
-        self.metadata.object()
-    }
 
     /// The actual acknowledged private root/identity, not a model-ready flag.
     pub fn domain(&self) -> Domain {

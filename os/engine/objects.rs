@@ -1042,12 +1042,6 @@ impl<'a> Instance<'a> {
     pub fn join_policy(&self) -> Option<crate::model::join::Bank<'_>> {
         self.engine.join_policy()
     }
-    /// Last published read-only counter observation for an exact KV Object
-    /// and placement version. It is input to policy hooks, never a pin,
-    /// current-placement grant or a reason to attribute a later event.
-    pub fn kv_usage(&self) -> Option<crate::memory::access::Usage> {
-        self.engine.native.as_ref().and_then(|native| native.seen.kv)
-    }
     /// This Instance's KV heat at `now` (`policy::kv`), which the VRAM
     /// pressure path reads: 0 is cold.
     pub fn kv_heat(&self, now: u64) -> u64 {
@@ -1130,7 +1124,10 @@ impl<'a> Instance<'a> {
     fn policy_round(&mut self, counters: crate::engine::policy::Counters) {
         // The model's own kept inputs, read before the object borrows the
         // engine mutably for its draft table.
-        let inputs = crate::engine::policy::loaded::Inputs::of(self.kv_usage(), self.engine.state_counts());
+        // The last published counter observation of the KV Object: input to
+        // policy hooks, never a pin or a placement grant.
+        let kv_usage = self.engine.native.as_ref().and_then(|native| native.seen.kv);
+        let inputs = crate::engine::policy::loaded::Inputs::of(kv_usage, self.engine.state_counts());
         let link = crate::gpu::link_rate();
         // The model's Join bank, borrowed before the object and the engine
         // are borrowed mutably: publication goes through the same bank, and

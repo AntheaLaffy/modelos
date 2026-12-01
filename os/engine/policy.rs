@@ -784,7 +784,13 @@ pub fn draft_round(policy: &mut draft::DraftPolicy, table: &mut dyn DraftTable) 
     let Some((history, mtp, widest)) = table.next_window() else {
         return;
     };
-    let (k, matched) = draft::propose(history, widest.min(draft::MAX_T - 1), &mut proposal);
+    let (k, matched) = draft::propose_with(
+        history,
+        widest.min(draft::MAX_T - 1),
+        draft::MIN_MATCH,
+        draft::MAX_MATCH,
+        &mut proposal,
+    );
     if k == 0 || mtp.first().is_some_and(|&first| first != proposal[0]) {
         return;
     }

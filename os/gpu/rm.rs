@@ -167,12 +167,6 @@ pub const FUNCTION_RM_CONTROL: u32 = 76;
 /// rather than being repacked.
 pub const CONTROL_HEAD: usize = 72;
 
-/// Bytes one control RPC occupies before padding: the message header, the
-/// control header, and the control's own parameters.
-pub fn control_rpc_bytes(control: Control) -> usize {
-    CONTROL_HEAD + payload_bytes(control)
-}
-
 /// Write `rpc_gsp_rm_control_v03_00` and its parameters into `out`.
 ///
 /// `client` and `object` are the RM handles the control acts on — the
@@ -190,7 +184,8 @@ pub unsafe fn control_params(
     route: u64,
     out: &mut [u8],
 ) -> Result<usize> {
-    let bytes = control_rpc_bytes(control);
+    // The message header, the control header, and the control's own parameters.
+    let bytes = CONTROL_HEAD + payload_bytes(control);
     out[..bytes].fill(0);
     let put = |out: &mut [u8], at: usize, value: u32| {
         out[at..at + 4].copy_from_slice(&value.to_le_bytes());

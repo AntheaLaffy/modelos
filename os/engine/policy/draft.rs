@@ -257,11 +257,6 @@ pub fn propose_with(
     (k, best_len)
 }
 
-/// `propose_with` at Strata's serve defaults.
-pub fn propose(history: &[u32], max_k: usize, out: &mut [u32]) -> (usize, usize) {
-    propose_with(history, max_k, MIN_MATCH, MAX_MATCH, out)
-}
-
 #[cfg(test)]
 mod tests {
     //! Strata's own cases (`src/spec/draft_policy_test.cpp`,

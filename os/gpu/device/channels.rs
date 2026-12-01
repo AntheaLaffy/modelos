@@ -241,10 +241,6 @@ impl<'a> Channels<'a> {
             channel,
         })
     }
-    /// Exact canonical metadata owner identity for diagnostic accounting only.
-    pub fn metadata_object(&self) -> crate::memory::ObjectId {
-        self.metadata.object()
-    }
 }
 
 #[cfg(test)]

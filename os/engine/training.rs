@@ -174,10 +174,6 @@ pub struct Round<'job, 'graph, const P: usize> {
     retired: bool,
 }
 impl<'graph, const P: usize> Round<'_, 'graph, P> {
-    /// The bound parameter at `index`, or `None` past `P`.
-    pub fn parameter(&self, index: usize) -> Option<Parameter> {
-        self.job.parameters.get(index).copied()
-    }
     /// The gradient object allocated for parameter `index`, or `None` past `P`
     /// or after `finish`, which frees it.
     pub fn gradient(&self, index: usize) -> Option<ObjectId> {
