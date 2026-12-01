@@ -103,11 +103,6 @@ impl<'a, R: Ram, B: Registers> Mmu<'a, R, B> {
         self.next = next;
         Ok(next)
     }
-    /// Fault service calls only after its exact Object placement and PTE writes
-    /// complete. This posts replay; only completed(ticket) proves its fence.
-    pub fn replay(&mut self, root: Location) -> Result<u64, Error> {
-        self.invalidate_request(root, true)
-    }
 }
 impl<R: Ram, B: Registers> Hardware for Mmu<'_, R, B> {
     type Fence = u64;
@@ -144,6 +139,11 @@ impl<R: Ram, B: Registers> Hardware for Mmu<'_, R, B> {
     }
     fn invalidate(&mut self, root: Location) -> Result<u64, Error> {
         self.invalidate_request(root, false)
+    }
+    /// Fault service calls only after its exact Object placement and PTE writes
+    /// complete. This posts replay; only completed(ticket) proves its fence.
+    fn replay(&mut self, root: Location) -> Result<u64, Error> {
+        self.invalidate_request(root, true)
     }
     fn completed(&mut self, ticket: &u64) -> Result<bool, Error> {
         if *ticket <= self.completed {

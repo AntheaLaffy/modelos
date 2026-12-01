@@ -22,47 +22,49 @@ fn work(handle: u32, request: u32) -> Work {
     }
 }
 
-fn slot<'a>() -> FlashSlot<'a> {
-    // No Image and no device: request retention and the round's publication
-    // are the parts that touch neither.
-    FlashSlot {
-        composition: None,
-        native_execution: None,
-        state_banks: [None; MAX_REQUESTS],
-        resident: None,
-        model: None,
-        output_address: 0,
-        device: None,
-        requests: [const { None }; MAX_REQUESTS],
-        longest_prompt: MAX_PROMPT,
-        request_capacity: MAX_REQUESTS,
-        serial: 0,
-        registry: None,
-        storage: None,
-        mappings: &[],
-        pool_mappings: None,
-        program: None,
-        mtp_programs: [None, None],
-        mtp_storage: [None, None],
-        passes: 0,
-        uploaded: core::cell::Cell::new(false),
-        round: None,
-        native: None,
-        draft_outcome: None,
-        lookup: None,
-        planned: modelos_core::engine::policy::StepRound::Window,
-        alone_windows: 0,
-        cpu: None,
-        workers: None,
-        walk_round: 0,
-        filler: None,
+impl<'a> FlashSlot<'a> {
+    /// A slot with no Image device: request retention and the round's
+    /// publication touch neither.
+    pub(crate) fn device_less(model: Option<&'a Model<'a>>) -> Self {
+        Self {
+            composition: None,
+            native_execution: None,
+            state_banks: [None; MAX_REQUESTS],
+            resident: None,
+            model,
+            output_address: model.map_or(0, |m| m.live().roles.out.va),
+            device: None,
+            requests: [const { None }; MAX_REQUESTS],
+            longest_prompt: MAX_PROMPT,
+            request_capacity: MAX_REQUESTS,
+            serial: 0,
+            registry: None,
+            storage: None,
+            mappings: &[],
+            pool_mappings: None,
+            program: None,
+            mtp_programs: [None, None],
+            mtp_storage: [None, None],
+            passes: 0,
+            uploaded: core::cell::Cell::new(false),
+            round: None,
+            native: None,
+            draft_outcome: None,
+            lookup: None,
+            planned: modelos_core::engine::policy::StepRound::Window,
+            alone_windows: 0,
+            cpu: None,
+            workers: None,
+            walk_round: 0,
+            filler: None,
+        }
     }
 }
 
 #[test]
 fn a_request_is_retained_by_value_and_released_by_handle() {
     use modelos_core::model::Runtime as _;
-    let mut slot = slot();
+    let mut slot = FlashSlot::device_less(None);
     let prompt = [5u32, 6, 7];
     let w = work(1, 2);
     slot.reserve(w, &prompt, 16).unwrap();
@@ -154,7 +156,7 @@ pub(crate) fn physical_parts_from(path: impl AsRef<std::path::Path>) -> Option<s
 fn final_prompt_cell_uses_the_exact_one_row_window_after_composed_prefix() {
     let data = physical_parts().expect("Workspace Flash parts");
     let model = crate::flash::Model::parse(&data).unwrap();
-    let mut slot = FlashSlot::device_less(&model);
+    let mut slot = FlashSlot::device_less(Some(&model));
     slot.planned = modelos_core::engine::policy::StepRound::Prefill;
     if model.draft_input().unwrap().is_some() {
         assert!(

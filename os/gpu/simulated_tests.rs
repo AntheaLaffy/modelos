@@ -23,15 +23,8 @@ pub(crate) struct Mmu {
     pub words: BTreeMap<(u32, u64), u64>,
     /// Reads fail as an uncertain MMIO read does.
     pub refuse_read: bool,
-    /// Fault replays posted (`page_tables::demand::Replay`).
+    /// Fault replays posted (`Hardware::replay`).
     pub replays: u64,
-}
-/// A replay of the faulted work completes at once, as an invalidate does.
-impl crate::gpu::page_tables::demand::Replay for Mmu {
-    fn replay(&mut self, _: Location) -> memory::Result<u64> {
-        self.replays += 1;
-        Ok(1)
-    }
 }
 impl Hardware for Mmu {
     type Fence = u64;
@@ -49,6 +42,11 @@ impl Hardware for Mmu {
         Ok(())
     }
     fn invalidate(&mut self, _: Location) -> memory::Result<u64> {
+        Ok(1)
+    }
+    /// A replay of the faulted work completes at once, as an invalidate does.
+    fn replay(&mut self, _: Location) -> memory::Result<u64> {
+        self.replays += 1;
         Ok(1)
     }
     fn completed(&mut self, _: &u64) -> memory::Result<bool> {

@@ -43,14 +43,6 @@ impl<'a> Context<'a> {
         Ok(Self { binding, root })
     }
 }
-pub trait Replay: Hardware {
-    fn replay(&mut self, root: Location) -> Result<Self::Fence, Error>;
-}
-impl<R: mmu::Ram, B: crate::platform::mmio::Registers> Replay for mmu::Mmu<'_, R, B> {
-    fn replay(&mut self, root: Location) -> Result<u64, Error> {
-        mmu::Mmu::replay(self, root)
-    }
-}
 #[must_use = "Retain every pending mapping and initialized Object until replay/recovery"]
 pub struct Demand<'a, F> {
     context: Context<'a>,
@@ -189,7 +181,7 @@ impl<'a, 'b, F> Batch<'a, 'b, F> {
             replays: Replays::new(root),
         })
     }
-    pub fn poll<const T: usize, H: Replay<Fence = F>>(
+    pub fn poll<const T: usize, H: Hardware<Fence = F>>(
         &mut self,
         tables: &mut PageTables<T>,
         hw: &mut H,
@@ -213,7 +205,7 @@ impl<F> Replays<F> {
             fence: None,
         }
     }
-    fn poll<'d, 'b: 'd, const T: usize, H: Replay<Fence = F>>(
+    fn poll<'d, 'b: 'd, const T: usize, H: Hardware<Fence = F>>(
         &mut self,
         demands: impl Iterator<Item = &'d mut Demand<'b, F>>,
         tables: &mut PageTables<T>,
@@ -746,7 +738,7 @@ impl<const WORDS: usize> Tail<WORDS> {
         const T: usize,
         const O: usize,
         const R: usize,
-        H: Replay<Fence = u64>,
+        H: Hardware<Fence = u64>,
     >(
         &mut self,
         tables: &mut PageTables<T>,
@@ -873,7 +865,7 @@ impl<const WORDS: usize> Tail<WORDS> {
     /// its extents' Mappings are kept and the demands mapped since start
     /// the next one. Returns how many extents a finished replay served; a
     /// failure is returned once, and the tail then holds what it has.
-    pub fn poll<const T: usize, H: Replay<Fence = u64>>(
+    pub fn poll<const T: usize, H: Hardware<Fence = u64>>(
         &mut self,
         tables: &mut PageTables<T>,
         hw: &mut H,

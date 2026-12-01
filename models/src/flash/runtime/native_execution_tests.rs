@@ -76,7 +76,7 @@ with patch.object(flash_image,'directory',configured):
         let mut arguments=unsafe { NativeExecutionArguments::initialize(layout,&model,core::slice::from_raw_parts_mut(cpu,layout.frame.size())) }.unwrap();
         unsafe { arguments.bind_mapping(full(&host)) }.unwrap();
         let (_,frame)=arguments.finish(graph,full(&device)).unwrap();
-        let mut slot=super::super::FlashSlot::device_less(&model);
+        let mut slot=super::super::FlashSlot::device_less(Some(&model));
         slot.bind_native_execution(&frame);
         slot.load(&modelos_core::Image::graph(&model.facts(),0).unwrap()).unwrap();
         let work=|id| Work { handle:modelos_core::resources::Handle {slot:id },request:id,position:0,token:17,count:1 };

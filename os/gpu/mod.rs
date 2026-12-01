@@ -18,6 +18,7 @@ pub mod notification;
 pub mod page_tables;
 /// The host tests' simulated GPU: one MMU over page-table words, and its walk.
 #[cfg(test)]
+#[path = "simulated_tests.rs"]
 pub(crate) mod simulated;
 
 mod error;

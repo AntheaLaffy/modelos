@@ -58,6 +58,11 @@ pub trait Hardware {
     }
     fn flush(&mut self) -> Result<(), Error>;
     fn invalidate(&mut self, root: Location) -> Result<Self::Fence, Error>;
+    /// Post the MMU replay of faulted work once its mapping is in place.
+    /// A fake without its own replay answers it as an invalidate.
+    fn replay(&mut self, root: Location) -> Result<Self::Fence, Error> {
+        self.invalidate(root)
+    }
     fn completed(&mut self, fence: &Self::Fence) -> Result<bool, Error>;
     fn zero_table(&mut self, at: Location) -> Result<(), Error> {
         for off in (0..PAGE).step_by(8) {
@@ -738,6 +743,9 @@ mod tests {
                 Ok(7)
             }
         }
+        fn replay(&mut self, _: Location) -> Result<u64, Error> {
+            Ok(9)
+        }
         fn completed(&mut self, _: &u64) -> Result<bool, Error> {
             Ok(self.ready)
         }
@@ -892,17 +900,12 @@ mod tests {
         use super::{setup, Device};
         use crate::gpu::fault::{Binding, Fault};
         use crate::gpu::page_tables::demand::{
-            Batch, Context, Declared, KvTail, Placed, Progress, Replay, Touch,
+            Batch, Context, Declared, KvTail, Placed, Progress, Touch,
         };
         use crate::gpu::page_tables::{at, PageTables, PAGE};
         use crate::memory::state::kv::{KvBacking, KvPool};
         use crate::memory::{Error, Kind, Location, ObjectMemory, Range, Tier};
         use crate::model::StateLayout;
-        impl Replay for Device {
-            fn replay(&mut self, _: Location) -> Result<u64, Error> {
-                Ok(9)
-            }
-        }
         const VA: u64 = 0x4000000;
         const BINDING: Binding = Binding {
             version: 1,

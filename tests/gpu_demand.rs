@@ -45,8 +45,6 @@ impl Hardware for Mmu {
             self.maps_ready
         })
     }
-}
-impl Replay for Mmu {
     fn replay(&mut self, _: Location) -> Result<u64, Error> {
         self.replays += 1;
         if self.fail_replay {

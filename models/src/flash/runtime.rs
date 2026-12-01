@@ -2114,41 +2114,6 @@ impl<'a> FlashSlot<'a> {
         }
         Ok(count)
     }
-    #[cfg(test)]
-    pub(crate) fn device_less(model: &'a Model<'a>) -> Self {
-        Self {
-            composition: None,
-            native_execution: None,
-            state_banks: [None; MAX_REQUESTS],
-            resident: None,
-            model: Some(model),
-            output_address: model.live().roles.out.va,
-            device: None,
-            requests: [const { None }; MAX_REQUESTS],
-            longest_prompt: MAX_PROMPT,
-            request_capacity: MAX_REQUESTS,
-            serial: 0,
-            registry: None,
-            storage: None,
-            mappings: &[],
-            pool_mappings: None,
-            program: None,
-            mtp_programs: [None, None],
-            mtp_storage: [None, None],
-            passes: 0,
-            uploaded: core::cell::Cell::new(false),
-            round: None,
-            native: None,
-            draft_outcome: None,
-            lookup: None,
-            planned: modelos_core::engine::policy::StepRound::Window,
-            alone_windows: 0,
-            cpu: None,
-            workers: None,
-            walk_round: 0,
-            filler: None,
-        }
-    }
     /// The OS handle over this slot.
     pub(crate) fn binding(&'a mut self) -> os_model::Binding<'a> {
         os_model::Binding::after_retention(self)
