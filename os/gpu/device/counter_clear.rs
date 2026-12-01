@@ -149,7 +149,6 @@ impl Clear {
             .map_or(self.meta.1, |taken| taken.rm_handle);
         let allocation = space
             .channel_allocation(handle)
-            .map_err(|_| Error::Engine)?
             .ok_or(Error::State)?;
         if !allocation.privileged_methods() {
             return Err(Error::Invalid);

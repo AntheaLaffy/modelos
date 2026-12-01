@@ -936,51 +936,31 @@ impl<'a> Space<'a> {
         state.counter = state.counter.on(CounterEvent::Cleared);
         Ok(true)
     }
-    /// The actual acknowledged private root/identity, not a model-ready flag.
-    /// The managed user-VA interval this Space's page tables serve, which is
-    /// the domain's own extent. A reservation outside it can be granted by
-    /// the address broker and still be unmappable, so a caller that maps a
-    /// fresh object wants to see both numbers.
-    pub fn managed(&self) -> memory::Result<Range> {
-        Ok(unsafe { &*self.state }.domain.extent())
-    }
     /// The retained metadata Object that scopes this Space's reservations.
     pub fn metadata_object(&self) -> ObjectId {
         self.metadata.object()
     }
 
-    pub fn domain(&self) -> memory::Result<Domain> {
-        Ok(unsafe { &*self.state }.domain)
-    }
-    /// Rooted identity observed through this Space's acknowledged native
-    /// allocation and actual INST PDB. It grants no counter clear.
-    pub fn channel_binding(
-        &self,
-        channel: u32,
-    ) -> memory::Result<Option<crate::gpu::fault::Binding>> {
-        Ok(unsafe { &*self.state }
-            .bindings
-            .iter()
-            .flatten()
-            .find(|binding| binding.channel == channel as u64)
-            .copied())
+    /// The actual acknowledged private root/identity, not a model-ready flag.
+    pub fn domain(&self) -> Domain {
+        unsafe { &*self.state }.domain
     }
     pub fn channel_allocation(
         &self,
         channel: u32,
-    ) -> memory::Result<Option<crate::gpu::bootstrap::identity::Allocation>> {
-        Ok(unsafe { &*self.state }
+    ) -> Option<crate::gpu::bootstrap::identity::Allocation> {
+        unsafe { &*self.state }
             .channels
             .iter()
             .flatten()
             .find(|allocation| allocation.channel() == channel)
-            .copied())
+            .copied()
     }
     /// Read this acknowledged channel's original INST/PDB through the same
     /// retained MMU port. Copy transfers need matching root/aperture, without
     /// making the replayable-fault claim `channel_binding` additionally needs.
     pub fn channel_shares_root(&mut self, channel: u32) -> memory::Result<bool> {
-        let allocation = self.channel_allocation(channel)?;
+        let allocation = self.channel_allocation(channel);
         let Some(allocation) = allocation else {
             return Ok(false);
         };

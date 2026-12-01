@@ -69,19 +69,17 @@ pub const PREEMPTION_MODE_BYTES: usize = 32;
 ///
 /// # Safety
 /// `out` is the caller's own buffer; these are plain words.
-pub unsafe fn runlist_schedule_policy(out: &mut [u8]) -> Result<()> {
+pub unsafe fn runlist_schedule_policy(out: &mut [u8]) {
     out[..4].copy_from_slice(&0u32.to_le_bytes());
     out[4..8].copy_from_slice(&RUNLIST_SCHED_POLICY_CHANNEL_INTERLEAVED.to_le_bytes());
-    Ok(())
 }
 
 /// One channel-group's interleave level.
 ///
 /// # Safety
 /// `out` is the caller's own buffer; these are plain words.
-pub unsafe fn interleave_level(level: u32, out: &mut [u8]) -> Result<()> {
+pub unsafe fn interleave_level(level: u32, out: &mut [u8]) {
     out[..4].copy_from_slice(&level.to_le_bytes());
-    Ok(())
 }
 
 /// The compute preemption mode for one channel.
@@ -96,7 +94,7 @@ pub unsafe fn compute_preemption(
     mode: u32,
     route: u64,
     out: &mut [u8],
-) -> Result<()> {
+) {
     let flags = PREEMPTION_FLAGS_CILP_SET;
     out[..4].copy_from_slice(&flags.to_le_bytes());
     out[4..8].copy_from_slice(&channel.to_le_bytes());
@@ -105,7 +103,6 @@ pub unsafe fn compute_preemption(
     out[12..16].copy_from_slice(&mode.to_le_bytes());
     out[16..20].copy_from_slice(&0u32.to_le_bytes());
     out[24..32].copy_from_slice(&route.to_le_bytes());
-    Ok(())
 }
 
 /// The four controls one provisioned channel set needs, in the order the
@@ -147,7 +144,7 @@ pub fn payload_bytes(control: Control) -> usize {
 ///
 /// # Safety
 /// `out` is the caller's own buffer; these are plain words.
-pub unsafe fn encode(control: Control, route: u64, out: &mut [u8]) -> Result<()> {
+pub unsafe fn encode(control: Control, route: u64, out: &mut [u8]) {
     match control {
         Control::RunlistPolicy => runlist_schedule_policy(out),
         Control::Interleave { level, .. } => interleave_level(level, out),
@@ -213,7 +210,7 @@ pub unsafe fn control_params(
     put(out, 40, command(control));
     put(out, 44, 0);
     put(out, 48, payload_bytes(control) as u32);
-    encode(control, route, &mut out[CONTROL_HEAD..bytes])?;
+    encode(control, route, &mut out[CONTROL_HEAD..bytes]);
     Ok(bytes)
 }
 

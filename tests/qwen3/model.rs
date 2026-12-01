@@ -411,7 +411,7 @@ fn every_forward_parameter_extent_matches_the_real_admitted_entry() {
                     },
                 )
                 .unwrap();
-                launch::constant_geometry(&mut bank, &config).unwrap();
+                launch::constant_geometry(&mut bank, &config);
             }
             Ok(())
         })

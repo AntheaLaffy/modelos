@@ -149,9 +149,9 @@ impl Frame {
     // Admission may fail before PageTables publishes any hardware reference.
     // The existing Space live check distinguishes this from an uncertain MMU.
     #[cfg(feature = "kernel")]
-    fn admission_error(error: memory::Error, space_live: bool) -> Error {
+    fn admission_error(error: memory::Error) -> Error {
         match error {
-            memory::Error::Capacity | memory::Error::NoSpace if space_live => Error::Capacity,
+            memory::Error::Capacity | memory::Error::NoSpace => Error::Capacity,
             _ => Error::Engine,
         }
     }
@@ -207,7 +207,7 @@ impl Frame {
                 self.mapping.reservation = Some(
                     space
                         .reserve_object(object, alignment)
-                        .map_err(|error| Self::admission_error(error, space.domain().is_ok()))?,
+                        .map_err(|error| Self::admission_error(error))?,
                 );
                 self.mapping.id = Some(object);
             }
@@ -218,7 +218,7 @@ impl Frame {
                     self.mapping.id,
                     self.frame.bytes,
                 );
-                Self::admission_error(error, space.domain().is_ok())
+                Self::admission_error(error)
             })?;
         }
         self.finish_mapping(space, c"prefix_map_finish")

@@ -53,17 +53,17 @@ impl<'a> Bar<'a> {
         };
         unsafe { Mmio::after_mapping(words) }
     }
-    fn raw(&self, address: u64, _bytes: usize) -> Result<*mut u8> {
-        Ok(unsafe {
+    fn raw(&self, address: u64) -> *mut u8 {
+        unsafe {
             self.cpu
                 .as_ptr()
                 .cast::<u8>()
                 .cast_mut()
                 .add((address - self.physical.address) as usize)
-        })
+        }
     }
     fn read(&self, address: u64, out: &mut [u8], direct: bool) -> Result<()> {
-        let p = self.raw(address, out.len())?;
+        let p = self.raw(address);
         if direct {
             unsafe {
                 match out.len() {
@@ -82,7 +82,7 @@ impl<'a> Bar<'a> {
         Ok(())
     }
     fn write(&self, address: u64, b: &[u8], direct: bool) -> Result<()> {
-        let p = self.raw(address, b.len())?;
+        let p = self.raw(address);
         if direct {
             unsafe {
                 match b.len() {

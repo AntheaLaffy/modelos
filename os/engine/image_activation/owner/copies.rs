@@ -143,8 +143,6 @@ impl Copies {
                 clear.as_ref().is_none_or(|clear| clear.can_bind(taken))
                     && space
                         .channel_allocation(taken.rm_handle)
-                        .ok()
-                        .flatten()
                         .is_some_and(|a| a.privileged_methods())
             }) else {
                 return Ok(false);

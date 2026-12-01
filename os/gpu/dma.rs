@@ -136,10 +136,9 @@ pub(super) fn secondary_release(
     address: u64,
     value: u32,
     timestamp: bool,
-) -> Result<()> {
+) {
     qmd[9][2..].copy_from_slice(&[if timestamp { 9 } else { 11 }, 0]);
     qmd[24..28].copy_from_slice(&secondary_release_words(address, value));
-    Ok(())
 }
 
 pub(super) fn secondary_release_words(address: u64, value: u32) -> [[u8; 4]; 4] {
@@ -171,14 +170,14 @@ mod rendezvous_tests {
         qmd[17] = 71;
         let mut qmd = qmd.map(u32::to_le_bytes);
         let before = qmd;
-        secondary_release(&mut qmd, 0x1fffffff0170, 23, false).unwrap();
+        secondary_release(&mut qmd, 0x1fffffff0170, 23, false);
         assert_eq!(&qmd[15..18], &before[15..18]);
         assert_eq!(
             &qmd[24..28],
             &[0xffff0170, 0x1fff, 23, 0].map(u32::to_le_bytes)
         );
         let mut qmd = before;
-        secondary_release(&mut qmd, 0x1fffffff0100, 1, true).unwrap();
+        secondary_release(&mut qmd, 0x1fffffff0100, 1, true);
         assert_eq!(u32::from_le_bytes(qmd[9]), (9 << 16) | 11 | 512);
         assert_eq!(
             timestamp_pushbuffer(0x1fffffff0100).unwrap()[3..6],

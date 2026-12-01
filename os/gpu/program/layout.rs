@@ -29,7 +29,7 @@ pub(super) fn emit_root(
     emit: impl FnOnce(&[u32]) -> Result<()>,
 ) -> Result<()> {
     let Some((windows, local)) = context else {
-        return emit(&launch::pushbuffer(descriptor)?);
+        return emit(&launch::pushbuffer(descriptor));
     };
     let local = launch::local_pushbuffer(local)?;
     let root = launch::pushbuffer_with_windows(descriptor, windows.local, windows.shared)?;

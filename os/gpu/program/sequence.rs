@@ -446,11 +446,11 @@ impl<'a> Sequence<'a> {
             };
             let mut words = if let Some(cluster) = cluster {
                 let words = launch::qmd_cluster_with_local(&config, &*sequence.local, cluster)?;
-                launch::constant_geometry_cluster(constants, &config, cluster, shared)?;
+                launch::constant_geometry_cluster(constants, &config, cluster, shared);
                 words
             } else {
                 let words = launch::qmd_with_local(&config, &*sequence.local)?;
-                launch::constant_geometry(constants, &config)?;
+                launch::constant_geometry(constants, &config);
                 words
             };
             constants[0x37c..0x380]
@@ -720,7 +720,7 @@ impl<'a> Sequence<'a> {
             let port = sequence.worker_port(flag)?;
             let at = sequence.list.last.ok_or(Error::Invalid)?;
             let tail = sequence.stage[at..at + 384].as_chunks_mut::<4>().0;
-            dma::secondary_release(tail, flag.range().address(), flag.value(), false)?;
+            dma::secondary_release(tail, flag.range().address(), flag.value(), false);
             if let Some(port) = port {
                 sequence.note_relocation(RelocationSite::WorkerPublish { qmd: at, port });
             }
@@ -1589,7 +1589,7 @@ struct Invocation {
             &push[46..52],
             &launch::acquire_pushbuffer(op.release_address, 2).unwrap()
         );
-        assert_eq!(&push[52..62], &launch::pushbuffer(base + 4608).unwrap());
+        assert_eq!(&push[52..62], &launch::pushbuffer(base + 4608));
         // A caller may choose 1 as the final ticket value. Intermediate
         // producers must skip it (and its initialized complement).
         let mut seq = Sequence::new(
