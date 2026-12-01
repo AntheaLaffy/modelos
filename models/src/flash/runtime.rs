@@ -1543,8 +1543,7 @@ impl<'a> FlashSlot<'a> {
                 }
             }
             index = self
-                .template_for(round.rows as u32)
-                .inspect_err(|e| refuse(1, *e as u64))?;
+                .template_for(round.rows as u32)?;
             let span = self
                 .model()
                 .image()
@@ -1571,8 +1570,7 @@ impl<'a> FlashSlot<'a> {
             // not by the capture's index, as every other selection is.
             index = self
                 .slots_template()
-                .ok_or(Error::Capacity)
-                .inspect_err(|e| refuse(1, *e as u64))?;
+                .ok_or(Error::Capacity)?;
             round.span = u64::from(
                 self.model()
                     .image()
@@ -1586,11 +1584,10 @@ impl<'a> FlashSlot<'a> {
         // A move between slots, and the slots Requests start in.
         let mut copies = [(0u64, 0u64, 0u64); MAX_COPIES];
         let copied = self
-            .round_copies(moved, &reset[..resets], &mut copies)
-            .inspect_err(|e| refuse(8, *e as u64))?;
+            .round_copies(moved, &reset[..resets], &mut copies)?;
         let uploading = !self.uploaded.get();
         if uploading {
-            for (_, _, word) in self.flags().inspect_err(|e| refuse(9, *e as u64))? {
+            for (_, _, word) in self.flags()? {
                 word.store(0, core::sync::atomic::Ordering::Release);
             }
         }
@@ -1604,8 +1601,7 @@ impl<'a> FlashSlot<'a> {
                     }
                 }
             }
-            self.stage_slots(&round.banks, round.span)
-                .inspect_err(|e| refuse(7, *e as u64))?;
+            self.stage_slots(&round.banks, round.span)?;
         } else {
             if let Some(request) = self.requests[round.request].as_mut() {
                 request.bank = Some(0);
@@ -1624,18 +1620,47 @@ impl<'a> FlashSlot<'a> {
                     &round.tokens[..round.rows],
                     round.span,
                     prefilling,
-                )
-                .inspect_err(|e| refuse(7, *e as u64))?;
+                )?;
         }
+        // The rendezvous: a single-sequence window publishes its picks before
+        // its commit, and the commit and the draft head wait for the CPU
+        // verdict. A slot window's commit is known before it runs.
+        let rendezvous = (serial & 0x3fff_ffff) as u32;
+        let [(fm, fo, fw), (vm, vo, vw)] = self.flags()?;
+        let forward = unsafe {
+            modelos_core::gpu::program::CoherentFlag::after_prepare(
+                modelos_core::memory::state::transfer::MappedRange::new(fm, fo, 4)
+                    .map_err(|_| Error::Invalid)?,
+                fw,
+                rendezvous,
+            )
+        }
+        .map_err(|_| Error::Invalid)?;
+        let verdict = unsafe {
+            modelos_core::gpu::program::CoherentFlag::after_prepare(
+                modelos_core::memory::state::transfer::MappedRange::new(vm, vo, 4)
+                    .map_err(|_| Error::Invalid)?,
+                vw,
+                rendezvous,
+            )
+        }
+        .map_err(|_| Error::Invalid)?;
+        let split = if round.slots {
+            None
+        } else {
+            // A rendezvous where something runs after the picks: the
+            // window's commit, or the draft head after a window that commits
+            // itself.
+            let (commit, launches) = self.commit_launch(index)?;
+            commit.or(round.head.map(|_| launches + 1))
+        };
         let registry = self
             .registry
-            .ok_or(Error::State)
-            .inspect_err(|e| refuse(2, *e as u64))?;
+            .ok_or(Error::State)?;
         let mut storage = self
             .storage
             .take()
-            .ok_or(Error::State)
-            .inspect_err(|e| refuse(3, *e as u64))?;
+            .ok_or(Error::State)?;
         // From here the storage is out of the field and `compile_template`
         // consumes it, so a refusal would leave the slot with none: it would
         // answer `State` at this same check (site 3) for the rest of its life,
@@ -1652,78 +1677,6 @@ impl<'a> FlashSlot<'a> {
             program: u64::from(index) + 1,
             segment: 0,
             bindings: 0,
-        };
-        // The rendezvous: a single-sequence window publishes its picks before
-        // its commit, and the commit and the draft head wait for the CPU
-        // verdict. A slot window's commit is known before it runs.
-        let rendezvous = (serial & 0x3fff_ffff) as u32;
-        let [(fm, fo, fw), (vm, vo, vw)] = match self.flags() {
-            Ok(flags) => flags,
-            Err(error) => {
-                refuse(9, error as u64);
-                self.storage = Some(unsafe { keep.restore() });
-                return Err(error);
-            }
-        };
-        let forward = unsafe {
-            modelos_core::gpu::program::CoherentFlag::after_prepare(
-                match modelos_core::memory::state::transfer::MappedRange::new(fm, fo, 4) {
-                    Ok(range) => range,
-                    Err(_) => {
-                        refuse(10, Error::Invalid as u64);
-                        self.storage = Some(keep.restore());
-                        return Err(Error::Invalid);
-                    }
-                },
-                fw,
-                rendezvous,
-            )
-        };
-        let forward = match forward {
-            Ok(flag) => flag,
-            Err(error) => {
-                refuse(10, error as u64);
-                self.storage = Some(unsafe { keep.restore() });
-                return Err(Error::Invalid);
-            }
-        };
-        let verdict = unsafe {
-            modelos_core::gpu::program::CoherentFlag::after_prepare(
-                match modelos_core::memory::state::transfer::MappedRange::new(vm, vo, 4) {
-                    Ok(range) => range,
-                    Err(_) => {
-                        refuse(11, Error::Invalid as u64);
-                        self.storage = Some(keep.restore());
-                        return Err(Error::Invalid);
-                    }
-                },
-                vw,
-                rendezvous,
-            )
-        };
-        let verdict = match verdict {
-            Ok(flag) => flag,
-            Err(error) => {
-                refuse(11, error as u64);
-                self.storage = Some(unsafe { keep.restore() });
-                return Err(Error::Invalid);
-            }
-        };
-        let split = if round.slots {
-            None
-        } else {
-            // A rendezvous where something runs after the picks: the
-            // window's commit, or the draft head after a window that commits
-            // itself.
-            let (commit, launches) = match self.commit_launch(index) {
-                Ok(value) => value,
-                Err(error) => {
-                    refuse(12, error as u64);
-                    self.storage = Some(unsafe { keep.restore() });
-                    return Err(error);
-                }
-            };
-            commit.or(round.head.map(|_| launches + 1))
         };
         let model = self.model();
         // A prefill forward whose packets do not fit one submission replays
