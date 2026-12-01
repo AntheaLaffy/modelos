@@ -6,9 +6,7 @@
 use super::{Expert, ProductionKernels};
 use crate::platform::processor::{CPUS, MAX_CPUS};
 use crate::{
-    engine::Rows,
     engine::{CpuDevice, CpuKernels, CpuQueue, Worker},
-    memory::{Location, Object},
     Error, Result,
 };
 use core::{
@@ -28,20 +26,6 @@ const STOPPED: u32 = 3;
 enum Backend<'queue, 'buffers> {
     Production(ProductionKernels<'queue, 'buffers>),
     Model(&'queue mut dyn CpuKernels),
-}
-impl CpuKernels for Backend<'_, '_> {
-    fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> core::task::Poll<Result<()>> {
-        match self {
-            Self::Production(kernels) => kernels.run(kernel, args, rows),
-            Self::Model(kernels) => kernels.run(kernel, args, rows),
-        }
-    }
-    fn move_object(&mut self, object: Object, destination: Location) -> Result<()> {
-        match self {
-            Self::Production(kernels) => kernels.move_object(object, destination),
-            Self::Model(kernels) => kernels.move_object(object, destination),
-        }
-    }
 }
 
 /// Storage provisioned by the owner and exclusively consumed by one AP.
@@ -220,7 +204,11 @@ pub unsafe fn poll(core: u32) -> bool {
             assignment.state.store(STOPPED, Ordering::Release);
         } else {
             let (worker, kernels) = &mut *assignment.context.get();
-            if worker.run_one(kernels) {
+            let ran = match kernels {
+                Backend::Production(kernels) => worker.run_one(kernels),
+                Backend::Model(kernels) => worker.run_one(&mut **kernels),
+            };
+            if ran {
                 assignment.observed_core.store(core, Ordering::Release);
                 assignment.completed.fetch_add(1, Ordering::Release);
             }
@@ -234,6 +222,7 @@ pub unsafe fn poll(core: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::Rows;
 
     #[test]
     fn a_published_assignment_holds_its_ring_until_the_stop_is_acknowledged() {

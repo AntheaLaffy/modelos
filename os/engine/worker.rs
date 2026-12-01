@@ -270,7 +270,7 @@ pub struct Worker<'a, const N: usize> {
 }
 impl<const N: usize> Worker<'_, N> {
     /// Run the next ready slot.
-    pub fn run_one(&mut self, kernels: &mut impl CpuKernels) -> bool {
+    pub fn run_one(&mut self, kernels: &mut (impl CpuKernels + ?Sized)) -> bool {
         // A busy ring must answer rendezvous too. This is an Op boundary:
         // the previous kernel has finished and the next descriptor is unread.
         #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
