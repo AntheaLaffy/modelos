@@ -607,60 +607,16 @@ impl<'image> Model<'image> {
                     // starts at 2 (1 is the final value it skips), so the last of
                     // `copies.len()` copies writes `copies.len() + 1`.
                     let reached = (copies.len() as u32).saturating_add(1);
-                    let mut packet_words = 0usize;
                     for p in first_packet..first_packet.saturating_add(packet_count) {
                         let push = template.push(p).map_err(|_| gpu::Error::Invalid)?;
                         let row = (p % rows.count.max(1)) as u64;
-                        let mut step: &[u8] = b"packet";
-                        sequence
-                            .import_captured(push.bytes, &mut words, |packet| {
-                                step = b"row";
-                                row_source(packet, rows.at + 4 * row, rows.wait_at)?;
-                                // The pre-staged rows supply the capture's publication count.
-                                step = b"wait";
-                                row_wait(packet, rows.wait_at, reached)?;
-                                step = b"qmd";
-                                row_inline_qmd(packet)?;
-                                step = b"packet";
-                                Ok(())
-                            })
-                            .inspect_err(|error| {
-                                crate::flash::runtime::note(
-                                    b"ROLE_GRAPH_PACKET_REFUSE step=",
-                                    &[(step, *error as u64), (b" packet=", p as u64)],
-                                )
-                            })?;
-                        packet_words += push.bytes.len() / 4;
+                        sequence.import_captured(push.bytes, &mut words, |packet| {
+                            row_source(packet, rows.at + 4 * row, rows.wait_at)?;
+                            // The pre-staged rows supply the capture's publication count.
+                            row_wait(packet, rows.wait_at, reached)?;
+                            row_inline_qmd(packet)
+                        })?;
                     }
-                    {
-                        // The packet's own words at publish time: the first
-                        // eight and its last six, which is where a root, a
-                        // join, an acquire, a release and the trailing wait
-                        // live. One line a run, so it costs nothing at scale.
-                        let n = packet_words.min(words.len());
-                        let head = &words[..8.min(n)];
-                        let tail = &words[n.saturating_sub(6)..n];
-                        crate::flash::runtime::note(
-                            b"ROLE_GRAPH_PACKET_HEAD w=",
-                            &[
-                                (b"h0=", u64::from(head[0])),
-                                (b"h1=", u64::from(head[1])),
-                                (b"h2=", u64::from(head[2])),
-                                (b"h5=", u64::from(head[5])),
-                                (b"t0=", u64::from(tail[0])),
-                                (b"t1=", u64::from(tail[1])),
-                                (b"t2=", u64::from(tail[2])),
-                                (b"t3=", u64::from(tail[3])),
-                                (b"t4=", u64::from(tail[4])),
-                                (b"t5=", u64::from(tail[5])),
-                                (b" n=", n as u64),
-                            ],
-                        );
-                    }
-                    crate::flash::runtime::note(
-                        b"ROLE_GRAPH_PACKETS words=",
-                        &[(b"", packet_words as u64)],
-                    );
                 }
                 let meet = |sequence: &mut gpu::program::Sequence<'_>| -> gpu::Result<()> {
                     if let Some((_, forward, verdict)) = rendezvous {
