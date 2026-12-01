@@ -31,7 +31,6 @@ pub mod forward;
 pub mod layers;
 pub mod metadata;
 pub mod nvjet;
-pub mod observation;
 pub mod prefill;
 pub mod prefill_qkv;
 pub mod prompt;

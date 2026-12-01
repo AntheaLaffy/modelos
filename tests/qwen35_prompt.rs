@@ -643,29 +643,8 @@ fn exercise(record: bool, whole: bool) {
             ) = (0, 0, 0, 0, 0, 0, 0);
             let mut final_norm = false;
             let mut gathered = 0;
-            #[cfg(modelos_observe_stages)]
-            let projection_snapshot = {
-                let g = modelos_models::qwen3_5::observation::Geometry::of(model.schema()).unwrap();
-                let (at, bytes) = g.view(g.attention_start() + 1).unwrap();
-                let width = 2
-                    * (model.facts().query_heads + model.facts().kv_heads)
-                    * model.facts().head_dim
-                    * 2;
-                (
-                    full.wave.scratch.get(B::Observation).unwrap().address() + at,
-                    full.wave.scratch.get(B::Packed).unwrap().address()
-                        + (tokens - 1) as u64 * width as u64,
-                    bytes,
-                )
-            };
-            #[cfg(modelos_observe_stages)]
-            let mut projection_copies = 0;
                 full.build( |command|{match command{
                 Command::Copy{source,destination,bytes:_bytes}=>{
-                    #[cfg(modelos_observe_stages)]
-                    if destination==projection_snapshot.0{
-                        assert_eq!((source,u64::from(_bytes)),(projection_snapshot.1,projection_snapshot.2),"projection rows follow the operation's14336 columns, not the Packed arena's16384-column capacity");projection_copies+=1;
-                    }
                     copies+=1;if source>=full.wave.scratch.get(B::Hidden).unwrap().address()&&source<full.wave.scratch.get(B::Hidden).unwrap().address()+tokens as u64*10240&&destination>=full.wave.scratch.get(B::HeadHidden).unwrap().address()&&destination<full.wave.scratch.get(B::HeadHidden).unwrap().address()+requests as u64*10240{assert!(final_norm);gathered+=1;}
                 },
                 Command::Kernel(k)=>{kernels+=1;match k.op{
@@ -685,8 +664,6 @@ fn exercise(record: bool, whole: bool) {
             }
             Ok(())
         }).unwrap();
-            #[cfg(modelos_observe_stages)]
-            assert_eq!(projection_copies, 1);
             assert_eq!(
                 (
                     kernels,

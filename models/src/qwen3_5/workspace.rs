@@ -54,7 +54,6 @@ pub enum Buffer {
     PromptVNew,
     PromptH,
     HeadHidden,
-    Observation,
     MtpConcat,
     MtpWorkspace,
     MtpTarget,
@@ -110,7 +109,6 @@ impl Buffer {
         Self::PromptVNew,
         Self::PromptH,
         Self::HeadHidden,
-        Self::Observation,
         Self::MtpConcat,
         Self::MtpWorkspace,
         Self::MtpTarget,
@@ -165,7 +163,6 @@ impl Buffer {
             Self::PromptVNew => "PromptVNew",
             Self::PromptH => "PromptH",
             Self::HeadHidden => "HeadHidden",
-            Self::Observation => "Observation",
             Self::MtpConcat => "MtpConcat",
             Self::MtpWorkspace => "MtpWorkspace",
             Self::MtpTarget => "MtpTarget",
@@ -308,22 +305,6 @@ impl Layout {
         };
         // Explicit diagnostic builds keep one fixed prefix in this same
         // owner-charged arena, so retirement observers need no new Mapping.
-        #[cfg(modelos_observe_stages)]
-        {
-            // Keep the actual diagnostic marker in this same ELF for the
-            // read-only debugger; its absence means ordinary scratch layout.
-            let _ = unsafe {
-                core::ptr::read_volatile(&super::observation::MODELOS_QWEN35_STAGE_OBSERVATION)
-            };
-            let _ = unsafe {
-                core::ptr::read_volatile(&super::observation::MODELOS_QWEN35_ATTENTION_OBSERVATION)
-            };
-            take(
-                Buffer::Observation,
-                super::observation::Geometry::of(schema)?.bytes()?,
-                1,
-            )?;
-        }
         if schema.mtp()?.is_some() {
             // A drafter follows the target after its fence. Its 1/16-row
             // scratch reuses this arena, so preserve all true target rows at

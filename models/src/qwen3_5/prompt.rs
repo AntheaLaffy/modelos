@@ -135,13 +135,6 @@ impl Gdn<'_, '_> {
     /// SAME Program before these readers. Any refusal discards the unpublished
     /// whole recipe, even if earlier command bytes were already staged.
     pub fn build(&self, sink: &mut impl FnMut(Command<'_>) -> Result<()>) -> Result<()> {
-        self.build_observed(None, sink)
-    }
-    pub(super) fn build_observed(
-        &self,
-        _observation: Option<&super::prompt_tables::Plan>,
-        sink: &mut impl FnMut(Command<'_>) -> Result<()>,
-    ) -> Result<()> {
         let m = self.model;
         let s = self.scratch;
         let w = self.weights;
@@ -209,16 +202,7 @@ impl Gdn<'_, '_> {
                 sink,
             )
         };
-        let probe = |_index: usize, _buffer: B, _sink: &mut _| -> Result<()> {
-            #[cfg(modelos_observe_stages)]
-            if let Some(plan) = _observation {
-                super::observation::copy_prefill(s, m.schema(), plan, _index, _buffer, _sink)?;
-            }
-            Ok(())
-        };
-        probe(0, B::Hidden, sink)?;
         layers::fp8(m, s, &w.qkvz, s.get(B::Hidden)?, s.get(B::Packed)?, sink)?;
-        probe(1, B::Packed, sink)?;
         let projection = gate::Projection {
             columns: ba_stride,
             inner: m.facts().hidden,
@@ -236,7 +220,6 @@ impl Gdn<'_, '_> {
             table.unique(Op::GateReduction)?.program,
             sink,
         )?;
-        probe(2, B::GateBa, sink)?;
         build(
             Stage::Convolution,
             &[
@@ -250,7 +233,6 @@ impl Gdn<'_, '_> {
             ],
             sink,
         )?;
-        probe(3, B::Qkv, sink)?;
         let strides = [Strides {
             token: channels,
             head: spec.key_dim,
@@ -275,8 +257,6 @@ impl Gdn<'_, '_> {
             &[s.get(B::PromptK)?, s.get(B::PromptKNorm)?],
             sink,
         )?;
-        probe(4, B::PromptQNorm, sink)?;
-        probe(5, B::PromptKNorm, sink)?;
         build(
             Stage::Gating,
             &[
@@ -289,8 +269,6 @@ impl Gdn<'_, '_> {
             ],
             sink,
         )?;
-        probe(6, B::PromptG, sink)?;
-        probe(7, B::PromptBeta, sink)?;
         build(
             Stage::Cumsum,
             &[
@@ -301,7 +279,6 @@ impl Gdn<'_, '_> {
             ],
             sink,
         )?;
-        probe(8, B::PromptCumulative, sink)?;
         // The original wrapper allocates A with torch.zeros EACH call. KKT
         // stores only ten lower/diagonal16x16 tiles; Recompute reads the full
         // matrix. A reused arena can contain a previous layer/varlen layout's
@@ -325,7 +302,6 @@ impl Gdn<'_, '_> {
             ],
             sink,
         )?;
-        probe(9, B::PromptA, sink)?;
         build(
             Stage::Recompute,
             &[
@@ -341,8 +317,6 @@ impl Gdn<'_, '_> {
             ],
             sink,
         )?;
-        probe(10, B::PromptW, sink)?;
-        probe(11, B::PromptU, sink)?;
         build(
             Stage::State,
             &[
@@ -359,7 +333,6 @@ impl Gdn<'_, '_> {
             ],
             sink,
         )?;
-        probe(12, B::PromptVNew, sink)?;
         build(
             Stage::Output,
             &[
@@ -374,7 +347,6 @@ impl Gdn<'_, '_> {
             ],
             sink,
         )?;
-        probe(13, B::Value, sink)?;
         build(
             Stage::Norm,
             &[

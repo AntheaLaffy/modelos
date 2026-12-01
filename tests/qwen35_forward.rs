@@ -166,11 +166,6 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
         let workspace = owner.map(0x4000000000, layout.bytes());
         let scratch_range = MappedRange::new(&workspace, 0, layout.bytes()).unwrap();
         let scratch = Scratch::bind(&model, rows, scratch_range).unwrap();
-        #[cfg(not(modelos_observe_stages))]
-        assert!(
-            scratch.get(B::Observation).is_err(),
-            "ordinary builds have no observation allocation"
-        );
         let pages: Vec<Vec<u32>> = (0..if verify { 1 } else { rows })
             .map(|r| vec![r * 3 + 1, r * 3 + 2, r * 3 + 3])
             .collect();
@@ -276,13 +271,6 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
             device,
             initialize_slots: if cold { &fresh } else { &[] },
         };
-        let observation_copies = if cfg!(modelos_observe_stages) {
-            modelos_models::qwen3_5::observation::Geometry::of(model.schema())
-                .unwrap()
-                .count()
-        } else {
-            0
-        };
         let staging = if record {
             Some(
                 modelos_core::gpu::program::StagingLayout::for_launches(
@@ -293,7 +281,7 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
                         .unwrap(),
                     1046,
                     1046,
-                    (if cold { 12417 } else { 129 }) + observation_copies,
+                    if cold { 12417 } else { 129 },
                 )
                 .unwrap(),
             )
@@ -479,60 +467,8 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
                     } else {
                         0
                     })
-                    + observation_copies
                     + usize::from(state_layout.has_mtp())
             );
-        }
-        #[cfg(modelos_observe_stages)]
-        {
-            let observed = wave.scratch.get(B::Observation).unwrap();
-            let views = modelos_models::qwen3_5::observation::Geometry::of(model.schema()).unwrap();
-            assert_eq!(observed.address(), scratch_range.address());
-            for index in 0..views.count() {
-                let (at, bytes) = views.view(index).unwrap();
-                let saved: Vec<_> = copies
-                    .iter()
-                    .filter(|&&(_, d, n)| d == observed.address() + at && n as u64 == bytes)
-                    .collect();
-                assert_eq!(saved.len(), 1, "each original stage has one retained copy");
-                assert!(
-                    saved[0].0 >= observed.address() + observed.bytes(),
-                    "copies read live scratch without aliasing snapshots"
-                );
-            }
-            // The first attention layer's diagnostic views read its real
-            // last logical row, including B16's nonzero row offset.
-            for (n, b) in [
-                B::Hidden,
-                B::Packed,
-                B::Query,
-                B::Attention,
-                B::Normalized,
-                B::Hidden,
-                B::Hidden,
-                B::GateUp,
-                B::Activation,
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                let (at, bytes) = views.view(views.attention_start() + n).unwrap();
-                let live = wave.scratch.get(b).unwrap();
-                let actual = copies
-                    .iter()
-                    .find(|&&(_, d, _)| d == observed.address() + at)
-                    .unwrap();
-                assert_eq!(
-                    *actual,
-                    (
-                        // The original projection's logical row width,
-                        // independent of the larger reusable arena capacity.
-                        live.address() + (rows - 1) as u64 * bytes,
-                        observed.address() + at,
-                        bytes as u32
-                    )
-                );
-            }
         }
         let zeros = wave.scratch.get(B::Zeros).unwrap();
         let semaphores = wave.scratch.get(B::Semaphores).unwrap();

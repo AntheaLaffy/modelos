@@ -655,7 +655,6 @@ impl Draft<'_, '_> {
             stride,
             [w.key_scale.range(), w.value_scale.range()],
             [key_cache, value_cache],
-            None,
             sink,
         )?;
         self.projection(

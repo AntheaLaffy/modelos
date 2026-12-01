@@ -78,17 +78,6 @@ fn double(words: &[u32]) -> f64 {
     f64::from_bits(words[0] as u64 | ((words[1] as u64) << 32))
 }
 impl Wave<'_, '_> {
-    #[cfg(modelos_observe_stages)]
-    fn observed_row(&self) -> u32 {
-        // Candidate suffixes may be rejected. Compare the mandatory first
-        // query with ordinary decode at the same consumed position.
-        if self.inputs.verification.is_some() {
-            0
-        } else {
-            self.inputs.summary.rows - 1
-        }
-    }
-
     fn attention(
         &self,
         layer: u32,
@@ -105,20 +94,7 @@ impl Wave<'_, '_> {
         let k = f.kv_heads * h;
         let packed = 2 * q + 2 * k;
         let table = m.compiled()?;
-        let _t = self.inputs.tables;
-        let _summary = self.inputs.summary;
         layers::fp8(m, s, &w.qkv, s.get(B::Hidden)?, s.get(B::Packed)?, sink)?;
-        #[cfg(modelos_observe_stages)]
-        if layer == 3 {
-            super::observation::copy(
-                s,
-                m.schema(),
-                super::observation::Geometry::of(m.schema())?.attention_start() + 1,
-                B::Packed,
-                self.observed_row(),
-                sink,
-            )?;
-        }
         let (program, qk) = table.qk_rope()?;
         let packed_view = s.get(B::Packed)?;
         let key = packed_view.sub(
@@ -157,17 +133,6 @@ impl Wave<'_, '_> {
             )?,
             sink,
         )?;
-        #[cfg(modelos_observe_stages)]
-        if layer == 3 {
-            super::observation::copy(
-                s,
-                m.schema(),
-                super::observation::Geometry::of(m.schema())?.attention_start() + 2,
-                B::Query,
-                self.observed_row(),
-                sink,
-            )?;
-        }
         let (key_cache, value_cache) = self.state_layout.kv(m.schema(), layer, self.state)?;
         self.attend(
             requests,
@@ -175,7 +140,6 @@ impl Wave<'_, '_> {
             packed,
             [w.key_scale.range(), w.value_scale.range()],
             [key_cache, value_cache],
-            Some(layer),
             sink,
         )?;
         layers::fp8(
@@ -196,7 +160,6 @@ impl Wave<'_, '_> {
         value_stride: u32,
         scales: [MappedRange<'_>; 2],
         cache: [MappedRange<'_>; 2],
-        _observed_layer: Option<u32>,
         sink: &mut impl FnMut(Command<'_>) -> Result<()>,
     ) -> Result<()> {
         let m = self.model;
@@ -369,17 +332,6 @@ impl Wave<'_, '_> {
                 sink,
             )?;
         }
-        #[cfg(modelos_observe_stages)]
-        if _observed_layer == Some(3) {
-            super::observation::copy(
-                s,
-                m.schema(),
-                super::observation::Geometry::of(m.schema())?.attention_start() + 3,
-                B::Attention,
-                self.observed_row(),
-                sink,
-            )?;
-        }
         let (program, gate) = table.sigmoid_gate()?;
         emit(
             program,
@@ -393,17 +345,6 @@ impl Wave<'_, '_> {
             )?,
             sink,
         )?;
-        #[cfg(modelos_observe_stages)]
-        if _observed_layer == Some(3) {
-            super::observation::copy(
-                s,
-                m.schema(),
-                super::observation::Geometry::of(m.schema())?.attention_start() + 4,
-                B::Normalized,
-                self.observed_row(),
-                sink,
-            )?;
-        }
         if rows < s.rows() {
             super::prompt::clear(
                 s.get(B::Normalized)?.address() + rows as u64 * q as u64 * 2,
@@ -540,8 +481,6 @@ impl Wave<'_, '_> {
             )?,
             &mut *sink,
         )?;
-        #[cfg(modelos_observe_stages)]
-        super::observation::copy(s, m.schema(), 0, B::Residual, self.observed_row(), sink)?;
         Ok(())
     }
     pub(super) fn input_norm(
@@ -575,21 +514,6 @@ impl Wave<'_, '_> {
             ]
         };
         emit(program, &n.build(rows, kind, views)?, &mut *sink)?;
-        #[cfg(modelos_observe_stages)]
-        if i == 0 {
-            super::observation::copy(s, m.schema(), 1, B::Hidden, self.observed_row(), sink)?;
-        }
-        #[cfg(modelos_observe_stages)]
-        if i == 3 {
-            super::observation::copy(
-                s,
-                m.schema(),
-                super::observation::Geometry::of(m.schema())?.attention_start(),
-                B::Hidden,
-                self.observed_row(),
-                sink,
-            )?;
-        }
         Ok(())
     }
     pub(super) fn mixing(
@@ -615,7 +539,7 @@ impl Wave<'_, '_> {
                         tables,
                         shape: plan.shape(),
                     }
-                    .build_observed(if i == 0 { Some(plan) } else { None }, &mut *sink)?;
+                    .build(&mut *sink)?;
                 } else if let Some(v) = self.inputs.verification {
                     let mut requests = [super::gdn::MtpRequest {
                         slot: 0,
@@ -659,21 +583,6 @@ impl Wave<'_, '_> {
             }
             Mixing::Attention(w) => self.attention(i, requests, &w, &mut *sink)?,
         }
-        #[cfg(modelos_observe_stages)]
-        if i == 0 {
-            super::observation::copy(s, m.schema(), 2, B::Hidden, self.observed_row(), sink)?;
-        }
-        #[cfg(modelos_observe_stages)]
-        if i == 3 {
-            super::observation::copy(
-                s,
-                m.schema(),
-                super::observation::Geometry::of(m.schema())?.attention_start() + 5,
-                B::Hidden,
-                self.observed_row(),
-                sink,
-            )?;
-        }
         Ok(())
     }
     pub(super) fn feed_forward(
@@ -712,21 +621,6 @@ impl Wave<'_, '_> {
             )?,
             &mut *sink,
         )?;
-        #[cfg(modelos_observe_stages)]
-        if i == 0 {
-            super::observation::copy(s, m.schema(), 3, B::Hidden, self.observed_row(), sink)?;
-        }
-        #[cfg(modelos_observe_stages)]
-        if i == 3 {
-            super::observation::copy(
-                s,
-                m.schema(),
-                super::observation::Geometry::of(m.schema())?.attention_start() + 6,
-                B::Hidden,
-                self.observed_row(),
-                sink,
-            )?;
-        }
         layers::mlp(
             m,
             s,
@@ -736,56 +630,6 @@ impl Wave<'_, '_> {
             self.inputs.expert_mask,
             &mut *sink,
         )?;
-        #[cfg(modelos_observe_stages)]
-        {
-            if i == 0 {
-                for (index, buffer) in [
-                    (4, B::Packed),
-                    (5, B::GateBa),
-                    (6, B::Value),
-                    (7, B::Normalized),
-                    (8, B::GateUp),
-                ] {
-                    super::observation::copy(
-                        s,
-                        m.schema(),
-                        index,
-                        buffer,
-                        self.observed_row(),
-                        sink,
-                    )?;
-                }
-            }
-            if i == 3 {
-                let first = super::observation::Geometry::of(m.schema())?.attention_start();
-                super::observation::copy(
-                    s,
-                    m.schema(),
-                    first + 7,
-                    B::GateUp,
-                    self.observed_row(),
-                    sink,
-                )?;
-                super::observation::copy(
-                    s,
-                    m.schema(),
-                    first + 8,
-                    B::Activation,
-                    self.observed_row(),
-                    sink,
-                )?;
-            }
-            for (n, buffer) in [(0, B::Hidden), (1, B::Residual)] {
-                super::observation::copy(
-                    s,
-                    m.schema(),
-                    super::observation::FIRST + i as usize * 2 + n,
-                    buffer,
-                    self.observed_row(),
-                    sink,
-                )?;
-            }
-        }
         Ok(())
     }
     pub(super) fn final_norm(

@@ -112,9 +112,6 @@ impl Model<'_> {
             + clear_copies(f.batch as u64 * f.hidden as u64 * 2)?)
             + 2
             + f.batch as usize);
-        #[cfg(modelos_observe_stages)]
-        let copies = ((copies + super::observation::Geometry::of(self.schema())?.count())
-            + super::observation::PREFILL_VIEWS * 2);
         StagingLayout::for_launches(bank, kernels, kernels, copies)
     }
 
