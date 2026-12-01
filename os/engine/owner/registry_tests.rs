@@ -688,3 +688,49 @@ pub(crate) unsafe fn discard_unbound_fixture(id: u64) -> Result<()> {
     }
     destroy(id)
 }
+
+#[test]
+fn management_reports_the_current_state_and_refuses_what_the_state_does_not_allow() {
+    use super::super::{manage, Management};
+    unsafe {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        provision();
+        let img = image();
+        let id = prepare(1, Policy::Deadline, false, move |engine| {
+            engine.load(&img)?;
+            Ok((1, img))
+        })
+        .unwrap();
+        // Activating: the state is reported, and neither park nor activate applies.
+        let info = manage(id, Management::State).unwrap();
+        assert_eq!((info.id, info.image, info.live, info.copy), (id, 1, 0, false));
+        assert_eq!(info.state, state_code(InstanceState::Activating));
+        assert_eq!(manage(id, Management::Park).err(), Some(Error::State));
+        assert_eq!(manage(id, Management::Activate).err(), Some(Error::State));
+        // Ready: activating an already-ready Instance changes nothing.
+        get(id).unwrap().complete_activation();
+        let info = manage(id, Management::Activate).unwrap();
+        assert_eq!(info.state, state_code(InstanceState::Ready));
+        assert_eq!(get(id).unwrap().state(), InstanceState::Ready);
+        // An id that was never registered is refused.
+        assert!(manage(id + 1_000_000, Management::State).is_err());
+        crate::engine::stop_for(id).unwrap();
+        destroy(id).unwrap();
+    }
+}
+
+#[test]
+fn published_sources_are_kept_in_order_and_the_table_stops_at_its_capacity() {
+    use super::super::{publish_source, sources, SOURCE_ROWS};
+    unsafe {
+        assert!(sources().is_empty());
+        for slot in 0..SOURCE_ROWS as u64 + 2 {
+            publish_source(slot + 1, slot, 100 * slot);
+        }
+        let rows = sources();
+        assert_eq!(rows.len(), SOURCE_ROWS);
+        for (at, row) in rows.iter().enumerate() {
+            assert_eq!((row.slot, row.device, row.bytes), (at as u64 + 1, at as u64, 100 * at as u64));
+        }
+    }
+}
