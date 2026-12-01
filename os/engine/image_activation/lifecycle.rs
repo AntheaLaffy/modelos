@@ -325,47 +325,6 @@ impl Completed {
             self.wake_ram
         }
     }
-    fn validate(&self) -> Result<()> {
-        let code = self.code.as_ref().ok_or(Error::State)?;
-        let resources = self.resources.as_ref().ok_or(Error::State)?;
-        let acceptance = self.acceptance.as_ref().ok_or(Error::State)?;
-        // The loaded parts: a native body read from this Image and its
-        // completed upload, or a graph body and its mapped residency.
-        let loaded = match self.body.as_ref() {
-            Some(body) if body.is_native() => {
-                body.instance() == self.instance
-                    && self.image.directory()?.metadata().key
-                        == body.native_directory()?.metadata().key
-                    && self
-                        .upload
-                        .as_ref()
-                        .ok_or(Error::State)?
-                        .completed_step()
-                        .is_ok()
-            }
-            Some(body) => {
-                body.instance() == self.instance
-                    && self
-                        .graph
-                        .as_ref()
-                        .is_some_and(|g| g.residency.as_ref().is_some_and(|r| r.count() != 0))
-            }
-            None => false,
-        };
-        if self.instance == 0
-            || !loaded
-            || code.instance() != self.instance
-            || resources.instance() != self.instance
-            || acceptance.instance() != self.instance
-            || !acceptance.is_prepared()
-            || !core::ptr::eq(resources.model(), code.model()?)
-            || code.completed_step().is_err()
-            || resources.completed_step().is_err()
-        {
-            return Err(Error::State);
-        }
-        Ok(())
-    }
     fn park_needs_ram(&self) -> bool {
         if self.failed.is_some()
             || self.pressure
@@ -735,7 +694,6 @@ impl Completed {
             self.operation = Some(request);
             self.next = request.ticket;
             self.last = None;
-            self.validate()?;
             let (id, rm_handle, compute) =
                 self.code.as_ref().ok_or(Error::State)?.channel_metadata();
             let channel = instance.detach_placement_channel(request.ticket)?;
@@ -753,9 +711,6 @@ impl Completed {
                 self.pressure = true;
             }
             self.log(c"ROLE_IMAGE park_begin", space);
-        }
-        if self.operation != Some(request) {
-            return Err(Error::Stale);
         }
         if !self.retire_stages(space, !self.pressure)? {
             return Ok(true);
@@ -1286,9 +1241,7 @@ impl Retained {
     }
     /// Admit table growth before transferring any original stage owner.
     pub fn push(&mut self, completed: Completed) -> core::result::Result<(), (Error, Completed)> {
-        if let Err(error) = completed
-            .validate()
-            .and_then(|()| self.slots.try_reserve(1).map_err(|_| Error::Capacity))
+        if let Err(error) = self.slots.try_reserve(1).map_err(|_| Error::Capacity)
         {
             return Err((error, completed));
         }

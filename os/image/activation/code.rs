@@ -883,16 +883,6 @@ impl Code<'static> {
         body: &mut Placed,
         tensors: &mut Upload<'static>,
     ) -> Result<()> {
-        if !self.parked
-            || self.instance != body.instance()
-            || self.queue != tensors.queue_id()
-            || self.native.ok_or(Error::State)?.metadata().key
-                != body.native_directory()?.metadata().key
-            || self.device.is_some()
-
-        {
-            return Err(Error::State);
-        }
         let after = tensors.completed_step()?;
         let parts = tensors.tensor_parts()?;
         self.bind_native_parts(parts)?;
@@ -913,15 +903,6 @@ impl Code<'static> {
         body: &Placed,
         operands: &'static [&'static gpu::page_tables::Mapping],
     ) -> Result<()> {
-        if !self.parked
-            || self.native.is_some()
-            || self.instance != body.instance()
-            || !body.gpu_attached()
-            || self.device.is_some()
-
-        {
-            return Err(Error::State);
-        }
         self.model = Some(body.model());
         self.operands = operands;
         self.parked = false;

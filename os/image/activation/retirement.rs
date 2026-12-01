@@ -135,9 +135,6 @@ impl Allocation {
         let Some(id) = self.id else {
             return Ok(());
         };
-        if object.id != id {
-            return Err(crate::memory::Error::Stale);
-        }
         if self.keep && self.owns_object {
             // Unmapped and its VA retired: the extending growth adopts it.
             self.kept = Some(id);

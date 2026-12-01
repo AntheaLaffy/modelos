@@ -618,9 +618,6 @@ impl Activation {
         if state.phase != Phase::Done || self.step.is_some() || instance == 0 {
             return Err(Error::State);
         }
-        if state.instance.is_some_and(|id| id != instance) {
-            return Err(Error::Stale);
-        }
         let segment = state.segment.ok_or(Error::State)?;
         let disk_object = state.source_id.ok_or(Error::State)?;
         let source: &'static Lease =
@@ -655,9 +652,6 @@ impl Activation {
         let state = unsafe { &mut *self.state };
         if state.phase != Phase::Done || self.step.is_some() || instance == 0 {
             return Err(Error::State);
-        }
-        if state.instance.is_some_and(|id| id != instance) {
-            return Err(Error::Stale);
         }
         let header = state.header.ok_or(Error::State)?;
         let directory = state.directory.ok_or(Error::State)?;

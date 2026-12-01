@@ -3,8 +3,6 @@
 //! planner.  These values grant no Object, mapping, lease or fence by
 //! themselves: the existing activation owners remain the only mechanism
 //! that can reserve and release them.
-#[cfg(test)]
-use crate::gpu::program::StagingLayout;
 use crate::{
     gpu::program::RelocationSlot,
     memory::{
@@ -417,12 +415,9 @@ impl ResourcePlan {
     /// Consume the admission decision in the same serialized owner turn.
     /// Actual allocations still return their own refusal and retain partial
     /// owners for drainage; a plan is never an allocation or a fence.
-    pub fn begin_activation(self) -> Result<ActivationProgress> {
+    pub fn begin_activation(self) -> Result<Requirements> {
         match self.state {
-            PlanState::Ready => Ok(ActivationProgress {
-                requirements: self.requirements,
-                stage: ActivationStage::Reserved,
-            }),
+            PlanState::Ready => Ok(self.requirements),
             PlanState::NeedsRoom(_) | PlanState::DeferredByBudget => Err(Error::Capacity),
         }
     }
@@ -452,28 +447,7 @@ pub fn resource_plan<const O: usize, const R: usize>(
     Ok(ResourcePlan { requirements: *asks, state })
 }
 
-/// Progress of the real Resources owner for one sealed plan.  `Reserved`
-/// means only that admission was rechecked; only that owner may change it to
-/// `Ready` after retaining every Object/Map/Move proof, or to `Released` once
-/// those owners have actually retired.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ActivationStage {
-    Reserved,
-    Ready,
-    Released,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub struct ActivationProgress {
-    requirements: Requirements,
-    stage: ActivationStage,
-}
-
-impl ActivationProgress {
-    pub(super) const fn prepare_requirements(&self) -> Option<PrepareRequirements> {
-        self.requirements.prepare()
-    }
-
+impl Requirements {
     /// Replace requested preparation backings with the exact Objects retained
     /// by this activation owner. The progress is still Reserved and cannot be
     /// published until those Objects are mapped and initialization fences.
@@ -482,16 +456,13 @@ impl ActivationProgress {
         objects: [Option<memory::Object>; PREPARE_BACKINGS],
         table: &BudgetTable,
     ) -> Result<()> {
-        if self.stage != ActivationStage::Reserved {
-            return Err(Error::State);
-        }
-        let mut exact = self.requirements;
+        let mut exact = *self;
         let prepare = exact.prepare.ok_or(Error::State)?;
         exact.prepare = Some(prepare.realize(objects)?);
         if !table.allows(&exact)? {
             return Err(Error::Capacity);
         }
-        self.requirements = exact;
+        *self = exact;
         Ok(())
     }
 
@@ -504,10 +475,7 @@ impl ActivationProgress {
         memory: &memory::ObjectMemory<O, R>,
         table: &BudgetTable,
     ) -> Result<()> {
-        if self.stage != ActivationStage::Reserved {
-            return Err(Error::State);
-        }
-        let floor = self.requirements.experts().ok_or(Error::State)?;
+        let floor = self.experts().ok_or(Error::State)?;
         if expert.slots < floor.slots
             || expert.staging != floor.staging
             || expert
@@ -517,29 +485,14 @@ impl ActivationProgress {
         {
             return Err(Error::Invalid);
         }
-        let exact = self.requirements.with_experts_in(expert, memory)?;
+        let exact = self.with_experts_in(expert, memory)?;
         if !table.allows(&exact)? {
             return Err(Error::Capacity);
         }
-        self.requirements = exact;
+        *self = exact;
         Ok(())
     }
 
-    pub(crate) fn mark_ready(&mut self) -> Result<()> {
-        if self.stage != ActivationStage::Reserved {
-            return Err(Error::State);
-        }
-        self.stage = ActivationStage::Ready;
-        Ok(())
-    }
-
-    pub(crate) fn release(&mut self) {
-        self.stage = ActivationStage::Released;
-    }
-
-    pub(super) const fn is_ready(&self) -> bool {
-        matches!(self.stage, ActivationStage::Ready)
-    }
 }
 
 #[cfg(test)]
@@ -636,13 +589,13 @@ mod tests {
         ));
         owner_progress.realize_prepare(objects, &table).unwrap();
         assert_eq!(
-            owner_progress.requirements.prepare().unwrap().backings[0]
+            owner_progress.prepare().unwrap().backings[0]
                 .unwrap()
                 .held,
             Some(object)
         );
-        owner_progress.mark_ready().unwrap();
-        assert!(owner_progress.is_ready());
+        assert!(table.allows(&owner_progress).unwrap());
+        assert!(owner_progress.room_asks(Tier::Ram).all(|ask| ask.unwrap().1.bytes == 0));
 
         let mut stale = object;
         stale.version += 1;

@@ -346,44 +346,13 @@ impl<'c> Resources<'c> {
         space: &mut Space<'_>,
         now: u64,
     ) -> Result<()> {
-        if !self.parked_state() || self.instance != code.instance() {
-            return Err(Error::State);
-        }
         let model = code.model()?;
-        // The same KV the activation laid out and backed (`KvLayout`).
-        let kv = KvLayout::of(model, self.kv_tokens())?;
-        let state = kv.state;
-        if state.kv_tokens != self.kv_tokens
-            || state.kv_stride != self.kv_stride
-            || kv.backing()? != self.kv_bytes
-            || state.input_bytes != self.input_bytes
-            || state.metadata_bytes != self.native_bytes
-            || state.metadata_source_bytes != self.native_source_bytes
-        {
-            return Err(Error::Stale);
-        }
-        // Only a committed backup restores.
-        if self.parked_version.valid != 1 {
-            return Err(Error::Stale);
-        }
-        let buffer = self.backup.as_ref().ok_or(Error::State)?;
-        let object = objects::with_memory(|m| m.get(buffer.object())).map_err(|_| Error::Stale)?;
-        if object.location.tier != Tier::Ram
-            || object.location.address != buffer.physical().address
-            || object.bytes < self.state_layout()?.bytes
-        {
-            return Err(Error::Stale);
-        }
         self.model = model;
         self.uploaded = code.uploaded()?;
         self.upstream = code.mappings()?;
         self.tensors = code.tensors();
         if self.kv_tier == Tier::Ram {
             // The quiesced RAM pool and its original Mappings survived park.
-            let pool = (&*self.pool).as_ref().ok_or(Error::State)?;
-            if (*self.slots.add(4)).id != Some(pool.object()) {
-                return Err(Error::Stale);
-            }
         } else {
             // The KV comes back in the split it parked in: the extents
             // `restore_needs_room` counted, each first-fit.

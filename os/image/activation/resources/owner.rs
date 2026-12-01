@@ -7,7 +7,7 @@ use super::{
     code::Code,
     experts::HeldExperts,
     plan::{
-        resource_plan, ActivationProgress, BudgetTable, PlanState, PrepareRequirements,
+        resource_plan, BudgetTable, PlanState, PrepareRequirements,
         Requirements, ResourcePlan, PREPARE_BACKINGS,
     },
     prepare,
@@ -664,7 +664,8 @@ pub(crate) struct Resources<'c> {
     parked_version: crate::memory::state::Version,
     depth: usize,
     id: u64,
-    resource_progress: ActivationProgress,
+    requirements: Requirements,
+    experts_initialized: bool,
     /// The policy limits used to charge the actual retained backing.
     /// Actual prepare Objects are rechecked against this same table.
     resource_budget: BudgetTable,
@@ -723,9 +724,6 @@ impl<'c> Resources<'c> {
         let (_, local_bytes) =
             LocalStorage::requirements(local_thread, 512).map_err(|_| Error::Invalid)?;
         let kv = if let Some(held) = reserved.as_ref() {
-            if held.key != model.facts().key {
-                return Err(Error::Stale);
-            }
             held.layout
         } else {
             KvLayout::of(model, tokens)?
@@ -1076,7 +1074,7 @@ impl<'c> Resources<'c> {
         let native_bytes = state.metadata_bytes;
         let plan = Self::resource_plan(code, tokens, reserved, &budget, prepare, experts)
             .map_err(|e| (e, None))?;
-        let resource_progress = plan.begin_activation().map_err(|e| (e, None))?;
+        let requirements = plan.begin_activation().map_err(|e| (e, None))?;
         let copy_count = local_bytes
             .div_ceil(ZERO_BYTES)
             .checked_add(kv.zero_copies().map_err(|e| (e, None))?)
@@ -1149,7 +1147,8 @@ impl<'c> Resources<'c> {
             parked_version: Default::default(),
             depth,
             id,
-            resource_progress,
+            requirements,
+            experts_initialized: false,
             resource_budget: budget,
             prepare_backings: None,
             instance: code.instance(),
@@ -1442,11 +1441,11 @@ impl<'c> Resources<'c> {
                 Error::Capacity
             })?);
         }
-        if let Some(requirements) = self.resource_progress.prepare_requirements() {
+        if let Some(requirements) = self.requirements.prepare() {
             match prepare::PrepareBackings::allocate(requirements, space) {
                 Ok((owner, objects)) => {
                     self.prepare_backings = Some(owner);
-                    self.resource_progress
+                    self.requirements
                         .realize_prepare(objects, &self.resource_budget)?;
                 }
                 Err((error, owner)) => {
@@ -1894,9 +1893,6 @@ impl<'c> Resources<'c> {
         self.activation = Some(Fenced(step.id()));
         self.attach_model_views()?;
         self.commit_initial()?;
-        if self.held_experts.is_null() {
-            self.resource_progress.mark_ready()?;
-        }
         self.done = true;
         Ok(true)
     }
@@ -2034,9 +2030,6 @@ impl<'c> Resources<'c> {
                 self.entry_count += 1;
             }
         }
-        if offset != self.templates_bytes {
-            return Err(Error::Stale);
-        }
         let registry = Registry {
             entries: core::slice::from_raw_parts(self.entries, self.entry_count),
             functions: core::slice::from_raw_parts(self.functions, self.function_count),
@@ -2084,9 +2077,6 @@ impl<'c> Resources<'c> {
                 }
             }
             None => zero(maps[own + 4].virtual_address(), self.kv_bytes),
-        }
-        if next != self.copy_count {
-            return Err(Error::Stale);
         }
         let words = dma::batch(
             core::slice::from_raw_parts(self.copies, self.copy_count),
@@ -2642,7 +2632,7 @@ impl<'c> Resources<'c> {
     /// grant users and C7 retains this metadata until they retire.
     pub(crate) unsafe fn realize_experts(&mut self) -> Result<()> {
         if self.held_experts.is_null()
-            || self.resource_progress.is_ready()
+            || self.experts_initialized
         {
             return Ok(());
         }
@@ -2651,22 +2641,20 @@ impl<'c> Resources<'c> {
         }
         let floor = self.model.expert_requirements()?.ok_or(Error::State)?;
         let actual = HeldExperts::read(floor, |index| {
-            let Some((id, bytes)) = self.model.ram_tier_chunk(index) else {
+            let Some((id, _)) = self.model.ram_tier_chunk(index) else {
                 return Ok(None);
             };
             let object = objects::with_memory(|memory| memory.get(id)).map_err(|_| Error::Stale)?;
-            if object.bytes != bytes {
-                return Err(Error::Stale);
-            }
             Ok(Some(object))
         })?;
         self.held_experts.write(actual);
         let exact = (&*self.held_experts).requirements();
         objects::with_memory(|memory| {
-            self.resource_progress
+            self.requirements
                 .realize_experts(exact, memory, &self.resource_budget)
         })?;
-        self.resource_progress.mark_ready()
+        self.experts_initialized = true;
+        Ok(())
     }
     /// Borrow the fixed preparation storage after every actual Mapping and
     /// initialization fence. Models without fixed preparation return `None`.
@@ -2882,7 +2870,6 @@ impl<'c> Resources<'c> {
             self.tail = None;
             super::retirement::buffer(&mut self.tail_buffer)?;
         }
-        self.resource_progress.release();
         Ok(true)
     }
 }
@@ -3025,7 +3012,6 @@ impl Resources<'static> {
             .unwrap()
             .begin_activation()
             .unwrap();
-        progress.mark_ready().unwrap();
         Self {
             metadata: None,
             templates: None,
@@ -3092,7 +3078,8 @@ impl Resources<'static> {
             parked_version: Default::default(),
             depth: device.depth(),
             id: id,
-            resource_progress: progress,
+            requirements: progress,
+            experts_initialized: true,
             resource_budget: budget,
             prepare_backings: None,
             instance: 11,
