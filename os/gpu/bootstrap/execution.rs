@@ -660,9 +660,6 @@ impl<'a, H: Hardware> Booted<'a, H> {
     /// stays refused. `schedule_ready` stays true throughout, since the GSP
     /// handoff happened with the first schedule.
     pub fn replace_schedule(&mut self, lists: &crate::gpu::runlist::Runlists) -> Result<bool> {
-        if self.ring == 0 {
-            return Err(Error::Missing);
-        }
         let posting = self.posting.as_ref().ok_or(Error::Missing)?;
         if posting.complete() && posting.plan != *lists {
             let held = self.levels().unwrap_or(posting.plan);
