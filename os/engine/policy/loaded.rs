@@ -285,14 +285,7 @@ impl Policy {
         let mut context = abi::Context {
             placement: to_abi(placement),
             placement_out: to_abi(placement),
-            counters: abi::Counters {
-                alone_windows: counters.alone_windows,
-                decode_windows: counters.decode_windows,
-                pool_ns: counters.pool_ns,
-                pool_jobs: counters.pool_jobs,
-                blob_bytes: counters.blob_bytes,
-                pcie_image: counters.pcie_image,
-            },
+            counters,
             link,
             hooks: abi::HOOK_PLACEMENT,
             kv: inputs.kv.unwrap_or_default(),
@@ -396,32 +389,15 @@ impl Policy {
         }
         let mut context = abi::Context {
             hooks: abi::HOOK_PLAN,
-            queue: abi::Queue {
-                waiting: queue.waiting,
-                rows: queue.rows,
-                capacity: queue.capacity,
-            },
-            request: abi::Request {
-                request: request.request,
-                instance: request.instance,
-                deadline: request.deadline,
-                work: request.work,
-            },
-            plan: abi::Plan {
-                rows: own.rows,
-                chunk: own.chunk,
-                tokens: own.tokens,
-            },
+            queue: *queue,
+            request: *request,
+            plan: own,
             ..abi::Context::default()
         };
         if self.object.run(&mut context) != abi::OK || context.plan.rows == 0 {
             return own;
         }
-        crate::engine::policy::Plan {
-            rows: context.plan.rows,
-            chunk: context.plan.chunk,
-            tokens: context.plan.tokens,
-        }
+        context.plan
     }
     /// The route hook: the tier costs the mechanism measured, and the
     /// variant this object picks for them.
@@ -464,7 +440,7 @@ impl Policy {
             return;
         }
         let mut drafts = abi::Drafts::EMPTY;
-        drafts.outcome = outcome_of(table.take_outcome());
+        drafts.outcome = table.take_outcome().unwrap_or_default();
         let window = table.next_window();
         if let Some((history, mtp, widest)) = window {
             drafts.history = history.as_ptr();
@@ -491,23 +467,6 @@ impl Policy {
             return;
         }
         table.set_lookup(&drafts.lookup[..len], drafts.matched as usize);
-    }
-}
-
-fn outcome_of(sum: Option<crate::engine::policy::DraftOutcome>) -> abi::DraftOutcome {
-    let Some(o) = sum else {
-        return abi::DraftOutcome::default();
-    };
-    abi::DraftOutcome {
-        flags: if o.lookup {
-            abi::DraftOutcome::LOOKUP
-        } else {
-            0
-        },
-        rows: o.rows as u32,
-        accepted: o.accepted as u32,
-        matched: o.matched as u32,
-        ms: o.ms,
     }
 }
 
@@ -1073,7 +1032,7 @@ mod tests {
         fn take_outcome(&mut self) -> Option<crate::engine::policy::DraftOutcome> {
             self.taken = true;
             Some(crate::engine::policy::DraftOutcome {
-                lookup: true,
+                flags: crate::engine::policy::DraftOutcome::LOOKUP,
                 rows: 3,
                 accepted: 2,
                 matched: 8,

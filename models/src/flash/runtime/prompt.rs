@@ -1470,10 +1470,10 @@ impl<'a> FlashSlot<'a> {
             }
             if let Some(tail) = r.native_tail.as_ref().filter(|t| !t.known) {
                 self.draft_outcome = Some(modelos_core::engine::policy::DraftOutcome {
-                    lookup: tail.lookup.is_some(),
-                    rows: r.rows as usize,
-                    accepted: tail.keep as usize - 1,
-                    matched: tail.lookup.unwrap_or(0),
+                    flags: u32::from(tail.lookup.is_some()),
+                    rows: r.rows,
+                    accepted: tail.keep - 1,
+                    matched: tail.lookup.unwrap_or(0) as u32,
                     ms: now_ns().saturating_sub(tail.started) as f64 / 1e6,
                 });
                 self.alone_windows += 1;

@@ -99,16 +99,6 @@ pub struct Counters {
     pub pcie_image: u32,
 }
 
-/// A model's declared bounds, as its Runtime reports them.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Shape {
-    pub window: u32,
-    pub each: u32,
-    pub prefill: u32,
-    pub slots: u32,
-}
-
 /// One tier's measured cost, and the tier a policy routes to.
 ///
 /// `latency_ns` is per token and indexed by variant, so a policy never
@@ -123,16 +113,6 @@ pub struct Tier {
     pub variants: u32,
     pub choice: i32,
 }
-impl Tier {
-    pub const EMPTY: Self = Self {
-        bytes: 0,
-        latency_ns: [0; 4],
-        bytes_per_second: [0; 4],
-        variants: 0,
-        choice: -1,
-    };
-}
-
 /// What the queue holds, as the `fill` half of `HOOK_PLAN` sees it: the
 /// Requests waiting for the model and the rows they would take, beside the
 /// model's own row capacity for one Step.
@@ -218,7 +198,7 @@ pub struct Swap {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct DraftOutcome {
-    /// Bit 0: the window carried a lookup draft. Bit 1: it carried MTP drafts.
+    /// Bit 0 (`LOOKUP`): the window carried a lookup draft.
     pub flags: u32,
     pub rows: u32,
     pub accepted: u32,
@@ -228,12 +208,8 @@ pub struct DraftOutcome {
 }
 impl DraftOutcome {
     pub const LOOKUP: u32 = 1;
-    pub const MTP: u32 = 2;
     pub fn lookup(self) -> bool {
         self.flags & Self::LOOKUP != 0
-    }
-    pub fn mtp(self) -> bool {
-        self.flags & Self::MTP != 0
     }
 }
 
@@ -255,34 +231,11 @@ pub struct Swaps {
     pub entries: [Swap; SWAPS],
     /// Entry `i`'s writing round; 0 when the entry is free.
     pub rounds: [u32; SWAPS],
-    /// The round a policy is writing; the loader's `write` stamps it.
-    pub round: u32,
 }
 impl Swaps {
-    pub const EMPTY: Self = Self {
-        layers: 0,
-        experts: 0,
-        usage: [0.0; USAGE],
-        resident: [0; USAGE / 8],
-        at_hand: [0; USAGE / 8],
-        entries: [Swap {
-            gain: 0.0,
-            layer: 0,
-            incoming: 0,
-            outgoing: 0,
-        }; SWAPS],
-        rounds: [0; SWAPS],
-        round: 0,
-    };
     /// Whether `bits` holds bit `index`.
     pub fn bit(bits: &[u8; USAGE / 8], index: usize) -> bool {
         bits[index / 8] & (1 << (index % 8)) != 0
-    }
-    /// Whether (layer, expert) is in the table's own span.
-    pub fn index(&self, layer: u32, expert: u32) -> Option<usize> {
-        (layer < self.layers && expert < self.experts)
-            .then(|| (layer as usize % 64) * 512 + expert as usize)
-            .filter(|i| *i < USAGE)
     }
 }
 
@@ -356,15 +309,6 @@ pub struct Join {
     pub publish: u32,
 }
 impl Join {
-    pub const EMPTY: Self = Self {
-        layers: 0,
-        entries: 0,
-        strategy: [0; JOIN_LAYERS],
-        targets: [0; JOIN_LAYERS * JOIN_ENTRIES],
-        resident: [0; JOIN_BITS],
-        probe: [0; JOIN_BITS],
-        publish: 0,
-    };
     /// Whether `bits` holds (layer, key).
     pub fn fact(bits: &[u8; JOIN_BITS], layer: u32, key: u32) -> bool {
         let at = layer as usize * JOIN_ENTRIES + key as usize;
@@ -383,11 +327,6 @@ impl Join {
             bits[at / 8] &= !mask;
         }
     }
-    /// The destination a policy wrote for (layer, key).
-    pub fn target(&self, layer: u32, key: u32) -> Option<u32> {
-        let at = layer as usize * JOIN_ENTRIES + key as usize;
-        (layer < self.layers && key < self.entries).then(|| self.targets[at])
-    }
 }
 
 /// What a policy is handed for one round: the tables it may write and what
@@ -399,7 +338,6 @@ pub struct Context {
     pub version: u32,
     /// Which hooks this round asks for (the `HOOK_*` bits).
     pub hooks: u32,
-    pub shape: Shape,
     pub counters: Counters,
     /// The link's measured rate in bytes a second; 0 while unmeasured.
     pub link: u64,
@@ -437,7 +375,6 @@ impl Default for Context {
         Self {
             version: VERSION,
             hooks: 0,
-            shape: Shape::default(),
             counters: Counters::default(),
             link: 0,
             placement: Placement::NONE,

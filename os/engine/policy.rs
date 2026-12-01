@@ -44,6 +44,13 @@ pub use join::join_split;
 /// through (`loaded`): the tables, the hooks and the one entry.
 pub use modelos_policy_abi as abi;
 
+/// The records the mechanism and every policy object read alike: what the
+/// model's placement mechanism counted since its Instance started (Strata's
+/// `ms_run` and `multi_misses` among them), the queue and the request the
+/// `plan` hook sizes a Step from, its answer, and what a lone Request's last
+/// decode window did.
+pub use abi::{Counters, DraftOutcome, Plan, Queue, Request};
+
 /// One tier's measured cost. `latency_ns` is indexed by
 /// `mos_select_variant`, one slot per variant, so a reader never has to learn
 /// a second order.
@@ -54,16 +61,6 @@ pub struct Costs {
     pub latency_ns: [u64; 4],
     pub bytes_per_second: [u64; 4],
     pub variants: u32,
-}
-
-/// The request's own shape, as the mechanism knows it at the point it asks.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Request {
-    pub request: u64,
-    pub instance: u64,
-    pub deadline: u64,
-    pub work: u64,
 }
 
 /// `mos_select_variant`: WAIT is not a tier a member can be routed to.
@@ -86,20 +83,6 @@ pub fn batch_work(request: &Request, budget: u64, chunk_capacity: u64) -> (u32, 
     let fit = budget.min(capacity).max(1);
     let fit = if request.work == 0 { fit } else { fit.min(request.work) };
     (fit as u32, fit)
-}
-
-/// What the queue holds, as `fill` sees it. A model's queue is the Requests
-/// waiting for it and the rows they would take, which is the same pair the
-/// admission rule reads.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Queue {
-    /// Requests waiting, including those already admitted and running.
-    pub waiting: u32,
-    /// Rows the waiting Requests would take.
-    pub rows: u64,
-    /// The model's own row capacity for one Step.
-    pub capacity: u64,
 }
 
 /// How much of the queue a Step should take: the number of Requests and the
@@ -159,18 +142,6 @@ impl Costs {
         // one: a Step faster than a nanosecond per token is stored as one.
         self.latency_ns[slot] = per_token.max(1);
     }
-}
-
-/// What `plan` decided for one Instance's next Steps: how many rows to take
-/// and how many tokens each may produce before the Step fences.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Plan {
-    pub rows: u32,
-    pub chunk: u64,
-    /// Tokens the Step may produce; zero means the request's own remaining
-    /// output, which is what an unconstrained Step does.
-    pub tokens: u32,
 }
 
 /// Write the next Step's plan into `Plan`.
@@ -562,21 +533,6 @@ pub enum StepRound {
     Slots,
 }
 
-/// What a model's placement mechanism counted since its Instance started,
-/// read by the placement policy between Steps: one-Request windows and
-/// decode windows, the CPU pool's wall time and the missed Experts it
-/// computed (Strata's `ms_run` and `multi_misses`), an Expert blob's bytes,
-/// and the Image's captured PCIe share (as `pcie_num`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Counters {
-    pub alone_windows: u64,
-    pub decode_windows: u64,
-    pub pool_ns: u64,
-    pub pool_jobs: u64,
-    pub blob_bytes: u64,
-    pub pcie_image: u32,
-}
-
 /// The adaptive tier's swap table as a model's mechanism keeps it. The
 /// placement policy reads residency and the pool and writes swaps into
 /// free entries; the mechanism fetches a swap's incoming Expert into the
@@ -599,18 +555,6 @@ pub trait SwapTable {
     /// Write `swap` into free entry `i` for round `round`; false when its
     /// outgoing Expert holds no slot.
     fn write(&self, i: usize, swap: abi::Swap, round: u32) -> bool;
-}
-
-/// What one decode window of a lone Request did, for the draft policy: its
-/// drafts were the lookup's or the MTP's, its rows (one and its drafts), the
-/// drafts accepted, the lookup's match length, and the round's time.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct DraftOutcome {
-    pub lookup: bool,
-    pub rows: usize,
-    pub accepted: usize,
-    pub matched: usize,
-    pub ms: f64,
 }
 
 /// A model's draft table (design part 7): after a Step the draft policy

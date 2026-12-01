@@ -2976,10 +2976,10 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                     if !round.slots && emitted_count > 0 {
                         let ms = now_ns().saturating_sub(round.started) as f64 / 1e6;
                         self.draft_outcome = Some(modelos_core::engine::policy::DraftOutcome {
-                            lookup: round.lookup,
-                            rows: round.rows,
-                            accepted: emitted_count - 1,
-                            matched: round.lookup_match,
+                            flags: u32::from(round.lookup),
+                            rows: round.rows as u32,
+                            accepted: emitted_count as u32 - 1,
+                            matched: round.lookup_match as u32,
                             ms,
                         });
                         // A one-Request window: the placement policy reads
