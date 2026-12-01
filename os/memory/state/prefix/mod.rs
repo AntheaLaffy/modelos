@@ -535,12 +535,3 @@ impl MoveOp {
 
 pub mod snapshot;
 
-/// Instance accounting/configuration for the provider's original prefix owner.
-/// No token key, lookup, backing or cache lifetime is stored here.
-pub struct Reservation {
-    pub enabled: bool,
-    pub tokens: u32,
-    pub max_prompt: u32,
-    pub host: u64,
-    pub device: u64,
-}

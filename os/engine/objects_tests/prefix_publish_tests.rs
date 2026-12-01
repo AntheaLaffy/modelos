@@ -41,7 +41,7 @@ impl TestEngine for Saving {
         Ok(self.preference.unwrap_or(Some(maximum)))
     }
     fn dynamic_prefix(&self) -> bool {
-        self.dynamic
+        true
     }
     fn prefix_host_bytes(&self) -> u64 {
         self.storage
@@ -128,7 +128,7 @@ fn owner() -> TestInstance<Saving> {
     .unwrap();
     let tokens = 3;
     c.engine.cpu.cache_tokens = tokens;
-    c.configure_prefix_layout(true, tokens, 16, 10, 10).unwrap();
+    c.engine.preference = Some(None);
     c
 }
 #[test]
@@ -192,9 +192,7 @@ fn cancellation_drains_save_before_terminal_event_and_transport_release() {
 
 fn dynamic_owner() -> TestInstance<Saving> {
     let mut c = owner();
-    let old = c.prefix.take().unwrap();
-    c.accounting.host -= old.host;
-    c.accounting.device -= old.device;
+    c.engine.preference = None;
     c.engine.dynamic = true;
     c.engine.start = Ok(PrefixPublish::Published);
     c.image.bounds.max_prompt = 256;

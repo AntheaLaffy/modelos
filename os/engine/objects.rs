@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
 //! Allocation-free model ownership; the caller serializes core entry.
-use crate::memory::state::prefix::Reservation as PrefixReservation;
 pub use crate::memory::state::prefix::{PrefixPublish, PrefixReceipt, PrefixRestore, PrefixStats};
 use crate::memory::table::Table;
 pub use crate::resources::{ExecutionError as Error, ExecutionResult as Result, Work};
@@ -751,7 +750,6 @@ pub struct Instance<E> {
     /// The most KV tokens its model lays out (`note_state_ceiling`); 0
     /// while none is known.
     state_ceiling: u64,
-    prefix: Option<PrefixReservation>,
     prefix_charged: u64,
     prefix_ram_grant: Option<u64>,
     restored: PrefixStats,
@@ -881,7 +879,6 @@ macro_rules! instance_methods {
         core::ptr::addr_of_mut!((*storage).step_ns).write(0);
         core::ptr::addr_of_mut!((*storage).state_refusal).write(0);
         core::ptr::addr_of_mut!((*storage).state_ceiling).write(0);
-        core::ptr::addr_of_mut!((*storage).prefix).write(None);
         core::ptr::addr_of_mut!((*storage).prefix_charged).write(0);
         core::ptr::addr_of_mut!((*storage).prefix_ram_grant).write(None);
         core::ptr::addr_of_mut!((*storage).restored).write(PrefixStats::default());
@@ -900,7 +897,6 @@ macro_rules! instance_methods {
     /// identity, declared Request slots and tensor geometry stay intact.
     pub(crate) fn set_prefix_ram(&mut self, bytes: u64) -> Result<()> {
         if self.state != InstanceState::Ready
-            || self.prefix.is_some()
             || !self.engine.dynamic_prefix()
         {
             return Err(Error::State);
@@ -966,68 +962,13 @@ macro_rules! instance_methods {
         self.prefix_ram_grant = None;
         Ok(())
     }
-    /// Engine-declared cache storage. A captured in-place immutable prefix may
-    /// charge zero extra bytes when its storage is already in the Image pool.
-    /// max_prompt excludes lengths for which the engine has no suffix frame.
-    pub fn configure_prefix_layout(
-        &mut self,
-        enabled: bool,
-        tokens: u32,
-        max_prompt: u32,
-        host_bytes: u64,
-        device_bytes: u64,
-    ) -> Result<()> {
-        if self.state != InstanceState::Ready
-            || self.accounting.live != 0
-            || self.prefix.is_some()
-            || self.request_slots == 0
-            || tokens == 0
-            || (enabled && max_prompt <= tokens)
-            || max_prompt > self.image.bounds.max_prompt
-        {
-            return Err(Error::State);
-        }
-        let b = self.image.bounds;
-        // In-place storage has one mutable suffix; sharing its prefix across
-        // overlapping writers would violate cache ownership.
-        if host_bytes == 0
-            && device_bytes == 0
-            && b.request_host <= b.host.saturating_sub(b.weights_host) / 2
-            && b.request_device <= b.device.saturating_sub(b.weights_device) / 2
-        {
-            return Err(Error::Invalid);
-        }
-        let host = self
-            .accounting
-            .host
-            .checked_add(host_bytes)
-            .ok_or(Error::Capacity)?;
-        let device = self
-            .accounting
-            .device
-            .checked_add(device_bytes)
-            .ok_or(Error::Capacity)?;
-        if host > self.host_limit() || device > b.device {
-            return Err(Error::Capacity);
-        }
-        self.accounting.host = host;
-        self.accounting.device = device;
-        self.prefix = Some(PrefixReservation {
-            enabled,
-            tokens,
-            max_prompt,
-            host: host_bytes,
-            device: device_bytes,
-        });
-        Ok(())
-    }
     /// Invalidate lookup only. Existing readers retain the immutable extent
     /// until release, so a concurrent cache miss cannot overwrite their KV.
     pub fn flush_prefix(&mut self) -> Result<()> {
         if self.state != InstanceState::Ready {
             return Err(Error::State);
         }
-        if self.prefix.is_some() || self.engine.dynamic_prefix() {
+        if self.engine.dynamic_prefix() {
             self.engine.invalidate_prefix()?;
             if let Some(flight) = self.flight.as_mut() {
                 if flight.answered && flight.publish_ticket.is_none() {
@@ -1514,9 +1455,6 @@ macro_rules! instance_methods {
         {
             return Err(Error::State);
         }
-        if self.prefix.is_some() {
-            self.engine.invalidate_prefix()?;
-        }
         // Cost routing: a measured CPU tier cheaper than the GPU keeps the
         // weights where the copy already put them, and `activate` restores the
         // resident program instead. Nothing measured yet means the GPU, which
@@ -1698,9 +1636,6 @@ macro_rules! instance_methods {
         if !step.activation_batch_empty() || step.activation_id() == 0 {
             return Err(Error::Invalid);
         }
-        if self.prefix.is_some() {
-            self.engine.invalidate_prefix()?;
-        }
         self.activation = Some(step.activation_id());
         self.state = InstanceState::Restoring;
         Ok(())
@@ -1875,24 +1810,17 @@ macro_rules! instance_methods {
     /// Maximum atomic HTTP batch for this Image, including prefix charges.
     pub fn admission_capacity(&self) -> usize {
         let b = self.image.bounds;
-        let (host, device) = self
-            .prefix
-            .as_ref()
-            .map(|c| (c.host, c.device))
-            .unwrap_or((0, 0));
         self.request_slots
             .min(b.max_batch)
             .min(
                 b.host
                     .saturating_sub(b.weights_host)
-                    .saturating_sub(host)
                     .checked_div(b.request_host)
                     .unwrap_or(self.request_slots as u64) as usize,
             )
             .min(
                 b.device
                     .saturating_sub(b.weights_device)
-                    .saturating_sub(device)
                     .checked_div(b.request_device)
                     .unwrap_or(self.request_slots as u64) as usize,
             )
@@ -1972,11 +1900,7 @@ macro_rules! instance_methods {
             .map(|offset| (self.admission_cursor + offset) % limit)
             .find(|i| self.requests[*i].is_none() && self.generations[*i] < u32::MAX)
             .ok_or(Error::Capacity)?;
-        let cacheable = a.sharing_scope != 0
-            && match self.prefix.as_ref() {
-                Some(c) => n > c.tokens && n <= c.max_prompt,
-                None => self.engine.dynamic_prefix(),
-            };
+        let cacheable = a.sharing_scope != 0 && self.engine.dynamic_prefix();
         self.generations[slot] += 1; // never wrap a stale capability back into validity
         let handle = Handle {
             slot: slot as u32,
@@ -2010,8 +1934,7 @@ macro_rules! instance_methods {
         self.accounting.peak = self.accounting.peak.max(self.accounting.live);
         self.accounting.host = host;
         self.accounting.device = device;
-        if resumed == 0 && a.sharing_scope != 0 && self.prefix.as_ref().map_or(true, |c| c.enabled)
-        {
+        if resumed == 0 && a.sharing_scope != 0 {
             let result = self
                 .engine
                 .start_prefix_restore(r.work(), prompt, a.sharing_scope);
@@ -2484,19 +2407,6 @@ macro_rules! instance_methods {
                 }
             }
         }
-        if phase == Phase::Prefill {
-            if let Some(cache) = self.prefix.as_mut() {
-                if cache.host == 0
-                    && cache.device == 0
-                    && self.batch[..n]
-                        .iter()
-                        .any(|w| w.position < w.count && w.position < cache.tokens)
-                {
-                    // Even uncacheable prompts overwrite an in-place pool.
-                    self.engine.invalidate_prefix()?;
-                }
-            }
-        }
         let live = self.requests.iter().flatten().count() as u32;
         for index in 0..n {
             let work = self.batch[index];
@@ -2522,7 +2432,7 @@ macro_rules! instance_methods {
             // this Flight advance by the same amount. Private/no-cache work
             // and a fixed-prefix policy keep their original budget.
             let mut requested = self.budget.prefill_tokens;
-            if self.prefix.is_none() && self.engine.dynamic_prefix() {
+            if self.engine.dynamic_prefix() {
                 for w in &self.batch[..n] {
                     let r = self.requests[w.handle.slot as usize].as_ref().unwrap();
                     let remaining = r.prompt.saturating_sub(r.position);
@@ -2619,10 +2529,8 @@ macro_rules! instance_methods {
             position >= r.prompt && r.sequence + u32::from(!flight.answered) == r.admission.output;
         let eligible = !matches!(r.state, RequestState::Cancelling | RequestState::Cancelled)
             && r.cacheable
-            && match self.prefix.as_ref() {
-                Some(c) => prefill && c.enabled && w.position < c.tokens && position >= c.tokens,
-                None => self.engine.dynamic_prefix() && (prefill || finished),
-            };
+            && self.engine.dynamic_prefix()
+            && (prefill || finished);
         eligible
     }
     fn poll_prefix_publications(&mut self) -> Result<bool> {
@@ -3019,10 +2927,6 @@ macro_rules! instance_methods {
                 );
                 return Err(Error::Quarantined);
             }
-        }
-        if let Some(cache) = self.prefix.take() {
-            self.accounting.host -= cache.host;
-            self.accounting.device -= cache.device;
         }
         self.state = InstanceState::Retired;
         self.image.state = ImageState::Retired;

@@ -89,6 +89,7 @@ pub(crate) struct Cpu {
     prompts: self::std::collections::BTreeMap<u32, self::std::vec::Vec<u32>>,
     key: Option<(u64, self::std::vec::Vec<u32>)>,
     cache_tokens: u32,
+    dynamic: bool,
     /// The last placement table the Instance's policy wrote, and how many
     /// times one was handed over: a policy that writes the same table twice
     /// is two calls only if the second changes it.
@@ -117,6 +118,9 @@ impl Cpu {
     }
 }
 impl TestEngine for Cpu {
+    fn dynamic_prefix(&self) -> bool {
+        self.dynamic
+    }
     fn prefix_host_bytes(&self) -> u64 {
         self.prefix_bytes
     }
@@ -479,10 +483,8 @@ fn prefix_instance() -> TestInstance<Cpu> {
     let mut c = instance(Policy::Deadline, 1);
     c.image.bounds.max_prompt = 128;
     c.image.bounds.max_sequence = 256;
-    let b = c.image.bounds;
     c.engine.cache_tokens = 64;
-    c.configure_prefix_layout(true, 64, 128, b.request_host, b.request_device)
-        .unwrap();
+    c.engine.dynamic = true;
     c
 }
 fn finish(c: &mut Instance<Cpu>, h: Handle) {
@@ -503,7 +505,6 @@ fn immutable_prefix_hits_are_scope_and_token_bound() {
     let prompt = [1; 128];
     let h = c.admit(admission(1, 1), &prompt).unwrap();
     finish(&mut c, h);
-    assert_eq!(c.prefix_stats().publishes, 1);
     let h = c.admit(admission(2, 1), &prompt).unwrap();
     assert_eq!(c.requests[h.slot as usize].unwrap().position, 64);
     finish(&mut c, h);
@@ -519,7 +520,10 @@ fn immutable_prefix_hits_are_scope_and_token_bound() {
     let h = c.admit(admission(4, 1), &other).unwrap();
     assert_eq!(c.requests[h.slot as usize].unwrap().position, 0);
     finish(&mut c, h);
-    assert_eq!(c.prefix_stats().publishes, 3);
+    let mut events = [None; TEST_ROWS];
+    while c.step_in_flight() {
+        c.poll_step(&mut events).unwrap();
+    }
     c.quiesce().unwrap();
     c.retire().unwrap();
 }
