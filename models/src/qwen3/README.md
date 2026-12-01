@@ -4,7 +4,8 @@ The adapter binds the admitted Native Image's tensor geometry and original
 Programs. One `forward::compose` transformer Op order drives both Image-sized native
 kernel lowerings. Original matrix candidates are selected by Op and shape;
 original entries, parameter ABIs and reduction recipes are retained.
-`TensorMatrix` takes M/N/K directly; no fixed model-shape wrapper remains.
+The Image's `modelos.recipe` record turns M/N/K into each matrix entry's
+parameter frame; no fixed model-shape wrapper remains.
 
 The public interface is `Model`, the `native`/`program` builders, and
 `execution::Binding`. The activation factory implements the OS model trait and

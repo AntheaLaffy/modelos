@@ -4,10 +4,6 @@
 mod attention;
 #[path = "qwen3/extend.rs"]
 mod extend;
-#[path = "qwen3/gemm.rs"]
-mod gemm;
-#[path = "qwen3/gemv.rs"]
-mod gemv;
 #[path = "qwen3/helpers.rs"]
 mod helpers;
 #[path = "qwen3/matmul_variants.rs"]
@@ -16,8 +12,6 @@ mod matmul_variants;
 mod model;
 #[path = "qwen3/tensor.rs"]
 mod tensor;
-#[path = "qwen3/tensor_gemm.rs"]
-mod tensor_gemm;
 #[path = "../tools/arch/graph.rs"]
 mod graph;
 #[path = "../tools/arch/recipe.rs"]

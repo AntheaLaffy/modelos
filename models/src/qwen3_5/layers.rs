@@ -368,12 +368,9 @@ fn gated_delta_projections(
         weight: w.ba.range(),
         output: s.get(B::GateBa)?,
     };
+    let recipe = model.schema().recipe()?;
     if s.rows() == 1 {
-        emit(
-            table.unique(Op::GateVector)?.program,
-            &projection.vector(b)?,
-            sink,
-        )?;
+        projection.vector(&recipe, table.unique(Op::GateVector)?.program, b, sink)?;
     } else {
         let spec = table.gate_matrix(s.rows(), projection.columns, projection.inner)?;
         if verification && spec.op == Op::GateMatrix {
@@ -381,18 +378,11 @@ fn gated_delta_projections(
             // Keep the BF16 gate projection's accumulation in FP32 until its
             // final store, as the one-row GEMV does. The captured split-K
             // entry otherwise rounds each partial to BF16 before reduction.
-            let variant = match spec.constants()[5] {
-                0 => crate::qwen3::native::gemm::WmmaVariant::Tile16K128TwoStage,
-                1 => crate::qwen3::native::gemm::WmmaVariant::Tile32K128TwoStage,
-                _ => return Err(Error::Unsupported),
-            };
-            return emit(
-                spec.program,
-                &projection.direct(s.rows(), variant, b)?,
-                sink,
-            );
+            let entry = gate::matrix_entry(&spec)?;
+            return projection.direct(&recipe, s.rows(), entry, spec.program, b, sink);
         }
         projection.emit(
+            &recipe,
             s.rows(),
             spec,
             b,

@@ -209,6 +209,7 @@ impl Gdn<'_, '_> {
         };
         let gate_spec = table.gate_matrix(s.rows(), projection.columns, projection.inner)?;
         projection.emit(
+            &m.schema().recipe()?,
             s.rows(),
             gate_spec,
             gate::Buffers {

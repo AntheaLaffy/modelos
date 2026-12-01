@@ -405,6 +405,7 @@ fn image_mtp_recipes_reconstruct_all_original_projection_calls() {
         recipe
             .emit(
                 rows,
+                &schema.recipe().unwrap(),
                 Buffers {
                     input: v[0],
                     weight: v[1],

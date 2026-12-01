@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 use modelos_models::qwen3::native;
 use native::{model::*, Cubin, Error};
-fn recipes() -> modelos_models::qwen3::native::program::Recipe<'static> {
+pub(super) fn recipes() -> modelos_models::qwen3::native::program::Recipe<'static> {
     static BYTES: std::sync::LazyLock<Vec<u8>> = std::sync::LazyLock::new(super::recipe::matrix);
     modelos_models::qwen3::native::program::Recipe::parse(&BYTES).unwrap()
 }

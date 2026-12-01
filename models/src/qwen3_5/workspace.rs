@@ -369,9 +369,10 @@ impl Layout {
         let mut semaphore_bytes = sampled * 4;
         if prompt {
             if let Some(mtp) = schema.mtp()? {
+                let recipe = schema.recipe()?;
                 for weight in super::mtp::Weight::ALL {
-                    semaphore_bytes =
-                        semaphore_bytes.max(mtp.projection(weight, rows)?.semaphore_bytes(rows)?);
+                    semaphore_bytes = semaphore_bytes
+                        .max(mtp.projection(weight, rows)?.semaphore_bytes(&recipe, rows)?);
                 }
             }
         }

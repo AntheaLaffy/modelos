@@ -9,7 +9,7 @@ use super::{
     Model, Op,
 };
 use modelos_core::{
-    gpu::{Error, Result},
+    gpu::{program::Recipe, Error, Result},
     memory::state::transfer::MappedRange,
 };
 const HEADER: usize = 88;
@@ -328,63 +328,59 @@ impl Projection {
             .ok_or(Error::Bounds)
     }
     /// Exact serial tensor semaphore table from the existing launch geometry.
-    pub(crate) fn semaphore_bytes(&self, rows: u32) -> Result<u64> {
-        use crate::qwen3::native::tensor_gemm::Variant;
+    pub(crate) fn semaphore_bytes(&self, recipe: &Recipe<'_>, rows: u32) -> Result<u64> {
         if self.mode != 4 {
             return Ok(0);
         }
-        let variant = if self.variant == 0 {
-            Variant::Tile128x64K64ThreeStage
+        let p = gate::Projection { columns: self.columns, inner: self.inner };
+        p.semaphore_bytes(recipe, self.tensor_entry(), rows)
+    }
+    fn tensor_entry(&self) -> &'static [u8] {
+        if self.variant == 0 {
+            b"gemm_t128x64_k64"
         } else {
-            Variant::Tile256x64K32FourStage
-        };
-        let (tn, tm, ..) = variant.layout();
-        Ok(u64::from(rows.div_ceil(tm)) * u64::from(self.columns.div_ceil(tn)) * 4)
+            b"gemm_t256x64_k32"
+        }
     }
     /// Original source-derived direct, parallel split-K or serial split-K
     /// path. Workspace and semaphores are charged/retained by the same owner.
     pub fn emit(
         &self,
         rows: u32,
+        recipe: &Recipe<'_>,
         b: gate::Buffers<'_>,
         workspace: MappedRange<'_>,
         semaphores: MappedRange<'_>,
         zeros: MappedRange<'_>,
         sink: &mut impl FnMut(Command<'_>) -> Result<()>,
     ) -> Result<()> {
-        use crate::qwen3::native::{gemm::WmmaVariant, tensor_gemm::Variant};
         let p = gate::Projection {
             columns: self.columns,
             inner: self.inner,
         };
-        let w = if self.variant == 0 {
-            WmmaVariant::Tile16K128TwoStage
-        } else {
-            WmmaVariant::Tile32K128TwoStage
-        };
-        let t = if self.variant == 0 {
-            Variant::Tile128x64K64ThreeStage
-        } else {
-            Variant::Tile256x64K32FourStage
-        };
+        let wmma: &[u8] = if self.variant == 0 { b"gemm" } else { b"gemm_w32_k128" };
+        let programs = [self.program, self.reduction];
         match self.mode {
-            0 if rows == 1 => emit(self.program, &p.vector(b)?, sink),
-            1 if (2..=16).contains(&rows) => emit(self.program, &p.direct(rows, w, b)?, sink),
+            0 if rows == 1 => p.vector(recipe, self.program, b, sink),
+            1 if (2..=16).contains(&rows) => p.direct(recipe, rows, wmma, self.program, b, sink),
             2 if (2..=16).contains(&rows) => {
-                let calls = p.matrix_variant(rows, self.splits, w, b, workspace)?;
-                emit(self.program, &calls.multiply, sink)?;
-                emit(self.reduction, &calls.reduction, sink)
+                p.split(recipe, rows, self.splits, (Op::GateMatrix, wmma), 16, programs, b, workspace, sink)
             }
-            3 if rows > 16 => {
-                let calls =
-                    p.tensor_variant(rows, self.splits, t, b, workspace, self.reduction_rows)?;
-                emit(self.program, &calls.multiply, sink)?;
-                emit(self.reduction, &calls.reduction, sink)
-            }
+            3 if rows > 16 => p.split(
+                recipe,
+                rows,
+                self.splits,
+                (Op::GateTensor, self.tensor_entry()),
+                self.reduction_rows,
+                programs,
+                b,
+                workspace,
+                sink,
+            ),
             4 if rows > 16 => {
-                let call = p.tensor_serial(rows, self.splits, t, b, semaphores)?;
                 super::prompt::clear(semaphores.address(), semaphores.bytes(), zeros, sink)?;
-                emit(self.program, &call, sink)
+                let entry = self.tensor_entry();
+                p.serial(recipe, rows, self.splits, entry, self.program, b, semaphores, sink)
             }
             _ => Err(Error::Invalid),
         }
@@ -527,6 +523,7 @@ impl Draft<'_, '_> {
             .projection(weight, self.wave.scratch.rows())?
             .emit(
                 self.wave.scratch.rows(),
+                &self.wave.model.schema().recipe()?,
                 gate::Buffers {
                     input,
                     weight: matrix,

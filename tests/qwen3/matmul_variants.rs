@@ -1,11 +1,25 @@
 // SPDX-License-Identifier: MIT
-//! Independent original driver calls, never a run-time parameter template.
-use modelos_models::qwen3::native;
-use native::{
-    gemm::{WmmaGemm, WmmaVariant},
-    gemv::Gemv,
-    tensor_gemm::{TensorMatrix, Variant},
-};
+//! The recipe's launches against the original driver's live calls.
+const WMMA: [(&str, &str); 3] = [
+    ("32x32_64x2", "gemm_w32_k64"),
+    ("32x32_128x2", "gemm_w32_k128"),
+    ("16x16_128x1", "gemm_w16_stage1"),
+];
+const TENSOR: [(&str, &str); 10] = [
+    ("128x128_32x4", "prefill_qkv_gemm"),
+    ("256x128_32x3", "prefill_gate_up_gemm"),
+    ("64x64_32x10", "prefill_output_gemm"),
+    ("64x64_64x6", "prefill_down_gemm"),
+    ("64x64_32x6", "gemm_t64_k32_s6"),
+    ("128x64_64x3", "gemm_t128x64_k64"),
+    ("128x64_32x6", "gemm_t128x64_k32"),
+    ("64x128_64x3", "gemm_t64x128_k64"),
+    ("64x256_32x4", "gemm_t64x256_k32"),
+    ("128x256_32x3", "gemm_t128x256_k32"),
+];
+fn entry(table: &[(&'static str, &'static str)], name: &str, default: &'static str) -> &'static str {
+    table.iter().find(|(key, _)| name.contains(key)).map_or(default, |(_, entry)| entry)
+}
 #[test]
 fn all_admitted_library_variants_reconstruct_the_original_live_arguments() {
     let Ok(root) = std::env::var("MODELOS_NATIVE_MATMUL_INVENTORY") else {
@@ -25,11 +39,9 @@ for n in r['launches']:
         .unwrap();
     assert!(out.status.success());
     let text = String::from_utf8(out.stdout).unwrap();
-    let mut w = 0;
-    let mut t = 0;
-    let mut v = 0;
-    let mut reductions = 0;
-    let u32at = |p: &[u8], i: usize| u32::from_le_bytes(p[i..i + 4].try_into().unwrap());
+    let recipe = super::model::recipes();
+    let (mut w, mut t, mut v, mut reductions) = (0, 0, 0, 0);
+    let u32at = |p: &[u8], i: usize| i64::from(u32::from_le_bytes(p[i..i + 4].try_into().unwrap()));
     let u64at = |p: &[u8], i: usize| u64::from_le_bytes(p[i..i + 8].try_into().unwrap());
     for line in text.lines() {
         let f: Vec<_> = line.split_whitespace().collect();
@@ -40,113 +52,43 @@ for n in r['launches']:
             .chunks_exact(2)
             .map(|b| u8::from_str_radix(std::str::from_utf8(b).unwrap(), 16).unwrap())
             .collect();
-        let (actual, grid, block, shared) = if name.contains("wmma") {
-            // LinearCombinationRelu<float>::Params aligns alpha_ptr to8:
+        let launch = |entry: &str, args: &[i64], addresses: &[u64]| {
+            recipe.launch(recipe.entry(entry.as_bytes()).unwrap(), args, addresses).unwrap()
+        };
+        let l = if name.contains("wmma") {
+            // LinearCombinationRelu<float>::Params aligns alpha_ptr to 8:
             // p260..264 is padding, and contains actual host stack bytes.
             expected[260..264].fill(0);
-            let variant = if name.contains("32x32_64x2") {
-                WmmaVariant::Tile32K64TwoStage
-            } else if name.contains("32x32_128x2") {
-                WmmaVariant::Tile32K128TwoStage
-            } else if name.contains("16x16_128x1") {
-                WmmaVariant::Tile16K128OneStage
-            } else {
-                WmmaVariant::Tile16K128TwoStage
-            };
-            let l = WmmaGemm {
-                rows: u32at(&expected, 0),
-                columns: u32at(&expected, 4),
-                inner: u32at(&expected, 8),
-                splits: u32at(&expected, 32),
-                input: u64at(&expected, 280),
-                weight: u64at(&expected, 288),
-                source: u64at(&expected, 296),
-                output: u64at(&expected, 304),
-            }
-            .build_variant(variant)
-            .unwrap();
             w += 1;
-            (l.parameters.to_vec(), l.grid, l.block, l.dynamic_shared)
+            let addresses = [280, 288, 296, 304].map(|at| u64at(&expected, at));
+            let shape = [u32at(&expected, 0), u32at(&expected, 4), u32at(&expected, 8), u32at(&expected, 32), 0];
+            launch(entry(&WMMA, name, "gemm"), &shape, &addresses)
         } else if name.contains("gemm_relu") {
-            // BF16 threshold is a16-bit load at p336. p338..344 aligns
-            // the next64-bit pointer (LDC.64 p344); it is not live data.
+            // BF16 threshold is a 16-bit load at p336. p338..344 aligns
+            // the next 64-bit pointer (LDC.64 p344); it is not live data.
             expected[338..344].fill(0);
-            let variant = if name.contains("128x128_32x4") {
-                Variant::Tile128x128K32FourStage
-            } else if name.contains("256x128_32x3") {
-                Variant::Tile256x128K32ThreeStage
-            } else if name.contains("64x64_32x10") {
-                Variant::Tile64x64K32TenStage
-            } else if name.contains("64x64_64x6") {
-                Variant::Tile64x64K64SixStage
-            } else if name.contains("64x64_32x6") {
-                Variant::Tile64x64K32SixStage
-            } else if name.contains("128x64_64x3") {
-                Variant::Tile128x64K64ThreeStage
-            } else if name.contains("128x64_32x6") {
-                Variant::Tile128x64K32SixStage
-            } else if name.contains("64x128_64x3") {
-                Variant::Tile64x128K64ThreeStage
-            } else if name.contains("64x256_32x4") {
-                Variant::Tile64x256K32FourStage
-            } else if name.contains("128x256_32x3") {
-                Variant::Tile128x256K32ThreeStage
-            } else {
-                panic!("unsupported tensor op {name}")
-            };
-            let l = TensorMatrix {
-                variant,
-                rows: u32at(&expected, 0),
-                columns: u32at(&expected, 4),
-                inner: u32at(&expected, 8),
-                splits: u32at(&expected, 32),
-                input: u64at(&expected, 344),
-                weight: u64at(&expected, 352),
-                source: u64at(&expected, 360),
-                output: u64at(&expected, 368),
-                semaphore: u64at(&expected, 48),
-            }
-            .build()
-            .unwrap();
             t += 1;
-            (l.parameters.to_vec(), l.grid, l.block, l.dynamic_shared)
+            let addresses = [344, 352, 360, 368].map(|at| u64at(&expected, at));
+            let shape = [u32at(&expected, 0), u32at(&expected, 4), u32at(&expected, 8), u32at(&expected, 32), u64at(&expected, 48) as i64];
+            launch(TENSOR.iter().find(|(key, _)| name.contains(key)).unwrap_or_else(|| panic!("unsupported tensor op {name}")).1, &shape, &addresses)
         } else if name.contains("gemvx") {
-            let l = Gemv {
-                columns: u32at(&expected, 68),
-                inner: u32at(&expected, 64),
-                lanes: u32at(&expected, 144),
-                reserved: 0,
-                input: u64at(&expected, 16),
-                weight: u64at(&expected, 0),
-                output: u64at(&expected, 32),
-            }
-            .build()
-            .unwrap();
             v += 1;
-            (l.parameters.to_vec(), l.grid, l.block, l.dynamic_shared)
+            let lanes = u32at(&expected, 144);
+            let shape = [1, u32at(&expected, 68), u32at(&expected, 64), lanes, 64 / lanes];
+            launch("gemv", &shape, &[16, 0, 32].map(|at| u64at(&expected, at)))
         } else if name.contains("splitKreduce") {
             // Inline scalars are selected by the original p44=0. Device scalar
             // addresses are inactive, as in the existing 28-call reduction oracle.
             assert_eq!(u32at(&expected, 44), 0);
             expected[96..112].fill(0);
-            let parts = u32at(&expected, 40);
-            let l = WmmaGemm {
-                rows: u32at(&expected, 12),
-                columns: u32at(&expected, 8),
-                inner: parts * 64,
-                splits: parts,
-                input: 0x4200000000,
-                weight: 0x4300000000,
-                source: u64at(&expected, 72),
-                output: u64at(&expected, 64),
-            }
-            .reduction()
-            .unwrap();
             reductions += 1;
-            (l.parameters.to_vec(), l.grid, [32, 16, 1], 0)
+            let parts = u32at(&expected, 40);
+            let shape = [u32at(&expected, 12), u32at(&expected, 8), parts * 64, parts, 16];
+            launch("splitk", &shape, &[u64at(&expected, 64), u64at(&expected, 72)])
         } else {
             panic!("unknown class {name}")
         };
+        let actual = &l.parameters[..l.bytes];
         assert!(
             actual == expected,
             "{name}: differences {:?}",
@@ -157,9 +99,7 @@ for n in r['launches']:
                 .filter_map(|(i, (a, b))| if a != b { Some((i, a, b)) } else { None })
                 .collect::<Vec<_>>()
         );
-        assert_eq!(grid, &args[..3]);
-        assert_eq!(block, &args[3..6]);
-        assert_eq!(shared, args[6]);
+        assert_eq!((l.grid, l.block, l.shared), (args[..3].try_into().unwrap(), args[3..6].try_into().unwrap(), args[6]));
     }
     assert!(w >= 18 && t >= 26 && v == 5 && reductions >= 10);
 }

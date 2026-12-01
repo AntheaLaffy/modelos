@@ -121,7 +121,7 @@ def prepare_wmma(root, module):
 def wmma_arguments(shape, pointers, *, splits=1):
     """Independent CUDA-side ABI construction, checked against exact CPU dots.
 
-    The ModelOS side uses gemm.rs; no binary parameter template is shared.
+    The ModelOS side evaluates the Image's recipe; no binary parameter template is shared.
     """
     m, n, k = shape
     p = bytearray(360)

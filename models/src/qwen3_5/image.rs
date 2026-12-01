@@ -72,7 +72,7 @@ impl<'a> Schema<'a> {
         if views == 0
             || extents == 0
             || layers != s.directory.metadata().layers as u64
-            || views + 1 != s.directory.metadata().tensor_count as u64
+            || views + 1 > s.directory.metadata().tensor_count as u64
             || s.field(1)? as u64 != view_at
             || s.field(3)? as u64 != layer_at
             || s.field(13)? as u64 != extent_at
@@ -158,6 +158,15 @@ impl<'a> Schema<'a> {
     }
     pub fn facts(&self) -> modelos_core::image::Header {
         self.directory.metadata()
+    }
+    /// The Image's BF16 matrix launch recipes.
+    pub fn recipe(&self) -> Result<modelos_core::gpu::program::Recipe<'a>> {
+        let bytes = self
+            .directory
+            .tensor_inline_named(b"modelos.recipe")
+            .map_err(|_| Error::Invalid)?
+            .ok_or(Error::Missing)?;
+        modelos_core::gpu::program::Recipe::parse(bytes)
     }
     pub fn count(&self) -> Result<u32> {
         self.field(0)
