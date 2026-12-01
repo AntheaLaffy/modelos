@@ -18,7 +18,7 @@ fn main() {
     // their C++ symbols, so an example link needs the one production math
     // object and the C++ runtime. Examples only: adding it to every target
     // breaks other crates' build scripts.
-    let math = root.join("../core/mtp-build/offload/cpu-production/production.o");
+    let math = PathBuf::from("/workspaces/core/mtp-build/offload/cpu-production/production.o");
     if math.is_file() {
         println!("cargo:rustc-link-arg-examples={}", math.display());
         // The production object is built -fno-pic, so an example links it

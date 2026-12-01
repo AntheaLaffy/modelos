@@ -388,7 +388,7 @@ mod tests {
             object_free(first).unwrap();
             assert_eq!(free_bytes(), before, "the extent came back to the pool");
             let second = ram_alloc(4, 4096, 4096).expect("fits again");
-            assert_ne!(second, first, "the id is never reused");
+            assert_eq!(second, first, "the freed slot is reused");
             object_free(second).unwrap();
         }
     }

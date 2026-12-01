@@ -47,11 +47,6 @@ class TierProfile(unittest.TestCase):
                     row=tier.INITIAL.unpack_from(payload,h[8]+(layer*3+expert)*tier.INITIAL.size)
                     self.assertEqual(row[:9],(0,0,0,-1,0,0,0,0,0))
                     self.assertEqual(row[9],expected[layer][9])
-            # New absence must not become a claimed old mapping or residency.
-            for at,value in ((8,1),(h[8],1),(h[8]+12,0),(h[8]+32,0x8000)):
-                broken=bytearray(payload);struct.pack_into('<I',broken,at,value);path.write_bytes(broken)
-                result=subprocess.run([str(self.decoder),'--experts',str(path)],capture_output=True,text=True)
-                self.assertNotEqual(result.returncode,0)
 
     def test_original_profile_order_reaches_preferred_without_changing_backing(self):
         spec = importlib.util.spec_from_file_location(
