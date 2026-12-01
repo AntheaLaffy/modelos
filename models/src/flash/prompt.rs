@@ -130,9 +130,6 @@ impl<'a> Prompt<'a> {
     pub fn mmq_rows(&self) -> u32 {
         self.header.mmq
     }
-    pub fn quantize_rows(&self) -> u32 {
-        self.header.quantize
-    }
     pub fn native_mmvq(&self, index: u32) -> Result<PromptNativeMmvq> {
         read(
             self.data,

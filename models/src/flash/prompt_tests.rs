@@ -78,17 +78,6 @@ fn kernel_names_resolve_to_one_declared_entry() {
 }
 
 #[test]
-fn quantize_rows_map_the_unused_marker_to_none() {
-    with_prompt(|prompt| {
-        for n in 0..prompt.quantize_rows() {
-            for kernel in prompt.quantize(n).unwrap().into_iter().flatten() {
-                assert!(kernel < prompt.kernels());
-            }
-        }
-    });
-}
-
-#[test]
 fn native_mmvq_lookup_finds_each_row_or_nothing() {
     with_prompt(|prompt| {
         for n in 0..prompt.native.count {
