@@ -146,7 +146,7 @@ pub use modelos_core::model::MAX_CACHE_CHUNKS;
 impl<'a> FlashContext<'a> {
     /// The native execution geometry for `bank` and `units`, and the
     /// `ExecutionLayout` it alone describes.
-    fn native_layout(
+    fn native_execution_layout(
         &self,
         bank: usize,
         units: u32,
@@ -637,7 +637,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             None
         };
         let bank = registry.largest_constant_bank().ok_or(Error::Invalid)?;
-        let (native, native_layout) = self.native_layout(bank, units)?;
+        let (native, native_layout) = self.native_execution_layout(bank, units)?;
         let mut execution = captured.unwrap_or(native_layout);
         execution.frame = native_layout.frame;
         execution.workspace_bytes = native_layout.workspace_bytes;
@@ -664,7 +664,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         if self.model.image().graphs.count() != 0 {
             return Ok(None);
         }
-        Ok(Some(self.native_layout(bank, units)?.1))
+        Ok(Some(self.native_execution_layout(bank, units)?.1))
     }
     unsafe fn initialize_metadata(
         &self,
