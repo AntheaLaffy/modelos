@@ -4,7 +4,7 @@ The existing `BlockQueue` contract covers all negotiated queues of one disk.
 Image reads use read-only access. `ModelDisk::appended_cache` claims an explicitly
 selected writable cache with FLUSH authority through the same initializer,
 Objects, rings and direct payload DMA; it does not infer writable space in an
-Image. `CacheQueue` separately confines disk addresses to the admitted namespace.
+Image.
 
 Each ring retains up to42 three-descriptor data requests. Transfers cap physical
 slices at4MiB and fill every negotiated ring. Writes reference original pinned

@@ -41,11 +41,8 @@ directions; boxed device ownership forwards every transport capability.
 ObjectMove retains the non-Copy ObjectMemory plan; data and queued flush must
 finish before it publishes the destination. Unknown completion retains all
 backings and DMA metadata. ExtentQueue remains the read-only source projection;
-CacheQueue grants only an explicit exclusive writable namespace and forwards
-its original transport capacity and refusal site. `CacheQueue::admit` registers
-its byte range in the same ObjectMemory before any Move; a namespace refusal
-returns the original queue and posts no data command, and `namespace()`
-supplies bounds for that table's destination reservation. A transport
+The cache disk's base offset is applied by the device that posts to the queue.
+A transport
 refuses an out-of-range or unwritable slice when it is posted; there is no
 separate validate pass over the whole Move. NvmeBlockQueue exposes the
 admitted SQ depth minus its required empty entry, with the same retained PRP
@@ -76,8 +73,8 @@ controller and its other owners so recovery remains reachable.
 
 Platform PCI takeover/drain wiring and actual NVMe/BAR first use remain unfinished. CPU queue fixtures cannot establish physical DMA or serving output.
 
-Memory-side addresses carry `Location` through DiskDevice, ExtentQueue,
-CacheQueue and NvmeBlockQueue. A RAM-only transport rejects VRAM at complete
+Memory-side addresses carry `Location` through DiskDevice, ExtentQueue
+and NvmeBlockQueue. A RAM-only transport rejects VRAM at complete
 Move admission. An enabled peer transport must resolve an actual peer bus
 mapping, not reinterpret a device-local VRAM offset. NVMe command metadata is
 caller-charged and remains live after CQ completion while GPU data/cache
