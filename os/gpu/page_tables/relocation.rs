@@ -17,12 +17,6 @@ pub struct Relocation {
     copy_alias: u64,
 }
 
-/// A completion consumes its relocation. It cannot be detached, reused after
-/// cancellation or supplied to a different move.
-pub struct CopyComplete {
-    movement: Relocation,
-}
-
 #[must_use = "Poll the MMU completion before publishing placement or reusing either range"]
 pub struct PendingRelocation<F> {
     movement: Relocation,
@@ -137,21 +131,6 @@ impl Relocation {
         self.va
     }
 
-    /// # Safety
-    /// The entire source object's bytes must have reached the reserved
-    /// destination through an actual completed data-copy fence. No copy or
-    /// worker may still access either range. A posted DMA alone is not enough.
-    /// ```compile_fail
-    /// use modelos_gpu_memory::Relocation;
-    /// fn twice(movement: Relocation) {
-    ///     let completed = unsafe { movement.after_copy_fence() };
-    ///     let reused = unsafe { movement.after_copy_fence() };
-    /// }
-    /// ```
-    pub unsafe fn after_copy_fence(self) -> CopyComplete {
-        CopyComplete { movement: self }
-    }
-
     /// Only before PTE publication; the owner fences every copy/user first.
     pub fn cancel<const O: usize, const R: usize, const T: usize>(
         self,
@@ -194,6 +173,20 @@ impl Relocation {
             granule,
             lease,
         })
+    }
+
+    /// Rebind after the owner collected the entire copy's device fence.
+    /// # Safety
+    /// No copy or worker still accesses either range; all destination bytes
+    /// are complete and this owner excludes users through the MMU fence.
+    pub unsafe fn publish<const O: usize, const R: usize, const T: usize, H: Hardware>(
+        self,
+        memory: &mut ObjectMemory<O, R>,
+        tables: &mut PageTables<T>,
+        hw: &mut H,
+        quiescent: &Quiescent,
+    ) -> Result<PendingRelocation<H::Fence>, (Error, Self)> {
+        self.update(memory, tables, hw, quiescent, true)
     }
 
     fn update<const O: usize, const R: usize, const T: usize, H: Hardware>(
@@ -253,41 +246,6 @@ impl Relocation {
     }
 }
 
-impl CopyComplete {
-    pub fn cancel_alias<const O: usize, const R: usize, const T: usize, H: Hardware>(
-        self,
-        memory: &mut ObjectMemory<O, R>,
-        tables: &mut PageTables<T>,
-        hw: &mut H,
-        quiescent: &Quiescent,
-    ) -> Result<PendingRelocation<H::Fence>, (Error, Self)> {
-        self.movement
-            .cancel_alias(memory, tables, hw, quiescent)
-            .map_err(|(error, movement)| (error, Self { movement }))
-    }
-    pub fn publish<const O: usize, const R: usize, const T: usize, H: Hardware>(
-        self,
-        memory: &mut ObjectMemory<O, R>,
-        tables: &mut PageTables<T>,
-        hw: &mut H,
-        quiescent: &Quiescent,
-    ) -> Result<PendingRelocation<H::Fence>, (Error, Self)> {
-        self.movement
-            .update(memory, tables, hw, quiescent, true)
-            .map_err(|(error, movement)| (error, Self { movement }))
-    }
-    pub fn cancel<const O: usize, const R: usize, const T: usize>(
-        self,
-        memory: &mut ObjectMemory<O, R>,
-        tables: &PageTables<T>,
-        quiescent: &Quiescent,
-    ) -> Result<Mapping, (Error, Self)> {
-        self.movement
-            .cancel(memory, tables, quiescent)
-            .map_err(|(error, movement)| (error, Self { movement }))
-    }
-}
-
 impl<F> PendingCopyDestination<F> {
     pub fn finish<const O: usize, const R: usize, const T: usize, H: Hardware<Fence = F>>(
         mut self,
@@ -305,7 +263,6 @@ impl<F> PendingCopyDestination<F> {
             Ok(())
         })();
         if let Err(error) = result {
-            if error != Error::Busy {}
             return Err((error, self));
         }
         Ok(self.movement)
@@ -329,7 +286,6 @@ impl<F> PendingRelocation<F> {
             Ok(())
         })();
         if let Err(error) = result {
-            if error != Error::Busy {}
             return Err((error, self));
         }
         let Relocation {

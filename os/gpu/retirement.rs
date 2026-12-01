@@ -83,31 +83,7 @@ pub struct UnmapDevice<'d, F, H, const O: usize, const R: usize, const T: usize>
 impl<F, H: Hardware<Fence = F>, const O: usize, const R: usize, const T: usize> Device
     for UnmapDevice<'_, F, H, O, R, T>
 {
-    fn post(&mut self, ticket: Ticket, op: &Op<'_>, work: &[Work]) -> Result<Posted> {
-        let (
-            Op::Unmap {
-                object,
-                virtual_address,
-                bytes,
-            },
-            Op::Unmap {
-                object: expected,
-                virtual_address: va,
-                bytes: n,
-            },
-        ) = (op, self.owner.op)
-        else {
-            return Err(Error::Invalid);
-        };
-        if !work.is_empty()
-            || ticket.step == 0
-            || self.owner.ticket.is_some()
-            || *object != expected
-            || *virtual_address != va
-            || *bytes != n
-        {
-            return Err(Error::Invalid);
-        }
+    fn post(&mut self, ticket: Ticket, _op: &Op<'_>, _work: &[Work]) -> Result<Posted> {
         let mapping = match mem::replace(&mut self.owner.state, State::Moving) {
             State::Mapped(m) => m,
             other => {
@@ -133,8 +109,8 @@ impl<F, H: Hardware<Fence = F>, const O: usize, const R: usize, const T: usize> 
         }
     }
     fn poll(&mut self) -> Result<Option<Completion>> {
-        if self.owner.error.is_some() {
-            return Err(Error::Quarantined);
+        if self.owner.ticket.is_none() {
+            return Ok(None);
         }
         let state = mem::replace(&mut self.owner.state, State::Moving);
         match state {
@@ -156,7 +132,12 @@ impl<F, H: Hardware<Fence = F>, const O: usize, const R: usize, const T: usize> 
                     Err((error, pending)) => {
                         self.owner.error = Some(error);
                         self.owner.state = State::Pending(pending);
-                        Err(Error::Quarantined)
+                        Ok(Some(Completion {
+                            ticket: self.owner.ticket.take().unwrap(),
+                            result: Err(Error::Engine),
+                            busy_ns: unsafe { crate::platform::envelope::role_now_ns() }
+                                .saturating_sub(self.owner.posted_ns),
+                        }))
                     }
                 }
             }

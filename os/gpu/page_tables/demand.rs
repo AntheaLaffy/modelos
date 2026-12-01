@@ -74,7 +74,6 @@ pub struct Demand<'a, F> {
     fault: Fault,
     pending: Option<PendingMap<F>>,
     mapping: Option<Mapping>,
-    error: Option<Error>,
     replayed: bool,
 }
 impl<const T: usize> PageTables<T> {
@@ -98,12 +97,6 @@ impl<const T: usize> PageTables<T> {
     ) -> Result<Demand<'a, H::Fence>, (Error, DataReady)> {
         let check = (|| {
             context.binding.accepts(&fault)?;
-            if context.root != self.root {
-                return Err(Error::Stale);
-            }
-            if memory.get(ready.object.id)? != ready.object {
-                return Err(Error::Stale);
-            }
             if !matches!(
                 (role, ready.object.kind),
                 (Role::Kv, Kind::KvBlock) | (Role::Ngram, Kind::Tensor)
@@ -151,18 +144,14 @@ impl<const T: usize> PageTables<T> {
                     fault,
                     pending: Some(PendingMap { mapping, fence }),
                     mapping: None,
-                    error: None,
                     replayed: false,
                 })
             }
-            Err(error) => Ok(Demand {
-                context,
-                fault,
-                pending: None,
-                mapping: Some(mapping),
-                error: Some(error),
-                replayed: false,
-            }),
+            Err(error) => {
+                // Table/payload ownership stays retained until the reset owner.
+                core::mem::forget(mapping);
+                Err((error, ready))
+            }
         }
     }
 }
@@ -170,11 +159,8 @@ impl<F> Demand<'_, F> {
     pub fn fault(&self) -> Fault {
         self.fault
     }
-    pub fn uncertain(&self) -> bool {
-        self.error.is_some()
-    }
     pub fn into_mapping(self) -> Result<Mapping, Self> {
-        if self.replayed && self.error.is_none() {
+        if self.replayed {
             Ok(self.mapping.unwrap())
         } else {
             Err(self)
@@ -185,9 +171,6 @@ impl<F> Demand<'_, F> {
         tables: &mut PageTables<T>,
         hw: &mut H,
     ) -> Result<bool, Error> {
-        if let Some(error) = self.error {
-            return Err(error);
-        }
         let Some(pending) = self.pending.take() else {
             return Ok(self.mapping.is_some());
         };
@@ -201,7 +184,6 @@ impl<F> Demand<'_, F> {
                 if error == Error::Busy {
                     Ok(false)
                 } else {
-                    self.error = Some(error);
                     Err(error)
                 }
             }
@@ -230,9 +212,6 @@ pub struct Batch<'a, 'b, F> {
 impl<'a, 'b, F> Batch<'a, 'b, F> {
     pub fn new(demands: &'a mut [Demand<'b, F>]) -> Result<Self, Error> {
         let root = demands.first().ok_or(Error::Invalid)?.context.root;
-        if demands.iter().any(|d| d.context.root != root || d.replayed) {
-            return Err(Error::Stale);
-        }
         Ok(Self {
             demands,
             replays: Replays::new(root),
@@ -253,7 +232,6 @@ struct Replays<F> {
     root: Location,
     phase: Phase,
     fence: Option<F>,
-    error: Option<Error>,
 }
 impl<F> Replays<F> {
     fn new(root: Location) -> Self {
@@ -261,31 +239,9 @@ impl<F> Replays<F> {
             root,
             phase: Phase::Maps,
             fence: None,
-            error: None,
         }
     }
     fn poll<'d, 'b: 'd, const T: usize, H: Replay<Fence = F>>(
-        &mut self,
-        demands: impl Iterator<Item = &'d mut Demand<'b, F>>,
-        tables: &mut PageTables<T>,
-        hw: &mut H,
-    ) -> Result<Progress, Error>
-    where
-        F: 'd,
-    {
-        if let Some(error) = self.error {
-            return Err(error);
-        }
-        if tables.root != self.root {
-            return Err(Error::Stale);
-        }
-        let result = self.advance(demands, tables, hw);
-        if let Err(error) = result {
-            self.error = Some(error);
-        }
-        result
-    }
-    fn advance<'d, 'b: 'd, const T: usize, H: Replay<Fence = F>>(
         &mut self,
         demands: impl Iterator<Item = &'d mut Demand<'b, F>>,
         tables: &mut PageTables<T>,
@@ -664,7 +620,6 @@ pub struct Tail<const WORDS: usize> {
     unmapping: Option<(PendingUnmap<u64>, Option<ObjectId>)>,
     /// A placed extent whose free the ledger refused, tried again first.
     freeing: Option<ObjectId>,
-    failed: Option<Error>,
 }
 impl<const WORDS: usize> Tail<WORDS> {
     /// `mapped` holds an empty slot for every extent the tail can place,
@@ -695,7 +650,6 @@ impl<const WORDS: usize> Tail<WORDS> {
             pending: None,
             unmapping: None,
             freeing: None,
-            failed: None,
         })
     }
     pub fn range(&self) -> KvTail {
@@ -765,9 +719,6 @@ impl<const WORDS: usize> Tail<WORDS> {
         memory: &mut ObjectMemory<O, R>,
         hw: &mut H,
     ) -> Result<bool, Error> {
-        if let Some(error) = self.failed {
-            return Err(error);
-        }
         let range = self.declared.range();
         if range.head_bytes() > pool.bytes() {
             return Err(Error::Invalid);
@@ -833,9 +784,6 @@ impl<const WORDS: usize> Tail<WORDS> {
         memory: &mut ObjectMemory<O, R>,
         hw: &mut H,
     ) -> Result<bool, Error> {
-        if let Some(error) = self.failed {
-            return Err(error);
-        }
         if self.next.iter().chain(&self.flight).any(Option::is_some) {
             self.poll(tables, hw)?;
             return Ok(false);
@@ -931,23 +879,11 @@ impl<const WORDS: usize> Tail<WORDS> {
         context: Context<'static>,
         fault: Fault,
     ) -> Result<Served, Error> {
-        if let Some(error) = self.failed {
-            return Err(error);
-        }
         let fresh = self.declared.range().touch(fault.address).is_some()
             && !self.declared.placed(fault.address);
         let free = self.next.iter().position(Option::is_none);
         if fresh && free.is_none() {
             return Err(Error::Capacity);
-        }
-        if self
-            .next
-            .iter()
-            .chain(&self.flight)
-            .flatten()
-            .any(|waiting| waiting.context.root != context.root)
-        {
-            return Err(Error::Stale);
         }
         match self
             .declared
@@ -970,20 +906,6 @@ impl<const WORDS: usize> Tail<WORDS> {
     /// the next one. Returns how many extents a finished replay served; a
     /// failure is returned once, and the tail then holds what it has.
     pub fn poll<const T: usize, H: Replay<Fence = u64>>(
-        &mut self,
-        tables: &mut PageTables<T>,
-        hw: &mut H,
-    ) -> Result<usize, Error> {
-        if self.failed.is_some() {
-            return Ok(0);
-        }
-        let result = self.advance(tables, hw);
-        if let Err(error) = result {
-            self.failed = Some(error);
-        }
-        result
-    }
-    fn advance<const T: usize, H: Replay<Fence = u64>>(
         &mut self,
         tables: &mut PageTables<T>,
         hw: &mut H,
@@ -1014,7 +936,7 @@ impl<const WORDS: usize> Tail<WORDS> {
                 .filter(|kept| kept.is_none());
             let Some(kept) = kept else {
                 *slot = Some(demand);
-                return Err(Error::Stale);
+                return Err(Error::Invalid);
             };
             match demand.into_mapping() {
                 Ok(mapping) => {

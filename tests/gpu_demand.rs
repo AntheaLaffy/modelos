@@ -236,21 +236,21 @@ fn rejected_role_or_binding_does_not_map_or_pin_and_partial_publication_is_retai
         };
         assert!(hw.words.is_empty());
         hw.fail_write = true;
-        let held = match tables.first_touch(
-            &mut memory,
-            &mut hw,
-            context,
-            fault(0x40000000),
-            ready,
-            0x40000000,
-            Role::Kv,
-        ) {
-            Ok(d) => d,
-            Err((e, _)) => panic!("partial owner missing {e:?}"),
-        };
-        assert!(held.uncertain());
+        let error = tables
+            .first_touch(
+                &mut memory,
+                &mut hw,
+                context,
+                fault(0x40000000),
+                ready,
+                0x40000000,
+                Role::Kv,
+            )
+            .err()
+            .unwrap()
+            .0;
+        assert_eq!(error, Error::Uncertain);
         assert_eq!(memory.free(kv), Err(Error::Busy));
-        assert!(held.into_mapping().is_err());
 
         assert_eq!(hw.replays, 0);
     }
@@ -294,8 +294,8 @@ fn replay_post_error_retains_every_mapping_and_never_marks_original_work_complet
         let mut batch = Batch::new(&mut demands).unwrap();
         batch.poll(&mut tables, &mut hw).unwrap();
         assert_eq!(batch.poll(&mut tables, &mut hw), Err(Error::Uncertain));
-        hw.fail_replay = false;
-        assert_eq!(batch.poll(&mut tables, &mut hw), Err(Error::Uncertain));
+        // The owner discards the failed batch before any further device work.
+        assert!(!hw.replay_ready);
         assert_eq!(hw.replays, 1);
         drop(batch);
         assert_eq!(memory.free(id), Err(Error::Busy));

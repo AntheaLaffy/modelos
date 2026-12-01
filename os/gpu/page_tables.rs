@@ -9,7 +9,7 @@ pub mod bar;
 pub mod demand;
 pub mod mmu;
 mod relocation;
-pub use relocation::{CopyComplete, PendingCopyDestination, PendingRelocation, Relocation};
+pub use relocation::{PendingCopyDestination, PendingRelocation, Relocation};
 
 const PAGE: u64 = 4096;
 const LARGE: u64 = 2 << 20;
@@ -72,95 +72,6 @@ pub trait Hardware {
             )?;
         }
         Ok(())
-    }
-}
-
-// Reserve the complete directory transaction without touching the device.
-// New tables read as zero; staged parent pointers make later walks see the
-// same topology that will be published. Capacity failures can release every
-// reservation because no hardware reference has escaped.
-struct Prepared<'a, H: Hardware, const N: usize> {
-    hw: &'a mut H,
-    tables: [Option<Location>; N],
-    links: [Option<(Location, u64)>; N],
-}
-impl<H: Hardware, const N: usize> Prepared<'_, H, N> {
-    fn publish(self) -> Result<(), Error> {
-        for p in self.tables.into_iter().flatten() {
-            self.hw.zero_table(p)?;
-        }
-        self.hw.flush()?;
-        for (p, value) in self.links.into_iter().flatten() {
-            self.hw.write(p, value)?;
-        }
-        self.hw.flush()
-    }
-}
-impl<H: Hardware, const N: usize> Hardware for Prepared<'_, H, N> {
-    type Fence = H::Fence;
-    fn read(&mut self, p: Location) -> Result<u64, Error> {
-        if let Some((_, value)) = self.links.iter().flatten().find(|(at, _)| *at == p) {
-            return Ok(*value);
-        }
-        if self
-            .tables
-            .iter()
-            .flatten()
-            .any(|t| t.tier == p.tier && p.address >= t.address && p.address - t.address < PAGE)
-        {
-            return Ok(0);
-        }
-        self.hw.read(p)
-    }
-    fn read_entries(&mut self, p: Location, values: &mut [u64]) -> Result<(), Error> {
-        let bytes = values.len() as u64 * 8;
-        if self
-            .tables
-            .iter()
-            .flatten()
-            .any(|t| t.tier == p.tier && p.address >= t.address && p.address - t.address < PAGE)
-        {
-            // Unpublished tables are logically zero. Do not rescan the entire
-            // shadow transaction for every PTE in a checkpoint-sized mapping.
-            values.fill(0);
-        } else {
-            self.hw.read_entries(p, values)?;
-        }
-        // Parent pointers staged inside the queried range override either
-        // backing. This preserves the same topology as individual read().
-        for (at, value) in self.links.iter().flatten() {
-            if at.tier == p.tier && at.address >= p.address && at.address - p.address < bytes {
-                values[((at.address - p.address) / 8) as usize] = *value;
-            }
-        }
-        Ok(())
-    }
-    fn write(&mut self, p: Location, value: u64) -> Result<(), Error> {
-        let free = self
-            .links
-            .iter_mut()
-            .find(|v| v.is_none())
-            .ok_or(Error::Capacity)?;
-        *free = Some((p, value));
-        Ok(())
-    }
-    fn zero_table(&mut self, p: Location) -> Result<(), Error> {
-        let free = self
-            .tables
-            .iter_mut()
-            .find(|v| v.is_none())
-            .ok_or(Error::Capacity)?;
-        *free = Some(p);
-        Ok(())
-    }
-    fn flush(&mut self) -> Result<(), Error> {
-        Ok(())
-    }
-    fn invalidate(&mut self, root: Location) -> Result<Self::Fence, Error> {
-        self.hw.invalidate(root)
-    }
-    fn completed(&mut self, fence: &Self::Fence) -> Result<bool, Error> {
-        self.hw.completed(fence)
     }
 }
 
@@ -494,7 +405,7 @@ impl<const TABLES: usize> PageTables<TABLES> {
         Ok(None)
     }
 
-    /// Metadata admission failures roll back before any hardware publication.
+    /// Direct page-table writes retain directory storage for the device owner.
     /// MMU backpressure returns a retained operation which retries on finish.
     /// Hardware failures retain leases for the existing reset owner.
     pub fn map<const O: usize, const R: usize, H: Hardware>(
@@ -572,41 +483,16 @@ impl<const TABLES: usize> PageTables<TABLES> {
         va: u64,
         granule: u64,
     ) -> Result<Option<H::Fence>, Error> {
-        let before = core::array::from_fn::<_, TABLES, _>(|i| self.tables[i].is_some());
-        let mut prepared = Prepared::<_, TABLES> {
-            hw: &mut *hw,
-            tables: [None; TABLES],
-            links: [None; TABLES],
-        };
-        let check = (|| {
-            let mut entries = [0; 512];
-            for (start, length, leaf) in runs(bytes, granule) {
-                let mut off = start;
-                while off < start + length {
-                    let slot = self
-                        .slot(memory, &mut prepared, va + off, true, leaf)?
-                        .ok_or(Error::Invalid)?;
-                    let count = leaf_count(va + off, start + length - off, leaf);
-                    prepared.read_entries(slot, &mut entries[..count * leaf_stride(leaf)])?;
-                    off += count as u64 * leaf;
-                }
+        // Allocate and link directories before installing any payload PTE.
+        // A capacity refusal leaves reusable empty directories with this root.
+        for (start, length, leaf) in runs(bytes, granule) {
+            let mut off = start;
+            while off < start + length {
+                self.slot(memory, hw, va + off, true, leaf)?;
+                off += leaf_count(va + off, start + length - off, leaf) as u64 * leaf;
             }
-            Ok(())
-        })();
-        if let Err(e) = check {
-            for i in (0..TABLES).rev() {
-                if !before[i] {
-                    if let Some(lease) = self.tables[i].take() {
-                        let id = lease.object();
-                        memory.unpin(lease)?;
-                        memory.free(id)?;
-                    }
-                }
-            }
-            return Err(e);
         }
-        let published = prepared.publish();
-        let result = published.and_then(|()| {
+        let result = (|| {
             let mut entries = [0; 512];
             for (start, length, leaf) in runs(bytes, granule) {
                 let mut off = start;
@@ -630,7 +516,7 @@ impl<const TABLES: usize> PageTables<TABLES> {
                 Err(Error::Busy) => Ok(None),
                 Err(e) => Err(e),
             }
-        });
+        })();
         result
     }
     pub fn unmap<const O: usize, const R: usize, H: Hardware>(
@@ -938,9 +824,8 @@ mod tests {
             .finish(&mut m, &mut pt, &mut hw)
             .ok()
             .unwrap();
-        let copied = unsafe { movement.after_copy_fence() };
-        let mapping = copied
-            .publish(&mut m, &mut pt, &mut hw, &q)
+        let copied = movement;
+        let mapping = unsafe { copied.publish(&mut m, &mut pt, &mut hw, &q) }
             .ok()
             .unwrap()
             .finish(&mut m, &mut pt, &mut hw)
@@ -1040,10 +925,12 @@ mod tests {
             hw.words
                 .insert((Tier::Ram as u32, destination.address + off), value);
         }
-        let copied = unsafe { movement.after_copy_fence() };
+        let copied = movement;
         hw.busy = true;
         hw.ready = false;
-        let pending = copied.publish(&mut m, &mut pt, &mut hw, &q).ok().unwrap();
+        let pending = unsafe { copied.publish(&mut m, &mut pt, &mut hw, &q) }
+            .ok()
+            .unwrap();
         let (error, pending) = pending.finish(&mut m, &mut pt, &mut hw).err().unwrap();
         assert_eq!(error, Error::Busy);
         assert_eq!(m.get(id).unwrap(), original);
