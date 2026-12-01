@@ -118,19 +118,17 @@ fn compute_h_external_x_and_tail_ticket_are_distinct_in_one_pushbuffer() {
     assert_eq!(middle[9], 11);
     assert_eq!(
         &push[23..29],
-        &launch::acquire_pushbuffer(0x60000a000, 1).unwrap()
+        &launch::acquire_words(0x60000a000, 1, false)
     );
     assert_eq!(
         &push[39..45],
-        &launch::acquire_pushbuffer(0x60000a000, 2).unwrap()
+        &launch::acquire_words(0x60000a000, 2, false)
     );
     assert_eq!(
         &push[45..51],
-        &launch::acquire_external_pushbuffer(x.range().address(), 9).unwrap()
+        &launch::acquire_words(x.range().address(), 9, true)
     );
     assert_eq!((push[28], push[50]), (0, 3 | (1 << 12)));
-    assert!(launch::acquire_pushbuffer(0x60000a000, 1 << 31).is_ok());
-    assert!(launch::acquire_external_pushbuffer(x.range().address(), 1 << 31).is_err());
     assert_eq!(&push[51..61], &launch::pushbuffer(0x500001000));
     // New roots retain SYS CWD barriers and data invalidations after waits.
     for q in [first, middle, tail] {
@@ -192,7 +190,7 @@ fn copy_h_uses_actual_ce_sys_release_and_closed_runs_finish() {
     assert_eq!(&push[29..46], &packet);
     assert_eq!(
         &push[46..52],
-        &launch::acquire_external_pushbuffer(flag.range().address(), 7).unwrap()
+        &launch::acquire_words(flag.range().address(), 7, true)
     );
     assert_eq!(qmd(&stage, 1024)[17], 1);
     assert_eq!(qmd(&stage, 2560)[17], 91);
@@ -282,7 +280,7 @@ fn resident_descriptors_publish_before_one_dependent_root() {
     assert_eq!(&push[..17], &copy);
     assert_eq!(
         &push[17..23],
-        &launch::acquire_pushbuffer(0x60000a000, 1).unwrap()
+        &launch::acquire_words(0x60000a000, 1, false)
     );
     // One original root follows the CE's device-side dependency, not a CPU
     // completion. The dependent tail alone publishes the Step's value91.
@@ -424,11 +422,11 @@ fn timestamp_reports_are_fenced_by_the_same_single_root_program() {
     );
     assert_eq!(
         &push[16..22],
-        &launch::acquire_pushbuffer(signal, 1).unwrap()
+        &launch::acquire_words(signal, 1, false)
     );
     assert_eq!(
         &push[done.words - 22..done.words - 16],
-        &launch::acquire_pushbuffer(signal, tail[17]).unwrap()
+        &launch::acquire_words(signal, tail[17], false)
     );
     assert_eq!(
         &push[done.words - 16..done.words - 8],

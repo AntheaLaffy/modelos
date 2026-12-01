@@ -51,14 +51,11 @@ impl RelocationSite {
                 emit_root(qmd, initialize.then_some((windows, local)), |root| emit(words, root))
             }
             Self::Acquire { words, value } => {
-                emit(words, &launch::acquire_pushbuffer(addresses.signal, value)?)
+                emit(words, &launch::acquire_words(addresses.signal, value, false))
             }
             Self::WorkerAcquire { words, port } => {
                 let flag = workers.get(port).ok_or(Error::Invalid)?;
-                emit(
-                    words,
-                    &launch::acquire_external_pushbuffer(flag.range().address(), flag.value())?,
-                )
+                emit(words, &launch::acquire_words(flag.range().address(), flag.value(), true))
             }
             Self::Release { words, value } => {
                 emit(words, &dma::semaphore(addresses.signal, value, false))

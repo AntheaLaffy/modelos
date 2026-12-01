@@ -755,7 +755,7 @@ impl<'a> Sequence<'a> {
     pub fn wait_external(&mut self, flag: &CoherentFlag<'_>) -> Result<()> {
         self.append(|sequence| {
             let port = sequence.worker_port(flag)?;
-            let wait = launch::acquire_external_pushbuffer(flag.range().address(), flag.value())?;
+            let wait = launch::acquire_words(flag.range().address(), flag.value(), true);
             sequence.flush(true)?;
             let words = sequence.words;
             sequence.words(&wait)?;
@@ -787,7 +787,7 @@ impl<'a> Sequence<'a> {
             let initialize = sequence.roots == 0 && sequence.initialize;
             let context = initialize.then_some((sequence.windows, sequence.local));
             emit_root(root, context, |words| sequence.words(words))?;
-            let wait = launch::acquire_pushbuffer(sequence.signal, value)?;
+            let wait = launch::acquire_words(sequence.signal, value, false);
             sequence.words(&wait)?;
             if sequence.roots == 0 {
                 sequence.first_root = root;
@@ -1643,11 +1643,11 @@ struct Invocation {
         assert_eq!(read_qmd(&stage.0[4608..4992])[17], 91);
         assert_eq!(
             &push[23..29],
-            &launch::acquire_pushbuffer(op.release_address, 1).unwrap()
+            &launch::acquire_words(op.release_address, 1, false)
         );
         assert_eq!(
             &push[46..52],
-            &launch::acquire_pushbuffer(op.release_address, 2).unwrap()
+            &launch::acquire_words(op.release_address, 2, false)
         );
         assert_eq!(&push[52..62], &launch::pushbuffer(base + 4608));
         // A caller may choose 1 as the final ticket value. Intermediate
@@ -1689,7 +1689,7 @@ struct Invocation {
         assert_eq!(read_qmd(&stage.0[4608..4992])[17], 1);
         assert_eq!(
             &push[23..29],
-            &launch::acquire_pushbuffer(op.release_address, 2).unwrap()
+            &launch::acquire_words(op.release_address, 2, false)
         );
 
     }
@@ -1730,9 +1730,9 @@ struct Invocation {
             .unwrap();
         let run = sequence.worker_run(&flag, 5632).unwrap();
         sequence.finish().unwrap();
-        assert_eq!(&push[16..22], &launch::acquire_external_pushbuffer(flag.range().address(), 13).unwrap());
+        assert_eq!(&push[16..22], &launch::acquire_words(flag.range().address(), 13, true));
         assert_eq!(&push[22..32], &launch::pushbuffer(base + 2560));
-        assert_eq!(&push[32..38], &launch::acquire_pushbuffer(op.release_address, 2).unwrap());
+        assert_eq!(&push[32..38], &launch::acquire_words(op.release_address, 2, false));
         // The worker records two launches; the head is the first one, and
         // only the tail releases the value the pushbuffer waits for.
         let done = run
