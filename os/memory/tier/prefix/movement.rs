@@ -148,8 +148,7 @@ impl Store {
         let slot = moving.slot;
         let f = &mut *self.frames[slot];
         let current = memory
-            .get(f.snapshot.as_ref().ok_or(Error::State)?.object())
-            .map_err(|_| Error::Engine)?;
+            .get(f.snapshot.as_ref().ok_or(Error::State)?.object())?;
         // A refused/cancelled spill and successful readback still consume RAM
         // even before the original RAM region owner is reconstructed.
         f.planned = current.location.tier == Tier::Ram;

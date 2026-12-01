@@ -92,7 +92,7 @@ impl KvLayout {
         envelope: crate::model::StateLayout,
     ) -> Result<Self> {
         use crate::gpu::page_tables::demand::{KvTail, KV_CHUNK};
-        match KvTail::from_layouts(0, &backed, &envelope, KV_CHUNK).map_err(|_| Error::Invalid)? {
+        match KvTail::from_layouts(0, &backed, &envelope, KV_CHUNK)? {
             Some(tail) if tail.extents() <= TAIL_WORDS as u64 * 64 => Ok(Self {
                 state: envelope,
                 tail: Some((tail, backed.kv_tokens)),

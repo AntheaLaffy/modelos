@@ -21,14 +21,6 @@ pub struct Migration<Q> {
     metadata: Option<MoveOp>,
     reader: Option<PrefixLease>,
 }
-fn admission(error: memory::Error) -> Error {
-    match error {
-        memory::Error::Invalid => Error::Invalid,
-        memory::Error::Capacity | memory::Error::NoSpace => Error::Capacity,
-        memory::Error::Busy => Error::State,
-        _ => Error::Engine,
-    }
-}
 impl<Q: BlockQueue> Migration<Q> {
     /// The queue is the existing exclusive CacheQueue, not an Image reader.
     pub fn new(queue: Q, max_bytes: u32) -> Result<Self> {
@@ -80,7 +72,7 @@ impl<Q: BlockQueue> Migration<Q> {
         if j.io.status() != MoveStatus::Pending {
             Pin::new_unchecked(&mut j.io).rearm()?;
         }
-        let object = memory.get(snapshot.object()).map_err(admission)?;
+        let object = memory.get(snapshot.object())?;
         // Retain the reader count through successful and failed readback.
         let metadata = MoveOp::begin(
             entry,
@@ -90,8 +82,7 @@ impl<Q: BlockQueue> Migration<Q> {
                 tier: tier as u32,
             },
             reader.as_ref(),
-        )
-        .map_err(admission)?;
+        )?;
         let io = Pin::new_unchecked(&mut j.io);
         let result = io.begin(memory, object.id, source, tier, 4096, within, step_id);
         match result {

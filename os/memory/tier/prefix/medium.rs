@@ -604,7 +604,7 @@ impl Store {
             // can cancel or memory pressure can select it for another Move.
             let frame = &mut self.frames[slot];
             if frame.entry.backing.tier == crate::memory::Tier::Ram as u32 {
-                frame.backed().map_err(|_| Error::Engine)?;
+                frame.backed()?;
             }
         }
         if retired && self.detaching.is_none() {

@@ -272,7 +272,7 @@ impl<'a> Seed<'a> {
                 let to = tier
                     .slot_address(pending.slot)
                     .ok_or(Error::State)?
-                    .add(usize::try_from(part.destination).map_err(|_| Error::Capacity)?);
+                    .add(usize::try_from(part.destination)?);
                 if !reader.read(
                     FileRange {
                         offset: part.logical,

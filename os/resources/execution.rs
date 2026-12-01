@@ -23,6 +23,32 @@ impl Error {
         self as u64
     }
 }
+/// The one conversion from a memory failure to a core-call failure.
+impl From<super::Error> for Error {
+    fn from(error: super::Error) -> Self {
+        match error {
+            super::Error::Invalid | super::Error::Missing => Self::Invalid,
+            super::Error::Capacity | super::Error::NoSpace => Self::Capacity,
+            super::Error::Busy => Self::State,
+            super::Error::Uncertain => Self::Engine,
+        }
+    }
+}
+impl From<crate::gpu::Error> for Error {
+    fn from(_: crate::gpu::Error) -> Self {
+        Self::Invalid
+    }
+}
+impl From<core::num::TryFromIntError> for Error {
+    fn from(_: core::num::TryFromIntError) -> Self {
+        Self::Capacity
+    }
+}
+impl From<alloc::collections::TryReserveError> for Error {
+    fn from(_: alloc::collections::TryReserveError) -> Self {
+        Self::Capacity
+    }
+}
 /// A core call's result: `Error` on the failure classes above.
 pub type Result<T> = core::result::Result<T, Error>;
 /// Lifecycle of a Step. `Ready`, `Running` and `Draining` still own memory and

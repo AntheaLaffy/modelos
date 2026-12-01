@@ -222,7 +222,7 @@ mod tier {
                     .ok_or(Error::Invalid)?;
                 let bytes = bytes.checked_add(LARGE - 1).ok_or(Error::Capacity)? & !(LARGE - 1);
                 self.staging =
-                    Some(MemoryRegion::allocate(2, bytes, LARGE).map_err(|_| Error::Capacity)?);
+                    Some(MemoryRegion::allocate(2, bytes, LARGE)?);
             }
             self.vram = vram;
             self.active = vram;
@@ -262,14 +262,12 @@ mod tier {
                 .iter()
                 .find(|m| m.virtual_address() == cache_va + chunk.offset)
                 .unwrap();
-            objects::with_memory(|memory| {
-                memory
-                    .copy_range(
-                        &MemoryRegion::mapped(source, 0, chunk.bytes).map_err(|_| Error::Invalid)?,
-                        &mut MemoryRegion::mapped(target, 0, chunk.bytes).map_err(|_| Error::Invalid)?,
-                    )
-                    .map_err(|_| Error::Invalid)
-            })
+            Ok(objects::with_memory(|memory| {
+                memory.copy_range(
+                    &MemoryRegion::mapped(source, 0, chunk.bytes)?,
+                    &mut MemoryRegion::mapped(target, 0, chunk.bytes)?,
+                )
+            })?)
         }
         /// The chunks placed: the VRAM ones and the RAM ones that fit.
         pub fn active(&self) -> usize {
@@ -312,7 +310,7 @@ mod tier {
                 .chain(core::iter::once(&mut self.staging))
             {
                 if chunk.is_some() {
-                    MemoryRegion::retire_slot(chunk).map_err(|_| Error::State)?;
+                    MemoryRegion::retire_slot(chunk)?;
                     return Ok(true);
                 }
             }

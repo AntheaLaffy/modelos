@@ -79,16 +79,16 @@ impl Frame {
     /// The owner has excluded active saves and moves.
     unsafe fn invalidate_entry(&mut self) -> Result<()> {
         if !self.entry.cache.is_null() {
-            index::invalidate_entry(self.entry()).map_err(|_| Error::State)?;
+            index::invalidate_entry(self.entry())?;
         }
         Ok(())
     }
     /// Retire the backing after the radix entry, readers and GPU view drain.
     unsafe fn retire_backing(&mut self) -> Result<()> {
         if let (None, Some(snapshot)) = (&self.buffer, &self.snapshot) {
-            objects::with_memory(|m| m.free(snapshot.object())).map_err(|_| Error::Engine)?;
+            objects::with_memory(|m| m.free(snapshot.object()))?;
         }
-        MemoryRegion::retire_slot(&mut self.buffer).map_err(|_| Error::Engine)?;
+        MemoryRegion::retire_slot(&mut self.buffer)?;
         self.snapshot = None;
         self.planned = false;
         Ok(())
@@ -142,14 +142,6 @@ impl Frame {
         }
     }
     // Admission may fail before PageTables publishes any hardware reference.
-    // The existing Space live check distinguishes this from an uncertain MMU.
-    #[cfg(feature = "kernel")]
-    fn admission_error(error: memory::Error) -> Error {
-        match error {
-            memory::Error::Capacity | memory::Error::NoSpace => Error::Capacity,
-            _ => Error::Engine,
-        }
-    }
     #[cfg(feature = "kernel")]
     /// The frame's RAM backing, allocated once.
     unsafe fn backed(&mut self) -> Result<()> {
@@ -171,13 +163,7 @@ impl Frame {
                         result => result,
                     }
                 }
-            }
-            .map_err(|e| match e {
-                crate::resources::Error::Capacity | crate::resources::Error::NoSpace => {
-                    Error::Capacity
-                }
-                _ => Error::Engine,
-            })?;
+            }?;
             self.buffer = Some(b);
         }
         Ok(())
@@ -201,12 +187,11 @@ impl Frame {
                 };
                 self.mapping.reservation = Some(
                     space
-                        .reserve_object(object, alignment)
-                        .map_err(|error| Self::admission_error(error))?,
+                        .reserve_object(object, alignment)?,
                 );
                 self.mapping.id = Some(object);
             }
-            self.mapping.map_step(space).map_err(|(error, _)| Self::admission_error(error))?;
+            self.mapping.map_step(space).map_err(|(error, _)| error)?;
         }
         self.finish_mapping(space)
     }
@@ -216,7 +201,7 @@ impl Frame {
         if self.mapping.pending.is_none() {
             return Err(Error::State);
         }
-        self.mapping.map_step(space).map_err(|_| Error::Engine)
+        Ok(self.mapping.map_step(space).map_err(|(error, _)| error)?)
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -283,7 +268,7 @@ impl Pending {
                 self.finish_restore(frame, Ok(()))?;
             }
             Ok(None) => {
-                index::finish_save(frame.entry(), false).map_err(|_| Error::Engine)?;
+                index::finish_save(frame.entry(), false)?;
                 frame.valid = false;
                 frame.planned = false;
                 self.done = true;
@@ -307,7 +292,7 @@ impl Pending {
         // Report any adoption failure after retiring the mapping.
         self.release_prefix()?;
         if !frame.valid && !frame.entry.cache.is_null() {
-            index::remove(frame.entry()).map_err(|_| Error::State)?;
+            index::remove(frame.entry())?;
         }
         self.restore_error = adoption.err();
         self.done = true;
@@ -492,10 +477,9 @@ impl Store {
         if let Some(i) = self.scopes.iter().position(|cache| cache.scope == scope) {
             return Ok(i);
         }
-        self.scopes.try_reserve(1).map_err(|_| Error::Capacity)?;
+        self.scopes.try_reserve(1)?;
         let mut cache = Box::<index::Cache>::new_uninit();
-        unsafe { index::initialize(cache.as_mut_ptr(), &mut [], scope, self.capacity) }
-            .map_err(|_| Error::Capacity)?;
+        unsafe { index::initialize(cache.as_mut_ptr(), &mut [], scope, self.capacity) }?;
         self.scopes.push(unsafe { cache.assume_init() });
         Ok(self.scopes.len() - 1)
     }
@@ -542,9 +526,9 @@ impl Store {
         };
         let prompt = native.prompt(work)?;
         let sequence = native.consumed(work)?;
-        let position = u32::try_from(full.version.position).map_err(|_| Error::Capacity)?;
+        let position = u32::try_from(full.version.position)?;
         let mut n = if position as usize > prompt.len() {
-            position.min(u32::try_from(sequence.len()).map_err(|_| Error::Capacity)?)
+            position.min(u32::try_from(sequence.len())?)
         } else {
             position.min(prompt.len().saturating_sub(1) as u32)
         };
@@ -559,8 +543,7 @@ impl Store {
                 return Ok(PrefixPublish::Skipped);
             };
             n = at;
-            let frame = crate::memory::state::transfer::frame_layout(layout.space)
-                .map_err(|_| Error::Invalid)?;
+            let frame = crate::memory::state::transfer::frame_layout(layout.space)?;
             let estimate = frame.bytes
                 + size_of::<Frame>() as u64
                 + size_of::<index::Cache>() as u64
@@ -574,22 +557,20 @@ impl Store {
                 if unsafe { index::contains(&self.scopes[scope], prefix) } {
                     return Ok(PrefixPublish::Skipped);
                 }
-                self.frames.try_reserve(1).map_err(|_| Error::Capacity)?;
+                self.frames.try_reserve(1)?;
                 let mut key = Vec::new();
-                key.try_reserve_exact(prefix.len()).map_err(|_| Error::Capacity)?;
+                key.try_reserve_exact(prefix.len())?;
                 key.extend_from_slice(prefix);
                 let mut regions = Vec::new();
                 regions
-                    .try_reserve_exact(layout.space.region_capacity as usize)
-                    .map_err(|_| Error::Capacity)?;
+                    .try_reserve_exact(layout.space.region_capacity as usize)?;
                 regions.resize(
                     layout.space.region_capacity as usize,
                     crate::memory::Region::default(),
                 );
                 let mut schema = Vec::new();
                 schema
-                    .try_reserve_exact(layout.schema_bytes)
-                    .map_err(|_| Error::Capacity)?;
+                    .try_reserve_exact(layout.schema_bytes)?;
                 schema.resize(layout.schema_bytes, 0);
                 // Nodes/Entry are fresh raw metadata in the original heap. The
                 // Box keeps every intrusive pointer stable across Vec growth.
@@ -636,7 +617,7 @@ impl Store {
         };
         let Some(lease) =
             (unsafe { index::acquire_prefix(&mut **cache, prompt) })
-                .map_err(|_| Error::Engine)?
+                ?
         else {
             return Ok(PrefixRestore::Miss);
         };
@@ -762,8 +743,7 @@ impl Store {
             self.invalidate()?;
         }
         let disk = self
-            .service_cache(space, serial, retired)
-            ?;
+            .service_cache(space, serial, retired)?;
         if disk.blocked || self.disk_busy() {
             return Ok(disk.progress);
         }
@@ -890,9 +870,8 @@ impl Store {
                 let cmd_map = map.ok_or(Error::State)?;
                 let (cmd_cpu, commands_at, copies_at, release_at) =
                     (cpu, f.frame.commands, f.frame.copies, f.frame.release);
-                let payload = MappedRange::new(cmd_map, f.frame.payload, f.layout.space.payload_bytes)
-                    .map_err(|_| Error::Invalid)?;
-                let release = MappedRange::new(cmd_map, release_at, 4).map_err(|_| Error::Invalid)?;
+                let payload = MappedRange::new(cmd_map, f.frame.payload, f.layout.space.payload_bytes)?;
+                let release = MappedRange::new(cmd_map, release_at, 4)?;
                 let plan = CopyPlan::new(
                     &f.regions,
                     payload,
@@ -901,8 +880,7 @@ impl Store {
                     } else {
                         Direction::Restore
                     },
-                )
-                .map_err(|_| Error::Invalid)?;
+                )?;
                 let copies = slice::from_raw_parts_mut(
                     cmd_cpu.add(copies_at as usize).cast::<DmaCopy>(),
                     f.frame.copy_capacity as usize,
@@ -912,8 +890,7 @@ impl Store {
                     f.frame.command_capacity as usize,
                 );
                 let words = plan
-                    .encode(copies, commands, release, 1)
-                    .map_err(|_| Error::Invalid)?;
+                    .encode(copies, commands, release, 1)?;
                 let signal: &'static UnsafeCell<u32> = &*cmd_cpu.add(release_at as usize).cast();
                 ptr::write_volatile(signal.get(), 0);
                 f.refs.clear();
@@ -927,8 +904,7 @@ impl Store {
                 };
                 let submission = Submission::copy(
                     key,
-                    crate::memory::MemoryRegion::mapped(cmd_map, commands_at, (words as u64) * 4)
-                        .map_err(|_| Error::Invalid)?,
+                    crate::memory::MemoryRegion::mapped(cmd_map, commands_at, (words as u64) * 4)?,
                     signal,
                     1,
                     refs,
@@ -955,7 +931,7 @@ impl Store {
                 let transfer = if op.kind == Kind::Save {
                     let c = &mut *self.scopes[f.scope];
                     if !f.registered {
-                        index::extend_nodes(c, f.nodes.as_mut_ptr(), 2).map_err(|_| Error::Capacity)?;
+                        index::extend_nodes(c, f.nodes.as_mut_ptr(), 2)?;
                         f.registered = true;
                     }
                     let backing = index::Backing {
@@ -970,15 +946,14 @@ impl Store {
                         f.layout.version.position,
                         f.frame.space.payload_bytes,
                         backing,
-                    )
-                    .map_err(|_| Error::Capacity)?;
+                    )?;
                     f.entry.slot = op.slot;
                     let save = match objects::with_memory(|m| {
                         Snapshot::prepare_save(m, object, f.layout.version, &f.schema, f.frame, prefix)
                     }) {
                         Ok(save) => save,
                         Err(_) => {
-                            index::finish_save(f.entry(), false).map_err(|_| Error::Engine)?;
+                            index::finish_save(f.entry(), false)?;
                             return Err(Error::Engine);
                         }
                     };
@@ -1075,7 +1050,7 @@ impl Store {
 
     #[cfg(feature = "kernel")]
     unsafe fn finish_radix_save(f: &mut Frame, op: &mut Pending, published: bool) -> Result<()> {
-        index::finish_save(f.entry(), published).map_err(|_| Error::Engine)?;
+        index::finish_save(f.entry(), published)?;
         f.valid = published;
         op.published = published;
         Self::record(
@@ -1183,11 +1158,11 @@ mod tests {
                 payload_bytes: payload,
             };
             let frame =
-                crate::memory::state::transfer::frame_layout(space).map_err(|_| Error::Invalid)?;
+                crate::memory::state::transfer::frame_layout(space)?;
             let previous = objects::with_memory(|m| m.act_for(instance));
             let buffer = MemoryRegion::allocate(4, frame.bytes, 4096);
             objects::with_memory(|m| m.act_for(previous));
-            let buffer = buffer.map_err(|_| Error::Capacity)?;
+            let buffer = buffer?;
             let (object, bytes) = (buffer.object(), buffer.physical().bytes);
             let mut f = Box::new(Frame {
                 scope,
@@ -1213,7 +1188,7 @@ mod tests {
                 planned: false,
             });
             let c = &mut *self.scopes[scope];
-            index::extend_nodes(c, f.nodes.as_mut_ptr(), 2).map_err(|_| Error::Capacity)?;
+            index::extend_nodes(c, f.nodes.as_mut_ptr(), 2)?;
             f.registered = true;
             index::begin_save(
                 c,
@@ -1226,10 +1201,9 @@ mod tests {
                     bytes,
                     tier: Tier::Ram as u32,
                 },
-            )
-            .map_err(|_| Error::Capacity)?;
+            )?;
             f.entry.slot = self.frames.len();
-            index::finish_save(f.entry(), true).map_err(|_| Error::Capacity)?;
+            index::finish_save(f.entry(), true)?;
             self.frames.push(f);
             Ok(bytes)
         }

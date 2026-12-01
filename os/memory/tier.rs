@@ -285,7 +285,7 @@ impl RamTier {
             .iter_mut()
             .chain(core::iter::once(&mut *self.tables.get()))
         {
-            MemoryRegion::retire_slot(chunk).map_err(|_| crate::Error::State)?;
+            MemoryRegion::retire_slot(chunk)?;
         }
         self.pool_slots.set(0);
         self.stride.set(0);
@@ -532,7 +532,7 @@ impl RamTier {
         if index == 0 || index.saturating_mul(POOL_CHUNK) < self.pool_slots.get() as usize {
             return Err(crate::Error::State);
         }
-        MemoryRegion::retire_slot(chunk).map_err(|_| crate::Error::State)
+        Ok(MemoryRegion::retire_slot(chunk)?)
     }
     /// The CPU alias of an active slot in its original allocator region.
     /// Detach hides slots immediately, before their mappings and RAM retire.
