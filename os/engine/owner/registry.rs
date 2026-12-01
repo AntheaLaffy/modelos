@@ -319,8 +319,15 @@ pub unsafe fn next(after: u64) -> Result<Option<Info>> {
     Ok((!p.is_null()).then(|| info(p)))
 }
 /// Every entry in registry order with its Instance when ready: one walk of
-/// the list, where `next` then `get` per entry walks it once per entry.
-pub unsafe fn entries() -> impl Iterator<Item = (Info, Option<&'static mut Instance<'static>>)> {
+/// the list, where `next` then `get` per entry walks it once per entry. Each
+/// entry carries its workload class, which `workload_class` would walk to.
+pub unsafe fn entries() -> impl Iterator<
+    Item = (
+        Info,
+        crate::engine::policy::schedule::Class,
+        Option<&'static mut Instance<'static>>,
+    ),
+> {
     let mut p = *addr_of!(HEAD);
     core::iter::from_fn(move || {
         if p.is_null() {
@@ -329,7 +336,7 @@ pub unsafe fn entries() -> impl Iterator<Item = (Info, Option<&'static mut Insta
         let at = p;
         p = (*at).next;
         let instance = (*at).ready.then(|| (*at).instance.assume_init_mut());
-        Some((info(at), instance))
+        Some((info(at), (*at).class, instance))
     })
 }
 /// Retire and free a retired Instance's workspace and its registry entry.

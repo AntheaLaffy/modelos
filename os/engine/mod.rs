@@ -49,7 +49,7 @@ pub use owner_loop::{admit, admit_paced, pass_once, Live, EVENTS};
 pub unsafe fn update_state_demand(
     mut tokens_for: impl FnMut(u64) -> (u64, u64),
 ) -> crate::Result<()> {
-    for (info, instance) in owner::registry::entries() {
+    for (info, _, instance) in owner::registry::entries() {
         if let Some(instance) = instance {
             let (pending, largest) = tokens_for(info.id);
             instance.set_pending_state_tokens(pending);

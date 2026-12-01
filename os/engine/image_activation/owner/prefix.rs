@@ -126,7 +126,7 @@ impl PrefixCache {
             self.bytes = medium.namespace_bytes();
             self.medium = Some(medium);
         }
-        for (info, instance) in crate::engine::owner::registry::entries() {
+        for (info, _, instance) in crate::engine::owner::registry::entries() {
             let Some(instance) = instance else {
                 continue;
             };

@@ -51,7 +51,7 @@ fn the_first_ready_instance_posts_without_a_preexisting_step() {
     let first = pass(
         &mut candidates,
         &mut held,
-        |all, id| lookup(all, id),
+        |all, _, id| lookup(all, id),
         &mut events,
         &Runlists::empty(),
         &mut posted,
@@ -66,7 +66,7 @@ fn the_first_ready_instance_posts_without_a_preexisting_step() {
     let second = pass(
         &mut candidates,
         &mut held,
-        |all, id| lookup(all, id),
+        |all, _, id| lookup(all, id),
         &mut events,
         &Runlists::empty(),
         &mut posted,
@@ -93,7 +93,7 @@ fn a_parked_instance_posts_nothing_and_its_wake_posts_its_first_request() {
     let first = pass(
         &mut candidates,
         &mut held,
-        |all, id| lookup(all, id),
+        |all, _, id| lookup(all, id),
         &mut events,
         &Runlists::empty(),
         &mut posted,
@@ -127,7 +127,7 @@ fn a_parked_instance_posts_nothing_and_its_wake_posts_its_first_request() {
     let second = pass(
         &mut candidates,
         &mut held,
-        |all, id| lookup(all, id),
+        |all, _, id| lookup(all, id),
         &mut events,
         &Runlists::empty(),
         &mut posted,
@@ -151,7 +151,7 @@ fn a_later_post_error_preserves_only_this_pass_s_fenced_events() {
     let result = pass(
         &mut candidates,
         &mut held,
-        |all, id| lookup(all, id),
+        |all, _, id| lookup(all, id),
         &mut events,
         &Runlists::empty(),
         &mut [0; MAX_INSTANCES],
@@ -167,7 +167,7 @@ fn a_later_post_error_preserves_only_this_pass_s_fenced_events() {
     pass(
         &mut candidates,
         &mut held,
-        |all, id| lookup(all, id),
+        |all, _, id| lookup(all, id),
         &mut events,
         &Runlists::empty(),
         &mut [0; MAX_INSTANCES],

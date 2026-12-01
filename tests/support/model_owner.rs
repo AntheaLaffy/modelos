@@ -465,7 +465,7 @@ fn drive_instance<'a>(
         let pass = owner_loop::pass(
             &mut candidates,
             held,
-            |held, id| {
+            |held, _, id| {
                 if id == 1 {
                     Some(held)
                 } else {
@@ -662,7 +662,7 @@ fn drive_late_cohort<'a>(
         owner_loop::pass(
             &mut candidates,
             instance,
-            |held, id| {
+            |held, _, id| {
                 if id == 1 {
                     Some(held)
                 } else {
@@ -861,7 +861,7 @@ fn drive_waiting_cohort<'a>(
         let pass = owner_loop::pass(
             &mut candidates,
             instance,
-            |held, id| {
+            |held, _, id| {
                 if id == 1 {
                     Some(held)
                 } else {

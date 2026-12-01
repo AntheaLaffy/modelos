@@ -56,7 +56,7 @@ pub unsafe fn schedule_plan(
     }; MAX_INSTANCES];
     let mut lists = [0usize; MAX_INSTANCES];
     let mut count = 0;
-    for (info, instance) in crate::engine::owner::registry::entries() {
+    for (info, class, instance) in crate::engine::owner::registry::entries() {
         if count == MAX_INSTANCES {
             break;
         }
@@ -64,8 +64,7 @@ pub unsafe fn schedule_plan(
             continue;
         };
         let channel = crate::step::Gpu::channel(&instance.engine);
-        let class = crate::engine::owner::registry::workload_class(info.id);
-        let (Some(at), Ok(class)) = (runlist_of(held, channel), class) else {
+        let Some(at) = runlist_of(held, channel) else {
             continue;
         };
         contenders[count] = Contender {
@@ -106,7 +105,7 @@ pub unsafe fn schedule_plan(
 /// the channel the post needs, so an Instance whose Step fenced this pass can
 /// post in it rather than waiting a turn.
 ///
-/// `lookup` finds the Instance a candidate names, in `storage` - the set the
+/// `lookup` finds the Instance a candidate names (by position and id), in `storage` - the set the
 /// caller keeps its Instances in, which is what makes the returned borrow
 /// outlive the closure. An Instance with a Step
 /// in flight that `lookup` cannot find is reported in `lost`, because the
@@ -114,7 +113,7 @@ pub unsafe fn schedule_plan(
 pub fn pass<'a, S>(
     candidates: &mut [Candidate],
     storage: &mut S,
-    mut lookup: impl for<'b> FnMut(&'b mut S, u64) -> Option<&'b mut Instance<'a>>,
+    mut lookup: impl for<'b> FnMut(&'b mut S, usize, u64) -> Option<&'b mut Instance<'a>>,
     events: &mut [Option<Event>],
     runlists: &crate::gpu::runlist::Runlists,
     posted_at: &mut [u64; MAX_INSTANCES],
@@ -132,7 +131,7 @@ pub fn pass<'a, S>(
     // next post. Compute-channel occupancy remains a separate observation.
     for index in 0..count {
         let candidate = &mut candidates[index];
-        let Some(instance) = lookup(storage, candidate.id) else {
+        let Some(instance) = lookup(storage, index, candidate.id) else {
             pass.lost_ids[pass.lost] = candidate.id;
             pass.lost += 1;
             continue;
@@ -217,7 +216,7 @@ pub fn pass<'a, S>(
                 }
                 // Every candidate resolved in the first loop, or the pass
                 // would not dispatch.
-                let Some(instance) = lookup(storage, candidate.id) else {
+                let Some(instance) = lookup(storage, index, candidate.id) else {
                     return Ok(0);
                 };
                 let posted = post(instance, now)?;
@@ -731,7 +730,8 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
         in_flight: 0,
     }; MAX_INSTANCES];
     let mut count = 0;
-    for (info, instance) in crate::engine::owner::registry::entries() {
+    let mut found: [Option<&mut Instance<'static>>; MAX_INSTANCES] = [const { None }; MAX_INSTANCES];
+    for (info, _, instance) in crate::engine::owner::registry::entries() {
         if count == MAX_INSTANCES {
             break;
         }
@@ -744,6 +744,7 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
             channel: crate::step::Gpu::channel(&instance.engine),
             in_flight: u32::from(instance.step_in_flight()),
         };
+        found[count] = Some(instance);
         count += 1;
     }
     if count == 0 {
@@ -756,13 +757,11 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
     }
     let result = pass(
         &mut candidates[..count],
-        &mut (),
-        |_, id| {
+        &mut found,
+        |found, index, id| {
             // What the Instance's own work allocates is its own (the ledger).
             crate::platform::objects::act_for(id);
-            crate::engine::owner::registry::get(id)
-                .ok()
-                .map(|instance| instance)
+            found[index].as_deref_mut()
         },
         &mut live.events,
         &live.runlists,
