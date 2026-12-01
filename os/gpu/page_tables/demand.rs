@@ -608,7 +608,7 @@ impl<const WORDS: usize> Tail<WORDS> {
     }
     /// Every Mapping the tail keeps: the heads' in VA order, then each
     /// placed extent's as its replay finished. The KV's range is the pool's
-    /// VA over these (`MappedRange::sparse`); a later placement appends, so
+    /// VA over these (`MappedRange::over`); a later placement appends, so
     /// a run taken earlier stays valid until the tail is released.
     pub fn mappings(&self) -> &'static [&'static Mapping] {
         // `Option<&T>` has `&T`'s representation, the first `listed`
@@ -1094,7 +1094,7 @@ mod tests {
         );
         // The KV's range spans the pool's VA; a region in an unplaced tail
         // resolves to nothing, a head's to its Mapping.
-        let range = MappedRange::sparse(heads[0], &heads[1..], f.tail.range().bytes()).unwrap();
+        let range = MappedRange::over(heads[0], &heads[1..], 0, f.tail.range().bytes()).unwrap();
         assert_eq!((range.address(), range.bytes()), (VA, 0x20000));
         assert!(range.mapping_at(VA + 0x18123).is_none());
         assert_eq!(
@@ -1110,7 +1110,7 @@ mod tests {
         };
         let run = f.tail.mappings();
         assert_eq!(run.len(), 3);
-        let range = MappedRange::sparse(run[0], &run[1..], f.tail.range().bytes()).unwrap();
+        let range = MappedRange::over(run[0], &run[1..], 0, f.tail.range().bytes()).unwrap();
         let placed = range.mapping_at(VA + 0x18123).unwrap();
         assert_eq!(
             (placed.object(), placed.virtual_address(), placed.bytes()),

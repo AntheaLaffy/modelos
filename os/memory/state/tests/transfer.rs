@@ -533,16 +533,13 @@ fn subrange_crosses_retained_contiguous_extents_and_rejects_sparse_holes() {
     let cross = full.sub(4088, 16).unwrap();
     assert_eq!(cross.address(), start + 4088);
     let tail = full.sub(4096, 16).unwrap();
-    assert!(tail.same_bytes(MappedRange::new(&second, 0, 16).unwrap()));
+    assert!(core::ptr::eq(tail.mapping(), &second));
 
     let sparse_more = [&far];
-    let sparse = MappedRange::sparse(&first, &sparse_more, 16384).unwrap();
+    let sparse = MappedRange::over(&first, &sparse_more, 0, 16384).unwrap();
     assert_eq!(sparse.sub(4096, 16).err(), Some(Error::Bounds));
     assert_eq!(sparse.sub(4088, 16).err(), Some(Error::Bounds));
-    assert!(sparse
-        .sub(12288, 16)
-        .unwrap()
-        .same_bytes(MappedRange::new(&far, 0, 16).unwrap()));
+    assert!(core::ptr::eq(sparse.sub(12288, 16).unwrap().mapping(), &far));
 }
 #[test]
 fn kv_view_keeps_private_slots_over_the_original_contiguous_va() {
@@ -598,7 +595,7 @@ fn kv_view_keeps_private_slots_over_the_original_contiguous_va() {
     let alias_range = MappedRange::over(&shifted_first, &aliases[1..], 0, 8192).unwrap();
     assert!(matches!(lease.view(alias_range), Err(Error::Invalid)));
     assert!(matches!(lease.mapped_range(&aliases), Err(Error::Invalid)));
-    let later_alias = MappedRange::sparse(&first, &aliases[1..], alias + 8192 - base).unwrap();
+    let later_alias = MappedRange::over(&first, &aliases[1..], 0, alias + 8192 - base).unwrap();
     assert!(matches!(lease.view(later_alias), Err(Error::Invalid)));
     let range = MappedRange::over(&first, &remaining, 0, 16384).unwrap();
     let range = lease.view(range).unwrap();

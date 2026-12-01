@@ -567,7 +567,7 @@ mod kv_layout_tests {
         assert_eq!(memory.owner(block.id), Ok(5));
         // The KV's range then covers it, beside the heads.
         let run = tail.mappings();
-        let range = MappedRange::sparse(run[0], &run[1..], kv.va_bytes().unwrap()).unwrap();
+        let range = MappedRange::over(run[0], &run[1..], 0, kv.va_bytes().unwrap()).unwrap();
         assert_eq!((range.address(), range.bytes()), (VA, 2 * MIB));
         assert_eq!(
             range.mapping_at(VA + MIB + 0x80000).map(Mapping::object),
@@ -1730,11 +1730,11 @@ impl<'c> Resources<'c> {
     }
     /// The KV's one range over its Mappings, from its first: its extents' in
     /// VA order, or with a declared tail the KV's whole laid-out VA over the
-    /// heads' and each placed extent's Mapping (`MappedRange::sparse`).
+    /// heads' and each placed extent's Mapping (`MappedRange::over`).
     unsafe fn kv_mapped(&self) -> Result<MappedRange<'static>> {
         if let Some(tail) = self.tail.as_deref() {
             let (first, more) = tail.mappings().split_first().ok_or(Error::State)?;
-            return MappedRange::sparse(*first, more, self.kv_layout.va_bytes()?)
+            return MappedRange::over(*first, more, 0, self.kv_layout.va_bytes()?)
                 .map_err(|_| Error::Invalid);
         }
         MappedRange::over(self.mapping(4)?, self.kv_more(), 0, self.kv_bytes)

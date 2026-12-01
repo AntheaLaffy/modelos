@@ -58,19 +58,6 @@ impl<'a> MappedRange<'a> {
             bytes,
         })
     }
-    /// A range of `bytes` from `first`'s VA over Mappings that each lie
-    /// inside it, in any order, with unbacked VA between them: a KV laid
-    /// out at its envelope of which only the heads and the extents its
-    /// faults placed are backed (`gpu::page_tables::demand::Tail`). A region
-    /// over unbacked VA resolves to no Mapping (Missing).
-    pub fn sparse(first: &'a Mapping, more: &'a [&'a Mapping], bytes: u64) -> Result<Self> {
-        Ok(Self {
-            mapping: first,
-            more,
-            offset: 0,
-            bytes,
-        })
-    }
     /// The Mapping of this range that holds `address`, if one does.
     pub fn mapping_at(&self, address: u64) -> Option<&'a Mapping> {
         if address < self.address() || address - self.address() >= self.bytes {
