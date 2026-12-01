@@ -1,7 +1,7 @@
 """A scene copy that is not Ready by the readiness deadline is a model whose requests miss."""
 import unittest
 from unittest.mock import patch
-from eval.perf import _keep_unready, _model_routes, _wait_copy
+from eval.perf import _keep_unready, _wait_copy
 
 
 class SceneCopyUnready(unittest.TestCase):
@@ -27,26 +27,17 @@ class SceneCopyUnready(unittest.TestCase):
         self.assertEqual((op['state'], op['status']), ('failed', 3))
 
     def test_an_unready_copy_keeps_its_own_instance(self):
-        cfg = dict(scene={})
         instance_of, unready = {}, []
-        _keep_unready(cfg, instance_of, unready, 'rq1-m09', dict(operation=7, state='loading', status=0, instance=10))
+        _keep_unready(instance_of, unready, 'rq1-m09', dict(operation=7, state='loading', status=0, instance=10))
         self.assertEqual(instance_of, {'rq1-m09': 10})
         self.assertEqual(unready, [dict(model='rq1-m09', operation=7, state='loading', status=0, instance=10)])
-        self.assertNotIn('unregistered_models', cfg['scene'])
 
-    def test_a_copy_without_an_instance_is_never_routed_to_another_model(self):
-        cfg = dict(scene=dict(model_names={'rq1-m02': 'Qwen3-8B', 'rq1-m09': 'Qwen3-8B', 'rq1-m10': 'Qwen3-0.6B'}))
+    def test_a_copy_without_an_instance_is_recorded_unready_and_unrouted(self):
         instance_of, unready = {}, []
         for model in ('rq1-m09', 'rq1-m10'):
-            _keep_unready(cfg, instance_of, unready, model, dict(operation=8, state='queued', status=0, instance=0))
+            _keep_unready(instance_of, unready, model, dict(operation=8, state='queued', status=0, instance=0))
         self.assertEqual(instance_of, {})
-        cfg['scene']['model_instances'] = {'rq1-m02': 2}
-        cases = [dict(model_id=model) for model in ('rq1-m02', 'rq1-m09', 'rq1-m10')]
-        served = [dict(id='Qwen3-8B', instance=2), dict(id='Qwen3-0.6B', instance=1)]
-        routes = _model_routes('http://guest:8000', cases, cfg, served)
-        self.assertEqual(routes['rq1-m02'], dict(url='http://guest:8000/generate/2', model='Qwen3-8B'))
-        self.assertEqual(routes['rq1-m09'], dict(url='http://guest:8000/generate/unregistered-1', model='Qwen3-8B'))
-        self.assertEqual(routes['rq1-m10'], dict(url='http://guest:8000/generate/unregistered-2', model='Qwen3-0.6B'))
+        self.assertEqual([row['model'] for row in unready], ['rq1-m09', 'rq1-m10'])
 
 
 if __name__ == '__main__':

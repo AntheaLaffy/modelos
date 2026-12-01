@@ -261,7 +261,7 @@ class MemoryReservationReview(unittest.TestCase):
                  patch.object(job,'DISK_BASE',storage):
                 self.assertEqual(job.supervise(output),0)
             self.assertEqual(actual['role_memory_mib'],49152)
-            self.assertEqual(actual['budget_mib'],actual['role_memory_mib']+memory.QEMU_OVERHEAD_MIB)
+            self.assertEqual(actual['budget_mib'],actual["role_memory_mib"]+job.HOST_ALLOWANCE_MIB)
             self.assertEqual(json.loads((output/'done.json').read_text())['memory']['guest_memory_mib'],
                              actual['role_memory_mib'])
 
