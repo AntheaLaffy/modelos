@@ -392,9 +392,6 @@ impl Body {
     /// different record cannot mutate the Move borrowed by the current Step.
     unsafe fn prepare_native_read_impl(&mut self) -> Result<bool> {
         let index = self.prepared;
-        if index >= self.count {
-            return Err(Error::State);
-        }
         let mut piece = index;
         let mut selected = None;
         for (kind, whole) in [
@@ -725,13 +722,6 @@ impl Body {
     }
     /// Transfer the SAME drained reader back to its original Image owner.
     pub(crate) fn into_native_parts(self, next: u64) -> core::result::Result<Parts, (Error, Self)> {
-        if self.metadata.is_some()
-            || self.prepared != 0
-            || self.step.is_some()
-            || self.reserved_ram.iter().any(Option::is_some)
-        {
-            return Err((Error::State, self));
-        }
         let (Some(header), Some(directory)) = (self.bag_header, self.native_directory) else {
             return Err((Error::State, self));
         };
@@ -823,17 +813,6 @@ impl Body {
         if self.is_native() {
             self.into_native_parts(next)
         } else {
-            if self.step.is_some()
-                || self.metadata.is_some()
-                || self.model.is_some()
-                || self.retained.is_some()
-                || self.weight_disk.is_some()
-                || self.fill.is_some()
-                || self.arenas.iter().any(|a| a.buffer.is_some())
-                || !self.resident.is_empty()
-            {
-                return Err((Error::State, self));
-            }
             let Some(directory) = self.directory else {
                 return Err((Error::State, self));
             };
