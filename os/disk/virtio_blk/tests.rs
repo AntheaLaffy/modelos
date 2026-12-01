@@ -154,7 +154,7 @@ fn negotiated_read_queues_fill_all_rings_and_drain_out_of_order() {
     assert_eq!(negotiated_queues(FEATURE_MQ, 9, 8), Err(Error::Invalid));
     let (mut a, mut b) = (Wire::new(), Wire::new());
     let mut queues = [disk(&mut a, 8, 512, false), disk(&mut b, 8, 512, false)];
-    let mut reader = Queues::new(&mut queues).unwrap();
+    let mut reader = Queues::new(&mut queues);
     assert_eq!(reader.max_in_flight(), 4);
     for i in 0..4 {
         assert_eq!(
@@ -198,7 +198,7 @@ fn negotiated_read_queues_fill_all_rings_and_drain_out_of_order() {
 fn writable_multiqueue_uses_original_ram_addresses_and_flushes_after_every_data_fence() {
     let (mut a, mut b) = (Wire::new(), Wire::new());
     let mut queues = [disk(&mut a, 8, 512, true), disk(&mut b, 8, 512, true)];
-    let mut writer = Queues::new(&mut queues).unwrap();
+    let mut writer = Queues::new(&mut queues);
     assert_eq!(writer.max_in_flight(), 4);
     for i in 0..4 {
         assert_eq!(
@@ -273,7 +273,7 @@ fn writable_multiqueue_uses_original_ram_addresses_and_flushes_after_every_data_
 fn source_lane_ports_run_concurrently_without_stealing_out_of_order_fences() {
     let (mut a, mut b) = (Wire::new(), Wire::new());
     let mut queues = [disk(&mut a, 8, 512, false), disk(&mut b, 8, 512, false)];
-    let root = crate::disk::Reader::new(Queues::new(&mut queues).unwrap());
+    let root = crate::disk::Reader::new(Queues::new(&mut queues));
     let mut whole = root.fork().unwrap();
     let mut first = root.fork_lane(0).unwrap();
     let mut second = root.fork_lane(1).unwrap();

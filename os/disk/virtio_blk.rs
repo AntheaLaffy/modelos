@@ -300,15 +300,12 @@ struct Queues<'a> {
     poll: usize,
 }
 impl<'a> Queues<'a> {
-    fn new(queues: &'a mut [VirtioBlockQueue]) -> Result<Self> {
-        if queues.is_empty() {
-            return Err(Error::Invalid);
-        };
-        Ok(Self {
+    fn new(queues: &'a mut [VirtioBlockQueue]) -> Self {
+        Self {
             queues,
             post: 0,
             poll: 0,
-        })
+        }
     }
     /// Offer one command to each ring in turn, starting after the last one
     /// used, until a ring accepts it or every ring is Busy.
@@ -343,13 +340,10 @@ impl BlockQueue for Queues<'_> {
         destination: Location,
         bytes: u32,
     ) -> Result<Posted> {
-        self.queues
-            .get_mut(lane)
-            .ok_or(Error::Invalid)?
-            .post(source, destination, bytes)
+        self.queues[lane].post(source, destination, bytes)
     }
     fn poll_read_lane(&mut self, lane: usize) -> Result<Option<Result<()>>> {
-        self.queues.get_mut(lane).ok_or(Error::Invalid)?.poll()
+        self.queues[lane].poll()
     }
     fn max_bytes(&self, source: u64, destination: Location, bytes: u32) -> u32 {
         self.queues
@@ -679,8 +673,7 @@ impl ModelDisk {
             .map_err(|_| Refusal::Invalid)?;
             pointers.add(index).write(reader);
         }
-        let queue = Queues::new(core::slice::from_raw_parts_mut(pointers, count))
-            .map_err(|_| Refusal::Invalid)?;
+        let queue = Queues::new(core::slice::from_raw_parts_mut(pointers, count));
         // No request can be posted until every negotiated queue is initialized.
         virtio::driver_ok(&mut device);
         crate::pci::command(bdf, 6, 0);
