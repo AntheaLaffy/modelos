@@ -13,7 +13,7 @@ pub struct Buffers<'a> {
     pub weight: MappedRange<'a>,
     pub output: MappedRange<'a>,
 }
-fn record(
+pub(super) fn record(
     program: u32,
     op: Op,
     l: &Launch,

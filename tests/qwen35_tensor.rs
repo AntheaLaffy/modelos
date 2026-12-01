@@ -1,6 +1,24 @@
 // SPDX-License-Identifier: MIT
 use modelos_core::memory::state::transfer::MappedRange;
-use modelos_models::qwen3_5::tensor::{embedding, silu};
+use modelos_core::gpu::program::Recipe;
+use modelos_models::qwen3_5::{commands::Command, tensor::{embedding, silu}};
+#[allow(dead_code)]
+#[path = "../tools/arch/recipe.rs"]
+mod recipe;
+/// The parameters, grid, block and shared size of the embedding launch.
+fn launch(w: &[u32], v: [MappedRange<'_>; 3]) -> (Vec<u8>, [u32; 3], [u32; 3], u32) {
+    let bytes = recipe::matrix();
+    let mut out = None;
+    let [indices, weight, output] = v;
+    embedding(&Recipe::parse(&bytes).unwrap(), 0, w[0], w[1], w[2], w[3], indices, weight, output, &mut |c| {
+        if let Command::Kernel(k) = c {
+            out = Some((k.parameters.to_vec(), k.grid, k.block, k.shared));
+        }
+        Ok(())
+    })
+    .unwrap();
+    out.unwrap()
+}
 #[path = "support/gpu_program.rs"]
 mod support;
 #[path = "support/capture_views.rs"]
@@ -39,8 +57,7 @@ fn original_embedding_and_silu_match_all_live_fields_and_launches() {
             let c = silu(w[0], w[1], v[0], v[1]).unwrap();
             (c.parameters().to_vec(), c.grid, c.block, c.shared)
         } else {
-            let c = embedding(w[0], w[1], w[2], w[3], v[0], v[1], v[2]).unwrap();
-            (c.parameters().to_vec(), c.grid, c.block, c.shared)
+            launch(&w, [v[0], v[1], v[2]])
         };
         let expected_grid = core::array::from_fn(|_| word(&mut p));
         let expected_block = core::array::from_fn(|_| word(&mut p));
@@ -70,9 +87,9 @@ fn sixteen_rows_charge_both_gate_halves_and_all_embedding_outputs() {
     let maps = views::captured_maps(&mut owner, &objects);
     let v = views::capture_views(&maps, &objects);
     assert_eq!(silu(16, 17408, v[0], v[1]).unwrap().grid, [68, 1, 1]);
-    let e = embedding(16, 5120, 248320, 40, v[2], v[3], v[4]).unwrap();
-    assert_eq!(e.grid, [40, 1, 1]);
-    assert_eq!(&e.parameters()[440..444], &16u32.to_le_bytes());
+    let (parameters, grid, _, _) = launch(&[16, 5120, 248320, 40], [v[2], v[3], v[4]]);
+    assert_eq!(grid, [40, 1, 1]);
+    assert_eq!(&parameters[440..444], &16u32.to_le_bytes());
 
 }
 

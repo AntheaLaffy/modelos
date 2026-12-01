@@ -4,7 +4,6 @@
 //! The owner stages the emitted Ops and publishes only after build succeeds.
 use crate::qwen3::native::{
     program::Recipe,
-    tensor::{TensorKernel, ARGMAX, CAST_LOGITS, EMBEDDING},
     Error, Result,
 };
 
@@ -226,6 +225,8 @@ fn emit(
         shared,
     }))
 }
+/// Where the argmax frame carries the token address the readback reads.
+pub const ARGMAX_OUTPUT_OFFSET: usize = 1008;
 /// Partition capacity the decode and metadata kernels were compiled with
 /// (MAX_KV_SPLITS); an Image's split policy may ask for at most this many.
 pub const MAX_KV_SPLITS: u32 = 8;
@@ -372,22 +373,11 @@ impl Forward<'_> {
         // split the dependent forward into another host-visible root. The
         // original ReduceConfig, argument bytes and numerical order stay intact.
         let reduce = if sample {
-            Some(
-                TensorKernel {
-                    kind: ARGMAX,
-                    rows: outputs,
-                    device_cores: 1,
-                    max_threads_per_sm: 512,
-                    input: f.logits_f32,
-                    output: f.tokens,
-                    weight: 0,
-                    workspace: f.partial,
-                    semaphores: f.counters,
-                    hidden_size: f.hidden_size,
-                    vocab_size: f.vocab_size,
-                }
-                .build()?,
-            )
+            Some(recipe.launch(
+                recipe.entry(b"argmax")?,
+                &[outputs.into(), f.vocab_size.into(), 1, 512],
+                &[f.logits_f32, f.tokens, f.partial, f.counters],
+            )?)
         } else {
             None
         };
@@ -415,29 +405,8 @@ impl Forward<'_> {
         use crate::qwen3::forward::Op as ForwardOp;
         let mut lower = |op, i: usize| match op {
             ForwardOp::Embedding => {
-                let e = TensorKernel {
-                    kind: EMBEDDING,
-                    rows: f.rows,
-                    device_cores: f.device_cores,
-                    max_threads_per_sm: 0,
-                    input: f.ids,
-                    output: f.residual,
-                    weight: f.embedding,
-                    workspace: 0,
-                    semaphores: 0,
-                    hidden_size: f.hidden_size,
-                    vocab_size: f.vocab_size,
-                }
-                .build()?;
-                emit(
-                    Role::Embedding,
-                    &e.data[..672],
-                    e.grid,
-                    e.block,
-                    e.dynamic_shared,
-                    &mut sink,
-                )?;
-                Ok(())
+                let args = [f.rows.into(), f.hidden_size.into(), f.vocab_size.into(), 8];
+                launch(recipe, Role::Embedding, b"embedding", &args, &[f.residual, f.embedding, f.ids], &mut sink)
             }
             ForwardOp::Metadata => {
                 if decode_rows != 0 {
@@ -670,42 +639,9 @@ impl Forward<'_> {
                 if !sample {
                     return Ok(());
                 }
-                let cast = TensorKernel {
-                    kind: CAST_LOGITS,
-                    rows: outputs,
-                    device_cores: 1,
-                    max_threads_per_sm: 512,
-                    input: f.logits,
-                    output: f.logits_f32,
-                    weight: 0,
-                    workspace: 0,
-                    semaphores: 0,
-                    hidden_size: f.hidden_size,
-                    vocab_size: f.vocab_size,
-                }
-                .build()?;
-                let bytes = cast.ranges[..cast.count as usize]
-                    .iter()
-                    .map(|r| (r[0] + r[1]) as usize)
-                    .max()
-                    .ok_or(Error::Arguments)?;
-                emit(
-                    Role::Cast,
-                    &cast.data[..bytes],
-                    cast.grid,
-                    cast.block,
-                    cast.dynamic_shared,
-                    &mut sink,
-                )?;
+                launch(recipe, Role::Cast, b"cast", &[outputs.into(), f.vocab_size.into()], &[f.logits, f.logits_f32], &mut sink)?;
                 let reduce = reduce.as_ref().ok_or(Error::Invalid)?;
-                emit(
-                    Role::Argmax,
-                    &reduce.data,
-                    reduce.grid,
-                    reduce.block,
-                    reduce.dynamic_shared,
-                    &mut sink,
-                )
+                emit(Role::Argmax, &reduce.parameters[..reduce.bytes], reduce.grid, reduce.block, reduce.shared, &mut sink)
             }
             ForwardOp::Residual => Ok(()),
         };

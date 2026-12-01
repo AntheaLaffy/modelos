@@ -6,8 +6,6 @@ mod frames;
 mod matmul_variants;
 #[path = "qwen3/model.rs"]
 mod model;
-#[path = "qwen3/tensor.rs"]
-mod tensor;
 #[path = "../tools/arch/graph.rs"]
 mod graph;
 #[path = "../tools/arch/recipe.rs"]

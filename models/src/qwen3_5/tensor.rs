@@ -1,11 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Shared original PyTorch embedding and SGLang dense SiLU call factories.
-use super::{Invocation, Op};
-use crate::qwen3::native::{
-    helpers::silu_arguments,
-    tensor::{TensorKernel, EMBEDDING},
-};
-use modelos_core::gpu::{Error, Result};
+use super::{commands::Command, gate::record, Invocation, Op};
+use crate::qwen3::native::helpers::silu_arguments;
+use modelos_core::gpu::{program::Recipe, Error, Result};
 use modelos_core::memory::state::transfer::MappedRange;
 pub fn silu(
     rows: u32,
@@ -27,7 +24,10 @@ pub fn silu(
 }
 /// Original indexSelectSmallIndex<int64,uint32,2,2,-2>. Its inner grid
 /// policy is supplied by the original source/Image, while row count is live.
+#[allow(clippy::too_many_arguments)]
 pub fn embedding(
+    recipe: &Recipe<'_>,
+    program: u32,
     rows: u32,
     columns: u32,
     vocab: u32,
@@ -35,31 +35,11 @@ pub fn embedding(
     indices: MappedRange<'_>,
     weight: MappedRange<'_>,
     output: MappedRange<'_>,
-) -> Result<Invocation<672, Op>> {
-    let args = TensorKernel {
-        kind: EMBEDDING,
-        rows,
-        device_cores: 0,
-        max_threads_per_sm: 0,
-        input: indices.address(),
-        output: output.address(),
-        weight: weight.address(),
-        workspace: 0,
-        semaphores: 0,
-        hidden_size: columns,
-        vocab_size: vocab,
-    }
-    .build()?;
-    let mut data = [0; 672];
-    data.copy_from_slice(&args.data[..672]);
-    Ok(Invocation {
-        op: Op::Embedding,
-        data,
-        used: 672,
-        grid: [blocks, 1, 1],
-        block: args.block,
-        shared: args.dynamic_shared,
-    })
+    sink: &mut impl FnMut(Command<'_>) -> Result<()>,
+) -> Result<()> {
+    let args = [rows.into(), columns.into(), vocab.into(), blocks.into()];
+    let addresses = [output.address(), weight.address(), indices.address()];
+    record(program, Op::Embedding, &recipe.launch(recipe.entry(b"embedding")?, &args, &addresses)?, sink)
 }
 
 /// Original MTP embedding lookup, two Gemma norms and hidden concatenation.

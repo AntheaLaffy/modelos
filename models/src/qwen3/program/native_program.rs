@@ -71,7 +71,7 @@ impl Model<'_> {
                 )?;
                 if call.role == native::model::Role::Argmax {
                     sequence.readback_argument(
-                        native::tensor::ARGMAX_OUTPUT_OFFSET,
+                        native::model::ARGMAX_OUTPUT_OFFSET,
                         readback,
                         u64::from(plan.config.outputs) * 8,
                     )?;

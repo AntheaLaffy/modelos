@@ -14,6 +14,7 @@ const REM: u32 = 5;
 const MIN: u32 = 6;
 const MAX: u32 = 7;
 const AND: u32 = 8;
+const BITS: u32 = 9;
 const SHL: u32 = 10;
 const LT: u32 = 12;
 const LE: u32 = 13;
@@ -89,6 +90,8 @@ impl Prog {
     fn and(&mut self, a: R, b: R) -> R { self.bin(AND, a, b) }
     fn min(&mut self, a: R, b: R) -> R { self.bin(MIN, a, b) }
     fn max(&mut self, a: R, b: R) -> R { self.bin(MAX, a, b) }
+    /// The bit length of `a`.
+    fn bits(&mut self, a: R) -> R { self.bin(BITS, a, a) }
     fn shl(&mut self, a: R, b: R) -> R { self.bin(SHL, a, b) }
     fn rem(&mut self, a: R, b: R) -> R { self.bin(REM, a, b) }
     fn divf(&mut self, a: R, b: R) -> R { self.bin(DIVF, a, b) }
@@ -569,6 +572,118 @@ fn extend() -> Frame {
     f
 }
 
+/// PyTorch's `IntDivider<uint32_t>` of `d`: the divisor, its magic number and shift.
+fn divider(p: &mut Prog, d: R) -> [R; 3] {
+    let (one, k32) = (p.k(1), p.k(32));
+    let less = p.sub(d, one);
+    let shift = p.bits(less);
+    let top = p.shl(one, shift);
+    let gap = p.sub(top, d);
+    let gap = p.shl(gap, k32);
+    let quotient = p.divf(gap, d);
+    [d, p.add(quotient, one), shift]
+}
+/// The PyTorch embedding index-select, 672 bytes. Arguments: rows hidden vocab
+/// blocks. Operands: output, weight, ids.
+fn embedding() -> Frame {
+    let mut p = Prog::new(4, 0, 0);
+    let (rows, hidden, vocab, blocks) = (R::A(0), R::A(1), R::A(2), R::A(3));
+    let (one, two, threads) = (p.k(1), p.k(2), p.k(128));
+    let zero = p.k(0);
+    let mut f = frame(672, p, [blocks, one, one], [threads, one, one], zero);
+    for (at, table) in [(0, true), (216, true), (432, false)] {
+        let at = at as u32;
+        put(&mut f, at + 8, 4, if table { one } else { rows });
+        put(&mut f, at + 108, 4, if table { hidden } else { one });
+        put(&mut f, at + 208, 4, if table { two } else { one });
+        if table {
+            put(&mut f, at + 12, 4, hidden);
+            put(&mut f, at + 112, 4, one);
+        }
+    }
+    put(&mut f, 656, 4, hidden);
+    put(&mut f, 664, 8, vocab);
+    f.slots = vec![(0, 0), (1, 216), (2, 432)];
+    f
+}
+/// The PyTorch BF16 to FP32 copy of the logits, 44 bytes. Arguments: rows vocab.
+/// Operands: BF16 logits, FP32 logits.
+fn cast() -> Frame {
+    let mut p = Prog::new(2, 0, 0);
+    let (rows, vocab) = (R::A(0), R::A(1));
+    let (n, group, one, threads, zero) = (p.mul(rows, vocab), p.k(512), p.k(1), p.k(128), p.k(0));
+    let grid = p.divc(n, group);
+    let (bf16, float, two, four) = (p.k(15), p.k(6), p.k(2), p.k(4));
+    let mut f = frame(44, p, [grid, one, one], [threads, one, one], zero);
+    put(&mut f, 0, 4, n);
+    put(&mut f, 28, 1, bf16);
+    put(&mut f, 32, 4, two);
+    put(&mut f, 36, 1, float);
+    put(&mut f, 40, 4, four);
+    f.slots = vec![(0, 16), (1, 8)];
+    f
+}
+/// The PyTorch FP32 argmax reduction, 1064 bytes. Arguments: rows vocab cores
+/// max_threads_per_sm. Operands: logits, token, partials, semaphores. The
+/// partials and semaphores are used when `splits > 1`, as `workspace_bytes`
+/// and `semaphore_bytes` say.
+fn argmax() -> Frame {
+    let mut p = Prog::new(4, 0, 0);
+    let (rows, vocab, cores, resident) = (R::A(0), R::A(1), R::A(2), R::A(3));
+    let (one, k512, k256, k16) = (p.k(1), p.k(512), p.k(256), p.k(16));
+    let mut height = one;
+    for tall in [2, 4, 8, 16] {
+        let fits = p.lek(tall, rows);
+        let tall = p.k(tall);
+        height = p.sel(fits, tall, height);
+    }
+    let width = p.divf(k512, height);
+    let values = p.divc(vocab, k512);
+    let (low, high) = (p.divc(values, k256), p.divc(values, k16));
+    let waves = p.divf(resident, k512);
+    let target = p.mul(cores, waves);
+    let wanted = p.divc(target, rows);
+    let atleast = p.max(wanted, low);
+    let ranged = p.min(atleast, high);
+    let split = p.le(rows, target);
+    let splits = p.sel(split, ranged, one);
+    let several = p.ltk(1, splits);
+    let (zero, k4, k16) = (p.k(0), p.k(4), p.k(16));
+    let partial_bytes = p.mul(rows, splits);
+    let partial_bytes = p.mul(partial_bytes, k16);
+    let partials = p.sel(several, partial_bytes, zero);
+    let counters = p.mul(rows, k4);
+    let semaphores = p.sel(several, counters, zero);
+    let across = p.sel(several, k512, zero);
+    let spread = p.mul(k512, splits);
+    let (rows_divider, vocab_divider) = (divider(&mut p, rows), divider(&mut p, vocab));
+    let row_bytes = p.mul(vocab, k4);
+    let (eight, shared, negative_infinity) = (p.k(8), p.k(8192), p.k(0xff80_0000));
+    let mut f = frame(1064, p, [rows, splits, one], [width, height, one], shared);
+    f.workspace = Some(partials);
+    f.semaphore = Some(semaphores);
+    put(&mut f, 8, 4, negative_infinity);
+    let words = [k16, vocab, rows, spread, one, splits, one, width, across, zero, zero, width, height, k512, one, one];
+    for (i, v) in words.into_iter().enumerate() {
+        put(&mut f, 24 + 4 * i as u32, 4, v);
+    }
+    put(&mut f, 88, 4, one);
+    for (i, v) in vocab_divider.into_iter().enumerate() {
+        put(&mut f, 92 + 4 * i as u32, 4, v);
+    }
+    put(&mut f, 392, 4, k4);
+    put(&mut f, 492, 4, one);
+    for (i, v) in rows_divider.into_iter().enumerate() {
+        put(&mut f, 496 + 4 * i as u32, 4, v);
+    }
+    put(&mut f, 796, 4, eight);
+    put(&mut f, 800, 4, row_bytes);
+    put(&mut f, 1057, 1, one);
+    put(&mut f, 1060, 4, one);
+    f.slots = vec![(0, 1000), (1, 1008), (2, 1032), (3, 1040)];
+    f
+}
+
 struct Entry {
     name: &'static str,
     frame: u32,
@@ -684,6 +799,7 @@ pub fn matrix() -> Vec<u8> {
     let frames = [
         wmma(), tensor(), splitk(), gemv(), norm_cute(false), norm_cute(true), norm_upstream(false), norm_upstream(true),
         qk_norm(), rope(), kv_store(), silu(), decode_partial(), decode_merge(), metadata(), extend(),
+        embedding(), cast(), argmax(),
     ];
     let mut entries: Vec<Entry> = vec![];
     for (name, [tm, tn, tk, delta, steps], epi, threads, shared, _, _) in WMMA {
@@ -703,7 +819,7 @@ pub fn matrix() -> Vec<u8> {
     entries.push(Entry { name: "gemv128", frame: 3, consts: vec![0] });
     for (frame, name) in [
         "rms_norm", "add_rms_norm", "rms_norm_upstream", "add_rms_norm_upstream", "qk_norm", "rope", "kv_store", "silu",
-        "decode_partial", "decode_merge", "metadata", "extend",
+        "decode_partial", "decode_merge", "metadata", "extend", "embedding", "cast", "argmax",
     ].into_iter().enumerate() {
         entries.push(Entry { name, frame: 4 + frame as u32, consts: vec![] });
     }

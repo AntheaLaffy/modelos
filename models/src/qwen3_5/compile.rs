@@ -247,7 +247,7 @@ impl<'image> Model<'image> {
             if let Command::Kernel(kernel) = command {
                 if retained && kernel.op == super::Op::ArgMax {
                     sequence.readback_argument(
-                        crate::qwen3::native::tensor::ARGMAX_OUTPUT_OFFSET,
+                        crate::qwen3::native::model::ARGMAX_OUTPUT_OFFSET,
                         readback,
                         u64::from(if wave.scratch.layout().is_prompt() {
                             wave.scratch.sample()?.rows()

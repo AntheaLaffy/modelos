@@ -388,7 +388,9 @@ impl Wave<'_, '_> {
             )?,
             sink,
         )?;
-        let sample = sampling::build(
+        sampling::build(
+            &m.schema().recipe()?,
+            table.unique(Op::ArgMax)?.program,
             rows,
             f.vocab,
             self.device,
@@ -397,15 +399,8 @@ impl Wave<'_, '_> {
             s.get(B::Semaphores)?,
             s.get(B::Tokens)?,
             s.get(B::Zeros)?,
-        )?;
-        if let Some((source, destination, bytes)) = sample.reset {
-            sink(Command::Copy {
-                source,
-                destination,
-                bytes,
-            })?;
-        }
-        emit(table.unique(Op::ArgMax)?.program, &sample.call, sink)
+            sink,
+        )
     }
     /// One token per live row. Inputs/tables must be CPU-staged from the exact
     /// retained Request reservation; GDN row indices are exclusive row leases.
@@ -468,20 +463,18 @@ impl Wave<'_, '_> {
         )?;
         let spec = table.unique(Op::Embedding)?;
         let (grid, _, _) = spec.launch_witness();
-        emit(
+        tensor::embedding(
+            &m.schema().recipe()?,
             spec.program,
-            &tensor::embedding(
-                rows,
-                f.hidden,
-                f.vocab,
-                grid[0],
-                self.inputs.ids,
-                m.embedding()?.range(),
-                s.get(B::Residual)?,
-            )?,
-            &mut *sink,
-        )?;
-        Ok(())
+            rows,
+            f.hidden,
+            f.vocab,
+            grid[0],
+            self.inputs.ids,
+            m.embedding()?.range(),
+            s.get(B::Residual)?,
+            sink,
+        )
     }
     pub(super) fn input_norm(
         &self,

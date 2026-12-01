@@ -18,7 +18,7 @@ const MAGIC: [u8; 8] = *b"MOSRCP01";
 const REGISTERS: usize = 192;
 const FRAMES_AT: usize = 7;
 /// The largest parameter frame of any recipe.
-pub const MAX_PARAMETERS: usize = 440;
+pub const MAX_PARAMETERS: usize = 1064;
 const NONE: u32 = u32::MAX;
 
 /// One evaluated launch.
@@ -105,6 +105,7 @@ impl<'a> Recipe<'a> {
                 6 => a.min(b),
                 7 => a.max(b),
                 8 => a & b,
+                9 => i128::from(128 - a.leading_zeros()),
                 10 => a << b.clamp(0, 100),
                 12 => i128::from(a < b),
                 13 => i128::from(a <= b),

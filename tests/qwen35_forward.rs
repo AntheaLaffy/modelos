@@ -477,6 +477,8 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
             (zeros.address(), semaphores.address(), rows * 4)
         );
         assert!(sampling::build(
+            &wave.model.schema().recipe().unwrap(),
+            0,
             rows,
             248320,
             device,
@@ -484,7 +486,8 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
             at(8192, 16),
             semaphores,
             wave.scratch.get(B::Tokens).unwrap(),
-            zeros
+            zeros,
+            &mut |_| Ok(())
         )
         .is_err());
         let mut emitted = 0;

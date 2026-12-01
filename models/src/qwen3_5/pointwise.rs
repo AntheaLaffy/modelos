@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Original PyTorch KV division/conversion and SGLang FP32 logit casting.
 use super::{Invocation, Op};
-use crate::qwen3::native::tensor::integer_divider;
 use modelos_core::gpu::{Error, Result};
 use modelos_core::memory::state::transfer::MappedRange;
 pub struct Divide {
@@ -140,4 +139,13 @@ impl Logits {
         p.word(24, if flat { columns } else { output_stride });
         Ok(p)
     }
+}
+/// Original PyTorch IntDivider<uint32_t>, whose dividend is <= INT32_MAX.
+fn integer_divider(d: u32) -> Result<[u32; 3]> {
+    if d == 0 || d > i32::MAX as u32 {
+        return Err(Error::Bounds);
+    }
+    let shift = 32 - (d - 1).leading_zeros();
+    let magic = ((1u64 << 32) * ((1u64 << shift) - d as u64)) / (d as u64) + 1;
+    Ok([d, magic as u32, shift])
 }
