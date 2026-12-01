@@ -29,26 +29,26 @@ const PAGE: usize = 0x1000;
 /// The one page mapping the host and the guest each provide.
 ///
 /// The guest's direct map is writable and executable RAM, so a segment needs
-/// no protection change; a host test's heap is not executable, so the test
-/// build marks each fresh mapping executable before calling into it. Both
+/// no protection change; a host build's heap is not executable, so it marks
+/// each fresh mapping executable before calling into it. Both
 /// cases are the same `Mmap`: allocate the whole segment space, let the
 /// loader copy each segment in, and release it when the object drops.
 struct Map;
 
 impl Map {
     /// Make `len` bytes at `at` executable. The guest's mapping already is;
-    /// a host test's heap pages are not until `mprotect` says so.
-    #[cfg(test)]
+    /// a host heap's pages are not until `mprotect` says so.
+    #[cfg(not(target_os = "none"))]
     unsafe fn executable(at: *mut u8, len: usize) {
         extern "C" {
             fn mprotect(address: *mut c_void, len: usize, prot: i32) -> i32;
         }
-        // PROT_READ | PROT_WRITE | PROT_EXEC on a host test's own heap.
+        // PROT_READ | PROT_WRITE | PROT_EXEC on the host's own heap.
         let _ = mprotect(at.cast(), len, 0x1 | 0x2 | 0x4);
     }
     /// A kernel build reaches its own code through the direct map, where the
     /// page-table walk already allows execution; nothing to do.
-    #[cfg(not(test))]
+    #[cfg(target_os = "none")]
     unsafe fn executable(_at: *mut u8, _len: usize) {}
 }
 
