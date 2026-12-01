@@ -277,38 +277,16 @@ impl CommandLayout {
 /// All private staging and payload for one committed version, in one charged
 /// mapped RAM Object. No maximum-context allocation or initial-map assumption.
 pub fn frame_layout(space: crate::memory::SchemaWorkspace) -> Result<FrameLayout> {
-    use core::mem::size_of;
-    let add = |a: u64, b: u64| a.checked_add(b).ok_or(Error::Bounds);
-    let mul = |a: u64, b: u64| a.checked_mul(b).ok_or(Error::Bounds);
-    let end = add(
-        space.regions,
-        mul(space.region_capacity as u64, size_of::<Region>() as u64)?,
-    )?;
-    if space.records & 7 != 0
-        || space.regions & 7 != 0
-        || space.records > space.regions
-        || end != space.bytes
-        || space.region_capacity == 0
-        || space.payload_bytes == 0
-        || (space.map_bytes | space.payload_bytes) & 3 != 0
-        || (space.map_bytes != 0 && space.map_capacity == 0)
-    {
-        return Err(Error::Invalid);
-    }
     let command = CommandLayout::for_regions(
         space.region_capacity.max(space.map_capacity),
         space.payload_bytes.max(space.map_bytes),
     )?;
-    let align = |n: u64, a: u64| -> Result<u64> { n.checked_next_multiple_of(a).ok_or(Error::Bounds) };
-    let maps = align(space.bytes, 8)?;
-    let copy_at = align(add(maps, space.map_bytes)?, 8)?;
-    let commands = add(copy_at, command.commands)?;
-    let release = add(copy_at, command.release)?;
-    let payload = align(add(copy_at, command.bytes)?, 4096)?;
-    let bytes = align(add(payload, space.payload_bytes)?, 4096)?;
-    if bytes > isize::MAX as u64 {
-        return Err(Error::Invalid);
-    }
+    let maps = space.bytes.next_multiple_of(8);
+    let copy_at = (maps + space.map_bytes).next_multiple_of(8);
+    let commands = copy_at + command.commands;
+    let release = copy_at + command.release;
+    let payload = (copy_at + command.bytes).next_multiple_of(4096);
+    let bytes = (payload + space.payload_bytes).next_multiple_of(4096);
     Ok(FrameLayout {
         space,
         maps,
