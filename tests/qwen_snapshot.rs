@@ -52,7 +52,7 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_and_copy_plan(
     let mut owner = support::Owner::new();
     let pool_backing =
         KvBacking::reserve(&mut owner.memory, Tier::Vram, 16384, 4096, 512, 1).unwrap();
-    let mut pool = KvPool::<16>::from_backing(&owner.memory, pool_backing).unwrap();
+    let mut pool = KvPool::<16>::from_backing(pool_backing).unwrap();
     let source = pool
         .reserve(&mut owner.memory, handle(0), KvDemand::new(11, 128, 16).unwrap())
         .unwrap();
@@ -220,7 +220,7 @@ fn pending_writer_foreign_mapping_aliases_and_short_buffers_cannot_project_state
     let mut owner = support::Owner::new();
     let pool_backing =
         KvBacking::reserve(&mut owner.memory, Tier::Vram, 16384, 4096, 512, 1).unwrap();
-    let mut pool = KvPool::<16>::from_backing(&owner.memory, pool_backing).unwrap();
+    let mut pool = KvPool::<16>::from_backing(pool_backing).unwrap();
     let source = pool
         .reserve(&mut owner.memory, handle(0), KvDemand::new(11, 128, 16).unwrap())
         .unwrap();
@@ -275,7 +275,7 @@ fn an_append_selection_freezes_the_source_but_saves_only_the_reusable_prefix() {
     let mut owner = support::Owner::new();
     let pool_backing =
         KvBacking::reserve(&mut owner.memory, Tier::Vram, 16384, 4096, 512, 1).unwrap();
-    let mut pool = KvPool::<16>::from_backing(&owner.memory, pool_backing).unwrap();
+    let mut pool = KvPool::<16>::from_backing(pool_backing).unwrap();
     let source = pool
         .reserve(&mut owner.memory, handle(0), KvDemand::new(11, 128, 16).unwrap())
         .unwrap();

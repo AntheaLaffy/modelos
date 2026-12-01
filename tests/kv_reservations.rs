@@ -39,7 +39,7 @@ fn handle(slot: u32) -> Handle {
 fn actual_pool_object_private_spans_and_exact_pin_reuse() {
     let mut m = memory();
     let pool_backing = KvBacking::reserve(&mut m, Tier::Vram, 4096, 4096, 64, 16).unwrap();
-    let mut pool = KvPool::<8>::from_backing(&m, pool_backing).unwrap();
+    let mut pool = KvPool::<8>::from_backing(pool_backing).unwrap();
     let id = pool.object();
     let a = pool.reserve(&mut m, handle(0), KvDemand::new(11, 5, 1).unwrap()).unwrap();
     let b = pool.reserve(&mut m, handle(1), KvDemand::new(12, 1, 1).unwrap()).unwrap();
@@ -74,7 +74,7 @@ fn actual_pool_object_private_spans_and_exact_pin_reuse() {
     pool.retire(&mut m).ok().unwrap();
     assert!(m.get(id).is_err());
     let pool_backing = KvBacking::reserve(&mut m, Tier::Vram, 4096, 4096, 64, 16).unwrap();
-    let reused = KvPool::<8>::from_backing(&m, pool_backing).unwrap();
+    let reused = KvPool::<8>::from_backing(pool_backing).unwrap();
     assert_ne!(reused.object().generation, id.generation);
     reused.retire(&mut m).ok().unwrap();
 }
@@ -88,7 +88,7 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
     }
     let mut m = memory();
     let pool_backing = KvBacking::reserve(&mut m, Tier::Vram, 4096, 4096, 32, 1).unwrap();
-    let mut pool = KvPool::<4>::from_backing(&m, pool_backing).unwrap();
+    let mut pool = KvPool::<4>::from_backing(pool_backing).unwrap();
     let r = pool.reserve(&mut m, handle(0), KvDemand::new(7, 4, 3).unwrap()).unwrap();
     assert_eq!(r.version().valid, 0);
     assert_eq!(r.writer(), None);
@@ -185,9 +185,9 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
 fn independent_owners_and_capacity_failure_retain_their_reservations() {
     let mut m = memory();
     let pool_backing = KvBacking::reserve(&mut m, Tier::Vram, 4096, 4096, 16, 16).unwrap();
-    let mut a = KvPool::<1>::from_backing(&m, pool_backing).unwrap();
+    let mut a = KvPool::<1>::from_backing(pool_backing).unwrap();
     let pool_backing = KvBacking::reserve(&mut m, Tier::Vram, 4096, 4096, 16, 16).unwrap();
-    let mut b = KvPool::<1>::from_backing(&m, pool_backing).unwrap();
+    let mut b = KvPool::<1>::from_backing(pool_backing).unwrap();
     let r = a.reserve(&mut m, handle(0), KvDemand::new(1, 5, 1).unwrap()).unwrap();
     let other = b.reserve(&mut m, handle(0), KvDemand::new(1, 5, 1).unwrap()).unwrap();
     assert_ne!(r.object(), other.object());
@@ -205,7 +205,7 @@ fn independent_owners_and_capacity_failure_retain_their_reservations() {
 fn dynamic_257_real_request_pins_use_the_existing_broker_capacity() {
     let mut m = memory();
     let pool_backing = KvBacking::reserve(&mut m, Tier::Vram, 4096, 4096, 1024, 1).unwrap();
-    let mut pool = KvPool::<257>::from_backing(&m, pool_backing).unwrap();
+    let mut pool = KvPool::<257>::from_backing(pool_backing).unwrap();
     let requests: Vec<_> = (0..257)
         .map(|i| pool.reserve(&mut m, handle(i), KvDemand::new(i + 1, 1, 1).unwrap()).unwrap())
         .collect();
@@ -235,7 +235,7 @@ fn model_borrows_real_memory_reservation_through_step_publication() {
     let mut owner = support::Owner::new();
     let pool_backing =
         KvBacking::reserve(&mut owner.memory, Tier::Vram, 4096, 4096, 32, 16).unwrap();
-    let mut pool = KvPool::<4>::from_backing(&owner.memory, pool_backing).unwrap();
+    let mut pool = KvPool::<4>::from_backing(pool_backing).unwrap();
     let mapping = owner.map_object(pool.object(), 0x100000000);
     let r = pool
         .reserve(&mut owner.memory, handle(0), KvDemand::new(17, 4, 2).unwrap())
@@ -314,7 +314,7 @@ fn failed_geometry_and_request_admission_allocate_no_hidden_backing() {
         assert_eq!(m.objects().count(), 0);
     }
     let pool_backing = KvBacking::reserve(&mut m, Tier::Vram, 4096, 4096, 32, 16).unwrap();
-    let mut pool = KvPool::<4>::from_backing(&m, pool_backing).unwrap();
+    let mut pool = KvPool::<4>::from_backing(pool_backing).unwrap();
     let before = pool.token_stats();
     for (h, prompt, output) in [
         (
@@ -346,7 +346,7 @@ fn growth_backing_is_charged_before_old_users_drain_and_becomes_the_same_pool() 
     use modelos_core::memory::KvBacking;
     let mut m = memory();
     let pool_backing = KvBacking::reserve(&mut m, Tier::Vram, 4096, 4096, 64, 1).unwrap();
-    let mut old = KvPool::<8>::from_backing(&m, pool_backing).unwrap();
+    let mut old = KvPool::<8>::from_backing(pool_backing).unwrap();
     let old_id = old.object();
     let live = old.reserve(&mut m, handle(0), KvDemand::new(7, 32, 32).unwrap()).unwrap();
     let before = m.stats(Tier::Vram).allocated_bytes;
@@ -359,7 +359,7 @@ fn growth_backing_is_charged_before_old_users_drain_and_becomes_the_same_pool() 
     old.release(&mut m, live).ok().unwrap();
     old.retire(&mut m).ok().unwrap();
     let charge = m.stats(Tier::Vram).allocated_bytes;
-    let mut grown = KvPool::<8>::from_backing(&m, backing).ok().unwrap();
+    let mut grown = KvPool::<8>::from_backing(backing).ok().unwrap();
     assert_eq!(grown.object(), new_id);
     assert_eq!(grown.token_stats().total_bytes, 128);
     assert_eq!(
@@ -379,7 +379,7 @@ fn an_unaffordable_growth_leaves_old_pool_and_other_backing_untouched() {
     let mut m = memory();
     let other = m.allocate(Kind::Tensor, Tier::Vram, 1 << 19, 4096).unwrap();
     let pool_backing = KvBacking::reserve(&mut m, Tier::Vram, 4096, 4096, 64, 1).unwrap();
-    let mut pool = KvPool::<8>::from_backing(&m, pool_backing).unwrap();
+    let mut pool = KvPool::<8>::from_backing(pool_backing).unwrap();
     let before = m.stats(Tier::Vram).allocated_bytes;
     assert!(matches!(
         KvBacking::reserve(&mut m, Tier::Vram, 1 << 20, 4096, 128, 1),
@@ -404,7 +404,7 @@ fn failed_backing_handoff_returns_its_exact_owner_and_no_initialization_claim() 
     assert_eq!(error, Error::Busy);
     assert_eq!(backing.object(), id);
     m.try_unpin(pin).ok().unwrap();
-    let pool = KvPool::<8>::from_backing(&m, backing).ok().unwrap();
+    let pool = KvPool::<8>::from_backing(backing).ok().unwrap();
     assert_eq!(pool.object(), id);
     assert_eq!(pool.token_stats().allocations, 0);
     pool.retire(&mut m).ok().unwrap();
@@ -446,7 +446,7 @@ fn split_pool(owner: &mut support::Owner) -> KvPool<4> {
     }
     let pool_backing =
         KvBacking::reserve(&mut owner.memory, Tier::Vram, 6 << 20, 2 << 20, 64, 16).unwrap();
-    let pool = KvPool::<4>::from_backing(&owner.memory, pool_backing).unwrap();
+    let pool = KvPool::<4>::from_backing(pool_backing).unwrap();
     for f in fill {
         owner.memory.free(f).unwrap();
     }

@@ -39,7 +39,7 @@ use support::{current, Owner};
 fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
     use modelos_core::gpu::program::RelocationSlot;
     use modelos_core::memory::ObjectId;
-    use modelos_models::qwen3::execution::preparation::ProgramPreparation;
+    use modelos_models::{activation::preparation::Preparation, qwen3::execution::preparation::Geometry};
     use std::mem::MaybeUninit;
 
     const ROWS: u64 = 64;
@@ -132,7 +132,7 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
         slot: 4,
         generation: 3,
     };
-    let preparation = ProgramPreparation::new(image, handoff).unwrap();
+    let preparation = Preparation::<Geometry>::new(image, handoff).unwrap();
     let first = preparation.slots().reserve().unwrap();
     let second = preparation.slots().reserve().unwrap();
     assert_ne!(first.index(), second.index());
@@ -602,7 +602,7 @@ fn actual_image_projection(
         )
         .unwrap();
         let charge = owner.memory.stats(memory::Tier::Vram).allocated_bytes;
-        let pool = memory::KvPool::<1024>::from_backing(&owner.memory, backing)
+        let pool = memory::KvPool::<{ modelos_core::platform::objects::RANGES }>::from_backing(backing)
             .ok()
             .unwrap();
         assert_eq!(
@@ -620,7 +620,7 @@ fn actual_image_projection(
             1,
         )
         .unwrap();
-        memory::KvPool::<1024>::from_backing(&owner.memory, pool_backing).unwrap()
+        memory::KvPool::<{ modelos_core::platform::objects::RANGES }>::from_backing(pool_backing).unwrap()
     };
     let kv_map = owner.map_object(kv_pool.object(), 0x9800000000);
     let mut kv_scratch = Scratch {
@@ -816,7 +816,7 @@ fn actual_image_projection(
     // Actual ObjectMemory allocation/pins and PTE mapping, but physical pool
     // initialization, its CPU alias and device/MMU visibility are EMULATED.
     let mut kv_source =
-        unsafe { memory::PoolSource::after_pool_init(&mut owner.memory, &mut kv_pool) }.unwrap();
+        unsafe { memory::PoolSource::after_pool_init(&mut owner.memory, &mut kv_pool) };
     let inputs = if bridge {
         unsafe {
             modelos_core::model::activation::Model::initialize_inputs(
@@ -1004,7 +1004,7 @@ fn actual_image_projection(
         None
     } else {
         Some(
-            modelos_models::qwen3::execution::preparation::ProgramPreparation::new(
+            modelos_models::activation::preparation::Preparation::<modelos_models::qwen3::execution::preparation::Geometry>::new(
                 weights.object(),
                 preparation,
             )

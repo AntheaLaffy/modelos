@@ -104,7 +104,7 @@ fn checkpoint_uses_only_the_same_memory_committed_prefix_and_row_cell() {
     let mut owner = support::Owner::new();
     let pool_backing =
         KvBacking::reserve(&mut owner.memory, Tier::Vram, layout.bytes(), 4096, 16, 16).unwrap();
-    let mut pool = KvPool::<4>::from_backing(&owner.memory, pool_backing).unwrap();
+    let mut pool = KvPool::<4>::from_backing(pool_backing).unwrap();
     let map = owner.map_object(pool.object(), 0x400000000);
     let r = pool
         .reserve(
@@ -580,7 +580,7 @@ fn a_hybrid_kv_in_extents_apart_initializes_and_binds_over_every_extent() {
     }
     let pool_backing =
         KvBacking::reserve(&mut owner.memory, Tier::Vram, state.bytes(), 2 << 20, 16, 16).unwrap();
-    let mut pool = KvPool::<4>::from_backing(&owner.memory, pool_backing).unwrap();
+    let mut pool = KvPool::<4>::from_backing(pool_backing).unwrap();
     for f in fill {
         owner.memory.free(f).unwrap();
     }

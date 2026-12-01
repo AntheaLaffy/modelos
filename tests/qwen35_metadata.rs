@@ -45,7 +45,7 @@ fn sixteen_actual_reservations_stage_cold_then_mixed_known_input_waves() {
     let mut owner = support::Owner::new();
     let pool_backing =
         KvBacking::reserve(&mut owner.memory, Tier::Vram, state.bytes(), 4096, 256, 1).unwrap();
-    let mut pool = KvPool::<32>::from_backing(&owner.memory, pool_backing).unwrap();
+    let mut pool = KvPool::<32>::from_backing(pool_backing).unwrap();
     let map = owner.map_object(pool.object(), 0x400000000);
     let mut work = Vec::new();
     let mut reservations = Vec::new();
@@ -217,7 +217,7 @@ fn partial_prefill_and_decode_keep_only_live_reservations_and_state_slots() {
     let mut owner = support::Owner::new();
     let pool_backing =
         KvBacking::reserve(&mut owner.memory, Tier::Vram, geometry.bytes(), 2 << 20, 4, 1).unwrap();
-    let mut pool = KvPool::<32>::from_backing(&owner.memory, pool_backing).unwrap();
+    let mut pool = KvPool::<32>::from_backing(pool_backing).unwrap();
     let map = owner.map_object(pool.object(), 0x400000000);
     let mut work: Vec<_> = [2, 15]
         .into_iter()
@@ -429,7 +429,7 @@ fn parallel_prompt_metadata_uses_exact_reservations_ragged_chunks_and_physical_p
             1,
         )
         .unwrap();
-        let mut pool = KvPool::<32>::from_backing(&owner.memory, pool_backing).unwrap();
+        let mut pool = KvPool::<32>::from_backing(pool_backing).unwrap();
         let map = owner.map_object(pool.object(), 0x400000000);
         let work: Vec<_> = if full {
             (0..16)
@@ -642,7 +642,7 @@ fn one_prompt_token_keeps_extend_tables_while_a_real_decode_uses_decode_tables()
             1,
         )
         .unwrap();
-        let mut pool = KvPool::<32>::from_backing(&owner.memory, pool_backing).unwrap();
+        let mut pool = KvPool::<32>::from_backing(pool_backing).unwrap();
         let map = owner.map_object(pool.object(), 0x400000000);
         let handle = Handle {
             slot: 2,
@@ -745,7 +745,7 @@ fn verification_packs_candidate_rows_and_keeps_state_columns_with_the_lease() {
     let mut owner = support::Owner::new();
     let pool_backing =
         KvBacking::reserve(&mut owner.memory, Tier::Vram, geometry.bytes(), 4096, 256, 1).unwrap();
-    let mut pool = KvPool::<32>::from_backing(&owner.memory, pool_backing).unwrap();
+    let mut pool = KvPool::<32>::from_backing(pool_backing).unwrap();
     let map = owner.map_object(pool.object(), 0x400000000);
     // Deliberately reverse lease order, with different previous acceptances.
     let work = [
@@ -935,7 +935,7 @@ fn shifted_draft_ids_keep_target_positions_and_the_same_parent_writer() {
     let mut owner = support::Owner::new();
     let pool_backing =
         KvBacking::reserve(&mut owner.memory, Tier::Vram, geometry.bytes(), 4096, 256, 1).unwrap();
-    let mut pool = KvPool::<32>::from_backing(&owner.memory, pool_backing).unwrap();
+    let mut pool = KvPool::<32>::from_backing(pool_backing).unwrap();
     let map = owner.map_object(pool.object(), 0x400000000);
     let handle = Handle {
         slot: 2,
@@ -1073,7 +1073,7 @@ fn full_context_last_verifier_keeps_all_attention_indices_and_original_fp8_plane
         1,
     )
     .unwrap();
-    let mut pool = KvPool::<32>::from_backing(&owner.memory, pool_backing).unwrap();
+    let mut pool = KvPool::<32>::from_backing(pool_backing).unwrap();
     assert_eq!(
         owner.memory.get(pool.object()).unwrap().location.tier,
         Tier::Ram

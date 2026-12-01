@@ -12,7 +12,7 @@ use crate::{
         program::{StagingLayout, Storage},
     },
     image::{modules::Registry, Header, NativeBinding, NativeDirectory},
-    memory::ReservationSource,
+    memory::PoolSource,
     ActivationStep, Error, Result,
 };
 use core::{alloc::Layout, cell::UnsafeCell};
@@ -289,7 +289,7 @@ pub trait Model<'a> {
         &self,
         range: MappedRange<'a>,
         words: &'a mut [u64],
-        source: &'a mut dyn ReservationSource,
+        source: &'a mut PoolSource,
     ) -> Result<()>;
     /// # Safety
     /// A declared coherent publisher supplies its fenced Mapping and CPU alias;

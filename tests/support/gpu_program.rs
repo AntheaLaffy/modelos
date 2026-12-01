@@ -38,7 +38,7 @@ impl Hardware for Mmu {
     }
 }
 pub struct Owner {
-    pub memory: ObjectMemory<1024, 2048>,
+    pub memory: ObjectMemory<{ modelos_core::platform::objects::OBJECTS }, { modelos_core::platform::objects::RANGES }>,
     tables: PageTables<2048>,
     hw: Mmu,
     q: Quiescent,

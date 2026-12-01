@@ -18,7 +18,7 @@ use modelos_core::{
         program::{StagingLayout, Storage},
     },
     image::{modules::Registry, Header, NativeBinding, NativeDirectory},
-    memory::ReservationSource,
+    memory::PoolSource,
     ActivationState, ActivationStep, Error, Result,
 };
 
@@ -749,7 +749,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         &self,
         _: MappedRange<'a>,
         _: &'a mut [u64],
-        _: &'a mut dyn ReservationSource,
+        _: &'a mut PoolSource,
     ) -> Result<()> {
         Err(Error::Invalid)
     }
@@ -1271,7 +1271,7 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         &self,
         range: MappedRange<'a>,
         words: &'a mut [u64],
-        source: &'a mut dyn ReservationSource,
+        source: &'a mut PoolSource,
     ) -> Result<()> {
         if (*self.inputs.get()).is_some() {
             return Err(Error::State);

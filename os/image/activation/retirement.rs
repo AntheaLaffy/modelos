@@ -442,7 +442,7 @@ mod backing_tests {
         } else {
             KvBacking::reserve(&mut memory, Tier::Ram, 12 * MIB, ALIGN, 8192, 1).unwrap()
         };
-        let mut pool = KvPool::<32>::from_backing(&memory, backing).ok().unwrap();
+        let mut pool = KvPool::<32>::from_backing(backing).ok().unwrap();
         let extents = pool.extents().to_vec();
         assert_eq!(extents.len(), 2);
         assert_eq!(

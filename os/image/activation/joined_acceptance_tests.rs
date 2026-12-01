@@ -16,7 +16,7 @@ use crate::{
     },
     image::{Header, ProgramPayload, Programs},
     memory::state::transfer::MappedRange,
-    memory::{self, ReservationSource, Tier},
+    memory::{self, PoolSource, Tier},
     model::activation::*,
     model::runtime::Binding,
     ActivationStep, Result,
@@ -90,7 +90,7 @@ impl Model<'static> for NativeModel {
         &self,
         _range: MappedRange<'static>,
         _words: &'static mut [u64],
-        _source: &'static mut dyn ReservationSource,
+        _source: &'static mut PoolSource,
     ) -> Result<()> {
         unreachable!("only the mapped Acceptance handoff is exercised")
     }

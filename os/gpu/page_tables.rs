@@ -1074,7 +1074,7 @@ mod tests {
         /// The KV pool the tail belongs to: its two backed 12 KiB heads.
         fn pool(m: &mut ObjectMemory<32, 64>) -> KvPool<4> {
             let pool_backing = KvBacking::reserve(m, Tier::Vram, 0x6000, PAGE, 64, 1).unwrap();
-            KvPool::from_backing(m, pool_backing).unwrap()
+            KvPool::from_backing(pool_backing).unwrap()
         }
         /// KV blocks besides the pool's own extent.
         fn blocks(m: &ObjectMemory<32, 64>) -> usize {

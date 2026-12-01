@@ -25,7 +25,7 @@ use modelos_core::{
         program::{StagingLayout, Storage},
     },
     image::{modules::Registry, Header, NativeBinding, NativeDirectory},
-    memory::ReservationSource,
+    memory::PoolSource,
     model::{self as port},
     ActivationStep, Error, Result,
 };
@@ -326,7 +326,7 @@ impl<'a> port::Model<'a> for Context<'a> {
         &self,
         range: MappedRange<'a>,
         words: &'a mut [u64],
-        source: &'a mut dyn ReservationSource,
+        source: &'a mut PoolSource,
     ) -> Result<()> {
         if (*self.inputs.get()).is_some() {
             return Err(Error::State);

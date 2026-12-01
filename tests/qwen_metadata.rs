@@ -47,7 +47,7 @@ fn pool<const R: usize>(owner: &mut support::Owner) -> KvPool<R> {
         1,
     )
     .unwrap();
-    KvPool::from_backing(&owner.memory, pool_backing).unwrap()
+    KvPool::from_backing(pool_backing).unwrap()
 }
 fn advance(r: &KvReservation, n: u32) {
     // Only simulated initialization/producer visibility. The real reservation

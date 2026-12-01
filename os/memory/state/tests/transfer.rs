@@ -423,7 +423,7 @@ fn a_kv_reservation_ranges_over_its_extents_as_live_holds_them() {
         1,
     )
     .unwrap();
-    let mut pool = KvPool::<4>::from_backing(&world.memory, pool_backing).unwrap();
+    let mut pool = KvPool::<4>::from_backing(pool_backing).unwrap();
     assert_eq!(pool.extents().len(), 3);
     let reservation = pool
         .reserve(
@@ -613,7 +613,7 @@ fn kv_view_keeps_private_slots_over_the_original_contiguous_va() {
         .finish(&mut world.tables, &mut world.hw)
         .ok()
         .unwrap();
-    let mut pool = KvPool::<8>::from_backing(&world.memory, backing).unwrap();
+    let mut pool = KvPool::<8>::from_backing(backing).unwrap();
     let handle = Handle {
         slot: 0,
         generation: 1,

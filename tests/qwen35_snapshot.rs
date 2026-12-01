@@ -66,7 +66,7 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
         1,
     )
     .unwrap();
-    let mut source_pool = KvPool::<16>::from_backing(&owner.memory, pool_backing).unwrap();
+    let mut source_pool = KvPool::<16>::from_backing(pool_backing).unwrap();
     let pool_backing = memory::KvBacking::reserve(
         &mut owner.memory,
         Tier::Vram,
@@ -76,7 +76,7 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
         1,
     )
     .unwrap();
-    let mut target_pool = KvPool::<16>::from_backing(&owner.memory, pool_backing).unwrap();
+    let mut target_pool = KvPool::<16>::from_backing(pool_backing).unwrap();
     let source = source_pool
         .reserve(
             &mut owner.memory,
@@ -463,7 +463,7 @@ fn mtp_checkpoint_case(split_kv: bool, full: bool) {
                     1,
                 )
                 .unwrap();
-                return KvPool::<16>::from_backing(&owner.memory, pool_backing).unwrap();
+                return KvPool::<16>::from_backing(pool_backing).unwrap();
             }
             let first = if full { 12 << 30 } else { 2 << 20 };
             assert!(bytes > first);
@@ -476,7 +476,7 @@ fn mtp_checkpoint_case(split_kv: bool, full: bool) {
                 1,
             )
             .unwrap();
-            KvPool::<16>::from_backing(&owner.memory, backing)
+            KvPool::<16>::from_backing(backing)
                 .ok()
                 .unwrap()
         };
@@ -711,7 +711,7 @@ fn finished_request_checkpoint_validates_the_consumed_sequence() {
         1,
     )
     .unwrap();
-    let mut pool = KvPool::<4>::from_backing(&owner.memory, pool_backing).unwrap();
+    let mut pool = KvPool::<4>::from_backing(pool_backing).unwrap();
     let r = pool
         .reserve(
             &mut owner.memory,

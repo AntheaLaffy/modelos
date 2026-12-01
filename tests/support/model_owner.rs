@@ -338,7 +338,7 @@ fn drive_observe<'a>(
                         .unwrap()
                         .unwrap();
                     assert_eq!(prefix.version.position, u64::from(cut));
-                    assert_eq!(prefix.version, committed);
+                    assert_eq!(prefix.frozen, committed);
                     assert_eq!(
                         prefix.version.history,
                         [

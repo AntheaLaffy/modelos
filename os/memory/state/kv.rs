@@ -469,8 +469,7 @@ impl<const R: usize> KvPool<R> {
     /// Consume a pre-reserved backing without allocating or claiming Ready.
     /// Failure returns the exact original owner. Pool initialization/MMU fences
     /// remain the activation caller's responsibility before creating a Source.
-    pub fn from_backing<const O: usize, const A: usize>(
-        _memory: &ObjectMemory<O, A>,
+    pub fn from_backing(
         backing: KvBacking,
     ) -> core::result::Result<Self, (Error, KvBacking)> {
         let ranges = match AddressReservations::new(Range {
@@ -851,74 +850,46 @@ impl KvReservation {
     }
 }
 
-/// Admission/release use the SAME Memory pool; this is no execution callback,
-/// allocator implementation or separate Request owner loop.
-/// # Safety
-/// Every returned reservation matches the requested Handle/request/demand and
-/// this pool's extents, starts at a fenced initialized empty Version, and
-/// retains its exact original pins. Calls serialize access to the sole Memory
-/// table; release refusal returns the same owner without losing its pins.
-pub unsafe trait ReservationSource {
-    /// The first extent's Object generation, which names the pool it owns.
-    fn object(&self) -> ObjectId;
-    /// Reserve and initialize one private logical context after pool init.
-    fn reserve(
-        &mut self,
-        handle: Handle,
-        demand: KvDemand,
-    ) -> Result<KvReservation>;
-    /// Return the exact pins after all accepted users drain; preserve on refusal.
-    fn release(
-        &mut self,
-        reservation: KvReservation,
-    ) -> core::result::Result<(), (Error, KvReservation)>;
-}
 /// Borrow bridge to one EXISTING ObjectMemory and one exclusive pool broker.
 /// No reference to the global Memory is held between these short methods.
-pub struct PoolSource<'a, const O: usize, const A: usize, const R: usize> {
-    memory: *mut ObjectMemory<O, A>,
-    pool: &'a mut KvPool<R>,
+pub struct PoolSource {
+    memory: *mut ObjectMemory<{ crate::platform::objects::OBJECTS }, { crate::platform::objects::RANGES }>,
+    pool: *mut KvPool<{ crate::platform::objects::RANGES }>,
 }
-impl<'a, const O: usize, const A: usize, const R: usize> PoolSource<'a, O, A, R> {
+impl PoolSource {
     /// # Safety
-    /// memory is the SAME stable owner table that allocated pool and remains
-    /// alive here. Only its serialized owner invokes these methods; exclude
+    /// memory and pool are the original stable owner storage and remain live
+    /// through this source and every accepted user. Only that owner invokes
+    /// these methods; exclude
     /// reentrant/concurrent table access during each method. The pool's actual
     /// initialization/MMU/visibility fences completed. A fresh private context
     /// has zero consumed rows; old tail bytes are never read as committed KV.
     pub unsafe fn after_pool_init(
-        memory: *mut ObjectMemory<O, A>,
-        pool: &'a mut KvPool<R>,
-    ) -> Result<Self> {
-        if memory.is_null() {
-            return Err(Error::Invalid);
-        }
-        Ok(Self { memory, pool })
+        memory: *mut ObjectMemory<{ crate::platform::objects::OBJECTS }, { crate::platform::objects::RANGES }>,
+        pool: *mut KvPool<{ crate::platform::objects::RANGES }>,
+    ) -> Self {
+        Self { memory, pool }
     }
-}
-unsafe impl<const O: usize, const A: usize, const R: usize> ReservationSource
-    for PoolSource<'_, O, A, R>
-{
-    fn object(&self) -> ObjectId {
-        self.pool.object()
+    pub fn object(&self) -> ObjectId {
+        unsafe { &*self.pool }.object()
     }
-    fn reserve(
+    pub fn reserve(
         &mut self,
         handle: Handle,
         demand: KvDemand,
     ) -> Result<KvReservation> {
-        let reservation = self.pool.reserve(unsafe { &mut *self.memory }, handle, demand)?;
+        let reservation = unsafe { &mut *self.pool }.reserve(unsafe { &mut *self.memory }, handle, demand)?;
         // Fresh, exclusive Version only: no device Op or external callback can
         // intervene. The provider retains the actual initialized-pool proof.
         unsafe { reservation.initialize_after_fence() }
             .expect("fresh private KV Version is initialized once");
         Ok(reservation)
     }
-    fn release(
+    pub fn release(
         &mut self,
         reservation: KvReservation,
     ) -> core::result::Result<(), (Error, KvReservation)> {
-        self.pool.release(unsafe { &mut *self.memory }, reservation)
+        unsafe { &mut *self.pool }.release(unsafe { &mut *self.memory }, reservation)
     }
 }
 
@@ -963,7 +934,7 @@ mod extent_tests {
         assert_eq!(grown.extents()[0].id, ids[0]);
         assert_eq!(sizes(grown.extents()), [12 * MIB, 4 * MIB]);
         // It is the one pool the wake builds from.
-        let pool = KvPool::<32>::from_backing(&memory, grown).ok().unwrap();
+        let pool = KvPool::<32>::from_backing(grown).ok().unwrap();
         assert_eq!(
             (pool.bytes(), pool.token_stats().total_bytes, pool.extents().len()),
             (16 * MIB, 16384, 2)
@@ -1062,7 +1033,7 @@ mod extent_tests {
         let backing =
             KvBacking::reserve(&mut memory, Tier::Vram, 40 * MIB, 2 * MIB, 8192, 1).unwrap();
         let shape = sizes(backing.extents());
-        let mut pool = KvPool::<4>::from_backing(&memory, backing).ok().unwrap();
+        let mut pool = KvPool::<4>::from_backing(backing).ok().unwrap();
         assert_eq!(pool.bytes(), 40 * MIB);
         let reservation = pool
             .reserve(
@@ -1132,7 +1103,7 @@ mod reservation_wait_tests {
     fn logical_fragmentation_and_total_exhaustion_preserve_the_same_grants_and_resume_on_release() {
         let mut m = memory();
         let pool_backing = KvBacking::reserve(&mut m, Tier::Ram, 4096, 4096, 32, 1).unwrap();
-        let mut pool = KvPool::<8>::from_backing(&m, pool_backing).unwrap();
+        let mut pool = KvPool::<8>::from_backing(pool_backing).unwrap();
         let mut leases = alloc::vec::Vec::new();
         for slot in 0..4 {
             leases.push(Some(

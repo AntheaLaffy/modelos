@@ -53,7 +53,6 @@ use crate::memory::state::layout::TAIL_WORDS;
 use crate::memory::state::layout::ZERO_BYTES;
 mod retained;
 use retained::Phase as StatePhase;
-type Source = PoolSource<'static, { objects::OBJECTS }, { objects::RANGES }, { objects::RANGES }>;
 /// The slot of the KV's extent `k` in VA order: slot 4 holds the first, the
 /// slots after the park backup's (`MAPS`) the rest. The KV's extents map as
 /// one VA range from slot 4's address (`Space::reserve_run`).
@@ -164,7 +163,7 @@ mod pressure_tests {
         assert_eq!(kv.bytes(), 20 << 20);
         assert_eq!(memory.stats(Tier::Vram).free_bytes, 4 << 20);
         // The pool over both pieces serves the whole token range.
-        let mut pool = Pool::from_backing(&memory, kv).ok().unwrap();
+        let mut pool = Pool::from_backing(kv).ok().unwrap();
         let reservation = pool
             .reserve(
                 &mut memory,
@@ -329,7 +328,7 @@ mod kv_layout_tests {
                 kv.state.page_tokens,
             )
             .unwrap();
-            Pool::from_backing(&*memory, backing).ok().unwrap()
+            Pool::from_backing(backing).ok().unwrap()
         };
         let mut pool = reserve(&mut memory);
         assert_eq!((pool.bytes(), pool.token_stats().total_bytes), (2 * MIB, 4095));
@@ -423,7 +422,7 @@ mod kv_layout_tests {
             kv.state.page_tokens,
         )
         .unwrap();
-        pool = Pool::from_backing(&memory, backing).ok().unwrap();
+        pool = Pool::from_backing(backing).ok().unwrap();
         tail = declare(pool.extents().len());
         map(&mut tail, &pool, &mut tables, &mut memory, &mut mmu);
         assert_eq!(tail.mappings().len(), 2);
@@ -603,7 +602,7 @@ pub(crate) struct Resources<'c> {
     input_arena: Option<MemoryRegion<CoherentRam>>,
     native_arena: Option<MemoryRegion<CoherentRam>>,
     pool: *mut Option<Pool>,
-    source: *mut Option<Source>,
+    source: *mut Option<PoolSource>,
     held_experts: *mut HeldExperts,
     reserved: Option<ReservedState>,
     kv_tokens: u32,
@@ -924,8 +923,8 @@ impl<'c> Resources<'c> {
         let (_, end) = region(
             end,
             1,
-            size_of::<Option<Source>>(),
-            align_of::<Option<Source>>(),
+            size_of::<Option<PoolSource>>(),
+            align_of::<Option<PoolSource>>(),
         )?;
         let (_, end) = region(
             end,
@@ -1217,8 +1216,8 @@ impl<'c> Resources<'c> {
         let (source, end) = region(
             end,
             1,
-            size_of::<Option<Source>>(),
-            align_of::<Option<Source>>(),
+            size_of::<Option<PoolSource>>(),
+            align_of::<Option<PoolSource>>(),
         )?;
         let (held_experts, end) = region(
             end,
@@ -1364,7 +1363,7 @@ impl<'c> Resources<'c> {
         }
         let pool = if let Some(held) = self.reserved.as_mut() {
             let backing = held.backing.take().ok_or(Error::State)?;
-            match objects::with_memory(|memory| Pool::from_backing(memory, backing)) {
+            match Pool::from_backing(backing) {
                 Ok(pool) => pool,
                 Err((error, backing)) => {
                     held.backing = Some(backing);
@@ -1382,7 +1381,7 @@ impl<'c> Resources<'c> {
                     self.kv_tokens,
                     self.kv_page_tokens,
                 )?;
-                Pool::from_backing(m, backing).map_err(|(error, backing)| {
+                Pool::from_backing(backing).map_err(|(error, backing)| {
                     let _ = backing.retire(m);
                     error
                 })
@@ -1908,12 +1907,9 @@ impl<'c> Resources<'c> {
         // KV source and initialize fresh logical Versions on later reserve.
         let memory = objects::with_memory(|m| m as *mut _);
         let pool: &'static mut Pool = (&mut *self.pool).as_mut().ok_or(Error::State)?;
-        let source = Source::after_pool_init(memory, pool).map_err(|e| {
-            self.mmu_error = Some(e);
-            Error::Invalid
-        })?;
+        let source = PoolSource::after_pool_init(memory, pool);
         self.source.write(Some(source));
-        let broker: &'static mut Source = (&mut *self.source).as_mut().unwrap();
+        let broker: &'static mut PoolSource = (&mut *self.source).as_mut().unwrap();
         if let Some(arena) = self.input_arena.as_ref() {
             self.model.initialize_inputs(
                 MappedRange::new(self.mapping(5)?, 0, self.input_bytes as u64)

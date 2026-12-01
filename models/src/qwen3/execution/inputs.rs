@@ -12,7 +12,7 @@ use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
     memory::state::{
         commit_batch,
-        kv::{KvReservation, ReservationSource},
+        kv::{KvReservation, PoolSource},
         Commit, KvDemand, Version,
     },
     Error, Result, Work,
@@ -79,7 +79,7 @@ pub struct Inputs<'a> {
     _range: MappedRange<'a>,
     cpu: *mut u8,
     layout: InputsLayout,
-    source: &'a mut dyn ReservationSource,
+    source: &'a mut PoolSource,
     assigned: usize,
     _exclusive: core::marker::PhantomData<&'a mut [u64]>,
 }
@@ -95,7 +95,7 @@ impl<'a> Inputs<'a> {
         backing: &'a mut [u64],
         sequence: u32,
         count: usize,
-        source: &'a mut dyn ReservationSource,
+        source: &'a mut PoolSource,
     ) -> Result<Self> {
         let layout = InputsLayout::new(sequence, count)?;
 

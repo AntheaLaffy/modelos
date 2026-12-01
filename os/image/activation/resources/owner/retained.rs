@@ -368,7 +368,7 @@ impl<'c> Resources<'c> {
                 )
             })
             .map_err(|_| Error::Capacity)?;
-            let pool = match objects::with_memory(|m| Pool::from_backing(m, backing)) {
+            let pool = match Pool::from_backing(backing) {
                 Ok(pool) => pool,
                 Err((_, backing)) => {
                     let _ = objects::with_memory(|m| backing.retire(m));

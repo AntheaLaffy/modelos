@@ -1027,7 +1027,7 @@ mod tests {
         let pool_backing =
             crate::memory::KvBacking::reserve(&mut memory, Tier::Vram, 0x6000, PAGE, 64, 1)
                 .unwrap();
-        let pool = KvPool::from_backing(&memory, pool_backing).unwrap();
+        let pool = KvPool::from_backing(pool_backing).unwrap();
         let range = KvTail::from_layouts(VA, &layout(32, 0x2100), &layout(255, 0x10000), 0x4000)
             .unwrap()
             .unwrap();
