@@ -669,7 +669,7 @@ impl Owner {
             || self.graph_body
             || self.native_resources.is_some()
             || self.native_acceptance.is_some()
-            || self.boot.stage != Some(crate::platform::boot::Stage::Serving)
+            || !self.boot.serving
         {
             return Ok(false);
         }
@@ -762,7 +762,7 @@ impl Owner {
         self.current_source = None;
         // The per-Image error does not poison a different Image's
         // registration after boot already reached Serving.
-        self.boot.failed = None;
+        self.boot.failed = false;
         self.reset_image_stages();
         Ok(())
     }
@@ -841,7 +841,7 @@ impl Owner {
                     .and_then(|r| r.as_ref().err())
                     .map(|(e, _)| *e)
             })
-            .or_else(|| self.boot.failed.map(|_| crate::Error::State));
+            .or_else(|| self.boot.failed.then_some(crate::Error::State));
         let error = error?;
         if error == crate::Error::Capacity && unsafe { self.defer_code_capacity() }.unwrap_or(false)
         {
@@ -1084,7 +1084,7 @@ impl Owner {
     pub(crate) unsafe fn registration(
         &mut self,
     ) -> Option<crate::Result<crate::image::activation::registration::Registration>> {
-        if !self.stages.has(Stage::Image) || self.body.is_some() || self.boot.failed.is_some() {
+        if !self.stages.has(Stage::Image) || self.body.is_some() || self.boot.failed {
             return None;
         }
         let image = self.native_image.as_mut()?.as_mut().ok()?;
@@ -2124,13 +2124,9 @@ impl Owner {
         puts(c" compute_units=");
         envelope::role_hex(a.compute_units() as u64);
         puts(c"; model_execution_pending\n");
-        // The boot ends here: the owner loop serves what
-        // this pass bound. `Stage::` has had these two
-        // names since the C boot log and nothing entered
-        // them, so a reader could not see serving begin.
+        // The boot ends here: the owner loop serves what this pass bound.
         activation_ready(&mut self.began, instance);
-        self.boot.enter(crate::platform::boot::Stage::TextOwner);
-        self.boot.enter(crate::platform::boot::Stage::Serving);
+        self.boot.serving = true;
         if let Err(code) = self.continue_images() {
             self.native_catalogue_done = true;
             self.boot.fail();

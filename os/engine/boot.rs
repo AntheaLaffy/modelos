@@ -188,7 +188,6 @@ impl Owner {
                 }
                 Ok(Some(disk)) => {
                     self.disk_done = true;
-                    self.images.startup().enter(crate::platform::boot::Stage::ImageMetadata);
                     crate::log::note(b"ROLE_STARTUP phase=image_metadata", &[]);
                     let block_bytes = disk.block_bytes();
                     match crate::platform::system::System::open(disk, block_bytes) {
@@ -250,7 +249,6 @@ impl Owner {
                             .finish()
                             .ok()
                             .unwrap();
-                        self.images.startup().enter(crate::platform::boot::Stage::GpuBootRestore);
                         crate::log::note(b"ROLE_STARTUP phase=gpu_boot_restore", &[]);
                         // The selected model disk's header and directory
                         // are read here, before any GPU owner exists: its
@@ -285,7 +283,6 @@ impl Owner {
                     Ok(true) => {
                         self.restore_done = true;
                         crate::log::note(b"ROLE_GPU_BOOTSTRAP fenced_complete", &[]);
-                        self.images.startup().enter(crate::platform::boot::Stage::NativeAcceptance);
                         self.images.attach_gpu(gpu);
                     }
                     Ok(false) => {}
