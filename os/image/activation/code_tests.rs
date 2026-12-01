@@ -164,3 +164,79 @@ fn parked_native_modules_keep_owners_and_original_fence_without_old_tensor_acces
         memory.free(object).unwrap();
     }
 }
+
+fn first_program(
+    f: impl FnOnce(&[crate::image::Program<'_>; 2], ProgramPayload<'_>, &[u8]),
+) {
+    extern crate std;
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(paths::present(paths::native_image("0.6b"))).unwrap();
+    let mut page = [0; 4096];
+    file.read_exact(&mut page).unwrap();
+    let header = crate::image::NativeHeader::parse(&page, file.metadata().unwrap().len()).unwrap();
+    let span = header.directory();
+    let mut directory = std::vec![0; span.bytes as usize];
+    file.seek(SeekFrom::Start(span.offset)).unwrap();
+    file.read_exact(&mut directory).unwrap();
+    let directory = header.bind(&directory).unwrap();
+    let program = directory.program(0).unwrap();
+    let mut bytes = std::vec![0; program.bytes as usize];
+    file.seek(SeekFrom::Start(program.offset)).unwrap();
+    file.read_exact(&mut bytes).unwrap();
+    let payload = ProgramPayload::new(
+        crate::image::FileRange {
+            offset: program.offset,
+            bytes: program.bytes,
+        },
+        &bytes,
+    )
+    .unwrap();
+    f(&[program, program], payload, &bytes);
+}
+
+#[test]
+fn two_entries_of_one_module_ask_for_one_original_cubin_sized_allocation() {
+    first_program(|programs, payload, bytes| {
+        let module = large(gpu::Cubin::parse(bytes).unwrap().image_bytes().unwrap() as u64).unwrap();
+        let mut requests = [memory::Ask::from((0, 0)); 4];
+        let (count, _) = Code::device_requests(
+            crate::image::Programs::Bound { list: programs, key: 9 },
+            payload,
+            &mut requests,
+        )
+        .unwrap();
+        assert_eq!(count, 1);
+        assert_eq!(requests[0], memory::Ask::from((module, 2 << 20)));
+        let mut none = [];
+        assert_eq!(
+            Code::device_requests(
+                crate::image::Programs::Bound { list: programs, key: 9 },
+                payload,
+                &mut none,
+            ),
+            Err(Error::Capacity)
+        );
+    });
+}
+
+#[test]
+fn largest_bank_before_code_matches_the_registry_constant0() {
+    first_program(|programs, payload, bytes| {
+        let program = programs[0];
+        let bank = Code::largest_constant_bank(
+            crate::image::Programs::Bound { list: programs, key: 9 },
+            payload,
+        )
+        .unwrap();
+        // The registry's own path: the entry template Code binds after upload,
+        // at aligned program and constant addresses as an upload gives them.
+        let cubin = gpu::Cubin::parse(bytes).unwrap();
+        let name = core::str::from_utf8(program.entry).unwrap();
+        let mut template = std::vec![0u8; 1 << 16];
+        let windows = gpu::entry::DriverWindows { shared: 0, local: 0 };
+        let prepared =
+            gpu::entry::template(cubin, name, 1 << 20, 2 << 20, &mut template, &windows).unwrap();
+        assert_eq!(bank, prepared.constant0_bytes);
+        assert!(bank > 0);
+    });
+}
