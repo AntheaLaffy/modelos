@@ -496,9 +496,6 @@ impl Acceptance {
     /// Return the original model binding after every resource/MMU fence.
     /// The caller owns registry publication and must retain a refused binding.
     pub fn take_binding(&mut self) -> Result<Binding<'static>> {
-        if !self.is_prepared() {
-            return Err(Error::State);
-        }
         self.binding.take().ok_or(Error::State)
     }
     /// Retain the same failed publication, including its channel/operand views.
@@ -551,9 +548,6 @@ impl Acceptance {
         &mut self,
         space: &mut Space<'_>,
     ) -> Result<bool> {
-        if self.binding.is_some() || self.refused_channel.is_some() {
-            return Err(Error::State);
-        }
         self.done = false;
         if !super::retirement::retire_all(self.slots, 0..self.mapped, space)? {
             return Ok(false);

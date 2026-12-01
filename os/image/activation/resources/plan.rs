@@ -32,21 +32,6 @@ pub(super) struct BackingRequirement {
     pub held: Option<memory::Object>,
 }
 
-impl BackingRequirement {
-    fn realize(mut self, object: memory::Object) -> Result<Self> {
-        if object.location.tier != self.tier
-            || object.bytes < self.ask.bytes
-            || self.ask.alignment == 0
-            || !self.ask.alignment.is_power_of_two()
-            || object.location.address & (self.ask.alignment - 1) != 0
-        {
-            return Err(Error::Invalid);
-        }
-        self.held = Some(object);
-        Ok(self)
-    }
-}
-
 /// One logical region inside a charged backing.  The offset makes
 /// coallocation explicit and lets admission reject overlapping aliases
 /// without counting their Object twice.
@@ -173,21 +158,17 @@ impl PrepareRequirements {
     }
 
     /// Replace every requested backing with the Object the C7 owner
-    /// retained; empty backing slots accept no uncharged Object.
+    /// retained.
     pub(crate) fn realize(
         mut self,
         objects: [Option<memory::Object>; PREPARE_BACKINGS],
-    ) -> Result<Self> {
+    ) -> Self {
         for (backing, object) in self.backings.iter_mut().zip(objects) {
-            match (*backing, object) {
-                (Some(requirement), Some(object)) => {
-                    *backing = Some(requirement.realize(object)?);
-                }
-                (None, None) => {}
-                (Some(_), None) | (None, Some(_)) => return Err(Error::Invalid),
+            if let (Some(requirement), Some(object)) = (*backing, object) {
+                *backing = Some(BackingRequirement { held: Some(object), ..requirement });
             }
         }
-        Ok(self)
+        self
     }
 }
 
@@ -422,7 +403,7 @@ impl Requirements {
     ) -> Result<()> {
         let mut exact = *self;
         let prepare = exact.prepare.ok_or(Error::State)?;
-        exact.prepare = Some(prepare.realize(objects)?);
+        exact.prepare = Some(prepare.realize(objects));
         if !table.allows(&exact)? {
             return Err(Error::Capacity);
         }
