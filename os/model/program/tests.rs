@@ -97,7 +97,7 @@ fn busy_preserves_preparation_and_cancel_waits_for_exact_ticket() {
         unsafe { flight.poll(&mut devices) }.unwrap(),
         None
     ));
-    assert_eq!(flight.device_busy_ns(), 0);
+    assert_eq!(flight.busy().total(), 0);
     flight.cancel();
     assert!(matches!(
         unsafe { flight.poll(&mut devices) }.unwrap(),
@@ -115,12 +115,12 @@ fn busy_preserves_preparation_and_cancel_waits_for_exact_ticket() {
         _ => panic!("cancellation must wait for the accepted ticket"),
     }
     assert!(slots.reserve().is_none());
-    assert_eq!(flight.device_busy_ns(), 41);
+    assert_eq!(flight.busy().total(), 41);
     assert!(matches!(
         unsafe { flight.poll(&mut devices) }.unwrap(),
         Some(proof) if !proof.succeeded()
     ));
-    assert_eq!(flight.device_busy_ns(), 41);
+    assert_eq!(flight.busy().total(), 41);
     let owners = flight.retire().ok().unwrap();
     assert_eq!(owners.0.index(), slot_id);
     assert!(slots.reserve().is_none());

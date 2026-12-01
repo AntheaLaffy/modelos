@@ -247,8 +247,6 @@ pub struct RamTier {
     /// is the default because a sweep longer than the pool keeps nothing
     /// either way, and a random sample beats a scan's empty set there.
     lru: Cell<bool>,
-    selection_ns: Cell<u64>,
-    selection_calls: Cell<u64>,
     evictions: Cell<u64>,
 }
 
@@ -264,8 +262,6 @@ impl RamTier {
             tables: UnsafeCell::new(None),
             hand: Cell::new(0),
             lru: Cell::new(false),
-            selection_ns: Cell::new(0),
-            selection_calls: Cell::new(0),
             evictions: Cell::new(0),
             held: Cell::new(0),
         }
@@ -294,8 +290,6 @@ impl RamTier {
         self.minimum_slots.set(0);
         self.hand.set(0);
         self.held.set(0);
-        self.selection_ns.set(0);
-        self.selection_calls.set(0);
         self.evictions.set(0);
         Ok(())
     }
@@ -651,23 +645,7 @@ impl RamTier {
     pub fn evictions(&self) -> u64 {
         self.evictions.get()
     }
-    /// Cumulative owner-side selection cost, excluding disk/copy work.
-    pub fn selection_cost(&self) -> (u64, u64) {
-        (self.selection_ns.get(), self.selection_calls.get())
-    }
     pub fn victim(&self, clock: &mut [u8]) -> Option<u32> {
-        let start = selection_now_ns();
-        let selected = self.choose_victim(clock);
-        self.selection_ns.set(
-            self.selection_ns
-                .get()
-                .saturating_add(selection_now_ns().saturating_sub(start)),
-        );
-        self.selection_calls
-            .set(self.selection_calls.get().saturating_add(1));
-        selected
-    }
-    fn choose_victim(&self, clock: &mut [u8]) -> Option<u32> {
         let slots = self.pool_slots.get();
         if slots == 0 {
             return None;
@@ -1016,17 +994,5 @@ mod tests {
             borrowed.retire().ok().unwrap();
             assert_eq!(objects::free_bytes(), free);
         }
-    }
-}
-
-/// Host geometry checks have no guest clock.
-fn selection_now_ns() -> u64 {
-    #[cfg(all(feature = "kernel", target_os = "none"))]
-    {
-        unsafe { crate::platform::envelope::role_now_ns() }
-    }
-    #[cfg(not(all(feature = "kernel", target_os = "none")))]
-    {
-        0
     }
 }

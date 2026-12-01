@@ -520,3 +520,31 @@ fn unload_retries_the_same_runtime_and_keeps_its_detached_channel() {
         "unload keeps the detached channel for the rebuild a later load performs"
     );
 }
+
+#[test]
+fn a_step_sorts_the_busy_time_by_the_kind_of_op_that_fenced() {
+    let cpu = Op::Cpu {
+        kernel: 3,
+        args: 0,
+        rows: Rows { first: 0, count: 1 },
+        producer: Producer::NONE,
+        release: Release::NONE,
+    };
+    let gpu = Op::Gpu { program: 9, segment: 0, bindings: 0 };
+    let nodes = [
+        Node { device: 0, op: gpu, gated: false },
+        Node { device: 0, op: gpu, gated: false },
+        Node { device: 1, op: cpu, gated: false },
+    ];
+    let mut step = Step::new(7, &nodes, &[]).unwrap();
+    let (mut a, mut b) = (Queue::default(), Queue::default());
+    let mut devices: [&mut dyn Device; 2] = [&mut a, &mut b];
+    step.post_ready(&mut devices).unwrap();
+    for (index, busy_ns) in [(0usize, 40u64), (1, 2)] {
+        let completion = devices[index].poll().unwrap().unwrap();
+        step.complete(index, Completion { busy_ns, ..completion }).unwrap();
+    }
+    let busy = step.busy();
+    assert_eq!((busy.kernel_ns, busy.copy_ns, busy.cpu_ns), (40, 0, 2));
+    assert!(!step.flag_blocked());
+}

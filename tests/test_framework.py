@@ -337,6 +337,17 @@ finally:os.close(fd)
             imported = subprocess.run(command, cwd=folder, capture_output=True, text=True)
             self.assertEqual(imported.returncode, 0, imported.stderr)
 
+    def test_round_profile_lines_sum_per_round_time(self):
+        from eval.counters import round_profiles
+
+        line = 'ROLE_ROUND_PROFILE instance=3 tokens=%d wall_ns=%d fill_ns=%d copy_ns=%d kernel_ns=%d cpu_ns=%d wait_ns=%d'
+        log = '\n'.join(['boot', line % (1, 100, 10, 20, 30, 40, 5), line % (0, 50, 1, 2, 3, 4, 5), 'ROLE_ROUND_PROFILE bad'])
+        profile = round_profiles(log)
+        self.assertEqual(len(profile['rounds']), 2)
+        self.assertEqual(profile['totals']['wall_ns'], 150)
+        self.assertEqual(profile['totals']['kernel_ns'], 33)
+        self.assertEqual(profile['totals']['tokens'], 1)
+
     def test_profile_layouts_keep_overlaps_and_unmeasured_fields(self):
         from eval.counters import decode, decode_instances
 

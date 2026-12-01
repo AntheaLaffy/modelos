@@ -2496,6 +2496,9 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             pcie_image: filler.pcie_image(),
         })
     }
+    fn fill(&self) -> (u64, u64) {
+        self.filler.map_or((0, 0), |filler| filler.fill())
+    }
     fn draft_table(&mut self) -> Option<&mut dyn modelos_core::engine::policy::DraftTable> {
         Some(self as &mut dyn modelos_core::engine::policy::DraftTable)
     }

@@ -186,6 +186,12 @@ pub trait Runtime<'a> {
     fn swap_table(&self) -> Option<&dyn crate::engine::policy::SwapTable> {
         None
     }
+    /// What the model's disk fills have taken so far, in total: nanoseconds
+    /// the disk held its reads, and nanoseconds copying them in. A model that
+    /// reads nothing after its Image loaded reports zero.
+    fn fill(&self) -> (u64, u64) {
+        (0, 0)
+    }
     /// The draft table the draft policy reads and writes between Steps.
     fn draft_table(&mut self) -> Option<&mut dyn crate::engine::policy::DraftTable> {
         None

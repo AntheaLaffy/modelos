@@ -299,44 +299,6 @@ pub struct FillState {
     pub slots: u32,
 }
 
-/// What one owner pass did with the Expert request (`Filler::serve_request`):
-/// a request began (its slots assigned), and whether it was published filled.
-#[cfg(any(feature = "kernel", test))]
-#[derive(Clone, Copy, Default)]
-struct Served {
-    begun: Option<Begun>,
-    published: bool,
-}
-/// A request's assignment, for the first fills' timing line.
-#[cfg(any(feature = "kernel", test))]
-#[cfg_attr(not(feature = "kernel"), allow(dead_code))]
-#[derive(Clone, Copy)]
-struct Begun {
-    start: u64,
-    assign_ns: u64,
-    selection: (u64, u64),
-    evictions: u64,
-    replacing: bool,
-}
-
-/// The first cold fill's and the first replacing fill's timing
-/// (`ROLE_GRAPH_FILL_TIMING`).
-#[cfg(feature = "kernel")]
-#[derive(Clone, Copy)]
-struct FillTiming {
-    start: u64,
-    assign_ns: u64,
-    selection: (u64, u64),
-    evictions: u64,
-    replacing: bool,
-    reads: u64,
-    disk: modelos_core::disk::weights::ReadTiming,
-    service_ns: u64,
-    owner_gap_ns: u64,
-    last_service_end: u64,
-    service_calls: u64,
-}
-
 #[cfg(any(feature = "kernel", test))]
 struct Seeding {
     metadata: Option<MemoryRegion<CoherentRam>>,
@@ -368,12 +330,6 @@ pub struct Filler {
     need_count: Cell<u32>,
     /// The request being served (step + 1), and the next part of it.
     serving: Cell<u32>,
-    #[cfg(feature = "kernel")]
-    timing: Cell<Option<FillTiming>>,
-    #[cfg(feature = "kernel")]
-    timing_reported: Cell<bool>,
-    #[cfg(feature = "kernel")]
-    replacement_timing_reported: Cell<bool>,
     cursor: Cell<u32>,
     /// The parts of the fill being served that have landed.
     landed: Cell<u32>,
@@ -463,12 +419,6 @@ impl Filler {
             need: UnsafeCell::new([0; MAX_MISSES]),
             need_count: Cell::new(0),
             serving: Cell::new(0),
-            #[cfg(feature = "kernel")]
-            timing: Cell::new(None),
-            #[cfg(feature = "kernel")]
-            timing_reported: Cell::new(false),
-            #[cfg(feature = "kernel")]
-            replacement_timing_reported: Cell::new(false),
             cursor: Cell::new(0),
             landed: Cell::new(0),
             ple_base: Cell::new(0),
@@ -542,7 +492,6 @@ impl Filler {
         }
         self.tier.retire()?;
         self.read_base.set(0);
-        self.timing.set(None);
         Ok((*self.reader.get()).take())
     }
     #[cfg(feature = "kernel")]
@@ -560,8 +509,6 @@ impl Filler {
             return Err(reader);
         }
         self.read_base.set(reader.reads());
-        self.timing_reported.set(false);
-        self.replacement_timing_reported.set(false);
         *self.reader.get() = Some(reader);
         super::runtime::note(
             b"ROLE_GRAPH_RAM_TIER slots=",
@@ -1008,6 +955,16 @@ impl Filler {
             self.fills.pool_jobs.load(Ordering::Relaxed),
         )
     }
+    /// Nanoseconds the weight disk held its reads, and nanoseconds copying
+    /// them in, since the reader was adopted; zero off the kernel.
+    pub(crate) fn fill(&self) -> (u64, u64) {
+        #[cfg(feature = "kernel")]
+        if let Some(reader) = unsafe { (*self.reader.get()).as_ref() } {
+            let timing = reader.timing();
+            return (timing.busy_ns_sum, timing.copy_ns);
+        }
+        (0, 0)
+    }
     /// The Image's captured PCIe share, as `pcie_num`.
     pub(crate) fn pcie_image(&self) -> u32 {
         self.fills.pcie_image.load(Ordering::Relaxed)
@@ -1245,13 +1202,12 @@ impl Filler {
         &self,
         model: &super::Model<'_>,
         reader: &mut impl modelos_core::memory::tier::resident::SlotReads,
-    ) -> Result<Served> {
+    ) -> Result<bool> {
         let fills = &self.fills;
-        let mut served = Served::default();
         if self.serving.get() == 0 {
             let requested = fills.requested.load(Ordering::Acquire);
             if requested == fills.filled.load(Ordering::Relaxed) {
-                return Ok(served);
+                return Ok(false);
             }
             self.serving.set(requested);
             self.cursor.set(0);
@@ -1263,17 +1219,7 @@ impl Filler {
             self.tier.reshuffle(requested);
             let layer = fills.layer.load(Ordering::Relaxed);
             let count = fills.count.load(Ordering::Relaxed).min(MAX_MISSES as u32);
-            let start = super::runtime::now_ns();
-            let selection = self.tier.selection_cost();
-            let evictions = self.tier.evictions();
             self.assign(layer, count)?;
-            served.begun = Some(Begun {
-                start,
-                assign_ns: super::runtime::now_ns().saturating_sub(start),
-                selection,
-                evictions,
-                replacing: self.tier.evictions() > evictions,
-            });
         }
         // Every part of every needed blob, on as many lanes as are free.
         let layer = fills.layer.load(Ordering::Relaxed);
@@ -1305,14 +1251,13 @@ impl Filler {
             self.cursor.set(cursor + 1);
         }
         if self.landed.get() < parts {
-            return Ok(served);
+            return Ok(false);
         }
         self.release(fills.count.load(Ordering::Relaxed), false);
         fence(Ordering::SeqCst);
         fills.filled.store(self.serving.get(), Ordering::Release);
         self.serving.set(0);
-        served.published = true;
-        Ok(served)
+        Ok(true)
     }
     /// Progress the accepted Expert source through the original reader's
     /// posts and completions within one bounded owner service quantum.
@@ -1323,22 +1268,17 @@ impl Filler {
         model: &super::Model<'_>,
         reader: &mut impl modelos_core::memory::tier::resident::SlotReads,
         mut clock: impl FnMut() -> u64,
-    ) -> Result<Served> {
+    ) -> Result<bool> {
         const SERVICE_NS: u64 = 1_000_000;
         let start = clock();
-        let mut result = Served::default();
         loop {
             self.land(reader)?;
-            let served = self.serve_request(model, reader)?;
-            if served.begun.is_some() {
-                result.begun = served.begun;
-            }
-            result.published = served.published;
-            if result.published
+            let published = self.serve_request(model, reader)?;
+            if published
                 || self.serving.get() == 0
                 || clock().saturating_sub(start) >= SERVICE_NS
             {
-                return Ok(result);
+                return Ok(published);
             }
             core::hint::spin_loop();
         }
@@ -1354,7 +1294,6 @@ impl Filler {
             return;
         }
         let fills = &self.fills;
-        let service_start = super::runtime::now_ns();
         let result = (|| {
             // Every read that landed since the last pass.
             unsafe { self.land(&mut *reader) }?;
@@ -1374,106 +1313,10 @@ impl Filler {
                 fills.ple_ready.store(round, Ordering::Release);
             }
             // The Expert request: its blobs together on every free lane.
-            let (reads, disk) = (reader.reads(), reader.timing());
-            let served = unsafe { self.pump_request(model, &mut *reader, super::runtime::now_ns) }?;
-            if let Some(begun) = served.begun {
-                let report = if begun.replacing {
-                    !self.replacement_timing_reported.get()
-                } else {
-                    !self.timing_reported.get()
-                };
-                if report && self.need_count.get() != 0 {
-                    self.timing.set(Some(FillTiming {
-                        start: begun.start,
-                        assign_ns: begun.assign_ns,
-                        selection: begun.selection,
-                        evictions: begun.evictions,
-                        replacing: begun.replacing,
-                        reads,
-                        disk,
-                        service_ns: 0,
-                        owner_gap_ns: 0,
-                        last_service_end: 0,
-                        service_calls: 0,
-                    }));
-                }
-            }
-            if let Some(mut timing) = self.timing.get() {
-                let service_end = super::runtime::now_ns();
-                timing.service_ns = timing
-                    .service_ns
-                    .saturating_add(service_end.saturating_sub(service_start));
-                if timing.last_service_end != 0 {
-                    timing.owner_gap_ns = timing
-                        .owner_gap_ns
-                        .saturating_add(service_start.saturating_sub(timing.last_service_end));
-                }
-                timing.last_service_end = service_end;
-                timing.service_calls = timing.service_calls.saturating_add(1);
-                self.timing.set(Some(timing));
-            }
-            if !served.published {
-                return Ok(());
-            }
-            let layer = fills.layer.load(Ordering::Relaxed);
-            // Publish first. One cold fill and one actual replacement fill;
-            // UART time is outside the measured interval and no disk lanes
-            // are added or serialized for this observation.
-            if let Some(before) = self.timing.take() {
-                let elapsed = super::runtime::now_ns().saturating_sub(before.start);
-                let selection = self.tier.selection_cost();
-                let disk = reader.timing();
-                if before.replacing {
-                    self.replacement_timing_reported.set(true);
-                } else {
-                    self.timing_reported.set(true);
-                }
-                // Keep both records within the existing bounded log line;
-                // the interval fields must not truncate disk/copy/byte receipts.
-                super::runtime::note(
-                    b"ROLE_GRAPH_FILL_SERVICE layer=",
-                    &[
-                        (b"", u64::from(layer)),
-                        (b" replacing=", u64::from(before.replacing)),
-                        (b" wall_ns=", elapsed),
-                        (b" service_ns=", before.service_ns),
-                        (b" owner_gap_ns=", before.owner_gap_ns),
-                        (b" service_calls=", before.service_calls),
-                    ],
-                );
-                super::runtime::note(
-                    b"ROLE_GRAPH_FILL_TIMING layer=",
-                    &[
-                        (b"", u64::from(layer)),
-                        (b" replacing=", u64::from(before.replacing)),
-                        (
-                            b" evictions=",
-                            self.tier.evictions().saturating_sub(before.evictions),
-                        ),
-                        (b" blobs=", u64::from(self.need_count.get())),
-                        (b" parts=", reader.reads().saturating_sub(before.reads)),
-                        (b" wall_ns=", elapsed),
-                        (b" assign_ns=", before.assign_ns),
-                        (
-                            b" victim_ns=",
-                            selection.0.saturating_sub(before.selection.0),
-                        ),
-                        (
-                            b" disk_busy_ns_sum=",
-                            disk.busy_ns_sum.saturating_sub(before.disk.busy_ns_sum),
-                        ),
-                        (
-                            b" copy_ns=",
-                            disk.copy_ns.saturating_sub(before.disk.copy_ns),
-                        ),
-                        (b" bytes=", disk.bytes.saturating_sub(before.disk.bytes)),
-                    ],
-                );
-            }
+            unsafe { self.pump_request(model, &mut *reader, super::runtime::now_ns) }?;
             Ok(())
         })();
         if let Err(error) = result {
-            self.timing.set(None);
             super::runtime::note(
                 b"ROLE_GRAPH_SOURCE_ERROR code=",
                 &[

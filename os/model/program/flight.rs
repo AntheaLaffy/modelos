@@ -84,7 +84,6 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
                 step,
                 resources: ManuallyDrop::new((self, resources)),
                 output,
-                busy_ns: 0,
             }),
             Err(error) => Err((error, id, self, resources)),
         }
@@ -129,7 +128,6 @@ pub struct StepTicket<'a, R> {
     step: Step<'a>,
     resources: ManuallyDrop<R>,
     output: Option<&'a [UnsafeCell<i64>]>,
-    busy_ns: u64,
 }
 
 impl<'a, R> StepTicket<'a, R> {
@@ -151,7 +149,6 @@ impl<'a, R> StepTicket<'a, R> {
             step: Step::new(id.0, nodes, batch)?,
             resources: ManuallyDrop::new(resources),
             output,
-            busy_ns: 0,
         })
     }
 
@@ -171,9 +168,14 @@ impl<'a, R> StepTicket<'a, R> {
         }
     }
 
-    /// Sum of the busy time reported by this Step's collected completions.
-    pub fn device_busy_ns(&self) -> u64 {
-        self.busy_ns
+    /// The busy time this Step's collected completions reported, by Op kind.
+    pub(crate) fn busy(&self) -> crate::engine::step::Busy {
+        self.step.busy()
+    }
+
+    /// Whether a CPU Op of this Step still waits for its producer's flag.
+    pub(crate) fn flag_blocked(&self) -> bool {
+        self.step.flag_blocked()
     }
 
     pub fn cancel(&mut self) {
@@ -195,10 +197,7 @@ impl<'a, R> StepTicket<'a, R> {
             for (index, device) in devices.iter_mut().enumerate() {
                 let collected = device.poll().and_then(|completion| match completion {
                     Some(completion) => {
-                        let elapsed = completion.busy_ns;
-                        self.step.complete(index, completion)?;
-                        self.busy_ns = self.busy_ns.saturating_add(elapsed);
-                        Ok(())
+                        self.step.complete(index, completion)
                     }
                     None => Ok(()),
                 });

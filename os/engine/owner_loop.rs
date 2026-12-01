@@ -183,25 +183,45 @@ pub fn pass<'a, S>(
             let emitted = poll(instance, &mut events[pass.events..], now)?;
             pass.polled += emitted;
             pass.events += emitted;
+            instance.engine.note_wait(now);
             // A Step is observed on the poll that answers it, which is its
             // compute fence: one that answers before its prompt checkpoints
             // land keeps its flight for them, and its later poll answers
             // nothing (`Instance::poll_step`).
             if was_in_flight && (emitted != 0 || !instance.step_in_flight()) {
                 let since = posted_at[index];
-                if since != 0 && emitted != 0 {
-                    // `elapsed_ns` is post-to-fence, which the owner times.
-                    // `busy_ns` is what the device itself reported for the
-                    // Op that fenced: a GPU publishes it in a timestamp
-                    // release, and a device with no clock reports 0. Zero
-                    // says "unknown", not "idle" - a policy must not read it
-                    // as an idle device and route away on it.
-                    let busy_ns = instance.engine.device_busy_ns;
-                    instance.observe(&Observation {
-                        tokens: emitted as u32,
-                        elapsed_ns: now.saturating_sub(since),
-                        busy_ns,
-                    });
+                if since != 0 {
+                    // One line per round: where its wall time went. The
+                    // device reports each Program and Move in its own
+                    // timestamp release; reads and CPU Ops overlap them.
+                    let busy = instance.engine.busy;
+                    let (read_ns, filled_ns) = instance.engine.fill_since_post();
+                    crate::log::defer_note(
+                        b"ROLE_ROUND_PROFILE instance=",
+                        &[
+                            (b"", candidate.id),
+                            (b" tokens=", emitted as u64),
+                            (b" wall_ns=", now.saturating_sub(since)),
+                            (b" fill_ns=", read_ns),
+                            (b" copy_ns=", busy.copy_ns.saturating_add(filled_ns)),
+                            (b" kernel_ns=", busy.kernel_ns),
+                            (b" cpu_ns=", busy.cpu_ns),
+                            (b" wait_ns=", instance.engine.wait_ns),
+                        ],
+                    );
+                    if emitted != 0 {
+                        // `elapsed_ns` is post-to-fence, which the owner
+                        // times. `busy_ns` is what the devices themselves
+                        // reported: a GPU publishes it in a timestamp
+                        // release, and a device with no clock reports 0.
+                        // Zero says "unknown", not "idle" - a policy must
+                        // not read it as an idle device and route away on it.
+                        instance.observe(&Observation {
+                            tokens: emitted as u32,
+                            elapsed_ns: now.saturating_sub(since),
+                            busy_ns: busy.total(),
+                        });
+                    }
                 }
                 posted_at[index] = 0;
             }
