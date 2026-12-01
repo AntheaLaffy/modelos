@@ -354,7 +354,7 @@ impl Owner {
                     && program_banks < image::activation::upload::MAX_PROGRAM_BANKS
                 {
                     if let Some(bytes) = body.arena_bytes(0) {
-                        let bytes = (bytes + (2 << 20) - 1) & !((2 << 20) - 1);
+                        let bytes = bytes.next_multiple_of(2 << 20);
                         if let Some(id) = place_in_share(space, bytes, reserve, remaining, &room) {
                             self.graph_program_vram = Some(id);
                         }

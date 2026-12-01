@@ -475,8 +475,9 @@ impl InstanceWorkspaceLayout {
         let slots = usize::try_from(count).map_err(|_| Error::Capacity)?;
         let mut bytes = 0;
         fn array<T>(end: &mut usize, count: usize) -> Result<usize> {
-            let align = core::mem::align_of::<T>();
-            let start = end.checked_add(align - 1).ok_or(Error::Capacity)? & !(align - 1);
+            let start = end
+                .checked_next_multiple_of(core::mem::align_of::<T>())
+                .ok_or(Error::Capacity)?;
             *end = start
                 .checked_add(
                     count
