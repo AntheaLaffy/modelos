@@ -130,19 +130,6 @@ impl PrepareRequirements {
     /// regions and relocation tables stay in RAM; device descriptor targets
     /// alone use VRAM. Every logical region remains separately borrowable.
     pub(super) fn from_layout(layout: PreparationLayout) -> Result<Self> {
-        if layout.slots[0].is_none() || layout.template_push.size() % 4 != 0 {
-            return Err(Error::Invalid);
-        }
-        for relocations in core::iter::once(layout.template_relocations)
-            .chain(layout.slots.iter().flatten().map(|slot| slot.relocations))
-        {
-            if relocations.size() != 0
-                && (relocations.align() < core::mem::align_of::<RelocationSlot>()
-                    || relocations.size() % core::mem::size_of::<RelocationSlot>() != 0)
-            {
-                return Err(Error::Invalid);
-            }
-        }
         layout.validate_worker_copy()?;
         const RAM: u8 = 0;
         const VRAM: u8 = 1;
@@ -452,16 +439,6 @@ impl Requirements {
         memory: &memory::ObjectMemory<O, R>,
         table: &BudgetTable,
     ) -> Result<()> {
-        let floor = self.experts().ok_or(Error::State)?;
-        if expert.slots < floor.slots
-            || expert.staging != floor.staging
-            || expert
-                .backings
-                .iter()
-                .any(|backing| backing.object.is_none())
-        {
-            return Err(Error::Invalid);
-        }
         let exact = self.with_experts_in(expert, memory)?;
         if !table.allows(&exact)? {
             return Err(Error::Capacity);

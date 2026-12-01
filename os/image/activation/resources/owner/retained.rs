@@ -51,9 +51,6 @@ impl Layout {
         Self::new_extents(&[local], kv, metadata)
     }
     pub fn new_extents(local: &[u64], kv: &[u64], metadata: u64) -> Result<Self> {
-        if local.is_empty() || local.contains(&0) {
-            return Err(Error::Invalid);
-        }
         if kv.len() > KV_EXTENTS || local.len() > LOCAL_EXTENTS {
             return Err(Error::Capacity);
         }
