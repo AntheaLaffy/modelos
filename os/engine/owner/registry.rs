@@ -97,12 +97,15 @@ unsafe fn ready(id: u64) -> Result<*mut Entry> {
 pub(crate) unsafe fn object(id: u64) -> Result<ObjectId> {
     Ok((*find(id)?).owner)
 }
+/// The entry's stored model name up to its NUL.
+unsafe fn name_bytes(p: *mut Entry) -> &'static [u8] {
+    let stored = &(*p).name;
+    &stored[..stored.iter().position(|b| *b == 0).unwrap_or(stored.len())]
+}
 /// The model name as a `&str`, borrowed from the registry entry's own bytes;
 /// invalid after retirement, like every other read of it.
 pub unsafe fn instance_name(id: u64) -> Result<&'static str> {
-    let stored = &(*ready(id)?).name;
-    let end = stored.iter().position(|b| *b == 0).unwrap_or(stored.len());
-    core::str::from_utf8(&stored[..end]).map_err(|_| Error::State)
+    core::str::from_utf8(name_bytes(ready(id)?)).map_err(|_| Error::State)
 }
 /// The Image key the Instance was loaded from.
 pub unsafe fn image_key(id: u64) -> Result<u64> {
@@ -283,9 +286,7 @@ pub unsafe fn id_by_name(name: &[u8]) -> Result<u64> {
                     }
                 }
             }
-            let stored = &(*p).name;
-            let end = stored.iter().position(|b| *b == 0).unwrap_or(stored.len());
-            if &stored[..end] == name {
+            if name_bytes(p) == name {
                 return Ok((*p).id);
             }
         }
