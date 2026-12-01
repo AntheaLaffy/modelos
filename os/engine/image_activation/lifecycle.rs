@@ -182,16 +182,19 @@ impl Completed {
             && !self.retiring
             && self.operation.is_none()
             && self.returned.is_none()
-            && self.acceptance.is_none()
             // A growth that keeps the weights mapped wakes over them
             // (`growth_keeps_weights`, `Upload::rejoin`).
             && (self.upload.is_none() || self.growth_keeps_weights())
-            && self.code.as_ref().is_none_or(|code| code.parked())
-            && self
-                .resources
-                .as_ref()
-                .is_none_or(|resources| resources.parked_state())
+            && self.stages_parked()
             && (self.channel.is_some() || self.released_meta.is_some() || self.unbound)
+    }
+    /// Whether every activation stage this Instance holds stands parked: no
+    /// Acceptance, and Code and Resources each past their park. The one
+    /// test both the wake and a RAM eviction ask.
+    fn stages_parked(&self) -> bool {
+        self.acceptance.is_none()
+            && self.code.as_ref().is_none_or(|code| code.parked())
+            && self.resources.as_ref().is_none_or(|resources| resources.parked_state())
     }
     /// Acceptance hands its Binding to the Engine on normal activation too.
     /// Only the Engine releasing that binding makes those stages recyclable.
@@ -1905,12 +1908,8 @@ impl Retained {
             if instance.state() == crate::InstanceState::Retained
                 && at_step_boundary(instance.step_in_flight(), instance.state())
                 && owner.upload.is_none()
-                && owner.code.as_ref().is_none_or(|code| code.parked())
-                && owner
-                    .resources
-                    .as_ref()
-                    .is_none_or(|resources| resources.parked_state())
                 && owner.acceptance.is_none()
+                && owner.stages_parked()
             {
                 owner.pressure = true;
                 owner.evicting_ram = true;
