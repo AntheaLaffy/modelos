@@ -36,22 +36,6 @@ pub struct Node<'a> {
     pub gated: bool,
 }
 impl<'a> Node<'a> {
-    /// A CPU waiter cannot enter a FIFO before its pending publisher.
-    pub(crate) fn waits_for_cpu_publisher<'n>(
-        &self,
-        mut pending: impl Iterator<Item = &'n Self>,
-    ) -> bool
-    where
-        'a: 'n,
-    {
-        let Op::Cpu { producer, .. } = self.op else { return false };
-        !producer.is_none() && pending.any(|other| {
-            other.device == self.device && !core::ptr::eq(self, other)
-                && matches!(other.op, Op::Cpu { release, .. }
-                    if release.address == producer.address && release.value == producer.value)
-        })
-    }
-
     fn validate(self) -> Result<bool> {
         if let Op::Cpu {
             rows,
@@ -397,7 +381,7 @@ impl<'a, const N: usize> Step<'a, N> {
     pub(crate) fn has_posted_work(&self) -> bool {
         self.flight != 0 || self.done != 0 || self.first != 0
     }
-    /// Post every pending node whose predecessors have all completed, and
+    /// Post every pending node whose gate and producer flag allow it, and
     /// return how many devices accepted. `Busy` nodes stay pending; a post
     /// error fails the Step, which stays `Draining` because that Op's
     /// ownership is uncertain.
@@ -422,11 +406,9 @@ impl<'a, const N: usize> Step<'a, N> {
             {
                 continue;
             }
-            if self.declared_peers && node.waits_for_cpu_publisher(
-                states.iter().enumerate().filter_map(|(j, &state)| {
-                    (state == State::Pending).then(|| self.node(j)).flatten()
-                }),
-            ) {
+            // A declared producer is checked here, by the owner, before the
+            // Op reaches any device; its release is published in `complete`.
+            if !node.op.flags().0.reached() {
                 continue;
             }
             let ticket = Ticket {
@@ -453,12 +435,15 @@ impl<'a, const N: usize> Step<'a, N> {
     pub fn complete(&mut self, device: usize, completion: Completion) -> Result<()> {
         let Ticket { step, op } = completion.ticket;
         let i = usize::from(op).checked_sub(self.first).ok_or(Error::Invalid)?;
-        let node = self.node(i).filter(|_| i < self.count).ok_or(Error::Invalid)?;
+        let node = *self.node(i).filter(|_| i < self.count).ok_or(Error::Invalid)?;
         if step != self.id || node.device != device || self.states()[i] != State::Posted {
             return Err(Error::Invalid);
         }
         self.flight -= 1;
         self.done += 1;
+        // A failed Op still releases its consumer, so a waiter drains
+        // instead of hanging; the failure travels in the Step's status.
+        node.op.flags().1.publish();
         self.states_mut()[i] = match completion.result {
             Ok(()) => State::Complete,
             Err(error) => {

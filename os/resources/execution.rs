@@ -98,6 +98,34 @@ impl<const PUBLISHES: bool> Flag<PUBLISHES> {
         Ok(())
     }
 }
+impl Producer {
+    /// Whether the word has reached this value. The test is `>=`: a flag is
+    /// monotonic and may pass the consumed value before anyone looks, the
+    /// same circular GEQ a GPU acquire performs. `NONE` is always reached.
+    pub(crate) fn reached(&self) -> bool {
+        // Safety: `after_prepare` established a real atomic CPU alias that
+        // stays retained through Step drainage.
+        self.is_none() || unsafe {
+            let value = (*(self.address as *const core::sync::atomic::AtomicU32))
+                .load(core::sync::atomic::Ordering::Acquire);
+            value < 1 << 31 && value >= self.value
+        }
+    }
+}
+impl Release {
+    /// Store this value with release ordering, after the Op's output is
+    /// visible, matching the acquire its consumer performs.
+    pub(crate) fn publish(&self) {
+        if self.is_none() {
+            return;
+        }
+        // Safety: as `Producer::reached`.
+        unsafe {
+            (*(self.address as *const core::sync::atomic::AtomicU32))
+                .store(self.value, core::sync::atomic::Ordering::Release);
+        }
+    }
+}
 /// One network frame: the address the selected device queue reads or writes,
 /// and its byte length.
 #[derive(Clone, Copy, Debug)]
@@ -126,14 +154,12 @@ pub enum Op<'a> {
         /// The GPU producer this CPU Op consumes, in the same recorded
         /// Program: a flag address and the value that means "the producer's
         /// output is visible". `Producer::NONE` means no cross-device
-        /// dependency. The worker waits on the word before running, so the
-        /// owner polls nothing in between.
+        /// dependency. The owner posts the Op only once the word reached it.
         producer: Producer,
         /// The flag this Op publishes after its output is visible, so a GPU
         /// consumer in the same Program can acquire it. Zero means this Op
         /// publishes nothing. `release.value` is what the consumer waits for;
-        /// the worker stores exactly that, with release ordering, after
-        /// `kernels.run` returns.
+        /// the owner stores it when the Op completes.
         release: Release,
     },
     /// A relocation reserves both placements with ObjectMemory::begin_move;
@@ -150,6 +176,16 @@ pub enum Op<'a> {
     },
     /// Transmit or receive work, as the selected device queue defines it.
     Network { frames: &'a [Frame] },
+}
+impl Op<'_> {
+    /// The flag this Op waits for before the owner posts it, and the flag
+    /// the owner publishes once it completes, failed or not.
+    pub(crate) fn flags(&self) -> (Producer, Release) {
+        match *self {
+            Op::Cpu { producer, release, .. } => (producer, release),
+            _ => (Producer::NONE, Release::NONE),
+        }
+    }
 }
 /// Nonzero owner-issued Step ID, never reused while an old completion can arrive.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

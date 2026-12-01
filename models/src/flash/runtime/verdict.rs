@@ -309,19 +309,20 @@ mod tests {
             })
             .unwrap();
             step.seal().unwrap();
+            // The picks are unpublished: the owner does not post the verdict.
+            assert_eq!(step.post_ready(&mut [&mut device]), Ok(0));
+            assert!(!worker.run_one(&mut Kernel));
+            assert_eq!(commit, [-99; 10]);
+            forward.store(7, Ordering::Release);
             assert_eq!(step.post_ready(&mut [&mut device]), Ok(1));
             if cancel {
                 step.cancel();
             }
-            assert!(!worker.run_one(&mut Kernel));
-            assert!(device.poll().unwrap().is_none());
-            assert_eq!(commit, [-99; 10]);
-            assert_eq!(verdict.load(Ordering::Acquire), 0);
-            forward.store(7, Ordering::Release);
             assert!(worker.run_one(&mut Kernel));
-            assert_eq!(verdict.load(Ordering::Acquire), 7);
+            assert_eq!(verdict.load(Ordering::Acquire), 0);
             assert!(!step.is_drained());
             step.complete(0, device.poll().unwrap().unwrap()).unwrap();
+            assert_eq!(verdict.load(Ordering::Acquire), 7);
             assert_eq!(
                 step.status(),
                 if invalid {

@@ -167,13 +167,44 @@ fn pending_worker_copy_retains_its_ticket_and_release_until_retirement() {
         assert_eq!(release.load(Ordering::Acquire), 0);
         assert!(matches!(unsafe { ticket.poll(&mut [&mut device]) }, Ok(None)));
         assert!(worker.run_one(&mut kernel));
-        assert_eq!(release.load(Ordering::Acquire), 11);
+        assert_eq!(release.load(Ordering::Acquire), 0, "the owner publishes at completion");
         let Some(done) = (unsafe { ticket.poll(&mut [&mut device]) }).unwrap() else {
             panic!("the same CPU ticket must retire");
         };
+        assert_eq!(release.load(Ordering::Acquire), 11, "a failed Op releases too");
         assert_eq!(done.succeeded(), result.is_ok());
         assert!(done.was_accepted());
         assert!(ticket.retire().is_ok());
+    }
+}
+#[test]
+fn a_node_posts_once_its_producer_reached_and_publishes_its_release_on_completion() {
+    use core::sync::atomic::{AtomicU32, Ordering};
+    let produced = AtomicU32::new(0);
+    let released = AtomicU32::new(0);
+    let op = Op::Cpu {
+        kernel: 1,
+        args: 0,
+        rows: Rows { first: 0, count: 1 },
+        producer: Producer { address: core::ptr::addr_of!(produced) as u64, value: 7 },
+        release: Release { address: core::ptr::addr_of!(released) as u64, value: 5 },
+    };
+    for advanced in [7, 9] {
+        produced.store(0, Ordering::Release);
+        released.store(0, Ordering::Release);
+        let nodes = [Node { device: 0, op, gated: false }];
+        let mut step = Step::<1>::new(4, &nodes, &[]).unwrap();
+        let mut cpu = Queue::default();
+        assert_eq!(step.post_ready(&mut [&mut cpu]), Ok(0), "the producer has not published");
+        assert!(cpu.ticket.is_none());
+        // A monotonic producer may pass the consumed value before the owner looks.
+        produced.store(advanced, Ordering::Release);
+        assert_eq!(step.post_ready(&mut [&mut cpu]), Ok(1));
+        assert_eq!(released.load(Ordering::Acquire), 0);
+        let completion = cpu.poll().unwrap().unwrap();
+        step.complete(0, completion).unwrap();
+        assert_eq!(released.load(Ordering::Acquire), 5);
+        assert_eq!(step.status(), Status::Complete);
     }
 }
 #[test]

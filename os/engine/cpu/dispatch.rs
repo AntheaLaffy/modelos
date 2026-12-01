@@ -307,34 +307,14 @@ mod tests {
         };
         let ta = Ticket { step: 1, op: 0 };
         let tb = Ticket { step: 2, op: 0 };
-        let producer = AtomicU32::new(0);
-        let waiting = Op::Cpu {
-            kernel: 7,
-            args: 19,
-            rows: Rows { first: 0, count: 1 },
-            producer: Producer {
-                address: core::ptr::addr_of!(producer) as u64,
-                value: 7,
-            },
-            release: Release::NONE,
-        };
-        assert_eq!(da.post(ta, &waiting, &[]), Ok(Posted::Accepted));
+        assert_eq!(da.post(ta, &op, &[]), Ok(Posted::Accepted));
         assert_eq!(db.post(tb, &op, &[]), Ok(Posted::Accepted));
-        assert!(unsafe { poll(core) });
-        assert!(
-            da.poll().unwrap().is_none(),
-            "the GPU producer has not released a"
-        );
-        assert_eq!(
-            db.poll().unwrap().unwrap().ticket,
-            tb,
-            "b still runs on the same AP"
-        );
-        producer.store(7, Ordering::Release);
         unsafe {
+            poll(core);
             poll(core);
         }
         assert_eq!(da.poll().unwrap().unwrap().ticket, ta);
+        assert_eq!(db.poll().unwrap().unwrap().ticket, tb, "b runs on the same AP");
         assert_eq!((a.completed(), b.completed()), (1, 1));
         assert_eq!(
             (a.observed_core(), b.observed_core()),

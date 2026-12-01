@@ -14,9 +14,9 @@ use core::{
 
 impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
     /// Declare a CPU kernel on the Runtime's worker port. The flag indices
-    /// are the recorder's ports rebound to this exact charged slot. The CPU
-    /// and GPU are posted together; the worker waits on its producer and
-    /// publishes its release without waiting for the entire GPU Op to finish.
+    /// are the recorder's ports rebound to this exact charged slot. The owner
+    /// posts the CPU Op once its producer published and publishes its release
+    /// when it completes, without waiting for the entire GPU Op to finish.
     /// # Safety
     /// The accepted Step retains the actual kernel argument storage through
     /// drainage. The recording must publish the producer before waiting for

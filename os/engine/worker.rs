@@ -2,7 +2,7 @@
 //! Fixed-core CPU Ops. One owner and one worker per statically allocated ring.
 //! The role entry enables the FPU once; this loop never schedules, allocates,
 //! blocks or changes FPU ownership. Kernels resolve Image IDs to production code.
-use crate::step::{Completion, Device, Op, Posted, Producer, Release, Rows, Ticket};
+use crate::step::{Completion, Device, Op, Posted, Rows, Ticket};
 use crate::{
     memory::{Location, Object, Tier},
     Error, Result, Work,
@@ -41,11 +41,6 @@ pub unsafe fn enable_role_fpu() -> Result<()> {
     Ok(())
 }
 
-/// How long one producer wait may sleep, in TSC ticks: about 200 microseconds
-/// at 3 GHz. A GPU producer's own Step is longer than this, so the wait
-/// returns and reissues rather than locking the core for the whole producer.
-const PRODUCER_CYCLES: u32 = 600_000;
-
 const FREE: u32 = 0;
 const POSTED: u32 = 1;
 const DONE: u32 = 2;
@@ -61,8 +56,6 @@ enum CpuWork {
         kernel: u64,
         args: u64,
         rows: Rows,
-        producer: Producer,
-        release: Release,
     },
     Move {
         object: Object,
@@ -210,25 +203,11 @@ impl<const N: usize> Device for CpuPool<'_, '_, N> {
 impl<const N: usize> Device for CpuDevice<'_, N> {
     fn post(&mut self, ticket: Ticket, op: &Op<'_>, _: &[Work]) -> Result<Posted> {
         let work = match *op {
-            Op::Cpu {
-                kernel,
-                args,
-                rows,
-                producer,
-                release,
-            } => {
-                producer.validate()?;
-                release.validate()?;
+            Op::Cpu { kernel, args, rows, .. } => {
                 if rows.first.checked_add(rows.count).is_none() {
                     return Err(Error::Invalid);
                 }
-                CpuWork::Kernel {
-                    kernel,
-                    args,
-                    rows,
-                    producer,
-                    release,
-                }
+                CpuWork::Kernel { kernel, args, rows }
             }
             Op::Move { plan } => {
                 let object = plan.object();
@@ -304,45 +283,24 @@ impl<const N: usize> Worker<'_, N> {
         }
         // Safety: POSTED publishes a complete descriptor. One consumer owns
         // it until publishing DONE, and the producer cannot reuse it early.
-        // The descriptor is `Copy`, so reading it before the producer gate
-        // does not consume the slot.
         let d = unsafe { (*slot.descriptor.get()).assume_init_read() };
-        // The same-Program producer gate. A CPU Op consuming a GPU producer
-        // waits on that producer's flag here, in the worker, so the owner
-        // polls nothing between the two Ops. One wait is bounded, so an
-        // unpublished flag leaves the slot POSTED and the Op unrun rather
-        // than running against the producer's unfinished output.
-        if let CpuWork::Kernel { producer, .. } = d.work {
-            if !self.wait_producer(producer) {
-                return false;
-            }
-        }
         // This core's own clock for its own Op: the kernel runs here, so the
         // time between these two reads is the time the device (this core) was
         // busy, not the owner's queue wait. A core with no calibrated clock
         // reads 0 at both ends and reports 0, which is "unknown".
         let started = unsafe { crate::platform::envelope::role_now_ns() };
-        let (progress, release) = match d.work {
-            CpuWork::Kernel {
-                kernel,
-                args,
-                rows,
-                release,
-                ..
-            } => (kernels.run(kernel, args, rows), release),
+        let progress = match d.work {
+            CpuWork::Kernel { kernel, args, rows } => kernels.run(kernel, args, rows),
             CpuWork::Move {
                 object,
                 destination,
-            } => (Poll::Ready(kernels.move_object(object, destination)), Release::NONE),
+            } => Poll::Ready(kernels.move_object(object, destination)),
         };
         let ended = unsafe { crate::platform::envelope::role_now_ns() };
         self.busy_ns = self.busy_ns.saturating_add(ended.saturating_sub(started));
         let Poll::Ready(result) = progress else {
             return false;
         };
-        // Fenced failures still release a waiting consumer. Its Step gets
-        // the actual failure in the completion.
-        self.publish(release);
         let completion = Completion {
             ticket: d.ticket,
             result,
@@ -355,62 +313,12 @@ impl<const N: usize> Worker<'_, N> {
         self.next = (self.next + 1) % N;
         true
     }
-    /// Wait until the GPU producer's flag has reached the value this Op
-    /// consumes. Bounded per wait, and rechecked, so a producer that
-    /// publishes early is seen at once and one that publishes late is
-    /// noticed on the next bound. The word is live through the call: the
-    /// caller retains the producer's mapping until the Step's final fence.
-    /// Returns true when the producer's output is visible.
-    ///
-    /// The test is `>=`, not equality: a producer flag is monotonic and may
-    /// pass the consumed value before this core looks, which is exactly the
-    /// GPU's rule - `acquire_external_pushbuffer` is a circular GEQ because
-    /// the producer may advance past the target. The platform wait is the
-    /// bounded monitor/sleep between reads; its equality result is not the
-    /// predicate here.
-    fn wait_producer(&self, producer: Producer) -> bool {
-        if producer.is_none() {
-            return true;
-        }
-        // Safety: the unsafe constructor, not shape validation, establishes
-        // a real CPU alias and requires retention through the accepted Step.
-        let word = producer.address as *const AtomicU32;
-        unsafe {
-            let ready = |value: u32| value < 1 << 31 && value >= producer.value;
-            if ready((*word).load(Ordering::Acquire)) {
-                return true;
-            }
-            // The helper waits for equality for a bounded interval. Ignore its
-            // return and re-read the monotonic predicate, including overshoot.
-            // Waiting for the value just read would return immediately.
-            crate::platform::wait::mos_role_wait_word(
-                word.cast::<u32>(),
-                producer.value,
-                PRODUCER_CYCLES,
-            );
-            ready((*word).load(Ordering::Acquire))
-        }
-    }
-    /// Publish this Op's completion flag once its writes are system-visible.
-    /// The store is a release, matching the acquire a GPU consumer's packet
-    /// performs. It publishes on failure too, exactly as
-    /// `gpu::program::flag::CoherentFlag::complete` does, so a consumer
-    /// blocked on the flag drains rather than waiting forever.
-    fn publish(&self, release: Release) {
-        if release.is_none() {
-            return;
-        }
-        // Safety: Release::after_prepare establishes the real atomic CPU
-        // alias and requires its retention through all accepted Step readers.
-        unsafe {
-            (*(release.address as *const AtomicU32)).store(release.value, Ordering::Release);
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::step::{Producer, Release};
     struct Kernels {
         calls: u32,
     }
@@ -582,115 +490,6 @@ mod tests {
         ];
         seen.sort_unstable();
         assert_eq!(seen, [0, 1], "each completion keeps its own ticket");
-    }
-
-    #[test]
-    fn a_cpu_op_waits_for_its_gpu_producer_before_it_runs() {
-        let mut queue = CpuQueue::<2>::new();
-        let (mut owner, mut worker) = queue.split().unwrap();
-        let mut kernels = Kernels { calls: 0 };
-        // The producer flag starts unpublished. `run_one` may return - the
-        // wait is bounded - but the kernel must not have run.
-        let flag = core::sync::atomic::AtomicU32::new(0);
-        let op = Op::Cpu {
-            kernel: 4,
-            args: 8192,
-            rows: Rows { first: 0, count: 1 },
-            producer: Producer {
-                address: core::ptr::addr_of!(flag) as u64,
-                value: 7,
-            },
-            release: Release::NONE,
-        };
-        assert_eq!(
-            owner.post(Ticket { step: 9, op: 0 }, &op, &[]),
-            Ok(Posted::Accepted)
-        );
-        assert!(
-            !worker.run_one(&mut kernels) || kernels.calls == 0,
-            "the slot is not retired while the producer flag is unpublished"
-        );
-        assert_eq!(kernels.calls, 0, "the kernel has not run");
-        // Publish exactly the consumed value: the kernel runs, once.
-        flag.store(7, Ordering::Release);
-        while !worker.run_one(&mut kernels) {}
-        assert_eq!(kernels.calls, 1);
-    }
-
-    #[test]
-    fn a_cpu_op_publishes_its_completion_flag_after_the_run() {
-        use core::sync::atomic::AtomicU32;
-        let visible = AtomicU32::new(0);
-        let failed = AtomicU32::new(0);
-        let mut queue = CpuQueue::<2>::new();
-        let (mut owner, mut worker) = queue.split().unwrap();
-        let mut kernels = Kernels { calls: 0 };
-        let op = |rows: Rows, flag: &AtomicU32| Op::Cpu {
-            kernel: 4,
-            args: 8192,
-            rows,
-            producer: Producer::NONE,
-            release: Release {
-                address: flag as *const AtomicU32 as u64,
-                value: 11,
-            },
-        };
-        // `Kernels` fails row 1, succeeds row 0.
-        assert_eq!(
-            owner.post(
-                Ticket { step: 9, op: 0 },
-                &op(Rows { first: 0, count: 1 }, &visible),
-                &[]
-            ),
-            Ok(Posted::Accepted)
-        );
-        assert!(worker.run_one(&mut kernels));
-        assert_eq!(
-            visible.load(Ordering::Acquire),
-            11,
-            "a visible output is published"
-        );
-        assert_eq!(
-            owner.post(
-                Ticket { step: 9, op: 1 },
-                &op(Rows { first: 1, count: 1 }, &failed),
-                &[]
-            ),
-            Ok(Posted::Accepted)
-        );
-        assert!(worker.run_one(&mut kernels));
-        assert_eq!(
-            failed.load(Ordering::Acquire),
-            11,
-            "a failed kernel still publishes completion, so a GPU consumer drains \
-             instead of hanging; the failure travels in the completion"
-        );
-    }
-
-    #[test]
-    fn a_producer_that_advanced_past_the_consumed_value_still_releases_the_op() {
-        // A monotonic producer may pass the target before this core looks.
-        // The GPU's packet is a circular GEQ for exactly that reason.
-        let flag = core::sync::atomic::AtomicU32::new(9);
-        let mut queue = CpuQueue::<2>::new();
-        let (mut owner, mut worker) = queue.split().unwrap();
-        let mut kernels = Kernels { calls: 0 };
-        let op = Op::Cpu {
-            kernel: 4,
-            args: 8192,
-            rows: Rows { first: 0, count: 1 },
-            producer: Producer {
-                address: core::ptr::addr_of!(flag) as u64,
-                value: 7,
-            },
-            release: Release::NONE,
-        };
-        assert_eq!(
-            owner.post(Ticket { step: 9, op: 0 }, &op, &[]),
-            Ok(Posted::Accepted)
-        );
-        assert!(worker.run_one(&mut kernels));
-        assert_eq!(kernels.calls, 1);
     }
 
     #[test]
