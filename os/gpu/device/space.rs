@@ -1072,10 +1072,7 @@ impl<'a> Space<'a> {
         bytes: u64,
         alignment: u64,
     ) -> memory::Result<ObjectId> {
-        if tier == Tier::Disk || bytes == 0 || !alignment.is_power_of_two() || alignment < 4096 {
-            return Err(memory::Error::Invalid);
-        }
-        let bytes = bytes.checked_add(4095).ok_or(memory::Error::Invalid)? & !4095;
+        let bytes = bytes.next_multiple_of(4096);
         unsafe {
             objects::with_memory(|m| {
                 let result = m.allocate(kind, tier, bytes, alignment);
