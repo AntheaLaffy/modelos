@@ -178,10 +178,9 @@ unsafe fn stamp() {
 pub mod ring {
     use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-    /// Room for the longest run of rounds a request keeps before a flush:
-    /// 8 KiB holds roughly 36 lines of 225 bytes, and a decode round that
-    /// reaches 36 tokens is already an unusual one.
-    pub const BYTES: usize = 8192;
+    /// Room for a whole request's lines before its flush: a full ring drains on
+    /// the owner core inside a round. A Flash job's ~260 round lines are 44 KB.
+    pub const BYTES: usize = 65536;
 
     static mut DATA: [u8; BYTES] = [0; BYTES];
     static HEAD: AtomicU64 = AtomicU64::new(0);
