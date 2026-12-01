@@ -169,3 +169,17 @@ impl<'a> Registry<'a> {
             .max()
     }
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn an_empty_registry_finds_nothing_and_has_no_mappings_or_constant_bank() {
+        let registry = Registry {
+            entries: &[],
+            functions: &[],
+        };
+        assert!(matches!(registry.find(|_| true), Err(gpu::Error::Missing)));
+        assert_eq!(registry.code_mappings().count(), 0);
+        assert_eq!(registry.largest_constant_bank(), None);
+    }
+}
