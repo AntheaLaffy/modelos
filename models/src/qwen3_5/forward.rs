@@ -101,8 +101,8 @@ impl Wave<'_, '_> {
         let s = &self.scratch;
         let rows = s.rows();
         let h = f.head_dim;
-        let q = f.query_heads.checked_mul(h).ok_or(Error::Bounds)?;
-        let k = f.kv_heads.checked_mul(h).ok_or(Error::Bounds)?;
+        let q = f.query_heads * h;
+        let k = f.kv_heads * h;
         let packed = 2 * q + 2 * k;
         let table = m.compiled()?;
         let _t = self.inputs.tables;
@@ -203,8 +203,8 @@ impl Wave<'_, '_> {
         let f = m.facts();
         let s = &self.scratch;
         let h = f.head_dim;
-        let q = f.query_heads.checked_mul(h).ok_or(Error::Bounds)?;
-        let k = f.kv_heads.checked_mul(h).ok_or(Error::Bounds)?;
+        let q = f.query_heads * h;
+        let k = f.kv_heads * h;
         let table = m.compiled()?;
         let t = self.inputs.tables;
         let summary = self.inputs.summary;
@@ -232,11 +232,7 @@ impl Wave<'_, '_> {
                     threads: c[1],
                     items_per_thread: c[2],
                 }
-                .build(
-                    rows.checked_mul(k).ok_or(Error::Bounds)?,
-                    s.get(divided)?,
-                    s.get(fp8)?,
-                )?,
+                .build(rows * k, s.get(divided)?, s.get(fp8)?)?,
                 sink,
             )?;
         }
@@ -821,17 +817,11 @@ impl Wave<'_, '_> {
             sink(Command::Copy {
                 source: s.get(B::Hidden)?.address(),
                 destination: s.get(B::MtpTarget)?.address(),
-                bytes: self
-                    .inputs
-                    .summary
-                    .rows
-                    .checked_mul(m.facts().hidden)
-                    .and_then(|n| n.checked_mul(2))
-                    .ok_or(Error::Bounds)?,
+                bytes: ((self.inputs.summary.rows * m.facts().hidden) * 2),
             })?;
             let mut row = 0u32;
             for request in self.inputs.requests {
-                let lease = request.slot.checked_sub(1).ok_or(Error::Bounds)?;
+                let lease = request.slot - 1;
                 let columns = if self.inputs.verification.is_some() {
                     request.tokens
                 } else {
@@ -857,7 +847,7 @@ impl Wave<'_, '_> {
                         bytes: u32::try_from(target.bytes()).map_err(|_| Error::Bounds)?,
                     })?;
                 }
-                row = row.checked_add(request.tokens).ok_or(Error::Bounds)?;
+                row = row + request.tokens;
             }
         }
         Ok(())

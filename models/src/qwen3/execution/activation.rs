@@ -44,12 +44,8 @@ pub(crate) fn preparation_layout(
     let extra_bytes = extra_bytes.max(super::preparation::StepStorage::new(1, 0, 0)?.bytes as u64);
     let descriptors = u64::try_from(staging.descriptors).map_err(|_| Error::Capacity)?;
     let push_words = u64::try_from(staging.push_words).map_err(|_| Error::Capacity)?;
-    let push = push_words.checked_mul(4).ok_or(Error::Capacity)?;
-    let relocation_count = staging
-        .relocation_slots()
-        .map_err(|_| Error::Capacity)?
-        .checked_add(1)
-        .ok_or(Error::Capacity)?;
+    let push = push_words * 4;
+    let relocation_count = staging.relocation_slots().map_err(|_| Error::Capacity)? + 1;
     let relocations =
         Layout::array::<RelocationSlot>(relocation_count).map_err(|_| Error::Capacity)?;
     let slot = PreparationSlotLayout {
@@ -101,17 +97,10 @@ impl StateLayout {
             return Err(Error::Capacity);
         }
         let physical_tokens = u64::from(kv_tokens) + 1;
-        let kv_stride = physical_tokens
-            .checked_mul(u64::from(f.kv_heads))
-            .and_then(|n| n.checked_mul(u64::from(f.head_dim)))
-            .and_then(|n| n.checked_mul(2))
-            .and_then(|n| n.checked_add(255))
-            .map(|n| n & !255)
-            .ok_or(Error::Capacity)?;
-        let kv_bytes = kv_stride
-            .checked_mul(2)
-            .and_then(|n| n.checked_mul(u64::from(f.layers)))
-            .ok_or(Error::Capacity)?;
+        let kv_stride = ((((physical_tokens * u64::from(f.kv_heads)) * u64::from(f.head_dim)) * 2)
+            + 255)
+            & !255;
+        let kv_bytes = (kv_stride * 2) * u64::from(f.layers);
         let input_bytes = InputsLayout::new(f.sequence, f.batch as usize)?.bytes;
         // Active index total is bounded by the same physical token pool,
         // rather than a fabricated batch*context reservation.
@@ -143,10 +132,7 @@ pub struct ExecutionLayout {
     batch: usize,
 }
 fn append(at: &mut usize, count: usize, bytes: usize, alignment: usize) -> Result<usize> {
-    let start = at
-        .checked_add(alignment - 1)
-        .map(|n| n & !(alignment - 1))
-        .ok_or(Error::Capacity)?;
+    let start = (*at + alignment - 1) & !(alignment - 1);
     *at = count
         .checked_mul(bytes)
         .and_then(|n| start.checked_add(n))
@@ -229,25 +215,18 @@ impl ExecutionLayout {
         {
             return Err(Error::Invalid);
         }
-        // Validate all tensor lookups before publishing any typed argument view.
-        for i in 0..self.layer_count {
-            model.layer(i as u32).map_err(|_| Error::Invalid)?;
-        }
         let cpu = frame.as_mut_ptr();
         let layers = cpu.add(self.layers).cast::<Layer>();
         for i in 0..self.layer_count {
             let l = model.layer(i as u32).map_err(|_| Error::Invalid)?;
-            let k = kv
-                .address()
-                .checked_add(i as u64 * 2 * stride)
-                .ok_or(Error::Capacity)?;
+            let k = kv.address() + i as u64 * 2 * stride;
             layers.add(i).write(Layer {
                 input_norm: l.input_norm.address,
                 qkv_weight: l.qkv.address,
                 q_norm: l.query_norm.address,
                 k_norm: l.key_norm.address,
                 k,
-                v: k.checked_add(stride).ok_or(Error::Capacity)?,
+                v: (k + stride),
                 output_weight: l.output.address,
                 post_norm: l.output_norm.address,
                 gate_up_weight: l.gate_up.address,

@@ -40,22 +40,8 @@ impl<'a> Rounds<'a> {
         kv_slots: u32,
         device: sampling::Device,
     ) -> Result<Self> {
-        let layout = state::Layout::for_tokens(
-            model.schema(),
-            kv_slots.checked_sub(1).ok_or(Error::Bounds)?,
-        )?;
-        if layers.len() != model.facts().layers as usize
-            || state.bytes() < layout.bytes()
-            || !metadata
-                .kv()
-                .head(state.bytes())
-                .is_ok_and(|kv| state.same_bytes(kv))
-            || metadata.tokens() != layout.kv_tokens()
-            || device.compute_units == 0
-            || device.max_threads_per_sm == 0
-        {
-            return Err(Error::Invalid);
-        }
+        let layout = state::Layout::for_tokens(model.schema(), kv_slots - 1)?;
+
         workspace::Layout::maximum(model.schema())?.view(workspace, workspace::Buffer::Zeros)?;
         Ok(Self {
             model,
@@ -162,9 +148,7 @@ impl<'a> Rounds<'a> {
                 .1;
             let partials = wave.scratch.rows() * f.attention_maximum;
             let blocks = partials * (f.query_heads / f.kv_heads).div_ceil(tile);
-            if u64::from(blocks) > wave.inputs.tables.valid.bytes() {
-                return Err(Error::Bounds);
-            }
+
             wave.inputs.summary.partial_rows = partials;
             wave.inputs.summary.blocks = blocks;
         }
@@ -195,13 +179,8 @@ impl<'a> Rounds<'a> {
             prompt_stride: f.sequence,
             assignments: assignment,
         };
-        let b = self.metadata.prepare_draft(
-            common,
-            tokens,
-        )?;
-        if shape_rows < b.physical_rows {
-            return Err(Error::Bounds);
-        }
+        let b = self.metadata.prepare_draft(common, tokens)?;
+
         let scratch = if shape_rows > 16 {
             Scratch::bind_prompt(self.model, shape_rows, 1, 1, self.workspace)?
         } else {

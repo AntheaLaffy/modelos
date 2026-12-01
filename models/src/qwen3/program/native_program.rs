@@ -27,7 +27,6 @@ impl Model<'_> {
         relocations: (&'s mut [RelocationSlot], MappedRange<'_>),
         sample: bool,
     ) -> Result<(RecordedProgram<'s>, CopySlot)> {
-        self.validate_registry(registry)?;
         let timing = storage.timing;
         let (relocations, readback) = relocations;
         let mut sequence = storage.record(Some(relocations), &[])?;

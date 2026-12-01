@@ -48,9 +48,7 @@ impl<'a> KvAssignment<'a> {
     /// Verify each layer's K/V full logical pool lies in this SAME KV, over
     /// every extent it crosses (`MappedRange::sub`).
     pub fn contains(&self, address: u64, bytes: u64) -> Result<MappedRange<'a>> {
-        let offset = address
-            .checked_sub(self.kv.address())
-            .ok_or(Error::Invalid)?;
+        let offset = address - self.kv.address();
         self.kv.sub(offset, bytes)
     }
 }
@@ -82,36 +80,20 @@ impl Layout {
     /// Size the original ABI from CURRENT normalized Work in compute order.
     /// Decode Requests precede prefill Requests; a decode row has count one.
     pub fn for_work(work: &[Work], decode_rows: u32) -> Result<Self> {
-        if work.is_empty() || decode_rows as usize > work.len() {
-            return Err(Error::Invalid);
-        }
         let mut rows = 0u32;
         let mut indices = 0u32;
         for (i, w) in work.iter().enumerate() {
-            if w.count == 0
-                || w.handle.generation == 0
-                || w.request == 0
-                || i < (decode_rows as usize) && w.count != 1
-                || work[..i]
-                    .iter()
-                    .any(|old| old.handle.slot == w.handle.slot || old.request == w.request)
-            {
-                return Err(Error::Invalid);
-            }
-            rows = rows.checked_add(w.count).ok_or(Error::Bounds)?;
+            rows = rows + w.count;
             indices = indices
-                .checked_add(if i < (decode_rows as usize) {
-                    w.position.checked_add(1).ok_or(Error::Bounds)?
+                + if i < (decode_rows as usize) {
+                    w.position + 1
                 } else {
                     w.position
-                })
-                .ok_or(Error::Bounds)?;
+                };
         }
         let requests = u32::try_from(work.len()).map_err(|_| Error::Bounds)?;
         let extend = requests - decode_rows;
-        let indptr_count = requests
-            .checked_add(1 + u32::from(decode_rows != 0 && extend != 0))
-            .ok_or(Error::Bounds)?;
+        let indptr_count = requests + 1 + u32::from(decode_rows != 0 && extend != 0);
         Self::shape(rows, decode_rows, indices, indptr_count, extend)
     }
     /// Caller-charged upper footprint for this Image's row/Request limits and
@@ -120,14 +102,7 @@ impl Layout {
         if rows == 0 || requests == 0 {
             return Err(Error::Invalid);
         }
-        Ok(Self::shape(
-            rows,
-            0,
-            indices,
-            requests.checked_add(2).ok_or(Error::Bounds)?,
-            requests,
-        )?
-        .bytes)
+        Ok(Self::shape(rows, 0, indices, requests + 2, requests)?.bytes)
     }
     fn shape(
         rows: u32,
@@ -138,10 +113,8 @@ impl Layout {
     ) -> Result<Self> {
         let mut bytes = 0u64;
         let mut place = |count: u64, width: u64| -> Result<u64> {
-            let at = bytes.checked_add(15).ok_or(Error::Bounds)? & !15;
-            bytes = at
-                .checked_add(count.checked_mul(width).ok_or(Error::Bounds)?)
-                .ok_or(Error::Bounds)?;
+            let at = (bytes + 15) & !15;
+            bytes = at + (count * width);
             Ok(at)
         };
         let ids = place(rows as u64, 8)?;

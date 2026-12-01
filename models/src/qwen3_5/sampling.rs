@@ -23,10 +23,7 @@ pub fn build(
     tokens: MappedRange<'_>,
     zeros: MappedRange<'_>,
 ) -> Result<Sampling> {
-    let logits_bytes = (rows as u64)
-        .checked_mul(vocab as u64)
-        .and_then(|n| n.checked_mul(4))
-        .ok_or(Error::Bounds)?;
+    let logits_bytes = ((rows as u64) * vocab as u64) * 4;
     if logits.bytes() < logits_bytes || tokens.bytes() < rows as u64 * 8 {
         return Err(Error::Bounds);
     }

@@ -65,12 +65,12 @@ pub(crate) struct StepStorage {
 impl StepStorage {
     pub(crate) fn new(nodes: usize, flags: usize, copies: usize) -> Result<Self> {
         fn add(at: &mut usize, bytes: usize, alignment: usize) -> Result<usize> {
-            let start = at.checked_add(alignment - 1).ok_or(Error::Capacity)? & !(alignment - 1);
-            *at = start.checked_add(bytes).ok_or(Error::Capacity)?;
+            let start = (*at + alignment - 1) & !(alignment - 1);
+            *at = start + bytes;
             Ok(start)
         }
         let mut at = Timing::BYTES as usize;
-        let flag_at = add(&mut at, flags.checked_mul(4).ok_or(Error::Capacity)?, 4)?;
+        let flag_at = add(&mut at, flags * 4, 4)?;
         let words = if copies == 0 {
             0
         } else {
@@ -78,18 +78,10 @@ impl StepStorage {
         };
         let commands = add(&mut at, words * 4, 8)?;
         let release = add(&mut at, if copies == 0 { 0 } else { 4 }, 4)?;
-        let operands = add(
-            &mut at,
-            copies
-                .checked_mul(core::mem::size_of::<CopyOperands>())
-                .ok_or(Error::Capacity)?,
-            8,
-        )?;
+        let operands = add(&mut at, copies * core::mem::size_of::<CopyOperands>(), 8)?;
         let node_at = add(
             &mut at,
-            nodes
-                .checked_mul(core::mem::size_of::<modelos_core::step::Node>())
-                .ok_or(Error::Capacity)?,
+            nodes * core::mem::size_of::<modelos_core::step::Node>(),
             core::mem::align_of::<modelos_core::step::Node>(),
         )?;
         let scratch_bytes = modelos_core::model::program::step_storage_bytes(nodes)? as usize;
@@ -227,9 +219,7 @@ impl<'a> ProgramPreparation<'a> {
     {
         let range = slot.storage().rows;
         let aliases = self.slot_aliases(slot)?;
-        if aliases.rows.len() as u64 != range.bytes() {
-            return Err(Error::Invalid);
-        }
+
         Ok((range, &*aliases.rows))
     }
 
@@ -247,11 +237,7 @@ impl<'a> ProgramPreparation<'a> {
     {
         let range = slot.storage().readback;
         let aliases = self.slot_aliases(slot)?;
-        if aliases.readback.is_empty()
-            || aliases.readback.len() as u64 * core::mem::size_of::<i64>() as u64 != range.bytes()
-        {
-            return Err(Error::Invalid);
-        }
+
         Ok((range, &*aliases.readback))
     }
 
@@ -275,13 +261,7 @@ impl<'a> ProgramPreparation<'a> {
         let areas = slot.storage();
         let aliases = self.slot_aliases(slot)?;
         let descriptor_source = areas.descriptor_source.ok_or(Error::Invalid)?;
-        if aliases.descriptor_source.len() as u64 != descriptor_source.bytes()
-            || aliases.push.len() as u64 * 4 != areas.push.bytes()
-            || aliases.signal.len() != 1
-            || aliases.extra.len() < Timing::BYTES as usize / core::mem::size_of::<u64>()
-        {
-            return Err(Error::Invalid);
-        }
+
         let timing_range = areas
             .extra
             .ok_or(Error::Invalid)?
@@ -350,9 +330,7 @@ impl<'a> ProgramPreparation<'a> {
     ) -> Result<(MappedRange<'a>, *mut u8)> {
         let area = slot.storage().extra.ok_or(Error::State)?;
         let aliases = self.slot_aliases(slot)?;
-        if area.bytes() < layout.bytes as u64 || aliases.extra.len() * 8 < layout.bytes {
-            return Err(Error::Capacity);
-        }
+
         Ok((area, aliases.extra.as_mut_ptr().cast()))
     }
 
@@ -412,22 +390,7 @@ impl<'a> ProgramPreparation<'a> {
         context: &Storage<'a>,
         sampled: bool,
     ) -> Result<&InstalledProgram<'a>> {
-        let mut rows = 0u32;
-        for (index, work) in batch.iter().enumerate() {
-            rows = rows.checked_add(work.count).ok_or(Error::Capacity)?;
-            if last_rows.get(index).copied() != Some(rows - 1) {
-                return Err(Error::Invalid);
-            }
-        }
-        if plan.config.phase > 1
-            || plan.config.rows == 0
-            || plan.config.rows != rows
-            || plan.config.outputs as usize != batch.len()
-            || last_rows.len() != batch.len()
-            || (plan.config.phase == 1 && batch.iter().any(|work| work.count != 1))
-        {
-            return Err(Error::Invalid);
-        }
+        let rows = plan.config.rows;
         let mut config = plan.config;
         config.tokens = 0; // The explicit readback relocation is a binding, not geometry.
         let geometry = Geometry::Dense(config, sampled);
@@ -457,8 +420,7 @@ impl<'a> ProgramPreparation<'a> {
         if (&*self.cache.get()).is_some() {
             self.recycle_template();
         }
-        let (mut storage, relocations) =
-            self.slot_recording_storage(slot, context)?;
+        let (mut storage, relocations) = self.slot_recording_storage(slot, context)?;
         let (recorded, copy_slot) = model
             .record_native_relocatable(
                 plan,

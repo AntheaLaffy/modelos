@@ -109,15 +109,12 @@ impl WmmaGemm {
             0
         };
         let swizzle = 1 << log;
-        let grid_x = tiled_m.checked_mul(swizzle).ok_or(Error::Bounds)?;
+        let grid_x = tiled_m * swizzle;
         let grid_y = tiled_n.div_ceil(swizzle);
         let k_size = ((k as u64 + splits as u64 - 1) / splits as u64 + 63) & !63;
         let tiled_k = (k as u64 + k_size - 1) / k_size;
         let stride_d = if splits > 1 { m as u64 * n as u64 } else { 0 };
-        let workspace_bytes = stride_d
-            .checked_mul(tiled_k)
-            .and_then(|n| n.checked_mul(2))
-            .ok_or(Error::Bounds)?;
+        let workspace_bytes = (stride_d * tiled_k) * 2;
         let mut p = [0; 360];
         for (at, value) in [
             (0, m),

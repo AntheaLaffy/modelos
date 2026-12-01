@@ -43,9 +43,7 @@ fn clear_copies(n: u64) -> Result<usize> {
     let mut covered = n.min(4096);
     let mut count = 1usize;
     while covered < n {
-        covered = covered
-            .checked_add(covered.min(n - covered).min(u32::MAX as u64))
-            .ok_or(Error::Bounds)?;
+        covered = (covered + covered.min(n - covered).min(u32::MAX as u64));
         count += 1;
     }
     Ok(count)
@@ -92,45 +90,31 @@ impl Model<'_> {
         let f = self.facts();
         let state = super::state::Layout::for_tokens(self.schema(), 1)?;
         let counts = state.layer_counts();
-        let kernels = (counts[0] as usize)
-            .checked_mul(24)
-            .and_then(|n| (counts[1] as usize).checked_mul(20)?.checked_add(n))
-            .and_then(|n| n.checked_add(6))
-            .ok_or(Error::Bounds)?;
+        let kernels = ((counts[1] as usize * 20 + ((counts[0] as usize) * 24)) + 6);
         let [conv, recurrent] = state.cell_bytes();
-        let clears = clear_copies(conv)?
-            .checked_add(clear_copies(recurrent)?)
-            .and_then(|n| n.checked_mul(counts[0] as usize))
-            .and_then(|n| n.checked_mul(f.batch as usize))
-            .ok_or(Error::Bounds)?;
+        let clears = (((clear_copies(conv)? + clear_copies(recurrent)?) * counts[0] as usize)
+            * f.batch as usize);
         let [_, vh, _, vd, _] = self.schema().linear_geometry()?;
         let chunk = self.compiled()?.prefill(self.schema())?.1.chunk;
-        let matrix = u64::from(f.rows.min(super::workspace::PROMPT_WAVE_ROWS))
-            .checked_mul(u64::from(vh))
-            .and_then(|n| n.checked_mul(u64::from(chunk)))
-            .and_then(|n| n.checked_mul(2))
-            .ok_or(Error::Bounds)?;
-        let resets = clear_copies(matrix)?
-            .checked_mul(counts[0] as usize)
-            .ok_or(Error::Bounds)?;
+        let matrix = (((u64::from(f.rows.min(super::workspace::PROMPT_WAVE_ROWS))
+            * u64::from(vh))
+            * u64::from(chunk))
+            * 2);
+        let resets = (clear_copies(matrix)? * counts[0] as usize);
         let columns = (f.query_heads as u64 * f.head_dim as u64).max(vh as u64 * vd as u64);
         let tails =
-            clear_copies(f.rows.min(super::workspace::PROMPT_WAVE_ROWS) as u64 * columns * 2)?
-                .checked_mul(f.layers as usize)
-                .ok_or(Error::Bounds)?;
-        let copies = clears
-            .checked_add(resets)
-            .and_then(|n| n.checked_add((counts[0] as usize + counts[1] as usize).checked_mul(2)?))
-            .and_then(|n| n.checked_add(tails))
-            .and_then(|n| n.checked_add(f.batch as usize))
-            .and_then(|n| n.checked_add(clear_copies(f.batch as u64 * f.hidden as u64 * 2).ok()?))
-            .and_then(|n| n.checked_add(2 + f.batch as usize))
-            .ok_or(Error::Bounds)?;
+            (clear_copies(f.rows.min(super::workspace::PROMPT_WAVE_ROWS) as u64 * columns * 2)?
+                * f.layers as usize);
+        let copies = ((((((clears + resets)
+            + (counts[0] as usize + counts[1] as usize) * 2)
+            + tails)
+            + f.batch as usize)
+            + clear_copies(f.batch as u64 * f.hidden as u64 * 2)?)
+            + 2
+            + f.batch as usize);
         #[cfg(modelos_observe_stages)]
-        let copies = copies
-            .checked_add(super::observation::Geometry::of(self.schema())?.count())
-            .and_then(|n| n.checked_add(super::observation::PREFILL_VIEWS * 2))
-            .ok_or(Error::Bounds)?;
+        let copies = ((copies + super::observation::Geometry::of(self.schema())?.count())
+            + super::observation::PREFILL_VIEWS * 2);
         StagingLayout::for_launches(bank, kernels, kernels, copies)
     }
 
@@ -165,30 +149,13 @@ impl Model<'_> {
         // clear its padded tail. Each plane is inside this actual workspace.
         // The other COPYs are metadata, last-hidden gather and sampler reset.
         let clears = clear_copies(super::workspace::Layout::maximum(self.schema())?.bytes())?;
-        let copies = clears
-            .checked_mul(6)
-            .and_then(|n| n.checked_add(3))
-            .ok_or(Error::Bounds)?;
+        let copies = ((clears * 6) + 3);
         let draft = StagingLayout::for_launches(bank, kernels, kernels, copies)?;
-        let count = (self.facts().batch as usize)
-            .checked_mul(2)
-            .ok_or(Error::Bounds)?;
+        let count = ((self.facts().batch as usize) * 2);
         Ok(StagingLayout {
-            descriptors: draft
-                .descriptors
-                .checked_mul(count)
-                .and_then(|n| target.descriptors.checked_add(n))
-                .ok_or(Error::Bounds)?,
-            push_words: draft
-                .push_words
-                .checked_mul(count)
-                .and_then(|n| target.push_words.checked_add(n))
-                .ok_or(Error::Bounds)?,
-            kernels: draft
-                .kernels
-                .checked_mul(count)
-                .and_then(|n| target.kernels.checked_add(n))
-                .ok_or(Error::Bounds)?,
+            descriptors: (target.descriptors + (draft.descriptors * count)),
+            push_words: (target.push_words + (draft.push_words * count)),
+            kernels: (target.kernels + (draft.kernels * count)),
         })
     }
 }

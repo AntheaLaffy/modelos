@@ -20,14 +20,12 @@ use modelos_core::{
 use qwen3::native::metadata::KvAssignment;
 struct InputSlot {
     prompt: u32,
-    budget: u32,
     reservation: Option<KvReservation>,
     speculation: Cell<Speculation>,
 }
 impl InputSlot {
     const EMPTY: Self = Self {
         prompt: 0,
-        budget: 0,
         reservation: None,
         speculation: Cell::new(Speculation::EMPTY),
     };
@@ -48,21 +46,11 @@ pub struct InputsLayout {
 impl InputsLayout {
     /// Reserve no physical memory; size only the SAME owner's metadata arena.
     pub fn new(sequence: u32, count: usize) -> Result<Self> {
-        if sequence == 0 || count == 0 || count > u32::MAX as usize {
-            return Err(Error::Invalid);
-        }
-        let total = count
-            .checked_mul(sequence as usize)
-            .ok_or(Error::Capacity)?;
+        let total = count * sequence as usize;
         let mut bytes = 0;
         fn place<T>(bytes: &mut usize, n: usize) -> Result<usize> {
-            let at = bytes
-                .checked_add(align_of::<T>() - 1)
-                .ok_or(Error::Capacity)?
-                & !(align_of::<T>() - 1);
-            *bytes = at
-                .checked_add(n.checked_mul(size_of::<T>()).ok_or(Error::Capacity)?)
-                .ok_or(Error::Capacity)?;
+            let at = (*bytes + align_of::<T>() - 1) & !(align_of::<T>() - 1);
+            *bytes = at + (n * size_of::<T>());
             if *bytes > isize::MAX as usize {
                 return Err(Error::Capacity);
             }
@@ -110,19 +98,7 @@ impl<'a> Inputs<'a> {
         source: &'a mut dyn ReservationSource,
     ) -> Result<Self> {
         let layout = InputsLayout::new(sequence, count)?;
-        if layout.bytes as u64 > range.bytes()
-            || backing
-                .len()
-                .checked_mul(8)
-                .is_none_or(|n| n < layout.bytes)
-            || backing.as_ptr() as usize
-                % align_of::<InputSlot>()
-                    .max(align_of::<KvAssignment<'_>>())
-                    .max(align_of::<Commit>())
-                != 0
-        {
-            return Err(Error::Invalid);
-        }
+
         let cpu = backing.as_mut_ptr().cast::<u8>();
         for i in 0..count {
             cpu.add(layout.slots)
@@ -160,14 +136,6 @@ impl<'a> Inputs<'a> {
     /// Its rows are staged before publication and cannot be changed by another
     /// target, restore, release or reservation until every peer has completed.
     pub(super) unsafe fn round_tokens(&self, work: Work) -> Result<&'a [UnsafeCell<u32>]> {
-        let reservation = self.reservation(work);
-        let end = work
-            .position
-            .checked_add(work.count)
-            .ok_or(Error::Capacity)?;
-        if work.count == 0 || end > reservation.capacity() || end as usize > self.layout.sequence {
-            return Err(Error::Invalid);
-        }
         let first = work.handle.slot as usize * self.layout.sequence + work.position as usize;
         Ok(slice::from_raw_parts(
             self.cpu
@@ -181,34 +149,9 @@ impl<'a> Inputs<'a> {
     pub(super) fn capacity(&self) -> usize {
         self.layout.count
     }
-    pub(super) fn sequence(&self) -> usize {
-        self.layout.sequence
-    }
-    pub(super) fn reserve(
-        &mut self,
-        w: Work,
-        prompt: &[u32],
-        budget: u32,
-        vocab: u32,
-    ) -> Result<()> {
+    pub(super) fn reserve(&mut self, w: Work, prompt: &[u32], budget: u32) -> Result<()> {
         let i = w.handle.slot as usize;
-        let slot = self.slots().get(i).ok_or(Error::Capacity)?;
-        if slot.reservation.is_some() {
-            return Err(Error::State);
-        }
-        if w.position != 0
-            || w.request == 0
-            || prompt.is_empty()
-            || budget == 0
-            || prompt.len() != w.count as usize
-            || prompt
-                .len()
-                .checked_add(budget as usize)
-                .is_none_or(|n| n > self.layout.sequence)
-            || prompt.iter().any(|&t| t >= vocab)
-        {
-            return Err(Error::Invalid);
-        }
+
         let demand = KvDemand::new(w.request, w.count, budget).map_err(kv_error)?;
         let reservation = self.source.reserve(w.handle, demand).map_err(kv_error)?;
         let ids = unsafe {
@@ -235,7 +178,6 @@ impl<'a> Inputs<'a> {
         }
         *self.slot_mut(i) = InputSlot {
             prompt: w.count,
-            budget,
             reservation: Some(reservation),
             speculation: Cell::new(Speculation::EMPTY),
         };
@@ -255,9 +197,7 @@ impl<'a> Inputs<'a> {
     pub(super) fn consumed(&self, w: Work) -> Result<&[u32]> {
         let r = self.reservation(w);
         let n = usize::try_from(r.version().position).map_err(|_| Error::Capacity)?;
-        if n > r.capacity() as usize || n > self.layout.sequence {
-            return Err(Error::State);
-        }
+
         let start = w.handle.slot as usize * self.layout.sequence;
         Ok(&self.words()[start..start + n])
     }
@@ -273,9 +213,7 @@ impl<'a> Inputs<'a> {
             return Ok(None);
         }
         let token = self.speculation(w).cached(w.position, w.token);
-        if token.is_some() && reservation.version().position <= u64::from(w.position) {
-            return Err(Error::Stale);
-        }
+
         Ok(token)
     }
     /// Stage a known decode input and its already fenced proposals into the
@@ -283,14 +221,7 @@ impl<'a> Inputs<'a> {
     pub(super) fn stage_candidates(&self, w: Work, count: u32) -> Result<()> {
         let state = self.speculation(w);
         let proposals = state.proposals(w.position, w.token);
-        if count == 0
-            || count as usize > 1 + proposals.len()
-            || w.position
-                .checked_add(count)
-                .is_none_or(|end| end > self.reservation(w).capacity())
-        {
-            return Err(Error::Invalid);
-        }
+
         let start = w.handle.slot as usize * self.layout.sequence + w.position as usize;
         unsafe {
             let tokens = self.cpu.add(self.layout.words).cast::<u32>().add(start);
@@ -300,18 +231,8 @@ impl<'a> Inputs<'a> {
         Ok(())
     }
     pub(super) fn round_rows(&self, w: Work, quantum: u32) -> Result<u32> {
-        let prompt = self.prompt(w)?;
         let slot = &self.slots()[w.handle.slot as usize];
-        if w.count as usize != prompt.len()
-            || quantum == 0
-            || w.position
-                >= slot
-                    .prompt
-                    .checked_add(slot.budget)
-                    .ok_or(Error::Capacity)?
-        {
-            return Err(Error::Invalid);
-        }
+
         Ok(if w.position < slot.prompt {
             quantum.min(slot.prompt - w.position)
         } else {
@@ -319,10 +240,7 @@ impl<'a> Inputs<'a> {
         })
     }
     pub(super) fn needs_sample(&self, w: Work) -> Result<bool> {
-        Ok(
-            w.position.checked_add(w.count).ok_or(Error::Capacity)? as usize
-                >= self.prompt(w)?.len(),
-        )
+        Ok((w.position + w.count) as usize >= self.prompt(w)?.len())
     }
     pub(super) fn release(&mut self, w: Work) -> Result<()> {
         if self
@@ -364,12 +282,6 @@ impl<'a> Inputs<'a> {
         work: &[Work],
         kv: MappedRange<'a>,
     ) -> Result<&'a [KvAssignment<'a>]> {
-        if self.assigned != 0
-            || kv.mapping().object() != self.source.object()
-            || work.len() > self.layout.count
-        {
-            return Err(Error::State);
-        }
         for w in work {
             let i = w.handle.slot as usize;
             let slot: &'a InputSlot = &*self.cpu.add(self.layout.slots).cast::<InputSlot>().add(i);
@@ -412,14 +324,6 @@ impl<'a> Inputs<'a> {
         version: &Version,
         done: &modelos_core::model::program::CompletedStep<'_>,
     ) -> Result<()> {
-        let prompt = self.prompt(w)?;
-        let n = usize::try_from(version.position).map_err(|_| Error::Capacity)?;
-        if n > prompt.len()
-            || version.history[1] != (if n == 0 { -1 } else { prompt[n - 1] as i32 })
-            || version.history[0] != (if n < 2 { -1 } else { prompt[n - 2] as i32 })
-        {
-            return Err(Error::Invalid);
-        }
         self.reservation(w)
             .restore_after_fence(done, version)
             .map_err(kv_error)?;
@@ -434,22 +338,11 @@ impl<'a> Inputs<'a> {
         work: &[Work],
         keeps: &[u32],
     ) -> Result<()> {
-        if work.len() != self.assigned
-            || (!keeps.is_empty() && keeps.len() != work.len())
-        {
-            return Err(Error::State);
-        }
         if work.is_empty() {
             return Ok(());
         }
         let records = self.cpu.add(self.layout.commits).cast::<Commit>();
         for (i, (w, a)) in work.iter().zip(self.assignments()).enumerate() {
-            if a.reservation().handle() != w.handle
-                || a.reservation().request() != w.request
-                || a.reservation().version().position != u64::from(w.position)
-            {
-                return Err(Error::Stale);
-            }
             let prompt = self.prompt(*w)?;
             if w.position as usize >= prompt.len() {
                 if w.count == 1 {

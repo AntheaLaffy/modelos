@@ -13,7 +13,6 @@ impl Model<'_> {
     /// add seven. Gather runs are at most the Image batch, plus counter zero.
     /// Actual emitters still validate and report used extents before posting.
     pub fn native_staging_layout(&self, registry: Registry<'_>) -> Result<StagingLayout> {
-        self.validate_registry(registry)?;
         let bank = registry.largest_constant_bank().ok_or(Error::Missing)?;
         self.native_staging_layout_for_bank(bank)
     }

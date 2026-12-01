@@ -17,7 +17,6 @@ pub struct NativeRounds<'a> {
     layers: &'a [Layer],
     pub(super) inputs: &'a NativeInputs<'a>,
     last: *mut u32,
-    count: usize,
     kv_slots: u32,
     compute_units: u32,
     norm_abi: u32,
@@ -43,16 +42,7 @@ impl<'a> NativeRounds<'a> {
         compute_units: u32,
     ) -> Result<Self> {
         let layout = WorkspaceLayout::for_model(model).map_err(|_| Error::Invalid)?;
-        if workspace.bytes() < layout.bytes
-            || workspace.address() & 255 != 0
-            || layers.len() != model.facts().layers as usize
-            || last.len() < model.facts().batch as usize
-            || kv_slots == 0
-            || kv_slots > model.facts().kv_slots
-            || compute_units == 0
-        {
-            return Err(Error::Invalid);
-        }
+
         Ok(Self {
             model,
             workspace,
@@ -60,7 +50,6 @@ impl<'a> NativeRounds<'a> {
             layers,
             inputs,
             last: last.as_mut_ptr(),
-            count: last.len(),
             kv_slots,
             compute_units,
             norm_abi: workspace::norm_abi(registry).map_err(|_| Error::Invalid)?,
@@ -93,27 +82,19 @@ impl<'a> NativeRounds<'a> {
         work: &'a [Work],
         output: MappedRange<'a>,
     ) -> Result<(Forward<'a>, &'a [u32], bool)> {
-        if work.is_empty() || work.len() > self.count {
-            return Err(Error::Invalid);
-        }
         let mut leading = 0;
         let mut extend = false;
         let mut sample = false;
         for w in work {
             let decode = w.position as usize >= c.inputs.prompt(*w)?.len();
             if decode {
-                if extend {
-                    return Err(Error::Invalid);
-                }
                 leading += 1;
             } else {
                 extend = true;
             }
             sample |= c.inputs.needs_sample(*w)?;
         }
-        if (phase == Phase::Prefill) != extend {
-            return Err(Error::Invalid);
-        }
+
         let last = core::slice::from_raw_parts_mut(self.last, work.len());
         let forward = self
             .layout

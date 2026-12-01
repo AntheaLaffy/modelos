@@ -32,17 +32,9 @@ impl ExtendAttention {
     /// rows remain separate views of this Step's packed QKV. The owner checks
     /// all metadata contents and complete extents before publishing the Step.
     pub fn build(&self) -> Result<ExtendLaunch> {
-        let q = self
-            .query_heads
-            .checked_mul(self.head_dim)
-            .ok_or(Error::Bounds)?;
-        let kv = self
-            .kv_heads
-            .checked_mul(self.head_dim)
-            .ok_or(Error::Bounds)?;
-        let packed = q
-            .checked_add(kv.checked_mul(2).ok_or(Error::Bounds)?)
-            .ok_or(Error::Bounds)?;
+        let q = self.query_heads * self.head_dim;
+        let kv = self.kv_heads * self.head_dim;
+        let packed = q + (kv * 2);
         if self.head_dim == 0
             || self.kv_heads == 0
             || self.query_heads % self.kv_heads != 0

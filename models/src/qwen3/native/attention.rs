@@ -57,17 +57,9 @@ impl DecodeAttention {
     /// policy. Eight is the compiled storage capacity, not a requirement to
     /// launch empty CTAs. Keep all partial/reduction strides unchanged.
     pub fn build_with_maximum(&self, stage: u32, maximum: u32) -> Result<AttentionLaunch> {
-        let q = self
-            .query_heads
-            .checked_mul(self.head_dim)
-            .ok_or(Error::Bounds)?;
-        let kv = self
-            .kv_heads
-            .checked_mul(self.head_dim)
-            .ok_or(Error::Bounds)?;
-        let packed = q
-            .checked_add(kv.checked_mul(2).ok_or(Error::Bounds)?)
-            .ok_or(Error::Bounds)?;
+        let q = self.query_heads * self.head_dim;
+        let kv = self.kv_heads * self.head_dim;
+        let packed = q + (kv * 2);
         if self.head_dim == 0 || self.kv_heads == 0 || self.query_heads % self.kv_heads != 0 {
             return Err(Error::Invalid);
         }

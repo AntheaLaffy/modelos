@@ -90,10 +90,7 @@ impl TensorKernel {
             }
             0
         } else {
-            let n = self
-                .rows
-                .checked_mul(self.vocab_size)
-                .ok_or(Error::Bounds)?;
+            let n = self.rows * self.vocab_size;
             // TensorIterator's uint32 variant also bounds byte offsets.
             if n as u64 * 4 > i32::MAX as u64 {
                 return Err(Error::Bounds);
@@ -153,10 +150,7 @@ impl TensorKernel {
                 {
                     return Err(Error::Invalid);
                 }
-                let target = self
-                    .device_cores
-                    .checked_mul(self.max_threads_per_sm / 512)
-                    .ok_or(Error::Bounds)?;
+                let target = self.device_cores * (self.max_threads_per_sm / 512);
                 let height = (1u32 << (31 - self.rows.leading_zeros())).min(16);
                 let width = 512 / height;
                 // Same setReduceConfig policy: input-contiguous vector4,

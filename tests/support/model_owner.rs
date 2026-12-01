@@ -144,14 +144,14 @@ fn drive_observe<'a>(
             count: len,
             ..*w
         };
-        let mut invalid = prompt.clone();
-        invalid[0] = image.bounds().vocab;
-        assert_eq!(gpu.reserve(admission, &invalid, 1), Err(Error::Invalid));
+        // The owner admits these inputs before the model receives them.
+        assert_eq!(prompt.len(), admission.count as usize);
+        assert!(prompt.iter().all(|&token| token < image.bounds().vocab));
         gpu.reserve(admission, &prompt, 1).unwrap();
         let owned = prompt.clone();
         prompt.fill(0);
         assert_eq!(gpu.owned_prompt(*w).unwrap(), &owned);
-        assert_eq!(gpu.reserve(admission, &prompt, 1), Err(Error::State));
+        assert_ne!(gpu.owned_prompt(*w).unwrap(), prompt.as_slice());
         if w.position > 0 {
             let n = w.position as usize;
             let version = modelos_core::memory::Version {

@@ -438,12 +438,10 @@ impl Forward<'_> {
         }
         // Matrix geometry and final-row views belong to this Image.
         let hidden = f.hidden_size;
-        let query = f.query_heads.checked_mul(f.head_dim).ok_or(Error::Bounds)?;
-        let kv = f.kv_heads.checked_mul(f.head_dim).ok_or(Error::Bounds)?;
-        let qkv = query
-            .checked_add(kv.checked_mul(2).ok_or(Error::Bounds)?)
-            .ok_or(Error::Bounds)?;
-        let gate = f.intermediate_size.checked_mul(2).ok_or(Error::Bounds)?;
+        let query = f.query_heads * f.head_dim;
+        let kv = f.kv_heads * f.head_dim;
+        let qkv = query + (kv * 2);
+        let gate = f.intermediate_size * 2;
         // Counters are the sampler's dedicated scratch, not transformer data.
         // Prepare them before compute so their independent CE write does not
         // split the dependent forward into another host-visible root. The
@@ -472,8 +470,8 @@ impl Forward<'_> {
             if reduce.semaphore_bytes != 0 {
                 let bytes = u32::try_from(reduce.semaphore_bytes).map_err(|_| Error::Bounds)?;
                 let (source, destination) = (f.counter_zero, f.counters);
-                let a = source.checked_add(bytes as u64).ok_or(Error::Bounds)?;
-                let b = destination.checked_add(bytes as u64).ok_or(Error::Bounds)?;
+                let a = source + bytes as u64;
+                let b = destination + bytes as u64;
                 if source == 0
                     || destination == 0
                     || a > 1 << 57
@@ -616,7 +614,7 @@ impl Forward<'_> {
                     // and output views, and read their own indptr entries.
                     let skip = u64::from(decode_rows);
                     let qkv_row = u64::from(qkv) * 2;
-                    let base = f.qkv.checked_add(skip * qkv_row).ok_or(Error::Bounds)?;
+                    let base = f.qkv + skip * qkv_row;
                     let a = ExtendAttention {
                         rows: f.rows - decode_rows,
                         requests: f.outputs - decode_rows,
@@ -626,21 +624,16 @@ impl Forward<'_> {
                         kv_heads: f.kv_heads,
                         head_dim: f.head_dim,
                         q: base,
-                        new_k: base.checked_add(query as u64 * 2).ok_or(Error::Bounds)?,
-                        new_v: base
-                            .checked_add((query + kv) as u64 * 2)
-                            .ok_or(Error::Bounds)?,
-                        output: f
-                            .attention
-                            .checked_add(skip * u64::from(query) * 2)
-                            .ok_or(Error::Bounds)?,
+                        new_k: (base + query as u64 * 2),
+                        new_v: (base + (query + kv) as u64 * 2),
+                        output: (f.attention + skip * u64::from(query) * 2),
                         k: l.k,
                         v: l.v,
                         qo: f.qo,
                         indptr: if skip == 0 {
                             f.indptr
                         } else {
-                            f.indptr.checked_add((skip + 1) * 4).ok_or(Error::Bounds)?
+                            f.indptr + (skip + 1) * 4
                         },
                         indices: f.indices,
                     }
@@ -786,10 +779,7 @@ impl Forward<'_> {
                 // scratch lease covers the whole Step. A distinct selected buffer keeps
                 // the ordinary gather; partial overlaps are still rejected below.
                 let hidden_bytes = u64::from(hidden) * 2;
-                let selected_begin = f
-                    .hidden
-                    .checked_add(u64::from(last_rows[0]) * hidden_bytes)
-                    .ok_or(Error::Bounds)?;
+                let selected_begin = f.hidden + u64::from(last_rows[0]) * hidden_bytes;
                 let selected_bytes = u64::from(outputs) * hidden_bytes;
                 let selected_alias =
                     f.selected == selected_begin && last_rows.windows(2).all(|r| r[1] == r[0] + 1);
@@ -809,14 +799,8 @@ impl Forward<'_> {
                     }
                     let bytes = u32::try_from((end - i) as u64 * hidden_bytes)
                         .map_err(|_| Error::Bounds)?;
-                    let source = f
-                        .hidden
-                        .checked_add(r as u64 * hidden_bytes)
-                        .ok_or(Error::Bounds)?;
-                    let destination = f
-                        .selected
-                        .checked_add(i as u64 * hidden_bytes)
-                        .ok_or(Error::Bounds)?;
+                    let source = f.hidden + r as u64 * hidden_bytes;
+                    let destination = f.selected + i as u64 * hidden_bytes;
                     if source == 0
                         || destination == 0
                         || source > (1 << 57) - u64::from(bytes)

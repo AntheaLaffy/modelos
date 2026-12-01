@@ -54,11 +54,7 @@ impl Divide {
             let strides = if dim == 0 {
                 [2, 2, 0]
             } else {
-                [
-                    self.output_stride.checked_mul(2).ok_or(Error::Bounds)?,
-                    self.input_stride.checked_mul(2).ok_or(Error::Bounds)?,
-                    0,
-                ]
+                [(self.output_stride * 2), (self.input_stride * 2), 0]
             };
             for (i, v) in strides.into_iter().enumerate() {
                 p.word(312 + dim * 12 + i * 4, v);
@@ -125,7 +121,7 @@ impl Logits {
         let output = output.address();
         let flat = input_stride == self.columns && output_stride == self.columns;
         let columns = if flat {
-            rows.checked_mul(self.columns).ok_or(Error::Bounds)?
+            rows * self.columns
         } else {
             self.columns
         };

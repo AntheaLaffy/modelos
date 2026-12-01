@@ -207,12 +207,8 @@ pub struct Layout {
     bytes: u64,
     spans: [Span; COUNT],
 }
-fn mul(a: u64, b: u64) -> Result<u64> {
-    a.checked_mul(b).ok_or(Error::Bounds)
-}
-fn align(a: u64) -> Result<u64> {
-    a.checked_add(255).map(|v| v & !255).ok_or(Error::Bounds)
-}
+
+
 impl Layout {
     /// One owner reserves the maximum arena once. Row/chunk views for a
     /// particular drained round never create another Mapping or allocation.
@@ -223,11 +219,7 @@ impl Layout {
             schema,
             f.rows.min(PROMPT_WAVE_ROWS),
             f.batch,
-            f.rows
-                .min(PROMPT_WAVE_ROWS)
-                .div_ceil(chunk)
-                .checked_add(f.batch - 1)
-                .ok_or(Error::Bounds)?,
+            f.rows.min(PROMPT_WAVE_ROWS).div_ceil(chunk) + f.batch - 1,
         )
     }
     /// These are the original available matrix shapes, not Request admission
@@ -252,11 +244,7 @@ impl Layout {
             || requests > rows
             || f.attention_maximum == 0
             || chunks < requests
-            || chunks
-                > rows
-                    .div_ceil(spec.chunk)
-                    .checked_add(requests - 1)
-                    .ok_or(Error::Bounds)?
+            || chunks > (rows.div_ceil(spec.chunk) + requests - 1)
         {
             return Err(Error::Unsupported);
         }
@@ -274,11 +262,11 @@ impl Layout {
         let r = rows as u64;
         let h = f.hidden as u64;
         let i = f.intermediate as u64;
-        let q = mul(f.query_heads as u64, f.head_dim as u64)?;
-        let k = mul(f.kv_heads as u64, f.head_dim as u64)?;
+        let q = f.query_heads as u64 * f.head_dim as u64;
+        let k = f.kv_heads as u64 * f.head_dim as u64;
         let [kh, vh, kd, vd, _] = schema.linear_geometry()?.map(u64::from);
-        let v = mul(vh, vd)?;
-        let channels = 2 * mul(kh, kd)? + v;
+        let v = vh * vd;
+        let channels = 2 * (kh * kd) + v;
         let packed = (channels + v).max(2 * q + 2 * k);
         let max_inner = h.max(q).max(v);
         let mut workspace = 0;
@@ -306,8 +294,8 @@ impl Layout {
             spans: [Span::default(); COUNT],
         };
         let mut take = |b: Buffer, elements: u64, width: u64| -> Result<()> {
-            let start = align(result.bytes)?;
-            let bytes = mul(elements, width)?;
+            let start = (result.bytes + 255) & !255;
+            let bytes = elements * width;
             if bytes == 0 {
                 return Err(Error::Bounds);
             }
@@ -315,7 +303,7 @@ impl Layout {
                 offset: start,
                 bytes,
             };
-            result.bytes = start.checked_add(bytes).ok_or(Error::Bounds)?;
+            result.bytes = start + bytes;
             Ok(())
         };
         // Explicit diagnostic builds keep one fixed prefix in this same
@@ -342,7 +330,7 @@ impl Layout {
             // one fixed offset across decode/prompt/draft shape changes.
             take(
                 Buffer::MtpTarget,
-                mul(f.rows.min(PROMPT_WAVE_ROWS) as u64, h)?,
+                f.rows.min(PROMPT_WAVE_ROWS) as u64 * h,
                 2,
             )?;
         }
@@ -371,35 +359,32 @@ impl Layout {
             (Buffer::Activation, i, 2),
             (Buffer::QuantFp4, h.max(i), 1),
         ] {
-            take(b, mul(r, columns)?, width)?;
+            take(b, r * columns, width)?;
         }
-        take(Buffer::Logits, mul(sample_rows as u64, f.vocab as u64)?, 2)?;
+        take(Buffer::Logits, sample_rows as u64 * f.vocab as u64, 2)?;
         take(
             Buffer::LogitsFloat,
-            mul(sample_rows as u64, f.vocab as u64)?,
+            sample_rows as u64 * f.vocab as u64,
             4,
         )?;
-        take(Buffer::ScaleFp4, mul(sf_rows, sf_columns)?, 1)?;
+        take(Buffer::ScaleFp4, sf_rows * sf_columns, 1)?;
         take(Buffer::Fp8Workspace, workspace, 1)?;
-        take(Buffer::GateWorkspace, mul(mul(r, 2 * vh)?, 16)?, 2)?;
+        take(Buffer::GateWorkspace, (r * 2 * vh) * 16, 2)?;
         // Prompt planning currently uses the original direct attention path.
         // Do not reserve every decode split's large prompt intermediates.
-        let partial_rows = mul(
-            r,
-            if prompt {
-                1
-            } else {
-                f.attention_maximum as u64
-            },
-        )?;
-        take(Buffer::AttentionPartial, mul(partial_rows, q)?, 2)?;
+        let partial_rows = r * if prompt {
+            1
+        } else {
+            f.attention_maximum as u64
+        };
+        take(Buffer::AttentionPartial, partial_rows * q, 2)?;
         take(
             Buffer::AttentionLse,
-            mul(partial_rows, f.query_heads as u64)?,
+            partial_rows * f.query_heads as u64,
             4,
         )?;
         let sampled = sample_rows as u64;
-        take(Buffer::SamplePartial, mul(sampled, max_sample_splits)?, 16)?;
+        take(Buffer::SamplePartial, sampled * max_sample_splits, 16)?;
         let mut semaphore_bytes = sampled * 4;
         if prompt {
             if let Some(mtp) = schema.mtp()? {
@@ -417,30 +402,26 @@ impl Layout {
         if prompt {
             let chunk = schema.compiled()?.prefill(schema)?.1.chunk as u64;
             for (b, columns, width) in [
-                (Buffer::PromptQ, mul(kh, kd)?, 2),
-                (Buffer::PromptK, mul(kh, kd)?, 2),
+                (Buffer::PromptQ, (kh * kd), 2),
+                (Buffer::PromptK, (kh * kd), 2),
                 (Buffer::PromptV, v, 2),
-                (Buffer::PromptQNorm, mul(kh, kd)?, 2),
-                (Buffer::PromptKNorm, mul(kh, kd)?, 2),
+                (Buffer::PromptQNorm, (kh * kd), 2),
+                (Buffer::PromptKNorm, (kh * kd), 2),
                 (Buffer::PromptG, vh, 4),
                 (Buffer::PromptBeta, vh, 4),
                 (Buffer::PromptCumulative, vh, 4),
-                (Buffer::PromptA, mul(vh, chunk)?, 2),
-                (Buffer::PromptW, mul(vh, kd)?, 2),
+                (Buffer::PromptA, (vh * chunk), 2),
+                (Buffer::PromptW, (vh * kd), 2),
                 (Buffer::PromptU, v, 2),
                 (Buffer::PromptVNew, v, 2),
             ] {
-                take(b, mul(r, columns)?, width)?;
+                take(b, r * columns, width)?;
             }
-            take(
-                Buffer::PromptH,
-                mul(mul(mul(chunks as u64, vh)?, vd)?, kd)?,
-                2,
-            )?;
-            take(Buffer::HeadHidden, mul(sampled, h)?, 2)?;
+            take(Buffer::PromptH, ((chunks as u64 * vh) * vd) * kd, 2)?;
+            take(Buffer::HeadHidden, sampled * h, 2)?;
         }
         if let Some(mtp) = schema.mtp()? {
-            take(Buffer::MtpConcat, mul(r, 2 * h)?, 2)?;
+            take(Buffer::MtpConcat, r * 2 * h, 2)?;
             let mut bytes = 1;
             for weight in super::mtp::Weight::ALL {
                 bytes = bytes.max(
@@ -455,7 +436,7 @@ impl Layout {
             }
             take(Buffer::MtpWorkspace, bytes, 1)?;
         }
-        result.bytes = align(result.bytes)?;
+        result.bytes = (result.bytes + 255) & !255;
         Ok(result)
     }
     pub(super) fn graph_order(&self) -> [Buffer; COUNT] {

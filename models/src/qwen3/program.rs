@@ -40,12 +40,7 @@ impl Source<'_, '_> {
             Self::Hybrid(m) => m.name(),
         }
     }
-    pub(crate) fn validate_registry(&self, r: Registry<'_>) -> Result<()> {
-        match self {
-            Self::Qwen(m) => m.validate_registry(r),
-            Self::Hybrid(m) => m.validate_registry(r),
-        }
-    }
+
 }
 /// Current metadata publication, borrowed from the original input owners.
 /// It is neither a tier Move nor an Op completion; the enclosing GPU Program

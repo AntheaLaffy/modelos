@@ -149,17 +149,9 @@ impl Helper {
     }
     pub fn build(&self) -> Result<HelperLaunch> {
         let r = self.rows;
-        let query = self
-            .query_heads
-            .checked_mul(self.head_dim)
-            .ok_or(Error::Bounds)?;
-        let kv = self
-            .kv_heads
-            .checked_mul(self.head_dim)
-            .ok_or(Error::Bounds)?;
-        let qkv = query
-            .checked_add(kv.checked_mul(2).ok_or(Error::Bounds)?)
-            .ok_or(Error::Bounds)?;
+        let query = self.query_heads * self.head_dim;
+        let kv = self.kv_heads * self.head_dim;
+        let qkv = query + (kv * 2);
         // QK/RoPE source uses u32 num_heads*num_tokens, activation uses
         // u32 row*192 vector indexing; constrain arithmetic, not batch buckets.
         if r == 0
@@ -285,9 +277,7 @@ impl Helper {
                     return Err(Error::Invalid);
                 }
                 // Adding packed Q/K offsets must retain a valid global VA.
-                let v = a
-                    .checked_add((query + kv) as u64 * 2)
-                    .ok_or(Error::Bounds)?;
+                let v = a + (query + kv) as u64 * 2;
                 if v >= 1 << 57 {
                     return Err(Error::Bounds);
                 }

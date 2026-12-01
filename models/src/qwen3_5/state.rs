@@ -43,15 +43,9 @@ pub enum MtpField {
     DraftHidden,
     Proposal,
 }
-fn mul(a: u64, b: u64) -> Result<u64> {
-    a.checked_mul(b).ok_or(Error::Bounds)
-}
-fn add(a: u64, b: u64) -> Result<u64> {
-    a.checked_add(b).ok_or(Error::Bounds)
-}
-fn align(n: u64) -> Result<u64> {
-    Ok(add(n, 255)? & !255)
-}
+
+
+
 impl Layout {
     /// Clear just the newly admitted exclusive GDN rows. Adjacent rows share
     /// one clear run; CAB5 copies double an already zeroed prefix, with an
@@ -128,14 +122,7 @@ impl Layout {
     }
     /// Charge every admitted row/context from the Image's common capacity.
     pub fn for_image(schema: &Schema<'_>) -> Result<Self> {
-        Self::for_tokens(
-            schema,
-            schema
-                .facts()
-                .kv_slots
-                .checked_sub(1)
-                .ok_or(Error::Bounds)?,
-        )
+        Self::for_tokens(schema, schema.facts().kv_slots - 1)
     }
     /// GDN state is a fixed prefix. Changing KV capacity never changes its
     /// relative addresses; the owner still fences any physical relocation.
@@ -154,15 +141,9 @@ impl Layout {
                 Layer::Attention => attention += 1,
             }
         }
-        let channels = add(
-            mul(2, mul(heads as u64, key_dim as u64)?)?,
-            mul(values as u64, value_dim as u64)?,
-        )?;
-        let conv_cell = mul(mul(channels, conv_width as u64 - 1)?, 2)?;
-        let recurrent_cell = mul(
-            mul(mul(values as u64, key_dim as u64)?, value_dim as u64)?,
-            4,
-        )?;
+        let channels = (2 * (heads as u64 * key_dim as u64)) + (values as u64 * value_dim as u64);
+        let conv_cell = (channels * (conv_width as u64 - 1)) * 2;
+        let recurrent_cell = ((values as u64 * key_dim as u64) * value_dim as u64) * 4;
         let columns = schema.mtp()?.map(|d| d.columns()).transpose()?.unwrap_or(0);
         if columns != 0 && slots <= f.batch {
             return Err(Error::Bounds);
@@ -170,32 +151,30 @@ impl Layout {
         let recurrent_slots = if columns == 0 {
             slots
         } else {
-            slots
-                .checked_add((columns - 1).checked_mul(f.batch).ok_or(Error::Bounds)?)
-                .ok_or(Error::Bounds)?
+            slots + ((columns - 1) * f.batch)
         };
-        let conv_layer = mul(conv_cell, slots as u64)?;
-        let recurrent_layer = mul(recurrent_cell, recurrent_slots as u64)?;
-        let recurrent_offset = align(mul(conv_layer, gdn as u64)?)?;
-        let history_offset = align(add(recurrent_offset, mul(recurrent_layer, gdn as u64)?)?)?;
-        let history_layer = mul(mul(conv_cell, slots as u64)?, columns as u64)?;
-        let hidden_offset = align(add(history_offset, mul(history_layer, gdn as u64)?)?)?;
-        let hidden_row = mul(f.hidden as u64, 2)?;
-        let hidden_plane = mul(mul(slots as u64, columns as u64)?, hidden_row)?;
-        let proposal_offset = align(add(hidden_offset, mul(hidden_plane, 2)?)?)?;
-        let proposals = mul(mul(slots as u64, columns as u64)?, 8)?;
-        let kv_offset = align(add(proposal_offset, proposals)?)?;
-        let kv_row = mul(f.kv_heads as u64, f.head_dim as u64)?; // original FP8 K/V
-        let kv_plane = align(mul(tokens as u64 + 1, kv_row)?)?; // reserved sink0
-        let mtp_kv_offset = add(kv_offset, mul(mul(kv_plane, 2)?, attention as u64)?)?;
+        let conv_layer = conv_cell * slots as u64;
+        let recurrent_layer = recurrent_cell * recurrent_slots as u64;
+        let recurrent_offset = ((conv_layer * gdn as u64) + 255) & !255;
+        let history_offset = ((recurrent_offset + (recurrent_layer * gdn as u64)) + 255) & !255;
+        let history_layer = (conv_cell * slots as u64) * columns as u64;
+        let hidden_offset = ((history_offset + (history_layer * gdn as u64)) + 255) & !255;
+        let hidden_row = f.hidden as u64 * 2;
+        let hidden_plane = (slots as u64 * columns as u64) * hidden_row;
+        let proposal_offset = ((hidden_offset + (hidden_plane * 2)) + 255) & !255;
+        let proposals = (slots as u64 * columns as u64) * 8;
+        let kv_offset = ((proposal_offset + proposals) + 255) & !255;
+        let kv_row = f.kv_heads as u64 * f.head_dim as u64; // original FP8 K/V
+        let kv_plane = (((tokens as u64 + 1) * kv_row) + 255) & !255; // reserved sink0
+        let mtp_kv_offset = kv_offset + ((kv_plane * 2) * attention as u64);
         let bytes = if columns == 0 {
             mtp_kv_offset
         } else {
-            add(mtp_kv_offset, mul(kv_plane, 2)?)?
+            mtp_kv_offset + (kv_plane * 2)
         };
         // The one State Object is mapped as complete MMU pages. An extra
         // pair of FP8 planes no longer inherits the old32-plane alignment.
-        let bytes = add(bytes, 4095)? & !4095;
+        let bytes = (bytes + 4095) & !4095;
         Ok(Self {
             key: f.key,
             kv_tokens: tokens,
@@ -246,9 +225,7 @@ impl Layout {
         if lease >= limit {
             return Err(Error::Bounds);
         }
-        lease
-            .checked_add(u32::from(self.has_mtp()))
-            .ok_or(Error::Bounds)
+        Ok(lease + u32::from(self.has_mtp()))
     }
     pub fn recurrent_slot(&self, lease: u32, column: u32) -> Result<u32> {
         if !self.has_mtp() || column >= self.columns {
@@ -258,14 +235,7 @@ impl Layout {
         if column == 0 {
             Ok(first)
         } else {
-            self.state_slots
-                .checked_add(
-                    (column - 1)
-                        .checked_mul(self.requests)
-                        .ok_or(Error::Bounds)?,
-                )
-                .and_then(|n| n.checked_add(lease))
-                .ok_or(Error::Bounds)
+            Ok((self.state_slots + ((column - 1) * self.requests)) + lease)
         }
     }
     pub fn bytes(&self) -> u64 {
@@ -380,9 +350,9 @@ impl Layout {
             return Err(Error::Bounds);
         }
         Ok((
-            state.sub(mul(rank, self.conv_layer)?, self.conv_layer)?,
+            state.sub(rank * self.conv_layer, self.conv_layer)?,
             state.sub(
-                add(self.recurrent_offset, mul(rank, self.recurrent_layer)?)?,
+                self.recurrent_offset + (rank * self.recurrent_layer),
                 self.recurrent_layer,
             )?,
         ))
@@ -397,10 +367,10 @@ impl Layout {
         if state.bytes() < self.bytes {
             return Err(Error::Bounds);
         }
-        let at = add(self.kv_offset, mul(mul(rank, 2)?, self.kv_plane)?)?;
+        let at = self.kv_offset + ((rank * 2) * self.kv_plane);
         Ok((
             state.sub(at, self.kv_plane)?,
-            state.sub(add(at, self.kv_plane)?, self.kv_plane)?,
+            state.sub(at + self.kv_plane, self.kv_plane)?,
         ))
     }
     pub fn convolution_histories<'a>(
@@ -417,7 +387,7 @@ impl Layout {
             return Err(Error::Bounds);
         }
         state.sub(
-            add(self.history_offset, mul(rank, self.history_layer)?)?,
+            self.history_offset + (rank * self.history_layer),
             self.history_layer,
         )
     }
@@ -434,7 +404,7 @@ impl Layout {
         }
         Ok((
             state.sub(self.mtp_kv_offset, self.kv_plane)?,
-            state.sub(add(self.mtp_kv_offset, self.kv_plane)?, self.kv_plane)?,
+            state.sub(self.mtp_kv_offset + self.kv_plane, self.kv_plane)?,
         ))
     }
     pub fn mtp_row<'a>(
@@ -452,13 +422,13 @@ impl Layout {
         if schema.facts().key != self.key || state.bytes() < self.bytes {
             return Err(Error::Bounds);
         }
-        let index = add(mul(slot as u64, self.columns as u64)?, column as u64)?;
+        let index = (slot as u64 * self.columns as u64) + column as u64;
         let (base, width) = match field {
             MtpField::TargetHidden => (self.hidden_offset, self.hidden_row),
-            MtpField::DraftHidden => (add(self.hidden_offset, self.hidden_plane)?, self.hidden_row),
+            MtpField::DraftHidden => ((self.hidden_offset + self.hidden_plane), self.hidden_row),
             MtpField::Proposal => (self.proposal_offset, 8),
         };
-        state.sub(add(base, mul(index, width)?)?, width)
+        state.sub(base + (index * width), width)
     }
     /// Project ONE committed Request. The caller retains its existing row-slot
     /// lease and excludes writers through the common CopyPlan completion.
@@ -499,7 +469,7 @@ impl Layout {
                 return Err(Error::Bounds);
             }
             if i == 0 || slots[i - 1].checked_add(1) != Some(page) {
-                runs = runs.checked_add(1).ok_or(Error::Bounds)?;
+                runs = runs + 1;
             }
         }
         let mtp_tokens = if self.has_mtp() {
@@ -510,7 +480,7 @@ impl Layout {
         let mut mtp_runs = 0usize;
         for (i, &page) in slots.iter().take(mtp_tokens).enumerate() {
             if i == 0 || slots[i - 1].checked_add(1) != Some(page) {
-                mtp_runs = mtp_runs.checked_add(1).ok_or(Error::Bounds)?;
+                mtp_runs = mtp_runs + 1;
             }
         }
         let count = (self.gdn_layers as usize)
@@ -524,21 +494,10 @@ impl Layout {
             .and_then(|n| n.checked_add(mtp_runs.checked_mul(2)?))
             .and_then(|n| n.checked_add(usize::from(self.has_mtp())))
             .ok_or(Error::Bounds)?;
-        let payload = add(
-            mul(
-                add(self.conv_cell, self.recurrent_cell)?,
-                self.gdn_layers as u64,
-            )?,
-            mul(
-                mul(tokens as u64, self.kv_row)?,
-                self.attention_layers as u64 * 2,
-            )?,
-        )?;
+        let payload = ((self.conv_cell + self.recurrent_cell) * self.gdn_layers as u64)
+            + ((tokens as u64 * self.kv_row) * self.attention_layers as u64 * 2);
         let payload = if self.has_mtp() {
-            add(
-                add(payload, mul(mtp_tokens as u64, self.kv_row * 2)?)?,
-                self.hidden_row,
-            )?
+            (payload + (mtp_tokens as u64 * self.kv_row * 2)) + self.hidden_row
         } else {
             payload
         };

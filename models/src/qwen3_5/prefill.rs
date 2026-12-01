@@ -68,20 +68,10 @@ pub fn preferred_prefix_tokens(position: u32, maximum: u32, chunk: u32) -> Resul
     let boundary = end / chunk * chunk;
     Ok(boundary.checked_sub(position).filter(|&tokens| tokens != 0))
 }
-fn mul(a: u64, b: u64) -> Result<u64> {
-    a.checked_mul(b).ok_or(Error::Bounds)
-}
-fn scalar(n: u64) -> Result<u32> {
-    Ok(n as u32)
-}
-fn span(rows: u64, stride: u64, width: u64) -> Result<u64> {
-    mul(rows - 1, stride)?
-        .checked_add(width)
-        .ok_or(Error::Bounds)
-}
-fn ceil(n: u32, d: u32) -> Result<u32> {
-    Ok(n.div_ceil(d))
-}
+
+
+
+
 impl Specialization {
     /// Active operand order follows each original source signature. The source
     /// observer/test names these roles explicitly; constexpr/None arguments and
@@ -111,72 +101,63 @@ impl Specialization {
             s.key_dim as u64,
             s.value_dim as u64,
         );
-        let keys = mul(kh, kd)?;
-        let values = mul(vh, vd)?;
-        let channels = mul(keys, 2)?.checked_add(values).ok_or(Error::Bounds)?;
-        let packed = channels.checked_add(values).ok_or(Error::Bounds)?;
-        let key_rows = scalar(mul(t, kh)?)?;
-        let value_rows = scalar(mul(t, vh)?)?;
-        let gate_stride = scalar(mul(vh, 2)?)?;
-        let state_stride = scalar(mul(mul(vh, vd)?, kd)?)?;
-        let packed_stride = scalar(packed)?;
-        let key = mul(mul(t, keys)?, 2)?;
-        let value = mul(mul(t, values)?, 2)?;
-        let gate = mul(mul(t, vh)?, 4)?;
-        let matrix = mul(mul(mul(t, vh)?, s.chunk as u64)?, 2)?;
-        let w = mul(mul(mul(t, vh)?, kd)?, 2)?;
-        let h = mul(mul(mul(mul(chunks, vh)?, vd)?, kd)?, 2)?;
-        let state = mul(mul(mul(mul(s.state_slots as u64, vh)?, vd)?, kd)?, 4)?;
-        let indptr = mul(b + 1, 4)?;
-        let indices = mul(b, 4)?;
-        let chunk_indices = mul(chunks, 8)?;
+        let keys = kh * kd;
+        let values = vh * vd;
+        let channels = (keys * 2) + values;
+        let packed = channels + values;
+        let key_rows = (t * kh) as u32;
+        let value_rows = (t * vh) as u32;
+        let gate_stride = (vh * 2) as u32;
+        let state_stride = ((vh * vd) * kd) as u32;
+        let packed_stride = packed as u32;
+        let key = (t * keys) * 2;
+        let value = (t * values) * 2;
+        let gate = (t * vh) * 4;
+        let matrix = ((t * vh) * s.chunk as u64) * 2;
+        let w = ((t * vh) * kd) * 2;
+        let h = (((chunks * vh) * vd) * kd) * 2;
+        let state = (((s.state_slots as u64 * vh) * vd) * kd) * 4;
+        let indptr = (b + 1) * 4;
+        let indices = b * 4;
+        let chunk_indices = chunks * 8;
         let resource = s.resources[stage as usize];
         let (op, grid, bytes, sizes, alignments): (_, _, _, &[u64], &[u64]) = match stage {
             Stage::Convolution => (
                 Op::PrefillConvolution,
                 [
                     shape.sequences,
-                    ceil(shape.maximum, s.conv_tokens)?,
-                    ceil(
-                        u32::try_from(channels).map_err(|_| Error::Bounds)?,
-                        s.conv_features,
-                    )?,
+                    (shape.maximum).div_ceil(s.conv_tokens),
+                    (u32::try_from(channels).map_err(|_| Error::Bounds)?).div_ceil(s.conv_features),
                 ],
                 80,
                 &[
-                    mul(span(t, packed, channels)?, 2)?,
-                    mul(mul(channels, s.conv_width as u64)?, 2)?,
-                    mul(
-                        mul(
-                            mul(s.state_slots as u64, channels)?,
-                            s.conv_width as u64 - 1,
-                        )?,
-                        2,
-                    )?,
+                    (((t - 1) * packed + channels) * 2),
+                    ((channels * s.conv_width as u64) * 2),
+                    (((s.state_slots as u64 * channels) * (s.conv_width as u64 - 1)) * 2),
                     indices,
                     b,
                     indptr,
-                    mul(mul(t, channels)?, 2)?,
+                    ((t * channels) * 2),
                 ],
                 &[2, 2, 2, 4, 1, 4, 2],
             ),
             Stage::Gating => (
                 Op::PrefillGating,
-                [shape.tokens, 1, ceil(s.value_heads, s.gating_heads)?],
+                [shape.tokens, 1, (s.value_heads).div_ceil(s.gating_heads)],
                 72,
                 &[
                     gate,
                     gate,
-                    mul(vh, 4)?,
-                    mul(span(t, mul(vh, 2)?, vh)?, 2)?,
-                    mul(span(t, mul(vh, 2)?, vh)?, 2)?,
-                    mul(vh, 2)?,
+                    (vh * 4),
+                    (((t - 1) * (vh * 2) + vh) * 2),
+                    (((t - 1) * (vh * 2) + vh) * 2),
+                    (vh * 2),
                 ],
                 &[4, 4, 4, 2, 2, 2],
             ),
             Stage::L2 => (
                 Op::PrefillL2,
-                [ceil(key_rows, s.l2_rows)?, 1, 1],
+                [(key_rows).div_ceil(s.l2_rows), 1, 1],
                 40,
                 &[key, key],
                 &[2, 2],
@@ -215,11 +196,8 @@ impl Specialization {
             Stage::State => (
                 Op::PrefillState,
                 [
-                    ceil(s.value_dim, 32)?,
-                    shape
-                        .sequences
-                        .checked_mul(s.value_heads)
-                        .ok_or(Error::Bounds)?,
+                    (s.value_dim).div_ceil(32),
+                    (shape.sequences * s.value_heads),
                     1,
                 ],
                 112,
@@ -233,26 +211,26 @@ impl Specialization {
                     state,
                     indices,
                     indptr,
-                    mul(b + 1, 8)?,
+                    ((b + 1) * 8),
                 ],
                 &[2, 2, 2, 2, 4, 2, 4, 4, 4, 8],
             ),
             Stage::Output => (
                 Op::PrefillOutput,
-                [ceil(s.value_dim, 64)?, shape.chunks, s.value_heads],
+                [(s.value_dim).div_ceil(64), shape.chunks, s.value_heads],
                 88,
                 &[key, key, value, h, gate, value, indptr, chunk_indices],
                 &[2, 2, 2, 2, 4, 2, 4, 4],
             ),
             Stage::Norm => (
                 Op::PrefillNorm,
-                [ceil(value_rows, s.norm_rows)?, 1, 1],
+                [(value_rows).div_ceil(s.norm_rows), 1, 1],
                 88,
                 &[
                     value,
                     value,
-                    mul(vd, 2)?,
-                    mul(span(t, packed, values)?, 2)?,
+                    (vd * 2),
+                    (((t - 1) * packed + values) * 2),
                     gate,
                 ],
                 &[2, 2, 2, 2, 4],

@@ -946,7 +946,11 @@ impl<'a> Native<'a> {
             let taken = loan
                 .take()
                 .unwrap_or_else(|| unreachable!("fresh COPY checkout"));
-            Some(WorkerCopy::bind(taken, (commands, words), (release, release_cpu)))
+            Some(WorkerCopy::bind(
+                taken,
+                (commands, words),
+                (release, release_cpu),
+            ))
         } else {
             None
         };
@@ -1031,7 +1035,6 @@ impl<'a> Native<'a> {
             )
             .map_err(|(e, _, _, _)| e)?;
         self.retained = Some(RetainedRound {
-            id: (&*worker.mailbox.get()).as_ref().unwrap().round.serial,
             batch,
             sampled,
             output: &output[..batch.len()],

@@ -76,7 +76,6 @@ pub(crate) struct Native<'a> {
     in_place_failed: bool,
 }
 struct RetainedRound<'a> {
-    id: u64,
     batch: &'a [Work],
     sampled: bool,
     output: &'a [UnsafeCell<i64>],
@@ -110,19 +109,6 @@ impl<'a> Binding<'a> {
             inputs,
             preparation,
         )?;
-        let result = (|| {
-            if !core::ptr::eq(model, rounds.model) {
-                return Err(Error::State);
-            }
-            Ok(())
-        })();
-        if let Err(e) = result {
-            let channel = binding
-                .device
-                .into_channel()
-                .unwrap_or_else(|_| unreachable!("new hybrid device has no accepted work"));
-            return Err((e, channel));
-        }
         binding.compiler.hybrid = Some(rounds);
         Ok(binding)
     }
@@ -172,19 +158,6 @@ impl<'a> Binding<'a> {
             inputs,
             preparation,
         )?;
-        let result = (|| {
-            if !core::ptr::eq(model, rounds.model) {
-                return Err(Error::State);
-            }
-            Ok(())
-        })();
-        if let Err(error) = result {
-            let channel = binding
-                .device
-                .into_channel()
-                .unwrap_or_else(|_| unreachable!("new native device has no accepted work"));
-            return Err((error, channel));
-        }
         binding.compiler.automatic = Some(rounds);
         Ok(binding)
     }
@@ -201,32 +174,8 @@ impl<'a> Binding<'a> {
         inputs: Inputs<'a>,
         preparation: &'a preparation::ProgramPreparation<'a>,
     ) -> core::result::Result<Self, (Error, Channel<'a>)> {
-        let admitted = (|| {
-            if queue_id > i32::MAX as u32 || model.facts().vocab > i32::MAX as u32 {
-                return Err(Error::Invalid);
-            }
-            if channel.engine() != modelos_core::gpu::channel::Engine::Compute {
-                return Err(Error::Invalid);
-            }
-            if activation.activation_id() == 0
-                || !activation.activation_batch_empty()
-                || activation.activation_state() != ActivationState::Complete
-            {
-                return Err(Error::State);
-            }
-            model
-                .validate_registry(registry)
-                .map_err(|_| Error::Invalid)?;
-            if !matches!(model.facts().family, 0 | 1) {
-                return Err(Error::Invalid);
-            }
-            if inputs.sequence() != model.facts().sequence as usize {
-                return Err(Error::Invalid);
-            }
-            Ok(())
-        })();
-        if let Err(error) = admitted {
-            return Err((error, channel));
+        if activation.activation_state() != ActivationState::Complete {
+            return Err((Error::State, channel));
         }
         let device = GpuDevice::new(channel, &[], flights)?;
         Ok(Self {
@@ -368,16 +317,6 @@ impl<'a> Native<'a> {
     }
 
     pub(crate) fn normalize(&self, batch: &mut [Work], quantum: u32) -> Result<()> {
-        // Validate the whole scheduler batch before changing even private rows.
-        let mut rows = 0u32;
-        for w in batch.iter() {
-            rows = rows
-                .checked_add(self.compiler.inputs.round_rows(*w, quantum)?)
-                .ok_or(Error::Capacity)?;
-        }
-        if self.compiler.model.hybrid() && rows > self.compiler.model.facts().rows {
-            return Err(Error::Capacity);
-        }
         for w in batch {
             w.count = self.compiler.inputs.round_rows(*w, quantum)?;
         }
@@ -432,16 +371,6 @@ impl<'a> Native<'a> {
         if self.compiler.model.hybrid() {
             return self.prepare_hybrid_program(phase, batch, id, (intent, slot), checkout);
         }
-        if batch.is_empty()
-            || self.retained.is_some()
-            || self
-                .compiler
-                .mtp_worker
-                .is_some_and(|worker| worker.active())
-            || self.device.in_flight() != 0
-        {
-            return Err(Error::Invalid);
-        }
         let rounds = self.compiler.automatic.ok_or(Error::State)?;
         let output_range = slot.storage().readback;
         let (mut forward, last_rows, sampled) =
@@ -451,61 +380,20 @@ impl<'a> Native<'a> {
                 .inputs
                 .prepare_assignments(batch, rounds.inputs.kv())
         }?;
-        let upload = match (|| unsafe {
+        let prepared = (|| unsafe {
             let (source, cpu) = preparation.slot_rows(&slot)?;
-            rounds.inputs.prepare_in(
-                &self.compiler,
-                &mut forward,
-                batch,
-                assignments,
-                source,
-                cpu,
-            )
-        })() {
+            let upload = rounds.inputs.prepare_in(
+                &self.compiler, &mut forward, batch, assignments, source, cpu,
+            )?;
+            let (_, output) = preparation.slot_readback(&slot)?;
+            let program = preparation.record_dense(
+                rounds.model, &forward, last_rows, self.compiler.registry,
+                &slot, batch, &upload, &self.compiler.storage, sampled,
+            )?;
+            Ok((program, upload, output))
+        })();
+        let (program, upload, output) = match prepared {
             Ok(prepared) => prepared,
-            Err(error) => {
-                unsafe { self.compiler.inputs.clear_assignments() };
-                return Err(error);
-            }
-        };
-        let output = match unsafe { preparation.slot_readback(&slot) } {
-            Ok((_, output)) => output,
-            Err(error) => {
-                unsafe { self.compiler.inputs.clear_assignments() };
-                return Err(error);
-            }
-        };
-        if output.len() < batch.len() {
-            unsafe { self.compiler.inputs.clear_assignments() };
-            return Err(Error::Capacity);
-        }
-        let rows = batch
-            .iter()
-            .try_fold(0u32, |rows, work| rows.checked_add(work.count))
-            .ok_or(Error::Capacity)?;
-        let config = &forward.config;
-        if config.phase != u32::from(phase == Phase::Decode)
-            || config.rows != rows
-            || config.outputs as usize != batch.len()
-            || (phase == Phase::Decode && batch.iter().any(|work| work.count != 1))
-        {
-            unsafe { self.compiler.inputs.clear_assignments() };
-            return Err(Error::Invalid);
-        }
-        let program = match unsafe {
-            preparation.record_dense(
-                rounds.model,
-                &forward,
-                last_rows,
-                self.compiler.registry,
-                &slot,
-                batch,
-                &upload,
-                &self.compiler.storage,
-                sampled,
-            )
-        } {
-            Ok(program) => program,
             Err(error) => {
                 unsafe { self.compiler.inputs.clear_assignments() };
                 return Err(error);
@@ -537,13 +425,7 @@ impl<'a> Native<'a> {
         #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
         let diagnostic_slot = (slot.index(), slot.storage());
         let bound = match unsafe {
-            preparation.bind_program(
-                program,
-                slot,
-                &[metadata],
-                &self.compiler.storage,
-                &[],
-            )
+            preparation.bind_program(program, slot, &[metadata], &self.compiler.storage, &[])
         } {
             Ok(bound) => bound,
             Err(error) => {
@@ -564,8 +446,15 @@ impl<'a> Native<'a> {
         let serial = id.get();
         let key = bound.key();
         #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-        unsafe { preparation.trace_binding(serial, diagnostic_slot.0, diagnostic_slot.1, key,
-            batch.iter().any(|work| work.position == 0)) };
+        unsafe {
+            preparation.trace_binding(
+                serial,
+                diagnostic_slot.0,
+                diagnostic_slot.1,
+                key,
+                batch.iter().any(|work| work.position == 0),
+            )
+        };
 
         let compute = modelos_core::step::Node {
             device: 0,
@@ -577,20 +466,10 @@ impl<'a> Native<'a> {
             after: &[],
         };
         for (work, assignment) in batch.iter().zip(assignments) {
-            if let Err(error) = assignment
-                .reservation()
-                .check_begin(serial, work.position, work.count)
-                .map_err(kv_error)
-            {
-                unsafe { self.compiler.inputs.clear_assignments() };
-                return Err(error);
-            }
-        }
-        for (work, assignment) in batch.iter().zip(assignments) {
             assignment
                 .reservation()
                 .begin_write(serial, work.position, work.count)
-                .expect("exclusive prevalidated writer");
+                .expect("exclusive owner writer");
         }
         if let Err(error) = self.device.prepare(submission) {
             for assignment in assignments {
@@ -643,7 +522,6 @@ impl<'a> Native<'a> {
             }
         };
         self.retained = Some(RetainedRound {
-            id: serial,
             batch,
             sampled,
             output,
@@ -660,13 +538,23 @@ impl<'a> Native<'a> {
         let cpu_started = modelos_core::platform::envelope::now_ns();
         #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
         if proof.batch().iter().any(|work| work.position == 0) {
-            modelos_core::log::note(b"ROLE_NATIVE_RETIRE enter serial=", &[
-                (b"", proof.id()), (b" success=", u64::from(proof.succeeded())),
-                (b" accepted=", u64::from(proof.was_accepted())),
-                (b" device_flight=", self.device.in_flight() as u64),
-                (b" channel_flight=", u64::from(self.device.channel().in_flight())),
-                (b" mtp=", u64::from(self.compiler.mtp_worker.is_some_and(|w| w.active()))),
-            ]);
+            modelos_core::log::note(
+                b"ROLE_NATIVE_RETIRE enter serial=",
+                &[
+                    (b"", proof.id()),
+                    (b" success=", u64::from(proof.succeeded())),
+                    (b" accepted=", u64::from(proof.was_accepted())),
+                    (b" device_flight=", self.device.in_flight() as u64),
+                    (
+                        b" channel_flight=",
+                        u64::from(self.device.channel().in_flight()),
+                    ),
+                    (
+                        b" mtp=",
+                        u64::from(self.compiler.mtp_worker.is_some_and(|w| w.active())),
+                    ),
+                ],
+            );
         }
         if self.device.in_flight() != 0 || self.device.channel().in_flight() {
             return Err(Error::State);
@@ -679,16 +567,8 @@ impl<'a> Native<'a> {
             return self.retire_mtp(proof, out);
         }
         let retained = self.retained.as_ref().ok_or(Error::State)?;
-        let (id, batch, sampled, output) = (
-            retained.id,
-            retained.batch,
-            retained.sampled,
-            retained.output,
-        );
+        let (batch, sampled, output) = (retained.batch, retained.sampled, retained.output);
         let (step_id, step_batch) = (proof.id(), proof.batch());
-        if id != step_id || batch != step_batch || out.len() != step_batch.len() {
-            return Err(Error::Stale);
-        }
         let publish = proof.succeeded();
         let validation = if !publish {
             Err(Error::State)
@@ -707,15 +587,22 @@ impl<'a> Native<'a> {
         }
         #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
         if batch.iter().any(|work| work.position == 0) {
-            modelos_core::log::note(b"ROLE_NATIVE_RETIRE commit serial=", &[
-                (b"", step_id), (b" publish=", u64::from(validation.is_ok())),
-                (b" rows=", batch.len() as u64),
-            ]);
+            modelos_core::log::note(
+                b"ROLE_NATIVE_RETIRE commit serial=",
+                &[
+                    (b"", step_id),
+                    (b" publish=", u64::from(validation.is_ok())),
+                    (b" rows=", batch.len() as u64),
+                ],
+            );
         }
         let state = if validation.is_ok() {
             unsafe { self.compiler.inputs.commit_work(&proof, step_batch, &[]) }
         } else {
-            self.compiler.inputs.assignments().iter()
+            self.compiler
+                .inputs
+                .assignments()
+                .iter()
                 .try_for_each(|a| unsafe { a.reservation().discard_append_after_fence(&proof) })
                 .map_err(kv_error)
         };
@@ -723,9 +610,10 @@ impl<'a> Native<'a> {
         // immutable Step and all pins for recovery; it cannot become idle.
         if let Err(error) = state {
             #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-            modelos_core::log::note(b"ROLE_NATIVE_RETIRE commit_failed serial=", &[
-                (b"", step_id), (b" code=", error as u64),
-            ]);
+            modelos_core::log::note(
+                b"ROLE_NATIVE_RETIRE commit_failed serial=",
+                &[(b"", step_id), (b" code=", error as u64)],
+            );
             if self.compiler.model.hybrid() {
                 self.in_place_failed = true;
             }
@@ -747,19 +635,24 @@ impl<'a> Native<'a> {
         }
         #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
         if batch.iter().any(|work| work.position == 0) {
-            modelos_core::log::note(b"ROLE_NATIVE_RETIRE readback serial=", &[
-                (b"", step_id), (b" outputs=", out.len() as u64),
-            ]);
+            modelos_core::log::note(
+                b"ROLE_NATIVE_RETIRE readback serial=",
+                &[(b"", step_id), (b" outputs=", out.len() as u64)],
+            );
         }
         self.device.clear_prepared()?;
         self.retained.take().ok_or(Error::State)?;
         unsafe { self.compiler.inputs.clear_assignments() };
         #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
         if batch.iter().any(|work| work.position == 0) {
-            modelos_core::log::note(b"ROLE_NATIVE_RETIRE delivered serial=", &[
-                (b"", step_id), (b" outputs=", out.len() as u64),
-                (b" published=", u64::from(result.is_ok() && publish)),
-            ]);
+            modelos_core::log::note(
+                b"ROLE_NATIVE_RETIRE delivered serial=",
+                &[
+                    (b"", step_id),
+                    (b" outputs=", out.len() as u64),
+                    (b" published=", u64::from(result.is_ok() && publish)),
+                ],
+            );
         }
         #[cfg(all(feature = "kernel", target_os = "none"))]
         let cpu_elapsed = modelos_core::platform::envelope::now_ns().saturating_sub(cpu_started);

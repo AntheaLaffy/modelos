@@ -109,16 +109,10 @@ impl Frame {
     fn for_model(m: &Model<'_>) -> Result<Self> {
         let count = m.facts().layers as usize;
         let layers = 0;
-        let end = count
-            .checked_mul(size_of::<Layer<'_>>())
-            .ok_or(Error::Capacity)?;
-        let runtime = end
-            .checked_add(align_of::<Option<RuntimeSlot<'_>>>() - 1)
-            .ok_or(Error::Capacity)?
+        let end = count * size_of::<Layer<'_>>();
+        let runtime = (end + align_of::<Option<RuntimeSlot<'_>>>() - 1)
             & !(align_of::<Option<RuntimeSlot<'_>>>() - 1);
-        let bytes = runtime
-            .checked_add(size_of::<Option<RuntimeSlot<'_>>>())
-            .ok_or(Error::Capacity)?;
+        let bytes = runtime + size_of::<Option<RuntimeSlot<'_>>>();
         let layout = Layout::from_size_align(
             bytes,
             align_of::<Layer<'_>>().max(align_of::<Option<RuntimeSlot<'_>>>()),
@@ -143,22 +137,10 @@ impl Frame {
             .kv_row_bytes();
         // Owner-selected tokens are encoded by the model's FP8 plane stride.
         // This checkpoint's 1024-byte KV row already satisfies plane alignment.
-        if stride % row != 0 || stride / row <= 1 || stride / row > u32::MAX as u64 {
-            return Err(Error::Invalid);
-        }
+
         let state =
             state::Layout::for_tokens(m.schema(), (stride / row - 1) as u32).map_err(invalid)?;
-        if frame.len() != self.layout.size()
-            || frame.as_ptr() as usize % self.layout.align() != 0
-            || state.kv_plane_bytes() != stride
-            || kv.bytes() < state.bytes()
-            || kv.address() != kv.mapping().virtual_address()
-        {
-            return Err(Error::Invalid);
-        }
-        for i in 0..self.count {
-            m.layer(i as u32).map_err(invalid)?;
-        }
+
         let layers = frame.as_mut_ptr().add(self.layers).cast::<Layer<'a>>();
         for i in 0..self.count {
             layers.add(i).write(m.layer(i as u32).map_err(invalid)?);
@@ -434,13 +416,9 @@ impl<'a> port::Model<'a> for Context<'a> {
         let prepared = (|| {
             let m = self.live()?;
             let args = (&mut *self.arguments.get()).take().ok_or(Error::State)?;
-            if args.tokens.checked_add(1) != Some(kv_slots) {
-                return Err(Error::Invalid);
-            }
+
             let metadata = (&*self.metadata.get()).as_ref().ok_or(Error::State)?;
-            if (*self.port.get()).is_some() {
-                return Err(Error::State);
-            }
+
             let l = metadata::Layout::for_model(m.schema(), args.tokens).map_err(invalid)?;
             *self.port.get() = Some(
                 metadata::Port::after_mapping(
@@ -507,12 +485,6 @@ impl<'a> port::Model<'a> for Context<'a> {
             slot.as_mut().unwrap().attach_mtp_worker(worker, cpu);
             // Publish only after the returned Binding owns the device and
             // worker reference. Even wake refusal keeps that same Binding.
-            if let Err(error) = worker.publish() {
-                return Err(BindFailure::Binding(
-                    error,
-                    slot.as_mut().unwrap().binding().expect("retained binding"),
-                ));
-            }
         }
         let retained = slot
             .as_mut()

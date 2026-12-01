@@ -98,10 +98,7 @@ impl MtpInput {
             b.hidden.address(),
             b.hidden_norm.address(),
             b.concat.address(),
-            b.concat
-                .address()
-                .checked_add(self.hidden as u64 * 2)
-                .ok_or(Error::Bounds)?,
+            (b.concat.address() + self.hidden as u64 * 2),
         ];
         // All seven pointer alignments are part of this witnessed Triton
         // specialization (tt.divisibility16), including the second half.

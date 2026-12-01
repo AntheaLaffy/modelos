@@ -36,11 +36,8 @@ pub struct WorkspaceLayout {
     counters: u64,
 }
 fn take(at: &mut u64, count: u64, width: u64) -> Result<u64> {
-    let start = at.checked_add(255).map(|n| n & !255).ok_or(Error::Bounds)?;
-    *at = count
-        .checked_mul(width)
-        .and_then(|n| start.checked_add(n))
-        .ok_or(Error::Bounds)?;
+    let start = (*at + 255) & !255;
+    *at = (start + (count * width));
     Ok(start)
 }
 impl WorkspaceLayout {
@@ -51,30 +48,21 @@ impl WorkspaceLayout {
             return Err(Error::Invalid);
         }
         let (r, b, h) = (u64::from(f.rows), u64::from(f.batch), u64::from(f.hidden));
-        let query = u64::from(f.query_heads)
-            .checked_mul(u64::from(f.head_dim))
-            .ok_or(Error::Bounds)?;
-        let kv = u64::from(f.kv_heads)
-            .checked_mul(u64::from(f.head_dim))
-            .ok_or(Error::Bounds)?;
-        let packed = query
-            .checked_add(kv.checked_mul(2).ok_or(Error::Bounds)?)
-            .ok_or(Error::Bounds)?;
+        let query = (u64::from(f.query_heads) * u64::from(f.head_dim));
+        let kv = (u64::from(f.kv_heads) * u64::from(f.head_dim));
+        let packed = (query + (kv * 2));
         let intermediate = u64::from(f.intermediate);
         let vocab = u64::from(f.vocab);
-        let partial_rows = r.checked_mul(intermediate).ok_or(Error::Bounds)?;
-        let down_partials = r
-            .checked_mul(h)
-            .and_then(|n| n.checked_mul(u64::from(DOWN_SPLITS)))
-            .ok_or(Error::Bounds)?;
-        let partial_outputs = b.checked_mul(vocab).ok_or(Error::Bounds)?;
+        let partial_rows = (r * intermediate);
+        let down_partials = ((r * h) * u64::from(DOWN_SPLITS));
+        let partial_outputs = (b * vocab);
         let mut at = 0;
         let splits = take(&mut at, b, 4)?;
         let uneven = take(&mut at, b, 4)?;
         let residual = take(&mut at, r, h * 2)?;
         let hidden = take(&mut at, r, h * 2)?;
-        let qkv = take(&mut at, r, packed.checked_mul(2).ok_or(Error::Bounds)?)?;
-        let attention = take(&mut at, r, query.checked_mul(2).ok_or(Error::Bounds)?)?;
+        let qkv = take(&mut at, r, (packed * 2))?;
+        let attention = take(&mut at, r, (query * 2))?;
         let gate_up = take(&mut at, r, intermediate * 4)?;
         let activation = take(&mut at, r, intermediate * 2)?;
         // Only decode rows consume partial attention, one per Request. Keep
@@ -94,7 +82,7 @@ impl WorkspaceLayout {
         let logits = take(&mut at, b, vocab * 2)?;
         let logits_f32 = take(&mut at, b, vocab * 4)?;
         let counters = take(&mut at, b, 8)?;
-        let bytes = at.checked_add(255).map(|n| n & !255).ok_or(Error::Bounds)?;
+        let bytes = (at + 255) & !255;
         Ok(Self {
             bytes,
             rows: f.rows,
@@ -136,37 +124,13 @@ impl WorkspaceLayout {
         last: &mut [u32],
     ) -> Result<Forward<'a>> {
         let f = model.facts();
-        if *self != Self::for_model(model)?
-            || layers.len() != f.layers as usize
-            || work.is_empty()
-            || work.len() > self.outputs as usize
-            || last.len() != work.len()
-            || phase > 1
-            || compute_units == 0
-            || kv_slots == 0
-            || kv_slots > f.kv_slots
-            || base == 0
-            || base & 255 != 0
-            || base.checked_add(self.bytes).is_none_or(|n| n > 1 << 57)
-            || tokens == 0
-            || tokens & 7 != 0
-        {
-            return Err(Error::Invalid);
-        }
+
         let mut rows = 0u32;
         for (i, w) in work.iter().enumerate() {
-            if w.count == 0 || (phase == 1 || i < (leading as usize)) && w.count != 1 {
-                return Err(Error::Invalid);
-            }
-            rows = rows.checked_add(w.count).ok_or(Error::Bounds)?;
+            rows = (rows + w.count);
             last[i] = rows - 1;
         }
-        if rows > self.rows
-            || phase == 0 && leading as usize >= work.len()
-            || phase == 1 && leading != 0
-        {
-            return Err(Error::Invalid);
-        }
+
         let maximum = if phase == 0 {
             work[leading as usize..]
                 .iter()

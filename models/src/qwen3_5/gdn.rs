@@ -23,17 +23,11 @@ pub struct Specialization {
     pub scale_bits: u32,
     pub epsilon_bits: u32,
 }
-fn product(parts: &[u64]) -> Result<u64> {
-    parts
-        .iter()
-        .try_fold(1u64, |n, &v| n.checked_mul(v).ok_or(Error::Bounds))
-}
+
 fn word(value: u64) -> Result<u32> {
     u32::try_from(value).map_err(|_| Error::Bounds)
 }
-fn ceil(n: u32, tile: u32) -> Result<u32> {
-    Ok(n / tile + u32::from(n % tile != 0))
-}
+
 fn view(range: MappedRange<'_>, bytes: u64, alignment: u64) -> Result<u64> {
     if bytes == 0 || bytes > range.bytes() || range.address() % alignment != 0 {
         return Err(Error::Bounds);
@@ -80,35 +74,29 @@ pub struct ConvolutionBuffers<'a> {
 impl Specialization {
     pub fn convolution(&self, rows: u32, b: ConvolutionBuffers<'_>) -> Result<Invocation> {
         let s = self;
-        let value = product(&[s.value_heads as u64, s.value_dim as u64])?;
-        let channels = product(&[2, s.key_heads as u64, s.key_dim as u64])?
-            .checked_add(value)
-            .ok_or(Error::Bounds)?;
-        let bf = |columns| product(&[rows as u64, columns, 2]);
+        let value = (s.value_heads as u64) * (s.value_dim as u64);
+        let channels = ((2) * (s.key_heads as u64) * (s.key_dim as u64)) + value;
+        let bf = |columns: u64| -> Result<u64> { Ok(rows as u64 * columns * 2) };
         let operands = [
             view(b.qkv, bf(channels)?, 2)?,
             view(b.z, bf(value)?, 2)?,
             view(b.b, bf(s.value_heads as u64)?, 2)?,
             view(b.a, bf(s.value_heads as u64)?, 2)?,
-            view(
-                b.projected_qkvz,
-                bf(channels.checked_add(value).ok_or(Error::Bounds)?)?,
-                2,
-            )?,
+            view(b.projected_qkvz, bf(channels + value)?, 2)?,
             view(b.projected_ba, bf(2 * s.value_heads as u64)?, 2)?,
             view(
                 b.state,
-                product(&[s.state_slots as u64, channels, (s.conv_width - 1) as u64, 2])?,
+                (s.state_slots as u64) * (channels) * ((s.conv_width - 1) as u64) * (2),
                 2,
             )?,
-            view(b.weight, product(&[channels, s.conv_width as u64, 2])?, 2)?,
-            view(b.indices, product(&[rows as u64, 4])?, 4)?,
+            view(b.weight, (channels) * (s.conv_width as u64) * (2), 2)?,
+            view(b.indices, (rows as u64) * (4), 4)?,
         ];
         let mut call = Invocation {
             op: Op::Convolution,
             data: [0; 96],
             used: 88,
-            grid: [rows, ceil(word(channels)?, s.conv_tile)?, 1],
+            grid: [rows, (word(channels)?).div_ceil(s.conv_tile), 1],
             block: [s.conv_threads, 1, 1],
             shared: 0,
         };
@@ -130,42 +118,36 @@ impl Specialization {
         mut emit: impl FnMut(Invocation) -> Result<()>,
     ) -> Result<()> {
         let s = self;
-        let v = product(&[s.value_heads as u64, s.value_dim as u64])?;
-        let qk = product(&[2, s.key_heads as u64, s.key_dim as u64])?;
-        let channels = qk.checked_add(v).ok_or(Error::Bounds)?;
-        let qkvz = channels.checked_add(v).ok_or(Error::Bounds)?;
-        let bf = |n| product(&[rows as u64, n, 2]);
-        let conv = product(&[s.state_slots as u64, channels, (s.conv_width - 1) as u64, 2])?;
-        let state = product(&[
-            s.state_slots as u64,
-            s.value_heads as u64,
-            s.key_dim as u64,
-            s.value_dim as u64,
-            4,
-        ])?;
+        let v = (s.value_heads as u64) * (s.value_dim as u64);
+        let qk = (2) * (s.key_heads as u64) * (s.key_dim as u64);
+        let channels = qk + v;
+        let qkvz = channels + v;
+        let bf = |n: u64| -> Result<u64> { Ok(rows as u64 * n * 2) };
+        let conv = (s.state_slots as u64) * (channels) * ((s.conv_width - 1) as u64) * (2);
+        let state = (s.state_slots as u64)
+            * (s.value_heads as u64)
+            * (s.key_dim as u64)
+            * (s.value_dim as u64)
+            * (4);
         // Validate all views before appending any work to a caller's recorder.
         let _qkvz = view(b.projected_qkvz, bf(qkvz)?, 2)?;
         let _ba = view(b.projected_ba, bf(2 * s.value_heads as u64)?, 2)?;
         let _cs = view(b.conv_state, conv, 2)?;
         let h0 = view(b.initial_state, state, 4)?;
         let ht = view(b.final_state, state, 4)?;
-        let indices = view(b.state_indices, product(&[rows as u64, 4])?, 4)?;
-        let _cw = view(
-            b.conv_weight,
-            product(&[channels, s.conv_width as u64, 2])?,
-            2,
-        )?;
-        let a_log = view(b.a_log, product(&[s.value_heads as u64, 4])?, 4)?;
-        let dt = view(b.dt_bias, product(&[s.value_heads as u64, 2])?, 2)?;
-        let nw = view(b.norm_weight, product(&[s.value_dim as u64, 2])?, 2)?;
+        let indices = view(b.state_indices, (rows as u64) * (4), 4)?;
+        let _cw = view(b.conv_weight, (channels) * (s.conv_width as u64) * (2), 2)?;
+        let a_log = view(b.a_log, (s.value_heads as u64) * (4), 4)?;
+        let dt = view(b.dt_bias, (s.value_heads as u64) * (2), 2)?;
+        let nw = view(b.norm_weight, (s.value_dim as u64) * (2), 2)?;
         let qkv = view(b.qkv, bf(channels)?, 2)?;
         let z = view(b.z, bf(v)?, 2)?;
         let beta = view(b.b, bf(s.value_heads as u64)?, 2)?;
         let alpha = view(b.a, bf(s.value_heads as u64)?, 2)?;
         let value = view(b.value, bf(v)?, 2)?;
         let normalized = view(b.normalized, bf(v)?, 2)?;
-        let rstd = view(b.rstd, product(&[rows as u64, s.value_heads as u64, 4])?, 4)?;
-        let heads = word(product(&[rows as u64, s.value_heads as u64])?)?;
+        let rstd = view(b.rstd, (rows as u64) * (s.value_heads as u64) * (4), 4)?;
+        let heads = word((rows as u64) * (s.value_heads as u64))?;
         let conv = s.convolution(
             rows,
             ConvolutionBuffers {
@@ -184,7 +166,7 @@ impl Specialization {
             op: Op::Recurrence,
             data: [0; 96],
             used: 96,
-            grid: [ceil(s.value_dim, s.recurrent_value_tile)?, heads, 1],
+            grid: [(s.value_dim).div_ceil(s.recurrent_value_tile), heads, 1],
             block: [s.recurrent_threads, 1, 1],
             shared: s.recurrent_shared,
         };
@@ -294,43 +276,34 @@ impl Mtp {
         s: MtpStrides,
         b: MtpBuffers<'_>,
     ) -> Result<Invocation<192>> {
-        let value = product(&[self.value_heads as u64, 128])?;
-        let channels = product(&[self.key_heads as u64, 256])?
-            .checked_add(value)
-            .ok_or(Error::Bounds)?;
-        let cell = product(&[value, 128])?;
+        let value = (self.value_heads as u64) * (128);
+        let channels = ((self.key_heads as u64) * (256)) + value;
+        let cell = (value) * (128);
         let span = |rows: u32, stride: u64, width: u64| -> Result<u64> {
-            let elements = (rows as u64 - 1)
-                .checked_mul(stride)
-                .and_then(|n| n.checked_add(width))
-                .ok_or(Error::Bounds)?;
+            let elements = ((rows as u64 - 1) * stride) + width;
             Ok(elements)
         };
-        let bf = |stride, width| {
-            span(tokens, stride, width)?
-                .checked_mul(2)
-                .ok_or(Error::Bounds)
-        };
+        let bf = |stride, width| -> Result<u64> { Ok(span(tokens, stride, width)? * 2) };
         let addresses = [
             view(b.mixed_qkv, bf(s.mixed_row, channels)?, 2)?,
             view(b.a, bf(s.a_row, self.value_heads as u64)?, 2)?,
             view(b.b, bf(s.b_row, self.value_heads as u64)?, 2)?,
-            view(b.a_log, product(&[self.value_heads as u64, 4])?, 4)?,
+            view(b.a_log, (self.value_heads as u64) * (4), 4)?,
             view(
                 b.dt_bias,
-                product(&[self.value_heads as u64, self.bias.bytes()])?,
+                (self.value_heads as u64) * (self.bias.bytes()),
                 self.bias.bytes(),
             )?,
             view(
                 b.state_indices,
-                product(&[requests as u64, self.state_columns as u64, 4])?,
+                (requests as u64) * (self.state_columns as u64) * (4),
                 4,
             )?,
-            view(b.cu_seqlens, product(&[requests as u64 + 1, 4])?, 4)?,
-            view(b.accepted, product(&[requests as u64, 4])?, 4)?,
+            view(b.cu_seqlens, (requests as u64 + 1) * (4), 4)?,
+            view(b.accepted, (requests as u64) * (4), 4)?,
             view(
                 b.state,
-                product(&[span(state_slots, s.state_slot, cell)?, 4])?,
+                (span(state_slots, s.state_slot, cell)?) * (4),
                 16,
             )?,
             view(b.gate, bf(s.gate_row, value)?, 2)?,
@@ -339,7 +312,7 @@ impl Mtp {
                 128 * if self.norm_bfloat16 { 2 } else { 4 },
                 if self.norm_bfloat16 { 2 } else { 4 },
             )?,
-            view(b.output, product(&[tokens as u64, value, 2])?, 2)?,
+            view(b.output, (tokens as u64) * (value) * (2), 2)?,
         ];
         let mut call = Invocation {
             op: Op::Recurrence,
@@ -417,24 +390,18 @@ impl MtpVerification<'_, '_> {
         let s = &self.convolution;
         let r = &self.recurrence;
         let b = self.conv;
-        let values = product(&[s.value_heads as u64, 128])?;
-        let channels = product(&[s.key_heads as u64, 256])?
-            .checked_add(values)
-            .ok_or(Error::Bounds)?;
+        let values = (s.value_heads as u64) * (128);
+        let channels = ((s.key_heads as u64) * (256)) + values;
         let widths = [
-            channels.checked_add(values).ok_or(Error::Bounds)?,
+            (channels + values),
             2 * s.value_heads as u64,
             channels,
             values,
             s.value_heads as u64,
             s.value_heads as u64,
         ];
-        let cell = product(&[
-            channels,
-            (s.conv_width.checked_sub(1).ok_or(Error::Bounds)?) as u64,
-            2,
-        ])?;
-        let history_bytes = product(&[s.state_slots as u64, r.state_columns as u64, cell])?;
+        let cell = (channels) * ((s.conv_width - 1) as u64) * (2);
+        let history_bytes = (s.state_slots as u64) * (r.state_columns as u64) * (cell);
         view(self.histories, history_bytes, 2)?;
         for operand in [
             b.projected_qkvz,
@@ -473,7 +440,7 @@ impl MtpVerification<'_, '_> {
         }
         let mut tokens = 0u32;
         for q in self.requests {
-            tokens = tokens.checked_add(q.tokens).ok_or(Error::Bounds)?;
+            tokens = tokens + q.tokens;
         }
         // The original recurrence accepts runtime strides, so dense SG
         // convolution outputs can be consumed directly without repacking.
@@ -493,7 +460,7 @@ impl MtpVerification<'_, '_> {
                 a_row: s.value_heads as u64,
                 b_row: s.value_heads as u64,
                 gate_row: values,
-                state_slot: product(&[values, 128])?,
+                state_slot: ((values) * (128)),
             },
             MtpBuffers {
                 mixed_qkv: self.gdn.mixed_qkv,
@@ -514,8 +481,8 @@ impl MtpVerification<'_, '_> {
             let inputs = [b.projected_qkvz, b.projected_ba, b.qkv, b.z, b.b, b.a];
             let mut v = [b.qkv; 6];
             for (i, width) in widths.into_iter().enumerate() {
-                let bytes = product(&[width, 2])?;
-                v[i] = inputs[i].sub(product(&[token as u64, bytes])?, bytes)?;
+                let bytes = (width) * (2);
+                v[i] = inputs[i].sub((token as u64) * (bytes), bytes)?;
             }
             s.convolution(
                 1,
@@ -524,7 +491,7 @@ impl MtpVerification<'_, '_> {
                     projected_ba: v[1],
                     state: b.state,
                     weight: b.weight,
-                    indices: b.indices.sub(product(&[request as u64, 4])?, 4)?,
+                    indices: b.indices.sub((request as u64) * (4), 4)?,
                     qkv: v[2],
                     z: v[3],
                     b: v[4],
@@ -542,14 +509,8 @@ impl MtpVerification<'_, '_> {
             first += q.tokens;
         }
         let history = |slot: u32, column: u32| -> Result<u64> {
-            Ok(self
-                .histories
-                .address()
-                .checked_add(product(&[
-                    slot as u64 * r.state_columns as u64 + column as u64,
-                    cell,
-                ])?)
-                .ok_or(Error::Bounds)?)
+            Ok(self.histories.address()
+                + ((slot as u64 * r.state_columns as u64 + column as u64) * (cell)))
         };
         // Restore all old selections before replacing any history bank.
         for q in self.requests {

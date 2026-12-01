@@ -39,11 +39,7 @@ fn strided<'a>(
     if rows == 0 || width > stride {
         return Err(Error::Bounds);
     }
-    let bytes = ((rows - 1) as u64)
-        .checked_mul(stride as u64)
-        .and_then(|n| n.checked_add(width as u64))
-        .and_then(|n| n.checked_mul(2))
-        .ok_or(Error::Bounds)?;
+    let bytes = ((((rows - 1) as u64) * stride as u64) + width as u64) * 2;
     v.sub(offset, bytes)
 }
 pub(super) fn clear(
@@ -91,9 +87,7 @@ pub fn gather_head(
     {
         return Err(Error::Invalid);
     }
-    let row = (model.facts().hidden as u64)
-        .checked_mul(2)
-        .ok_or(Error::Bounds)?;
+    let row = (model.facts().hidden as u64) * 2;
     if row > u32::MAX as u64 {
         return Err(Error::Bounds);
     }
@@ -165,20 +159,11 @@ impl Gdn<'_, '_> {
         let table = m.compiled()?;
         let (programs, spec) = table.prefill(m.schema())?;
         let (qkv_program, materializer) = table.prefill_qkv(m.schema())?;
-        let keys = spec
-            .key_heads
-            .checked_mul(spec.key_dim)
-            .ok_or(Error::Bounds)?;
-        let values = spec
-            .value_heads
-            .checked_mul(spec.value_dim)
-            .ok_or(Error::Bounds)?;
-        let channels = keys
-            .checked_mul(2)
-            .and_then(|n| n.checked_add(values))
-            .ok_or(Error::Bounds)?;
-        let packed = channels.checked_add(values).ok_or(Error::Bounds)?;
-        let ba_stride = spec.value_heads.checked_mul(2).ok_or(Error::Bounds)?;
+        let keys = spec.key_heads * spec.key_dim;
+        let values = spec.value_heads * spec.value_dim;
+        let channels = (keys * 2) + values;
+        let packed = channels + values;
+        let ba_stride = spec.value_heads * 2;
         // The original merged projection is [b,a], as both its loader and
         // witnessed gating addresses show (a is96 bytes after b here).
         let b = strided(
@@ -322,11 +307,8 @@ impl Gdn<'_, '_> {
         // matrix. A reused arena can contain a previous layer/varlen layout's
         // lower tiles where this call leaves upper tiles unwritten.
         let matrix = s.get(B::PromptA)?;
-        let bytes = u64::from(shape.tokens)
-            .checked_mul(u64::from(spec.value_heads))
-            .and_then(|n| n.checked_mul(u64::from(spec.chunk)))
-            .and_then(|n| n.checked_mul(2))
-            .ok_or(Error::Bounds)?;
+        let bytes =
+            ((u64::from(shape.tokens) * u64::from(spec.value_heads)) * u64::from(spec.chunk)) * 2;
         if bytes > matrix.bytes() {
             return Err(Error::Bounds);
         }

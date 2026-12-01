@@ -86,17 +86,12 @@ impl Layout {
                 n.checked_mul((f.query_heads / f.kv_heads).div_ceil(attention_tiles[0]) as u64)
             })
             .ok_or(Error::Bounds)?;
-        let prompt_blocks = (rows as u64)
-            .checked_mul((f.query_heads / f.kv_heads) as u64)
-            .ok_or(Error::Bounds)?
+        let prompt_blocks = ((rows as u64) * (f.query_heads / f.kv_heads) as u64)
             .div_ceil(u64::from(attention_tiles[1]))
-            .checked_add(f.batch as u64 - 1)
-            .ok_or(Error::Bounds)?;
+            + f.batch as u64
+            - 1;
         let blocks = decode_blocks.max(prompt_blocks);
-        let chunks = rows
-            .div_ceil(prefill.chunk)
-            .checked_add(f.batch - 1)
-            .ok_or(Error::Bounds)?;
+        let chunks = rows.div_ceil(prefill.chunk) + f.batch - 1;
         if ![128, 2048].contains(&rows) || tokens >= i32::MAX as u32 || blocks > i32::MAX as u64 {
             return Err(Error::Bounds);
         }
@@ -153,16 +148,13 @@ impl Layout {
                 core::mem::size_of::<forward::Request>() as u64,
             ),
         ] {
-            let offset = result.bytes.checked_add(15).ok_or(Error::Bounds)? & !15;
-            let bytes = count.checked_mul(width).ok_or(Error::Bounds)?;
+            let offset = (result.bytes + 15) & !15;
+            let bytes = count * width;
             result.spans[field as usize] = Span { offset, bytes };
-            result.bytes = offset.checked_add(bytes).ok_or(Error::Bounds)?;
+            result.bytes = offset + bytes;
         }
-        result.base = result.bytes.checked_add(15).ok_or(Error::Bounds)? & !15;
-        result.bytes = result
-            .base
-            .checked_add(common::Layout::capacity(rows, f.batch, tokens)?)
-            .ok_or(Error::Bounds)?;
+        result.base = (result.bytes + 15) & !15;
+        result.bytes = result.base + common::Layout::capacity(rows, f.batch, tokens)?;
         Ok(result)
     }
     pub fn bytes(&self) -> u64 {
@@ -238,10 +230,7 @@ impl Round<'_> {
         let verifying = verification.is_some();
         let drafting = draft.is_some();
         let parallel = !verifying && !drafting && (b.decode_rows as usize) < live;
-        let logical = b
-            .work
-            .iter()
-            .try_fold(0u32, |n, w| n.checked_add(w.count).ok_or(Error::Bounds))?;
+        let logical = b.work.iter().map(|w| w.count).sum::<u32>();
         let rows = if parallel || (drafting && logical > 16) {
             workspace::prompt_rows(logical)?
         } else {
@@ -259,7 +248,7 @@ impl Round<'_> {
         let mut seqs: [MaybeUninit<plan::Sequence<'_>>; 16] = [const { MaybeUninit::uninit() }; 16];
         let mut requests = [prompt_tables::Request::default(); 16];
         for (i, (w, a)) in b.work.iter().zip(b.assignments).enumerate() {
-            let end = w.position.checked_add(w.count).ok_or(Error::Bounds)?;
+            let end = w.position + w.count;
             let pages = a.slots().get(..end as usize).ok_or(Error::Bounds)?;
             seqs[i].write(plan::Sequence {
                 queries: w.count,
@@ -283,10 +272,7 @@ impl Round<'_> {
             });
         }
         let gdn = if parallel {
-            Some(prompt_tables::Plan::new(
-                &requests[..live],
-                l.gdn_chunk,
-            )?)
+            Some(prompt_tables::Plan::new(&requests[..live], l.gdn_chunk)?)
         } else {
             None
         };
@@ -303,9 +289,7 @@ impl Round<'_> {
         // Serialize the same owner-staged tokens into the common table.
         let base = match (&verification, &draft) {
             (Some(v), _) => b.write_tokens(&mut out[l.base as usize..], v.tokens)?,
-            (_, Some(d)) => {
-                b.write_tokens(&mut out[l.base as usize..], d)?
-            }
+            (_, Some(d)) => b.write_tokens(&mut out[l.base as usize..], d)?,
             _ => b.write(&mut out[l.base as usize..])?,
         };
         // All architecture-specific spans have canonical disjoint offsets.

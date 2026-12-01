@@ -64,16 +64,6 @@ impl<'a> Scratch<'a> {
         zeros: MappedRange<'a>,
         tokens: MappedRange<'a>,
     ) -> Result<Self> {
-        if zeros.bytes() < 4096
-            || tokens.bytes() < self.layout.sample_rows() as u64 * 8
-            || zeros.address() % 16 != 0
-            || tokens.address() % 8 != 0
-            || zeros.overlaps(tokens)
-            || zeros.overlaps(self.range)
-            || tokens.overlaps(self.range)
-        {
-            return Err(Error::Bounds);
-        }
         self.zeros = Some(zeros);
         self.tokens = Some(tokens);
         Ok(self)
@@ -166,8 +156,7 @@ fn fp4_multiply(
 ) -> Result<()> {
     let v = w.weight.view();
     let columns = u32::try_from(v.shape[0]).map_err(|_| Error::Bounds)?;
-    let inner = u32::try_from(v.shape[1].checked_mul(2).ok_or(Error::Bounds)?)
-        .map_err(|_| Error::Bounds)?;
+    let inner = u32::try_from(v.shape[1] * 2).map_err(|_| Error::Bounds)?;
     let (program, Template::Fp4(t)) = model.matrix(true, s.rows(), columns, inner)? else {
         return Err(Error::Invalid);
     };

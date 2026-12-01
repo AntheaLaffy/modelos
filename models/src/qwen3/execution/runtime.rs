@@ -125,10 +125,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
     }
     fn reserve(&mut self, w: Work, p: &[u32], b: u32) -> Result<()> {
         let native = self.native_mut();
-        native
-            .compiler
-            .inputs
-            .reserve(w, p, b, native.compiler.model.facts().vocab)
+        native.compiler.inputs.reserve(w, p, b)
     }
     fn prompt(&self, w: Work) -> Result<&[u32]> {
         self.native().compiler.inputs.prompt(w)
@@ -193,13 +190,8 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
     ) -> Result<(usize, TokenBudget<'p>, SpecCosts)> {
         let native = self.native();
         if native.compiler.model.hybrid() {
-            if work.is_empty() || work.len() != ready.len() || work.len() > 16 {
-                return Err(Error::Invalid);
-            }
             let passes = if native.uses_mtp() { 3 } else { 1 };
-            if demands.len() < work.len() * passes || limits.len() < passes {
-                return Err(Error::Capacity);
-            }
+
             let ceiling = if phase == Phase::Decode {
                 16
             } else {
@@ -215,9 +207,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
                 } else {
                     1
                 };
-                if useful == 0 {
-                    return Err(Error::Invalid);
-                }
+
                 let rows = if phase == Phase::Decode && native.uses_mtp() {
                     native.mtp_rows(Work { count: 1, ..*w }, &mut spare)?
                 } else {
@@ -225,11 +215,9 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
                 };
                 request.ready_tokens = useful;
                 request.max_proposals = 0;
-                let end = w.position.checked_add(rows).ok_or(Error::Capacity)?;
+                let end = w.position + rows;
                 let capacity = native.compiler.inputs.reservation(*w).capacity();
-                if end > capacity {
-                    return Err(Error::Capacity);
-                }
+
                 for pass in 0..passes {
                     if pass != 0 && work.len() == 16 {
                         continue;
@@ -287,12 +275,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
                 SpecCosts::default(),
             ));
         }
-        if work.is_empty()
-            || work.len() != ready.len()
-            || work.len() > native.compiler.model.facts().batch as usize
-        {
-            return Err(Error::Invalid);
-        }
+
         let prompt = phase == Phase::Prefill;
         for (item, request) in work.iter().zip(ready.iter_mut()) {
             let remaining =
@@ -303,16 +286,12 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
                 request.ready_tokens.min(remaining)
             };
         }
-        let rows = ready.iter().try_fold(0u32, |sum, request| {
-            sum.checked_add(request.ready_tokens).ok_or(Error::Capacity)
-        })?;
-        if rows == 0 {
-            return Err(Error::Invalid);
-        }
+        let rows = ready
+            .iter()
+            .map(|request| request.ready_tokens).sum::<u32>();
+
         let query_work = u64::from(rows);
-        if demands.len() < work.len() {
-            return Err(Error::Capacity);
-        }
+
         let limit = limits.first_mut().ok_or(Error::Capacity)?;
         for (request, demand) in ready.iter_mut().zip(demands.iter_mut()) {
             request.max_proposals = 0;
