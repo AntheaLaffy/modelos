@@ -329,6 +329,9 @@ impl crate::engine::objects::TestEngine for ModelGpu<'_> {
     fn post_placement(&mut self, resident: bool) -> Result<u64> { self.post_placement(resident) }
     fn poll_placement(&mut self, ticket: u64) -> Result<bool> { self.poll_placement(ticket) }
     gpu_methods!();
+    fn discard_step(&mut self) {
+        self.discard_step();
+    }
     unsafe fn bind_batch_storage(&mut self, storage: *mut Work, capacity: usize) {
         self.bind_batch_storage(storage, capacity);
     }

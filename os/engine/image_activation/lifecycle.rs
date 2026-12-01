@@ -105,7 +105,6 @@ pub struct Completed {
     last: Option<crate::image::activation::retirement::Retirement>,
     next: u64,
     instance: u64,
-    failed: Option<Error>,
 }
 /// A graph Image's loaded parts: its body, its arenas mapped for the GPU in
 /// place, and the program list its Code reads. They stand where a native
@@ -184,8 +183,7 @@ impl Completed {
     /// `wakeable` but for a waiting Image's room reservation (`yielded_for`):
     /// parked and settled, it waits for that Image alone.
     fn wakeable_but_for_room(&self) -> bool {
-        self.failed.is_none()
-            && !self.yield_draining
+        !self.yield_draining
             && self.shrinking.is_none()
             && !self.evicting_ram
             && !self.pressure
@@ -272,7 +270,6 @@ impl Completed {
             last: None,
             next: 0,
             instance,
-            failed: None,
         }
     }
     /// A first activation the RAM budget could not admit, held as a fully
@@ -313,7 +310,6 @@ impl Completed {
             last: None,
             next,
             instance,
-            failed: None,
         }
     }
     /// The RAM this owner holds back for its wake in the ledger now: its
@@ -326,8 +322,7 @@ impl Completed {
         }
     }
     fn park_needs_ram(&self) -> bool {
-        if self.failed.is_some()
-            || self.pressure
+        if self.pressure
             || self.growing
             || self.acceptance.is_some()
             || !self.operation.is_some_and(|request| !request.resident)
@@ -342,7 +337,6 @@ impl Completed {
     /// A Ready Instance's growth that found no backing and waits for RAM.
     fn growth_waits(&self) -> bool {
         self.growth_wait.is_some()
-            && self.failed.is_none()
             && !self.growing
             && self.operation.is_none()
             && !self.pressure
@@ -464,9 +458,6 @@ impl Completed {
         &mut self,
         space: &mut crate::gpu::device::space::Space<'_>,
     ) -> Result<bool> {
-        if self.failed.is_some() {
-            return Ok(false);
-        }
         let instance = crate::engine::owner::registry::get(self.instance)?;
         // Same Image Space, same resource mappings, and the original model
         // Device service one prefix transfer between other owner Steps.
@@ -474,18 +465,11 @@ impl Completed {
             Some(r) => r.mappings().unwrap_or(&[]),
             None => &[],
         };
-        let prefix_progress = match instance.engine.service_prefix(
+        let prefix_progress = instance.engine.service_prefix(
             space,
             maps,
             self.pressure || instance.state() == crate::InstanceState::Retired,
-        ) {
-            Ok(progress) => progress,
-            Err(error) => {
-                instance.fail_at(b"ROLE_INSTANCE_FAILED step=prefix_copy image_layout=", error);
-                self.log(c"ROLE_IMAGE prefix_service_failed", space);
-                return Err(error);
-            }
-        };
+        )?;
         if self.yield_draining {
             if instance.state() == crate::InstanceState::Drained
                 && !instance.holds_requests()
@@ -494,10 +478,7 @@ impl Completed {
                 instance.park()?;
                 self.pressure = true;
                 self.yield_draining = false;
-            } else if matches!(
-                instance.state(),
-                crate::InstanceState::Failed | crate::InstanceState::Retired
-            ) {
+            } else if instance.state() == crate::InstanceState::Retired {
                 self.yield_draining = false;
                 self.yielded_for = None;
             }
@@ -782,7 +763,6 @@ impl Completed {
     /// (`RamTier::surplus`), once its maps settled; true when one began.
     fn start_shrink(&mut self) -> bool {
         if self.shrinking.is_some()
-            || self.failed.is_some()
             || self.pressure
             || self.evicting_ram
             || self.retiring
@@ -1085,10 +1065,6 @@ impl Completed {
             write_str(label.as_ptr().cast());
             write_str(c" instance=".as_ptr().cast());
             role_hex(self.instance);
-            if let Some(error) = self.failed {
-                write_str(c" code=".as_ptr().cast());
-                role_hex(error as u64);
-            }
             write_str(c" next_step=".as_ptr().cast());
             role_hex(self.next);
             write_str(c" state_tokens=".as_ptr().cast());
@@ -1290,7 +1266,6 @@ impl Retained {
                     owner.instance,
                     owner.pressure || owner.yield_draining,
                     owner.evicting_ram,
-                    owner.failed.is_some(),
                 )
             }),
             exclude,
@@ -1334,7 +1309,6 @@ impl Retained {
                     operation: None,
                     last: None,
                     next: wake.next,
-                    failed: None,
                 })
                 .collect(),
             suspended: Vec::new(),
@@ -1434,11 +1408,11 @@ impl Retained {
                 match owner.poll(space) {
                     Ok(progress) => moved |= progress,
                     Err(error) => {
-                        owner.failed = Some(error);
                         if let Ok(instance) = crate::engine::owner::registry::get(owner.instance) {
-                            instance.fail_model_placement(error);
+                            instance.reset(b"ROLE_INSTANCE_FAILED step=owner image_layout=", error);
                         }
-                        owner.log(c"ROLE_IMAGE placement_failed", space);
+                        owner.yield_draining = true;
+                        owner.log(c"ROLE_IMAGE reset", space);
                     }
                 }
                 (owner.park_needs_ram(), owner.growth_waits())
@@ -1465,7 +1439,7 @@ impl Retained {
                 let viable = crate::engine::owner::registry::get(waiter).is_ok_and(|i| {
                     !matches!(
                         i.state(),
-                        crate::InstanceState::Failed | crate::InstanceState::Retired
+                        crate::InstanceState::Retired
                     )
                 });
                 if !waiting || !viable {
@@ -1512,7 +1486,7 @@ impl Retained {
             if found == claims.len() {
                 break;
             }
-            if owner.failed.is_some() || owner.retiring {
+            if owner.retiring {
                 continue;
             }
             let Ok(instance) = registry::get(owner.instance) else {
@@ -1570,34 +1544,9 @@ impl Retained {
             }
         }
     }
-    /// Preserve a failed cold native activation's partial owners. They may
-    /// contain accepted/uncertain work, so they are retained, never freed or
-    /// admitted as another wake. The caller reserved the table slot first.
-    pub(crate) fn keep_failed_native(
-        &mut self,
-        image: Activation,
-        source: u64,
-        instance: u64,
-        body: Option<Body>,
-        upload: Option<Upload<'static>>,
-        code: Option<Code<'static>>,
-        channel: Option<crate::gpu::device::channels::Taken<'static>>,
-        growth: Option<ReservedState>,
-        next: u64,
-        error: Error,
-    ) {
-        let mut owner = Completed::deferred(image, source, instance, 0, next);
-        owner.body = body;
-        owner.upload = upload;
-        owner.code = code;
-        owner.channel = channel;
-        owner.growth = growth;
-        owner.failed = Some(error);
-        self.waking.retain(|&(id, _)| id != instance);
-        self.slots.push(owner);
-    }
-    /// A transient refusal retains original partial owners until their real
-    /// upload and MMU retirements finish. It never marks the Instance Failed.
+    /// A refusal or failure retains original partial owners until their real
+    /// upload and MMU retirements finish, and the Instance wakes again from its
+    /// Image.
     pub(crate) fn keep_retry_native(
         &mut self,
         image: Activation,
@@ -1621,14 +1570,6 @@ impl Retained {
         owner.state_tokens = tokens;
         self.waking.retain(|&(id, _)| id != instance);
         self.slots.push(owner);
-    }
-    #[cfg(test)]
-    pub(crate) fn failed_channel(&self, instance: u64) -> Option<u32> {
-        self.slots
-            .iter()
-            .find(|owner| owner.instance == instance && owner.failed.is_some())
-            .and_then(|owner| owner.channel.as_ref())
-            .map(|channel| channel.id)
     }
     /// The RAM a parked Instance's wake needs back now: what its stages
     /// held when pressure evicted them (its hold); 0 while its park kept
@@ -1778,7 +1719,7 @@ impl Retained {
             if found == claims.len() {
                 break;
             }
-            if owner.failed.is_some() || owner.retiring {
+            if owner.retiring {
                 continue;
             }
             let Some(resources) = owner.resources.as_ref().filter(|r| !r.parked_state()) else {
@@ -2010,7 +1951,6 @@ impl Retained {
         for (index, owner) in self.slots.iter().enumerate() {
             if owner.instance == asker
                 || owner.hold() == 0
-                || owner.failed.is_some()
                 || found == order.len()
                 || has_demand(owner.instance)
             {
@@ -2080,7 +2020,7 @@ impl Retained {
         let Some(owner) = self
             .slots
             .iter_mut()
-            .find(|owner| owner.instance == asker && owner.failed.is_none())
+            .find(|owner| owner.instance == asker)
         else {
             return false;
         };
@@ -2136,7 +2076,6 @@ impl Retained {
         for index in 0..self.slots.len() {
             let owner = &mut *self.slots.as_mut_ptr().add(index);
             if owner.instance == exclude
-                || owner.failed.is_some()
                 || owner.operation.is_some()
                 || owner.growing
                 || owner.retiring
@@ -2338,7 +2277,6 @@ impl Retained {
     pub(crate) unsafe fn reclaim_wait(&self, asker: u64) -> Option<(u64, u64)> {
         let o = self.slots.iter().find(|o| {
             o.instance != asker
-                && o.failed.is_none()
                 && (o.pressure || o.yield_draining || o.evicting_ram)
         })?;
         let i = crate::engine::owner::registry::get(o.instance).ok()?;
@@ -2365,7 +2303,6 @@ impl Retained {
                 return None;
             }
             let flags = [
-                o.failed.is_some(),
                 o.yielded_for.is_some(),
                 o.yield_draining,
                 o.shrinking.is_some(),
@@ -2404,7 +2341,7 @@ impl Retained {
             let i = crate::engine::owner::registry::get(id).ok()?;
             if matches!(
                 i.state(),
-                crate::InstanceState::Failed | crate::InstanceState::Retired
+                crate::InstanceState::Retired
             ) {
                 return None;
             }
@@ -2484,7 +2421,7 @@ impl Retained {
             };
             if matches!(
                 instance.state(),
-                crate::InstanceState::Failed | crate::InstanceState::Retired
+                crate::InstanceState::Retired
             ) {
                 continue;
             }
@@ -2534,7 +2471,6 @@ impl Retained {
                 break;
             }
             if owner.instance == waiter
-                || owner.failed.is_some()
                 || owner.retiring
                 || owner.operation.is_some()
                 || owner.growing
@@ -2828,7 +2764,6 @@ impl Retained {
         }
         for owner in &mut self.slots {
             if owner.instance == exclude
-                || owner.failed.is_some()
                 || owner.operation.is_some()
                 || owner.growing
                 || owner.retiring
@@ -2945,12 +2880,9 @@ fn at_step_boundary(step_in_flight: bool, state: crate::InstanceState) -> bool {
         )
 }
 
-/// `Retained::settling` over (instance, pressure, RAM eviction, failed)
-/// rows: a failed owner settles nothing further.
-fn neighbour_settling(owners: impl Iterator<Item = (u64, bool, bool, bool)>, exclude: u64) -> bool {
+/// `Retained::settling` over (instance, pressure, RAM eviction) rows.
+fn neighbour_settling(owners: impl Iterator<Item = (u64, bool, bool)>, exclude: u64) -> bool {
     owners
         .into_iter()
-        .any(|(instance, pressure, evicting, failed)| {
-            instance != exclude && !failed && (pressure || evicting)
-        })
+        .any(|(instance, pressure, evicting)| instance != exclude && (pressure || evicting))
 }

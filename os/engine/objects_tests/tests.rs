@@ -616,6 +616,9 @@ impl TestEngine for Delayed {
         assert!(!self.pending);
         Ok(())
     }
+    fn discard_step(&mut self) {
+        self.pending = false;
+    }
     fn unload(&mut self) -> Result<()> {
         assert!(!self.pending);
         Ok(())
@@ -682,6 +685,23 @@ fn a_posted_chunk_keeps_its_consumed_budget_while_the_owner_replans() {
         assert!(events[0].unwrap().cancelled);
         c.acknowledge(1, h, 1).unwrap();
     }
+    assert_eq!(c.accounting().live, 0);
+}
+#[test]
+fn a_device_failure_resets_the_instance_and_drains_its_requests() {
+    let mut c = delayed();
+    let mut events = [None; TEST_ROWS];
+    let h = c.admit(admission(1, 10), &[1, 2]).unwrap();
+    c.submit_step().unwrap();
+    c.engine.fail_poll = true;
+    assert_eq!(c.poll_step(&mut events), Err(Error::Quarantined));
+    assert_eq!(c.state(), InstanceState::Quiescing);
+    assert!(!c.step_in_flight());
+    assert!(c.admit(admission(2, 10), &[3, 4]).is_err());
+    assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
+    assert!(events[0].unwrap().cancelled);
+    c.acknowledge(1, h, 1).unwrap();
+    assert_eq!(c.state(), InstanceState::Drained);
     assert_eq!(c.accounting().live, 0);
 }
 #[test]

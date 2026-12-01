@@ -67,8 +67,10 @@ Parking drains the idle runtime and retires GPU allocations in dependency order.
 Body retains its charged pinned RAM within budget; reactivation validates the
 same Object generations and rebuilds GPU state. Only actual allocation pressure
 reclaims a drained parked Body and returns its original reader for disk reload.
-RAM reactivation emits no new disk-read record. Failed or uncertain users block
-release through their original Step ownership.
+RAM reactivation emits no new disk-read record. A device failure resets the
+Instance: its Step is abandoned, its Requests are cancelled and drained, and
+the same pressure park releases its device state, so the next Request wakes it
+from its Image.
 
 Test scoped Image/Program CPU cases and the freestanding role target; fixtures
 emulate device completions. Existing guest records qualify Native disk and RAM

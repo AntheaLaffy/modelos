@@ -814,6 +814,12 @@ impl<'a> Gpu<'a> {
             .ok_or(Error::State)?
             .restore(work, version, done)
     }
+    /// Abandon the current Step and placement after a device failure; the
+    /// Image owner retires the device state they held.
+    pub(crate) fn discard_step(&mut self) {
+        self.task = None;
+        self.placement = None;
+    }
     /// Cancel the WHOLE current Step logically; accepted device work still drains.
     pub fn cancel_step(&mut self) -> Result<()> {
         match self.task.as_mut().ok_or(Error::State)? {

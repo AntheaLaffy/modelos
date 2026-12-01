@@ -1010,6 +1010,8 @@ impl Owner {
             .as_mut()
             .ok_or(crate::Error::State)?;
         retained.reserve()?;
+        let request = self.restoring.ok_or(crate::Error::State)?;
+        crate::engine::owner::registry::get(instance)?.refuse_wake(request.ticket)?;
         let Some(Ok(image)) = self.native_image.take() else {
             unreachable!()
         };
@@ -1030,7 +1032,7 @@ impl Owner {
             Ok(code) => Some(code),
             Err((_, code)) => code,
         });
-        retained.keep_failed_native(
+        retained.keep_retry_native(
             image,
             source,
             instance,
@@ -1039,8 +1041,8 @@ impl Owner {
             code,
             channel,
             self.restore_growth.take(),
+            self.restore_tokens,
             self.next_activation_step,
-            error,
         );
         self.restoring = None;
         self.restore_failed = false;

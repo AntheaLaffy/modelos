@@ -68,7 +68,6 @@ pub fn state_code(state: InstanceState) -> u64 {
         InstanceState::Ready => 1,
         InstanceState::Quiescing => 2,
         InstanceState::Drained => 3,
-        InstanceState::Failed => 4,
         InstanceState::Retained => 5,
         InstanceState::Restoring => 6,
         InstanceState::Parking => 7,

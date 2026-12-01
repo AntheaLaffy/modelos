@@ -33,8 +33,6 @@ pub enum InstanceState {
     Quiescing,
     /// No Request is live; `retire`, `retain` and `park` are legal here.
     Drained,
-    /// A fence reported failure or uncertainty; only inspection is legal.
-    Failed,
     /// The engine unloaded the Image; `reload` is the only way back.
     Retired,
     /// Parked with its memory and channels intact; `activate` or
@@ -94,8 +92,6 @@ pub enum RequestState {
     Draining,
     /// Cancellation is fenced; the next `acknowledge` releases the reservation.
     Cancelled,
-    /// A fence outcome was uncertain; the slot is never served again.
-    Quarantined,
 }
 /// Which half of a Request a Step serves; a Step carries exactly one phase.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -760,9 +756,13 @@ macro_rules! instance_methods {
     ($engine:ty; $($generic:tt)*) => {
         impl<$($generic)*> Instance<$engine> {
 
-    /// Publish the existing failure transition with its entry point. This is
-    /// a failure receipt, never a substitute for an activation/work fence.
-    pub(crate) fn fail_at(&mut self, label: &[u8], error: Error) {
+    /// A device failure resets the Instance (design.md, Execution validity).
+    /// The failed Step is abandoned, every accepted Request is cancelled
+    /// through the ordinary cancel path, and admission closes. Once the last
+    /// one is acknowledged the Image owner parks the drained Instance with its
+    /// device state released (`Retained::poll`), and the next Request wakes it
+    /// from its Image.
+    pub(crate) fn reset(&mut self, label: &[u8], error: Error) {
         #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
         crate::log::note(
             label,
@@ -778,7 +778,31 @@ macro_rules! instance_methods {
             ],
         );
         let _ = (label, error);
-        self.state = InstanceState::Failed;
+        self.flight = None;
+        self.engine.discard_step();
+        self.activation = None;
+        self.engine_activation = false;
+        for r in self.requests.iter_mut().flatten() {
+            if !matches!(r.state, RequestState::Done | RequestState::Cancelled) {
+                r.state = RequestState::Cancelling;
+                if let Some(ticket) = r.restoring.take() {
+                    let _ = self.engine.cancel_prefix_restore(ticket);
+                }
+            }
+        }
+        self.state = if self.accounting.live == 0 {
+            InstanceState::Drained
+        } else {
+            InstanceState::Quiescing
+        };
+    }
+    /// A failed placement leaves the Instance `Retained` with nothing placed:
+    /// its next Request wakes it from its Image.
+    fn abandon_placement(&mut self) {
+        self.engine.discard_step();
+        self.activation = None;
+        self.engine_activation = false;
+        self.state = InstanceState::Retained;
     }
 
     /// Initialize persistent Instance storage without a batch-sized stack copy.
@@ -1325,10 +1349,6 @@ macro_rules! instance_methods {
     fn post_park(&mut self) -> Result<()> {
         let ticket = self.engine.post_placement(false)?;
         if ticket == 0 {
-            self.fail_at(
-                b"ROLE_INSTANCE_FAILED step=post_park image_layout=",
-                Error::Quarantined,
-            );
             return Err(Error::Quarantined);
         }
         self.activation = Some(ticket);
@@ -1444,10 +1464,6 @@ macro_rules! instance_methods {
         let resident = !matches!(self.route(), Some(crate::engine::policy::SELECT_CPU));
         let ticket = self.engine.post_placement(resident)?;
         if ticket == 0 {
-            self.fail_at(
-                b"ROLE_INSTANCE_FAILED step=activate image_layout=",
-                Error::Quarantined,
-            );
             return Err(Error::Quarantined);
         }
         self.activation = Some(ticket);
@@ -1479,17 +1495,11 @@ macro_rules! instance_methods {
             }
             ActivationState::Cancelled => Err(Error::State),
             ActivationState::Failed(error) => {
-                self.fail_at(
-                    b"ROLE_INSTANCE_FAILED step=complete_activation image_layout=",
-                    Error::Quarantined,
-                );
+                self.abandon_placement();
                 Err(error)
             }
             ActivationState::Quarantined => {
-                self.fail_at(
-                    b"ROLE_INSTANCE_FAILED step=complete_activation image_layout=",
-                    Error::Quarantined,
-                );
+                self.abandon_placement();
                 Err(Error::Quarantined)
             }
         }
@@ -1600,11 +1610,8 @@ macro_rules! instance_methods {
                 };
                 Ok(true)
             }
-            Err(error) => {
-                self.fail_at(
-                    b"ROLE_INSTANCE_FAILED step=poll_placement image_layout=",
-                    error,
-                );
+            Err(_) => {
+                self.abandon_placement();
                 Err(Error::Quarantined)
             }
         }
@@ -1650,10 +1657,7 @@ macro_rules! instance_methods {
                 Err(error)
             }
             ActivationState::Quarantined => {
-                self.fail_at(
-                    b"ROLE_INSTANCE_FAILED step=poll_restore image_layout=",
-                    Error::Quarantined,
-                );
+                self.abandon_placement();
                 Err(Error::Quarantined)
             }
         }
@@ -1684,7 +1688,7 @@ macro_rules! instance_methods {
             .requests
             .iter()
             .flatten()
-            .filter(|r| !matches!(r.state, RequestState::Quarantined | RequestState::Cancelled))
+            .filter(|r| r.state != RequestState::Cancelled)
             .map(|r| u64::from(r.admission.output).saturating_add(u64::from(r.position)))
             .sum();
         // The capacity is the Image's batch bound; the `batch` policy
@@ -1712,7 +1716,6 @@ macro_rules! instance_methods {
                         | RequestState::Done
                         | RequestState::Draining
                         | RequestState::Cancelled
-                        | RequestState::Quarantined
                 )
             {
                 running += 1;
@@ -1741,10 +1744,6 @@ macro_rules! instance_methods {
         image.publishes_prefix = self.image.publishes_prefix();
         image.validate(self.image.identity)?;
         if self.engine.load(&image).is_err() {
-            self.fail_at(
-                b"ROLE_INSTANCE_FAILED step=reload image_layout=",
-                Error::Quarantined,
-            );
             return Err(Error::Quarantined);
         }
         image.state = ImageState::Available;
@@ -1917,15 +1916,14 @@ macro_rules! instance_methods {
                 .start_prefix_restore(r.work(), prompt, a.sharing_scope);
             match result {
                 Ok(result) => self.accept_prefix_restore(slot, result)?,
-                Err(_) => return Err(self.quarantine_restore(slot)),
+                Err(_) => return Err(self.reset_restore()),
             }
         }
         Ok(handle)
     }
-    fn quarantine_restore(&mut self, slot: usize) -> Error {
-        self.requests[slot].as_mut().unwrap().state = RequestState::Quarantined;
-        self.fail_at(
-            b"ROLE_INSTANCE_FAILED step=quarantine_restore image_layout=",
+    fn reset_restore(&mut self) -> Error {
+        self.reset(
+            b"ROLE_INSTANCE_FAILED step=prefix_restore image_layout=",
             Error::Quarantined,
         );
         Error::Quarantined
@@ -1938,14 +1936,14 @@ macro_rules! instance_methods {
                 .enumerate()
                 .any(|(other, r)| other != slot && r.is_some_and(|r| r.restoring == Some(ticket)))
             {
-                return Err(self.quarantine_restore(slot));
+                return Err(self.reset_restore());
             }
         }
         let r = self.requests[slot].as_mut().unwrap();
         match result {
             PrefixRestore::Pending(ticket) => {
                 if ticket == 0 || r.restoring.is_some_and(|old| old != ticket) {
-                    return Err(self.quarantine_restore(slot));
+                    return Err(self.reset_restore());
                 }
                 r.restoring = Some(ticket);
                 if r.state != RequestState::Cancelling {
@@ -1960,7 +1958,7 @@ macro_rules! instance_methods {
             }
             PrefixRestore::Restored(receipt) => {
                 if receipt.consumed == 0 || receipt.consumed >= r.prompt {
-                    return Err(self.quarantine_restore(slot));
+                    return Err(self.reset_restore());
                 }
                 // A cancelled transfer may finish successfully; the data fence
                 // retires, but cancellation must never publish a serving hit.
@@ -1978,7 +1976,7 @@ macro_rules! instance_methods {
             if let Some(ticket) = self.requests[slot].and_then(|r| r.restoring) {
                 match self.engine.poll_prefix_restore(ticket) {
                     Ok(result) => self.accept_prefix_restore(slot, result)?,
-                    Err(_) => return Err(self.quarantine_restore(slot)),
+                    Err(_) => return Err(self.reset_restore()),
                 }
             }
         }
@@ -2005,9 +2003,6 @@ macro_rules! instance_methods {
     /// device fences and the transport acknowledges.
     pub fn cancel(&mut self, session: u64, h: Handle) -> Result<()> {
         let state = self.request(session, h)?.state;
-        if state == RequestState::Quarantined {
-            return Err(Error::Quarantined);
-        }
         if matches!(state, RequestState::Done | RequestState::Cancelled) {
             return Ok(());
         }
@@ -2016,7 +2011,7 @@ macro_rules! instance_methods {
             self.requests[slot].as_mut().unwrap().state = RequestState::Cancelling;
             if let Some(ticket) = self.requests[slot].unwrap().restoring {
                 if self.engine.cancel_prefix_restore(ticket).is_err() {
-                    return Err(self.quarantine_restore(slot));
+                    return Err(self.reset_restore());
                 }
             }
         }
@@ -2037,7 +2032,6 @@ macro_rules! instance_methods {
                         RequestState::Done
                             | RequestState::Cancelling
                             | RequestState::Cancelled
-                            | RequestState::Quarantined
                     )
             })
             .map(|r| r.handle)
@@ -2098,8 +2092,7 @@ macro_rules! instance_methods {
             return Ok(());
         }
         if self.engine.release(r.work()).is_err() {
-            self.requests[h.slot as usize].as_mut().unwrap().state = RequestState::Quarantined;
-            self.fail_at(
+            self.reset(
                 b"ROLE_INSTANCE_FAILED step=acknowledge image_layout=",
                 Error::Quarantined,
             );
@@ -2201,15 +2194,9 @@ macro_rules! instance_methods {
         self.budget = budget;
         Ok(())
     }
-    fn quarantine_batch(&mut self, count: usize) -> Error {
-        for w in &self.batch[..count] {
-            self.requests[w.handle.slot as usize]
-                .as_mut()
-                .unwrap()
-                .state = RequestState::Quarantined;
-        }
-        self.fail_at(
-            b"ROLE_INSTANCE_FAILED step=quarantine_batch image_layout=",
+    fn reset_batch(&mut self) -> Error {
+        self.reset(
+            b"ROLE_INSTANCE_FAILED step=batch image_layout=",
             Error::Quarantined,
         );
         Error::Quarantined
@@ -2463,7 +2450,7 @@ macro_rules! instance_methods {
                     crate::platform::envelope::write_str(c"; batch_quarantined\n".as_ptr().cast());
                 }
                 let _ = error;
-                return Err(self.quarantine_batch(n));
+                return Err(self.reset_batch());
             }
         }
         Ok(true)
@@ -2532,7 +2519,7 @@ macro_rules! instance_methods {
                     return Ok(false);
                 }
                 Ok(PrefixPublish::Published | PrefixPublish::Skipped) => {}
-                _ => return Err(self.quarantine_batch(flight.count)),
+                _ => return Err(self.reset_batch()),
             }
             flight.publish_cursor += 1;
             flight.publish_ticket = None;
@@ -2616,7 +2603,7 @@ macro_rules! instance_methods {
                     continue;
                 };
                 if token >= self.image.bounds.vocab {
-                    return Err(self.quarantine_batch(0));
+                    return Err(self.reset_batch());
                 }
                 let r = self.requests[slot].as_mut().unwrap();
                 r.position += 1;
@@ -2666,7 +2653,7 @@ macro_rules! instance_methods {
                         at = put(&mut line, at, b"\n");
                         unsafe { crate::log::write_bytes(&line[..at]) };
                     }
-                    return Err(self.quarantine_batch(n));
+                    return Err(self.reset_batch());
                 }
             }
             #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
@@ -2682,7 +2669,7 @@ macro_rules! instance_methods {
             .iter()
             .any(|t| *t >= self.image.bounds.vocab)
         {
-            return Err(self.quarantine_batch(n));
+            return Err(self.reset_batch());
         }
         // The Step answers at its compute fence. The prompt checkpoints it
         // publishes (design.md: "prompt checkpoints ... use `Commit`") copy
@@ -2882,13 +2869,7 @@ macro_rules! instance_methods {
             // The idle runtime may still own its worker while the stop is
             // acknowledged. Keep this Instance and its reservations retryable.
             Err(Error::State) => return Err(Error::State),
-            Err(_) => {
-                self.fail_at(
-                    b"ROLE_INSTANCE_FAILED step=retire image_layout=",
-                    Error::Quarantined,
-                );
-                return Err(Error::Quarantined);
-            }
+            Err(_) => return Err(Error::Quarantined),
         }
         self.state = InstanceState::Retired;
         self.image.state = ImageState::Retired;

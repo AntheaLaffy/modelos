@@ -126,6 +126,8 @@ pub trait TestEngine {
     }
     /// Retire a Request's reservation; only after every output was acknowledged.
     fn release(&mut self, work: Work) -> Result<()>;
+    /// Abandon the current Step and placement after a device failure.
+    fn discard_step(&mut self) {}
     /// Drop the Image's weights and channel; the caller has released every
     /// Request.
     fn unload(&mut self) -> Result<()>;
