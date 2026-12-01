@@ -152,7 +152,7 @@ impl MemoryRegion<CoherentRam> {
     /// # Safety
     /// As for from_object.
     pub unsafe fn from_lease(lease: Lease) -> core::result::Result<Self, (Error, Lease)> {
-        match objects::with_memory(|memory| memory.pinned(&lease)) {
+        match objects::with_memory(|memory| memory.get(lease.object())) {
             Ok(object) if Self::ram(object) => Ok(Self::pinned(object, lease)),
             Ok(_) => Err((Error::Invalid, lease)),
             Err(error) => Err((error, lease)),

@@ -302,7 +302,7 @@ fn the_handed_off_frame_pin_covers_flush_and_readback_into_a_different_ram_exten
         assert_eq!(&q.0.borrow().ram[1536..3072], expected.as_slice());
         assert_eq!(q.0.borrow().flushes, 1);
         let final_pin = m.pin(id).unwrap();
-        assert_eq!(m.pinned(&final_pin).unwrap(), restored);
+        assert_eq!(m.get(final_pin.object()).unwrap(), restored);
         m.unpin(final_pin).unwrap();
         m.free(id).unwrap();
         m.free(block).unwrap();

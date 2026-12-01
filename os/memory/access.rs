@@ -34,7 +34,7 @@ pub unsafe fn observe<const O: usize, const R: usize>(
     else {
         return Ok(None);
     };
-    let object = memory.pinned(mapping.owner())?;
+    let object = memory.get(mapping.owner().object())?;
     if object.kind != Kind::KvBlock {
         return Ok(None);
     }
@@ -154,7 +154,7 @@ pub unsafe fn observe_state<const O: usize, const R: usize>(
             continue;
         }
         let part = parts.get_mut(index).ok_or(Error::Invalid)?;
-        let object = memory.pinned(mapping.owner())?;
+        let object = memory.get(mapping.owner().object())?;
         let (from, to) = (first.max(at), (first + bytes).min(stop));
         let offset = mapping.object_offset() + (from - at);
         covered += end.min(stop) - start.max(at);

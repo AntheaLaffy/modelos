@@ -206,7 +206,7 @@ mod tests {
         assert_eq!(object.location.tier, Tier::Ram);
         assert_eq!(object.location.address, 0x4000);
         assert_eq!(scope.descriptor(0).unwrap().kind, 1);
-        assert_eq!(memory.pinned(scope.lease(0).unwrap()).unwrap().kind, Kind::KvBlock);
+        assert_eq!(memory.get(scope.lease(0).unwrap().object()).unwrap().kind, Kind::KvBlock);
         assert_eq!(scope.descriptor(2), Err(Error::Invalid));
         assert!(scope.lease(2).is_err());
     }

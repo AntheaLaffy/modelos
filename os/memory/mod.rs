@@ -868,11 +868,6 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
         e.pins = e.pins.checked_add(1).ok_or(Error::Capacity)?;
         Ok(Lease { id })
     }
-    /// Read the placement covered by this actual current pin.
-    /// A copied ObjectId or physical address cannot stand in for the lease.
-    pub fn pinned(&self, lease: &Lease) -> Result<Object> {
-        self.get(lease.id)
-    }
 
     /// Failure returns the exact still-owned lease; an uncertain operation
     /// cannot lose its pin by consuming an error-only result.
