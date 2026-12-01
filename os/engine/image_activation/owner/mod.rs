@@ -678,8 +678,8 @@ impl Owner {
             }
         }
         if let Some(graph) = wake.graph {
-            self.graph_residency = Some(Ok(graph.residency));
-            self.graph_programs = Some(graph.programs);
+            self.graph_residency = graph.residency.map(Ok);
+            self.graph_programs = graph.programs;
             self.graph_code_bindings = graph.bindings;
             self.graph_memory = graph.memory;
             self.stages.set(Stage::Residency);

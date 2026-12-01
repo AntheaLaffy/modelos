@@ -261,9 +261,9 @@ impl Owner {
             code: self.native_code.take().and_then(|r| r.ok()),
             resources: self.native_resources.take().and_then(|r| r.ok()),
             graph: if self.graph_body && !graph_body_ram {
-                Some(crate::engine::image_activation::lifecycle::WakeGraph {
-                    residency: self.graph_residency.take().unwrap().ok().unwrap(),
-                    programs: self.graph_programs.take().unwrap(),
+                Some(crate::engine::image_activation::lifecycle::Graph {
+                    residency: self.graph_residency.take().and_then(|r| r.ok()),
+                    programs: self.graph_programs.take(),
                     bindings: self.graph_code_bindings,
                     memory: core::mem::replace(&mut self.graph_memory, super::super::GraphMemory::EMPTY),
                 })
@@ -316,8 +316,8 @@ impl Owner {
         self.stages = pause.stages;
         self.body_admitted = pause.site != Site::BodyRam;
         if let Some(graph) = wake.graph {
-            self.graph_residency = Some(Ok(graph.residency));
-            self.graph_programs = Some(graph.programs);
+            self.graph_residency = graph.residency.map(Ok);
+            self.graph_programs = graph.programs;
             self.graph_code_bindings = graph.bindings;
             self.graph_memory = graph.memory;
         }

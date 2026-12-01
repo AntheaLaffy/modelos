@@ -128,11 +128,14 @@ impl GraphMemory {
             && self.pool.is_none()
     }
 }
-struct Graph {
-    residency: Option<Residency>,
-    _programs: Option<crate::memory::MemoryRegion<crate::memory::CoherentRam>>,
-    programs: crate::image::Programs<'static>,
-    memory: GraphMemory,
+/// A graph Image's mapped banks, its program table and their objects, held
+/// by a parked Image and handed to its wake. Retirement takes the parts
+/// one at a time.
+pub(crate) struct Graph {
+    pub residency: Option<Residency>,
+    pub programs: Option<crate::memory::MemoryRegion<crate::memory::CoherentRam>>,
+    pub bindings: usize,
+    pub memory: GraphMemory,
 }
 impl Graph {
     unsafe fn retire(
@@ -166,7 +169,7 @@ impl Graph {
                 *slot = None;
             }
         }
-        crate::image::activation::retirement::buffer(&mut self._programs)?;
+        crate::image::activation::retirement::buffer(&mut self.programs)?;
         Ok(true)
     }
 }
@@ -225,10 +228,13 @@ impl Completed {
     ) -> Self {
         let instance = body.instance();
         let state_tokens = resources.kv_tokens();
-        let graph = residency.map(|(residency, _programs, memory)| Graph {
+        let graph = residency.map(|(residency, programs, memory)| Graph {
             residency: Some(residency),
-            _programs: Some(_programs),
-            programs: code.programs(),
+            programs: Some(programs),
+            bindings: match code.programs() {
+                crate::image::Programs::Bound { list, .. } => list.len(),
+                _ => 0,
+            },
             memory,
         });
         Self {
@@ -838,14 +844,7 @@ pub(crate) struct Wake {
     pub body: Option<Body>,
     pub code: Option<Code<'static>>,
     pub resources: Option<Resources<'static>>,
-    pub graph: Option<WakeGraph>,
-}
-/// A parked graph Image's mapped banks, its program table and their objects.
-pub(crate) struct WakeGraph {
-    pub residency: Residency,
-    pub programs: crate::memory::MemoryRegion<crate::memory::CoherentRam>,
-    pub bindings: usize,
-    pub memory: GraphMemory,
+    pub graph: Option<Graph>,
 }
 
 /// One exact charged table keeps the original completed stage owners alive.
@@ -1755,8 +1754,8 @@ impl Retained {
             .ok_or(Error::Invalid)?;
         if self.slots[index].graph.as_ref().is_some_and(|graph| {
             graph.residency.is_none()
-                || graph._programs.is_none()
-                || !matches!(graph.programs, crate::image::Programs::Bound { .. })
+                || graph.programs.is_none()
+                || graph.bindings == 0
         }) {
             return Err(Error::State);
         }
@@ -1790,20 +1789,6 @@ impl Retained {
             self.slots.insert(index, owner);
             return Err(Error::State);
         }
-        let graph = owner.graph.take().and_then(|graph| match graph {
-            Graph {
-                residency: Some(residency),
-                _programs: Some(programs),
-                programs: crate::image::Programs::Bound { list, .. },
-                memory,
-            } => Some(WakeGraph {
-                residency,
-                programs,
-                bindings: list.len(),
-                memory,
-            }),
-            _ => None,
-        });
         // The wake still needs its RAM back; keep it held until it returns.
         if owner.wake_ram != 0 && self.waking.try_reserve(1).is_ok() {
             self.waking.push((instance, owner.wake_ram));
@@ -1824,7 +1809,7 @@ impl Retained {
             body: owner.body.take(),
             code: owner.code.take(),
             resources: owner.resources.take(),
-            graph,
+            graph: owner.graph.take(),
         })
     }
     /// A new graph's capture addresses must not alias a Ready neighbour.
