@@ -2056,9 +2056,6 @@ impl<'c> Resources<'c> {
     }
     /// Actual retained registry only after all templates and local data fences.
     pub fn registry(&self) -> Result<Registry<'static>> {
-        if !self.done || self.failed.is_some() {
-            return Err(Error::State);
-        }
         unsafe {
             Ok(Registry {
                 entries: core::slice::from_raw_parts(self.entries, self.entry_count),

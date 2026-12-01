@@ -1405,9 +1405,6 @@ impl<'a> FlashSlot<'a> {
         serial: u64,
         nodes: &mut [Node<'static>],
     ) -> Result<usize> {
-        if batch.is_empty() {
-            return Err(Error::Invalid);
-        }
         if self.program.is_some() || self.round.is_some() || self.native.is_some() {
             note(
                 b"ROLE_GRAPH_BUSY serial=",

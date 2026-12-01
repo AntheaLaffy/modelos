@@ -739,18 +739,12 @@ impl<'c> Upload<'c> {
         ))
     }
     pub(crate) fn cache_mappings(&self) -> Result<&'static [&'static Mapping]> {
-        if !self.done || self.failed.is_some() {
-            return Err(Error::State);
-        }
         let count = self.cache.as_ref().ok_or(Error::State)?.mappings.len() + 1;
         Ok(unsafe { core::slice::from_raw_parts(self.refs, count) })
     }
     /// Exact initialized VRAM payload mappings only after every piece CE Step.
     /// Code/modules/KV/inputs/Instance Binding are still separate activation work.
     pub fn tensor_parts(&self) -> Result<[MappedPart<'static>; 2]> {
-        if !self.done || self.failed.is_some() {
-            return Err(Error::State);
-        }
         unsafe {
             let parts = core::array::from_fn(|part| {
                 let start = if part == 0 { 0 } else { self.target_counts[0] };
