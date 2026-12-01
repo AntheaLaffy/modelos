@@ -310,4 +310,29 @@ mod tests {
         let (h, a) = header([plain(1, 8, 9), none(), plain(2, 10, 11), entry(IMAGE, 3, 12, 13)]);
         assert_eq!(h.image(&a).unwrap().range().address, 12 * LBA as u64);
     }
+    #[test]
+    fn header_geometry_that_overlaps_the_tables_or_misses_the_usable_area_is_rejected() {
+        let (block, _) = disk([none(); 4]);
+        let patched = |at: usize, bytes: &[u8]| {
+            let mut b = block;
+            b[at..at + bytes.len()].copy_from_slice(bytes);
+            b[16..20].fill(0);
+            let sum = crc(&b[..92]);
+            b[16..20].copy_from_slice(&sum.to_le_bytes());
+            Header::parse(&b, CAPACITY, LBA as u32)
+        };
+        // The array spans LBA 2..=3 and the backup table starts at LBA 62.
+        assert!(patched(40, &3u64.to_le_bytes()).is_ok());
+        assert!(patched(40, &2u64.to_le_bytes()).is_err());
+        assert!(patched(40, &1u64.to_le_bytes()).is_err());
+        assert!(patched(48, &61u64.to_le_bytes()).is_ok());
+        assert!(patched(48, &62u64.to_le_bytes()).is_err());
+        assert!(patched(48, &7u64.to_le_bytes()).is_err());
+        assert!(patched(72, &1u64.to_le_bytes()).is_err());
+        assert!(patched(80, &0u32.to_le_bytes()).is_err());
+        assert!(patched(84, &64u32.to_le_bytes()).is_err());
+        assert!(patched(84, &192u32.to_le_bytes()).is_err());
+        assert!(patched(84, &256u32.to_le_bytes()).is_ok());
+        assert!(patched(12, &91u32.to_le_bytes()).is_err());
+    }
 }
