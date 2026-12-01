@@ -66,8 +66,8 @@ The snippet is a field example, not a measurement. Include client dispatch
 error, actual vCPU/I/O placement, environment/model/image paths and producer commits, repeats,
 token failures and literal qualification status where required. All final rows
 need the shared launcher and quiet-host receipts. Use `superseded` with
-`superseded_by` pointing to the replacement **result id**, or `void` with
-`void_reason`; preserve the original number. Do not rewrite another lane's row
+`superseded_by` pointing to the replacement **result id**, or record the condition
+in `setup`; preserve the original number. Do not rewrite another lane's row
 to disguise a failed stream, changed setup or missing raw artifact. Large data
 stays outside Git, with durable locations and producer commits in the row.
 
@@ -89,8 +89,8 @@ populate final plan tables. A failed gate remains a failed observation even if
 a subsequent stock CUDA health guest passes. Hosted unit/lint and required local CPU acceptance are separate receipts.
 
 CPU-accounting correction (rev-eng #9): version 2 counts each process Tgid once.
-Earlier explicit-PID costs that summed QEMU plus its CLONE_THREAD vhost TIDs are
-**void for CPU cost**. Preserve their raw records; exact-token/text gates and
+Earlier explicit-PID costs summed QEMU plus its CLONE_THREAD vhost TIDs.
+They stay as recorded with that accounting. Preserve their raw records; exact-token/text gates and
 latencies are separate observations. Cgroup `usage_usec` accounting is unaffected.
 Any new CPU-cost pair must use version 2 on both systems; no GPU speedup is inferred
 from the host-only regression fixture.

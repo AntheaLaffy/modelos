@@ -145,7 +145,7 @@ runs of the accepted native engine variant described below. The full-request
 launch still needs a checked cancellation/drain, streaming and retained-state
 contract before it can fill the existing TCP or F7 continuation cells. The
 old functional model engine's state handoff is not that evidence. This
-proposal does not count stock token qualification as another completed paper
+proposal does not add stock token qualification as another completed paper
 contribution or repeat hardware work owned by the integration lane.
 
 The [native DPS follow-up](decisions-review.md#q49-selected-dps-now-runs-natively-with-a-bounded-same-cubin-control)

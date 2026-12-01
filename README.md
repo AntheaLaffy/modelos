@@ -25,6 +25,10 @@ and boot it. It is designed for OS-level RSI (recursive self-improvement).
 
 Measured on one NVIDIA RTX 5090 (32 GB).
 
+- **2.4× llama.cpp's throughput on a batch.** 128 concurrent Qwen3-0.6B
+  requests of 128 prompt and 128 output tokens finish a round in 2.39 s on
+  ModelOS and in 5.79 s on llama.cpp (BF16 GGUF, CUDA, flash attention);
+  llama.cpp's first token comes sooner, at 0.57 s against 1.15 s.
 - **2.4× faster short requests than SGLang.** A Qwen3-0.6B request with a
   64-token prompt completes in 2.28 ms against SGLang's 5.48 ms; 1.9× at 512
   tokens and 1.5× at 1,024.
@@ -34,6 +38,8 @@ Measured on one NVIDIA RTX 5090 (32 GB).
 - **11× faster cold start than SGLang, 4.9× faster than CRIU restore.**
   Qwen3-0.6B streams its first token 4.95 s after the guest starts; a fresh
   SGLang process takes 54.6 s and a CRIU restore 24.5 s.
+  Qwen3.8-27B streams its first token 8.0 s after the guest starts, 3.9×
+  sooner than llama.cpp's 31.5 s.
 - **A parked model is ready again in 1.19 s.** vLLM's sleep mode takes 1.55 to
   1.69 s for the same model.
 - **Long contexts for a 27B model on one 32 GB card.** Qwen3.8-27B (NVFP4,
@@ -51,6 +57,10 @@ Measured on one NVIDIA RTX 5090 (32 GB).
 <details>
 <summary>Receipts (job IDs in <code>results/index.jsonl</code>)</summary>
 
+- Against llama.cpp: `bench-qwen3-06b-b128-modelos-1795808782742868044`,
+  `bench-qwen3-06b-b128-llamacpp-1795902646967087407`,
+  `bench-qwen3-8b-modelos-1795809854682218617`,
+  `bench-qwen3-8b-llamacpp-1795905518335081020` (median of five rounds).
 - Short requests: `perfaudit-20261106-closed-main-64-1-1`,
   `perfaudit-20261106-closed-main-512-1-1`,
   `perfaudit-20261106-closed-main-1024-1-1`,
@@ -62,6 +72,9 @@ Measured on one NVIDIA RTX 5090 (32 GB).
   `bench-cold-start-sglang-1794495766669804514`,
   `bench-cold-start-criu-1794495212022526566` (guest start to first token,
   median of five).
+- Cold start of the 27B: `bench-cold-start-27b-modelos-sample20-1795867403324364067`
+  (median of four), `bench-cold-start-27b-llamacpp-sample20-1795902999743515111`
+  (one run).
 - Activation: `bench-activation-modelos-qwen-1795892341137307534` (median of five),
   `bench-activation-vllm-sleep1-1794497825108927189`.
 - Long context: `bench-agentx-27b-modelos-sample20-1795929554159638903`,
@@ -137,7 +150,11 @@ passed through by VFIO.
 - **Machines:** the numbers above run ModelOS as the operating system of a KVM
   guest that owns the RTX 5090 through VFIO; the image also carries a UEFI
   boot path for physical machines.
-- **Next:** head-to-head single-model numbers against llama.cpp, and more
+- **Against llama.cpp on Qwen3-8B:** 1.19× its throughput at 16 concurrent
+  requests (1,118 against 936 tokens a second); at one request llama.cpp is
+  1.13× faster (98.5 against 87.0 tokens a second) and streams its first token
+  sooner.
+- **Next:** the latency of a single request, Flash's composed path, and more
   models through one graph composer.
 
 ## Repository

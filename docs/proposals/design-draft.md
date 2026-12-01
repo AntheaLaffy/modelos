@@ -1043,7 +1043,7 @@ configuration records learning rate, AdamW coefficients/epsilon/decay, seeds,
 batch order and precision. Loss, gradient and update tolerances must come from
 a declared precision/reference study before qualification; the repository has
 no LoRA measurements supporting the previous draft's numerical thresholds.
-They are withdrawn rather than reused from unrelated CPU forward tests. A
+They are not taken from unrelated CPU forward tests. A
 real step must change the adapter and pass reload/checkpoint-resume comparison.
 Training and inference then run together under
 the C1 workload; isolated training throughput alone does not establish C1.

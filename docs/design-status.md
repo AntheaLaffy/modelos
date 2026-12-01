@@ -232,7 +232,7 @@ optimistic bounds, **not additive wall-time partitions** or achievable SLOs.
 
 All receipt IDs below are keys in `results/index.jsonl` and raw directories
 under `/workspaces/modelos/jobs/`. Closed-loop medians include all five
-configured samples, including their cold outliers. TPOT below is the median
+configured samples, including their cold first samples. TPOT below is the median
 of each sample's (complete latency − first-token latency)/(outputs−1),
 not total latency divided by the token budget.
 
@@ -342,7 +342,7 @@ Batch checkpoints, selected after this review:
 - **C2, bottleneck checkpoint:** after the general cost fixes for one
   mechanism are batched, choose the smallest existing floor or recorded
   session that distinguishes the claimed improvement. Reuse existing
-  opponent receipts, retain misses/outliers, and cap each performance job at
+  opponent receipts, retain misses and slow samples, and cap each performance job at
   20 minutes using the existing runner. No new scene/settings or per-patch
   full run.
 - **C3, frozen collection:** only when the relevant design/function gaps are

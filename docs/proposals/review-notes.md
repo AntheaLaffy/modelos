@@ -566,16 +566,16 @@ workload time, **not kexec recovery time or a production latency bound**. The
 per-case decode rates in that report exclude prefill, so they are not a matched
 CPU/GPU throughput comparison with the CPU service table.
 
-### Numbers withdrawn from the original draft
+### Numbers in the original draft that were taken out
 
 `c7d65a9` Sections 2 and 11 proposed unsupported absolute/percentage targets:
 P99 TTFT 1 s and ITL 50 ms; C1 improvement 10%; runtime/kexec pauses 1 s/5 s;
 C3 overhead 5%; 24-hour soak and 10000 reuse cycles; and LoRA numerical error
 thresholds without a repository training/reference study. Those were proposals,
 not fabricated observations, but they lack the lab basis required by this
-request and have been removed from the maintained draft. Unqualified rank/
-batch/accumulation numbers are likewise no longer presented as a measured
-training recipe.
+request and are not in the maintained draft; they remain in commit `c7d65a9`. Rank/
+batch/accumulation numbers without a run behind them are likewise not presented
+as a measured training recipe.
 
 No new measured values are invented. Production tail SLO, C1 resource benefit,
 C2 recovery pause, C3 overhead, long-duration reliability and LoRA error budgets

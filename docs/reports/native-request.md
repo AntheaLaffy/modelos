@@ -597,7 +597,7 @@ payload difference when present. It also waits for the original completed
 Booted resources (or actual pre-claim GPU absence) before the first synchronous
 cold text registration, while metadata disk reads continue. This prevents
 that long CPU call from interrupting a live firmware post/reply sequence;
-it is an ordering correction, not proof that starvation caused this refusal.
+it is an ordering change; the refusal was observed before it and the cause was not isolated.
 Eighteen bootstrap/GSP/MMU CPU cases and the freestanding check pass. No tape
 expectation, timeout, replay or resource ownership rule is relaxed.
 
@@ -640,7 +640,7 @@ Five GPU rendezvous/Mapping CPU cases and eight actual0.6B/8B Image compiler/
 owner cases pass, with simulated releases rather than arithmetic. The actual
 freestanding role check passes. The attempted Flash program test stops earlier
 at its Graph load destination offset assertion (2097152 versus0), before the
-Sequence compiler; it is retained and reported, not counted as a pass or fixed
+Sequence compiler; it is retained and reported; it was neither passed nor fixed
 in this Qwen change. The first new encoder test had an incorrect expected
 window-packet slice; the corrected test verifies the actual14-word packet.
 An initial role invocation omitted RUSTC_BOOTSTRAP; the corrected original
