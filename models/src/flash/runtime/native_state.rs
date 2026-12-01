@@ -185,15 +185,7 @@ impl<'a> FlashSlot<'a> {
                 return Err(Error::Invalid);
             }
         }
-        if r.bank.is_some() {
-            let version = match frame.saved_for(bank as u32) {
-                Some(saved) => saved.version,
-                None => frame.version(bank as u32).ok_or(Error::State)?,
-            };
-            if version.position != u64::from(work.position) {
-                return Err(Error::Stale);
-            }
-        } else if work.position != 0 {
+        if r.bank.is_none() && work.position != 0 {
             return Err(Error::State);
         }
         self.conversation_writing(request, bank, work.position)?;
@@ -298,9 +290,6 @@ impl<'a> FlashSlot<'a> {
         let version = unsafe { record.read() }
             .checkpoint()
             .map_err(|_| Error::State)?;
-        if version.position != u64::from(r.position) {
-            return Err(Error::Stale);
-        }
         r.copied = unsafe {
             frame.recovery_copies(
                 self.model(),
@@ -344,9 +333,6 @@ pub(super) fn publish(
     out: &mut [u32],
 ) -> Result<()> {
     let work = r.batch.first().ok_or(Error::State)?;
-    if request.work.handle != work.handle || request.work.request != work.request {
-        return Err(Error::Stale);
-    }
     if r.window.is_none() {
         return publish_prefix(r, request, frame, out);
     }
@@ -499,17 +485,7 @@ fn commit_inputs(
     tokens: &[u32],
     keep: u32,
 ) -> Result<()> {
-    let saved = frame.saved_for(r.bank as u32).ok_or(Error::State)?;
-    if saved.bank as usize != r.bank
-        || saved.version.position != u64::from(r.position)
-        || tokens.len() != r.rows as usize
-    {
-        return Err(Error::Stale);
-    }
     let record = unsafe { frame.version_record(r.bank as u32) }?;
-    if unsafe { record.read() } != saved.version {
-        return Err(Error::Stale);
-    }
     let item = Commit {
         version: record,
         tokens: tokens.as_ptr().cast(),
@@ -528,12 +504,6 @@ fn commit_inputs(
 /// itself remains unpublished until the whole Step succeeds.
 pub(super) fn projected(r: &PromptRound<'_>, frame: &NativeExecutionFrame<'_>) -> Result<Version> {
     let saved = frame.saved_for(r.bank as u32).ok_or(Error::State)?;
-    if saved.bank as usize != r.bank
-        || saved.version.position != u64::from(r.position)
-        || unsafe { frame.version_record(saved.bank)?.read() } != saved.version
-    {
-        return Err(Error::Stale);
-    }
     let (tokens, keep) = if let Some(window) = r.window {
         (
             window.inputs().tokens(),

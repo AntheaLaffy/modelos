@@ -2038,7 +2038,7 @@ impl<'a> FlashSlot<'a> {
             if self.cpu.is_none() || nodes.len() < 2 {
                 return Err(Error::Capacity);
             }
-            let task = verdict::Verdict::prepare(self, &round, serial)?;
+            let task = verdict::Verdict::prepare(self, &round)?;
             let dependency = unsafe {
                 submission.worker_dependency(
                     split.map(|_| &forward),
@@ -2528,7 +2528,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             return Ok(None);
         }
         match version {
-            Some(version) if version.position != u64::from(request.frontier) => Err(Error::Stale),
             None if self.model().image().graphs.count() == 0 => Ok(None),
             _ => self.answer(work),
         }
@@ -2842,9 +2841,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             return self.retire_prompt(proof, out);
         }
         let (serial, batch) = (proof.id(), proof.batch());
-        if serial != self.serial {
-            return Err(Error::Stale);
-        }
         // The drained round's Program gives its staging back for the next.
         if self.program.is_some() {
             if let Some(device) = self.device.as_mut() {
@@ -2923,7 +2919,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 // The successful whole-Step proof above includes the exact
                 // verdict CPU completion, so its outputs are now immutable.
                 let (decided_picks, emitted) = unsafe {
-                    round.decision.ok_or(Error::State)?.results(serial)?
+                    round.decision.ok_or(Error::State)?.results()?
                 };
                 let emitted_count = emitted.len();
                 let rows = round.rows as u64;

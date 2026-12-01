@@ -25,13 +25,9 @@ impl<'a> FlashSlot<'a> {
                 let Some(cache) = self.conversation.as_mut() else {
                     continue;
                 };
-                unsafe { cache.prepare_window_save(g.bank as u32, version, inputs, self.serial) }?
+                unsafe { cache.prepare_window_save(g.bank as u32, version, inputs) }?
             } else {
                 let request = self.requests[r.request].as_ref().ok_or(Error::State)?;
-                let work = r.batch.first().ok_or(Error::State)?;
-                if request.work.handle != work.handle || request.work.request != work.request {
-                    return Err(Error::Stale);
-                }
                 let keep = r.native_tail.as_ref().map_or(r.rows, |t| t.keep);
                 let end = r.position.checked_add(keep).ok_or(Error::Capacity)? as usize;
                 if end >= request.count || !request.checkpoints.due(end) {
@@ -41,7 +37,7 @@ impl<'a> FlashSlot<'a> {
                 let Some(cache) = self.conversation.as_mut() else {
                     continue;
                 };
-                unsafe { cache.prepare_save(version, &request.prompt[..end], self.serial) }?
+                unsafe { cache.prepare_save(version, &request.prompt[..end]) }?
             };
             let Some(save) = save else {
                 continue;

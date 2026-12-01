@@ -229,9 +229,6 @@ impl<'a> ConversationFrame<'a> {
         inputs: &'a [u32],
     ) -> Result<LiveAppend<'a>> {
         let key = self.live_slot(bank)?;
-        if self.live_tokens(bank)?.len() != position {
-            return Err(Error::Stale);
-        }
         let end = position.checked_add(inputs.len()).ok_or(Error::Capacity)?;
         if end as u64 > self.layout.capacity {
             return Err(Error::Capacity);

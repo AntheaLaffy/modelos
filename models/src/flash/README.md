@@ -34,7 +34,7 @@ Rust `Error`/`Result`. Invalid Image records and missing source roles are
 `Invalid`, insufficient caller storage is `Capacity`, and failed retained
 page-map comparison or downstream composition is `Engine`. The Image parser
 still has its own legacy status format; it is converted at its model boundary.
-A rebound Object generation is `Stale`. No integer status escapes a Flash
+No integer status escapes a Flash
 planner. Page-table and kernel `i32` data
 retain their wire representation.
 

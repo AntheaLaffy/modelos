@@ -6,7 +6,6 @@ use core::cell::UnsafeCell;
 /// Pinned in the existing mutually exclusive MTP scratch. All CPU aliases
 /// are resolved before admission; the AP never traverses the Object ledger.
 pub(super) struct Verdict {
-    serial: u64,
     rows: usize,
     position: u32,
     prompt: bool,
@@ -30,7 +29,6 @@ impl Verdict {
     pub(super) fn prepare<'a>(
         slot: &FlashSlot<'a>,
         round: &Round<'_>,
-        serial: u64,
     ) -> Result<&'a Self> {
         if round.rows == 0 || round.rows > MAX_PREFILL || (!round.prompt && round.rows > MAX_WINDOW)
         {
@@ -89,7 +87,6 @@ impl Verdict {
             candidates[..round.rows].copy_from_slice(&round.tokens[..round.rows]);
         }
         let task = Self {
-            serial,
             rows: round.rows,
             position: round.position,
             prompt: round.prompt,
@@ -120,10 +117,7 @@ impl Verdict {
 
     /// Caller holds the successful whole-Step retirement proof; the exact
     /// CPU ticket has completed and no worker can write these cells again.
-    pub(super) unsafe fn results(&self, serial: u64) -> Result<(&[u32], &[u32])> {
-        if serial != self.serial {
-            return Err(Error::Stale);
-        }
+    pub(super) unsafe fn results(&self) -> Result<(&[u32], &[u32])> {
         unsafe {
             Ok((
                 &(&*self.picks.get())[..self.rows],
@@ -273,7 +267,6 @@ mod tests {
             let mut next = [0; MAX_PREFILL];
             next[..2].copy_from_slice(&[42, 43]);
             let task = Verdict {
-                serial: 7,
                 rows: 3,
                 position: 10,
                 prompt,
@@ -350,9 +343,8 @@ mod tests {
                 assert_eq!(tok, [-99; 4]);
                 continue;
             }
-            let (picks, emitted) = unsafe { task.results(7).unwrap() };
+            let (picks, emitted) = unsafe { task.results().unwrap() };
             assert_eq!(picks, &[12, 13, 14]);
-            assert!(unsafe { task.results(8) }.is_err());
             let keep = if mismatch { 2 } else { 3 };
             assert_eq!(
                 emitted,

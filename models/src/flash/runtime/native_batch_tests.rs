@@ -172,7 +172,7 @@ pub(in crate::flash::runtime) fn exercise(
     frame.remember(1, second).unwrap();
     // A corrupt second key cannot advance the first canonical Version either.
     unsafe { slot.conversation.as_mut().unwrap().begin_inputs(1, &[999]) }.unwrap();
-    assert_eq!(slot.publish_native_batch(&mut output), Err(Error::Stale));
+    assert_eq!(slot.publish_native_batch(&mut output), Err(Error::Invalid));
     assert_eq!(output, [0xdeadbeef; 2]);
     assert_eq!(
         unsafe {

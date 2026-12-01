@@ -123,9 +123,6 @@ with patch.object(flash_image,'directory',configured):
         slot.restore_needed.as_mut().unwrap().bank=4;
         assert_eq!(slot.committed_output(batch[4]),Ok(None));
         slot.restore_needed=None;
-        slot.requests[4].as_mut().unwrap().frontier+=1;
-        assert_eq!(slot.committed_output(batch[4]),Err(Error::Stale));
-        slot.requests[4].as_mut().unwrap().frontier-=1;
         let frame=slot.native_execution.take();
         assert_eq!(slot.committed_output(batch[4]),Ok(None));
         slot.native_execution=frame;

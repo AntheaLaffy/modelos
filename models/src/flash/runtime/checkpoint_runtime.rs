@@ -148,9 +148,7 @@ impl<'a> FlashSlot<'a> {
         // A cancelled restore retains this exact slot. Prune only after its
         // dependency key, even if the next Step belongs to another request.
         let tokens = unsafe { frame.tokens(key.slot) }?;
-        if super::checkpoints::save::consumed(key.version, tokens)?.len() != tokens.len() {
-            return Err(Error::Stale);
-        }
+        super::checkpoints::save::consumed(key.version, tokens)?;
         let bank = self.state_bank(key.bank as usize).ok_or(Error::State)?;
         if bank.selected() != key.bank {
             return Err(Error::Invalid);
@@ -239,9 +237,6 @@ impl<'a> FlashSlot<'a> {
         serial: u64,
         nodes: &mut [Node<'static>],
     ) -> Result<os_model::RoundStage> {
-        if serial != self.serial {
-            return Err(Error::Stale);
-        }
         self.reclaim_prompt_program()?;
         let restored = self.restore_step.take().ok_or(Error::State)?;
         let native = self.native_execution.ok_or(Error::State)?;
@@ -282,9 +277,8 @@ impl<'a> FlashSlot<'a> {
         out: &mut [u32],
     ) -> Result<()> {
         let pending = self.restore_step.as_ref().ok_or(Error::State)?;
-        let (serial, batch) = (proof.id(), proof.batch());
-        if serial != self.serial || batch != pending.batch {
-            return Err(Error::Stale);
+        if proof.batch() != pending.batch {
+            return Err(Error::State);
         }
         if out.len() != pending.batch.len() || proof.succeeded() && self.restore_needed.is_some() {
             return Err(Error::State);

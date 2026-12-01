@@ -246,7 +246,7 @@ pub(super) fn checkpoint_serving(
     cancelled.append(nodes[0]).unwrap();
     gpu_complete(&mut slot, &mut cancelled, signal, true);
     let unrelated = Step::<8>::new(999, &[], &resumed).unwrap();
-    assert_eq!(slot.retire(unsafe { unrelated.retirement() }.unwrap(), &mut [123]), Err(Error::Stale));
+    assert_eq!(slot.retire(unsafe { unrelated.retirement() }.unwrap(), &mut [123]), Err(Error::State));
     assert_eq!(unsafe { record.read() }, before_restore);
     assert!(slot.restore_needed.is_some());
     slot.retire(unsafe { cancelled.retirement() }.unwrap(), &mut [123]).unwrap();
