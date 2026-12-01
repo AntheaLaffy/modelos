@@ -161,9 +161,6 @@ impl<const N: usize> Device for CpuDevice<'_, N> {
     fn post(&mut self, ticket: Ticket, op: &Op<'_>, _: &[Work]) -> Result<Posted> {
         let work = match *op {
             Op::Cpu { kernel, args, rows, .. } => {
-                if rows.first.checked_add(rows.count).is_none() {
-                    return Err(Error::Invalid);
-                }
                 CpuWork::Kernel { kernel, args, rows }
             }
             Op::Move { plan } => {

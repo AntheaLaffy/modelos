@@ -1303,9 +1303,6 @@ impl Body {
     }
 
     unsafe fn prepare(&mut self, directory: &crate::image::Directory<'static>) -> Result<()> {
-        if !matches!(self.segment, ModelSource::Graph { .. }) {
-            return Err(Error::Invalid);
-        }
         // The plan compares the two segment ends against the metadata disk's
         // own length, and the source disk's length against the capacity the
         // Image's catalogue declares for it. The first is this activation's

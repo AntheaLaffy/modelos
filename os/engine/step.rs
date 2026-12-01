@@ -157,10 +157,7 @@ impl<'a> Step<'a> {
             return Err(Error::State);
         }
         let at = u16::try_from(self.nodes.len()).map_err(|_| Error::Capacity)?;
-        if let Op::Cpu { rows, producer, release, .. } = node.op {
-            if rows.first.checked_add(rows.count).is_none() {
-                return Err(Error::Invalid);
-            }
+        if let Op::Cpu { producer, release, .. } = node.op {
             self.declared_peers |= !producer.is_none() || !release.is_none();
         }
         self.nodes.push(node);
@@ -747,9 +744,6 @@ impl<'a> Gpu<'a> {
         };
         // A model can answer already verified output without device work.
         // The ordinary empty Step still owns this batch through retirement.
-        if filled > ROUND_NODES {
-            return Err(Error::Invalid);
-        }
         let nodes: &[Node<'static>] =
             unsafe { core::slice::from_raw_parts(buffer.as_ptr().cast::<Node<'static>>(), filled) };
         self.count = batch.len();
@@ -910,11 +904,8 @@ impl<'a> Gpu<'a> {
         });
         Ok(ticket)
     }
-    pub fn poll_placement(&mut self, ticket: u64) -> Result<bool> {
+    pub fn poll_placement(&mut self) -> Result<bool> {
         let p = self.placement.as_ref().ok_or(Error::State)?;
-        if p.request.ticket != ticket {
-            return Err(Error::Invalid);
-        }
         if let Some(e) = p.error {
             return Err(e);
         }

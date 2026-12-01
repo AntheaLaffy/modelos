@@ -1300,10 +1300,7 @@ impl<'a> Instance<'a> {
         {
             return Err(Error::State);
         }
-        match self
-            .engine
-            .poll_placement(self.activation.ok_or(Error::State)?)
-        {
+        match self.engine.poll_placement() {
             Ok(false) => Ok(false),
             Ok(true) => {
                 self.activation = None;

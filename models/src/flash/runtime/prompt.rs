@@ -164,9 +164,6 @@ impl<'a> FlashSlot<'a> {
         let r = self.requests[request].as_ref().ok_or(Error::State)?;
         let reset = r.bank.is_none();
         let bank = r.bank.unwrap_or(0);
-        if reset && r.frontier != 0 {
-            return Err(Error::State);
-        }
         let owned = self.native_execution.is_some_and(|frame| {
             reset
                 || frame
@@ -185,7 +182,6 @@ impl<'a> FlashSlot<'a> {
         {
             return Err(Error::Invalid);
         }
-        self.state_bank(bank).ok_or(Error::State)?;
         let end = work
             .position
             .checked_add(work.count)
