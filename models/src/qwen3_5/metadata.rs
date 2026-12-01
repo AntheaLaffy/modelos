@@ -142,12 +142,12 @@ impl Layout {
                 core::mem::size_of::<forward::Request>() as u64,
             ),
         ] {
-            let offset = (result.bytes + 15) & !15;
+            let offset = result.bytes.next_multiple_of(16);
             let bytes = count * width;
             result.spans[field as usize] = Span { offset, bytes };
             result.bytes = offset + bytes;
         }
-        result.base = (result.bytes + 15) & !15;
+        result.base = result.bytes.next_multiple_of(16);
         result.bytes = result.base + common::Layout::capacity(rows, f.batch, tokens)?;
         Ok(result)
     }
