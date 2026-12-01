@@ -631,11 +631,7 @@ impl<'a> Gpu<'a> {
         // back its unposted slot. An outstanding Step can still defer it.
         let reserved = self.planned_slot.take();
         debug_assert!(!work.is_empty() && work.len() <= self.capacity && !self.batch.is_null());
-        let native = self.native.as_mut().ok_or_else(|| {
-            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-            crate::log::note(b"ROLE_ENGINE_NONATIVE serial=", &[(b"", self.serial)]);
-            Error::State
-        })?;
+        let native = self.native.as_mut().ok_or(Error::State)?;
         let previous_serial = self.serial;
         self.serial = self.serial.checked_add(1).ok_or(Error::Capacity)?;
         let plan = match reserved {
@@ -719,23 +715,13 @@ impl<'a> Gpu<'a> {
         let result = with_round_devices(native, self.copy_pool, &mut self.copy_loan, |devices| {
             task.post_ready(devices)
         });
-        if let Err(error) = result {
-            crate::log::note(
-                b"ROLE_ENGINE_POST_READY",
-                &[(b" code=", error as u64)],
-            );
-            return Err(error);
-        }
+        result?;
         Ok(false)
     }
     /// Drain the current Step into `output`. Returns whether it completed; a
     /// device whose poll failed leaves the `Gpu` unusable until it is released.
     pub fn poll_batch(&mut self, output: &mut [u32]) -> Result<bool> {
-        let native = self.native.as_mut().ok_or_else(|| {
-            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-            crate::log::note(b"ROLE_ENGINE_NONATIVE_POLL serial=", &[(b"", self.serial)]);
-            Error::State
-        })?;
+        let native = self.native.as_mut().ok_or(Error::State)?;
         let task = match self.task.as_mut() {
             Some(ActiveStep::Incremental(task)) => task,
             Some(ActiveStep::Program(ticket)) => {
@@ -753,11 +739,7 @@ impl<'a> Gpu<'a> {
                 self.task = None;
                 return refusal.map_or_else(|| retired.map(|()| true), Err);
             }
-            None => {
-                #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-                crate::log::note(b"ROLE_ENGINE_NOTASK serial=", &[(b"", self.serial)]);
-                return Err(Error::State);
-            }
+            None => return Err(Error::State),
         };
         with_round_devices(native, self.copy_pool, &mut self.copy_loan, |devices| {
             task.post_ready(devices)?;
@@ -767,24 +749,10 @@ impl<'a> Gpu<'a> {
             for (index, device) in devices.iter_mut().enumerate() {
                 match device.poll() {
                     Ok(Some(completion)) => {
-                        if let Err(error) = task.complete(index, completion) {
-                            let label = if index == 0 {
-                                b"ROLE_ENGINE_TASK_COMPLETE".as_slice()
-                            } else {
-                                b"ROLE_ENGINE_CPU_COMPLETE".as_slice()
-                            };
-                            crate::log::note(label, &[(b" code=", error as u64)]);
-                            return Err(error);
-                        }
+                        task.complete(index, completion)?;
                     }
                     Ok(None) => {}
-                    Err(_error) => {
-                        let label = if index == 0 {
-                            b"ROLE_ENGINE_GPU_POLL".as_slice()
-                        } else {
-                            b"ROLE_ENGINE_CPU_POLL".as_slice()
-                        };
-                        crate::log::note(label, &[(b" code=", _error as u64)]);
+                    Err(_) => {
                         task.refuse(Error::Engine);
                         return Err(Error::Engine);
                     }
