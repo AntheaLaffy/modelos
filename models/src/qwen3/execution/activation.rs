@@ -66,9 +66,6 @@ impl Model<'_> {
     /// Slot zero is the native sentinel; this reserves no Request or Version.
     pub fn state_layout(&self, tokens: u32) -> Result<port::StateLayout> {
         let f = self.facts();
-        if f.family != 0 {
-            return Err(Error::Invalid);
-        }
         let kv_tokens = tokens.min(f.kv_slots.saturating_sub(1));
         if kv_tokens == 0 {
             return Err(Error::Capacity);

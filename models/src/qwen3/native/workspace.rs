@@ -43,7 +43,7 @@ impl WorkspaceLayout {
     /// Size the admitted Image envelope, without reserving any Request or KV.
     pub fn for_model(model: &Model<'_>) -> Result<Self> {
         let f = model.facts();
-        if f.family != 0 || f.rows == 0 || f.batch == 0 {
+        if f.rows == 0 || f.batch == 0 {
             return Err(Error::Invalid);
         }
         let (r, b, h) = (u64::from(f.rows), u64::from(f.batch), u64::from(f.hidden));

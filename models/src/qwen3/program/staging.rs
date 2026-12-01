@@ -20,9 +20,6 @@ impl Model<'_> {
     /// maximum constant-bank size derived from the admitted Code entries.
     pub(crate) fn native_staging_layout_for_bank(&self, bank: usize) -> Result<StagingLayout> {
         let f = self.facts();
-        if f.family != 0 {
-            return Err(Error::Unsupported);
-        }
         let kernels = (f.layers as usize)
             .checked_mul(17)
             .and_then(|n| n.checked_add(7))
