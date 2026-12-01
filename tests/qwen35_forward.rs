@@ -390,21 +390,29 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
                 hidden: wave.scratch.get(B::MtpTarget).unwrap(),
             };
             let mut attention_requests = Vec::new();
-            draft
-                .build(&mut |command| {
-                    if let Command::Kernel(k) = command {
-                        assert!(!matches!(
-                            k.op,
-                            Op::PagedAttention | Op::Recurrence | Op::Convolution
-                        ));
-                        if k.op == Op::PrefillAttention {
-                            attention_requests
-                                .push(u32::from_le_bytes(k.parameters[36..40].try_into().unwrap()));
-                        }
+            let mut digest = 0xcbf29ce484222325u64;
+            let mut sink = |command: Command<'_>| {
+                digest = fnv(digest, &command_bytes(&command));
+                if let Command::Kernel(k) = command {
+                    assert!(!matches!(
+                        k.op,
+                        Op::PagedAttention | Op::Recurrence | Op::Convolution
+                    ));
+                    if k.op == Op::PrefillAttention {
+                        attention_requests
+                            .push(u32::from_le_bytes(k.parameters[36..40].try_into().unwrap()));
                     }
-                    Ok(())
-                })
-                .unwrap();
+                }
+                Ok(())
+            };
+            hybrid_input::walk_mask(&draft.wave, &draft, modelos_models::qwen3_5::arch::draft_mask(true), |op, _, _| {
+                if op == "draft" { draft.block(&mut sink) } else { draft.sample(&mut sink) }
+            })
+            .unwrap();
+            assert_eq!(
+                digest, 0xfd1d8254f09eb41d,
+                "the composed draft is byte-identical to the direct recording"
+            );
             assert_eq!(
                 attention_requests,
                 [1],
@@ -584,4 +592,21 @@ fn true_target_rows_keep_their_workspace_offset_across_draft_shape_changes() {
         }
     }
     owner.retire(map);
+}
+
+fn fnv(mut h: u64, bytes: &[u8]) -> u64 {
+    for b in bytes {
+        h = (h ^ u64::from(*b)).wrapping_mul(0x100000001b3);
+    }
+    h
+}
+fn command_bytes(command: &Command<'_>) -> Vec<u8> {
+    match command {
+        Command::Copy { source, destination, bytes } => format!("copy {source} {destination} {bytes}").into_bytes(),
+        Command::Kernel(k) => {
+            let mut v = format!("kernel {:?} {:?}", k.op, k.program).into_bytes();
+            v.extend_from_slice(&k.parameters);
+            v
+        }
+    }
 }

@@ -166,6 +166,7 @@ pub fn hybrid(model: &Model<'_>, layout: &Layout) -> Vec<u8> {
                 L(5),
                 L(4),
             ],
+            ("draft", _) => &[S, L(13), L(14)],
             ("sample", seg::PROMPT_SAMPLE) => &[
                 V(Hidden),
                 V(HeadHidden),
@@ -230,6 +231,7 @@ pub fn hybrid(model: &Model<'_>, layout: &Layout) -> Vec<u8> {
     stage("feed_forward", seg::COMMON, 0, last, 1, 1);
     stage("final_norm", seg::NORM, last, last, 0, 0);
     stage("final_norm", seg::MTP_NORM, last, last, 0, 0);
+    stage("draft", seg::DRAFT, last, last, 0, 0);
     stage("sample", seg::DECODE_SAMPLE, last, last, 0, 0);
     stage("sample", seg::PROMPT_SAMPLE, last, last, 0, 0);
     let mut out = vec![0; 16 << 10];

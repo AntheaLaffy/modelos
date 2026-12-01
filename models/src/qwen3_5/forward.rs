@@ -591,14 +591,15 @@ impl Wave<'_, '_> {
     }
 }
 impl Wave<'_, '_> {
-    /// Record the round through the OS composer: the Image's graph with this
-    /// round's facts and segments, over the scratch arena laid out as the graph.
+    /// Record a round through the OS composer: the Image's graph with this
+    /// round's facts and the stages `mask` selects, over the scratch arena laid
+    /// out as the graph. `lower` emits each composed stage.
     pub(crate) fn compose<'s>(
         &self,
         places: &dyn Places,
         sequence: &mut Sequence<'s>,
-        sample: bool,
-        prompt: Option<(&prompt_tables::Plan, prompt::Tables<'_>)>,
+        mask: u32,
+        lower: impl Fn(&str, u32, &[Resolved], &mut dyn FnMut(Command<'_>) -> Result<()>) -> Result<()>,
         record: &mut impl FnMut(&mut Sequence<'s>, Command<'_>) -> Result<()>,
     ) -> Result<()> {
         let layout = self.scratch.layout();
@@ -606,11 +607,9 @@ impl Wave<'_, '_> {
         let graph = Graph::parse(self.model.architecture()?)
             .and_then(|graph| graph.with_facts(&facts))
             .map_err(|_| Error::Invalid)?;
-        let mtp = self.model.schema().mtp()?.is_some();
-        let mask = arch::mask(layout.is_prompt(), mtp, sample);
         let layers = 0..self.model.facts().layers;
         compose_program(sequence, &graph, places, layers, mask, layout.rows(), self.scratch.arena(), |sequence, op, layer, _, o| {
-            self.lower(op, layer, o, prompt, &mut |command| record(sequence, command))
+            lower(op, layer, o, &mut |command| record(sequence, command))
         })
         .map(|_| ())
     }

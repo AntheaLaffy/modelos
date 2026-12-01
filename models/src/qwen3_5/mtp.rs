@@ -11,6 +11,7 @@ use super::{
 use modelos_core::{
     gpu::{program::Recipe, Error, Result},
     memory::state::transfer::MappedRange,
+    model::graph::Places,
 };
 const HEADER: usize = 88;
 const RECORD: usize = 44;
@@ -309,6 +310,19 @@ pub struct Draft<'m, 'a> {
     pub ids: MappedRange<'a>,
     pub hidden: MappedRange<'a>,
 }
+/// The draft's ports beside the wave's: Live 13 is the ids, 14 the hidden.
+impl Places for Draft<'_, '_> {
+    fn state(&self, group: u32) -> modelos_core::Result<(u64, u64)> {
+        self.wave.state(group)
+    }
+    fn live(&self, layer: u32, role: u32) -> modelos_core::Result<(u64, u64)> {
+        match role {
+            13 => Ok((self.ids.address(), self.ids.bytes())),
+            14 => Ok((self.hidden.address(), self.hidden.bytes())),
+            _ => self.wave.live(layer, role),
+        }
+    }
+}
 impl Draft<'_, '_> {
     fn projection(
         &self,
@@ -342,23 +356,10 @@ impl Draft<'_, '_> {
                 sink,
             )
     }
-    /// Original MTP block and shared lm_head. Result tokens are proposals;
-    /// only later target verification can authorize an accepted prefix.
-    pub fn build(&self, sink: &mut impl FnMut(Command<'_>) -> Result<()>) -> Result<()> {
-        self.build_mode(true, sink)
-    }
-    /// Keep the same causal MTP KV/hidden work when the next input is known.
-    pub(crate) fn build_hidden(
-        &self,
-        sink: &mut impl FnMut(Command<'_>) -> Result<()>,
-    ) -> Result<()> {
-        self.build_mode(false, sink)
-    }
-    fn build_mode(
-        &self,
-        sample: bool,
-        sink: &mut impl FnMut(Command<'_>) -> Result<()>,
-    ) -> Result<()> {
+    /// The "draft" stage: the MTP block. Result tokens of the "sample" stage
+    /// are proposals; only later target verification can authorize an
+    /// accepted prefix.
+    pub fn block(&self, sink: &mut impl FnMut(Command<'_>) -> Result<()>) -> Result<()> {
         use super::{norm, tensor, transform, workspace::Buffer as B};
         let wave = &self.wave;
         let m = wave.model;
@@ -492,9 +493,13 @@ impl Draft<'_, '_> {
             )?,
             sink,
         )?;
-        if !sample {
-            return Ok(());
-        }
+        Ok(())
+    }
+    pub fn sample(&self, sink: &mut impl FnMut(Command<'_>) -> Result<()>) -> Result<()> {
+        use super::workspace::Buffer as B;
+        let wave = &self.wave;
+        let f = wave.model.facts();
+        let s = &wave.scratch;
         if s.layout().is_prompt() {
             // Only the last known-input row proposes a token. Keep all of
             // its causal KV writes, then gather that row into the original

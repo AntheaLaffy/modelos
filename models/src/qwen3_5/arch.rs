@@ -72,7 +72,7 @@ pub(crate) fn hybrid_shapes(mtp: bool) -> &'static [ShapeClass<'static>] {
 }
 /// Segments of the Image's hybrid graph. A round visits the segments its
 /// mask names: the common stages, the decode or prompt mixing and sampling
-/// variants, and the plain or MTP final norm.
+/// variants, the plain or MTP final norm, and the draft block.
 pub mod segment {
     pub const COMMON: u32 = 0;
     pub const DECODE_MIXING: u32 = 1;
@@ -81,6 +81,7 @@ pub mod segment {
     pub const MTP_NORM: u32 = 4;
     pub const DECODE_SAMPLE: u32 = 5;
     pub const PROMPT_SAMPLE: u32 = 6;
+    pub const DRAFT: u32 = 7;
 }
 pub fn mask(prompt: bool, mtp: bool, sample: bool) -> u32 {
     use segment::*;
@@ -91,6 +92,11 @@ pub fn mask(prompt: bool, mtp: bool, sample: bool) -> u32 {
         mask |= 1 << if prompt { PROMPT_SAMPLE } else { DECODE_SAMPLE };
     }
     mask
+}
+/// A draft round: the MTP block, then the decode sampling stage when it samples.
+pub fn draft_mask(sample: bool) -> u32 {
+    use segment::*;
+    (1 << DRAFT) | (u32::from(sample) << DECODE_SAMPLE)
 }
 /// The graph's facts for one round: its workspace's buffer extents, then rows.
 pub fn facts(layout: &Layout) -> Result<[[u8; 4]; COUNT + 1]> {

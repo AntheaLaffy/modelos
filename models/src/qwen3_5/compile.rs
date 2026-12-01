@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Hybrid recipes produce the same retained native Program/Submission/Step.
 //! No channel, queue, Memory owner, execution loop or GPU kernel is added.
-use super::{commands::Command, forward::Wave, prompt, workspace::Buffer, Model};
+use super::{arch, commands::Command, forward::Wave, prompt, workspace::Buffer, Model};
 use crate::qwen3::program::InputUpload;
 use core::mem::MaybeUninit;
 use modelos_core::{
@@ -24,18 +24,6 @@ impl<'w, 'm, 'a> Recipe<'w, 'm, 'a> {
             Self::Decode(w) => w,
             Self::Prompt(p) => &p.wave,
             Self::Draft(d) => &d.wave,
-        }
-    }
-    fn prompt(self) -> Option<&'w prompt::Wave<'m, 'a>> {
-        match self {
-            Self::Decode(_) | Self::Draft(_) => None,
-            Self::Prompt(p) => Some(p),
-        }
-    }
-    fn draft(self) -> Option<&'w super::mtp::Draft<'m, 'a>> {
-        match self {
-            Self::Draft(d) => Some(d),
-            _ => None,
         }
     }
 }
@@ -145,8 +133,6 @@ impl<'image> Model<'image> {
         tail: Option<&modelos_core::gpu::program::CoherentFlag<'_>>,
     ) -> Result<usize> {
         let wave = recipe.wave();
-        let prompt = recipe.prompt();
-        let draft = recipe.draft();
         let mut copy_count = 0;
         if let Some(data) = upload {
             let copy = sequence.copy(
@@ -229,17 +215,11 @@ impl<'image> Model<'image> {
             }
             Ok(())
         };
-        if let Some(d) = draft {
-            let mut sink = |command: Command<'_>| record(sequence, command);
-            if sample {
-                d.build(&mut sink)?;
-            } else {
-                d.build_hidden(&mut sink)?;
-            }
-        } else if let Some(p) = prompt {
-            wave.compose(p, sequence, sample, Some((&p.plan, p.tables)), &mut record)?;
-        } else {
-            wave.compose(wave, sequence, sample, None, &mut record)?;
+        let mask = arch::mask(wave.scratch.layout().is_prompt(), wave.model.schema().mtp()?.is_some(), sample);
+        match recipe {
+            Recipe::Draft(d) => wave.compose(d, sequence, arch::draft_mask(sample), |op, _, _, sink| if op == "draft" { d.block(&mut |c| sink(c)) } else { d.sample(&mut |c| sink(c)) }, &mut record)?,
+            Recipe::Prompt(p) => wave.compose(p, sequence, mask, |op, layer, o, sink| wave.lower(op, layer, o, Some((&p.plan, p.tables)), &mut |c| sink(c)), &mut record)?,
+            Recipe::Decode(_) => wave.compose(wave, sequence, mask, |op, layer, o, sink| wave.lower(op, layer, o, None, &mut |c| sink(c)), &mut record)?,
         }
         Ok(copy_count)
     }
