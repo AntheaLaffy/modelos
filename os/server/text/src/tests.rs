@@ -1,6 +1,7 @@
 //! Binding/decoder ownership with the upstream WordLevel fixture, not model
 //! arithmetic or a checkpoint qualification. Global FFI state is serialized.
 use super::*;
+use std::sync::Mutex;
 static SERIAL: Mutex<()> = Mutex::new(());
 fn input(word: &str) -> Vec<u8> {
     serde_json::to_vec(&serde_json::json!({
@@ -46,15 +47,15 @@ fn identical_owned_bytes_share_a_tokenizer_without_truncating_live_slots() {
     let mut caller=input("same");
     bind(&caller,1,4);
     let first=tokenizer(1);
-    let held=tokenizers().lock().unwrap()[0].as_ref().unwrap().clone();
+    let held=TOKENIZERS.get()[0].unwrap();
     assert_ne!(held.source.as_ptr(),caller.as_ptr());
     caller.fill(0); // The FFI buffer no longer belongs to this component.
     let id = open(1, "same", 1)[4];
     let original=input("same");
     bind(&original,2,1);
     assert!(std::ptr::eq(first,tokenizer(2)));
-    assert_eq!(held.source.as_ref(),original);
-    assert!(REQUESTS.lock().unwrap()[id as usize - 1].is_some());
+    assert_eq!(held.source,&original[..]);
+    assert!(REQUESTS.get()[id as usize - 1].is_some());
     mos_text_http_drop(id);
 }
 #[test]
@@ -76,7 +77,7 @@ fn a_rebind_cannot_change_an_open_requests_final_vocabulary() {
 fn serving_growth_preserves_live_decoders_and_exposes_the_entire_cohort_demand() {
     let _guard=SERIAL.lock().unwrap_or_else(|e|e.into_inner());
     {
-        let mut requests=REQUESTS.lock().unwrap();
+        let requests=REQUESTS.get();
         assert!(requests.iter().all(Option::is_none));
         requests.clear();
     }
@@ -92,7 +93,7 @@ fn serving_growth_preserves_live_decoders_and_exposes_the_entire_cohort_demand()
             assert_eq!(mos_text_http_available(),0);
             assert_eq!(mos_text_http_reserve(289),0);
             assert_eq!(mos_text_http_available(),257);
-            let requests=REQUESTS.lock().unwrap();
+            let requests=REQUESTS.get();
             assert!(requests[..32].iter().all(|r|r.as_ref().is_some_and(|r|std::ptr::eq(r.tokenizer,bound))));
         }
         let wire = open(1, &prompt, 128);

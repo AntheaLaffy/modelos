@@ -2,7 +2,7 @@
 //! The host serializes calls; no tokenizer algorithm or vocabulary is authored.
 use serde::Serialize;
 use std::io::{Cursor, Write};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::cell::UnsafeCell;
 use tokenizers::{
     decoders::DecoderWrapper, models::ModelWrapper, normalizers::NormalizerWrapper,
     pre_tokenizers::PreTokenizerWrapper, processors::PostProcessorWrapper, tokenizer::DecodeStream,
@@ -28,18 +28,25 @@ struct Request {
     tokenizer: &'static Tokenizer,
 }
 /// One owned immutable input and the upstream tokenizer it produced.
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 struct BoundTokenizer {
-    source: Arc<[u8]>,
+    source: &'static [u8],
     tokenizer: &'static Tokenizer,
 }
-/// The existing per-Image binding table.
-static TOKENIZERS: OnceLock<Mutex<Vec<Option<BoundTokenizer>>>> = OnceLock::new();
-
-fn tokenizers() -> &'static Mutex<Vec<Option<BoundTokenizer>>> {
-    TOKENIZERS.get_or_init(|| Mutex::new(Vec::new()))
+/// State touched only by the serialized owner calls, so it takes no lock.
+struct Owned<T>(UnsafeCell<T>);
+// SAFETY: the host serializes every entry point (see each `# Safety` note).
+unsafe impl<T> Sync for Owned<T> {}
+impl<T> Owned<T> {
+    #[allow(clippy::mut_from_ref)]
+    fn get(&self) -> &mut T {
+        // SAFETY: calls are serialized and no borrow outlives its call.
+        unsafe { &mut *self.0.get() }
+    }
 }
-static REQUESTS: Mutex<Vec<Option<Request>>> = Mutex::new(Vec::new());
+/// The existing per-Image binding table.
+static TOKENIZERS: Owned<Vec<Option<BoundTokenizer>>> = Owned(UnsafeCell::new(Vec::new()));
+static REQUESTS: Owned<Vec<Option<Request>>> = Owned(UnsafeCell::new(Vec::new()));
 
 // The host library keeps its normal OS backend. Only the role staticlib
 // provides std's libc entropy call through the same upstream hardware backend.
@@ -57,10 +64,8 @@ pub unsafe extern "C" fn mos_text_init(
 ) -> i32 {
     tokenizers::utils::parallelism::set_parallelism(false);
     let input = std::slice::from_raw_parts(json, bytes);
-    // The host serializes initializers. Drop the table lock before cold
-    // parsing, so a table lookup never holds an initializer's parse lock.
-    let shared = tokenizers().lock().unwrap().iter().flatten()
-        .find(|bound| bound.source.as_ref() == input).cloned();
+    let table = TOKENIZERS.get();
+    let shared = table.iter().flatten().find(|bound| bound.source == input).copied();
     let bound = match shared {
         Some(bound) => bound,
         None => {
@@ -69,24 +74,21 @@ pub unsafe extern "C" fn mos_text_init(
                 Err(_) => return -1,
             };
             BoundTokenizer {
-                source: Arc::from(input),
+                source: Box::leak(input.into()),
                 tokenizer: Box::leak(Box::new(tokenizer)),
             }
         }
     };
-    let mut table = tokenizers().lock().unwrap();
     if table.len() < binding {
         table.resize_with(binding, || None);
     }
     table[binding - 1] = Some(bound);
-    drop(table);
     mos_text_http_reserve(slots)
 }
 
-/// The tokenizer bound to one Image, cloned so a caller holds it across a
-/// call without keeping the table locked.
+/// The tokenizer bound to one Image.
 fn tokenizer(binding: usize) -> &'static Tokenizer {
-    tokenizers().lock().unwrap()[binding - 1].as_ref().unwrap().tokenizer
+    TOKENIZERS.get()[binding - 1].as_ref().unwrap().tokenizer
 }
 /// # Safety
 /// `body` must be readable for `bytes` bytes; `output` must be writable for
@@ -213,7 +215,7 @@ pub unsafe extern "C" fn mos_text_http_prepare(
 /// Reserve decoder credits for the owner's serving table, from the existing text heap.
 #[no_mangle]
 pub extern "C" fn mos_text_http_reserve(slots: usize) -> i32 {
-    let mut requests = REQUESTS.lock().unwrap();
+    let requests = REQUESTS.get();
     let additional = slots.saturating_sub(requests.len());
     if requests.try_reserve_exact(additional).is_err() { return -11; }
     if additional != 0 { requests.resize_with(slots, || None); }
@@ -224,7 +226,7 @@ pub extern "C" fn mos_text_http_reserve(slots: usize) -> i32 {
 /// or retain an encoder mailbox while another Model may need that CPU port.
 #[no_mangle]
 pub extern "C" fn mos_text_http_available() -> usize {
-    REQUESTS.lock().unwrap().iter().filter(|entry| entry.is_none()).count()
+    REQUESTS.get().iter().filter(|entry| entry.is_none()).count()
 }
 
 /// # Safety
@@ -236,7 +238,7 @@ pub unsafe extern "C" fn mos_text_http_adopt(wire: *mut u8, bytes: usize, bindin
     let tokenizer = tokenizer(binding);
     let wire = std::slice::from_raw_parts_mut(wire, bytes).as_chunks_mut::<4>().0;
     let count = u32::from_le_bytes(wire[3]) as usize;
-    let mut requests = REQUESTS.lock().unwrap();
+    let requests = REQUESTS.get();
     let slots: Vec<_> = requests.iter().enumerate()
         .filter_map(|(slot, request)| request.is_none().then_some(slot)).take(count).collect();
     if slots.len() != count {
@@ -294,7 +296,7 @@ pub unsafe extern "C" fn mos_text_http_event(
         Some(value) => value as usize,
         None => return -7,
     };
-    let mut requests = REQUESTS.lock().unwrap();
+    let requests = REQUESTS.get();
     let request = match requests.get_mut(slot).and_then(Option::as_mut) {
         Some(value) => value,
         None => return -7,
@@ -364,7 +366,7 @@ pub unsafe extern "C" fn mos_text_http_event(
 #[no_mangle]
 pub extern "C" fn mos_text_http_drop(id: u32) {
     if let Some(slot) = id.checked_sub(1) {
-        if let Some(value) = REQUESTS.lock().unwrap().get_mut(slot as usize) {
+        if let Some(value) = REQUESTS.get().get_mut(slot as usize) {
             *value = None;
         }
     }
