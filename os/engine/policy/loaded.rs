@@ -487,6 +487,7 @@ fn counts(counts: crate::memory::access::AccessCounts) -> abi::Counts {
 /// than an array a policy may read: the policy sees values, never the
 /// mechanism's owns them, and a row names the exact Object/version it
 /// was reported for.
+#[derive(Default)]
 pub(crate) struct Inputs {
     pub kv: Option<abi::KvRow>,
     /// Every row the model published, in its own order.
@@ -494,14 +495,6 @@ pub(crate) struct Inputs {
 }
 
 impl Inputs {
-    /// No observation.
-    #[cfg(test)]
-    pub(crate) fn none() -> Self {
-        Self {
-            kv: None,
-            states: alloc::vec::Vec::new().into_boxed_slice(),
-        }
-    }
     /// Read what the Instance's engine kept for a between-Steps round.
     pub(crate) fn of(kv: Option<crate::memory::access::Usage>, states: Option<crate::memory::access::StateCounters<'_>>) -> Self {
         let kv = kv.map(|usage| {
@@ -682,13 +675,13 @@ mod tests {
         assert!(policy.bytes() >= sample().len(), "its segments cover it");
         let before = crate::engine::policy::abi::Placement::NONE;
         let next = policy
-            .place(before, Default::default(), 0, None, &Inputs::none(), None)
+            .place(before, Default::default(), 0, None, &Inputs::default(), None)
             .expect("the sample writes a different table");
         assert_eq!(next, sample_table());
         // A round that is handed its own output changes nothing, so a
         // mechanism is not rewritten every pass.
         assert_eq!(
-            policy.place(next, Default::default(), 0, None, &Inputs::none(), None),
+            policy.place(next, Default::default(), 0, None, &Inputs::default(), None),
             None
         );
     }
@@ -706,7 +699,7 @@ mod tests {
                 Default::default(),
                 1024,
                 Some(&table),
-                &Inputs::none(),
+                &Inputs::default(),
                 None,
             )
             .expect("the sample writes a table");
@@ -717,7 +710,7 @@ mod tests {
         );
         assert_eq!(table.usage[1], 0.25, "the mechanism's counts come back");
         let mut drafts = Drafts::new();
-        policy.draft(&mut drafts, &Inputs::none());
+        policy.draft(&mut drafts, &Inputs::default());
         assert_eq!(drafts.taken, true, "the outcome is read exactly once");
     }
 
@@ -728,7 +721,7 @@ mod tests {
         // none published the table is the plain one, so absence changes
         // nothing for a policy that ignores them.
         let mut policy = Policy::new(sample()).expect("a built object loads");
-        let mut inputs = Inputs::none();
+        let mut inputs = Inputs::default();
         inputs.kv = Some(abi::KvRow {
             object_namespace: 2,
             object_slot: 7,
@@ -854,18 +847,18 @@ mod tests {
     fn the_default_object_learns_drafts_and_writes_the_next_windows_lookup() {
         let mut policy = Policy::new(DEFAULT).expect("the default object loads");
         let mut t = Drafts::new();
-        policy.draft(&mut t, &Inputs::none());
+        policy.draft(&mut t, &Inputs::default());
         let (first, _, matched) = t.written.expect("the repeat's continuation is drafted");
         assert_eq!(first, 4, "what followed the earlier 1, 2, 3");
         assert!(matched >= 3);
         // The MTP's first guess disagrees: no lookup is written.
         t.mtp = [9];
         t.written = None;
-        policy.draft(&mut t, &Inputs::none());
+        policy.draft(&mut t, &Inputs::default());
         assert_eq!(t.written, None);
         // A window with no MTP drafts needs no agreement.
         t.with_mtp = false;
-        policy.draft(&mut t, &Inputs::none());
+        policy.draft(&mut t, &Inputs::default());
         assert!(t.written.is_some());
     }
 
@@ -883,7 +876,7 @@ mod tests {
             };
             let link = 13_000_000_000;
             assert_eq!(
-                policy.place(table, seen, link, None, &Inputs::none(), None),
+                policy.place(table, seen, link, None, &Inputs::default(), None),
                 None,
                 "the first window starts it"
             );
@@ -892,7 +885,7 @@ mod tests {
                 seen.alone_windows += 1;
                 seen.pool_ns += 35_000 * 10;
                 seen.pool_jobs += 10;
-                let next = policy.place(table, seen, link, None, &Inputs::none(), None);
+                let next = policy.place(table, seen, link, None, &Inputs::default(), None);
                 changed = next.or(changed);
             }
             changed
@@ -915,12 +908,12 @@ mod tests {
         let mut seen = crate::engine::policy::Counters::default();
         for _ in 0..3 {
             seen.decode_windows += 1;
-            policy.place(open, seen, 0, Some(&table), &Inputs::none(), None);
+            policy.place(open, seen, 0, Some(&table), &Inputs::default(), None);
         }
         use crate::engine::policy::SwapTable;
         assert_eq!(table.entry(0), None, "no round before the fourth window");
         seen.decode_windows += 1;
-        policy.place(open, seen, 0, Some(&table), &Inputs::none(), None);
+        policy.place(open, seen, 0, Some(&table), &Inputs::default(), None);
         let (swap, round) = table.entry(0).expect("Expert 2 takes Expert 1's slot");
         assert_eq!(
             (swap.layer, swap.incoming, swap.outgoing, round),
@@ -929,13 +922,13 @@ mod tests {
         assert!((table.usage[2] - 3.5).abs() < 1e-6, "the counts decay");
         // Never landed: eight rounds later the entry is dropped.
         seen.decode_windows += 32;
-        policy.place(open, seen, 0, Some(&table), &Inputs::none(), None);
+        policy.place(open, seen, 0, Some(&table), &Inputs::default(), None);
         assert_eq!(table.entry(0), None);
         // A restart forgets the counted windows: four more start a round.
         policy.restart().unwrap();
         seen.decode_windows = 4;
         table.usage = [3.0, 0.5, 5.0, 1.0];
-        policy.place(open, seen, 0, Some(&table), &Inputs::none(), None);
+        policy.place(open, seen, 0, Some(&table), &Inputs::default(), None);
         assert_eq!(table.entry(0).map(|(_, round)| round), Some(1));
     }
 
