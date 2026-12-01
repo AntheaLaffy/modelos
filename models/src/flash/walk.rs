@@ -18,9 +18,7 @@
 //! A missed Expert's blob is on the weight source disk. The walk names a
 //! step's misses in `Fills` as one request; the owner reads their blobs into
 //! the pool from its own pass (`Filler::serve`), on every free lane of the
-//! weight reader, and the walk waits for them before it computes. A composed
-//! round's source Op asks the same way (`Fills::fill`), its layer's whole CPU
-//! share in one request, and one CPU Op computes that share.
+//! weight reader, and the walk waits for them before it computes.
 //! The pool is the Expert bank's RAM tier: as many blobs as the RAM beside
 //! `POOL_RESERVE` holds, kept between rounds by (layer, Expert), so the owner
 //! reads only the ones the pool does not hold. A slot the round needs is
@@ -754,7 +752,6 @@ impl Filler {
         }
         self.start_ple(rows.as_ptr(), rows.len(), out)?;
         self.fills.source.stage_ple(
-            &self.fills,
             self.fills.ple_round.load(Ordering::Acquire),
             (rows.len() / super::ple::HEADS) as u32,
         )
@@ -764,9 +761,8 @@ impl Filler {
     /// Its state word and the reader's ready report never replace completion.
     pub unsafe fn finish_prompt_inputs(&self) -> Result<()> {
         let round = self.fills.source.ple()?.ok_or(Error::Invalid)?;
-        let fill = self.fills.source.request(&self.fills)?;
-        if !self.fills.complete(fill)?
-            || self.fills.ple_ready.load(Ordering::Acquire) != round
+        self.fills.source.done(&self.fills)?;
+        if self.fills.ple_ready.load(Ordering::Acquire) != round
             || self.fills.ple_quiet.load(Ordering::Acquire) != round
         {
             return Err(Error::State);

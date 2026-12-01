@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-//! A prompt fill starts on an accepted CPU Op and retains that ticket across
-//! Pending turns until every source reader reaches its quiet fence.
-use super::{Fills, PromptFill, MAX_MISSES, PROMPT_SOURCE};
+//! A round's PLE rows: one CPU Op waits, across Pending turns, until the
+//! reader decoded them and reached its quiet fence.
+use super::{Fills, PROMPT_SOURCE};
 use core::{
     sync::atomic::{AtomicU32, Ordering},
     task::Poll,
@@ -19,7 +19,6 @@ const DONE: u32 = 3;
 pub(super) struct Task {
     serial: AtomicU32,
     state: AtomicU32,
-    fence: AtomicU32,
     ple_round: AtomicU32,
 }
 impl Task {
@@ -27,7 +26,6 @@ impl Task {
         Self {
             serial: AtomicU32::new(0),
             state: AtomicU32::new(IDLE),
-            fence: AtomicU32::new(0),
             ple_round: AtomicU32::new(0),
         }
     }
@@ -37,19 +35,16 @@ impl Task {
     pub fn idle(&self) -> bool {
         self.state.load(Ordering::Acquire) == IDLE
     }
-    pub fn stage(&self, fills: &Fills, layer: u32, entries: &[u32], rows: u32) -> Result<Op<'static>> {
+    /// The Op that waits for the round's PLE rows (`round`) to decode.
+    pub fn stage_ple(&self, round: u32, rows: u32) -> Result<Op<'static>> {
         if !self.idle() {
             return Err(Error::State);
         }
-        if entries.len() > MAX_MISSES || rows == 0 {
+        if round == 0 || rows == 0 {
             return Err(Error::Invalid);
         }
-        fills.layer.store(layer, Ordering::Relaxed);
-        fills.count.store(entries.len() as u32, Ordering::Relaxed);
-        for (cell, &entry) in fills.entries.iter().zip(entries) {
-            cell.store(entry, Ordering::Relaxed);
-        }
-        self.ple_round.store(0, Ordering::Relaxed);
+        // Owner is serialized: no Op can post until this returns.
+        self.ple_round.store(round, Ordering::Release);
         self.state.store(STAGED, Ordering::Release);
         Ok(Op::Cpu {
             kernel: PROMPT_SOURCE,
@@ -58,15 +53,6 @@ impl Task {
             producer: Producer::NONE,
             release: Release::NONE,
         })
-    }
-    pub fn stage_ple(&self, fills: &Fills, round: u32, rows: u32) -> Result<Op<'static>> {
-        if round == 0 {
-            return Err(Error::Invalid);
-        }
-        let source = self.stage(fills, 0, &[], rows)?;
-        // Owner is serialized: no Op can post until this returns.
-        self.ple_round.store(round, Ordering::Release);
-        Ok(source)
     }
     pub fn ple(&self) -> Result<Option<u32>> {
         if self.idle() {
@@ -84,35 +70,24 @@ impl Task {
                 self.state.store(DONE, Ordering::Release);
                 return Poll::Ready(Err(Error::Engine));
             }
-            self.fence.store(fills.publish().fence, Ordering::Relaxed);
             self.state.store(RUNNING, Ordering::Release);
         }
-        let ple = self.ple_round.load(Ordering::Relaxed);
-        let quiet = if ple == 0 { &fills.quiet } else { &fills.ple_quiet };
-        let target = if ple == 0 { self.fence.load(Ordering::Relaxed) } else { ple };
         // An error report does not fence other accepted disk writers.
-        if quiet.load(Ordering::Acquire) != target {
+        if fills.ple_quiet.load(Ordering::Acquire) != self.ple_round.load(Ordering::Relaxed) {
             return Poll::Pending;
         }
         self.state.store(DONE, Ordering::Release);
-        Poll::Ready(fills.complete(PromptFill {
-            fence: self.fence.load(Ordering::Relaxed),
-            layer: fills.layer.load(Ordering::Relaxed),
-            count: fills.count.load(Ordering::Relaxed),
-        }).map(|_| ()))
+        Poll::Ready(self.done(fills))
     }
-    pub fn request(&self, fills: &Fills) -> Result<PromptFill> {
+    /// The staged PLE rows were read without a failed read.
+    pub fn done(&self, fills: &Fills) -> Result<()> {
         if self.state.load(Ordering::Acquire) != DONE {
             return Err(Error::State);
         }
         if fills.failed.load(Ordering::Acquire) != 0 {
             return Err(Error::Engine);
         }
-        Ok(PromptFill {
-            fence: self.fence.load(Ordering::Relaxed),
-            layer: fills.layer.load(Ordering::Relaxed),
-            count: fills.count.load(Ordering::Relaxed),
-        })
+        Ok(())
     }
     pub fn clear(&self) -> Result<()> {
         if !matches!(self.state.load(Ordering::Acquire), STAGED | DONE) {
@@ -130,9 +105,9 @@ mod tests {
     fn each_staged_source_names_a_different_op() {
         let filler = super::super::Filler::new();
         let task = &filler.fills.source;
-        let first = task.stage(&filler.fills, 0, &[], 3).unwrap();
+        let first = task.stage_ple(1, 3).unwrap();
         task.clear().unwrap();
-        let second = task.stage(&filler.fills, 0, &[], 3).unwrap();
+        let second = task.stage_ple(1, 3).unwrap();
         let (Op::Cpu { args: a, .. }, Op::Cpu { args: b, .. }) = (first, second) else {
             panic!("a source is a CPU Op");
         };
