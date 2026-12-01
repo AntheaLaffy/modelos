@@ -133,7 +133,8 @@ impl Owner {
     pub(crate) fn suspended_request(&self, instance: u64) -> Option<crate::step::PlacementRequest> {
         self.retained_activations
             .as_ref()?
-            .suspended_request(instance)
+            .suspended_wake(instance)
+            .map(|w| w.request)
     }
     fn resources_ref(&self) -> Result<&Resources<'static>> {
         self.native_resources

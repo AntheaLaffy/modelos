@@ -1717,13 +1717,10 @@ impl Retained {
                 r.fixed_vram_bytes().saturating_add(r.kv_vram_bytes())
             })
     }
-    fn suspended_wake(&self, instance: u64) -> Option<&Wake> {
+    pub(crate) fn suspended_wake(&self, instance: u64) -> Option<&Wake> {
         self.suspended
             .iter()
             .find(|w| w.image.instance() == Some(instance))
-    }
-    pub(crate) fn suspended_request(&self, instance: u64) -> Option<crate::step::PlacementRequest> {
-        self.suspended_wake(instance).map(|w| w.request)
     }
     /// Move the same selected owner into the vacant common pipeline. Refusing
     /// an input leaves its Frame/channel in this original retained table.
