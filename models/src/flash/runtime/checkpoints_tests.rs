@@ -36,12 +36,13 @@ fn six_running_checkpoints_keep_root_and_rotate_other_slots_by_use() {
     );
     assert_eq!(policy.record(saved(&tokens, 9)), Some(saved(&tokens, 6)));
     let mut held = policy
-        .clear()
-        .into_iter()
+        .entries
+        .iter()
         .flatten()
-        .map(|e| e.snapshot)
+        .map(|e| e.checkpoint.snapshot)
         .collect::<std::vec::Vec<_>>();
     held.sort_unstable();
     assert_eq!(held, [1, 2, 5, 7, 8, 9]);
-    assert!(policy.clear().into_iter().all(|e| e.is_none()));
+    policy.clear();
+    assert!(policy.entries.iter().all(|e| e.is_none()));
 }

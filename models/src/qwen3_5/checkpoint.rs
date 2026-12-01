@@ -5,7 +5,7 @@ use super::{
     image::{Layer, Schema},
     state,
 };
-use crate::qwen3::checkpoint::{history_matches, mapping, restored, workspace};
+use crate::qwen3::checkpoint::{mapping, restored, saved_tokens, workspace};
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
     gpu::page_tables::Mapping,
@@ -67,14 +67,11 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
             }
             StateCopy::Restore(saved) => restored(current, saved)?,
         };
-        let tokens = u32::try_from(version.position).map_err(|_| Error::Capacity)?;
-        if tokens == 0
-            || tokens > reservation.capacity()
-            || tokens > geometry.kv_tokens()
-            || !history_matches(&version, sequence)
-        {
-            return Err(Error::Invalid);
-        }
+        let tokens = saved_tokens(
+            &version,
+            reservation.capacity().min(geometry.kv_tokens()),
+            sequence,
+        )?;
         let first = reservation.slot(0).map_err(|_| Error::Invalid)?;
         let layers = schema.layers().map_err(invalid)?;
         let head_regions = if geometry.has_mtp() {

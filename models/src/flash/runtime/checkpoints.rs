@@ -153,23 +153,12 @@ impl<'a, K: Copy + Eq> CheckpointPolicy<'a, K> {
     /// starts_with, leave the prompt's last row for the first sampling window.
     /// Snapshot matches update LRU.
     pub fn resume(&mut self, prompt: &[u32], live: Option<&[u32]>) -> Option<CheckpointResume<K>> {
-        let live = live.filter(|tokens| {
-            !tokens.is_empty() && tokens.len() < prompt.len() && prompt.starts_with(tokens)
-        });
         let best = self.best(prompt);
-        if let Some(tokens) =
-            live.filter(|tokens| best.is_none_or(|e| tokens.len() >= e.tokens.len()))
-        {
-            return Some(CheckpointResume::Live {
-                position: tokens.len(),
-            });
+        let resume = deepest(prompt, live, best)?;
+        if let CheckpointResume::Snapshot { position, .. } = resume {
+            let _ = self.touch(position);
         }
-        let checkpoint = best?;
-        let _ = self.touch(checkpoint.tokens.len());
-        Some(CheckpointResume::Snapshot {
-            position: checkpoint.tokens.len(),
-            snapshot: checkpoint.snapshot,
-        })
+        Some(resume)
     }
     /// Source batch admission keeps one longest matching checkpoint, strictly
     /// before the consumed live end. This selects a key, not a state copy.
@@ -185,25 +174,41 @@ impl<'a, K: Copy + Eq> CheckpointPolicy<'a, K> {
             .map(|e| e.checkpoint)
     }
     /// Before rewriting positions from `resume`, drop snapshots beyond it or
-    /// off this prompt's path. Return handles; this is no release/copy fence.
-    pub fn rewriting(
-        &mut self,
-        prompt: &[u32],
-        resume: usize,
-    ) -> [Option<CachedCheckpoint<'a, K>>; CHECKPOINTS] {
-        core::array::from_fn(|i| {
-            if self.entries[i].is_some_and(|e| {
+    /// off this prompt's path. This is no release/copy fence.
+    pub fn rewriting(&mut self, prompt: &[u32], resume: usize) {
+        for entry in &mut self.entries {
+            if entry.is_some_and(|e| {
                 e.checkpoint.tokens.len() > resume || !prompt.starts_with(e.checkpoint.tokens)
             }) {
-                self.entries[i].take().map(|e| e.checkpoint)
-            } else {
-                None
+                *entry = None;
             }
-        })
+        }
     }
-    pub fn clear(&mut self) -> [Option<CachedCheckpoint<'a, K>>; CHECKPOINTS] {
-        core::array::from_fn(|i| self.entries[i].take().map(|e| e.checkpoint))
+    pub fn clear(&mut self) {
+        self.entries = [None; CHECKPOINTS];
     }
+}
+
+/// The deepest of a live session and one retained snapshot, both strictly
+/// inside the prompt; the live session wins a tie and needs no restore.
+fn deepest<'a, K: Copy>(
+    prompt: &[u32],
+    live: Option<&[u32]>,
+    best: Option<CachedCheckpoint<'a, K>>,
+) -> Option<CheckpointResume<K>> {
+    let live = live.filter(|tokens| {
+        !tokens.is_empty() && tokens.len() < prompt.len() && prompt.starts_with(tokens)
+    });
+    if let Some(tokens) = live.filter(|tokens| best.is_none_or(|e| tokens.len() >= e.tokens.len()))
+    {
+        return Some(CheckpointResume::Live {
+            position: tokens.len(),
+        });
+    }
+    best.map(|e| CheckpointResume::Snapshot {
+        position: e.tokens.len(),
+        snapshot: e.snapshot,
+    })
 }
 
 /// Default source cuts (turn/root) and periodic saves at completed chunks.

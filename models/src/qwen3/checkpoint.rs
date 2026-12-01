@@ -62,10 +62,7 @@ impl<'a> KvCheckpoint<'a> {
             }
             StateCopy::Restore(saved) => restored(current, saved)?,
         };
-        let tokens = u32::try_from(version.position).map_err(|_| Error::Capacity)?;
-        if tokens == 0 || tokens > reservation.capacity() || !history_matches(&version, prompt) {
-            return Err(Error::Invalid);
-        }
+        let tokens = saved_tokens(&version, reservation.capacity(), prompt)?;
         let row_bytes = u64::from(kv_heads)
             .checked_mul(u64::from(head_dim))
             .and_then(|n| n.checked_mul(2))
@@ -165,12 +162,20 @@ pub(crate) fn restored(current: Version, saved: Version) -> Result<Version> {
     saved.checkpoint().map_err(|_| Error::Invalid)?;
     Ok(saved)
 }
-/// The Version's position and last two tokens must be a prefix of `prompt`.
-pub(crate) fn history_matches(version: &Version, prompt: &[u32]) -> bool {
-    let n = version.position as usize;
-    n <= prompt.len()
-        && version.history[1] == prompt[n - 1] as i32
-        && version.history[0] == (if n < 2 { -1 } else { prompt[n - 2] as i32 })
+/// The selected Version's token count: non-zero, within `limit`, and the
+/// Version's position and last two tokens must be a prefix of `prompt`.
+pub(crate) fn saved_tokens(version: &Version, limit: u32, prompt: &[u32]) -> Result<u32> {
+    let tokens = u32::try_from(version.position).map_err(|_| Error::Capacity)?;
+    let n = tokens as usize;
+    if tokens == 0
+        || tokens > limit
+        || n > prompt.len()
+        || version.history[1] != prompt[n - 1] as i32
+        || version.history[0] != (if n < 2 { -1 } else { prompt[n - 2] as i32 })
+    {
+        return Err(Error::Invalid);
+    }
+    Ok(tokens)
 }
 /// Metadata bytes, then one Region per selected range, as the Engine sizes them.
 pub(crate) fn workspace(schema_bytes: usize, regions: u32, payload: u64) -> Result<SchemaWorkspace> {

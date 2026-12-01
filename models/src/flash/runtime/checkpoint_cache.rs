@@ -136,20 +136,7 @@ impl<'a> ConversationCache<'a> {
             .copied()
             .flatten()
             .filter(|e| e.tokens.len() < prompt.len() && prompt.starts_with(e.tokens));
-        if let Some(tokens) = live.filter(|t| {
-            !t.is_empty()
-                && t.len() < prompt.len()
-                && prompt.starts_with(t)
-                && best.is_none_or(|e| t.len() >= e.tokens.len())
-        }) {
-            return Some(CheckpointResume::Live {
-                position: tokens.len(),
-            });
-        }
-        best.map(|e| CheckpointResume::Snapshot {
-            position: e.tokens.len(),
-            snapshot: e.snapshot,
-        })
+        super::deepest(prompt, live, best)
     }
     /// Source slot admission hands off ONE deepest matching main key. Its
     /// immutable payload can be shared until the main chain is replaced.
@@ -176,13 +163,13 @@ impl<'a> ConversationCache<'a> {
         self.rewriting_slot(bank, prompt, resume);
         if self.bank != Some(bank) {
             self.handoff();
-            let _ = self.policy.clear();
+            self.policy.clear();
             self.bank = Some(bank);
             if let Some(key) = self.slots[bank as usize].take() {
                 let _ = self.policy.record(key);
             }
         }
-        let _ = self.policy.rewriting(prompt, resume);
+        self.policy.rewriting(prompt, resume);
     }
     fn existing(&mut self, bank: u32, position: usize) -> bool {
         if self.bank == Some(bank) {
@@ -297,7 +284,7 @@ impl<'a> ConversationCache<'a> {
             *entry = None;
         }
         if self.bank == Some(bank) {
-            let _ = self.policy.clear();
+            self.policy.clear();
         }
     }
 }
