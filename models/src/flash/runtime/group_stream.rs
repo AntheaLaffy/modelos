@@ -32,7 +32,7 @@ impl<'a> FlashSlot<'a> {
         let source = round.source.ok_or(Error::State)?;
         let Op::Cpu {
             kernel, args, rows, ..
-        } = source.op()
+        } = source
         else {
             return Err(Error::State);
         };
@@ -116,7 +116,7 @@ impl<'a> FlashSlot<'a> {
     fn next_group_source(
         &mut self,
         round: &PromptRound<'a>,
-    ) -> Result<Option<PromptSource>> {
+    ) -> Result<Option<Op<'static>>> {
         let sources = if round.group + 1 < self.group_count()? {
             self.group_sources(round.group + 1)?
         } else {
@@ -212,7 +212,7 @@ impl<'a> FlashSlot<'a> {
             self.mmq_group(round, blobs, nodes)?
         };
         if let Some(source) = round.source {
-            node(&mut nodes[1..], 1, source.op())?;
+            node(&mut nodes[1..], 1, source)?;
             stage.nodes = 2;
         }
         Ok(stage)

@@ -153,7 +153,7 @@ impl<'a> FlashSlot<'a> {
             after_save: None,
         });
         self.serial = serial;
-        node(nodes, 1, source.op())?;
+        node(nodes, 1, source)?;
         Ok(1)
     }
     #[allow(clippy::too_many_arguments)]

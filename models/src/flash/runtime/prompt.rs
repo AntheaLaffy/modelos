@@ -10,7 +10,7 @@ use crate::flash::{
     vocabulary::{ExpertOp, GroupPlan, JoinPolicy, MtpRows},
     walk::{
         prompt::{GroupRows, Summary, GROUP},
-        PromptCompute, PromptFill, PromptRows, PromptSource,
+        PromptFill, PromptRows,
     },
 };
 use core::mem::MaybeUninit;
@@ -79,12 +79,12 @@ pub(super) struct PromptRound<'a> {
     group: usize,
     cpu: usize,
     group_rows: Option<GroupRows>,
-    source: Option<PromptSource>,
+    source: Option<Op<'static>>,
     fill: Option<PromptFill>,
     ring: usize,
     transfer: Option<Transfer>,
     staged: bool,
-    compute: Option<PromptCompute>,
+    compute: Option<Op<'static>>,
     sequence: u32,
     quantized: bool,
     /// The next chunk row the MTP phase drafts, the end of the current MTP
@@ -436,7 +436,7 @@ impl<'a> FlashSlot<'a> {
                 (b" rows=", u64::from(work.count)),
             ],
         );
-        node(nodes, 1, source.op())?;
+        node(nodes, 1, source)?;
         Ok(1)
     }
     /// The chunk's next MTP Program: at most `MTP_ROWS` rows, whole groups,
@@ -1156,7 +1156,7 @@ impl<'a> FlashSlot<'a> {
         }?;
         round.compute = Some(task);
         round.phase = Phase::CpuCompute;
-        node(nodes, 1, task.op())
+        node(nodes, 1, task)
     }
     fn prompt_route(
         &mut self,
@@ -1178,16 +1178,16 @@ impl<'a> FlashSlot<'a> {
     fn prompt_source(
         &mut self,
         round: &mut PromptRound<'a>,
-        source: PromptSource,
+        source: Op<'static>,
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
         if round.window.is_none() || round.shared_issued {
-            return node(nodes, 1, source.op());
+            return node(nodes, 1, source);
         }
         // Strata publishes the route before its shared Expert. Filling weights
         // writes only RAM pool slots; shared work and the Expert quantizer read
         // the held native layer arena. Both must fence before Expert compute.
-        node(nodes.get_mut(1..).ok_or(Error::Capacity)?, 1, source.op())?;
+        node(nodes.get_mut(1..).ok_or(Error::Capacity)?, 1, source)?;
         let mut stage = self.prompt_program(round, 1 << S::SHARED, &[], nodes)?;
         round.shared_issued = true;
         stage.nodes = 2;

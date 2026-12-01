@@ -30,24 +30,6 @@ pub(crate) struct PromptRows {
     pub(crate) output: *mut f32,
     pub(crate) rows: u32,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct PromptCompute {
-    rows: u32,
-}
-impl PromptCompute {
-    pub(crate) fn op(self) -> Op<'static> {
-        Op::Cpu {
-            kernel: PROMPT_COMPUTE,
-            args: 0,
-            rows: Rows {
-                first: 0,
-                count: self.rows,
-            },
-            producer: Producer::NONE,
-            release: Release::NONE,
-        }
-    }
-}
 /// The views one share's Experts all read and write, and how many Experts
 /// the share has (`Task`'s `experts` and `blobs`).
 #[derive(Clone, Copy)]
@@ -97,7 +79,7 @@ impl Task {
         &self,
         d: Descriptor,
         mut entry: impl FnMut(usize) -> Result<(i32, usize)>,
-    ) -> Result<PromptCompute> {
+    ) -> Result<Op<'static>> {
         if !self.idle() {
             return Err(Error::State);
         }
@@ -132,7 +114,13 @@ impl Task {
         *self.descriptor.get() = Some(d);
 
         self.state.store(STAGED, Ordering::Release);
-        Ok(PromptCompute { rows: d.rows })
+        Ok(Op::Cpu {
+            kernel: PROMPT_COMPUTE,
+            args: 0,
+            rows: Rows { first: 0, count: d.rows },
+            producer: Producer::NONE,
+            release: Release::NONE,
+        })
     }
     /// Every Expert of the staged share in order, `execute` with its blob;
     /// the first failure ends the share.
@@ -297,7 +285,7 @@ mod tests {
             assert_eq!(unsafe { filler.end_prompt(fill) }, Err(Error::State));
             let nodes = [Node {
                 device: 0,
-                op: task.op(),
+                op: task,
                 after: &[],
             }];
             let mut step = Step::<1>::new(882, &nodes, &[]).unwrap();
@@ -403,8 +391,8 @@ mod tests {
                     },
                     |k| Ok((experts[k], k * 0x10000)),
                 )
-            },
-            Err(Error::Invalid)
+            }.err(),
+            Some(Error::Invalid)
         );
         assert!(filler.fills.compute.idle());
     }

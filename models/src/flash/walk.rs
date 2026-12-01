@@ -38,8 +38,7 @@ mod join;
 use modelos_core::model::join::Bank;
 pub mod prompt;
 mod source;
-pub(crate) use compute::{PromptCompute, PromptRows};
-pub use source::PromptSource;
+pub(crate) use compute::PromptRows;
 
 use core::{
     cell::{Cell, UnsafeCell},
@@ -285,22 +284,23 @@ impl Fills {
         if self.filled.load(Ordering::Acquire) != previous {
             return Err(Error::State);
         }
-        let fence = previous.wrapping_add(1).max(1);
         for (cell, &expert) in self.entries.iter().zip(experts) {
             cell.store(expert, Ordering::Relaxed);
         }
         self.layer.store(layer, Ordering::Relaxed);
         self.count.store(experts.len() as u32, Ordering::Relaxed);
+        Ok(self.publish())
+    }
+    fn publish(&self) -> PromptFill {
+        let fence = self.requested.load(Ordering::Relaxed).wrapping_add(1).max(1);
+        let layer = self.layer.load(Ordering::Relaxed);
+        let count = self.count.load(Ordering::Relaxed);
         self.requested.store(fence, Ordering::Release);
-        if experts.is_empty() {
+        if count == 0 {
             self.filled.store(fence, Ordering::Release);
             self.quiet.store(fence, Ordering::Release);
         }
-        Ok(PromptFill {
-            fence,
-            layer,
-            count: experts.len() as u32,
-        })
+        PromptFill { fence, layer, count }
     }
     fn wait_quiet(&self, request: PromptFill) -> Result<()> {
         while self.quiet.load(Ordering::Acquire) != request.fence {
@@ -868,7 +868,7 @@ impl Filler {
         model: &super::Model<'_>,
         rows: &[u32],
         out: *mut f32,
-    ) -> Result<PromptSource> {
+    ) -> Result<modelos_core::step::Op<'static>> {
         self.check_prompt_sources(model, 0, &[])?;
         if rows.is_empty()
             || rows.len() % super::ple::HEADS != 0
@@ -889,6 +889,7 @@ impl Filler {
         }
         self.start_ple(rows.as_ptr(), rows.len(), out)?;
         self.fills.source.stage_ple(
+            &self.fills,
             self.fills.ple_round.load(Ordering::Acquire),
             (rows.len() / super::ple::HEADS) as u32,
         )
@@ -898,7 +899,7 @@ impl Filler {
     /// Its state word and the reader's ready report never replace completion.
     pub unsafe fn finish_prompt_inputs(&self) -> Result<()> {
         let round = self.fills.source.ple()?.ok_or(Error::Invalid)?;
-        let fill = self.fills.source.request()?;
+        let fill = self.fills.source.request(&self.fills)?;
         if !self.fills.complete(fill)?
             || self.fills.ple_ready.load(Ordering::Acquire) != round
             || self.fills.ple_quiet.load(Ordering::Acquire) != round
@@ -919,9 +920,9 @@ impl Filler {
         layer: u32,
         experts: &[u32],
         rows: u32,
-    ) -> Result<PromptSource> {
+    ) -> Result<modelos_core::step::Op<'static>> {
         self.check_prompt_sources(model, layer, experts)?;
-        self.fills.source.stage(layer, experts, rows)
+        self.fills.source.stage(&self.fills, layer, experts, rows)
     }
     /// # Safety
     /// The source CPU Op has completed successfully in this same Step.
@@ -930,7 +931,7 @@ impl Filler {
         if self.prompt.get().is_some() || self.fills.source.ple()?.is_some() {
             return Err(Error::State);
         }
-        let request = self.fills.source.request()?;
+        let request = self.fills.source.request(&self.fills)?;
         if !self.fills.complete(request)?
             || self.fills.quiet.load(Ordering::Acquire) != request.fence
         {
@@ -1047,7 +1048,7 @@ impl Filler {
         model: &super::Model<'_>,
         request: PromptFill,
         rows: PromptRows,
-    ) -> Result<PromptCompute> {
+    ) -> Result<modelos_core::step::Op<'static>> {
         if !self.prompt_ready(request)?
             || request.count == 0
             || rows.rows == 0
