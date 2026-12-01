@@ -211,7 +211,7 @@ impl Envelope {
 fn rotation(start: usize, slots: usize) -> impl Iterator<Item = usize> {
     (0..slots).map(move |offset| (start + offset) % slots)
 }
-/// One model generation: what it claims to be, the envelope it may use, its
+/// One model Image: what it claims to be, the envelope it may use, its
 /// representation and its directory name. One loaded Instance owns it.
 pub struct Image {
     identity: Identity,
@@ -561,7 +561,7 @@ impl InstanceWorkspace {
     }
 }
 
-/// One loaded image generation, owning the engine and all request resources.
+/// One loaded Image, owning the engine and all request resources.
 pub struct Instance<'a> {
     instance: u64,
     image: Image,
