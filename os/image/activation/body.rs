@@ -483,10 +483,6 @@ impl Body {
     }
     /// users retired. No disk read or payload copy occurs here.
     pub(crate) fn resume_ram(&mut self, next: u64, now: u64) -> Result<()> {
-        self.retained_ram()?;
-        if next == 0 || next == u64::MAX {
-            return Err(Error::Capacity);
-        }
         self.next = self.next.max(next);
         self.started = now;
         Ok(())
@@ -1614,15 +1610,12 @@ impl Body {
                     && !previous.zero
                     && previous.buffer.is_none()
                     && read.buffer.is_none()
-                    && touches(rounded(previous)?, rounded(read)?)
+                    && touches(rounded(previous), rounded(read))
                 {
                     break;
                 }
             }
             let device = if read.weight {
-                if lanes == 0 {
-                    return Err(Error::State);
-                }
                 let lane = self.weight_lane % lanes;
                 self.weight_lane += 1;
                 1 + lane
@@ -2245,13 +2238,9 @@ unsafe fn code_at(
 /// `span` answers a read's `(arena, start, end)`, or `None` when the read is
 /// not one this Step may carry (a zero fill, or a read on the other disk).
 /// A load's sector-rounded span in its arena.
-fn rounded(read: &Read) -> Result<(usize, u64, u64)> {
+fn rounded(read: &Read) -> (usize, u64, u64) {
     let start = read.target_offset();
-    Ok((
-        read.arena,
-        start,
-        start.checked_add(read.transfer).ok_or(Error::Capacity)?,
-    ))
+    (read.arena, start, start + read.transfer)
 }
 /// Whether two rounded spans share bytes in one arena. Bank `n` starts a
 /// `BANK_ALIGN` base past bank `n`'s end with a `BANK_GAP` of 1024 between
