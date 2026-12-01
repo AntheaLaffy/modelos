@@ -736,7 +736,7 @@ mod binding;
 pub use binding::{BoundTensor, MappedPart, NativeBinding, TensorBinding};
 
 mod bank_binding;
-pub use bank_binding::{retained_range, BankBinding, BankObject};
+pub use bank_binding::{retained_range, BankBinding};
 
 mod boot;
 pub use boot::{

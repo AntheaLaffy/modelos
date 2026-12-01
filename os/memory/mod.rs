@@ -1004,18 +1004,11 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
     /// data copy and replacement translations have completed. A second mapping
     /// or work lease blocks the exchange; admission errors return the original
     /// lease unchanged. Pending placement blocks all new pins and frees.
+    ///
+    /// `within` confines the destination to an explicitly admitted namespace:
+    /// cache destinations cannot use a free gap in an Image disk. Refusal
+    /// returns the unchanged source pin and reserves no destination.
     pub fn begin_move_from_lease(
-        &mut self,
-        lease: Lease,
-        tier: Tier,
-        alignment: u64,
-    ) -> core::result::Result<Move, (Error, Lease)> {
-        self.begin_move_from_lease_within(lease, tier, alignment, None)
-    }
-    /// The same atomic pin exchange, confined to an explicitly admitted
-    /// namespace. Cache destinations cannot use a free gap in an Image disk.
-    /// Refusal returns the unchanged source pin and reserves no destination.
-    pub fn begin_move_from_lease_within(
         &mut self,
         lease: Lease,
         tier: Tier,
@@ -1169,7 +1162,7 @@ mod tests {
         let original = m.get(id).unwrap();
         let mapping = m.pin(id).unwrap();
         let user = m.pin(id).unwrap();
-        let (error, mapping) = m.begin_move_from_lease(mapping, Tier::Ram, 16).unwrap_err();
+        let (error, mapping) = m.begin_move_from_lease(mapping, Tier::Ram, 16, None).unwrap_err();
         assert_eq!(error, Error::Busy);
         assert_eq!(m.get(id).unwrap(), original);
         assert_eq!(m.stats(Tier::Ram).allocated_bytes, 0);
@@ -1177,11 +1170,11 @@ mod tests {
         // Failed destination admission leaves a usable mapping lease, rather
         // than leaking a pin or leaving an unguarded source interval.
         let (error, mapping) = m
-            .begin_move_from_lease(mapping, Tier::Disk, 16)
+            .begin_move_from_lease(mapping, Tier::Disk, 16, None)
             .unwrap_err();
         assert_eq!(error, Error::NoSpace);
         assert_eq!(m.free(id), Err(Error::Busy));
-        let plan = m.begin_move_from_lease(mapping, Tier::Ram, 16).unwrap();
+        let plan = m.begin_move_from_lease(mapping, Tier::Ram, 16, None).unwrap();
         assert_eq!(m.stats(Tier::Vram).allocated_bytes, 73);
         assert_eq!(m.stats(Tier::Ram).allocated_bytes, 73);
         assert_eq!(m.get(id).unwrap(), original);

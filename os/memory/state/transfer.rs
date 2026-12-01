@@ -259,12 +259,6 @@ impl<'a> CopyPlan<'a> {
     pub fn payload_bytes(&self) -> u64 {
         self.payload
     }
-    pub fn transfer_bytes(&self) -> u64 {
-        self.payload + self.regions.iter()
-            .filter(|r| self.direction == Direction::Restore && r.mirror != 0)
-            .map(|r| r.bytes)
-            .sum::<u64>()
-    }
     /// Emit the descriptors in schema order into the owner's charged storage.
     pub fn descriptors(
         &self,

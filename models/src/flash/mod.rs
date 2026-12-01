@@ -371,15 +371,6 @@ impl<'a> Model<'a> {
             minimum_slots: live.plan.cap,
         })
     }
-    /// Bind the selected state slot to the Engine's retained Object leases.
-    /// Slot0 uses the same state bank construction as every other slot.
-    pub fn bind_slot<'b>(
-        &'b self,
-        slot: u32,
-        objects: &'b [modelos_core::image::BankObject<'b>],
-    ) -> Result<modelos_core::image::BankBinding<'b>> {
-        modelos_core::image::BankBinding::new(self.slot_schema(slot)?, objects).map_err(|_| Error::Invalid)
-    }
     /// Metadata only, for the Engine to reserve/initialize the declared banks.
     pub fn slot_schema(&self, slot: u32) -> Result<modelos_core::memory::Bank<'_>> {
         if let Some(state) = self.native_state() {

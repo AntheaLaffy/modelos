@@ -162,7 +162,7 @@ impl<Q: BlockQueue> ObjectMove<Q> {
             return Err(Error::Invalid);
         }
         let lease = source.take().unwrap();
-        let plan = match memory.begin_move_from_lease_within(lease, tier, alignment, within) {
+        let plan = match memory.begin_move_from_lease(lease, tier, alignment, within) {
             Ok(plan) => plan,
             Err((error, lease)) => {
                 *source = Some(lease);
