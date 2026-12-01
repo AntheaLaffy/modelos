@@ -364,7 +364,7 @@ impl<'a> FlashSlot<'a> {
             };
             let bank = self.state_bank(round.bank).ok_or(Error::State)?;
             let registry = self.registry;
-            let mut storage = if let Some(pass) = pass {
+            let held = if let Some(pass) = pass {
                 match self.mtp_storage[pass].take() {
                     Some(mut storage) => {
                         storage.initialize_context = self
@@ -383,7 +383,7 @@ impl<'a> FlashSlot<'a> {
             } else {
                 self.storage.take().ok_or(Error::State)?
             };
-            let keep = Keep::snapshot(&mut storage);
+            let mut storage = Some(held);
             let compiled = if matches!(round.phase, Phase::NativeFront | Phase::NativeDraft) {
                 (|| {
                     let tail = round
@@ -402,7 +402,7 @@ impl<'a> FlashSlot<'a> {
                         input,
                         bank,
                         registry,
-                        storage,
+                        &mut storage,
                         key,
                         round.batch,
                         if pass.is_some() {
@@ -441,7 +441,7 @@ impl<'a> FlashSlot<'a> {
                 } else {
                     None
                 };
-                let compile = |parts: &[Option<Part<'_>>]| {
+                let mut compile = |parts: &[Option<Part<'_>>]| {
                     let banks = match groups {
                         Some(groups) => crate::flash::vocabulary::StateBanks::Groups(
                             if round.phase == Phase::NativeCommit {
@@ -469,7 +469,7 @@ impl<'a> FlashSlot<'a> {
                         banks,
                         None,
                         registry,
-                        storage,
+                        &mut storage,
                         key,
                         round.batch,
                         round.batch,
@@ -602,8 +602,8 @@ impl<'a> FlashSlot<'a> {
                     };
                     crate::flash::program::locate(round.operands, address, bytes)
                 };
-                // Planning and recording share the same failure cleanup: Keep
-                // below restores the sole retained recording allocation.
+                // Planning and recording share the same failure cleanup: a
+                // failed compile leaves the storage in `storage` for the slot.
                 (|| {
                     let mut tensors = [tensor(0)?; 10];
                     for (i, t) in tensors.iter_mut().enumerate().skip(1) {
@@ -634,7 +634,7 @@ impl<'a> FlashSlot<'a> {
                         crate::flash::vocabulary::StateBanks::One(bank),
                         None,
                         registry,
-                        storage,
+                        &mut storage,
                         key,
                         batch.work,
                         batch.work,
@@ -681,7 +681,7 @@ impl<'a> FlashSlot<'a> {
                         crate::flash::vocabulary::StateBanks::One(bank),
                         Some(inputs.positions),
                         registry,
-                        storage,
+                        &mut storage,
                         key,
                         round.batch,
                         round.batch,
@@ -718,9 +718,9 @@ impl<'a> FlashSlot<'a> {
                         ],
                     );
                     if let Some(pass) = pass {
-                        self.mtp_storage[pass] = Some(unsafe { keep.restore() });
+                        self.mtp_storage[pass] = storage;
                     } else {
-                        self.storage = Some(unsafe { keep.restore() });
+                        self.storage = storage;
                     }
                     return Err(Error::Invalid);
                 }

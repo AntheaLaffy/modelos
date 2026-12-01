@@ -408,7 +408,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                                     entries: &entries,
                                     functions: &functions,
                                 },
-                                Storage {
+                                &mut Some(Storage {
                                     descriptors: MappedRange::new(&frame, 0, 1 << 20).unwrap(),
                                     descriptor_source: None,
                                     descriptor_bytes: &mut descriptor_bytes,
@@ -424,7 +424,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                                     local,
                                     timing: None,
                                     initialize_context: true,
-                                },
+                                }),
                                 Key {
                                     program: 1,
                                     segment: mask,
@@ -531,7 +531,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                         entries: &entries,
                         functions: &functions,
                     },
-                    Storage {
+                    &mut Some(Storage {
                         descriptors: MappedRange::new(&frame, 0, 1 << 20).unwrap(),
                         descriptor_source: None,
                         descriptor_bytes: &mut descriptor_bytes,
@@ -547,7 +547,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                         local,
                         timing: None,
                         initialize_context: true,
-                    },
+                    }),
                     Key {
                         program: 1,
                         segment: 0,
@@ -579,7 +579,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                         entries: &entries,
                         functions: &functions,
                     },
-                    p.into_storage(),
+                    &mut Some(p.into_storage()),
                     Key {
                         program: 1,
                         segment: 1,
@@ -623,7 +623,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                 };
                 let mut program = mtp
                     .compile(
-                        &model, input, &bank, registry, storage, key, &batch, &maps, complete,
+                        &model, input, &bank, registry, &mut Some(storage), key, &batch, &maps, complete,
                     )
                     .unwrap();
                 assert_eq!(mtp.work()[0].position, 7);
@@ -687,7 +687,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                             entries: &entries,
                             functions: &functions,
                         },
-                        storage,
+                        &mut Some(storage),
                         Key {
                             program: 1,
                             segment: 3,

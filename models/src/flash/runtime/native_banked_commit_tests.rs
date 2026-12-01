@@ -480,7 +480,7 @@ pub(super) fn exercise(
                         entries: &entries,
                         functions: &functions,
                     },
-                    Storage {
+                    &mut Some(Storage {
                         descriptors: MappedRange::new(&command, 0, 1 << 20).unwrap(),
                         descriptor_source: None,
                         descriptor_bytes: &mut stage,
@@ -501,7 +501,7 @@ pub(super) fn exercise(
                         },
                         timing: None,
                         initialize_context: true,
-                    },
+                    }),
                     Key {
                         program: 1,
                         segment: 1,

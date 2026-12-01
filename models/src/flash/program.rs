@@ -540,7 +540,7 @@ impl<'image> Model<'image> {
         &'a self,
         index: u32,
         registry: Registry<'a>,
-        storage: Storage<'a>,
+        storage: &mut Option<Storage<'a>>,
         key: Key,
         batch: &[Work],
         operands: &'a [&'a Mapping],
@@ -567,15 +567,15 @@ impl<'image> Model<'image> {
         let publishing = template.kind() == modelos_core::image::TEMPLATE_PREFILL;
         // The progress cell is the descriptor staging's last 64 bytes, which
         // a recording that reaches them is refused for.
-        let storage = storage;
-        let length = storage.descriptor_bytes.len();
+        let held = storage.as_mut().ok_or(gpu::Error::Invalid)?;
+        let length = held.descriptor_bytes.len();
         if length < 4096 {
             return Err(gpu::Error::Bounds);
         }
         let cell_at = length - 64;
-        let cell = unsafe { storage.descriptor_bytes.as_mut_ptr().add(cell_at) }
+        let cell = unsafe { held.descriptor_bytes.as_mut_ptr().add(cell_at) }
             .cast::<core::cell::UnsafeCell<u32>>();
-        let cell_va = storage.descriptors.address() + cell_at as u64;
+        let cell_va = held.descriptors.address() + cell_at as u64;
         let mut ordinal = 0u32;
         let mut program =
             self.record_sequence(registry, storage, key, batch, operands, |sequence| {
@@ -709,6 +709,7 @@ impl<'image> Model<'image> {
             ],
         );
         if program.recording.bytes > cell_at {
+            *storage = Some(program.into_storage());
             return Err(gpu::Error::Bounds);
         }
         unsafe { core::ptr::write_volatile((*cell).get(), 0) };
@@ -721,7 +722,7 @@ impl<'image> Model<'image> {
     pub(super) fn record_sequence<'a>(
         &'a self,
         registry: Registry<'a>,
-        mut storage: Storage<'a>,
+        storage: &mut Option<Storage<'a>>,
         key: Key,
         batch: &[Work],
         operands: &'a [&'a Mapping],
@@ -754,10 +755,11 @@ impl<'image> Model<'image> {
         }
         // These bindings currently retain coherent staging only. A descriptor
         // source needs to enter every operand/exchange exclusion first.
-        if storage.descriptor_source.is_some() {
+        let held = storage.as_mut().ok_or(gpu::Error::Invalid)?;
+        if held.descriptor_source.is_some() {
             return Err(gpu::Error::Unsupported);
         }
-        let mut sequence = storage.record(None, &[])?;
+        let mut sequence = held.record(None, &[])?;
         encode(&mut sequence)?;
         let recording = sequence.finish()?;
         Ok(Program {
@@ -765,7 +767,7 @@ impl<'image> Model<'image> {
             bank: None,
             exchange: None,
             registry,
-            storage,
+            storage: storage.take().unwrap(),
             progress: None,
             recording,
             key,

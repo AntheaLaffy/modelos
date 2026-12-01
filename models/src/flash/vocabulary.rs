@@ -1745,7 +1745,7 @@ impl<'image> Model<'image> {
         banks: StateBanks<'_, 'a>,
         positions: Option<PositionRows<'a>>,
         registry: Registry<'a>,
-        storage: Storage<'a>,
+        storage: &mut Option<Storage<'a>>,
         key: Key,
         batch: &[Work],
         input_work: &[Work],

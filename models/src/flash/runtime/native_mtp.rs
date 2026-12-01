@@ -414,7 +414,7 @@ impl<'a> NativeMtpFrame<'a> {
         input: NativeMtpInput<'a>,
         bank: &'a BankBinding<'a>,
         registry: Registry<'a>,
-        storage: Storage<'a>,
+        storage: &mut Option<Storage<'a>>,
         key: Key,
         batch: &[Work],
         operands: &'a [&'a Mapping],
