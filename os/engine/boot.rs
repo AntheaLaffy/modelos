@@ -196,7 +196,7 @@ impl Owner {
                     let block_bytes = disk.block_bytes();
                     match crate::platform::system::System::open(disk, block_bytes) {
                         Ok(opened) => {
-                            let catalogue = opened.catalogue().expect("admitted system catalogue");
+                            let catalogue = opened.catalogue();
                             puts(c"ROLE_SYSTEM_IMAGE segments=");
                             envelope::role_hex(catalogue.segment_count() as u64);
                             puts(c" arenas=");

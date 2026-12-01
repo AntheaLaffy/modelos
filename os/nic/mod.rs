@@ -109,9 +109,6 @@ unsafe fn device() -> &'static mut Device {
 /// is formed.
 pub unsafe fn init(mac: &mut [u8]) -> Result<(), Error> {
     let device = device();
-    if device.transport.ready || !device.transport.common.is_null() {
-        return Err(Error::State);
-    }
     let Some(bdf) = pci::find(VIRTIO_VENDOR as u16, NET_MODERN as u16)
         .or_else(|| pci::find(VIRTIO_VENDOR as u16, NET_TRANSITIONAL as u16))
     else {
@@ -175,9 +172,6 @@ pub unsafe fn init(mac: &mut [u8]) -> Result<(), Error> {
 /// One queue: hand it ring and buffer objects, bind it, and arm its buffers.
 unsafe fn init_one(device: &mut Device, index: u16) -> Result<(), Error> {
     let nic = &mut device.queues[index as usize];
-    if nic.held_ring.is_some() || nic.held_buffers.is_some() {
-        return Err(Error::State);
-    }
     let held =
         MemoryRegion::allocate(4, RING_BYTES as u64, PAGE).map_err(|_| Error::Capacity)?;
     let ring = held.pointer();
@@ -211,12 +205,10 @@ unsafe fn init_one(device: &mut Device, index: u16) -> Result<(), Error> {
             // published as its own one-descriptor chain.
             nic.pending[entry] = true;
             let address = nic.buffers_bus + (entry * BUFFER_BYTES) as u64;
-            nic.queue
-                .submit(
-                    entry as u16,
-                    &[(address, BUFFER_BYTES as u32, virtio::DESC_WRITE)],
-                )
-                .map_err(|_| Error::Engine)?;
+            nic.queue.submit(
+                entry as u16,
+                &[(address, BUFFER_BYTES as u32, virtio::DESC_WRITE)],
+            );
         } else {
             nic.free[entry] = entry as u16;
             nic.free_count += 1;
@@ -294,13 +286,9 @@ pub unsafe fn tx_commit(bytes: usize) -> i32 {
     // The descriptor's length carries the header, which is part of the frame
     // as far as the device is concerned. No WRITE flag: the device reads it.
     let address = queue.buffers_bus + (id as usize * BUFFER_BYTES) as u64;
-    if queue
+    queue
         .queue
-        .submit(id as u16, &[(address, (HDR_BYTES + bytes) as u32, 0)])
-        .is_err()
-    {
-        return -5;
-    }
+        .submit(id as u16, &[(address, (HDR_BYTES + bytes) as u32, 0)]);
     queue.pending[id as usize] = true;
     0
 }
@@ -344,16 +332,10 @@ pub unsafe fn receive(out: &mut [u8]) -> i32 {
         }
         // Hand the same buffer back, which is what re-arms the queue.
         let address = queue.buffers_bus + (id * BUFFER_BYTES) as u64;
-        if queue
-            .queue
-            .submit(
-                id as u16,
-                &[(address, BUFFER_BYTES as u32, virtio::DESC_WRITE)],
-            )
-            .is_err()
-        {
-            crate::platform::envelope::mos_net_panic();
-        }
+        queue.queue.submit(
+            id as u16,
+            &[(address, BUFFER_BYTES as u32, virtio::DESC_WRITE)],
+        );
         queue.pending[id] = true;
         if copied > 0 {
             return copied;

@@ -75,28 +75,8 @@ impl<'a, S: BlockQueue> Initialize<'a, S> {
         self.count = scope.payload_count().map_err(|_| Error::Invalid)?;
         self.arenas = scope.catalogue().arena_count() as usize;
         scope.catalogue().bootstrap().map_err(|_| Error::Invalid)?;
-        if self.first_step == 0
-            || self.count == 0
-            || self.first_step.checked_add(self.count as u64).is_none()
-        {
-            return Err(Error::Invalid);
-        }
-        let loads = self
-            .count
-            .checked_mul(size_of::<Load>())
-            .ok_or(Error::Capacity)?;
-        let ram_at = loads
-            .checked_add(align_of::<Ram>() - 1)
-            .ok_or(Error::Capacity)?
-            & !(align_of::<Ram>() - 1);
-        let bytes = self
-            .arenas
-            .checked_mul(size_of::<Ram>())
-            .and_then(|n| n.checked_add(ram_at))
-            .ok_or(Error::Capacity)?;
-        if bytes == 0 || bytes > isize::MAX as usize {
-            return Err(Error::Capacity);
-        }
+        let ram_at = (self.count * size_of::<Load>() + align_of::<Ram>() - 1) & !(align_of::<Ram>() - 1);
+        let bytes = self.arenas * size_of::<Ram>() + ram_at;
         self.metadata = Some(
             MemoryRegion::allocate(
                 4,
@@ -157,7 +137,7 @@ impl<'a, S: BlockQueue> Initialize<'a, S> {
             for i in 0..self.arenas {
                 let object = unsafe { objects::with_memory(|m| scope.object(m, i)) }
                     .map_err(|_| Error::Invalid)?;
-                let cpu = unsafe { Self::cells(object) }?;
+                let cpu = unsafe { Self::cells(object) };
                 let ram = unsafe {
                     objects::with_memory(|m| Ram::after_mapping(m, scope.lease(i).unwrap(), cpu))
                 }
@@ -190,7 +170,7 @@ impl<'a, S: BlockQueue> Initialize<'a, S> {
             let checking = unsafe {
                 objects::with_memory(|m| {
                     let object = scope.object(m, index)?;
-                    let cells = Self::cells(object).map_err(|_| crate::memory::Error::Invalid)?;
+                    let cells = Self::cells(object);
                     let cpu = core::slice::from_raw_parts(cells.as_ptr().cast::<u8>(), cells.len());
                     fenced.checking(m, cpu)
                 })
@@ -204,22 +184,13 @@ impl<'a, S: BlockQueue> Initialize<'a, S> {
         }
         Ok(false)
     }
-    unsafe fn cells(object: Object) -> Result<&'a [UnsafeCell<u8>]> {
-        if object.location.tier != crate::memory::Tier::Ram
-            || object.bytes == 0
-            || object.bytes > isize::MAX as u64
-            || object.location.address >= 64 << 40
-            || object.bytes > (64 << 40) - object.location.address
-        {
-            return Err(Error::Invalid);
-        }
-        Ok(core::slice::from_raw_parts(
+    unsafe fn cells(object: Object) -> &'a [UnsafeCell<u8>] {
+        core::slice::from_raw_parts(
             (super::super::entry::zero_page::DIRECT + object.location.address)
                 as *const UnsafeCell<u8>,
             object.bytes as usize,
-        ))
+        )
     }
-
 }
 
 /// Sealed original disk activation. No further payload writer/poll is exposed.
@@ -273,8 +244,7 @@ impl<'a, S: BlockQueue> Initialized<'a, S> {
             objects::with_memory(|m| self.owner.parts.scope.object(m, self.owner.arenas + i))
         }
         .map_err(|_| crate::gpu::Error::Invalid)?;
-        let cells =
-            unsafe { Initialize::<S>::cells(object) }.map_err(|_| crate::gpu::Error::Invalid)?;
+        let cells = unsafe { Initialize::<S>::cells(object) };
         if expected.bytes > cells.len() as u64 {
             return Err(crate::gpu::Error::Bounds);
         }

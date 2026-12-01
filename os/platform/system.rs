@@ -184,8 +184,8 @@ impl<S: ImageSource> System<S> {
         Ok(())
     }
     /// Parsed catalogue is metadata only, never loaded bootstrap/model bytes.
-    pub fn catalogue(&self) -> Result<&BootCatalogue<'_>> {
-        Ok(self.scope.as_ref().ok_or(crate::Error::State)?.catalogue())
+    pub fn catalogue(&self) -> &BootCatalogue<'_> {
+        self.scope.as_ref().unwrap().catalogue()
     }
     /// Actual original system Image partition; no model geometry is inferred.
     pub fn partition(&self) -> Option<Partition> {
@@ -206,13 +206,6 @@ impl<S: ImageSource + BlockQueue> System<S> {
     /// Transfer the SAME live transport into the existing disk Step adapter.
     /// Metadata error preserves it in this System; repeated takes are refused.
     pub fn take_parts(&mut self, max_bytes: u32) -> Result<Parts<'_, S>> {
-        if max_bytes == 0
-            || self.scope.as_ref().is_none_or(|s| !s.complete())
-            || self.source_pin.is_none()
-            || self.extent.is_null()
-        {
-            return Err(crate::Error::Invalid);
-        }
         let source = self.source.take().ok_or(crate::Error::State)?;
         let capacity = source.capacity();
         let extents = unsafe { core::slice::from_raw_parts(self.extent, 1) };

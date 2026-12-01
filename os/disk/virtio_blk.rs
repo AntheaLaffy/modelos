@@ -190,11 +190,10 @@ impl VirtioBlockQueue {
         // three-slot head geometry does not put a zero-length data descriptor
         // on the device wire.
         if kind == TYPE_FLUSH {
-            self.queue.submit(head, &[chain[0], chain[2]])
+            self.queue.submit(head, &[chain[0], chain[2]]);
         } else {
-            self.queue.submit(head, &chain)
+            self.queue.submit(head, &chain);
         }
-        .map_err(|_| Error::Invalid)?;
         Ok(Posted::Accepted)
     }
     /// The status byte of the request whose chain head is `head`.

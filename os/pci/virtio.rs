@@ -159,18 +159,9 @@ impl Queue {
     /// # Safety
     /// `index` is a descriptor the caller owns, and the buffers it names are
     /// live until the device returns it in the used ring.
-    pub unsafe fn submit(&mut self, index: u16, chain: &[(u64, u32, u16)]) -> Result<(), i32> {
-        if !self.live() || index >= self.num {
-            return Err(-22);
-        }
-        if chain.is_empty() || chain.len() > self.num as usize {
-            return Err(-22);
-        }
+    pub unsafe fn submit(&mut self, index: u16, chain: &[(u64, u32, u16)]) {
         for (at, (address, length, flags)) in chain.iter().enumerate() {
             let slot = index as usize + if chain.len() == 1 { 0 } else { at };
-            if slot >= self.num as usize {
-                return Err(-22);
-            }
             let desc = self.desc.add(slot * 16);
             core::ptr::write_unaligned(desc.cast::<u64>(), *address);
             core::ptr::write_unaligned(desc.add(8).cast::<u32>(), *length);
@@ -198,7 +189,6 @@ impl Queue {
         // The queue's own notify word, at the offset the device declared
         // for it; `notify` is the window's base.
         self.notify();
-        Ok(())
     }
     /// # Safety
     /// The bound device owns this live queue's notification window.

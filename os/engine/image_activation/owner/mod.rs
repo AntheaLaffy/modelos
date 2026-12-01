@@ -348,9 +348,7 @@ impl Owner {
     ) {
         self.native_tokenizer = tokenizer;
         let start = (|| {
-            let catalogue = (&*self.system_ptr)
-                .catalogue()
-                .map_err(|_| crate::Error::Invalid)?;
+            let catalogue = (&*self.system_ptr).catalogue();
             self.retained_activations = Some(super::Retained::new(&catalogue)?);
             self.start_next_image(free_step.checked_add(1).ok_or(crate::Error::Capacity)?)
         })();
@@ -969,9 +967,7 @@ impl Owner {
     /// A fresh VA lease has no accepted users; earlier mappings and actual
     /// compiler/channel owners remain retained independently.
     unsafe fn start_next_image(&mut self, first_step: u64) -> crate::Result<()> {
-        let catalogue = (&*self.system_ptr)
-            .catalogue()
-            .map_err(|_| crate::Error::Invalid)?;
+        let catalogue = (&*self.system_ptr).catalogue();
         match self.native_sources.next(&catalogue)? {
             Some((index, source)) => {
                 self.current_source = Some(u64::from(index) + 1);

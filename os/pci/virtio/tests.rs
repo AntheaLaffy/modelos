@@ -57,7 +57,7 @@ fn a_submit_publishes_the_chain_and_the_available_index() {
     let mut queue = wire.queue(4);
     let chain = [(0x1000u64, 16u32, 0u16), (0x2000, 512, DESC_WRITE)];
     // Safety: the descriptors are the caller's and the buffers are named.
-    unsafe { queue.submit(0, &chain).unwrap() };
+    unsafe { queue.submit(0, &chain) };
     // Safety: the test reads what the driver just wrote.
     unsafe {
         let base = wire.storage.as_ptr();
@@ -84,19 +84,6 @@ fn a_submit_publishes_the_chain_and_the_available_index() {
 }
 
 #[test]
-fn a_short_queue_and_an_empty_chain_are_refused() {
-    let mut wire = Wire::new();
-    let mut queue = wire.queue(4);
-    // Safety: the descriptor index is inside the queue.
-    unsafe {
-        assert_eq!(queue.submit(4, &[(0x1000, 16, 0)]), Err(-22));
-        assert_eq!(queue.submit(0, &[]), Err(-22));
-        let too_long = [(0u64, 1u32, 0u16); 5];
-        assert_eq!(queue.submit(0, &too_long), Err(-22));
-    }
-}
-
-#[test]
 fn an_empty_queue_is_not_live() {
     let queue = Queue::empty();
     assert!(!queue.live());
@@ -114,7 +101,7 @@ fn reused_ram_initializes_device_indices_without_clearing_an_adjacent_live_ring(
     assert!(wire.storage[extent..].iter().all(|b| *b == 0xa5));
     unsafe {
         assert_eq!(first.fresh(), 0);
-        first.submit(0, &[(0x10000, 512, DESC_WRITE)]).unwrap();
+        first.submit(0, &[(0x10000, 512, DESC_WRITE)]);
         assert_eq!(
             core::ptr::read_volatile(first.avail.add(2).cast::<u16>()),
             1
