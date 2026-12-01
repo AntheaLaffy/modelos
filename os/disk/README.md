@@ -42,11 +42,12 @@ ObjectMove retains the non-Copy ObjectMemory plan; data and queued flush must
 finish before it publishes the destination. Unknown completion retains all
 backings and DMA metadata. ExtentQueue remains the read-only source projection;
 CacheQueue grants only an explicit exclusive writable namespace and forwards
-its original transport capacity and refusal site. `CacheQueue::admit` validates
-that original queue and registers its byte range in the same ObjectMemory
-before any Move. A namespace or authority refusal returns the original queue
-and posts no data command; `namespace()` supplies bounds for that table's
-destination reservation. NvmeBlockQueue exposes the
+its original transport capacity and refusal site. `CacheQueue::admit` registers
+its byte range in the same ObjectMemory before any Move; a namespace refusal
+returns the original queue and posts no data command, and `namespace()`
+supplies bounds for that table's destination reservation. A transport
+refuses an out-of-range or unwritable slice when it is posted; there is no
+separate validate pass over the whole Move. NvmeBlockQueue exposes the
 admitted SQ depth minus its required empty entry, with the same retained PRP
 and command records; it no longer inherits the single-buffer trait default.
 
