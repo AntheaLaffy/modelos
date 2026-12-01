@@ -690,12 +690,10 @@ impl Body {
                 self.retained = None;
             }
             if let Some(model) = self.model {
-                if let Some(weights) = model.weights() {
-                    if !weights.drain_weights()? {
-                        return Ok(false);
-                    }
-                    self.retained = weights.release_weights()?;
+                if !model.drain_weights()? {
+                    return Ok(false);
                 }
+                self.retained = model.release_weights()?;
                 self.model = None;
                 if self.retained.is_some() {
                     return Ok(false);
@@ -1596,8 +1594,8 @@ impl Body {
         // goes to the model once that Step left the body.
         self.ensure_weight_reader()?;
         let reader = self.retained.take().ok_or(Error::State)?;
-        let back = match self.weights() {
-            Some(weights) => weights.adopt_weights(reader, table),
+        let back = match self.model {
+            Some(model) => model.adopt_weights(reader, table),
             None => Some(reader),
         };
         match back {
@@ -1615,7 +1613,7 @@ impl Body {
     /// The chunks stay allocated until the Residency's maps retired, which
     /// the lifecycle does before this body releases the model's reader.
     pub(crate) unsafe fn ram_tier_residency(&self) -> Result<Option<super::residency::Residency>> {
-        let Some(weights) = self.weights() else {
+        let Some(model) = self.model else {
             return Ok(None);
         };
         let count = self.ram_tier_chunks();
@@ -1624,7 +1622,7 @@ impl Body {
         }
         let residency = unsafe {
             super::residency::Residency::new(count, |index| {
-                let (object, bytes) = weights.ram_tier_chunk(index).ok_or(Error::State)?;
+                let (object, bytes) = model.ram_tier_chunk(index).ok_or(Error::State)?;
                 Ok(super::residency::Part {
                     object,
                     offset: 0,
@@ -1642,42 +1640,39 @@ impl Body {
         &self,
         mappings: &'static [&'static crate::gpu::page_tables::Mapping],
     ) {
-        if let Some(weights) = self.weights() {
-            weights.set_ram_tier_mappings(mappings);
+        if let Some(model) = self.model {
+            model.set_ram_tier_mappings(mappings);
         }
     }
     /// Give the model chunk `index`'s GPU address (0: about to unmap).
     pub(crate) fn publish_ram_tier(&self, index: usize, va: u64) {
-        if let Some(weights) = self.weights() {
-            weights.set_ram_tier_gpu(index, va);
+        if let Some(model) = self.model {
+            model.set_ram_tier_gpu(index, va);
         }
     }
     /// The RAM tier chunks the model still holds RAM for.
     pub(crate) fn ram_tier_chunks(&self) -> usize {
-        self.weights().map_or(0, |weights| {
+        self.model.map_or(0, |model| {
             (0..crate::memory::tier::POOL_CHUNKS)
-                .take_while(|&index| weights.ram_tier_chunk(index).is_some())
+                .take_while(|&index| model.ram_tier_chunk(index).is_some())
                 .count()
         })
-    }
-    fn weights(&self) -> Option<&dyn crate::model::Weights<'static>> {
-        self.model?.weights()
     }
     /// The leading chunks the model's pool keeps when it holds more than its
     /// share of RAM now (`Model::ram_tier_surplus`).
     pub(crate) fn ram_tier_surplus(&self) -> Option<usize> {
-        self.weights()?.ram_tier_surplus()
+        self.model?.ram_tier_surplus()
     }
     /// # Safety
     /// No Step of this Instance in flight (`Model::detach_ram_tier`).
     pub(crate) unsafe fn detach_ram_tier(&self, keep: usize) -> bool {
-        self.weights()
-            .is_some_and(|weights| unsafe { weights.detach_ram_tier(keep) })
+        self.model
+            .is_some_and(|model| unsafe { model.detach_ram_tier(keep) })
     }
     /// # Safety
     /// Chunk `index` detached, its GPU mapping retired and fenced.
     pub(crate) unsafe fn give_back_ram_tier(&self, index: usize) -> Result<()> {
-        unsafe { self.weights().ok_or(Error::State)?.give_back_ram_tier(index) }
+        unsafe { self.model.ok_or(Error::State)?.give_back_ram_tier(index) }
     }
     /// Lend the model's cache alias and the activation's retained mappings to
     /// the tier's original Memory Move planner.

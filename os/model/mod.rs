@@ -13,7 +13,6 @@ pub mod program;
 pub mod runtime;
 
 /// The architecture adapter presented by an Image's typed factory.
-pub use activation::Weights;
 pub use activation::{
     BindFailure, Cache, CacheChunk, CachePart, ExecutionLayout, Factory, Model, PreparationLayout,
     PreparationSlotLayout, StateLayout, MAX_CACHE_CHUNKS, PREPARATION_SLOTS,

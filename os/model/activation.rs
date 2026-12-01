@@ -191,57 +191,6 @@ pub trait Factory {
 /// their backing and expose only these layout/initialization/binding operations.
 /// All unsafe calls are serialized by one activation owner, before accepted
 /// readers, and each initialization is performed exactly once.
-/// A model's own later reads of its weights and the RAM tier they fill.
-pub trait Weights<'a> {
-    /// The weight source disk after the activation's own loads, for a model
-    /// that reads its own logical ranges later (Flash's missed Experts). A
-    /// model that cannot keep it hands it back. `table` is the Instance's
-    /// placement table, which those reads follow (Flash's ranked RAM seed
-    /// keeps the share it names, `Placement::ram_keep`).
-    fn adopt_weights(
-        &self,
-        reader: crate::WeightReader,
-        table: crate::engine::policy::abi::Placement,
-    ) -> Option<crate::WeightReader>;
-    /// Progress preparation through an adopted weight reader before the
-    /// execution binding is created. True means those source reads fenced;
-    /// it is not a model/GPU Ready publication. Retain every accepted owner
-    /// on error. Once complete, remain complete until drainage/retirement.
-    fn poll_weights(&self) -> Result<bool>;
-    /// Stop preparation and drain its accepted source reads before returning
-    /// the weight reader or freeing its targets. False retains all owners
-    /// for the next existing activation-owner pass, without a new I/O loop.
-    fn drain_weights(&self) -> Result<bool>;
-    /// The RAM tier's chunk `index`, which the model allocated when it
-    /// adopted the weights: its Object and bytes, for the activation to map
-    /// for the GPU in place. `None` past the last, or for a model with none.
-    fn ram_tier_chunk(&self, index: usize) -> Option<(crate::memory::ObjectId, u64)>;
-    /// Chunk `index`'s GPU address once its map fenced, and 0 before that
-    /// map retires.
-    fn set_ram_tier_gpu(&self, index: usize, va: u64);
-    /// Exact fenced RAM-tier mappings, published with their aliases; empty
-    /// before retirement. A compiler may snapshot these references for a Step.
-    /// # Safety
-    /// Same model/Space assignment as ram_tier_chunk. Retain the mappings,
-    /// their reference slice and backing through every accepted reader. Clear
-    /// only after all Steps drain, before unmapping or freeing the pool.
-    unsafe fn set_ram_tier_mappings(&self, mappings: &'a [&'a Mapping]);
-    /// The leading RAM tier chunks to keep when the pool holds more than its
-    /// share of RAM now (`RamTier::surplus`); `None` with nothing to give.
-    fn ram_tier_surplus(&self) -> Option<usize>;
-    /// Stop naming RAM tier chunks `keep..` (`RamTier::detach`): no Step
-    /// compiled after this reads them. False detaches none.
-    /// # Safety
-    /// The owner, with no Step of this Instance in flight.
-    unsafe fn detach_ram_tier(&self, keep: usize) -> bool;
-    /// Free detached RAM tier chunk `index` (`RamTier::give_back`).
-    /// # Safety
-    /// Its GPU mapping, if it had one, was retired and fenced.
-    unsafe fn give_back_ram_tier(&self, index: usize) -> Result<()>;
-    /// Return the model's original idle weight reader before pressure retires
-    /// its RAM frame. All Requests, CPU workers and device users have drained.
-    fn release_weights(&self) -> Result<Option<crate::WeightReader>>;
-}
 pub trait Model<'a> {
     /// Immutable facts from the admitted Image.
     fn facts(&self) -> Header;
@@ -450,10 +399,70 @@ pub trait Model<'a> {
         let _ = mappings;
         Ok(())
     }
-    /// The model's own reads of its weights, for a model that keeps a
-    /// weight source after the activation's loads (Flash's missed Experts).
-    fn weights(&self) -> Option<&dyn Weights<'a>> {
+    /// The weight source disk after the activation's own loads, for a model
+    /// that reads its own logical ranges later (Flash's missed Experts); the
+    /// defaults of this and the RAM tier methods are a model with none. A
+    /// model that cannot keep it hands it back. `table` is the Instance's
+    /// placement table, which those reads follow (Flash's ranked RAM seed
+    /// keeps the share it names, `Placement::ram_keep`).
+    fn adopt_weights(
+        &self,
+        reader: crate::WeightReader,
+        _table: crate::engine::policy::abi::Placement,
+    ) -> Option<crate::WeightReader> {
+        Some(reader)
+    }
+    /// Progress preparation through an adopted weight reader before the
+    /// execution binding is created. True means those source reads fenced;
+    /// it is not a model/GPU Ready publication. Retain every accepted owner
+    /// on error. Once complete, remain complete until drainage/retirement.
+    fn poll_weights(&self) -> Result<bool> {
+        Ok(true)
+    }
+    /// Stop preparation and drain its accepted source reads before returning
+    /// the weight reader or freeing its targets. False retains all owners
+    /// for the next existing activation-owner pass, without a new I/O loop.
+    fn drain_weights(&self) -> Result<bool> {
+        Ok(true)
+    }
+    /// The RAM tier's chunk `index`, which the model allocated when it
+    /// adopted the weights: its Object and bytes, for the activation to map
+    /// for the GPU in place. `None` past the last, or for a model with none.
+    fn ram_tier_chunk(&self, _index: usize) -> Option<(crate::memory::ObjectId, u64)> {
         None
+    }
+    /// Chunk `index`'s GPU address once its map fenced, and 0 before that
+    /// map retires.
+    fn set_ram_tier_gpu(&self, _index: usize, _va: u64) {}
+    /// Exact fenced RAM-tier mappings, published with their aliases; empty
+    /// before retirement. A compiler may snapshot these references for a Step.
+    /// # Safety
+    /// Same model/Space assignment as ram_tier_chunk. Retain the mappings,
+    /// their reference slice and backing through every accepted reader. Clear
+    /// only after all Steps drain, before unmapping or freeing the pool.
+    unsafe fn set_ram_tier_mappings(&self, _mappings: &'a [&'a Mapping]) {}
+    /// The leading RAM tier chunks to keep when the pool holds more than its
+    /// share of RAM now (`RamTier::surplus`); `None` with nothing to give.
+    fn ram_tier_surplus(&self) -> Option<usize> {
+        None
+    }
+    /// Stop naming RAM tier chunks `keep..` (`RamTier::detach`): no Step
+    /// compiled after this reads them. False detaches none.
+    /// # Safety
+    /// The owner, with no Step of this Instance in flight.
+    unsafe fn detach_ram_tier(&self, _keep: usize) -> bool {
+        false
+    }
+    /// Free detached RAM tier chunk `index` (`RamTier::give_back`).
+    /// # Safety
+    /// Its GPU mapping, if it had one, was retired and fenced.
+    unsafe fn give_back_ram_tier(&self, _index: usize) -> Result<()> {
+        Err(Error::State)
+    }
+    /// Return the model's original idle weight reader before pressure retires
+    /// its RAM frame. All Requests, CPU workers and device users have drained.
+    fn release_weights(&self) -> Result<Option<crate::WeightReader>> {
+        Ok(None)
     }
     /// Retain the charged Program preparation before execution binds. Models
     /// that do not declare fixed preparation reject this operation.
