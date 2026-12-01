@@ -270,3 +270,6 @@ impl<'a> Recipe<'a> {
         best.map(|(_, entry, splits)| (entry, splits)).ok_or(Error::Unsupported)
     }
 }
+
+#[cfg(test)]
+mod tests;
