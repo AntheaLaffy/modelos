@@ -244,7 +244,7 @@ impl Allocation {
             #[cfg(all(feature = "kernel", target_os = "none"))]
             let released_ram =
                 if self.owns_object && !self.keep && object.location.tier == Tier::Ram {
-                    Some(objects::with_memory(|m| m.owner(id)).map_err(|_| Error::Stale)?)
+                    Some(objects::with_memory(|m| m.owner(id)).map_err(|_| Error::State)?)
                 } else {
                     None
                 };
