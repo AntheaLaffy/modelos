@@ -27,7 +27,7 @@ use modelos_core::{
         self,
         execution::Key,
         page_tables::Mapping,
-        program::{CopySlot, Sequence, Storage},
+        program::{compose_program, CopySlot, Sequence, Storage},
     },
     Work,
 };
@@ -433,34 +433,6 @@ fn half(value: u64) -> gpu::Result<Half> {
 }
 
 impl<'a> Vocabulary<'_, 'a, '_> {
-    /// Resolve original operation arguments without owning a command recorder.
-    /// Cold recording and the declared CPU data producer consume this same walk.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn compose(
-        &self,
-        graph: &Graph<'_>,
-        places: &dyn Places,
-        layers: core::ops::Range<u32>,
-        segments: u32,
-        rows: u32,
-        arena: u64,
-        invocations: &mut Sequence<'_>,
-    ) -> gpu::Result<usize> {
-        modelos_core::model::graph::compose(
-            graph,
-            &PlanPlaces { model: self.model, places, plans: self.plans },
-            layers,
-            segments,
-            rows,
-            arena,
-            |error| match error {
-                modelos_core::Error::Capacity => gpu::Error::Bounds,
-                _ => gpu::Error::Invalid,
-            },
-            |op, layer, rows, operands| self.emit(invocations, op, layer, rows, operands),
-        )
-    }
-
     /// Operand `i` as the retained mapping range it names.
     fn range(&self, o: &[Resolved], i: usize) -> gpu::Result<MappedRange<'a>> {
         let r = o.get(i).ok_or(gpu::Error::Invalid)?;
@@ -1819,14 +1791,17 @@ impl<'image> Model<'image> {
                     mtp_inputs: &mtp_inputs,
                 };
                 for part in parts {
-                    vocabulary.compose(
+                    compose_program(
+                        sequence,
                         part.graph,
-                        part.places,
+                        &PlanPlaces { model: self, places: part.places, plans },
                         part.layers.clone(),
                         part.segments,
                         rows,
                         part.arena,
-                        sequence,
+                        |sequence, op, layer, rows, operands| {
+                            vocabulary.emit(sequence, op, layer, rows, operands)
+                        },
                     )?;
                 }
                 Ok(())
