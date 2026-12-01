@@ -442,12 +442,8 @@ impl<'c> Resources<'c> {
         self.id = code.next_step_id()?;
         // A joined Code left the channel's copy engine in the body's Step:
         // the restore's Moves follow the pieces there.
-        self.joined = code.joined();
         self.appended = false;
         self.activation = None;
-        if !self.joined {
-            self.taken = Some(code.take_channel()?);
-        }
         self.step = None;
         self.state_cursor = 0;
         self.state_phase = Phase::RestoreMap;
@@ -479,28 +475,18 @@ impl<'c> Resources<'c> {
                     }
                 }
             }
-            if self.joined {
-                self.append_state_moves(body.as_deref_mut().ok_or(Error::State)?)?;
-            } else {
-                self.prepare_state_copy(Direction::Restore)?;
-            }
+            self.append_state_moves(body.as_deref_mut().ok_or(Error::State)?)?;
             self.state_phase = Phase::RestoreCopy;
         }
         if self.state_phase != Phase::RestoreCopy {
             return Err(Error::State);
         }
-        if self.joined {
-            let body = body.ok_or(Error::State)?;
-            body.step_pass()?;
-            let Some((device, step)) = body.take_gpu_step()? else {
-                return Ok(false);
-            };
-            self.device = Some(device);
-            self.activation = Some(Fenced(step.id()));
-            self.record_state_copy();
-        } else if !self.poll_state_copy()? {
-            return Ok(false);
-        }
+        let body = body.ok_or(Error::State)?;
+        body.step_pass()?;
+        let Some((device, step)) = body.take_gpu_step()? else { return Ok(false) };
+        self.device = Some(device);
+        self.activation = Some(Fenced(step.id()));
+        self.record_state_copy();
         self.attach_model_views()?;
         // The restore's Moves fenced: Commit the backup's Version as the
         // state of record again.

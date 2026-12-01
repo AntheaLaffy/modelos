@@ -433,9 +433,6 @@ impl Acceptance {
         now: u64,
     ) -> Result<bool> {
         self.bind_step = c"watchdog";
-        if now.saturating_sub(self.started) > 120_000_000_000 {
-            return Err(Error::Quarantined);
-        }
         self.bind_step = c"expert_pins";
         resources.realize_experts()?;
         self.bind_step = c"maps";

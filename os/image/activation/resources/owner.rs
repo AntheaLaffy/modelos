@@ -686,7 +686,6 @@ pub(crate) struct Resources<'c> {
     /// once it fenced: the Instance's binding names it.
     activation: Option<Fenced>,
     /// Whether the initial copy is a node of the body's activation Step.
-    joined: bool,
     appended: bool,
     failed: Option<Error>,
     mmu_error: Option<memory::Error>,
@@ -1091,20 +1090,7 @@ impl<'c> Resources<'c> {
             .ok_or((Error::Capacity, None))?;
         // A joined native Code left the channel's copy engine in the body's
         // activation Step: the initial copy follows Code's node there.
-        let joined = code.joined();
-        let (taken, depth, queue, rm_handle, compute) = if joined {
-            let (queue, rm_handle, compute, depth) = code.channel_facts();
-            (None, depth, queue, rm_handle, compute)
-        } else {
-            let taken = code.take_channel().map_err(|e| (e, None))?;
-            let (depth, queue, rm_handle, compute) = (
-                taken.channel.depth(),
-                taken.id,
-                taken.rm_handle,
-                taken.compute,
-            );
-            (Some(taken), depth, queue, rm_handle, compute)
-        };
+        let (queue, rm_handle, compute, depth) = code.channel_facts();
         let mut this = Self {
             metadata: None,
             templates: None,
@@ -1171,13 +1157,12 @@ impl<'c> Resources<'c> {
             rm_handle,
             compute,
             mapped: 0,
-            taken,
+            taken: None,
             device: None,
             mover: None,
             moves: [const { None }; retained::SPANS],
             step: None,
             activation: None,
-            joined,
             appended: false,
             failed: None,
             mmu_error: None,
@@ -1828,13 +1813,6 @@ impl<'c> Resources<'c> {
         if self.done {
             return Ok(true);
         }
-        if now.saturating_sub(self.started) > 120_000_000_000 {
-            self.failed = Some(Error::Quarantined);
-            if let Some(s) = self.step.as_mut() {
-                s.quarantine();
-            }
-            return Err(Error::Quarantined);
-        }
         let r = unsafe {
             if matches!(
                 self.state_phase,
@@ -1847,11 +1825,6 @@ impl<'c> Resources<'c> {
         };
         if let Err(e) = r {
             self.failed = Some(e);
-            if let Some(s) = self.step.as_mut() {
-                if !s.is_drained() {
-                    s.quarantine();
-                }
-            }
         }
         r
     }
@@ -1913,31 +1886,12 @@ impl<'c> Resources<'c> {
                 }
             }
         }
-        if self.joined {
-            let body = body.ok_or(Error::State)?;
-            if !self.appended {
-                self.prepare_step(Some(&mut *body))?;
-            }
-            body.step_pass()?;
-            let Some((device, step)) = body.take_gpu_step()? else {
-                return Ok(false);
-            };
-            self.device = Some(device);
-            self.activation = Some(Fenced(step.id()));
-        } else {
-            if self.step.is_none() {
-                self.prepare_step(None)?;
-            }
-            let step = self.step.as_mut().unwrap();
-            let device = self.device.as_mut().ok_or(Error::State)?;
-            if let Some(completion) = device.poll()? {
-                step.complete(0, completion)?;
-            }
-            if step.status() != Status::Complete {
-                step.post_ready(&mut [device])?;
-                return Ok(false);
-            }
-        }
+        let body = body.ok_or(Error::State)?;
+        if !self.appended { self.prepare_step(Some(&mut *body))?; }
+        body.step_pass()?;
+        let Some((device, step)) = body.take_gpu_step()? else { return Ok(false) };
+        self.device = Some(device);
+        self.activation = Some(Fenced(step.id()));
         self.attach_model_views()?;
         self.commit_initial()?;
         if self.held_experts.is_null() {
@@ -2163,60 +2117,12 @@ impl<'c> Resources<'c> {
         let push = crate::memory::MemoryRegion::mapped(maps[own + 3], 0, u64::from(words) * 4)
             .map_err(|_| Error::Invalid)?;
         let submission = Submission::copy(key, push, signal, 1, maps)?;
-        if self.joined {
-            let body = body.ok_or(Error::State)?;
-            body.prepare_gpu(submission)?;
-            let device = body.gpu_device();
-            body.append_gpu_op(Node {
-                device,
-                op: Op::Gpu {
-                    program: key.program,
-                    segment: 0,
-                    bindings: key.bindings,
-                },
-                after: &[],
-            })?;
-            body.seal_gpu()?;
-            self.appended = true;
-            return Ok(());
-        }
-        let Taken {
-            id,
-            rm_handle,
-            compute,
-            channel,
-        } = self.taken.take().ok_or(Error::State)?;
-        let device = match GpuDevice::new(
-            channel,
-            &[],
-            core::slice::from_raw_parts_mut(self.flights, self.depth),
-        ) {
-            Ok(d) => d,
-            Err((e, channel)) => {
-                self.taken = Some(Taken {
-                    id,
-                    rm_handle,
-                    compute,
-                    channel,
-                });
-                return Err(e);
-            }
-        };
-        self.device = Some(device);
-        self.device.as_mut().unwrap().prepare(submission)?;
-        self.step = Some(Step::new(
-            self.id,
-            &[Node {
-                device: 0,
-                op: Op::Gpu {
-                    program: key.program,
-                    segment: 0,
-                    bindings: key.bindings,
-                },
-                after: &[],
-            }],
-            &[],
-        )?);
+        let body = body.ok_or(Error::State)?;
+        body.prepare_gpu(submission)?;
+        let device = body.gpu_device();
+        body.append_gpu_op(Node { device, op: Op::Gpu { program: key.program, segment: 0, bindings: key.bindings }, after: &[] })?;
+        body.seal_gpu()?;
+        self.appended = true;
         Ok(())
     }
     /// Actual retained registry only after all templates and local data fences.
@@ -3200,7 +3106,6 @@ impl Resources<'static> {
             moves: [const { None }; retained::SPANS],
             step: None,
             activation: Some(Fenced(step.id())),
-            joined: true,
             appended: true,
             failed: None,
             mmu_error: None,

@@ -716,13 +716,6 @@ impl Body {
         if self.is_native() && self.metadata.is_none() && self.waiting_ram.is_some() {
             return Ok(false);
         }
-        if now.saturating_sub(self.started) > 120_000_000_000 {
-            self.failed = Some(Error::Quarantined);
-            if let Some(step) = self.step.as_mut() {
-                step.quarantine();
-            }
-            return Err(Error::Quarantined);
-        }
         let result = (|| unsafe {
             // A directory projects aliases into arenas; an extent header
             // projects bounded private pieces. Neither owns a transfer loop.
@@ -739,11 +732,6 @@ impl Body {
         })();
         if let Err(error) = result {
             self.failed = Some(error);
-            if let Some(step) = self.step.as_mut() {
-                if !step.is_drained() {
-                    step.quarantine();
-                }
-            }
         }
         result
     }
@@ -1500,9 +1488,6 @@ impl Body {
     /// Waiting for another Image's captured aliases is still within the same
     /// original body admission deadline; no mapping or completion is invented.
     pub(crate) fn wait_for_aliases(&mut self, now: u64) {
-        if now.saturating_sub(self.started) > 120_000_000_000 {
-            self.failed = Some(Error::Quarantined);
-        }
     }
     /// The body's own failure, as the enum reports it.
     pub fn failed_error(&self) -> Option<Error> {

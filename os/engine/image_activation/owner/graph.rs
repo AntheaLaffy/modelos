@@ -631,23 +631,10 @@ impl Owner {
         // The cache upload left the channel's copy engine in the body's
         // activation Step: the module upload joins it as the next node, its
         // key naming that Step. With no upload, Code takes its own channel.
-        let (operands, id, joined) = match self.native_upload.as_mut() {
-            Some(Ok(upload)) => {
-                let (queue, rm_handle, compute, depth) = upload.channel_facts();
-                (
-                    upload.cache_mappings()?,
-                    body.step_id().ok_or(crate::Error::State)?,
-                    Some(image::activation::code::CodeChannel::Joined {
-                        queue,
-                        rm_handle,
-                        compute,
-                        depth,
-                    }),
-                )
-            }
-            _ if body.cache_chunks() == 0 => (residency.mappings()?, body.next_step_id()?, None),
-            _ => return Err(crate::Error::State),
-        };
+        let Some(Ok(upload)) = self.native_upload.as_mut() else { return Err(crate::Error::State) };
+        let operands = upload.cache_mappings()?;
+        let id = body.step_id().ok_or(crate::Error::State)?;
+        let channel = upload.channel_facts();
         // A parked Code kept its modules: it resumes over the same model and
         // mappings, joined to the body's Step.
         if self
@@ -670,24 +657,7 @@ impl Owner {
             };
         }
         let instance = body.instance();
-        let (Some(Ok(space)), Some(Ok(channels))) =
-            (self.gpu_space.as_mut(), self.native_channels.as_mut())
-        else {
-            return Err(crate::Error::State);
-        };
-        self.graph_code_site = 3;
-        let channel = match joined {
-            Some(joined) => joined,
-            None => image::activation::code::CodeChannel::Own(match self.restore_channel.take() {
-                Some(channel) => channel,
-                None => channels
-                    .take_compute_for(
-                        self.schedule_table
-                            .priority(crate::engine::owner::registry::workload_class(instance)?),
-                    )
-                    .map_err(|_| crate::Error::Capacity)?,
-            }),
-        };
+        let Some(Ok(space)) = self.gpu_space.as_mut() else { return Err(crate::Error::State) };
         self.graph_code_site = 4;
         self.native_code = Some(image::activation::code::Code::new_graph(
             image::Programs::Bound {

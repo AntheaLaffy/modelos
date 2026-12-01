@@ -1164,11 +1164,7 @@ impl Upload<'static> {
         if self.done {
             return Ok(true);
         }
-        let result = if now.saturating_sub(self.started) > 120_000_000_000 {
-            Err(Error::Quarantined)
-        } else {
-            unsafe { self.advance_cache(body, space, now) }
-        };
+        let result = unsafe { self.advance_cache(body, space, now) };
         if let Err(error) = result {
             self.failed = Some(error);
         }
@@ -1340,10 +1336,6 @@ impl Upload<'static> {
         }
         if self.done {
             return Ok(true);
-        }
-        if now.saturating_sub(self.started) > 120_000_000_000 {
-            self.failed = Some(Error::Quarantined);
-            return Err(Error::Quarantined);
         }
         let result = unsafe { self.advance(body, space, now) };
         if let Err(e) = result {

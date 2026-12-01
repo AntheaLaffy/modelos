@@ -3,6 +3,7 @@
 //! allocation is real ObjectMemory; upload completion is CPU-emulated, and no
 //! executable module, MMU completion, GPU DMA or Ready capability is claimed.
 use super::*;
+use crate::engine::{Device, Step};
 use crate::resources::{Completion, Posted, Ticket};
 mod paths {
     extern crate std;
@@ -85,7 +86,6 @@ fn parked_native_modules_keep_owners_and_original_fence_without_old_tensor_acces
             refs: ptr::null_mut(),
             prepared: ptr::null_mut(),
             uploaded: ptr::null_mut(),
-            flights: ptr::null_mut(),
             payload: ProgramPayload::new(
                 crate::image::FileRange {
                     offset: 0,
@@ -104,18 +104,15 @@ fn parked_native_modules_keep_owners_and_original_fence_without_old_tensor_acces
             instance: 11,
             rm_handle: 5,
             compute: None,
-            taken: None,
             device: None,
-            step: Some(Step::new(7, &node, &[]).unwrap()),
             storage: None,
             failed: None,
             mmu_error: None,
             module_error: None,
             started: 0,
-            done: true,
+            done: false,
             parked: false,
             tensors_step: 0,
-            joined: false,
             node: 0,
             appended: false,
             fence: Some(7),
@@ -127,7 +124,7 @@ fn parked_native_modules_keep_owners_and_original_fence_without_old_tensor_acces
             Err(Error::State),
             "an unfinished original upload cannot be reused"
         );
-        let step = code.step.as_mut().unwrap();
+        let mut step = Step::<1>::new(7, &node, &[]).unwrap();
         step.post_ready(&mut [&mut Fence]).unwrap();
         step.complete(
             0,
@@ -138,6 +135,7 @@ fn parked_native_modules_keep_owners_and_original_fence_without_old_tensor_acces
             },
         )
         .unwrap();
+        code.done = true;
         code.park().unwrap();
         code.park().unwrap();
         assert!(code.parked());
@@ -157,7 +155,7 @@ fn parked_native_modules_keep_owners_and_original_fence_without_old_tensor_acces
             "park does not retire/reallocate the module"
         );
         assert!(
-            code.take_channel().is_err(),
+            code.model().is_err(),
             "a parked model cannot hand a channel to new Resources"
         );
         // Emulate the later tensor-upload handoff serial. The original module

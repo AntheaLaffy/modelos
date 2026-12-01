@@ -6,11 +6,10 @@ use super::retirement::Allocation;
 use super::{body::Placed, upload::Upload};
 use crate::memory::state::transfer::MappedRange;
 use crate::{
-    engine::{Device, Status, Step},
     gpu::device::{channels::Taken, space::Space},
     gpu::{
         self,
-        execution::{Flight, GpuDevice, Key},
+        execution::{GpuDevice, Key},
     },
     image::{
         modules::upload::{Layout, Modules, Prepared, UploadStorage, Uploaded},
@@ -95,7 +94,6 @@ pub struct Code<'c> {
     refs: *mut &'static gpu::page_tables::Mapping,
     prepared: *mut Option<Prepared<'static, 'static, 'static>>,
     uploaded: *mut Option<Uploaded<'static, 'static>>,
-    flights: *mut Flight,
     payload: ProgramPayload<'static>,
     /// A native Image's two uploaded parts, which its model binds.
     parts: Option<[MappedPart<'static>; 2]>,
@@ -110,9 +108,7 @@ pub struct Code<'c> {
     instance: u64,
     rm_handle: u32,
     compute: Option<crate::gpu::bootstrap::topology::Compute>,
-    taken: Option<Taken<'c>>,
     device: Option<GpuDevice<'static, 'c>>,
-    step: Option<Step<'static, 1>>,
     storage: Option<UploadStorage<'static>>,
     failed: Option<Error>,
     mmu_error: Option<memory::Error>,
@@ -123,7 +119,6 @@ pub struct Code<'c> {
     tensors_step: u64,
     /// A native Code whose module upload is the last node of the body's
     /// Step (the loads and the piece copies before it).
-    joined: bool,
     /// That node, and whether it was appended.
     node: u16,
     appended: bool,
@@ -137,7 +132,6 @@ struct RamLayout {
     refs: usize,
     prepared: usize,
     uploaded: usize,
-    flights: usize,
     asks: [(u64, u64); 3],
 }
 impl RamLayout {
@@ -178,12 +172,10 @@ impl RamLayout {
             size_of::<Option<Uploaded>>(),
             align_of::<Option<Uploaded>>(),
         )?;
-        let (flights, end) = region(end, depth, size_of::<Flight>(), align_of::<Flight>())?;
         let align = align_of::<Allocation>()
             .max(model_layout.align())
             .max(align_of::<Prepared>())
-            .max(align_of::<Uploaded>())
-            .max(align_of::<Flight>());
+            .max(align_of::<Uploaded>());
         let command = layout
             .push_words
             .checked_mul(4)
@@ -196,7 +188,6 @@ impl RamLayout {
             refs,
             prepared,
             uploaded,
-            flights,
             asks: [
                 (end as u64, align as u64),
                 (large(layout.staging_bytes as u64)?, 2 << 20),
@@ -400,21 +391,9 @@ impl<'c> Code<'c> {
         // A native Upload left the channel's copy engine in the body's Step:
         // the module upload joins it as its last node (the key names that
         // Step) and Code takes the device back after it.
-        let joined = body.gpu_attached();
         let after = tensors.completed_step().map_err(|e| (e, None))?;
-        let (id, channel) = if joined {
-            let (queue, rm_handle, compute, depth) = tensors.channel_facts();
-            (
-                body.step_id().ok_or((Error::State, None))?,
-                CodeChannel::Joined { queue, rm_handle, compute, depth },
-            )
-        } else {
-            let id = after
-                .checked_add(1)
-                .filter(|n| *n < u64::MAX)
-                .ok_or((Error::Capacity, None))?;
-            (id, CodeChannel::Own(tensors.take_channel().map_err(|e| (e, None))?))
-        };
+        let id = body.step_id().ok_or((Error::State, None))?;
+        let channel = tensors.channel_facts();
         Self::start(
             crate::image::Programs::Native(directory),
             payload,
@@ -447,7 +426,7 @@ impl<'c> Code<'c> {
         payload: ProgramPayload<'static>,
         model: &'static dyn Model<'static>,
         operands: &'static [&'static gpu::page_tables::Mapping],
-        channel: CodeChannel<'c>,
+        channel: (u32, u32, Option<crate::gpu::bootstrap::topology::Compute>, usize),
         id: u64,
         instance: u64,
         space: &mut Space<'_>,
@@ -472,7 +451,7 @@ impl<'c> Code<'c> {
         model: Option<&'static dyn Model<'static>>,
         parts: Option<[MappedPart<'static>; 2]>,
         operands: &'static [&'static gpu::page_tables::Mapping],
-        channel: CodeChannel<'c>,
+        channel: (u32, u32, Option<crate::gpu::bootstrap::topology::Compute>, usize),
         id: u64,
         instance: u64,
         tensors_step: u64,
@@ -480,24 +459,7 @@ impl<'c> Code<'c> {
         now: u64,
         factory: &'static dyn Factory,
     ) -> core::result::Result<Self, (Error, Option<Self>)> {
-        let (taken, depth, queue, rm_handle, compute) = match channel {
-            CodeChannel::Own(taken) => {
-                let (depth, queue, rm_handle, compute) = (
-                    taken.channel.depth(),
-                    taken.id,
-                    taken.rm_handle,
-                    taken.compute,
-                );
-                (Some(taken), depth, queue, rm_handle, compute)
-            }
-            CodeChannel::Joined {
-                queue,
-                rm_handle,
-                compute,
-                depth,
-            } => (None, depth, queue, rm_handle, compute),
-        };
-        let joined = taken.is_none();
+        let (queue, rm_handle, compute, depth) = channel;
         let mut code = Self {
             metadata: None,
             source: None,
@@ -513,7 +475,6 @@ impl<'c> Code<'c> {
             refs: ptr::null_mut(),
             prepared: ptr::null_mut(),
             uploaded: ptr::null_mut(),
-            flights: ptr::null_mut(),
             payload,
             parts,
             operands,
@@ -525,9 +486,7 @@ impl<'c> Code<'c> {
             instance,
             rm_handle,
             compute,
-            taken,
             device: None,
-            step: None,
             storage: None,
             failed: None,
             mmu_error: None,
@@ -536,7 +495,6 @@ impl<'c> Code<'c> {
             done: false,
             parked: false,
             tensors_step,
-            joined,
             node: 0,
             appended: false,
             fence: None,
@@ -576,7 +534,6 @@ impl<'c> Code<'c> {
             refs,
             prepared,
             uploaded,
-            flights,
             ..
         } = ram;
         let base = self.metadata.as_ref().unwrap().pointer();
@@ -584,14 +541,10 @@ impl<'c> Code<'c> {
         self.refs = base.add(refs).cast();
         self.prepared = base.add(prepared).cast();
         self.uploaded = base.add(uploaded).cast();
-        self.flights = base.add(flights).cast();
         self.prepared.write(None);
         self.uploaded.write(None);
         for i in 0..count {
             self.slots.add(i).write(Allocation::new());
-        }
-        for i in 0..self.depth {
-            self.flights.add(i).write(Flight::FREE);
         }
         // Binding the model is separate from uploading immutable modules.
         // A native wake reuses this frame with its NEW fenced tensor mappings.
@@ -705,7 +658,7 @@ impl<'c> Code<'c> {
         if !self.done
             || self.failed.is_some()
             || self.device.is_some()
-            || self.taken.is_some()
+
             || self.completed_step().is_err()
         {
             return Err(Error::State);
@@ -751,9 +704,6 @@ impl<'c> Code<'c> {
     }
     /// Whether this Code's upload is a node of the body's activation Step,
     /// whose copy engine still holds the channel.
-    pub(crate) fn joined(&self) -> bool {
-        self.joined && self.device.is_none() && self.taken.is_none()
-    }
     /// The channel's queue, handle, compute and depth, for a stage joining
     /// the activation Step instead of taking the channel.
     pub(crate) fn channel_facts(
@@ -803,15 +753,7 @@ impl<'c> Code<'c> {
     /// The fence the next stage continues after: the module upload's Step,
     /// or a joined native Code's own id once the body's Step drained.
     pub fn completed_step(&self) -> Result<u64> {
-        // A Code with a Step of its own counts only once that Step fenced.
-        if !self.done
-            || self
-                .step
-                .as_ref()
-                .is_some_and(|step| step.status() != Status::Complete)
-        {
-            return Err(Error::State);
-        }
+        if !self.done { return Err(Error::State); }
         self.fence.ok_or(Error::State)
     }
     /// Source of a retained map or module-admission refusal.
@@ -839,35 +781,9 @@ impl<'c> Code<'c> {
     pub fn tensors(&self) -> &'static [&'static gpu::page_tables::Mapping] {
         self.operands
     }
-    /// Same inherited queue, returned only after all upload work has drained.
-    pub fn take_channel(&mut self) -> Result<Taken<'c>> {
-        if !self.done || self.failed.is_some() {
-            return Err(Error::State);
-        }
-        if self.parked {
-            return Err(Error::State);
-        }
-        if let Some(taken) = self.taken.take() {
-            return Ok(taken);
-        }
-        let device = self.device.take().ok_or(Error::State)?;
-        match device.into_channel() {
-            Ok(channel) => Ok(Taken {
-                id: self.queue,
-                rm_handle: self.rm_handle,
-                compute: self.compute,
-                channel,
-            }),
-            Err(d) => {
-                self.device = Some(d);
-                Err(Error::State)
-            }
-        }
-    }
     pub(crate) fn unposted_capacity(&self) -> bool {
         self.failed == Some(Error::Capacity)
             && !self.appended
-            && self.step.is_none()
             && self.module_error.is_none()
             && self.mmu_error.is_none_or(|error| {
                 matches!(error, memory::Error::NoSpace | memory::Error::Capacity)
@@ -888,9 +804,6 @@ impl<'c> Code<'c> {
     pub(crate) unsafe fn drain_refused(&mut self, body: &mut Placed) -> Result<Option<Taken<'c>>> {
         if !self.unposted_capacity() {
             return Err(Error::State);
-        }
-        if let Some(channel) = self.taken.take() {
-            return Ok(Some(channel));
         }
         if body.gpu_attached() {
             body.seal_gpu()?;
@@ -926,14 +839,7 @@ impl<'c> Code<'c> {
         next: &mut u64,
         last: &mut Option<super::retirement::Retirement>,
     ) -> Result<bool> {
-        if self.device.is_some() || self.taken.is_some() {
-            return Err(Error::State);
-        }
-        if self
-            .step
-            .as_ref()
-            .is_some_and(|s| s.status() != Status::Complete)
-        {
+        if self.device.is_some() {
             return Err(Error::State);
         }
         self.done = false;
@@ -946,7 +852,7 @@ impl<'c> Code<'c> {
             self.prepared.write(None);
         }
         self.storage = None;
-        if self.failed.is_some() && !self.slots.is_null() && !self.appended && self.step.is_none() {
+        if self.failed.is_some() && !self.slots.is_null() && !self.appended {
             // prepare may have allocated later slots before the first poll.
             // Retire unposted reservations too, once, using their real owners.
             for index in 0..self.layout.modules + STAGING_MAPS {
@@ -959,7 +865,6 @@ impl<'c> Code<'c> {
         if !super::retirement::allocations(self.slots, &mut self.mapped, space, next, last)? {
             return Ok(false);
         }
-        self.step = None;
         super::retirement::buffer(&mut self.source)?;
         super::retirement::buffer(&mut self.command)?;
         super::retirement::buffer(&mut self.metadata)?;
@@ -984,7 +889,7 @@ impl Code<'static> {
             || self.native.ok_or(Error::State)?.metadata().key
                 != body.native_directory()?.metadata().key
             || self.device.is_some()
-            || self.taken.is_some()
+
         {
             return Err(Error::State);
         }
@@ -994,12 +899,6 @@ impl Code<'static> {
         // A wake's piece copies run in the body's Step and the retained
         // modules need no upload: Code stays joined to that Step, where
         // Resources' copy follows the pieces.
-        if body.gpu_attached() {
-            self.joined = true;
-        } else {
-            self.joined = false;
-            self.taken = Some(tensors.take_channel()?);
-        }
         self.tensors_step = after;
         self.parked = false;
         Ok(())
@@ -1019,13 +918,12 @@ impl Code<'static> {
             || self.instance != body.instance()
             || !body.gpu_attached()
             || self.device.is_some()
-            || self.taken.is_some()
+
         {
             return Err(Error::State);
         }
         self.model = Some(body.model());
         self.operands = operands;
-        self.joined = true;
         self.parked = false;
         Ok(())
     }
@@ -1043,21 +941,9 @@ impl Code<'static> {
         if self.done {
             return Ok(true);
         }
-        if now.saturating_sub(self.started) > 120_000_000_000 {
-            self.failed = Some(Error::Quarantined);
-            if let Some(step) = self.step.as_mut() {
-                step.quarantine();
-            }
-            return Err(Error::Quarantined);
-        }
         let result = unsafe { self.advance(body, space) };
         if let Err(e) = result {
             self.failed = Some(e);
-            if let Some(s) = self.step.as_mut() {
-                if !s.is_drained() {
-                    s.quarantine();
-                }
-            }
         }
         result
     }
@@ -1088,62 +974,31 @@ impl Code<'static> {
                 }
             }
         }
-        if self.joined {
-            let body = body.as_deref_mut().ok_or(Error::State)?;
-            if !self.appended {
-                self.prepare_step(Some(&mut *body))?;
-            }
-            body.step_pass()?;
-            if !body.gpu_node_done(self.node) {
-                return Ok(false);
-            }
-            let step = body.activation_step().ok_or(Error::State)?;
-            let prepared = (&mut *self.prepared).take().ok_or(Error::State)?;
-            match prepared.finish(step, self.node, body.gpu_device()) {
-                Ok((uploaded, storage)) => {
-                    self.uploaded.write(Some(uploaded));
-                    self.storage = Some(storage);
-                }
-                Err((e, p)) => {
-                    self.prepared.write(Some(p));
-                    return Err(e);
-                }
-            }
-            // The copy engine stays in the body's Step: Resources' initial
-            // copy follows this node there.
-            self.fence = Some(self.id);
-            self.done = true;
-            return Ok(true);
+        let body = body.as_deref_mut().ok_or(Error::State)?;
+        if !self.appended {
+            self.prepare_step(Some(&mut *body))?;
         }
-        if self.step.is_none() {
-            self.prepare_step(None)?;
-        }
-        let device = self.device.as_mut().ok_or(Error::State)?;
-        let step = self.step.as_mut().unwrap();
-        if let Some(c) = device.poll()? {
-            step.complete(0, c)?;
-        }
-        if step.status() != Status::Complete {
-            step.post_ready(&mut [device])?;
+        body.step_pass()?;
+        if !body.gpu_node_done(self.node) {
             return Ok(false);
         }
-        // Remove the actual submission borrow before moving Prepared or reclaiming
-        // its CPU storage. Only this exact whole Step can produce Uploaded.
-        device.clear_prepared()?;
+        let step = body.activation_step().ok_or(Error::State)?;
         let prepared = (&mut *self.prepared).take().ok_or(Error::State)?;
-        match prepared.finish(step, 0, 0) {
+        match prepared.finish(step, self.node, body.gpu_device()) {
             Ok((uploaded, storage)) => {
                 self.uploaded.write(Some(uploaded));
                 self.storage = Some(storage);
-                self.fence = Some(step.id());
-                self.done = true;
-                Ok(true)
             }
             Err((e, p)) => {
                 self.prepared.write(Some(p));
-                Err(e)
+                return Err(e);
             }
         }
+        // The copy engine stays in the body's Step: Resources' initial
+        // copy follows this node there.
+        self.fence = Some(self.id);
+        self.done = true;
+        return Ok(true);
     }
     unsafe fn prepare_step(&mut self, body: Option<&mut Placed>) -> Result<()> {
         let count = self.layout.modules + STAGING_MAPS;
@@ -1214,54 +1069,12 @@ impl Code<'static> {
         self.prepared.write(Some(prepared));
         let prepared: &'static Prepared = (&*self.prepared).as_ref().unwrap();
         let submission = prepared.submission()?;
-        if self.joined {
-            let body = body.ok_or(Error::State)?;
-            body.prepare_gpu(submission)?;
-            self.node = body.append_gpu_op(prepared.node(body.gpu_device(), &[]))?;
-            self.appended = true;
-            return Ok(());
-        }
-        let Taken {
-            id,
-            rm_handle,
-            compute,
-            channel,
-        } = self.taken.take().ok_or(Error::State)?;
-        let device = match GpuDevice::new(
-            channel,
-            &[],
-            core::slice::from_raw_parts_mut(self.flights, self.depth),
-        ) {
-            Ok(d) => d,
-            Err((e, channel)) => {
-                self.taken = Some(Taken {
-                    id,
-                    rm_handle,
-                    compute,
-                    channel,
-                });
-                return Err(e);
-            }
-        };
-        self.device = Some(device);
-        self.device.as_mut().unwrap().prepare(submission)?;
-        self.step = Some(Step::new(self.id, &[prepared.node(0, &[])], &[])?);
+        let body = body.ok_or(Error::State)?;
+        body.prepare_gpu(submission)?;
+        self.node = body.append_gpu_op(prepared.node(body.gpu_device(), &[]))?;
+        self.appended = true;
         Ok(())
     }
-}
-
-/// Where a graph Code's module upload runs.
-pub enum CodeChannel<'c> {
-    /// Its own Step on a channel it takes.
-    Own(Taken<'c>),
-    /// A node of the body's activation Step, whose copy engine holds the
-    /// channel: the channel's queue, handle, compute and depth.
-    Joined {
-        queue: u32,
-        rm_handle: u32,
-        compute: Option<crate::gpu::bootstrap::topology::Compute>,
-        depth: usize,
-    },
 }
 
 #[cfg(test)]

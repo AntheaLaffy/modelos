@@ -386,21 +386,9 @@ impl Activation {
         if state.phase == Phase::Done || state.phase == Phase::Taken {
             return Ok(true);
         }
-        if now.saturating_sub(state.started) > 10_000_000_000 {
-            state.failed = Some(Error::Quarantined);
-            if let Some(s) = self.step.as_mut() {
-                s.quarantine();
-            }
-            return Err(Error::Quarantined);
-        }
         let result = unsafe { self.advance() };
         if let Err(e) = result {
             unsafe { (*self.state).failed = Some(e) };
-            if let Some(s) = self.step.as_mut() {
-                if !s.is_drained() {
-                    s.quarantine();
-                }
-            }
         }
         result
     }
