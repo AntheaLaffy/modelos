@@ -401,4 +401,85 @@ mod tests {
         let input = image(|_, _| {});
         assert!(Directory::parse(&input[..input.len() - 1]).is_err());
     }
+    /// The minimal Image with its name moved to 352 so 312..352 holds one bank
+    /// record, one alias record and room for live and experts spans.
+    fn wide(edit: impl FnOnce(&mut Root, &mut [u8])) -> Vec<u8> {
+        let mut input = image(|r, _| r.name = 352);
+        let mut directory = input[4096..4096 + 314].to_vec();
+        directory.resize(354, 0);
+        directory[352] = b'm';
+        directory[313] = 0;
+        let mut root: Root = unsafe { core::ptr::read_unaligned(directory.as_ptr().cast()) };
+        edit(&mut root, &mut directory[312..352]);
+        unsafe { core::ptr::write_unaligned(directory.as_mut_ptr().cast(), root) };
+        input[4096..4096 + 354].copy_from_slice(&directory);
+        let locator = Locator {
+            magic: *b"MOSFLEND",
+            offset: 4096,
+            bytes: 354,
+            version: 1,
+            reserved: 0,
+        };
+        unsafe { core::ptr::write_unaligned(input[4576..].as_mut_ptr().cast(), locator) };
+        input
+    }
+    fn bank_and_alias(bank: ProgramBank, alias: Alias) -> impl FnOnce(&mut Root, &mut [u8]) {
+        move |r, rest| {
+            r.bank_count = 1;
+            r.map_count = 1;
+            r.banks = 312;
+            r.maps = 336;
+            unsafe {
+                core::ptr::write_unaligned(rest.as_mut_ptr().cast(), bank);
+                core::ptr::write_unaligned(rest[24..].as_mut_ptr().cast(), alias);
+            }
+        }
+    }
+    #[test]
+    fn program_banks_and_aliases_are_read_back_and_indexed_once() {
+        let bank = ProgramBank { source: 8, bytes: 4096, first: 0, count: 1 };
+        let alias = Alias { bank: 0, reserved: 0, va: 0x10_0000 };
+        let input = wide(bank_and_alias(bank, alias));
+        let directory = Directory::parse(&input).unwrap();
+        assert_eq!((directory.program_banks(), directory.program_aliases()), (1, 1));
+        let got = directory.bank(0).unwrap();
+        assert_eq!((got.source, got.bytes, got.first, got.count), (8, 4096, 0, 1));
+        assert_eq!(directory.alias(0).unwrap().va, 0x10_0000);
+        assert!(directory.bank(1).is_err());
+        assert!(directory.alias(1).is_err());
+    }
+    #[test]
+    fn a_program_alias_must_be_a_page_aligned_user_address_the_bank_fits_under() {
+        let bank = ProgramBank { source: 8, bytes: 4096, first: 0, count: 1 };
+        for va in [0, 0x10_0001, 1u64 << 47, (1u64 << 47) - 2048] {
+            let alias = Alias { bank: 0, reserved: 0, va };
+            assert!(Directory::parse(&wide(bank_and_alias(bank, alias))).is_err(), "{va:#x}");
+        }
+        // An alias range that runs past the alias table is rejected, not read.
+        let long = ProgramBank { count: 2, ..bank };
+        let alias = Alias { bank: 0, reserved: 0, va: 0x10_0000 };
+        assert!(Directory::parse(&wide(bank_and_alias(long, alias))).is_err());
+    }
+    #[test]
+    fn live_and_experts_parts_are_directory_spans_ending_at_the_next_part() {
+        let input = wide(|r, _| {
+            r.live = 312;
+            r.experts = 336;
+        });
+        let directory = Directory::parse(&input).unwrap();
+        assert_eq!(directory.part(Part::Live).unwrap(), Some(&input[4096 + 312..4096 + 336]));
+        assert_eq!(directory.part(Part::Experts).unwrap(), Some(&input[4096 + 336..4096 + 352]));
+        // Live alone runs to the name.
+        let input = wide(|r, _| r.live = 312);
+        let directory = Directory::parse(&input).unwrap();
+        assert_eq!(directory.part(Part::Live).unwrap().map(<[u8]>::len), Some(40));
+        assert_eq!(directory.part(Part::Experts).unwrap(), None);
+        // Unaligned, or not before the next part: rejected.
+        assert!(Directory::parse(&wide(|r, _| r.live = 313)).is_err());
+        assert!(Directory::parse(&wide(|r, _| {
+            r.live = 336;
+            r.experts = 312;
+        }))
+        .is_err());
+    }
 }
