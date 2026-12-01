@@ -199,33 +199,6 @@ fn assemble(
     )?;
     Ok(prepared)
 }
-/// Bind fresh semantic arguments to an already loaded original module.
-/// The owner publishes staging only after success and retains every operand
-/// through its actual channel release. This function posts no work.
-pub fn bind(
-    c: Cubin<'_>,
-    name: &str,
-    program_va: u64,
-    constant_va: u64,
-    bank: &mut [u8],
-    args: &[&[u8]],
-    windows: &DriverWindows,
-) -> Result<Prepared> {
-    let prepared = template(c, name, program_va, constant_va, bank, windows)?;
-    let k = c.kernel(name)?;
-    k.arguments_with(bank, args.len(), |i| {
-        args.get(i).copied().ok_or(Error::Arguments)
-    })?;
-    driver_bank(
-        bank,
-        constant_va,
-        k.parameter_base as u32,
-        k.parameter_bytes as u32,
-        windows,
-    )?;
-    Ok(prepared)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

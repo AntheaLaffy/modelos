@@ -15,8 +15,6 @@ pub mod fault;
 pub mod fault_buffer;
 pub mod notification;
 
-pub mod mapping;
-
 pub mod page_tables;
 /// The host tests' simulated GPU: one MMU over page-table words, and its walk.
 #[cfg(test)]

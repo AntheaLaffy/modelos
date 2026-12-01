@@ -479,9 +479,6 @@ impl<'a> Cubin<'a> {
     }
     /// Load at a caller-owned GPU VA. Resolve internal CUDA64 and CUDA32_LO/HI
     /// relocations; undefined/external symbols and other relocation types fail.
-    pub fn load(self, out: &mut [u8], gpu_base: u64) -> Result<()> {
-        self.load_with(out, gpu_base, |_| None)
-    }
     /// External device functions (e.g. __assertfail) must be explicitly bound
     /// to an owner-loaded implementation. No CUDA address is guessed or reused.
     pub fn load_with(
@@ -677,11 +674,6 @@ impl<'a> Kernel<'a> {
     }
     /// Keep the compiler's constant bytes; write each supplied argument at its
     /// .nv.info offset, preserving padding instead of guessing pointer widths.
-    pub fn arguments(self, out: &mut [u8], args: &[&[u8]]) -> Result<usize> {
-        self.arguments_with(out, args.len(), |ordinal| {
-            args.get(ordinal).copied().ok_or(Error::Arguments)
-        })
-    }
     /// Initialize the compiler-declared constant bank, including ABI padding.
     pub fn constant_template(self, out: &mut [u8]) -> Result<usize> {
         let cb = self.constant(0)?;
@@ -695,17 +687,14 @@ impl<'a> Kernel<'a> {
         out[..cb.size].copy_from_slice(cb.data()?);
         Ok(n)
     }
-    pub fn arguments_with<'b>(
-        self,
-        out: &mut [u8],
-        count: usize,
-        mut argument: impl FnMut(usize) -> Result<&'b [u8]>,
-    ) -> Result<usize> {
+    /// Keep the compiler's constant bytes; write each supplied argument at its
+    /// .nv.info offset, preserving padding instead of guessing pointer widths.
+    pub fn arguments(self, out: &mut [u8], args: &[&[u8]]) -> Result<usize> {
         let n = self.constant_template(out)?;
         let mut written = 0;
         for p in self.parameters() {
             let p = p?;
-            let value = argument(p.ordinal as usize)?;
+            let value = args.get(p.ordinal as usize).copied().ok_or(Error::Arguments)?;
             if value.len() != p.bytes as usize {
                 return Err(Error::Arguments);
             }
@@ -713,7 +702,7 @@ impl<'a> Kernel<'a> {
             out[at..at + value.len()].copy_from_slice(value);
             written += 1;
         }
-        if written != count {
+        if written != args.len() {
             return Err(Error::Arguments);
         }
         Ok(n)

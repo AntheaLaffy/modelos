@@ -22,9 +22,6 @@ fn interval(address: u64, bytes: u64) -> Result<(u64, u64)> {
     let end = address.checked_add(bytes).ok_or(Error::Bounds)?;
     Ok((address, end))
 }
-pub(super) fn overlap(a: (u64, u64), b: (u64, u64)) -> bool {
-    a.0 < b.1 && b.0 < a.1
-}
 fn method(offset: u32, count: u32) -> u32 {
     0x20000000 | (count << 16) | (4 << 13) | (offset / 4)
 }
@@ -125,12 +122,6 @@ pub fn encode_batch(
     Ok(words)
 }
 
-/// CAB5 NONE+SYS timestamp release to an owner-held sixteen-byte signal.
-/// This publishes no work and supplies no lifetime or completion receipt.
-pub fn timestamp_pushbuffer(address: u64) -> Result<[u32; 8]> {
-    semaphore(address, 1, true).map_err(|_| Error::Invalid)
-}
-
 /// Add one owner-selected release1 to an unpublished QMDv5. Preserve release0,
 /// dependency edges and every unrelated field. An occupied release1 is never
 /// overwritten: its reader can still own a ring or timestamp signal.
@@ -183,9 +174,5 @@ mod rendezvous_tests {
         let mut qmd = before;
         secondary_release(&mut qmd, 0x1fffffff0100, 1, true).unwrap();
         assert_eq!(u32::from_le_bytes(qmd[9]), (9 << 16) | 11 | 512);
-        assert_eq!(
-            timestamp_pushbuffer(0x1fffffff0100).unwrap()[3..6],
-            [0x1fff, 0xffff0100, 1]
-        );
     }
 }
