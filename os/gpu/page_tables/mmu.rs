@@ -58,23 +58,6 @@ impl<'a, R: Ram, B: Registers> Mmu<'a, R, B> {
             .write32(at as u64 * 4, value)
             .map_err(|_| Error::Uncertain)
     }
-    fn window_read(&mut self, address: u64, words: &mut [u64]) -> Result<(), Error> {
-        let bytes = unsafe {
-            core::slice::from_raw_parts_mut(
-                words.as_mut_ptr().cast::<u8>(),
-                core::mem::size_of_val(words),
-            )
-        };
-        super::super::aperture::read(&mut self.bar, address, bytes)
-            .map_err(|_| Error::Uncertain)
-    }
-    fn window_write(&mut self, address: u64, words: &[u64]) -> Result<(), Error> {
-        let bytes = unsafe {
-            core::slice::from_raw_parts(words.as_ptr().cast::<u8>(), core::mem::size_of_val(words))
-        };
-        super::super::aperture::write(&mut self.bar, address, bytes)
-            .map_err(|_| Error::Uncertain)
-    }
     fn invalidate_request(&mut self, root: Location, replay: bool) -> Result<u64, Error> {
         if self.get(INVALIDATE)? & TRIGGER != 0 {
             return Err(Error::Busy);
@@ -109,14 +92,25 @@ impl<R: Ram, B: Registers> Hardware for Mmu<'_, R, B> {
         if at.tier == Tier::Ram {
             self.ram.read(at.address, values)
         } else {
-            self.window_read(at.address, values)
+            let bytes = unsafe {
+                core::slice::from_raw_parts_mut(
+                    values.as_mut_ptr().cast::<u8>(),
+                    core::mem::size_of_val(values),
+                )
+            };
+            super::super::aperture::read(&mut self.bar, at.address, bytes)
+                .map_err(|_| Error::Uncertain)
         }
     }
     fn write_entries(&mut self, at: Location, values: &[u64]) -> Result<(), Error> {
         if at.tier == Tier::Ram {
             self.ram.write(at.address, values)
         } else {
-            self.window_write(at.address, values)
+            let bytes = unsafe {
+                core::slice::from_raw_parts(values.as_ptr().cast::<u8>(), core::mem::size_of_val(values))
+            };
+            super::super::aperture::write(&mut self.bar, at.address, bytes)
+                .map_err(|_| Error::Uncertain)
         }
     }
     fn zero_table(&mut self, at: Location) -> Result<(), Error> {

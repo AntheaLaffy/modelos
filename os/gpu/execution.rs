@@ -199,18 +199,6 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
         self.prepared = None;
         Ok(())
     }
-    fn select_submission<'s>(
-        prepared: &'s Option<Submission<'a>>,
-        submissions: &'s [Submission<'a>],
-        key: Key,
-    ) -> Option<(&'s Submission<'a>, Source)> {
-        prepared
-            .iter()
-            .map(|s| (s, Source::Prepared))
-            .chain(submissions.iter().enumerate().map(|(i, s)| (s, Source::Static(i))))
-            .find(|(submission, _)| submission.key == key)
-    }
-
     pub fn depth(&self) -> usize {
         self.flights.len()
     }
@@ -272,9 +260,13 @@ impl Device for GpuDevice<'_, '_> {
             },
             _ => return Err(Error::Invalid),
         };
-        let (submission, source) =
-            Self::select_submission(&self.prepared, self.submissions, key)
-                .ok_or(Error::Invalid)?;
+        let (submission, source) = self
+            .prepared
+            .iter()
+            .map(|s| (s, Source::Prepared))
+            .chain(self.submissions.iter().enumerate().map(|(i, s)| (s, Source::Static(i))))
+            .find(|(submission, _)| submission.key == key)
+            .ok_or(Error::Invalid)?;
         let channel = &mut self.channel;
         let Some(slot) = self.flights.iter().position(|f| f.step.is_none()) else {
             return Ok(Posted::Busy);

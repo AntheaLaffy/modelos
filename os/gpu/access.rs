@@ -122,10 +122,6 @@ pub unsafe fn program<'a>(
         Err(error) => Err((error, words)),
     }
 }
-/// Counter 0's last notification write landed once `NOTIFY_INFO` bit 1 is set.
-fn counter_dma_stopped(io: &mut impl Registers) -> Result<bool> {
-    Ok(io.read32(NOTIFY_INFO)? & 1 << 1 != 0)
-}
 /// Turn access counter 0's notifications off; `NOTIFY_INFO` then says when
 /// the last write landed.
 pub fn disable(io: &mut impl Registers) -> Result<()> {
@@ -201,7 +197,8 @@ impl<'a> Buffer<'a> {
             }
             self.stopping = true;
         }
-        if counter_dma_stopped(io)? {
+        // Counter 0's last notification write landed once `NOTIFY_INFO` bit 1 is set.
+        if io.read32(NOTIFY_INFO)? & 1 << 1 != 0 {
             self.stopped = true;
         }
         Ok(self.stopped)
