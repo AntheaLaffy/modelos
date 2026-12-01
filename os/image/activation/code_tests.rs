@@ -107,8 +107,6 @@ fn parked_native_modules_keep_owners_and_original_fence_without_old_tensor_acces
             device: None,
             storage: None,
             failed: None,
-            mmu_error: None,
-            module_error: None,
             done: false,
             tensors_step: 0,
             node: 0,

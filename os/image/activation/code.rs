@@ -46,6 +46,15 @@ fn large(bytes: u64) -> Result<u64> {
         .map(|n| n & !((2 << 20) - 1))
         .ok_or(Error::Capacity)
 }
+/// A VRAM allocation or VA reservation that found no room is Capacity, which
+/// a cold Code waits out (`unposted_capacity`); any other refusal is Engine.
+fn room(error: memory::Error) -> Error {
+    match error {
+        memory::Error::NoSpace | memory::Error::Capacity => Error::Capacity,
+        _ => Error::Engine,
+    }
+}
+
 /// The graph owner's one charged binding/Program/demand table. Its size follows
 /// the immutable model declaration, including callable imports, not a shape cap.
 pub(crate) struct GraphProgramLayout {
@@ -111,8 +120,6 @@ pub struct Code<'c> {
     device: Option<GpuDevice<'static, 'c>>,
     storage: Option<UploadStorage<'static>>,
     failed: Option<Error>,
-    mmu_error: Option<memory::Error>,
-    module_error: Option<gpu::Error>,
     done: bool,
     tensors_step: u64,
     /// A native Code whose module upload is the last node of the body's
@@ -437,8 +444,6 @@ impl<'c> Code<'c> {
             device: None,
             storage: None,
             failed: None,
-            mmu_error: None,
-            module_error: None,
             done: false,
             tensors_step,
             node: 0,
@@ -512,20 +517,11 @@ impl<'c> Code<'c> {
                     .map_err(|_| Error::Invalid)?;
                 let cubin =
                     gpu::Cubin::parse(self.payload.module(source).map_err(|_| Error::Invalid)?)
-                        .map_err(|e| {
-                            self.module_error = Some(e);
-                            Error::Invalid
-                        })?;
-                let bytes = large(cubin.image_bytes().map_err(|e| {
-                    self.module_error = Some(e);
-                    Error::Invalid
-                })? as u64)?;
+                        .map_err(|_| Error::Invalid)?;
+                let bytes = large(cubin.image_bytes().map_err(|_| Error::Invalid)? as u64)?;
                 let id = space
                     .allocate(Kind::Program, Tier::Vram, bytes, 2 << 20)
-                    .map_err(|e| {
-                        self.mmu_error = Some(e);
-                        Error::Capacity
-                    })?;
+                    .map_err(room)?;
                 (id, bytes, 2 << 20)
             } else {
                 let ram = if i == self.layout.modules {
@@ -545,10 +541,7 @@ impl<'c> Code<'c> {
             };
             let slot = &mut *self.slots.add(i);
             slot.id = Some(id);
-            slot.reservation = Some(space.reserve_object(id, alignment).map_err(|e| {
-                self.mmu_error = Some(e);
-                Error::Capacity
-            })?);
+            slot.reservation = Some(space.reserve_object(id, alignment).map_err(room)?);
         }
         Ok(())
     }
@@ -720,12 +713,7 @@ impl<'c> Code<'c> {
         self.operands
     }
     pub(crate) fn unposted_capacity(&self) -> bool {
-        self.failed == Some(Error::Capacity)
-            && !self.appended
-            && self.module_error.is_none()
-            && self.mmu_error.is_none_or(|error| {
-                matches!(error, memory::Error::NoSpace | memory::Error::Capacity)
-            })
+        self.failed == Some(Error::Capacity) && !self.appended
     }
     pub(crate) fn retry_next_step_id(&self) -> Result<u64> {
         if !self.unposted_capacity() {
@@ -867,10 +855,7 @@ impl Code<'static> {
         match super::retirement::map_all(self.slots, 0..count, space) {
             Ok(true) => self.mapped = count,
             Ok(false) => return Ok(false),
-            Err((e, _)) => {
-                self.mmu_error = Some(e);
-                return Err(Error::Engine);
-            }
+            Err(_) => return Err(Error::Engine),
         }
         let body = body.as_deref_mut().ok_or(Error::State)?;
         if !self.appended {
@@ -956,10 +941,8 @@ impl Code<'static> {
             segment: 0,
             bindings: self.id,
         };
-        let prepared = Prepared::new(self.programs, self.payload, code, self.layout, storage, maps, key).map_err(|e| {
-            self.module_error = Some(e);
-            Error::Invalid
-        })?;
+        let prepared = Prepared::new(self.programs, self.payload, code, self.layout, storage, maps, key)
+            .map_err(|_| Error::Invalid)?;
         self.prepared.write(Some(prepared));
         let prepared: &'static Prepared = (&*self.prepared).as_ref().unwrap();
         let submission = prepared.submission()?;
