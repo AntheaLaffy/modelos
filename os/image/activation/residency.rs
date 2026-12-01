@@ -279,3 +279,36 @@ impl Residency {
         self.mapped
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn part(va: u64, bytes: u64) -> Part {
+        Part {
+            object: ObjectId { namespace: 1, slot: 0 },
+            offset: 0,
+            bytes,
+            va,
+        }
+    }
+
+    #[test]
+    fn large_aligned_parts_ask_for_large_alignment_and_all_others_for_small() {
+        const LARGE: u64 = 2 << 20;
+        assert_eq!(part(LARGE, LARGE).alignment(), LARGE);
+        // Its tail need not be a multiple of the leaf size.
+        assert_eq!(part(4 * LARGE, LARGE + 4096).alignment(), LARGE);
+        assert_eq!(part(LARGE, LARGE - 4096).alignment(), 4096);
+        assert_eq!(part(LARGE + 4096, 2 * LARGE).alignment(), 4096);
+        // A broker-placed part has va 0, which is aligned: only its size decides.
+        assert_eq!(part(0, LARGE).alignment(), LARGE);
+        assert_eq!(part(0, 4096).alignment(), 4096);
+    }
+
+    #[test]
+    fn a_residency_needs_at_least_one_part() {
+        let made = unsafe { Residency::new(0, |_| Ok(part(0, 4096))) };
+        assert!(matches!(made, Err(Error::Invalid)));
+    }
+}
