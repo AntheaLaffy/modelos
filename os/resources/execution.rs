@@ -229,11 +229,6 @@ pub trait Device {
 }
 
 #[cfg(test)]
-mod flag_address_tests {
-    use super::*;
-}
-
-#[cfg(test)]
 mod conversion_tests {
     use super::Error as Call;
     use crate::memory::Error as Memory;

@@ -8,21 +8,25 @@
 //! them so the kernel-feature tests link and run. Nothing here is the image's
 //! behaviour: a test that needs a real one boots a guest.
 
-/// One page table page, at the alignment the hardware reads it with.
-#[repr(align(4096))]
-pub struct PageTable(pub [u64; 512]);
-
-/// The boot page table the envelope's symbol names.
-pub static mut ROLE_PAGE_TABLE: PageTable = PageTable([0; 512]);
-/// Physical-to-virtual offset the envelope publishes.
-pub static mut ROLE_PHYS_DELTA: u64 = 0;
-/// First AP core id the boot hands the sequence.
-pub static mut ROLE_AP_BEGIN: u8 = 0;
-/// One past the last AP core id.
-pub static mut ROLE_AP_END: u8 = 0;
-
-/// The mode gates `mmio/kernel.rs` writes through, one per GB.
-pub static mut ROLE_PUDS: [u64; 65536] = [0; 65536];
+/// The symbols `head.S` defines, under the names the kernel's `extern`
+/// blocks declare: the boot page table (`role_pml4`, 512 entries), the
+/// physical-to-virtual offset, the AP trampoline's bounds, and the mode
+/// gates `mmio/kernel.rs` writes through, one per GB.
+#[no_mangle]
+#[allow(non_upper_case_globals)]
+pub static mut role_pml4: [u64; 512] = [0; 512];
+#[no_mangle]
+#[allow(non_upper_case_globals)]
+pub static mut role_phys_delta: u64 = 0;
+#[no_mangle]
+#[allow(non_upper_case_globals)]
+pub static mut role_ap_begin: u8 = 0;
+#[no_mangle]
+#[allow(non_upper_case_globals)]
+pub static mut role_ap_end: u8 = 0;
+#[no_mangle]
+#[allow(non_upper_case_globals)]
+pub static mut role_puds: [u64; 65536] = [0; 65536];
 
 #[no_mangle]
 pub extern "C" fn role_wake_isr() {}
