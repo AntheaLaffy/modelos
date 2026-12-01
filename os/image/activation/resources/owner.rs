@@ -2941,7 +2941,6 @@ mod mapping_pressure_tests {
         assert_eq!(waiting, Some(Tier::Ram));
         assert_eq!(memory.get(object.id), Ok(object));
         assert_eq!(memory.occupancy(), before, "unpublished tables rolled back");
-        assert!(!tables.uncertain());
         assert!(mmu.words.is_empty(), "no PTE publication or completion");
         assert_eq!(mmu.translate(root, lease.range.address), None);
         let reserved_va = addresses.stats();

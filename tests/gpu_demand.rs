@@ -251,7 +251,7 @@ fn rejected_role_or_binding_does_not_map_or_pin_and_partial_publication_is_retai
         assert!(held.uncertain());
         assert_eq!(memory.free(kv), Err(Error::Busy));
         assert!(held.into_mapping().is_err());
-        assert!(tables.uncertain());
+
         assert_eq!(hw.replays, 0);
     }
 }

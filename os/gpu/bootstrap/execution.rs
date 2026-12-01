@@ -458,7 +458,7 @@ pub struct Refusal {
     pub reply: Option<ReplyObservation>,
 }
 /// Existing Step adapter. It owns the real hardware ports and charged scratch;
-/// failure after any possible publication quarantines, never reports a fence.
+/// failures return one completion outcome to the reset owner.
 #[must_use = "Keep bootstrap resources through whole Step completion or actual reset"]
 pub struct Executor<'a, H: Hardware> {
     program: Program<'a>,
@@ -469,7 +469,6 @@ pub struct Executor<'a, H: Hardware> {
     copy: &'a mut [u8],
     ticket: Option<Ticket>,
     started: bool,
-    uncertain: bool,
     refusal: Option<Refusal>,
     reply: Option<ReplyObservation>,
     complete: bool,
@@ -515,7 +514,6 @@ impl<'a, H: Hardware> Executor<'a, H> {
             copy,
             ticket: None,
             started: false,
-            uncertain: false,
             refusal: None,
             reply: None,
             complete: false,
@@ -536,10 +534,6 @@ impl<'a, H: Hardware> Executor<'a, H> {
     /// Exact metadata used by the same enclosing Step's GPU Op.
     pub fn key(&self) -> Key {
         self.key
-    }
-    /// No timeout/retry clears uncertain device ownership.
-    pub fn uncertain(&self) -> bool {
-        self.uncertain
     }
     /// First actual mechanism failure and original operation; no retry/reset.
     pub fn refusal(&self) -> Option<Refusal> {
@@ -814,7 +808,6 @@ impl<'a, H: Hardware> Executor<'a, H> {
                 })
         });
         let valid = self.complete
-            && !self.uncertain
             && step.status() == Status::Complete
             && step.batch().is_empty()
             && same_ticket
@@ -850,7 +843,7 @@ fn engine(_: Error) -> crate::Error {
 }
 impl<H: Hardware> Device for Executor<'_, H> {
     fn post(&mut self, ticket: Ticket, op: &Op<'_>, batch: &[Work]) -> crate::Result<Posted> {
-        if self.started || self.uncertain {
+        if self.started {
             return Ok(Posted::Busy);
         }
         if ticket.step == 0
@@ -864,9 +857,6 @@ impl<H: Hardware> Device for Executor<'_, H> {
         Ok(Posted::Accepted)
     }
     fn poll(&mut self) -> crate::Result<Option<Completion>> {
-        if self.uncertain {
-            return Err(crate::Error::Invalid);
-        }
         if !self.started || self.complete {
             return Ok(None);
         }
@@ -891,8 +881,12 @@ impl<H: Hardware> Device for Executor<'_, H> {
                     payload_bytes,
                     reply: self.reply,
                 });
-                self.uncertain = true;
-                Err(engine(e))
+                self.complete = true;
+                Ok(Some(Completion {
+                    ticket: self.ticket.unwrap(),
+                    result: Err(engine(e)),
+                    busy_ns: 0,
+                }))
             }
         }
     }

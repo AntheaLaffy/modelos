@@ -24,7 +24,6 @@ pub trait Ram {
 pub struct Mmu<'a, R, B = BarWords<'a>> {
     bar: B,
     _lifetime: PhantomData<&'a mut [u32]>,
-    uncertain: bool,
     ram: R,
     vram_bytes: u64,
     next: u64,
@@ -60,49 +59,18 @@ impl<'a, R: Ram, B: Registers> Mmu<'a, R, B> {
             bar,
             ram,
             _lifetime: PhantomData,
-            uncertain: false,
             vram_bytes,
             next: 0,
             completed: 0,
         })
     }
-    /// A possible hardware/coherence error is retained until actual reset.
-    pub fn uncertain(&self) -> bool {
-        self.uncertain
-    }
     fn get(&mut self, at: usize) -> Result<u32, Error> {
-        if self.uncertain {
-            return Err(Error::Uncertain);
-        }
-        self.bar.read32(at as u64 * 4).map_err(|_| {
-            self.uncertain = true;
-            Error::Uncertain
-        })
+        self.bar.read32(at as u64 * 4).map_err(|_| Error::Uncertain)
     }
     fn put(&mut self, at: usize, value: u32) -> Result<(), Error> {
-        if self.uncertain {
-            return Err(Error::Uncertain);
-        }
-        self.bar.write32(at as u64 * 4, value).map_err(|_| {
-            self.uncertain = true;
-            Error::Uncertain
-        })
-    }
-    fn extent(&self, at: Location, count: usize) -> Result<(), Error> {
-        if self.uncertain {
-            return Err(Error::Uncertain);
-        }
-        let bytes = (count as u64).checked_mul(8).ok_or(Error::Invalid)?;
-        if count > 512
-            || at.address & 7 != 0
-            || at.tier == Tier::Disk
-            || at.address.checked_add(bytes).is_none()
-            || (at.tier == Tier::Vram
-                && (at.address > self.vram_bytes || bytes > self.vram_bytes - at.address))
-        {
-            return Err(Error::Invalid);
-        }
-        Ok(())
+        self.bar
+            .write32(at as u64 * 4, value)
+            .map_err(|_| Error::Uncertain)
     }
     fn window_read(&mut self, address: u64, words: &mut [u64]) -> Result<(), Error> {
         let bytes = unsafe {
@@ -111,21 +79,15 @@ impl<'a, R: Ram, B: Registers> Mmu<'a, R, B> {
                 core::mem::size_of_val(words),
             )
         };
-        super::super::aperture::read(&mut self.bar, self.vram_bytes, address, bytes).map_err(|_| {
-            self.uncertain = true;
-            Error::Uncertain
-        })
+        super::super::aperture::read(&mut self.bar, self.vram_bytes, address, bytes)
+            .map_err(|_| Error::Uncertain)
     }
     fn window_write(&mut self, address: u64, words: &[u64]) -> Result<(), Error> {
         let bytes = unsafe {
             core::slice::from_raw_parts(words.as_ptr().cast::<u8>(), core::mem::size_of_val(words))
         };
-        super::super::aperture::write(&mut self.bar, self.vram_bytes, address, bytes).map_err(
-            |_| {
-                self.uncertain = true;
-                Error::Uncertain
-            },
-        )
+        super::super::aperture::write(&mut self.bar, self.vram_bytes, address, bytes)
+            .map_err(|_| Error::Uncertain)
     }
     fn invalidate_request(&mut self, root: Location, replay: bool) -> Result<u64, Error> {
         if root.tier == Tier::Disk || root.address & 4095 != 0 || root.address >> 52 != 0 {
@@ -166,7 +128,6 @@ impl<R: Ram, B: Registers> Hardware for Mmu<'_, R, B> {
         self.write_entries(at, &[value])
     }
     fn read_entries(&mut self, at: Location, values: &mut [u64]) -> Result<(), Error> {
-        self.extent(at, values.len())?;
         if at.tier == Tier::Ram {
             self.ram.read(at.address, values)
         } else {
@@ -174,7 +135,6 @@ impl<R: Ram, B: Registers> Hardware for Mmu<'_, R, B> {
         }
     }
     fn write_entries(&mut self, at: Location, values: &[u64]) -> Result<(), Error> {
-        self.extent(at, values.len())?;
         if at.tier == Tier::Ram {
             self.ram.write(at.address, values)
         } else {
@@ -185,10 +145,7 @@ impl<R: Ram, B: Registers> Hardware for Mmu<'_, R, B> {
         self.write_entries(at, &[0; 512])
     }
     fn flush(&mut self) -> Result<(), Error> {
-        self.ram.flush().map_err(|e| {
-            self.uncertain = true;
-            e
-        })?;
+        self.ram.flush().map_err(|e| e)?;
         fence(Ordering::SeqCst);
         self.get(WINDOW)?;
         Ok(())
@@ -197,12 +154,6 @@ impl<R: Ram, B: Registers> Hardware for Mmu<'_, R, B> {
         self.invalidate_request(root, false)
     }
     fn completed(&mut self, ticket: &u64) -> Result<bool, Error> {
-        if self.uncertain {
-            return Err(Error::Uncertain);
-        }
-        if *ticket == 0 || *ticket > self.next {
-            return Err(Error::Stale);
-        }
         if *ticket <= self.completed {
             return Ok(true);
         }

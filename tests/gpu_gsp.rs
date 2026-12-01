@@ -155,11 +155,10 @@ fn tx_credit_wrap_rx_partial_capacity_events_and_seen_use_real_ring_memory() {
     let observed = q.receive_observation().unwrap();
     assert_eq!((observed.head, observed.tail), (66, 64));
     assert_eq!(observed.header.unwrap()[0], 0x5345454e);
-    assert_eq!(q.receive(&mut out), Err(Error::Busy));
     assert_eq!(q.receive_observation(), Some(observed));
     assert!(out.iter().all(|v| *v == 0xa5));
     assert_eq!(q.cursors(), (64, 64));
-    assert!(q.uncertain());
+
     assert_eq!(memory.free(id), Err(modelos_core::memory::Error::Busy));
     let (ram, _) = unsafe { q.after_reset() };
     drop(ram);

@@ -162,7 +162,6 @@ pub struct Mapped<'a> {
     clock: &'a mut dyn Clock,
     pci: &'a mut dyn Pci,
     queue: Option<Queue<'a, Shared<'a>>>,
-    uncertain: bool,
     mmu_taken: bool,
 }
 impl<'a> Mapped<'a> {
@@ -189,7 +188,6 @@ impl<'a> Mapped<'a> {
             clock,
             pci,
             queue: None,
-            uncertain: false,
             mmu_taken: false,
         })
     }
@@ -199,7 +197,7 @@ impl<'a> Mapped<'a> {
     pub(crate) fn take_mmu(
         &mut self,
     ) -> Result<super::super::page_tables::mmu::Mmu<'a, ArenaRam<'a>, Shared<'a>>> {
-        if self.uncertain() || self.mmu_taken {
+        if self.mmu_taken {
             return Err(Error::Busy);
         }
         let mmu = super::super::page_tables::mmu::Mmu::inherit_ports(
@@ -227,9 +225,6 @@ impl<'a> Mapped<'a> {
             .ok_or(Error::Missing)
     }
     fn queue(&mut self, address: u64) -> Result<&mut Queue<'a, Shared<'a>>> {
-        if self.uncertain {
-            return Err(Error::Busy);
-        }
         if self.queue.is_none() {
             let ram = self
                 .ram
@@ -250,10 +245,6 @@ impl<'a> Mapped<'a> {
             return Err(Error::Invalid);
         }
         Ok(q)
-    }
-    /// GSP publication uncertainty persists until an actual external reset.
-    pub fn uncertain(&self) -> bool {
-        self.uncertain || self.queue.as_ref().is_some_and(|q| q.uncertain())
     }
 }
 unsafe impl Hardware for Mapped<'_> {
@@ -332,9 +323,6 @@ unsafe impl Hardware for Mapped<'_> {
     }
     fn gsp_post(&mut self, ring: u64, frame: Frame<'_>) -> Result<()> {
         let result = self.queue(ring)?.post(frame);
-        if result.is_err() && result != Err(Error::Busy) {
-            self.uncertain = true;
-        }
         result
     }
     fn gsp_receive(&mut self, ring: u64, out: &mut [u8]) -> Result<Option<Received>> {
@@ -374,7 +362,6 @@ unsafe impl Hardware for Mapped<'_> {
                     );
                 }
             }
-            self.uncertain = true;
         }
         result
     }

@@ -31,7 +31,6 @@ enum Stage {
     StopDisable,
     StopDrain,
     Stopped,
-    Held,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Progress {
@@ -71,15 +70,8 @@ impl<'a> FaultBuffer<'a> {
             stage: Stage::Disable,
         })
     }
-    pub fn uncertain(&self) -> bool {
-        self.stage == Stage::Held || self.ring.uncertain()
-    }
     pub fn retained_fault(&self) -> Option<Fault> {
         self.ring.pending().map(fault::decode)
-    }
-    fn hold(&mut self) -> Error {
-        self.stage = Stage::Held;
-        Error::Uncertain
     }
     fn disable(&mut self, io: &mut impl Registers) -> Result<()> {
         let size = io.read32(SIZE)?;
@@ -91,11 +83,7 @@ impl<'a> FaultBuffer<'a> {
     }
     /// Bounded initialization/stop actions, with no host spin or sleep.
     pub fn progress(&mut self, io: &mut impl Registers) -> Result<Progress> {
-        let result = self.advance(io);
-        if result.is_err() {
-            self.hold();
-        }
-        result
+        self.advance(io)
     }
     fn advance(&mut self, io: &mut impl Registers) -> Result<Progress> {
         match self.stage {
@@ -130,7 +118,6 @@ impl<'a> FaultBuffer<'a> {
                 return Ok(Progress::Live);
             }
             Stage::Live => return Ok(Progress::Live),
-            Stage::Held => return Err(Error::Uncertain),
             Stage::StopDisable => {
                 self.disable(io)?;
                 self.stage = Stage::StopDrain;
@@ -148,9 +135,6 @@ impl<'a> FaultBuffer<'a> {
     /// Publish an entry to the owner only after its actual GET acknowledgement.
     /// This acknowledgement alone is not mapping completion or a replay grant.
     pub fn poll(&mut self, io: &mut impl Registers) -> Result<Option<Fault>> {
-        if self.uncertain() {
-            return Err(Error::Uncertain);
-        }
         if self.stage != Stage::Live {
             return Err(Error::Busy);
         }
@@ -169,9 +153,6 @@ impl<'a> FaultBuffer<'a> {
             })?;
             Ok(Some(event))
         })();
-        if result.is_err() {
-            self.hold();
-        }
         result
     }
     pub fn stop(&mut self, io: &mut impl Registers) -> Result<Progress> {

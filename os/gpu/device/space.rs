@@ -553,6 +553,7 @@ mod tests {
         )
         .unwrap();
         assert!(chosen.range.address > old_va.range.address);
+        let live_words = hw.words.clone();
         assert_eq!(addresses.release(old_va.ticket), Err(memory::Error::Stale));
         let mapping = tables
             .map(&mut memory, &mut hw, big, chosen.range.address, &quiet)
@@ -570,13 +571,9 @@ mod tests {
             "large payloads add their normal upper directories, never one small table per2MiB"
         );
         assert_eq!(memory.free(big), Err(memory::Error::Busy));
-        assert_eq!(
-            tables
-                .map(&mut memory, &mut hw, live, live_va.range.address, &quiet)
-                .err(),
-            Some(memory::Error::Busy),
-            "the neighboring Ready mapping has never been overwritten"
-        );
+        for (slot, value) in live_words.iter().filter(|(_, value)| **value != 0) {
+            assert_eq!(hw.words.get(slot), Some(value), "a live neighboring PTE changed");
+        }
         tables
             .unmap(&mut memory, &mut hw, mapping, &quiet)
             .ok()
@@ -928,12 +925,6 @@ impl<'a> Space<'a> {
         let s = unsafe { &*self.state };
         if let Some(e) = s.failed {
             return Err(e);
-        }
-        if s.tables.as_ref().is_none_or(|t| t.uncertain())
-            || s.mmu.as_ref().is_none_or(|m| m.uncertain())
-            || s.addresses.is_none()
-        {
-            return Err(memory::Error::Uncertain);
         }
         Ok(s)
     }

@@ -186,11 +186,6 @@ impl<'a, S: BlockQueue> Restore<'a, S> {
         }
         let result = self.advance(preemption);
         if let Err(e) = result {
-            if let Some(step) = self.step.as_mut() {
-                if !step.is_drained() {
-                    step.quarantine();
-                }
-            }
             self.failed = Some(e);
         }
         result
@@ -204,7 +199,9 @@ impl<'a, S: BlockQueue> Restore<'a, S> {
         let step = self.step.as_mut().ok_or(Error::State)?;
         let executor = self.executor.as_mut().ok_or(Error::State)?;
         if let Some(completion) = executor.poll()? {
+            let result = completion.result;
             step.complete(0, completion)?;
+            result?;
         }
         if step.status() == Status::Complete {
             let executor = self.executor.take().unwrap();

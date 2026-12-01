@@ -188,7 +188,6 @@ pub struct Queue<'a, R> {
     tx: u32,
     rx: u32,
     receive_observation: Option<ReceiveObservation>,
-    uncertain: bool,
 }
 impl<'a, R: Registers> Queue<'a, R> {
     /// Bind the actual initialized shared ring at its owned Object offset.
@@ -231,7 +230,6 @@ impl<'a, R: Registers> Queue<'a, R> {
                 tx,
                 rx,
                 receive_observation: None,
-                uncertain: false,
             }),
             Err(e) => Err((e, ram, registers)),
         }
@@ -243,13 +241,9 @@ impl<'a, R: Registers> Queue<'a, R> {
     /// Only actual firmware TX consumption returns ring credit. This is not
     /// an RPC success receipt. Busy/corrupt/wrap refusal changes no ring bytes.
     pub fn post(&mut self, frame: Frame<'_>) -> Result<()> {
-        if self.uncertain {
-            return Err(Error::Busy);
-        }
         let consumed = self.registers.read32(TX_TAIL)?;
         let live = self.tx.wrapping_sub(consumed);
         if live > SLOTS {
-            self.uncertain = true;
             return Err(Error::Invalid);
         }
         if frame.slots as u32 > SLOTS - live {
@@ -266,7 +260,6 @@ impl<'a, R: Registers> Queue<'a, R> {
         }
         fence(Ordering::Release);
         if let Err(error) = self.registers.write32(TX_HEAD, next) {
-            self.uncertain = true;
             return Err(error);
         }
         self.tx = next;
@@ -276,9 +269,6 @@ impl<'a, R: Registers> Queue<'a, R> {
     /// frames return None; a short output or bad header never acknowledges a
     /// slot or changes output. No expected/captured reply bytes are accepted.
     pub fn receive(&mut self, out: &mut [u8]) -> Result<Option<Received>> {
-        if self.uncertain {
-            return Err(Error::Busy);
-        }
         let head = self.registers.read32(RX_HEAD)?;
         let ready = head.wrapping_sub(self.rx);
         self.receive_observation = Some(ReceiveObservation {
@@ -290,7 +280,6 @@ impl<'a, R: Registers> Queue<'a, R> {
             return Ok(None);
         }
         if ready > SLOTS {
-            self.uncertain = true;
             return Err(Error::Invalid);
         }
         fence(Ordering::Acquire);
@@ -302,7 +291,6 @@ impl<'a, R: Registers> Queue<'a, R> {
         let (kind, bytes, slots) = match wire_header(&header) {
             Ok(v) => v,
             Err(error) => {
-                self.uncertain = true;
                 return Err(error);
             }
         };
@@ -329,20 +317,14 @@ impl<'a, R: Registers> Queue<'a, R> {
         self.ram.write_bytes(first, &0x5345454eu32.to_le_bytes())?;
         fence(Ordering::Release);
         if let Err(error) = self.registers.write32(RX_TAIL, next) {
-            self.uncertain = true;
             return Err(error);
         }
         self.rx = next;
         Ok(Some(Received { kind, bytes }))
     }
-    /// Metadata from the original receive. Once an error quarantines this
-    /// queue, later Busy polls retain that first refusal's observed bytes.
+    /// Metadata from the last actual receive, retained for the reset owner.
     pub fn receive_observation(&self) -> Option<ReceiveObservation> {
         self.receive_observation
-    }
-    /// Unknown MMIO publication retains the entire ring; no timeout clears it.
-    pub fn uncertain(&self) -> bool {
-        self.uncertain
     }
     /// Actual observed owner cursors, not readiness/completion flags.
     pub fn cursors(&self) -> (u32, u32) {

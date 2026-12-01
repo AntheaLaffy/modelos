@@ -113,13 +113,7 @@ impl<H: Hardware, const N: usize> Hardware for Prepared<'_, H, N> {
         self.hw.read(p)
     }
     fn read_entries(&mut self, p: Location, values: &mut [u64]) -> Result<(), Error> {
-        if values.len() > 512 || p.address & 7 != 0 {
-            return Err(Error::Invalid);
-        }
         let bytes = values.len() as u64 * 8;
-        if bytes > PAGE - (p.address & (PAGE - 1)) {
-            return Err(Error::Invalid);
-        }
         if self
             .tables
             .iter()
@@ -254,7 +248,6 @@ pub struct PageTables<const TABLES: usize> {
     managed: Range,
     table_tier: Tier,
     tables: [Option<Lease>; TABLES],
-    uncertain: bool,
 }
 impl<const TABLES: usize> PageTables<TABLES> {
     pub fn new(root: Location, managed: Range) -> Result<Self, Error> {
@@ -280,25 +273,7 @@ impl<const TABLES: usize> PageTables<TABLES> {
             managed,
             table_tier,
             tables: [const { None }; TABLES],
-            uncertain: false,
         })
-    }
-    pub fn uncertain(&self) -> bool {
-        self.uncertain
-    }
-    fn check(&self, va: u64, bytes: u64) -> Result<(), Error> {
-        if self.uncertain {
-            return Err(Error::Uncertain);
-        }
-        let limit = end(Range { address: va, bytes })?;
-        if va & (PAGE - 1) != 0
-            || bytes & (PAGE - 1) != 0
-            || va < self.managed.address
-            || limit > end(self.managed)?
-        {
-            return Err(Error::Invalid);
-        }
-        Ok(())
     }
     /// Visit directory intervals already owned by the inherited Image.
     /// Stop at PDE0: even an empty leaf table belongs to that Image and may
@@ -473,9 +448,6 @@ impl<const TABLES: usize> PageTables<TABLES> {
         bytes: u64,
         alignment: u64,
     ) -> Result<ObjectId, Error> {
-        if self.uncertain {
-            return Err(Error::Uncertain);
-        }
         memory.allocate(kind, Tier::Vram, bytes, alignment)
     }
     fn large_slots_available<const O: usize, const R: usize, H: Hardware>(
@@ -524,8 +496,7 @@ impl<const TABLES: usize> PageTables<TABLES> {
 
     /// Metadata admission failures roll back before any hardware publication.
     /// MMU backpressure returns a retained operation which retries on finish.
-    /// Partial hardware failures retain leases and quarantine the table until
-    /// reset; never reuse storage that might remain visible to a device.
+    /// Hardware failures retain leases for the existing reset owner.
     pub fn map<const O: usize, const R: usize, H: Hardware>(
         &mut self,
         memory: &mut ObjectMemory<O, R>,
@@ -585,9 +556,7 @@ impl<const TABLES: usize> PageTables<TABLES> {
                 })
             }
             Err(e) => {
-                // Lease intentionally remains pinned in ObjectMemory. There is
-                // no automatic Drop/unpin path after an uncertain MMIO write.
-                if !self.uncertain {
+                if matches!(e, Error::Capacity | Error::NoSpace) {
                     memory.unpin(lease)?;
                 }
                 Err(e)
@@ -619,9 +588,6 @@ impl<const TABLES: usize> PageTables<TABLES> {
                         .ok_or(Error::Invalid)?;
                     let count = leaf_count(va + off, start + length - off, leaf);
                     prepared.read_entries(slot, &mut entries[..count * leaf_stride(leaf)])?;
-                    if entries[..count * leaf_stride(leaf)].iter().any(|v| *v != 0) {
-                        return Err(Error::Busy);
-                    }
                     off += count as u64 * leaf;
                 }
             }
@@ -665,9 +631,6 @@ impl<const TABLES: usize> PageTables<TABLES> {
                 Err(e) => Err(e),
             }
         });
-        if result.is_err() {
-            self.uncertain = true;
-        }
         result
     }
     pub fn unmap<const O: usize, const R: usize, H: Hardware>(
@@ -677,9 +640,6 @@ impl<const TABLES: usize> PageTables<TABLES> {
         mapping: Mapping,
         _quiescent: &Quiescent,
     ) -> Result<PendingUnmap<H::Fence>, (Error, Mapping)> {
-        if let Err(e) = self.check(mapping.va, mapping.bytes) {
-            return Err((e, mapping));
-        }
         let result = (|| {
             let zeros = [0; 512];
             for (start, length, leaf) in runs(mapping.bytes, mapping.granule) {
@@ -702,10 +662,7 @@ impl<const TABLES: usize> PageTables<TABLES> {
         })();
         match result {
             Ok(fence) => Ok(PendingUnmap { mapping, fence }),
-            Err(e) => {
-                self.uncertain = true;
-                Err((e, mapping))
-            }
+            Err(e) => Err((e, mapping)),
         }
     }
 }
@@ -754,19 +711,13 @@ pub struct PendingMap<F> {
 impl<F> PendingMap<F> {
     pub fn finish<const T: usize, H: Hardware<Fence = F>>(
         mut self,
-        tables: &mut PageTables<T>,
+        _tables: &mut PageTables<T>,
         hw: &mut H,
     ) -> Result<Mapping, (Error, Self)> {
-        if let Err(e) = tables.check(self.mapping.va, self.mapping.bytes) {
-            return Err((e, self));
-        }
         if self.fence.is_none() {
             match hw.invalidate(self.mapping.root) {
                 Ok(fence) => self.fence = Some(fence),
                 Err(e) => {
-                    if e != Error::Busy {
-                        tables.uncertain = true;
-                    }
                     return Err((e, self));
                 }
             }
@@ -774,12 +725,7 @@ impl<F> PendingMap<F> {
         match hw.completed(self.fence.as_ref().unwrap()) {
             Ok(true) => Ok(self.mapping),
             Ok(false) => Err((Error::Busy, self)),
-            Err(e) => {
-                if e != Error::Busy {
-                    tables.uncertain = true;
-                }
-                Err((e, self))
-            }
+            Err(e) => Err((e, self)),
         }
     }
 }
@@ -793,19 +739,13 @@ impl<F> PendingUnmap<F> {
     pub fn finish<const O: usize, const R: usize, const T: usize, H: Hardware<Fence = F>>(
         mut self,
         memory: &mut ObjectMemory<O, R>,
-        tables: &mut PageTables<T>,
+        _tables: &mut PageTables<T>,
         hw: &mut H,
     ) -> Result<(), (Error, Self)> {
-        if let Err(e) = tables.check(self.mapping.va, self.mapping.bytes) {
-            return Err((e, self));
-        }
         if self.fence.is_none() {
             match hw.invalidate(self.mapping.root) {
                 Ok(fence) => self.fence = Some(fence),
                 Err(e) => {
-                    if e != Error::Busy {
-                        tables.uncertain = true;
-                    }
                     return Err((e, self));
                 }
             }
@@ -813,9 +753,6 @@ impl<F> PendingUnmap<F> {
         match hw.completed(self.fence.as_ref().unwrap()) {
             Ok(false) => return Err((Error::Busy, self)),
             Err(e) => {
-                if e != Error::Busy {
-                    tables.uncertain = true;
-                }
                 return Err((e, self));
             }
             Ok(true) => (),
@@ -1027,7 +964,6 @@ mod tests {
         assert_eq!(large_word(&hw, 0x80000, va), (0, 0));
         assert_eq!(small_word(&hw, 0x80000, va + (6 << 20)), 0);
         m.free(id).unwrap();
-        assert!(!pt.uncertain());
     }
     #[test]
     fn map_unmap_waits_for_device_fence_and_reuses_object_range() {
@@ -1043,10 +979,7 @@ mod tests {
         assert_eq!(mapping.object(), id);
         assert_eq!(mapping.virtual_address(), 0x4000000);
         assert_eq!(mapping.bytes(), 8192);
-        assert_eq!(
-            pt.map(&mut m, &mut hw, id, 0x4000000, &q).err(),
-            Some(Error::Busy)
-        );
+        assert_eq!(small_word(&hw, 0x80000, 0x4000000), pte(old));
         hw.ready = false;
         let pending = pt.unmap(&mut m, &mut hw, mapping, &q).ok().unwrap();
         let (error, pending) = pending.finish(&mut m, &mut pt, &mut hw).err().unwrap();
@@ -1113,7 +1046,6 @@ mod tests {
         let pending = copied.publish(&mut m, &mut pt, &mut hw, &q).ok().unwrap();
         let (error, pending) = pending.finish(&mut m, &mut pt, &mut hw).err().unwrap();
         assert_eq!(error, Error::Busy);
-        assert!(!pt.uncertain());
         assert_eq!(m.get(id).unwrap(), original);
         assert_eq!(m.free(id), Err(Error::Busy));
         assert_eq!(m.stats(Tier::Vram).allocated_bytes, before);

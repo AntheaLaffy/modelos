@@ -110,7 +110,6 @@ impl<const T: usize> PageTables<T> {
             ) {
                 return Err(Error::Invalid);
             }
-            self.check(va, ready.object.bytes)?;
             if fault.address < va || fault.address >= va + ready.object.bytes {
                 return Err(Error::Invalid);
             }
@@ -156,24 +155,14 @@ impl<const T: usize> PageTables<T> {
                     replayed: false,
                 })
             }
-            Err(error) => {
-                if self.uncertain {
-                    // partial hardware publication: reachable owner, never an unpin
-                    Ok(Demand {
-                        context,
-                        fault,
-                        pending: None,
-                        mapping: Some(mapping),
-                        error: Some(error),
-                        replayed: false,
-                    })
-                } else {
-                    memory
-                        .unpin(mapping.lease)
-                        .expect("unpublished first-touch lease");
-                    Err((error, ready))
-                }
-            }
+            Err(error) => Ok(Demand {
+                context,
+                fault,
+                pending: None,
+                mapping: Some(mapping),
+                error: Some(error),
+                replayed: false,
+            }),
         }
     }
 }
@@ -605,9 +594,6 @@ impl<const WORDS: usize> Declared<WORDS> {
         let (word, bit) = ((touch.index / 64) as usize, 1u64 << (touch.index % 64));
         if self.placed[word] & bit != 0 {
             return Ok(Placed::Repeated);
-        }
-        if tables.uncertain() {
-            return Err(Error::Uncertain);
         }
         let alignment = if touch.bytes >= LARGE && touch.va & (LARGE - 1) == 0 {
             LARGE
@@ -1116,15 +1102,9 @@ mod tests {
         )
         .unwrap();
         // The pool's backed part: the two heads.
-        let pool_backing = crate::memory::KvBacking::reserve(
-            &mut memory,
-            Tier::Vram,
-            0x6000,
-            PAGE,
-            64,
-            1,
-        )
-        .unwrap();
+        let pool_backing =
+            crate::memory::KvBacking::reserve(&mut memory, Tier::Vram, 0x6000, PAGE, 64, 1)
+                .unwrap();
         let pool = KvPool::from_backing(&memory, pool_backing).unwrap();
         let range = KvTail::from_layouts(VA, &layout(32, 0x2100), &layout(255, 0x10000), 0x4000)
             .unwrap()

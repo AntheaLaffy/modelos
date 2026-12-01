@@ -112,9 +112,6 @@ impl<const T: usize> PageTables<T> {
         resource: Resource,
         _quiescent: &Quiescent,
     ) -> Result<PendingWindow<H::Fence>, (Error, Resource)> {
-        if self.root != resource.root {
-            return Err((Error::Stale, resource));
-        }
         let granule = if resource.offset & (LARGE - 1) == 0 {
             LARGE
         } else {
@@ -151,10 +148,6 @@ impl<F> PendingWindow<F> {
         hw: &mut H,
     ) -> Result<Window, (Error, Self)> {
         let result = (|| {
-            if self.resource.root != tables.root {
-                return Err(Error::Stale);
-            }
-            tables.check(self.resource.offset, self.resource.vram)?;
             if self.fence.is_none() {
                 self.fence = Some(hw.invalidate(self.resource.root)?);
             }
@@ -197,12 +190,7 @@ impl<F> PendingWindow<F> {
             Ok(()) => Ok(Window {
                 resource: self.resource,
             }),
-            Err(error) => {
-                if !matches!(error, Error::Busy | Error::Stale) {
-                    tables.uncertain = true;
-                }
-                Err((error, self))
-            }
+            Err(error) => Err((error, self)),
         }
     }
 }

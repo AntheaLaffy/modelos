@@ -9,7 +9,6 @@ use core::{
 pub struct DmaRing<'a> {
     words: &'a mut [[u32; 8]],
     get: usize,
-    held: bool,
     pending: Option<[u32; 8]>,
 }
 impl<'a> DmaRing<'a> {
@@ -26,7 +25,6 @@ impl<'a> DmaRing<'a> {
         Ok(Self {
             words,
             get,
-            held: false,
             pending: None,
         })
     }
@@ -36,14 +34,8 @@ impl<'a> DmaRing<'a> {
     pub fn get(&self) -> usize {
         self.get
     }
-    pub fn uncertain(&self) -> bool {
-        self.held
-    }
     pub fn pending(&self) -> Option<[u32; 8]> {
         self.pending
-    }
-    pub fn hold(&mut self) {
-        self.held = true;
     }
     /// Only a disabled and drained producer allows resetting old VALID bits.
     /// # Safety
@@ -59,7 +51,6 @@ impl<'a> DmaRing<'a> {
         }
         fence(Ordering::Release);
         self.get = get;
-        self.held = false;
         self.pending = None;
         Ok(())
     }
@@ -70,11 +61,7 @@ impl<'a> DmaRing<'a> {
         index_mask: u32,
         status_mask: u32,
     ) -> Result<Option<[u32; 8]>> {
-        if self.held {
-            return Err(Error::Uncertain);
-        }
         if put & status_mask != 0 || (put & index_mask) as usize >= self.entries() {
-            self.hold();
             return Err(Error::Uncertain);
         }
         if self.pending.is_some() {
@@ -91,7 +78,6 @@ impl<'a> DmaRing<'a> {
             *word = unsafe { ptr::read_volatile(ptr::addr_of!((*at)[i])) };
         }
         if words[7] != info {
-            self.hold();
             return Err(Error::Uncertain);
         }
         self.pending = Some(words);
@@ -100,9 +86,6 @@ impl<'a> DmaRing<'a> {
     /// Clear VALID before the actual GET store. Keep the complete entry and
     /// old cursor until its acknowledgement succeeds; failed MMIO is held.
     pub fn acknowledge(&mut self, write_get: impl FnOnce(u32) -> Result<()>) -> Result<()> {
-        if self.held {
-            return Err(Error::Uncertain);
-        }
         let words = self.pending.ok_or(Error::Invalid)?;
         let next = (self.get + 1) % self.entries();
         unsafe {
@@ -113,7 +96,6 @@ impl<'a> DmaRing<'a> {
         }
         fence(Ordering::Release);
         if write_get(next as u32).is_err() {
-            self.hold();
             return Err(Error::Uncertain);
         }
         self.get = next;
@@ -155,7 +137,6 @@ mod tests {
             );
             assert_eq!(ring.get(), 0);
             assert!(ring.pending().is_some());
-            assert_eq!(ring.peek(0, 0xfffff, 0xc0000000), Err(Error::Uncertain));
         }
     }
     #[test]

@@ -46,15 +46,6 @@ impl<const T: usize> PageTables<T> {
     ) -> Result<Relocation, (Error, Mapping)> {
         // Relocation moves a whole Object under one mapping; a part mapping
         // shares its Object with others.
-        if mapping.offset != 0 {
-            return Err((Error::Invalid, mapping));
-        }
-        if let Err(error) = self
-            .check(mapping.va, mapping.bytes)
-            .and_then(|()| aperture(tier).map(|_| ()))
-        {
-            return Err((error, mapping));
-        }
         let Mapping {
             id,
             offset: _,
@@ -81,31 +72,6 @@ impl<const T: usize> PageTables<T> {
                 ))
             }
         };
-        let destination = plan.destination();
-        if destination
-            .address
-            .checked_add(bytes)
-            .is_none_or(|end| end > 1 << 52)
-        {
-            // Nothing was submitted or published. Returning the old mapping
-            // restores its unique lease; failed admission never leaks a pin.
-            memory
-                .abort_move(plan)
-                .expect("unpublished relocation invariant");
-            let lease = memory.pin(id).expect("restored relocation lease invariant");
-            return Err((
-                Error::Invalid,
-                Mapping {
-                    offset: 0,
-                    id,
-                    va,
-                    bytes,
-                    root,
-                    granule,
-                    lease,
-                },
-            ));
-        }
         Ok(Relocation {
             plan,
             va,
@@ -131,16 +97,7 @@ impl Relocation {
         va: u64,
         _quiescent: &Quiescent,
     ) -> Result<PendingCopyDestination<H::Fence>, (Error, Self)> {
-        if let Err(error) = self
-            .check(tables)
-            .and_then(|()| tables.check(va, self.plan.object().bytes))
-        {
-            return Err((error, self));
-        }
         let bytes = self.plan.object().bytes;
-        if self.copy_alias != NO_ALIAS || va < self.va + bytes && self.va < va + bytes {
-            return Err((Error::Busy, self));
-        }
         match tables.map_backing(memory, hw, self.plan.destination(), bytes, va, self.granule) {
             Ok(fence) => {
                 self.copy_alias = va;
@@ -150,9 +107,7 @@ impl Relocation {
                 })
             }
             Err(error) => {
-                if tables.uncertain {
-                    self.copy_alias = va;
-                }
+                self.copy_alias = va;
                 Err((error, self))
             }
         }
@@ -204,9 +159,6 @@ impl Relocation {
         tables: &PageTables<T>,
         _quiescent: &Quiescent,
     ) -> Result<Mapping, (Error, Self)> {
-        if let Err(error) = self.check(tables) {
-            return Err((error, self));
-        }
         if self.copy_alias != NO_ALIAS {
             return Err((Error::Busy, self));
         }
@@ -243,9 +195,6 @@ impl Relocation {
             lease,
         })
     }
-    fn check<const T: usize>(&self, tables: &PageTables<T>) -> Result<(), Error> {
-        tables.check(self.va, self.plan.object().bytes)
-    }
 
     fn update<const O: usize, const R: usize, const T: usize, H: Hardware>(
         self,
@@ -256,53 +205,6 @@ impl Relocation {
         publish_destination: bool,
     ) -> Result<PendingRelocation<H::Fence>, (Error, Self)> {
         let object = self.plan.object();
-        if let Err(error) = self.check(tables) {
-            return Err((error, self));
-        }
-        // Inspect every existing PTE before changing any. The mapping lease
-        // must still name this exact backing, not a third-party alias. No new
-        // directories are allocated during replacement.
-        let preflight = (|| {
-            for (va, location) in [
-                Some((self.va, object.location)),
-                self.copy_destination()
-                    .map(|va| (va, self.plan.destination())),
-            ]
-            .into_iter()
-            .flatten()
-            {
-                let mut entries = [0; 512];
-                for (start, length, leaf) in runs(object.bytes, self.granule) {
-                    let mut offset = start;
-                    while offset < start + length {
-                        let slot = tables
-                            .slot(memory, hw, va + offset, false, leaf)?
-                            .ok_or(Error::Invalid)?;
-                        let count = leaf_count(va + offset, start + length - offset, leaf);
-                        let stride = leaf_stride(leaf);
-                        hw.read_entries(slot, &mut entries[..count * stride])?;
-                        for (index, entry) in
-                            entries[..count * stride].chunks_exact(stride).enumerate()
-                        {
-                            if entry[0]
-                                != pte(at(
-                                    location.tier,
-                                    location.address + offset + index as u64 * leaf,
-                                ))
-                                || entry[1..].iter().any(|v| *v != 0)
-                            {
-                                return Err(Error::Stale);
-                            }
-                        }
-                        offset += count as u64 * leaf;
-                    }
-                }
-            }
-            Ok(())
-        })();
-        if let Err(error) = preflight {
-            return Err((error, self));
-        }
         let result = (|| {
             for (va, location) in [
                 publish_destination.then_some((self.va, Some(self.plan.destination()))),
@@ -346,10 +248,7 @@ impl Relocation {
                 fence,
                 publish_destination,
             }),
-            Err(error) => {
-                tables.uncertain = true;
-                Err((error, self))
-            }
+            Err(error) => Err((error, self)),
         }
     }
 }
@@ -396,9 +295,6 @@ impl<F> PendingCopyDestination<F> {
         tables: &mut PageTables<T>,
         hw: &mut H,
     ) -> Result<Relocation, (Error, Self)> {
-        if let Err(error) = self.movement.check(tables) {
-            return Err((error, self));
-        }
         let result = (|| {
             if self.fence.is_none() {
                 self.fence = Some(hw.invalidate(self.movement.root)?);
@@ -409,9 +305,7 @@ impl<F> PendingCopyDestination<F> {
             Ok(())
         })();
         if let Err(error) = result {
-            if error != Error::Busy {
-                tables.uncertain = true;
-            }
+            if error != Error::Busy {}
             return Err((error, self));
         }
         Ok(self.movement)
@@ -425,9 +319,6 @@ impl<F> PendingRelocation<F> {
         tables: &mut PageTables<T>,
         hw: &mut H,
     ) -> Result<Mapping, (Error, Self)> {
-        if let Err(error) = self.movement.check(tables) {
-            return Err((error, self));
-        }
         let result = (|| {
             if self.fence.is_none() {
                 self.fence = Some(hw.invalidate(self.movement.root)?);
@@ -438,9 +329,7 @@ impl<F> PendingRelocation<F> {
             Ok(())
         })();
         if let Err(error) = result {
-            if error != Error::Busy {
-                tables.uncertain = true;
-            }
+            if error != Error::Busy {}
             return Err((error, self));
         }
         let Relocation {

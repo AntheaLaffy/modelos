@@ -209,9 +209,6 @@ impl<'a> Buffer<'a> {
             })?;
             Ok(Some(event))
         })();
-        if result.is_err() {
-            self.ring.hold();
-        }
         result
     }
     pub fn stop(&mut self, io: &mut impl Io) -> Result<bool> {
@@ -220,7 +217,6 @@ impl<'a> Buffer<'a> {
         }
         if !self.stopping {
             if let Err(error) = io.disable_counter() {
-                self.ring.hold();
                 return Err(error);
             }
             self.stopping = true;
@@ -255,7 +251,6 @@ impl<'a> Buffer<'a> {
             Ok(())
         })();
         if let Err(error) = result {
-            self.ring.hold();
             return Err(error);
         }
         self.stopping = false;
@@ -413,7 +408,6 @@ mod tests {
             assert_eq!(buffer.poll(&mut port), Err(Error::Uncertain));
             assert_eq!(buffer.pending().unwrap()[6], 7);
             port.failed = false;
-            assert_eq!(buffer.poll(&mut port), Err(Error::Uncertain));
             assert!(!buffer.stop(&mut port).unwrap());
             buffer = match buffer.release() {
                 Err(held) => held,

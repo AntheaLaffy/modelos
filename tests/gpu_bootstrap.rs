@@ -419,7 +419,7 @@ fn mapped_actual_memory_and_same_gsp_queue_drive_the_executor_step() {
     let (mut h, _, _, _) = boot.into_parts();
     // No raw store may overwrite a LIVE ring after its first publication.
     assert_eq!(h.write(Space::Ram, 0x400200000, &[0; 4]), Err(Error::Busy));
-    assert!(!h.uncertain());
+
     drop(h);
     drop(rams);
     memory.unpin(lease).unwrap();
