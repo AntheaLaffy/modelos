@@ -2191,10 +2191,11 @@ impl<'c> Resources<'c> {
     /// AgentX and RQ5 27B samples waited for 8.95 GB with 2.6 GB and 4.4 GB
     /// free. A growth applies drained and its wake zeroes the state, so the
     /// kept extents carry nothing over (`Resources::keep_kv`). A KV in VRAM
-    /// past its Instance's share (`first` is RAM) or over two tiers, or with
-    /// a declared tail, does not extend.
+    /// past its Instance's share (`first` is RAM) or over two tiers, or a
+    /// growth to a layout with a tail, does not extend. A KV that has a tail
+    /// already spans its envelope's tokens, so it never grows.
     fn reserve_extension(&self, layout: KvLayout, first: Tier) -> Result<Option<ReservedState>> {
-        if layout.tail().is_some() || self.laid_tail().is_some() {
+        if layout.tail().is_some() {
             return Ok(None);
         }
         let count = self.kv_count;
