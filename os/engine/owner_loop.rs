@@ -13,6 +13,8 @@
 /// The event a pass publishes; public because the serving stage frames it.
 pub use crate::engine::objects::Event;
 use crate::engine::objects::{Admission, Handle};
+#[cfg(test)]
+use tests::OwnerFixture;
 use crate::engine::policy::Observation;
 use crate::{Error, Result};
 use alloc::{vec, vec::Vec};
@@ -165,7 +167,7 @@ pub unsafe fn schedule_plan(
             continue;
         };
         let channel =
-            <crate::step::Gpu as crate::engine::objects::Engine>::channel(&instance.engine);
+            crate::step::Gpu::channel(&instance.engine);
         let class = crate::engine::owner::registry::workload_class(info.id);
         let (Some(at), Ok(class)) = (runlist_of(held, channel), class) else {
             continue;
@@ -213,10 +215,14 @@ pub unsafe fn schedule_plan(
 /// outlive the closure. An Instance with a Step
 /// in flight that `lookup` cannot find is reported in `lost`, because the
 /// driver cannot see its channel and must not post another Step alongside it.
-pub fn pass<S>(
+macro_rules! owner_pass {
+    ($owner:ty; $name:ident, $post:ident, $poll:ident; $($generic:tt)*) => {
+pub fn $name<
+$($generic)*
+>(
     candidates: &mut [Candidate],
     storage: &mut S,
-    mut lookup: impl for<'b> FnMut(&'b mut S, u64) -> Option<&'b mut (dyn Instance + 'b)>,
+    mut lookup: impl for<'b> FnMut(&'b mut S, u64) -> Option<&'b mut $owner>,
     events: &mut [Option<Event>],
     runlists: &crate::gpu::runlist::Runlists,
     posted_at: &mut [u64; MAX_INSTANCES],
@@ -238,9 +244,9 @@ pub fn pass<S>(
             pass.lost += 1;
             continue;
         };
-        let was_in_flight = instance.in_flight();
+        let was_in_flight = instance.step_in_flight();
         if instance.needs_poll() {
-            let emitted = match poll(instance, &mut events[pass.events..], now) {
+            let emitted = match $poll(instance, &mut events[pass.events..], now) {
                 Ok(emitted) => emitted,
                 Err(error) => {
                     #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
@@ -267,7 +273,7 @@ pub fn pass<S>(
             // compute fence: one that answers before its prompt checkpoints
             // land keeps its flight for them, and its later poll answers
             // nothing (`Instance::poll_step`).
-            if was_in_flight && (emitted != 0 || !instance.in_flight()) {
+            if was_in_flight && (emitted != 0 || !instance.step_in_flight()) {
                 let since = posted_at[index];
                 if since != 0 && emitted != 0 {
                     // `elapsed_ns` is post-to-fence, which the owner times.
@@ -286,7 +292,7 @@ pub fn pass<S>(
                 posted_at[index] = 0;
             }
         }
-        candidate.in_flight = u32::from(instance.in_flight());
+        candidate.in_flight = u32::from(instance.step_in_flight());
     }
     order_events(&mut events[..pass.events]);
     // Each Instance's measured Step time and earliest next-token deadline,
@@ -342,7 +348,7 @@ pub fn pass<S>(
                         return Err(Error::State);
                     }
                 };
-                let posted = match post(instance, now) {
+                let posted = match $post(instance, now) {
                     Ok(posted) => posted,
                     Err(error) => {
                         #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
@@ -375,7 +381,7 @@ pub fn pass<S>(
             candidate.in_flight = u32::from(
                 lookup(storage, candidate.id)
                     .ok_or(Error::State)?
-                    .in_flight(),
+                    .step_in_flight(),
             );
         }
     }
@@ -397,6 +403,11 @@ pub fn pass<S>(
     });
     Ok(pass)
 }
+    };
+}
+owner_pass!(crate::engine::objects::Instance<crate::engine::ModelGpu<'a>>; pass, post, poll; 'a, S);
+#[cfg(test)]
+owner_pass!(dyn OwnerFixture + 'b; pass_fixture, post_fixture, poll_fixture; S);
 
 /// What one pass did.
 #[derive(Clone, Copy, Debug)]
@@ -460,109 +471,60 @@ impl Pass {
 // A prompt waits its original gather window, an in-flight Step retains its
 // channel, and a refused submission is returned without a shape retry.
 
-/// What one Instance reports about its ready work.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Ready {
-    pub prefill: u32,
-    pub decode: u32,
-}
-
-impl Ready {
-    /// No prompt or decode work is ready.
-    pub fn idle(&self) -> bool {
-        self.prefill == 0 && self.decode == 0
-    }
-}
-
-/// The Instance operations the loop drives, named as the runtime's own.
-/// `os/engine/registry` supplies the real one; a test supplies a plain one.
-pub trait Instance {
-    fn in_flight(&self) -> bool;
-    /// Pending admission/restore/cancellation receipts also need service
-    /// before a compute Step exists. They grant no compute-channel occupancy.
-    fn needs_poll(&self) -> bool {
-        self.in_flight()
-    }
-    fn ready(&self) -> Result<Ready>;
-    /// Whether the Instance's gather window has passed for this `ready` set.
-    fn gather(&mut self, ready: Ready, now: u64) -> bool;
-    /// Set the Step's row bounds. `Err` means the Image cannot serve them.
-    fn budget(&mut self, tokens: u32, prefill: u32, decode: u32) -> Result<()>;
-    fn submit(&mut self) -> Result<bool>;
-    /// Observe once; events appear only after the fence.
-    fn poll(&mut self, events: &mut [Option<Event>]) -> Result<Option<usize>>;
-    fn ack(&mut self, event: &Event, now: u64) -> Result<()>;
-    /// Record what the owner measured of this Instance's last Step, so its own
-    /// cost table can route with it.
-    ///
-    /// Default: nothing, for an Instance that does not route by cost.
-    fn observe(&mut self, _seen: &crate::engine::policy::Observation) {}
-    /// The tier this Instance would route to, if it routes by measured cost.
-    fn route(&self) -> Option<usize> {
-        None
-    }
-    /// The owner-measured post-to-fence time of this Instance's last Step
-    /// that emitted tokens; 0 until one has (`paced_out`).
-    fn step_ns(&self) -> u64 {
-        0
-    }
-    /// The earliest next-token deadline among this Instance's Requests that
-    /// still produce, on the owner clock; None without one (`paced_out`).
-    fn earliest_deadline(&self) -> Option<u64> {
-        None
-    }
-    /// The earliest of those deadlines still ahead of `now`; None when all
-    /// of its producing Requests are late (`paced_out`).
-    fn earliest_on_time(&self, _now: u64) -> Option<u64> {
-        None
-    }
-    /// Nanoseconds the device reported it was busy with the Step that just
-    /// fenced, or 0 when it reports none.
-    ///
-    /// Default: 0, for an Instance whose device has no clock. The owner reads
-    /// this at the fence, into `Observation::busy_ns`; a policy must read 0 as
-    /// "unknown", never as "the device was idle".
-    fn device_busy_ns(&self) -> u64 {
-        0
-    }
-}
-
 /// Post one Step for this Instance, if it has work and none is in flight.
 ///
 /// Returns how many Steps were posted, which is 0 or 1: an Instance has at
 /// most one Step posted at a time, and a Step with a fence outstanding blocks
 /// the next.
-pub fn post<I: Instance + ?Sized>(instance: &mut I, now: u64) -> Result<usize> {
-    if instance.in_flight() {
+macro_rules! owner_post {
+    ($owner:ty; $name:ident; $($generic:tt)*) => {
+pub fn $name<$($generic)*>(instance: &mut $owner, now: u64) -> Result<usize> {
+    if instance.step_in_flight() {
         return Ok(0);
     }
-    let ready = instance.ready()?;
-    if !instance.gather(ready, now) || ready.idle() {
+    let ready = instance.ready_work();
+    if !instance.gather_ready(ready, 0, now) || ready.idle() {
         return Ok(0);
     }
     // Ready Requests set demand; the Instance clamps it to its Image envelope.
-    instance.budget(u32::MAX, ready.prefill.max(1), ready.decode.max(1))?;
-    instance.submit().map(usize::from)
+    instance.configure_step_budget(crate::engine::objects::StepBudget {
+        prefill_tokens: u32::MAX,
+        prefill_batch: ready.prefill.max(1) as usize,
+        decode_batch: ready.decode.max(1) as usize,
+    })?;
+    instance.submit_step().map(usize::from)
 }
+    };
+}
+owner_post!(crate::engine::objects::Instance<crate::engine::ModelGpu<'a>>; post; 'a);
+#[cfg(test)]
+owner_post!(I; post_fixture; I: OwnerFixture + ?Sized);
 
 /// Observe one Instance's Step and account every event it published.
 ///
 /// `ack` runs for each event after its token is recorded, because the next
 /// Step may not become eligible before this one is acknowledged. It returns
 /// how many events were seen.
-pub fn poll<I: Instance + ?Sized>(
-    instance: &mut I,
+macro_rules! owner_poll {
+    ($owner:ty; $name:ident; $($generic:tt)*) => {
+pub fn $name<$($generic)*>(
+    instance: &mut $owner,
     events: &mut [Option<Event>],
     now: u64,
 ) -> Result<usize> {
-    let Some(count) = instance.poll(events)? else {
+    let Some(count) = instance.poll_step(events)? else {
         return Ok(0);
     };
     for event in events[..count].iter().flatten() {
-        instance.ack(event, now)?;
+        instance.acknowledge(event.session, event.handle, now)?;
     }
     Ok(count)
 }
+    };
+}
+owner_poll!(crate::engine::objects::Instance<crate::engine::ModelGpu<'a>>; poll; 'a);
+#[cfg(test)]
+owner_poll!(I; poll_fixture; I: OwnerFixture + ?Sized);
 
 // ---- Which Instance posts next --------------------------------------------
 
@@ -789,8 +751,10 @@ pub fn order_events(slots: &mut [Option<Event>]) -> usize {
 /// the mechanism (this function) only supplies them. A request that carries
 /// its own deadline (`deadline`, from `X-Deadline-Ms`) starts with it as its
 /// first deadline; one without starts with the engine's default.
-pub fn admit<E: crate::Engine>(
-    instance: &mut crate::engine::objects::Instance<E>,
+macro_rules! admit_owner {
+    ($engine:ty; $($generic:tt)*) => {
+pub fn admit<$($generic)*>(
+    instance: &mut crate::engine::objects::Instance<$engine>,
     session: u64,
     request: u32,
     prompt: &[u32],
@@ -803,6 +767,12 @@ pub fn admit<E: crate::Engine>(
         instance, session, request, prompt, budget, queue, now, deadline, None,
     )
 }
+    };
+}
+#[cfg(not(test))]
+admit_owner!(crate::engine::ModelGpu<'a>; 'a);
+#[cfg(test)]
+admit_owner!(E; E: crate::engine::objects::TestEngine);
 
 /// `admit` with the request's token interval (`X-Token-Interval-Ms`, in ns),
 /// the time each output token after the first is due after the one before
@@ -810,8 +780,10 @@ pub fn admit<E: crate::Engine>(
 /// deadlines order the `deadline` policy's batches and the owner's Step
 /// pacing (`paced_out`).
 #[allow(clippy::too_many_arguments)]
-pub fn admit_paced<E: crate::Engine>(
-    instance: &mut crate::engine::objects::Instance<E>,
+macro_rules! admit_paced_owner {
+    ($engine:ty; $($generic:tt)*) => {
+pub fn admit_paced<$($generic)*>(
+    instance: &mut crate::engine::objects::Instance<$engine>,
     session: u64,
     request: u32,
     prompt: &[u32],
@@ -841,6 +813,12 @@ pub fn admit_paced<E: crate::Engine>(
         prompt,
     )
 }
+    };
+}
+#[cfg(not(test))]
+admit_paced_owner!(crate::engine::ModelGpu<'a>; 'a);
+#[cfg(test)]
+admit_paced_owner!(E; E: crate::engine::objects::TestEngine);
 
 /// The output budget an admission gets, from the policy's plan.
 ///
@@ -979,7 +957,7 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
         candidates[count] = Candidate {
             id: info.id,
             state: info.state as u8,
-            channel: <crate::step::Gpu as crate::engine::objects::Engine>::channel(
+            channel: crate::step::Gpu::channel(
                 &instance.engine,
             ),
             in_flight: u32::from(instance.step_in_flight()),
@@ -1005,7 +983,7 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
             crate::platform::objects::act_for(id);
             crate::engine::owner::registry::get(id)
                 .ok()
-                .map(|instance| instance as &mut dyn Instance)
+                .map(|instance| instance)
         },
         &mut live.events,
         &live.runlists,

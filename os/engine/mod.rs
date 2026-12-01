@@ -24,7 +24,7 @@ pub mod owner;
 
 pub use objects::Policy;
 pub use objects::{
-    Admission, Engine as EnginePort, Event as EngineEvent, Handle, Instance as PortInstance,
+    Admission, Event as EngineEvent, Handle, Instance as PortInstance,
 };
 pub use owner::loading::{
     load_image, load_operation, post_image_copy, post_image_copy_classified,

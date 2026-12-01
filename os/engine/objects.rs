@@ -460,194 +460,12 @@ pub struct Event {
     pub terminal: bool,
     pub cancelled: bool,
 }
-/// Instance-private engine. Engines publish once, then poll the fence.
-/// Failed reserve/load must roll back or quarantine inside the engine; uncertain
-/// execution/release causes core to retain the reservation and stop admission.
-pub trait Engine {
-    /// Dynamic providers select model-proved committed prefixes from actual
-    /// available byte budget, without a fixed captured token length.
-    fn dynamic_prefix(&self) -> bool {
-        false
-    }
-    /// Read-only model preference for a new cache split; existing Snapshot
-    /// validity and restore support are independent of this scheduling hint.
-    fn preferred_prefix_tokens(&self, _position: u32, maximum: u32) -> Result<Option<u32>> {
-        Ok(Some(maximum))
-    }
-    /// The placement table the Instance's policy writes; a mechanism that
-    /// owns a cache reads it between Steps, one that does not ignores it.
-    fn set_placement(&mut self, _table: crate::engine::policy::Placement) {}
-    /// Borrowed Image-declared dictionaries for the between-Step policy hook.
-    fn join_policy(&self) -> Option<crate::model::join::Bank<'_>> {
-        None
-    }
-    fn join_source(&self, _layer: u32, _key: u32) -> Result<crate::model::join::Eligibility> {
-        Err(Error::Invalid)
-    }
-    fn access_view(
-        &self,
-        _address: u64,
-        _bytes: u64,
-    ) -> Result<Option<crate::memory::access::StateView<'_>>> {
-        Ok(None)
-    }
-    /// Borrowed per-view counter inputs for a between-Step policy hook.
-    /// The model retains the charged rows; an observation grants no source
-    /// ownership or current placement, and keeps its Object/version/epoch.
-    fn state_counts(&self) -> Option<crate::memory::access::StateCounters<'_>> {
-        None
-    }
-    /// What the model's placement mechanism counted, read by the placement
-    /// policy between Steps (`policy::PlacementState::observe`).
-    fn placement_counters(&self) -> Option<crate::engine::policy::Counters> {
-        None
-    }
-    /// The adaptive tier's swap table the placement policy writes.
-    fn swap_table(&self) -> Option<&dyn crate::engine::policy::SwapTable> {
-        None
-    }
-    /// The draft table the draft policy reads and writes between Steps.
-    fn draft_table(&mut self) -> Option<&mut dyn crate::engine::policy::DraftTable> {
-        None
-    }
-    /// Actual/reserved provider host storage, included in admission accounting.
-    fn prefix_host_bytes(&self) -> u64 {
-        0
-    }
-    /// Total storage headroom after ordinary live Request/weight charges.
-    fn set_prefix_budget(&mut self, _bytes: u64) {}
-    /// Cancel publication, then poll its original transfer through drainage.
-    fn cancel_prefix_publish(&mut self, _ticket: u64) -> Result<()> {
-        Ok(())
-    }
-    /// # Safety
-    /// Private initialized Work storage, retained through every accepted Task,
-    /// including quarantine. The adapter owns its writes until that Task fences.
-    unsafe fn bind_batch_storage(&mut self, _storage: *mut Work, _capacity: usize) {}
-    /// Load the Image's weights and initial state. The Instance is not ready
-    /// until an activation Step fences.
-    fn load(&mut self, image: &Image) -> Result<()>;
-    /// Own one Request's prompt and output budget. A failure must leave no
-    /// engine state behind.
-    fn reserve(&mut self, work: Work, prompt: &[u32], output: u32) -> Result<()>;
-    /// Prompt tokens a just reserved Request's model already holds, from a
-    /// conversation it kept (Flash's turn checkpoint): the Request starts
-    /// past them, as after a prefix restore. 0 for none.
-    fn resumed(&self, work: Work) -> u32 {
-        let _ = work;
-        0
-    }
-    /// Metadata-only planning, before submission. Return a supported nonzero
-    /// quantum at most requested. Fixed-quantum engines reject a different
-    /// request; engines that support chunking implement replanning.
-    fn prefill_quantum(&mut self, requested: u32, initial: u32, _work: &[Work]) -> Result<u32> {
-        if requested != initial {
-            return Err(Error::Invalid);
-        }
-        Ok(initial)
-    }
-    /// Freeze a selected prefix of Work/ready before posting. Original Work
-    /// keeps Request prompt-count semantics; ready holds its exact progress.
-    /// Return the selected count and whether its output is already complete.
-    fn submit_batch(
-        &mut self,
-        _instance: u64,
-        _live: u32,
-        _phase: Phase,
-        _work: &mut [Work],
-        _output: &mut [u32],
-        _ready: &mut [crate::engine::policy::batch::ReadyRequest],
-    ) -> Result<(usize, bool)>;
-    /// A Prefill Step may also carry decode-ready Requests, one row each,
-    /// whose Work has position >= count and the last emitted token. Decode rows
-    /// precede prompt rows, and both share the Image batch bound. Engines
-    /// without this keep separate, alternating prefill and decode Steps.
-    fn mixed_steps(&self) -> bool {
-        false
-    }
-    /// The device channel this engine's Steps run on, or -1 when its Step may
-    /// take the captured path. The owner ranks posts by it.
-    fn channel(&self) -> i32 {
-        -1
-    }
-    /// Nanoseconds the device reported it was busy with the last Op it fenced.
-    /// 0 means it reported none, which is not the same as idle.
-    fn device_busy_ns(&self) -> u64 {
-        0
-    }
-    /// Poll a posted Step; `Ok(false)` while it runs. The default has no posted
-    /// Step, so it fails.
-    fn poll_batch(&mut self, _output: &mut [u32]) -> Result<bool> {
-        Err(Error::State)
-    }
-    /// Read the next token for one already committed input (count = 1).
-    /// This posts no work and creates no new completion or state publication.
-    fn committed_output(&self, _work: Work) -> Result<Option<u32>> {
-        Ok(None)
-    }
-    /// Retire a Request's reservation; only after every output was acknowledged.
-    fn release(&mut self, work: Work) -> Result<()>;
-    /// Drop the Image's weights and channel; the caller has released every
-    /// Request.
-    fn unload(&mut self) -> Result<()>;
-    /// Owner-issued empty-batch placement Step. Accepted moves remain owned
-    /// until poll reports every copy and mapping fence, even on failure.
-    fn post_placement(&mut self, _resident: bool) -> Result<u64> {
-        Err(Error::State)
-    }
-    /// Poll the ticket `post_placement` returned; `Ok(false)` while copies and
-    /// mappings are outstanding.
-    fn poll_placement(&mut self, _ticket: u64) -> Result<bool> {
-        Err(Error::State)
-    }
+#[cfg(test)]
+#[path = "objects_tests/engine_tests.rs"]
+mod test_engine;
+#[cfg(test)]
+pub(crate) use test_engine::TestEngine;
 
-    /// Reserve already owns the prompt. A provider retaining a key must use
-    /// that owned copy or independent budgeted storage, never this call's slice.
-    /// Pending tickets own the Image generation, destination and source lease.
-    /// Miss guarantees a valid version-zero destination. Errors are uncertain
-    /// and retain the Request; they never mean a cache miss.
-    fn start_prefix_restore(
-        &mut self,
-        _work: Work,
-        _prompt: &[u32],
-        _scope: u64,
-    ) -> Result<PrefixRestore> {
-        Ok(PrefixRestore::Miss)
-    }
-    /// Pending must echo the exact nonzero ticket. Terminal receipts retire
-    /// every data and mapping borrow before Core can dispatch this Request.
-    /// A provider restoring its exclusive session bank also holds that bank's
-    /// Step writer. Providers with independent destination banks leave this false.
-    fn prefix_restore_serializes_steps(&self) -> bool {
-        false
-    }
-    fn poll_prefix_restore(&mut self, _ticket: u64) -> Result<PrefixRestore> {
-        Err(Error::State)
-    }
-    /// Cancellation requests retirement, not completion. Core keeps polling
-    /// and retains every Request reservation until a terminal receipt.
-    fn cancel_prefix_restore(&mut self, _ticket: u64) -> Result<()> {
-        Err(Error::State)
-    }
-
-    /// Hide matching keys without releasing backing borrowed by old readers.
-    fn invalidate_prefix(&mut self) -> Result<()> {
-        Ok(())
-    }
-
-    /// Called once after the producing Step fenced. Pending retains the full
-    /// Step, output and Request reservations until the exact terminal receipt.
-    /// Skipped leaves any old key/backing intact. Errors retain and quarantine.
-    fn start_prefix_publish(&mut self, _work: Work, _scope: u64) -> Result<PrefixPublish> {
-        Ok(PrefixPublish::Skipped)
-    }
-    /// Echo the exact nonzero ticket while pending. Only Published/Skipped
-    /// retire all source-bank, snapshot, data and mapping borrows. Cancellation
-    /// drains this publication before the Request can be acknowledged.
-    fn poll_prefix_publish(&mut self, _ticket: u64) -> Result<PrefixPublish> {
-        Err(Error::State)
-    }
-}
 #[derive(Clone, Copy)]
 struct Request {
     cacheable: bool,
@@ -715,6 +533,11 @@ pub struct StepBudget {
 pub struct ReadyWork {
     pub prefill: u32,
     pub decode: u32,
+}
+impl ReadyWork {
+    pub fn idle(&self) -> bool {
+        self.prefill == 0 && self.decode == 0
+    }
 }
 const EMPTY_WORK: Work = Work {
     handle: Handle {
@@ -856,7 +679,7 @@ impl InstanceWorkspace {
 }
 
 /// One loaded image generation, owning the engine and all request resources.
-pub struct Instance<E: Engine> {
+pub struct Instance<E> {
     instance: u64,
     image: Image,
     pub(crate) engine: E,
@@ -934,7 +757,13 @@ pub struct Instance<E: Engine> {
     restored: PrefixStats,
     prefix_sources: [u64; 3],
 }
-impl<E: Engine> Instance<E> {
+
+
+// Compile the owner against its concrete GPU; host fixtures reuse this body.
+macro_rules! instance_methods {
+    ($engine:ty; $($generic:tt)*) => {
+        impl<$($generic)*> Instance<$engine> {
+
     /// Publish the existing failure transition with its entry point. This is
     /// a failure receipt, never a substitute for an activation/work fence.
     fn fail_at(&mut self, label: &[u8], error: Error) {
@@ -964,7 +793,7 @@ impl<E: Engine> Instance<E> {
     pub unsafe fn load_into(
         storage: *mut Self,
         image: Image,
-        mut engine: E,
+        mut engine: $engine,
         policy: Policy,
         workspace: InstanceWorkspace,
     ) -> Result<()> {
@@ -984,7 +813,7 @@ impl<E: Engine> Instance<E> {
         storage: *mut Self,
         instance: u64,
         mut image: Image,
-        mut engine: E,
+        mut engine: $engine,
         policy: Policy,
         mut workspace: InstanceWorkspace,
     ) {
@@ -1451,15 +1280,15 @@ impl<E: Engine> Instance<E> {
     fn policy_round(&mut self, counters: crate::engine::policy::Counters) {
         // The model's own kept inputs, read before the object borrows the
         // engine mutably for its draft table.
-        let inputs = crate::engine::policy::loaded::Inputs::of(self);
+        let inputs = crate::engine::policy::loaded::Inputs::of(self.kv_usage(), self.state_counts());
         let link = crate::gpu::link_rate();
         // The model's Join bank, borrowed before the object and the engine
         // are borrowed mutably: publication goes through the same bank, and
         // its facts through the engine's own source view.
-        let join = self
-            .engine
-            .join_policy()
-            .map(|bank| (&self.engine as &dyn Engine, bank));
+        let source = |layer, key| self.engine.join_source(layer, key);
+        let join = self.engine.join_policy().map(|bank| (
+            &source as &dyn Fn(u32, u32) -> Result<crate::model::join::Eligibility>, bank,
+        ));
         let Some(object) = self.attached.as_mut() else {
             return;
         };
@@ -2426,6 +2255,9 @@ impl<E: Engine> Instance<E> {
     /// A prompt batching deadline belongs to this Instance. Idle or decode
     /// work clears only its own deadline; other Instances cannot restart it.
     pub fn gather_ready(&mut self, ready: ReadyWork, window: u64, now: u64) -> bool {
+        if !ready.idle() {
+            self.last_active_ns = now;
+        }
         if ready.prefill == 0 || ready.decode != 0 || window == 0 {
             self.gather_since = None;
             return true;
@@ -3199,22 +3031,7 @@ impl<E: Engine> Instance<E> {
         self.accounting.device = 0;
         Ok(())
     }
-}
-
-/// Resident placement requests posted so far, across all Instances: the
-/// clock-free order the VRAM budget wakes parked Instances in.
-static PLACEMENTS: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
-
-/// The owner loop's view of a served Instance.
-///
-/// The loop asks for one Step's worth of work; every method here is the
-/// Instance's own, under the names the loop uses. `gather` passes a zero
-/// window, because a Step whose whole prefill fits starts at once.
-impl<E: Engine> crate::engine::owner_loop::Instance for Instance<E> {
-    fn in_flight(&self) -> bool {
-        self.step_in_flight()
-    }
-    fn needs_poll(&self) -> bool {
+    pub fn needs_poll(&self) -> bool {
         // Failed compute retains its Flight and therefore channel occupancy.
         // Only its existing recovery owner may retire those uncertain fences;
         // poll_step accepts Ready/Quiescing and cannot service that failure.
@@ -3235,64 +3052,22 @@ impl<E: Engine> crate::engine::owner_loop::Instance for Instance<E> {
                                 .map_or(true, |token| token.is_some()))
                 }))
     }
-    fn ready(&self) -> Result<crate::engine::owner_loop::Ready> {
-        let ready = self.ready_work();
-        Ok(crate::engine::owner_loop::Ready {
-            prefill: ready.prefill,
-            decode: ready.decode,
-        })
-    }
-    fn gather(&mut self, ready: crate::engine::owner_loop::Ready, now: u64) -> bool {
-        if !ready.idle() {
-            self.last_active_ns = now;
-        }
-        self.gather_ready(
-            ReadyWork {
-                prefill: ready.prefill,
-                decode: ready.decode,
-            },
-            0,
-            now,
-        )
-    }
-    fn budget(&mut self, tokens: u32, prefill: u32, decode: u32) -> Result<()> {
-        // The Step's prompt batch is `policy::fill`'s, read where the batch
-        // is sized (`gather`): a second clamp here would arrive after the
-        // flight and change nothing.
-        self.configure_step_budget(StepBudget {
-            prefill_tokens: tokens,
-            prefill_batch: prefill as usize,
-            decode_batch: decode as usize,
-        })
-    }
-    fn submit(&mut self) -> Result<bool> {
-        self.submit_step()
-    }
-    fn poll(&mut self, events: &mut [Option<Event>]) -> Result<Option<usize>> {
-        self.poll_step(events)
-    }
-    fn ack(&mut self, event: &Event, now: u64) -> Result<()> {
-        self.acknowledge(event.session, event.handle, now)
-    }
-    fn observe(&mut self, seen: &crate::engine::policy::Observation) {
-        crate::engine::objects::Instance::observe(self, seen)
-    }
-    fn route(&self) -> Option<usize> {
-        crate::engine::objects::Instance::route(self)
-    }
-    fn device_busy_ns(&self) -> u64 {
+    pub fn device_busy_ns(&self) -> u64 {
         self.engine.device_busy_ns()
     }
-    fn step_ns(&self) -> u64 {
-        crate::engine::objects::Instance::step_ns(self)
-    }
-    fn earliest_deadline(&self) -> Option<u64> {
-        crate::engine::objects::Instance::earliest_deadline(self)
-    }
-    fn earliest_on_time(&self, now: u64) -> Option<u64> {
-        crate::engine::objects::Instance::earliest_on_time(self, now)
-    }
+        }
+    };
 }
+#[cfg(not(test))]
+instance_methods!(crate::engine::ModelGpu<'a>; 'a);
+#[cfg(test)]
+instance_methods!(E; E: TestEngine);
+
+/// Resident placement requests posted so far, across all Instances: the
+/// clock-free order the VRAM budget wakes parked Instances in.
+static PLACEMENTS: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+
+
 
 /// The Step time the owner paces an Instance by (`owner_loop::paced_out`):
 /// a shorter Step takes it at once, a longer one moves it an eighth of the

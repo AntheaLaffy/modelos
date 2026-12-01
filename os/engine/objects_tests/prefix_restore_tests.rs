@@ -14,7 +14,7 @@ struct AsyncPrefix {
     serial_restore: bool,
     steps: Vec<Vec<Work>>,
 }
-impl Engine for AsyncPrefix {
+impl TestEngine for AsyncPrefix {
     fn prefix_restore_serializes_steps(&self) -> bool {
         self.serial_restore
     }

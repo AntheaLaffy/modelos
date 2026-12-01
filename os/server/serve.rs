@@ -7,7 +7,7 @@
 //! the caller supplies. It keeps no storage of its own, so the owner's one
 //! set of connections and buffers is the only one there is.
 
-use crate::engine::{EngineEvent as Event, EnginePort as Engine, PortInstance as Instance};
+use crate::engine::{EngineEvent as Event, PortInstance as Instance};
 pub use crate::net::Transport;
 use crate::server::body::{self, Request};
 use crate::server::http::{self, Progress};
@@ -258,15 +258,14 @@ fn retain_wire(
 /// retains the encoded wire and decoder slot in `Adopt`; the same POST resumes
 /// when backing or an owner slot is released. An empty body restarts. The
 /// admitted prefix runs while the remaining suffix stays in the same wire.
-pub fn admit_body<E>(
-    owner: (u64, &mut Instance<E>),
+macro_rules! admit_body_owner {
+    ($engine:ty; $($generic:tt)*) => {
+pub fn admit_body<$($generic)*>(
+    owner: (u64, &mut Instance<$engine>),
     now: u64,
     connection: &mut Connection,
     scratch_words: &mut [u32],
-) -> Result<(usize, usize)>
-where
-    E: Engine,
-{
+) -> Result<(usize, usize)> {
     let (identity, instance) = owner;
     if !matches!(connection.phase, Phase::Body | Phase::Adopt | Phase::Stream) {
         return Err(Error::State);
@@ -388,6 +387,12 @@ where
     }
     Ok((admitted, usize::from(refused.is_some())))
 }
+    };
+}
+#[cfg(not(test))]
+admit_body_owner!(crate::engine::ModelGpu<'a>; 'a);
+#[cfg(test)]
+admit_body_owner!(E; E: crate::engine::objects::TestEngine);
 
 // A control or refusal response uses the connection's ordinary pending bytes.
 // Its snapshot is complete before the first transport attempt.

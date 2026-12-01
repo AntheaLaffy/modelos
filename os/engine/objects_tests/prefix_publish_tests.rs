@@ -32,7 +32,7 @@ impl Saving {
         }
     }
 }
-impl Engine for Saving {
+impl TestEngine for Saving {
     fn prefill_quantum(&mut self, requested: u32, initial: u32, work: &[Work]) -> Result<u32> {
         self.quanta.push(requested);
         self.cpu.prefill_quantum(requested, initial, work)

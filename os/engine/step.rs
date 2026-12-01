@@ -843,7 +843,7 @@ impl<'a> Gpu<'a> {
     }
     /// The original owner-charged immutable Work copy; retained through Step or
     /// recovery. No borrow of the caller's reusable scheduler batch survives.
-    pub(crate) unsafe fn bind_batch_storage(&mut self, batch: *mut Work, capacity: usize) {
+    pub unsafe fn bind_batch_storage(&mut self, batch: *mut Work, capacity: usize) {
         debug_assert!(self.task.is_none());
         self.planned_slot = None;
         self.batch = batch;
@@ -1237,7 +1237,7 @@ impl<'a> Gpu<'a> {
         Ok(true)
     }
 
-    pub(crate) fn post_placement(&mut self, resident: bool) -> Result<u64> {
+    pub fn post_placement(&mut self, resident: bool) -> Result<u64> {
         if self.placement.is_some() || self.task.is_some() || self.pending.is_some() {
             return Err(Error::State);
         }
@@ -1262,7 +1262,7 @@ impl<'a> Gpu<'a> {
         });
         Ok(ticket)
     }
-    pub(crate) fn poll_placement(&mut self, ticket: u64) -> Result<bool> {
+    pub fn poll_placement(&mut self, ticket: u64) -> Result<bool> {
         let p = self.placement.as_ref().ok_or(Error::State)?;
         if p.request.ticket != ticket {
             return Err(Error::Stale);
@@ -1445,7 +1445,7 @@ impl<'a> crate::Instance<crate::engine::ModelGpu<'a>> {
         self.engine.native = Some(native);
         // The bound model reads its Instance's policy table from the first Step.
         let table = self.restart_placement();
-        crate::engine::objects::Engine::set_placement(&mut self.engine, table);
+        self.engine.set_placement(table);
         if let Err(error) = self.poll_placement() {
             let native = self.engine.native.take().unwrap();
             return Err((error, native.into_binding(activation_id)));
@@ -1493,7 +1493,7 @@ impl<'a> crate::Instance<crate::engine::ModelGpu<'a>> {
         // (design: "Policies produce tables ... the mechanism only reads
         // it"); a control request replaces it between Steps (`set_policy`).
         let table = self.restart_placement();
-        crate::engine::objects::Engine::set_placement(&mut self.engine, table);
+        self.engine.set_placement(table);
         Ok(())
     }
 

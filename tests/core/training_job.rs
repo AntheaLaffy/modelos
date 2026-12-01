@@ -190,7 +190,6 @@ impl Device for Latch {
 
 #[test]
 fn the_owner_loop_posts_and_drains_a_training_round() {
-    use modelos_core::engine::owner_loop::{self, Instance as _};
     use modelos_core::training::Training;
     let (mut memory, parameters) = fixture();
     let mut job = Job::bind(&memory, parameters).unwrap();
@@ -203,12 +202,12 @@ fn the_owner_loop_posts_and_drains_a_training_round() {
             training.round().unwrap().append(gpu(&[])).unwrap();
             // The Round is open, so the loop sees one ready unit and posts it.
             let mut events = [None; 4];
-            assert_eq!(owner_loop::poll(&mut training, &mut events, 0).unwrap(), 0);
-            assert_eq!(owner_loop::post(&mut training, 0).unwrap(), 1);
+            assert_eq!(training.poll(&mut events, 0).unwrap(), 0);
+            assert_eq!(training.post(0).unwrap(), 1);
             // The device has not completed yet: the Step is still in flight.
             assert!(training.in_flight());
-            owner_loop::poll(&mut training, &mut events, 1).unwrap();
-            assert_eq!(owner_loop::post(&mut training, 1).unwrap(), 0);
+            training.poll(&mut events, 1).unwrap();
+            assert_eq!(training.post(1).unwrap(), 0);
             assert!(!training.in_flight(), "the completion drained the Step");
             assert_eq!(training.finish().unwrap(), Status::Complete);
             assert_eq!(training.fenced_updates(), 1);

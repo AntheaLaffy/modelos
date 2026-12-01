@@ -4,7 +4,7 @@ use modelos_core::{
     engine::{CpuKernels, CpuQueue, ModelGpu},
     model::runtime::Binding,
     step::{Device, Node, Op, Producer, Release, Rows, Step},
-    Engine, Error, Image, Work,
+    Error, Image, Work,
 };
 #[derive(Clone, Copy)]
 pub struct Case<'a> {
@@ -125,13 +125,13 @@ fn drive_observe<'a>(
         },
         image.bounds(),
     );
-    assert_eq!(Engine::load(&mut gpu, &invalid), Err(Error::Invalid));
+    assert_eq!(ModelGpu::load(&mut gpu, &invalid), Err(Error::Invalid));
     assert!(!gpu.is_native());
-    Engine::load(&mut gpu, &image).unwrap();
+    ModelGpu::load(&mut gpu, &image).unwrap();
     // The fixture retains the mapped preparation storage across every Flight.
     assert!(gpu.is_native());
     assert_eq!(gpu.channel(), 37);
-    unsafe { Engine::bind_batch_storage(&mut gpu, arena.as_mut_ptr(), arena.len()) };
+    unsafe { ModelGpu::bind_batch_storage(&mut gpu, arena.as_mut_ptr(), arena.len()) };
     let hidden = !round.sampled;
     let mut scheduled = round.work.to_vec();
     let quantum = round.work.iter().map(|w| w.count).max().unwrap();
@@ -236,7 +236,7 @@ fn drive_observe<'a>(
         for (w, v) in round.work.iter().zip(&initial) {
             assert_eq!(gpu.request_version(*w).unwrap(), *v);
         }
-        assert_eq!(Engine::unload(&mut gpu), Err(Error::State));
+        assert_eq!(ModelGpu::unload(&mut gpu), Err(Error::State));
         assert_ne!(unsafe { std::ptr::read_volatile(signal.get()) }, 1);
         for (i, cell) in tokens.iter().enumerate() {
             unsafe { std::ptr::write_volatile(cell.get(), (17 + i) as i64) }
@@ -378,7 +378,7 @@ fn drive_observe<'a>(
         gpu.release(*w).unwrap();
         assert!(gpu.owned_prompt(*w).unwrap().is_empty());
     }
-    Engine::unload(&mut gpu).unwrap();
+    ModelGpu::unload(&mut gpu).unwrap();
     assert!(!gpu.is_native());
     drop(gpu);
 }
@@ -519,7 +519,7 @@ fn drive_instance<'a>(
         prompt.fill(0); // reserve owns the earlier known input.
         handles.push(handle);
     }
-    use modelos_core::engine::owner_loop::{self, Candidate, Instance as OwnerInstance};
+    use modelos_core::engine::owner_loop::{self, Candidate};
     let mut candidates = [Candidate {
         id: 1,
         state: 1,
@@ -535,7 +535,7 @@ fn drive_instance<'a>(
             held,
             |held, id| {
                 if id == 1 {
-                    Some(held as &mut dyn OwnerInstance)
+                    Some(held)
                 } else {
                     None
                 }
@@ -732,7 +732,7 @@ fn drive_late_cohort<'a>(
     output_budget: u32,
 ) {
     use modelos_core::{
-        engine::owner_loop::{self, Candidate, Instance as OwnerInstance},
+        engine::owner_loop::{self, Candidate},
         Admission,
     };
     let mut handles = Vec::new();
@@ -772,7 +772,7 @@ fn drive_late_cohort<'a>(
             instance,
             |held, id| {
                 if id == 1 {
-                    Some(held as &mut dyn OwnerInstance)
+                    Some(held)
                 } else {
                     None
                 }
@@ -877,7 +877,7 @@ fn drive_waiting_cohort<'a>(
     expected_wait: bool,
 ) {
     use modelos_core::{
-        engine::owner_loop::{self, Candidate, Instance as OwnerInstance},
+        engine::owner_loop::{self, Candidate},
         server::{
             body, serve,
             stage::{Connection, Phase},
@@ -972,7 +972,7 @@ fn drive_waiting_cohort<'a>(
             instance,
             |held, id| {
                 if id == 1 {
-                    Some(held as &mut dyn OwnerInstance)
+                    Some(held)
                 } else {
                     None
                 }
@@ -1044,9 +1044,9 @@ pub fn drive_prefill_replays<'a>(
     image.validate(image.identity()).unwrap();
     let mut arena = vec![round.work[0]; image.bounds().max_batch];
     let mut gpu = ModelGpu::with_binding(binding);
-    Engine::load(&mut gpu, &image).unwrap();
+    ModelGpu::load(&mut gpu, &image).unwrap();
     // The fixture retains the mapped preparation storage across every Flight.
-    unsafe { Engine::bind_batch_storage(&mut gpu, arena.as_mut_ptr(), arena.len()) };
+    unsafe { ModelGpu::bind_batch_storage(&mut gpu, arena.as_mut_ptr(), arena.len()) };
     for (index, &count) in rows.iter().enumerate() {
         let work = Work {
             handle: modelos_core::Handle {
@@ -1085,7 +1085,7 @@ pub fn drive_prefill_replays<'a>(
         assert_eq!(gpu.poll_batch(&mut output), Ok(false));
         assert_eq!(output, [u32::MAX]);
         assert_eq!(gpu.request_version(work).unwrap(), before);
-        assert_eq!(Engine::unload(&mut gpu), Err(Error::State));
+        assert_eq!(ModelGpu::unload(&mut gpu), Err(Error::State));
         unsafe {
             std::ptr::write_volatile(tokens[0].get(), 17 + index as i64);
             std::ptr::write_volatile(signal.get(), 1);
@@ -1105,5 +1105,5 @@ pub fn drive_prefill_replays<'a>(
         gpu.release(work).unwrap();
         assert!(gpu.owned_prompt(work).unwrap().is_empty());
     }
-    Engine::unload(&mut gpu).unwrap();
+    ModelGpu::unload(&mut gpu).unwrap();
 }

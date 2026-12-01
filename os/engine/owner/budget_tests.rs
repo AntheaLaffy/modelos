@@ -33,7 +33,7 @@ fn work(slot: u32, position: u32) -> Work {
     }
 }
 fn quantum(gpu: &mut ModelGpu<'static>, requested: u32, work: &[Work]) -> crate::Result<u32> {
-    Engine::prefill_quantum(gpu, requested, 128, work)
+    ModelGpu::prefill_quantum(gpu, requested, 128, work)
 }
 
 #[test]

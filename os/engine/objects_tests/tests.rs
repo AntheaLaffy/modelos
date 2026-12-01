@@ -3,17 +3,17 @@ use super::*;
 extern crate std;
 use self::std::boxed::Box;
 const TEST_ROWS: usize = 128;
-pub(crate) struct TestInstance<E: Engine> {
+pub(crate) struct TestInstance<E: TestEngine> {
     instance: Box<Instance<E>>,
     _workspace: Box<[u64]>,
 }
-impl<E: Engine> core::ops::Deref for TestInstance<E> {
+impl<E: TestEngine> core::ops::Deref for TestInstance<E> {
     type Target = Instance<E>;
     fn deref(&self) -> &Self::Target {
         &self.instance
     }
 }
-impl<E: Engine> core::ops::DerefMut for TestInstance<E> {
+impl<E: TestEngine> core::ops::DerefMut for TestInstance<E> {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.instance
     }
@@ -31,7 +31,7 @@ impl ActivationStep for Fenced {
         ActivationState::Complete
     }
 }
-fn load_instance<E: Engine>(image: Image, engine: E, policy: Policy) -> Result<TestInstance<E>> {
+fn load_instance<E: TestEngine>(image: Image, engine: E, policy: Policy) -> Result<TestInstance<E>> {
     let layout = InstanceWorkspaceLayout::for_image(&image)?;
     let mut arena = self::std::vec![0u64;(layout.bytes+7)/8].into_boxed_slice();
     let mut storage = Box::<Instance<E>>::new_uninit();
@@ -50,7 +50,7 @@ fn load_instance<E: Engine>(image: Image, engine: E, policy: Policy) -> Result<T
     }
 }
 
-pub(super) fn drive_step<E: Engine>(
+pub(super) fn drive_step<E: TestEngine>(
     instance: &mut Instance<E>,
     events: &mut [Option<Event>],
 ) -> Result<usize> {
@@ -116,7 +116,7 @@ impl Cpu {
         Ok(())
     }
 }
-impl Engine for Cpu {
+impl TestEngine for Cpu {
     fn prefix_host_bytes(&self) -> u64 {
         self.prefix_bytes
     }
@@ -385,7 +385,7 @@ fn committed_answers_keep_acknowledgement_without_opening_another_step() {
     c.engine.committed_output = Some((work, token));
     assert_eq!(c.ready_work().decode, 0);
     assert!(!c.submit_step().unwrap());
-    assert!(crate::engine::owner_loop::Instance::needs_poll(&*c));
+    assert!(c.needs_poll());
     assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
     let answer = events[0].unwrap();
     assert_eq!(
@@ -413,7 +413,7 @@ fn committed_prefill_advances_only_consumed_rows_without_an_execution_step() {
         let ready = c.ready_work();
         assert_eq!((ready.prefill, ready.decode), (0, 0));
         assert!(!c.submit_step().unwrap());
-        assert!(crate::engine::owner_loop::Instance::needs_poll(&*c));
+        assert!(c.needs_poll());
         let mut events = [None; TEST_ROWS];
         if resumed == 0 {
             assert_eq!(c.poll_step(&mut events), Ok(Some(0)));
@@ -573,7 +573,7 @@ struct Delayed {
     values: [u32; TEST_ROWS],
     prefill_cap: u32,
 }
-impl Engine for Delayed {
+impl TestEngine for Delayed {
     fn prefill_quantum(&mut self, requested: u32, _: u32, _: &[Work]) -> Result<u32> {
         Ok(requested.min(self.prefill_cap))
     }
@@ -830,7 +830,7 @@ struct Mixed {
     cpu: Cpu,
     steps: self::std::vec::Vec<(Phase, self::std::vec::Vec<(u32, u32)>)>,
 }
-impl Engine for Mixed {
+impl TestEngine for Mixed {
     fn prefill_quantum(&mut self, requested: u32, initial: u32, w: &[Work]) -> Result<u32> {
         self.cpu.prefill_quantum(requested, initial, w)
     }

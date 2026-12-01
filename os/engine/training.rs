@@ -353,44 +353,19 @@ impl<'job, 'graph, 'dev, const P: usize, const N: usize, const O: usize, const R
     }
 }
 impl<'graph, const P: usize, const N: usize, const O: usize, const R: usize>
-    crate::engine::owner_loop::Instance for Training<'_, 'graph, '_, P, N, O, R>
+    Training<'_, 'graph, '_, P, N, O, R>
 {
-    /// A Step is in flight once it has been posted and before its last Op
-    /// fences. An open but unposted Round is `Ready`, which may post.
-    fn in_flight(&self) -> bool {
+    pub fn in_flight(&self) -> bool {
         self.round
             .as_ref()
             .is_some_and(|round| matches!(round.status(), Status::Running | Status::Draining))
     }
-    /// One open Round is one ready unit: a Job has no prefill or decode work,
-    /// so the loop's `Ready.idle` test passes on the decode count being
-    /// nonzero, and the budget below decides how many rows one Op may carry.
-    fn ready(&self) -> crate::Result<crate::engine::owner_loop::Ready> {
-        Ok(crate::engine::owner_loop::Ready {
-            prefill: 0,
-            decode: u32::from(self.round.is_some()),
-        })
-    }
-    fn gather(&mut self, _ready: crate::engine::owner_loop::Ready, _now: u64) -> bool {
-        // A Job's update is available the moment its Round is open.
-        true
-    }
-    /// A training Step carries `tokens` rows of one microbatch; the batch
-    /// bounds are the Job's own, so only the token ceiling is checked here.
-    fn budget(&mut self, tokens: u32, _prefill: u32, _decode: u32) -> crate::Result<()> {
-        match tokens {
-            0 => Err(crate::Error::Invalid),
-            _ => Ok(()),
-        }
-    }
-    /// Seal the open Round and post what it may. The Round posts one Op per
-    /// wire at a time, so a `true` means at least one Op reached a device.
-    fn submit(&mut self) -> crate::Result<bool> {
+    pub fn post(&mut self, _now: u64) -> crate::Result<usize> {
         let Some(round) = self.round.as_mut() else {
-            return Ok(false);
+            return Ok(0);
         };
         if round.status() != Status::Ready {
-            return Ok(false);
+            return Ok(0);
         }
         round.seal().map_err(|error| match error {
             Error::Graph(graph) => graph,
@@ -405,18 +380,15 @@ impl<'graph, const P: usize, const N: usize, const O: usize, const R: usize>
                 Error::Memory(_) => crate::Error::Capacity,
                 Error::State => crate::Error::State,
             })?;
-        Ok(posted != 0)
+        Ok(usize::from(posted != 0))
     }
-    /// Drain every completion the devices have and route it into the graph.
-    /// A Round publishes no request events, so the count is always 0; the
-    /// loop reads progress from `in_flight`, and the Job's own
-    /// `fenced_updates` after `finish`.
-    fn poll(
+    pub fn poll(
         &mut self,
         _events: &mut [Option<crate::engine::objects::Event>],
-    ) -> crate::Result<Option<usize>> {
+        _now: u64,
+    ) -> crate::Result<usize> {
         let Some(round) = self.round.as_mut() else {
-            return Ok(None);
+            return Ok(0);
         };
         for index in 0..self.devices.len() {
             while let Some(completion) = self.devices[index].poll()? {
@@ -429,13 +401,7 @@ impl<'graph, const P: usize, const N: usize, const O: usize, const R: usize>
                     })?;
             }
         }
-        Ok(Some(0))
-    }
-    fn ack(&mut self, _event: &crate::engine::objects::Event, _now: u64) -> crate::Result<()> {
-        Ok(())
-    }
-    fn device_busy_ns(&self) -> u64 {
-        0
+        Ok(0)
     }
 }
 

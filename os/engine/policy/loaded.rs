@@ -259,7 +259,7 @@ impl Policy {
         link: u64,
         table: Option<&dyn crate::engine::policy::SwapTable>,
         inputs: &Inputs,
-        join: Option<(&dyn crate::Engine, crate::model::join::Bank<'_>)>,
+        join: Option<(&dyn Fn(u32, u32) -> crate::Result<crate::model::join::Eligibility>, crate::model::join::Bank<'_>)>,
     ) -> Option<crate::engine::policy::Placement> {
         let mut context = abi::Context {
             placement: to_abi(placement),
@@ -308,7 +308,7 @@ impl Policy {
     /// and a key past its dictionary stay zero. `false` means the model's
     /// geometry is larger than the ABI's, so the round runs without the
     /// hook rather than with a table a policy would read as whole.
-    fn fill_join(&mut self, (engine, bank): (&dyn crate::Engine, crate::model::join::Bank<'_>)) -> bool {
+    fn fill_join(&mut self, (engine, bank): (&dyn Fn(u32, u32) -> crate::Result<crate::model::join::Eligibility>, crate::model::join::Bank<'_>)) -> bool {
         let (layers, entries) = (bank.layers(), bank.entries());
         if layers as usize > abi::JOIN_LAYERS || entries as usize > abi::JOIN_ENTRIES {
             return false;
@@ -326,7 +326,7 @@ impl Policy {
             // last-layer-first-wins and no stale row survives.
             let at = layer * abi::JOIN_ENTRIES;
             for key in 0..entries as usize {
-                let facts = engine.join_source(layer as u32, key as u32).unwrap_or_default();
+                let facts = engine(layer as u32, key as u32).unwrap_or_default();
                 if facts.resident {
                     abi::Join::set_fact(&mut join_out.resident, layer as u32, key as u32, true);
                 }
@@ -558,8 +558,8 @@ impl Inputs {
         }
     }
     /// Read what the Instance's engine kept for a between-Steps round.
-    pub(crate) fn of<E: crate::Engine>(instance: &crate::engine::objects::Instance<E>) -> Self {
-        let kv = instance.kv_usage().map(|usage| {
+    pub(crate) fn of(kv: Option<crate::memory::access::Usage>, states: Option<crate::memory::access::StateCounters<'_>>) -> Self {
+        let kv = kv.map(|usage| {
             let (namespace, slot, generation) = object_id(usage.object);
             abi::KvRow {
                 object_namespace: namespace,
@@ -570,7 +570,7 @@ impl Inputs {
                 counts: counts(usage.counts),
             }
         });
-        let states: alloc::vec::Vec<abi::StateRow> = match instance.state_counts() {
+        let states: alloc::vec::Vec<abi::StateRow> = match states {
             Some(rows) => rows
                 .observations()
                 .map(|usage| {

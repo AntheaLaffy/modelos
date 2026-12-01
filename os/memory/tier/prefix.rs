@@ -2333,7 +2333,6 @@ mod tests {
     #[test]
     fn serving_radix_lookup_keeps_its_reader_through_cancel_and_owner_growth() {
         unsafe {
-            use crate::Engine as _;
             let (store, mut m, slot) = saved();
             let mut gpu = crate::step::Gpu::new();
             gpu.prefix = store;

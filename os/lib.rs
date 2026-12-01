@@ -18,7 +18,7 @@ pub mod resources;
 /// The names a module writes as `crate::…` rather than by its own path: the
 /// Instance and Step contract, its failure class, and the placement policy.
 pub use engine::objects::{
-    Accounting, ActivationState, ActivationStep, Admission, Engine, Envelope, Event, Handle,
+    Accounting, ActivationState, ActivationStep, Admission, Envelope, Event, Handle,
     Identity, Image, ImageState, Instance, InstanceState, InstanceWorkspace,
     InstanceWorkspaceLayout, Phase, Policy, ReadyWork, RequestState, StepBudget,
 };

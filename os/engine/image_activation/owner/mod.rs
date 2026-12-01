@@ -2993,7 +2993,7 @@ mod cold_tests {
     use super::*;
     use crate::{
         engine::image_activation::lifecycle::Wake,
-        engine::objects::{ActivationState, ActivationStep, Engine, Image},
+        engine::objects::{ActivationState, ActivationStep, Image},
         gpu::{
             channel::{Aliases, Channel, Pending, Table},
             device::channels::Taken,
