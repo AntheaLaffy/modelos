@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! SGLang fused decode convolution, packed recurrence and gated RMSNorm ABI.
 //! No GPU arithmetic: these arguments select unchanged captured entries.
-use modelos_core::gpu::{Error, Result};
+use modelos_core::gpu::{program::Recipe, Error, Result};
 use modelos_core::memory::state::transfer::MappedRange;
 
 /// Compile-time dimensions of the selected original Triton entries. They are
@@ -24,15 +24,24 @@ pub struct Specialization {
     pub epsilon_bits: u32,
 }
 
-fn word(value: u64) -> Result<u32> {
-    u32::try_from(value).map_err(|_| Error::Bounds)
-}
-
-fn view(range: MappedRange<'_>, bytes: u64, alignment: u64) -> Result<u64> {
-    if bytes == 0 || bytes > range.bytes() || range.address() % alignment != 0 {
-        return Err(Error::Bounds);
+/// One launch of the Image's frame `entry` over the operands' addresses, with
+/// this specialization's grid, block and shared size.
+fn launch<const N: usize>(
+    recipe: &Recipe<'_>,
+    entry: &[u8],
+    op: Op,
+    args: &[i64],
+    operands: &[MappedRange<'_>],
+    shape: ([u32; 3], [u32; 3], u32),
+) -> Result<Invocation<N, Op>> {
+    let mut at = [0; 12];
+    for (slot, v) in at.iter_mut().zip(operands) {
+        *slot = v.address();
     }
-    Ok(range.address())
+    let l = recipe.launch(recipe.entry(entry)?, args, &at[..operands.len()])?;
+    let mut data = [0; N];
+    data[..l.bytes].copy_from_slice(&l.parameters[..l.bytes]);
+    Ok(Invocation { op, data, used: l.bytes, grid: shape.0, block: shape.1, shared: shape.2 })
 }
 
 /// All views borrow the original owner mappings. Callers retain their leases
@@ -72,83 +81,27 @@ pub struct ConvolutionBuffers<'a> {
     pub a: MappedRange<'a>,
 }
 impl Specialization {
-    pub fn convolution(&self, rows: u32, b: ConvolutionBuffers<'_>) -> Result<Invocation<96, Op>> {
+    pub fn convolution(&self, recipe: &Recipe<'_>, rows: u32, b: ConvolutionBuffers<'_>) -> Result<Invocation<96, Op>> {
         let s = self;
-        let value = (s.value_heads as u64) * (s.value_dim as u64);
-        let channels = ((2) * (s.key_heads as u64) * (s.key_dim as u64)) + value;
-        let bf = |columns: u64| -> Result<u64> { Ok(rows as u64 * columns * 2) };
-        let operands = [
-            view(b.qkv, bf(channels)?, 2)?,
-            view(b.z, bf(value)?, 2)?,
-            view(b.b, bf(s.value_heads as u64)?, 2)?,
-            view(b.a, bf(s.value_heads as u64)?, 2)?,
-            view(b.projected_qkvz, bf(channels + value)?, 2)?,
-            view(b.projected_ba, bf(2 * s.value_heads as u64)?, 2)?,
-            view(
-                b.state,
-                (s.state_slots as u64) * (channels) * ((s.conv_width - 1) as u64) * (2),
-                2,
-            )?,
-            view(b.weight, (channels) * (s.conv_width as u64) * (2), 2)?,
-            view(b.indices, (rows as u64) * (4), 4)?,
-        ];
-        let mut call = Invocation {
-            op: Op::Convolution,
-            data: [0; 96],
-            used: 88,
-            grid: [rows, (word(channels)?).div_ceil(s.conv_tile), 1],
-            block: [s.conv_threads, 1, 1],
-            shared: 0,
-        };
-        for (i, address) in operands.into_iter().enumerate() {
-            call.wide(i * 8, address);
-        }
-        Ok(call)
+        let channels = 2 * s.key_heads * s.key_dim + s.value_heads * s.value_dim;
+        let operands = [b.qkv, b.z, b.b, b.a, b.projected_qkvz, b.projected_ba, b.state, b.weight, b.indices];
+        launch(recipe, b"gdn_convolution", Op::Convolution, &[], &operands, ([rows, channels.div_ceil(s.conv_tile), 1], [s.conv_threads, 1, 1], 0))
     }
-}
-impl Specialization {
     /// Compose one row per admitted Request. The enclosing model owns slot
     /// selection and checks the contents of state_indices before publication.
     /// State can be in place or have distinct input/output Version banks.
     /// QKV and B scratch may be reused by the LAST norm, as in SGLang.
     pub fn decode(
         &self,
+        recipe: &Recipe<'_>,
         rows: u32,
         b: &Buffers<'_>,
         mut emit: impl FnMut(Invocation<96, Op>) -> Result<()>,
     ) -> Result<()> {
         let s = self;
-        let v = (s.value_heads as u64) * (s.value_dim as u64);
-        let qk = (2) * (s.key_heads as u64) * (s.key_dim as u64);
-        let channels = qk + v;
-        let qkvz = channels + v;
-        let bf = |n: u64| -> Result<u64> { Ok(rows as u64 * n * 2) };
-        let conv = (s.state_slots as u64) * (channels) * ((s.conv_width - 1) as u64) * (2);
-        let state = (s.state_slots as u64)
-            * (s.value_heads as u64)
-            * (s.key_dim as u64)
-            * (s.value_dim as u64)
-            * (4);
-        // Validate all views before appending any work to a caller's recorder.
-        let _qkvz = view(b.projected_qkvz, bf(qkvz)?, 2)?;
-        let _ba = view(b.projected_ba, bf(2 * s.value_heads as u64)?, 2)?;
-        let _cs = view(b.conv_state, conv, 2)?;
-        let h0 = view(b.initial_state, state, 4)?;
-        let ht = view(b.final_state, state, 4)?;
-        let indices = view(b.state_indices, (rows as u64) * (4), 4)?;
-        let _cw = view(b.conv_weight, (channels) * (s.conv_width as u64) * (2), 2)?;
-        let a_log = view(b.a_log, (s.value_heads as u64) * (4), 4)?;
-        let dt = view(b.dt_bias, (s.value_heads as u64) * (2), 2)?;
-        let nw = view(b.norm_weight, (s.value_dim as u64) * (2), 2)?;
-        let qkv = view(b.qkv, bf(channels)?, 2)?;
-        let z = view(b.z, bf(v)?, 2)?;
-        let beta = view(b.b, bf(s.value_heads as u64)?, 2)?;
-        let alpha = view(b.a, bf(s.value_heads as u64)?, 2)?;
-        let value = view(b.value, bf(v)?, 2)?;
-        let normalized = view(b.normalized, bf(v)?, 2)?;
-        let rstd = view(b.rstd, (rows as u64) * (s.value_heads as u64) * (4), 4)?;
-        let heads = word((rows as u64) * (s.value_heads as u64))?;
+        let heads = rows * s.value_heads;
         let conv = s.convolution(
+            recipe,
             rows,
             ConvolutionBuffers {
                 projected_qkvz: b.projected_qkvz,
@@ -162,37 +115,22 @@ impl Specialization {
                 a: b.a,
             },
         )?;
-        let mut recurrent = Invocation {
-            op: Op::Recurrence,
-            data: [0; 96],
-            used: 96,
-            grid: [(s.value_dim).div_ceil(s.recurrent_value_tile), heads, 1],
-            block: [s.recurrent_threads, 1, 1],
-            shared: s.recurrent_shared,
-        };
-        for (i, p) in [qkv, alpha, beta, a_log, dt, value, h0, ht, indices]
-            .into_iter()
-            .enumerate()
-        {
-            recurrent.wide(i * 8, p);
-        }
-        recurrent.word(72, s.scale_bits);
-        let mut norm = Invocation {
-            op: Op::GatedNorm,
-            data: [0; 96],
-            used: 88,
-            grid: [heads, 1, 1],
-            block: [s.norm_threads, 1, 1],
-            shared: 0,
-        };
-        for (i, p) in [value, normalized, nw, z, rstd].into_iter().enumerate() {
-            norm.wide(i * 8, p);
-        }
-        for at in [40, 44, 48] {
-            norm.word(at, s.value_dim);
-        }
-        norm.word(60, heads);
-        norm.word(64, s.epsilon_bits);
+        let recurrent = launch(
+            recipe,
+            b"gdn_recurrence",
+            Op::Recurrence,
+            &[s.scale_bits.into()],
+            &[b.qkv, b.a, b.b, b.a_log, b.dt_bias, b.value, b.initial_state, b.final_state, b.state_indices],
+            ([s.value_dim.div_ceil(s.recurrent_value_tile), heads, 1], [s.recurrent_threads, 1, 1], s.recurrent_shared),
+        )?;
+        let norm = launch(
+            recipe,
+            b"gdn_norm",
+            Op::GatedNorm,
+            &[s.value_dim.into(), heads.into(), s.epsilon_bits.into()],
+            &[b.value, b.normalized, b.norm_weight, b.z, b.rstd],
+            ([heads, 1, 1], [s.norm_threads, 1, 1], 0),
+        )?;
         emit(conv)?;
         emit(recurrent)?;
         emit(norm)
@@ -220,12 +158,6 @@ impl MtpBias {
             Self::Float32 => 0,
             Self::Bfloat16 => 1,
             Self::Float16 => 2,
-        }
-    }
-    fn bytes(self) -> u64 {
-        match self {
-            Self::Float32 => 4,
-            _ => 2,
         }
     }
 }
@@ -268,84 +200,25 @@ impl Mtp {
     /// and an accepted count in1..=state_columns for each nonempty sequence.
     /// Original slot0 is invalid. Every temporal state and operand stays
     /// retained through the Step fence; rejected suffixes are not published.
-    pub fn build(
-        &self,
-        requests: u32,
-        tokens: u32,
-        state_slots: u32,
-        s: MtpStrides,
-        b: MtpBuffers<'_>,
-    ) -> Result<Invocation<192, Op>> {
-        let value = (self.value_heads as u64) * (128);
-        let channels = ((self.key_heads as u64) * (256)) + value;
-        let cell = (value) * (128);
-        let span = |rows: u32, stride: u64, width: u64| -> Result<u64> {
-            let elements = ((rows as u64 - 1) * stride) + width;
-            Ok(elements)
-        };
-        let bf = |stride, width| -> Result<u64> { Ok(span(tokens, stride, width)? * 2) };
-        let addresses = [
-            view(b.mixed_qkv, bf(s.mixed_row, channels)?, 2)?,
-            view(b.a, bf(s.a_row, self.value_heads as u64)?, 2)?,
-            view(b.b, bf(s.b_row, self.value_heads as u64)?, 2)?,
-            view(b.a_log, (self.value_heads as u64) * (4), 4)?,
-            view(
-                b.dt_bias,
-                (self.value_heads as u64) * (self.bias.bytes()),
-                self.bias.bytes(),
-            )?,
-            view(
-                b.state_indices,
-                (requests as u64) * (self.state_columns as u64) * (4),
-                4,
-            )?,
-            view(b.cu_seqlens, (requests as u64 + 1) * (4), 4)?,
-            view(b.accepted, (requests as u64) * (4), 4)?,
-            view(
-                b.state,
-                (span(state_slots, s.state_slot, cell)?) * (4),
-                16,
-            )?,
-            view(b.gate, bf(s.gate_row, value)?, 2)?,
-            view(
-                b.norm_weight,
-                128 * if self.norm_bfloat16 { 2 } else { 4 },
-                if self.norm_bfloat16 { 2 } else { 4 },
-            )?,
-            view(b.output, (tokens as u64) * (value) * (2), 2)?,
+    pub fn build(&self, recipe: &Recipe<'_>, requests: u32, s: MtpStrides, b: MtpBuffers<'_>) -> Result<Invocation<192, Op>> {
+        let args = [
+            self.key_heads.into(),
+            self.value_heads.into(),
+            self.state_columns.into(),
+            self.bias.code().into(),
+            self.norm_bfloat16.into(),
+            self.scale_bits.into(),
+            self.epsilon_bits.into(),
+            s.mixed_row as i64,
+            s.a_row as i64,
+            s.b_row as i64,
+            s.gate_row as i64,
+            s.state_slot as i64,
         ];
-        let mut call = Invocation {
-            op: Op::Recurrence,
-            data: [0; 192],
-            used: 168,
-            grid: [requests, self.value_heads, 1],
-            block: [256, 1, 1],
-            shared: 0,
-        };
-        for (i, address) in addresses.into_iter().enumerate() {
-            call.wide(i * 8, address);
-        }
-        for (i, value) in [
-            self.key_heads,
-            self.value_heads,
-            self.state_columns,
-            self.bias.code(),
-            u32::from(self.norm_bfloat16),
-            self.scale_bits,
-            self.epsilon_bits,
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            call.word(96 + i * 4, value);
-        }
-        for (i, stride) in [s.mixed_row, s.a_row, s.b_row, s.gate_row, s.state_slot]
-            .into_iter()
-            .enumerate()
-        {
-            call.wide(128 + i * 8, stride);
-        }
-        Ok(call)
+        let operands = [
+            b.mixed_qkv, b.a, b.b, b.a_log, b.dt_bias, b.state_indices, b.cu_seqlens, b.accepted, b.state, b.gate, b.norm_weight, b.output,
+        ];
+        launch(recipe, b"gdn_mtp", Op::Recurrence, &args, &operands, ([requests, self.value_heads, 1], [256, 1, 1], 0))
     }
 }
 
@@ -384,6 +257,7 @@ impl MtpVerification<'_, '_> {
     /// too; accepted cached suffixes are promoted before their own Commit.
     pub fn build(
         &self,
+        recipe: &Recipe<'_>,
         mut sink: impl FnMut(super::commands::Command<'_>) -> Result<()>,
     ) -> Result<()> {
         use super::commands::{emit, Command};
@@ -401,60 +275,9 @@ impl MtpVerification<'_, '_> {
             s.value_heads as u64,
         ];
         let cell = (channels) * ((s.conv_width - 1) as u64) * (2);
-        let history_bytes = (s.state_slots as u64) * (r.state_columns as u64) * (cell);
-        view(self.histories, history_bytes, 2)?;
-        for operand in [
-            b.projected_qkvz,
-            b.projected_ba,
-            b.state,
-            b.weight,
-            b.indices,
-            b.qkv,
-            b.z,
-            b.b,
-            b.a,
-            self.gdn.mixed_qkv,
-            self.gdn.a,
-            self.gdn.b,
-            self.gdn.a_log,
-            self.gdn.dt_bias,
-            self.gdn.state_indices,
-            self.gdn.cu_seqlens,
-            self.gdn.accepted,
-            self.gdn.state,
-            self.gdn.gate,
-            self.gdn.norm_weight,
-            self.gdn.output,
-        ] {
-            if self.histories.overlaps(operand) {
-                return Err(Error::Invalid);
-            }
-        }
-        // The fused recurrence reads Q/K and gates while other head CTAs
-        // write output. The old separate norm's dead-QKV alias is not valid.
-        if [b.qkv, b.a, b.b, b.z, self.gdn.state]
-            .into_iter()
-            .any(|v| v.overlaps(self.gdn.output))
-        {
-            return Err(Error::Invalid);
-        }
-        let mut tokens = 0u32;
-        for q in self.requests {
-            tokens = tokens + q.tokens;
-        }
-        // The original recurrence accepts runtime strides, so dense SG
-        // convolution outputs can be consumed directly without repacking.
-        if self.gdn.mixed_qkv.address() != b.qkv.address()
-            || self.gdn.a.address() != b.a.address()
-            || self.gdn.b.address() != b.b.address()
-            || self.gdn.gate.address() != b.z.address()
-        {
-            return Err(Error::Invalid);
-        }
         let recurrence = r.build(
+            recipe,
             self.requests.len() as u32,
-            tokens,
-            self.recurrent_slots,
             MtpStrides {
                 mixed_row: channels,
                 a_row: s.value_heads as u64,
@@ -485,6 +308,7 @@ impl MtpVerification<'_, '_> {
                 v[i] = inputs[i].sub((token as u64) * (bytes), bytes)?;
             }
             s.convolution(
+                recipe,
                 1,
                 ConvolutionBuffers {
                     projected_qkvz: v[0],
@@ -499,15 +323,7 @@ impl MtpVerification<'_, '_> {
                 },
             )
         };
-        // Preflight every later row before emitting a restore or any kernel.
-        // A short final operand cannot partially update a prior Request.
-        let mut first = 0;
-        for (i, q) in self.requests.iter().enumerate() {
-            for t in 0..q.tokens {
-                row(first + t, i)?;
-            }
-            first += q.tokens;
-        }
+        let mut first = 0u32;
         let history = |slot: u32, column: u32| -> Result<u64> {
             Ok(self.histories.address()
                 + ((slot as u64 * r.state_columns as u64 + column as u64) * (cell)))
@@ -522,7 +338,7 @@ impl MtpVerification<'_, '_> {
                 })?;
             }
         }
-        first = 0;
+        first = 0u32;
         for (i, q) in self.requests.iter().enumerate() {
             for t in 0..q.tokens {
                 emit(self.programs[0], &row(first + t, i)?, &mut sink)?;

@@ -304,6 +304,7 @@ pub fn gated_delta(
     let table = model.compiled()?;
     let (programs, spec) = table.gdn(model.schema())?;
     spec.decode(
+        &model.schema().recipe()?,
         s.rows(),
         &gdn::Buffers {
             projected_qkvz: s.get(B::Packed)?,
@@ -450,7 +451,7 @@ pub(super) fn gated_delta_verification<'a>(
             output: s.get(B::Normalized)?,
         },
     }
-    .build(&mut *sink)?;
+    .build(&model.schema().recipe()?, &mut *sink)?;
     fp8(
         model,
         s,

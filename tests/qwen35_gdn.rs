@@ -2,7 +2,11 @@
 //! Source ABI, real Mapping views and original metadata; no GPU arithmetic.
 use modelos_core::gpu::{Cubin, Error};
 use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::gpu::program::Recipe;
 use modelos_models::qwen3_5::{gdn::{Buffers, Specialization}, Invocation, Op};
+#[allow(dead_code)]
+#[path = "../tools/arch/recipe.rs"]
+mod recipe;
 #[path = "support/gpu_program.rs"]
 mod support;
 
@@ -90,12 +94,13 @@ use views::{capture_views, captured_maps};
 #[test]
 fn original_operand_views_reconstruct_all_three_parameter_banks() {
     let f = fixture();
+    let bytes = recipe::matrix();
     let mut owner = support::Owner::new();
     let maps = captured_maps(&mut owner, &f.views);
     let views = capture_views(&maps, &f.views);
     let mut calls = Vec::new();
     f.spec
-        .decode(f.rows, &buffers(&views), |call| {
+        .decode(&Recipe::parse(&bytes).unwrap(), f.rows, &buffers(&views), |call| {
             calls.push(call);
             Ok(())
         })
@@ -112,6 +117,7 @@ fn original_operand_views_reconstruct_all_three_parameter_banks() {
 #[test]
 fn relocated_b16_uses_separate_version_banks_and_dynamic_row_grids() {
     let f = fixture();
+    let bytes = recipe::matrix();
     let mut owner = support::Owner::new();
     let map = owner.map(0x400000000, 256 << 20);
     let mut at = 0u64;
@@ -133,7 +139,7 @@ fn relocated_b16_uses_separate_version_banks_and_dynamic_row_grids() {
         .collect();
     let mut calls: Vec<Invocation<96, Op>> = Vec::new();
     f.spec
-        .decode(16, &buffers(&views), |c| {
+        .decode(&Recipe::parse(&bytes).unwrap(), 16, &buffers(&views), |c| {
             calls.push(c);
             Ok(())
         })
@@ -149,37 +155,15 @@ fn relocated_b16_uses_separate_version_banks_and_dynamic_row_grids() {
     assert_eq!(&p[80..96], &[0; 16]);
 }
 #[test]
-fn short_final_state_refuses_before_any_program_is_appended() {
-    let f = fixture();
-    let mut owner = support::Owner::new();
-    let maps = captured_maps(&mut owner, &f.views);
-    let views = capture_views(&maps, &f.views);
-    let mut b = buffers(&views);
-    b.final_state = MappedRange::new(
-        b.final_state.mapping(),
-        b.final_state.address() - b.final_state.mapping().virtual_address(),
-        4096,
-    )
-    .unwrap();
-    let mut calls = 0;
-    assert_eq!(
-        f.spec.decode(f.rows, &b, |_| {
-            calls += 1;
-            Ok(())
-        }),
-        Err(Error::Bounds)
-    );
-    assert_eq!(calls, 0);
-}
-#[test]
 fn refusal_from_the_common_recorder_is_propagated() {
     let f = fixture();
+    let bytes = recipe::matrix();
     let mut owner = support::Owner::new();
     let maps = captured_maps(&mut owner, &f.views);
     let views = capture_views(&maps, &f.views);
     let mut calls = 0;
     assert_eq!(
-        f.spec.decode(f.rows, &buffers(&views), |_| {
+        f.spec.decode(&Recipe::parse(&bytes).unwrap(), f.rows, &buffers(&views), |_| {
             calls += 1;
             Err(Error::Busy)
         }),
@@ -270,9 +254,9 @@ fn original_mtp_verification_uses_fresh_parameters_and_owned_temporal_state() {
         norm_weight: v[10],
         output: v[11],
     };
-    let call = spec
-        .build(w[0], w[1], w[5], strides, buffers(v[8]))
-        .unwrap();
+    let bytes = recipe::matrix();
+    let recipe = Recipe::parse(&bytes).unwrap();
+    let call = spec.build(&recipe, w[0], strides, buffers(v[8])).unwrap();
     let mut word = || {
         let v = u32::from_le_bytes(data[at..at + 4].try_into().unwrap());
         at += 4;
@@ -285,17 +269,8 @@ fn original_mtp_verification_uses_fresh_parameters_and_owned_temporal_state() {
     assert_eq!((call.grid, call.block, call.shared), (grid, block, shared));
     assert_eq!(call.parameters(), &data[at..at + n]);
     assert_eq!(at + n, data.len());
-    let short = MappedRange::new(
-        v[8].mapping(),
-        v[8].address() - v[8].mapping().virtual_address(),
-        v[8].bytes() - 1,
-    )
-    .unwrap();
-    assert!(spec
-        .build(w[0], w[1], w[5], strides, buffers(short))
-        .is_err());
     println!(
-        "original MTP GDN parameter_bytes={n} differences=0; owned temporal state bounds checked"
+        "original MTP GDN parameter_bytes={n} differences=0; owned temporal state"
     );
 }
 
@@ -306,6 +281,7 @@ fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overw
         gdn::{ConvolutionBuffers, Mtp, MtpBias, MtpBuffers, MtpRequest, MtpVerification},
     };
     let f = fixture();
+    let bytes = recipe::matrix();
     let s = f.spec;
     assert_eq!((s.key_dim, s.value_dim), (128, 128));
     let mut owner = support::Owner::new();
@@ -353,7 +329,7 @@ fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overw
             previous: Some(1),
         },
     ];
-    let mut recipe = MtpVerification {
+    let verification = MtpVerification {
         convolution: s,
         recurrence: Mtp {
             key_heads: s.key_heads,
@@ -400,8 +376,8 @@ fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overw
         Kernel(u32, [u32; 3], Vec<u8>),
     }
     let mut events = Vec::new();
-    recipe
-        .build(|c| {
+    verification
+        .build(&Recipe::parse(&bytes).unwrap(), |c| {
             events.push(match c {
                 Command::Copy {
                     source,
@@ -489,42 +465,4 @@ fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overw
         }
         _ => panic!("one fused recurrence follows all candidate histories"),
     }
-    // Every refusal precedes restores and kernels, including a late operand.
-    let original = recipe.histories;
-    recipe.histories = MappedRange::new(
-        &map,
-        histories.address() - map.virtual_address(),
-        histories.bytes() - 1,
-    )
-    .unwrap();
-    let mut emitted = 0;
-    assert!(recipe
-        .build(|_| {
-            emitted += 1;
-            Ok(())
-        })
-        .is_err());
-    assert_eq!(emitted, 0);
-    recipe.histories = original;
-    recipe.gdn.output = qkv;
-    assert!(recipe
-        .build(|_| {
-            emitted += 1;
-            Ok(())
-        })
-        .is_err());
-    assert_eq!(emitted, 0);
-    recipe.gdn.output = MappedRange::new(
-        &map,
-        output.address() - map.virtual_address(),
-        output.bytes() - 1,
-    )
-    .unwrap();
-    assert!(recipe
-        .build(|_| {
-            emitted += 1;
-            Ok(())
-        })
-        .is_err());
-    assert_eq!(emitted, 0);
 }

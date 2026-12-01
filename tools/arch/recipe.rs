@@ -499,6 +499,38 @@ fn silu() -> Frame {
     f.slots = vec![(0, 0), (1, 8)];
     f
 }
+/// The packed GDN decode entries: parameter frames of nine to twelve pointers
+/// at 8-byte steps, then their scalar words. The launch shape is the kernel's
+/// own specialization. Operands are the pointers in frame order.
+fn pointers(bytes: u32, args: u32, count: u32, words: &[(u32, u32, u32)]) -> Frame {
+    let mut p = Prog::new(args, 0, 0);
+    let one = p.k(1);
+    let mut f = frame(bytes, p, [one; 3], [one; 3], one);
+    for (at, width, arg) in words {
+        put(&mut f, *at, *width, R::A(*arg));
+    }
+    f.slots = (0..count).map(|i| (i, 8 * i)).collect();
+    f
+}
+/// The SGLang fused convolution, 88 bytes. No arguments.
+fn gdn_convolution() -> Frame {
+    pointers(88, 0, 9, &[])
+}
+/// The packed recurrence, 96 bytes. Arguments: scale_bits.
+fn gdn_recurrence() -> Frame {
+    pointers(96, 1, 9, &[(72, 4, 0)])
+}
+/// The gated RMSNorm, 88 bytes. Arguments: value_dim heads epsilon_bits.
+fn gdn_norm() -> Frame {
+    pointers(88, 3, 5, &[(40, 4, 0), (44, 4, 0), (48, 4, 0), (60, 4, 1), (64, 4, 2)])
+}
+/// The fused MTP recurrence, 168 bytes. Arguments: key_heads value_heads
+/// state_columns bias norm_bfloat16 scale_bits epsilon_bits, then five strides.
+fn gdn_mtp() -> Frame {
+    let mut words: Vec<_> = (0..7).map(|i| (96 + 4 * i, 4, i)).collect();
+    words.extend((0..5).map(|i| (128 + 8 * i, 8, 7 + i)));
+    pointers(168, 12, 12, &words)
+}
 /// Triton decode attention, partial stage, 168 bytes. Arguments: rows q_heads
 /// kv_heads head_dim maximum scale_bits. Operands: packed QKV, K, V, indptr,
 /// indices, partials, lse, splits, uneven.
@@ -799,7 +831,7 @@ pub fn matrix() -> Vec<u8> {
     let frames = [
         wmma(), tensor(), splitk(), gemv(), norm_cute(false), norm_cute(true), norm_upstream(false), norm_upstream(true),
         qk_norm(), rope(), kv_store(), silu(), decode_partial(), decode_merge(), metadata(), extend(),
-        embedding(), cast(), argmax(),
+        embedding(), cast(), argmax(), gdn_convolution(), gdn_recurrence(), gdn_norm(), gdn_mtp(),
     ];
     let mut entries: Vec<Entry> = vec![];
     for (name, [tm, tn, tk, delta, steps], epi, threads, shared, _, _) in WMMA {
@@ -819,7 +851,8 @@ pub fn matrix() -> Vec<u8> {
     entries.push(Entry { name: "gemv128", frame: 3, consts: vec![0] });
     for (frame, name) in [
         "rms_norm", "add_rms_norm", "rms_norm_upstream", "add_rms_norm_upstream", "qk_norm", "rope", "kv_store", "silu",
-        "decode_partial", "decode_merge", "metadata", "extend", "embedding", "cast", "argmax",
+        "decode_partial", "decode_merge", "metadata", "extend", "embedding", "cast", "argmax", "gdn_convolution",
+        "gdn_recurrence", "gdn_norm", "gdn_mtp",
     ].into_iter().enumerate() {
         entries.push(Entry { name, frame: 4 + frame as u32, consts: vec![] });
     }
