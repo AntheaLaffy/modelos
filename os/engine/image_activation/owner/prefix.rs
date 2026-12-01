@@ -126,10 +126,8 @@ impl PrefixCache {
             self.bytes = medium.namespace_bytes();
             self.medium = Some(medium);
         }
-        let mut after = 0;
-        while let Ok(Some(info)) = crate::engine::owner::registry::next(after) {
-            after = info.id;
-            let Ok(instance) = crate::engine::owner::registry::get(info.id) else {
+        for (info, instance) in crate::engine::owner::registry::entries() {
+            let Some(instance) = instance else {
                 continue;
             };
             if !instance.engine.prefix.enabled() {

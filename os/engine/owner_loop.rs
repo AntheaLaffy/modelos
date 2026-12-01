@@ -56,17 +56,14 @@ pub unsafe fn schedule_plan(
     }; MAX_INSTANCES];
     let mut lists = [0usize; MAX_INSTANCES];
     let mut count = 0;
-    let mut after = 0;
-    while let Ok(Some(info)) = crate::engine::owner::registry::next(after) {
-        after = info.id;
+    for (info, instance) in crate::engine::owner::registry::entries() {
         if count == MAX_INSTANCES {
             break;
         }
-        let Ok(instance) = crate::engine::owner::registry::get(info.id) else {
+        let Some(instance) = instance else {
             continue;
         };
-        let channel =
-            crate::step::Gpu::channel(&instance.engine);
+        let channel = crate::step::Gpu::channel(&instance.engine);
         let class = crate::engine::owner::registry::workload_class(info.id);
         let (Some(at), Ok(class)) = (runlist_of(held, channel), class) else {
             continue;
@@ -734,24 +731,20 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
         in_flight: 0,
     }; MAX_INSTANCES];
     let mut count = 0;
-    let mut after = 0;
-    while let Ok(Some(info)) = crate::engine::owner::registry::next(after) {
+    for (info, instance) in crate::engine::owner::registry::entries() {
         if count == MAX_INSTANCES {
             break;
         }
-        let Ok(instance) = crate::engine::owner::registry::get(info.id) else {
+        let Some(instance) = instance else {
             break;
         };
         candidates[count] = Candidate {
             id: info.id,
             state: info.state as u8,
-            channel: crate::step::Gpu::channel(
-                &instance.engine,
-            ),
+            channel: crate::step::Gpu::channel(&instance.engine),
             in_flight: u32::from(instance.step_in_flight()),
         };
         count += 1;
-        after = info.id;
     }
     if count == 0 {
         live.events.fill(None);

@@ -307,6 +307,21 @@ pub unsafe fn id_by_name(name: &[u8]) -> Result<u64> {
     }
     Err(Error::Invalid)
 }
+unsafe fn info(p: *mut Entry) -> Info {
+    let (state, live) = if (*p).ready {
+        let s = (*p).instance.assume_init_ref();
+        (state_code(s.state()), s.accounting().live)
+    } else {
+        (4, 0)
+    };
+    Info {
+        id: (*p).id,
+        image: (*p).image,
+        state,
+        live,
+        copy: (*p).copy,
+    }
+}
 /// The entry after `after` in registry order; `None` at the end of the list.
 pub unsafe fn next(after: u64) -> Result<Option<Info>> {
     let p = if after == 0 {
@@ -314,22 +329,21 @@ pub unsafe fn next(after: u64) -> Result<Option<Info>> {
     } else {
         (*find(after)?).next
     };
-    if p.is_null() {
-        return Ok(None);
-    }
-    let (state, live) = if (*p).ready {
-        let s = (*p).instance.assume_init_ref();
-        (state_code(s.state()), s.accounting().live)
-    } else {
-        (4, 0)
-    };
-    Ok(Some(Info {
-        id: (*p).id,
-        image: (*p).image,
-        state,
-        live,
-        copy: (*p).copy,
-    }))
+    Ok((!p.is_null()).then(|| info(p)))
+}
+/// Every entry in registry order with its Instance when ready: one walk of
+/// the list, where `next` then `get` per entry walks it once per entry.
+pub unsafe fn entries() -> impl Iterator<Item = (Info, Option<&'static mut Instance<'static>>)> {
+    let mut p = *addr_of!(HEAD);
+    core::iter::from_fn(move || {
+        if p.is_null() {
+            return None;
+        }
+        let at = p;
+        p = (*at).next;
+        let instance = (*at).ready.then(|| (*at).instance.assume_init_mut());
+        Some((info(at), instance))
+    })
 }
 /// Retire and free a retired Instance's workspace and its registry entry.
 pub unsafe fn destroy(id: u64) -> Result<()> {
