@@ -121,6 +121,13 @@ impl<'a> Inputs<'a> {
     fn slot_mut(&mut self, i: usize) -> &mut InputSlot {
         unsafe { &mut *self.cpu.add(self.layout.slots).cast::<InputSlot>().add(i) }
     }
+    /// First prompt-bank word of this Request's slot.
+    fn bank(&self, w: Work) -> usize {
+        w.handle.slot as usize * self.layout.sequence
+    }
+    fn word_ptr<T>(&self, at: usize) -> *mut T {
+        unsafe { self.cpu.add(self.layout.words).cast::<T>().add(at) }
+    }
     pub(super) fn words(&self) -> &[u32] {
         unsafe {
             slice::from_raw_parts(
@@ -136,12 +143,8 @@ impl<'a> Inputs<'a> {
     /// Its rows are staged before publication and cannot be changed by another
     /// target, restore, release or reservation until every peer has completed.
     pub(super) unsafe fn round_tokens(&self, work: Work) -> Result<&'a [UnsafeCell<u32>]> {
-        let first = work.handle.slot as usize * self.layout.sequence + work.position as usize;
         Ok(slice::from_raw_parts(
-            self.cpu
-                .add(self.layout.words)
-                .cast::<UnsafeCell<u32>>()
-                .add(first),
+            self.word_ptr::<UnsafeCell<u32>>(self.bank(work) + work.position as usize),
             work.count as usize,
         ))
     }
@@ -164,14 +167,7 @@ impl<'a> Inputs<'a> {
             .write_slots(ids)
             .expect("Memory reservation demand fits the admitted context");
         unsafe {
-            ptr::copy_nonoverlapping(
-                prompt.as_ptr(),
-                self.cpu
-                    .add(self.layout.words)
-                    .cast::<u32>()
-                    .add(i * self.layout.sequence),
-                prompt.len(),
-            );
+            ptr::copy_nonoverlapping(prompt.as_ptr(), self.word_ptr(self.bank(w)), prompt.len());
         }
         *self.slot_mut(i) = InputSlot {
             prompt: w.count,
@@ -195,7 +191,7 @@ impl<'a> Inputs<'a> {
         let r = self.reservation(w);
         let n = usize::try_from(r.version().position).map_err(|_| Error::Capacity)?;
 
-        let start = w.handle.slot as usize * self.layout.sequence;
+        let start = self.bank(w);
         Ok(&self.words()[start..start + n])
     }
     pub(super) fn speculation(&self, w: Work) -> Speculation {
@@ -219,9 +215,8 @@ impl<'a> Inputs<'a> {
         let state = self.speculation(w);
         let proposals = state.proposals(w.position, w.token);
 
-        let start = w.handle.slot as usize * self.layout.sequence + w.position as usize;
         unsafe {
-            let tokens = self.cpu.add(self.layout.words).cast::<u32>().add(start);
+            let tokens = self.word_ptr::<u32>(self.bank(w) + w.position as usize);
             tokens.write(w.token);
             ptr::copy_nonoverlapping(proposals.as_ptr(), tokens.add(1), count as usize - 1);
         }
@@ -336,18 +331,12 @@ impl<'a> Inputs<'a> {
             let prompt = self.prompt(*w)?;
             if w.position as usize >= prompt.len() {
                 if w.count == 1 {
-                    self.cpu
-                        .add(self.layout.words)
-                        .cast::<u32>()
-                        .add(w.handle.slot as usize * self.layout.sequence + w.position as usize)
+                    self.word_ptr::<u32>(self.bank(*w) + w.position as usize)
                         .write(w.token);
                 }
             }
             let tokens = slice::from_raw_parts(
-                self.cpu
-                    .add(self.layout.words)
-                    .cast::<i32>()
-                    .add(w.handle.slot as usize * self.layout.sequence + w.position as usize),
+                self.word_ptr::<i32>(self.bank(*w) + w.position as usize),
                 w.count as usize,
             );
             let keep = keeps.get(i).copied().unwrap_or(w.count);
