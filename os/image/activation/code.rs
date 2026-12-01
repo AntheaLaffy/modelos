@@ -192,9 +192,6 @@ fn reserve_ram<T>(
     mut release: impl FnMut(&mut Option<T>) -> Result<()>,
 ) -> Result<bool> {
     for (index, (bytes, alignment)) in asks.into_iter().enumerate() {
-        if held[index].is_some() {
-            return Err(Error::State);
-        }
         match allocate(bytes, alignment) {
             Ok(owner) => held[index] = Some(owner),
             Err(error) => {
@@ -503,9 +500,6 @@ impl<'c> Code<'c> {
     /// Reconstruct only the private model view. Uploaded holds module mappings,
     /// never these tensor references; its original upload proof stays untouched.
     unsafe fn bind_native_parts(&mut self, parts: [MappedPart<'static>; 2]) -> Result<()> {
-        if self.model.is_some() {
-            return Err(Error::State);
-        }
         let directory = self.native.ok_or(Error::State)?;
         let layout = self.factory.native_layout(&directory)?;
         let (model, end) = region(0, 1, layout.size(), layout.align())?;
@@ -664,9 +658,6 @@ impl<'c> Code<'c> {
         self.failed == Some(Error::Capacity) && !self.appended
     }
     pub(crate) fn retry_next_step_id(&self) -> Result<u64> {
-        if !self.unposted_capacity() {
-            return Err(Error::State);
-        }
         self.id
             .max(self.tensors_step)
             .checked_add(1)
@@ -676,9 +667,6 @@ impl<'c> Code<'c> {
     /// Close only the already accepted Body/Upload Step, then recover its
     /// actual channel. Constructor refusal accepted no Code work.
     pub(crate) unsafe fn drain_refused(&mut self, body: &mut Placed) -> Result<Option<Taken<'c>>> {
-        if !self.unposted_capacity() {
-            return Err(Error::State);
-        }
         if body.gpu_attached() {
             body.seal_gpu()?;
             body.step_pass()?;
