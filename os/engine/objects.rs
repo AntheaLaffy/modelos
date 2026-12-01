@@ -1431,43 +1431,17 @@ impl<'a> Instance<'a> {
     }
     /// Stop scheduling a quiet activation without withdrawing its original
     /// placement or making its unfinished Step a readiness proof.
-    pub(crate) fn suspend_activation(&mut self, ticket: Option<u64>) -> Result<()> {
-        let expected = if ticket.is_some() {
-            InstanceState::Restoring
-        } else {
-            InstanceState::Activating
-        };
-        if self.state != expected
-            || self.activation != ticket
-            || self.engine_activation != ticket.is_some()
-            || self.holds_requests()
-        {
-            return Err(Error::State);
-        }
+    pub(crate) fn suspend_activation(&mut self, ticket: Option<u64>) {
         if ticket.is_some() {
             self.state = InstanceState::Retained;
         }
-        Ok(())
     }
-    pub(crate) fn resume_activation(&mut self, ticket: Option<u64>) -> Result<()> {
-        if self.state
-            != (if ticket.is_some() {
-                InstanceState::Retained
-            } else {
-                InstanceState::Activating
-            })
-            || self.activation != ticket
-            || self.engine_activation != ticket.is_some()
-            || self.holds_requests()
-        {
-            return Err(Error::State);
-        }
+    pub(crate) fn resume_activation(&mut self, ticket: Option<u64>) {
         self.state = if ticket.is_some() {
             InstanceState::Restoring
         } else {
             InstanceState::Activating
         };
-        Ok(())
     }
     /// A wake the RAM budget refused before the activation pipeline took it
     /// (`Retained::refuse_wake`): the resident placement `activate` posted,
@@ -1476,18 +1450,10 @@ impl<'a> Instance<'a> {
     /// engine forgets its own placement record in the same call
     /// (`refuse_wake`).
     #[cfg_attr(not(feature = "kernel"), allow(dead_code))]
-    pub(crate) fn withdraw_restore(&mut self, ticket: u64) -> Result<()> {
-        if self.state != InstanceState::Restoring
-            || !self.engine_activation
-            || self.activation != Some(ticket)
-            || self.holds_requests()
-        {
-            return Err(Error::State);
-        }
+    pub(crate) fn withdraw_restore(&mut self) {
         self.activation = None;
         self.engine_activation = false;
         self.state = InstanceState::Retained;
-        Ok(())
     }
     /// A first activation the RAM budget could not admit
     /// (`Owner::defer_activation`): the registered Instance is `Retained`
@@ -1495,12 +1461,6 @@ impl<'a> Instance<'a> {
     /// wakes it through the same pipeline.
     #[cfg_attr(not(feature = "kernel"), allow(dead_code))]
     pub(crate) fn defer_activation(&mut self) -> Result<()> {
-        if self.state != InstanceState::Activating
-            || self.activation.is_some()
-            || self.holds_requests()
-        {
-            return Err(Error::State);
-        }
         self.state = InstanceState::Retained;
         self.placement_weights(0, 0)
     }

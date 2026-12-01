@@ -2625,7 +2625,7 @@ impl Retained {
         }) {
             let initial = self.suspended[index].suspended.as_ref().unwrap().initial;
             unsafe { crate::engine::owner::registry::get(instance)? }
-                .resume_activation((!initial).then_some(request.ticket))?;
+                .resume_activation((!initial).then_some(request.ticket));
             let wake = self.suspended.remove(index);
             self.release_room(instance);
             return Ok(wake);

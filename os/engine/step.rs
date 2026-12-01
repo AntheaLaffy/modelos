@@ -1323,7 +1323,7 @@ impl<'a> crate::Instance<'a> {
         {
             return Err(Error::State);
         }
-        self.withdraw_restore(ticket)?;
+        self.withdraw_restore();
         self.engine.placement = None;
         Ok(())
     }

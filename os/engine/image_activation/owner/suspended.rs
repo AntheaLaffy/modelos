@@ -280,7 +280,7 @@ impl Owner {
         retained.reserve_suspended()?;
         let initial = self.restoring.is_none();
         crate::engine::owner::registry::get(instance)?
-            .suspend_activation(self.restoring.map(|r| r.ticket))?;
+            .suspend_activation(self.restoring.map(|r| r.ticket));
         let pause = Suspension {
             site,
             tier,
