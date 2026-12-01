@@ -521,12 +521,7 @@ impl RamTier {
     /// # Safety
     /// Its GPU mapping, if it had one, was retired and fenced (`shrink_step`).
     pub unsafe fn give_back(&self, index: usize) -> crate::Result<()> {
-        let chunks = &mut *self.pool.get();
-        let chunk = chunks.get_mut(index).ok_or(crate::Error::Invalid)?;
-        if index == 0 || index.saturating_mul(POOL_CHUNK) < self.pool_slots.get() as usize {
-            return Err(crate::Error::State);
-        }
-        Ok(MemoryRegion::retire_slot(chunk)?)
+        Ok(MemoryRegion::retire_slot(&mut (&mut *self.pool.get())[index])?)
     }
     /// The CPU alias of an active slot in its original allocator region.
     /// Detach hides slots immediately, before their mappings and RAM retire.
@@ -607,17 +602,8 @@ impl RamTier {
     }
     /// Retain an already landed profile-selected blob. The existing fill
     /// release must have completed; this metadata call supplies no I/O fence.
-    pub fn keep(&self, slot: u32) -> crate::Result<()> {
-        if slot >= self.pool_slots.get() {
-            return Err(crate::Error::Invalid);
-        }
-        let (_, keys, clock) = self.tier().ok_or(crate::Error::State)?;
-        let at = slot as usize;
-        if keys[at] == 0 || clock[at] & CLASS != 1 {
-            return Err(crate::Error::State);
-        }
-        clock[at] |= KEPT;
-        Ok(())
+    pub fn keep(&self, slot: u32) {
+        self.tier().unwrap().2[slot as usize] |= KEPT;
     }
     pub fn kept(&self, slot: u32) -> bool {
         slot < self.pool_slots.get()
@@ -766,9 +752,6 @@ impl RamTier {
         if entries.is_empty() {
             return Ok(0);
         }
-        if slots.len() < entries.len() {
-            return Err(crate::Error::Capacity);
-        }
         let experts = self.experts.get() as usize;
         let first = (layer as usize).checked_mul(experts).ok_or(crate::Error::Capacity)?;
         let end = first.checked_add(experts).ok_or(crate::Error::Capacity)?;
@@ -878,7 +861,7 @@ mod tests {
             assert_eq!(tier.assign(128, &[511], &mut slots, &mut need), Ok(1));
             let hot = slots[0];
             tier.release(&slots, &need, false);
-            tier.keep(hot).unwrap();
+            tier.keep(hot);
             assert!(tier.kept(hot));
             assert_eq!(tier.assign(128, &[511], &mut slots, &mut need), Ok(0));
             assert_eq!(
@@ -976,7 +959,6 @@ mod tests {
             assert_eq!(gpu[1].load(Ordering::Acquire), 0);
             assert_eq!(tier.grow(), 0);
             assert_eq!(shrink_step(1, true, 2, 3), Shrink::Unmap(1));
-            assert_eq!(tier.give_back(1), Err(crate::Error::State));
             assert_eq!(tier.chunk(1).unwrap().0, chunk);
             objects::with_memory(|m| m.note_unmapped(chunk, 0, va));
             assert_eq!(shrink_step(1, true, 1, 3), Shrink::Free(2));

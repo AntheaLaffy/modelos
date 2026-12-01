@@ -107,7 +107,7 @@ fn a_blob_an_earlier_fill_read_is_a_pcie_source_only_once_kept() {
     assert!(!filler.prompt_gpu_source(1, 3, &mappings));
     assert_eq!(filler.fills.kept_gpu(&filler.tier, 1, 3), None);
     // Kept, it is read in place at its slot's GPU alias.
-    filler.tier.keep(slot).unwrap();
+    filler.tier.keep(slot);
     assert!(filler.prompt_gpu_source(1, 3, &mappings));
     filler.test_serve(1, &[3]);
     assert_eq!(

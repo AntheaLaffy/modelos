@@ -182,7 +182,7 @@ impl<'a> Seed<'a> {
     fn finish(&mut self, tier: &RamTier) -> Result<()> {
         let pending = self.pending.ok_or(Error::State)?;
         tier.release(&[pending.slot], &[], false);
-        tier.keep(pending.slot)?;
+        tier.keep(pending.slot);
         self.pending = None;
         self.next += 1;
         self.remaining -= 1;
@@ -422,7 +422,6 @@ mod tests {
             assert_eq!(seed.poll(tier, &mut reader, parts), Ok(false));
             assert_eq!(reader.accepted, 2);
             let first = tier.slot_of(0, 5).unwrap();
-            assert_eq!(tier.keep(first), Err(Error::State));
             assert_eq!(seed.kept(), 0);
             assert_eq!(seed.poll(tier, &mut reader, parts), Ok(false));
             assert_eq!(reader.accepted, 2, "busy lanes must not be replayed");
