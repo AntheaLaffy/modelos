@@ -417,3 +417,6 @@ pub fn running_regions(raw: &[u8], tokens: u64, regions: &mut [Region]) -> Resul
     }
     Ok((count, bytes))
 }
+#[cfg(test)]
+#[path = "state_tests.rs"]
+mod tests;
