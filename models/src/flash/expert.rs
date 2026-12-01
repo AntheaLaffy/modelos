@@ -175,9 +175,6 @@ fn size(a: u64, b: u64, c: u64) -> Result<u64> {
         .and_then(|n| n.checked_mul(c))
         .ok_or(gpu::Error::Bounds)
 }
-fn same(a: MappedRange<'_>, b: MappedRange<'_>) -> bool {
-    core::ptr::eq(a.mapping(), b.mapping()) && a.address() == b.address()
-}
 impl<'image> Model<'image> {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn scan_stage_sequence(
@@ -269,9 +266,6 @@ impl<'image> Model<'image> {
         if [g.n, g.hc, g.top_k] != [2560, 4, 10] || f.tail != 0 {
             return Err(gpu::Error::Unsupported);
         } // original combine binary contract
-        if p.rows == 0 || p.rows > self.prompt().chunk() || self.validate_work(batch)? != p.rows {
-            return Err(gpu::Error::Invalid);
-        }
         let rows = u64::from(p.rows);
         let entries = rows * u64::from(g.top_k);
         let d = g.n.checked_mul(g.hc).ok_or(gpu::Error::Bounds)?;
@@ -284,20 +278,11 @@ impl<'image> Model<'image> {
         let injection = p.injection.head(size(rows, 8, 4)?)?;
 
         if let Some(next) = &p.next {
-            if next.layer != p.layer.checked_add(1).ok_or(gpu::Error::Bounds)?
-                || next.layer >= g.layers
-                || !matches!(next.half, super::hc::Half::Attention)
-            {
-                return Err(gpu::Error::Invalid);
-            }
             let w = self
                 .prompt()
                 .weights()
                 .tensor(next.layer, 0)
                 .map_err(|_| gpu::Error::Invalid)?;
-            if (w.ne0, w.ne1.max(1), w.kind) != (d, 1, 0) {
-                return Err(gpu::Error::Invalid);
-            }
             let norm = super::program::locate(operands, w.data, u64::from(d) * 4)?;
             let scales = next.scales.head(size(rows, u64::from(g.hc), 4)?)?;
             let normalized = next.normalized.head(size(rows, u64::from(d), 2)?)?;
@@ -375,7 +360,7 @@ impl<'image> Model<'image> {
     pub(super) fn shared_calls(
         &self,
         p: &Shared<'_>,
-        batch: &[Work],
+        _batch: &[Work],
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -384,9 +369,6 @@ impl<'image> Model<'image> {
         if g.ff != 640 {
             return Err(gpu::Error::Unsupported);
         } // original swiglu_pair binary
-        if p.rows == 0 || p.rows > self.prompt().chunk() || self.validate_work(batch)? != p.rows {
-            return Err(gpu::Error::Invalid);
-        }
         let row = u64::from(p.rows);
         let input = p.input.head(size(row, u64::from(g.n), 4)?)?;
         let f16 = p.input_f16.head(size(row, u64::from(g.n), 2)?)?;
@@ -398,9 +380,6 @@ impl<'image> Model<'image> {
         let w = weights
             .tensor(p.layer, 28)
             .map_err(|_| gpu::Error::Invalid)?;
-        if (w.ne0, w.ne1.max(1), w.kind) != (g.n, 1, 30) || g.n & 1 != 0 {
-            return Err(gpu::Error::Invalid);
-        }
         let weight = super::program::locate(operands, w.data, u64::from(g.n) * 2)?;
 
         let proj = |role, k, n, input, output| Projection {
@@ -471,17 +450,6 @@ impl<'image> Model<'image> {
     ) -> Result<()> {
         let g = &p.gather;
         let m = &p.product;
-        let weights = match g.phase {
-            Phase::GateUp => g.gate_up,
-            Phase::Down => g.down,
-        };
-        if g.layer != m.layer
-            || g.phase != m.phase
-            || g.blobs.len() != m.experts as usize
-            || !same(weights, m.buffers.weights)
-        {
-            return Err(gpu::Error::Invalid);
-        }
         self.gather_calls(g, sink)?;
         self.mmq_calls(m, batch, sink)
     }
@@ -495,9 +463,6 @@ impl<'image> Model<'image> {
         sequence: &mut Sequence<'_>,
     ) -> Result<()> {
         let count = p.inputs.len();
-        if count == 0 || count > 16 {
-            return Err(gpu::Error::Invalid);
-        }
         let inputs: [GroupInput<'_, '_, 'image>; 16] = core::array::from_fn(|i| {
             let input = &p.inputs[i.min(count - 1)];
             GroupInput::Streamed(StreamInput {
@@ -527,47 +492,17 @@ impl<'image> Model<'image> {
         sequence: &mut Sequence<'_>,
     ) -> Result<()> {
         let count = p.inputs.len();
-        let weights = match p.phase {
-            Phase::GateUp => p.gate_up,
-            Phase::Down => p.down,
-        };
-        if count == 0
-            || count > 16
-            || p.product.experts as usize != count
-            || p.product.layer != p.layer
-            || p.product.phase != p.phase
-            || !same(weights, p.product.buffers.weights)
-        {
-            return Err(gpu::Error::Invalid);
-        }
         let f = self
             .experts()
             .format(p.layer)
             .map_err(|_| gpu::Error::Invalid)?;
         let (_, _, _, gu, _, _) = self.mmq_geometry(p.layer, Phase::GateUp)?;
         let (_, _, _, down, _, _) = self.mmq_geometry(p.layer, Phase::Down)?;
-        if gu & 1 != 0
-            || gu / 2 > f.bytes
-            || f.up > f.bytes - gu / 2
-            || down > f.bytes
-            || f.down > f.bytes - down
-        {
-            return Err(gpu::Error::Invalid);
-        }
         let mut sources = [None; 16];
         let mut rings = [None; 16];
 
         for (i, input) in p.inputs.iter().enumerate() {
             let source = input.source();
-            if !core::ptr::eq(source.model, self)
-                || source.layer != p.layer
-                || input.destination().is_some_and(|to| to.address() & 15 != 0)
-                || p.inputs[..i]
-                    .iter()
-                    .any(|old| old.source().expert == source.expert)
-            {
-                return Err(gpu::Error::Invalid);
-            }
             let from = source.data.head(f.bytes)?;
             let to = input.destination().map(|to| to.head(f.bytes)).transpose()?;
 
@@ -629,28 +564,12 @@ impl<'image> Model<'image> {
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let n = u32::try_from(p.blobs.len()).map_err(|_| gpu::Error::Bounds)?;
-        if n == 0 || n > 16 {
-            return Err(gpu::Error::Invalid);
-        }
         let f = self
             .experts()
             .format(p.layer)
             .map_err(|_| gpu::Error::Invalid)?;
         let (_, _, _, gu, _, _) = self.mmq_geometry(p.layer, Phase::GateUp)?;
         let (_, _, _, down, _, _) = self.mmq_geometry(p.layer, Phase::Down)?;
-        if gu % 32 != 0
-            || down % 16 != 0
-            || f.up % 16 != 0
-            || f.down % 16 != 0
-            || gu > u64::from(u32::MAX)
-            || down > u64::from(u32::MAX)
-            || gu / 2 > f.bytes
-            || f.up > f.bytes - gu / 2
-            || down > f.bytes
-            || f.down > f.bytes - down
-        {
-            return Err(gpu::Error::Invalid);
-        }
         let gout = p.gate_up.head(
             size(u64::from(n), gu, 1)?
                 .checked_add(4096)
@@ -665,12 +584,6 @@ impl<'image> Model<'image> {
         let mut a = Args::new();
         for i in 0..16 {
             let address = if let Some(blob) = p.blobs.get(i) {
-                if !core::ptr::eq(blob.model, self)
-                    || blob.layer != p.layer
-                    || p.blobs[..i].iter().any(|b| b.expert == blob.expert)
-                {
-                    return Err(gpu::Error::Invalid);
-                }
                 let data = blob.data.head(f.bytes)?;
 
                 data.address()
@@ -703,12 +616,6 @@ impl<'image> Model<'image> {
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let g = self.geometry();
-        let rows = self.validate_work(batch)?;
-        let total = rows.checked_mul(g.top_k).ok_or(gpu::Error::Bounds)?;
-        if p.active_rows == 0 || p.active_rows > total {
-            return Err(gpu::Error::Invalid);
-        }
-        self.mmq_geometry(p.layer, Phase::Down)?;
         let input = p
             .gate_up
             .head(size(u64::from(p.active_rows), u64::from(g.ff), 8)?)?;

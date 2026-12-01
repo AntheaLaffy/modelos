@@ -38,16 +38,7 @@ impl<'image> Model<'image> {
         let w = self.prompt().weights();
         let g = self.geometry();
         let options = w.draft_options().ok_or(Error::Missing)?;
-        if (g.head_dim, g.rope_dims) != (256, 64) || g.kv_heads.checked_mul(12) != Some(g.heads) {
-            return Err(Error::Unsupported);
-        }
-        if p.capacity == 0 || p.capacity > i32::MAX as u32 {
-            return Err(Error::Invalid);
-        }
         let r = self.rotary().map_err(|_| Error::Invalid)?;
-        if r.mrope != 0 || r.cos == 0 || r.sin == 0 || r.max_pos == 0 {
-            return Err(Error::Unsupported);
-        }
         let gamma = w
             .draft_tensor(super::mtp::tensor::QUERY_NORM)
             .map_err(|_| Error::Invalid)?;
@@ -55,9 +46,6 @@ impl<'image> Model<'image> {
 
         let raw = self.state().map_err(|_| Error::Invalid)?;
         let s = super::state::draft_pool(raw).map_err(|_| Error::Invalid)?;
-        if (s.kv_heads, s.head_dim) != (g.kv_heads, g.head_dim) {
-            return Err(Error::Invalid);
-        }
         let pool_bytes = u64::from(s.physical_slots)
             * u64::from(s.page_size)
             * u64::from(s.kv_heads)

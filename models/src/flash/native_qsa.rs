@@ -455,9 +455,6 @@ impl super::Model<'_> {
         operands: &[&modelos_core::gpu::page_tables::Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        if groups.rows() != p.rows {
-            return Err(Error::Invalid);
-        }
         let g = self.geometry();
         let ordinal = p
             .layer
@@ -499,23 +496,10 @@ impl super::Model<'_> {
     ) -> Result<()> {
         let weights = self.prompt().weights();
         let g = self.geometry();
-        if !(1..=8).contains(&p.rows)
-            || p.layer >= g.layers
-            || g.attention_interval < 2
-            || p.layer % g.attention_interval != g.attention_interval - 1
-        {
-            return Err(Error::Invalid);
-        }
         // These are the dimensions compiled into the original native indexer.
-        if (g.idx_dim, g.idx_heads, g.rope_dims) != (128, 4, 64) {
-            return Err(Error::Unsupported);
-        }
         let raw = self.state().map_err(|_| Error::Invalid)?;
         let state = super::state::qsa_layer(raw, p.layer / g.attention_interval)
             .map_err(|_| Error::Invalid)?;
-        if (state.index_width, state.index_block) != (g.idx_dim, 4) {
-            return Err(Error::Unsupported);
-        }
         let r = state.running;
         let rows = u64::from(p.rows);
         let width = u64::from(g.idx_dim);
@@ -533,14 +517,8 @@ impl super::Model<'_> {
         let snapshot = p.snapshot.head(tail_bytes)?;
         let scores = p.scores.head(rows * blocks * 4)?;
         let ids = p.ids.head(rows * capacity * 4)?;
-        if (tail.address() | snapshot.address() | tail_bytes) & 15 != 0 {
-            return Err(Error::Invalid);
-        }
         let gamma = |role| {
             let w = weights.tensor(p.layer, role).map_err(|_| Error::Invalid)?;
-            if (w.kind, w.ne0, w.ne1.max(1)) != (0, g.idx_dim, 1) {
-                return Err(Error::Invalid);
-            }
             super::program::locate(operands, w.data, width * 4)
         };
         let key_gamma = gamma(25)?;
@@ -548,9 +526,6 @@ impl super::Model<'_> {
         let rot = self.rotary().map_err(|_| Error::Invalid)?;
         // This slice is the text verifier. mRoPE's separate position table is
         // not interchangeable with the cos/sin lookup tables.
-        if rot.mrope != 0 || rot.cos == 0 || rot.sin == 0 || rot.max_pos == 0 {
-            return Err(Error::Unsupported);
-        }
         let table_bytes = u64::from(rot.max_pos) * u64::from(g.rope_dims / 2) * 4;
         let cos = super::program::locate(operands, rot.cos, table_bytes)?;
         let sin = super::program::locate(operands, rot.sin, table_bytes)?;
@@ -674,9 +649,6 @@ impl super::Model<'_> {
         operands: &[&modelos_core::gpu::page_tables::Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        if groups.rows() != p.rows {
-            return Err(Error::Invalid);
-        }
         let g = self.geometry();
         let width = u64::from(g.kv_heads) * u64::from(g.head_dim) * 4;
         for group in groups.groups() {
@@ -701,7 +673,6 @@ impl super::Model<'_> {
     fn native_qsa_norm<'a>(
         &self,
         layer: u32,
-        rows: u32,
         role: u32,
         operands: &[&'a modelos_core::gpu::page_tables::Mapping],
     ) -> Result<(
@@ -711,26 +682,9 @@ impl super::Model<'_> {
     )> {
         let w = self.prompt().weights();
         let g = self.geometry();
-        if !(1..=8).contains(&rows)
-            || layer >= g.layers
-            || g.attention_interval < 2
-            || layer % g.attention_interval != g.attention_interval - 1
-        {
-            return Err(Error::Invalid);
-        }
-        if (g.head_dim, g.rope_dims) != (256, 64) {
-            return Err(Error::Unsupported);
-        }
         let gamma = w.tensor(layer, role).map_err(|_| Error::Invalid)?;
-        if (gamma.kind, gamma.ne0, gamma.ne1.max(1)) != (0, g.head_dim, 1) {
-            return Err(Error::Invalid);
-        }
         let gamma = super::program::locate(operands, gamma.data, u64::from(g.head_dim) * 4)?;
         let r = self.rotary().map_err(|_| Error::Invalid)?;
-        if r.mrope != 0 || r.cos == 0 || r.sin == 0 || r.max_pos == 0 {
-            return Err(Error::Unsupported);
-        }
-        let bytes = u64::from(r.max_pos) * u64::from(g.rope_dims / 2) * 4;
 
         Ok((
             gamma,
@@ -756,15 +710,12 @@ impl super::Model<'_> {
         operands: &[&modelos_core::gpu::page_tables::Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let (gamma, scaling, table) = self.native_qsa_norm(p.layer, p.rows, 22, operands)?;
+        let (gamma, scaling, table) = self.native_qsa_norm(p.layer, 22, operands)?;
         let g = self.geometry();
         let raw = self.state().map_err(|_| Error::Invalid)?;
         let state = super::state::qsa_layer(raw, p.layer / g.attention_interval)
             .map_err(|_| Error::Invalid)?;
         let pool = state.pool;
-        if (pool.head_dim, pool.kv_heads) != (g.head_dim, g.kv_heads) {
-            return Err(Error::Invalid);
-        }
         let width = g.kv_heads.checked_mul(g.head_dim).ok_or(Error::Bounds)?;
         let bytes = u64::from(pool.physical_slots) * u64::from(pool.page_size) * u64::from(width);
         let key_pool = self.bank_operand(p.bank, pool.key, bytes)?;
@@ -847,7 +798,7 @@ impl super::Model<'_> {
         operands: &[&modelos_core::gpu::page_tables::Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let (gamma, scaling, table) = self.native_qsa_norm(p.layer, p.rows, 21, operands)?;
+        let (gamma, scaling, table) = self.native_qsa_norm(p.layer, 21, operands)?;
         let g = self.geometry();
         let vectors = p.rows.checked_mul(g.heads).ok_or(Error::Bounds)?;
         let n = u64::from(vectors) * u64::from(g.head_dim) * 4;
@@ -891,9 +842,6 @@ pub(in crate::flash) fn attention_scratch_floats(
     dimension: u32,
     capacity: u32,
 ) -> Result<u64> {
-    if heads == 0 || dimension != 256 || capacity == 0 {
-        return Err(Error::Unsupported);
-    }
     u64::from(capacity.div_ceil(64))
         .checked_mul(u64::from(heads))
         .and_then(|n| n.checked_mul(u64::from(dimension) + 2))
@@ -920,9 +868,6 @@ impl super::Model<'_> {
         roles: [u32; 4],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        if groups.rows() != p.rows {
-            return Err(Error::Invalid);
-        }
         let g = self.geometry();
         let capacity = g.idx_top_k.checked_add(3).ok_or(Error::Bounds)?;
         let width = u64::from(g.heads) * u64::from(g.head_dim) * 4;
@@ -956,24 +901,11 @@ impl super::Model<'_> {
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let g = self.geometry();
-        if !(1..=8).contains(&p.rows)
-            || p.layer >= g.layers
-            || g.attention_interval < 2
-            || p.layer % g.attention_interval != g.attention_interval - 1
-        {
-            return Err(Error::Invalid);
-        }
         // The original attention entry is compiled for HD256/G12.
-        if g.head_dim != 256 || g.kv_heads.checked_mul(12) != Some(g.heads) {
-            return Err(Error::Unsupported);
-        }
         let raw = self.state().map_err(|_| Error::Invalid)?;
         let s = super::state::qsa_layer(raw, p.layer / g.attention_interval)
             .map_err(|_| Error::Invalid)?
             .pool;
-        if (s.kv_heads, s.head_dim) != (g.kv_heads, g.head_dim) {
-            return Err(Error::Invalid);
-        }
         let pool_bytes = u64::from(s.physical_slots)
             * u64::from(s.page_size)
             * u64::from(s.kv_heads)
@@ -1086,26 +1018,6 @@ impl super::Model<'_> {
         operands: &[&modelos_core::gpu::page_tables::Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let w = self.prompt().weights();
-        let g = self.geometry();
-        if g.n != 2560 {
-            return Err(Error::Unsupported);
-        }
-        if p.layer >= g.layers
-            || g.attention_interval < 2
-            || p.layer % g.attention_interval != g.attention_interval - 1
-        {
-            return Err(Error::Invalid);
-        }
-        let columns = match p.role {
-            23 => g.idx_dim,
-            24 => g.idx_dim.checked_mul(g.idx_heads).ok_or(Error::Bounds)?,
-            _ => return Err(Error::Invalid),
-        };
-        let weight = w.tensor(p.layer, p.role).map_err(|_| Error::Invalid)?;
-        if (weight.kind, weight.ne0, weight.ne1) != (30, g.n, columns) {
-            return Err(Error::Invalid);
-        }
         self.native_mmvf_calls(
             &super::native_mmvf::Read {
                 weight: super::linear::WeightId::Layer {

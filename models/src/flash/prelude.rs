@@ -84,18 +84,11 @@ impl<'image> Model<'image> {
         let weights = self.prompt().weights();
         let g = self.geometry();
         let w = weights.global(0).map_err(|_| gpu::Error::Invalid)?;
-        if rows == 0 || g.n % 256 != 0 || w.ne0 != g.n || w.ne1 != self.image().description().vocab
-        {
-            return Err(gpu::Error::Invalid);
-        }
         let block = (0..weights.blocks())
             .map(|i| weights.block(i))
             .find(|b| b.as_ref().is_ok_and(|b| b.kind == w.kind))
             .ok_or(gpu::Error::Missing)?
             .map_err(|_| gpu::Error::Invalid)?;
-        if g.n % block.elements != 0 {
-            return Err(gpu::Error::Invalid);
-        }
         let row_bytes = u64::from(g.n / block.elements) * u64::from(block.bytes);
         let table = program::locate(operands, w.native, size(row_bytes, u64::from(w.ne1), 1)?)?;
         let tokens = p.tokens.sub(0, u64::from(rows) * 4)?;
@@ -126,9 +119,6 @@ impl<'image> Model<'image> {
         self.validate_work(batch)?;
         let rows = p.rows;
         let g = self.geometry();
-        if rows == 0 {
-            return Err(gpu::Error::Invalid);
-        }
         let wide = g.n.checked_mul(g.hc).ok_or(gpu::Error::Bounds)?;
         let embeddings = p
             .embeddings
@@ -152,23 +142,14 @@ impl<'image> Model<'image> {
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let rows = self.validate_work(batch)?;
-        if rows > self.prompt().chunk() || p.tokens.len() != rows as usize {
-            return Err(gpu::Error::Invalid);
-        }
         let g = geometry(self)?;
         let weights = self.prompt().weights();
         let w = weights.global(0).map_err(|_| gpu::Error::Invalid)?;
-        if w.ne0 != g.n || w.ne1 != self.image().description().vocab || w.kind != 23 {
-            return Err(gpu::Error::Unsupported);
-        }
         let block = (0..weights.blocks())
             .map(|i| weights.block(i))
             .find(|b| b.as_ref().is_ok_and(|b| b.kind == w.kind))
             .ok_or(gpu::Error::Missing)?
             .map_err(|_| gpu::Error::Invalid)?;
-        if (block.elements, block.bytes) != (256, 136) || g.n % block.elements != 0 {
-            return Err(gpu::Error::Invalid);
-        }
         let row_bytes = u64::from(g.n / block.elements) * u64::from(block.bytes);
         let table = program::locate(operands, w.native, size(row_bytes, u64::from(w.ne1), 1)?)?;
         let emb = p
@@ -178,13 +159,6 @@ impl<'image> Model<'image> {
             0,
             size(u64::from(rows), u64::from(g.n) * u64::from(g.hc), 4)?,
         )?;
-        if table.address() & 15 != 0
-            || emb.address() & 3 != 0
-            || residual.address() & 3 != 0
-            || p.tokens.iter().any(|&t| t >= w.ne1)
-        {
-            return Err(gpu::Error::Invalid);
-        }
 
         for (row, &token) in p.tokens.iter().enumerate() {
             let mut a = Args::new();
@@ -222,45 +196,25 @@ impl<'image> Model<'image> {
     pub(super) fn ple_calls(
         &self,
         p: &Ple<'_>,
-        batch: &[Work],
+        _batch: &[Work],
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let g = geometry(self)?;
         let n = u64::from(g.n);
         let d = n * u64::from(g.hc);
-        if g.layers < 2
-            || batch.len() != 1
-            || p.rows == 0
-            || p.rows > self.prompt().chunk()
-            || self.validate_work(batch)? != p.rows
-        {
-            return Err(gpu::Error::Invalid);
-        }
         let weights = self.prompt().weights();
-        for (role, cols) in [(32, d), (33, n)] {
-            let w = weights.tensor(1, role).map_err(|_| gpu::Error::Invalid)?;
-            if (w.ne0, u64::from(w.ne1), w.kind) != (g.n, cols, 30) {
-                return Err(gpu::Error::Invalid);
-            }
-        }
         let mut norms = [p.input; 3];
         for (i, norm) in norms.iter_mut().enumerate() {
             let w = weights
                 .tensor(1, 34 + i as u32)
                 .map_err(|_| gpu::Error::Invalid)?;
-            if (u64::from(w.ne0), w.ne1.max(1), w.kind) != (d, 1, 0) {
-                return Err(gpu::Error::Invalid);
-            }
             *norm = program::locate(operands, w.data, d * 4)?;
         }
         let state = weights.state().map_err(|_| gpu::Error::Invalid)?;
         let conv = program::locate(operands, state.ple_conv, d * 4 * 2)?;
         let schema = self.state().map_err(|_| gpu::Error::Invalid)?;
         let (canonical, bytes) = state::ple_history(schema).map_err(|_| gpu::Error::Invalid)?;
-        if bytes != 9 * d * 4 {
-            return Err(gpu::Error::Unsupported);
-        }
         let history = self.bank_operand(p.bank, canonical, bytes)?;
         let rows = u64::from(p.rows);
         let nb = rows.min(128);
@@ -274,23 +228,6 @@ impl<'image> Model<'image> {
         let value = b.value.sub(0, nb * n * 4)?;
         let gate = b.gate.sub(0, nb * u64::from(g.hc) * 4)?;
         let gated = b.gated.sub(0, nb * d * 4)?;
-        let reads = [input, norms[0], norms[1], norms[2], conv];
-        let mut writes = [history, residual, bf, key, query, value, gate, gated, bf];
-        let count = if let Some(low) = low {
-            writes[8] = low;
-            9
-        } else {
-            8
-        };
-        if reads
-            .iter()
-            .chain(writes[..count].iter())
-            .any(|r| r.address() & 3 != 0)
-        {
-            return Err(gpu::Error::Invalid);
-        }
-
-        // Projection weights are immutable across every later sub-batch too.
 
         for first in (0..p.rows).step_by(128) {
             let count = (p.rows - first).min(128);

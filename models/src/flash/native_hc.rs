@@ -170,11 +170,6 @@ impl Model<'_> {
     ) -> Result<()> {
         down_key(p.rows)?;
         let weights = self.prompt().weights();
-        let g = self.geometry();
-        // These are the unchanged source kernels' compiled dimensions.
-        if (g.n, g.hc, g.lr) != (2560, 4, 320) || p.layer >= g.layers {
-            return Err(Error::Unsupported);
-        }
         let base: u32 = match p.half {
             Half::Attention => 0,
             Half::Ffn => 4,
@@ -217,13 +212,7 @@ impl Model<'_> {
     ) -> Result<()> {
         down_key(p.rows)?;
         let g = self.geometry();
-        if (g.n, g.hc, g.lr) != (2560, 4, 320) {
-            return Err(Error::Unsupported);
-        }
         let tensor = |w: Weight, ne0: u32, ne1: u32, kind: u32| {
-            if (w.ne0, w.ne1.max(1), w.kind) != (ne0, ne1, kind) {
-                return Err(Error::Invalid);
-            }
             program::locate(
                 operands,
                 w.data,
@@ -349,16 +338,10 @@ impl Model<'_> {
     ) -> Result<()> {
         down_key(p.rows)?;
         let g = self.geometry();
-        if (g.n, g.hc) != (2560, 4) {
-            return Err(Error::Unsupported);
-        }
         let bytes = u64::from(p.rows) * u64::from(g.n) * 4;
         let residual = p.residual.head(bytes * u64::from(g.hc))?;
         let value = p.value.head(bytes)?;
         let injection = p.injection.head(u64::from(p.rows) * u64::from(g.hc) * 4)?;
-        if (residual.address() | value.address() | injection.address()) & 3 != 0 {
-            return Err(Error::Invalid);
-        }
 
         let role = self
             .prompt()

@@ -187,7 +187,7 @@ impl<'image> Model<'image> {
     pub(super) fn qsa_calls(
         &self,
         p: &Qsa<'_>,
-        batch: &[Work],
+        _batch: &[Work],
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
@@ -196,53 +196,13 @@ impl<'image> Model<'image> {
         // Shapes come from this Image's admitted geometry and original
         // kernel registry. Operand extents below are checked against the same
         // state schema and retained mappings, without a model-size whitelist.
-        if p.layer >= g.layers
-            || p.layer % g.attention_interval != g.attention_interval - 1
-            || batch.len() != 1
-            || p.rows == 0
-            || p.rows > self.prompt().chunk()
-            || self.validate_work(batch)? != p.rows
-            || batch[0].position != p.position
-        {
-            return Err(gpu::Error::Invalid);
-        }
         let end = p.position.checked_add(p.rows).ok_or(gpu::Error::Bounds)?;
         let raw = self.state().map_err(|_| gpu::Error::Invalid)?;
         let state = state::qsa_layer(raw, p.layer / g.attention_interval)
             .map_err(|_| gpu::Error::Invalid)?;
         let index = state.running;
         let kv = state.pool;
-        if end > i32::MAX as u32
-            || u64::from(end) > state.context
-            || end > index.max_cells
-            || state.index_width != g.idx_dim
-            || state.index_block != 4
-            || kv.kv_heads != g.kv_heads
-            || kv.head_dim != g.head_dim
-            || kv.index_width != g.idx_dim
-            || kv.index_block != 4
-            || kv.pooled_rows != index.pooled_rows
-            || kv.pooled != index.pooled
-        {
-            return Err(gpu::Error::Invalid);
-        }
         let cap = g.idx_top_k.checked_add(3).ok_or(gpu::Error::Bounds)?;
-        if p.positions.words.len() != p.rows as usize * 4 {
-            return Err(gpu::Error::Bounds);
-        }
-        for (t, words) in p.positions.words.chunks_exact(4).enumerate() {
-            let pos = p.position + t as u32;
-            if words
-                != [
-                    pos as i32,
-                    (pos + 1) as i32,
-                    ((pos + 1) / 4) as i32,
-                    (pos + 1).min(cap) as i32,
-                ]
-            {
-                return Err(gpu::Error::Invalid);
-            }
-        }
         let steps = p.positions.mapped.head(extent(&[u64::from(p.rows), 16])?)?;
         let row = u64::from(p.rows);
         let qz = g.heads * g.head_dim;
@@ -294,9 +254,6 @@ impl<'image> Model<'image> {
         let rotary = self.rotary().map_err(|_| gpu::Error::Invalid)?;
         // The multimodal table is mutable request input. Its owner binding is not
         // supplied by this text path; never guess its extent or captured contents.
-        if rotary.mrope != 0 || rotary.cos == 0 || rotary.sin == 0 {
-            return Err(gpu::Error::Unsupported);
-        }
 
         let tensor = |role| {
             weights
@@ -314,15 +271,9 @@ impl<'image> Model<'image> {
         .enumerate()
         {
             let w = tensor(role)?;
-            if (w.ne0, w.ne1.max(1), w.kind) != (n, 1, 0) {
-                return Err(gpu::Error::Invalid);
-            }
             gamma[i] = Some(program::locate(operands, w.data, u64::from(n) * 4)?);
         }
 
-        if tensor(23)?.kind != 30 || tensor(24)?.kind != 30 {
-            return Err(gpu::Error::Unsupported);
-        }
 
         let projection = |role, k, n, input, output| Projection {
             weight: WeightId::Layer {

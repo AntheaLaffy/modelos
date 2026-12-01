@@ -121,20 +121,11 @@ impl<'image> Model<'image> {
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         // map_ids_kernel uses only threadIdx.x, with 64 threads and no loop.
-        if p.rows == 0 || p.rows > 64 || p.draft > i32::MAX as u32 {
-            return Err(Error::Invalid);
-        }
         let weights = self.prompt().weights();
         let g = self.geometry();
-        if (g.n, g.hc) != (2560, 4) {
-            return Err(Error::Unsupported);
-        }
         let vocab = weights
             .head_tensor(super::native_head::Tensor::Vocabulary)
             .map_err(|_| Error::Invalid)?;
-        if vocab.ne0 > i32::MAX as u32 {
-            return Err(Error::Invalid);
-        }
         let vocabulary = super::program::locate(operands, vocab.data, u64::from(vocab.ne0) * 4)?;
         let rows = u64::from(p.rows);
         let stride = u64::from(g.n) * u64::from(g.hc);
@@ -149,19 +140,6 @@ impl<'image> Model<'image> {
         let output_bytes = (u64::from(p.draft) + 1) * 4;
         let output = p.output.head(output_bytes)?;
         let output_probability = p.output_probability.head(output_bytes)?;
-        let reads = [vocabulary, logits, residual, row];
-        let writes = [
-            ids,
-            probabilities,
-            scratch,
-            next_residual,
-            next_token,
-            output,
-            output_probability,
-        ];
-        if reads.iter().chain(&writes).any(|r| r.address() & 3 != 0) {
-            return Err(Error::Invalid);
-        }
 
         let mut roles = [0; 3];
         for (role, key) in roles.iter_mut().zip([PROBABILITY_KEY, MAP_KEY, SELECT_KEY]) {

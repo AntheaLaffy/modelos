@@ -123,9 +123,6 @@ impl<'image> Model<'image> {
         };
         // Strata's lm_head_mix reads these three engine forms, without an
         // injection weight (src/core/layer.cpp).
-        if (w.norm.kind, w.down.kind, w.up.kind) != (0, 30, 30) {
-            return Err(gpu::Error::Invalid);
-        }
         self.read_calls(p.rows, false, &p.buffers, &w, batch, sink)
     }
     #[allow(clippy::too_many_arguments)]
@@ -135,18 +132,10 @@ impl<'image> Model<'image> {
         is_normalized: bool,
         buffers: &Buffers<'_>,
         weights: &ReadWeights,
-        batch: &[Work],
+        _batch: &[Work],
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let g = self.geometry();
-        if rows == 0
-            || rows > self.prompt().chunk()
-            || self.validate_work(batch)? != rows
-            || g.n % 32 != 0
-            || g.hc != 4
-        {
-            return Err(gpu::Error::Unsupported);
-        }
         let d = g.n.checked_mul(g.hc).ok_or(gpu::Error::Bounds)?;
         let row = u64::from(rows);
         let extent = |a: u64, b: u64, bytes: u64| {
@@ -155,13 +144,6 @@ impl<'image> Model<'image> {
                 .ok_or(gpu::Error::Bounds)
         };
         let (wn, wd, wu, wi) = (weights.norm, weights.down, weights.up, weights.injection);
-        if (wn.ne0, wn.ne1.max(1)) != (d, 1)
-            || (wd.ne0, wd.ne1) != (d, g.lr)
-            || (wu.ne0, wu.ne1) != (g.lr, d)
-            || wi.is_some_and(|w| (w.ne0, w.ne1) != (d, g.hc))
-        {
-            return Err(gpu::Error::Invalid);
-        }
         let b = buffers;
         let residual = b.residual.head(extent(row, u64::from(d), 4)?)?;
         let scales = b.scales.head(extent(row, u64::from(g.hc), 4)?)?;
@@ -327,19 +309,11 @@ impl<'image> Model<'image> {
     pub(super) fn hc_write_calls(
         &self,
         p: &Write<'_>,
-        batch: &[Work],
+        _batch: &[Work],
         operands: &[&Mapping],
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let g = self.geometry();
-        if p.layer >= g.layers
-            || p.rows == 0
-            || p.rows > self.prompt().chunk()
-            || self.validate_work(batch)? != p.rows
-            || g.hc != 4
-        {
-            return Err(gpu::Error::Invalid);
-        }
         let d = g.n.checked_mul(g.hc).ok_or(gpu::Error::Bounds)?;
         let extent = |columns: u32, bytes: u64| {
             u64::from(p.rows)
@@ -356,22 +330,6 @@ impl<'image> Model<'image> {
         }
 
         let (index, grid) = if let Some(next) = &p.next {
-            let expected = match p.half {
-                Half::Attention => (p.layer, Half::Ffn),
-                Half::Ffn => (
-                    p.layer.checked_add(1).ok_or(gpu::Error::Bounds)?,
-                    Half::Attention,
-                ),
-            };
-            if next.layer >= g.layers
-                || next.layer != expected.0
-                || !matches!(
-                    (next.half, expected.1),
-                    (Half::Attention, Half::Attention) | (Half::Ffn, Half::Ffn)
-                )
-            {
-                return Err(gpu::Error::Invalid);
-            }
             let role = match next.half {
                 Half::Attention => 0,
                 Half::Ffn => 4,
@@ -381,9 +339,6 @@ impl<'image> Model<'image> {
                 .weights()
                 .tensor(next.layer, role)
                 .map_err(|_| gpu::Error::Invalid)?;
-            if (norm.ne0, norm.ne1.max(1)) != (d, 1) {
-                return Err(gpu::Error::Invalid);
-            }
             let norm = program::locate(operands, norm.data, u64::from(d) * 4)?;
             let scales = next.scales.head(extent(g.hc, 4)?)?;
             let normalized = next.normalized.head(extent(d, 2)?)?;

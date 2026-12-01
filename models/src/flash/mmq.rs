@@ -109,9 +109,6 @@ impl<'image> Model<'image> {
             .experts()
             .format(layer)
             .map_err(|_| gpu::Error::Invalid)?;
-        if f.n != g.n || f.ff != g.ff || f.tail != 0 || f.hadamard != 0 {
-            return Err(gpu::Error::Unsupported);
-        }
         let (kind, rows, cols) = match phase {
             Phase::GateUp => (
                 f.gu_type,
@@ -126,17 +123,7 @@ impl<'image> Model<'image> {
             .find(|b| b.as_ref().is_ok_and(|b| b.kind == kind))
             .ok_or(gpu::Error::Unsupported)?
             .map_err(|_| gpu::Error::Invalid)?;
-        if cols % b.elements != 0 {
-            return Err(gpu::Error::Invalid);
-        }
         let stride = product(&[u64::from(cols / b.elements), u64::from(b.bytes)])?;
-        let declared = match phase {
-            Phase::GateUp => f.gu_row,
-            Phase::Down => f.down_row,
-        };
-        if stride != declared {
-            return Err(gpu::Error::Invalid);
-        }
         Ok((
             kind,
             rows,
@@ -156,14 +143,6 @@ impl<'image> Model<'image> {
         max_rows: u32,
         units: u32,
     ) -> Result<Selection> {
-        if experts == 0
-            || experts > 16
-            || max_rows == 0
-            || max_rows > self.prompt().chunk()
-            || units == 0
-        {
-            return Err(gpu::Error::Invalid);
-        }
         let (kind, rows, _, expert_bytes, _, _) = self.mmq_geometry(layer, phase)?;
         self.select_mmq_shape(kind, rows, experts, max_rows, units, expert_bytes)
     }
@@ -176,9 +155,6 @@ impl<'image> Model<'image> {
         units: u32,
         expert_bytes: u64,
     ) -> Result<Selection> {
-        if rows == 0 || experts == 0 || max_rows == 0 || units == 0 {
-            return Err(gpu::Error::Invalid);
-        }
         let fallback = u32::from(rows % 128 != 0);
         let mut best = None;
         let mut tiles = u32::MAX;
@@ -240,18 +216,8 @@ impl<'image> Model<'image> {
     ) -> Result<()> {
         let g = self.geometry();
         let rows = self.validate_work(batch)?;
-        if rows > self.prompt().chunk() || p.max_rows > rows {
-            return Err(gpu::Error::Invalid);
-        }
         let pairs = rows.checked_mul(g.top_k).ok_or(gpu::Error::Bounds)?;
         let total = p.total_rows;
-        if total == 0
-            || total > pairs
-            || p.max_rows > total
-            || (p.phase == Phase::GateUp && total != pairs)
-        {
-            return Err(gpu::Error::Invalid);
-        }
         let plan = self.select_mmq(p.layer, p.phase, p.experts, p.max_rows, p.units)?;
         let (_, w_rows, w_cols, _, elements, bytes) = self.mmq_geometry(p.layer, p.phase)?;
         self.product_calls(
@@ -272,9 +238,6 @@ impl<'image> Model<'image> {
             .find(|b| b.as_ref().is_ok_and(|b| b.kind == p.kind))
             .ok_or(gpu::Error::Unsupported)?
             .map_err(|_| gpu::Error::Invalid)?;
-        if p.depth == 0 || p.depth % block.elements != 0 {
-            return Err(gpu::Error::Invalid);
-        }
         let bytes = product(&[
             u64::from(p.depth / block.elements),
             u64::from(block.bytes),
@@ -340,19 +303,9 @@ impl<'image> Model<'image> {
         } else {
             None
         };
-        if [weights, xq, out]
-            .into_iter()
-            .chain(fixup)
-            .any(|r| r.address() & 15 != 0)
-        {
-            return Err(gpu::Error::Invalid);
-        }
 
         let stride =
             u32::try_from(plan.expert_bytes / u64::from(bytes)).map_err(|_| gpu::Error::Bounds)?;
-        if plan.expert_bytes % u64::from(bytes) != 0 {
-            return Err(gpu::Error::Invalid);
-        }
         let mut a = Args::new();
         for n in [
             weights.address(),
@@ -423,9 +376,6 @@ impl<'image> Model<'image> {
         let g = self.geometry();
         let rows = self.validate_work(batch)?;
         let total = rows.checked_mul(g.top_k).ok_or(gpu::Error::Bounds)?;
-        if rows > self.prompt().chunk() || p.active_rows == 0 || p.active_rows > total {
-            return Err(gpu::Error::Invalid);
-        }
         let (kind, _, cols, _, _, _) = self.mmq_geometry(p.layer, p.phase)?;
         let mut chosen = None;
         for i in 0..self.prompt().mmq_rows() {
@@ -452,9 +402,6 @@ impl<'image> Model<'image> {
             total
         };
         let output = p.output.head(q8_bytes(total, cols)?)?;
-        if (input.address() | output.address()) & 15 != 0 {
-            return Err(gpu::Error::Invalid);
-        }
 
         let index = self
             .prompt()

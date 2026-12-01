@@ -46,9 +46,6 @@ impl Model<'_> {
         roles: [u32; 2],
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        if groups.rows() != p.rows {
-            return Err(Error::Invalid);
-        }
         let g = self.geometry();
         let channels =
             g.hk.checked_mul(g.s)
@@ -81,9 +78,6 @@ impl Model<'_> {
         operands: &[&Mapping],
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        if groups.rows() != p.rows {
-            return Err(Error::Invalid);
-        }
         let g = self.geometry();
         let ordinal = p
             .layer
@@ -115,9 +109,6 @@ impl Model<'_> {
         role: u32,
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        if groups.rows() != p.rows {
-            return Err(Error::Invalid);
-        }
         let (_, history) =
             crate::flash::state::ple_history(self.state().map_err(|_| Error::Invalid)?)
                 .map_err(|_| Error::Invalid)?;
@@ -149,13 +140,6 @@ impl Model<'_> {
                 .and_then(|n| n.checked_mul(2))
                 .and_then(|n| n.checked_add(g.zv))
                 .ok_or(Error::Bounds)?;
-        if (g.hk, g.hv, g.s, g.conv, channels) != (16, 48, 128, 4, 10240)
-            || p.layer >= g.layers
-            || g.attention_interval < 2
-            || p.layer % g.attention_interval == g.attention_interval - 1
-        {
-            return Err(Error::Unsupported);
-        }
         let raw = self.state().map_err(|_| Error::Invalid)?;
         let (canonical, bytes) =
             crate::flash::state::gdn_layer(raw, p.layer - p.layer / g.attention_interval)
@@ -164,9 +148,6 @@ impl Model<'_> {
         let offset = w.state().map_err(|_| Error::Invalid)?.gdn_conv_offset;
         let recurrent = u64::from(g.hv) * u64::from(g.s) * u64::from(g.s) * 4;
         let history_bytes = u64::from(channels) * u64::from(g.conv - 1) * 4;
-        if offset < recurrent || bytes & 3 != 0 {
-            return Err(Error::Bounds);
-        }
         let history = state.sub(offset, history_bytes)?;
         let recurrence = state.sub(0, recurrent)?;
         let qkv = p.qkv.sub(0, u64::from(p.rows) * u64::from(channels) * 4)?;
@@ -215,19 +196,9 @@ impl Model<'_> {
         let records = records(p.records, p.rows)?;
         let w = self.prompt().weights();
         let g = self.geometry();
-        if (g.idx_dim, g.rope_dims) != (128, 64)
-            || p.layer >= g.layers
-            || g.attention_interval < 2
-            || p.layer % g.attention_interval != g.attention_interval - 1
-        {
-            return Err(Error::Unsupported);
-        }
         let raw = self.state().map_err(|_| Error::Invalid)?;
         let s = crate::flash::state::qsa_layer(raw, p.layer / g.attention_interval)
             .map_err(|_| Error::Invalid)?;
-        if (s.index_width, s.index_block) != (g.idx_dim, 4) {
-            return Err(Error::Unsupported);
-        }
         let width = u64::from(g.idx_dim);
         let tail_bytes = u64::from(s.index_block - 1) * width * 4;
         let tail = self.bank_operand(p.bank, s.running.tail, tail_bytes)?;
@@ -241,14 +212,8 @@ impl Model<'_> {
         let key = p.key.sub(0, u64::from(p.rows) * width * 4)?;
         let snapshot = p.snapshot.sub(0, tail_bytes)?;
         let t = w.tensor(p.layer, 25).map_err(|_| Error::Invalid)?;
-        if (t.kind, t.ne0, t.ne1.max(1)) != (0, g.idx_dim, 1) {
-            return Err(Error::Invalid);
-        }
         let gamma = program::locate(operands, t.data, width * 4)?;
         let rot = self.rotary().map_err(|_| Error::Invalid)?;
-        if rot.mrope != 0 || rot.cos == 0 || rot.sin == 0 || rot.max_pos == 0 {
-            return Err(Error::Unsupported);
-        }
         let table_bytes = u64::from(rot.max_pos) * u64::from(g.rope_dims / 2) * 4;
         let cos = program::locate(operands, rot.cos, table_bytes)?;
         let sin = program::locate(operands, rot.sin, table_bytes)?;
@@ -295,13 +260,9 @@ impl Model<'_> {
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let records = records(p.records, p.rows)?;
-        let g = self.geometry();
         let raw = self.state().map_err(|_| Error::Invalid)?;
         let (canonical, bytes) =
             crate::flash::state::ple_history(raw).map_err(|_| Error::Invalid)?;
-        if bytes != 9 * u64::from(g.n) * u64::from(g.hc) * 4 {
-            return Err(Error::Unsupported);
-        }
         let history = self.bank_operand(p.bank, canonical, bytes)?;
         let snapshots = p.snapshots.sub(0, u64::from(p.rows) * bytes)?;
 

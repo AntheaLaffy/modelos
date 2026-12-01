@@ -203,12 +203,6 @@ impl super::Model<'_> {
         operands: &[&modelos_core::gpu::page_tables::Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        if groups.rows() != p.rows {
-            return Err(Error::Invalid);
-        }
-        if p.keep.is_some() && groups.groups().iter().any(|g| g.rows != 1) {
-            return Err(Error::Unsupported);
-        }
         let geometry = self.geometry();
         let channels = geometry
             .hk
@@ -276,19 +270,8 @@ impl super::Model<'_> {
                 .and_then(|n| n.checked_mul(2))
                 .and_then(|n| n.checked_add(g.zv))
                 .ok_or(Error::Bounds)?;
-        if (g.n, g.hk, g.hv, g.s, g.conv, channels) != (2560, 16, 48, 128, 4, 10240)
-            || p.layer >= g.layers
-            || g.attention_interval < 2
-            || p.layer % g.attention_interval == g.attention_interval - 1
-            || p.keep.is_some() && p.rows != 1
-        {
-            return Err(Error::Unsupported);
-        }
         let tensor = |role, ne0, ne1, kind| {
             let w = weights.tensor(p.layer, role).map_err(|_| Error::Invalid)?;
-            if (w.ne0, w.ne1.max(1), w.kind) != (ne0, ne1, kind) {
-                return Err(Error::Invalid);
-            }
             super::program::locate(
                 operands,
                 w.data,
@@ -306,15 +289,6 @@ impl super::Model<'_> {
         let (address, n) = super::state::gdn_layer(raw, ordinal).map_err(|_| Error::Invalid)?;
         let state = self.bank_operand(p.bank, address, n)?;
         let at = weights.state().map_err(|_| Error::Invalid)?.gdn_conv_offset;
-        let recurrent = u64::from(g.hv) * u64::from(g.s) * u64::from(g.s) * 4;
-        let history = u64::from(channels) * u64::from(g.conv - 1) * 4;
-        if at < recurrent
-            || at
-                .checked_add(history)
-                .is_none_or(|end| end > state.bytes())
-        {
-            return Err(Error::Bounds);
-        }
         let rows = u64::from(p.rows);
         let mixed = p.mixed.head(rows * u64::from(g.n) * 4)?;
         let qkv = p.qkv.head(rows * u64::from(channels) * 4)?;

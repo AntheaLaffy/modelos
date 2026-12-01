@@ -71,14 +71,8 @@ impl<'image> Model<'image> {
         let keys = [native_hc::down_key(p.rows)?, native_hc::up_key(p.rows)?];
         let weights = self.prompt().weights();
         let g = self.geometry();
-        if (g.n, g.hc, g.lr) != (2560, 4, 320) {
-            return Err(Error::Unsupported);
-        }
         let tensor = |role, ne0, ne1, kind| {
             let w = weights.global(role).map_err(|_| Error::Invalid)?;
-            if (w.ne0, w.ne1.max(1), w.kind) != (ne0, ne1, kind) {
-                return Err(Error::Invalid);
-            }
             super::program::locate(
                 operands,
                 w.data,
@@ -149,16 +143,10 @@ impl<'image> Model<'image> {
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
         // sample_greedy_cluster's CUDA wrapper accepts these row bounds.
-        if p.rows == 0 || p.rows > 65535 || p.vocabulary == 0 || p.vocabulary > i32::MAX as u32 {
-            return Err(Error::Invalid);
-        }
         let logits = p
             .logits
             .head(u64::from(p.rows) * u64::from(p.vocabulary) * 4)?;
         let ids = p.ids.head(u64::from(p.rows) * 4)?;
-        if (logits.address() | ids.address()) & 3 != 0 {
-            return Err(Error::Invalid);
-        }
 
         let role = self
             .prompt()

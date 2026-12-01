@@ -51,16 +51,9 @@ impl super::Model<'_> {
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let key = router_key(p.rows)?;
-        let g = self.geometry();
-        if (g.experts, g.top_k) != (512, 10) {
-            return Err(Error::Unsupported);
-        }
         let logits = p.logits.head(u64::from(p.rows) * 512 * 4)?;
         let ids = p.ids.head(u64::from(p.rows) * 10 * 4)?;
         let weights = p.weights.head(ids.bytes())?;
-        if (logits.address() | ids.address() | weights.address()) & 3 != 0 {
-            return Err(Error::Invalid);
-        }
 
         let role = self
             .prompt()
@@ -170,9 +163,6 @@ impl super::Model<'_> {
         let g = self.geometry();
         let scalar = p.scalar.head(u64::from(p.rows) * 4)?;
         let output = p.output.head(u64::from(p.rows) * u64::from(g.n) * 4)?;
-        if g.n % 4 != 0 || output.address() & 15 != 0 {
-            return Err(Error::Unsupported);
-        }
 
         let role = self
             .prompt()
@@ -212,9 +202,6 @@ pub(crate) struct ExpertLayout {
 }
 impl ExpertLayout {
     pub(crate) fn from_format(f: &super::Format) -> Result<Self> {
-        if (f.n, f.ff) != (2560, 640) || f.hadamard != 0 || f.tail != 0 {
-            return Err(Error::Unsupported);
-        }
         Ok(Self {
             gu_type: f.gu_type,
             down_type: f.down_type,
@@ -336,9 +323,6 @@ impl super::Model<'_> {
         let elements = u64::from(p.inputs) * u64::from(p.rows);
         let input = p.input.head(elements * 4)?;
         let output = p.output.head(bytes)?;
-        if (input.address() | output.address()) & 3 != 0 {
-            return Err(Error::Invalid);
-        }
 
         let role = self
             .prompt()

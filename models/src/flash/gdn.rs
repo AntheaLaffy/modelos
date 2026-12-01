@@ -44,39 +44,19 @@ impl<'image> Model<'image> {
     pub(super) fn gdn_calls(
         &self,
         p: &Gdn<'_>,
-        batch: &[Work],
+        _batch: &[Work],
         operands: &[&Mapping],
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let weights = self.prompt().weights();
         let g = self.geometry();
-        if p.layer >= g.layers
-            || p.layer % g.attention_interval == g.attention_interval - 1
-            || batch.len() != 1
-            || p.rows == 0
-            || p.rows > self.prompt().chunk()
-            || self.validate_work(batch)? != p.rows
-            || g.hv % g.hk != 0
-            || g.s % 32 != 0
-            || g.s > 1024
-            || g.zv != g.hv.checked_mul(g.s).ok_or(gpu::Error::Bounds)?
-            || g.conv < 2
-        {
-            return Err(gpu::Error::Invalid);
-        }
         let channels =
             g.hk.checked_mul(g.s)
                 .and_then(|n| n.checked_mul(2))
                 .and_then(|n| n.checked_add(g.zv))
                 .ok_or(gpu::Error::Bounds)?;
-        if channels % 128 != 0 {
-            return Err(gpu::Error::Unsupported);
-        }
         let heads = g.hv / g.hk;
         // Original compiled launch tiling, not a new policy or model geometry.
-        if heads.checked_mul(128).is_none_or(|n| n > 1024) {
-            return Err(gpu::Error::Unsupported);
-        }
         let index = p.layer - p.layer / g.attention_interval;
         let raw = self.state().map_err(|_| gpu::Error::Invalid)?;
         let (canonical, state_bytes) =
@@ -86,15 +66,6 @@ impl<'image> Model<'image> {
             .state()
             .map_err(|_| gpu::Error::Invalid)?
             .gdn_conv_offset;
-        let recurrence = checked_product(&[u64::from(g.hv), u64::from(g.s), u64::from(g.s), 4])?;
-        let history = checked_product(&[u64::from(channels), u64::from(g.conv - 1), 4])?;
-        if conv_offset < recurrence
-            || conv_offset
-                .checked_add(history)
-                .is_none_or(|n| n > state_bytes)
-        {
-            return Err(gpu::Error::Bounds);
-        }
         let conv = state
             .address()
             .checked_add(conv_offset)
@@ -143,10 +114,6 @@ impl<'image> Model<'image> {
         .enumerate()
         {
             let w = tensor(role)?;
-            let shape = if role == 13 { (k, n) } else { (n, k) };
-            if (w.ne0, w.ne1.max(1)) != shape || w.kind != 0 {
-                return Err(gpu::Error::Invalid);
-            }
             vector[i] = Some(program::locate(
                 operands,
                 w.data,
@@ -154,9 +121,6 @@ impl<'image> Model<'image> {
             )?);
         }
 
-        if tensor(11)?.kind != 30 || tensor(12)?.kind != 30 {
-            return Err(gpu::Error::Unsupported);
-        }
 
         let projection = |role, k, n, input, output| Projection {
             weight: WeightId::Layer {

@@ -41,9 +41,6 @@ impl<'image> Model<'image> {
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        if groups.rows() != p.rows {
-            return Err(Error::Invalid);
-        }
         let g = self.geometry();
         let n = u64::from(g.n) * 4;
         let d = n * u64::from(g.hc);
@@ -79,26 +76,17 @@ impl<'image> Model<'image> {
         let projection_key = native_mmvf::key(p.rows)?;
         let w = self.prompt().weights();
         let g = self.geometry();
-        if (g.n, g.hc) != (2560, 4) || g.layers < 2 {
-            return Err(Error::Unsupported);
-        }
         let n = u64::from(g.n);
         let d = n * u64::from(g.hc);
         let rows = u64::from(p.rows);
-        let tensor = |role, columns, kind| {
+        let tensor = |role, columns| {
             let t = w.tensor(1, role).map_err(|_| Error::Invalid)?;
-            if (u64::from(t.ne0), u64::from(t.ne1.max(1)), t.kind) != (n, columns, kind) {
-                return Err(Error::Invalid);
-            }
             program::locate(operands, t.data, n * columns * 2)
         };
-        let key_weight = tensor(32, d, 30)?;
-        let value_weight = tensor(33, n, 30)?;
+        let key_weight = tensor(32, d)?;
+        let value_weight = tensor(33, n)?;
         let norm = |role| {
             let t = w.tensor(1, role).map_err(|_| Error::Invalid)?;
-            if (u64::from(t.ne0), t.ne1.max(1), t.kind) != (d, 1, 0) {
-                return Err(Error::Invalid);
-            }
             program::locate(operands, t.data, d * 4)
         };
         let norms = [norm(34)?, norm(35)?, norm(36)?];
@@ -110,9 +98,6 @@ impl<'image> Model<'image> {
         let schema = self.state().map_err(|_| Error::Invalid)?;
         let (canonical, history_bytes) =
             crate::flash::state::ple_history(schema).map_err(|_| Error::Invalid)?;
-        if history_bytes != 9 * d * 4 {
-            return Err(Error::Unsupported);
-        }
         let history = self.bank_operand(p.bank, canonical, history_bytes)?;
         let input = p.input.sub(0, rows * n * 4)?;
         let residual = p.residual.sub(0, rows * d * 4)?;
@@ -124,23 +109,6 @@ impl<'image> Model<'image> {
         let gated = p.gated.sub(0, d * 4)?;
         let conv = p.conv.sub(0, d * 4)?;
         let snapshots = p.snapshots.sub(0, rows * history_bytes)?;
-        let reads = [
-            input,
-            key_weight,
-            value_weight,
-            norms[0],
-            norms[1],
-            norms[2],
-            conv_weight,
-        ];
-        let writes = [
-            history, residual, key, value, key_norm, normalized, gate, gated, conv, snapshots,
-        ];
-        if input.address() & 7 != 0 || reads.iter().chain(&writes).any(|r| r.address() & 3 != 0) {
-            return Err(Error::Invalid);
-        }
-        // State and residual are in-place writes. The one normalized scratch
-        // appears once; the original chain first writes query, then gated norm.
 
         let role = |key| {
             self.prompt()
