@@ -94,32 +94,6 @@ impl<const N: usize> CpuQueue<N> {
             slots: [const { Slot::new() }; N],
         }
     }
-    /// Post one Op, run it here, and return what it completed with.
-    ///
-    /// The ring's two-core form is `split`: an owner posts, a role core
-    /// drains. This is the single-core form, for a caller that holds the Op's
-    /// buffers itself and wants the arithmetic without a second core of its
-    /// own - a diagnostic, or a kernel that has to finish inside one call.
-    /// Both forms use the same slot, the same state words and the same
-    /// `CpuKernels`, so a result here is the result a worker core would give.
-    pub fn run_once(
-        &mut self,
-        kernels: &mut impl CpuKernels,
-        ticket: Ticket,
-        op: &Op<'_>,
-        batch: &[Work],
-    ) -> Result<Completion> {
-        let (mut device, mut worker) = self.split()?;
-        device.post(ticket, op, batch)?;
-        // A ring of at least one slot accepted the post, so the next slot this
-        // worker looks at is the one just written.
-        while !worker.run_one(kernels) {
-            core::hint::spin_loop();
-        }
-        // The worker advanced past the slot it ran, so the device's poll reads
-        // it on its first look.
-        device.poll()?.ok_or(Error::Engine)
-    }
     /// Borrowing the queue prevents a second pair or moving its storage.
     /// An occupied ring cannot be split again with reset cursors.
     pub fn split(&mut self) -> Result<(CpuDevice<'_, N>, Worker<'_, N>)> {
@@ -273,6 +247,18 @@ impl<const N: usize> Worker<'_, N> {
 mod tests {
     use super::*;
     use crate::step::{Producer, Release};
+    /// Post one Op through `split`, run it on the worker half, and poll it.
+    fn run_once<const N: usize>(
+        queue: &mut CpuQueue<N>,
+        kernels: &mut impl CpuKernels,
+        ticket: Ticket,
+        op: &Op<'_>,
+    ) -> Result<Completion> {
+        let (mut device, mut worker) = queue.split()?;
+        device.post(ticket, op, &[])?;
+        assert!(worker.run_one(kernels));
+        device.poll()?.ok_or(Error::Engine)
+    }
     struct Kernels {
         calls: u32,
     }
@@ -301,8 +287,7 @@ mod tests {
             producer: Producer::NONE,
             release: Release::NONE,
         };
-        let completion = queue
-            .run_once(&mut kernels, Ticket { step: 3, op: 1 }, &op, &[])
+        let completion = run_once(&mut queue, &mut kernels, Ticket { step: 3, op: 1 }, &op)
             .expect("a one-slot post completes in this call");
         assert_eq!((completion.ticket.step, completion.ticket.op), (3, 1));
         assert_eq!(completion.result, Ok(()));
@@ -338,8 +323,7 @@ mod tests {
             producer: Producer::NONE,
             release: Release::NONE,
         };
-        let completion = queue
-            .run_once(&mut Spin, Ticket { step: 1, op: 0 }, &op, &[])
+        let completion = run_once(&mut queue, &mut Spin, Ticket { step: 1, op: 0 }, &op)
             .expect("a one-slot post completes in this call");
         assert!(completion.busy_ns > 0, "the Op took at least one tick");
         crate::platform::envelope::set_ticks_per_second(0);
