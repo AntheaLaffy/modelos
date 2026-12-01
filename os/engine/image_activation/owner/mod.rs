@@ -109,12 +109,8 @@ pub(crate) struct Owner {
     /// and residency runs every owner pass while a neighbour parks one map
     /// Step a pass: recomputed, they slowed each pass (R11's park, 626 s).
     graph_remaining: Option<usize>,
-    /// The VRAM that holds a graph Image's VRAM-tier banks (`vram_groups`).
-    graph_vram: [Option<crate::memory::ObjectId>; 16],
-    /// The cache's chunks the activation placed in VRAM, in slot order.
-    graph_cache_vram: [Option<crate::memory::ObjectId>; crate::model::MAX_CACHE_CHUNKS],
-    /// The program banks' VRAM copy, the program arena's layout.
-    graph_program_vram: Option<crate::memory::ObjectId>,
+    /// The graph Image's VRAM banks, cache chunks, program copy and RAM pool maps.
+    graph_memory: super::GraphMemory,
     /// The program list the graph model binds, in charged RAM that
     /// outlives the Code reading it.
     graph_programs: Option<crate::memory::MemoryRegion<crate::memory::CoherentRam>>,
@@ -138,11 +134,6 @@ pub(crate) struct Owner {
     began: Option<u64>,
     /// A woken graph Image's cache and banks stayed in VRAM through its park.
     resident_graph: bool,
-    /// A parked graph Image's RAM tier pool maps, carried from its wake to
-    /// its next retained entry (`GraphMemory::pool`).
-    graph_pool: Option<crate::image::activation::residency::Residency>,
-    graph_pool_published: bool,
-    graph_pool_settled: bool,
     /// Whether the GPU event rings' refusal was reported.
     events_refused: bool,
 }
@@ -317,9 +308,7 @@ impl Owner {
             graph_code_bindings: 0,
             graph_residency: None,
             graph_remaining: None,
-            graph_vram: [None; 16],
-            graph_cache_vram: [None; crate::model::MAX_CACHE_CHUNKS],
-            graph_program_vram: None,
+            graph_memory: super::GraphMemory::EMPTY,
             graph_programs: None,
             copy_probe: None,
             copies: copies::Copies::new(),
@@ -331,9 +320,6 @@ impl Owner {
             native_acceptance: None,
             began: None,
             resident_graph: false,
-            graph_pool: None,
-            graph_pool_published: false,
-            graph_pool_settled: false,
             events_refused: false,
         }
     }
@@ -695,12 +681,7 @@ impl Owner {
             self.graph_residency = Some(Ok(graph.residency));
             self.graph_programs = Some(graph.programs);
             self.graph_code_bindings = graph.bindings;
-            self.graph_vram = graph.memory.banks;
-            self.graph_cache_vram = graph.memory.cache;
-            self.graph_program_vram = graph.memory.programs;
-            self.graph_pool = graph.memory.pool;
-            self.graph_pool_published = graph.memory.pool_published;
-            self.graph_pool_settled = graph.memory.pool_settled;
+            self.graph_memory = graph.memory;
             self.stages.set(Stage::Residency);
             self.resident_graph = true;
         }
@@ -1027,17 +1008,7 @@ impl Owner {
                 .ok()
                 .ok_or(crate::Error::State)?;
             let programs = self.graph_programs.take().ok_or(crate::Error::State)?;
-            let memory = super::GraphMemory {
-                banks: core::mem::replace(&mut self.graph_vram, [None; 16]),
-                cache: core::mem::replace(
-                    &mut self.graph_cache_vram,
-                    [None; crate::model::MAX_CACHE_CHUNKS],
-                ),
-                programs: self.graph_program_vram.take(),
-                pool: self.graph_pool.take(),
-                pool_published: core::mem::take(&mut self.graph_pool_published),
-                pool_settled: core::mem::take(&mut self.graph_pool_settled),
-            };
+            let memory = core::mem::replace(&mut self.graph_memory, super::GraphMemory::EMPTY);
             let upload = match self.native_upload.take() {
                 Some(Ok(upload)) => Some(upload),
                 None => None,

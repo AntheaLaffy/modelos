@@ -333,7 +333,7 @@ impl Owner {
                         else {
                             break;
                         };
-                        self.graph_vram[g] = Some(id);
+                        self.graph_memory.banks[g] = Some(id);
                     }
                     groups
                 });
@@ -356,7 +356,7 @@ impl Owner {
                     if let Some(bytes) = body.arena_bytes(0) {
                         let bytes = bytes.next_multiple_of(2 << 20);
                         if let Some(id) = place_in_share(space, bytes, reserve, remaining, &room) {
-                            self.graph_program_vram = Some(id);
+                            self.graph_memory.programs = Some(id);
                         }
                     }
                 }
@@ -368,15 +368,15 @@ impl Owner {
                 } else {
                     Ok((0, 0))
                 };
-                self.graph_cache_vram = cache_vram;
-                let program_vram = self.graph_program_vram;
+                self.graph_memory.cache = cache_vram;
+                let program_vram = self.graph_memory.programs;
                 let program_staged = usize::from(program_vram.is_some());
                 let prepared = groups
                     .and(placed)
                     .and_then(|(staged, _)| body.prepare_cache(staged));
                 let cache_parts = body.resident.mapping_count();
                 let count = count + cache_parts + program_staged;
-                let vram = self.graph_vram;
+                let vram = self.graph_memory.banks;
                 self.graph_residency = Some(prepared.and_then(|_| {
                     image::activation::residency::Residency::new(count, |index| {
                         if index + stages >= count {
@@ -476,8 +476,8 @@ impl Owner {
             Some(Ok(residency)) => match residency.poll(space) {
                 Ok(true) => {
                     if let Err(code) = residency.bind(|mappings| {
-                        body.bind_cache(&self.graph_cache_vram, mappings)?;
-                        bind_graph_tensors(body, mappings, self.graph_program_vram.is_some())
+                        body.bind_cache(&self.graph_memory.cache, mappings)?;
+                        bind_graph_tensors(body, mappings, self.graph_memory.programs.is_some())
                     }) {
                         self.stages.set(Stage::Residency);
                         self.boot.fail();
@@ -526,12 +526,12 @@ impl Owner {
             // Park ended the model's operand borrows; these exact aliases
             // stayed mapped. Reborrow only after their original MMU fences.
             residency.bind(|mappings| {
-                bind_graph_tensors(body, mappings, self.graph_program_vram.is_some())
+                bind_graph_tensors(body, mappings, self.graph_memory.programs.is_some())
             })?;
             // The settled RAM pool also stayed mapped, while retire ended
             // its model view. Restore that view before execution binds it.
-            if self.graph_pool_published {
-                self.graph_pool
+            if self.graph_memory.pool_published {
+                self.graph_memory.pool
                     .as_mut()
                     .ok_or(crate::Error::State)?
                     .bind(|mappings| {

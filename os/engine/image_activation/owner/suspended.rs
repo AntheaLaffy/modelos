@@ -217,9 +217,7 @@ impl Owner {
         // while the common pipeline wakes the neighbour holding its room.
         let graph_body_ram = self.graph_body && site == Site::BodyRam
             && !self.stages.has(Stage::Residency) && self.graph_residency.is_none()
-            && self.graph_programs.is_none() && self.graph_vram.iter().all(Option::is_none)
-            && self.graph_cache_vram.iter().all(Option::is_none)
-            && self.graph_program_vram.is_none() && self.graph_pool.is_none();
+            && self.graph_programs.is_none() && self.graph_memory.is_empty();
         if self.graph_body && !graph_body_ram
             && (!self.stages.has(Stage::Residency)
                 || !matches!(self.graph_residency, Some(Ok(_)))
@@ -273,17 +271,7 @@ impl Owner {
                     residency: self.graph_residency.take().unwrap().ok().unwrap(),
                     programs: self.graph_programs.take().unwrap(),
                     bindings: self.graph_code_bindings,
-                    memory: super::super::GraphMemory {
-                        banks: core::mem::replace(&mut self.graph_vram, [None; 16]),
-                        cache: core::mem::replace(
-                            &mut self.graph_cache_vram,
-                            [None; crate::model::MAX_CACHE_CHUNKS],
-                        ),
-                        programs: self.graph_program_vram.take(),
-                        pool: self.graph_pool.take(),
-                        pool_published: core::mem::take(&mut self.graph_pool_published),
-                        pool_settled: core::mem::take(&mut self.graph_pool_settled),
-                    },
+                    memory: core::mem::replace(&mut self.graph_memory, super::super::GraphMemory::EMPTY),
                 })
             } else {
                 None
@@ -338,12 +326,7 @@ impl Owner {
             self.graph_residency = Some(Ok(graph.residency));
             self.graph_programs = Some(graph.programs);
             self.graph_code_bindings = graph.bindings;
-            self.graph_vram = graph.memory.banks;
-            self.graph_cache_vram = graph.memory.cache;
-            self.graph_program_vram = graph.memory.programs;
-            self.graph_pool = graph.memory.pool;
-            self.graph_pool_published = graph.memory.pool_published;
-            self.graph_pool_settled = graph.memory.pool_settled;
+            self.graph_memory = graph.memory;
             self.resident_graph = pause.resident_graph;
         }
         self.began = pause.began;

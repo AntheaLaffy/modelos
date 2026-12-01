@@ -112,6 +112,22 @@ pub(crate) struct GraphMemory {
     pub pool_published: bool,
     pub pool_settled: bool,
 }
+impl GraphMemory {
+    pub(crate) const EMPTY: Self = Self {
+        banks: [None; 16],
+        cache: [None; crate::model::MAX_CACHE_CHUNKS],
+        programs: None,
+        pool: None,
+        pool_published: false,
+        pool_settled: false,
+    };
+    pub(crate) fn is_empty(&self) -> bool {
+        self.banks.iter().all(Option::is_none)
+            && self.cache.iter().all(Option::is_none)
+            && self.programs.is_none()
+            && self.pool.is_none()
+    }
+}
 struct Graph {
     residency: Option<Residency>,
     _programs: Option<crate::memory::MemoryRegion<crate::memory::CoherentRam>>,
