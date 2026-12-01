@@ -12,7 +12,6 @@ pub struct AccessCounts {
 pub struct KvUsage {
     object: ObjectId,
     version: u64,
-    epoch: u64,
     counts: AccessCounts,
 }
 impl KvUsage {
@@ -23,7 +22,6 @@ impl KvUsage {
         Ok(Self {
             object: object.id,
             version: object.version,
-            epoch: 0,
             counts: AccessCounts::default(),
         })
     }
@@ -55,7 +53,6 @@ impl KvUsage {
             return Err(Error::Stale);
         }
         self.version = object.version;
-        self.epoch = 0;
         Ok(core::mem::take(&mut self.counts))
     }
 }
@@ -100,64 +97,6 @@ mod tests {
     }
 }
 
-/// Sampling metadata over the same domain's KV mappings. A version change
-/// invalidates attribution; only the original clear/drain owner can re-arm it.
-pub struct Epoch {
-    version: u64,
-    armed: Option<u64>,
-}
-impl Epoch {
-    pub const fn new() -> Self {
-        Self {
-            version: 1,
-            armed: None,
-        }
-    }
-    pub fn version(&self) -> Option<u64> {
-        (self.version != 0).then_some(self.version)
-    }
-    pub fn active(&self) -> bool {
-        self.version != 0 && self.armed == Some(self.version)
-    }
-    pub fn invalidate(&mut self) {
-        if self.version != 0 {
-            self.version = self.version.checked_add(1).unwrap_or(0);
-        }
-        self.armed = None;
-    }
-    /// # Safety
-    /// Original counter clear and notification disable/drain/reset fenced for
-    /// this exact version; no mapping change or old-generation writer escaped.
-    pub unsafe fn arm(&mut self, version: u64) -> bool {
-        if self.version == 0 || self.version != version {
-            return false;
-        }
-        self.armed = Some(version);
-        true
-    }
-}
-
-#[cfg(test)]
-#[test]
-fn a_clear_for_an_old_kv_mapping_epoch_cannot_rearm_attribution() {
-    let mut epoch = Epoch::new();
-    let first = epoch.version().unwrap();
-    assert!(!epoch.active());
-    epoch.invalidate();
-    assert!(!unsafe { epoch.arm(first) });
-    assert!(!epoch.active());
-    let current = epoch.version().unwrap();
-    assert!(unsafe { epoch.arm(current) });
-    assert!(epoch.active());
-    epoch.invalidate();
-    assert!(!epoch.active());
-    epoch.version = u64::MAX;
-    epoch.invalidate();
-    epoch.invalidate();
-    assert_eq!(epoch.version(), None);
-    assert!(!unsafe { epoch.arm(0) });
-}
-
 /// Read-only policy input for one exact KV Object/placement version. These
 /// are sums of reported counter values in this sampling epoch, not a count
 /// of every memory access.
@@ -165,7 +104,6 @@ fn a_clear_for_an_old_kv_mapping_epoch_cannot_rearm_attribution() {
 pub struct Usage {
     pub object: ObjectId,
     pub version: u64,
-    pub epoch: u64,
     pub counts: AccessCounts,
 }
 /// Consume one sample against an actual retained KV Mapping and canonical
@@ -180,11 +118,7 @@ pub unsafe fn observe<const O: usize, const R: usize>(
     event: crate::gpu::access::Event,
     binding: &crate::gpu::fault::Binding,
     granule: u64,
-    epoch: u64,
 ) -> Result<Option<Usage>> {
-    if epoch == 0 {
-        return Ok(None);
-    }
     let Some(observation) = crate::gpu::access::attribute(event, binding, granule, &[mapping])?
     else {
         return Ok(None);
@@ -194,18 +128,15 @@ pub unsafe fn observe<const O: usize, const R: usize>(
         return Ok(None);
     }
     if usage.as_ref().is_none_or(|old| {
-        old.object() != object.id || old.version() != object.version || old.epoch != epoch
+        old.object() != object.id || old.version() != object.version
     }) {
-        let mut interval = KvUsage::new(object)?;
-        interval.epoch = epoch;
-        *usage = Some(interval);
+        *usage = Some(KvUsage::new(object)?);
     }
     let usage = usage.as_mut().unwrap();
     usage.record(object, observation.count(), observation.subregions())?;
     Ok(Some(Usage {
         object: usage.object(),
         version: usage.version(),
-        epoch,
         counts: usage.counts(),
     }))
 }
@@ -230,7 +161,6 @@ pub struct StateView<'a> {
 pub struct StateUsage {
     pub object: ObjectId,
     pub version: u64,
-    pub epoch: u64,
     pub offset: u64,
     pub bytes: u64,
     pub bank: u32,
@@ -293,11 +223,7 @@ pub unsafe fn observe_state<const O: usize, const R: usize>(
     event: crate::gpu::access::Event,
     binding: &crate::gpu::fault::Binding,
     granule: u64,
-    epoch: u64,
 ) -> Result<Option<StateUsage>> {
-    if epoch == 0 {
-        return Ok(None);
-    }
     let Some((start, end)) = crate::gpu::access::sampled(event, binding, granule)? else {
         return Ok(None);
     };
@@ -330,7 +256,6 @@ pub unsafe fn observe_state<const O: usize, const R: usize>(
         *part = Some(StateUsage {
             object: object.id,
             version: object.version,
-            epoch,
             offset,
             bytes: to - from,
             bank: view.bank,

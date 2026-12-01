@@ -287,7 +287,7 @@ fn actual() {
             };
             let mut usage = None;
             let first = unsafe {
-                observe_state(&owner.memory, &mut usage, &view, event, &rooted, 65536, 7)
+                observe_state(&owner.memory, &mut usage, &view, event, &rooted, 65536)
             }
             .unwrap()
             .unwrap();
@@ -307,7 +307,7 @@ fn actual() {
                 view.range.mapping().object_offset() + (view.range.address() - view.range.mapping().virtual_address())
             );
             let second = unsafe {
-                observe_state(&owner.memory, &mut usage, &view, event, &rooted, 65536, 7)
+                observe_state(&owner.memory, &mut usage, &view, event, &rooted, 65536)
             }
             .unwrap()
             .unwrap();
@@ -318,15 +318,6 @@ fn actual() {
                     second.counts.subregions
                 ),
                 (2, 46, 5)
-            );
-            let next = unsafe {
-                observe_state(&owner.memory, &mut usage, &view, event, &rooted, 65536, 8)
-            }
-            .unwrap()
-            .unwrap();
-            assert_eq!(
-                next.counts.accesses, 23,
-                "a new epoch starts its own view interval"
             );
             for rejected in [
                 Event {
@@ -346,17 +337,11 @@ fn actual() {
                         rejected,
                         &rooted,
                         65536,
-                        8,
                     )
                 }
                 .unwrap()
                 .is_none());
             }
-            assert!(unsafe {
-                observe_state(&owner.memory, &mut usage, &view, event, &rooted, 65536, 0)
-            }
-            .unwrap()
-            .is_none());
             // A complete Mapping granule that crosses this specific layer
             // cannot be charged to that layer, despite sharing its Tensor.
             let outside = Event {
@@ -364,17 +349,17 @@ fn actual() {
                 ..event
             };
             assert!(unsafe {
-                observe_state(&owner.memory, &mut usage, &view, outside, &rooted, 65536, 8)
+                observe_state(&owner.memory, &mut usage, &view, outside, &rooted, 65536)
             }
             .unwrap()
             .is_none());
-            assert_eq!(usage, Some(next));
+            assert_eq!(usage, Some(second));
             let foreign = ObjectMemory::<16, 16>::new(18);
             assert!(unsafe {
-                observe_state(&foreign, &mut usage, &view, event, &rooted, 65536, 8)
+                observe_state(&foreign, &mut usage, &view, event, &rooted, 65536)
             }
             .is_err());
-            assert_eq!(usage, Some(next));
+            assert_eq!(usage, Some(second));
             assert!(unsafe {
                 BankBinding::after_activation(schema, &retained[..retained.len() - 1])
             }

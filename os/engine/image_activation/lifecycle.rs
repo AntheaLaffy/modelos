@@ -1791,7 +1791,6 @@ impl Retained {
         event: crate::gpu::access::Event,
         binding: &crate::gpu::fault::Binding,
         configuration: crate::gpu::access::Configuration,
-        epoch: u64,
     ) {
         for owner in &mut self.slots {
             let Some(resources) = owner.resources.as_mut() else {
@@ -1800,12 +1799,12 @@ impl Retained {
             if !resources.access_channel(binding) {
                 continue;
             }
-            let usage = resources.observe_access(event, binding, configuration, epoch);
+            let usage = resources.observe_access(event, binding, configuration);
             if let Ok(instance) = crate::engine::owner::registry::get(owner.instance) {
                 if let Ok(Some(usage)) = usage {
                     instance.stage_kv_usage(usage);
                 }
-                instance.stage_state_access(event, binding, configuration, epoch);
+                instance.stage_state_access(event, binding, configuration);
             }
         }
     }

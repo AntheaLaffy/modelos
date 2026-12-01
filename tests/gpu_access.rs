@@ -141,7 +141,6 @@ fn only_the_exact_retained_kv_object_receives_a_whole_granule() {
             event,
             &binding,
             65536,
-            1,
         )
         .unwrap()
         .unwrap();
@@ -149,23 +148,9 @@ fn only_the_exact_retained_kv_object_receives_a_whole_granule() {
             (
                 published.object,
                 published.version,
-                published.epoch,
                 published.counts.accesses
             ),
-            (second, memory.get(second).unwrap().version, 1, 37)
-        );
-        assert_eq!(
-            modelos_core::memory::access::observe(
-                &memory,
-                &mut canonical,
-                &second_map,
-                event,
-                &binding,
-                65536,
-                0
-            )
-            .unwrap(),
-            None
+            (second, memory.get(second).unwrap().version, 37)
         );
         let foreign_memory = ObjectMemory::<32, 32>::new(58);
         assert!(modelos_core::memory::access::observe(
@@ -174,8 +159,7 @@ fn only_the_exact_retained_kv_object_receives_a_whole_granule() {
             &second_map,
             event,
             &binding,
-            65536,
-            1
+            65536
         )
         .is_err());
         assert_eq!(canonical.as_ref().unwrap().counts().accesses, 37);
@@ -191,8 +175,7 @@ fn only_the_exact_retained_kv_object_receives_a_whole_granule() {
                 &second_map,
                 alien,
                 &binding,
-                65536,
-                1
+                65536
             )
             .unwrap(),
             None
@@ -215,37 +198,6 @@ fn only_the_exact_retained_kv_object_receives_a_whole_granule() {
             ),
             Err(Error::Stale)
         );
-        // A different Tensor can invalidate the domain's sampling interval
-        // without moving or remapping this KV Object. A newly cleared epoch
-        // starts fresh counts on this exact same retained Mapping/version.
-        let interval = modelos_core::memory::access::observe(
-            &memory,
-            &mut canonical,
-            &second_map,
-            Event {
-                count: 13,
-                subregions: 2,
-                ..event
-            },
-            &binding,
-            65536,
-            2,
-        )
-        .unwrap()
-        .unwrap();
-        assert_eq!(
-            (interval.object, interval.version),
-            (published.object, published.version)
-        );
-        assert_eq!(
-            (
-                interval.epoch,
-                interval.counts.notifications,
-                interval.counts.accesses,
-                interval.counts.subregions
-            ),
-            (2, 1, 13, 2)
-        );
         let continued = modelos_core::memory::access::observe(
             &memory,
             &mut canonical,
@@ -257,24 +209,19 @@ fn only_the_exact_retained_kv_object_receives_a_whole_granule() {
             },
             &binding,
             65536,
-            2,
         )
         .unwrap()
         .unwrap();
         assert_eq!(
-            (
-                continued.counts.notifications,
-                continued.counts.accesses,
-                continued.counts.subregions
-            ),
-            (2, 20, 10)
+            (continued.counts.notifications, continued.counts.accesses),
+            (2, 44)
         );
         assert_eq!(
             published.counts.accesses, 37,
-            "the previous epoch remains a read-only snapshot"
+            "the earlier published row remains a read-only snapshot"
         );
         // Retire the exact original mapping, move the same KV Object and
-        // remap it only after the emulated clear/drain epoch changes.
+        // remap it.
         tables
             .unmap(&mut memory, &mut mmu, second_map, &quiet)
             .ok()
@@ -301,7 +248,6 @@ fn only_the_exact_retained_kv_object_receives_a_whole_granule() {
             },
             &binding,
             65536,
-            3,
         )
         .unwrap()
         .unwrap();
@@ -309,12 +255,11 @@ fn only_the_exact_retained_kv_object_receives_a_whole_granule() {
         assert_eq!(next.version, published.version + 1);
         assert_eq!(
             (
-                next.epoch,
                 next.counts.notifications,
                 next.counts.accesses,
                 next.counts.subregions
             ),
-            (3, 1, 11, 2)
+            (1, 11, 2)
         );
         assert_eq!(
             published.counts.accesses, 37,

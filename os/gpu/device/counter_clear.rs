@@ -27,7 +27,6 @@ pub(crate) struct Clear {
     taken: Option<Taken<'static>>,
     device: Option<GpuDevice<'static, 'static>>,
     step: Option<Step<'static, 1>>,
-    version: Option<u64>,
     sequence: u64,
     depth: usize,
     meta: (u32, u32, Option<crate::gpu::bootstrap::topology::Compute>),
@@ -47,7 +46,6 @@ impl Clear {
             taken: Some(taken),
             device: None,
             step: None,
-            version: None,
             sequence: 0,
             depth,
             meta,
@@ -138,16 +136,14 @@ impl Clear {
             }
             device.clear_prepared()?;
             self.step = None;
-            let version = self.version.take().ok_or(Error::State)?;
-            return space
-                .arm_counter_notifications(version)
-                .map_err(|_| Error::Engine);
+            space
+                .arm_counter_notifications()
+                .map_err(|_| Error::Engine)?;
+            return Ok(true);
         }
-        let (version, active) = space.counter_epoch().map_err(|_| Error::Engine)?;
-        if active {
+        if space.counter_armed() {
             return Ok(false);
         }
-        let version = version.ok_or(Error::Capacity)?;
         let handle = self
             .taken
             .as_ref()
@@ -237,7 +233,6 @@ impl Clear {
         let submission = Submission::copy(KEY, push, signal, 1, maps)?;
         self.device.as_mut().unwrap().prepare(submission)?;
         self.sequence = self.sequence.checked_add(1).ok_or(Error::Capacity)?;
-        self.version = Some(version);
         self.step = Some(Step::new(
             self.sequence,
             &[Node {

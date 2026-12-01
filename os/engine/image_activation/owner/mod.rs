@@ -437,9 +437,9 @@ impl Owner {
             #[cfg(feature = "demand-faults")]
             let mut drained = 0;
             let serviced = space.service_events_with(
-                |event, binding, configuration, epoch| {
+                |event, binding, configuration| {
                     if let Some(images) = retained.as_mut() {
-                        images.observe_access(event, &binding, configuration, epoch);
+                        images.observe_access(event, &binding, configuration);
                     }
                 },
                 |_fault, _binding| {

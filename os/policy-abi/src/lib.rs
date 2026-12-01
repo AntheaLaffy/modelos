@@ -15,7 +15,7 @@
 
 /// The ABI's version. A loader refuses a policy built for a different one:
 /// the tables' layout is the contract.
-pub const VERSION: u32 = 6;
+pub const VERSION: u32 = 7;
 
 /// OK, and the tables it was handed are the ones the mechanism reads now.
 pub const OK: i32 = 0;
@@ -62,12 +62,11 @@ pub struct KvRow {
     pub object_slot: u32,
     pub object_generation: u32,
     pub version: u64,
-    pub epoch: u64,
     pub counts: Counts,
 }
 
 /// One physical state view's counter row (`memory::access::StateUsage`): a
-/// consecutive interval of one exact Object version and epoch, in physical
+/// consecutive interval of one exact Object version, in physical
 /// Object-relative offsets.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -76,7 +75,6 @@ pub struct StateRow {
     pub object_slot: u32,
     pub object_generation: u32,
     pub version: u64,
-    pub epoch: u64,
     pub offset: u64,
     pub bytes: u64,
     pub bank: u32,

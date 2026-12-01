@@ -2132,7 +2132,6 @@ impl<'c> Resources<'c> {
         event: crate::gpu::access::Event,
         binding: &crate::gpu::fault::Binding,
         configuration: crate::gpu::access::Configuration,
-        epoch: u64,
     ) -> Result<Option<crate::memory::access::Usage>> {
         if !self.access_channel(binding) {
             return Ok(None);
@@ -2153,7 +2152,6 @@ impl<'c> Resources<'c> {
                     event,
                     binding,
                     configuration.mimc_granule_bytes(),
-                    epoch,
                 )
             })
             .map_err(|_| Error::Invalid)?;

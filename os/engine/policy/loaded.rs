@@ -540,7 +540,7 @@ fn counts(counts: crate::memory::access::AccessCounts) -> abi::Counts {
 /// Both are read-only and optional. The rows are copied into ABI records
 /// here, once per round, because a model's counters are Rust cells rather
 /// than an array a policy may read: the policy sees values, never the
-/// mechanism's owns them, and a row names the exact Object/version/epoch it
+/// mechanism's owns them, and a row names the exact Object/version it
 /// was reported for.
 pub(crate) struct Inputs {
     pub kv: Option<abi::KvRow>,
@@ -566,7 +566,6 @@ impl Inputs {
                 object_slot: slot,
                 object_generation: generation,
                 version: usage.version,
-                epoch: usage.epoch,
                 counts: counts(usage.counts),
             }
         });
@@ -580,7 +579,6 @@ impl Inputs {
                         object_slot: slot,
                         object_generation: generation,
                         version: usage.version,
-                        epoch: usage.epoch,
                         offset: usage.offset,
                         bytes: usage.bytes,
                         bank: usage.bank,
@@ -809,7 +807,6 @@ mod tests {
             object_slot: 7,
             object_generation: 3,
             version: 9,
-            epoch: 4,
             counts: abi::Counts {
                 notifications: 3,
                 accesses: 40,
@@ -826,7 +823,6 @@ mod tests {
                 object_slot: 11 + at as u32,
                 object_generation: 1,
                 version: 1,
-                epoch: 5,
                 offset: 4096 * at as u64,
                 bytes: 65536,
                 bank: at as u32,

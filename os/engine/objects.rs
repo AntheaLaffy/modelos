@@ -1124,7 +1124,6 @@ macro_rules! instance_methods {
         event: crate::gpu::access::Event,
         binding: &crate::gpu::fault::Binding,
         configuration: crate::gpu::access::Configuration,
-        epoch: u64,
     ) {
         let granule = configuration.mimc_granule_bytes();
         let address = event.address & !(granule - 1);
@@ -1134,7 +1133,7 @@ macro_rules! instance_methods {
         let mut usage = self.state_pending.or(self.state_usage);
         if crate::platform::objects::with_memory(|memory| {
             crate::memory::access::observe_state(
-                memory, &mut usage, &view, event, binding, granule, epoch,
+                memory, &mut usage, &view, event, binding, granule,
             )
         })
         .is_ok_and(|observation| observation.is_some())

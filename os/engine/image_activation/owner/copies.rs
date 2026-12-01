@@ -135,8 +135,7 @@ impl Copies {
             return Ok(false);
         }
         if self.clear_lease.is_none() {
-            let (version, active) = space.counter_epoch().map_err(|_| Error::Engine)?;
-            if active || version.is_none() {
+            if space.counter_armed() {
                 return Ok(false);
             }
             let clear = &self.clear;

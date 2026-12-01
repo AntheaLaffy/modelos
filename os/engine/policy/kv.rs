@@ -39,8 +39,8 @@ pub fn decay(heat: u64, elapsed_ns: u64) -> u64 {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Heat {
     /// The observation interval its last folded row came from: the KV
-    /// Object, its placement version and the sampling epoch.
-    interval: Option<(ObjectId, u64, u64)>,
+    /// Object and its placement version.
+    interval: Option<(ObjectId, u64)>,
     /// That interval's cumulative access count when it was folded in.
     accesses: u64,
     heat: u64,
@@ -63,9 +63,9 @@ impl Heat {
     /// Fold in one published observation at `now`. A `Usage` is cumulative
     /// within its interval, so a row adds only the accesses counted since
     /// the last row of the same interval; a new interval (another Object,
-    /// placement version or epoch) adds all of its own.
+    /// placement version) adds all of its own.
     pub fn observe(&mut self, usage: Usage, now: u64) {
-        let interval = (usage.object, usage.version, usage.epoch);
+        let interval = (usage.object, usage.version);
         let added = match self.interval {
             Some(seen) if seen == interval && usage.counts.accesses >= self.accesses => {
                 usage.counts.accesses - self.accesses
@@ -102,7 +102,7 @@ mod tests {
     use super::*;
     use crate::memory::access::AccessCounts;
     const H: u64 = HALF_LIFE_NS;
-    fn usage(epoch: u64, version: u64, accesses: u64) -> Usage {
+    fn usage(version: u64, accesses: u64) -> Usage {
         Usage {
             object: ObjectId {
                 namespace: 2,
@@ -110,7 +110,6 @@ mod tests {
                 generation: 1,
             },
             version,
-            epoch,
             counts: AccessCounts {
                 notifications: 1,
                 accesses,
@@ -128,7 +127,7 @@ mod tests {
         assert_eq!(decay(u64::MAX, u64::MAX), 0);
         let mut row = Heat::new();
         assert_eq!(row.at(0), 0, "never observed: cold");
-        row.observe(usage(1, 1, 1000), 5 * H);
+        row.observe(usage(1, 1000), 5 * H);
         assert_eq!(row.at(5 * H), 1000);
         assert_eq!(row.at(7 * H), 250);
         // 1000 < 2^10: hot (nonzero) through nine half-lives, cold at the
@@ -136,23 +135,23 @@ mod tests {
         assert_eq!(row.at(14 * H), 1);
         assert_eq!(row.at(15 * H), 0);
         // A later observation lands on the decayed heat.
-        row.observe(usage(2, 1, 100), 7 * H);
+        row.observe(usage(1, 100), 7 * H);
         assert_eq!(row.at(7 * H), 350);
         assert_eq!(row.at(8 * H), 175);
     }
     #[test]
     fn a_kv_row_adds_only_the_accesses_counted_since_the_last() {
         let mut row = Heat::new();
-        row.observe(usage(3, 7, 30), 0);
+        row.observe(usage(7, 30), 0);
         // The same interval is cumulative: 50 after 30 adds 20.
-        row.observe(usage(3, 7, 50), 0);
+        row.observe(usage(7, 50), 0);
         assert_eq!(row.at(0), 50);
-        row.observe(usage(3, 7, 50), 0);
+        row.observe(usage(7, 50), 0);
         assert_eq!(row.at(0), 50, "the same row again adds nothing");
-        // A new epoch, or the moved Object's next version, counts anew.
-        row.observe(usage(4, 7, 5), 0);
+        // A reset counter, or the moved Object's next version, counts anew.
+        row.observe(usage(7, 5), 0);
         assert_eq!(row.at(0), 55);
-        row.observe(usage(4, 8, 5), 0);
+        row.observe(usage(8, 5), 0);
         assert_eq!(row.at(0), 60);
     }
     #[test]
@@ -179,8 +178,8 @@ mod tests {
         // byte, but its long context was read a second ago. Slot 0's KV
         // was read ten half-lives ago; slot 2's never.
         let mut rows = [Heat::new(); 3];
-        rows[0].observe(usage(1, 1, 1000), 0);
-        rows[1].observe(usage(1, 1, 1 << 20), 9 * H);
+        rows[0].observe(usage(1, 1000), 0);
+        rows[1].observe(usage(1, 1 << 20), 9 * H);
         let mut idle = [candidate(0, 30), candidate(1, 10), candidate(2, 20)];
         park_order(&mut idle);
         assert_eq!(idle.map(|c| c.slot), [1, 2, 0], "the budget's order");
