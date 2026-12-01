@@ -144,6 +144,10 @@ const fn b(index: u32) -> Operand {
         index,
     }
 }
+/// A buffer of one fact's elements for every row.
+const fn per_row(fact: u32) -> [Term; 3] {
+    [Term::rows(), Term::fact(fact), Term::constant(1)]
+}
 const fn c(value: u32) -> Operand {
     Operand {
         kind: Operand::CONSTANT,
@@ -251,12 +255,7 @@ pub fn decode_prelude(model: &Model<'_>, max_rows: u32, out: &mut [u8]) -> Resul
     }
 
     for (id, name, bytes, dimensions) in [
-        (
-            window_input::EMBEDDINGS,
-            "embeddings",
-            4,
-            [Term::rows(), Term::fact(2), one],
-        ),
+        (window_input::EMBEDDINGS, "embeddings", 4, per_row(2)),
         (
             window_input::RESIDUAL,
             "residual",
@@ -302,12 +301,7 @@ pub fn decode_qsa_attention(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Re
     ]);
 
     for (id, name, bytes, dimensions) in [
-        (
-            0,
-            "attention_partials",
-            4,
-            [Term::rows(), Term::fact(2), Term::constant(1)],
-        ),
+        (0, "attention_partials", 4, per_row(2)),
         (
             1,
             "attention",
@@ -388,17 +382,11 @@ pub fn decode_qsa_index(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result
         .ok_or(Error::Capacity)?;
     let capacity = g.index_capacity().ok_or(Error::Capacity)?;
     let mut w = modelos_core::model::graph::Writer::<3, 3, 1, 128>::new([tail, pooled, capacity]);
-    let one = Term::constant(1);
 
     for (id, name, bytes, dimensions) in [
-        (
-            0,
-            "index_tail_snapshot",
-            4,
-            [Term::rows(), Term::fact(0), one],
-        ),
-        (1, "index_scores", 4, [Term::rows(), Term::fact(1), one]),
-        (2, "index_ids", 4, [Term::rows(), Term::fact(2), one]),
+        (0, "index_tail_snapshot", 4, per_row(0)),
+        (1, "index_scores", 4, per_row(1)),
+        (2, "index_ids", 4, per_row(2)),
     ] {
         w.buffer(id, name, bytes, dimensions)?;
     }
@@ -437,14 +425,13 @@ pub fn decode_gdn_suffix(
     }
     let channels = g.channels().ok_or(Error::Capacity)?;
     let mut w = modelos_core::model::graph::Writer::<3, 4, 1, 128>::new([channels, g.hv, g.zv]);
-    let one = Term::constant(1);
     for (i, name, fact) in [
         (0, "convolved", 0),
         (1, "gate", 1),
         (2, "beta", 1),
         (3, "value", 2),
     ] {
-        w.buffer(i, name, 4, [Term::rows(), Term::fact(fact), one])?;
+        w.buffer(i, name, 4, per_row(fact))?;
     }
     w.stage(
         "native_gdn",
@@ -533,7 +520,7 @@ pub fn decode_gdn(
         (BETA, "beta", 2),
         (VALUE, "value", 3),
     ] {
-        w.buffer(index, name, 4, [Term::rows(), Term::fact(fact), one])?;
+        w.buffer(index, name, 4, per_row(fact))?;
     }
 
     for (id, name, bytes, dimensions) in [
@@ -549,7 +536,7 @@ pub fn decode_gdn(
             68,
             [Term::constant(g.zv / 32), Term::constant(8), one],
         ),
-        (OUTPUT, "output", 4, [Term::rows(), Term::fact(0), one]),
+        (OUTPUT, "output", 4, per_row(0)),
     ] {
         w.buffer(id, name, bytes, dimensions)?;
     }
@@ -687,31 +674,31 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
     use buffer as B;
 
     for (id, name, bytes, dimensions) in [
-        (B::RESIDUAL, "residual", 4, [rows, f(fact::WIDE), one]),
-        (B::SCALES, "scales", 4, [rows, f(fact::STREAMS), one]),
-        (B::NORMALIZED, "normalized", 2, [rows, f(fact::WIDE), one]),
-        (B::LOW_RANK, "low_rank", 4, [rows, f(fact::LOW_RANK), one]),
+        (B::RESIDUAL, "residual", 4, per_row(fact::WIDE)),
+        (B::SCALES, "scales", 4, per_row(fact::STREAMS)),
+        (B::NORMALIZED, "normalized", 2, per_row(fact::WIDE)),
+        (B::LOW_RANK, "low_rank", 4, per_row(fact::LOW_RANK)),
         (
             B::LOW_RANK_BF16,
             "low_rank_bf16",
             2,
-            [rows, f(fact::LOW_RANK), one],
+            per_row(fact::LOW_RANK),
         ),
-        (B::GATED, "gated", 4, [rows, f(fact::WIDE), one]),
-        (B::MIXED, "mixed", 4, [rows, f(fact::HIDDEN), one]),
-        (B::MIXED_BF16, "mixed_bf16", 2, [rows, f(fact::HIDDEN), one]),
-        (B::MIXED_F16, "mixed_f16", 2, [rows, f(fact::HIDDEN), one]),
-        (B::MIXED_LOW, "mixed_low", 2, [rows, f(fact::HIDDEN), one]),
+        (B::GATED, "gated", 4, per_row(fact::WIDE)),
+        (B::MIXED, "mixed", 4, per_row(fact::HIDDEN)),
+        (B::MIXED_BF16, "mixed_bf16", 2, per_row(fact::HIDDEN)),
+        (B::MIXED_F16, "mixed_f16", 2, per_row(fact::HIDDEN)),
+        (B::MIXED_LOW, "mixed_low", 2, per_row(fact::HIDDEN)),
         (B::INJECTION, "injection", 4, [rows, Term::constant(8), one]),
-        (B::QKV, "qkv", 4, [rows, f(fact::CHANNELS), one]),
-        (B::Z, "z", 4, [rows, f(fact::VALUE), one]),
-        (B::AB, "ab", 4, [rows, f(fact::HEADS2), one]),
-        (B::GATE, "gate", 4, [rows, f(fact::HEADS), one]),
-        (B::BETA, "beta", 4, [rows, f(fact::HEADS), one]),
-        (B::CONVOLVED, "convolved", 4, [rows, f(fact::CHANNELS), one]),
-        (B::VALUE, "value", 4, [rows, f(fact::VALUE), one]),
-        (B::VALUE_F16, "value_f16", 2, [rows, f(fact::VALUE), one]),
-        (B::OUTPUT, "output", 4, [rows, f(fact::HIDDEN), one]),
+        (B::QKV, "qkv", 4, per_row(fact::CHANNELS)),
+        (B::Z, "z", 4, per_row(fact::VALUE)),
+        (B::AB, "ab", 4, per_row(fact::HEADS2)),
+        (B::GATE, "gate", 4, per_row(fact::HEADS)),
+        (B::BETA, "beta", 4, per_row(fact::HEADS)),
+        (B::CONVOLVED, "convolved", 4, per_row(fact::CHANNELS)),
+        (B::VALUE, "value", 4, per_row(fact::VALUE)),
+        (B::VALUE_F16, "value_f16", 2, per_row(fact::VALUE)),
+        (B::OUTPUT, "output", 4, per_row(fact::HIDDEN)),
         (B::SCRATCH, "scratch", SCRATCH_BYTES, [one, one, one]),
         (
             B::CHUNKS,
@@ -723,57 +710,32 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
                 Term::constant(CHUNK_WORDS),
             ],
         ),
-        (B::KEYS, "keys", 4, [rows, f(fact::KV), one]),
-        (B::VALUES, "values", 4, [rows, f(fact::KV), one]),
-        (B::QUERY_GATE, "query_gate", 4, [rows, f(fact::QUERY2), one]),
-        (B::QUERY, "query", 4, [rows, f(fact::QUERY), one]),
-        (B::INDEX_KEY, "index_key", 4, [rows, f(fact::INDEX), one]),
-        (
-            B::INDEX_QUERY,
-            "index_query",
-            4,
-            [rows, f(fact::INDEX_QUERY), one],
-        ),
+        (B::KEYS, "keys", 4, per_row(fact::KV)),
+        (B::VALUES, "values", 4, per_row(fact::KV)),
+        (B::QUERY_GATE, "query_gate", 4, per_row(fact::QUERY2)),
+        (B::QUERY, "query", 4, per_row(fact::QUERY)),
+        (B::INDEX_KEY, "index_key", 4, per_row(fact::INDEX)),
+        (B::INDEX_QUERY, "index_query", 4, per_row(fact::INDEX_QUERY)),
         (
             B::SCORES,
             "scores",
             4,
             [Term::constant(256), f(fact::POOLED), one],
         ),
-        (B::IDS, "ids", 4, [rows, f(fact::SELECTED), one]),
-        (B::ATTENTION, "attention", 4, [rows, f(fact::QUERY), one]),
-        (
-            B::ATTENTION_F16,
-            "attention_f16",
-            2,
-            [rows, f(fact::QUERY), one],
-        ),
-        (B::LOGITS, "logits", 4, [rows, f(fact::EXPERTS), one]),
-        (B::ROUTE_IDS, "route_ids", 4, [rows, f(fact::TOP_K), one]),
-        (
-            B::ROUTE_WEIGHTS,
-            "route_weights",
-            4,
-            [rows, f(fact::TOP_K), one],
-        ),
-        (B::SHARED_GATE, "shared_gate", 4, [rows, f(fact::FF), one]),
-        (B::SHARED_UP, "shared_up", 4, [rows, f(fact::FF), one]),
-        (
-            B::SHARED_HIDDEN,
-            "shared_hidden",
-            2,
-            [rows, f(fact::FF), one],
-        ),
-        (
-            B::SHARED_OUTPUT,
-            "shared_output",
-            4,
-            [rows, f(fact::HIDDEN), one],
-        ),
+        (B::IDS, "ids", 4, per_row(fact::SELECTED)),
+        (B::ATTENTION, "attention", 4, per_row(fact::QUERY)),
+        (B::ATTENTION_F16, "attention_f16", 2, per_row(fact::QUERY)),
+        (B::LOGITS, "logits", 4, per_row(fact::EXPERTS)),
+        (B::ROUTE_IDS, "route_ids", 4, per_row(fact::TOP_K)),
+        (B::ROUTE_WEIGHTS, "route_weights", 4, per_row(fact::TOP_K)),
+        (B::SHARED_GATE, "shared_gate", 4, per_row(fact::FF)),
+        (B::SHARED_UP, "shared_up", 4, per_row(fact::FF)),
+        (B::SHARED_HIDDEN, "shared_hidden", 2, per_row(fact::FF)),
+        (B::SHARED_OUTPUT, "shared_output", 4, per_row(fact::HIDDEN)),
         (B::SHARED_SCALAR, "shared_scalar", 4, [rows, one, one]),
-        (B::EMBEDDINGS, "embeddings", 4, [rows, f(fact::HIDDEN), one]),
-        (B::PLE_KEY, "ple_key", 4, [rows, f(fact::WIDE), one]),
-        (B::PLE_QUERY, "ple_query", 4, [rows, f(fact::WIDE), one]),
+        (B::EMBEDDINGS, "embeddings", 4, per_row(fact::HIDDEN)),
+        (B::PLE_KEY, "ple_key", 4, per_row(fact::WIDE)),
+        (B::PLE_QUERY, "ple_query", 4, per_row(fact::WIDE)),
     ] {
         w.buffer(id, name, bytes, dimensions)?;
     }
@@ -1394,43 +1356,18 @@ pub fn decode_qsa(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<usize
             68,
             [Term::constant(g.n / 32), Term::constant(8), one],
         ),
-        (
-            INDEX_KEY,
-            "index_key",
-            4,
-            [Term::rows(), Term::fact(1), one],
-        ),
-        (
-            INDEX_QUERY,
-            "index_query",
-            4,
-            [Term::rows(), Term::fact(2), one],
-        ),
-        (KEY, "key", 4, [Term::rows(), Term::fact(3), one]),
-        (VALUE, "value", 4, [Term::rows(), Term::fact(3), one]),
-        (
-            QUERY_GATE,
-            "query_gate",
-            4,
-            [Term::rows(), Term::fact(4), one],
-        ),
-        (QUERY, "query", 4, [Term::rows(), Term::fact(5), one]),
-        (
-            SNAPSHOT,
-            "index_tail_snapshot",
-            4,
-            [Term::rows(), Term::fact(6), one],
-        ),
-        (SCORES, "scores", 4, [Term::rows(), Term::fact(7), one]),
-        (IDS, "ids", 4, [Term::rows(), Term::fact(8), one]),
-        (SCRATCH, "partials", 4, [Term::rows(), Term::fact(9), one]),
-        (
-            ATTENTION,
-            "attention",
-            4,
-            [Term::rows(), Term::fact(5), one],
-        ),
-        (GATED, "gated", 4, [Term::rows(), Term::fact(5), one]),
+        (INDEX_KEY, "index_key", 4, per_row(1)),
+        (INDEX_QUERY, "index_query", 4, per_row(2)),
+        (KEY, "key", 4, per_row(3)),
+        (VALUE, "value", 4, per_row(3)),
+        (QUERY_GATE, "query_gate", 4, per_row(4)),
+        (QUERY, "query", 4, per_row(5)),
+        (SNAPSHOT, "index_tail_snapshot", 4, per_row(6)),
+        (SCORES, "scores", 4, per_row(7)),
+        (IDS, "ids", 4, per_row(8)),
+        (SCRATCH, "partials", 4, per_row(9)),
+        (ATTENTION, "attention", 4, per_row(5)),
+        (GATED, "gated", 4, per_row(5)),
         (
             GATED_QUANTIZED,
             "gated_q81",
@@ -1443,7 +1380,7 @@ pub fn decode_qsa(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<usize
             68,
             [Term::constant(q / 32), Term::constant(8), one],
         ),
-        (OUTPUT, "output", 4, [Term::rows(), Term::fact(0), one]),
+        (OUTPUT, "output", 4, per_row(0)),
     ] {
         w.buffer(i, name, element, dims)?;
     }
@@ -1627,7 +1564,7 @@ pub fn decode_head(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
         (MIXED, "head_mixed", 2),
         (SCRATCH, "head_partials", 3),
     ] {
-        w.buffer(index, name, 4, [Term::rows(), Term::fact(fact), one])?;
+        w.buffer(index, name, 4, per_row(fact))?;
     }
 
     for (id, name, bytes, dimensions) in [
@@ -1643,7 +1580,7 @@ pub fn decode_head(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
             68,
             [Term::constant(g.n / 32), Term::constant(8), one],
         ),
-        (LOGITS, "head_logits", 4, [Term::rows(), Term::fact(4), one]),
+        (LOGITS, "head_logits", 4, per_row(4)),
         (IDS, "head_ids", 4, [Term::rows(), one, one]),
     ] {
         w.buffer(id, name, bytes, dimensions)?;
