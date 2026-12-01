@@ -19,7 +19,7 @@ fn positions(flags: &[bool]) -> u32 {
 }
 
 pub struct Owner {
-    system_ptr: *mut crate::platform::system::System<crate::disk::nvme_device::Disk>,
+    system_ptr: *mut crate::platform::system::System,
     disk_startup:
         Option<core::result::Result<crate::disk::nvme_device::Startup, crate::disk::Refusal>>,
     disk_done: bool,
@@ -51,7 +51,7 @@ pub struct Owner {
 impl Owner {
     /// One startup adapter around the Image's same activation owner.
     pub unsafe fn new(
-        system_ptr: *mut crate::platform::system::System<crate::disk::nvme_device::Disk>,
+        system_ptr: *mut crate::platform::system::System,
         models: &'static dyn crate::model::activation::Factory,
     ) -> Self {
         let images = crate::engine::image_activation::owner::Owner::new(system_ptr, models);

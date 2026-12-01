@@ -457,7 +457,7 @@ mod tests {
 #[cfg(test)]
 mod write_tests;
 
-/// The System NVMe device's sole PCI/startup/ImageSource adapter.
+/// The System NVMe device's sole PCI/startup adapter.
 #[cfg(feature = "kernel")]
 pub mod nvme_device;
 /// The catalogue model disks' sole BlockQueue reader.

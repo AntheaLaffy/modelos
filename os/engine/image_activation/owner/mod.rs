@@ -39,7 +39,7 @@ pub(crate) struct Owner {
     models: &'static dyn crate::model::activation::Factory,
     boot: crate::platform::boot::Boot,
     /// Non-owning view of the driver's one pinned System; no copied catalogue.
-    system_ptr: *mut crate::platform::system::System<crate::disk::nvme_device::Disk>,
+    system_ptr: *mut crate::platform::system::System,
     gpu_settled: bool,
     gpu_space: Option<
         core::result::Result<
@@ -269,7 +269,7 @@ unsafe fn wait_room(
 impl Owner {
     /// The one Image pipeline, fed by startup and runtime catalogue requests.
     pub(crate) unsafe fn new(
-        system_ptr: *mut crate::platform::system::System<crate::disk::nvme_device::Disk>,
+        system_ptr: *mut crate::platform::system::System,
         models: &'static dyn crate::model::activation::Factory,
     ) -> Self {
         Self {

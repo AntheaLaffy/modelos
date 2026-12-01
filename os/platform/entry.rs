@@ -117,7 +117,7 @@ mod kernel_entry {
         // System lives in this frame and `Owner` only ever names it. The
         // driver never writes it again after the handoff.
         let mut system = core::pin::pin!(core::mem::MaybeUninit::<
-            crate::platform::system::System<crate::disk::nvme_device::Disk>,
+            crate::platform::system::System,
         >::uninit());
         // Reuse the existing heap's original initial-region policy before
         // Rust IO tables make the first allocation. Its RAM fallback remains

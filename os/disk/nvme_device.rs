@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! The boot's own disk: PCI function to a polled NVMe queue, and that queue
-//! as the `ImageSource` the `image_metadata` stage reads.
+//! as the source the `image_metadata` stage reads.
 //!
 //! `os/disk` owns the controller state machine, the queues and the block
 //! queue; this module owns only what a boot must do before any of it exists:
@@ -17,7 +17,7 @@ use crate::disk::nvme::{self, Controller, ControllerRegisters, PrpLists, Queue};
 use crate::disk::{BlockQueue, DmaAddress, DmaTransfer, NvmeBlockQueue};
 use crate::memory::{CoherentRam, MemoryRegion};
 use crate::pci;
-use crate::platform::boot::{ImageSource, PAGE_BYTES};
+use crate::platform::boot::PAGE_BYTES;
 use crate::platform::mmio::{Mmio, Registers};
 use crate::resources;
 use crate::{memory::Location, memory::Tier, step::Posted, Error, Result};
@@ -419,11 +419,13 @@ impl Bar {
     }
 }
 
-impl ImageSource for Disk {
-    fn capacity(&self) -> u64 {
+impl Disk {
+    /// The disk's length in bytes.
+    pub(crate) fn capacity(&self) -> u64 {
         self.namespace_bytes
     }
-    fn read(&mut self, offset: u64, out: &mut [u8]) -> crate::Result<()> {
+    /// Fill `out` with the bytes at `offset`.
+    pub(crate) fn read(&mut self, offset: u64, out: &mut [u8]) -> crate::Result<()> {
         // The stage only needs to know a read failed, and this keeps the
         // device's own class rather than folding every one into `Engine`.
         self.read_at(offset, out).map_err(|code| match code {

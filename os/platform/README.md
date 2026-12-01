@@ -13,7 +13,7 @@ remains in this module.
 
 `entry::start_kernel` is the assembly handoff. It initializes the CPU envelope
 and runs the existing engine boot and serving owners. `boot::Boot` records
-stage state; `boot::ImageSource` is the System Image's bounded byte reader.
+stage state; `Disk::read` is the System Image's bounded byte reader.
 The other platform ports supply serial/clock, core rendezvous, RAM Objects,
 firmware tables and MMIO mappings to those owners.
 `objects::RamBuffer::into_lease` consumes the old CPU owner without freeing its

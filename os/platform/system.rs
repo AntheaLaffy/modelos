@@ -4,12 +4,9 @@
 //! metadata reads are synchronous. Payload initialization uses the existing
 //! ExtentQueue -> DiskDevice -> Step path, with no second transport or loop.
 use crate::memory::{CoherentRam, MemoryRegion};
-use super::{
-    boot::ImageSource,
-    objects,
-};
+use super::objects;
 use crate::{
-    disk::{BlockQueue, DiskDevice, ExtentQueue},
+    disk::{nvme_device::Disk, BlockQueue, DiskDevice, ExtentQueue},
     image::{
         boot_memory::{Scope, Slot},
         gpt::{Header, Partition},
@@ -32,8 +29,8 @@ fn partition_error(_: crate::image::Error) -> crate::Error {
 /// All original owners survive partial construction or possible DMA failure.
 /// No destructor drops pins, frees memory, resets a controller or grants Ready.
 #[must_use = "Retain the same original source and imported Scope through all users"]
-pub struct System<S> {
-    source: Option<S>,
+pub struct System {
+    source: Option<Disk>,
     partition: Option<Partition>,
     arrays: Option<MemoryRegion<CoherentRam>>,
     header: Option<MemoryRegion<CoherentRam>>,
@@ -43,18 +40,18 @@ pub struct System<S> {
     source_pin: Option<Lease>,
     extent: *mut SourceExtent,
 }
-impl<S: ImageSource> System<S> {
+impl System {
     /// Read and validate the actual firmware namespace, then import original
     /// RAM extents/pins in the SAME platform ObjectMemory table. A failure
     /// returns every accepted owner; no raw-disk/model-header fallback exists.
     /// # Safety
-    /// Boot/serialized owner only after actual RAM/direct-map/cache setup. S is
-    /// the actual retained, exclusively owned read-only system namespace; its
-    /// ImageSource reads return only after DMA drainage/CPU visibility. No
+    /// Boot/serialized owner only after actual RAM/direct-map/cache setup. The
+    /// source is the actual retained, exclusively owned read-only system
+    /// namespace; its reads return only after DMA drainage/CPU visibility. No
     /// consumer writes this catalogue or metadata, or original boot placements,
     /// while their retained owners are live. Failure is not a reset/fence.
     pub unsafe fn open(
-        source: S,
+        source: Disk,
         block_bytes: u32,
     ) -> core::result::Result<Self, (crate::Error, Self)> {
         let mut system = Self {
@@ -202,10 +199,10 @@ pub struct Parts<'a, S: BlockQueue> {
     /// Existing device over the original partition's same immutable extent.
     pub disk: DiskDevice<ExtentQueue<'a, S>>,
 }
-impl<S: ImageSource + BlockQueue> System<S> {
+impl System {
     /// Transfer the SAME live transport into the existing disk Step adapter.
     /// Metadata error preserves it in this System; repeated takes are refused.
-    pub fn take_parts(&mut self, max_bytes: u32) -> Result<Parts<'_, S>> {
+    pub fn take_parts(&mut self, max_bytes: u32) -> Result<Parts<'_, Disk>> {
         let source = self.source.take().ok_or(crate::Error::State)?;
         let capacity = source.capacity();
         let extents = unsafe { core::slice::from_raw_parts(self.extent, 1) };

@@ -139,7 +139,7 @@ mod image_stage {
         disk: u64,
         reads: Vec<(u64, usize)>,
     }
-    impl super::super::ImageSource for OneImage {
+    impl OneImage {
         fn capacity(&self) -> u64 {
             self.disk
         }
@@ -181,8 +181,8 @@ mod image_stage {
     /// # Safety
     /// `page` is at least 4096 bytes and both buffers stay live through the
     /// call; `create_image` keeps nothing past it.
-    unsafe fn create_image_from<S: super::super::ImageSource>(
-        source: &mut S,
+    unsafe fn create_image_from(
+        source: &mut OneImage,
         page: &mut [u8; super::super::PAGE_BYTES],
         directory: &mut [u8],
     ) -> crate::Result<(u64, [u8; 256])> {

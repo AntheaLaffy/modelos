@@ -44,16 +44,6 @@ impl Boot {
     }
 }
 
-/// The disk the boot reads the Image from, as the `image_metadata` stage
-/// needs it: the header page, the directory it names, and the disk's own
-/// length. The read fills caller storage, so the stage allocates nothing.
-pub trait ImageSource {
-    /// The disk's length in bytes.
-    fn capacity(&self) -> u64;
-    /// Fill `out` with the bytes at `offset`, from the disk the Image is on.
-    fn read(&mut self, offset: u64, out: &mut [u8]) -> crate::Result<()>;
-}
-
 /// One Image header page.
 pub const PAGE_BYTES: usize = 4096;
 
