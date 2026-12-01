@@ -41,29 +41,13 @@ impl Queue {
     }
 }
 impl BlockQueue for Queue {
-    fn validate(&self, s: u64, n: u64) -> Result<()> {
-        if n == 0
-            || s.checked_add(n)
-                .is_none_or(|e| e > self.0.borrow().disk.len() as u64)
-        {
-            Err(Error::Invalid)
-        } else {
-            Ok(())
-        }
-    }
-    fn validate_write(&self, s: u64, n: u64) -> Result<()> {
-        if !self.0.borrow().writable || (s | n) & 511 != 0 {
-            return Err(Error::Invalid);
-        }
-        self.validate(s, n)
-    }
     fn max_bytes(&self, _: u64, _: crate::memory::Location, _: u32) -> u32 {
         512
     }
-    fn max_write_bytes(&self, _: u64, _: u64, _: u32) -> u32 {
-        512
-    }
     fn post_write(&mut self, s: u64, d: u64, n: u32) -> Result<Posted> {
+        if !self.0.borrow().writable {
+            return Err(Error::Invalid);
+        }
         let mut q = self.0.borrow_mut();
         assert!(!q.pending);
         let n = n as usize;

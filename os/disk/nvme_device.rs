@@ -442,12 +442,6 @@ pub const HEADER: usize = PAGE_BYTES;
 
 // The Step path reads through the same controller queue as the boot reads.
 impl BlockQueue for Disk {
-    fn validate(&self, source: u64, bytes: u64) -> Result<()> {
-        self.queue.validate(source, bytes)
-    }
-    fn validate_memory(&self, location: Location, bytes: u64, writes: bool) -> Result<()> {
-        self.queue.validate_memory(location, bytes, writes)
-    }
     fn max_bytes(&self, source: u64, destination: Location, bytes: u32) -> u32 {
         self.queue.max_bytes(source, destination, bytes)
     }

@@ -134,7 +134,7 @@ fn catalogue_find_and_existing_queue_translate_fragmented_logical_read() {
     let mut queue = ExtentQueue::new(queue, &extents, sources.capacity()).unwrap();
     assert_eq!(queue.post(2048, ram(0x20000), 4096), Ok(Posted::Accepted));
     assert_eq!(
-        queue.validate_write(2048, 4096),
+        queue.post_write(0x20000, 2048, 4096),
         Err(modelos_core::Error::Invalid)
     );
     assert_eq!(queue.poll(), Ok(None));

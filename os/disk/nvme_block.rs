@@ -144,12 +144,6 @@ impl<R: ControllerRegisters, A: DmaAddress> BlockQueue for NvmeBlockQueue<'_, R,
     fn max_in_flight(&self) -> usize {
         self.controller.io_depth().saturating_sub(1)
     }
-    fn validate(&self, source: u64, bytes: u64) -> Result<()> {
-        Ok(self.namespace.validate(source, bytes)?)
-    }
-    fn validate_memory(&self, location: Location, bytes: u64, device_writes: bool) -> Result<()> {
-        self.address.bus(location, bytes, device_writes).map(|_| ())
-    }
     fn max_bytes(&self, source: u64, destination: Location, bytes: u32) -> u32 {
         self.limit(source, destination, bytes)
     }

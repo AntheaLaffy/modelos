@@ -190,20 +190,7 @@ mod tests {
         fn max_in_flight(&self) -> usize {
             4
         }
-        fn validate(&self, at: u64, bytes: u64) -> Result<()> {
-            if bytes != 0 && at.checked_add(bytes).is_some_and(|end| end <= 1 << 17) {
-                Ok(())
-            } else {
-                Err(Error::Invalid)
-            }
-        }
-        fn validate_write(&self, at: u64, bytes: u64) -> Result<()> {
-            self.validate(at, bytes)
-        }
         fn max_bytes(&self, _: u64, _: crate::memory::Location, bytes: u32) -> u32 {
-            bytes.min(4096)
-        }
-        fn max_write_bytes(&self, _: u64, _: u64, bytes: u32) -> u32 {
             bytes.min(4096)
         }
         fn post(&mut self, _: u64, _: crate::memory::Location, _: u32) -> Result<Posted> {

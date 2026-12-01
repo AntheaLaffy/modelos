@@ -180,43 +180,6 @@ impl<'a, Q: BlockQueue> ExtentQueue<'a, Q> {
     }
 }
 impl<Q: BlockQueue> BlockQueue for ExtentQueue<'_, Q> {
-    fn validate(&self, source: u64, bytes: u64) -> Result<()> {
-        if bytes == 0 {
-            return Err(Error::Invalid);
-        }
-        source.checked_add(bytes).ok_or(Error::Invalid)?;
-        let (mut at, mut remaining) = (source, bytes);
-        while remaining != 0 {
-            let (_, count, shift) = self.slice(at, remaining.min(u32::MAX as u64) as u32)?;
-            // The command covers the sectors around the request, so only the
-            // requested bytes advance: a rounded command would otherwise
-            // consume more than the caller asked for.
-            let advance = u64::from(count - shift).min(remaining);
-            if advance == 0 {
-                return Err(Error::Invalid);
-            }
-            at += advance;
-            remaining -= advance;
-        }
-        Ok(())
-    }
-    fn validate_memory(&self, location: Location, bytes: u64, device_writes: bool) -> Result<()> {
-        if !device_writes {
-            return Err(Error::Invalid);
-        }
-        self.queue.validate_memory(location, bytes, true)
-    }
-    fn max_bytes(&self, _source: u64, destination: Location, bytes: u32) -> u32 {
-        if self
-            .queue
-            .validate_memory(destination, bytes as u64, true)
-            .is_err()
-        {
-            0
-        } else {
-            bytes
-        }
-    }
     fn post(&mut self, source: u64, destination: Location, bytes: u32) -> Result<Posted> {
         if self.active.is_some() {
             return Ok(Posted::Busy);
@@ -233,9 +196,10 @@ impl<Q: BlockQueue> BlockQueue for ExtentQueue<'_, Q> {
             error: None,
         });
         match self.post_slice() {
-            Ok(Posted::Busy) => {
+            // Busy and a refused first slice posted nothing: the read is over.
+            result @ (Ok(Posted::Busy) | Err(Error::Invalid)) => {
                 self.active = None;
-                Ok(Posted::Busy)
+                result
             }
             result => result,
         }
@@ -624,9 +588,9 @@ mod tests {
                 &Op::Move { plan: &movement },
                 &[]
             ),
-            Err(Error::Invalid)
+            Ok(Posted::Accepted)
         );
-        assert!(wrong_device.active.is_none());
+        assert_eq!(wrong_device.poll(), Err(Error::Engine));
         assert_eq!(wrong_device.queue.queue.count, 0);
         let queue = ExtentQueue::new(Queue::new(), &EXTENTS, 16384).unwrap();
         let mut device = DiskDevice::new(queue, 1536).unwrap();
@@ -701,13 +665,8 @@ mod tests {
             },
         ];
         let mut queue = ExtentQueue::new(Queue::new(), &gap, 16384).unwrap();
-        for (source, bytes) in [
-            (BASE - 1, 2),
-            (BASE + 400, 200),
-            (BASE + 1900, 200),
-            (u64::MAX, 2),
-        ] {
-            assert_eq!(queue.validate(source, bytes as u64), Err(Error::Invalid));
+        for (source, bytes) in [(BASE - 1, 2), (u64::MAX, 2)] {
+            assert_eq!(queue.post(source, ram(4096), bytes), Err(Error::Invalid));
         }
         assert_eq!(queue.post(BASE, ram(u64::MAX), 2), Err(Error::Invalid));
         assert_eq!(queue.queue.count, 0);

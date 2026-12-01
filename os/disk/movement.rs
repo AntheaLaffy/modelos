@@ -93,7 +93,6 @@ impl<Q: BlockQueue> ObjectMove<Q> {
         ) {
             return Err(Error::Invalid);
         }
-        let leased = source.is_some();
         let plan = match (source.take(), within) {
             (Some(lease), _) => memory
                 .begin_move_from_lease(lease, tier, alignment, within)
@@ -105,25 +104,6 @@ impl<Q: BlockQueue> ObjectMove<Q> {
                 .begin_move_within(id, tier, alignment, range),
             (None, None) => memory.begin_move(id, tier, alignment),
         }?;
-        if let Err(error) = j.device.validate_plan(&plan) {
-            if let Err((_, plan)) = memory.abort_move(plan) {
-                j.plan = Some(plan);
-                j.status = MoveStatus::DeviceFault;
-                return Err(Error::Engine);
-            }
-            // No callback or external borrower runs in this owner operation.
-            // Abort does not change the original Object's placement/version.
-            if leased {
-                match memory.pin(id) {
-                    Ok(lease) => *source = Some(lease),
-                    Err(_) => {
-                        j.status = MoveStatus::DeviceFault;
-                        return Err(Error::Engine);
-                    }
-                }
-            }
-            return Err(error);
-        }
         j.plan = Some(plan);
         // The reservation lives in this pinned metadata through the Step.
         let plan = &*(j.plan.as_ref().unwrap() as *const Move);

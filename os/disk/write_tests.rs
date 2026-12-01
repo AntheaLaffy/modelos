@@ -41,17 +41,10 @@ impl BlockQueue for Queue {
         self.pending = true;
         Ok(Posted::Accepted)
     }
-    fn validate_write(&self, d: u64, n: u64) -> Result<()> {
-        if !self.writable || d < 5120 || d.checked_add(n).is_none_or(|e| e > 6656) {
-            Err(Error::Invalid)
-        } else {
-            Ok(())
-        }
-    }
-    fn max_write_bytes(&self, _: u64, _: u64, _: u32) -> u32 {
-        512
-    }
     fn post_write(&mut self, s: u64, d: u64, n: u32) -> Result<Posted> {
+        if !self.writable {
+            return Err(Error::Invalid);
+        }
         if self.pending {
             return Ok(Posted::Busy);
         }
@@ -159,7 +152,7 @@ fn write_round_trip_keeps_ram_until_flush_then_restores_through_the_same_queue()
     m.commit_move(back).unwrap();
 }
 #[test]
-fn immutable_inputs_reject_writes_before_acceptance() {
+fn immutable_inputs_refuse_writes_at_the_transport() {
     let mut m = memory();
     let id = m.allocate(Kind::KvBlock, Tier::Ram, 1536, 1).unwrap();
     let plan = m.begin_move(id, Tier::Disk, 1).unwrap();
@@ -168,10 +161,10 @@ fn immutable_inputs_reject_writes_before_acceptance() {
     let mut d = DiskDevice::new(q, 512).unwrap();
     assert_eq!(
         d.post(Ticket { step: 1, op: 0 }, &Op::Move { plan: &plan }, &[]),
-        Err(Error::Invalid)
+        Ok(Posted::Accepted)
     );
+    assert_eq!(d.poll(), Err(Error::Engine));
     assert!(!d.queue.pending);
-    assert!(d.active.is_none());
     assert_eq!(d.queue.disk, [0; 1536]);
     m.abort_move(plan).unwrap();
     assert_eq!(m.get(id).unwrap().location.tier, Tier::Ram);

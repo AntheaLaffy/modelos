@@ -63,26 +63,7 @@ impl BlockQueue for Queue {
     fn max_in_flight(&self) -> usize {
         8
     }
-    fn validate(&self, a: u64, n: u64) -> Result<()> {
-        if n != 0
-            && a.checked_add(n)
-                .is_some_and(|e| e <= self.0.borrow().disk.len() as u64)
-        {
-            Ok(())
-        } else {
-            Err(Error::Invalid)
-        }
-    }
-    fn validate_write(&self, a: u64, n: u64) -> Result<()> {
-        if (a | n) & 511 != 0 {
-            return Err(Error::Invalid);
-        }
-        self.validate(a, n)
-    }
     fn max_bytes(&self, _: u64, _: Location, n: u32) -> u32 {
-        n.min(CHUNK)
-    }
-    fn max_write_bytes(&self, _: u64, _: u64, n: u32) -> u32 {
         n.min(CHUNK)
     }
     fn post(&mut self, s: u64, d: Location, n: u32) -> Result<Posted> {

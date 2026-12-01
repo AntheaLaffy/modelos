@@ -113,22 +113,7 @@ pub trait BlockQueue {
         self.poll()
     }
 
-    /// Validate the complete logical object before accepting a Move ticket.
-    /// A transport's source namespace is independent of chunk geometry.
-    fn validate(&self, _source: u64, _bytes: u64) -> Result<()> {
-        Ok(())
-    }
-    /// Maximum physical slice at this address, including transport alignment.
     fn post(&mut self, source: u64, destination: Location, bytes: u32) -> Result<Posted>;
-    /// Writable destinations must be an exclusively owned cache namespace,
-    /// never an immutable Image/model input. Read-only queues reject here
-    /// before any Move ticket or DMA is accepted.
-    fn validate_write(&self, _destination: u64, _bytes: u64) -> Result<()> {
-        Err(Error::Invalid)
-    }
-    fn max_write_bytes(&self, _source: u64, _destination: u64, _bytes: u32) -> u32 {
-        0
-    }
     /// RAM -> disk on the SAME queue. It must retain the RAM source through
     /// completion; implementations must not read-modify-write outside the
     /// admitted cache extent to accommodate an unaligned write.
@@ -140,21 +125,10 @@ pub trait BlockQueue {
     fn post_flush(&mut self) -> Result<Posted> {
         Err(Error::Invalid)
     }
-    /// Typed memory-side admission. Transports without peer support reject
-    /// VRAM before accepting any Move; raw VRAM offsets are never RAM PAs.
-    fn validate_memory(&self, location: Location, bytes: u64, _device_writes: bool) -> Result<()> {
-        if location.tier != Tier::Ram || bytes == 0 || location.address.checked_add(bytes).is_none()
-        {
-            return Err(Error::Invalid);
-        }
-        Ok(())
-    }
-    fn max_bytes(&self, _source: u64, destination: Location, _bytes: u32) -> u32 {
-        if destination.tier != Tier::Ram {
-            0
-        } else {
-            u32::MAX
-        }
+    /// Maximum physical slice at this disk address, including transport
+    /// alignment. `memory` is the RAM or VRAM side of the transfer.
+    fn max_bytes(&self, _disk: u64, _memory: Location, bytes: u32) -> u32 {
+        bytes
     }
     /// Completion of any accepted data/flush command.
     /// Outer error: ownership uncertain. Inner error: operation failed but fenced.
@@ -210,33 +184,6 @@ impl<Q: BlockQueue> DiskDevice<Q> {
             None => (0, 0),
         }
     }
-    /// Full admission check before a Step borrows the reservation. No I/O.
-    fn validate_plan(&self, plan: &crate::memory::Move) -> Result<bool> {
-        let object = plan.object();
-        let destination = plan.destination();
-        let write = match (object.location.tier, destination.tier) {
-            (Tier::Disk, Tier::Ram | Tier::Vram) => false,
-            (Tier::Ram, Tier::Disk) => true,
-            _ => return Err(Error::State),
-        };
-        if object.bytes == 0 {
-            return Err(Error::Capacity);
-        }
-        if object.location.address.checked_add(object.bytes).is_none()
-            || destination.address.checked_add(object.bytes).is_none()
-        {
-            return Err(Error::Invalid);
-        }
-        if write {
-            self.queue
-                .validate_write(destination.address, object.bytes)?;
-        } else {
-            self.queue.validate(object.location.address, object.bytes)?;
-            self.queue
-                .validate_memory(destination, object.bytes, true)?;
-        }
-        Ok(write)
-    }
     fn finish(&mut self, result: Result<()>) -> Option<Completion> {
         let now = unsafe { crate::platform::envelope::role_now_ns() };
         self.active.take().map(|r| Completion {
@@ -254,7 +201,6 @@ impl<Q: BlockQueue> Device for DiskDevice<Q> {
         let Op::Move { plan } = op else {
             return Err(Error::Invalid);
         };
-        let write = self.validate_plan(plan)?;
         let object = plan.object();
         let destination = plan.destination();
         self.active = Some(Transfer {
@@ -262,7 +208,7 @@ impl<Q: BlockQueue> Device for DiskDevice<Q> {
             source: object.location.address,
             destination: destination.address,
             remaining: object.bytes,
-            write,
+            write: object.location.tier == Tier::Ram,
             memory_tier: destination.tier,
             posted_ns: unsafe { crate::platform::envelope::role_now_ns() },
         });
@@ -327,18 +273,24 @@ impl<Q: BlockQueue> Device for DiskDevice<Q> {
                 break;
             }
             let requested = r.remaining.min(self.max_bytes as u64) as u32;
-            let limit = if r.write {
-                self.queue.max_write_bytes(r.source, r.destination, requested)
+            let (disk, memory) = if r.write {
+                (
+                    r.destination,
+                    Location {
+                        tier: Tier::Ram,
+                        address: r.source,
+                    },
+                )
             } else {
-                self.queue.max_bytes(
+                (
                     r.source,
                     Location {
                         tier: r.memory_tier,
                         address: r.destination,
                     },
-                    requested,
                 )
             };
+            let limit = self.queue.max_bytes(disk, memory, requested);
             let bytes = requested.min(limit);
             if bytes == 0 {
                 return Err(Error::Engine);
@@ -485,12 +437,6 @@ mod pipeline_tests {
             self.posted.push((source, destination.address, bytes));
             self.live += 1;
             Ok(Posted::Accepted)
-        }
-        fn validate_write(&self, _: u64, _: u64) -> Result<()> {
-            Ok(())
-        }
-        fn max_write_bytes(&self, _: u64, _: u64, bytes: u32) -> u32 {
-            bytes
         }
         fn post_write(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
             self.post(

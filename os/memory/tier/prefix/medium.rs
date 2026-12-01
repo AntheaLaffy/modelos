@@ -206,13 +206,6 @@ mod tests {
         fn max_in_flight(&self) -> usize {
             4
         }
-        fn validate_write(&self, at: u64, bytes: u64) -> Result<()> {
-            if bytes != 0 && at.checked_add(bytes).is_some_and(|end| end <= 1 << 17) {
-                Ok(())
-            } else {
-                Err(Error::Invalid)
-            }
-        }
         fn post(&mut self, _: u64, _: crate::memory::Location, _: u32) -> Result<Posted> {
             self.pending.push_back(false);
             Ok(Posted::Accepted)
@@ -224,9 +217,6 @@ mod tests {
         fn post_flush(&mut self) -> Result<Posted> {
             self.pending.push_back(true);
             Ok(Posted::Accepted)
-        }
-        fn max_write_bytes(&self, _: u64, _: u64, n: u32) -> u32 {
-            n
         }
         fn poll(&mut self) -> Result<Option<Result<()>>> {
             self.polls.set(self.polls.get() + 1);
@@ -740,13 +730,6 @@ mod boot_namespace_tests {
     impl BlockQueue for Writable {
         fn max_in_flight(&self) -> usize {
             4
-        }
-        fn validate_write(&self, _: u64, n: u64) -> Result<()> {
-            if n <= 1 << 17 {
-                Ok(())
-            } else {
-                Err(Error::Invalid)
-            }
         }
         fn post(&mut self, _: u64, _: crate::memory::Location, _: u32) -> Result<Posted> {
             panic!("admission posts no IO")

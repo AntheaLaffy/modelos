@@ -314,16 +314,6 @@ struct Queue(Rc<RefCell<Io>>);
 // This is CPU DMA simulation only. The Device/Step/Move and canonical Memory
 // pins are real code; no actual NVMe controller, DMA or CPU mapping is claimed.
 impl BlockQueue for Queue {
-    fn validate(&self, source: u64, bytes: u64) -> modelos_core::Result<()> {
-        if source
-            .checked_add(bytes)
-            .is_some_and(|end| end <= self.0.borrow().source.len() as u64)
-        {
-            Ok(())
-        } else {
-            Err(modelos_core::Error::Invalid)
-        }
-    }
     fn max_bytes(&self, _: u64, _: Location, _: u32) -> u32 {
         512
     }

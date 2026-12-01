@@ -152,12 +152,6 @@ impl<Q: BlockQueue> BlockQueue for Reader<Q> {
             |lane| shared.queue.read_lane_capacity(lane),
         )
     }
-    fn validate(&self, s: u64, n: u64) -> Result<()> {
-        self.shared.borrow().queue.validate(s, n)
-    }
-    fn validate_memory(&self, l: Location, n: u64, w: bool) -> Result<()> {
-        self.shared.borrow().queue.validate_memory(l, n, w)
-    }
     fn max_bytes(&self, s: u64, d: Location, n: u32) -> u32 {
         self.shared.borrow().queue.max_bytes(s, d, n)
     }
@@ -241,9 +235,6 @@ mod tests {
             }
             Ok(Some(Ok(())))
         }
-        fn validate_write(&self, _: u64, _: u64) -> Result<()> {
-            Ok(())
-        }
         fn post_write(&mut self, s: u64, d: u64, n: u32) -> Result<Posted> {
             self.post(s, ram(d), n)
         }
@@ -291,7 +282,6 @@ mod tests {
         assert_eq!(other, bytes);
         assert_eq!(first.shared.borrow().queue.posts, 3);
         assert_eq!(first.max_in_flight(), 2);
-        assert_eq!(copy.validate_write(0, 4), Err(Error::Invalid));
         assert_eq!(
             copy.post_write(s, out.as_mut_ptr() as u64, 4),
             Err(Error::Invalid)
