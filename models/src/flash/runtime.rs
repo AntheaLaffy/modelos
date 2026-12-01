@@ -217,7 +217,7 @@ pub(crate) struct FlashSlot<'a> {
     /// registry, its command and descriptor staging, and every mapping it
     /// retains, the banks at their alias VAs among them. A bound slot's round
     /// is the captured template for its rows, compiled from these.
-    registry: Option<Registry<'a>>,
+    registry: Registry<'a>,
     storage: Option<Storage<'a>>,
     mappings: &'a [&'a Mapping],
     pool_mappings: Option<&'a core::cell::Cell<&'a [&'a Mapping]>>,
@@ -537,7 +537,7 @@ impl<'a> FlashSlot<'a> {
             longest_prompt: MAX_PROMPT,
             request_capacity: MAX_REQUESTS,
             serial: 0,
-            registry: Some(registry),
+            registry,
             storage: Some(storage),
             mappings,
             pool_mappings: Some(pool_mappings),
@@ -1464,9 +1464,7 @@ impl<'a> FlashSlot<'a> {
             let (commit, launches) = self.commit_launch(index)?;
             commit.or(round.head.map(|_| launches + 1))
         };
-        let registry = self
-            .registry
-            .ok_or(Error::State)?;
+        let registry = self.registry;
         let mut storage = self
             .storage
             .take()
@@ -2319,158 +2317,155 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         // A bound slot's round extends its Requests' sequences: a window's
         // kept tokens, a slot window's one token a slot. Every Work is then
         // answered from its Request's sequence: the token after its rows.
-        if self.registry.is_some() {
-            let round = self.round.take().ok_or(Error::State)?;
-            let vocab = self.model().image().description().vocab;
-            if round.slots {
-                // A slot round reads its picks from `out`, as a window round
-                // does. `tok` holds the staged *inputs* (`stage_slots`
-                // writes one token a row), so reading it there answers the
-                // prompt's own token: measured, the streams stayed zeros with
-                // `tok` and with `out` alike (jobs …1795221084276412329,
-                // …1795220708441453879).
-                let cells = self
-                    .port(self.output_address, MAX_SLOTS as u64 * 4)?
-                    .cast::<i32>();
-                for (k, bank) in round.banks.iter().enumerate() {
-                    let pick = unsafe { cells.add(k).read_volatile() };
-                    if let Some((r, at, _)) = bank {
-                        if pick < 0 || pick as u64 >= u64::from(vocab) {
-                            return Err(Error::Invalid);
-                        }
-                        let request = self.requests[*r].as_mut().ok_or(Error::State)?;
-                        let next = *at as usize + 1;
-                        if next >= request.count && next < request.prompt.len() {
-                            request.prompt[next] = pick as u32;
-                        }
-                        request.frontier = at + 1;
-                        request.draft_count = 0;
-                    }
-                }
-            } else {
-                // The successful whole-Step proof above includes the exact
-                // verdict CPU completion, so its outputs are now immutable.
-                let (decided_picks, emitted) = unsafe {
-                    round.decision.ok_or(Error::State)?.results()?
-                };
-                let emitted_count = emitted.len();
-                let rows = round.rows as u64;
-                let cells = self.port(self.output_address, rows * 4)?.cast::<i32>();
-                let live = &self.model().live().roles;
-                let blocks = live.nf.bytes / 4 / (live.tok.bytes / 4).max(1);
-                let nf = self.port(live.nf.va, live.nf.bytes)?.cast::<u32>();
-                let mut nonfinite = 0u64;
-                let mut picks = 0u64;
-                let mut picks_hi = 0u64;
-                let mut moved = 0u64;
-                for t in 0..rows.min(8) {
-                    let pick = decided_picks[t as usize];
-                    if unsafe { cells.add(t as usize).read_volatile() } as u32 != pick {
-                        moved |= 1 << t;
-                    }
-                    if t < 4 {
-                        picks |= u64::from(pick & 0xffff) << (16 * t);
-                    } else {
-                        picks_hi |= u64::from(pick & 0xffff) << (16 * (t - 4));
-                    }
-                }
-                for t in 0..rows.min(64) {
-                    if (0..blocks)
-                        .any(|b| unsafe { nf.add((t * blocks + b) as usize).read_volatile() } != 0)
-                    {
-                        nonfinite |= 1 << t;
-                    }
-                }
-                let token = if emitted_count > 0 {
-                    u64::from(emitted[0])
-                } else {
-                    0
-                };
-                note(
-                    b"ROLE_GRAPH_ROUND token=",
-                    &[
-                        (b"", token),
-                        (b" rows=", rows),
-                        (b" serial=", self.serial),
-                        (b" picks=", picks),
-                        (b" picks_hi=", picks_hi),
-                        (b" nonfinite=", nonfinite),
-                        (b" accepted=", emitted_count as u64),
-                        (b" moved=", moved),
-                    ],
-                );
-                // The drafts the head wrote for the window after this one.
-                let mut drafts = [0u32; MAX_WINDOW];
-                let mut draft_count = 0usize;
-                if let Some((3, _)) = round.head {
-                    let d = self.model().live().draft;
-                    let at = self
-                        .port(d.ports[4].va, u64::from(d.max_drafts) * 4)?
-                        .cast::<i32>();
-                    for (j, slot) in drafts.iter_mut().enumerate().take(d.max_drafts as usize) {
-                        let v = unsafe { at.add(j).read_volatile() };
-                        if v < 0 || v as u64 >= u64::from(vocab) {
-                            break;
-                        }
-                        *slot = v as u32;
-                        draft_count = j + 1;
-                    }
-                }
-                for &t in emitted {
-                    if u64::from(t) >= u64::from(vocab) {
+        let round = self.round.take().ok_or(Error::State)?;
+        let vocab = self.model().image().description().vocab;
+        if round.slots {
+            // A slot round reads its picks from `out`, as a window round
+            // does. `tok` holds the staged *inputs* (`stage_slots`
+            // writes one token a row), so reading it there answers the
+            // prompt's own token: measured, the streams stayed zeros with
+            // `tok` and with `out` alike (jobs …1795221084276412329,
+            // …1795220708441453879).
+            let cells = self
+                .port(self.output_address, MAX_SLOTS as u64 * 4)?
+                .cast::<i32>();
+            for (k, bank) in round.banks.iter().enumerate() {
+                let pick = unsafe { cells.add(k).read_volatile() };
+                if let Some((r, at, _)) = bank {
+                    if pick < 0 || pick as u64 >= u64::from(vocab) {
                         return Err(Error::Invalid);
                     }
-                }
-                let request = self.requests[round.request].as_mut().ok_or(Error::State)?;
-                // A prefill forward's earlier runs leave the frontier and the
-                // cursor where they are, so the engine asks again and the
-                // next run continues; the run that replays the last
-                // publication is the one that answers.
-                if round.prompt && !round.final_run {
-                    let (from, count) = round.packets;
-                    request.packet_cursor = from + count;
-                    request.drafts = drafts;
-                    request.draft_count = draft_count;
-                    return Ok(());
-                }
-                if round.prompt {
-                    request.packet_cursor = 0;
-                    if round.last && request.count < request.prompt.len() {
-                        request.prompt[request.count] = emitted[0];
+                    let request = self.requests[*r].as_mut().ok_or(Error::State)?;
+                    let next = *at as usize + 1;
+                    if next >= request.count && next < request.prompt.len() {
+                        request.prompt[next] = pick as u32;
                     }
-                    request.frontier = round.position + round.rows as u32;
+                    request.frontier = at + 1;
+                    request.draft_count = 0;
+                }
+            }
+        } else {
+            // The successful whole-Step proof above includes the exact
+            // verdict CPU completion, so its outputs are now immutable.
+            let (decided_picks, emitted) = unsafe {
+                round.decision.ok_or(Error::State)?.results()?
+            };
+            let emitted_count = emitted.len();
+            let rows = round.rows as u64;
+            let cells = self.port(self.output_address, rows * 4)?.cast::<i32>();
+            let live = &self.model().live().roles;
+            let blocks = live.nf.bytes / 4 / (live.tok.bytes / 4).max(1);
+            let nf = self.port(live.nf.va, live.nf.bytes)?.cast::<u32>();
+            let mut nonfinite = 0u64;
+            let mut picks = 0u64;
+            let mut picks_hi = 0u64;
+            let mut moved = 0u64;
+            for t in 0..rows.min(8) {
+                let pick = decided_picks[t as usize];
+                if unsafe { cells.add(t as usize).read_volatile() } as u32 != pick {
+                    moved |= 1 << t;
+                }
+                if t < 4 {
+                    picks |= u64::from(pick & 0xffff) << (16 * t);
                 } else {
-                    for (t, &token) in emitted.iter().enumerate() {
-                        let at = round.position as usize + 1 + t;
-                        if at < request.prompt.len() {
-                            request.prompt[at] = token;
-                        }
-                    }
-                    request.frontier = round.position + emitted_count as u32;
-                    if !round.slots && emitted_count > 0 {
-                        let ms = now_ns().saturating_sub(round.started) as f64 / 1e6;
-                        self.draft_outcome = Some(modelos_core::engine::policy::DraftOutcome {
-                            flags: u32::from(round.lookup),
-                            rows: round.rows as u32,
-                            accepted: emitted_count as u32 - 1,
-                            matched: round.lookup_match as u32,
-                            ms,
-                        });
-                        // A one-Request window: the placement policy reads
-                        // the CPU pool's rate over these (`PcieAuto`).
-                        self.alone_windows += 1;
-                    }
+                    picks_hi |= u64::from(pick & 0xffff) << (16 * (t - 4));
                 }
+            }
+            for t in 0..rows.min(64) {
+                if (0..blocks)
+                    .any(|b| unsafe { nf.add((t * blocks + b) as usize).read_volatile() } != 0)
+                {
+                    nonfinite |= 1 << t;
+                }
+            }
+            let token = if emitted_count > 0 {
+                u64::from(emitted[0])
+            } else {
+                0
+            };
+            note(
+                b"ROLE_GRAPH_ROUND token=",
+                &[
+                    (b"", token),
+                    (b" rows=", rows),
+                    (b" serial=", self.serial),
+                    (b" picks=", picks),
+                    (b" picks_hi=", picks_hi),
+                    (b" nonfinite=", nonfinite),
+                    (b" accepted=", emitted_count as u64),
+                    (b" moved=", moved),
+                ],
+            );
+            // The drafts the head wrote for the window after this one.
+            let mut drafts = [0u32; MAX_WINDOW];
+            let mut draft_count = 0usize;
+            if let Some((3, _)) = round.head {
+                let d = self.model().live().draft;
+                let at = self
+                    .port(d.ports[4].va, u64::from(d.max_drafts) * 4)?
+                    .cast::<i32>();
+                for (j, slot) in drafts.iter_mut().enumerate().take(d.max_drafts as usize) {
+                    let v = unsafe { at.add(j).read_volatile() };
+                    if v < 0 || v as u64 >= u64::from(vocab) {
+                        break;
+                    }
+                    *slot = v as u32;
+                    draft_count = j + 1;
+                }
+            }
+            for &t in emitted {
+                if u64::from(t) >= u64::from(vocab) {
+                    return Err(Error::Invalid);
+                }
+            }
+            let request = self.requests[round.request].as_mut().ok_or(Error::State)?;
+            // A prefill forward's earlier runs leave the frontier and the
+            // cursor where they are, so the engine asks again and the
+            // next run continues; the run that replays the last
+            // publication is the one that answers.
+            if round.prompt && !round.final_run {
+                let (from, count) = round.packets;
+                request.packet_cursor = from + count;
                 request.drafts = drafts;
                 request.draft_count = draft_count;
-                request.drafts_at = request.frontier;
+                return Ok(());
             }
-            for (answer, &work) in out.iter_mut().zip(batch) {
-                *answer = self.answer(work)?.ok_or(Error::State)?;
+            if round.prompt {
+                request.packet_cursor = 0;
+                if round.last && request.count < request.prompt.len() {
+                    request.prompt[request.count] = emitted[0];
+                }
+                request.frontier = round.position + round.rows as u32;
+            } else {
+                for (t, &token) in emitted.iter().enumerate() {
+                    let at = round.position as usize + 1 + t;
+                    if at < request.prompt.len() {
+                        request.prompt[at] = token;
+                    }
+                }
+                request.frontier = round.position + emitted_count as u32;
+                if !round.slots && emitted_count > 0 {
+                    let ms = now_ns().saturating_sub(round.started) as f64 / 1e6;
+                    self.draft_outcome = Some(modelos_core::engine::policy::DraftOutcome {
+                        flags: u32::from(round.lookup),
+                        rows: round.rows as u32,
+                        accepted: emitted_count as u32 - 1,
+                        matched: round.lookup_match as u32,
+                        ms,
+                    });
+                    // A one-Request window: the placement policy reads
+                    // the CPU pool's rate over these (`PcieAuto`).
+                    self.alone_windows += 1;
+                }
             }
-            return Ok(());
+            request.drafts = drafts;
+            request.draft_count = draft_count;
+            request.drafts_at = request.frontier;
         }
-        Err(Error::State)
+        for (answer, &work) in out.iter_mut().zip(batch) {
+            *answer = self.answer(work)?.ok_or(Error::State)?;
+        }
+        Ok(())
     }
     /// Memory's Store copied the running state into the bank `checkpoint`
     /// chose; its positional K/V already held these tokens. The Request

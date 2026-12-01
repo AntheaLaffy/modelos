@@ -303,7 +303,7 @@ impl<'a> FlashSlot<'a> {
         for va in [roles.seq.va, roles.flag.va, roles.flag_a.va, roles.flag_b.va] {
             word(va)?.store(0, Ordering::Release);
         }
-        let registry = self.registry.ok_or(Error::State)?;
+        let registry = self.registry;
         let storage = self.storage.as_mut().ok_or(Error::State)?;
         let (windows, local) = (storage.windows, storage.local);
         let stage = storage.descriptor_bytes.as_mut_ptr();

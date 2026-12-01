@@ -38,7 +38,7 @@ impl<'a> FlashSlot<'a> {
             longest_prompt: MAX_PROMPT,
             request_capacity: MAX_REQUESTS,
             serial: 0,
-            registry: None,
+            registry: modelos_core::image::modules::Registry { entries: &[], functions: &[] },
             storage: None,
             mappings: &[],
             pool_mappings: None,

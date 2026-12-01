@@ -76,7 +76,7 @@ with patch.object(flash_image,'directory',configured):
         slot.bind_native_execution(&frame);
         slot.load(&Image::declared(&model.facts().envelope(), 0, false).unwrap()).unwrap();
         assert_eq!(slot.request_capacity,8);
-        slot.registry=Some(Registry {entries:&[],functions:&[]});
+        slot.registry=Registry {entries:&[],functions:&[]};
         let batch:[Work;MAX_REQUESTS]=core::array::from_fn(|i| Work {
             position:if i<4 {0} else {3},count:if i<4 {2} else {1},token:if i<4 {5} else {17+i as u32},..work(i as u32+1,i as u32+1)
         });

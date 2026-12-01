@@ -363,7 +363,7 @@ impl<'a> FlashSlot<'a> {
                 bindings: 0,
             };
             let bank = self.state_bank(round.bank).ok_or(Error::State)?;
-            let registry = self.registry.ok_or(Error::State)?;
+            let registry = self.registry;
             let mut storage = if let Some(pass) = pass {
                 match self.mtp_storage[pass].take() {
                     Some(mut storage) => {
