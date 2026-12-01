@@ -294,7 +294,7 @@ mod image_stage {
                 crate::engine::objects::InstanceState::Activating
             );
             let instance = crate::engine::owner::registry::get(id).unwrap();
-            instance.complete_activation().unwrap();
+            instance.complete_activation();
             assert_eq!(
                 instance.state(),
                 crate::engine::objects::InstanceState::Ready

@@ -82,7 +82,7 @@ fn retirement_refusal_keeps_the_live_instance() {
         assert_eq!(crate::engine::stop_for(id), Err(Error::State));
         assert_eq!(get(id).unwrap().state(), before);
 
-        get(id).unwrap().complete_activation().unwrap();
+        get(id).unwrap().complete_activation();
         crate::engine::stop_for(id).unwrap();
         assert_eq!(get(id).unwrap().state(), InstanceState::Retired);
         destroy(id).unwrap();
@@ -111,7 +111,7 @@ fn activation_uses_the_model_owner_pass_and_preserves_its_ready_instances() {
         .unwrap();
         // Host execution uses an explicit completed activation proof, as do the
         // original Instance tests; registration itself must never imply Ready.
-        get(id).unwrap().complete_activation().unwrap();
+        get(id).unwrap().complete_activation();
         let turns = Rc::new(RefCell::new(Vec::new()));
         let mut live = crate::engine::Live::new();
         let mut turn = activation(id, turns.clone());
@@ -280,7 +280,7 @@ fn copies_and_load_of_an_unheld_image_register_before_the_actual_activation_fenc
                 ),
                 Err(Error::State)
             );
-            get(id).unwrap().complete_activation().unwrap();
+            get(id).unwrap().complete_activation();
             queue.complete(op.operation).unwrap();
             let done = queue.get(op.operation).unwrap();
             assert_eq!(done.state, State::Ready);

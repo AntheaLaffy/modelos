@@ -1405,7 +1405,7 @@ impl<'a> FlashSlot<'a> {
         serial: u64,
         nodes: &mut [Node<'static>],
     ) -> Result<usize> {
-        if batch.is_empty() || batch.len() > MAX_REQUESTS {
+        if batch.is_empty() {
             return Err(Error::Invalid);
         }
         if self.program.is_some() || self.round.is_some() || self.native.is_some() {
@@ -1459,10 +1459,6 @@ impl<'a> FlashSlot<'a> {
             Ok::<_, Error>(answered && self.answer(work)?.is_some())
         })? {
             return Err(Error::State);
-        }
-        // The captured device row table has its original state-slot bound.
-        if batch.len() > MAX_SLOTS {
-            return Err(Error::Invalid);
         }
         self.native_untracked()?;
         // One live Request runs single-sequence windows on state slot 0;

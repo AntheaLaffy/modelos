@@ -2274,7 +2274,7 @@ mod cold_tests {
             resident: false,
         };
         if stage != Stage::Registered {
-            instance.complete_activation().unwrap();
+            instance.complete_activation();
         }
         if stage == Stage::Waking {
             instance.quiesce().unwrap();

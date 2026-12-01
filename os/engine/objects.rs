@@ -1275,25 +1275,13 @@ impl<'a> Instance<'a> {
     /// Instance those arrive through this call, which is made only when the
     /// caller holds that proof - the device's own completion, not the fact
     /// that an Image was parsed.
-    pub fn complete_activation(&mut self) -> Result<()> {
-        if self.state != InstanceState::Activating || self.activation.is_some() {
-            return Err(Error::State);
-        }
+    pub fn complete_activation(&mut self) {
         self.state = InstanceState::Ready;
-        Ok(())
     }
     /// Poll the placement Step `activate` or `park` posted: `Ok(false)` while it is
     /// outstanding, `Ok(true)` once it fenced, publishing `Ready` for a restore and
     /// `Retained` for a park. An engine error records `Failed`.
     pub fn poll_placement(&mut self) -> Result<bool> {
-        if !self.engine_activation
-            || !matches!(
-                self.state,
-                InstanceState::Parking | InstanceState::Restoring | InstanceState::Activating
-            )
-        {
-            return Err(Error::State);
-        }
         match self.engine.poll_placement() {
             Ok(false) => Ok(false),
             Ok(true) => {
@@ -1372,11 +1360,7 @@ impl<'a> Instance<'a> {
         let charged = host
             .checked_add(self.prefix_charged)
             .ok_or(Error::Capacity)?;
-        if !matches!(self.state, InstanceState::Retained | InstanceState::Ready)
-            || self.holds_requests()
-            || charged > self.host_limit()
-            || device > self.image.bounds.device
-        {
+        if charged > self.host_limit() || device > self.image.bounds.device {
             return Err(Error::State);
         }
         self.accounting.host = charged;

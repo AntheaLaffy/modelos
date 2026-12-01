@@ -1018,11 +1018,7 @@ impl<'a> crate::Instance<'a> {
             Ok(native) => native,
             Err(pair) => return Err(pair),
         };
-        if let Err(error) = self.complete_activation() {
-            // Binding::load creates a fresh Device and no current Program;
-            // it has submitted no Op and is safe to return without a fence.
-            return Err((error, native.into_binding()));
-        }
+        self.complete_activation();
         self.engine.mixed = native.mixed();
         self.engine.native = Some(native);
         // A bound model installs its policy's table before its first Step
