@@ -282,6 +282,55 @@ mod pressure_tests {
         memory.free(part).unwrap();
         held.retire(&mut memory).ok().unwrap();
     }
+    #[test]
+    fn a_cold_kv_takes_the_pieces_its_reservation_finds_in_vram() {
+        // 24 MiB of VRAM free as three 8 MiB holes between live neighbours;
+        // the KV needs 20 MiB.
+        let mut memory = two_tiers(64 << 20, 4 << 20);
+        let mut held = [None; 6];
+        for (slot, bytes) in held.iter_mut().zip([8u64, 2, 8, 2, 8, 36]) {
+            *slot = Some(
+                memory
+                    .allocate(Kind::Tensor, Tier::Vram, bytes << 20, ZERO_BYTES)
+                    .unwrap(),
+            );
+        }
+        for hole in [0, 2, 4] {
+            memory.free(held[hole].unwrap()).unwrap();
+        }
+        let before = memory.stats(Tier::Vram);
+        assert_eq!((before.free_bytes, before.largest_free), (24 << 20, 8 << 20));
+        let kv = Resources::reserve_state(&mut memory, 20 << 20, 8192, 1, Tier::Vram).unwrap();
+        assert_eq!(kv.tier(), Tier::Vram);
+        assert_eq!(
+            kv.extents()
+                .iter()
+                .map(|extent| extent.bytes)
+                .collect::<alloc::vec::Vec<_>>(),
+            [8 << 20, 8 << 20, 4 << 20]
+        );
+        kv.retire(&mut memory).ok().unwrap();
+        assert_eq!(memory.stats(Tier::Vram), before);
+    }
+    #[test]
+    fn a_pre_reserved_growth_asks_nothing_more_for_its_kv() {
+        let state = crate::model::StateLayout {
+            kv_tokens: 8192,
+            kv_stride: 1,
+            kv_bytes: 0x48200000,
+            input_bytes: 0,
+            metadata_bytes: 0x1f0e0,
+            metadata_source_bytes: 0x1f0e0,
+            page_tokens: 1,
+        };
+        let local = 0xd0000000;
+        let fresh = Resources::device_bytes(state.into(), local, false).unwrap();
+        let growth = Resources::device_bytes(state.into(), local, true).unwrap();
+        assert!(fresh[0].bytes > 0);
+        assert_eq!(growth[0].bytes, 0);
+        assert_eq!(growth[1].bytes, fresh[1].bytes);
+        assert_eq!(growth[2].bytes, fresh[2].bytes);
+    }
 
 
 }
