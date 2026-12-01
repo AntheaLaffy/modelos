@@ -1227,6 +1227,31 @@ mod tests {
             objects::with_memory(|m| m.clear_ram_shares());
         }
     }
+    #[test]
+    fn shed_stops_at_the_target_and_keeps_frames_a_reader_holds() {
+        let _pool = objects::HostPool::new(32 << 20);
+        unsafe {
+            let mib = 1u64 << 20;
+            let mut a = Store::new();
+            let mut frame = 0;
+            for n in 0..3u32 {
+                frame = a.saved_fixture(1, 10 + 2 * n, mib).unwrap();
+            }
+            assert_eq!(a.ram_bytes(), 3 * frame);
+            assert_eq!(a.shed(3 * frame).unwrap(), 0, "already within the target");
+            assert_eq!(a.shed(2 * frame).unwrap(), frame, "one frame is enough");
+            assert_eq!(a.ram_bytes(), 2 * frame);
+            assert!(!a.frames[0].valid, "the least recently saved went first");
+            a.frames[1].entry.readers = 1;
+            a.frames[2].entry.readers = 1;
+            assert_eq!(a.shed(0).unwrap(), 0, "frames with a reader stay");
+            assert_eq!(a.ram_bytes(), 2 * frame);
+            a.frames[1].entry.readers = 0;
+            a.frames[2].entry.readers = 0;
+            assert_eq!(a.shed(0).unwrap(), 2 * frame);
+            objects::with_memory(|m| m.clear_ram_shares());
+        }
+    }
     pub(super) fn saved() -> (Store, ObjectMemory<16, 32>, usize) {
         let mut memory = ObjectMemory::new(37);
         memory
