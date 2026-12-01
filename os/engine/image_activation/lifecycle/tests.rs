@@ -36,7 +36,6 @@ impl Retained {
                     growth_attempt: None,
                     growth_wait: None,
                     shedding: false,
-                                    copy_fixture: None,
                     operation: None,
                     next: wake.next,
                 })
@@ -60,19 +59,6 @@ impl Retained {
             owner.wake_ram = bytes;
         }
     }
-    /// A host test's native body copy for `instance`: `copy` stands for
-    /// the weights' staging its body keeps, `need` for the RAM its whole
-    /// body reads into.
-    pub(crate) fn copy_fixture(
-        &mut self,
-        instance: u64,
-        copy: crate::memory::MemoryRegion<crate::memory::CoherentRam>,
-        need: u64,
-    ) {
-        if let Some(owner) = self.slots.iter_mut().find(|o| o.instance == instance) {
-            owner.copy_fixture = Some((Some(copy), need));
-        }
-    }
     /// A host test's growth of `instance` that found no backing for
     /// `tokens` and `bytes`, as `Completed::poll` records one.
     pub(crate) fn growth_fixture(&mut self, instance: u64, tokens: u32, bytes: u64) {
@@ -91,7 +77,6 @@ impl Retained {
             return false;
         }
         owner.wake_ram = owner.ram_held();
-        owner.copy_fixture = None;
         true
     }
     pub(crate) fn yield_reservation_fixture(&mut self, instance: u64, waiter: u64) {

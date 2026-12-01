@@ -174,6 +174,15 @@ mod pressure_tests {
             Ask::from((0, ZERO_BYTES)),
             Ask::from((4096, 4096)),
         ];
+        // Each of Resources' RAM buffers is one aligned extent of its own record.
+        fn ram_needs_room_in(ram: &[Ask], memory: &memory::ObjectMemory<16, 32>) -> Result<bool> {
+            memory
+                .needs_room_for_tiered_asks(
+                    0,
+                    ram.iter().copied().filter(|ask| ask.bytes != 0).map(|ask| Ok((Tier::Ram, ask))),
+                )
+                .map_err(|_| Error::Capacity)
+        }
         let mut memory = memory::ObjectMemory::<16, 32>::new(98);
         memory
             .add_range(
@@ -186,7 +195,7 @@ mod pressure_tests {
             .unwrap();
         let before = memory.stats(Tier::Ram);
         assert!(
-            Resources::ram_needs_room_in(&ram, &memory).unwrap(),
+            ram_needs_room_in(&ram, &memory).unwrap(),
             "a 10 MiB input arena in 8 MiB of RAM"
         );
         assert_eq!(memory.stats(Tier::Ram), before, "a query takes nothing");
@@ -199,9 +208,9 @@ mod pressure_tests {
                 },
             )
             .unwrap();
-        assert!(!Resources::ram_needs_room_in(&ram, &memory).unwrap());
+        assert!(!ram_needs_room_in(&ram, &memory).unwrap());
         // An arena the model does not declare asks nothing.
-        assert!(!Resources::ram_needs_room_in(&[Ask::from((0, ZERO_BYTES))], &memory).unwrap());
+        assert!(!ram_needs_room_in(&[Ask::from((0, ZERO_BYTES))], &memory).unwrap());
     }
 
 
@@ -898,43 +907,6 @@ impl<'c> Resources<'c> {
             Ask::from((arena(state.input_bytes as u64)?, ZERO_BYTES)),
             Ask::from((arena(state.metadata_source_bytes)?, ZERO_BYTES)),
         ])
-    }
-    /// Whether `ram`, Resources' RAM buffers, needs room in RAM: each is one
-    /// aligned extent of its own record.
-    #[cfg(test)]
-    fn ram_needs_room_in<const O: usize, const R: usize>(
-        ram: &[Ask],
-        memory: &memory::ObjectMemory<O, R>,
-    ) -> Result<bool> {
-        memory
-            .needs_room_for_tiered_asks(
-                0,
-                ram.iter()
-                    .copied()
-                    .filter(|ask| ask.bytes != 0)
-                    .map(|ask| Ok((Tier::Ram, ask))),
-            )
-            .map_err(|_| Error::Capacity)
-    }
-    #[cfg(test)]
-    fn needs_room_in<const O: usize, const R: usize>(
-        kv: KvLayout,
-        local: u64,
-        reserved: bool,
-        memory: &memory::ObjectMemory<O, R>,
-    ) -> Result<bool> {
-        let requests = Self::device_bytes(kv, local, reserved)?;
-        let state = kv.state;
-        // metadata, templates, zero and commands, plus only the
-        // input/native arenas the model declares. Reserved KV already owns a record.
-        let records =
-            4 + usize::from(state.input_bytes != 0) + usize::from(state.metadata_source_bytes != 0);
-        memory
-            .needs_room_for_tiered_asks(
-                records,
-                requests.into_iter().map(|ask| Ok((Tier::Vram, ask))),
-            )
-            .map_err(|_| Error::Capacity)
     }
     /// Rebuild the same Image at its retained capacity. A pre-reserved backing
     /// stays with the caller until all fallible handoff checks have passed.

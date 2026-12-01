@@ -127,20 +127,6 @@ pub(super) struct RecordedLayout {
     pub(super) local: LocalStorage,
 }
 
-impl RecordedProgram<'_> {
-    #[cfg(test)]
-    pub(crate) fn descriptors(&self) -> &[u8] {
-        self.descriptors
-    }
-
-    #[cfg(test)]
-    fn push_words(&self) -> &[u32] {
-        self.push_words
-    }
-
-
-}
-
 /// Data that can change between uses of one recorded copy dependency.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CopyOperands {
@@ -183,12 +169,6 @@ impl CopySlot {
             command[8] = operands.bytes;
         }
         Ok(())
-    }
-
-    #[cfg(test)]
-    fn assert_written(&self, operands: CopyOperands, push: &[u32]) {
-        let (copy, wait) = self.packets(operands);
-        assert!(push[self.at..self.at + Self::WORDS].iter().copied().eq(copy.into_iter().chain(wait)));
     }
 
     fn packets(&self, operands: CopyOperands) -> ([u32; 17], [u32; 6]) {
@@ -856,6 +836,10 @@ struct Invocation {
 
 
     use super::*;
+    fn assert_written(slot: &CopySlot, operands: CopyOperands, push: &[u32]) {
+        let (copy, wait) = slot.packets(operands);
+        assert!(push[slot.at..slot.at + CopySlot::WORDS].iter().copied().eq(copy.into_iter().chain(wait)));
+    }
     use crate::gpu::launch::{ConstantBank, LocalStorage};
     #[repr(align(256))]
     struct Stage([u8; 8192]);
@@ -962,14 +946,12 @@ struct Invocation {
                 _ => None,
             })
             .unwrap();
-        upload
-            .assert_written(
-                CopyOperands {
+        assert_written(&upload, CopyOperands {
                     source: source.virtual_address(),
                     destination: target.virtual_address(),
                     bytes: recorded.recording.bytes as u32,
                 },
-                recorded.push_words(),
+                recorded.push_words,
             );
         let template = ProgramTemplate::retain(
             key,
@@ -1304,8 +1286,8 @@ struct Invocation {
         let capacity = recording.relocations.len();
         let mut source = [0; 8192];
         let mut commands = [0; 256];
-        let source = &mut source[..recording.descriptors().len()];
-        let commands = &mut commands[..recording.push_words().len()];
+        let source = &mut source[..recording.descriptors.len()];
+        let commands = &mut commands[..recording.push_words.len()];
         let mut retained = [MaybeUninit::uninit(); 64];
         let retained = RelocationSlot::initialize(&mut retained[..capacity]);
         let key = TemplateKey {
@@ -1348,9 +1330,9 @@ struct Invocation {
         assert_eq!(replayed, direct.recording);
         assert_eq!(
             &original_slot.descriptor_bytes[..replayed.bytes],
-            direct.descriptors()
+            direct.descriptors
         );
-        assert_eq!(&original_slot.push_words[..replayed.words], direct.push_words());
+        assert_eq!(&original_slot.push_words[..replayed.words], direct.push_words);
 
         let mut second = Slot::new();
         let mut target = second.storage(&to, initialize);
@@ -1377,9 +1359,9 @@ struct Invocation {
         assert_eq!(rebound, fresh.recording);
         assert_eq!(
             &target.descriptor_bytes[..rebound.bytes],
-            fresh.descriptors()
+            fresh.descriptors
         );
-        assert_eq!(&target.push_words[..rebound.words], fresh.push_words());
+        assert_eq!(&target.push_words[..rebound.words], fresh.push_words);
 
         // An ordinary port and a worker port may be patched together, in
         // declared order independent of the worker event's recording order.
@@ -1409,8 +1391,8 @@ struct Invocation {
             .prepare(&mut worker_target, &[new_copies[1], worker_data], true, &workers, moved_readback)
             .unwrap();
         let push = &worker_target.push_words[..moved.words];
-        ports[2].bind(worker_target.signal.address(), Some(workers[2])).assert_written(worker_data, push);
-        ports[1].bind(worker_target.signal.address(), None).assert_written(new_copies[1], push);
+        assert_written(&ports[2].bind(worker_target.signal.address(), Some(workers[2])), worker_data, push);
+        assert_written(&ports[1].bind(worker_target.signal.address(), None), new_copies[1], push);
     }
 
     #[test]

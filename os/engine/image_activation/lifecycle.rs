@@ -100,10 +100,6 @@ pub struct Completed {
     /// Upload's copy-source mappings retire first, one a pass
     /// (`shed_copy`), then the body frees the copy (`drop_copy`).
     shedding: bool,
-    /// A host test's stand-in for a native body's weights copy, and the
-    /// RAM its whole body reads into.
-    #[cfg(test)]
-    copy_fixture: Option<(Option<crate::memory::MemoryRegion<crate::memory::CoherentRam>>, u64)>,
     operation: Option<crate::step::PlacementRequest>,
     next: u64,
     instance: u64,
@@ -264,8 +260,6 @@ impl Completed {
             growth_attempt: None,
             growth_wait: None,
             shedding: false,
-            #[cfg(test)]
-            copy_fixture: None,
             operation: None,
             next: 0,
             instance,
@@ -303,8 +297,6 @@ impl Completed {
             growth_attempt: None,
             growth_wait: None,
             shedding: false,
-            #[cfg(test)]
-            copy_fixture: None,
             operation: None,
             next,
             instance,
@@ -362,28 +354,16 @@ impl Completed {
     }
     /// Whether its body dropped the weights' copy (`Body::copy_dropped`).
     fn copy_dropped(&self) -> bool {
-        #[cfg(test)]
-        if let Some((copy, _)) = self.copy_fixture.as_ref() {
-            return copy.is_none();
-        }
         self.body.as_ref().is_some_and(Body::copy_dropped)
     }
     /// The weights' copy its native body keeps in RAM only so a wake after
     /// a park copies them instead of reading the weight disk
     /// (`Body::copy_bytes`): while it serves, its own RAM of least value.
     fn copy_bytes(&self) -> u64 {
-        #[cfg(test)]
-        if let Some((copy, _)) = self.copy_fixture.as_ref() {
-            return copy.as_ref().map_or(0, |copy| copy.physical().bytes);
-        }
         self.body.as_ref().map_or(0, Body::copy_bytes)
     }
     /// The RAM its whole body reads into when a wake reads it again.
     fn body_need(&self) -> u64 {
-        #[cfg(test)]
-        if let Some((_, need)) = self.copy_fixture.as_ref() {
-            return *need;
-        }
         self.body.as_ref().and_then(Body::ram_need).unwrap_or(0)
     }
     /// Drop its own body copy for its growth once nothing maps it: its
@@ -401,12 +381,6 @@ impl Completed {
             return Ok(None);
         }
         let mut bytes = 0;
-        #[cfg(test)]
-        if let Some((copy, _)) = self.copy_fixture.as_mut() {
-            bytes += copy.as_ref().map_or(0, |copy| copy.physical().bytes);
-            // SAFETY: a host test's buffer, which nothing maps.
-            unsafe { crate::memory::MemoryRegion::retire_slot(copy) }.map_err(|_| Error::Engine)?;
-        }
         if let Some(body) = self.body.as_mut() {
             // SAFETY: no Step reads the weights' staging, nothing maps it.
             bytes += unsafe { body.drop_copy() }?;
