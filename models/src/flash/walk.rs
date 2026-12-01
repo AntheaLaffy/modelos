@@ -34,7 +34,6 @@
 mod join;
 use modelos_core::model::join::Bank;
 pub mod prompt;
-mod source;
 
 use core::{
     cell::{Cell, UnsafeCell},
@@ -59,8 +58,6 @@ use modelos_core::{
 /// the layer's doorbell, plans its groups and CPU share, and raises the
 /// layer's `flag_a` and `flag` itself. `args` is the body's address.
 pub(crate) const PROMPT: u64 = 0x464c_5052;
-/// Accepted source preparation on the existing walk's CPU ring.
-pub(crate) const PROMPT_SOURCE: u64 = 0x464c_5053;
 /// A helper's Op for one round: it computes the missed Experts the walk puts
 /// on the board until the walk has run the round's last step. `args` is the
 /// helper's index (bits 48 up), the round (bits 16 to 47) and the round's
@@ -190,7 +187,6 @@ struct Fills {
     filled: AtomicU32,
     /// The reader has no remaining writer for this request fence.
     quiet: AtomicU32,
-    source: source::Task,
     /// Nonzero once the owner failed a read; `filled` is raised with it.
     failed: AtomicU32,
     /// Where the walk is (`step << 8 | phase`) and its last refusal
@@ -368,7 +364,7 @@ pub struct Filler {
     /// borrow their activation's row-sized metadata instead.
     ple_rows: UnsafeCell<[u32; super::runtime::MAX_PREFILL * super::ple::HEADS]>,
     /// Composed prompts borrow the activation's charged row metadata until
-    /// their source Op drains. Legacy window callers use ple_rows above.
+    /// their Step drains. Legacy window callers use ple_rows above.
     ple_selected: Cell<*const u32>,
     ple_count: Cell<u32>,
     ple_cursor: Cell<u32>,
@@ -426,7 +422,6 @@ impl Filler {
                 round_tail: AtomicU32::new(0),
                 filled: AtomicU32::new(0),
                 quiet: AtomicU32::new(0),
-                source: source::Task::new(),
                 failed: AtomicU32::new(0),
                 progress: AtomicU32::new(0),
                 refused: AtomicU32::new(0),
@@ -483,8 +478,8 @@ impl Filler {
         // Null selects the owned array without storing a pointer into self.
         unsafe { self.start_ple(core::ptr::null(), rows.len(), out) }
     }
-    /// Keep the selected metadata and destination pinned through the source
-    /// Op's drainage, including failure and cancellation.
+    /// Keep the selected metadata and destination pinned through the Step's
+    /// drainage, including failure and cancellation.
     unsafe fn start_ple(&self, rows: *const u32, count: usize, out: *mut f32) -> Result<()> {
         if self.inflight.get() == 1 {
             return Err(Error::State);
@@ -516,9 +511,7 @@ impl Filler {
     /// Owner core; nothing reads the pool before this returns.
     #[cfg(feature = "kernel")]
     pub(crate) unsafe fn release_reader(&self) -> modelos_core::Result<Option<WeightReader>> {
-        if (*self.seed.get()).is_some()
-            || !self.fills.source.idle()
-        {
+        if (*self.seed.get()).is_some() {
             return Err(Error::State);
         }
         if (*self.reader.get())
@@ -698,9 +691,6 @@ impl Filler {
         self.tier.ready()
     }
     unsafe fn check_prompt_sources(&self) -> Result<()> {
-        if !self.fills.source.idle() {
-            return Err(Error::State);
-        }
         if self.fills.failed.load(Ordering::Acquire) != 0 {
             // A failure may publish before the other disk lanes drain.
             // Never reuse their pool destinations while a late write exists.
@@ -719,19 +709,19 @@ impl Filler {
         }
         Ok(())
     }
-    /// Stage prepared PLE row ids/destination without starting their reads.
-    /// The source Op on the same Step enables the existing reader and waits
-    /// for its quiet PLE fence before completing.
+    /// Start reading a round's PLE rows into `out`. The round's walk (or
+    /// prompt worker) waits for them at layer 0, before its release lets
+    /// layer 1 read the `ple` port.
     /// # Safety
     /// Exclusive owner after prior readers drain. `out` holds rows.len() *
     /// HEAD_DIM floats. Keep rows and out pinned/exclusive until this same
     /// Step drains, including cancel/error. Retain this Filler too.
-    pub unsafe fn prepare_prompt_inputs(
+    pub unsafe fn start_prompt_inputs(
         &self,
         model: &super::Model<'_>,
         rows: &[u32],
         out: *mut f32,
-    ) -> Result<modelos_core::step::Op<'static>> {
+    ) -> Result<()> {
         self.check_prompt_sources()?;
         if rows.is_empty()
             || rows.len() % super::ple::HEADS != 0
@@ -750,38 +740,16 @@ impl Filler {
         {
             return Err(Error::State);
         }
-        self.start_ple(rows.as_ptr(), rows.len(), out)?;
-        self.fills.source.stage_ple(
-            self.fills.ple_round.load(Ordering::Acquire),
-            (rows.len() / super::ple::HEADS) as u32,
-        )
+        self.start_ple(rows.as_ptr(), rows.len(), out)
     }
     /// # Safety
-    /// The prepared input's actual CPU Op completed successfully in this Step.
-    /// Its state word and the reader's ready report never replace completion.
+    /// The Step drained. Rows whose reads are still in flight keep their
+    /// destination; the caller retries once the reader is quiet.
     pub unsafe fn finish_prompt_inputs(&self) -> Result<()> {
-        let round = self.fills.source.ple()?.ok_or(Error::Invalid)?;
-        self.fills.source.done(&self.fills)?;
-        if self.fills.ple_ready.load(Ordering::Acquire) != round
-            || self.fills.ple_quiet.load(Ordering::Acquire) != round
-        {
-            return Err(Error::State);
-        }
-        self.ple_count.set(0);
-        self.ple_selected.set(core::ptr::null());
-        self.fills.source.clear()
-    }
-    /// # Safety
-    /// The Step drained. A staged descriptor that never posted starts no I/O;
-    /// an accepted descriptor must have completed before it is abandoned.
-    pub unsafe fn abandon_prompt_source(&self) -> Result<()> {
-        if self.fills.source.ple()?.is_some() {
-            // For an unposted descriptor this prevents a later serve pass
-            // from starting its reads after the cancelled Step retired.
+        if self.ple_count.get() != 0 {
             #[cfg(feature = "kernel")]
-            // A staged PLE cannot have started its own disk write. An
-            // unrelated probe can still be in flight into probe_out.
-            if !self.fills.source.ple_staged()
+            if self.fills.ple_quiet.load(Ordering::Acquire)
+                != self.fills.ple_round.load(Ordering::Acquire)
                 && (*self.reader.get())
                     .as_ref()
                     .is_some_and(|reader| reader.busy())
@@ -792,7 +760,7 @@ impl Filler {
             self.ple_cursor.set(0);
             self.ple_selected.set(core::ptr::null());
         }
-        self.fills.source.clear()
+        Ok(())
     }
     /// Take more of the RAM that has become free since adoption: the pool
     /// was sized when the other Instances still held theirs, so a model
@@ -1079,20 +1047,6 @@ impl Filler {
             failed,
         );
     }
-    /// Owner-side observation only; the accepted source and disk completions
-    /// still determine readiness. Values need not describe one atomic instant.
-    pub(crate) fn prompt_input_state(&self) -> [u64; 8] {
-        [
-            u64::from(self.fills.source.state()),
-            u64::from(self.fills.ple_round.load(Ordering::Acquire)),
-            u64::from(self.fills.ple_ready.load(Ordering::Acquire)),
-            u64::from(self.fills.ple_quiet.load(Ordering::Acquire)),
-            u64::from(self.ple_cursor.get()),
-            u64::from(self.ple_count.get()),
-            u64::from(self.inflight.get()),
-            u64::from(self.ready()),
-        ]
-    }
     pub fn state(&self) -> FillState {
         let f = &self.fills;
         #[cfg(feature = "kernel")]
@@ -1262,8 +1216,8 @@ impl Filler {
         }
     }
     /// The Expert request's half of the owner's pass, the one path every
-    /// missed blob is read by (the walk's step and a composed round's
-    /// source Op both ask through `Fills::fill`). A new request takes its
+    /// missed blob is read by (the walk's step and a prompt worker
+    /// both ask through `Fills::fill`). A new request takes its
     /// slots (`assign`, its evictions drawn from its own number); then every
     /// part of every blob that needs a read goes out on as many lanes as the
     /// reader has free, the request's blobs together, so a step's misses
@@ -1383,7 +1337,7 @@ impl Filler {
         let Some(reader) = (*self.reader.get()).as_mut() else {
             return;
         };
-        if !self.ready() || self.fills.source.ple_staged() {
+        if !self.ready() {
             return;
         }
         let fills = &self.fills;
@@ -2005,12 +1959,6 @@ impl CpuKernels for Walk<'_> {
         }
         let result = if kernel == VERDICT {
             super::runtime::FlashSlot::run_verdict(args, rows)
-        } else if kernel == PROMPT_SOURCE {
-            let fills = unsafe { &*self.fills };
-            let core::task::Poll::Ready(result) = fills.source.run(fills) else {
-                return core::task::Poll::Pending;
-            };
-            result
         } else if kernel == PROMPT {
             let core::task::Poll::Ready(result) = self.prompt_round(args) else {
                 return core::task::Poll::Pending;
@@ -2096,6 +2044,11 @@ impl Walk<'_> {
         if let Err(error) = unsafe { body.step(self, k) } {
             return Poll::Ready(Err(error));
         }
+        if k == 0 {
+            if let Err(error) = self.wait_ple() {
+                return Poll::Ready(Err(error));
+            }
+        }
         body.advance(k + 1);
         fence(Ordering::SeqCst);
         unsafe { &*self.flag }.store(k + 1, Ordering::Release);
@@ -2104,6 +2057,20 @@ impl Walk<'_> {
         } else {
             Poll::Pending
         }
+    }
+    /// Layer 0's release lets layer 1 read the `ple` port: wait for the
+    /// round's PLE rows to land first.
+    fn wait_ple(&self) -> Result<()> {
+        self.mark(0, 6, 0);
+        let fills = unsafe { &*self.fills };
+        let want = fills.ple_round.load(Ordering::Acquire);
+        while fills.ple_quiet.load(Ordering::Acquire) != want {
+            core::hint::spin_loop();
+        }
+        if fills.failed.load(Ordering::Acquire) != 0 {
+            return Err(Error::Engine);
+        }
+        Ok(())
     }
     /// Raise a prompt layer's `flag_a`: its groups' run is recorded.
     pub(crate) fn prompt_groups_ready(&self, layer: u32) {
@@ -2357,17 +2324,8 @@ impl Walk<'_> {
             fills.pool_ns.fetch_add(spent, Ordering::Relaxed);
             fills.pool_jobs.fetch_add(cpu as u64, Ordering::Relaxed);
         }
-        // Layer 0's release lets layer 1 copy the `ple` port: its rows first.
         if step == 0 {
-            self.mark(step, 6, 0);
-            let fills = unsafe { &*self.fills };
-            let want = fills.ple_round.load(Ordering::Acquire);
-            while fills.ple_quiet.load(Ordering::Acquire) != want {
-                core::hint::spin_loop();
-            }
-            if fills.failed.load(Ordering::Acquire) != 0 {
-                return Err(Error::Engine);
-            }
+            self.wait_ple()?;
         }
         self.mark(step, 5, missed);
         fence(Ordering::SeqCst);

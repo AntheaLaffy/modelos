@@ -399,6 +399,7 @@ fn unload_retries_the_same_runtime_and_keeps_its_detached_channel() {
             _: &'a [Work],
             _: u64,
             _: &mut [Node<'static>],
+            _: &mut dyn FnMut() -> Option<crate::gpu::copy::Lease<'a>>,
         ) -> Result<usize> {
             Err(Error::State)
         }

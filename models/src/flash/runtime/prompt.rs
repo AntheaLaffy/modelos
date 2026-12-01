@@ -15,7 +15,6 @@ use modelos_core::{
 pub(crate) use prompt_body::PromptBody;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Phase {
-    Inputs,
     /// A window's prelude, every layer, PLE and head in one Program, beside
     /// the walk.
     Body,
@@ -55,8 +54,6 @@ pub(super) struct PromptRound<'a> {
     /// The prompt body's worker and the pool's COPY channel it holds.
     body: Option<&'a PromptBody<'a>>,
     lease: Option<modelos_core::gpu::copy::Lease<'a>>,
-    /// The PLE rows' source Op until its completion is collected.
-    source: Option<Op<'static>>,
     sequence: u32,
     /// The next chunk row the MTP phase drafts, the end of the current MTP
     /// Program, and Strata's `first_needed` for this prompt.
@@ -153,6 +150,7 @@ impl<'a> FlashSlot<'a> {
         batch: &'a [Work],
         serial: u64,
         nodes: &mut [Node<'static>],
+        checkout: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
     ) -> Result<usize> {
         if nodes.is_empty()
             || self.program.is_some()
@@ -219,12 +217,10 @@ impl<'a> FlashSlot<'a> {
         } else {
             0
         };
-        let filler = self.filler.ok_or(Error::State)?;
-        filler.open_round(false, false, true);
-        let source = unsafe {
-            filler.prepare_prompt_inputs(self.model(), inputs.ple_rows, inputs.ple_output)
-        }?;
-        self.native = Some(PromptRound {
+        self.filler.ok_or(Error::State)?.open_round(false, false, true);
+        let ple = (inputs.ple_rows, inputs.ple_output);
+        self.serial = serial;
+        let round = PromptRound {
             batch,
             banked: None,
             operands,
@@ -240,9 +236,8 @@ impl<'a> FlashSlot<'a> {
             copies,
             copied,
             reset_at: 0,
-            phase: Phase::Inputs,
+            phase: Phase::Done,
             layer: 0,
-            source: Some(source),
             body: None,
             lease: None,
             sequence: 0,
@@ -250,10 +245,45 @@ impl<'a> FlashSlot<'a> {
             mtp_end: 0,
             first_needed: 0,
             draft: None,
-        });
-        self.serial = serial;
-        node(nodes, 1, source)?;
-        Ok(1)
+        };
+        self.begin_round(round, ple, nodes, checkout)
+    }
+    /// Start the round's PLE rows and its first stage: the bank's state for
+    /// an owned round, else its body. The walk (or the prompt worker) waits
+    /// for the rows at layer 0, before its release lets layer 1 read them.
+    fn begin_round(
+        &mut self,
+        mut r: PromptRound<'a>,
+        (rows, out): (&[u32], *mut f32),
+        nodes: &mut [Node<'static>],
+        checkout: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
+    ) -> Result<usize> {
+        let filler = self.filler.ok_or(Error::State)?;
+        unsafe { filler.start_prompt_inputs(self.model(), rows, out) }?;
+        let stage = if r.owned {
+            self.native_begin_state(&mut r, nodes)
+        } else if r.window.is_some() {
+            self.native_body(&mut r, nodes)
+        } else {
+            if r.reset {
+                self.uploaded.set(true);
+            }
+            self.prompt_body(&mut r, nodes, checkout)
+        };
+        match stage {
+            Ok(stage) => {
+                self.native = Some(r);
+                Ok(stage.nodes)
+            }
+            Err(error) => {
+                if let Some(body) = r.body.take() {
+                    unsafe { body.reclaim(&mut r.lease) }?;
+                }
+                self.reclaim_prompt_program()?;
+                unsafe { filler.finish_prompt_inputs() }?;
+                Err(error)
+            }
+        }
     }
     /// The chunk's next MTP Program: at most `MTP_ROWS` rows, whole groups,
     /// in Strata's group order; Done once every needed group has run.
@@ -796,22 +826,7 @@ impl<'a> FlashSlot<'a> {
         let mut r = self.native.take().ok_or(Error::State)?;
         let phase = r.phase;
         let result = (|| {
-            let filler = self.filler.ok_or(Error::State)?;
             match r.phase {
-                Phase::Inputs => {
-                    unsafe { filler.finish_prompt_inputs() }?;
-                    r.source = None;
-                    if r.owned {
-                        return self.native_begin_state(&mut r, nodes);
-                    }
-                    if r.window.is_some() {
-                        return self.native_body(&mut r, nodes);
-                    }
-                    if r.reset {
-                        self.uploaded.set(true);
-                    }
-                    self.prompt_body(&mut r, nodes, checkout)
-                }
                 Phase::NativeRestore => self.native_restored(&mut r, nodes),
                 Phase::NativeReset => self.native_reset(&mut r, nodes),
                 Phase::NativeSave => self.native_saved(&mut r, nodes, checkout),
@@ -936,11 +951,7 @@ impl<'a> FlashSlot<'a> {
         if let Some(body) = r.body.take() {
             unsafe { body.reclaim(&mut r.lease) }?;
         }
-        let filler = self.filler.ok_or(Error::State)?;
-        if r.source.is_some() {
-            unsafe { filler.abandon_prompt_source() }?;
-            r.source = None;
-        }
+        unsafe { self.filler.ok_or(Error::State)?.finish_prompt_inputs() }?;
         if publish && r.owned && r.banked.is_some() {
             self.publish_native_batch(out)?;
         } else if publish && r.owned {

@@ -95,10 +95,7 @@ impl<'a> FlashSlot<'a> {
         } else {
             0
         };
-        let filler = self.filler.ok_or(Error::State)?;
-        filler.open_round(false, false, false);
-        let source =
-            filler.prepare_prompt_inputs(self.model(), inputs.ple_rows, inputs.ple_output)?;
+        self.filler.ok_or(Error::State)?.open_round(false, false, false);
         if modelos_core::log::trace::ON {
             // The diagnostic trace (off by default): this Step's window, then
             // every Object its Programs read or write through its operands.
@@ -114,7 +111,8 @@ impl<'a> FlashSlot<'a> {
             );
             modelos_core::log::trace::step_objects(serial, operands);
         }
-        self.native = Some(PromptRound {
+        self.serial = serial;
+        let round = PromptRound {
             batch,
             banked,
             operands,
@@ -130,9 +128,8 @@ impl<'a> FlashSlot<'a> {
             copies,
             copied,
             reset_at: 0,
-            phase: Phase::Inputs,
+            phase: Phase::Done,
             layer: 0,
-            source: Some(source),
             body: None,
             lease: None,
             sequence: 0,
@@ -140,10 +137,8 @@ impl<'a> FlashSlot<'a> {
             mtp_end: 0,
             first_needed: 0,
             draft: None,
-        });
-        self.serial = serial;
-        node(nodes, 1, source)?;
-        Ok(1)
+        };
+        self.begin_round(round, (inputs.ple_rows, inputs.ple_output), nodes, &mut || None)
     }
     #[allow(clippy::too_many_arguments)]
     pub(super) unsafe fn prepare_native_window_inner(

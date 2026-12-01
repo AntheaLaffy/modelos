@@ -123,6 +123,7 @@ impl<'a> Runtime<'a> for Port<'_> {
         _: &'a [Work],
         _: u64,
         _: &mut [crate::step::Node<'static>],
+        _: &mut dyn FnMut() -> Option<crate::gpu::copy::Lease<'a>>,
     ) -> Result<usize> {
         Err(Error::State)
     }

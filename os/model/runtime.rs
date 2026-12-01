@@ -252,12 +252,15 @@ pub trait Runtime<'a> {
     /// Unless `round_open` says otherwise, these nodes are the whole Step.
     /// Zero nodes represent an already computed result: the closed empty
     /// Step retires normally without posting work to a device.
+    /// `checkout_worker_copy` lends an idle COPY channel to a CPU peer the
+    /// nodes declare, as `prepare_program_step` does.
     fn prepare(
         &mut self,
         phase: Phase,
         batch: &'a [Work],
         serial: u64,
         nodes: &mut [Node<'static>],
+        checkout_worker_copy: &mut dyn FnMut() -> Option<crate::gpu::copy::Lease<'a>>,
     ) -> Result<usize>;
     /// Whether the just-prepared round has more stages to discover from
     /// its results. Ordinary complete prepared graphs use the default.

@@ -221,6 +221,7 @@ impl Runtime<'static> for Host {
         batch: &'static [Work],
         _: u64,
         nodes: &mut [Node<'static>],
+        _: &mut dyn FnMut() -> Option<crate::gpu::copy::Lease<'static>>,
     ) -> Result<usize> {
         if let Some(error) = self.knobs.fail_prepare.get() {
             return Err(error);

@@ -590,29 +590,6 @@ impl<'a> FlashSlot<'a> {
     /// The owner polls this round's devices once a pass. A round that runs for
     /// many passes names how far its launches got.
     fn note_waiting(&mut self) {
-        if self.serial == 1 && self.program.is_none() && self.native.is_some() {
-            self.passes += 1;
-            if self.passes.is_power_of_two() {
-                if let Some(filler) = self.filler {
-                    let f = filler.prompt_input_state();
-                    note(
-                        b"ROLE_GRAPH_COMPOSED input_wait serial=",
-                        &[
-                            (b"", self.serial),
-                            (b" passes=", self.passes),
-                            (b" source=", f[0]),
-                            (b" ple_round=", f[1]),
-                            (b" ready=", f[2]),
-                            (b" quiet=", f[3]),
-                            (b" cursor=", f[4]),
-                            (b" count=", f[5]),
-                            (b" flight=", f[6]),
-                            (b" tier_ready=", f[7]),
-                        ],
-                    );
-                }
-            }
-        }
         if let Some(program) = self.program.as_ref() {
             self.passes += 1;
             if matches!(
@@ -2631,10 +2608,11 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         batch: &'a [Work],
         serial: u64,
         nodes: &mut [Node<'static>],
+        checkout: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
     ) -> Result<usize> {
         if self.registry.is_none() { return Err(Error::State); }
         if self.composed_for(batch, self.planned)? {
-            return self.prepare_prompt(batch, serial, nodes);
+            return self.prepare_prompt(batch, serial, nodes, checkout);
         }
         if let Some(plan) = self.native_window_plan(batch)? {
             return self.prepare_native_plan(plan, batch, serial, nodes);

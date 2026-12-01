@@ -764,7 +764,8 @@ impl<'a> Gpu<'a> {
                     ROUND_NODES,
                 )
             };
-            native.prepare(phase, batch, self.serial, nodes)?
+            let mut pool = self.copy_pool;
+            native.prepare(phase, batch, self.serial, nodes, &mut || worker_copy(&mut pool))?
         };
         // A model can answer already verified output without device work.
         // The ordinary empty Step still owns this batch through retirement.

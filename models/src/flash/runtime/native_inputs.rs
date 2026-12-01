@@ -97,7 +97,7 @@ impl NativeInputLayout {
         Ok(())
     }
 }
-/// Prepared row IDs and a destination for the existing PLE source Op.
+/// Prepared row IDs and a destination for the round's PLE reads.
 /// This metadata is no source completion or initialized embedding receipt.
 pub(crate) struct NativePleInputs<'a> {
     pub ple_rows: &'a [u32],

@@ -382,13 +382,13 @@ mod capacity_tests {
                     let filler = Filler::new();
                     let rows = vec![0; capacity as usize * crate::flash::ple::HEADS];
                     let mut output = vec![0.; rows.len() * crate::flash::ple::HEAD_DIM];
-                    unsafe { filler.prepare_prompt_inputs(&model, &rows, output.as_mut_ptr()) }
+                    unsafe { filler.start_prompt_inputs(&model, &rows, output.as_mut_ptr()) }
                             .unwrap();
-                    unsafe { filler.abandon_prompt_source() }.unwrap();
+                    unsafe { filler.finish_prompt_inputs() }.unwrap();
                     let oversized = vec![0; (capacity as usize + 1) * crate::flash::ple::HEADS];
                     assert!(matches!(
                         unsafe {
-                            filler.prepare_prompt_inputs(&model, &oversized, output.as_mut_ptr())
+                            filler.start_prompt_inputs(&model, &oversized, output.as_mut_ptr())
                         },
                         Err(Error::Invalid)
                     ));

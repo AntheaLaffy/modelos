@@ -367,6 +367,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
         _: &'a [Work],
         _: u64,
         _: &mut [Node<'static>],
+        _: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
     ) -> Result<usize> {
         Err(Error::Invalid)
     }
