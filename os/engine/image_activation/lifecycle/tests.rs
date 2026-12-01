@@ -35,7 +35,6 @@ impl Retained {
                     state_tokens: wake.state_tokens,
                     growth_attempt: None,
                     growth_wait: None,
-                    shedding: false,
                     operation: None,
                     next: wake.next,
                 })
@@ -44,46 +43,5 @@ impl Retained {
             waking: Vec::new(),
             refused: None,
         }
-    }
-    /// The RAM an evicted owner's wake needs back, as `evict_ram` measures
-    /// it, for the RAM budget's host tests.
-    pub(crate) fn pressure_fixture(&mut self, instance: u64) {
-        self.slots
-            .iter_mut()
-            .find(|o| o.instance == instance)
-            .unwrap()
-            .pressure = true;
-    }
-    pub(crate) fn hold_fixture(&mut self, instance: u64, bytes: u64) {
-        for owner in self.slots.iter_mut().filter(|o| o.instance == instance) {
-            owner.wake_ram = bytes;
-        }
-    }
-    /// A host test's growth of `instance` that found no backing for
-    /// `tokens` and `bytes`, as `Completed::poll` records one.
-    pub(crate) fn growth_fixture(&mut self, instance: u64, tokens: u32, bytes: u64) {
-        for owner in self.slots.iter_mut().filter(|o| o.instance == instance) {
-            owner.growth_wait = Some((tokens, bytes));
-        }
-    }
-    /// A host test's park of `instance`, with no stage to retire: whether
-    /// it evicts (`park_evicts`), and then what the eviction measures its
-    /// wake needs back (`evict_ram`), the copy going with the body.
-    pub(crate) fn park_fixture(&mut self, instance: u64) -> bool {
-        let Some(owner) = self.slots.iter_mut().find(|o| o.instance == instance) else {
-            return false;
-        };
-        if !owner.park_evicts() {
-            return false;
-        }
-        owner.wake_ram = owner.ram_held();
-        true
-    }
-    pub(crate) fn yield_reservation_fixture(&mut self, instance: u64, waiter: u64) {
-        self.slots
-            .iter_mut()
-            .find(|o| o.instance == instance)
-            .unwrap()
-            .yielded_for = Some(waiter);
     }
 }

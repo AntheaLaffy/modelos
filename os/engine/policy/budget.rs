@@ -93,14 +93,6 @@ pub enum Reclaim {
     /// A live neighbour's RAM tier pool past its share, given back chunk
     /// by chunk at its Step boundary while its Instance keeps running.
     PoolSurplus,
-    /// For a live Instance's KV growth, its own body copy: the weights a
-    /// native body keeps in RAM only so a wake after a park copies them
-    /// instead of reading the weight disk. Taken when that makes the
-    /// growth fit; the Instance's next park then evicts it, and its wake
-    /// reads the body from disk.
-    OwnBodyCopy,
-    /// For a live Instance's KV growth, its own idle saved prefixes.
-    OwnPrefixes,
     /// One idle neighbour past its equal share of the requested tier yields,
     /// least valuable per byte and coldest KV
     /// first: a parked one's RAM is evicted (its wake reads its body from
@@ -110,15 +102,12 @@ pub enum Reclaim {
 }
 /// The RAM table. A hold nobody's demand stands behind costs nothing now
 /// (its Instance takes it back with its next request); a neighbour's idle
-/// prefixes and pool surplus cost no wake; the asker's own body copy costs
-/// only the asker's next wake; its own saved prefixes cost its own prefix
-/// hits; an idle neighbour's eviction costs that neighbour's next wake.
-pub const RAM_RECLAIM: [Reclaim; 6] = [
+/// prefixes and pool surplus cost no wake; an idle neighbour's eviction
+/// costs that neighbour's next wake.
+pub const RAM_RECLAIM: [Reclaim; 4] = [
     Reclaim::IdleHolds,
     Reclaim::SavedPrefixes,
     Reclaim::PoolSurplus,
-    Reclaim::OwnBodyCopy,
-    Reclaim::OwnPrefixes,
     Reclaim::IdleNeighbour,
 ];
 /// The VRAM table: an idle neighbour's park gives VRAM back.

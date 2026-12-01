@@ -96,10 +96,6 @@ pub struct Completed {
     /// the one reclaim path for (`Retained::grow_room`) until a retry,
     /// once the free memory or the demand changed, reserves it.
     growth_wait: Option<(u32, u64)>,
-    /// Its own body copy goes for its growth (`Reclaim::OwnBodyCopy`): its
-    /// Upload's copy-source mappings retire first, one a pass
-    /// (`shed_copy`), then the body frees the copy (`drop_copy`).
-    shedding: bool,
     operation: Option<crate::step::PlacementRequest>,
     next: u64,
     instance: u64,
@@ -258,7 +254,6 @@ impl Completed {
             state_tokens,
             growth_attempt: None,
             growth_wait: None,
-            shedding: false,
             operation: None,
             next: 0,
             instance,
@@ -295,7 +290,6 @@ impl Completed {
             state_tokens: 0,
             growth_attempt: None,
             growth_wait: None,
-            shedding: false,
             operation: None,
             next,
             instance,
@@ -332,15 +326,8 @@ impl Completed {
             && !self.evicting_ram
             && !self.retiring
     }
-    /// Whether its park evicts it: its body dropped the weights' copy
-    /// (`drop_copy`), so a wake cannot copy them back, and no growth keeps
-    /// them mapped.
-    fn park_evicts(&self) -> bool {
-        self.copy_dropped() && !self.growing
-    }
     /// Whether a growth keeps the weights mapped for its wake
-    /// (`Upload::rejoin`): over a body that dropped their copy, or when it
-    /// extends the held KV in place (`ReservedState::in_place`), whose grown
+    /// (`Upload::rejoin`): when it extends the held KV in place (`ReservedState::in_place`), whose grown
     /// state was reserved beside them. A park that drops them lets another
     /// Instance take that VRAM first: RQ1-large count-2 on 0a24aac82 extended
     /// the 27B's 8.2 GB state by 0.68 GB in VRAM, parked it, and its wake then
@@ -348,78 +335,7 @@ impl Completed {
     /// Flash (ROLE_NATIVE_UPLOAD_WAIT, activation_room_deferred,
     /// bench-rq1-large-count-2-modelos-sample20-1795878738867071223).
     fn growth_keeps_weights(&self) -> bool {
-        self.growing
-            && (self.copy_dropped() || self.growth.as_ref().is_some_and(ReservedState::in_place))
-    }
-    /// Whether its body dropped the weights' copy (`Body::copy_dropped`).
-    fn copy_dropped(&self) -> bool {
-        self.body.as_ref().is_some_and(Body::copy_dropped)
-    }
-    /// The weights' copy its native body keeps in RAM only so a wake after
-    /// a park copies them instead of reading the weight disk
-    /// (`Body::copy_bytes`): while it serves, its own RAM of least value.
-    fn copy_bytes(&self) -> u64 {
-        self.body.as_ref().map_or(0, Body::copy_bytes)
-    }
-    /// The RAM its whole body reads into when a wake reads it again.
-    fn body_need(&self) -> u64 {
-        self.body.as_ref().and_then(Body::ram_need).unwrap_or(0)
-    }
-    /// Drop its own body copy for its growth once nothing maps it: its
-    /// Upload's copy-source mappings retired (`shed_copy`), the body frees
-    /// the weights' staging through the ledger, which refuses a free under
-    /// a live mapping (`Busy`), so nothing a GPU reader maps goes.
-    /// `Ok(None)` while a mapping still names it. One
-    /// `ROLE_RAM_RECLAIM body_copy` line.
-    fn drop_copy(&mut self) -> Result<Option<u64>> {
-        if self
-            .upload
-            .as_ref()
-            .is_some_and(|upload| upload.sources_mapped())
-        {
-            return Ok(None);
-        }
-        let mut bytes = 0;
-        if let Some(body) = self.body.as_mut() {
-            // SAFETY: no Step reads the weights' staging, nothing maps it.
-            bytes += unsafe { body.drop_copy() }?;
-        }
-        self.shedding = false;
-        // The serial line is the guest's; a host test has none.
-        #[cfg(all(target_os = "none", not(test)))]
-        unsafe {
-            use crate::log::{puts, role_hex};
-            puts(c"ROLE_RAM_RECLAIM body_copy instance=");
-            role_hex(self.instance);
-            puts(c" bytes=");
-            role_hex(bytes);
-            puts(c" ram_free=");
-            role_hex(crate::platform::objects::with_memory(|m| {
-                m.stats(crate::memory::Tier::Ram).free_bytes
-            }));
-            puts(c"; next_wake_reads_the_body_from_disk\n");
-        }
-        Ok(Some(bytes))
-    }
-    /// Advance the drop of its own body copy one step a pass: retire the
-    /// next copy-source mapping its Upload holds, or, with none left, free
-    /// the copy (`drop_copy`).
-    unsafe fn shed_copy(
-        &mut self,
-        space: &mut crate::gpu::device::space::Space<'_>,
-        serial: u64,
-    ) -> Result<()> {
-        if let Some(upload) = self
-            .upload
-            .as_mut()
-            .filter(|upload| upload.sources_mapped())
-        {
-            // Retirement serials build on the engine's own, as unload's do.
-            self.next = self.next.max(serial).max(1);
-            upload.release_source(space)?;
-            return Ok(());
-        }
-        self.drop_copy().map(|_| ())
+        self.growing && self.growth.as_ref().is_some_and(ReservedState::in_place)
     }
     /// The original owner progresses this Image's placement once per pass.
     /// # Safety
@@ -459,22 +375,6 @@ impl Completed {
             if self.operation.is_none() && !self.growing {
                 let boundary = at_step_boundary(instance.step_in_flight(), instance.state());
                 self.shrink_pool(space, boundary, instance.engine.serial)?;
-            }
-        }
-        // Its own body copy goes for its growth while it keeps serving: no
-        // Step reads the staging, and nothing frees it while a mapping names
-        // it. A park or a growth begun meanwhile ends the drop.
-        if self.shedding {
-            if self.operation.is_some()
-                || self.growing
-                || self.evicting_ram
-                || self.pressure
-                || self.retiring
-                || instance.state() != crate::InstanceState::Ready
-            {
-                self.shedding = false;
-            } else {
-                self.shed_copy(space, instance.engine.serial)?;
             }
         }
         if self.evicting_ram {
@@ -631,12 +531,6 @@ impl Completed {
                 channel,
             });
             self.code.as_ref().ok_or(Error::State)?.model()?.retire();
-            // A body that dropped its weights' copy cannot wake by copying
-            // them: its park evicts it, as pressure does, and its wake reads
-            // the body from the weight disk. A growth keeps them mapped.
-            if self.park_evicts() {
-                self.pressure = true;
-            }
         }
         if !self.retire_stages(space, !self.pressure)? {
             return Ok(true);
@@ -809,15 +703,11 @@ impl Completed {
     /// RAM the stages hold now: the body's retained staging, the saved state
     /// of Resources and Code's resident modules.
     fn ram_held(&self) -> u64 {
-        // A body that dropped its weights' copy reads all of it again.
-        let body = if self.copy_dropped() {
-            self.body_need()
-        } else {
-            self.body
-                .as_ref()
-                .and_then(|body| body.retained_ram().ok())
-                .map_or(0, |(_, bytes)| bytes)
-        };
+        let body = self
+            .body
+            .as_ref()
+            .and_then(|body| body.retained_ram().ok())
+            .map_or(0, |(_, bytes)| bytes);
         let state = self
             .resources
             .as_ref()
@@ -1724,10 +1614,8 @@ impl Retained {
         for source in reclaim_order(tier) {
             let started = match source {
                 Reclaim::IdleHolds => self.yield_holds(exclude),
-                Reclaim::SavedPrefixes => self.shed_prefixes(exclude, false),
+                Reclaim::SavedPrefixes => self.shed_prefixes(exclude),
                 Reclaim::PoolSurplus => self.shrink_surplus(exclude),
-                Reclaim::OwnBodyCopy => self.drop_own_copy(exclude),
-                Reclaim::OwnPrefixes => self.shed_prefixes(exclude, true),
                 Reclaim::IdleNeighbour => self.yield_idle(exclude, tier),
             };
             if started {
@@ -1811,43 +1699,6 @@ impl Retained {
                 .slots
                 .iter_mut()
                 .any(|owner| owner.instance != exclude && owner.start_shrink())
-    }
-    /// `Reclaim::OwnBodyCopy`: the asker's own body copy, the weights its
-    /// native body keeps in RAM only so a wake after a park copies them
-    /// (`Completed::copy_bytes`), goes for its KV growth when that makes
-    /// the growth fit. Its next park then evicts it, and its wake reads the
-    /// body from the weight disk. Only the asker's own: a neighbour's copy
-    /// goes only with that neighbour's eviction (`Reclaim::IdleNeighbour`).
-    /// # Safety
-    /// Same serialized owner and retained-stage table as poll.
-    unsafe fn drop_own_copy(&mut self, asker: u64) -> bool {
-        let free =
-            crate::platform::objects::with_memory(|m| m.stats(crate::memory::Tier::Ram).free_bytes);
-        let Some(owner) = self
-            .slots
-            .iter_mut()
-            .find(|owner| owner.instance == asker)
-        else {
-            return false;
-        };
-        if owner.shedding {
-            return true;
-        }
-        let Some((_, need)) = owner.growth_wait else {
-            return false;
-        };
-        let copy = owner.copy_bytes();
-        if copy == 0 || free.saturating_add(copy) < need {
-            return false;
-        }
-        owner.shedding = true;
-        match owner.drop_copy() {
-            Ok(_) => true,
-            Err(_) => {
-                owner.shedding = false;
-                false
-            }
-        }
     }
     /// `Reclaim::IdleNeighbour`: one idle Image yields its original VRAM
     /// and RAM, the one whose VRAM is worth least per byte and whose KV is
@@ -1956,9 +1807,8 @@ impl Retained {
         }
         false
     }
-    /// `Reclaim::SavedPrefixes` and `Reclaim::OwnPrefixes`: give back one
-    /// Instance's idle saved prefixes (`Store::shed`), another Instance's,
-    /// or with `own` the asker's own for its growth, the Instance whose RAM
+    /// `Reclaim::SavedPrefixes`: give back another Instance's idle saved
+    /// prefixes (`Store::shed`), the Instance whose RAM
     /// is worth least per byte first, the least recently active among
     /// equals (`policy::budget::park_order` over the RAM each holds); true
     /// when any RAM came back, named in one `ROLE_PREFIX_RAM reclaimed`
@@ -1966,7 +1816,7 @@ impl Retained {
     /// the asker's hold stands.
     /// # Safety
     /// Same serialized owner, registry and retained-stage table as poll.
-    unsafe fn shed_prefixes(&self, exclude: u64, own: bool) -> bool {
+    unsafe fn shed_prefixes(&self, exclude: u64) -> bool {
         use crate::engine::{owner::registry, policy::budget};
         let now = crate::platform::envelope::role_now_ns();
         let mut order = [budget::Candidate {
@@ -1976,10 +1826,7 @@ impl Retained {
         }; 32];
         let mut found = 0usize;
         for (index, owner) in self.slots.iter().enumerate() {
-            if (owner.instance == exclude) != own || found == order.len() {
-                continue;
-            }
-            if own && owner.growth_wait.is_none() {
+            if owner.instance == exclude || found == order.len() {
                 continue;
             }
             let Ok(instance) = registry::get(owner.instance) else {

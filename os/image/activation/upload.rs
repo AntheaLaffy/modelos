@@ -905,33 +905,6 @@ impl<'c> Upload<'c> {
         super::retirement::buffer(&mut self.metadata)?;
         Ok(true)
     }
-    /// Whether this native upload still maps a copy source (a piece of the
-    /// body's staging), which only its copy engine read; once it is done
-    /// every copy fenced.
-    #[cfg_attr(not(feature = "kernel"), allow(dead_code))]
-    pub(crate) fn sources_mapped(&self) -> bool {
-        self.cache.is_none() && self.done && self.mapped > self.base_maps()
-    }
-    /// Retire its copy-source mappings as one batch while
-    /// its Instance keeps running (no Step of the model reads those VAs),
-    /// so the body may free the staging (`Body::drop_copy`); the targets
-    /// and the command stay mapped. Ok(true) once none is left.
-    /// # Safety
-    /// The serialized owner, with the upload's copies fenced (`done`).
-    #[cfg_attr(not(feature = "kernel"), allow(dead_code))]
-    pub(crate) unsafe fn release_source(
-        &mut self,
-        space: &mut Space<'_>,
-    ) -> Result<bool> {
-        if !self.sources_mapped() {
-            return Ok(true);
-        }
-        if !super::retirement::retire_all(self.slots, self.base_maps()..self.mapped, space)? {
-            return Ok(false);
-        }
-        self.mapped = self.base_maps();
-        Ok(true)
-    }
 }
 
 
