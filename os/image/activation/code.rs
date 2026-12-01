@@ -299,22 +299,9 @@ impl<'c> Code<'c> {
         let asks = Self::room_asks(body, factory)?;
         unsafe {
             objects::with_memory(|memory| {
-                if memory
-                    .needs_room_for_tiered_asks(
-                        0,
-                        asks.iter()
-                            .copied()
-                            .filter(|(tier, _)| *tier == Tier::Ram)
-                            .map(Ok),
-                    )
-                    .map_err(|_| Error::Capacity)?
-                {
-                    return Ok(Some(Tier::Ram));
-                }
-                Ok(memory
-                    .needs_room_for_tiered_asks(0, asks.into_iter().map(Ok))
-                    .map_err(|_| Error::Capacity)?
-                    .then_some(Tier::Vram))
+                memory
+                    .short_tier(0, asks.into_iter().map(Ok))
+                    .map_err(|_| Error::Capacity)
             })
         }
     }

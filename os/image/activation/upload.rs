@@ -290,20 +290,10 @@ impl<'c> Upload<'c> {
         instance: u64,
         asks: I,
     ) -> Result<Admission> {
-        let ram = memory
-            .needs_room_for_tiered_asks(
-                2,
-                asks.clone().filter(|(tier, _)| *tier == Tier::Ram).map(Ok),
-            )
-            .map_err(|_| Error::Capacity)?;
-        let tier = if ram {
-            Tier::Ram
-        } else if memory
-            .needs_room_for_tiered_asks(2, asks.clone().map(Ok))
+        let Some(tier) = memory
+            .short_tier(2, asks.clone().map(Ok))
             .map_err(|_| Error::Capacity)?
-        {
-            Tier::Vram
-        } else {
+        else {
             return Ok(Admission::Fits);
         };
         if memory

@@ -696,6 +696,22 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
     {
         self.room_query(None, preceding, asks)
     }
+    /// The tier `asks` cannot be placed in now: RAM when its RAM asks do not
+    /// fit, else VRAM when all of them together do not, else none.
+    pub(crate) fn short_tier<I>(&self, preceding: usize, asks: I) -> Result<Option<Tier>>
+    where
+        I: IntoIterator<Item = Result<(Tier, Ask)>> + Clone,
+        I::IntoIter: Clone,
+    {
+        let ram = asks
+            .clone()
+            .into_iter()
+            .filter(|ask| ask.as_ref().map_or(true, |(tier, _)| *tier == Tier::Ram));
+        if self.needs_room_for_tiered_asks(preceding, ram)? {
+            return Ok(Some(Tier::Ram));
+        }
+        Ok(self.needs_room_for_tiered_asks(preceding, asks)?.then_some(Tier::Vram))
+    }
     /// An optimistic, read-only reclaim bound. Even every other Instance's
     /// Objects may go, but the asker's accepted/staged owners and owner-zero
     /// system Objects remain. This never frees a grant, pin, map or Version.

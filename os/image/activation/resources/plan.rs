@@ -412,18 +412,14 @@ pub fn resource_plan<const O: usize, const R: usize>(
 ) -> Result<ResourcePlan> {
     let state = if !table.allows(asks)? {
         PlanState::DeferredByBudget
-    } else if memory
-        .needs_room_for_tiered_asks(0, asks.room_asks(Tier::Ram))
-        .map_err(|_| Error::Capacity)?
-    {
-        PlanState::NeedsRoom(Tier::Ram)
-    } else if memory
-        .needs_room_for_tiered_asks(0, asks.room_asks(Tier::Ram).chain(asks.room_asks(Tier::Vram)))
-        .map_err(|_| Error::Capacity)?
-    {
-        PlanState::NeedsRoom(Tier::Vram)
     } else {
-        PlanState::Ready
+        match memory
+            .short_tier(0, asks.room_asks(Tier::Ram).chain(asks.room_asks(Tier::Vram)))
+            .map_err(|_| Error::Capacity)?
+        {
+            Some(tier) => PlanState::NeedsRoom(tier),
+            None => PlanState::Ready,
+        }
     };
     Ok(ResourcePlan { requirements: *asks, state })
 }
