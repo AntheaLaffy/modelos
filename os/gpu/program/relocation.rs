@@ -152,8 +152,13 @@ impl<'a> Trace<'a> {
 
     pub(super) fn note(&mut self, site: RelocationSite) {
         if self.error.is_none() {
-            self.slots[self.used] = RelocationSlot(Some(site));
-            self.used += 1;
+            match self.slots.get_mut(self.used) {
+                Some(slot) => {
+                    *slot = RelocationSlot(Some(site));
+                    self.used += 1;
+                }
+                None => self.error = Some(Error::Bounds),
+            }
         }
     }
 
@@ -219,12 +224,12 @@ impl SlotAddresses {
         self.descriptors + offset as u64
     }
 
-    pub(super) fn descriptor_upload(self, bytes: usize) -> Result<CopyOperands> {
-        Ok(CopyOperands {
+    pub(super) fn descriptor_upload(self, bytes: usize) -> CopyOperands {
+        CopyOperands {
             source: self.descriptor_source.unwrap(),
             destination: self.descriptors,
             bytes: bytes as u32,
-        })
+        }
     }
 
     fn report(self, end: bool) -> u64 {
@@ -239,7 +244,7 @@ fn patch_qmd(
     addresses: SlotAddresses,
     bank: Option<u64>,
     next: Option<NonZeroUsize>,
-) -> Result<()> {
+) {
     let successor = next.map(|offset| addresses.descriptor(offset.get()));
     let signal = addresses.signal;
     let bytes = &mut descriptors[qmd..qmd + 384];
@@ -256,19 +261,17 @@ fn patch_qmd(
     if let Some(child) = successor {
         words[12] = ((child >> 8) as u32).to_le_bytes();
     }
-    Ok(())
 }
 
-fn kernel(site: KernelSite, to: SlotAddresses, descriptors: &mut [u8]) -> Result<()> {
+fn kernel(site: KernelSite, to: SlotAddresses, descriptors: &mut [u8]) {
     let bank = to.descriptor(site.bank);
     let params_begin = to.descriptor(site.start);
     let params_end = to.descriptor(site.start + site.bytes);
-    patch_qmd(descriptors, site.qmd, to, Some(bank), site.next)?;
+    patch_qmd(descriptors, site.qmd, to, Some(bank), site.next);
     let bank_bytes = &mut descriptors[site.bank..site.bank + site.bank_bytes];
     for (offset, address) in [(0x110, bank), (0x348, params_begin), (0x350, params_end)] {
         bank_bytes[offset..offset + 8].copy_from_slice(&address.to_le_bytes());
     }
-    Ok(())
 }
 
 pub(super) fn apply(
@@ -292,21 +295,21 @@ pub(super) fn apply(
             }
             RelocationSite::Copy { slot, operands, worker, patch } => {
                 slot.bind(new.signal, worker.map(|port| workers[port]))
-                    .write(patch.map_or(operands, |port| copies[port]), target.push_words)?;
+                    .write(patch.map_or(operands, |port| copies[port]), target.push_words);
             }
             RelocationSite::Readback { parameter, offset } => {
                 let address = readback.unwrap() + offset;
                 target.descriptor_bytes[parameter..parameter + 8]
                     .copy_from_slice(&address.to_le_bytes());
             }
-            RelocationSite::Kernel(site) => kernel(site, new, target.descriptor_bytes)?,
+            RelocationSite::Kernel(site) => kernel(site, new, target.descriptor_bytes),
             RelocationSite::Captured { qmd, external_bank, next } => {
                 let bank = external_bank.is_none().then(|| new.descriptor(qmd + 384));
-                patch_qmd(target.descriptor_bytes, qmd, new, bank, next)?;
+                patch_qmd(target.descriptor_bytes, qmd, new, bank, next);
             }
             RelocationSite::DescriptorUpload(slot) => {
                 slot.bind(new.signal, None)
-                    .write(new.descriptor_upload(source.recording().bytes)?, target.push_words)?;
+                    .write(new.descriptor_upload(source.recording.bytes), target.push_words);
             }
             command => command.push_command(
                 new, (&source.layout.windows, &source.layout.local), workers, |at, words| {
@@ -316,7 +319,7 @@ pub(super) fn apply(
             )?,
         }
     }
-    let mut recording = source.recording();
+    let mut recording = source.recording;
     if !relocated {
         return Ok(recording);
     }

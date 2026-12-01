@@ -3,7 +3,7 @@
 //! Owns QMD run encoding, root, acquire and CAB5 sequencing. No allocation,
 //! upload, polling, device submission, model policy or alternate owner loop.
 use super::{
-    layout::{emit_root, DescriptorLayout},
+    layout::{captured_offsets, emit_root, native_offsets},
     relocation::{SlotAddresses, Trace as RelocationTrace},
     CoherentFlag, KernelSite, RelocationSite, RelocationSlot,
 };
@@ -77,8 +77,7 @@ fn encode_captured(
     constant0: Option<(&[u8], &mut dyn FnMut(&mut [u8]) -> Result<()>)>,
 ) -> Result<usize> {
     let constant0_bytes = constant0.as_ref().map_or(0, |(bytes, _)| bytes.len());
-    let (bank, qmd, end) =
-        DescriptorLayout::Captured { constant0_bytes }.offsets(list.used);
+    let (bank, qmd, end) = captured_offsets(list.used, constant0_bytes);
     let mut words = launch::captured(captured, release_address, release_value, progress)?;
     if let Some((bytes, rebind)) = constant0 {
         let address = device_va + bank as u64;
@@ -129,10 +128,6 @@ pub(super) struct RecordedLayout {
 }
 
 impl RecordedProgram<'_> {
-    pub(super) fn recording(&self) -> Recording {
-        self.recording
-    }
-
     #[cfg(test)]
     pub(crate) fn descriptors(&self) -> &[u8] {
         self.descriptors
@@ -210,13 +205,12 @@ impl CopySlot {
         Self { release, value, ..self }
     }
 
-    pub(super) fn write(&self, operands: CopyOperands, push: &mut [u32]) -> Result<()> {
+    pub(super) fn write(&self, operands: CopyOperands, push: &mut [u32]) {
         let (copy, wait) = self.packets(operands);
         let packet = &mut push[self.at..self.at + Self::WORDS];
         let (command, acquire) = packet.split_at_mut(copy.len());
         command.copy_from_slice(&copy);
         acquire.copy_from_slice(&wait);
-        Ok(())
     }
 }
 
@@ -431,9 +425,7 @@ impl<'a> Sequence<'a> {
         self.append(|sequence| {
             let count = sequence.next_kernel()?;
             let chained = sequence.list.last.is_some();
-            let (bank, qmd, end) = DescriptorLayout::Native {
-                constant0_bytes: entry.constant0_bytes,
-            }.offsets(sequence.list.used);
+            let (bank, qmd, end) = native_offsets(sequence.list.used, entry.constant0_bytes);
             let bank_va = sequence.base + bank as u64;
             let constants = &mut sequence.stage[bank..qmd];
             let template = &template[..entry.constant0_bytes];
@@ -611,8 +603,7 @@ impl<'a> Sequence<'a> {
         let Some(start) = body else {
             return Ok(u64::from(words[root_argument]) << 8);
         };
-        let (_, qmd, end) = DescriptorLayout::Captured { constant0_bytes: 0 }
-            .offsets(self.list.used);
+        let (_, qmd, end) = captured_offsets(self.list.used, 0);
         let address = self.base + qmd as u64;
         let body = words.get(start..).and_then(|tail| tail.first_chunk()).ok_or(Error::Bounds)?;
         let output = &mut self.stage[qmd..end];
@@ -698,7 +689,7 @@ impl<'a> Sequence<'a> {
                 destination,
                 bytes,
             };
-            slot.write(operands, sequence.push)?;
+            slot.write(operands, sequence.push);
             // The slot write checked the full copy and acquire extent.
             sequence.words += CopySlot::WORDS;
             sequence.copies = count;
@@ -807,8 +798,7 @@ impl<'a> Sequence<'a> {
                 value,
                 external: false,
             };
-            let upload = self.addresses().descriptor_upload(self.list.used)?;
-            slot.write(upload, self.push)?;
+            slot.write(self.addresses().descriptor_upload(self.list.used), self.push);
             self.note_relocation(RelocationSite::DescriptorUpload(slot));
         }
         if let Some(at) = self.list.last {
@@ -977,7 +967,7 @@ struct Invocation {
                 CopyOperands {
                     source: source.virtual_address(),
                     destination: target.virtual_address(),
-                    bytes: recorded.recording().bytes as u32,
+                    bytes: recorded.recording.bytes as u32,
                 },
                 recorded.push_words(),
             );
@@ -1355,7 +1345,7 @@ struct Invocation {
             argument,
             old_readback,
         );
-        assert_eq!(replayed, direct.recording());
+        assert_eq!(replayed, direct.recording);
         assert_eq!(
             &original_slot.descriptor_bytes[..replayed.bytes],
             direct.descriptors()
@@ -1384,7 +1374,7 @@ struct Invocation {
             (rebound.roots, rebound.kernels, rebound.copies),
             (2, 4, 4 + u32::from(upload)),
         );
-        assert_eq!(rebound, fresh.recording());
+        assert_eq!(rebound, fresh.recording);
         assert_eq!(
             &target.descriptor_bytes[..rebound.bytes],
             fresh.descriptors()

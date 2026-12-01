@@ -7,26 +7,18 @@ use crate::gpu::{
     Result,
 };
 
-/// The CB0 placement of a launch in a complete composition.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum DescriptorLayout {
-    Native { constant0_bytes: usize },
-    Captured { constant0_bytes: usize },
+/// The (bank, qmd, end) offsets of a launch within the descriptor staging
+/// already admitted by Sequence. A native launch puts CB0 first; a captured
+/// one puts its QMD first.
+pub(super) fn native_offsets(used: usize, constant0_bytes: usize) -> (usize, usize, usize) {
+    let at = (used + 255) & !255;
+    let qmd = (at + constant0_bytes + 255) & !255;
+    (at, qmd, qmd + 384)
 }
 
-impl DescriptorLayout {
-    /// Offsets within the descriptor staging already admitted by Sequence.
-    pub(super) fn offsets(self, used: usize) -> (usize, usize, usize) {
-        let at = (used + 255) & !255;
-        match self {
-            Self::Native { constant0_bytes } => {
-                let qmd = (at + constant0_bytes + 255) & !255;
-                (at, qmd, qmd + 384)
-            }
-            Self::Captured { constant0_bytes } => (at + 384, at, at + 384 + constant0_bytes),
-        }
-    }
-
+pub(super) fn captured_offsets(used: usize, constant0_bytes: usize) -> (usize, usize, usize) {
+    let at = (used + 255) & !255;
+    (at + 384, at, at + 384 + constant0_bytes)
 }
 
 pub(super) const CONTEXT_ROOT_WORDS: usize = 23;
