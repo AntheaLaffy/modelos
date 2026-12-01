@@ -1456,96 +1456,6 @@ impl Owner {
         }
     }
 
-    /// Return a cold wake whose unposted staging reservation was refused.
-    unsafe fn defer_cold_staging(&mut self, need: u64, free: u64) -> crate::Result<()> {
-        if !matches!(self.native_image, Some(Ok(_))) || self.native_upload_started {
-            return Err(crate::Error::State);
-        }
-        self.retained_activations
-            .as_mut()
-            .ok_or(crate::Error::State)?
-            .reserve()?;
-        let mut body = match self.body.take() {
-            Some(Ok(body)) => body,
-            other => {
-                self.body = other;
-                return Err(crate::Error::State);
-            }
-        };
-        let next = match body.next_step_id() {
-            Ok(next) => next.max(self.next_activation_step),
-            Err(error) => {
-                self.body = Some(Ok(body));
-                return Err(error);
-            }
-        };
-        match body.retire() {
-            Ok(true) => {}
-            Ok(false) => {
-                self.body = Some(Ok(body));
-                return Err(crate::Error::State);
-            }
-            Err(error) => {
-                self.body = Some(Ok(body));
-                return Err(error);
-            }
-        }
-        let parts = match body.into_parts(next) {
-            Ok(parts) => parts,
-            Err((error, body)) => {
-                self.body = Some(Ok(body));
-                return Err(error);
-            }
-        };
-        let Some(Ok(image)) = self.native_image.as_mut() else {
-            unreachable!()
-        };
-        match image.return_parts(parts) {
-            Ok(()) => {}
-            Err((error, parts)) => {
-                self.body = Some(image::activation::body::Body::new(
-                    parts,
-                    envelope::role_now_ns(),
-                ));
-                return Err(error);
-            }
-        }
-        self.next_activation_step = next;
-        let instance = self
-            .native_image
-            .as_ref()
-            .and_then(|r| r.as_ref().ok())
-            .and_then(|image| image.instance())
-            .ok_or(crate::Error::State)?;
-        let request = self.restoring.ok_or(crate::Error::State)?;
-        let source = self.current_source.ok_or(crate::Error::State)?;
-        let retained = self
-            .retained_activations
-            .as_mut()
-            .ok_or(crate::Error::State)?;
-        super::super::owner::registry::get(instance)?.refuse_wake(request.ticket)?;
-        let Some(Ok(image)) = self.native_image.take() else {
-            unreachable!()
-        };
-        retained.keep(
-            image,
-            source,
-            instance,
-            need,
-            self.next_activation_step,
-            (None, None, None),
-            self.restore_channel.take(),
-            self.restore_growth.take(),
-            self.restore_tokens,
-        );
-        let _ = retained.refusal(b"ROLE_RAM_REFUSED wake_staging instance=", instance, need, free);
-        self.restoring = None;
-        self.restore_failed = false;
-        self.current_source = None;
-        self.reset_image_stages();
-        Ok(())
-    }
-
     /// An activation or a cold wake whose RAM nothing reclaimable can
     /// provide, before its first read: its body gives its reader back to
     /// the Image and the Instance is held as a fully evicted one with its
@@ -1625,9 +1535,25 @@ impl Owner {
                 .retained_activations
                 .as_mut()
                 .ok_or(crate::Error::State)?;
-            images.keep(image, source, instance, need, next, (None, None, None), None, None, 0);
+            images.keep(
+                image,
+                source,
+                instance,
+                need,
+                next,
+                (None, None, None),
+                self.restore_channel.take(),
+                self.restore_growth.take(),
+                if wake.is_some() { self.restore_tokens } else { 0 },
+            );
             let _ = images.refusal(b"ROLE_RAM_REFUSED activation instance=", instance, need, free);
-            self.next_activation_step = self.next_activation_step.max(next);
+            if wake.is_some() {
+                self.restoring = None;
+                self.restore_failed = false;
+                self.current_source = None;
+                self.reset_image_stages();
+                return Ok(());
+            }
             self.start_next_image(
                 self.next_activation_step
                     .checked_add(1)
