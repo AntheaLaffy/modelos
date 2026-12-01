@@ -49,6 +49,9 @@ impl<'a> SlotStorage<'a> {
 struct SlotCell<'a> {
     storage: SlotStorage<'a>,
     held: Cell<bool>,
+    /// The installed Program whose bytes the slot holds as its last bind left
+    /// them; zero when none does.
+    bound: Cell<u64>,
 }
 
 impl<'a> SlotCell<'a> {
@@ -56,6 +59,7 @@ impl<'a> SlotCell<'a> {
         Self {
             storage,
             held: Cell::new(false),
+            bound: Cell::new(0),
         }
     }
 }
@@ -181,16 +185,19 @@ pub unsafe fn bind<'s, 'a, 'd>(
     {
         return Err(Error::Invalid);
     }
+    let current = slot.slot.bound.replace(0) == record.program;
     let recording = record
         .template
         .prepare(
             &mut storage,
             copies,
             relocated,
+            current,
             workers,
             record.readback.map(|source| (source, areas.readback)),
         )
         .map_err(|_| Error::Invalid)?;
+    slot.slot.bound.set(record.program);
     Ok(BoundProgram {
         record,
         slot,

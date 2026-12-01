@@ -11,10 +11,9 @@ use crate::{
 };
 
 impl RecordedProgram<'_> {
-    fn restore(&self, storage: &mut Storage<'_>) -> relocation::SlotAddresses {
+    fn restore(&self, storage: &mut Storage<'_>) {
         storage.descriptor_bytes[..self.descriptors.len()].copy_from_slice(self.descriptors);
         storage.push_words[..self.push_words.len()].copy_from_slice(self.push_words);
-        relocation::SlotAddresses::for_storage(storage)
     }
 }
 
@@ -68,25 +67,31 @@ impl<'a> ProgramTemplate<'a> {
 
     /// Restore the recording and bind its declared COPY and readback ports.
     /// The bind owner establishes whether the slot's Mapping identities changed.
-    /// A refused preparation leaves the slot unpublished.
+    /// `current` says the slot already holds this recording as an earlier bind
+    /// left it: only the per-Step sites are written again. A refused
+    /// preparation leaves the slot unpublished.
     pub(crate) fn prepare(
         &self,
         storage: &mut Storage<'_>,
         copies: &[CopyOperands],
         relocated: bool,
+        current: bool,
         workers: &[&CoherentFlag<'_>],
         readback: Option<(MappedRange<'_>, MappedRange<'_>)>,
     ) -> Result<Recording> {
         let readback = readback.map(|(_, target)| target.address());
         let relocations = self.original.relocations;
-        let addresses = self.original.restore(storage);
+        if !current {
+            self.original.restore(storage);
+        }
+        let addresses = relocation::SlotAddresses::for_storage(storage);
         // The same-slot prefix contains only worker sites and patchable COPY sites.
         relocation::apply(
             &self.original,
             storage,
             addresses,
             copies,
-            if relocated { relocations } else { &relocations[..self.patch_end] },
+            if relocated && !current { relocations } else { &relocations[..self.patch_end] },
             workers,
             relocated,
             readback,
