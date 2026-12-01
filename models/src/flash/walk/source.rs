@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! A prompt fill starts on an accepted CPU Op and retains that ticket across
 //! Pending turns until every source reader reaches its quiet fence.
-use super::{round_clock, Fills, PromptFill, MAX_MISSES, PROMPT_SOURCE};
+use super::{Fills, PromptFill, MAX_MISSES, PROMPT_SOURCE};
 use core::{
-    sync::atomic::{AtomicU32, AtomicU64, Ordering},
+    sync::atomic::{AtomicU32, Ordering},
     task::Poll,
 };
 use modelos_core::{
@@ -21,7 +21,6 @@ pub(super) struct Task {
     state: AtomicU32,
     fence: AtomicU32,
     ple_round: AtomicU32,
-    started: AtomicU64,
 }
 impl Task {
     pub const fn new() -> Self {
@@ -30,7 +29,6 @@ impl Task {
             state: AtomicU32::new(IDLE),
             fence: AtomicU32::new(0),
             ple_round: AtomicU32::new(0),
-            started: AtomicU64::new(0),
         }
     }
     pub(super) fn state(&self) -> u32 {
@@ -86,7 +84,6 @@ impl Task {
                 self.state.store(DONE, Ordering::Release);
                 return Poll::Ready(Err(Error::Engine));
             }
-            self.started.store(round_clock(), Ordering::Relaxed);
             self.fence.store(fills.publish().fence, Ordering::Relaxed);
             self.state.store(RUNNING, Ordering::Release);
         }
@@ -96,12 +93,6 @@ impl Task {
         // An error report does not fence other accepted disk writers.
         if quiet.load(Ordering::Acquire) != target {
             return Poll::Pending;
-        }
-        if ple == 0 {
-            fills.spent_fill.fetch_add(
-                round_clock().saturating_sub(self.started.load(Ordering::Relaxed)),
-                Ordering::Relaxed,
-            );
         }
         self.state.store(DONE, Ordering::Release);
         Poll::Ready(fills.complete(PromptFill {

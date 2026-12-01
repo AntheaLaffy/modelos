@@ -130,7 +130,7 @@ pub(crate) const MAX_ROWS: usize = 8;
 const POOL_CHUNK: usize = modelos_core::memory::tier::POOL_CHUNK;
 const POOL_CHUNKS: usize = modelos_core::memory::tier::POOL_CHUNKS;
 
-/// The clock a round's times (`FillState`'s `spent_*`) are taken with: the
+/// The clock the owner's service times are taken with: the
 /// guest's calibrated TSC (`runtime::now_ns`), and under test the host's
 /// monotonic clock, since `now_ns` reads 0 off the guest.
 fn round_clock() -> u64 {
@@ -182,16 +182,6 @@ struct Fills {
     /// nonzero once a walk failed: the helpers' signals to stop.
     walked: AtomicU64,
     abort: AtomicU32,
-    /// Nanoseconds the walk spent this round planning (to flagA and flagB),
-    /// waiting for its fills, and computing its CPU share.
-    spent_plan: AtomicU64,
-    spent_fill: AtomicU64,
-    spent_compute: AtomicU64,
-    /// Nanoseconds the walk waited for the GPU this round: from raising one
-    /// step's `flag` to the next step's doorbell (the GPU's combine and the
-    /// next layer up to its routing), and before the first doorbell.
-    spent_gpu: AtomicU64,
-    spent_first: AtomicU64,
     /// Each pool chunk's GPU address where the GPU maps it, else 0. Nothing
     /// maps the pool for the GPU yet, so the `probe` share reads none
     /// (docs/design-status.md part 11).
@@ -244,10 +234,6 @@ struct Fills {
     /// The table probe: 1 when row 12,345 decoded to the original's values,
     /// 2 when it did not.
     probe: AtomicU32,
-    /// The first step (+ 1) whose `x` rows the walk found non-finite, and
-    /// the first whose CPU `ymiss` rows were; 0 for none.
-    bad_x: AtomicU32,
-    bad_y: AtomicU32,
 }
 
 /// One source request, not a Step completion. Its fence distinguishes
@@ -315,33 +301,6 @@ impl Fills {
         }
         Ok(true)
     }
-    /// The captured walk asks for its missed blobs in one request, which
-    /// the owner's pass reads on every free lane of the weight reader
-    /// (`Filler::serve_request`), then the wait until no read of it is left
-    /// (a failed read can leave other lanes writing). The wait is the
-    /// round's fill time.
-    fn fill(&self, layer: u32, experts: &[u32]) -> Result<PromptFill> {
-        let started = round_clock();
-        let result = self
-            .begin(layer, experts)
-            .and_then(|request| self.wait_quiet(request).map(|()| request));
-        self.spent_fill
-            .fetch_add(round_clock().saturating_sub(started), Ordering::Relaxed);
-        result
-    }
-    /// A composed round's staged CPU share (`compute::Task`): `execute` on
-    /// each of its Experts in the request's order, timed as the walk's own
-    /// CPU share is (`spent_compute`).
-    fn run_share(
-        &self,
-        execute: impl FnMut(&compute::Descriptor, i32, usize) -> Result<()>,
-    ) -> Result<()> {
-        let started = round_clock();
-        let result = self.compute.run_with(execute);
-        self.spent_compute
-            .fetch_add(round_clock().saturating_sub(started), Ordering::Relaxed);
-        result
-    }
 }
 
 /// What the owner's waiting line prints about the walk and the fills.
@@ -359,18 +318,6 @@ pub struct FillState {
     /// Missed Experts the RAM tier held (no read), and its slots.
     pub held: u64,
     pub slots: u32,
-    pub bad_x: u32,
-    pub bad_y: u32,
-    /// This round's walk time: planning, waiting for fills, the CPU share,
-    /// the GPU, and before the first routing. A composed round takes the
-    /// same five from its stages: the owner's planning and recording, its
-    /// source Ops' waits, its CPU share Ops, its GPU stages' wall time
-    /// (`Filler::stage_fenced`), and up to layer 0's routing.
-    pub spent_plan: u64,
-    pub spent_fill: u64,
-    pub spent_compute: u64,
-    pub spent_gpu: u64,
-    pub spent_first: u64,
 }
 
 /// What one owner pass did with the Expert request (`Filler::serve_request`):
@@ -438,10 +385,6 @@ pub struct Filler {
     /// the table at activation (`adopt`), then each later one
     /// (`set_placement`). Nothing is kept before a table names a share.
     ram_keep: Cell<u16>,
-    /// A composed round's owner marks for its times: when the round opened,
-    /// and when the stage in flight issued its GPU Program (0: none).
-    opened: Cell<u64>,
-    issued: Cell<u64>,
     /// The RAM tier: its pool, tables and eviction policy.
     tier: modelos_core::memory::tier::RamTier,
     /// The entries of the request being served that need a read.
@@ -504,11 +447,6 @@ impl Filler {
                 board_error: AtomicU32::new(0),
                 walked: AtomicU64::new(0),
                 abort: AtomicU32::new(0),
-                spent_plan: AtomicU64::new(0),
-                spent_fill: AtomicU64::new(0),
-                spent_compute: AtomicU64::new(0),
-                spent_gpu: AtomicU64::new(0),
-                spent_first: AtomicU64::new(0),
                 gpu_chunks: [const { AtomicU64::new(0) }; POOL_CHUNKS],
                 pcie_num: AtomicU32::new(PCIE_IMAGE),
                 pcie_image: AtomicU32::new(0),
@@ -537,8 +475,6 @@ impl Filler {
                 ple_ready: AtomicU32::new(0),
                 ple_quiet: AtomicU32::new(0),
                 probe: AtomicU32::new(0),
-                bad_x: AtomicU32::new(0),
-                bad_y: AtomicU32::new(0),
             },
             prompt: Cell::new(None),
             #[cfg(feature = "kernel")]
@@ -550,8 +486,6 @@ impl Filler {
             #[cfg(any(feature = "kernel", test))]
             seed_error: Cell::new(None),
             ram_keep: Cell::new(0),
-            opened: Cell::new(0),
-            issued: Cell::new(0),
             tier: modelos_core::memory::tier::RamTier::new(),
             need: UnsafeCell::new([0; MAX_MISSES]),
             need_count: Cell::new(0),
@@ -1156,20 +1090,6 @@ impl Filler {
     /// `decode` is whether it runs decode rows, whose routings the adaptive
     /// tier counts.
     pub(crate) fn open_round(&self, alone: bool, decode: bool) {
-        // The round's times start at 0: the walk's rounds take theirs in
-        // `walk_round` (and clear them again at step 0), a composed round
-        // from its stages (`stage_fenced`).
-        for spent in [
-            &self.fills.spent_plan,
-            &self.fills.spent_fill,
-            &self.fills.spent_compute,
-            &self.fills.spent_gpu,
-            &self.fills.spent_first,
-        ] {
-            spent.store(0, Ordering::Relaxed);
-        }
-        self.opened.set(round_clock());
-        self.issued.set(0);
         self.fills
             .round_decode
             .store(u32::from(decode), Ordering::Relaxed);
@@ -1191,42 +1111,6 @@ impl Filler {
             PCIE_IMAGE
         };
         self.fills.round_pcie.store(share, Ordering::Relaxed);
-    }
-    /// A composed round recorded a stage with a GPU Program: from now until
-    /// the owner continues past its fence is the round's GPU time.
-    pub(crate) fn stage_issued(&self) {
-        self.issued.set(round_clock());
-    }
-    /// The owner continues a composed round after a stage fenced. A GPU
-    /// stage's wall time goes to `spent_gpu`; the returned time starts the
-    /// owner's own planning and recording of the next stage
-    /// (`stage_planned`).
-    pub(crate) fn stage_fenced(&self) -> u64 {
-        let now = round_clock();
-        let issued = self.issued.replace(0);
-        if issued != 0 {
-            self.fills
-                .spent_gpu
-                .fetch_add(now.saturating_sub(issued), Ordering::Relaxed);
-        }
-        now
-    }
-    /// The owner's time from `stage_fenced`'s `entered` to here: the routing
-    /// split, tables and Program recording of a composed round's next stage,
-    /// its share of `spent_plan`.
-    pub(crate) fn stage_planned(&self, entered: u64) {
-        self.fills
-            .spent_plan
-            .fetch_add(round_clock().saturating_sub(entered), Ordering::Relaxed);
-    }
-    /// A composed round reached layer 0's routing: the time before it (its
-    /// inputs, prelude and first attention) is `spent_first`, as the walk's
-    /// wait for its first doorbell is.
-    pub(crate) fn first_routing(&self) {
-        self.fills.spent_first.store(
-            round_clock().saturating_sub(self.opened.get()),
-            Ordering::Relaxed,
-        );
     }
     /// Read the Instance's placement table: the RAM tier's eviction order
     /// and the `probe` Join's share over PCIe (the table's fixed one, and
@@ -1492,13 +1376,6 @@ impl Filler {
             reads,
             held: self.tier.held(),
             slots: self.tier.slots(),
-            bad_x: f.bad_x.load(Ordering::Relaxed),
-            bad_y: f.bad_y.load(Ordering::Relaxed),
-            spent_plan: f.spent_plan.load(Ordering::Relaxed),
-            spent_fill: f.spent_fill.load(Ordering::Relaxed),
-            spent_compute: f.spent_compute.load(Ordering::Relaxed),
-            spent_gpu: f.spent_gpu.load(Ordering::Relaxed),
-            spent_first: f.spent_first.load(Ordering::Relaxed),
         }
     }
     /// Entry `k` of the request last begun, in the order it named them.
@@ -2017,8 +1894,6 @@ pub(crate) struct Walk<'a> {
     /// plan's staging slots, which bound a layer's PCIe groups.
     pcie_num: u32,
     staging_cap: usize,
-    /// Wall-clock start of the current GPU wait across AP turns.
-    waiting_since: u64,
 }
 
 /// Mark the residency table's entries past the cache's `filled` slots as
@@ -2150,7 +2025,6 @@ impl<'a> Walk<'a> {
             tail_eligible: false,
             pcie_num: plan.pcie_num.min(256),
             staging_cap: plan.staging_cap as usize,
-            waiting_since: 0,
         };
         super::runtime::note(
             b"ROLE_GRAPH_PCIE mode=",
@@ -2314,12 +2188,14 @@ impl<'a> Walk<'a> {
             fills.board_done.fetch_add(1, Ordering::AcqRel);
         }
     }
-    /// Ask the owner for the step's missed blobs and wait until they are in
-    /// the pool, timed through the same begin/complete source protocol.
+    /// The captured walk asks for its missed blobs in one request, which
+    /// the owner's pass reads on every free lane of the weight reader
+    /// (`Filler::serve_request`), then waits until no read of it is left (a
+    /// failed read can leave other lanes writing).
     fn fill(&mut self, step: u32, misses: &[u32]) -> Result<()> {
         let fills = unsafe { &*self.fills };
         self.mark(step, 3, misses.len());
-        fills.fill(step, misses).map(|_| ())
+        fills.begin(step, misses).and_then(|request| fills.wait_quiet(request))
     }
 
     /// Expert `expert` (pool slot `slot`) for every pair that routes to it,
@@ -2403,7 +2279,7 @@ impl CpuKernels for Walk<'_> {
         } else if kernel == PROMPT_COMPUTE {
             let fills = unsafe { &*self.fills };
             let scratch = self.scratch;
-            fills.run_share(|d, expert, blob| compute::execute(d, expert, blob, scratch))
+            fills.compute.run_with(|d, expert, blob| compute::execute(d, expert, blob, scratch))
         } else if kernel == ROUND {
             let core::task::Poll::Ready(result) = self.walk_round(args, rows) else {
                 return core::task::Poll::Pending;
@@ -2449,22 +2325,10 @@ impl Walk<'_> {
         if k >= steps {
             return Poll::Ready(Ok(()));
         }
-        let now = super::runtime::now_ns();
-        if self.waiting_since == 0 {
-            self.waiting_since = now;
-        }
         if unsafe { &*self.seq }.load(Ordering::Acquire) < k + 1 {
             return Poll::Pending;
         }
-        let waited = now.saturating_sub(self.waiting_since);
-        if k == 0 {
-            fills.spent_gpu.store(0, Ordering::Relaxed);
-            fills.spent_first.store(waited, Ordering::Relaxed);
-        } else {
-            fills.spent_gpu.fetch_add(waited, Ordering::Relaxed);
-        }
         if let Err(error) = self.walk_step(round | u64::from(k), rows) {
-            self.waiting_since = 0;
             return Poll::Ready(Err(error));
         }
         fills
@@ -2472,9 +2336,7 @@ impl Walk<'_> {
             .fetch_max(round | u64::from(k + 1), Ordering::Release);
         fence(Ordering::SeqCst);
         unsafe { &*self.flag }.store(k + 1, Ordering::Release);
-        self.waiting_since = super::runtime::now_ns();
         if k + 1 == steps {
-            self.waiting_since = 0;
             Poll::Ready(Ok(()))
         } else {
             Poll::Pending
@@ -2487,31 +2349,12 @@ impl Walk<'_> {
             return Err(Error::Invalid);
         }
         self.mark(step, 1, 0);
-        let started = super::runtime::now_ns();
-        if step == 0 {
-            let fills = unsafe { &*self.fills };
-            for spent in [&fills.spent_plan, &fills.spent_fill, &fills.spent_compute] {
-                spent.store(0, Ordering::Relaxed);
-            }
-        }
         let tokens = rows.count as usize;
         let n = rows.count.checked_mul(self.top_k).ok_or(Error::Capacity)?;
         if n > self.cap || tokens > MAX_ROWS {
             return Err(Error::Capacity);
         }
         let n = n as usize;
-        // Where non-finite values first appear: this layer's MoE input.
-        let fills = unsafe { &*self.fills };
-        if step == 0 {
-            fills.bad_x.store(0, Ordering::Relaxed);
-            fills.bad_y.store(0, Ordering::Relaxed);
-        }
-        if fills.bad_x.load(Ordering::Relaxed) == 0
-            && (0..tokens * self.width)
-                .any(|i| !unsafe { self.x.add(i).read_volatile() }.is_finite())
-        {
-            fills.bad_x.store(step + 1, Ordering::Relaxed);
-        }
         let id = |i: usize| unsafe { self.ids.add(i).read_volatile() };
         let fills = unsafe { &*self.fills };
         let tail = fills.round_tail.load(Ordering::Relaxed) as usize;
@@ -2692,10 +2535,6 @@ impl Walk<'_> {
             (*self.flag_b).store(step + 1, Ordering::Release);
         }
         self.mark(step, 2, cpu);
-        let planned = super::runtime::now_ns();
-        fills
-            .spent_plan
-            .fetch_add(planned.saturating_sub(started), Ordering::Relaxed);
         if cpu + fetches != 0 {
             // One request: the PCIe share's claims, then the CPU's reads.
             self.fill(step, &misses[..fetches + cpu])?;
@@ -2723,15 +2562,8 @@ impl Walk<'_> {
                 }
             }
             let spent = super::runtime::now_ns().saturating_sub(filled);
-            fills.spent_compute.fetch_add(spent, Ordering::Relaxed);
             fills.pool_ns.fetch_add(spent, Ordering::Relaxed);
             fills.pool_jobs.fetch_add(cpu as u64, Ordering::Relaxed);
-            if fills.bad_y.load(Ordering::Relaxed) == 0
-                && (0..n * self.width)
-                    .any(|i| !unsafe { self.ymiss.add(i).read_volatile() }.is_finite())
-            {
-                fills.bad_y.store(step + 1, Ordering::Relaxed);
-            }
         }
         // Layer 0's release lets layer 1 copy the `ple` port: its rows first.
         if step == 0 {

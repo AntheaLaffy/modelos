@@ -1359,9 +1359,6 @@ impl<'a> FlashSlot<'a> {
         }
         let mut r = self.native.take().ok_or(Error::State)?;
         let phase = r.phase;
-        // The stage that fenced, then the owner's own time to the next one:
-        // the round's times its retirement line prints.
-        let entered = self.filler.map_or(0, |filler| filler.stage_fenced());
         let result = (|| {
             self.finish_transfer(&mut r)?;
             let filler = self.filler.ok_or(Error::State)?;
@@ -1435,9 +1432,6 @@ impl<'a> FlashSlot<'a> {
                 Phase::Route => {
                     if r.reset {
                         self.uploaded.set(true);
-                    }
-                    if r.layer == 0 {
-                        filler.first_routing();
                     }
                     self.prompt_plan(&mut r, nodes)
                 }
@@ -1595,14 +1589,6 @@ impl<'a> FlashSlot<'a> {
                     (b" code=", error as u64),
                 ],
             );
-        }
-        if let Some(filler) = self.filler {
-            filler.stage_planned(entered);
-            // A retained allocation alone is not an issued GPU stage: Scan
-            // can keep it while an actual source-only CPU Op or CE runs.
-            if result.is_ok() && self.device.as_ref().is_some_and(|d| d.prepared().is_some()) {
-                filler.stage_issued();
-            }
         }
         self.native = Some(r);
         result

@@ -342,10 +342,10 @@ mod tests {
         let mut seen = std::vec::Vec::new();
         filler
             .fills
-            .run_share(|d, expert, blob| {
+            .compute
+            .run_with(|d, expert, blob| {
                 assert_eq!(d.count, 4);
                 seen.push((expert, blob));
-                std::thread::sleep(std::time::Duration::from_micros(20));
                 Ok(())
             })
             .unwrap();
@@ -354,8 +354,7 @@ mod tests {
             [(41, 0x10000), (3, 0x20000), (17, 0x30000), (9, 0x40000)],
             "every Expert of the request, in its order, each from its own blob"
         );
-        assert!(filler.state().spent_compute >= 80_000);
-        // A failed Expert ends the share; the time still counts.
+        // A failed Expert ends the share.
         unsafe { filler.retire_prompt_compute() }.unwrap();
         let task = unsafe {
             filler.fills.compute.stage(
@@ -369,7 +368,7 @@ mod tests {
         .unwrap();
         let mut calls = 0;
         assert_eq!(
-            filler.fills.run_share(|_, _, _| {
+            filler.fills.compute.run_with(|_, _, _| {
                 calls += 1;
                 if calls == 2 {
                     Err(Error::Engine)
