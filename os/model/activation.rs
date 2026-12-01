@@ -230,16 +230,9 @@ pub trait Model<'a> {
         Ok(layout)
     }
     /// Exact argument and device staging requirements at this Image envelope.
-    fn execution_layout(&self, registry: Registry<'_>) -> Result<ExecutionLayout>;
-    /// Device-shaped scratch can use the actual compute-unit count; the
-    /// default has no device-specific extension to its declared layout.
-    fn execution_layout_for_device(
-        &self,
-        registry: Registry<'_>,
-        _compute_units: u32,
-    ) -> Result<ExecutionLayout> {
-        self.execution_layout(registry)
-    }
+    /// Device-shaped scratch uses the actual compute-unit count.
+    fn execution_layout(&self, registry: Registry<'_>, compute_units: u32)
+        -> Result<ExecutionLayout>;
     /// The same layout before Code binds a registry, from the largest
     /// constant bank 0 among the Image's entries and the device's compute
     /// units. Graph residency counts its workspace and descriptors in the

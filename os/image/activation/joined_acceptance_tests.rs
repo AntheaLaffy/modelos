@@ -58,7 +58,7 @@ impl Model<'static> for NativeModel {
     fn state_layout(&self) -> Result<StateLayout> {
         unreachable!("only the mapped Acceptance handoff is exercised")
     }
-    fn execution_layout(&self, _registry: Registry<'_>) -> Result<ExecutionLayout> {
+    fn execution_layout(&self, _registry: Registry<'_>, _units: u32) -> Result<ExecutionLayout> {
         unreachable!("only the mapped Acceptance handoff is exercised")
     }
     unsafe fn initialize_metadata(

@@ -137,7 +137,7 @@ impl Acceptance {
     fn execution(resources: &Resources<'static>) -> Result<ExecutionLayout> {
         resources
             .model()
-            .execution_layout_for_device(resources.registry()?, resources.compute_units()?)
+            .execution_layout(resources.registry()?, resources.compute_units()?)
     }
     pub(crate) fn room_requests(resources: &Resources<'static>) -> Result<[(u64, u64); 2]> {
         Self::device_bytes(Self::execution(resources)?)
