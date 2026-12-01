@@ -127,9 +127,6 @@ impl super::FlashSlot<'_> {
         let index = self.slot(work)?;
         let request = self.requests[index].as_ref().ok_or(Error::State)?;
         let frame = self.native_execution.ok_or(Error::State)?;
-        if self.program.is_some() || self.native.is_some() {
-            return Err(Error::State);
-        }
         if let StateCopy::Restore(version) = copy {
             let key = request
                 .prompt

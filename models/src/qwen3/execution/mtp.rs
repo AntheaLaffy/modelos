@@ -426,9 +426,6 @@ impl<'a> MtpWorker<'a> {
         }
     }
     pub(crate) unsafe fn bind(&'a self) -> Result<modelos_core::engine::CpuDevice<'a, 1>> {
-        if (*self.assignment.get()).is_some() {
-            return Err(Error::State);
-        }
         if modelos_core::engine::cpu::dispatch::online_workers() == 0 {
             return Err(Error::Capacity);
         }

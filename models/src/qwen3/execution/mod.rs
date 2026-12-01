@@ -437,9 +437,6 @@ impl<'a> Native<'a> {
         w: Work,
         copy: modelos_core::model::runtime::StateCopy,
     ) -> Result<(&modelos_core::memory::state::kv::KvReservation, &[u32])> {
-        if !self.is_idle() {
-            return Err(Error::State);
-        }
         let inputs = &self.compiler.inputs;
         let prompt = match copy {
             modelos_core::model::runtime::StateCopy::Restore(_) => inputs.prompt(w)?,

@@ -287,9 +287,6 @@ impl<'a> FlashSlot<'a> {
         let plan = r.banked.ok_or(Error::State)?;
         let window = r.window.ok_or(Error::State)?;
         let frame = self.native_execution.ok_or(Error::State)?;
-        if out.len() != r.batch.len() {
-            return Err(Error::State);
-        }
         let target = unsafe { window.target_tokens(self.model().image().description().vocab) }?;
         let tokens = window.inputs().tokens();
         let mut answers = plan.answers;

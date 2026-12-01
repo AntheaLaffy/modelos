@@ -23,13 +23,6 @@ impl<'a> FlashSlot<'a> {
         owned: bool,
         banked: Option<native_batch::NativeBatch>,
     ) -> Result<usize> {
-        if nodes.is_empty()
-            || self.program.is_some()
-            || self.native.is_some()
-            || self.round.is_some()
-        {
-            return Err(Error::State);
-        }
         if !owned {
             self.native_untracked()?;
         }

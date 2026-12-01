@@ -152,13 +152,6 @@ impl<'a> FlashSlot<'a> {
         nodes: &mut [Node<'static>],
         checkout: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
     ) -> Result<usize> {
-        if nodes.is_empty()
-            || self.program.is_some()
-            || self.native.is_some()
-            || self.round.is_some()
-        {
-            return Err(Error::State);
-        }
         let work = *batch.first().ok_or(Error::Invalid)?;
         let request = self.slot(work)?;
         let r = self.requests[request].as_ref().ok_or(Error::State)?;
