@@ -2,7 +2,7 @@
 //! Original SM120 blockscaled parameter templates and named operand views.
 //! CUTLASS defines the descriptor geometry; the Image producer removes host
 //! padding and addresses. This leaf only relocates the six explicit operands.
-use super::{Invocation, Op};
+use super::{image::{wide, word}, Invocation, Op};
 use modelos_core::gpu::{program::{KernelRecipe, ParameterPatch}, Error, Result};
 use modelos_core::memory::state::transfer::MappedRange;
 
@@ -29,22 +29,6 @@ pub struct Operands<'a> {
     pub weight_scale: MappedRange<'a>,
     pub alpha: MappedRange<'a>,
     pub output: MappedRange<'a>,
-}
-fn word(data: &[u8], at: usize) -> Result<u32> {
-    let bytes = data
-        .get(at..at.checked_add(4).ok_or(Error::Bounds)?)
-        .ok_or(Error::Bounds)?;
-    Ok(u32::from_le_bytes(
-        bytes.try_into().map_err(|_| Error::Bounds)?,
-    ))
-}
-fn wide(data: &[u8], at: usize) -> Result<u64> {
-    let bytes = data
-        .get(at..at.checked_add(8).ok_or(Error::Bounds)?)
-        .ok_or(Error::Bounds)?;
-    Ok(u64::from_le_bytes(
-        bytes.try_into().map_err(|_| Error::Bounds)?,
-    ))
 }
 impl<'a> Template<'a> {
     /// Model-private metadata carried as Image data, not another Image or

@@ -2,21 +2,13 @@
 //! Address-free original compiled facts; the common Image selects Programs.
 //! Launch geometry is a source witness. Runtime shapes still use the model's
 //! checked leaf builders and the sole owner's admitted buffers/resources.
-use super::{gdn, image::Schema, linear, norm, prefill, prefill_qkv, transform, Op};
+use super::{gdn, image::{word, Schema}, linear, norm, prefill, prefill_qkv, transform, Op};
 use modelos_core::{
     gpu::{Error, Result},
     image::NativeDirectory,
 };
 const HEADER: usize = 16;
 const RECORD: usize = 72;
-fn word(data: &[u8], at: usize) -> Result<u32> {
-    Ok(u32::from_le_bytes(
-        data.get(at..at.checked_add(4).ok_or(Error::Bounds)?)
-            .ok_or(Error::Bounds)?
-            .try_into()
-            .map_err(|_| Error::Bounds)?,
-    ))
-}
 #[derive(Clone, Copy)]
 pub struct Spec {
     pub op: Op,

@@ -2,7 +2,7 @@
 //! Original cuBLAS FP8 XMMA shape templates and required workspace reset.
 //! Every address comes from the one owner's mappings. Scalar/live-field
 //! provenance belongs to the Image's original SASS/ELF producer.
-use super::{Invocation, Op};
+use super::{image::{wide, word}, Invocation, Op};
 use modelos_core::gpu::{
     program::{KernelBinding, KernelRecipe, ParameterPatch, Sequence},
     Error, Result,
@@ -55,18 +55,6 @@ pub struct Reset {
 pub struct Call {
     pub invocation: Invocation<PARAMETER_BYTES, Op>,
     pub reset: Reset,
-}
-fn word(data: &[u8], at: usize) -> Result<u32> {
-    let v = data
-        .get(at..at.checked_add(4).ok_or(Error::Bounds)?)
-        .ok_or(Error::Bounds)?;
-    Ok(u32::from_le_bytes(v.try_into().map_err(|_| Error::Bounds)?))
-}
-fn wide(data: &[u8], at: usize) -> Result<u64> {
-    let v = data
-        .get(at..at.checked_add(8).ok_or(Error::Bounds)?)
-        .ok_or(Error::Bounds)?;
-    Ok(u64::from_le_bytes(v.try_into().map_err(|_| Error::Bounds)?))
 }
 impl<'a> Template<'a> {
     /// Model-private template metadata, carried in the existing Image. It

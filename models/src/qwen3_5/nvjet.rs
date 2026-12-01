@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Exact original SM120 nvjet shape templates and fresh admitted tensor views.
 //! The common entry binder supplies CB0's self address for inline TMA readers.
-use super::{Invocation, Op};
+use super::{image::word, Invocation, Op};
 use modelos_core::gpu::{program::{KernelRecipe, ParameterPatch}, Error, Result};
 use modelos_core::memory::state::transfer::MappedRange;
 const HEADER: usize = 64;
@@ -16,14 +16,6 @@ const POINTERS: [(usize, usize); 8] = [
     (3, 584),
     (4, 592),
 ];
-fn word(b: &[u8], at: usize) -> Result<u32> {
-    Ok(u32::from_le_bytes(
-        b.get(at..at + 4)
-            .ok_or(Error::Bounds)?
-            .try_into()
-            .map_err(|_| Error::Bounds)?,
-    ))
-}
 #[derive(Clone, Copy)]
 pub struct Template<'a> {
     data: &'a [u8],

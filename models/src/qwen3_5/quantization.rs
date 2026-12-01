@@ -2,7 +2,7 @@
 //! Original BF16-to-NVFP4 and fused SiLU/mul-to-NVFP4 entry ABIs.
 //! Scaling and activation arithmetic stay in the production kernels. These
 //! serializers describe their input/output spans over owner-retained mappings.
-use super::{Invocation, Op};
+use super::{image::word, Invocation, Op};
 use modelos_core::gpu::{Error, Result};
 use modelos_core::memory::state::transfer::MappedRange;
 
@@ -125,14 +125,6 @@ pub struct TmaTemplate<'a> {
 }
 impl<'a> TmaTemplate<'a> {
     pub fn parse(data: &'a [u8]) -> Result<Self> {
-        fn word(p: &[u8], at: usize) -> Result<u32> {
-            Ok(u32::from_le_bytes(
-                p.get(at..at + 4)
-                    .ok_or(Error::Bounds)?
-                    .try_into()
-                    .map_err(|_| Error::Bounds)?,
-            ))
-        }
         if data.len() != 320
             || data.get(..8) != Some(b"MOSTMQ01")
             || word(data, 8)? != 1

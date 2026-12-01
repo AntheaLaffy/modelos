@@ -9,7 +9,7 @@ use modelos_core::{
 };
 const HEADER: usize = 88;
 const VIEW: usize = 96;
-fn word(p: &[u8], at: usize) -> Result<u32> {
+pub(super) fn word(p: &[u8], at: usize) -> Result<u32> {
     Ok(u32::from_le_bytes(
         p.get(at..at.checked_add(4).ok_or(Error::Bounds)?)
             .ok_or(Error::Bounds)?
@@ -17,7 +17,7 @@ fn word(p: &[u8], at: usize) -> Result<u32> {
             .map_err(|_| Error::Bounds)?,
     ))
 }
-fn wide(p: &[u8], at: usize) -> Result<u64> {
+pub(super) fn wide(p: &[u8], at: usize) -> Result<u64> {
     Ok(u64::from_le_bytes(
         p.get(at..at.checked_add(8).ok_or(Error::Bounds)?)
             .ok_or(Error::Bounds)?

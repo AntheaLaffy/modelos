@@ -5,7 +5,7 @@ use super::{
     binding::{exact, scalar, Tensor},
     commands::{emit, Command},
     gate,
-    image::Schema,
+    image::{wide, word, Schema},
     Model, Op,
 };
 use modelos_core::{
@@ -15,22 +15,6 @@ use modelos_core::{
 const HEADER: usize = 88;
 const RECORD: usize = 44;
 const NONE: u32 = u32::MAX;
-fn word(p: &[u8], at: usize) -> Result<u32> {
-    Ok(u32::from_le_bytes(
-        p.get(at..at.checked_add(4).ok_or(Error::Bounds)?)
-            .ok_or(Error::Bounds)?
-            .try_into()
-            .map_err(|_| Error::Bounds)?,
-    ))
-}
-fn wide(p: &[u8], at: usize) -> Result<u64> {
-    Ok(u64::from_le_bytes(
-        p.get(at..at.checked_add(8).ok_or(Error::Bounds)?)
-            .ok_or(Error::Bounds)?
-            .try_into()
-            .map_err(|_| Error::Bounds)?,
-    ))
-}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub enum Weight {
