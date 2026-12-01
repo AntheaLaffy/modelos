@@ -296,3 +296,90 @@ fn admit_takes_a_request_through_the_plan_and_rejects_what_the_instance_would() 
     );
     assert_eq!(idle.request_counts().0, 2);
 }
+
+/// Run `post_ranked` over `all` with channel-as-runlist ranks (channel -1 has
+/// none), a priority equal to the rank, and no preemption; every post counts
+/// one Step. Returns the posting order and the posted total.
+fn ranked_order(all: &mut [Candidate], cursor: &mut u64) -> (std::vec::Vec<u64>, usize) {
+    let mut order = std::vec::Vec::new();
+    let posted = post_ranked(
+        all,
+        cursor,
+        |candidate| usize::try_from(candidate.channel).ok(),
+        |rank| rank as u8,
+        |_, _| false,
+        |_, candidate| {
+            order.push(candidate.id);
+            candidate.in_flight += 1;
+            Ok(1)
+        },
+    )
+    .unwrap();
+    (order, posted)
+}
+
+#[test]
+fn ranked_posting_rotates_from_the_last_poster_and_puts_the_higher_priority_first() {
+    // Distinct channels never block each other, so every ready one posts.
+    // Rank 0 beats rank 2 regardless of rotation.
+    let mut all = [candidate(1, 2, 0), candidate(2, 0, 0), candidate(3, 1, 0)];
+    let mut cursor = 0;
+    let (order, posted) = ranked_order(&mut all, &mut cursor);
+    assert_eq!((order, posted), (std::vec![2, 3, 1], 3));
+    assert_eq!(cursor, 1);
+
+    // Equal ranks keep the rotation: the cursor is 2, so 3 is offered first.
+    let mut all = [candidate(1, 0, 0), candidate(2, 0, 0), candidate(3, 0, 0)];
+    let mut cursor = 2;
+    let (order, _) = ranked_order(&mut all, &mut cursor);
+    // The first post takes the channel; the others are blocked by it.
+    assert_eq!(order, std::vec![3]);
+    assert_eq!(cursor, 3);
+}
+
+#[test]
+fn ranked_posting_skips_unpostable_states_and_blocked_channels() {
+    let mut all = [candidate(1, 0, 1), candidate(2, 0, 0), candidate(3, 1, 0)];
+    all[2].state = 3;
+    let mut cursor = 0;
+    let (order, posted) = ranked_order(&mut all, &mut cursor);
+    // 1 has a Step in flight on channel 0 and blocks 2; 3 is not postable.
+    // 1 itself is not blocked by its own Step, so it is offered a post.
+    assert_eq!((order, posted), (std::vec![1], 1));
+    assert!(ranked_order(&mut [], &mut 0) == (std::vec::Vec::new(), 0));
+}
+
+#[test]
+fn a_higher_runlist_posts_into_a_channel_it_preempts_and_errors_propagate() {
+    let mut all = [candidate(1, 0, 1), candidate(2, 1, 0)];
+    let mut cursor = 0;
+    let mut order = std::vec::Vec::new();
+    // Channel -1 reaches everything, so 2 on channel -1 is blocked by 1's
+    // in-flight Step unless its runlist preempts the holder's.
+    all[1].channel = -1;
+    let preempting = post_ranked(
+        &mut all,
+        &mut cursor,
+        |candidate| Some(candidate.id as usize),
+        |rank| rank as u8,
+        |mine, theirs| mine > theirs,
+        |index, candidate| {
+            order.push((index, candidate.id));
+            Ok(1)
+        },
+    )
+    .unwrap();
+    // Candidate 1 posts (own Step does not block it); 2 preempts 1's list.
+    assert_eq!(preempting, 2);
+    assert_eq!(order, std::vec![(0, 1), (1, 2)]);
+
+    let refused = post_ranked(
+        &mut all,
+        &mut cursor,
+        |candidate| Some(candidate.id as usize),
+        |rank| rank as u8,
+        |_, _| false,
+        |index, _| if index == 0 { Err(Error::Invalid) } else { Ok(1) },
+    );
+    assert!(refused.is_err());
+}
