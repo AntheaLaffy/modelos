@@ -88,7 +88,7 @@ unsafe impl Backend for Root {
         Ok(*self.puds.get(&g).unwrap_or(&(g * G | 0x83)))
     }
     fn leaf(&self, g: u64, i: usize) -> Result<u64> {
-        self.pages.get(&g).map(|p| p.words[i]).ok_or(Error::Stale)
+        self.pages.get(&g).map(|p| p.words[i]).ok_or(Error::Missing)
     }
     fn ram_overlaps(&self, r: Range) -> bool {
         self.ram

@@ -87,7 +87,7 @@ fn gradient_lives_until_forward_backward_optimizer_fences() {
     }
     assert_eq!(round.finish(&mut memory).unwrap(), Status::Complete);
     assert_eq!(job.fenced_updates(), 1);
-    assert_eq!(memory.get(gradient), Err(MemoryError::Stale));
+    assert_eq!(memory.get(gradient), Err(MemoryError::Missing));
     assert_eq!(memory.stats(Tier::Ram).allocated_bytes, persistent);
     assert!(job
         .begin::<3, 16, 16>(&mut memory, 10, Tier::Ram, 64)
@@ -133,7 +133,7 @@ fn cancellation_drains_and_quarantine_never_reclaims() {
                 Status::Failed(modelos_core::Error::Engine)
             );
             assert!(job.failed());
-            assert_eq!(memory.get(gradient), Err(MemoryError::Stale));
+            assert_eq!(memory.get(gradient), Err(MemoryError::Missing));
             assert!(job
                 .begin::<1, 16, 16>(&mut memory, 13, Tier::Ram, 64)
                 .is_err());
@@ -157,7 +157,7 @@ fn failed_admission_rolls_back_and_foreign_finish_keeps_lease() {
     let mut foreign = ObjectMemory::<16, 16>::new(92);
     assert_eq!(
         round.finish(&mut foreign),
-        Err(Error::Memory(MemoryError::Stale))
+        Err(Error::Memory(MemoryError::Missing))
     );
     assert_eq!(memory.free(gradient), Err(MemoryError::Busy));
     round.finish(&mut memory).unwrap();

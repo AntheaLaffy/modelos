@@ -39,7 +39,7 @@ impl KvUsage {
             return Err(Error::Invalid);
         }
         if object.id != self.object || object.version != self.version {
-            return Err(Error::Stale);
+            return Err(Error::Missing);
         }
         self.counts.notifications = self.counts.notifications.saturating_add(1);
         self.counts.accesses = self.counts.accesses.saturating_add(accesses as u64);
@@ -50,7 +50,7 @@ impl KvUsage {
     /// Object. A relocation advances its version; late old events stay stale.
     pub fn reset(&mut self, object: Object) -> Result<AccessCounts> {
         if object.id != self.object || object.kind != Kind::KvBlock {
-            return Err(Error::Stale);
+            return Err(Error::Missing);
         }
         self.version = object.version;
         Ok(core::mem::take(&mut self.counts))
@@ -79,7 +79,7 @@ mod tests {
         usage.record(object, 17, 5).unwrap();
         let mut stale = object;
         stale.version += 1;
-        assert_eq!(usage.record(stale, 123, 2), Err(Error::Stale));
+        assert_eq!(usage.record(stale, 123, 2), Err(Error::Missing));
         assert_eq!(
             usage.counts(),
             AccessCounts {

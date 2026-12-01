@@ -196,7 +196,7 @@ fn only_the_exact_retained_kv_object_receives_a_whole_granule() {
                 hit.count(),
                 hit.subregions()
             ),
-            Err(Error::Stale)
+            Err(Error::Missing)
         );
         let continued = modelos_core::memory::access::observe(
             &memory,

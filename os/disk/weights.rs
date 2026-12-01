@@ -208,11 +208,6 @@ impl SourceDisk {
     }
 }
 
-/// The weight source disk after the body's own loads. A model that reads its
-/// own logical ranges later (Flash's missed Experts) reads them through it,
-/// one `Move` Step a lane at a time from the owner pass, each into its
-/// lane's bounce buffer, because a sector transfer writes bytes on both
-/// sides of its payload.
 /// Device-held intervals may overlap across lanes: `busy_ns_sum` is a
 /// sum of per-read latencies, never elapsed wall time or a partition of it.
 #[derive(Clone, Copy, Default)]
@@ -221,43 +216,57 @@ pub struct ReadTiming {
     pub copy_ns: u64,
     pub bytes: u64,
 }
+/// The weight source disk after the body's own loads. A model that reads its
+/// own logical ranges later (Flash's missed Experts, the RAM seed) reads them
+/// through it, one `Move` Step a lane at a time from the owner pass, each
+/// into its lane's bounce buffer, because a sector transfer writes bytes on
+/// both sides of its payload.
 #[must_use = "Retain the disk and any Step in flight"]
 pub struct WeightReader {
     disk: SourceDisk,
-    /// One a lane of the disk: a read in flight on each.
-    slots: [Option<ReaderLane>; LANES],
+    lanes: ReadLanes,
+    /// The Step of the read in flight on each lane.
+    steps: [Option<Step<'static, 1>>; LANES],
     next: u64,
     reads: u64,
     timing: ReadTiming,
 }
-/// One lane's read: its bounce, the live Step's `Move` at an address the
-/// Step can borrow, and where the read in flight lands, its payload bytes
-/// and the caller's tag.
-pub struct ReaderLane {
-    bounce: Option<MemoryRegion<CoherentRam>>,
-    plan: Option<MemoryRegion<CoherentRam>>,
-    step: Option<Step<'static, 1>>,
-    pending: Option<(*mut u8, u64, u32)>,
-}
-/// The reader's bounce: a sector of room, the largest read, and its tail.
-pub const READER_BOUNCE: u64 = 8 << 20;
 impl WeightReader {
+    /// Take the disk and allocate each lane's bounce and plan. `first_step`
+    /// is the Step ID after the body's own loads.
+    ///
+    /// # Safety
+    /// Boot core; each lane's buffers stay live for the reader's life.
+    pub unsafe fn new(
+        disk: SourceDisk,
+        first_step: u64,
+        lanes: usize,
+    ) -> core::result::Result<Self, Error> {
+        Ok(Self {
+            disk,
+            lanes: ReadLanes::new(lanes, 0)?,
+            steps: [const { None }; LANES],
+            next: first_step,
+            reads: 0,
+            timing: ReadTiming::default(),
+        })
+    }
     pub fn capacity(&self) -> u64 {
         self.disk.capacity
     }
     /// Whether any read is in flight.
     pub fn busy(&self) -> bool {
-        self.slots.iter().flatten().any(|s| s.pending.is_some())
+        self.lanes.busy()
     }
     /// Whether a lane can take another read.
     pub fn free(&self) -> bool {
-        self.slots.iter().flatten().any(|s| s.pending.is_none())
+        self.lanes.free()
     }
     pub(crate) unsafe fn retire(&mut self) -> Result<bool> {
-        if self.busy() || self.slots.iter().flatten().any(|slot| slot.step.is_some()) {
+        if self.steps.iter().any(Option::is_some) {
             return Err(Error::State);
         }
-        if !ReaderLane::retire_one(&mut self.slots)? {
+        if !self.lanes.retire()? {
             return Ok(false);
         }
         self.disk.retire()
@@ -277,27 +286,13 @@ impl WeightReader {
     /// Owner core. `to` holds `source.bytes`, and nothing reads them until
     /// `poll` reports this read done.
     pub unsafe fn read(&mut self, source: FileRange, to: *mut u8, tag: u32) -> Result<bool> {
-        let Some(lane) = self
-            .slots
-            .iter()
-            .position(|s| s.as_ref().is_some_and(|s| s.pending.is_none()))
-        else {
+        let Some((lane, node)) = self.lanes.plan(&self.disk, source, to, tag)? else {
             return Ok(false);
         };
-        let slot = self.slots[lane].as_mut().ok_or(Error::State)?;
-        let plan = slot.plan(&self.disk, source, to, tag)?;
-        match Step::new(
-            self.next,
-            &[Node {
-                device: 0,
-                op: Op::Move { plan },
-                after: &[],
-            }],
-            &[],
-        ) {
-            Ok(step) => slot.step = Some(step),
+        match Step::new(self.next, &[node], &[]) {
+            Ok(step) => self.steps[lane] = Some(step),
             Err(_) => {
-                slot.pending = None;
+                self.lanes.abort(lane);
                 return Err(Error::Invalid);
             }
         }
@@ -311,14 +306,11 @@ impl WeightReader {
     /// Owner core.
     pub unsafe fn poll(&mut self) -> Result<Option<u32>> {
         for lane in 0..LANES {
-            let Some(slot) = self.slots[lane].as_mut() else {
-                continue;
-            };
-            if !slot.busy() {
+            if !self.lanes.pending(lane) {
                 continue;
             }
             let device = self.disk.devices[lane].as_mut().ok_or(Error::State)?;
-            let step = slot.step.as_mut().ok_or(Error::State)?;
+            let step = self.steps[lane].as_mut().ok_or(Error::State)?;
             let completion = device.poll().map_err(|_| Error::State)?;
             if let Some(completion) = completion {
                 let busy = completion.busy_ns;
@@ -331,7 +323,8 @@ impl WeightReader {
             };
             let status = done.status();
             let start = copy_now_ns();
-            let (tag, bytes) = slot.retire_read(status)?;
+            self.steps[lane] = None;
+            let (tag, bytes) = self.lanes.finish(lane, status)?;
             self.timing.copy_ns = self
                 .timing
                 .copy_ns
@@ -431,89 +424,33 @@ pub(crate) fn status_code(status: Status) -> u64 {
         Status::Quarantined => 6,
     }
 }
-/// A lane's read state, allocated by the body that opens the disk.
-impl ReaderLane {
-    fn new(bounce: MemoryRegion<CoherentRam>, plan: MemoryRegion<CoherentRam>) -> Self {
-        Self {
-            bounce: Some(bounce),
-            plan: Some(plan),
-            step: None,
-            pending: None,
-        }
-    }
-    /// Plan one read of `source` from the disk object `from` into this
-    /// lane's bounce, its payload at `BOUNCE_FRONT`: the `Move` a Step
-    /// posts on this lane, at an address the Step can borrow.
-    ///
-    /// # Safety
-    /// Owner core; no read is in flight on this lane.
-    unsafe fn plan(
-        &mut self,
-        disk: &SourceDisk,
-        source: FileRange,
-        to: *mut u8,
-        tag: u32,
-    ) -> Result<&'static Move> {
-        if self.pending.is_some() {
-            return Err(Error::State);
-        }
-        let planned = Plan::of(source, disk.capacity).map_err(PlanError::code)?;
-        let from = disk._pin.as_ref().ok_or(Error::State)?;
-        let mut target = self
-            .bounce
-            .as_mut()
-            .ok_or(Error::State)?
-            .slice_mut(BOUNCE_FRONT - planned.leading as u64, planned.transfer)
-            .map_err(|_| Error::Capacity)?;
-        let plan = objects::with_memory(|m| {
-            m.copy_range(&m.region(from, source.offset & !511, target.bytes()), &mut target)
-        })
-        .map_err(|_| Error::Invalid)?;
-        let cell = self
-            .plan
-            .as_ref()
-            .ok_or(Error::State)?
-            .pointer()
-            .cast::<Move>();
-        cell.write(plan);
-        self.pending = Some((to, source.bytes, tag));
-        Ok(&*cell)
-    }
-    // The caller collected the original terminal record; no lane still owns the bounce.
-    unsafe fn retire_read(&mut self, status: Status) -> Result<(u32, u64)> {
-        self.step = None;
-        if status == Status::Complete {
-            return self.land();
-        }
-        self.pending = None;
-        Err(match status {
-            Status::Failed(error) => error,
-            _ => Error::State,
-        })
-    }
-
-    /// The read in flight fenced: its payload copied from the bounce to its
-    /// destination. Its tag and bytes.
-    ///
-    /// # Safety
-    /// Owner core; the Move this lane planned last fenced.
-    unsafe fn land(&mut self) -> Result<(u32, u64)> {
-        let (to, bytes, tag) = self.pending.take().ok_or(Error::State)?;
-        let from = self
-            .bounce
-            .as_ref()
-            .ok_or(Error::State)?
-            .slice(BOUNCE_FRONT, bytes)
-            .map_err(|_| Error::State)?;
-        core::ptr::copy_nonoverlapping(from.cpu(), to, bytes as usize);
-        Ok((tag, bytes))
-    }
-    /// Whether a read is planned and not landed.
-    fn busy(&self) -> bool {
-        self.pending.is_some()
-    }
+/// One lane's bounce, the live `Move` at an address a Step can borrow, and
+/// where the read in flight lands: its payload bytes and the caller's tag.
+struct ReaderLane {
+    bounce: Option<MemoryRegion<CoherentRam>>,
+    plan: Option<MemoryRegion<CoherentRam>>,
+    pending: Option<(*mut u8, u64, u32)>,
+}
+/// The reader's bounce: a sector of room, the largest read, and its tail.
+const READER_BOUNCE: u64 = 8 << 20;
+/// The lanes every read of the weight source goes through, whoever owns the
+/// Step that carries it: `WeightReader` (one Step a read) or the activation's
+/// cache fill (`read` and `landed`, nodes of the activation's one Step, lane
+/// `i` its device `first + i`). A lane's plan cell is rewritten only after its
+/// node fenced and its payload landed.
+pub struct ReadLanes {
+    slots: [Option<ReaderLane>; LANES],
+    /// The node each lane's read in flight is, in a caller's Step.
+    nodes: [u16; LANES],
+    /// The Step's device index of lane 0.
+    first: usize,
+}
+impl ReadLanes {
     /// A bounce and a plan cell for each of `count` lanes.
-    unsafe fn allocate(count: usize) -> Result<[Option<ReaderLane>; LANES]> {
+    ///
+    /// # Safety
+    /// Owner core; the buffers stay live for the lanes' life.
+    pub unsafe fn new(count: usize, first: usize) -> Result<Self> {
         let mut slots = [const { None }; LANES];
         for slot in slots.iter_mut().take(count) {
             let bounce =
@@ -524,67 +461,12 @@ impl ReaderLane {
                 align_of::<Move>().max(16) as u64,
             )
             .map_err(|_| Error::Capacity)?;
-            *slot = Some(ReaderLane::new(bounce, plan));
+            *slot = Some(ReaderLane {
+                bounce: Some(bounce),
+                plan: Some(plan),
+                pending: None,
+            });
         }
-        Ok(slots)
-    }
-    /// Release one lane's buffers a call; true once none is left.
-    unsafe fn retire_one(slots: &mut [Option<ReaderLane>; LANES]) -> Result<bool> {
-        if let Some(slot) = slots.iter_mut().find(|slot| slot.is_some()) {
-            let lane = slot.as_mut().ok_or(Error::State)?;
-            MemoryRegion::retire_slot(&mut lane.bounce).map_err(|_| Error::State)?;
-            MemoryRegion::retire_slot(&mut lane.plan).map_err(|_| Error::State)?;
-            *slot = None;
-            return Ok(false);
-        }
-        Ok(true)
-    }
-}
-/// The reader over an opened disk, one bounce and one plan per lane.
-impl WeightReader {
-    /// Take the disk and allocate each lane's bounce and plan. `first_step`
-    /// is the Step ID after the body's own loads.
-    ///
-    /// # Safety
-    /// Boot core; each lane's buffers stay live for the reader's life.
-    pub unsafe fn new(
-        disk: SourceDisk,
-        first_step: u64,
-        lanes: usize,
-    ) -> core::result::Result<Self, Error> {
-        let slots = ReaderLane::allocate(lanes)?;
-        Ok(Self {
-            disk,
-            slots,
-            next: first_step,
-            reads: 0,
-            timing: ReadTiming::default(),
-        })
-    }
-}
-
-/// Reads that are nodes of a caller's Step rather than each lane's own: the
-/// activation's cache fill (`image::activation::body`), whose reads are
-/// nodes of the activation's one Step. The same lanes, bounces and plans as
-/// `WeightReader`; the caller posts and polls that Step with the disk's
-/// devices, lane `i` its device `first + i`, and `landed` copies each
-/// fenced payload out of its bounce. A lane's plan cell is rewritten only
-/// after its node fenced and its payload landed.
-pub struct StepReader {
-    slots: [Option<ReaderLane>; LANES],
-    /// The node each lane's read in flight is.
-    nodes: [u16; LANES],
-    /// The Step's device index of lane 0.
-    first: usize,
-}
-impl StepReader {
-    /// A bounce and a plan for each of `disk`'s lanes, whose devices are the
-    /// caller's Step's `first..first + lanes`.
-    ///
-    /// # Safety
-    /// Owner core; `disk` stays open, its pin held, for this reader's life.
-    pub unsafe fn new(disk: &SourceDisk, first: usize) -> Result<Self> {
-        let slots = ReaderLane::allocate(disk.lanes)?;
         Ok(Self {
             slots,
             nodes: [0; LANES],
@@ -593,17 +475,96 @@ impl StepReader {
     }
     /// Whether any read is in flight.
     pub fn busy(&self) -> bool {
-        self.slots.iter().flatten().any(ReaderLane::busy)
+        self.slots.iter().flatten().any(|s| s.pending.is_some())
     }
     /// Whether a lane can take another read.
     pub fn free(&self) -> bool {
-        self.slots.iter().flatten().any(|slot| !slot.busy())
+        self.slots.iter().flatten().any(|s| s.pending.is_none())
+    }
+    fn pending(&self, lane: usize) -> bool {
+        self.slots[lane].as_ref().is_some_and(|s| s.pending.is_some())
+    }
+    fn abort(&mut self, lane: usize) {
+        if let Some(slot) = self.slots[lane].as_mut() {
+            slot.pending = None;
+        }
+    }
+    /// Plan one read of `source` from the disk object into a free lane's
+    /// bounce, its payload at `BOUNCE_FRONT`: the lane and the `Move` node a
+    /// Step posts on it, at an address the Step can borrow. `None` when every
+    /// lane holds a read.
+    ///
+    /// # Safety
+    /// Owner core. `to` holds `source.bytes`, and nothing reads them until
+    /// the read landed.
+    unsafe fn plan(
+        &mut self,
+        disk: &SourceDisk,
+        source: FileRange,
+        to: *mut u8,
+        tag: u32,
+    ) -> Result<Option<(usize, Node<'static>)>> {
+        let Some(lane) = self.slots.iter().position(|s| s.as_ref().is_some_and(|s| s.pending.is_none())) else {
+            return Ok(None);
+        };
+        let slot = self.slots[lane].as_mut().ok_or(Error::State)?;
+        let planned = Plan::of(source, disk.capacity).map_err(PlanError::code)?;
+        let from = disk._pin.as_ref().ok_or(Error::State)?;
+        let mut target = slot
+            .bounce
+            .as_mut()
+            .ok_or(Error::State)?
+            .slice_mut(BOUNCE_FRONT - planned.leading as u64, planned.transfer)
+            .map_err(|_| Error::Capacity)?;
+        let plan = objects::with_memory(|m| {
+            m.copy_range(&m.region(from, source.offset & !511, target.bytes()), &mut target)
+        })
+        .map_err(|_| Error::Invalid)?;
+        let cell = slot.plan.as_ref().ok_or(Error::State)?.pointer().cast::<Move>();
+        cell.write(plan);
+        slot.pending = Some((to, source.bytes, tag));
+        Ok(Some((
+            lane,
+            Node {
+                device: self.first + lane,
+                op: Op::Move { plan: &*cell },
+                after: &[],
+            },
+        )))
+    }
+    /// The read in flight on `lane` fenced: its payload copied from the
+    /// bounce to its destination. Its tag and bytes.
+    ///
+    /// # Safety
+    /// Owner core; the Move this lane planned last fenced.
+    unsafe fn land(&mut self, lane: usize) -> Result<(u32, u64)> {
+        let slot = self.slots[lane].as_mut().ok_or(Error::State)?;
+        let (to, bytes, tag) = slot.pending.take().ok_or(Error::State)?;
+        let from = slot
+            .bounce
+            .as_ref()
+            .ok_or(Error::State)?
+            .slice(BOUNCE_FRONT, bytes)
+            .map_err(|_| Error::State)?;
+        core::ptr::copy_nonoverlapping(from.cpu(), to, bytes as usize);
+        Ok((tag, bytes))
+    }
+    /// The caller collected the original terminal record; no lane still owns the bounce.
+    unsafe fn finish(&mut self, lane: usize, status: Status) -> Result<(u32, u64)> {
+        if status == Status::Complete {
+            return self.land(lane);
+        }
+        self.abort(lane);
+        Err(match status {
+            Status::Failed(error) => error,
+            _ => Error::State,
+        })
     }
     /// Begin reading `source` to `to` as a node of `step` on a free lane;
     /// `tag` comes back from `landed`. False when every lane holds a read.
     ///
     /// # Safety
-    /// As `WeightReader::read`; `step` is posted with this disk's devices.
+    /// As `WeightReader::read`; `step` is posted with the disk's devices.
     pub unsafe fn read<const N: usize>(
         &mut self,
         step: &mut Step<'static, N>,
@@ -612,23 +573,13 @@ impl StepReader {
         to: *mut u8,
         tag: u32,
     ) -> Result<bool> {
-        let Some(lane) = self
-            .slots
-            .iter()
-            .position(|s| s.as_ref().is_some_and(|s| !s.busy()))
-        else {
+        let Some((lane, node)) = self.plan(disk, source, to, tag)? else {
             return Ok(false);
         };
-        let slot = self.slots[lane].as_mut().ok_or(Error::State)?;
-        let plan = slot.plan(disk, source, to, tag)?;
-        match step.append(Node {
-            device: self.first + lane,
-            op: Op::Move { plan },
-            after: &[],
-        }) {
-            Ok(node) => self.nodes[lane] = node,
+        match step.append(node) {
+            Ok(index) => self.nodes[lane] = index,
             Err(error) => {
-                slot.pending = None;
+                self.abort(lane);
                 return Err(error);
             }
         }
@@ -644,16 +595,9 @@ impl StepReader {
         step: &Step<'static, N>,
     ) -> Result<Option<u32>> {
         for lane in 0..LANES {
-            let Some(slot) = self.slots[lane].as_mut() else {
-                continue;
-            };
-            if !slot.busy() {
-                continue;
+            if self.pending(lane) && step.completed_node(self.nodes[lane]).is_ok() {
+                return Ok(Some(self.land(lane)?.0));
             }
-            if step.completed_node(self.nodes[lane]).is_err() {
-                continue;
-            }
-            return Ok(Some(slot.land()?.0));
         }
         Ok(None)
     }
@@ -665,7 +609,14 @@ impl StepReader {
         if self.busy() {
             return Err(Error::State);
         }
-        ReaderLane::retire_one(&mut self.slots)
+        if let Some(slot) = self.slots.iter_mut().find(|slot| slot.is_some()) {
+            let lane = slot.as_mut().ok_or(Error::State)?;
+            MemoryRegion::retire_slot(&mut lane.bounce).map_err(|_| Error::State)?;
+            MemoryRegion::retire_slot(&mut lane.plan).map_err(|_| Error::State)?;
+            *slot = None;
+            return Ok(false);
+        }
+        Ok(true)
     }
 }
 

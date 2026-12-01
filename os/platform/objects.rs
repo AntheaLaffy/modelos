@@ -351,7 +351,7 @@ mod tests {
             assert!(ram_cpu_address(first, 4096).is_null());
             object_free(second).unwrap();
             // Freeing twice is stale, not a second release of the extent.
-            assert_eq!(object_free(second), Err(Error::Stale));
+            assert_eq!(object_free(second), Err(Error::Missing));
         }
     }
 

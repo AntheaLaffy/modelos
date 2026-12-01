@@ -79,7 +79,7 @@ impl Window {
     }
     pub fn bus(&self, nvme: u32, physical: u64, bytes: u64) -> Result<u64, Error> {
         if nvme != self.resource.nvme {
-            return Err(Error::Stale);
+            return Err(Error::Missing);
         }
         if bytes == 0
             || physical

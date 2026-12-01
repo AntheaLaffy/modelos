@@ -81,6 +81,6 @@ mod ownership_tests {
         };
         let same: crate::memory::ObjectId = value;
         assert_eq!(same, value);
-        assert_eq!(crate::resources::Error::Stale, crate::memory::Error::Stale);
+        assert_eq!(crate::resources::Error::Missing, crate::memory::Error::Missing);
     }
 }

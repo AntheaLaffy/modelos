@@ -186,7 +186,7 @@ impl MemoryRegion<CoherentRam> {
     /// All CPU, GPU and DMA users of the old region have drained.
     pub unsafe fn into_lease(mut self) -> core::result::Result<Lease, (Error, Self)> {
         match &mut self.backing {
-            CoherentRam::Allocated { lease, .. } => lease.take().ok_or((Error::Stale, self)),
+            CoherentRam::Allocated { lease, .. } => lease.take().ok_or((Error::Missing, self)),
             #[cfg(test)]
             CoherentRam::Fixture { .. } => Err((Error::Invalid, self)),
         }
@@ -199,7 +199,7 @@ impl MemoryRegion<CoherentRam> {
     /// Borrow the original pin retained by this allocation.
     pub(crate) fn lease(&self) -> Result<&Lease> {
         match &self.backing {
-            CoherentRam::Allocated { lease, .. } => lease.as_ref().ok_or(Error::Stale),
+            CoherentRam::Allocated { lease, .. } => lease.as_ref().ok_or(Error::Missing),
             #[cfg(test)]
             CoherentRam::Fixture { .. } => Err(Error::Invalid),
         }

@@ -79,7 +79,7 @@ impl Binding {
             return Err(Error::Invalid);
         }
         if fault.instance != self.instance || fault.instance_aperture != self.aperture {
-            return Err(Error::Stale);
+            return Err(Error::Missing);
         }
         Ok(())
     }
@@ -125,10 +125,10 @@ mod tests {
         };
         assert_eq!(binding.accepts(&fault), Ok(()));
         binding.aperture = 2;
-        assert_eq!(binding.accepts(&fault), Err(Error::Stale));
+        assert_eq!(binding.accepts(&fault), Err(Error::Missing));
         binding.aperture = 0;
         binding.instance += 4096;
-        assert_eq!(binding.accepts(&fault), Err(Error::Stale));
+        assert_eq!(binding.accepts(&fault), Err(Error::Missing));
         binding.instance = fault.instance;
         binding.roots = 0;
         assert_eq!(binding.accepts(&fault), Err(Error::Invalid));

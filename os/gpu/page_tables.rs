@@ -878,7 +878,7 @@ mod tests {
         m.free(id).unwrap();
         let next = pt.allocate(&mut m, Kind::Expert, 8192, PAGE).unwrap();
         assert_eq!(m.get(next).unwrap().location, old);
-        assert_eq!(m.get(id), Err(Error::Stale));
+        assert_eq!(m.get(id), Err(Error::Missing));
         // Driver-private page tables remain pinned, never free for a tensor.
         for object in m.objects().filter(|o| o.kind == Kind::Program) {
             assert_ne!(object.id, next);

@@ -558,7 +558,7 @@ mod backing_tests {
             slot.release_backing(*extent, |id| memory.free(id)).unwrap();
             assert!(slot.id.is_none());
             assert!(!slot.owns_object);
-            assert!(matches!(memory.get(extent.id), Err(memory::Error::Stale)));
+            assert!(matches!(memory.get(extent.id), Err(memory::Error::Missing)));
         }
         // Resources drops only pool metadata after its Allocation slots retire.
         // It must not need a second pool retire to return the physical grants.

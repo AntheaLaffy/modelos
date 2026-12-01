@@ -231,7 +231,7 @@ fn rejected_role_or_binding_does_not_map_or_pin_and_partial_publication_is_retai
             0x40000000,
             Role::Kv,
         ) {
-            Err((Error::Stale, r)) => r,
+            Err((Error::Missing, r)) => r,
             _ => panic!("foreign instance admitted"),
         };
         assert!(hw.words.is_empty());

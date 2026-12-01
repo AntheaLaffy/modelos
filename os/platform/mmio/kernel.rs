@@ -51,7 +51,7 @@ unsafe fn table(gb: u64) -> Result<*mut u64> {
     } else {
         find(LIVE, gb, Some(entry & ADDRESS))
     }
-    .ok_or(Error::Stale)?;
+    .ok_or(Error::Missing)?;
     let record = &*page;
     let valid = objects::with_memory(|memory| {
         memory.get(record.id).is_ok_and(|o| {
@@ -62,7 +62,7 @@ unsafe fn table(gb: u64) -> Result<*mut u64> {
         })
     });
     if !valid || record.lease.is_none() {
-        return Err(Error::Stale);
+        return Err(Error::Missing);
     }
     Ok((DIRECT + record.physical) as *mut u64)
 }
@@ -176,7 +176,7 @@ unsafe impl Backend for Root {
                     .add(page.gigabyte as usize);
                 // Hardware may set Accessed/Dirty while preparing the split.
                 if ptr::read_volatile(target) & !0x60 != page.previous & !0x60 {
-                    return Err(Error::Stale);
+                    return Err(Error::Missing);
                 }
                 ptr::write_volatile(target, page.physical | 3);
                 at = page.next;

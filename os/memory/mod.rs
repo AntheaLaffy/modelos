@@ -164,7 +164,7 @@ impl<const R: usize> RangeAllocator<R> {
         let at = self.live[..self.live_count]
             .iter()
             .position(|r| *r == range)
-            .ok_or(Error::Stale)?;
+            .ok_or(Error::Missing)?;
         self.live.copy_within(at + 1..self.live_count, at);
         self.live_count -= 1;
         self.live[self.live_count] = Range::EMPTY;
@@ -383,7 +383,7 @@ impl<const R: usize> AddressReservations<R> {
             .flatten()
             .find(|l| l.ticket == ticket)
             .map(|l| l.range)
-            .ok_or(Error::Stale)
+            .ok_or(Error::Missing)
     }
     /// The device owner must first retire every mapping, alias and pending
     /// device operation touching this range. This is address metadata only.
@@ -392,7 +392,7 @@ impl<const R: usize> AddressReservations<R> {
             .leases
             .iter()
             .position(|l| l.is_some_and(|l| l.ticket == ticket))
-            .ok_or(Error::Stale)?;
+            .ok_or(Error::Missing)?;
         self.ranges.release(self.leases[index].unwrap().range)?;
         self.leases[index] = None;
         Ok(())
@@ -801,7 +801,7 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
             || at >= O
             || self.entries[at].object.is_none()
         {
-            return Err(Error::Stale);
+            return Err(Error::Missing);
         }
         Ok(at)
     }
@@ -896,7 +896,7 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
                 self.entries[at].pins -= 1;
                 Ok(())
             }
-            Ok(_) => Err((Error::Stale, lease)),
+            Ok(_) => Err((Error::Missing, lease)),
             Err(error) => Err((error, lease)),
         }
     }

@@ -63,7 +63,7 @@ impl<const C: usize> Rendezvous<C> {
             return Err(Error::Invalid);
         }
         if request == 0 || request != self.request.load(Ordering::Acquire) {
-            return Err(Error::Stale);
+            return Err(Error::Missing);
         }
         self.ack[core].store(request, Ordering::Release);
         Ok(())
@@ -88,7 +88,7 @@ mod tests {
         unsafe { epoch.acknowledge(1, first) }.unwrap();
         assert!(epoch.ready(4));
         let second = unsafe { epoch.begin(4) }.unwrap();
-        assert_eq!(unsafe { epoch.acknowledge(0, first) }, Err(Error::Stale));
+        assert_eq!(unsafe { epoch.acknowledge(0, first) }, Err(Error::Missing));
         assert_eq!(epoch.pending(0), Ok(Some(second)));
         assert_eq!(unsafe { epoch.acknowledge(4, second) }, Err(Error::Invalid));
         assert!(!epoch.ready(3));

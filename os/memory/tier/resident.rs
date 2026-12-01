@@ -40,7 +40,7 @@ pub struct CachePart {
 }
 
 /// What fills a chunk's slots: tagged reads of the original weight source
-/// disk (`disk::weights::StepReader` in the activation). Each accepted tag
+/// disk (`disk::weights::ReadLanes` in the activation). Each accepted tag
 /// comes back once after payload delivery; tags are retained caller metadata,
 /// not a second device identity. One owner uses the reader through drainage.
 pub trait SlotReads {

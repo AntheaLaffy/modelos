@@ -688,7 +688,7 @@ impl<'a> Native<'a> {
 
 fn kv_error(error: modelos_core::memory::Error) -> Error {
     match error {
-        modelos_core::memory::Error::Stale => Error::Stale,
+        modelos_core::memory::Error::Missing => Error::Stale,
         modelos_core::memory::Error::Invalid => Error::Invalid,
         modelos_core::memory::Error::Capacity | modelos_core::memory::Error::NoSpace => {
             Error::Capacity

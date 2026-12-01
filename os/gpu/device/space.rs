@@ -564,7 +564,7 @@ mod tests {
         .unwrap();
         assert!(chosen.range.address > old_va.range.address);
         let live_words = hw.words.clone();
-        assert_eq!(addresses.release(old_va.ticket), Err(memory::Error::Stale));
+        assert_eq!(addresses.release(old_va.ticket), Err(memory::Error::Missing));
         let mapping = tables
             .map(&mut memory, &mut hw, big, chosen.range.address, &quiet)
             .unwrap()

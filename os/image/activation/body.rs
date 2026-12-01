@@ -1101,7 +1101,7 @@ pub struct Body {
     /// The reader over it, when the model handed it back.
     retained: Option<WeightReader>,
     /// The cache fill's reads, nodes of this Step on the weight lanes.
-    fill: Option<crate::disk::weights::StepReader>,
+    fill: Option<crate::disk::weights::ReadLanes>,
     reads: *mut Read,
     count: usize,
     current: usize,
@@ -1187,7 +1187,7 @@ pub struct Body {
 
 /// The cache fill's reads through the body's Step.
 struct Fill<'r> {
-    reader: &'r mut crate::disk::weights::StepReader,
+    reader: &'r mut crate::disk::weights::ReadLanes,
     step: &'r mut BodyStep,
     disk: &'r SourceDisk,
 }
@@ -2509,7 +2509,7 @@ impl Body {
         }
         let disk = self.weight_disk.as_ref().ok_or(Error::State)?;
         if self.fill.is_none() {
-            self.fill = Some(crate::disk::weights::StepReader::new(disk, 1)?);
+            self.fill = Some(crate::disk::weights::ReadLanes::new(disk.lanes, 1)?);
         }
         let model = self.model.ok_or(Error::State)?;
         let mut reads = Fill {

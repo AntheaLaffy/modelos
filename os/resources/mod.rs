@@ -5,7 +5,7 @@ pub enum Error {
     Invalid,
     Capacity,
     NoSpace,
-    Stale,
+    Missing,
     Busy,
     Uncertain,
 }

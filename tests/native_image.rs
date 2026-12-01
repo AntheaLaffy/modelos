@@ -186,7 +186,7 @@ fn both_images_bind_their_own_layers_and_retain_exact_mapping_generations() {
         let rid = rotary.object();
         owner.unmap(rotary);
         owner.memory.free(rid).unwrap();
-        assert_eq!(owner.memory.get(id), Err(Error::Stale));
+        assert_eq!(owner.memory.get(id), Err(Error::Missing));
         assert!(header.bind(&data[..data.len() - 1]).is_err());
     }
 }

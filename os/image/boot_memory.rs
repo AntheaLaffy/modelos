@@ -131,13 +131,13 @@ impl<'image, 'storage> Scope<'image, 'storage> {
     ) -> Result<Object> {
         let descriptor = self.descriptor(index)?;
         let slot = &self.slots[index];
-        let object = memory.get(slot.object.ok_or(Error::Stale)?)?;
+        let object = memory.get(slot.object.ok_or(Error::Missing)?)?;
         if object.location.tier != Tier::Ram
             || object.location.address != descriptor.range.address
             || object.bytes != descriptor.range.bytes
             || object.kind != kind(descriptor.kind)?
         {
-            return Err(Error::Stale);
+            return Err(Error::Missing);
         }
         Ok(object)
     }
@@ -150,7 +150,7 @@ impl<'image, 'storage> Scope<'image, 'storage> {
         self.slots
             .get(index)
             .and_then(|s| s.lease.as_ref())
-            .ok_or(Error::Stale)
+            .ok_or(Error::Missing)
     }
     /// Return original reservations only after all borrowed readers drained.
     /// The same table also refuses free when another real lease/mapping/Move

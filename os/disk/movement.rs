@@ -30,7 +30,7 @@ fn admission(error: memory::Error) -> Error {
     match error {
         memory::Error::Invalid => Error::Invalid,
         memory::Error::Capacity | memory::Error::NoSpace => Error::Capacity,
-        memory::Error::Stale => Error::Stale,
+        memory::Error::Missing => Error::Stale,
         memory::Error::Busy => Error::State,
         memory::Error::Uncertain => Error::Quarantined,
     }

@@ -1337,7 +1337,7 @@ mod tests {
                 other,
             )
         };
-        assert_eq!(refused, Err(Error::Stale));
+        assert_eq!(refused, Err(Error::Missing));
         assert_eq!(f.replay(), 0);
         assert!(f.blocks().is_empty());
         assert!(f.mmu.words.is_empty() && f.mmu.replays == 0);
