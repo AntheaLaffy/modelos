@@ -3,7 +3,7 @@
 use modelos_core::memory::MemoryRegion;
 use modelos_core::memory::state::transfer::{CopyPlan, Direction, MappedRange};
 use modelos_core::{
-    engine::{Device, Node, Op, Posted, Status, Step, Ticket},
+    engine::{Device, Node, Op, Status, Step, Ticket},
     gpu::{
         channel::{Aliases, Channel, Pending, Table},
         execution::{Flight, GpuDevice, Key, Submission},
@@ -418,88 +418,4 @@ fn checkpoint_plans_above_four_gibibytes_without_truncating_offsets() {
     assert_eq!(copies.iter().map(|c| c.bytes as u64).sum::<u64>(), bytes);
     // Only Object/PTE metadata and command buffers exist in this CPU test.
     // It does not allocate/copy a host payload or qualify a physical >4GiB DMA.
-}
-
-#[test]
-fn separately_backed_copy_keeps_its_own_prepared_program_and_step_fence() {
-    for copy_first in [false, true] {
-        let mut owner = Owner::new();
-        let mapping = owner.map();
-        let mappings = [&mapping];
-        let words: [UnsafeCell<u32>; 2] = std::array::from_fn(|_| UnsafeCell::new(0));
-        let registers = Registers::new();
-        let mut flights = [Flight::FREE; 3];
-        let mut device = GpuDevice::new(unsafe { registers.inherit() }, &[], &mut flights);
-        let compute =
-            || unsafe { Submission::new(key(0), MemoryRegion::mapped(&mapping, 0, 32).unwrap(), &words[0], 17, &mappings) };
-        let push = || MemoryRegion::mapped(&mapping, 64, 32).unwrap();
-        let copy = || unsafe { Submission::copy(key(1), push(), &words[1], 29, &mappings) };
-        device.prepare(compute()).unwrap();
-        let mut step = Step::open(117, &[]).unwrap();
-        step.append(Node {
-            device: 0,
-            op: op(0),
-            gated: false,
-        })
-        .unwrap();
-        assert_eq!(step.post_ready(&mut [&mut device]), Ok(1));
-        assert_eq!(device.prepare(compute()), Err(Error::State));
-        // The original compute commands remain pinned. Only the independent
-        // transfer frame is recorded while they are in flight.
-        device.prepare_copy(copy()).unwrap();
-        assert_eq!(device.prepared().unwrap().key(), key(0));
-        assert_eq!(device.copy_prepared().unwrap().key(), key(1));
-        step.append(Node {
-            device: 0,
-            op: op(1),
-            gated: false,
-        })
-        .unwrap();
-        step.seal().unwrap();
-        assert_eq!(step.post_ready(&mut [&mut device]), Ok(1));
-        assert_eq!(device.in_flight(), 2);
-        assert_eq!(device.prepare_copy(copy()), Err(Error::State));
-        assert_eq!(device.clear_copy(), Err(Error::State));
-        step.cancel();
-        assert!(!step.is_drained());
-        // These are CPU-emulated release receipts, not execution or overlap
-        // qualification. Each prepared slot must retire its exact Step ticket.
-        let first = usize::from(copy_first);
-        unsafe { release(&words[first], if copy_first { 29 } else { 17 }) };
-        let completed = device.poll().unwrap().unwrap();
-        assert_eq!(
-            completed.ticket,
-            Ticket {
-                step: 117,
-                op: first as u16
-            }
-        );
-        step.complete(0, completed).unwrap();
-        assert!(!step.is_drained());
-        assert_eq!(device.clear_prepared(), Err(Error::State));
-        if copy_first {
-            device.clear_copy().unwrap();
-            assert!(device.copy_prepared().is_none());
-            assert_eq!(device.prepared().unwrap().key(), key(0));
-        } else {
-            assert_eq!(device.clear_copy(), Err(Error::State));
-        }
-        let second = 1 - first;
-        unsafe { release(&words[second], if copy_first { 17 } else { 29 }) };
-        let completed = device.poll().unwrap().unwrap();
-        assert_eq!(
-            completed.ticket,
-            Ticket {
-                step: 117,
-                op: second as u16
-            }
-        );
-        step.complete(0, completed).unwrap();
-        assert_eq!(step.status(), Status::Cancelled);
-        assert!(step.is_drained());
-        device.clear_copy().unwrap();
-        device.clear_prepared().unwrap();
-        assert!(device.into_channel().is_ok());
-        owner.retire(mapping);
-    }
 }

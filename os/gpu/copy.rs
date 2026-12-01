@@ -52,15 +52,12 @@ struct Slot<'a> {
 pub struct Pool<'a> {
     slots: UnsafeCell<Vec<Slot<'a>>>,
     table: Cell<Table>,
-    /// At most one posted/collected overlap receipt per original pool.
-    observed: Cell<u8>,
 }
 impl<'a> Pool<'a> {
     pub const fn new() -> Self {
         Self {
             slots: UnsafeCell::new(Vec::new()),
             table: Cell::new(Table::DEFAULT),
-            observed: Cell::new(0),
         }
     }
     /// # Safety
@@ -197,12 +194,11 @@ impl<'a> Lease<'a> {
     }
 }
 
-/// A copy context beside compute, or the drained Device's original compute
-/// view retained while a single transfer borrows its place.
+/// The drained Device's original compute view, retained while a single
+/// transfer borrows its place.
 pub struct Loan<'a> {
     lease: Lease<'a>,
     compute: Option<Channel<'a>>,
-    parallel: bool,
 }
 impl Loan<'_> {
     pub fn id(&self) -> u32 {
@@ -219,55 +215,6 @@ pub struct Device<'b, 'op, 'channel> {
     loan: &'b mut Option<Loan<'channel>>,
 }
 impl<'b, 'op, 'channel> Device<'b, 'op, 'channel> {
-    /// Observe the actual original compute release without collecting it.
-    /// This is diagnostic data, never a readiness or ownership decision.
-    fn observe_overlap(&self, collected: bool, ticket: Ticket) {
-        let Some(pool) = self.pool else { return };
-        let Some(loan) = self.loan.as_ref().filter(|loan| loan.parallel) else {
-            return;
-        };
-        let Some(compute) = self.gpu.prepared().filter(|p| p.requires_compute()) else {
-            return;
-        };
-        let bit = if collected { 2 } else { 1 };
-        if pool.observed.get() & bit != 0 {
-            return;
-        }
-        let (word, expected) = self.gpu.channel().release_word();
-        if word.is_null() || unsafe { word.read_volatile() } == expected {
-            return;
-        }
-        pool.observed.set(pool.observed.get() | bit);
-        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-        {
-            use crate::log::{put, put_hex};
-            let mut line = [0u8; 256];
-            let mut at = put(
-                &mut line,
-                0,
-                if collected {
-                    b"ROLE_COPY_OVERLAP collected"
-                } else {
-                    b"ROLE_COPY_OVERLAP posted"
-                },
-            );
-            for (name, value) in [
-                (&b" step="[..], ticket.step),
-                (&b" op="[..], u64::from(ticket.op)),
-                (&b" bindings="[..], compute.key().bindings),
-                (&b" copy_id="[..], u64::from(loan.id())),
-                (&b" copy_rm="[..], u64::from(loan.lease.rm_handle)),
-            ] {
-                at = put(&mut line, at, name);
-                at = put_hex(&mut line, at, value);
-            }
-            at = put(&mut line, at, b" compute_release_pending=1\n");
-            crate::log::ring::record(&line[..at]);
-            unsafe { crate::log::ring::flush() };
-        }
-        #[cfg(not(all(feature = "kernel", target_os = "none", not(test))))]
-        let _ = (loan, compute, ticket);
-    }
     /// # Safety
     /// Pool and Device use the same retained private space. One owner core
     /// serializes all access and retains `loan` across every accepted post,
@@ -279,77 +226,53 @@ impl<'b, 'op, 'channel> Device<'b, 'op, 'channel> {
     ) -> Self {
         Self { gpu, pool, loan }
     }
-    /// Identify the independent COPY Op even if this pass needs no new loan.
-    fn borrow(&mut self, op: &Op<'_>) -> Result<bool> {
+    /// Lend an idle COPY context to a drained compute Device whose prepared
+    /// copy-only Op posts next.
+    fn borrow(&mut self, op: &Op<'_>) -> Result<()> {
         let Op::Gpu {
             program,
             segment,
             bindings,
         } = *op
         else {
-            return Ok(false);
+            return Ok(());
         };
         let key = super::execution::Key {
             program,
             segment,
             bindings,
         };
-        let copy = self.gpu.copy_prepared().filter(|s| s.key() == key);
-        let parallel = copy.is_some();
         if self.loan.is_some() || self.gpu.channel().engine() != Engine::Compute {
-            return Ok(parallel);
+            return Ok(());
         }
-        let Some(s) = copy.or_else(|| self.gpu.prepared()) else {
-            return Ok(parallel);
+        let Some(s) = self.gpu.prepared() else {
+            return Ok(());
         };
-        if s.requires_compute()
-            || s.key() != key
-            || if parallel {
-                self.gpu.copy_in_flight() != 0
-            } else {
-                self.gpu.in_flight() != 0
-            }
-        {
-            return Ok(parallel);
+        if s.requires_compute() || s.key() != key || self.gpu.in_flight() != 0 {
+            return Ok(());
         }
         let Some(mut lease) = (unsafe { self.pool.and_then(|p| p.take(false)) }) else {
-            return Ok(parallel);
+            return Ok(());
         };
         let taken = lease.take().ok_or(Error::State)?;
-        let attached = if parallel {
-            unsafe { self.gpu.attach_copy_channel(taken.channel) }.map(|()| None)
-        } else {
-            unsafe { self.gpu.replace_channel(taken.channel) }.map(Some)
-        };
-        let compute = match attached {
-            Ok(compute) => compute,
+        match unsafe { self.gpu.replace_channel(taken.channel) } {
+            Ok(compute) => {
+                *self.loan = Some(Loan { lease, compute: Some(compute) });
+                Ok(())
+            }
             Err((error, channel)) => {
                 lease.taken = Some(lease.returned(channel));
-                *self.loan = Some(Loan { lease, compute: None, parallel: false });
+                *self.loan = Some(Loan { lease, compute: None });
                 // With no channel installed, hand_back only returns this lease.
                 let _ = self.hand_back();
-                return Err(error);
+                Err(error)
             }
-        };
-        *self.loan = Some(Loan { lease, compute, parallel });
-        Ok(parallel)
+        }
     }
     fn hand_back(&mut self) -> Result<()> {
         let Some(mut loan) = self.loan.take() else {
             return Ok(());
         };
-        if loan.parallel {
-            match self.gpu.take_copy_channel() {
-                Ok(channel) => {
-                    loan.lease.taken = Some(loan.lease.returned(channel));
-                    loan.parallel = false;
-                }
-                Err(error) => {
-                    *self.loan = Some(loan);
-                    return Err(error);
-                }
-            }
-        }
         if let Some(compute) = loan.compute.take() {
             match unsafe { self.gpu.replace_channel(compute) } {
                 Ok(channel) => loan.lease.taken = Some(loan.lease.returned(channel)),
@@ -361,11 +284,7 @@ impl<'b, 'op, 'channel> Device<'b, 'op, 'channel> {
             }
         }
         if let Err(lease) = unsafe { loan.lease.release() } {
-            *self.loan = Some(Loan {
-                lease,
-                compute: None,
-                parallel: false,
-            });
+            *self.loan = Some(Loan { lease, compute: None });
             return Err(Error::State);
         }
         Ok(())
@@ -373,26 +292,14 @@ impl<'b, 'op, 'channel> Device<'b, 'op, 'channel> {
 }
 impl Port for Device<'_, '_, '_> {
     fn post(&mut self, ticket: Ticket, op: &Op<'_>, batch: &[Work]) -> Result<Posted> {
-        let copy = self.borrow(op)?;
-        let result = self.gpu.post(ticket, op, batch)?;
-        if copy && result == Posted::Accepted {
-            self.observe_overlap(false, ticket);
-        }
-        Ok(result)
+        self.borrow(op)?;
+        self.gpu.post(ticket, op, batch)
     }
     fn poll(&mut self) -> Result<Option<Completion>> {
         // An error retains the entire loan. A timestamp or cancelled Step
         // never reaches hand_back without the actual Channel release receipt.
-        let before = self.gpu.copy_in_flight();
         let done = self.gpu.poll()?;
-        if self.gpu.copy_in_flight() < before {
-            if let Some(completion) = done.as_ref() {
-                self.observe_overlap(true, completion.ticket);
-            }
-        }
-        if self.loan.as_ref().is_some_and(|l| l.parallel) && self.gpu.copy_in_flight() == 0
-            || self.gpu.in_flight() == 0
-        {
+        if self.gpu.in_flight() == 0 {
             self.hand_back()?;
         }
         Ok(done)

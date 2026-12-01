@@ -144,7 +144,6 @@ pub struct Flight {
 #[derive(Clone, Copy)]
 enum Source {
     Prepared,
-    Copy,
     Static(usize),
 }
 impl Flight {
@@ -161,8 +160,6 @@ pub struct GpuDevice<'a, 'c> {
     channel: Channel<'c>,
     submissions: &'a [Submission<'a>],
     prepared: Option<Submission<'a>>,
-    copy: Option<Submission<'a>>,
-    copy_channel: Option<Channel<'c>>,
     flights: &'a mut [Flight],
 }
 impl<'a, 'c> GpuDevice<'a, 'c> {
@@ -178,8 +175,6 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
             channel,
             submissions,
             prepared: None,
-            copy: None,
-            copy_channel: None,
             flights,
         }
     }
@@ -199,61 +194,6 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
         self.prepared = Some(submission);
         Ok(())
     }
-    /// Retain a separately backed transfer while the current compute Program
-    /// is live. Its publisher keeps its own commands, release and operands;
-    /// preparing it grants no readiness or completion to either Program.
-    pub fn prepare_copy(&mut self, submission: Submission<'a>) -> Result<()> {
-        self.require_copy_drained()?;
-        self.copy = Some(submission);
-        Ok(())
-    }
-    /// Return the transfer's recording storage only after its exact ticket
-    /// has been collected. The compute Program may still be in flight.
-    pub fn clear_copy(&mut self) -> Result<()> {
-        self.require_copy_drained()?;
-        self.copy = None;
-        Ok(())
-    }
-    /// The independent transfer's retained recording, including before post.
-    pub fn copy_prepared(&self) -> Option<&Submission<'a>> {
-        self.copy.as_ref()
-    }
-    fn copy_flights(&self) -> impl Iterator<Item = &Flight> {
-        self.flights
-            .iter()
-            .filter(|f| f.step.is_some() && matches!(f.source, Source::Copy))
-    }
-    pub(super) fn copy_in_flight(&self) -> usize {
-        self.copy_flights().count()
-    }
-    fn require_copy_drained(&self) -> Result<()> {
-        if self.copy_flights().next().is_some() {
-            return Err(Error::State);
-        }
-        Ok(())
-    }
-    /// The copy-pool adapter retains the original lease and proves the same
-    /// private space, exactly as for replace_channel. Compute may remain live.
-    pub(super) unsafe fn attach_copy_channel(
-        &mut self,
-        channel: Channel<'c>,
-    ) -> core::result::Result<(), (Error, Channel<'c>)> {
-        if let Err(error) = self.require_copy_drained() {
-            return Err((error, channel));
-        }
-        if self.copy_channel.is_some() || channel.in_flight() {
-            return Err((Error::State, channel));
-        }
-        self.copy_channel = Some(channel);
-        Ok(())
-    }
-    pub(super) fn take_copy_channel(&mut self) -> Result<Channel<'c>> {
-        self.require_copy_drained()?;
-        if self.copy_channel.as_ref().is_some_and(|channel| channel.in_flight()) {
-            return Err(Error::State);
-        }
-        self.copy_channel.take().ok_or(Error::State)
-    }
     pub fn clear_prepared(&mut self) -> Result<()> {
         self.require_drained()?;
         self.prepared = None;
@@ -261,22 +201,14 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
     }
     fn select_submission<'s>(
         prepared: &'s Option<Submission<'a>>,
-        copy: &'s Option<Submission<'a>>,
         submissions: &'s [Submission<'a>],
         key: Key,
     ) -> Option<(&'s Submission<'a>, Source)> {
         prepared
             .iter()
             .map(|s| (s, Source::Prepared))
-            .chain(copy.iter().map(|s| (s, Source::Copy)))
             .chain(submissions.iter().enumerate().map(|(i, s)| (s, Source::Static(i))))
             .find(|(submission, _)| submission.key == key)
-    }
-
-    /// Resolve a recorded Step node to the registered original engine role.
-    pub(crate) fn requires_compute(&self, key: Key) -> Option<bool> {
-        Self::select_submission(&self.prepared, &self.copy, self.submissions, key)
-            .map(|(submission, _)| submission.requires_compute())
     }
 
     pub fn depth(&self) -> usize {
@@ -286,14 +218,7 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
         self.flights.iter().filter(|f| f.step.is_some()).count()
     }
     pub fn release_word(&self) -> (*mut u32, u32) {
-        let main = self.channel.release_word();
-        if !main.0.is_null() {
-            main
-        } else {
-            self.copy_channel
-                .as_ref()
-                .map_or(main, Channel::release_word)
-        }
+        self.channel.release_word()
     }
     /// The Channel this device drives, borrowed for a caller that must keep
     /// ownership across posts. `into_channel` is the checked hand-back; this is
@@ -329,7 +254,7 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
     /// Only actual completion permits returning the Channel to another owner.
     /// An uncertain device still owns every operand; recovery is outside Step.
     pub fn into_channel(self) -> core::result::Result<Channel<'c>, Self> {
-        if self.require_drained().is_err() || self.copy_channel.is_some() {
+        if self.require_drained().is_err() {
             Err(self)
         } else {
             Ok(self.channel)
@@ -351,14 +276,11 @@ impl Device for GpuDevice<'_, '_> {
             _ => return Err(Error::Invalid),
         };
         let (submission, source) =
-            Self::select_submission(&self.prepared, &self.copy, self.submissions, key)
+            Self::select_submission(&self.prepared, self.submissions, key)
                 .ok_or(Error::Invalid)?;
         // A drained Device can borrow another inherited engine role. Check
         // the actual selected Program again before any device-visible store.
-        let channel = match (source, self.copy_channel.as_mut()) {
-            (Source::Copy, Some(channel)) => channel,
-            _ => &mut self.channel,
-        };
+        let channel = &mut self.channel;
         if submission.needs_compute && channel.engine() != Engine::Compute {
             return Err(Error::Invalid);
         }
@@ -397,17 +319,10 @@ impl Device for GpuDevice<'_, '_> {
     fn poll(&mut self) -> Result<Option<Completion>> {
         for flight in self.flights.iter_mut() {
             let Some(ticket) = flight.step else { continue };
-            // While a Copy flight exists, the copy channel cannot be
-            // attached or returned. Other flights always use the main channel.
-            let channel = match (flight.source, self.copy_channel.as_mut()) {
-                (Source::Copy, Some(channel)) => channel,
-                _ => &mut self.channel,
-            };
-            let (released, _) = channel.poll(flight.native).map_err(|_| Error::Engine)?;
+            let (released, _) = self.channel.poll(flight.native).map_err(|_| Error::Engine)?;
             let submission = match flight.source {
                 Source::Static(i) => self.submissions.get(i),
                 Source::Prepared => self.prepared.as_ref(),
-                Source::Copy => self.copy.as_ref(),
             };
             if released {
                 let busy_ns = submission.and_then(|s| s.timing)
