@@ -139,3 +139,48 @@ impl<Q: BlockQueue> Migration<Q> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{memory::Location, step::Posted};
+
+    /// A queue that never accepts anything: the Migration under test only
+    /// has to exist, not move.
+    struct Idle;
+    impl BlockQueue for Idle {
+        fn max_in_flight(&self) -> usize {
+            1
+        }
+        fn max_bytes(&self, _: u64, _: Location, bytes: u32) -> u32 {
+            bytes
+        }
+        fn post(&mut self, _: u64, _: Location, _: u32) -> Result<Posted> {
+            Err(Error::Engine)
+        }
+        fn post_write(&mut self, _: u64, _: u64, _: u32) -> Result<Posted> {
+            Err(Error::Engine)
+        }
+        fn post_flush(&mut self) -> Result<Posted> {
+            Err(Error::Engine)
+        }
+        fn poll(&mut self) -> Result<Option<Result<()>>> {
+            Ok(None)
+        }
+    }
+
+    #[test]
+    fn a_migration_that_never_began_reports_no_status_and_is_not_drained() {
+        let migration = Migration::new(Idle, 4096, 0);
+        assert_eq!(migration.status(), None);
+        assert!(!migration.is_drained());
+    }
+
+    #[test]
+    fn the_reader_cannot_be_taken_back_before_the_move_drains() {
+        let mut migration = alloc::boxed::Box::pin(Migration::new(Idle, 4096, 0));
+        assert_eq!(migration.as_mut().take_reader().err(), Some(Error::State));
+        migration.as_mut().cancel();
+        assert_eq!(migration.status(), None);
+    }
+}
