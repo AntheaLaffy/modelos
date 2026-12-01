@@ -43,9 +43,7 @@ fn physical_ring_bind_and_actual_get_ack_precede_fault_publication() {
     unsafe {
         let mut storage = [[0x1234u32; 8]; 2];
         let at = storage.as_mut_ptr();
-        let mut buffer = FaultBuffer::bind(&mut storage, 0x123450000)
-            .map_err(|e| e.0)
-            .unwrap();
+        let mut buffer = FaultBuffer::bind(&mut storage, 0x123450000);
         let mut io = Port {
             size: ENABLE | 2,
             put: 1,

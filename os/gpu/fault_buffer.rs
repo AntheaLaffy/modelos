@@ -53,13 +53,12 @@ impl<'a> FaultBuffer<'a> {
     pub unsafe fn bind(
         words: &'a mut [[u32; 8]],
         physical: u64,
-    ) -> core::result::Result<Self, (Error, &'a mut [[u32; 8]])> {
-        let ring = DmaRing::bind(words, 0)?;
-        Ok(Self {
-            ring,
+    ) -> Self {
+        Self {
+            ring: DmaRing::bind(words, 0),
             physical,
             stage: Stage::Disable,
-        })
+        }
     }
     fn disable(&mut self, io: &mut impl Registers) -> Result<()> {
         let size = io.read32(SIZE)?;

@@ -114,11 +114,12 @@ pub unsafe fn program<'a>(
         Ok(put)
     })();
     match step {
-        Ok(get) => Buffer::inherit(words, get as usize, GB100).map(|mut buffer| {
+        Ok(get) => {
+            let mut buffer = Buffer::inherit(words, get as usize, GB100);
             buffer.configuration = configuration;
             buffer.physical = Some(physical);
-            buffer
-        }),
+            Ok(buffer)
+        }
         Err(error) => Err((error, words)),
     }
 }
@@ -147,15 +148,15 @@ impl<'a> Buffer<'a> {
         words: &'a mut [[u32; 8]],
         get: usize,
         registers: Offsets,
-    ) -> core::result::Result<Self, (Error, &'a mut [[u32; 8]])> {
-        Ok(Self {
-            ring: DmaRing::bind(words, get)?,
+    ) -> Self {
+        Self {
+            ring: DmaRing::bind(words, get),
             registers,
             configuration: None,
             physical: None,
             stopping: false,
             stopped: false,
-        })
+        }
     }
     /// Actual program-time readback. An inherited buffer has no value;
     /// neither metadata nor the GPU's name selects a sampling granule.
@@ -353,9 +354,7 @@ mod tests {
                 index_mask: 3,
                 error_mask: 0xc0000000,
             };
-            let mut buffer = Buffer::inherit(&mut words, 0, config)
-                .map_err(|e| e.0)
-                .unwrap();
+            let mut buffer = Buffer::inherit(&mut words, 0, config);
             let mut port = Port::default();
             port.failed = true;
             assert_eq!(buffer.poll(&mut port), Err(Error::Uncertain));

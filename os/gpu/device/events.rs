@@ -58,8 +58,7 @@ impl Events {
         let fault_ring = ring(FAULT_ENTRIES)?;
         let words =
             core::slice::from_raw_parts_mut(fault_ring.pointer().cast::<[u32; 8]>(), FAULT_ENTRIES);
-        let faults =
-            FaultBuffer::bind(words, fault_ring.physical().address).map_err(|(error, _)| error)?;
+        let faults = FaultBuffer::bind(words, fault_ring.physical().address);
         let mut events = Self {
             _fault_ring: fault_ring,
             faults: Some(faults),

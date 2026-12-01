@@ -18,15 +18,12 @@ impl<'a> DmaRing<'a> {
     pub unsafe fn bind(
         words: &'a mut [[u32; 8]],
         get: usize,
-    ) -> core::result::Result<Self, (Error, &'a mut [[u32; 8]])> {
-        if words.is_empty() || get >= words.len() {
-            return Err((Error::Invalid, words));
-        }
-        Ok(Self {
+    ) -> Self {
+        Self {
             words,
             get,
             pending: None,
-        })
+        }
     }
     pub fn entries(&self) -> usize {
         self.words.len()
@@ -116,7 +113,7 @@ mod tests {
         unsafe {
             let mut words = [[0u32; 8]; 2];
             let at = words.as_mut_ptr();
-            let mut ring = DmaRing::bind(&mut words, 1).map_err(|e| e.0).unwrap();
+            let mut ring = DmaRing::bind(&mut words, 1);
             assert_eq!(ring.peek(0, 0xfffff, 0xc0000000), Ok(None));
             ptr::write_volatile(ptr::addr_of_mut!((*at.add(1))[7]), 0xc0000082);
             assert_eq!(
@@ -145,7 +142,7 @@ mod tests {
             let mut words = [[0u32; 8]; 1];
             words[0][7] = 1 << 31;
             let at = words.as_ptr();
-            let mut ring = DmaRing::bind(&mut words, 0).map_err(|e| e.0).unwrap();
+            let mut ring = DmaRing::bind(&mut words, 0);
             assert_eq!(
                 ring.peek(1 << 30, 0xfffff, 0xc0000000),
                 Err(Error::Uncertain)
