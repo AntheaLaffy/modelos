@@ -1461,7 +1461,7 @@ impl<'c> Resources<'c> {
             let id = id.ok_or(Error::State)?;
             found[k] = id;
             self.local_extents[k] = objects::with_memory(|m| m.get(id))
-                .map_err(|_| Error::Stale)?
+                .map_err(|_| Error::Invalid)?
                 .bytes;
             (*self.slots.add(local_slot(k))).adopt(id)?;
         }
@@ -2577,7 +2577,7 @@ impl<'c> Resources<'c> {
             let Some((id, _)) = self.model.ram_tier_chunk(index) else {
                 return Ok(None);
             };
-            let object = objects::with_memory(|memory| memory.get(id)).map_err(|_| Error::Stale)?;
+            let object = objects::with_memory(|memory| memory.get(id)).map_err(|_| Error::Invalid)?;
             Ok(Some(object))
         })?;
         self.held_experts.write(actual);

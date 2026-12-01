@@ -300,7 +300,7 @@ impl<Q: BlockQueue> Device for DiskDevice<Q> {
             }
             match self.queue.poll() {
                 Ok(None) => break,
-                Err(_) => return Err(Error::Quarantined),
+                Err(_) => return Err(Error::Engine),
                 Ok(Some(result)) => {
                     self.flight -= 1;
                     if let Err(error) = result {
@@ -336,7 +336,7 @@ impl<Q: BlockQueue> Device for DiskDevice<Q> {
                     self.flight = 1;
                     self.flushing = true;
                 }
-                Err(_) => return Err(Error::Quarantined),
+                Err(_) => return Err(Error::Engine),
             }
             return Ok(None);
         }
@@ -360,7 +360,7 @@ impl<Q: BlockQueue> Device for DiskDevice<Q> {
             };
             let bytes = requested.min(limit);
             if bytes == 0 {
-                return Err(Error::Quarantined);
+                return Err(Error::Engine);
             }
             let result = if r.write {
                 self.queue.post_write(r.source, r.destination, bytes)
@@ -383,7 +383,7 @@ impl<Q: BlockQueue> Device for DiskDevice<Q> {
                     r.destination += bytes as u64;
                     r.remaining -= bytes as u64;
                 }
-                Err(_) => return Err(Error::Quarantined),
+                Err(_) => return Err(Error::Engine),
             }
         }
         Ok(None)

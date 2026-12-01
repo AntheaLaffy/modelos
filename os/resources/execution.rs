@@ -9,16 +9,12 @@ use super::{Handle, Move, ObjectId};
 pub enum Error {
     /// An argument, field or admission failed validation.
     Invalid,
-    /// The Handle names no current Request of that session.
-    Stale,
     /// The declared envelope has no room for the reservation.
     Capacity,
     /// The Instance or Request is not in a lifecycle state that allows the call.
     State,
     /// The engine adapter reported failure.
     Engine,
-    /// A fence outcome is uncertain; the reservation is retained until retried.
-    Quarantined,
 }
 impl Error {
     /// A stable number for a serial log line. The class is what a reader
@@ -30,8 +26,9 @@ impl Error {
 /// A core call's result: `Error` on the failure classes above.
 pub type Result<T> = core::result::Result<T, Error>;
 /// Lifecycle of a Step. `Ready`, `Running` and `Draining` still own memory and
-/// leases; `Complete`, `Cancelled` and `Failed` are drained; `Quarantined`
-/// keeps every reservation until device recovery.
+/// leases; `Complete`, `Cancelled` and `Failed` are drained. A failure whose
+/// accepted Ops never returned stays `Draining`, keeping every reservation
+/// until the Instance is reset.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
     Ready,
@@ -40,7 +37,6 @@ pub enum Status {
     Complete,
     Cancelled,
     Failed(Error),
-    Quarantined,
 }
 
 /// One Request's row in a Step: the slot it owns, the next token to emit and

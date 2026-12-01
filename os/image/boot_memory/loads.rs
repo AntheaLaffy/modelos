@@ -109,7 +109,7 @@ impl Load<'_> {
         if node.device != device
             || !matches!(node.op,Op::Move{plan}if core::ptr::eq(plan,&self.plan))
         {
-            return Err(crate::Error::Stale);
+            return Err(crate::Error::Invalid);
         }
         Ok(FencedLoad { load: self })
     }

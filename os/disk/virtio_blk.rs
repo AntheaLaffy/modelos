@@ -334,13 +334,13 @@ impl BlockQueue for VirtioBlockQueue {
             let (head, _written) = self.queue.completion(self.seen);
             self.seen = self.seen.wrapping_add(1);
             if head as usize >= self.live.len() || head as usize % CHAIN != 0 {
-                return Err(Error::Quarantined);
+                return Err(Error::Engine);
             }
             // The device returns the chain's head, not the status descriptor.
             let Some(entry) = self.live[head as usize].take() else {
                 // A completion for a chain this queue does not own: the ring
                 // and the request table disagree, which is uncertain state.
-                return Err(Error::Quarantined);
+                return Err(Error::Engine);
             };
             let status = self.status_of(head as u16);
             let _ = entry;

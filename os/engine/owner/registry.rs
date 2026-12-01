@@ -77,9 +77,9 @@ unsafe fn find(id: u64) -> Result<*mut Entry> {
         }
         p = (*p).next;
     }
-    Err(Error::Stale)
+    Err(Error::Invalid)
 }
-/// The registered Instance `id` names; `Quarantined` if it is not ready.
+/// The registered Instance `id` names; `State` if it is not ready.
 pub unsafe fn get(id: u64) -> Result<&'static mut Instance<'static>> {
     Ok((*ready(id)?).instance.assume_init_mut())
 }
@@ -88,7 +88,7 @@ unsafe fn ready(id: u64) -> Result<*mut Entry> {
     if (*p).ready {
         Ok(p)
     } else {
-        Err(Error::Quarantined)
+        Err(Error::State)
     }
 }
 /// Original logical Instance metadata Object, retained through park/rebind.
@@ -110,7 +110,7 @@ pub unsafe fn image_key(id: u64) -> Result<u64> {
 }
 
 /// Whether `id` is a `copies/post` Instance. `false` for an absent id: a
-/// stale number is not a copy, and the caller's own lookup reports it.
+/// unknown number is not a copy, and the caller's own lookup reports it.
 /// # Safety
 /// The single registry owner excludes concurrent retirement of the entry.
 pub unsafe fn is_copy(id: u64) -> bool {
@@ -252,7 +252,7 @@ unsafe fn prepare_flagged(
             // no usable Instance was published. Management can see and retire it.
             addr_of_mut!((*p).failed).write(MaybeUninit::new(engine));
             addr_of_mut!(HEAD).write(p);
-            return Err(Error::Quarantined);
+            return Err(Error::Engine);
         }
     };
     addr_of_mut!((*p).publishes_prefix).write(publishes_prefix);
@@ -270,7 +270,7 @@ unsafe fn prepare_flagged(
     addr_of_mut!(HEAD).write(p);
     Ok(id)
 }
-/// The Instance whose model name is exactly `name`; `Stale` when there is
+/// The Instance whose model name is exactly `name`; `Invalid` when there is
 /// none. A scene names its Instance by model (`/modelos/control/park/<name>`)
 /// because the number is the registry's, not the scene's.
 /// # Safety
@@ -301,7 +301,7 @@ pub unsafe fn id_by_name(name: &[u8]) -> Result<u64> {
         }
         p = at;
     }
-    Err(Error::Stale)
+    Err(Error::Invalid)
 }
 /// The entry after `after` in registry order; `None` at the end of the list.
 pub unsafe fn next(after: u64) -> Result<Option<Info>> {

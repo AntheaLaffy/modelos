@@ -218,10 +218,7 @@ pub unsafe fn bring_up(slots: u32, now: u64) -> i32 {
             Error::State => 16,
             Error::Invalid => 19,
             Error::Capacity => 12,
-            Error::Stale => 5,
             Error::Engine => 95,
-            // The device never cleared its reset, which is the boot log's 110.
-            Error::Quarantined => 110,
         });
     }
     let config = NetConfig {

@@ -163,7 +163,7 @@ impl<'a, Q: BlockQueue> ExtentQueue<'a, Q> {
                 // smaller than one extent's misalignment, not progress.
                 let covered = bytes.saturating_sub(shift);
                 if covered == 0 {
-                    return Err(Error::Quarantined);
+                    return Err(Error::Engine);
                 }
                 let advance = covered.min(read.remaining);
                 read.source += advance as u64;
@@ -175,7 +175,7 @@ impl<'a, Q: BlockQueue> ExtentQueue<'a, Q> {
             Ok(Posted::Busy) => Ok(Posted::Busy),
             // A failed post is not a completed read. Keep the descriptor
             // and the caller's Move reservation until reset recovery.
-            Err(_) => Err(Error::Quarantined),
+            Err(_) => Err(Error::Engine),
         }
     }
 }
@@ -272,7 +272,7 @@ impl<Q: BlockQueue> BlockQueue for ExtentQueue<'_, Q> {
                             break;
                         }
                     }
-                    Err(_) => return Err(Error::Quarantined),
+                    Err(_) => return Err(Error::Engine),
                 }
             }
         }
@@ -288,7 +288,7 @@ impl<Q: BlockQueue> BlockQueue for ExtentQueue<'_, Q> {
             match self.post_slice() {
                 Ok(Posted::Busy) => break,
                 Ok(Posted::Accepted) => {}
-                Err(_) => return Err(Error::Quarantined),
+                Err(_) => return Err(Error::Engine),
             }
         }
         let read = self.active.as_ref().unwrap();
@@ -584,7 +584,7 @@ mod tests {
         }];
         let mut q = ExtentQueue::new(Tiny, &MAP, 16384).unwrap();
         // 128 bytes is the transport's slice; the shift is 320.
-        assert_eq!(q.post(BASE + 512, 4096, 512), Err(Error::Quarantined));
+        assert_eq!(q.post(BASE + 512, 4096, 512), Err(Error::Engine));
     }
     const BASE: u64 = 1 << 48;
     const EXTENTS: [Extent; 2] = [
@@ -729,11 +729,11 @@ mod tests {
         let mut queue = ExtentQueue::new(Queue::new(), &EXTENTS, 16384).unwrap();
         assert_eq!(queue.post(BASE, 4096, 512), Ok(Posted::Accepted));
         queue.queue.poll_error = true;
-        assert_eq!(queue.poll(), Err(Error::Quarantined));
+        assert_eq!(queue.poll(), Err(Error::Engine));
         assert!(queue.active.is_some());
         let mut queue = ExtentQueue::new(Queue::new(), &EXTENTS, 16384).unwrap();
         queue.queue.post_error = true;
-        assert_eq!(queue.post(BASE, 4096, 512), Err(Error::Quarantined));
+        assert_eq!(queue.post(BASE, 4096, 512), Err(Error::Engine));
         assert!(queue.active.is_some());
         let mut queue = ExtentQueue::new(Queue::new(), &EXTENTS, 16384).unwrap();
         assert_eq!(queue.post(BASE, 4096, 512), Ok(Posted::Accepted));

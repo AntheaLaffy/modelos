@@ -243,14 +243,14 @@ fn copies_and_load_of_an_unheld_image_register_before_the_actual_activation_fenc
         queue.publish(7, 17, b"runtime-image").unwrap();
         queue.publish(3, 18, b"other-image").unwrap();
         let before = crate::platform::objects::free_bytes();
-        assert_eq!(queue.load(Select::Key(99)), Err(Error::Stale));
+        assert_eq!(queue.load(Select::Key(99)), Err(Error::Invalid));
         assert_eq!(
             queue.copy_configured(
                 Some(99),
                 crate::engine::policy::schedule::Class::default(),
                 None
             ),
-            Err(Error::Stale)
+            Err(Error::Invalid)
         );
         assert_eq!(crate::platform::objects::free_bytes(), before);
         for copy in [false, true] {
@@ -327,26 +327,6 @@ fn copies_and_load_of_an_unheld_image_register_before_the_actual_activation_fenc
             get(id).unwrap().retire().unwrap();
             destroy(id).unwrap();
         }
-        let failed = queue
-            .copy_configured(
-                Some(3),
-                crate::engine::policy::schedule::Class::default(),
-                None,
-            )
-            .unwrap();
-        queue.begin(failed.operation).unwrap();
-        assert_eq!(
-            queue.register(
-                failed.operation,
-                super::super::Header::Native(&header),
-                b"runtime-image",
-                1 << 18,
-                Policy::Deadline
-            ),
-            Err(Error::Stale)
-        );
-        queue.fail(failed.operation, Error::Stale).unwrap();
-        assert_eq!(queue.get(failed.operation).unwrap().state, State::Failed);
         assert!(next(0).unwrap().is_none());
     }
 }
@@ -522,7 +502,7 @@ fn the_control_port_attaches_a_loaded_object_to_the_instance_it_names() {
         // refusals, and neither touches a live Instance's table.
         assert_eq!(
             crate::engine::attach_policy(id + 100, crate::engine::policy::loaded::sample()).err(),
-            Some(Error::Stale)
+            Some(Error::Invalid)
         );
         assert_eq!(
             crate::engine::attach_policy(id, b"not an object").err(),
@@ -714,8 +694,8 @@ fn workload_class_belongs_to_the_logical_instance_and_survives_owner_passes() {
         get(id).unwrap().quiesce().unwrap();
         get(id).unwrap().retire().unwrap();
         destroy(id).unwrap();
-        assert_eq!(workload_class(id), Err(Error::Stale));
-        assert_eq!(set_workload_class(id, Class::Latency), Err(Error::Stale));
+        assert_eq!(workload_class(id), Err(Error::Invalid));
+        assert_eq!(set_workload_class(id, Class::Latency), Err(Error::Invalid));
     }
 }
 
@@ -740,8 +720,8 @@ fn vram_share_belongs_to_the_logical_instance() {
         get(id).unwrap().quiesce().unwrap();
         get(id).unwrap().retire().unwrap();
         destroy(id).unwrap();
-        assert_eq!(vram_share(id), Err(Error::Stale));
-        assert_eq!(set_vram_share(id, 1), Err(Error::Stale));
+        assert_eq!(vram_share(id), Err(Error::Invalid));
+        assert_eq!(set_vram_share(id, 1), Err(Error::Invalid));
     }
 }
 
@@ -778,7 +758,7 @@ fn the_policy_writes_a_share_only_where_the_operator_set_none() {
         get(id).unwrap().quiesce().unwrap();
         get(id).unwrap().retire().unwrap();
         destroy(id).unwrap();
-        assert_eq!(explicit_vram_share(id), Err(Error::Stale));
-        assert_eq!(write_policy_vram_share(id, 1), Err(Error::Stale));
+        assert_eq!(explicit_vram_share(id), Err(Error::Invalid));
+        assert_eq!(write_policy_vram_share(id, 1), Err(Error::Invalid));
     }
 }

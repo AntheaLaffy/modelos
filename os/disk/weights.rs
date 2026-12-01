@@ -411,8 +411,7 @@ impl Plan {
 }
 
 /// One number per `Status` variant, so a refusal printed as `detail=` says
-/// whether the Step was already quarantined (a fresh `post_ready` refusal
-/// never carries a device class) or which lifecycle state refused it.
+/// which lifecycle state refused it.
 pub(crate) fn status_code(status: Status) -> u64 {
     match status {
         Status::Ready => 0,
@@ -421,7 +420,6 @@ pub(crate) fn status_code(status: Status) -> u64 {
         Status::Complete => 3,
         Status::Cancelled => 4,
         Status::Failed(_) => 5,
-        Status::Quarantined => 6,
     }
 }
 /// One lane's bounce, the live `Move` at an address a Step can borrow, and

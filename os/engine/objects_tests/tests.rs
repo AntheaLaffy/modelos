@@ -175,7 +175,7 @@ fn requests_complete_cancel_and_release_their_reservations() {
     let mut c = instance(Policy::Deadline, 1);
     let mut events = [None; TEST_ROWS];
     let h = c.admit(admission(1, 10), &[3, 4]).unwrap();
-    assert_eq!(c.cancel(2, h), Err(Error::Stale));
+    assert_eq!(c.cancel(2, h), Err(Error::Invalid));
     assert_eq!(c.acknowledge(1, h, 0), Err(Error::State));
     for _ in 0..2 {
         assert_eq!(drive_step(&mut c, &mut events), Ok(1));
@@ -186,7 +186,7 @@ fn requests_complete_cancel_and_release_their_reservations() {
     c.acknowledge(1, h, 2).unwrap();
     let new = c.admit(admission(1, 10), &[3, 4]).unwrap();
     assert_ne!(h, new);
-    assert_eq!(c.cancel(1, h), Err(Error::Stale));
+    assert_eq!(c.cancel(1, h), Err(Error::Invalid));
     c.cancel(1, new).unwrap();
     drive_step(&mut c, &mut events).unwrap();
     assert!(events[0].unwrap().cancelled);
@@ -386,7 +386,7 @@ fn a_device_failure_resets_the_instance_and_drains_its_requests() {
     let h = c.admit(admission(1, 10), &[1, 2]).unwrap();
     c.submit_step().unwrap();
     c.knobs.fail_poll.set(true);
-    assert_eq!(c.poll_step(&mut events), Err(Error::Quarantined));
+    assert_eq!(c.poll_step(&mut events), Err(Error::Engine));
     assert_eq!(c.state(), InstanceState::Quiescing);
     assert!(!c.step_in_flight());
     assert!(c.admit(admission(2, 10), &[3, 4]).is_err());
@@ -560,7 +560,7 @@ fn a_device_failure_resets_the_instance_and_its_wake_serves_a_new_request() {
     let h = c.admit(admission(1, 10), &[1, 2]).unwrap();
     c.submit_step().unwrap();
     c.knobs.fail_poll.set(true);
-    assert_eq!(c.poll_step(&mut events), Err(Error::Quarantined));
+    assert_eq!(c.poll_step(&mut events), Err(Error::Engine));
     assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
     assert!(events[0].unwrap().cancelled);
     c.acknowledge(1, h, 1).unwrap();
@@ -577,7 +577,7 @@ fn a_device_failure_resets_the_instance_and_its_wake_serves_a_new_request() {
     // Request runs to its end.
     let next = c.admit(admission(2, 10), &[3, 4]).unwrap();
     assert_ne!(next, h);
-    assert_eq!(c.cancel(1, h), Err(Error::Stale));
+    assert_eq!(c.cancel(1, h), Err(Error::Invalid));
     c.knobs.polls.set(0);
     for sequence in 1..=2 {
         assert_eq!(drive_step(&mut c, &mut events), Ok(1));

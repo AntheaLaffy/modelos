@@ -144,7 +144,7 @@ impl CopyProbe {
         }
         if step.status() != Status::Complete {
             if now.saturating_sub(self.started) > PATIENCE_NS {
-                return Err(crate::Error::Quarantined);
+                return Err(crate::Error::Engine);
             }
             step.post_ready(&mut [device])?;
             return Ok(None);

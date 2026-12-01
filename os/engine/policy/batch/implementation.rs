@@ -128,7 +128,7 @@ impl BatchIntent<'_> {
                     && p.request.request == request
             })
             .map(|p| p.target_rows)
-            .ok_or(Error::Stale)
+            .ok_or(Error::Invalid)
     }
 }
 

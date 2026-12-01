@@ -157,7 +157,7 @@ fn a_later_post_error_preserves_only_this_pass_s_fenced_events() {
         &mut 0,
         1,
     );
-    assert_eq!(result.err(), Some(Error::Quarantined));
+    assert_eq!(result.err(), Some(Error::Engine));
     // The fenced event was published and acknowledged before the post failed.
     assert_eq!(events[0].unwrap().sequence, 1);
     assert!(!held[&1].step_in_flight());

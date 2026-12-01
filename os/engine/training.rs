@@ -198,18 +198,13 @@ impl<'graph, const P: usize, const N: usize> Round<'_, 'graph, P, N> {
         Ok(self.step.post_ready(devices)?)
     }
     /// Route a device completion into the graph; a stale, duplicate or
-    /// foreign ticket yields `Error::Graph(Error::Stale)`.
+    /// foreign ticket yields `Error::Graph(Error::Invalid)`.
     pub fn complete(&mut self, device: usize, completion: Completion) -> Result<()> {
         Ok(self.step.complete(device, completion)?)
     }
     /// Post nothing new and drain the Ops already in flight.
     pub fn cancel(&mut self) {
         self.step.cancel();
-    }
-    /// Keep all pins and gradients past drainage: a poll error left ownership
-    /// uncertain, so only device recovery may release them.
-    pub fn quarantine(&mut self) {
-        self.step.quarantine();
     }
     /// The Step's lifecycle status; the Round is over only once it is drained.
     pub fn status(&self) -> Status {

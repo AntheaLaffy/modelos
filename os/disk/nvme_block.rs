@@ -64,7 +64,7 @@ fn status(error: nvme::Error) -> Error {
     match error {
         nvme::Error::Invalid => Error::Invalid,
         nvme::Error::Capacity => Error::Capacity,
-        nvme::Error::Uncertain => Error::Quarantined,
+        nvme::Error::Uncertain => Error::Engine,
         nvme::Error::Io(_) => Error::Engine,
     }
 }
@@ -127,7 +127,7 @@ impl<'a, R: ControllerRegisters, A: DmaAddress> NvmeBlockQueue<'a, R, A> {
             if !self
                 .address
                 .finish(data.location, data.bytes, true)
-                .map_err(|_| Error::Quarantined)?
+                .map_err(|_| Error::Engine)?
             {
                 return Ok(None);
             }
@@ -183,7 +183,7 @@ impl<R: ControllerRegisters, A: DmaAddress> BlockQueue for NvmeBlockQueue<'_, R,
         let bus = self.address.bus(memory, bytes as u64, true)?;
         match self.address.prepare(memory, bytes, true) {
             Ok(false) => return Ok(Posted::Busy),
-            Err(_) => return Err(Error::Quarantined),
+            Err(_) => return Err(Error::Engine),
             Ok(true) => {}
         }
         let next = self.next.checked_add(1).ok_or(Error::Capacity)?;
@@ -219,7 +219,7 @@ impl<R: ControllerRegisters, A: DmaAddress> BlockQueue for NvmeBlockQueue<'_, R,
             return Ok(Some(done));
         }
         let (queue, registers) = self.controller.io().map_err(status)?;
-        let Some(done) = queue.poll(registers).map_err(|_| Error::Quarantined)? else {
+        let Some(done) = queue.poll(registers).map_err(|_| Error::Engine)? else {
             return Ok(None);
         };
         let Some(record) = self
@@ -227,7 +227,7 @@ impl<R: ControllerRegisters, A: DmaAddress> BlockQueue for NvmeBlockQueue<'_, R,
             .iter_mut()
             .find(|c| c.cookie == done.cookie && c.result.is_none())
         else {
-            return Err(Error::Quarantined);
+            return Err(Error::Engine);
         };
         record.result = Some(if done.succeeded() {
             Ok(())

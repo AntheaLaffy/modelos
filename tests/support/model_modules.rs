@@ -138,7 +138,7 @@ pub fn upload<'a, 'image>(owner: &mut Owner, programs: modelos_core::image::Prog
     // finish checks one completed node; an empty Step has no such receipt.
     assert_eq!(error, Error::State);
     let (error, upload) = upload.finish(&cpu_only(key.bindings), 0, 0).err().unwrap();
-    assert_eq!(error, Error::Stale);
+    assert_eq!(error, Error::Invalid);
     let pending = Step::<1>::new(key.bindings, &[upload.node(0, &[])], &[]).unwrap();
     let (error, upload) = upload.finish(&pending, 0, 0).err().unwrap();
     assert_eq!(error, Error::State);
@@ -154,7 +154,7 @@ pub fn upload<'a, 'image>(owner: &mut Owner, programs: modelos_core::image::Prog
     let (error, upload) = upload.finish(&cancelled, 0, 0).err().unwrap();
     assert_eq!(error, Error::State);
     let (error, upload) = upload.finish(&completed, 0, 1).err().unwrap();
-    assert_eq!(error, Error::Stale);
+    assert_eq!(error, Error::Invalid);
     let (error, upload) = upload.finish(&completed, 1, 0).err().unwrap();
     assert_eq!(error, Error::State);
     let (uploaded, storage) = upload.finish(&completed, 0, 0).ok().unwrap();

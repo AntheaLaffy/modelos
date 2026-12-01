@@ -134,7 +134,7 @@ impl<'a, S: BlockQueue> Initialize<'a, S> {
         if let Err(e) = result {
             if let Some(step) = self.step.as_mut() {
                 if !step.is_drained() {
-                    step.quarantine();
+                    step.refuse(e);
                 }
             }
             self.failed = Some(e);
@@ -156,7 +156,7 @@ impl<'a, S: BlockQueue> Initialize<'a, S> {
             let scope = self.parts.scope;
             for i in 0..self.arenas {
                 let object = unsafe { objects::with_memory(|m| scope.object(m, i)) }
-                    .map_err(|_| Error::Stale)?;
+                    .map_err(|_| Error::Invalid)?;
                 let cpu = unsafe { Self::cells(object) }?;
                 let ram = unsafe {
                     objects::with_memory(|m| Ram::after_mapping(m, scope.lease(i).unwrap(), cpu))

@@ -408,7 +408,7 @@ impl Activation {
         match state.phase {
             Phase::Header => {
                 let capacity = objects::with_memory(|m| m.get(state.source_id.unwrap()))
-                    .map_err(|_| Error::Stale)?
+                    .map_err(|_| Error::Invalid)?
                     .bytes;
                 state.header_buffer = buffer;
                 if let Some(part) = state.part {

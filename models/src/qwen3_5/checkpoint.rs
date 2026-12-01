@@ -348,7 +348,7 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
             return Err(Error::State);
         }
         if self.reservation.version() != self.layout.frozen {
-            return Err(Error::Stale);
+            return Err(Error::Invalid);
         }
         let f = self.schema.facts();
         let [kh, vh, kd, vd, width] = self.schema.linear_geometry().map_err(invalid)?;

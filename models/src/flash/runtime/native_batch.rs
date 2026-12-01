@@ -142,7 +142,7 @@ impl<'a> FlashSlot<'a> {
                     .or_else(|| frame.version(bank as u32))
                     .ok_or(Error::State)?;
                 if v.position != u64::from(work.position) {
-                    return Err(Error::Stale);
+                    return Err(Error::Invalid);
                 }
             } else if work.position != 0 {
                 return Err(Error::State);

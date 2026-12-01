@@ -49,7 +49,6 @@ const PRODUCER_CYCLES: u32 = 600_000;
 const FREE: u32 = 0;
 const POSTED: u32 = 1;
 const DONE: u32 = 2;
-const QUARANTINED: u32 = 3;
 
 #[derive(Clone, Copy)]
 struct Descriptor {
@@ -260,7 +259,6 @@ impl<const N: usize> Device for CpuDevice<'_, N> {
         let slot = &self.queue.slots[self.poll];
         match slot.state.load(Ordering::Acquire) {
             DONE => {}
-            QUARANTINED => return Err(Error::Quarantined),
             _ => return Ok(None),
         }
         // Safety: DONE publishes the worker's initialized completion. The
@@ -274,8 +272,8 @@ impl<const N: usize> Device for CpuDevice<'_, N> {
 
 /// Glue to existing production row kernels, not a new compute implementation.
 /// args names fixed Image/Instance storage retained through fence or recovery.
-/// Return `Error::Quarantined` if accepted device work has no proved fence.
-/// The ring will report an uncertain poll and withhold the consumer's release.
+/// Any error completes the Op as failed and still releases its consumer; the
+/// Step then fails and its Instance is reset.
 pub trait CpuKernels {
     /// Pending keeps this ticket and calls the same kernel and arguments on a later AP turn.
     fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> Poll<Result<()>>;
@@ -292,7 +290,7 @@ pub struct Worker<'a, const N: usize> {
     busy_ns: u64,
 }
 impl<const N: usize> Worker<'_, N> {
-    /// Run the next ready slot. A quarantined head stays owned for recovery.
+    /// Run the next ready slot.
     pub fn run_one(&mut self, kernels: &mut impl CpuKernels) -> bool {
         // A busy ring must answer rendezvous too. This is an Op boundary:
         // the previous kernel has finished and the next descriptor is unread.
@@ -342,10 +340,6 @@ impl<const N: usize> Worker<'_, N> {
         let Poll::Ready(result) = progress else {
             return false;
         };
-        if result == Err(Error::Quarantined) {
-            slot.state.store(QUARANTINED, Ordering::Release);
-            return true;
-        }
         // Fenced failures still release a waiting consumer. Its Step gets
         // the actual failure in the completion.
         self.publish(release);

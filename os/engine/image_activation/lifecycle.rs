@@ -1357,7 +1357,7 @@ impl Retained {
         self.slots
             .iter()
             .find(|owner| owner.source == source)
-            .ok_or((Error::Stale, None))?
+            .ok_or((Error::Invalid, None))?
             .image
             .fork(next)
     }
@@ -2612,7 +2612,7 @@ impl Retained {
             .map(|w| w.request)
     }
     /// Move the same selected owner into the vacant common pipeline. Refusing
-    /// a stale input leaves its Frame/channel in this original retained table.
+    /// an input leaves its Frame/channel in this original retained table.
     pub(crate) fn take_wake(
         &mut self,
         instance: u64,
@@ -2624,11 +2624,7 @@ impl Retained {
         if let Some(index) = self.suspended.iter().position(|w| {
             w.image.instance() == Some(instance) && w.suspended.as_ref().is_some_and(|p| p.ready(w))
         }) {
-            let wake = &self.suspended[index];
-            if wake.request != request {
-                return Err(Error::Stale);
-            }
-            let initial = wake.suspended.as_ref().unwrap().initial;
+            let initial = self.suspended[index].suspended.as_ref().unwrap().initial;
             unsafe { crate::engine::owner::registry::get(instance)? }
                 .resume_activation((!initial).then_some(request.ticket))?;
             let wake = self.suspended.remove(index);
@@ -2639,7 +2635,7 @@ impl Retained {
             .slots
             .iter()
             .position(|owner| owner.instance == instance && owner.wakeable())
-            .ok_or(Error::Stale)?;
+            .ok_or(Error::Invalid)?;
         if self.slots[index].graph.as_ref().is_some_and(|graph| {
             graph.residency.is_none()
                 || graph._programs.is_none()

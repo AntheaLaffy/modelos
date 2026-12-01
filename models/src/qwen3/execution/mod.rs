@@ -253,7 +253,7 @@ impl<'a> Native<'a> {
                 Ok(channel)
             }
             Err(device) => Err((
-                Error::Quarantined,
+                Error::Engine,
                 Native {
                     queue_id,
                     device,
@@ -546,7 +546,7 @@ impl<'a> Native<'a> {
         // A withdrawn preparation accepted no Op and changed no GDN bytes.
         if self.compiler.model.hybrid() && proof.was_accepted() && validation.is_err() {
             self.in_place_failed = true;
-            return Err(Error::Quarantined);
+            return Err(Error::Engine);
         }
         let state = if validation.is_ok() {
             unsafe { self.compiler.inputs.commit_work(&proof, step_batch, &[]) }
@@ -600,7 +600,7 @@ impl<'a> Native<'a> {
     }
     pub(crate) fn version(&self, work: Work) -> Result<modelos_core::memory::Version> {
         if self.in_place_failed {
-            return Err(Error::Quarantined);
+            return Err(Error::Engine);
         }
         Ok(self.compiler.inputs.reservation(work).version())
     }
@@ -688,12 +688,12 @@ impl<'a> Native<'a> {
 
 fn kv_error(error: modelos_core::memory::Error) -> Error {
     match error {
-        modelos_core::memory::Error::Missing => Error::Stale,
+        modelos_core::memory::Error::Missing => Error::Invalid,
         modelos_core::memory::Error::Invalid => Error::Invalid,
         modelos_core::memory::Error::Capacity | modelos_core::memory::Error::NoSpace => {
             Error::Capacity
         }
         modelos_core::memory::Error::Busy => Error::State,
-        modelos_core::memory::Error::Uncertain => Error::Quarantined,
+        modelos_core::memory::Error::Uncertain => Error::Engine,
     }
 }

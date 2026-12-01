@@ -64,7 +64,7 @@ impl Queue {
             return if old.key == key && old.name == name {
                 Ok(())
             } else {
-                Err(Error::Stale)
+                Err(Error::Invalid)
             };
         }
         self.images.try_reserve(1).map_err(|_| Error::Capacity)?;
@@ -81,7 +81,7 @@ impl Queue {
             Some(source) => self.images.iter().find(|row| row.source == source),
             None => self.images.first(),
         }
-        .ok_or(Error::Stale)?
+        .ok_or(Error::Invalid)?
         .source;
         self.post(source, true, class, vram_share)
     }
@@ -94,7 +94,7 @@ impl Queue {
                 Select::Key(key) => row.key == key,
                 Select::Name(name) => row.name == name,
             })
-            .ok_or(Error::Stale)?
+            .ok_or(Error::Invalid)?
             .source;
         if let Some(old) = self.operations.iter().find(|op| {
             op.source == source && !op.copy && matches!(op.state, State::Queued | State::Loading)
@@ -137,11 +137,11 @@ impl Queue {
     }
     fn at(&self, id: u64) -> Result<usize> {
         let index =
-            usize::try_from(id.checked_sub(1).ok_or(Error::Stale)?).map_err(|_| Error::Stale)?;
+            usize::try_from(id.checked_sub(1).ok_or(Error::Invalid)?).map_err(|_| Error::Invalid)?;
         self.operations
             .get(index)
             .filter(|op| op.operation == id)
-            .ok_or(Error::Stale)?;
+            .ok_or(Error::Invalid)?;
         Ok(index)
     }
     pub fn get(&self, id: u64) -> Result<Operation> {
@@ -175,18 +175,6 @@ impl Queue {
         let op = self.operations[at];
         if op.state != State::Loading || op.instance != 0 {
             return Err(Error::State);
-        }
-        let image = self
-            .images
-            .iter()
-            .find(|row| row.source == op.source)
-            .ok_or(Error::Stale)?;
-        let key = match header {
-            Header::Native(h) => h.key,
-            Header::Graph(h) => h.key,
-        };
-        if image.key != key || image.name != name {
-            return Err(Error::Stale);
         }
         let instance = super::create_from_image_kind(header, name, weights, policy, op.copy)?;
         registry::set_workload_class(instance, op.class)?;

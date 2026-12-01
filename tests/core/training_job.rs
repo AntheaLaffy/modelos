@@ -94,52 +94,43 @@ fn gradient_lives_until_forward_backward_optimizer_fences() {
         .is_err());
 }
 #[test]
-fn cancellation_drains_and_quarantine_never_reclaims() {
-    for uncertain in [false, true] {
-        let (mut memory, parameters) = fixture();
-        let mut job = Job::bind(&memory, parameters).unwrap();
-        let mut round = job
-            .begin::<1, 16, 16>(&mut memory, 12, Tier::Ram, 64)
-            .unwrap();
-        let gradient = round.gradient(0).unwrap();
-        round.append(gpu(&[])).unwrap();
-        round.seal().unwrap();
-        let mut queue = Queue(Vec::new());
-        round.post_ready(&mut [&mut queue]).unwrap();
-        round.cancel();
-        assert_eq!(
-            round.finish(&mut memory),
-            Err(Error::Memory(MemoryError::Busy))
-        );
-        if uncertain {
-            round.quarantine();
-            assert_eq!(memory.free(gradient), Err(MemoryError::Busy));
-            assert!(job
-                .begin::<1, 16, 16>(&mut memory, 13, Tier::Ram, 64)
-                .is_err());
-        } else {
-            round
-                .complete(
-                    0,
-                    Completion {
-                        busy_ns: 0,
-                        ticket: queue.0[0],
-                        result: Err(modelos_core::Error::Engine),
-                    },
-                )
-                .unwrap();
-            assert_eq!(
-                round.finish(&mut memory).unwrap(),
-                Status::Failed(modelos_core::Error::Engine)
-            );
-            assert!(job.failed());
-            assert_eq!(memory.get(gradient), Err(MemoryError::Missing));
-            assert!(job
-                .begin::<1, 16, 16>(&mut memory, 13, Tier::Ram, 64)
-                .is_err());
-        }
-    }
+fn cancellation_drains_before_the_gradient_is_reclaimed() {
+    let (mut memory, parameters) = fixture();
+    let mut job = Job::bind(&memory, parameters).unwrap();
+    let mut round = job
+        .begin::<1, 16, 16>(&mut memory, 12, Tier::Ram, 64)
+        .unwrap();
+    let gradient = round.gradient(0).unwrap();
+    round.append(gpu(&[])).unwrap();
+    round.seal().unwrap();
+    let mut queue = Queue(Vec::new());
+    round.post_ready(&mut [&mut queue]).unwrap();
+    round.cancel();
+    assert_eq!(
+        round.finish(&mut memory),
+        Err(Error::Memory(MemoryError::Busy))
+    );
+    round
+        .complete(
+            0,
+            Completion {
+                busy_ns: 0,
+                ticket: queue.0[0],
+                result: Err(modelos_core::Error::Engine),
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        round.finish(&mut memory).unwrap(),
+        Status::Failed(modelos_core::Error::Engine)
+    );
+    assert!(job.failed());
+    assert_eq!(memory.get(gradient), Err(MemoryError::Missing));
+    assert!(job
+        .begin::<1, 16, 16>(&mut memory, 13, Tier::Ram, 64)
+        .is_err());
 }
+
 #[test]
 fn failed_admission_rolls_back_and_foreign_finish_keeps_lease() {
     let (mut memory, parameters) = fixture();

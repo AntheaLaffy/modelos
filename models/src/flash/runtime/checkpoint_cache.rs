@@ -265,7 +265,7 @@ impl<'a> ConversationCache<'a> {
             .get_mut(key.bank as usize)
             .ok_or(Error::Invalid)?;
         if *pending != Some(key) {
-            return Err(Error::Stale);
+            return Err(Error::Invalid);
         }
         *pending = None;
         Ok(())

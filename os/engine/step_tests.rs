@@ -165,7 +165,7 @@ fn pending_worker_copy_retains_its_ticket_and_release_until_retirement() {
         }
     }
 
-    for result in [Ok(()), Err(Error::Quarantined)] {
+    for result in [Ok(()), Err(Error::Engine)] {
         let release = AtomicU32::new(0);
         let nodes = [Node {
             device: 0,
@@ -191,24 +191,13 @@ fn pending_worker_copy_retains_its_ticket_and_release_until_retirement() {
         assert_eq!(release.load(Ordering::Acquire), 0);
         assert!(matches!(unsafe { ticket.poll(&mut [&mut device]) }, Ok(None)));
         assert!(worker.run_one(&mut kernel));
-        if result.is_ok() {
-            assert_eq!(release.load(Ordering::Acquire), 11);
-            let Some(done) = (unsafe { ticket.poll(&mut [&mut device]) }).unwrap() else {
-                panic!("the same CPU ticket must retire");
-            };
-            assert!(done.succeeded());
-            assert!(done.was_accepted());
-            assert!(ticket.retire().is_ok());
-        } else {
-            assert_eq!(release.load(Ordering::Acquire), 0);
-            assert!(matches!(
-                unsafe { ticket.poll(&mut [&mut device]) },
-                Err(Error::Quarantined)
-            ));
-            assert_eq!(device.poll(), Err(Error::Quarantined));
-            assert!(!worker.run_one(&mut kernel));
-            assert!(ticket.retire().is_err());
-        }
+        assert_eq!(release.load(Ordering::Acquire), 11);
+        let Some(done) = (unsafe { ticket.poll(&mut [&mut device]) }).unwrap() else {
+            panic!("the same CPU ticket must retire");
+        };
+        assert_eq!(done.succeeded(), result.is_ok());
+        assert!(done.was_accepted());
+        assert!(ticket.retire().is_ok());
     }
 }
 #[test]

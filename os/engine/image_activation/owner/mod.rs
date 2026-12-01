@@ -3226,7 +3226,7 @@ mod cold_tests {
                 resident: false,
             };
             assert_eq!(owner.wake(ids[0], nonresident), Err(crate::Error::State));
-            assert_eq!(owner.wake(u64::MAX, tickets[0]), Err(crate::Error::Stale));
+            assert_eq!(owner.wake(u64::MAX, tickets[0]), Err(crate::Error::Invalid));
             assert_eq!(
                 owner.retained_activations.as_ref().unwrap().len(),
                 2,

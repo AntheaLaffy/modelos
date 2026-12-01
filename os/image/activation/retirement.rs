@@ -240,7 +240,7 @@ impl Allocation {
             }
         }
         if let Some(id) = self.id {
-            let object = objects::with_memory(|m| m.get(id)).map_err(|_| crate::Error::Stale)?;
+            let object = objects::with_memory(|m| m.get(id)).map_err(|_| crate::Error::Invalid)?;
             #[cfg(all(feature = "kernel", target_os = "none"))]
             let released_ram =
                 if self.owns_object && !self.keep && object.location.tier == Tier::Ram {

@@ -1614,7 +1614,7 @@ impl Body {
         // admitted extent; the second is the declaration, because nothing
         // has brought the weight source up yet.
         let metadata = objects::with_memory(|m| m.get(self.disk_object).map(|o| o.bytes))
-            .map_err(|_| Error::Stale)?;
+            .map_err(|_| Error::Invalid)?;
         let catalogue = directory
             .part(crate::image::Part::Catalogue)
             .map_err(|_| {

@@ -658,7 +658,7 @@ impl<'c> Code<'c> {
         for i in 0..self.layout.modules {
             if let Some(id) = (*self.slots.add(i)).id {
                 let object = crate::platform::objects::with_memory(|m| m.get(id))
-                    .map_err(|_| Error::Stale)?;
+                    .map_err(|_| Error::Invalid)?;
                 if object.location.tier != Tier::Vram {
                     return Err(Error::State);
                 }

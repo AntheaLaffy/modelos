@@ -410,7 +410,7 @@ impl modelos_core::engine::CpuKernels for MtpKernel<'_> {
         })();
         // Failed metadata cannot release a live GPU consumer. Pending COPY
         // stays the same CPU descriptor; only its exact fence publishes X.
-        result.unwrap_or(Poll::Ready(Err(Error::Quarantined)))
+        result.unwrap_or(Poll::Ready(Err(Error::Engine)))
     }
 }
 impl<'a> MtpWorker<'a> {
@@ -511,7 +511,7 @@ impl<'a> MtpWorker<'a> {
                     .unwrap_or_else(|_| unreachable!("original COPY checkout")),
                 Err(copy) => {
                     flight.copy = Some(copy);
-                    return Err(Error::Quarantined);
+                    return Err(Error::Engine);
                 }
             }
         }
@@ -523,7 +523,7 @@ impl<'a> MtpWorker<'a> {
             if let Some(lease) = flight.lease.take() {
                 if let Err(lease) = lease.release() {
                     flight.lease = Some(lease);
-                    return Err(Error::Quarantined);
+                    return Err(Error::Engine);
                 }
             }
         }
@@ -1037,7 +1037,7 @@ impl<'a> Native<'a> {
         if !proof.succeeded() {
             if proof.was_accepted() {
                 self.in_place_failed = true;
-                return Err(Error::Quarantined);
+                return Err(Error::Engine);
             }
             for a in self.compiler.inputs.assignments() {
                 unsafe { a.reservation().release_writer_after_fence() };

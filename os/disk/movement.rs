@@ -30,9 +30,9 @@ fn admission(error: memory::Error) -> Error {
     match error {
         memory::Error::Invalid => Error::Invalid,
         memory::Error::Capacity | memory::Error::NoSpace => Error::Capacity,
-        memory::Error::Missing => Error::Stale,
+        memory::Error::Missing => Error::Invalid,
         memory::Error::Busy => Error::State,
-        memory::Error::Uncertain => Error::Quarantined,
+        memory::Error::Uncertain => Error::Engine,
     }
 }
 impl<Q: BlockQueue> ObjectMove<Q> {
@@ -119,7 +119,7 @@ impl<Q: BlockQueue> ObjectMove<Q> {
             if let Err((_, plan)) = memory.abort_move(plan) {
                 j.plan = Some(plan);
                 j.status = MoveStatus::DeviceFault;
-                return Err(Error::Quarantined);
+                return Err(Error::Engine);
             }
             // No callback or external borrower runs in this owner operation.
             // Abort does not change the original Object's placement/version.
@@ -128,7 +128,7 @@ impl<Q: BlockQueue> ObjectMove<Q> {
                     Ok(lease) => *source = Some(lease),
                     Err(_) => {
                         j.status = MoveStatus::DeviceFault;
-                        return Err(Error::Quarantined);
+                        return Err(Error::Engine);
                     }
                 }
             }
@@ -147,7 +147,7 @@ impl<Q: BlockQueue> ObjectMove<Q> {
         j.step = Some(step);
         if queued.is_err() {
             j.status = MoveStatus::DeviceFault;
-            return Err(Error::Quarantined);
+            return Err(Error::Engine);
         }
         Ok(())
     }
@@ -161,7 +161,7 @@ impl<Q: BlockQueue> ObjectMove<Q> {
         _memory: &mut ObjectMemory<O, R>,
     ) -> MoveStatus {
         if let Some(step) = self.step.as_mut() {
-            step.quarantine();
+            step.refuse(Error::Engine);
         }
         self.status = MoveStatus::DeviceFault;
         self.status
@@ -203,7 +203,6 @@ impl<Q: BlockQueue> ObjectMove<Q> {
             Status::Complete => MoveStatus::Committed,
             Status::Cancelled => MoveStatus::Cancelled,
             Status::Failed(error) => MoveStatus::Failed(error),
-            Status::Quarantined => return Ok(j.fault(memory)),
             _ => return Ok(MoveStatus::Pending),
         };
         // End every Step borrow BEFORE moving the plan or either allocation.

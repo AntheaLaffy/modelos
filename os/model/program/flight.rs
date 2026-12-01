@@ -62,7 +62,7 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
     /// wrappers that preserve the underlying GPU submission key and role.
     /// Device 1 must be present as None when a CPU peer or RAM Move uses it.
     /// Scratch's CPU alias is the exact range in the charged slot's extra
-    /// region. Keep it exclusive through drainage, including quarantine.
+    /// region. Keep it exclusive through drainage.
     /// The borrowed nodes and their predecessor slices stay live through drain.
     /// The binder retains the exact initialized operands and outputs in
     /// `resources`, including allocations named by borrowed or raw
@@ -73,9 +73,7 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
     /// state described by their writer, and fence every required promotion.
     /// For workers with recorded Producer/Release flags, all peers belong to
     /// the same rendezvous and are safe to post while accepted work drains.
-    /// Fenced worker failures release consumers. Report unresolved device
-    /// ownership with `Error::Quarantined` to withhold the release and retain
-    /// the Step until recovery.
+    /// Worker failures release consumers and fail the Step.
     pub unsafe fn prepare_step<R>(
         self,
         id: StepId,
@@ -100,7 +98,7 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
                             .get(node.device)
                             .and_then(|device| *device)
                             .and_then(|device| device.requires_compute(key))
-                            .ok_or(Error::Stale)?;
+                            .ok_or(Error::Invalid)?;
                         if role && (compute.replace(index).is_some() || key != self.key()) {
                             return Err(Error::Invalid);
                         }
@@ -229,12 +227,11 @@ impl<'a, R, const N: usize> StepTicket<'a, R, N> {
     /// These are the Step's exclusive device adapters in device-index order.
     pub(crate) unsafe fn post(&mut self, devices: &mut [&mut dyn Device]) -> Result<usize> {
         match self.step.post_ready(devices) {
-            Err(error) if error != Error::Quarantined => {
+            Err(error) => {
+                self.step.refuse(error);
                 if self.step.has_posted_work() {
-                    self.step.quarantine();
-                    Err(Error::Quarantined)
+                    Err(error)
                 } else {
-                    self.step.refuse(error);
                     Ok(0)
                 }
             }
@@ -274,8 +271,8 @@ impl<'a, R, const N: usize> StepTicket<'a, R, N> {
                     None => Ok(()),
                 });
                 if collected.is_err() {
-                    self.step.quarantine();
-                    return Err(Error::Quarantined);
+                    self.step.refuse(Error::Engine);
+                    return Err(Error::Engine);
                 }
             }
         }

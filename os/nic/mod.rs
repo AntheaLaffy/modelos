@@ -129,7 +129,7 @@ pub unsafe fn init(mac: &mut [u8]) -> Result<(), Error> {
     while virtio::registers::read8(common, virtio::common::DEVICE_STATUS) != 0 {
         if retry == 1000 {
             // It never reported the reset finished: uncertain, not a refusal.
-            return Err(Error::Quarantined);
+            return Err(Error::Engine);
         }
         retry += 1;
         for _ in 0..1000 {

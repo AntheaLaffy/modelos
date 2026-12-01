@@ -73,7 +73,7 @@ pub(crate) unsafe fn service_creation(images: &mut owner::Owner) -> bool {
                 loading::load_operation(id).is_ok_and(|op| op.state == loading::State::Failed)
             }) {
                 if let Some(next) = loading::next() {
-                    loading::fail(next.operation, Error::Quarantined);
+                    loading::fail(next.operation, Error::Engine);
                     return true;
                 }
             }

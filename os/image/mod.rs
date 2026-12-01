@@ -48,7 +48,7 @@ impl From<Error> for crate::Error {
             Error::Invalid => crate::Error::Invalid,
             Error::Unsupported => crate::Error::Engine,
             Error::Missing => crate::Error::State,
-            Error::Stale => crate::Error::Stale,
+            Error::Stale => crate::Error::Invalid,
             Error::NoDevice => crate::Error::State,
         }
     }

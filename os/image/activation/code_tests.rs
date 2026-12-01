@@ -162,7 +162,7 @@ fn parked_native_modules_keep_owners_and_original_fence_without_old_tensor_acces
         code.tensors_step = 77;
         assert_eq!(code.next_step_id(), Ok(78));
         assert_eq!(code.completed_step().unwrap(), 7);
-        code.failed = Some(Error::Quarantined);
+        code.failed = Some(Error::Engine);
         assert_eq!(code.park(), Err(Error::State));
         memory.free(object).unwrap();
     }

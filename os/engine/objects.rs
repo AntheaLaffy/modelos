@@ -38,11 +38,9 @@ pub enum ActivationState {
     Complete,
     /// The Step ended without completing, and nothing owns its objects.
     Cancelled,
-    /// The device reported this Error; the Step's objects are quarantined.
+    /// The device reported this Error; a Step with Ops still in flight is not
+    /// drained and keeps its objects.
     Failed(Error),
-    /// A fence never retired in time; the objects are out of service until a
-    /// later Step re-initialises them.
-    Quarantined,
 }
 /// Implementations retain every accepted DMA until their completion fence.
 /// The owner builds the graph from this Instance's admitted Image layout.
@@ -1086,8 +1084,8 @@ impl<'a> Instance<'a> {
         self.engine.join_source(layer, key)
     }
     /// Last published read-only counter observation for an exact KV Object
-    /// generation/placement version. It is input to policy hooks, never a pin,
-    /// current-placement grant or a reason to attribute a later stale event.
+    /// and placement version. It is input to policy hooks, never a pin,
+    /// current-placement grant or a reason to attribute a later event.
     pub fn kv_usage(&self) -> Option<crate::memory::access::Usage> {
         self.kv_usage
     }
@@ -1108,7 +1106,7 @@ impl<'a> Instance<'a> {
         self.engine.state_counts()
     }
     /// # Safety
-    /// Original retained channel/PDB and active clear/drain epoch. The
+    /// Original retained channel/PDB and active clear/drain pass. The
     /// serialized owner excludes mapping/reassignment during this callback.
     pub(crate) unsafe fn stage_state_access(
         &mut self,
@@ -1296,7 +1294,7 @@ impl<'a> Instance<'a> {
     fn post_park(&mut self) -> Result<()> {
         let ticket = self.engine.post_placement(false)?;
         if ticket == 0 {
-            return Err(Error::Quarantined);
+            return Err(Error::Engine);
         }
         self.activation = Some(ticket);
         self.engine_activation = true;
@@ -1411,7 +1409,7 @@ impl<'a> Instance<'a> {
         let resident = !matches!(self.route(), Some(crate::engine::policy::SELECT_CPU));
         let ticket = self.engine.post_placement(resident)?;
         if ticket == 0 {
-            return Err(Error::Quarantined);
+            return Err(Error::Engine);
         }
         self.activation = Some(ticket);
         self.engine_activation = true;
@@ -1444,10 +1442,6 @@ impl<'a> Instance<'a> {
             ActivationState::Failed(error) => {
                 self.abandon_placement();
                 Err(error)
-            }
-            ActivationState::Quarantined => {
-                self.abandon_placement();
-                Err(Error::Quarantined)
             }
         }
     }
@@ -1559,7 +1553,7 @@ impl<'a> Instance<'a> {
             }
             Err(_) => {
                 self.abandon_placement();
-                Err(Error::Quarantined)
+                Err(Error::Engine)
             }
         }
     }
@@ -1631,7 +1625,7 @@ impl<'a> Instance<'a> {
             return Err(Error::State);
         }
         if self.engine.load(&self.image).is_err() {
-            return Err(Error::Quarantined);
+            return Err(Error::Engine);
         }
         self.accounting.host = self.image.bounds.weights_host;
         self.accounting.device = self.image.bounds.weights_device;
@@ -1809,9 +1803,9 @@ impl<'a> Instance<'a> {
     fn reset_restore(&mut self) -> Error {
         self.reset(
             b"ROLE_INSTANCE_FAILED step=prefix_restore image_layout=",
-            Error::Quarantined,
+            Error::Engine,
         );
-        Error::Quarantined
+        Error::Engine
     }
     fn accept_prefix_restore(&mut self, slot: usize, result: PrefixRestore) -> Result<()> {
         let r = self.requests[slot].as_mut().unwrap();
@@ -1859,9 +1853,9 @@ impl<'a> Instance<'a> {
             .requests
             .get(h.slot as usize)
             .and_then(Option::as_ref)
-            .ok_or(Error::Stale)?;
+            .ok_or(Error::Invalid)?;
         if r.handle != h || r.admission.session != session {
-            return Err(Error::Stale);
+            return Err(Error::Invalid);
         }
         Ok(r)
     }
@@ -1947,7 +1941,7 @@ impl<'a> Instance<'a> {
             return Err(Error::State);
         }
         if r.retire_after_publish.is_some() {
-            return Err(Error::Stale);
+            return Err(Error::Invalid);
         }
         if self.flight.is_some_and(|flight| {
             self.batch[..flight.count]
@@ -1966,9 +1960,9 @@ impl<'a> Instance<'a> {
         if self.engine.release(r.work()).is_err() {
             self.reset(
                 b"ROLE_INSTANCE_FAILED step=acknowledge image_layout=",
-                Error::Quarantined,
+                Error::Engine,
             );
-            return Err(Error::Quarantined);
+            return Err(Error::Engine);
         }
         // The terminal transport reference has been acknowledged and the
         // engine released its actual reservation. Not an inferred completion
@@ -2058,9 +2052,9 @@ impl<'a> Instance<'a> {
     fn reset_batch(&mut self) -> Error {
         self.reset(
             b"ROLE_INSTANCE_FAILED step=batch image_layout=",
-            Error::Quarantined,
+            Error::Engine,
         );
-        Error::Quarantined
+        Error::Engine
     }
     /// Publish one step. Admission may continue while its fence is outstanding.
     pub fn submit_step(&mut self) -> Result<bool> {
@@ -2225,7 +2219,7 @@ impl<'a> Instance<'a> {
             let work = self.batch[index];
             let request = self.requests[work.handle.slot as usize]
                 .as_ref()
-                .ok_or(Error::Stale)?;
+                .ok_or(Error::Invalid)?;
             self.ready[index] = crate::engine::policy::batch::ReadyRequest {
                 key: crate::engine::policy::batch::RequestKey {
                     session: request.admission.session,
@@ -2710,7 +2704,7 @@ impl<'a> Instance<'a> {
             // The idle runtime may still own its worker while the stop is
             // acknowledged. Keep this Instance and its reservations retryable.
             Err(Error::State) => return Err(Error::State),
-            Err(_) => return Err(Error::Quarantined),
+            Err(_) => return Err(Error::Engine),
         }
         self.state = InstanceState::Retired;
         self.accounting.host = 0;

@@ -165,7 +165,7 @@ pub(in crate::flash::runtime) fn exercise(frame: ConversationFrame<'_>) {
         );
         let mut bad = second.checkpoint();
         bad.slot = first.checkpoint().slot;
-        assert_eq!(cache.cancelled(bad), Err(Error::Stale));
+        assert_eq!(cache.cancelled(bad), Err(Error::Invalid));
         let mut step = Step::<2>::new(serial, &nodes, &[]).unwrap();
         assert!(unsafe { step.retirement() }.is_none());
         drain(&mut step, cancel);

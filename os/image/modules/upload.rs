@@ -326,7 +326,7 @@ impl<'a, 'image, 's> Prepared<'a, 'image, 's> {
             {
                 Ok(())
             }
-            _ => Err(crate::Error::Stale),
+            _ => Err(crate::Error::Invalid),
         }
     }
     /// `check` for one fenced node, while the rest of the Step may run.
@@ -354,7 +354,7 @@ impl<'a, 'image, 's> Prepared<'a, 'image, 's> {
             {
                 Ok(())
             }
-            _ => Err(crate::Error::Stale),
+            _ => Err(crate::Error::Invalid),
         }
     }
     /// Reclaim private upload storage after THIS whole Step has drained,
@@ -387,7 +387,7 @@ impl<'a, 'image, 's> Prepared<'a, 'image, 's> {
         let failed = step.failure().is_some()
             || matches!(
                 step.status(),
-                Status::Cancelled | Status::Failed(_) | Status::Quarantined
+                Status::Cancelled | Status::Failed(_)
             );
         let valid = if failed {
             Err(crate::Error::State)

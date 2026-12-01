@@ -52,7 +52,7 @@ impl BackingRequirement {
             return Err(Error::Invalid);
         }
         if self.held.is_some_and(|held| held != object) {
-            return Err(Error::Stale);
+            return Err(Error::Invalid);
         }
         self.held = Some(object);
         Ok(self)
@@ -278,7 +278,7 @@ impl Requirements {
         for (index, backing) in expert.backings.iter().enumerate() {
             let charged = match backing.object {
                 Some(id) => {
-                    let object = memory.get(id).map_err(|_| Error::Stale)?;
+                    let object = memory.get(id).map_err(|_| Error::Invalid)?;
                     if expert.backings[..index]
                         .iter()
                         .any(|prior| prior.object == Some(id))
@@ -602,7 +602,7 @@ mod tests {
         let mut stale_objects = [None; PREPARE_BACKINGS];
         stale_objects[0] = Some(stale);
         let held_prepare = prepare.realize(objects).unwrap();
-        assert_eq!(held_prepare.realize(stale_objects), Err(Error::Stale));
+        assert_eq!(held_prepare.realize(stale_objects), Err(Error::Invalid));
         memory.free(object_id).unwrap();
     }
 }

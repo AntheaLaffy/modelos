@@ -28,7 +28,7 @@ impl<'a, R: DmaAddress, C: Visibility> PeerDma<'a, R, C> {
         coherence: C,
     ) -> core::result::Result<Self, (Error, R, C)> {
         if window.nvme() != nvme {
-            return Err((Error::Stale, ram, coherence));
+            return Err((Error::Invalid, ram, coherence));
         }
         Ok(Self {
             window,

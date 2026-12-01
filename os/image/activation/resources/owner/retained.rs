@@ -270,7 +270,7 @@ impl<'c> Resources<'c> {
             if crate::memory::state::copy_version(&mut self.parked_version, &self.state_version)
                 != 0
             {
-                return Err(Error::Stale);
+                return Err(Error::Invalid);
             }
             *channel = Some(self.detach_completed_channel()?);
             // No Request survives park. End the old broker/pool and every
@@ -460,7 +460,7 @@ impl<'c> Resources<'c> {
         // The restore's Moves fenced: Commit the backup's Version as the
         // state of record again.
         if crate::memory::state::copy_version(&mut self.state_version, &self.parked_version) != 0 {
-            return Err(Error::Stale);
+            return Err(Error::Invalid);
         }
         self.state_restored = true;
         self.state_phase = Phase::Active;
