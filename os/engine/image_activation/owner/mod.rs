@@ -2552,7 +2552,7 @@ mod cold_tests {
     use super::*;
     use crate::{
         engine::image_activation::lifecycle::Wake,
-        engine::objects::{ActivationState, ActivationStep, Image},
+        engine::objects::Image,
         gpu::{
             channel::{Aliases, Channel, Pending, Table},
             device::channels::Taken,
@@ -2576,18 +2576,6 @@ mod cold_tests {
         }
     }
     static FACTORY: Factory = Factory;
-    struct Fence;
-    impl ActivationStep for Fence {
-        fn activation_id(&self) -> u64 {
-            100
-        }
-        fn activation_batch_empty(&self) -> bool {
-            true
-        }
-        fn activation_state(&self) -> ActivationState {
-            ActivationState::Complete
-        }
-    }
     struct Entries(std::vec::Vec<u64>);
     impl Drop for Entries {
         fn drop(&mut self) {
@@ -2647,7 +2635,7 @@ mod cold_tests {
             resident: false,
         };
         if stage != Stage::Registered {
-            instance.complete_activation(&Fence).unwrap();
+            instance.complete_activation().unwrap();
         }
         if stage == Stage::Waking {
             instance.quiesce().unwrap();

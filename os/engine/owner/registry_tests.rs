@@ -82,19 +82,7 @@ fn retirement_refusal_keeps_the_live_instance() {
         assert_eq!(crate::engine::stop_for(id), Err(Error::State));
         assert_eq!(get(id).unwrap().state(), before);
 
-        struct Fenced;
-        impl crate::engine::objects::ActivationStep for Fenced {
-            fn activation_id(&self) -> u64 {
-                9
-            }
-            fn activation_batch_empty(&self) -> bool {
-                true
-            }
-            fn activation_state(&self) -> crate::ActivationState {
-                crate::ActivationState::Complete
-            }
-        }
-        get(id).unwrap().complete_activation(&Fenced).unwrap();
+        get(id).unwrap().complete_activation().unwrap();
         crate::engine::stop_for(id).unwrap();
         assert_eq!(get(id).unwrap().state(), InstanceState::Retired);
         destroy(id).unwrap();
@@ -121,21 +109,9 @@ fn activation_uses_the_model_owner_pass_and_preserves_its_ready_instances() {
             Ok((1, img))
         })
         .unwrap();
-        struct Fenced;
-        impl crate::engine::objects::ActivationStep for Fenced {
-            fn activation_id(&self) -> u64 {
-                1
-            }
-            fn activation_batch_empty(&self) -> bool {
-                true
-            }
-            fn activation_state(&self) -> crate::engine::objects::ActivationState {
-                crate::engine::objects::ActivationState::Complete
-            }
-        }
         // Host execution uses an explicit completed activation proof, as do the
         // original Instance tests; registration itself must never imply Ready.
-        get(id).unwrap().complete_activation(&Fenced).unwrap();
+        get(id).unwrap().complete_activation().unwrap();
         let turns = Rc::new(RefCell::new(Vec::new()));
         let mut live = crate::engine::OwnerLive::new();
         let mut turn = activation(id, turns.clone());
@@ -210,18 +186,6 @@ fn activation_uses_the_model_owner_pass_and_preserves_its_ready_instances() {
 fn copies_and_load_of_an_unheld_image_register_before_the_actual_activation_fence() {
     unsafe {
         use crate::engine::owner::loading::{Queue, Select, State};
-        struct Fenced;
-        impl crate::engine::objects::ActivationStep for Fenced {
-            fn activation_id(&self) -> u64 {
-                11
-            }
-            fn activation_batch_empty(&self) -> bool {
-                true
-            }
-            fn activation_state(&self) -> crate::ActivationState {
-                crate::ActivationState::Complete
-            }
-        }
         let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         provision();
         assert!(next(0).unwrap().is_none());
@@ -314,7 +278,7 @@ fn copies_and_load_of_an_unheld_image_register_before_the_actual_activation_fenc
                 ),
                 Err(Error::State)
             );
-            get(id).unwrap().complete_activation(&Fenced).unwrap();
+            get(id).unwrap().complete_activation().unwrap();
             queue.complete(op.operation).unwrap();
             let done = queue.get(op.operation).unwrap();
             assert_eq!(done.state, State::Ready);

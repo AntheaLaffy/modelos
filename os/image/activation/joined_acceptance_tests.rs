@@ -19,7 +19,7 @@ use crate::{
     memory::{self, PoolSource, Tier},
     model::activation::*,
     model::runtime::Binding,
-    ActivationStep, Result,
+    Result,
 };
 use core::cell::{RefCell, UnsafeCell};
 use std::{boxed::Box, vec::Vec};
@@ -33,7 +33,7 @@ mod paths {
 }
 type Bind = Box<
     dyn FnOnce(
-        &dyn ActivationStep,
+        u64,
         Channel<'static>,
         &'static mut [Flight],
         Storage<'static>,
@@ -124,7 +124,7 @@ impl Model<'static> for NativeModel {
     }
     unsafe fn bind_execution(
         &'static self,
-        activation: &dyn ActivationStep,
+        activation: u64,
         channel: Channel<'static>,
         _queue_id: u32,
         flights: &'static mut [Flight],

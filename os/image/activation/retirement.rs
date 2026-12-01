@@ -266,14 +266,14 @@ impl Allocation {
 
 impl Retirement {
     /// Original empty-batch Step after actual MMU and VA retirement.
-    pub(crate) fn completed_step(&self) -> crate::Result<&crate::step::Step<'static, 1>> {
+    pub(crate) fn completed_step(&self) -> crate::Result<u64> {
         if self.reservation.is_some()
             || !self.mapping.finished()
             || self.step.status() != crate::step::Status::Complete
         {
             return Err(crate::Error::State);
         }
-        Ok(&self.step)
+        Ok(self.step.id())
     }
 }
 

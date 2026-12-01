@@ -292,34 +292,8 @@ mod image_stage {
                 instance.state(),
                 crate::engine::objects::InstanceState::Activating
             );
-            // The fence that publishes readiness must be a real completion;
-            // a pending or absent one keeps the Instance closed.
-            struct Step(crate::engine::objects::ActivationState);
-            impl crate::engine::objects::ActivationStep for Step {
-                fn activation_id(&self) -> u64 {
-                    1
-                }
-                fn activation_batch_empty(&self) -> bool {
-                    true
-                }
-                fn activation_state(&self) -> crate::engine::objects::ActivationState {
-                    self.0
-                }
-            }
-            use crate::engine::objects::ActivationState;
-            assert_eq!(
-                instance.complete_activation(&Step(ActivationState::Pending)),
-                Err(crate::Error::State),
-                "a pending fence must not publish readiness"
-            );
-            assert_eq!(
-                instance.state(),
-                crate::engine::objects::InstanceState::Activating
-            );
             let instance = crate::engine::owner::registry::get(id).unwrap();
-            instance
-                .complete_activation(&Step(ActivationState::Complete))
-                .unwrap();
+            instance.complete_activation().unwrap();
             assert_eq!(
                 instance.state(),
                 crate::engine::objects::InstanceState::Ready

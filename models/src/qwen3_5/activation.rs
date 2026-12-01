@@ -27,7 +27,7 @@ use modelos_core::{
     image::{modules::Registry, Header, NativeBinding, NativeDirectory},
     memory::PoolSource,
     model::{self as port},
-    ActivationStep, Error, Result,
+    Error, Result,
 };
 fn invalid(_: modelos_core::gpu::Error) -> Error {
     Error::Invalid
@@ -394,7 +394,7 @@ impl<'a> port::Model<'a> for Context<'a> {
     }
     unsafe fn bind_execution(
         &'a self,
-        activation: &dyn ActivationStep,
+        activation: u64,
         channel: Channel<'a>,
         queue_id: u32,
         flights: &'a mut [Flight],

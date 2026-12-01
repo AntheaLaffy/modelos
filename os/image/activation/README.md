@@ -17,7 +17,7 @@ graph stages and prefix-medium binding remain in that same owner. Engine boot
 retains disk/System/GPU startup and passes their original ports into it. The
 callback runs every stage each pass in dependency order (`f0babd42`), so a
 stage whose input the one before it just finished starts in the same pass;
-completion remains the original `ActivationStep` proof.
+completion is the fenced activation Step id the Instance receives.
 
 Native activation asks for room using the upload's actual aligned weight and
 rotary extents before consuming its channel. On RAM refusal or insufficient

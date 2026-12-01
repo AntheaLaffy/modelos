@@ -36,10 +36,12 @@ pub(crate) fn ready_batch(
         })
         .collect()
 }
-pub fn activation() -> Step<'static, 1> {
-    activation_with_id(9001)
+/// The fenced id of the emulated activation Step.
+pub fn activation() -> u64 {
+    9001
 }
-fn activation_with_id(id: u64) -> Step<'static, 1> {
+/// A completed CPU fixture Step standing for an emulated restore copy.
+fn fenced_step(id: u64) -> Step<'static, 1> {
     struct Init;
     impl CpuKernels for Init {
         fn run(&mut self, k: u64, a: u64, r: Rows) -> core::task::Poll<modelos_core::Result<()>> {
@@ -164,7 +166,7 @@ fn drive_observe<'a>(
             };
             // Explicit simulated restore of prior KV rows; metadata never stands
             // in for a physical copy or the actual copy/MMU visibility fence.
-            let copy = activation();
+            let copy = fenced_step(9001);
             let Some(done) = (unsafe { copy.retirement() }) else {
                 panic!("the emulated restore must fence");
             };
@@ -413,15 +415,14 @@ fn drive_instance<'a>(
     // Metadata registration has no native resources. Wrong activation identity
     // must return the SAME Binding and leave this Instance non-ready.
     let (error, binding) = instance
-        .bind_model_activation(binding, &activation_with_id(9002))
+        .bind_model_activation(binding, 9002)
         .err()
         .unwrap();
     assert_eq!(error, Error::State);
     assert_eq!(instance.state(), InstanceState::Activating);
     assert_eq!(instance.available_admissions(), 0);
     // This fixture's completed CPU Step stands for EMULATED activation only.
-    let step = activation();
-    instance.bind_model_activation(binding, &step).ok().unwrap();
+    instance.bind_model_activation(binding, activation()).ok().unwrap();
     assert_eq!(instance.state(), InstanceState::Ready);
     if let Some(expected_wait) = pressure {
         drive_waiting_cohort(

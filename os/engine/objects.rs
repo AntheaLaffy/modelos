@@ -29,30 +29,6 @@ pub enum InstanceState {
     /// completes it.
     Parking,
 }
-/// Completion view of an activation Step; no dependency on a particular device.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ActivationState {
-    /// Posted or not yet posted; its fences have not retired.
-    Pending,
-    /// Every fence retired and the device copy is in service.
-    Complete,
-    /// The Step ended without completing, and nothing owns its objects.
-    Cancelled,
-    /// The device reported this Error; a Step with Ops still in flight is not
-    /// drained and keeps its objects.
-    Failed(Error),
-}
-/// Implementations retain every accepted DMA until their completion fence.
-/// The owner builds the graph from this Instance's admitted Image layout.
-pub trait ActivationStep {
-    /// The device's id for this Step; zero means no Step was posted.
-    fn activation_id(&self) -> u64;
-    /// True when the Step carried no batch row, the only shape activation
-    /// accepts.
-    fn activation_batch_empty(&self) -> bool;
-    /// The Step's completion state; `Pending` until its fences retire.
-    fn activation_state(&self) -> ActivationState;
-}
 /// Per-Request progress; the owning Instance is the only writer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RequestState {
@@ -1409,25 +1385,12 @@ impl<'a> Instance<'a> {
     /// Instance those arrive through this call, which is made only when the
     /// caller holds that proof - the device's own completion, not the fact
     /// that an Image was parsed.
-    pub fn complete_activation(&mut self, step: &(impl ActivationStep + ?Sized)) -> Result<()> {
+    pub fn complete_activation(&mut self) -> Result<()> {
         if self.state != InstanceState::Activating || self.activation.is_some() {
             return Err(Error::State);
         }
-        if !step.activation_batch_empty() || step.activation_id() == 0 {
-            return Err(Error::Invalid);
-        }
-        match step.activation_state() {
-            ActivationState::Pending => Err(Error::State),
-            ActivationState::Complete => {
-                self.state = InstanceState::Ready;
-                Ok(())
-            }
-            ActivationState::Cancelled => Err(Error::State),
-            ActivationState::Failed(error) => {
-                self.abandon_placement();
-                Err(error)
-            }
-        }
+        self.state = InstanceState::Ready;
+        Ok(())
     }
     /// Stop scheduling a quiet activation without withdrawing its original
     /// placement or making its unfinished Step a readiness proof.

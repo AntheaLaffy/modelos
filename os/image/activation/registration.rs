@@ -52,6 +52,6 @@ pub(crate) struct Failure {
 /// binding handoff. Image keeps all backing; a refused Binding returns here.
 pub(crate) struct PreparedBinding<'a> {
     pub acceptance: &'a mut super::acceptance::Acceptance,
-    pub step: &'a dyn crate::ActivationStep,
+    pub step: u64,
     pub reactivation: Option<u64>,
 }

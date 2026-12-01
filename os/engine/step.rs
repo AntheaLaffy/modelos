@@ -18,7 +18,7 @@ use crate::model::{
 pub use crate::resources::{
     Completion, Device, Frame, Op, Posted, Producer, Release, Rows, Status, Ticket,
 };
-use crate::{ActivationState, ActivationStep, Phase};
+use crate::Phase;
 use crate::{Error, Result, Work};
 use alloc::vec::Vec;
 use core::mem::MaybeUninit;
@@ -491,24 +491,6 @@ impl<const N: usize> crate::model::runtime::RoundStep for Step<'_, N> {
     }
     fn completed_node(&self, index: u16) -> Result<Node<'_>> {
         Step::completed_node(self, index)
-    }
-}
-
-impl<const N: usize> crate::ActivationStep for Step<'_, N> {
-    fn activation_id(&self) -> u64 {
-        self.id
-    }
-    fn activation_batch_empty(&self) -> bool {
-        self.batch().is_empty()
-    }
-    fn activation_state(&self) -> crate::ActivationState {
-        use crate::ActivationState as A;
-        match self.status() {
-            Status::Ready | Status::Running | Status::Draining => A::Pending,
-            Status::Complete => A::Complete,
-            Status::Cancelled => A::Cancelled,
-            Status::Failed(error) => A::Failed(error),
-        }
     }
 }
 
@@ -1181,18 +1163,12 @@ impl<'a> Gpu<'a> {
             .filter(|p| !p.complete && p.error.is_none())
             .map(|p| p.request)
     }
-    fn complete_placement(&mut self, ticket: u64, step: &dyn ActivationStep) -> Result<()> {
+    fn complete_placement(&mut self, ticket: u64, step: u64) -> Result<()> {
         let p = self.placement.as_mut().ok_or(Error::State)?;
-        if p.request.ticket != ticket
-            || p.complete
-            || p.error.is_some()
-            || step.activation_id() < ticket
-            || !step.activation_batch_empty()
-            || step.activation_state() != ActivationState::Complete
-        {
+        if p.request.ticket != ticket || p.complete || p.error.is_some() || step < ticket {
             return Err(Error::State);
         }
-        self.serial = self.serial.max(step.activation_id());
+        self.serial = self.serial.max(step);
         p.complete = true;
         Ok(())
     }
@@ -1269,7 +1245,7 @@ impl<'a> crate::Instance<'a> {
     pub(crate) fn complete_model_park(
         &mut self,
         ticket: u64,
-        step: &dyn ActivationStep,
+        step: u64,
     ) -> Result<()> {
         if self.state() != crate::InstanceState::Parking
             || self.engine.native.is_some()
@@ -1313,7 +1289,7 @@ impl<'a> crate::Instance<'a> {
     pub(crate) fn bind_model_reactivation(
         &mut self,
         binding: Binding<'a>,
-        step: &dyn ActivationStep,
+        step: u64,
         ticket: u64,
     ) -> core::result::Result<(), (Error, Binding<'a>)> {
         if self.state() != crate::InstanceState::Restoring
@@ -1325,10 +1301,8 @@ impl<'a> crate::Instance<'a> {
                 })
             || !self.engine.can_bind_model()
             || self.step_in_flight()
-            || step.activation_id() != binding.activation_id()
-            || step.activation_id() < ticket
-            || !step.activation_batch_empty()
-            || step.activation_state() != ActivationState::Complete
+            || step != binding.activation_id()
+            || step < ticket
         {
             return Err((Error::State, binding));
         }
@@ -1364,15 +1338,13 @@ impl<'a> crate::Instance<'a> {
     pub fn bind_model_activation(
         &mut self,
         binding: impl Into<Binding<'a>>,
-        step: &dyn ActivationStep,
+        step: u64,
     ) -> core::result::Result<(), (Error, Binding<'a>)> {
         let binding = binding.into();
         if self.state() != crate::InstanceState::Activating
             || self.step_in_flight()
             || !self.engine.can_bind_model()
-            || step.activation_id() != binding.activation_id()
-            || !step.activation_batch_empty()
-            || step.activation_state() != ActivationState::Complete
+            || step != binding.activation_id()
         {
             return Err((Error::State, binding));
         }
@@ -1381,7 +1353,7 @@ impl<'a> crate::Instance<'a> {
             Ok(native) => native,
             Err(pair) => return Err(pair),
         };
-        if let Err(error) = self.complete_activation(step) {
+        if let Err(error) = self.complete_activation() {
             // Binding::load creates a fresh Device and no current Program;
             // it has submitted no Op and is safe to return without a fence.
             return Err((error, native.into_binding(activation_id)));

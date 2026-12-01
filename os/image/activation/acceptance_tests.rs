@@ -6,7 +6,7 @@ use crate::gpu::execution::GpuDevice;
 use crate::memory::Version;
 use crate::model::runtime::{Binding as ModelBinding, Runtime};
 use crate::{
-    ActivationState, ActivationStep, Envelope, Identity, Image, Instance, InstanceState,
+    Envelope, Identity, Image, Instance, InstanceState,
     InstanceWorkspace, InstanceWorkspaceLayout, Phase, Policy, Work,
 };
 extern crate std;
@@ -88,18 +88,6 @@ fn weight_preparation_fences_precede_acceptance_and_do_not_extend_an_active_watc
 
 
 
-struct Fenced(u64);
-impl ActivationStep for Fenced {
-    fn activation_id(&self) -> u64 {
-        self.0
-    }
-    fn activation_batch_empty(&self) -> bool {
-        true
-    }
-    fn activation_state(&self) -> ActivationState {
-        ActivationState::Complete
-    }
-}
 struct Port<'a>(
     &'a Cell<u32>,
     u64,
@@ -297,7 +285,7 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
         &mut instance,
         crate::image::activation::registration::PreparedBinding {
             acceptance: &mut stage,
-            step: &Fenced(1),
+            step: 1,
             reactivation: None,
         },
     )
@@ -336,7 +324,7 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
         crate::engine::image_activation::Completed::recycled_acceptance(&stage, &instance.engine)
     );
     instance
-        .complete_model_park(ticket, &Fenced(ticket + 1))
+        .complete_model_park(ticket, ticket + 1)
         .unwrap();
     assert_eq!(instance.state(), InstanceState::Retained);
     instance.activate().unwrap();
@@ -348,7 +336,7 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
         &mut instance,
         crate::image::activation::registration::PreparedBinding {
             acceptance: &mut stage,
-            step: &Fenced(ticket + 1),
+            step: ticket + 1,
             reactivation: Some(ticket),
         },
     )
@@ -430,7 +418,7 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
         &mut instance,
         crate::image::activation::registration::PreparedBinding {
             acceptance: &mut stage,
-            step: &Fenced(ticket + 1),
+            step: ticket + 1,
             reactivation: Some(ticket + 1),
         },
     );

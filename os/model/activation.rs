@@ -13,7 +13,7 @@ use crate::{
     },
     image::{modules::Registry, Header, NativeBinding, NativeDirectory},
     memory::PoolSource,
-    ActivationStep, Error, Result,
+    Error, Result,
 };
 use core::{alloc::Layout, cell::UnsafeCell};
 
@@ -510,7 +510,7 @@ pub trait Model<'a> {
     #[allow(clippy::too_many_arguments)]
     unsafe fn bind_execution(
         &'a self,
-        activation: &dyn ActivationStep,
+        activation: u64,
         channel: Channel<'a>,
         queue_id: u32,
         flights: &'a mut [Flight],

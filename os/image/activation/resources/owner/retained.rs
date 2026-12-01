@@ -453,7 +453,7 @@ impl<'c> Resources<'c> {
         body.step_pass()?;
         let Some((device, step)) = body.take_gpu_step()? else { return Ok(false) };
         self.device = Some(device);
-        self.activation = Some(Fenced(step.id()));
+        self.activation = Some(step.id());
         self.attach_model_views()?;
         // The restore's Moves fenced: Commit the backup's Version as the
         // state of record again.

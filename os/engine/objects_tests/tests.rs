@@ -25,34 +25,12 @@ impl core::ops::DerefMut for TestInstance {
         &mut self.instance
     }
 }
-/// The Image owner's empty-batch placement Step `id`: the proof an
-/// activation, a park or a wake requires once it has `complete`d.
-pub(crate) struct Proof {
-    pub(crate) id: u64,
-    pub(crate) complete: bool,
-}
-impl ActivationStep for Proof {
-    fn activation_id(&self) -> u64 {
-        self.id
-    }
-    fn activation_batch_empty(&self) -> bool {
-        true
-    }
-    fn activation_state(&self) -> ActivationState {
-        if self.complete {
-            ActivationState::Complete
-        } else {
-            ActivationState::Pending
-        }
-    }
-}
 /// The Image owner finishing a park: it detaches the model once the park's
 /// placement is posted, then completes the placement with its final Step.
 pub(crate) fn finish_park(c: &mut TestInstance) {
     let ticket = c.placement_ticket().unwrap();
     drop(c.detach_placement_channel(ticket).unwrap());
-    let proof = Proof { id: ticket, complete: true };
-    c.complete_model_park(ticket, &proof).unwrap();
+    c.complete_model_park(ticket, ticket).unwrap();
 }
 /// A wake: the resident placement is posted, then a fresh host model built
 /// under that placement's activation Step is bound.
@@ -60,8 +38,7 @@ pub(crate) fn wake(c: &mut TestInstance) {
     c.activate().unwrap();
     let ticket = c.placement_ticket().unwrap();
     let binding = host::binding(c.knobs, false, None, ticket);
-    let proof = Proof { id: ticket, complete: true };
-    c.bind_model_reactivation(binding, &proof, ticket).ok().unwrap();
+    c.bind_model_reactivation(binding, ticket, ticket).ok().unwrap();
 }
 fn load_instance(
     image: Image,
@@ -78,7 +55,7 @@ fn load_instance(
         let mut instance = storage.assume_init();
         // Registration is not readiness: every test that admits a Request
         // holds an activated Instance, as the owner does after its fence.
-        instance.complete_activation(&Proof { id: 1, complete: true })?;
+        instance.complete_activation()?;
         Ok(TestInstance {
             instance,
             _workspace: arena,
@@ -480,26 +457,20 @@ fn a_park_posts_one_placement_and_the_wake_waits_for_its_fence() {
     assert_eq!(c.poll_placement(), Ok(false));
     assert_eq!(c.state(), InstanceState::Parking);
     // The park finishes only on the Image owner's own placement Step: the
-    // model is detached first, and the Step must be complete and not older
-    // than the ticket.
-    let proof = |id, complete| Proof { id, complete };
+    // model is detached first, and the Step is not older than the ticket.
     assert_eq!(
-        c.complete_model_park(ticket, &proof(ticket, true)),
+        c.complete_model_park(ticket, ticket),
         Err(Error::State),
         "the model is still bound"
     );
     assert_eq!(c.detach_placement_channel(ticket + 1).err(), Some(Error::State));
     drop(c.detach_placement_channel(ticket).unwrap());
     assert_eq!(
-        c.complete_model_park(ticket, &proof(ticket, false)),
-        Err(Error::State)
-    );
-    assert_eq!(
-        c.complete_model_park(ticket, &proof(ticket - 1, true)),
+        c.complete_model_park(ticket, ticket - 1),
         Err(Error::State)
     );
     assert_eq!(c.state(), InstanceState::Parking);
-    c.complete_model_park(ticket, &proof(ticket, true)).unwrap();
+    c.complete_model_park(ticket, ticket).unwrap();
     assert_eq!(c.state(), InstanceState::Retained);
     assert_eq!(c.placement_request(), None);
     assert_eq!((c.accounting().host, c.accounting().device), (0, 0));
@@ -519,14 +490,11 @@ fn a_park_posts_one_placement_and_the_wake_waits_for_its_fence() {
     );
     assert_eq!(c.activate(), Err(Error::State));
     let stale = host::binding(c.knobs, false, None, wake - 1);
-    let refused = c.bind_model_reactivation(stale, &proof(wake - 1, true), wake);
-    assert_eq!(refused.err().map(|(error, _)| error), Some(Error::State));
-    let early = host::binding(c.knobs, false, None, wake);
-    let refused = c.bind_model_reactivation(early, &proof(wake, false), wake);
+    let refused = c.bind_model_reactivation(stale, wake - 1, wake);
     assert_eq!(refused.err().map(|(error, _)| error), Some(Error::State));
     assert_eq!(c.state(), InstanceState::Restoring);
     let binding = host::binding(c.knobs, false, None, wake);
-    c.bind_model_reactivation(binding, &proof(wake, true), wake)
+    c.bind_model_reactivation(binding, wake, wake)
         .ok()
         .unwrap();
     assert_eq!(c.state(), InstanceState::Ready);
@@ -601,8 +569,7 @@ fn an_unloaded_instance_keeps_its_image_and_loads_again_through_a_wake() {
     assert_eq!(c.state(), InstanceState::Restoring);
     let ticket = c.placement_ticket().unwrap();
     let binding = host::binding(c.knobs, false, None, ticket);
-    let proof = Proof { id: ticket, complete: true };
-    c.bind_model_reactivation(binding, &proof, ticket).ok().unwrap();
+    c.bind_model_reactivation(binding, ticket, ticket).ok().unwrap();
     assert_eq!(c.state(), InstanceState::Ready);
     assert_eq!((c.accounting().host, c.accounting().device), (20, 20));
     let h = c.admit(admission(2, 10), &[3, 4]).unwrap();

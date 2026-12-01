@@ -469,24 +469,6 @@ fn page(bytes: u64) -> Result<u64> {
 }
 /// Original Memory backing held while old Requests and mappings drain.
 /// There is no initialized second pool, and Drop grants no release or fence.
-/// What the Instance's binding reads of the body's activation Step once
-/// it fenced: its id, an empty batch, complete. Taken from the Step itself
-/// (`of`) after every node fenced, so the Step's node storage is not held
-/// for the Instance's life.
-struct Fenced(u64);
-
-impl crate::ActivationStep for Fenced {
-    fn activation_id(&self) -> u64 {
-        self.0
-    }
-    fn activation_batch_empty(&self) -> bool {
-        true
-    }
-    fn activation_state(&self) -> crate::engine::objects::ActivationState {
-        crate::engine::objects::ActivationState::Complete
-    }
-}
-
 #[must_use = "Keep the charged next-state backing through activation or recovery"]
 pub(crate) struct ReservedState {
     layout: KvLayout,
@@ -638,7 +620,9 @@ pub(crate) struct Resources<'c> {
     step: Option<Step<'static, { retained::SPANS }>>,
     /// The activation Step a joined native Resources took from the body
     /// once it fenced: the Instance's binding names it.
-    activation: Option<Fenced>,
+    /// The fenced id of the activation Step a joined native Resources took
+    /// from the body, once every node fenced.
+    activation: Option<u64>,
     /// Whether the initial copy is a node of the body's activation Step.
     appended: bool,
     failed: Option<Error>,
@@ -1794,7 +1778,7 @@ impl<'c> Resources<'c> {
         body.step_pass()?;
         let Some((device, step)) = body.take_gpu_step()? else { return Ok(false) };
         self.device = Some(device);
-        self.activation = Some(Fenced(step.id()));
+        self.activation = Some(step.id());
         self.attach_model_views()?;
         self.commit_initial()?;
         self.done = true;
@@ -2557,19 +2541,19 @@ impl<'c> Resources<'c> {
     /// owner's own initialization or restore Step, or the activation Step a
     /// joined native Resources took from the body once it fenced. Never a
     /// reconstructed or empty Ready flag.
-    pub fn completed_step(&self) -> Result<&dyn crate::ActivationStep> {
+    pub fn completed_step(&self) -> Result<u64> {
         if !self.done {
             return Err(Error::State);
         }
         if let Some(step) = self.step.as_ref() {
-            return Ok(step);
+            return Ok(step.id());
         }
-        Ok(self.activation.as_ref().ok_or(Error::State)?)
+        self.activation.ok_or(Error::State)
     }
     /// The id the next Step continues after: past this owner's own id and
     /// its proof's.
     pub fn completed_id(&self) -> Result<u64> {
-        Ok(crate::ActivationStep::activation_id(self.completed_step()?).max(self.id))
+        Ok(self.completed_step()?.max(self.id))
     }
     /// Charged local byte footprint for serial accounting; not readiness.
     pub fn local_bytes(&self) -> u64 {
@@ -2947,7 +2931,7 @@ impl Resources<'static> {
             mover: None,
             moves: [const { None }; retained::SPANS],
             step: None,
-            activation: Some(Fenced(step.id())),
+            activation: Some(step.id()),
             appended: true,
             failed: None,
             mmu_error: None,

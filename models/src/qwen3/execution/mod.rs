@@ -12,7 +12,7 @@ use modelos_core::{
         program::Storage,
     },
     image::modules::Registry,
-    ActivationState, ActivationStep, Error, Image, Phase, Result, Work,
+    Error, Image, Phase, Result, Work,
 };
 pub(crate) mod mtp;
 pub mod preparation;
@@ -85,7 +85,7 @@ impl<'a> Binding<'a> {
     /// Refusal returns the original Channel; no partial Binding escapes.
     #[allow(clippy::too_many_arguments)]
     pub(crate) unsafe fn after_hybrid_activation(
-        activation: &(impl ActivationStep + ?Sized),
+        activation: u64,
         channel: Channel<'a>,
         queue_id: u32,
         flights: &'a mut [Flight],
@@ -134,7 +134,7 @@ impl<'a> Binding<'a> {
     /// resource through accepted work/recovery, including dropping the adapter.
     #[allow(clippy::too_many_arguments)]
     pub unsafe fn after_activation(
-        activation: &(impl ActivationStep + ?Sized),
+        activation: u64,
         channel: Channel<'a>,
         queue_id: u32,
         flights: &'a mut [Flight],
@@ -163,7 +163,7 @@ impl<'a> Binding<'a> {
     }
     #[allow(clippy::too_many_arguments)]
     unsafe fn after_model_activation(
-        activation: &(impl ActivationStep + ?Sized),
+        activation: u64,
         channel: Channel<'a>,
         queue_id: u32,
         flights: &'a mut [Flight],
@@ -174,12 +174,9 @@ impl<'a> Binding<'a> {
         inputs: Inputs<'a>,
         preparation: &'a crate::activation::preparation::Preparation<'a, preparation::Geometry>,
     ) -> core::result::Result<Self, (Error, Channel<'a>)> {
-        if activation.activation_state() != ActivationState::Complete {
-            return Err((Error::State, channel));
-        }
         let device = GpuDevice::new(channel, &[], flights);
         Ok(Self {
-            activation_id: activation.activation_id(),
+            activation_id: activation,
             queue_id,
             device,
             compiler: Compiler {

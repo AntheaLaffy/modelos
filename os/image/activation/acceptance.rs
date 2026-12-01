@@ -547,10 +547,9 @@ impl Acceptance {
                 return Err(error);
             }
         };
-        let activation_id = crate::ActivationStep::activation_id(activation);
         if let Some(handoff) = preparation {
             if let Err(error) =
-                model.initialize_program_preparation(activation_id, self.image_object, handoff)
+                model.initialize_program_preparation(activation, self.image_object, handoff)
             {
                 self.refused_channel = Some(resources.original_channel(channel));
                 return Err(error);
