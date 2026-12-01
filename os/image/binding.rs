@@ -183,7 +183,7 @@ mod tests {
         let second = map(&mut memory, &mut tables, &mut hw, BASE + (1 << 20), 8192);
 
         let data = directory(2, 4096);
-        let tensors = super::super::Tensors::parse(&data, 0, 1 << 20, 0).unwrap();
+        let tensors = super::super::Tensors::parse(&data, 0).unwrap();
         assert_eq!(tensors.maps(), 2);
 
         let one = [&first];
@@ -219,7 +219,7 @@ mod tests {
         // The Mapping is 8 KiB but the bank is 4 KiB.
         let big = map(&mut memory, &mut tables, &mut hw, BASE, 8192);
         let data = directory(1, 4096);
-        let tensors = super::super::Tensors::parse(&data, 0, 1 << 20, 0).unwrap();
+        let tensors = super::super::Tensors::parse(&data, 0).unwrap();
         let held = [&big];
         let binding = unsafe { TensorBinding::after_residency(tensors, &held) }.unwrap();
 

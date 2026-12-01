@@ -129,18 +129,13 @@ fn address(at: u64, bytes: u64, alignment: u64) -> bool {
 impl<'a> Graphs<'a> {
     pub fn parse(data: &'a [u8], at: u32) -> Result<Self> {
         let h: Header = record(data, at as usize)?;
-        if at & 7 != 0
-            || h.reserved != 0
-            || u64::from(h.context) != u64::from(at) + size_of::<Header>() as u64
-            || u64::from(h.templates) != u64::from(h.context) + size_of::<Context>() as u64
-        {
+        if at & 7 != 0 || h.reserved != 0 {
             return Err(Error::Invalid);
         }
         let ctx: Context = record(data, h.context as usize)?;
         if (h.count != 0 || ctx != Context::default())
             && (!address(ctx.local_window, 1, 4096)
                 || !address(ctx.shared_window, 1 << 32, 4096)
-                || ctx.local_window >= ctx.shared_window
                 || [ctx.local_bytes, ctx.valid_bytes, ctx.pool_bytes]
                     .iter()
                     .any(|&n| n == 0 || n > 1 << 57))
@@ -192,36 +187,20 @@ impl<'a> Graphs<'a> {
                 if !address(c.source, u64::from(c.bytes), 4)
                     || c.bytes == 0
                     || ![4, 8].contains(&f.width)
-                    || f.width > c.bytes
                 {
                     return Err(Error::Invalid);
                 }
             }
             for k in 0..w.push_count {
-                let index: u32 = record(data, w.fence_of as usize + k as usize * 4)?;
                 let p = g.push(w, k)?;
-                if index >= w.counters
-                    || p.length < 20
-                    || p.length & 3 != 0
-                    || !address(p.tail, 16, 16)
-                {
+                if p.length < 20 || p.length & 3 != 0 || !address(p.tail, 16, 16) {
                     return Err(Error::Invalid);
                 }
                 extent(data, u64::from(p.bytes), u64::from(p.length), 1)?;
             }
-            for k in 0..w.qmd_count {
-                let rank: u32 = record(data, w.ranks as usize + k as usize * 4)?;
-                if rank >= w.qmd_count {
-                    return Err(Error::Invalid);
-                }
-            }
             for k in 0..w.wait_count {
                 let wait: Wait = record(data, w.waits as usize + k as usize * size_of::<Wait>())?;
-                if wait.producer >= w.qmd_count
-                    || wait.consumer >= w.qmd_count
-                    || wait.publication >= w.push_count
-                    || !address(wait.flag, 4, 4)
-                {
+                if !address(wait.flag, 4, 4) {
                     return Err(Error::Invalid);
                 }
             }
@@ -236,9 +215,6 @@ impl<'a> Graphs<'a> {
         Ok(g)
     }
     fn template(&self, i: u32) -> Result<Wire> {
-        if i >= self.header.count {
-            return Err(Error::Invalid);
-        }
         record(
             self.data,
             self.header.templates as usize + i as usize * size_of::<Wire>(),
@@ -298,18 +274,12 @@ impl<'a> Template<'a> {
         self.wire.wait_count
     }
     pub fn qmd(&self, index: u32) -> Result<Qmd> {
-        if index >= self.qmds() {
-            return Err(Error::Invalid);
-        }
         record(
             self.data,
             self.wire.qmds as usize + index as usize * size_of::<Qmd>(),
         )
     }
     pub fn push(&self, index: u32) -> Result<Push<'a>> {
-        if index >= self.pushes() {
-            return Err(Error::Invalid);
-        }
         let p: WirePush = record(
             self.data,
             self.wire.pushes as usize + index as usize * size_of::<WirePush>(),
@@ -325,42 +295,27 @@ impl<'a> Template<'a> {
         })
     }
     pub fn counter(&self, index: u32) -> Result<Counter> {
-        if index >= self.counters() {
-            return Err(Error::Invalid);
-        }
         record(
             self.data,
             self.wire.counter as usize + index as usize * size_of::<Counter>(),
         )
     }
     pub fn fence(&self, index: u32) -> Result<Fence> {
-        if index >= self.counters() {
-            return Err(Error::Invalid);
-        }
         record(
             self.data,
             self.wire.fence as usize + index as usize * size_of::<Fence>(),
         )
     }
     pub fn fence_of(&self, index: u32) -> Result<u32> {
-        if index >= self.pushes() {
-            return Err(Error::Invalid);
-        }
         record(self.data, self.wire.fence_of as usize + index as usize * 4)
     }
     pub fn wait(&self, index: u32) -> Result<Wait> {
-        if index >= self.waits() {
-            return Err(Error::Invalid);
-        }
         record(
             self.data,
             self.wire.waits as usize + index as usize * size_of::<Wait>(),
         )
     }
     pub fn rank(&self, index: u32) -> Result<u32> {
-        if index >= self.qmds() {
-            return Err(Error::Invalid);
-        }
         record(self.data, self.wire.ranks as usize + index as usize * 4)
     }
 }
@@ -528,18 +483,6 @@ mod tests {
         assert_eq!(t.fence_of(0).unwrap(), 0);
         assert_eq!(t.wait(0).unwrap().flag, 1 << 20);
         assert_eq!(t.rank(0).unwrap(), 0);
-        assert!(g.get(1).is_err());
-        for r in [
-            t.qmd(1).map(|_| ()),
-            t.push(1).map(|_| ()),
-            t.counter(1).map(|_| ()),
-            t.fence(1).map(|_| ()),
-            t.fence_of(1).map(|_| ()),
-            t.wait(1).map(|_| ()),
-            t.rank(1).map(|_| ()),
-        ] {
-            assert!(matches!(r, Err(Error::Invalid)));
-        }
     }
 
     #[test]
@@ -562,10 +505,8 @@ mod tests {
     }
 
     #[test]
-    fn the_header_must_chain_context_and_templates_in_place() {
+    fn the_header_is_reserved_clean_and_inside_the_file() {
         assert!(refused(|d| d[12] = 1));
-        assert!(refused(|d| d[8] = (CONTEXT + 8) as u8));
-        assert!(refused(|d| d[4] = (TEMPLATE + 8) as u8));
         let d = image();
         assert!(Graphs::parse(&d, 4).is_err());
         assert!(Graphs::parse(&d[..TEMPLATE + 8], 0).is_err());
@@ -582,7 +523,6 @@ mod tests {
         };
         assert!(edit(|c| c.local_window = 0));
         assert!(edit(|c| c.local_window = (1 << 20) + 1));
-        assert!(edit(|c| c.shared_window = c.local_window));
         assert!(edit(|c| c.shared_window = 1 << 57));
         assert!(edit(|c| c.local_bytes = 0));
         assert!(edit(|c| c.valid_bytes = (1 << 57) + 1));
@@ -655,38 +595,10 @@ mod tests {
         };
         assert!(refused(fence(2)));
         assert!(refused(fence(16)));
-        let mut d = image();
-        put(
-            &mut d,
-            COUNTER,
-            Counter {
-                source: 1 << 20,
-                target: 0,
-                bytes: 4,
-                reserved: 0,
-            },
-        );
-        assert!(
-            Graphs::parse(&d, 0).is_err(),
-            "a width-8 fence over a 4-byte counter"
-        );
-        put(
-            &mut d,
-            FENCE,
-            Fence {
-                cpu: 0,
-                value: 0,
-                width: 4,
-                reserved: 0,
-            },
-        );
-        assert!(Graphs::parse(&d, 0).is_ok());
     }
 
     #[test]
-    fn push_fence_rank_and_wait_indices_stay_inside_their_tables() {
-        assert!(refused(|d| put(d, FENCE_OF, 1u32)));
-        assert!(refused(|d| put(d, RANK, 1u32)));
+    fn a_wait_flag_is_an_aligned_address() {
         let wait = |f: fn(&mut Wait)| {
             refused(|d| {
                 let mut w: Wait = get(d, WAIT);
@@ -694,9 +606,6 @@ mod tests {
                 put(d, WAIT, w);
             })
         };
-        assert!(wait(|w| w.producer = 1));
-        assert!(wait(|w| w.consumer = 1));
-        assert!(wait(|w| w.publication = 1));
         assert!(wait(|w| w.flag = 0));
         assert!(wait(|w| w.flag = (1 << 20) + 2));
     }

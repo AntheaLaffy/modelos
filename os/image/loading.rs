@@ -413,7 +413,7 @@ mod tests {
     #[test]
     fn banks_sit_in_index_order_on_aligned_bases_with_a_gap_after_each() {
         let d = tensors(&[4096, BANK_ALIGN, 1]);
-        let t = Tensors::parse(&d, 0, 0, 0).unwrap();
+        let t = Tensors::parse(&d, 0).unwrap();
         assert_eq!(bank_base(&t, 0).unwrap(), BANK_ALIGN);
         assert_eq!(bank_base(&t, 1).unwrap(), 2 * BANK_ALIGN);
         // A bank that fills its alignment unit still leaves the gap, so the
@@ -426,9 +426,9 @@ mod tests {
     #[test]
     fn an_arena_with_no_banks_has_no_extent_and_overflow_is_refused() {
         let d = tensors(&[]);
-        assert_eq!(class_extent(&Tensors::parse(&d, 0, 0, 0).unwrap()).unwrap(), 0);
+        assert_eq!(class_extent(&Tensors::parse(&d, 0).unwrap()).unwrap(), 0);
         let d = tensors(&[u64::MAX, 1]);
-        let t = Tensors::parse(&d, 0, 0, 0).unwrap();
+        let t = Tensors::parse(&d, 0).unwrap();
         assert!(bank_base(&t, 1).is_err());
     }
 }

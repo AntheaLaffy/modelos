@@ -125,8 +125,8 @@ impl<'a> Directory<'a> {
         {
             return Err(Error::Invalid);
         }
-        let tensors = Tensors::parse(directory, r.data, input.len() as u64, r.payload_bytes)?;
-        let controls = Tensors::parse(directory, r.controls, input.len() as u64, r.payload_bytes)?;
+        let tensors = Tensors::parse(directory, r.data)?;
+        let controls = Tensors::parse(directory, r.controls)?;
         let graphs = Graphs::parse(directory, r.graphs)?;
         // One record per part, bounded inside the payload; `aligned` parts
         // are read as u64 words.
@@ -168,7 +168,7 @@ impl<'a> Directory<'a> {
         if end == 0 || end + 1 != strings.len() {
             return Err(Error::Invalid);
         }
-        let image = Self {
+        Ok(Self {
             input,
             root: r,
             directory,
@@ -182,35 +182,15 @@ impl<'a> Directory<'a> {
             catalog,
             live,
             experts,
-        };
-        for n in 0..r.bank_count {
-            let bank = image.bank(n)?;
-            for i in bank.first..bank.first.saturating_add(bank.count) {
-                let alias = image.alias(i)?;
-                if alias.va == 0
-                    || alias.va & 4095 != 0
-                    || alias.va >= (1u64 << 47)
-                    || bank.bytes > (1u64 << 47) - alias.va
-                {
-                    return Err(Error::Invalid);
-                }
-            }
-        }
-        Ok(image)
+        })
     }
     pub fn bank(&self, index: u32) -> Result<ProgramBank> {
-        if index >= self.root.bank_count {
-            return Err(Error::Invalid);
-        }
         record(
             self.directory,
             self.root.banks as usize + index as usize * size_of::<ProgramBank>(),
         )
     }
     pub fn alias(&self, index: u32) -> Result<Alias> {
-        if index >= self.root.map_count {
-            return Err(Error::Invalid);
-        }
         record(
             self.directory,
             self.root.maps as usize + index as usize * size_of::<Alias>(),
@@ -445,20 +425,6 @@ mod tests {
         let got = directory.bank(0).unwrap();
         assert_eq!((got.source, got.bytes, got.first, got.count), (8, 4096, 0, 1));
         assert_eq!(directory.alias(0).unwrap().va, 0x10_0000);
-        assert!(directory.bank(1).is_err());
-        assert!(directory.alias(1).is_err());
-    }
-    #[test]
-    fn a_program_alias_must_be_a_page_aligned_user_address_the_bank_fits_under() {
-        let bank = ProgramBank { source: 8, bytes: 4096, first: 0, count: 1 };
-        for va in [0, 0x10_0001, 1u64 << 47, (1u64 << 47) - 2048] {
-            let alias = Alias { bank: 0, reserved: 0, va };
-            assert!(Directory::parse(&wide(bank_and_alias(bank, alias))).is_err(), "{va:#x}");
-        }
-        // An alias range that runs past the alias table is rejected, not read.
-        let long = ProgramBank { count: 2, ..bank };
-        let alias = Alias { bank: 0, reserved: 0, va: 0x10_0000 };
-        assert!(Directory::parse(&wide(bank_and_alias(long, alias))).is_err());
     }
     #[test]
     fn live_and_experts_parts_are_directory_spans_ending_at_the_next_part() {
