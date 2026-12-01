@@ -12,19 +12,6 @@ pub const HEAD_BYTES: usize = 16 << 10;
 /// Includes a full 262,144-token Request as JSON IDs or binary wire words.
 pub const BODY_BYTES: usize = 4 << 20;
 
-/// The control paths the owner answers. A path it does not name is
-/// `Unknown`, and the owner answers 404 rather than a fabricated receipt.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum ControlPath {
-    /// `GET /modelos/control/native-images`: the catalogue's Image list.
-    NativeImages,
-    /// `GET /modelos/control/stats`: the Instance snapshot every scene
-    /// reads before it names an Instance to unload, load or address.
-    Stats,
-    /// A `control/` path this build has no handler for.
-    Other,
-}
-
 /// How a lifecycle route named its Instance: the registry's number, or a
 /// model name the connection carries.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -57,8 +44,11 @@ pub enum Verb {
 pub enum Route {
     /// `POST /generate` and `POST /generate/<instance>`; carries the ordinal.
     Generate(u64),
-    /// `GET|POST /modelos/control/<name>`: a control request, no body.
-    Control(ControlPath),
+    /// `GET /modelos/control/native-images`: the catalogue's Image list.
+    NativeImages,
+    /// `GET /modelos/control/stats`: the Instance snapshot every scene
+    /// reads before it names an Instance to unload, load or address.
+    ControlStats,
     /// Existing Instance lifecycle: command acceptance is not completion.
     Lifecycle(Verb, Name),
     /// Create a new Instance from the first or explicitly selected Image source;
@@ -72,12 +62,9 @@ pub enum Route {
     LoadOperation(u64),
     /// `GET /modelos_stats`.
     Stats,
-    /// `POST /modelos_profile/reset`, `POST /modelos_profile/kernels`.
-    ProfileReset {
-        kernels: bool,
-    },
-    /// `POST /modelos_gpu_path/<mode>`: auto, captured, native.
-    GpuPath(u32),
+    /// `POST /modelos_profile/{reset,kernels}` and `POST /modelos_gpu_path/<mode>`:
+    /// the harness posts them and reads `{}`.
+    Ack,
     /// `POST /modelos/control/policy/<instance>/<name>`: select the policy this Instance runs,
     /// answering the name and the placement table it now holds.
     PolicyObject {
@@ -118,7 +105,7 @@ impl Route {
 
     /// Whether this build serves this route.
     pub fn served(self) -> bool {
-        !matches!(self, Route::Unknown | Route::Control(ControlPath::Other))
+        !matches!(self, Route::Unknown)
     }
 }
 
@@ -197,8 +184,7 @@ fn route_of(method: &str, path: &str) -> Route {
     let Some(control) = path.strip_prefix("/modelos/control/") else {
         return match (method, path) {
             ("POST", "/generate") => Route::Generate(0),
-            ("POST", "/modelos_profile/reset") => Route::ProfileReset { kernels: false },
-            ("POST", "/modelos_profile/kernels") => Route::ProfileReset { kernels: true },
+            ("POST", "/modelos_profile/reset" | "/modelos_profile/kernels") => Route::Ack,
             ("POST", "/flush_cache") => Route::FlushCache,
             ("GET", "/modelos_stats") => Route::Stats,
             ("GET", "/server_info") => Route::ServerInfo,
@@ -207,9 +193,7 @@ fn route_of(method: &str, path: &str) -> Route {
                     return ordinal(id.as_bytes()).map_or(Route::Unknown, Route::Generate);
                 }
                 match path.strip_prefix("/modelos_gpu_path/") {
-                    Some("auto") => Route::GpuPath(0),
-                    Some("captured") => Route::GpuPath(1),
-                    Some("native") => Route::GpuPath(2),
+                    Some("auto" | "captured" | "native") => Route::Ack,
                     _ => Route::Unknown,
                 }
             }
@@ -220,8 +204,8 @@ fn route_of(method: &str, path: &str) -> Route {
     let (verb, operand) = control.split_once('/').unwrap_or((control, ""));
     let explicit = verb.len() != control.len();
     match (method, verb, explicit) {
-        ("GET", "native-images", false) => Route::Control(ControlPath::NativeImages),
-        ("GET", "stats", false) => Route::Control(ControlPath::Stats),
+        ("GET", "native-images", false) => Route::NativeImages,
+        ("GET", "stats", false) => Route::ControlStats,
         ("GET", "loads", true) => instance_id(operand).map_or(Route::Unknown, Route::LoadOperation),
         ("GET", "state", true) => {
             lifecycle(operand).map_or(Route::Unknown, |name| Route::Lifecycle(Verb::State, name))
@@ -266,7 +250,6 @@ fn route_of(method: &str, path: &str) -> Route {
             };
             name.map_or(Route::Unknown, |name| Route::Lifecycle(verb, name))
         }
-        ("GET" | "POST", _, _) => Route::Control(ControlPath::Other),
         _ => Route::Unknown,
     }
 }

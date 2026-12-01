@@ -43,7 +43,7 @@ fn image_capacity_growth_keeps_partial_inputs_sessions_and_pending_releases() {
     live.connections[3].ended = 1;
     live.connections[3].terminal_rows[0] = Some(event);
     live.engine.events[2] = Some(event);
-    let required = Capacity::from_images([(128, 128), (16, 16)]).unwrap();
+    let required = Capacity::from_images([(128, 128), (16, 16)]);
     assert_eq!(
         required,
         Capacity {
@@ -109,7 +109,7 @@ fn image_capacity_growth_keeps_partial_inputs_sessions_and_pending_releases() {
         .all(|(i, c)| i == 3 || c.input.capacity() == 0));
     assert_eq!(
         live.grow(
-            Capacity::from_images([]).unwrap(),
+            Capacity::from_images([]),
             |_| panic!("must not shrink decoder state"),
             |_| panic!("must not shrink TCP state")
         ),

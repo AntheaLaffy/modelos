@@ -33,7 +33,7 @@ fn a_control_route_needs_no_body_and_a_doubled_length_is_a_conflict() {
     let (bytes, have) = head("POST /modelos/control/drain HTTP/1.1\r\nContent-Length: 0\r\n\r\n");
     match http::head(&bytes, have, http::HEAD_BYTES) {
         http::Progress::Complete { route, body, .. } => {
-            assert_eq!(route, http::Route::Control(http::ControlPath::Other));
+            assert_eq!(route, http::Route::Unknown);
             assert_eq!(body, 0);
         }
         other => panic!("expected a complete head, got {:?}", other),

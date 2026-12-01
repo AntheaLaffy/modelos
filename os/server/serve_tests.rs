@@ -215,7 +215,7 @@ fn fragmented_body_admits_without_consuming_the_pipelined_request() {
     let next = b"GET /modelos_stats HTTP/1.1\r\n\r\n";
     let mut t = wired(head);
     let mut connections = [Connection::EMPTY; 1];
-    accept(&mut t, &mut connections, 41).unwrap();
+    accept(&mut t, &mut connections, 41);
     read(&mut t, &mut connections, 2).unwrap();
     assert_eq!(connections[0].length, head.len());
     assert!(body_range(&connections[0]).is_none());
@@ -683,7 +683,7 @@ fn a_posted_policy_object_attaches_to_the_instance_it_names() {
     let mut t = wired(&wire);
     let mut connections = [Connection::EMPTY; 1];
     let mut out = std::vec![0u8; 4096];
-    accept(&mut t, &mut connections, 100).unwrap();
+    accept(&mut t, &mut connections, 100);
     read(&mut t, &mut connections, 101).unwrap();
     assert_eq!(
         connections[0].route,
@@ -1008,7 +1008,7 @@ fn a_request_whose_kv_growth_was_refused_is_answered_507_and_the_connection_serv
 fn a_waiting_requests_deadline_reaches_its_instance() {
     let mut t = wired(b"POST /generate/2 HTTP/1.1\r\nContent-Length: 0\r\nX-Deadline-Ms: 250\r\nX-Token-Interval-Ms: 100\r\n\r\n");
     let mut c = [Connection::EMPTY];
-    accept(&mut t, &mut c, 1).unwrap();
+    accept(&mut t, &mut c, 1);
     read(&mut t, &mut c, 1_000).unwrap();
     let deadline = c[0].request_deadline;
     assert_eq!(deadline, 250_001_000);

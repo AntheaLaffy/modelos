@@ -384,7 +384,7 @@ pub fn accept(
     t: &mut transport!(),
     connections: &mut [Connection],
     session: u64,
-) -> Result<usize> {
+) -> usize {
     let mut accepted = 0;
     while let Some(index) = t.accept() {
         // The transport index names the socket used by read/write. Accept
@@ -398,7 +398,7 @@ pub fn accept(
         conn.session = session.wrapping_add(accepted as u64);
         accepted += 1;
     }
-    Ok(accepted)
+    accepted
 }
 
 // The same row decoder and terminal ownership path, injectable for host tests.
@@ -738,7 +738,7 @@ fn write_class(
 
 fn write_control(json: &mut Json<'_>, connection: &Connection) -> fmt::Result {
     use crate::engine::{self, Management};
-    use http::{ControlPath, Name, Route, Verb};
+    use http::{Name, Route, Verb};
     let route = connection.route;
     let name = &connection.name[..connection.named];
     match route {
@@ -847,7 +847,7 @@ fn write_control(json: &mut Json<'_>, connection: &Connection) -> fmt::Result {
                 result.is_ok(), policy.name().to_str().unwrap_or("unknown"), placement.lru,
                 placement.pcie_num.map_or(-1, i32::from), result.err().map_or(0, |error| error as u32))
         }
-        Route::Control(ControlPath::NativeImages) => {
+        Route::NativeImages => {
             json.write_str("{\"native_sources\":[")?;
             for (i, row) in engine::sources().iter().enumerate() {
                 if i != 0 {
@@ -864,7 +864,7 @@ fn write_control(json: &mut Json<'_>, connection: &Connection) -> fmt::Result {
             }
             json.write_str("]}")
         }
-        Route::Control(ControlPath::Stats) => {
+        Route::ControlStats => {
             const STATES: &[&str] = &[
                 "unloaded",
                 "ready",
@@ -902,7 +902,7 @@ fn write_control(json: &mut Json<'_>, connection: &Connection) -> fmt::Result {
             json.write_str("{}")
         }
         Route::ServerInfo => json.write_str("{\"internal_states\":[]}"),
-        Route::ProfileReset { .. } | Route::GpuPath(_) => json.write_str("{}"),
+        Route::Ack => json.write_str("{}"),
         _ => json.write_str("{\"control_plane\":true}"),
     }
 }

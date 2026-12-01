@@ -236,7 +236,7 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> bool {
     {
         let before = live.connections.len();
         let deferred = crate::net::take_deferred_syns();
-        let mut required = required_capacity().unwrap_or(Capacity { connections: before, events: 0 });
+        let mut required = required_capacity();
         required.connections = required.connections.max(Capacity::grown_for(before, deferred).unwrap_or(before));
         let _ = live.grow(required, crate::server::text_binding::reserve, |slots| crate::net::grow(slots));
     }
@@ -276,14 +276,14 @@ pub struct Capacity {
 impl Capacity {
     /// Images contribute their Request batch and publication widths. One
     /// waiting cohort and the control port share the same connection table.
-    pub fn from_images(images: impl IntoIterator<Item = (usize, usize)>) -> crate::Result<Self> {
+    pub fn from_images(images: impl IntoIterator<Item = (usize, usize)>) -> Self {
         let (requests, events) = images.into_iter().fold((0, 0), |(r, e), (batch, publications)| {
             (r + batch, e + publications)
         });
-        Ok(Self {
+        Self {
             connections: (requests * 2 + 1).max(MIN_CONNECTIONS),
             events: events.max(crate::engine::OWNER_EVENTS),
-        })
+        }
     }
     /// The table sized to admit what the stack had to defer, or `None` when the present table
     /// already does.
@@ -299,9 +299,9 @@ impl Capacity {
 }
 /// Registry-owned Image facts; called only by the serialized serving owner.
 #[cfg(all(feature = "kernel", not(test)))]
-unsafe fn required_capacity() -> crate::Result<Capacity> {
+unsafe fn required_capacity() -> Capacity {
     let (mut requests, mut events, mut after) = (0usize, 0usize, 0u64);
-    while let Some(info) = crate::engine::owner::registry::next(after)? {
+    while let Ok(Some(info)) = crate::engine::owner::registry::next(after) {
         after = info.id;
         if let Ok(instance) = crate::engine::owner::registry::get(info.id) {
             requests += instance.image().bounds().max_batch;
@@ -343,10 +343,9 @@ fn serve(live: &mut Live, now: u64) -> bool {
         return false;
     }
     let mut moved = 0;
-    if let Ok(accepted) = crate::server::serve::accept(&mut net, connections, *session) {
-        *session = session.wrapping_add(accepted as u64);
-        moved += accepted;
-    }
+    let accepted = crate::server::serve::accept(&mut net, connections, *session);
+    *session = session.wrapping_add(accepted as u64);
+    moved += accepted;
     if let Ok(read) = crate::server::serve::read(&mut net, connections, now) {
         moved += read;
     }
