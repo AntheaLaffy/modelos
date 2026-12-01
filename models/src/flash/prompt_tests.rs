@@ -78,6 +78,19 @@ fn kernel_names_resolve_to_one_declared_entry() {
 }
 
 #[test]
+fn quantize_rows_map_the_unused_marker_to_none() {
+    with_prompt(|prompt| {
+        for n in 0..prompt.header.quantize {
+            for kernel in prompt.quantize(n).unwrap().into_iter().flatten() {
+                assert!(kernel < prompt.kernels());
+            }
+        }
+        // A row index past the table runs off the part and is refused.
+        assert!(prompt.quantize(u32::MAX).is_err());
+    });
+}
+
+#[test]
 fn native_mmvq_lookup_finds_each_row_or_nothing() {
     with_prompt(|prompt| {
         for n in 0..prompt.native.count {
