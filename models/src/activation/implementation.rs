@@ -1321,11 +1321,11 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
                 worker.publish()
             });
             if let Err(error) = published {
-                let binding = runtime.binding().expect("retained binding");
+                let binding = runtime.binding();
                 return Err(BindFailure::Binding(error, binding));
             }
         }
-        Ok(runtime.binding().expect("initial runtime binding"))
+        Ok(runtime.binding())
     }
 }
 impl Context<'_> {

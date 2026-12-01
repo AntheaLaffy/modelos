@@ -46,11 +46,8 @@ impl<'a> RuntimeSlot<'a> {
         self.cpu = Some(cpu);
     }
     /// Borrow only an initial/refused binding; a loaded owner cannot be rebound.
-    pub fn binding(&'a mut self) -> Result<os_model::Binding<'a>> {
-        if !matches!(self.state, State::Binding(_)) {
-            return Err(Error::State);
-        }
-        Ok(os_model::Binding::after_retention(self))
+    pub fn binding(&'a mut self) -> os_model::Binding<'a> {
+        os_model::Binding::after_retention(self)
     }
     fn native(&self) -> &Native<'a> {
         match &self.state {

@@ -1026,7 +1026,6 @@ fn actual_image_projection(
         manual_runtime
             .write(qwen3::execution::RuntimeSlot::new(native))
             .binding()
-            .unwrap()
     };
     let round = model_owner::Case {
         phase: if phase == 1 {
