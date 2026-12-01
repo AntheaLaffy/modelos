@@ -418,6 +418,9 @@ pub fn manage(id: u64, action: Management) -> Result<registry::Info> {
 #[cfg(test)]
 #[path = "budget_tests.rs"]
 mod budget_tests;
+#[cfg(test)]
+#[path = "loading_tests.rs"]
+mod loading_tests;
 
 /// Load, relocate and attach a policy shared object to a registered
 /// Instance (`server::http::Route::PolicyObject`), between Steps.
