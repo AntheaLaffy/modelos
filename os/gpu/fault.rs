@@ -74,7 +74,6 @@ impl Binding {
         Ok(())
     }
     pub fn accepts(&self, fault: &Fault) -> Result<()> {
-        self.validate()?;
         if self.roots == 0 || !fault.missing_translation() {
             return Err(Error::Invalid);
         }

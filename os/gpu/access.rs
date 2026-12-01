@@ -289,7 +289,6 @@ impl<'a> Observation<'a> {
 /// The VA granule `[start, end)` a sample names, when it is a virtual
 /// notification of this binding's instance; None for any other sample.
 pub fn sampled(event: Event, binding: &Binding, granule: u64) -> Result<Option<(u64, u64)>> {
-    binding.validate()?;
     if event.physical
         || binding.roots == 0
         || event.instance != binding.instance
