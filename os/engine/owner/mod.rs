@@ -203,9 +203,6 @@ impl ModelGpu<'_> {
     pub fn poll_batch(&mut self, output: &mut [u32]) -> Result<bool> {
         self.poll_gpu(output)
     }
-    pub fn mixed_steps(&self) -> bool {
-        self.mixed
-    }
     pub fn release(&mut self, w: Work) -> Result<()> {
         self.native.as_mut().ok_or(Error::State)?.release(w)
     }
@@ -217,23 +214,11 @@ impl ModelGpu<'_> {
             .as_ref()
             .map_or(-1, |native| native.queue_id() as i32)
     }
-    pub fn device_busy_ns(&self) -> u64 {
-        self.device_busy_ns
-    }
-    pub fn dynamic_prefix(&self) -> bool {
-        self.prefix.enabled()
-    }
     pub fn preferred_prefix_tokens(&self, position: u32, maximum: u32) -> Result<Option<u32>> {
         match self.native.as_ref() {
             Some(native) => native.preferred_prefix_tokens(position, maximum),
             None => Ok(Some(maximum)),
         }
-    }
-    pub fn prefix_host_bytes(&self) -> u64 {
-        self.prefix.bytes()
-    }
-    pub fn set_prefix_budget(&mut self, bytes: u64) {
-        self.prefix.set_capacity(crate::memory::Tier::Ram, bytes);
     }
     pub fn start_prefix_publish(&mut self, w: Work, scope: u64) -> Result<PrefixPublish> {
         let ticket = self.serial.checked_add(1).ok_or(Error::Capacity)?;
@@ -262,21 +247,6 @@ impl ModelGpu<'_> {
         }
         Ok(result)
     }
-    pub fn poll_prefix_publish(&mut self, ticket: u64) -> Result<PrefixPublish> {
-        self.prefix.poll_save(ticket)
-    }
-    pub fn cancel_prefix_publish(&mut self, ticket: u64) -> Result<()> {
-        self.prefix.cancel(ticket)
-    }
-    pub fn invalidate_prefix(&mut self) -> Result<()> {
-        self.prefix.invalidate()
-    }
-    pub fn prefix_restore_serializes_steps(&self) -> bool {
-        self.prefix.enabled() || !self.publishes_prefix
-    }
-    pub fn cancel_prefix_restore(&mut self, ticket: u64) -> Result<()> {
-        self.prefix.cancel(ticket)
-    }
     pub fn start_prefix_restore(
         &mut self,
         w: Work,
@@ -289,9 +259,6 @@ impl ModelGpu<'_> {
             self.serial = ticket;
         }
         Ok(result)
-    }
-    pub fn poll_prefix_restore(&mut self, ticket: u64) -> Result<PrefixRestore> {
-        self.prefix.poll_restore(ticket)
     }
 
 

@@ -731,7 +731,7 @@ impl<'a> Instance<'a> {
             if !matches!(r.state, RequestState::Done | RequestState::Cancelled) {
                 r.state = RequestState::Cancelling;
                 if let Some(ticket) = r.restoring.take() {
-                    let _ = self.engine.cancel_prefix_restore(ticket);
+                    let _ = self.engine.prefix.cancel(ticket);
                 }
             }
         }
@@ -851,7 +851,7 @@ impl<'a> Instance<'a> {
     /// identity, declared Request slots and tensor geometry stay intact.
     pub(crate) fn set_prefix_ram(&mut self, bytes: u64) -> Result<()> {
         if self.state != InstanceState::Ready
-            || !self.engine.dynamic_prefix()
+            || !self.engine.prefix.enabled()
         {
             return Err(Error::State);
         }
@@ -859,7 +859,7 @@ impl<'a> Instance<'a> {
         // save admitted since that refresh already holds its frame.
         let bytes = bytes
             .max(self.prefix_charged)
-            .max(self.engine.prefix_host_bytes())
+            .max(self.engine.prefix.bytes())
             .max(self.accounting.host.saturating_sub(self.image.bounds.host));
         self.image
             .bounds
@@ -876,7 +876,7 @@ impl<'a> Instance<'a> {
             .saturating_add(self.prefix_ram_grant.unwrap_or(0))
     }
     fn refresh_prefix_charge(&mut self) -> Result<()> {
-        let bytes = self.engine.prefix_host_bytes();
+        let bytes = self.engine.prefix.bytes();
         let host = self
             .accounting
             .host
@@ -897,7 +897,7 @@ impl<'a> Instance<'a> {
             self.state,
             InstanceState::Retained | InstanceState::Restoring | InstanceState::Retired
         ) || self.holds_requests()
-            || self.engine.prefix_host_bytes() != 0
+            || self.engine.prefix.bytes() != 0
         {
             return Err(Error::State);
         }
@@ -922,8 +922,8 @@ impl<'a> Instance<'a> {
         if self.state != InstanceState::Ready {
             return Err(Error::State);
         }
-        if self.engine.dynamic_prefix() {
-            self.engine.invalidate_prefix()?;
+        if self.engine.prefix.enabled() {
+            self.engine.prefix.invalidate()?;
             if let Some(flight) = self.flight.as_mut() {
                 if flight.answered && flight.publish_ticket.is_none() {
                     // A terminal event may have left before its snapshot was
@@ -1067,10 +1067,6 @@ impl<'a> Instance<'a> {
     pub fn join_policy(&self) -> Option<crate::model::join::Bank<'_>> {
         self.engine.join_policy()
     }
-    /// Read source availability for policy publication; this acquires no source.
-    pub fn join_source(&self, layer: u32, key: u32) -> Result<crate::model::join::Eligibility> {
-        self.engine.join_source(layer, key)
-    }
     /// Last published read-only counter observation for an exact KV Object
     /// and placement version. It is input to policy hooks, never a pin,
     /// current-placement grant or a reason to attribute a later event.
@@ -1088,12 +1084,6 @@ impl<'a> Instance<'a> {
         if let Some(native) = self.engine.native.as_mut() {
             native.seen.kv_pending = Some(usage);
         }
-    }
-    /// All independently accumulated physical-state views, borrowed from
-    /// the retained model for a policy hook. The latest-row API above is a
-    /// separate convenience snapshot; neither input grants ownership.
-    pub fn state_counts(&self) -> Option<crate::memory::access::StateCounters<'_>> {
-        self.engine.state_counts()
     }
     /// # Safety
     /// Original retained channel/PDB and active clear/drain pass. The
@@ -1165,7 +1155,7 @@ impl<'a> Instance<'a> {
     fn policy_round(&mut self, counters: crate::engine::policy::Counters) {
         // The model's own kept inputs, read before the object borrows the
         // engine mutably for its draft table.
-        let inputs = crate::engine::policy::loaded::Inputs::of(self.kv_usage(), self.state_counts());
+        let inputs = crate::engine::policy::loaded::Inputs::of(self.kv_usage(), self.engine.state_counts());
         let link = crate::gpu::link_rate();
         // The model's Join bank, borrowed before the object and the engine
         // are borrowed mutably: publication goes through the same bank, and
@@ -1649,7 +1639,7 @@ impl<'a> Instance<'a> {
             self.image
                 .bounds
                 .max_batch
-                .saturating_mul(if self.engine.mixed_steps() { 2 } else { 1 }),
+                .saturating_mul(if self.engine.mixed { 2 } else { 1 }),
         )
     }
     /// A copy of the lifetime counters, including the bytes charged now.
@@ -1749,7 +1739,7 @@ impl<'a> Instance<'a> {
             .map(|offset| (self.admission_cursor + offset) % limit)
             .find(|i| self.requests[*i].is_none())
             .ok_or(Error::Capacity)?;
-        let cacheable = a.sharing_scope != 0 && self.engine.dynamic_prefix();
+        let cacheable = a.sharing_scope != 0 && self.engine.prefix.enabled();
         self.generations[slot] = self.generations[slot].wrapping_add(1);
         let handle = Handle {
             slot: slot as u32,
@@ -1834,7 +1824,7 @@ impl<'a> Instance<'a> {
     fn poll_prefix_restores(&mut self) -> Result<()> {
         for slot in 0..self.request_slots {
             if let Some(ticket) = self.requests[slot].and_then(|r| r.restoring) {
-                match self.engine.poll_prefix_restore(ticket) {
+                match self.engine.prefix.poll_restore(ticket) {
                     Ok(result) => self.accept_prefix_restore(slot, result)?,
                     Err(_) => return Err(self.reset_restore()),
                 }
@@ -1869,7 +1859,7 @@ impl<'a> Instance<'a> {
         if state != RequestState::Cancelling {
             self.requests[slot].as_mut().unwrap().state = RequestState::Cancelling;
             if let Some(ticket) = self.requests[slot].unwrap().restoring {
-                if self.engine.cancel_prefix_restore(ticket).is_err() {
+                if self.engine.prefix.cancel(ticket).is_err() {
                     return Err(self.reset_restore());
                 }
             }
@@ -2063,7 +2053,7 @@ impl<'a> Instance<'a> {
             }
             return Err(Error::State);
         }
-        if self.engine.prefix_restore_serializes_steps()
+        if (self.engine.prefix.enabled() || !self.engine.publishes_prefix)
             && self
                 .requests
                 .iter()
@@ -2098,7 +2088,7 @@ impl<'a> Instance<'a> {
         }
         // A mixed engine runs every ready prompt with every ready decode row
         // in one Prefill Step, so decode never waits a separate prefill Step.
-        let mixed = self.engine.mixed_steps();
+        let mixed = self.engine.mixed;
         if mixed {
             for offset in 0..self.request_slots {
                 let i = (self.cursor + offset) % self.request_slots;
@@ -2215,7 +2205,7 @@ impl<'a> Instance<'a> {
             // this Flight advance by the same amount. Private/no-cache work
             // and a fixed-prefix policy keep their original budget.
             let mut requested = self.budget.prefill_tokens;
-            if self.engine.dynamic_prefix() {
+            if self.engine.prefix.enabled() {
                 for w in &self.batch[..n] {
                     let r = self.requests[w.handle.slot as usize].as_ref().unwrap();
                     let remaining = r.prompt.saturating_sub(r.position);
@@ -2311,7 +2301,7 @@ impl<'a> Instance<'a> {
             position >= r.prompt && r.sequence + u32::from(!flight.answered) == r.admission.output;
         let eligible = !matches!(r.state, RequestState::Cancelling | RequestState::Cancelled)
             && r.cacheable
-            && self.engine.dynamic_prefix()
+            && self.engine.prefix.enabled()
             && (prefill || finished);
         eligible
     }
@@ -2325,17 +2315,17 @@ impl<'a> Instance<'a> {
                 continue;
             }
             self.refresh_prefix_charge()?;
-            self.engine.set_prefix_budget(
+            self.engine.prefix.set_capacity(crate::memory::Tier::Ram, 
                 self.host_limit()
                     .saturating_sub(self.accounting.host.saturating_sub(self.prefix_charged)),
             );
             if r.state == RequestState::Cancelling {
                 if let Some(ticket) = flight.publish_ticket {
-                    self.engine.cancel_prefix_publish(ticket)?;
+                    self.engine.prefix.cancel(ticket)?;
                 }
             }
             let result = match flight.publish_ticket {
-                Some(ticket) => self.engine.poll_prefix_publish(ticket),
+                Some(ticket) => self.engine.prefix.poll_save(ticket),
                 None => self
                     .engine
                     .start_prefix_publish(w, r.admission.sharing_scope),
@@ -2709,9 +2699,6 @@ impl<'a> Instance<'a> {
                                 })
                                 .map_or(true, |token| token.is_some()))
                 }))
-    }
-    pub fn device_busy_ns(&self) -> u64 {
-        self.engine.device_busy_ns()
     }
 }
 

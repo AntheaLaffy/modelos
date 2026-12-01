@@ -1498,8 +1498,8 @@ mod tests {
             gpu.prefix.frames.reserve(128);
             assert_eq!(gpu.prefix.frames[slot].entry(), entry);
             assert_eq!((*entry).readers, 1);
-            assert_eq!(gpu.poll_prefix_restore(22), Err(Error::State));
-            assert_eq!(gpu.poll_prefix_restore(21), Ok(PrefixRestore::Pending(21)));
+            assert_eq!(gpu.prefix.poll_restore(22), Err(Error::State));
+            assert_eq!(gpu.prefix.poll_restore(21), Ok(PrefixRestore::Pending(21)));
             struct BusyCopy;
             impl Device for BusyCopy {
                 fn post(&mut self, _: Ticket, _: &Op<'_>, _: &[Work]) -> Result<crate::resources::Posted> {
@@ -1531,14 +1531,14 @@ mod tests {
             p.step = Some(step);
             p.transfer = Some(transfer);
             assert_eq!(m.free(object), Err(memory::Error::Busy));
-            gpu.cancel_prefix_restore(21).unwrap();
+            gpu.prefix.cancel(21).unwrap();
             assert_eq!((*entry).readers, 1);
-            assert_eq!(gpu.poll_prefix_restore(21), Ok(PrefixRestore::Pending(21)));
+            assert_eq!(gpu.prefix.poll_restore(21), Ok(PrefixRestore::Pending(21)));
             assert!(!gpu.prefix.is_idle(), "cancellation is not a transfer fence");
             gpu.prefix.pending.as_mut().unwrap()
                 .cancel_copy(&mut gpu.prefix.frames[slot], &mut m)
                 .unwrap();
-            assert_eq!(gpu.poll_prefix_restore(21), Ok(PrefixRestore::Miss));
+            assert_eq!(gpu.prefix.poll_restore(21), Ok(PrefixRestore::Miss));
             assert_eq!((*entry).readers, 0);
             assert!(
                 gpu.prefix.is_idle(),

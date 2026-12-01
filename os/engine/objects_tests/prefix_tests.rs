@@ -70,7 +70,7 @@ fn a_step_answers_at_its_compute_fence_and_its_flight_waits_for_the_save() {
         assert_eq!(c.submit_step(), Err(Error::State));
         assert_eq!(c.knobs.steps.borrow().len(), steps);
         // The frame the save reserved is charged to the Instance meanwhile.
-        assert!(c.engine.prefix_host_bytes() > 0);
+        assert!(c.engine.prefix.bytes() > 0);
         assert!(!c.engine.prefix.is_idle());
     }
     settle(&mut c, true);

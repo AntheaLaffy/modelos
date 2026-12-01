@@ -217,7 +217,7 @@ pub fn pass<'a, S>(
                     // release, and a device with no clock reports 0. Zero
                     // says "unknown", not "idle" - a policy must not read it
                     // as an idle device and route away on it.
-                    let busy_ns = instance.device_busy_ns();
+                    let busy_ns = instance.engine.device_busy_ns;
                     instance.observe(&Observation {
                         tokens: emitted as u32,
                         elapsed_ns: now.saturating_sub(since),
