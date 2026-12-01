@@ -1079,7 +1079,7 @@ impl Upload<'static> {
                 }
                 self.bytes_uploaded = self
                     .bytes_uploaded
-                    .checked_add(body.cache_target_chunk(chunk).ok_or(Error::State)?.0)
+                    .checked_add(body.resident.target(chunk).ok_or(Error::State)?.0)
                     .ok_or(Error::Capacity)?;
                 self.copied += 1;
             }
@@ -1094,7 +1094,7 @@ impl Upload<'static> {
         // from its staging, all Moves of the same Step.
         let cache = self.cache.as_mut().ok_or(Error::State)?;
         if !cache.initial {
-            body.cache_complete();
+            body.model().cache_filled(body.resident.slots());
             body.model().initial_content(cache.mappings)?;
             cache.initial = true;
         }

@@ -277,7 +277,7 @@ impl Owner {
         let instance = image.instance().ok_or(Error::State)?;
         let source = self.current_source.ok_or(Error::State)?;
         let retained = self.retained_activations.as_mut().ok_or(Error::State)?;
-        retained.reserve_suspended()?;
+        retained.suspended.try_reserve(1).map_err(|_| crate::Error::Capacity)?;
         let initial = self.restoring.is_none();
         crate::engine::owner::registry::get(instance)?
             .suspend_activation(self.restoring.map(|r| r.ticket));

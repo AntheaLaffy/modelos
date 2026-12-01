@@ -1107,10 +1107,10 @@ impl Owner {
                 .ok_or(crate::Error::State)?;
             (Some(upload), None)
         };
-        let held = crate::engine::image_activation::Completed::new(
+        let mut held = crate::engine::image_activation::Completed::new(
             image, body, upload, code, resources, acceptance, residency,
-        )
-        .from_source(self.current_source.ok_or(crate::Error::State)?);
+        );
+        held.source = self.current_source.ok_or(crate::Error::State)?;
         match self
             .retained_activations
             .as_mut()

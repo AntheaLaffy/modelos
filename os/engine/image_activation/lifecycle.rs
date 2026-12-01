@@ -53,7 +53,7 @@ const RECORD_RESERVE: usize = 64;
 #[must_use = "Retain all source, payload, mapping and compiler pins through final users or reset"]
 pub struct Completed {
     image: Activation,
-    source: u64,
+    pub(crate) source: u64,
     body: Option<Body>,
     upload: Option<Upload<'static>>,
     code: Option<Code<'static>>,
@@ -167,10 +167,6 @@ impl Graph {
     }
 }
 impl Completed {
-    pub fn from_source(mut self, source: u64) -> Self {
-        self.source = source;
-        self
-    }
     /// Parked or fully evicted with nothing in flight: the one activation
     /// pipeline wakes it over whatever its park retained (`take_wake`).
     fn wakeable(&self) -> bool {
@@ -1101,7 +1097,7 @@ pub(crate) struct WakeGraph {
 /// No second object registry, allocation policy, model cache or device loop.
 #[must_use = "Keep completed activations until all original users drain or actual reset"]
 pub struct Retained {
-    suspended: Vec<Wake>,
+    pub(crate) suspended: Vec<Wake>,
     slots: Vec<Completed>,
     /// Evicted Images taken for a wake, with the RAM they need back: held
     /// out of the RAM caches until the woken Image returns here (`push`).
@@ -2055,9 +2051,6 @@ impl Retained {
                     .filter(|wake| wake.suspended.as_ref().is_some_and(|p| p.ready(wake)))
                     .filter_map(|wake| wake.image.instance()),
             )
-    }
-    pub(crate) fn reserve_suspended(&mut self) -> Result<()> {
-        self.suspended.try_reserve(1).map_err(|_| Error::Capacity)
     }
     pub(crate) fn suspend(&mut self, wake: Wake) {
         let instance = wake.image.instance();

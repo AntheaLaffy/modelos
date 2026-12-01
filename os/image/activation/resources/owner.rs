@@ -754,12 +754,11 @@ impl<'c> Resources<'c> {
             Some(reserved) => Some(reserved.backing.as_ref().ok_or(Error::State)?),
             None => None,
         };
-        let state = kv.requirements(Tier::Vram, held)?;
-        let requirements = Requirements::new(
+        let mut requirements = Requirements::new(
             Self::ram_asks(code, tokens, reserved)?,
             Self::device_bytes(kv, local, reserved.is_some())?,
-        )
-        .with_state(state);
+        );
+        requirements.state = Some(kv.requirements(Tier::Vram, held)?);
         Ok(match prepare {
             Some(prepare) => requirements.with_prepare(prepare),
             None => requirements,
@@ -2603,7 +2602,7 @@ impl<'c> Resources<'c> {
     pub(crate) unsafe fn take_kept_kv(&mut self) -> [Option<memory::ObjectId>; KV_EXTENTS] {
         let mut kept = [None; KV_EXTENTS];
         for (k, id) in kept.iter_mut().enumerate() {
-            *id = (*self.slots.add(kv_slot(k))).take_kept();
+            *id = (*self.slots.add(kv_slot(k))).kept.take();
         }
         kept
     }

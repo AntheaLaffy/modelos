@@ -21,7 +21,7 @@ pub(crate) struct Allocation {
     /// Release keeps this KV extent charged instead of freeing it: a growth
     /// that extends the KV adopts it (`Resources::keep_kv`).
     keep: bool,
-    kept: Option<ObjectId>,
+    pub(crate) kept: Option<ObjectId>,
 }
 impl Allocation {
     pub fn new() -> Self {
@@ -43,10 +43,6 @@ impl Allocation {
         }
         self.keep = true;
         Ok(())
-    }
-    /// The grant a retirement kept (`keep_backing`), once.
-    pub(crate) fn take_kept(&mut self) -> Option<ObjectId> {
-        self.kept.take()
     }
     /// Adopt a direct ObjectMemory grant, including a RAM KV extent or native
     /// tensor target. Other RAM ids only borrow a RAM region's backing.

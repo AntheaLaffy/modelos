@@ -378,7 +378,7 @@ impl Owner {
                 }
                 let mut cache_vram = [None; crate::model::MAX_CACHE_CHUNKS];
                 let placed = if groups.is_ok() {
-                    body.place_cache(&mut cache_vram, |bytes| {
+                    body.resident.place(&mut cache_vram, |bytes| {
                         place_in_share(space, bytes, reserve, remaining, &room)
                     })
                 } else {
@@ -390,7 +390,7 @@ impl Owner {
                 let prepared = groups
                     .and(placed)
                     .and_then(|(staged, _)| body.prepare_cache(staged));
-                let cache_parts = body.cache_mapping_count();
+                let cache_parts = body.resident.mapping_count();
                 let count = count + cache_parts + program_staged;
                 let vram = self.graph_vram;
                 self.graph_residency = Some(prepared.and_then(|_| {

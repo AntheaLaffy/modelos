@@ -225,7 +225,7 @@ struct ExpertCharge {
 pub struct Requirements {
     ram: [Ask; RAM_ROLES],
     device: [Ask; DEVICE_ROLES],
-    state: Option<StateRequirements>,
+    pub(super) state: Option<StateRequirements>,
     prepare: Option<PrepareRequirements>,
     expert: Option<ExpertCharge>,
 }
@@ -242,12 +242,6 @@ impl Requirements {
             prepare: None,
             expert: None,
         }
-    }
-
-    /// Include the actual state layout in this owner's allocation demand.
-    pub(super) fn with_state(mut self, state: StateRequirements) -> Self {
-        self.state = Some(state);
-        self
     }
 
     pub(super) fn with_prepare(mut self, prepare: PrepareRequirements) -> Self {

@@ -1016,7 +1016,7 @@ pub struct Body {
     arenas: [Arena; 3],
     /// The resident Experts (`memory::tier::resident`): the model's in-place
     /// cache, a VRAM prefix and a RAM suffix.
-    resident: crate::memory::tier::resident::Resident,
+    pub(crate) resident: crate::memory::tier::resident::Resident,
     /// The weight source device, brought up only when the plan names one.
     weight_disk: Option<SourceDisk>,
     /// The reader over it, when the model handed it back.
@@ -1041,7 +1041,7 @@ pub struct Body {
     /// The channel's copy engine while Upload's Moves are nodes of this
     /// Step (device `1 + weight lanes`): a native Image's loads and its
     /// copies into VRAM are one Step of disk and DMA Ops.
-    gpu: Option<crate::gpu::device::mover::Mover<'static, 'static>>,
+    pub(crate) gpu: Option<crate::gpu::device::mover::Mover<'static, 'static>>,
     /// Reads whose backing is allocated and whose `Move` is written. A
     /// graph body prepares every one in `prepare`; a native body prepares
     /// them one ahead so a 1.5 GiB payload never holds RAM all at once.
@@ -2099,14 +2099,6 @@ impl Body {
         self.gpu.as_mut().ok_or(Error::State)?.set_live(live);
         Ok(())
     }
-    /// A later stage's mappings its Moves resolve through.
-    pub(crate) fn set_gpu_extra(
-        &mut self,
-        extra: &'static [&'static crate::gpu::page_tables::Mapping],
-    ) -> Result<()> {
-        self.gpu.as_mut().ok_or(Error::State)?.set_extra(extra);
-        Ok(())
-    }
     /// One of Upload's Moves, a node of this Step on the copy engine.
     pub(crate) fn append_gpu(&mut self, plan: &'static Move) -> Result<u16> {
         if self.gpu.is_none() || self.sealed {
@@ -2346,16 +2338,6 @@ impl Body {
             mappings,
         )
     }
-    pub(crate) fn place_cache(
-        &self,
-        objects: &mut [Option<ObjectId>; MAX_CACHE_CHUNKS],
-        place: impl FnMut(u64) -> Option<ObjectId>,
-    ) -> Result<(usize, u64)> {
-        self.resident.place(objects, place)
-    }
-    pub(crate) fn cache_mapping_count(&self) -> usize {
-        self.resident.mapping_count()
-    }
     pub(crate) fn cache_mapping(
         &self,
         index: usize,
@@ -2363,9 +2345,6 @@ impl Body {
     ) -> Result<super::residency::Part> {
         self.resident
             .mapping(index, self.model().cache().ok_or(Error::State)?.va, vram)
-    }
-    pub(crate) fn cache_target_chunk(&self, index: usize) -> Option<(u64, u64)> {
-        self.resident.target(index)
     }
     /// Prepare the placed VRAM prefix and the model's optional RAM suffix.
     pub(crate) unsafe fn prepare_cache(&mut self, vram: usize) -> Result<()> {
@@ -2391,9 +2370,6 @@ impl Body {
     }
     pub(crate) fn cache_vram_chunks(&self) -> usize {
         self.resident.vram()
-    }
-    pub(crate) unsafe fn cache_complete(&self) {
-        self.model().cache_filled(self.resident.slots());
     }
     unsafe fn ensure_weight_reader(&mut self) -> Result<()> {
         if self.retained.is_none() {

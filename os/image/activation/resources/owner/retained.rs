@@ -565,7 +565,7 @@ impl<'c> Resources<'c> {
             return Ok(());
         }
         let retained = self.state_moves(Direction::Restore)?;
-        body.set_gpu_extra(retained)?;
+        body.gpu.as_mut().ok_or(Error::State)?.set_extra(retained);
         let moves = ptr::addr_of!(self.moves);
         for index in 0..self.state_layout()?.count {
             let plan: &'static crate::memory::Move =
