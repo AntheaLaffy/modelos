@@ -126,7 +126,7 @@ impl<R: Ram, B: Registers> Hardware for Mmu<'_, R, B> {
         self.write_entries(at, &[0; 512])
     }
     fn flush(&mut self) -> Result<(), Error> {
-        self.ram.flush().map_err(|e| e)?;
+        self.ram.flush()?;
         fence(Ordering::SeqCst);
         self.get(WINDOW)?;
         Ok(())

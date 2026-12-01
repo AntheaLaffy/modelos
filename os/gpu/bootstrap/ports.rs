@@ -302,8 +302,7 @@ unsafe impl Hardware for Mapped<'_> {
         self.clock.realtime_ns()
     }
     fn gsp_post(&mut self, ring: u64, frame: Frame<'_>) -> Result<()> {
-        let result = self.queue(ring)?.post(frame);
-        result
+        self.queue(ring)?.post(frame)
     }
     fn gsp_receive(&mut self, ring: u64, out: &mut [u8]) -> Result<Option<Received>> {
         let result = match self.queue(ring) {
