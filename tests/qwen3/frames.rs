@@ -49,3 +49,16 @@ fn attention_and_metadata_keep_the_split_geometry() {
     let l = launch("metadata", &[5, 16, 8, 2, 170, 16], &at[..3]);
     assert_eq!((l.grid, l.shared, word(&l, 16), word(&l, 28), word(&l, 32), wide(&l, 40)), ([1, 1, 1], 16, 5, 2, 170, at[2]));
 }
+#[test]
+fn embedding_cast_and_argmax_keep_the_tensor_geometry() {
+    let at = [0x4000000u64, 0x5000000, 0x6000000, 0x7000000];
+    let l = launch("embedding", &[5, 1024, 151936, 8], &at[..3]);
+    assert_eq!((l.bytes, l.grid, l.block, word(&l, 440), wide(&l, 664), wide(&l, 216)), (672, [8, 1, 1], [128, 1, 1], 5, 151936, at[1]));
+    let l = launch("cast", &[3, 151936], &at[..2]);
+    assert_eq!((l.grid[0] as i64, wide(&l, 16), wide(&l, 8)), ((3 * 151936 + 511) / 512, at[0], at[1]));
+    // One row on 170 SMs splits the vocabulary; many rows do not.
+    let l = launch("argmax", &[1, 151936, 170, 1536], &at);
+    assert_eq!((l.grid, l.block, l.workspace_bytes, l.semaphore_bytes), ([1, 19, 1], [512, 1, 1], 16 * 19, 4));
+    let l = launch("argmax", &[512, 151936, 170, 1536], &at);
+    assert_eq!((l.grid, l.block, l.workspace_bytes, l.semaphore_bytes), ([512, 1, 1], [32, 16, 1], 0, 0));
+}

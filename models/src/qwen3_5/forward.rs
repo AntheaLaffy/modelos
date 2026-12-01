@@ -506,7 +506,7 @@ impl Wave<'_, '_> {
                 layer.input_norm.range(),
             ]
         };
-        emit(program, &n.build(rows, kind, views)?, &mut *sink)?;
+        emit(program, &n.build(&m.schema().recipe()?, rows, kind, views)?, &mut *sink)?;
         Ok(())
     }
     pub(super) fn mixing(
@@ -604,6 +604,7 @@ impl Wave<'_, '_> {
         emit(
             program,
             &n.build(
+                &m.schema().recipe()?,
                 rows,
                 norm::Kind::Residual,
                 [
@@ -637,6 +638,7 @@ impl Wave<'_, '_> {
         emit(
             program,
             &n.build(
+                &m.schema().recipe()?,
                 rows,
                 norm::Kind::Residual,
                 [

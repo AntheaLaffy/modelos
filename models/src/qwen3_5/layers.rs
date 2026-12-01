@@ -250,6 +250,7 @@ pub fn mlp(
         emit(
             model.compiled()?.unique(Op::SiluMul)?.program,
             &super::tensor::silu(
+                &model.schema().recipe()?,
                 s.rows(),
                 model.facts().intermediate,
                 s.get(B::GateUp)?,

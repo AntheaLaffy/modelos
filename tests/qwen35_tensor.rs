@@ -54,7 +54,7 @@ fn original_embedding_and_silu_match_all_live_fields_and_launches() {
         let maps = views::captured_maps(&mut owner, &objects);
         let v = views::capture_views(&maps, &objects);
         let (args, grid, block, shared) = if kind == 1 {
-            let c = silu(w[0], w[1], v[0], v[1]).unwrap();
+            let c = silu(&Recipe::parse(&recipe::matrix()).unwrap(), w[0], w[1], v[0], v[1]).unwrap();
             (c.parameters().to_vec(), c.grid, c.block, c.shared)
         } else {
             launch(&w, [v[0], v[1], v[2]])
@@ -86,7 +86,7 @@ fn sixteen_rows_charge_both_gate_halves_and_all_embedding_outputs() {
     let mut owner = support::Owner::new();
     let maps = views::captured_maps(&mut owner, &objects);
     let v = views::capture_views(&maps, &objects);
-    assert_eq!(silu(16, 17408, v[0], v[1]).unwrap().grid, [68, 1, 1]);
+    assert_eq!(silu(&Recipe::parse(&recipe::matrix()).unwrap(), 16, 17408, v[0], v[1]).unwrap().grid, [68, 1, 1]);
     let (parameters, grid, _, _) = launch(&[16, 5120, 248320, 40], [v[2], v[3], v[4]]);
     assert_eq!(grid, [40, 1, 1]);
     assert_eq!(&parameters[440..444], &16u32.to_le_bytes());

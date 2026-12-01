@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: MIT
 use modelos_core::memory::state::transfer::MappedRange;
+use modelos_core::gpu::program::Recipe;
 use modelos_models::qwen3_5::norm::{Kind, Norm};
+#[allow(dead_code)]
+#[path = "../tools/arch/recipe.rs"]
+mod recipe;
 #[path = "support/gpu_program.rs"]
 mod support;
 #[path = "support/capture_views.rs"]
@@ -23,6 +27,7 @@ fn all_original_norm_arguments_and_launches_match() {
     )
     .unwrap();
     assert_eq!(&data[..8], b"MOSNRM01");
+    let bytes = recipe::matrix();
     let mut p = &data[8..];
     let count = word(&mut p);
     assert!(count > 0);
@@ -47,7 +52,7 @@ fn all_original_norm_arguments_and_launches_match() {
         let grid = core::array::from_fn(|_| word(&mut p));
         let block = core::array::from_fn(|_| word(&mut p));
         let shared = word(&mut p);
-        let c = norm.build(rows, kind, [v[0], v[1], v[2]]).unwrap();
+        let c = norm.build(&Recipe::parse(&bytes).unwrap(), rows, kind, [v[0], v[1], v[2]]).unwrap();
         assert_eq!(c.parameters(), &p[..52]);
         p = &p[52..];
         assert_eq!((c.grid, c.block, c.shared), (grid, block, shared));
@@ -68,6 +73,7 @@ fn dynamic_rows_follow_two_row_ctas_and_keep_full_residual_views() {
     let mut owner = support::Owner::new();
     let maps = views::captured_maps(&mut owner, &objects);
     let v = views::capture_views(&maps, &objects);
+    let bytes = recipe::matrix();
     let norm = Norm {
         columns: 5120,
         rows_per_cta: 2,
@@ -77,7 +83,7 @@ fn dynamic_rows_follow_two_row_ctas_and_keep_full_residual_views() {
     };
     for rows in [1, 16, 17] {
         let c = norm
-            .build(rows, Kind::Residual, [v[0], v[1], v[2]])
+            .build(&Recipe::parse(&bytes).unwrap(), rows, Kind::Residual, [v[0], v[1], v[2]])
             .unwrap();
         assert_eq!(c.grid, [rows.div_ceil(2), 1, 1]);
         for at in [8, 24, 40] {

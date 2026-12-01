@@ -1,26 +1,19 @@
 // SPDX-License-Identifier: MIT
 //! Shared original PyTorch embedding and SGLang dense SiLU call factories.
 use super::{commands::Command, gate::record, Invocation, Op};
-use crate::qwen3::native::helpers::silu_arguments;
 use modelos_core::gpu::{program::Recipe, Error, Result};
 use modelos_core::memory::state::transfer::MappedRange;
 pub fn silu(
+    recipe: &Recipe<'_>,
     rows: u32,
     columns: u32,
     input: MappedRange<'_>,
     output: MappedRange<'_>,
 ) -> Result<Invocation<96, Op>> {
-    let args = silu_arguments(rows, columns, input.address(), output.address())?;
+    let l = recipe.launch(recipe.entry(b"silu")?, &[rows.into(), columns.into()], &[input.address(), output.address()])?;
     let mut data = [0; 96];
-    data[..64].copy_from_slice(&args.data[..64]);
-    Ok(Invocation {
-        op: Op::SiluMul,
-        data,
-        used: 64,
-        grid: args.grid,
-        block: args.block,
-        shared: args.dynamic_shared,
-    })
+    data[..l.bytes].copy_from_slice(&l.parameters[..l.bytes]);
+    Ok(Invocation { op: Op::SiluMul, data, used: l.bytes, grid: l.grid, block: l.block, shared: l.shared })
 }
 /// Original indexSelectSmallIndex<int64,uint32,2,2,-2>. Its inner grid
 /// policy is supplied by the original source/Image, while row count is live.

@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
-//! Original CuTe RMS/residual norm over the shared Qwen argument factory.
+//! Original CuTe RMS/residual norm: the Image's frame, this specialization's launch.
 use super::{Invocation, Op};
-use crate::qwen3::native::helpers::{cute_norm_arguments, ADD_RMS_NORM, RMS_NORM};
-use modelos_core::gpu::Result;
+use modelos_core::gpu::{program::Recipe, Result};
 use modelos_core::memory::state::transfer::MappedRange;
 #[derive(Clone, Copy)]
 pub enum Kind {
@@ -19,18 +18,19 @@ pub struct Norm {
 impl Norm {
     /// Rms bindings: input, weight, output. Residual: input, residual, weight.
     /// All buffers borrow their actual mapped owners through Step completion.
-    pub fn build(&self, rows: u32, kind: Kind, views: [MappedRange<'_>; 3]) -> Result<Invocation<96, Op>> {
-        let (kind, op) = match kind {
-            Kind::Rms => (RMS_NORM, Op::RmsNorm),
-            Kind::Residual => (ADD_RMS_NORM, Op::ResidualNorm),
+    pub fn build(&self, recipe: &Recipe<'_>, rows: u32, kind: Kind, views: [MappedRange<'_>; 3]) -> Result<Invocation<96, Op>> {
+        let (entry, op): (&[u8], _) = match kind {
+            Kind::Rms => (b"rms_norm", Op::RmsNorm),
+            Kind::Residual => (b"add_rms_norm", Op::ResidualNorm),
         };
-        let args = cute_norm_arguments(kind, rows, self.epsilon_bits, views.map(|v| v.address()))?;
+        let args = [rows.into(), self.columns.into(), self.epsilon_bits.into()];
+        let l = recipe.launch(recipe.entry(entry)?, &args, &views.map(|v| v.address()))?;
         let mut data = [0; 96];
-        data[..52].copy_from_slice(&args.data[..52]);
+        data[..l.bytes].copy_from_slice(&l.parameters[..l.bytes]);
         Ok(Invocation {
             op,
             data,
-            used: 52,
+            used: l.bytes,
             grid: [rows.div_ceil(self.rows_per_cta), 1, 1],
             block: [self.threads, 1, 1],
             shared: self.shared,

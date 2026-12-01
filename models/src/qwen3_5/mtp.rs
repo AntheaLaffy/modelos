@@ -593,6 +593,7 @@ impl Draft<'_, '_> {
         emit(
             program,
             &n.build(
+                &m.schema().recipe()?,
                 rows,
                 norm::Kind::Rms,
                 [s.get(B::Residual)?, w.input_norm.range(), s.get(B::Hidden)?],
@@ -649,6 +650,7 @@ impl Draft<'_, '_> {
         emit(
             program,
             &n.build(
+                &m.schema().recipe()?,
                 rows,
                 norm::Kind::Residual,
                 [
@@ -669,6 +671,7 @@ impl Draft<'_, '_> {
         emit(
             table.unique(Op::SiluMul)?.program,
             &tensor::silu(
+                &m.schema().recipe()?,
                 rows,
                 f.intermediate,
                 s.get(B::GateUp)?,
@@ -686,6 +689,7 @@ impl Draft<'_, '_> {
         emit(
             program,
             &n.build(
+                &m.schema().recipe()?,
                 rows,
                 norm::Kind::Residual,
                 [s.get(B::Hidden)?, s.get(B::Residual)?, w.norm.range()],

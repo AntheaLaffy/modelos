@@ -3,7 +3,6 @@
 //! depend on the device interface; the GPU module imports no architecture.
 pub use modelos_core::gpu::{channel, dma, launch, program};
 pub use modelos_core::gpu::{Cubin, Error, Kernel, Parameter, Result, Section};
-pub mod helpers;
 pub mod model;
 
 /// Known-input and Memory-reserved KV token metadata for the native family.
