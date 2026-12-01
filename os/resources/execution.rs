@@ -260,3 +260,35 @@ mod flag_address_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod conversion_tests {
+    use super::Error as Call;
+    use crate::memory::Error as Memory;
+    #[test]
+    fn a_failure_crosses_the_boundary_as_its_class() {
+        for (memory, call) in [
+            (Memory::Invalid, Call::Invalid),
+            (Memory::Missing, Call::Invalid),
+            (Memory::Capacity, Call::Capacity),
+            (Memory::NoSpace, Call::Capacity),
+            (Memory::Busy, Call::State),
+            (Memory::Uncertain, Call::Engine),
+        ] {
+            assert_eq!(Call::from(memory), call, "{memory:?}");
+        }
+        assert_eq!(Call::from(crate::gpu::Error::Bounds), Call::Invalid);
+        assert_eq!(Call::from(u8::try_from(300u32).unwrap_err()), Call::Capacity);
+        let mut huge = alloc::vec::Vec::<u64>::new();
+        assert_eq!(Call::from(huge.try_reserve(usize::MAX).unwrap_err()), Call::Capacity);
+    }
+    #[test]
+    fn question_mark_converts_a_memory_failure_into_a_core_call_failure() {
+        fn call(memory: crate::memory::Result<()>) -> super::Result<()> {
+            memory?;
+            Ok(())
+        }
+        assert_eq!(call(Err(Memory::Busy)), Err(Call::State));
+        assert_eq!(call(Ok(())), Ok(()));
+    }
+}

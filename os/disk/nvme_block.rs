@@ -217,3 +217,15 @@ impl<R: ControllerRegisters, A: DmaAddress> BlockQueue for NvmeBlockQueue<'_, R,
         self.visibility()
     }
 }
+
+#[cfg(test)]
+mod conversion_tests {
+    use super::{nvme, Error};
+    #[test]
+    fn controller_failures_cross_as_their_class_and_a_status_is_an_engine_failure() {
+        assert_eq!(Error::from(nvme::Error::Invalid), Error::Invalid);
+        assert_eq!(Error::from(nvme::Error::Capacity), Error::Capacity);
+        assert_eq!(Error::from(nvme::Error::Uncertain), Error::Engine);
+        assert_eq!(Error::from(nvme::Error::Io(0x81)), Error::Engine);
+    }
+}

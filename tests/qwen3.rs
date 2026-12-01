@@ -4,6 +4,8 @@
 mod frames;
 #[path = "qwen3/matmul_variants.rs"]
 mod matmul_variants;
+#[path = "qwen3/recipe_rules.rs"]
+mod recipe_rules;
 #[path = "qwen3/model.rs"]
 mod model;
 #[path = "../tools/arch/graph.rs"]
