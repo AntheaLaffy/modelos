@@ -231,4 +231,56 @@ mod tests {
         // An empty range is not a view.
         assert!(binding.range(0, 0, 0).is_err());
     }
+
+    #[test]
+    fn a_native_binding_places_each_tensor_in_the_part_holding_its_extent() {
+        let mut memory = ObjectMemory::<128, 128>::new(97);
+        memory
+            .add_range(Tier::Ram, Range { address: 2 << 20, bytes: 64 << 20 })
+            .unwrap();
+        let mut tables = PageTables::<128>::new_in(
+            Location { tier: Tier::Ram, address: 0x1000 },
+            Range { address: 4 << 30, bytes: 16 << 30 },
+            Tier::Ram,
+        );
+        let mut hw = Mmu::default();
+        let weights = map(&mut memory, &mut tables, &mut hw, BASE, 4096);
+        let rotary = map(&mut memory, &mut tables, &mut hw, BASE + (1 << 20), 4096);
+
+        let data = super::super::tests::directory_bytes(|_, _, _| {});
+        let directory = super::super::tests::native_header().bind(&data).unwrap();
+        let weights_part = MappedPart {
+            source: FileRange { offset: 4096, bytes: 4096 },
+            mapping: &weights,
+            more: &[],
+        };
+        let rotary_part = MappedPart {
+            source: FileRange { offset: 8192, bytes: 4096 },
+            mapping: &rotary,
+            more: &[],
+        };
+
+        let both = [weights_part, rotary_part];
+        let binding = NativeBinding::new(directory, &both);
+        assert_eq!(binding.directory().name().unwrap(), b"model");
+        assert_eq!(binding.mappings().map(|m| m.virtual_address()).collect::<Vec<_>>(), [BASE, BASE + (1 << 20)]);
+        // The address is the part's Mapping plus the offset within its extent.
+        assert_eq!(binding.tensor_named(b"weights").unwrap().address, BASE);
+        assert_eq!(binding.tensor_named(b"rope").unwrap().address, BASE + (1 << 20));
+        assert!(binding.tensor_named(b"absent").is_err());
+        let range = binding.mapped_named(b"rope").unwrap();
+        assert_eq!((range.address(), range.bytes()), (BASE + (1 << 20), 512));
+        assert!(binding.mapped_named(b"absent").is_err());
+
+        // A tensor whose extent no part holds is not bound.
+        let only_weights = [MappedPart {
+            source: FileRange { offset: 4096, bytes: 4096 },
+            mapping: &weights,
+            more: &[],
+        }];
+        let partial = NativeBinding::new(directory, &only_weights);
+        assert!(partial.tensor_named(b"weights").is_ok());
+        assert!(partial.tensor_named(b"rope").is_err());
+        assert!(partial.mapped_named(b"rope").is_err());
+    }
 }

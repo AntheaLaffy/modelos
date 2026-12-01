@@ -82,4 +82,18 @@ mod tests {
         assert!(payload.module(program(1000, u64::MAX)).is_err());
         assert!(payload.module(program(u64::MAX, 2)).is_err());
     }
+    #[test]
+    fn a_payload_validates_only_when_it_holds_every_program_module() {
+        let data = super::super::tests::directory_bytes(|_, _, _| {});
+        let directory = super::super::tests::native_header().bind(&data).unwrap();
+        let bytes = [0u8; 4096];
+        let whole = ProgramPayload::new(FileRange { offset: 12288, bytes: 4096 }, &bytes).unwrap();
+        assert!(whole.validate(&directory).is_ok());
+        // Programs sit at 12288..12352 and 12352..12416: a view ending between them is short.
+        let short = ProgramPayload::new(FileRange { offset: 12288, bytes: 80 }, &bytes[..80]).unwrap();
+        assert!(short.validate(&directory).is_err());
+        // A view starting after the first program does not hold it.
+        let late = ProgramPayload::new(FileRange { offset: 12352, bytes: 64 }, &bytes[..64]).unwrap();
+        assert!(late.validate(&directory).is_err());
+    }
 }

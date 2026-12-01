@@ -786,6 +786,174 @@ mod tests {
         assert!(mutate(|_, d| d.bytes = u64::from(u32::MAX) + 1).is_err());
     }
 
+    /// A directory of `DIRECTORY_BYTES` for `page()`: tensors "weights" (in the
+    /// weights extent), "rope" (in the rotary extent) and "blob" (inline RAW
+    /// bytes), and programs "decode" (a kernel with an origin) and "helper"
+    /// (function-only). `edit` may change the header and records first.
+    pub(super) fn directory_bytes(
+        edit: impl FnOnce(&mut Header, &mut [TensorRecord; 3], &mut [ProgramRecord; 2]),
+    ) -> std::vec::Vec<u8> {
+        let mut text = std::vec![0u8];
+        let mut add = |s: &[u8]| {
+            let at = text.len() as u32;
+            text.extend_from_slice(s);
+            text.push(0);
+            at
+        };
+        let (model, weights, rope, blob) = (add(b"model"), add(b"weights"), add(b"rope"), add(b"blob"));
+        let (decode, entry, helper, origin) = (add(b"decode"), add(b"entry"), add(b"helper"), add(b"origin"));
+        let tensors = size_of::<Header>() as u32;
+        let programs = tensors + 3 * size_of::<TensorRecord>() as u32;
+        let strings = programs + 2 * size_of::<ProgramRecord>() as u32;
+        let inline = strings + text.len() as u32;
+        let mut h = Header {
+            magic: *b"MOSNDS01",
+            version: 1,
+            header_bytes: size_of::<Header>() as u32,
+            bytes: DIRECTORY_BYTES,
+            key: 77,
+            family: 0,
+            layers: 1,
+            hidden: 1,
+            intermediate: 1,
+            query_heads: 1,
+            kv_heads: 1,
+            head_dim: 1,
+            vocab: 1,
+            epsilon_bits: 0,
+            sequence: 1,
+            output: 1,
+            batch: 1,
+            rows: 1,
+            kv_slots: 1,
+            attention_backend: 0,
+            attention_maximum: 0,
+            name: strings + model,
+            tensor_count: 3,
+            program_count: 2,
+            tensors,
+            programs,
+            strings,
+        };
+        let tensor = |name: u32, offset, bytes, flags, reserved| TensorRecord {
+            name: strings + name,
+            flags,
+            offset,
+            bytes,
+            rows: 1,
+            columns: 1,
+            dtype: RAW_BYTES,
+            reserved,
+        };
+        let mut t = [
+            tensor(weights, 4096, 2048, 0, 0),
+            tensor(rope, 8192, 512, 0, 0),
+            tensor(blob, 4096, 4, INLINE_BYTES, inline),
+        ];
+        let program = |role: u32, entry: u32, origin: u32, flags, offset| ProgramRecord {
+            role: strings + role,
+            entry: strings + entry,
+            origin: if origin == 0 { 0 } else { strings + origin },
+            flags,
+            offset,
+            bytes: 64,
+            max_sequences: 2,
+            dynamic_shared: 16,
+            reserved: [0; 2],
+        };
+        let mut p = [
+            program(decode, entry, origin, 0, 12288),
+            program(helper, entry, 0, 1, 12288 + 64),
+        ];
+        edit(&mut h, &mut t, &mut p);
+        let mut v = std::vec![0u8; DIRECTORY_BYTES as usize];
+        // Packed integer-and-byte-array records, written at their table offsets.
+        unsafe {
+            ptr::write_unaligned(v.as_mut_ptr().cast::<Header>(), h);
+            for (i, r) in t.iter().enumerate() {
+                let at = tensors as usize + i * size_of::<TensorRecord>();
+                ptr::write_unaligned(v.as_mut_ptr().add(at).cast::<TensorRecord>(), *r);
+            }
+            for (i, r) in p.iter().enumerate() {
+                let at = programs as usize + i * size_of::<ProgramRecord>();
+                ptr::write_unaligned(v.as_mut_ptr().add(at).cast::<ProgramRecord>(), *r);
+            }
+        }
+        v[strings as usize..][..text.len()].copy_from_slice(&text);
+        v[inline as usize..][..4].copy_from_slice(&[9, 8, 7, 6]);
+        v
+    }
+
+    pub(super) fn native_header() -> NativeHeader {
+        let (page, disk) = page();
+        NativeHeader::parse(&page, disk).unwrap()
+    }
+
+    #[test]
+    fn a_native_directory_names_its_tensors_programs_and_inline_bytes() {
+        let data = directory_bytes(|_, _, _| {});
+        let d = native_header().bind(&data).expect("a consistent directory is bound");
+        assert_eq!(d.name().unwrap(), b"model");
+        assert_eq!(d.metadata().key, 77);
+        assert_eq!(d.envelope().bytes, 4 * 4096 + DIRECTORY_BYTES);
+
+        let weights = d.tensor_named(b"weights").unwrap();
+        assert_eq!((weights.name, weights.offset, weights.bytes), (&b"weights"[..], 4096, 2048));
+        assert_eq!(d.tensor_named(b"rope").unwrap().offset, 8192);
+        assert!(d.tensor_named(b"absent").is_err());
+        assert!(d.tensor(3).is_err());
+
+        // Only the RAW tensor flagged inline has CPU-readable bytes.
+        assert_eq!(d.tensor_inline(0).unwrap(), None);
+        assert_eq!(d.tensor_inline_named(b"blob").unwrap(), Some(&[9u8, 8, 7, 6][..]));
+        assert!(d.tensor_inline_named(b"absent").is_err());
+
+        let decode = d.program_named(b"decode").unwrap();
+        assert_eq!((decode.entry, decode.origin, decode.function_only), (&b"entry"[..], Some(&b"origin"[..]), false));
+        assert_eq!((decode.offset, decode.bytes, decode.max_sequences, decode.dynamic_shared), (12288, 64, 2, 16));
+        let helper = d.program_named(b"helper").unwrap();
+        assert!(helper.function_only && helper.origin.is_none());
+        assert!(d.program_named(b"absent").is_err());
+        assert_eq!(d.programs().count(), 2);
+        assert!(d.program(2).is_err());
+
+        let programs = Programs::Native(d);
+        assert_eq!((programs.count(), programs.key()), (2, 77));
+        assert_eq!(programs.program(1).unwrap().role, b"helper");
+        assert!(programs.program(2).is_err());
+        let list = [helper];
+        let bound = Programs::Bound { list: &list, key: 5 };
+        assert_eq!((bound.count(), bound.key()), (1, 5));
+        assert_eq!(bound.iter().count(), 1);
+        assert!(bound.program(1).is_err());
+    }
+
+    #[test]
+    fn a_native_directory_with_a_bad_record_is_refused_at_bind() {
+        let bind = |edit: fn(&mut Header, &mut [TensorRecord; 3], &mut [ProgramRecord; 2])| {
+            native_header().bind(&directory_bytes(edit)).is_err()
+        };
+        assert!(bind(|h, _, _| h.magic = *b"MOSNDS02"));
+        assert!(bind(|h, _, _| h.version = 2));
+        assert!(bind(|h, _, _| h.kv_heads = 0));
+        assert!(bind(|h, _, _| h.tensor_count = 0));
+        assert!(bind(|h, _, _| h.program_count = 0));
+        assert!(bind(|h, _, _| h.name = 0));
+        // A tensor must lie in the weights or rotary extent, and be non-empty.
+        assert!(bind(|_, t, _| t[0].offset = 12288));
+        assert!(bind(|_, t, _| t[0].bytes = 0));
+        assert!(bind(|_, t, _| t[1].bytes = u64::MAX));
+        // A program must lie in the programs extent.
+        assert!(bind(|_, _, p| p[0].offset = 8192));
+        assert!(bind(|_, _, p| p[1].bytes = 4096));
+        // Inline bytes are RAW, non-empty, inside the directory and after the strings.
+        assert!(bind(|_, t, _| t[2].dtype = 0));
+        assert!(bind(|_, t, _| t[2].bytes = 0));
+        assert!(bind(|_, t, _| t[2].reserved = DIRECTORY_BYTES as u32 - 2));
+        assert!(bind(|h, t, _| t[2].reserved = h.strings));
+        assert!(bind(|_, t, _| t[0].flags = 2));
+    }
+
     #[test]
     fn a_directory_of_the_wrong_length_is_not_bound() {
         let (page, disk) = page();
