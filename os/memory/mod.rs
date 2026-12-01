@@ -586,9 +586,6 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
         Ok(self.entries[self.index(id)?].maps)
     }
     pub fn hold(&mut self, owner: u64, bytes: u64) -> Result<()> {
-        if owner == 0 {
-            return Err(Error::Invalid);
-        }
         if let Some(hold) = self.holds.iter_mut().find(|h| h.0 == owner) {
             *hold = if bytes == 0 { (0, 0) } else { (owner, bytes) };
             return Ok(());
@@ -617,9 +614,6 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
     /// (`policy::budget::divide` over RAM): the RAM it may hold, its caches
     /// included.
     pub fn set_ram_share(&mut self, owner: u64, bytes: u64) -> Result<()> {
-        if owner == 0 {
-            return Err(Error::Invalid);
-        }
         if let Some(row) = self.shares.iter_mut().find(|row| row.0 == owner) {
             row.1 = bytes;
             return Ok(());
@@ -1249,7 +1243,6 @@ mod tests {
         m.hold(2, 16 * MIB).unwrap();
         assert_eq!(m.owned(2, Tier::Ram), (0, 0));
         assert_eq!(m.held(), 16 * MIB);
-        assert_eq!(m.hold(0, MIB), Err(Error::Invalid));
         // Shrink: Flash gives its surplus chunk back once its mapping retired.
         m.act_for(1);
         m.note_mapped(surplus)
@@ -1307,7 +1300,6 @@ mod tests {
         // The table is rewritten each pass; the system holds no share.
         m.clear_ram_shares();
         assert_eq!(m.ram_share(1), None);
-        assert_eq!(m.set_ram_share(0, MIB), Err(Error::Invalid));
         for owner in 1..=HOLDS as u64 {
             m.set_ram_share(owner, MIB).unwrap();
         }
