@@ -48,7 +48,6 @@ use modelos_core::WeightReader;
 use modelos_core::{
     engine::CpuKernels,
     gpu::page_tables::Mapping,
-    model::join::{Strategy, Target},
     resources::Rows,
     Error, Result,
 };

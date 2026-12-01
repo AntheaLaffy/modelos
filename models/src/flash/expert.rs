@@ -4,7 +4,7 @@
 use super::{
     linear::{Input, Projection, WeightId},
     mmq::{Phase, Product, Quantize},
-    program::{Arguments as Args, Call, Registry},
+    program::{Arguments as Args, Call},
     Model,
 };
 use modelos_core::memory::state::transfer::MappedRange;

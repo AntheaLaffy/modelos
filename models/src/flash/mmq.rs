@@ -214,9 +214,6 @@ impl<'image> Model<'image> {
         batch: &[Work],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let g = self.geometry();
-        let rows: u32 = batch.iter().map(|w| w.count).sum();
-        let pairs = rows.checked_mul(g.top_k).ok_or(gpu::Error::Bounds)?;
         let total = p.total_rows;
         let plan = self.select_mmq(p.layer, p.phase, p.experts, p.max_rows, p.units)?;
         let (_, w_rows, w_cols, _, elements, bytes) = self.mmq_geometry(p.layer, p.phase)?;

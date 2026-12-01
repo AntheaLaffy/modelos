@@ -3,10 +3,9 @@
 //! Slot offsets are immutable; the owner changes the residency table only
 //! after the preceding readers and replacement transfers fence.
 use super::super::{expert::ExpertBlob, program, Model};
-use core::{cell::UnsafeCell, mem::MaybeUninit};
+use core::cell::UnsafeCell;
 use modelos_core::{
     gpu::page_tables::Mapping,
-    memory::state::transfer::MappedRange,
     Error, Result,
 };
 

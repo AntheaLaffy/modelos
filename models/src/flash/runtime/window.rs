@@ -43,14 +43,6 @@ impl<'a> FlashSlot<'a> {
         };
         let request = self.slot(work)?;
         let r = self.requests[request].as_ref().ok_or(Error::State)?;
-        // The engine publishes Work.token only when an output is emitted.
-        // Known prompt rows, including their final sampled input, come from
-        // this Request's retained immutable tokens throughout prefill.
-        let token = if (work.position as usize) < r.count {
-            r.prompt[work.position as usize]
-        } else {
-            work.token
-        };
         let reset = banked
             .as_ref()
             .map_or(r.bank.is_none(), |p| p.first().reset);

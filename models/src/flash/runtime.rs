@@ -36,10 +36,10 @@ pub use composition::{
 pub use native_execution::{NativeExecutionArguments, NativeExecutionFrame, NativeExecutionLayout};
 pub(crate) use native_frame::{NativeLayerFrame, NativeLayerLayout};
 pub(crate) use native_inputs::{
-    NativeInputFrame, NativeInputLayout, NativePleInputs,
+    NativeInputFrame, NativeInputLayout,
 };
 pub use native_mtp::NativeMtpLayout;
-pub(crate) use native_mtp::{NativeMtpFrame, NativeMtpInput, NativeMtpPlaces};
+pub(crate) use native_mtp::{NativeMtpFrame, NativeMtpInput};
 pub use native_window::NativeWindowLayout;
 pub(crate) use native_window::{NativeCommitInputs, NativeWindowFrame, Stage};
 pub use resident::ResidentSources;
@@ -2445,7 +2445,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         self.composition.map(Composition::state_counts)
     }
     fn join_source(&self, layer: u32, key: u32) -> Result<modelos_core::model::join::Eligibility> {
-        let model = self.model();
         let resident = match self.resident.as_ref() {
             Some(cache) => cache.slot(layer, key)?.is_some(),
             None => false,

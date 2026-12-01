@@ -79,12 +79,6 @@ impl<'image> Model<'image> {
         let n = u64::from(g.n);
         let d = n * u64::from(g.hc);
         let rows = u64::from(p.rows);
-        let tensor = |role, columns| {
-            let t = w.tensor(1, role).map_err(|_| Error::Invalid)?;
-            program::locate(operands, t.data, n * columns * 2)
-        };
-        let key_weight = tensor(32, d)?;
-        let value_weight = tensor(33, n)?;
         let norm = |role| {
             let t = w.tensor(1, role).map_err(|_| Error::Invalid)?;
             program::locate(operands, t.data, d * 4)
