@@ -115,25 +115,6 @@ impl Runlists {
         }
         self
     }
-    /// Add a runlist. A second list with the same engine and priority is
-    /// refused: two runlists of one engine at one priority are one runlist
-    /// with a longer queue, and pretending otherwise would make `next` pick
-    /// between indistinguishable entries.
-    pub fn add(&mut self, list: Runlist) -> core::result::Result<usize, Error> {
-        for at in 0..Self::MAX {
-            match self.lists[at] {
-                Some(held) if held.engine == list.engine && held.priority == list.priority => {
-                    return Err(Error::Duplicate);
-                }
-                Some(_) => {}
-                None => {
-                    self.lists[at] = Some(list);
-                    return Ok(at);
-                }
-            }
-        }
-        Err(Error::Full)
-    }
     pub fn get(&self, at: usize) -> Option<Runlist> {
         self.lists.get(at).copied().flatten()
     }
@@ -175,7 +156,7 @@ impl Runlists {
         let mut lists = Self::empty();
         let mut copies = 0u8;
         let mut computes = 0u8;
-        for engine in channels {
+        for (at, engine) in channels.take(Self::MAX).enumerate() {
             let list = match engine {
                 crate::gpu::channel::Engine::Compute => {
                     // The producer's compute pair is LOW then HIGH, in the
@@ -196,12 +177,7 @@ impl Runlists {
                     Runlist::new(Engine::Copy(at), Priority::Low, Preemption::Fence)
                 }
             };
-            if lists.add(list).is_err() {
-                // A second channel of one engine at one priority is one
-                // runlist with a longer queue; the producer's set has no
-                // such pair, so a failure here means the set was full.
-                break;
-            }
+            lists.lists[at] = Some(list);
         }
         lists
     }
@@ -266,14 +242,6 @@ impl Runlists {
         }
         (out, count)
     }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Error {
-    /// The set of runlists is full.
-    Full,
-    /// This engine already has a runlist at this priority.
-    Duplicate,
 }
 
 #[test]
@@ -343,57 +311,6 @@ mod tests {
     }
 
     #[test]
-    fn a_duplicate_engine_and_priority_is_refused() {
-        let mut lists = set();
-        assert_eq!(
-            lists.add(Runlist::new(
-                Engine::Copy(0),
-                Priority::Low,
-                Preemption::Cta
-            )),
-            Err(Error::Duplicate)
-        );
-        assert_eq!(
-            lists.add(Runlist::new(
-                Engine::Copy(0),
-                Priority::High,
-                Preemption::Fence
-            )),
-            Ok(4),
-            "the same engine at another priority is another list"
-        );
-    }
-
-    #[test]
-    fn a_full_set_reports_full() {
-        let mut lists = set();
-        lists
-            .add(Runlist::new(
-                Engine::Copy(0),
-                Priority::High,
-                Preemption::Fence,
-            ))
-            .unwrap();
-        lists
-            .add(Runlist::new(
-                Engine::Copy(1),
-                Priority::High,
-                Preemption::Fence,
-            ))
-            .unwrap();
-        // Every slot is taken; this engine has no list yet, so the answer is
-        // "full", not "duplicate".
-        assert_eq!(
-            lists.add(Runlist::new(
-                Engine::Copy(2),
-                Priority::Low,
-                Preemption::Fence
-            )),
-            Err(Error::Full)
-        );
-    }
-
-    #[test]
     fn a_copy_starts_on_a_free_engine_not_the_busy_one() {
         let lists = set();
         // COPY4's ring is full; COPY5 is free.
@@ -456,21 +373,9 @@ mod tests {
 
     #[test]
     fn a_fence_granularity_list_asks_for_wfi_and_a_cta_one_for_cta() {
-        let mut lists = Runlists::empty();
-        lists
-            .add(Runlist::new(
-                Engine::Compute,
-                Priority::Low,
-                Preemption::Fence,
-            ))
-            .unwrap();
-        lists
-            .add(Runlist::new(
-                Engine::Compute,
-                Priority::High,
-                Preemption::Cta,
-            ))
-            .unwrap();
+        use crate::gpu::channel::Engine as Channel;
+        let lists = Runlists::of([Channel::Compute, Channel::Compute].into_iter())
+            .with_preemption(|at| Some(if at == 0 { Preemption::Fence } else { Preemption::Cta }));
         let (controls, count) = lists.controls(|at| Some(at as u32 + 1));
         assert!(
             controls[..count].contains(&crate::gpu::rm::Control::Preemption {
