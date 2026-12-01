@@ -201,7 +201,7 @@ impl<'a> Channel<'a> {
         // in-flight Op's real GPU release is its proof of consumption, and
         // `depth()` keeps the producer from passing an unconsumed entry.
         let ticket = self.next;
-        self.next = self.next.checked_add(1).ok_or(Error::Bounds)?;
+        self.next += 1;
         // A reused release word must not already look complete.
         unsafe {
             write_volatile(release, !value);

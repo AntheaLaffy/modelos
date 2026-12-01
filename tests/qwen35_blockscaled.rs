@@ -164,7 +164,7 @@ fn original_fp4_entry_rebinds_cluster_builtins_without_changing_model_parameters
     // Reuse of a staging arena must still take this generated QMD's geometry.
     bytes[0x2a0..0x2a4].copy_from_slice(&8u32.to_le_bytes());
     let reference = bank().remove(0).reference;
-    let rebound = entry::rebind(&template, 0xeb4b2700, &mut bytes, &reference, &windows).unwrap();
+    let rebound = entry::rebind(&template, 0xeb4b2700, &mut bytes, &reference, &windows);
     let original = include_bytes!("fixtures/cuda-single-cta-cluster.bin");
     for (i, at) in [0x200, 0x210, 0x2a0, 0x2b0].into_iter().enumerate() {
         assert_eq!(&bytes[at..at + 12], &original[i * 12..(i + 1) * 12]);

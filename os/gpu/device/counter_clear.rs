@@ -143,16 +143,6 @@ impl Clear {
         if space.counter_armed() {
             return Ok(false);
         }
-        let handle = self
-            .taken
-            .as_ref()
-            .map_or(self.meta.1, |taken| taken.rm_handle);
-        let allocation = space
-            .channel_allocation(handle)
-            .ok_or(Error::State)?;
-        if !allocation.privileged_methods() {
-            return Err(Error::Invalid);
-        }
         if self.frame.is_none() {
             let taken = self.taken.as_ref().ok_or(Error::State)?;
             let bytes = 4096usize

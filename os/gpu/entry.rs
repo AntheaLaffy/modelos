@@ -46,9 +46,7 @@ fn describe(c: Cubin<'_>, k: Kernel<'_>, program_va: u64, constant_va: u64) -> R
         match k.constant(i) {
             Ok(section) => {
                 *b = ConstantBank {
-                    address: program_va
-                        .checked_add(c.section_offset(section.index)? as u64)
-                        .ok_or(Error::Bounds)?,
+                    address: program_va + c.section_offset(section.index)? as u64,
                     bytes: u32::try_from(section.size).map_err(|_| Error::Bounds)?,
                 }
             }
@@ -57,9 +55,7 @@ fn describe(c: Cubin<'_>, k: Kernel<'_>, program_va: u64, constant_va: u64) -> R
         }
     }
     Ok(Prepared {
-        program: program_va
-            .checked_add(k.program_offset()? as u64)
-            .ok_or(Error::Bounds)?,
+        program: program_va + k.program_offset()? as u64,
         image_bytes: c.image_bytes()?,
         constant0_bytes,
         code_bytes: u32::try_from(k.text.size - k.entry_offset).map_err(|_| Error::Bounds)?,
@@ -78,13 +74,9 @@ fn driver_bank(
     parameter_base: u32,
     parameter_bytes: u32,
     windows: &DriverWindows,
-) -> Result<()> {
-    let parameter_begin = constant_va
-        .checked_add(parameter_base as u64)
-        .ok_or(Error::Bounds)?;
-    let parameter_end = parameter_begin
-        .checked_add(parameter_bytes as u64)
-        .ok_or(Error::Bounds)?;
+) {
+    let parameter_begin = constant_va + parameter_base as u64;
+    let parameter_end = parameter_begin + parameter_bytes as u64;
     // SM120 grid-constant TMA readers take the global CB0 address here.
     // Original nvjet loads this pointer then adds its inline descriptor's
     // absolute constant-bank offset (0x400/0x440). Rebinding moves both.
@@ -108,7 +100,6 @@ fn driver_bank(
         }
     }
     bank[0x37c..0x380].copy_from_slice(&0xfffdc0u32.to_le_bytes());
-    Ok(())
 }
 pub fn rebind(
     p: &Prepared,
@@ -116,11 +107,9 @@ pub fn rebind(
     bank: &mut [u8],
     data: &[u8],
     windows: &DriverWindows,
-) -> Result<Prepared> {
+) -> Prepared {
     let begin = p.parameter_base as usize;
-    let end = begin
-        .checked_add(p.parameter_bytes as usize)
-        .ok_or(Error::Bounds)?;
+    let end = begin + p.parameter_bytes as usize;
     bank[begin..end].copy_from_slice(data);
     driver_bank(
         bank,
@@ -128,10 +117,10 @@ pub fn rebind(
         p.parameter_base,
         p.parameter_bytes,
         windows,
-    )?;
+    );
     let mut out = *p;
     out.constants[0].address = constant_va;
-    Ok(out)
+    out
 }
 
 /// Resource sizes are queried before the owner reserves charged backing.
@@ -162,7 +151,7 @@ pub fn template(
         k.parameter_base as u32,
         k.parameter_bytes as u32,
         windows,
-    )?;
+    );
     Ok(prepared)
 }
 #[cfg(test)]
@@ -179,7 +168,7 @@ mod tests {
             shared: 0xb00000000,
             local: 0xa00000000,
         };
-        driver_bank(&mut bank, 0xeb4b2700, 896, 2304, &windows).unwrap();
+        driver_bank(&mut bank, 0xeb4b2700, 896, 2304, &windows);
         for (i, at) in [0x200, 0x210, 0x2a0, 0x2b0].into_iter().enumerate() {
             assert_eq!(&bank[at..at + 12], &original[i * 12..(i + 1) * 12]);
             assert_eq!(

@@ -84,13 +84,7 @@ pub(crate) fn reserve_run<
     out: &mut [Option<AddressLease>],
 ) -> memory::Result<()> {
     const LARGE: u64 = 2 << 20;
-    if objects.is_empty() || out.len() < objects.len() {
-        return Err(memory::Error::Invalid);
-    }
-    let total = objects
-        .iter()
-        .try_fold(0u64, |sum, object| sum.checked_add(object.bytes))
-        .ok_or(memory::Error::Invalid)?;
+    let total = objects.iter().map(|object| object.bytes).sum::<u64>();
     let mut minimum = 0;
     let base = loop {
         let lease = addresses.reserve_from(total, alignment, minimum)?;
@@ -1001,9 +995,6 @@ impl<'a> Space<'a> {
         out: &mut [Option<Reservation>],
     ) -> memory::Result<()> {
         use crate::memory::state::kv::KV_EXTENTS;
-        if ids.is_empty() || ids.len() > KV_EXTENTS {
-            return Err(memory::Error::Invalid);
-        }
         let s = unsafe { &mut *self.state };
         let mut leases = [None; KV_EXTENTS];
         unsafe {
@@ -1039,14 +1030,7 @@ impl<'a> Space<'a> {
             objects::with_memory(|memory| {
                 let mut object = memory.get(id)?;
                 if let Some((offset, bytes)) = view {
-                    if bytes == 0 || offset > object.bytes || bytes > object.bytes - offset {
-                        return Err(memory::Error::Invalid);
-                    }
-                    object.location.address = object
-                        .location
-                        .address
-                        .checked_add(offset)
-                        .ok_or(memory::Error::Invalid)?;
+                    object.location.address += offset;
                     object.bytes = bytes;
                 }
                 reserve_mapping(

@@ -461,7 +461,7 @@ impl<'a> Sequence<'a> {
             let constants = &mut sequence.stage[bank..qmd];
             let template = &template[..entry.constant0_bytes];
             constants[..template.len()].copy_from_slice(template);
-            let entry = entry::rebind(entry, bank_va, constants, parameters, &*sequence.windows)?;
+            let entry = entry::rebind(entry, bank_va, constants, parameters, &*sequence.windows);
             let config = launch::Launch {
                 program: entry.program,
                 code_bytes: entry.code_bytes,

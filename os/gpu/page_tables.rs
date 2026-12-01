@@ -257,9 +257,6 @@ impl<const TABLES: usize> PageTables<TABLES> {
         // Retain this allocation even if a subsequent MMIO operation fails.
         self.tables[slot] = Some(memory.pin(id)?);
         let location = memory.get(id)?.location;
-        if location.address & !ADDRESS != 0 {
-            return Err(Error::Invalid);
-        }
         hw.zero_table(location)?;
         hw.flush()?;
         Ok(location)

@@ -164,7 +164,7 @@ fn original_unlinked_global_info_resolves_only_an_unambiguous_symbol_table() {
             entry::template(cubin, name, 0x400000000, 0x500000000, &mut bank, &windows).unwrap();
         assert_eq!(&bank[0x110..0x118], &0x500000000u64.to_le_bytes());
         let args = vec![0; 640];
-        let rebound = entry::rebind(&prepared, 0x600000000, &mut bank, &args, &windows).unwrap();
+        let rebound = entry::rebind(&prepared, 0x600000000, &mut bank, &args, &windows);
         assert_eq!(
             &bank[0x110..0x118],
             &rebound.constants[0].address.to_le_bytes()

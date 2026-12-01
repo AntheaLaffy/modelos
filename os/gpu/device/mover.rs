@@ -178,9 +178,6 @@ impl Device for Mover<'_, '_> {
             count += 1;
             offset += u64::from(bytes);
         }
-        if count == 0 {
-            return Err(Error::Invalid);
-        }
         let words =
             dma::batch(&self.copies[..count], self.commands).map_err(|_| Error::Capacity)?;
         // The release word is ours until this Move's fence (`new`'s contract).

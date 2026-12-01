@@ -370,8 +370,7 @@ fn every_forward_parameter_extent_matches_the_real_admitted_entry() {
                 let prototype =
                     entry::template(elf, name, 0x4300000000, 0x4400000000, &mut bank, &windows)
                         .unwrap();
-                let p = entry::rebind(&prototype, 0x4400000000, &mut bank, &k.parameters, &windows)
-                    .unwrap();
+                let p = entry::rebind(&prototype, 0x4400000000, &mut bank, &k.parameters, &windows);
                 let config = launch::Launch {
                     program: p.program,
                     code_bytes: p.code_bytes,
