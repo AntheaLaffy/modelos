@@ -536,24 +536,13 @@ impl Body {
     /// Final executable validation is a declared-payload property, after
     /// the common transfer loop drained every read. It posts no device work.
     unsafe fn finish_body(&mut self) -> Result<bool> {
-        if self.native_directory.is_some() {
-            let programs = self.raw_part(NativePart::Programs)?;
+        if let Some(directory) = self.native_directory {
+            let programs = self.part(NativePart::Programs)?;
             let payload = ProgramPayload::new(programs.source, programs.bytes())
                 .map_err(|_| Error::Invalid)?;
-            payload
-                .validate(&self.native_directory.ok_or(Error::State)?)
-                .map_err(|_| Error::Invalid)?;
-            for index in 0..self
-                .native_directory
-                .ok_or(Error::State)?
-                .metadata()
-                .program_count
-            {
-                let program = self
-                    .native_directory
-                    .ok_or(Error::State)?
-                    .program(index)
-                    .map_err(|_| Error::Invalid)?;
+            payload.validate(&directory).map_err(|_| Error::Invalid)?;
+            for index in 0..directory.metadata().program_count {
+                let program = directory.program(index).map_err(|_| Error::Invalid)?;
                 crate::gpu::Cubin::parse(payload.module(program).map_err(|_| Error::Invalid)?)
                     .map_err(|_| Error::Invalid)?;
             }
@@ -571,24 +560,6 @@ impl Body {
         }
         self.done = true;
         Ok(true)
-    }
-    fn raw_part(&self, kind: NativePart) -> Result<LoadedPart> {
-        for index in 0..self.prepared {
-            let read = unsafe { &*self.reads.add(index) };
-            if read.kind == Some(kind) {
-                if index >= self.current {
-                    return Err(Error::State);
-                }
-                // Same immutable pinned metadata frame; no Drop/recycle path.
-                let owner: &'static MemoryRegion<CoherentRam> = read.buffer.as_ref().ok_or(Error::State)?;
-                return Ok(LoadedPart {
-                    source: read.source,
-                    owner,
-                    payload: read.buffer.as_ref().ok_or(Error::State)?.slice(read.leading as u64, read.logical as u64).map_err(|_| Error::Invalid)?,
-                });
-            }
-        }
-        Err(Error::Invalid)
     }
     /// Initialized logical data only after ALL actual part Steps and original
     /// module-source bounds/ELF parsing. This is not upload or model readiness.
@@ -648,10 +619,11 @@ impl Body {
             .nth(index)
             .ok_or(Error::Invalid)?;
         let r = unsafe { &*self.reads.add(i) };
+        let owner = r.buffer.as_ref().ok_or(Error::State)?;
         Ok(LoadedPart {
             source: r.source,
-            owner: r.buffer.as_ref().ok_or(Error::State)?,
-            payload: r.buffer.as_ref().ok_or(Error::State)?.slice(r.leading as u64, r.logical as u64).map_err(|_| Error::Invalid)?,
+            owner,
+            payload: owner.slice(r.leading as u64, r.logical as u64).map_err(|_| Error::Invalid)?,
         })
     }
     /// Original modules, not recompiled or replaced device code.
@@ -1737,11 +1709,7 @@ impl Body {
             count += 1;
         }
         let devices = core::slice::from_raw_parts_mut(ports.as_mut_ptr().cast(), count);
-        let posted = step.post_ready(devices);
-        if posted.is_err() {
-            return Err(Error::State);
-        }
-        Ok(())
+        step.post_ready(devices).map(drop).map_err(|_| Error::State)
     }
     /// The channel's copy engine joins this Step for Upload's Moves. A body
     /// whose Step already retired opens a fresh one: a wake copies from the
