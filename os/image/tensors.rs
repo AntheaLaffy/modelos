@@ -191,4 +191,14 @@ mod tests {
         assert!(Tensors::parse(&ok[..ok.len() - 1], 0).is_err());
         assert!(Tensors::parse(&ok, ok.len() as u32).is_err());
     }
+    #[test]
+    fn an_unknown_span_kind_and_out_of_range_records_are_refused() {
+        let d = directory((0, 4096, 0, 3), 0x1000, 4096, 128);
+        let t = Tensors::parse(&d, 0).unwrap();
+        assert!(t.initialization(0).is_err());
+        assert!(t.span(0).is_ok());
+        assert!(t.bank(100).is_err());
+        assert!(t.span(100).is_err());
+        assert!(t.alias(100).is_err());
+    }
 }
