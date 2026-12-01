@@ -1023,6 +1023,14 @@ def guest(job):
                             if not ready.exists():raise ValueError("Lifecycle second engine still warming")
                             state=json.loads(ready.read_text())
                             if state.get("error"):raise RuntimeError("Lifecycle startup failed: "+state["error"])
+                        if cfg["engine"] == "modelos" and not (cfg.get("cold_sample") or cfg.get("lifecycle")):
+                            # HTTP readiness precedes activation; a warm-engine scene sends its first
+                            # timed request only once every Instance has bound its model.
+                            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                            with opener.open(base + "/modelos/control/stats", timeout=2) as reply:
+                                states = [row["state"] for row in json.load(reply)["models"]]
+                            if not states or "activating" in states:
+                                raise ValueError("ModelOS Instance is still activating")
                         model = served_model(base, cfg)
                         break
                     except (OSError, ValueError, KeyError, IndexError, TypeError):
