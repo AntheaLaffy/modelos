@@ -565,20 +565,9 @@ fn a_posted_policy_object_attaches_to_the_instance_it_names() {
     // the object the test builds, so this is also the proof that a policy
     // reaches a running Instance through the control port with no rebuild.
     use crate::engine::owner::registry;
-    let _serial = crate::platform::objects::SERIAL
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
-    // The registry's pool wants RAM and its list wants exclusivity; the
-    // boot's own tests provision the same way.
-    let ram = std::vec![0u64; (16 << 20) / 8].into_boxed_slice();
-    let mut ram = ram;
-    unsafe {
-        crate::platform::objects::add_ram(crate::memory::Range {
-            address: ram.as_mut_ptr() as u64,
-            bytes: (ram.len() * 8) as u64,
-        })
-        .unwrap();
-    }
+    // The registry's pool wants RAM and its list wants exclusivity. The pool
+    // takes its range back out of the table before the memory is freed.
+    let _pool = crate::platform::objects::HostPool::new(16 << 20);
     let header = crate::image::Envelope {
         key: 23,
         bytes: 1 << 20,
