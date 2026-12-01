@@ -129,25 +129,19 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
                     _ => return Err(Error::Invalid),
                 }
             }
-            let compute = compute.ok_or(Error::Invalid)?;
+            compute.ok_or(Error::Invalid)?;
             let (scratch_range, scratch) = scratch;
             let bytes = step_storage_bytes(nodes.len())?;
             if scratch.len() < bytes as usize / core::mem::size_of::<u64>() {
                 return Err(Error::Capacity);
             }
             self.validate_step_scratch(scratch_range, core::mem::size_of_val(scratch))?;
-            let fifo = scratch.as_mut_ptr().cast::<u16>();
-            let states = fifo.add(nodes.len()).cast::<State>();
+            let states = scratch.as_mut_ptr().cast::<State>();
             states.write_bytes(State::Pending as u8, nodes.len());
-            let queue = core::slice::from_raw_parts_mut(fifo, nodes.len());
-            let mut step = Step::new_in(
+            let step = Step::new_in(
                 id.0, nodes, core::slice::from_raw_parts_mut(states, nodes.len()), batch,
                 !self.workers.is_empty(),
             )?;
-            // Without a rendezvous, the validated predecessor indices establish the order.
-            if step.has_declared_peers() {
-                self.validate_worker_order(nodes, compute, step.states_mut(), queue)?;
-            }
             Ok(step)
         })();
         match validated {
@@ -163,12 +157,9 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
 }
 
 const CPU_PORT: usize = 1;
-/// Bytes in the charged slot for C3's states and FIFO validation indices.
+/// Bytes in the charged slot for the Step states.
 pub fn step_storage_bytes(nodes: usize) -> Result<u64> {
-    if nodes == 0 || nodes > usize::from(u16::MAX) + 1 {
-        return Err(Error::Capacity);
-    }
-    let bytes = nodes * (core::mem::size_of::<u16>() + core::mem::size_of::<State>());
+    let bytes = nodes * core::mem::size_of::<State>();
     Ok(bytes.next_multiple_of(core::mem::size_of::<u64>()) as u64)
 }
 

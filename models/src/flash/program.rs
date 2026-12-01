@@ -970,8 +970,6 @@ impl<'image> Model<'image> {
         if registry.functions.len() != 3 {
             return Err(gpu::Error::Invalid);
         }
-
-        storage.validate()?;
         // These bindings currently retain coherent staging only. A descriptor
         // source needs to enter every operand/exchange exclusion first.
         if storage.descriptor_source.is_some() {

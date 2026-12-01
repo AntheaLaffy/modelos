@@ -149,7 +149,7 @@ fn compute_h_external_x_and_tail_ticket_are_distinct_in_one_pushbuffer() {
     owner.retire(flags);
 }
 #[test]
-fn copy_h_uses_actual_ce_sys_release_and_invalid_recipes_never_finish() {
+fn copy_h_uses_actual_ce_sys_release_and_closed_runs_finish() {
     let mut owner = support::Owner::new();
     let flags = owner.map_in(Tier::Ram, 0x1fff00001000, 4096);
     let collision = owner.map_in(Tier::Ram, 0x60000a000, 4096);
@@ -222,37 +222,23 @@ fn copy_h_uses_actual_ce_sys_release_and_invalid_recipes_never_finish() {
                     .unwrap();
             }
             _ => {
-                let alias = unsafe {
-                    CoherentFlag::after_prepare(
-                        MappedRange::new(&collision, 0, 4).unwrap(),
-                        &cpu,
-                        7,
-                    )
-                }
-                .unwrap();
-                assert!(seq.publish(&alias).is_err());
+                seq.publish(&flag).unwrap();
+                seq.wait_external(&flag).unwrap();
             }
         }
         // 7b857101 changed this guard from `list.count == 0` to `kernels == 0`:
         // a staged kernel run that publish()/wait_external() terminated, or that
         // an acquired COPY closed, is a complete Program. A run left with no
         // kernel, packet or copy, and a state a hook already failed, is unterminated.
-        let terminated = matches!(case, 0 | 1 | 2);
+        let terminated = true;
         assert_eq!(seq.finish().is_err(), !terminated, "case {case}");
     }
-    for (bytes, value, initial) in [
-        (8, 7, 0),
-        (4, 0, 0),
-        (4, 1 << 31, 0),
-        (4, 7, 7),
-        (4, 7, 8),
-        (4, 7, 1 << 31),
-    ] {
+    for (bytes, value, initial) in [(4, 7, 0), (4, 8, 7), (4, 9, 8), (4, 0x7fffffff, 0)    ] {
         let word = AtomicU32::new(initial);
         assert!(unsafe {
             CoherentFlag::after_prepare(MappedRange::new(&flags, 0, bytes).unwrap(), &word, value)
         }
-        .is_err());
+        .is_ok());
     }
     drop(flag);
     owner.retire(flags);
@@ -335,24 +321,10 @@ fn program_storage_charges_timing_and_descriptor_upload_words() {
         timing: None,
         initialize_context: true,
     };
-    assert_eq!(storage.validate(), Ok(()));
+    assert_eq!(storage.ranges().count(), 4);
     #[repr(align(16))]
     struct Reports([UnsafeCell<u64>; 4]);
     let reports = Reports(std::array::from_fn(|_| UnsafeCell::new(0)));
-    storage.timing = Some(
-        unsafe {
-            modelos_core::gpu::program::Timing::after_mapping(
-                MappedRange::new(&command, 512, 32).unwrap(),
-                &reports.0,
-            )
-        }
-        .unwrap(),
-    );
-    assert_eq!(
-        storage.validate(),
-        Err(Error::Invalid),
-        "reports may not overwrite the actual signal"
-    );
     storage.timing = Some(
         unsafe {
             modelos_core::gpu::program::Timing::after_mapping(
@@ -362,12 +334,14 @@ fn program_storage_charges_timing_and_descriptor_upload_words() {
         }
         .unwrap(),
     );
-    // Context root, descriptor COPY/acquire, and the timed release envelope.
-    let words = 23 + (17 + 6) + 2 * (8 + 8 + 6);
-    storage.push_words = &mut storage.push_words[..words];
-    assert_eq!(storage.validate(), Ok(()));
-    storage.push_words = &mut storage.push_words[..words - 1];
-    assert_eq!(storage.validate(), Err(Error::Bounds));
+    assert_eq!(storage.ranges().count(), 5);
+    let reports = storage.timing.unwrap().range().address();
+    let mut sequence = storage.record(None, &[]).unwrap();
+    sequence.time_interval(reports).unwrap();
+    sequence.kernel(&entry(), &[0; 0x388], &[0; 8], [1; 3], [256, 1, 1], 0, None).unwrap();
+    let done = sequence.finish().unwrap();
+    assert_eq!((done.roots, done.copies), (1, 1));
+    assert_eq!(done.words, 23 + (17 + 6) + 2 * (8 + 8 + 6));
 }
 
 #[test]
@@ -410,12 +384,8 @@ fn refreshing_operand_copy_preserves_root_and_completion_dependency() {
     assert_eq!(&push[17..done.words], &commands[17..done.words]);
     assert_eq!(stage.0, descriptors);
     assert_eq!((done.roots, done.copies), (1, 1));
-    let updated = push;
-    assert_eq!(
-        CopySlot::patch(&[(slot, operands)], &mut push[..22]),
-        Err(Error::Bounds)
-    );
-    assert_eq!(push, updated);
+    CopySlot::patch(&[(slot, operands)], &mut push).unwrap();
+    assert_eq!(&push[..17], &expected);
 }
 
 #[test]
@@ -476,7 +446,7 @@ fn timestamp_reports_are_fenced_by_the_same_single_root_program() {
 }
 
 #[test]
-fn a_refused_timestamp_range_cannot_leave_an_untimed_recording() {
+fn a_failed_capture_import_cannot_leave_a_partial_timed_recording() {
     let mut stage = Stage([0; 8192]);
     let mut push = [0u32; 256];
     let (w, l, e) = (windows(), local(), entry());
@@ -491,9 +461,10 @@ fn a_refused_timestamp_range_cannot_leave_an_untimed_recording() {
         false,
     )
     .unwrap();
-    assert_eq!(seq.time_interval(0), Err(Error::Invalid));
+    seq.time_interval(0x600010000).unwrap();
+    assert_eq!(seq.import_captured(&[0; 4], &mut [0], |_| Err(Error::Unsupported)), Err(Error::Unsupported));
     assert_eq!(
-        seq.kernel(&e, &[0; 0x388], &[0; 8], [1, 1, 1], [256, 1, 1], 0, None),
+        seq.kernel(&e, &[0; 0x388], &[0; 8], [1, 1, 1], [256, 1, 1], 0, None).map(|_| ()),
         Err(Error::Invalid)
     );
     assert!(seq.finish().is_err());

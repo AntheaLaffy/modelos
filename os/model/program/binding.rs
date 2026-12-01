@@ -12,7 +12,7 @@ use crate::{
     },
     memory::state::transfer::MappedRange,
     model::graph::TemplateKey,
-    step::{Node, Op, Release, State},
+    step::Release,
     Error, Result,
 };
 use core::cell::Cell;
@@ -259,9 +259,6 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
     /// A CPU peer may publish only a port not already owned by the GPU.
     /// The caller retains the flag and its CPU publisher through drainage.
     pub(super) unsafe fn cpu_release(&self, port: usize) -> Result<Release> {
-        if self.record.template.gpu_publishes_worker(port) {
-            return Err(Error::Invalid);
-        }
         self.workers.get(port).ok_or(Error::Invalid)?.cpu_release()
     }
 
@@ -274,98 +271,6 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
         {
             return Err(Error::Invalid);
         }
-        Ok(())
-    }
-
-    /// Replay the declared waits to prove each node can reach its fence.
-    /// The caller has validated the node indices and CPU flag ownership.
-    pub(super) unsafe fn validate_worker_order(
-        &self,
-        nodes: &[Node<'d>],
-        compute: usize,
-        states: &mut [State],
-        cpu_queue: &mut [u16],
-    ) -> Result<()> {
-        use crate::gpu::program::WorkerEvent::{Publish, Wait};
-        let template = &self.record.template;
-        let mut events = template.worker_events().peekable();
-        let mut gpu_progress = 0;
-        let mut cpu_head = 0;
-        let mut cpu_tail = 0;
-        let cpu = |op| matches!(op, Op::Cpu { .. } | Op::Move { .. });
-        let published = |port, gpu_progress, states: &[State]| {
-            template.worker_events().take(gpu_progress).any(|event| event == Publish(port))
-                || self.workers[port].cpu_release().is_ok_and(|flag| {
-                    nodes.iter().zip(states).any(|(node, &state)| {
-                        state == State::Complete && matches!(node.op, Op::Cpu { release, .. } if release == flag)
-                    })
-                })
-        };
-
-        while states.iter().any(|&state| state != State::Complete) {
-            let mut progressed = false;
-            // Post ready CPU work in descriptor order, before collecting
-            // this pass's fences. The worker can run only the ring's head.
-            for (i, node) in nodes.iter().enumerate() {
-                if cpu(node.op)
-                    && states[i] == State::Pending
-                    && node.after.iter().all(|&j| states[usize::from(j)] == State::Complete)
-                    && !node.waits_for_cpu_publisher(
-                        nodes.iter().zip(&*states).filter_map(|(other, &state)| (state == State::Pending).then_some(other))
-                    )
-                {
-                    states[i] = State::Posted;
-                    cpu_queue[cpu_tail] = i as u16;
-                    cpu_tail += 1;
-                }
-            }
-            for (i, node) in nodes.iter().enumerate() {
-                if cpu(node.op)
-                    || states[i] == State::Complete
-                    || node.after.iter().any(|&j| states[usize::from(j)] != State::Complete)
-                {
-                    continue;
-                }
-                if i == compute {
-                    while let Some(&event) = events.peek() {
-                        if matches!(event, Wait(port) if !published(port, gpu_progress, states)) {
-                            break;
-                        }
-                        events.next();
-                        gpu_progress += 1;
-                        progressed = true;
-                    }
-                    if events.peek().is_some() {
-                        continue;
-                    }
-                }
-                states[i] = State::Complete;
-                progressed = true;
-            }
-            if cpu_head < cpu_tail {
-                let i = usize::from(cpu_queue[cpu_head]);
-                let ready = match nodes[i].op {
-                    Op::Cpu { producer, .. } if !producer.is_none() => {
-                        let port = self
-                            .workers
-                            .iter()
-                            .position(|flag| flag.cpu_producer() == Ok(producer))
-                            .ok_or(Error::Invalid)?;
-                        published(port, gpu_progress, states)
-                    }
-                    _ => true,
-                };
-                if ready {
-                    states[i] = State::Complete;
-                    cpu_head += 1;
-                    progressed = true;
-                }
-            }
-            if !progressed {
-                return Err(Error::Invalid);
-            }
-        }
-        states.fill(State::Pending);
         Ok(())
     }
 

@@ -65,14 +65,14 @@ impl<'a, 'channel> WorkerCopy<'a, 'channel> {
     /// Collect the accepted COPY. Ready(Ok(())) proves this exact batch
     /// retired. Pending keeps the CPU peer and its ticket live. Polling
     /// without a posted batch yields State; an uncertain device result
-    /// retains the ticket and yields Quarantined so X stays unpublished.
+    /// retains the ticket and reports the failure so X stays unpublished.
     pub fn poll(&mut self) -> Poll<crate::Result<()>> {
         let ticket = self.ticket.ok_or(crate::Error::State)?;
         if !self
             .taken
             .channel
             .poll(ticket)
-            .map_err(|_| crate::Error::Quarantined)?.0
+            .map_err(|_| crate::Error::Engine)?.0
         {
             return Poll::Pending;
         }

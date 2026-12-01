@@ -5,7 +5,7 @@
 use crate::gpu::{
     entry::{DriverWindows, Prepared},
     page_tables::Mapping,
-    Cubin, Error, Result,
+    Cubin, Result,
 };
 
 /// An original full module, entry resources and its retained constant template.
@@ -42,21 +42,12 @@ impl<'a> KernelBinding<'a> {
         ) -> Result<Prepared>,
     ) -> Result<Self> {
         let cubin = Cubin::parse(module)?;
-        offset
-            .checked_add(cubin.image_bytes()? as u64)
-            .filter(|&end| end <= code.bytes())
-            .ok_or(Error::Bounds)?;
-        let base = code
-            .virtual_address()
-            .checked_add(offset)
-            .ok_or(Error::Bounds)?;
+        let base = code.virtual_address() + offset;
         let resources = describe(cubin, name, base, template_va, template, windows)?;
         Ok(Self {
             code,
             resources,
-            template: template
-                .get(..resources.constant0_bytes)
-                .ok_or(Error::Bounds)?,
+            template: &template[..resources.constant0_bytes],
         })
     }
     /// Exact uploaded code owner, including its Object generation and MMU pin.

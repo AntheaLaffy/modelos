@@ -518,7 +518,6 @@ impl Acceptance {
             initialize_context: true,
         };
         self.bind_step = c"storage_validate";
-        storage.validate().map_err(|_| Error::Invalid)?;
         // CPU writes to the exact source/command aliases precede GPPut. The
         // same Program uploads descriptors to the retained VRAM Mapping and
         // acquires its real CE release before the first compute root.

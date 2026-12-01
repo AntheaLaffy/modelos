@@ -38,32 +38,7 @@ pub(super) enum RelocationSite {
     WorkerAcquire { words: usize, port: usize },
 }
 
-/// One dependency event in pushbuffer order, indexed by the declared flag port.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum WorkerEvent {
-    Publish(usize),
-    Wait(usize),
-}
-
-impl WorkerEvent {
-    fn port(self) -> usize {
-        match self {
-            Self::Publish(port) | Self::Wait(port) => port,
-        }
-    }
-}
-
 impl RelocationSite {
-    fn worker_event(self) -> Option<WorkerEvent> {
-        match self {
-            Self::WorkerPublish { port, .. } | Self::Copy { worker: Some(port), .. } => {
-                Some(WorkerEvent::Publish(port))
-            }
-            Self::WorkerAcquire { port, .. } => Some(WorkerEvent::Wait(port)),
-            _ => None,
-        }
-    }
-
     pub(super) fn push_command(
         self,
         addresses: SlotAddresses,
@@ -73,7 +48,7 @@ impl RelocationSite {
     ) -> Result<()> {
         match self {
             Self::Root { words, descriptor, initialize } => {
-                let qmd = addresses.descriptor(descriptor)?;
+                let qmd = addresses.descriptor(descriptor);
                 emit_root(qmd, initialize.then_some((windows, local)), |root| emit(words, root))
             }
             Self::Acquire { words, value } => {
@@ -90,7 +65,7 @@ impl RelocationSite {
                 emit(words, &dma::semaphore(addresses.signal, value, false)?)
             }
             Self::Report { words, end } => {
-                emit(words, &dma::semaphore(addresses.report(end)?, 0, true)?)
+                emit(words, &dma::semaphore(addresses.report(end), 0, true)?)
             }
             _ => Err(Error::Invalid),
         }
@@ -113,15 +88,9 @@ impl RelocationSlot {
     }
 }
 
-pub(super) fn sites(slots: &[RelocationSlot]) -> impl ExactSizeIterator<Item = RelocationSite> + '_ {
+pub(super) fn sites(slots: &[RelocationSlot]) -> impl ExactSizeIterator<Item = RelocationSite> + DoubleEndedIterator + '_ {
     // A sealed trace contains only the prefix written by Trace::note.
     slots.iter().map(|slot| slot.0.unwrap())
-}
-
-pub(super) fn worker_events(
-    slots: &[RelocationSlot],
-) -> impl ExactSizeIterator<Item = WorkerEvent> + '_ {
-    sites(slots).map(|site| site.worker_event().expect("sealed worker relocation"))
 }
 
 pub(super) fn copy_site(slots: &[RelocationSlot], target: CopySlot) -> Option<usize> {
@@ -170,25 +139,12 @@ impl<'a> Trace<'a> {
         }
     }
 
-    pub(super) fn readback_parameter(&self, offset: usize) -> Result<usize> {
-        let slots = &self.slots[..self.used];
-        let index = slots
-            .iter()
-            .rposition(|slot| !matches!(slot.0, Some(RelocationSite::Readback { .. })))
-            .ok_or(Error::Invalid)?;
-        let Some(RelocationSite::Kernel(kernel)) = slots[index].0 else {
-            return Err(Error::Invalid);
-        };
-        if offset.checked_add(8).is_none_or(|end| end > kernel.bytes) {
-            return Err(Error::Bounds);
-        }
-        let parameter = kernel.start + offset;
-        if sites(&slots[index + 1..]).any(|site| {
-            matches!(site, RelocationSite::Readback { parameter: previous, .. } if parameter.abs_diff(previous) < 8)
-        }) {
-            return Err(Error::Invalid);
-        }
-        Ok(parameter)
+    pub(super) fn readback_parameter(&self, offset: usize) -> usize {
+        let kernel = sites(&self.slots[..self.used]).rev().find_map(|site| match site {
+            RelocationSite::Kernel(kernel) => Some(kernel),
+            _ => None,
+        }).unwrap();
+        kernel.start + offset
     }
 
     pub(super) fn unsupported(&mut self) {
@@ -197,12 +153,8 @@ impl<'a> Trace<'a> {
 
     pub(super) fn note(&mut self, site: RelocationSite) {
         if self.error.is_none() {
-            if let Some(next) = self.slots.get_mut(self.used) {
-                *next = RelocationSlot(Some(site));
-                self.used += 1;
-            } else {
-                self.error = Some(Error::Bounds);
-            }
+            self.slots[self.used] = RelocationSlot(Some(site));
+            self.used += 1;
         }
     }
 
@@ -220,8 +172,6 @@ impl<'a> Trace<'a> {
 
     pub(super) fn finish(
         self,
-        descriptor_base: u64,
-        descriptor_bytes: usize,
     ) -> Result<(&'a [RelocationSlot], usize, usize)> {
         if let Some(error) = self.error {
             return Err(error);
@@ -230,19 +180,7 @@ impl<'a> Trace<'a> {
         let mut worker_sites = 0;
         for index in 0..slots.len() {
             let site = slots[index].0.expect("recorder fills the used prefix");
-            // A fixed captured bank cannot move with an extended descriptor arena.
-            if let RelocationSite::Captured { external_bank: Some(bank), .. } = site {
-                if (descriptor_base..descriptor_base + descriptor_bytes as u64).contains(&bank) {
-                    return Err(Error::Invalid);
-                }
-            }
-            if let Some(event) = site.worker_event() {
-                // An earlier GPU wait blocks its producer, and only one producer owns a port.
-                if matches!(event, WorkerEvent::Publish(_))
-                    && worker_events(&slots[..worker_sites]).any(|prior| prior.port() == event.port())
-                {
-                    return Err(Error::Invalid);
-                }
+            if matches!(site, RelocationSite::WorkerPublish { .. } | RelocationSite::WorkerAcquire { .. } | RelocationSite::Copy { worker: Some(_), .. }) {
                 slots.swap(worker_sites, index);
                 worker_sites += 1;
             }
@@ -278,26 +216,22 @@ impl SlotAddresses {
         }
     }
 
-    fn descriptor(self, offset: usize) -> Result<u64> {
-        self.descriptors
-            .checked_add(offset as u64)
-            .filter(|&address| address < 1 << 40)
-            .ok_or(Error::Bounds)
+    fn descriptor(self, offset: usize) -> u64 {
+        self.descriptors + offset as u64
     }
 
     pub(super) fn descriptor_upload(self, bytes: usize) -> Result<CopyOperands> {
         Ok(CopyOperands {
-            source: self.descriptor_source.ok_or(Error::Invalid)?,
+            source: self.descriptor_source.unwrap(),
             destination: self.descriptors,
-            bytes: u32::try_from(bytes).map_err(|_| Error::Bounds)?,
+            bytes: bytes as u32,
         })
     }
 
-    fn report(self, end: bool) -> Result<u64> {
-        let base = self.reports.ok_or(Error::Invalid)?;
-        base.checked_add(if end { 16 } else { 0 })
-            .ok_or(Error::Bounds)
+    fn report(self, end: bool) -> u64 {
+        self.reports.unwrap() + if end { 16 } else { 0 }
     }
+
 }
 
 fn patch_qmd(
@@ -307,21 +241,15 @@ fn patch_qmd(
     bank: Option<u64>,
     next: Option<NonZeroUsize>,
 ) -> Result<()> {
-    let successor = next.map(|offset| addresses.descriptor(offset.get())).transpose()?;
+    let successor = next.map(|offset| addresses.descriptor(offset.get()));
     let signal = addresses.signal;
-    if signal == 0 || signal & 3 != 0 || signal >= 1 << 40 {
-        return Err(Error::Invalid);
-    }
-    let bytes = descriptors.get_mut(qmd..qmd + 384).ok_or(Error::Bounds)?;
+    let bytes = &mut descriptors[qmd..qmd + 384];
     let (words, _) = bytes.as_chunks_mut::<4>();
     // QMDv5 release0, CB0 and dependent QMD0 address fields.
     words[15] = (signal as u32).to_le_bytes();
     let release = u32::from_le_bytes(words[16]);
     words[16] = ((release & !0x1ffffff) | (signal >> 32) as u32).to_le_bytes();
     if let Some(bank) = bank {
-        if bank & 63 != 0 {
-            return Err(Error::Invalid);
-        }
         words[42] = ((bank >> 6) as u32).to_le_bytes();
         let constant = u32::from_le_bytes(words[43]);
         words[43] = ((constant & !0x7ffff) | (bank >> 38) as u32).to_le_bytes();
@@ -333,11 +261,11 @@ fn patch_qmd(
 }
 
 pub(super) fn kernel(site: KernelSite, to: SlotAddresses, descriptors: &mut [u8]) -> Result<()> {
-    let bank = to.descriptor(site.bank)?;
-    let params_begin = to.descriptor(site.start)?;
-    let params_end = to.descriptor(site.start + site.bytes)?;
+    let bank = to.descriptor(site.bank);
+    let params_begin = to.descriptor(site.start);
+    let params_end = to.descriptor(site.start + site.bytes);
     patch_qmd(descriptors, site.qmd, to, Some(bank), site.next)?;
-    let bank_bytes = descriptors.get_mut(site.bank..site.bank + site.bank_bytes).ok_or(Error::Bounds)?;
+    let bank_bytes = &mut descriptors[site.bank..site.bank + site.bank_bytes];
     for (offset, address) in [(0x110, bank), (0x348, params_begin), (0x350, params_end)] {
         bank_bytes[offset..offset + 8].copy_from_slice(&address.to_le_bytes());
     }
@@ -368,13 +296,13 @@ pub(super) fn apply(
                     .write(patch.map_or(operands, |port| copies[port]), target.push_words)?;
             }
             RelocationSite::Readback { parameter, offset } => {
-                let address = readback.ok_or(Error::Invalid)? + offset;
+                let address = readback.unwrap() + offset;
                 target.descriptor_bytes[parameter..parameter + 8]
                     .copy_from_slice(&address.to_le_bytes());
             }
             RelocationSite::Kernel(site) => kernel(site, new, target.descriptor_bytes)?,
             RelocationSite::Captured { qmd, external_bank, next } => {
-                let bank = external_bank.is_none().then(|| new.descriptor(qmd + 384)).transpose()?;
+                let bank = external_bank.is_none().then(|| new.descriptor(qmd + 384));
                 patch_qmd(target.descriptor_bytes, qmd, new, bank, next)?;
             }
             RelocationSite::DescriptorUpload(slot) => {
@@ -393,10 +321,6 @@ pub(super) fn apply(
     if !relocated {
         return Ok(recording);
     }
-    let root = recording
-        .first_root
-        .checked_sub(old.descriptors)
-        .ok_or(Error::Invalid)?;
-    recording.first_root = new.descriptor(usize::try_from(root).map_err(|_| Error::Bounds)?)?;
+    recording.first_root = new.descriptor((recording.first_root - old.descriptors) as usize);
     Ok(recording)
 }

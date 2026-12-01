@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: MIT
 use super::{CopySlot, Timing};
 use crate::gpu::{
-    channel::PUSH_WORD_LIMIT,
     cubin::align,
     entry::DriverWindows,
     launch::{self, LocalStorage},
-    Error, Result,
+    Result,
 };
 
 /// The CB0 placement of a launch in a complete composition.
@@ -17,23 +16,17 @@ pub(super) enum DescriptorLayout {
 
 impl DescriptorLayout {
     /// Offsets within the descriptor staging already admitted by Sequence.
-    pub(super) fn offsets(self, capacity: usize, used: usize) -> Result<(usize, usize, usize)> {
-        let at = align(used, 256)?;
-        let (bank, qmd, end) = match self {
+    pub(super) fn offsets(self, used: usize) -> (usize, usize, usize) {
+        let at = (used + 255) & !255;
+        match self {
             Self::Native { constant0_bytes } => {
-                let qmd = align(at.checked_add(constant0_bytes).ok_or(Error::Bounds)?, 256)?;
-                (at, qmd, qmd.checked_add(384).ok_or(Error::Bounds)?)
+                let qmd = (at + constant0_bytes + 255) & !255;
+                (at, qmd, qmd + 384)
             }
-            Self::Captured { constant0_bytes } => {
-                let bank = at.checked_add(384).ok_or(Error::Bounds)?;
-                (bank, at, bank.checked_add(constant0_bytes).ok_or(Error::Bounds)?)
-            }
-        };
-        if end > capacity {
-            return Err(Error::Bounds);
+            Self::Captured { constant0_bytes } => (at + 384, at, at + 384 + constant0_bytes),
         }
-        Ok((bank, qmd, end))
     }
+
 }
 
 pub(super) const CONTEXT_ROOT_WORDS: usize = 23;
@@ -72,21 +65,9 @@ impl StagingLayout {
     /// enough for at most 7 runs per 8 launches. Add the first context setup,
     /// descriptor/input copies and timer commands.
     pub fn for_launches(bank: usize, kernels: usize, round: usize, copies: usize) -> Result<Self> {
-        if round == 0 || round > kernels {
-            return Err(Error::Invalid);
-        }
-        let stride = align(bank, 256)?.checked_add(512).ok_or(Error::Bounds)?;
-        let descriptors = kernels.checked_mul(stride).ok_or(Error::Bounds)?;
-        let push_words = copies
-            .checked_add(2)
-            .and_then(|n| n.checked_mul(CopySlot::WORDS))
-            .and_then(|n| round.checked_mul(14).and_then(|k| n.checked_add(k)))
-            .and_then(|n| n.checked_add(CONTEXT_ROOT_WORDS - launch::ROOT_WORDS + Timing::PUSH_WORDS))
-            .filter(|&words| words < PUSH_WORD_LIMIT as usize)
-            .ok_or(Error::Bounds)?;
-        if descriptors > isize::MAX as usize {
-            return Err(Error::Bounds);
-        }
+        let descriptors = kernels * (align(bank, 256)? + 512);
+        let push_words = (copies + 2) * CopySlot::WORDS + round * 14
+            + CONTEXT_ROOT_WORDS - launch::ROOT_WORDS + Timing::PUSH_WORDS;
         Ok(Self {
             descriptors,
             push_words,
@@ -99,8 +80,6 @@ impl StagingLayout {
     /// sites occupy at least six words each. Add a slot per worker
     /// publication and per explicit readback argument declaration.
     pub fn relocation_slots(self) -> Result<usize> {
-        self.kernels
-            .checked_add(self.push_words / 6)
-            .ok_or(Error::Bounds)
+        Ok(self.kernels + self.push_words / 6)
     }
 }

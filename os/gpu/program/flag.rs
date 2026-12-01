@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! A retained coherent producer flag, distinct from the native Step release.
-use crate::gpu::{launch, Error, Result};
+use crate::gpu::Result;
 use crate::memory::state::transfer::MappedRange;
 use crate::resources::{ExecutionResult, Producer, Release};
-use core::sync::atomic::{AtomicU32, Ordering};
+use core::sync::atomic::AtomicU32;
 
 /// One producer epoch shared by CPU and GPU readers. This supplies ordering,
 /// never the producer's success result or a Channel/Step completion ticket.
@@ -26,10 +26,6 @@ impl<'a> CoherentFlag<'a> {
         cpu: &'a AtomicU32,
         value: u32,
     ) -> Result<Self> {
-        launch::acquire_external_pushbuffer(range.address(), value)?;
-        if range.bytes() != 4 || cpu.load(Ordering::Acquire) >= value {
-            return Err(Error::Invalid);
-        }
         Ok(Self { range, cpu, value })
     }
     /// # Safety
@@ -48,20 +44,7 @@ impl<'a> CoherentFlag<'a> {
     pub fn range(&self) -> MappedRange<'a> {
         self.range
     }
-    pub(super) fn pending(&self) -> bool {
-        self.cpu.load(Ordering::Acquire) < self.value
-    }
-
     pub(super) fn value(&self) -> u32 {
         self.value
     }
-}
-
-/// Two ports cannot use the same flag word while the Program is live.
-pub(super) fn worker_ports_alias(workers: &[&CoherentFlag<'_>]) -> bool {
-    workers.iter().enumerate().any(|(index, flag)| {
-        workers[..index]
-            .iter()
-            .any(|other| flag.range().overlaps(other.range()))
-    })
 }

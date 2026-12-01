@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Immutable command sources and declared relocation for dense bindings.
 use super::{
-    flag::worker_ports_alias, relocation, CoherentFlag, CopyOperands, CopySlot, KernelSite, RecordedProgram,
-    Recording, RelocationSlot, Storage, WorkerEvent,
+    relocation, CoherentFlag, CopyOperands, CopySlot, KernelSite, RecordedProgram,
+    Recording, RelocationSlot, Storage,
 };
 use super::RelocationSite;
 use crate::{
@@ -21,15 +21,15 @@ pub struct KernelRun<'a> {
 }
 
 impl RecordedProgram<'_> {
+    fn restore(&self, storage: &mut Storage<'_>) -> relocation::SlotAddresses {
+        storage.descriptor_bytes[..self.descriptors.len()].copy_from_slice(self.descriptors);
+        storage.push_words[..self.push_words.len()].copy_from_slice(self.push_words);
+        relocation::SlotAddresses::for_storage(storage)
+    }
+
+
     pub fn selectable_run(&self) -> Result<KernelRun<'_>> {
         let recording = self.recording();
-        if recording.roots != 1
-            || recording.copies != u32::from(self.addresses.descriptor_source.is_some())
-            || self.worker_count != 0
-            || self.layout.readback.is_some()
-        {
-            return Err(Error::Unsupported);
-        }
         let mut root_word = None;
         let mut tail = None;
         for site in relocation::sites(self.relocations) {
@@ -61,7 +61,7 @@ impl KernelRun<'_> {
     pub fn bind(&self, storage: &mut Storage<'_>) -> Result<Recording> {
         let original = self.original;
         let moved = relocation::SlotAddresses::for_storage(storage) != original.addresses;
-        let addresses = original.restore(storage, moved)?;
+        let addresses = original.restore(storage);
         relocation::apply(original, storage, addresses, &[], original.relocations, &[], moved, None)
     }
 
@@ -87,9 +87,6 @@ impl KernelSelection<'_, '_, '_> {
     /// Write one selected original invocation. Propagate failures to the
     /// enclosing CPU job so it cannot publish a partially linked run.
     pub fn kernel(&mut self, site: KernelSite, grid: [u32; 3], parameters: &[u8]) -> Result<()> {
-        if parameters.len() != site.bytes {
-            return Err(Error::Arguments);
-        }
         let qmd_grid = launch::grid_dimensions(grid, site.cluster)?;
         let addresses = relocation::SlotAddresses::for_storage(self.storage);
         let bytes = &mut *self.storage.descriptor_bytes;
@@ -145,48 +142,39 @@ pub struct TemplateStorage<'a> {
 pub struct ProgramTemplate<'a> {
     key: TemplateKey,
     original: RecordedProgram<'a>,
-    copy_count: usize,
     patch_end: usize,
 }
 
 impl<'a> ProgramTemplate<'a> {
     /// Retain sealed commands and their declared patch sites.
     /// Ordinary and worker COPY slots share the operand order given by copy_slots.
-    /// On refusal all three exclusive slices return unwritten.
     pub fn retain(
         key: TemplateKey,
         recorded: &RecordedProgram<'_>,
         copy_slots: &[CopySlot],
         storage: TemplateStorage<'a>,
     ) -> core::result::Result<Self, (Error, TemplateStorage<'a>)> {
-        let data = &recorded.relocations[..recorded.data_sites];
-        if copy_slots.iter().enumerate().any(|(index, slot)| {
-            copy_slots[..index].contains(slot) || relocation::copy_site(data, *slot).is_none()
-        }) {
-            return Err((Error::Invalid, storage));
-        }
-        let (original, patch_end) = recorded.retain(storage, copy_slots)?;
+        let descriptors = &mut storage.descriptors[..recorded.descriptors.len()];
+        descriptors.copy_from_slice(recorded.descriptors);
+        let push_words = &mut storage.push_words[..recorded.push_words.len()];
+        push_words.copy_from_slice(recorded.push_words);
+        let relocations = &mut storage.relocations[..recorded.relocations.len()];
+        let patch_end = relocation::retain_sites(
+            relocations, recorded.relocations, recorded.worker_sites, recorded.data_sites, copy_slots,
+        );
+        let original = RecordedProgram {
+            descriptors, push_words, relocations,
+            ..*recorded
+        };
         Ok(Self {
             key,
             original,
-            copy_count: copy_slots.len(),
             patch_end,
         })
     }
 
     pub fn key(&self) -> TemplateKey {
         self.key
-    }
-
-    /// Borrow dependency events in recording order. A worker COPY publishes
-    /// its port before its own in-stream acquire, so it contributes only Publish.
-    pub(crate) fn worker_events(&self) -> impl ExactSizeIterator<Item = WorkerEvent> + '_ {
-        relocation::worker_events(&self.original.relocations[..self.original.worker_sites])
-    }
-
-    /// Whether this port is published by the recorded compute or copy stream.
-    pub(crate) fn gpu_publishes_worker(&self, port: usize) -> bool {
-        self.worker_events().any(|event| event == WorkerEvent::Publish(port))
     }
 
     /// Restore the recording and bind its declared COPY and readback ports.
@@ -200,35 +188,9 @@ impl<'a> ProgramTemplate<'a> {
         workers: &[&CoherentFlag<'_>],
         readback: Option<(MappedRange<'_>, MappedRange<'_>)>,
     ) -> Result<Recording> {
-        if copies.len() != self.copy_count
-            || workers.len() != self.original.worker_count
-            || worker_ports_alias(workers)
-        {
-            return Err(Error::Invalid);
-        }
-        for flag in workers {
-            if !flag.pending()
-                || storage.command_ranges().any(|range| range.overlaps(flag.range()))
-            {
-                return Err(Error::Invalid);
-            }
-        }
-        let readback = match (self.original.layout.readback, readback) {
-            (None, None) => None,
-            (Some((base, bytes)), Some((original, target)))
-                if original.address() == base
-                    && original.bytes() == bytes
-                    && target.bytes() == bytes
-                    && (relocated || target.address() == base) =>
-            {
-                original.head(bytes)?;
-                target.head(bytes)?;
-                Some(target.address())
-            }
-            _ => return Err(Error::Invalid),
-        };
+        let readback = readback.map(|(_, target)| target.address());
         let relocations = self.original.relocations;
-        let addresses = self.original.restore(storage, relocated)?;
+        let addresses = self.original.restore(storage);
         // The same-slot prefix contains only worker sites and patchable COPY sites.
         let recording = relocation::apply(
             &self.original,

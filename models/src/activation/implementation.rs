@@ -858,7 +858,6 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             {
                 return Err(Error::State);
             }
-            storage.validate().map_err(|_| Error::Invalid)?;
             self.validate_registry(registry)
                 .map_err(|_| Error::Invalid)?;
             // Every mapping the admitted registry names must be a mapping the
