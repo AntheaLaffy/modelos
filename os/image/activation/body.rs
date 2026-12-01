@@ -1212,11 +1212,8 @@ impl crate::memory::tier::resident::SlotReads for Fill<'_> {
 /// with: all four are `os`'s, re-exported where this module's users look.
 #[cfg(feature = "kernel")]
 pub use crate::disk::weights::{
-    Plan, PlanError, ReaderLane, SourceDisk, WeightReader, FRONT, LANES, READER_BOUNCE,
+    Plan, PlanError, SourceDisk, WeightReader,
 };
-/// The same constant the model uses to name its modules, re-exported so a
-/// reader of this module finds it where the bind uses it.
-pub use crate::image::MODULE_BASE;
 
 /// Zero bytes one owner pass may write. Chosen so a pass costs about what a
 /// 4 MiB disk slice does at the measured rate (63 us of writes at ~16 GB/s of
@@ -1484,10 +1481,6 @@ impl Body {
     /// graph directory's banks.
     pub fn is_native(&self) -> bool {
         self.bag_header.is_some()
-    }
-    /// Waiting for another Image's captured aliases is still within the same
-    /// original body admission deadline; no mapping or completion is invented.
-    pub(crate) fn wait_for_aliases(&mut self, now: u64) {
     }
     /// The body's own failure, as the enum reports it.
     pub fn failed_error(&self) -> Option<Error> {
@@ -2849,7 +2842,8 @@ mod tests {
         ));
         extern crate std;
     }
-    use super::{touches, FRONT};
+    use super::touches;
+    use crate::disk::weights::FRONT;
     use crate::image::FileRange;
 
     #[test]

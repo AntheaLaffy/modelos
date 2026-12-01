@@ -1803,7 +1803,6 @@ impl<'c> Resources<'c> {
         &mut self,
         body: Option<&mut Placed>,
         space: &mut Space<'_>,
-        now: u64,
     ) -> Result<bool> {
         if let Some(e) = self.failed {
             return Err(e);

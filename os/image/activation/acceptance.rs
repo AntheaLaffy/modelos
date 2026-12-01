@@ -401,7 +401,7 @@ impl Acceptance {
             if !self.prepare_weights(now, || resources.model().poll_weights())? {
                 return Ok(false);
             }
-            self.advance(resources, space, now)
+            self.advance(resources, space)
         })();
         if let Err(e) = result {
             self.failed = Some(e);
@@ -430,7 +430,6 @@ impl Acceptance {
         &mut self,
         resources: &mut Resources<'static>,
         space: &mut Space<'_>,
-        now: u64,
     ) -> Result<bool> {
         self.bind_step = c"watchdog";
         self.bind_step = c"expert_pins";

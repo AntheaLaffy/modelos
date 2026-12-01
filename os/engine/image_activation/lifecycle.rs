@@ -1382,14 +1382,13 @@ impl Retained {
         &self,
         source: u64,
         next: u64,
-        now: u64,
     ) -> core::result::Result<Activation, (Error, Option<Activation>)> {
         self.slots
             .iter()
             .find(|owner| owner.source == source)
             .ok_or((Error::Stale, None))?
             .image
-            .fork(next, now)
+            .fork(next)
     }
     /// The same owner pass services park and retirement for retained Images.
     /// # Safety

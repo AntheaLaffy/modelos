@@ -226,14 +226,7 @@ impl Owner {
             Site::Upload => Room::allocations(2, Upload::room_asks(body)?)?,
             Site::Code => Room::allocations(
                 0,
-                Code::room_asks(
-                    body,
-                    self.native_upload
-                        .as_ref()
-                        .and_then(|r| r.as_ref().ok())
-                        .ok_or(Error::State)?,
-                    self.models,
-                )?,
+                Code::room_asks(body, self.models)?,
             )?,
             Site::StateRam => {
                 let code = self

@@ -799,8 +799,7 @@ impl Owner {
             .retained_activations
             .as_ref()
             .ok_or(crate::Error::State)?;
-        let image =
-            retained.fork_source(source, self.next_activation_step, envelope::role_now_ns());
+        let image = retained.fork_source(source, self.next_activation_step);
         if let Err((error, None)) = &image {
             return Err(*error);
         }
@@ -1240,7 +1239,6 @@ impl Owner {
                 self.native_image = Some(image::activation::Activation::open(
                     source,
                     first_step,
-                    envelope::role_now_ns(),
                     self.models,
                 ));
                 // A first activation is timed from here to ready, as a wake
@@ -1394,7 +1392,7 @@ impl Owner {
     unsafe fn native_image(&mut self) {
         if !self.native_image_done {
             match self.native_image.as_mut() {
-                Some(Ok(image)) => match image.poll(envelope::role_now_ns()) {
+                Some(Ok(image)) => match image.poll() {
                     Ok(true) => {
                         // Metadata can overlap firmware. Returning registration
                         // facts waits for the same original GPU startup seam.
@@ -1593,9 +1591,6 @@ impl Owner {
                     images.request_graph_aliases(body.instance(), &body.directory())
                 })
             {
-                if let Some(Ok(body)) = self.body.as_mut() {
-                    body.wait_for_aliases(envelope::role_now_ns());
-                }
                 return;
             }
         }
@@ -2251,8 +2246,8 @@ impl Owner {
                 .as_ref()
                 .is_some_and(|code| code.as_ref().is_ok_and(|code| code.parked()))
         {
-            let (Some(Ok(body)), Some(Ok(tensors))) =
-                (self.body.as_mut(), self.native_upload.as_mut())
+            let (Some(Ok(_)), Some(Ok(tensors))) =
+                (self.body.as_ref(), self.native_upload.as_mut())
             else {
                 return;
             };
@@ -2260,7 +2255,7 @@ impl Owner {
                 return;
             };
             self.native_code_started = true;
-            self.native_code = Some(match code.resume_native(body, tensors) {
+            self.native_code = Some(match code.resume_native(tensors) {
                 Ok(()) => Ok(code),
                 Err(error) => Err((error, Some(code))),
             });
@@ -2276,7 +2271,7 @@ impl Owner {
                     return;
                 };
                 if let Ok(Some(tier)) =
-                    image::activation::code::Code::room(body, tensors, self.models)
+                    image::activation::code::Code::room(body, self.models)
                 {
                     let key = crate::platform::objects::with_memory(|memory| {
                         let stats = memory.stats(tier);
@@ -2314,7 +2309,6 @@ impl Owner {
                     body,
                     tensors,
                     space,
-                    envelope::role_now_ns(),
                     self.models,
                 ));
             }
@@ -2334,7 +2328,7 @@ impl Owner {
                     _ => None,
                 };
                 match code {
-                    Ok(code) => match code.poll(body, space, envelope::role_now_ns()) {
+                    Ok(code) => match code.poll(body, space) {
                         Ok(true) => {
                             self.native_code_done = true;
                             let layout = code.layout();
@@ -2638,7 +2632,6 @@ impl Owner {
                             _ => None,
                         },
                         space,
-                        envelope::role_now_ns(),
                     ) {
                         Ok(true) => {
                             self.native_resources_done = true;
@@ -3081,7 +3074,7 @@ mod cold_tests {
             request = instance.placement_request().unwrap();
             assert_eq!(instance.state(), crate::InstanceState::Restoring);
         }
-        let image = match crate::image::activation::Activation::frame(1000 + source, 0, &FACTORY) {
+        let image = match crate::image::activation::Activation::frame(1000 + source, &FACTORY) {
             Ok(image) => image,
             Err(_) => panic!("real charged Image frame"),
         };
@@ -3185,7 +3178,7 @@ mod cold_tests {
                     .unwrap();
                 entries.0.push(id);
                 let image =
-                    crate::image::activation::Activation::frame(9000 + op.operation, 0, &FACTORY)
+                    crate::image::activation::Activation::frame(9000 + op.operation, &FACTORY)
                         .ok()
                         .unwrap();
                 image.done_fixture(id);

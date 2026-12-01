@@ -11,7 +11,6 @@ use crate::{
         Result,
     },
     image::{Program, ProgramPayload},
-    memory::state::transfer::MappedRange,
 };
 use core::str;
 /// The original module relocation/upload plan on the shared Step/GpuDevice path.
@@ -136,12 +135,6 @@ impl<'a> Registry<'a> {
             .iter()
             .map(Entry::code)
             .chain(self.functions.iter().map(Function::code))
-    }
-
-    /// Whether the range aliases any registered module's uploaded bytes.
-    pub fn overlaps_code(self, range: MappedRange<'_>) -> bool {
-        self.code_mappings()
-            .any(|code| range.overlaps(MappedRange::new(code, 0, code.bytes()).unwrap()))
     }
 
     /// Largest constant bank among the dispatchable entries.

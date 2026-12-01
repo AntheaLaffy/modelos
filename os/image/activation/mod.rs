@@ -53,7 +53,6 @@ struct State {
     leading: usize,
     logical: usize,
     failed: Option<Error>,
-    started: u64,
 }
 /// Retained original reader, exact source namespace and pinned header/directory.
 /// No allocator/cache/transport or synchronous payload loop is duplicated here.
@@ -132,10 +131,9 @@ impl Activation {
     pub unsafe fn open(
         source: ModelSource,
         first_step: u64,
-        now: u64,
         factory: &'static dyn crate::model::activation::Factory,
     ) -> core::result::Result<Self, (Error, Option<Self>)> {
-        let mut owner = Self::frame(first_step, now, factory)?;
+        let mut owner = Self::frame(first_step, factory)?;
         match owner.prepare(source) {
             Ok(()) => Ok(owner),
             Err(e) => {
@@ -146,7 +144,6 @@ impl Activation {
     }
     pub(crate) unsafe fn frame(
         first_step: u64,
-        now: u64,
         factory: &'static dyn crate::model::activation::Factory,
     ) -> core::result::Result<Self, (Error, Option<Self>)> {
         if first_step == 0 || first_step.checked_add(2).is_none() {
@@ -189,7 +186,6 @@ impl Activation {
             leading: 0,
             logical: 0,
             failed: None,
-            started: now,
         });
         Ok(Self {
             metadata,
@@ -208,13 +204,12 @@ impl Activation {
     pub unsafe fn fork(
         &self,
         first_step: u64,
-        now: u64,
     ) -> core::result::Result<Self, (Error, Option<Self>)> {
         let parent = &*self.state;
         if parent.failed.is_some() || !matches!(parent.phase, Phase::Done | Phase::Taken) {
             return Err((Error::State, None));
         }
-        let owner = Self::frame(first_step, now, self.factory)?;
+        let owner = Self::frame(first_step, self.factory)?;
         let prepare = (|| -> Result<()> {
             let state = &mut *owner.state;
             state
@@ -378,7 +373,7 @@ impl Activation {
     /// One bounded original disk/Step action per existing owner pass. Only the
     /// exact complete nonempty Step grants CPU parsing; timeout retains every
     /// accepted DMA owner and is never a reset, placement commit or Ready proof.
-    pub fn poll(&mut self, now: u64) -> Result<bool> {
+    pub fn poll(&mut self) -> Result<bool> {
         let state = unsafe { &mut *self.state };
         if let Some(e) = state.failed {
             return Err(e);

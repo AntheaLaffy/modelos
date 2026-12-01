@@ -671,7 +671,6 @@ impl Owner {
             id,
             instance,
             space,
-            envelope::role_now_ns(),
             self.models,
         ));
         Ok(())

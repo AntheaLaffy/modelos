@@ -113,7 +113,6 @@ pub struct Code<'c> {
     failed: Option<Error>,
     mmu_error: Option<memory::Error>,
     module_error: Option<gpu::Error>,
-    started: u64,
     done: bool,
     parked: bool,
     tensors_step: u64,
@@ -135,7 +134,7 @@ struct RamLayout {
     asks: [(u64, u64); 3],
 }
 impl RamLayout {
-    fn new(layout: Layout, model_layout: core::alloc::Layout, depth: usize) -> Result<Self> {
+    fn new(layout: Layout, model_layout: core::alloc::Layout) -> Result<Self> {
         let count = layout
             .modules
             .checked_add(STAGING_MAPS)
@@ -297,18 +296,13 @@ impl<'c> Code<'c> {
     }
     pub(crate) fn room_asks(
         body: &Placed,
-        tensors: &Upload<'_>,
         factory: &'static dyn Factory,
     ) -> Result<alloc::vec::Vec<(Tier, memory::Ask)>> {
         let directory = body.native_directory()?;
         let programs = crate::image::Programs::Native(directory);
         let payload = body.program_payload()?;
         let layout = Layout::for_image(&programs, payload).map_err(|_| Error::Invalid)?;
-        let ram = RamLayout::new(
-            layout,
-            factory.native_layout(&directory)?,
-            tensors.channel_facts().3,
-        )?;
+        let ram = RamLayout::new(layout, factory.native_layout(&directory)?)?;
         let mut asks = alloc::vec::Vec::new();
         asks.try_reserve_exact(layout.modules + 3)
             .map_err(|_| Error::Capacity)?;
@@ -333,10 +327,9 @@ impl<'c> Code<'c> {
     }
     pub(crate) fn room(
         body: &Placed,
-        tensors: &Upload<'_>,
         factory: &'static dyn Factory,
     ) -> Result<Option<Tier>> {
-        let asks = Self::room_asks(body, tensors, factory)?;
+        let asks = Self::room_asks(body, factory)?;
         unsafe {
             objects::with_memory(|memory| {
                 if memory
@@ -367,7 +360,6 @@ impl<'c> Code<'c> {
         body: &Placed,
         tensors: &mut Upload<'c>,
         space: &mut Space<'_>,
-        now: u64,
         factory: &'static dyn Factory,
     ) -> core::result::Result<Self, (Error, Option<Self>)> {
         let parts = tensors.tensor_parts().map_err(|e| (e, None))?;
@@ -393,7 +385,6 @@ impl<'c> Code<'c> {
             body.instance(),
             after,
             space,
-            now,
             factory,
         )
     }
@@ -417,7 +408,6 @@ impl<'c> Code<'c> {
         id: u64,
         instance: u64,
         space: &mut Space<'_>,
-        now: u64,
         factory: &'static dyn Factory,
     ) -> core::result::Result<Self, (Error, Option<Self>)> {
         let layout = Layout::for_image(&programs, payload).map_err(|_| (Error::Invalid, None))?;
@@ -426,7 +416,7 @@ impl<'c> Code<'c> {
         }
         Self::start(
             programs, payload, layout, Some(model), None, operands, channel,
-            id, instance, 0, space, now, factory,
+            id, instance, 0, space, factory,
         )
     }
 
@@ -443,7 +433,6 @@ impl<'c> Code<'c> {
         instance: u64,
         tensors_step: u64,
         space: &mut Space<'_>,
-        now: u64,
         factory: &'static dyn Factory,
     ) -> core::result::Result<Self, (Error, Option<Self>)> {
         let (queue, rm_handle, compute, depth) = channel;
@@ -478,7 +467,6 @@ impl<'c> Code<'c> {
             failed: None,
             mmu_error: None,
             module_error: None,
-            started: now,
             done: false,
             parked: false,
             tensors_step,
@@ -499,7 +487,7 @@ impl<'c> Code<'c> {
             Some(directory) => self.factory.native_layout(&directory)?,
             None => core::alloc::Layout::new::<u8>(),
         };
-        let ram = RamLayout::new(self.layout, model_layout, self.depth)?;
+        let ram = RamLayout::new(self.layout, model_layout)?;
         let mut held = [
             self.metadata.take(),
             self.source.take(),
@@ -867,7 +855,6 @@ impl Code<'static> {
     /// Resources or Acceptance reader remains. Body is the same Image owner.
     pub(crate) unsafe fn resume_native(
         &mut self,
-        body: &mut Placed,
         tensors: &mut Upload<'static>,
     ) -> Result<()> {
         let after = tensors.completed_step()?;
@@ -901,7 +888,6 @@ impl Code<'static> {
         &mut self,
         body: Option<&mut Placed>,
         space: &mut Space<'_>,
-        now: u64,
     ) -> Result<bool> {
         if let Some(e) = self.failed {
             return Err(e);
