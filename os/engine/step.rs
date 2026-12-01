@@ -12,9 +12,7 @@ use crate::engine::policy::batch::{
     PassDemand, PassLimit, Planner, ReadySnapshot, SpecCosts, TokenBudget,
 };
 use crate::model::{
-    program::{
-        BoundProgram, LaunchOutcome, PreparedProgramStep, SlotLease, StepId, StepTicket,
-    },
+    program::{ProgramStep, SlotLease, StepId},
     runtime::{Binding, Native, RoundStage},
 };
 pub use crate::resources::{
@@ -370,6 +368,9 @@ impl<'a, const N: usize> Step<'a, N> {
     pub(crate) fn failure(&self) -> Option<Error> {
         self.failure
     }
+    pub(crate) fn refuse(&mut self, error: Error) {
+        self.failure = Some(error);
+    }
     /// Cancel the result and drain accepted Ops. A declared rendezvous
     /// continues its peer protocol until no accepted Op can still use it.
     pub fn cancel(&mut self) {
@@ -564,7 +565,7 @@ struct Placement {
 /// A round owns the GPU task slot from preparation through drainage.
 enum ActiveStep<'a> {
     Incremental(Step<'a, ROUND_NODES>),
-    Program(ProgramRound<'a>),
+    Program(ProgramStep<'a>),
 }
 
 #[cfg(test)]
@@ -574,129 +575,6 @@ impl<'a> ActiveStep<'a> {
             Self::Incremental(step) => step,
             Self::Program(_) => panic!("expected an incremental Step"),
         }
-    }
-}
-
-enum ProgramRound<'a> {
-    Prepared(PreparedProgramStep<'a>),
-    Withdrawn(PreparedProgramStep<'a>, Option<Error>),
-    Flight(StepTicket<'a, (BoundProgram<'a, 'a, 'a>, ()), 0>),
-    Retired,
-}
-
-impl<'a> ProgramRound<'a> {
-    fn cancel(&mut self) {
-        match self {
-            Self::Prepared(_) => {
-                let Self::Prepared(step) = core::mem::replace(self, Self::Retired) else {
-                    unreachable!("matched the preparation")
-                };
-                *self = Self::Withdrawn(step, None);
-            }
-            Self::Flight(ticket) => ticket.cancel(),
-            Self::Withdrawn(..) | Self::Retired => {}
-        }
-    }
-
-    /// The one native GPU adapter stays owned by the same Runtime until this
-    /// Program drains, even if a host-side post or collection errors.
-    fn launch(&mut self, devices: &mut [&mut dyn Device]) -> Result<()> {
-        let Self::Prepared(step) = core::mem::replace(self, Self::Retired) else {
-            unreachable!("only the prepared Program is launched")
-        };
-        let (phase, result) = match unsafe { step.launch(devices) } {
-            LaunchOutcome::Busy(step) => (Self::Prepared(step), Ok(())),
-            LaunchOutcome::Rejected(error, step) => {
-                (Self::Withdrawn(step, Some(error)), Ok(()))
-            }
-            LaunchOutcome::Accepted(ticket) => (Self::Flight(ticket), Ok(())),
-            LaunchOutcome::Quarantined(ticket) => (Self::Flight(ticket), Err(Error::Quarantined)),
-        };
-        *self = phase;
-        result
-    }
-
-    fn poll(
-        &mut self,
-        native: &mut Native<'a>,
-        copy_pool: Option<&'a crate::gpu::copy::Pool<'a>>,
-        copy_loan: &mut Option<crate::gpu::copy::Loan<'a>>,
-        output: &mut [u32],
-        busy_ns: &mut u64,
-    ) -> Result<bool> {
-        if matches!(self, Self::Prepared(_)) {
-            with_round_devices(native, copy_pool, copy_loan, |devices| self.launch(devices))?;
-        }
-        let (proof, rejection) = match self {
-            Self::Prepared(_) => return Ok(false),
-            Self::Withdrawn(step, reason) => (step.withdraw(), *reason),
-            Self::Flight(ticket) => {
-                let Some(proof) = with_round_devices(native, copy_pool, copy_loan, |devices| {
-                    // The same Runtime owns this device table until retirement.
-                    unsafe { ticket.poll(devices) }
-                })?
-                else {
-                    return Ok(false);
-                };
-                (proof, None)
-            }
-            Self::Retired => return Err(Error::State),
-        };
-        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-        let fenced = proof.succeeded().then(|| match proof.batch() {
-            [work] => (proof.id(), Some(*work)),
-            _ => (proof.id(), None),
-        });
-        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-        let diagnostic = proof.batch().iter().any(|work| work.position == 0).then_some(proof.id());
-        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-        if let Some(serial) = diagnostic {
-            crate::log::note(b"ROLE_ENGINE_PROGRAM retire serial=", &[(b"", serial)]);
-        }
-        let retired = native.retire(proof, output);
-        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-        if let Some(serial) = diagnostic {
-            crate::log::note(b"ROLE_ENGINE_PROGRAM retired serial=", &[
-                (b"", serial), (b" code=", retired.as_ref().err().map_or(0, |e| *e as u64)),
-                (b" idle=", u64::from(native.is_idle())),
-            ]);
-        }
-        if let Self::Flight(ticket) = &*self {
-            *busy_ns = ticket.device_busy_ns();
-        }
-        if !native.is_idle() {
-            return Err(Error::Quarantined);
-        }
-        // A model can report a request error after aborting its writes and
-        // clearing its submission. At idle it no longer needs the storage.
-        if let Self::Flight(ticket) = core::mem::replace(self, Self::Retired) {
-            if let Err(ticket) = ticket.retire() {
-                *self = Self::Flight(ticket);
-                return Err(Error::Quarantined);
-            }
-        }
-        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-        if let Some(serial) = diagnostic {
-            crate::log::note(b"ROLE_ENGINE_PROGRAM ticket_retired serial=", &[(b"", serial)]);
-        }
-        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-        if let (Some((serial, request)), Ok(())) = (fenced, &retired) {
-            use crate::log::{fields, put, put_hex, ring};
-            let mut line = [0u8; 224];
-            let at = put(&mut line, 0, b"ROLE_ENGINE_PROGRAM fenced serial=");
-            let at = put_hex(&mut line, at, serial);
-            let at = put(&mut line, at, b" compute_submissions=1");
-            let request = request.map(|work| [
-                (&b" request="[..], u64::from(work.request)),
-                (b" handle=", u64::from(work.handle.slot)),
-                (b" generation=", u64::from(work.handle.generation)),
-                (b" position=", u64::from(work.position)),
-                (b" count=", u64::from(work.count)),
-            ]);
-            let end = fields(&mut line[at..], b"", request.as_ref().map_or(&[], |f| f.as_slice()));
-            ring::record(&line[..at + end]);
-        }
-        rejection.map_or_else(|| retired.map(|()| true), Err)
     }
 }
 
@@ -1115,7 +993,7 @@ impl<'a> Gpu<'a> {
                     })
                 }
             };
-            let step = native.prepare_program_step(
+            let mut step = native.prepare_program_step(
                 phase,
                 batch,
                 id,
@@ -1131,12 +1009,10 @@ impl<'a> Gpu<'a> {
                     (b"", serial), (b" request=", u64::from(work.request)),
                 ]);
             }
-            let mut round = ProgramRound::Prepared(step);
-            let result =
-                with_round_devices(native, self.copy_pool, &mut self.copy_loan, |devices| {
-                    round.launch(devices)
-                });
-            self.task = Some(ActiveStep::Program(round));
+            let result = with_round_devices(native, self.copy_pool, &mut self.copy_loan, |devices| {
+                unsafe { step.post(devices) }
+            });
+            self.task = Some(ActiveStep::Program(step));
             return result.map(|_| false);
         }
         // A native round fills one node; a graph round fills every Op its
@@ -1207,18 +1083,59 @@ impl<'a> Gpu<'a> {
         })?;
         let task = match self.task.as_mut() {
             Some(ActiveStep::Incremental(task)) => task,
-            Some(ActiveStep::Program(round)) => {
-                let result = round.poll(
-                    native,
-                    self.copy_pool,
-                    &mut self.copy_loan,
-                    output,
-                    &mut self.device_busy_ns,
-                );
-                if matches!(round, ProgramRound::Retired) {
-                    self.task = None;
+            Some(ActiveStep::Program(ticket)) => {
+                let Some(proof) = with_round_devices(native, self.copy_pool, &mut self.copy_loan, |devices| {
+                    unsafe { ticket.poll(devices) }
+                })? else {
+                    return Ok(false);
+                };
+                let refusal = match proof.status() {
+                    Status::Failed(error) if !proof.was_accepted() => Some(error),
+                    _ => None,
+                };
+                #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+                let fenced = proof.succeeded().then(|| match proof.batch() {
+                    [work] => (proof.id(), Some(*work)),
+                    _ => (proof.id(), None),
+                });
+                #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+                let diagnostic = proof.batch().iter().any(|work| work.position == 0).then_some(proof.id());
+                let retired = native.retire(proof, output);
+                #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+                if let Some(serial) = diagnostic {
+                    crate::log::note(b"ROLE_ENGINE_PROGRAM retired serial=", &[
+                        (b"", serial), (b" code=", retired.as_ref().err().map_or(0, |e| *e as u64)),
+                        (b" idle=", u64::from(native.is_idle())),
+                    ]);
                 }
-                return result;
+                self.device_busy_ns = ticket.device_busy_ns();
+                if !native.is_idle() {
+                    return Err(Error::Quarantined);
+                }
+                // A model can report a request error after aborting its writes and
+                // clearing its submission. At idle it no longer needs the storage.
+                self.task = None;
+                #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+                if let Some(serial) = diagnostic {
+                    crate::log::note(b"ROLE_ENGINE_PROGRAM ticket_retired serial=", &[(b"", serial)]);
+                }
+                #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+                if let (Some((serial, request)), Ok(())) = (fenced, &retired) {
+                    use crate::log::{fields, put, put_hex, ring};
+                    let mut line = [0u8; 224];
+                    let at = put(&mut line, 0, b"ROLE_ENGINE_PROGRAM fenced serial=");
+                    let at = put_hex(&mut line, at, serial);
+                    let request = request.map(|work| [
+                        (&b" request="[..], u64::from(work.request)),
+                        (b" handle=", u64::from(work.handle.slot)),
+                        (b" generation=", u64::from(work.handle.generation)),
+                        (b" position=", u64::from(work.position)),
+                        (b" count=", u64::from(work.count)),
+                    ]);
+                    let end = fields(&mut line[at..], b"", request.as_ref().map_or(&[], |f| f.as_slice()));
+                    ring::record(&line[..at + end]);
+                }
+                return refusal.map_or_else(|| retired.map(|()| true), Err);
             }
             None => {
                 #[cfg(all(feature = "kernel", target_os = "none", not(test)))]

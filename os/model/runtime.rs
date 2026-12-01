@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Model-independent compiler/device ports. Bindings borrow retained model
 //! storage; the engine owns scheduling, its Step and completion publication.
-use super::program::{BindingSlots, CompletedStep, PreparedProgramStep, SlotLease, StepId};
+use super::program::{BindingSlots, CompletedStep, ProgramStep, SlotLease, StepId};
 use crate::{
     engine::policy::batch::{
         BatchIntent, PassDemand, PassLimit, ReadyRequest, SpecCosts, TokenBudget,
@@ -287,7 +287,7 @@ pub trait Runtime<'a> {
         _id: StepId,
         _plan: (BatchIntent<'_>, SlotLease<'a, 'a>),
         _checkout_worker_copy: &mut dyn FnMut() -> Option<crate::gpu::copy::Lease<'a>>,
-    ) -> Result<PreparedProgramStep<'a>> {
+    ) -> Result<ProgramStep<'a>> {
         Err(Error::State)
     }
     /// Prepare the round's initial original Programs for immutable

@@ -2,7 +2,7 @@
 use super::*;
 use crate::gpu::{execution::GpuDevice, program::TemplateStorage};
 use crate::model::program::{
-    test_support, LaunchOutcome, PreparedStep, StepId,
+    test_support, StepId, StepTicket,
 };
 use crate::step::{Completion, Op, Posted, Ticket};
 use crate::step::{Node, Status};
@@ -41,7 +41,7 @@ impl Device for Queue<'_> {
     }
 }
 
-fn prepare<R>(id: StepId, resources: R) -> PreparedStep<'static, R, 1> {
+fn prepare<R>(id: StepId, resources: R) -> StepTicket<'static, R, 1> {
     let node = Node {
         device: 0,
         op: Op::Gpu {
@@ -52,7 +52,7 @@ fn prepare<R>(id: StepId, resources: R) -> PreparedStep<'static, R, 1> {
         after: &[],
     };
     unsafe {
-        PreparedStep::new(
+        StepTicket::new(
             id,
             &[node],
             &[],
@@ -89,16 +89,10 @@ fn busy_preserves_preparation_and_cancel_waits_for_exact_ticket() {
         Err(Error::Capacity)
     ));
     let slot_id = slot.index();
-    let prepared = prepare(serial, (slot, Rc::clone(&held)));
-    let prepared = match unsafe { prepared.launch(&mut devices) } {
-        LaunchOutcome::Busy(prepared) => prepared,
-        _ => panic!("Busy must return the preparation"),
-    };
+    let mut flight = prepare(serial, (slot, Rc::clone(&held)));
+    assert_eq!(unsafe { flight.post(&mut devices) }, Ok(0));
     assert!(slots.reserve().is_none());
-    let mut flight = match unsafe { prepared.launch(&mut devices) } {
-        LaunchOutcome::Accepted(flight) => flight,
-        _ => panic!("the same Program should accept on retry"),
-    };
+    assert_eq!(unsafe { flight.post(&mut devices) }, Ok(1));
     assert!(matches!(
         unsafe { flight.poll(&mut devices) }.unwrap(),
         None
@@ -283,9 +277,8 @@ fn one_recording_rebinds_readback_and_holds_two_slots_through_fences() {
                 &[], &[Some(&gpu)], (), None,
             )
         }.ok().unwrap();
-        let LaunchOutcome::Accepted(mut flight) = (unsafe { step.launch(&mut [&mut gpu]) }) else {
-            panic!("recorded Program must submit");
-        };
+        let mut flight = step;
+        assert_eq!(unsafe { flight.post(&mut [&mut gpu]) }, Ok(1));
         assert!(unsafe { flight.poll(&mut [&mut gpu]) }.unwrap().is_none());
         if index == 0 {
             assert!(slots.reserve().is_none());

@@ -145,7 +145,7 @@ fn cancellation_drains_the_accepted_ticket() {
 #[test]
 fn pending_worker_copy_retains_its_ticket_and_release_until_retirement() {
     use crate::engine::{CpuKernels, CpuQueue};
-    use crate::model::program::PreparedStep;
+    use crate::model::program::StepTicket;
     use core::sync::atomic::{AtomicU32, Ordering};
 
     use core::task::Poll;
@@ -184,11 +184,8 @@ fn pending_worker_copy_retains_its_ticket_and_release_until_retirement() {
         let mut queue = CpuQueue::<1>::new();
         let (mut device, mut worker) = queue.split().unwrap();
         let id = StepId::reserve_after(0).unwrap();
-        let prepared = unsafe { PreparedStep::<_, 1>::new(id, &nodes, &[], (), None) }.unwrap();
-        let LaunchOutcome::Accepted(mut ticket) = (unsafe { prepared.launch(&mut [&mut device]) })
-        else {
-            panic!("the CPU peer must be accepted before it launches its COPY");
-        };
+        let mut ticket = unsafe { StepTicket::<_, 1>::new(id, &nodes, &[], (), None) }.unwrap();
+        assert_eq!(unsafe { ticket.post(&mut [&mut device]) }, Ok(1));
         let mut kernel = Kernel { called: false, result };
         assert!(!worker.run_one(&mut kernel));
         assert_eq!(release.load(Ordering::Acquire), 0);

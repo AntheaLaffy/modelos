@@ -134,7 +134,7 @@ impl<'a> BindingSlots<'a> {
     }
 }
 
-/// Unique ownership of the writable slot. PreparedStep and StepTicket hold
+/// Unique ownership of the writable slot. The Step ticket holds
 /// this value with their other owners for every accepted reader and writer.
 #[must_use]
 pub struct SlotLease<'s, 'a> {

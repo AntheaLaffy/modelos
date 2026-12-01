@@ -356,7 +356,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
             os_model::program::SlotLease<'a, 'a>,
         ),
         checkout_worker_copy: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
-    ) -> Result<os_model::program::PreparedProgramStep<'a>> {
+    ) -> Result<os_model::program::ProgramStep<'a>> {
         self.native_mut()
             .prepare_program_step(phase, batch, id, plan, checkout_worker_copy)
     }

@@ -7,10 +7,7 @@ pub use binding::{
     bind, install, BindingSlots, BoundProgram,
     InstalledProgram, SlotLease, SlotStorage,
 };
-pub use flight::{
-    step_storage_bytes, CompletedStep, LaunchOutcome, PreparedProgramStep, PreparedStep,
-    StepId, StepTicket,
-};
+pub use flight::{step_storage_bytes, CompletedStep, ProgramStep, StepId, StepTicket};
 
 #[cfg(test)]
 #[path = "../../../tests/support/gpu_program.rs"]

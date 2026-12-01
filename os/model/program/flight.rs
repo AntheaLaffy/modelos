@@ -85,7 +85,7 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
         gpu_ports: &[Option<&GpuDevice<'_, '_>>],
         resources: R,
         output: Option<&'d [UnsafeCell<i64>]>,
-    ) -> core::result::Result<PreparedStep<'d, (Self, R), 0>, (Error, StepId, Self, R)> {
+    ) -> core::result::Result<StepTicket<'d, (Self, R), 0>, (Error, StepId, Self, R)> {
         let validated = (|| {
             if output.is_some_and(|cells| cells.len() < batch.len()) {
                 return Err(Error::Capacity);
@@ -151,10 +151,11 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
             Ok(step)
         })();
         match validated {
-            Ok(step) => Ok(PreparedStep {
+            Ok(step) => Ok(StepTicket {
                 step,
-                resources: (self, resources),
+                resources: ManuallyDrop::new((self, resources)),
                 output,
+                busy_ns: 0,
             }),
             Err(error) => Err((error, id, self, resources)),
         }
@@ -172,7 +173,7 @@ pub fn step_storage_bytes(nodes: usize) -> Result<u64> {
 }
 
 /// One bound compute Program and its declared worker or copy peers.
-pub type PreparedProgramStep<'a> = PreparedStep<'a, (BoundProgram<'a, 'a, 'a>, ()), 0>;
+pub type ProgramStep<'a> = StepTicket<'a, (BoundProgram<'a, 'a, 'a>, ()), 0>;
 
 pub(super) fn next_id(floor: u64) -> Result<u64> {
     static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -200,17 +201,20 @@ impl StepId {
     }
 }
 
-/// Sealed once over immutable Work and a complete dependency list.
+/// Holds the sealed dependency graph and its resources from preparation
+/// until the exact accepted device work drains.
 #[must_use]
-pub struct PreparedStep<'a, R, const N: usize> {
+pub struct StepTicket<'a, R, const N: usize> {
     step: Step<'a, N>,
-    resources: R,
+    resources: ManuallyDrop<R>,
     output: Option<&'a [UnsafeCell<i64>]>,
+    busy_ns: u64,
 }
 
-impl<'a, R, const N: usize> PreparedStep<'a, R, N> {
+impl<'a, R, const N: usize> StepTicket<'a, R, N> {
     /// # Safety
-    /// The storage and fence requirements of [`BoundProgram::prepare_step`] apply.
+    /// The nodes and their device users observe the same fence contract as
+    /// a Step built by `BoundProgram::prepare_step`.
     #[cfg(test)]
     pub(crate) unsafe fn new(
         id: StepId,
@@ -222,68 +226,38 @@ impl<'a, R, const N: usize> PreparedStep<'a, R, N> {
         if nodes.is_empty() {
             return Err(Error::Invalid);
         }
-        Ok(Self { step: Step::new(id.0, nodes, batch)?, resources, output })
-    }
-
-    /// Cancel an unsubmitted preparation and borrow its drain proof.
-    pub(crate) fn withdraw(&mut self) -> CompletedStep<'_> {
-        self.step.cancel();
-        unsafe { self.step.retirement() }.expect("a withdrawn preparation has no device users")
+        Ok(Self {
+            step: Step::new(id.0, nodes, batch)?,
+            resources: ManuallyDrop::new(resources),
+            output,
+            busy_ns: 0,
+        })
     }
 
     /// # Safety
-    /// These are the actual, exclusively held adapters in device-index order.
-    /// Their queues contain no unrelated flight. They honor the Device fence
-    /// contract including after cancel and error.
-    pub unsafe fn launch(
-        mut self,
-        devices: &mut [&mut dyn Device],
-    ) -> LaunchOutcome<'a, R, N> {
-        let uncertain = match self.step.post_ready(devices) {
-            Ok(0) => return LaunchOutcome::Busy(self),
-            Ok(_) => false,
-            Err(Error::Quarantined) => true,
-            Err(error) => return LaunchOutcome::Rejected(error, self),
-        };
-        let ticket = StepTicket {
-            flight: ManuallyDrop::new(self),
-            busy_ns: 0,
-        };
-        if uncertain {
-            LaunchOutcome::Quarantined(ticket)
-        } else {
-            LaunchOutcome::Accepted(ticket)
+    /// These are the Step's exclusive device adapters in device-index order.
+    pub(crate) unsafe fn post(&mut self, devices: &mut [&mut dyn Device]) -> Result<usize> {
+        match self.step.post_ready(devices) {
+            Err(error) if error != Error::Quarantined => {
+                if self.step.has_posted_work() {
+                    self.step.quarantine();
+                    Err(Error::Quarantined)
+                } else {
+                    self.step.refuse(error);
+                    Ok(0)
+                }
+            }
+            result => result,
         }
     }
-}
 
-#[must_use]
-pub enum LaunchOutcome<'a, R, const N: usize> {
-    Busy(PreparedStep<'a, R, N>),
-    Rejected(Error, PreparedStep<'a, R, N>),
-    Accepted(StepTicket<'a, R, N>),
-    Quarantined(StepTicket<'a, R, N>),
-}
-
-/// Owns the same preparation after the first accepted Op. The owner
-/// reborrows its device adapters on each pass while this ticket retains the
-/// accepted storage.
-#[must_use]
-pub struct StepTicket<'a, R, const N: usize> {
-    flight: ManuallyDrop<PreparedStep<'a, R, N>>,
-    busy_ns: u64,
-}
-
-impl<R, const N: usize> StepTicket<'_, R, N> {
     /// Sum of the busy time reported by this Step's collected completions.
     pub fn device_busy_ns(&self) -> u64 {
         self.busy_ns
     }
 
     pub fn cancel(&mut self) {
-        if !self.flight.step.is_drained() {
-            self.flight.step.cancel();
-        }
+        self.step.cancel();
     }
 
     /// # Safety
@@ -294,29 +268,30 @@ impl<R, const N: usize> StepTicket<'_, R, N> {
         &mut self,
         devices: &mut [&mut dyn Device],
     ) -> Result<Option<CompletedStep<'_>>> {
-        let flight = &mut *self.flight;
-        if !flight.step.is_drained() {
-            flight.step.post_ready(devices)?;
+        if !self.step.is_drained() {
+            self.post(devices)?;
+        }
+        if !self.step.is_drained() && self.step.has_posted_work() {
             for (index, device) in devices.iter_mut().enumerate() {
                 let collected = device.poll().and_then(|completion| match completion {
                     Some(completion) => {
                         let elapsed = completion.busy_ns;
-                        flight.step.complete(index, completion)?;
+                        self.step.complete(index, completion)?;
                         self.busy_ns = self.busy_ns.saturating_add(elapsed);
                         Ok(())
                     }
                     None => Ok(()),
                 });
                 if collected.is_err() {
-                    flight.step.quarantine();
+                    self.step.quarantine();
                     return Err(Error::Quarantined);
                 }
             }
         }
         // This flight retains the original Step and every bound output cell.
-        let mut proof = unsafe { flight.step.retirement() };
+        let mut proof = unsafe { self.step.retirement() };
         if let Some(done) = proof.as_mut().filter(|done| done.succeeded()) {
-            done.output = flight.output;
+            done.output = self.output;
         }
         Ok(proof)
     }
@@ -324,20 +299,19 @@ impl<R, const N: usize> StepTicket<'_, R, N> {
     /// Return the retained owners after collection proves no accepted users
     /// remain. An early attempt returns the same ticket.
     pub fn retire(self) -> core::result::Result<R, Self> {
-        if !self.flight.step.is_drained() {
+        if !self.step.is_drained() {
             return Err(self);
         }
         let mut ticket = ManuallyDrop::new(self);
-        Ok(unsafe { ManuallyDrop::take(&mut ticket.flight) }.resources)
+        Ok(unsafe { ManuallyDrop::take(&mut ticket.resources) })
     }
 }
 
 impl<R, const N: usize> Drop for StepTicket<'_, R, N> {
     fn drop(&mut self) {
-        if self.flight.step.is_drained() {
-            // An abandoned unknown flight retains its owners. Returning its
-            // pins here could recycle memory still named by the device.
-            unsafe { ManuallyDrop::drop(&mut self.flight) };
+        if self.step.is_drained() || !self.step.has_posted_work() {
+            // An abandoned accepted flight still owns its pins.
+            unsafe { ManuallyDrop::drop(&mut self.resources) };
         }
     }
 }

@@ -21,7 +21,7 @@ use modelos_core::{
         program::{CoherentFlag, CopyOperands, CopySlot, WorkerCopy},
     },
     memory::state::transfer::MappedRange,
-    model::program::{PreparedProgramStep, CompletedStep, SlotLease, StepId},
+    model::program::{ProgramStep, CompletedStep, SlotLease, StepId},
     step::{Node, Op, Rows},
     Error, Phase, Result, Work,
 };
@@ -563,7 +563,7 @@ impl<'a> Native<'a> {
             SlotLease<'a, 'a>,
         ),
         checkout: &mut dyn FnMut() -> Option<gpu::copy::Lease<'a>>,
-    ) -> Result<PreparedProgramStep<'a>> {
+    ) -> Result<ProgramStep<'a>> {
         let worker = self.compiler.mtp_worker;
         let serial = id.get();
         let result = unsafe { self.prepare_hybrid_program_inner(phase, batch, id, plan, checkout) };
@@ -592,7 +592,7 @@ impl<'a> Native<'a> {
             SlotLease<'a, 'a>,
         ),
         checkout: &mut dyn FnMut() -> Option<gpu::copy::Lease<'a>>,
-    ) -> Result<PreparedProgramStep<'a>> {
+    ) -> Result<ProgramStep<'a>> {
         let mtp = self.uses_mtp();
         let worker = self.compiler.mtp_worker;
         let preparation = self.compiler.stable_preparation;

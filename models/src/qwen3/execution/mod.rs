@@ -426,7 +426,7 @@ impl<'a> Native<'a> {
             modelos_core::model::program::SlotLease<'a, 'a>,
         ),
         checkout: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
-    ) -> Result<modelos_core::model::program::PreparedProgramStep<'a>> {
+    ) -> Result<modelos_core::model::program::ProgramStep<'a>> {
         let preparation = self.compiler.stable_preparation;
         let (intent, slot) = plan;
         if self.compiler.model.hybrid() {
@@ -525,7 +525,7 @@ impl<'a> Native<'a> {
         id: modelos_core::model::program::StepId,
         output: &'a [UnsafeCell<i64>],
         sampled: bool,
-    ) -> Result<modelos_core::model::program::PreparedProgramStep<'a>> {
+    ) -> Result<modelos_core::model::program::ProgramStep<'a>> {
         let preparation = self.compiler.stable_preparation;
         let metadata = modelos_core::gpu::program::CopyOperands {
             source: slot.storage().rows.address(),
@@ -619,7 +619,7 @@ impl<'a> Native<'a> {
             },
         );
         let ports = [Some(&self.device)];
-        let prepared_step: modelos_core::model::program::PreparedProgramStep<'a> = match unsafe {
+        let prepared_step: modelos_core::model::program::ProgramStep<'a> = match unsafe {
             bound.prepare_step(
                 id,
                 nodes,
