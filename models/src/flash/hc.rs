@@ -74,7 +74,6 @@ impl<'image> Model<'image> {
         &self,
         p: &Read<'_>,
         batch: &[Work],
-        operands: &[&Mapping],
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let role = match p.half {
@@ -105,7 +104,6 @@ impl<'image> Model<'image> {
                 injection: Some(wi),
             },
             batch,
-            operands,
             sink,
         )
     }
@@ -113,7 +111,6 @@ impl<'image> Model<'image> {
         &self,
         p: &Output<'_>,
         batch: &[Work],
-        operands: &[&Mapping],
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let weights = self.prompt().weights();
@@ -129,7 +126,7 @@ impl<'image> Model<'image> {
         if (w.norm.kind, w.down.kind, w.up.kind) != (0, 30, 30) {
             return Err(gpu::Error::Invalid);
         }
-        self.read_calls(p.rows, false, &p.buffers, &w, batch, operands, sink)
+        self.read_calls(p.rows, false, &p.buffers, &w, batch, sink)
     }
     #[allow(clippy::too_many_arguments)]
     fn read_calls(
@@ -139,7 +136,6 @@ impl<'image> Model<'image> {
         buffers: &Buffers<'_>,
         weights: &ReadWeights,
         batch: &[Work],
-        operands: &[&Mapping],
         sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
         let g = self.geometry();

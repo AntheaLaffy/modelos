@@ -50,7 +50,7 @@ pub struct Initial {
     pub last_used: u64,
     pub bytes: u64,
     pub cpu: u64,
-    pub epoch: u64,
+    _reserved: u64,
     pub readers: u32,
     pub moving: u32,
     pub preferred: u32,
@@ -139,7 +139,6 @@ fn parse(data: &[u8]) -> Result<Experts<'_>> {
                 || (i.flags & 1 != 0 && i.ram_gpu_va == 0)
                 || i.bytes != f.bytes
                 || i.cpu != 0
-                || i.epoch != 0
                 || i.readers != 0
                 || i.moving != 0
             {

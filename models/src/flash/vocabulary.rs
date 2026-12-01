@@ -1387,7 +1387,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     },
                 };
                 self.model
-                    .hc_output_calls(&p, self.batch, self.operands, &mut sink)
+                    .hc_output_calls(&p, self.batch, &mut sink)
             }
             "hc_read" => {
                 let p = Read {
@@ -1410,7 +1410,7 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     },
                 };
                 self.model
-                    .hc_read_calls(&p, self.batch, self.operands, &mut sink)
+                    .hc_read_calls(&p, self.batch, &mut sink)
             }
             "gdn" => {
                 let p = Gdn {
@@ -1972,7 +1972,6 @@ impl<'image> Model<'image> {
                 return Err(gpu::Error::Invalid);
             }
         }
-        let private = [storage.descriptors, storage.push, storage.signal];
         let mtp_inputs = core::cell::Cell::new([None; 2]);
         let mut program = self
             .record_sequence(registry, storage, key, batch, operands, |sequence| {

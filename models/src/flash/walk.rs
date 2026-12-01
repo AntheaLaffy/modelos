@@ -168,9 +168,9 @@ struct Fills {
     entries: [AtomicU32; MAX_MISSES],
     /// The pool slot that holds each entry's blob, once filled.
     slots: [AtomicU32; MAX_MISSES],
-    /// The CPU share's board: the generation (bits 32 up), its entry count
+    /// The CPU share's board: the fence (bits 32 up), its entry count
     /// (bits 16 to 31) and the next entry to take (bits 0 to 15), the step,
-    /// tokens, pairs and entries of that generation, how many are computed,
+    /// tokens, pairs and entries of that fence, how many are computed,
     /// and whether one failed. The walk sets it per step; it and its helpers
     /// take entries from it.
     board: AtomicU64,
@@ -231,7 +231,7 @@ struct Fills {
     tail_skipped: AtomicU64,
     /// The request number once every requested blob is in the pool.
     filled: AtomicU32,
-    /// The reader has no remaining writer for this request generation.
+    /// The reader has no remaining writer for this request fence.
     quiet: AtomicU32,
     source: source::Task,
     compute: compute::Task,
@@ -256,11 +256,11 @@ struct Fills {
     bad_y: AtomicU32,
 }
 
-/// One source request, not a Step completion. Its generation distinguishes
+/// One source request, not a Step completion. Its fence distinguishes
 /// successive requests for the same layer and Expert set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct PromptFill {
-    generation: u32,
+    fence: u32,
     layer: u32,
     count: u32,
 }
@@ -285,25 +285,25 @@ impl Fills {
         if self.filled.load(Ordering::Acquire) != previous {
             return Err(Error::State);
         }
-        let generation = previous.wrapping_add(1).max(1);
+        let fence = previous.wrapping_add(1).max(1);
         for (cell, &expert) in self.entries.iter().zip(experts) {
             cell.store(expert, Ordering::Relaxed);
         }
         self.layer.store(layer, Ordering::Relaxed);
         self.count.store(experts.len() as u32, Ordering::Relaxed);
-        self.requested.store(generation, Ordering::Release);
+        self.requested.store(fence, Ordering::Release);
         if experts.is_empty() {
-            self.filled.store(generation, Ordering::Release);
-            self.quiet.store(generation, Ordering::Release);
+            self.filled.store(fence, Ordering::Release);
+            self.quiet.store(fence, Ordering::Release);
         }
         Ok(PromptFill {
-            generation,
+            fence,
             layer,
             count: experts.len() as u32,
         })
     }
     fn wait_quiet(&self, request: PromptFill) -> Result<()> {
-        while self.quiet.load(Ordering::Acquire) != request.generation {
+        while self.quiet.load(Ordering::Acquire) != request.fence {
             core::hint::spin_loop();
         }
         if !self.complete(request)? {
@@ -312,10 +312,7 @@ impl Fills {
         Ok(())
     }
     fn complete(&self, request: PromptFill) -> Result<bool> {
-        if self.requested.load(Ordering::Acquire) != request.generation {
-            return Err(Error::State);
-        }
-        if self.filled.load(Ordering::Acquire) != request.generation {
+        if self.filled.load(Ordering::Acquire) != request.fence {
             return Ok(false);
         }
         if self.failed.load(Ordering::Acquire) != 0 {
@@ -342,11 +339,10 @@ impl Fills {
     /// CPU share is (`spent_compute`).
     fn run_share(
         &self,
-        args: u64,
         execute: impl FnMut(&compute::Descriptor, i32, usize) -> Result<()>,
     ) -> Result<()> {
         let started = round_clock();
-        let result = self.compute.run_with(args, execute);
+        let result = self.compute.run_with(execute);
         self.spent_compute
             .fetch_add(round_clock().saturating_sub(started), Ordering::Relaxed);
         result
@@ -863,7 +859,7 @@ impl Filler {
     }
     /// Stage prepared PLE row ids/destination without starting their reads.
     /// The source Op on the same Step enables the existing reader and waits
-    /// for its quiet PLE generation before completing.
+    /// for its quiet PLE fence before completing.
     /// # Safety
     /// Exclusive owner after prior readers drain. `out` holds rows.len() *
     /// HEAD_DIM floats. Keep rows and out pinned/exclusive until this same
@@ -901,9 +897,9 @@ impl Filler {
     /// # Safety
     /// The prepared input's actual CPU Op completed successfully in this Step.
     /// Its state word and the reader's ready report never replace completion.
-    pub unsafe fn finish_prompt_inputs(&self, source: PromptSource) -> Result<()> {
-        let round = self.fills.source.ple(source)?.ok_or(Error::Invalid)?;
-        let fill = self.fills.source.request(source)?;
+    pub unsafe fn finish_prompt_inputs(&self) -> Result<()> {
+        let round = self.fills.source.ple()?.ok_or(Error::Invalid)?;
+        let fill = self.fills.source.request()?;
         if !self.fills.complete(fill)?
             || self.fills.ple_ready.load(Ordering::Acquire) != round
             || self.fills.ple_quiet.load(Ordering::Acquire) != round
@@ -912,7 +908,7 @@ impl Filler {
         }
         self.ple_count.set(0);
         self.ple_selected.set(core::ptr::null());
-        self.fills.source.clear(source)
+        self.fills.source.clear()
     }
     /// Stage the descriptor only; its accepted CPU Op starts the fill.
     /// # Safety
@@ -931,25 +927,25 @@ impl Filler {
     /// # Safety
     /// The source CPU Op has completed successfully in this same Step.
     /// A task state word alone never replaces its device completion.
-    pub(crate) unsafe fn claim_prompt_source(&self, source: PromptSource) -> Result<PromptFill> {
-        if self.prompt.get().is_some() || self.fills.source.ple(source)?.is_some() {
+    pub(crate) unsafe fn claim_prompt_source(&self) -> Result<PromptFill> {
+        if self.prompt.get().is_some() || self.fills.source.ple()?.is_some() {
             return Err(Error::State);
         }
-        let request = self.fills.source.request(source)?;
+        let request = self.fills.source.request()?;
         if !self.fills.complete(request)?
-            || self.fills.quiet.load(Ordering::Acquire) != request.generation
+            || self.fills.quiet.load(Ordering::Acquire) != request.fence
         {
             return Err(Error::State);
         }
         self.prompt.set(Some(request));
-        self.fills.source.clear(source)?;
+        self.fills.source.clear()?;
         Ok(request)
     }
     /// # Safety
     /// The Step drained. A staged descriptor that never posted starts no I/O;
     /// an accepted descriptor must have completed before it is abandoned.
-    pub unsafe fn abandon_prompt_source(&self, source: PromptSource) -> Result<()> {
-        if self.fills.source.ple(source)?.is_some() {
+    pub unsafe fn abandon_prompt_source(&self) -> Result<()> {
+        if self.fills.source.ple()?.is_some() {
             // For an unposted descriptor this prevents a later serve pass
             // from starting its reads after the cancelled Step retired.
             #[cfg(feature = "kernel")]
@@ -966,7 +962,7 @@ impl Filler {
             self.ple_cursor.set(0);
             self.ple_selected.set(core::ptr::null());
         }
-        self.fills.source.clear(source)
+        self.fills.source.clear()
     }
     pub(crate) fn prompt_ready(&self, request: PromptFill) -> Result<bool> {
         if self.prompt.get() != Some(request) {
@@ -1107,8 +1103,8 @@ impl Filler {
     /// # Safety
     /// Same Step's accepted CPU Op has drained (including failure/cancel),
     /// or this descriptor never posted. Only then can its source be released.
-    pub(crate) unsafe fn retire_prompt_compute(&self, task: PromptCompute) -> Result<()> {
-        self.fills.compute.clear(task)
+    pub(crate) unsafe fn retire_prompt_compute(&self) -> Result<()> {
+        self.fills.compute.clear()
     }
     /// Release the source request after its readers and disk operations drain.
     ///
@@ -1117,7 +1113,7 @@ impl Filler {
     pub(crate) unsafe fn end_prompt(&self, request: PromptFill) -> Result<()> {
         if self.prompt.get() != Some(request)
             || !self.fills.compute.idle()
-            || self.fills.filled.load(Ordering::Acquire) != request.generation
+            || self.fills.filled.load(Ordering::Acquire) != request.fence
         {
             return Err(Error::State);
         }
@@ -2289,20 +2285,20 @@ impl<'a> Walk<'a> {
         if count > MAX_MISSES || count >= 1 << 16 {
             return Err(Error::Capacity);
         }
-        // The count is in the board word with the generation, so an entry is
-        // taken only while its own generation is open. With the count in a
-        // field of its own, a helper that found the last generation fully
-        // taken could read this one's larger count before the generation
+        // The count is in the board word with the fence, so an entry is
+        // taken only while its own fence is open. With the count in a
+        // field of its own, a helper that found the last fence fully
+        // taken could read this one's larger count before the fence
         // moved, take one past the old end, compute it over a mix of the two
         // steps and count it as done for this one: rows of `ymiss` changed
         // after they were written and the walk raised `flag` while a helper
         // was still writing (`late` 18 and 23 in graph-native-route-co11
         // and co12; picks differing at 1 to 3 of 256 positions a boot).
-        let generation = (fills.board.load(Ordering::Relaxed) >> 32) + 1;
+        let fence = (fills.board.load(Ordering::Relaxed) >> 32) + 1;
         fills
             .board
-            .store(generation << 32 | (count as u64) << 16, Ordering::Release);
-        self.take(generation);
+            .store(fence << 32 | (count as u64) << 16, Ordering::Release);
+        self.take(fence);
         while fills.board_done.load(Ordering::Acquire) < count as u32 {
             core::hint::spin_loop();
         }
@@ -2311,14 +2307,14 @@ impl<'a> Walk<'a> {
         }
         Ok(())
     }
-    /// Take and compute the board's entries of `generation` until none are
+    /// Take and compute the board's entries of `fence` until none are
     /// left. An entry is taken by moving the board's cursor past it, so the
-    /// step, rows and slots read before the move are that generation's.
-    fn take(&self, generation: u64) {
+    /// step, rows and slots read before the move are that fence's.
+    fn take(&self, fence: u64) {
         let fills = unsafe { &*self.fills };
         loop {
             let cursor = fills.board.load(Ordering::Acquire);
-            if cursor >> 32 != generation {
+            if cursor >> 32 != fence {
                 return;
             }
             let step = fills.board_step.load(Ordering::Relaxed);
@@ -2427,16 +2423,14 @@ impl CpuKernels for Walk<'_> {
             unsafe { super::runtime::Composition::run_prompt_route(args, rows) }
         } else if kernel == PROMPT_SOURCE {
             let fills = unsafe { &*self.fills };
-            let core::task::Poll::Ready(result) = fills.source.run(fills, args) else {
+            let core::task::Poll::Ready(result) = fills.source.run(fills) else {
                 return core::task::Poll::Pending;
             };
             result
         } else if kernel == PROMPT_COMPUTE {
             let fills = unsafe { &*self.fills };
             let scratch = self.scratch;
-            fills.run_share(args, |d, expert, blob| {
-                compute::execute(d, expert, blob, scratch)
-            })
+            fills.run_share(|d, expert, blob| compute::execute(d, expert, blob, scratch))
         } else if kernel == ROUND {
             let core::task::Poll::Ready(result) = self.walk_round(args, rows) else {
                 return core::task::Poll::Pending;

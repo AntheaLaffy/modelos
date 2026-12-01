@@ -1069,8 +1069,8 @@ impl<'a> FlashSlot<'a> {
         // reader, and one CPU Op computes them all. A share the last GPU
         // group already prefetched (`next_group_source`) is that request.
         if round.cpu < g.experts as usize {
-            if let Some(source) = round.source {
-                let fill = unsafe { filler.claim_prompt_source(source) }?;
+            if round.source.is_some() {
+                let fill = unsafe { filler.claim_prompt_source() }?;
                 round.cpu = cpu_source_end(round.cpu, self.cpu_sources()?, fill.count());
                 round.fill = Some(fill);
                 round.source = None;
@@ -1375,7 +1375,7 @@ impl<'a> FlashSlot<'a> {
             let filler = self.filler.ok_or(Error::State)?;
             match r.phase {
                 Phase::Inputs => {
-                    unsafe { filler.finish_prompt_inputs(r.source.ok_or(Error::State)?) }?;
+                    unsafe { filler.finish_prompt_inputs() }?;
                     r.source = None;
                     if r.owned {
                         return self.native_begin_state(&mut r, nodes);
@@ -1491,12 +1491,12 @@ impl<'a> FlashSlot<'a> {
                 }
                 Phase::CpuSource => {
                     r.fill =
-                        Some(unsafe { filler.claim_prompt_source(r.source.ok_or(Error::State)?) }?);
+                        Some(unsafe { filler.claim_prompt_source() }?);
                     r.source = None;
                     self.prompt_cpu_compute(&mut r, nodes)
                 }
                 Phase::CpuCompute => {
-                    unsafe { filler.retire_prompt_compute(r.compute.ok_or(Error::State)?) }?;
+                    unsafe { filler.retire_prompt_compute() }?;
                     r.compute = None;
                     unsafe { filler.end_prompt(r.fill.ok_or(Error::State)?) }?;
                     r.fill = None;
@@ -1639,12 +1639,12 @@ impl<'a> FlashSlot<'a> {
             r.transfer = None;
         }
         let filler = self.filler.ok_or(Error::State)?;
-        if let Some(task) = r.compute {
-            unsafe { filler.retire_prompt_compute(task) }?;
+        if r.compute.is_some() {
+            unsafe { filler.retire_prompt_compute() }?;
             r.compute = None;
         }
-        if let Some(source) = r.source {
-            unsafe { filler.abandon_prompt_source(source) }?;
+        if r.source.is_some() {
+            unsafe { filler.abandon_prompt_source() }?;
             r.source = None;
         }
         if let Some(fill) = r.fill {

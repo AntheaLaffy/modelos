@@ -47,7 +47,7 @@ impl<'a> FlashSlot<'a> {
             return Ok(0);
         }
         let filler = self.filler.ok_or(Error::State)?;
-        let fill = unsafe { filler.claim_prompt_source(source) }?;
+        let fill = unsafe { filler.claim_prompt_source() }?;
         round.source = None;
         round.fill = Some(fill);
         let stage = self.prepare_transfer(round, ring, nodes)?;
@@ -141,7 +141,7 @@ impl<'a> FlashSlot<'a> {
             return self.group_after_stage(round, nodes);
         }
         round.fill = Some(unsafe {
-            self.filler.ok_or(Error::State)?.claim_prompt_source(round.source.ok_or(Error::State)?)
+            self.filler.ok_or(Error::State)?.claim_prompt_source()
         }?);
         round.source = None;
         round.phase = Phase::GroupStage;

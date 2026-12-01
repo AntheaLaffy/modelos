@@ -173,7 +173,7 @@ impl<'a> Layer<'a> {
     /// One pair per core at a time is the ring depth, so this is as wide as
     /// the cores the caller provisioned and no wider. Each completion is
     /// checked against the ticket it belongs to, so a ring that reports
-    /// another pair's work is a stale completion rather than a silent pass.
+    /// another pair's work reports a device error.
     pub fn run_workers(
         &self,
         devices: &mut [modelos_core::engine::CpuDevice<'_, 1>],
@@ -215,7 +215,7 @@ impl<'a> Layer<'a> {
                 core::hint::spin_loop();
             };
             if completed.ticket != (Ticket { step: 1, op: 0 }) {
-                return Err(Error::Stale);
+                return Err(Error::Engine);
             }
             completed.result?;
             outstanding -= 1;
@@ -241,7 +241,7 @@ impl<'a> Layer<'a> {
             let ticket = Ticket { step: 1, op: 0 };
             let completed = queue.run_once(&mut kernels, ticket, &route.op(), &[])?;
             if completed.ticket != ticket {
-                return Err(Error::Stale);
+                return Err(Error::Engine);
             }
             completed.result?;
         }

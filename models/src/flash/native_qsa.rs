@@ -535,7 +535,6 @@ impl super::Model<'_> {
         operands: &[&'a modelos_core::gpu::page_tables::Mapping],
     ) -> Result<(
         modelos_core::memory::state::transfer::MappedRange<'a>,
-        [modelos_core::memory::state::transfer::MappedRange<'a>; 2],
         Scaling,
         RopeTable,
     )> {
@@ -561,13 +560,9 @@ impl super::Model<'_> {
             return Err(Error::Unsupported);
         }
         let bytes = u64::from(r.max_pos) * u64::from(g.rope_dims / 2) * 4;
-        let tables = [
-            super::program::locate(operands, r.cos, bytes)?,
-            super::program::locate(operands, r.sin, bytes)?,
-        ];
+
         Ok((
             gamma,
-            tables,
             Scaling {
                 theta: r.theta_scale,
                 frequency: r.freq_scale,
@@ -590,8 +585,7 @@ impl super::Model<'_> {
         operands: &[&modelos_core::gpu::page_tables::Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let (gamma, tables, scaling, table) =
-            self.native_qsa_norm(p.layer, p.rows, 22, operands)?;
+        let (gamma, scaling, table) = self.native_qsa_norm(p.layer, p.rows, 22, operands)?;
         let g = self.geometry();
         let raw = self.state().map_err(|_| Error::Invalid)?;
         let state = super::state::qsa_layer(raw, p.layer / g.attention_interval)
@@ -682,8 +676,7 @@ impl super::Model<'_> {
         operands: &[&modelos_core::gpu::page_tables::Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let (gamma, tables, scaling, table) =
-            self.native_qsa_norm(p.layer, p.rows, 21, operands)?;
+        let (gamma, scaling, table) = self.native_qsa_norm(p.layer, p.rows, 21, operands)?;
         let g = self.geometry();
         let vectors = p.rows.checked_mul(g.heads).ok_or(Error::Bounds)?;
         let n = u64::from(vectors) * u64::from(g.head_dim) * 4;

@@ -250,28 +250,6 @@ impl Model<'_> {
         let mixed = p.mixed.head(rows * u64::from(g.n) * 4)?;
         let partial_bytes = rows * u64::from(g.hc) * 2 * u64::from(g.lr + g.hc) * 4;
         let scratch = p.scratch.head(partial_bytes + rows * u64::from(g.hc) * 4)?;
-        let mut reads =
-            heapless::Vec::<_, 6>::from_slice(&[norm, down, up]).map_err(|_| Error::Bounds)?;
-        let mut writes = heapless::Vec::<_, 6>::from_slice(&[low, scales, mixed, scratch])
-            .map_err(|_| Error::Bounds)?;
-        if let Some(inject) = inject {
-            reads.push(inject).map_err(|_| Error::Bounds)?;
-        }
-        if let Some(injection) = injection.filter(|_| inject.is_some()) {
-            writes.push(injection).map_err(|_| Error::Bounds)?;
-        }
-        if let Some((output, previous)) = p.previous {
-            reads
-                .push(output.head(rows * u64::from(g.n) * 4)?)
-                .map_err(|_| Error::Bounds)?;
-            reads
-                .push(previous.head(rows * u64::from(g.hc) * 4)?)
-                .map_err(|_| Error::Bounds)?;
-            writes.push(residual).map_err(|_| Error::Bounds)?;
-        } else {
-            reads.push(residual).map_err(|_| Error::Bounds)?;
-        }
-
         let mut args = [Row::default(); MAX_ROWS];
         for (i, a) in args[..p.rows as usize].iter_mut().enumerate() {
             let row = i as u64;

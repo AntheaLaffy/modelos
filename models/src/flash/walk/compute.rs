@@ -32,14 +32,13 @@ pub(crate) struct PromptRows {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct PromptCompute {
-    epoch: u32,
     rows: u32,
 }
 impl PromptCompute {
     pub(crate) fn op(self) -> Op<'static> {
         Op::Cpu {
             kernel: PROMPT_COMPUTE,
-            args: u64::from(self.epoch),
+            args: 0,
             rows: Rows {
                 first: 0,
                 count: self.rows,
@@ -64,7 +63,6 @@ pub(super) struct Descriptor {
     pub top_k: u32,
 }
 pub(super) struct Task {
-    epoch: AtomicU32,
     state: AtomicU32,
     descriptor: UnsafeCell<Option<Descriptor>>,
     /// Each Expert of the staged share and the CPU address of its RAM-tier
@@ -80,7 +78,6 @@ unsafe impl Sync for Task {}
 impl Task {
     pub const fn new() -> Self {
         Self {
-            epoch: AtomicU32::new(0),
             state: AtomicU32::new(IDLE),
             descriptor: UnsafeCell::new(None),
             experts: UnsafeCell::new([0; MAX_MISSES]),
@@ -131,25 +128,18 @@ impl Task {
             experts[k] = expert;
             blobs[k] = blob;
         }
-        let epoch = self.epoch.load(Ordering::Relaxed).wrapping_add(1).max(1);
+
         *self.descriptor.get() = Some(d);
-        self.epoch.store(epoch, Ordering::Relaxed);
+
         self.state.store(STAGED, Ordering::Release);
-        Ok(PromptCompute {
-            epoch,
-            rows: d.rows,
-        })
+        Ok(PromptCompute { rows: d.rows })
     }
     /// Every Expert of the staged share in order, `execute` with its blob;
     /// the first failure ends the share.
     pub fn run_with(
         &self,
-        args: u64,
         mut execute: impl FnMut(&Descriptor, i32, usize) -> Result<()>,
     ) -> Result<()> {
-        if args != u64::from(self.epoch.load(Ordering::Acquire)) {
-            return Err(Error::Stale);
-        }
         self.state
             .compare_exchange(STAGED, RUNNING, Ordering::AcqRel, Ordering::Acquire)
             .map_err(|_| Error::State)?;
@@ -167,10 +157,8 @@ impl Task {
     /// # Safety
     /// Unposted descriptor, or its accepted Op has actually drained; DONE is
     /// not a replacement for the device completion consumed by the Step.
-    pub unsafe fn clear(&self, task: PromptCompute) -> Result<()> {
-        if self.epoch.load(Ordering::Acquire) != task.epoch
-            || !matches!(self.state.load(Ordering::Acquire), STAGED | DONE)
-        {
+    pub unsafe fn clear(&self) -> Result<()> {
+        if !matches!(self.state.load(Ordering::Acquire), STAGED | DONE) {
             return Err(Error::State);
         }
         *self.descriptor.get() = None;
@@ -243,16 +231,15 @@ mod tests {
     }
     struct Control<'a> {
         filler: &'a Filler,
-        task: PromptCompute,
         failed: bool,
         calls: usize,
         slots: usize,
     }
     impl CpuKernels for Control<'_> {
-        fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> core::task::Poll<Result<()>> {
+        fn run(&mut self, kernel: u64, _args: u64, rows: Rows) -> core::task::Poll<Result<()>> {
             assert_eq!(kernel, PROMPT_COMPUTE);
             assert_eq!((rows.first, rows.count), (0, 512));
-            core::task::Poll::Ready(self.filler.fills.compute.run_with(args, |d, expert, blob| {
+            core::task::Poll::Ready(self.filler.fills.compute.run_with(|d, expert, blob| {
                 // Record descriptor dispatch only. Host control tests do
                 // not substitute any arithmetic for the production kernels.
                 assert_eq!((expert, d.rows, d.top_k, d.count), (7, 512, 8, 1));
@@ -261,7 +248,7 @@ mod tests {
                     (0x1000, 0x2000, self.slots, 0x4000, 0x5000)
                 );
                 assert_eq!(
-                    unsafe { self.filler.retire_prompt_compute(self.task) },
+                    unsafe { self.filler.retire_prompt_compute() },
                     Err(Error::State)
                 );
                 assert_eq!(
@@ -291,7 +278,7 @@ mod tests {
         ] {
             let filler = Filler::new();
             let fill = PromptFill {
-                generation: 1,
+                fence: 1,
                 layer: 0,
                 count: 1,
             };
@@ -323,7 +310,6 @@ mod tests {
             }
             let mut control = Control {
                 filler: &filler,
-                task,
                 failed,
                 calls: 0,
                 slots,
@@ -346,7 +332,7 @@ mod tests {
                     Status::Complete
                 }
             );
-            unsafe { filler.retire_prompt_compute(task) }.unwrap();
+            unsafe { filler.retire_prompt_compute() }.unwrap();
             unsafe { filler.end_prompt(fill) }.unwrap();
             assert!(filler.fills.compute.idle());
         }
@@ -368,7 +354,7 @@ mod tests {
         let mut seen = std::vec::Vec::new();
         filler
             .fills
-            .run_share(u64::from(task.epoch), |d, expert, blob| {
+            .run_share(|d, expert, blob| {
                 assert_eq!(d.count, 4);
                 seen.push((expert, blob));
                 std::thread::sleep(std::time::Duration::from_micros(20));
@@ -382,7 +368,7 @@ mod tests {
         );
         assert!(filler.state().spent_compute >= 80_000);
         // A failed Expert ends the share; the time still counts.
-        unsafe { filler.retire_prompt_compute(task) }.unwrap();
+        unsafe { filler.retire_prompt_compute() }.unwrap();
         let task = unsafe {
             filler.fills.compute.stage(
                 Descriptor {
@@ -395,7 +381,7 @@ mod tests {
         .unwrap();
         let mut calls = 0;
         assert_eq!(
-            filler.fills.run_share(u64::from(task.epoch), |_, _, _| {
+            filler.fills.run_share(|_, _, _| {
                 calls += 1;
                 if calls == 2 {
                     Err(Error::Engine)
@@ -406,7 +392,7 @@ mod tests {
             Err(Error::Engine)
         );
         assert_eq!(calls, 2);
-        unsafe { filler.retire_prompt_compute(task) }.unwrap();
+        unsafe { filler.retire_prompt_compute() }.unwrap();
         // An entry with no blob is refused before anything is staged.
         assert_eq!(
             unsafe {

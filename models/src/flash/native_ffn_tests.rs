@@ -46,7 +46,6 @@ fn expert_input_quantizer_keeps_original_i64_abi_and_separate_image() {
             let mut owner = support::Owner::new();
             let input = owner.map(0xdd00000000, 8 * 2560 * 4);
             let output = owner.map(0xdd01000000, 8 * 80 * 36);
-            let maps = [&input, &output];
             for rows in 1..=8 {
                 let p = crate::flash::native_mmvq::QuantizeInput {
                     inputs: 2560,

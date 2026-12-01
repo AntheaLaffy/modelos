@@ -40,7 +40,7 @@ impl<'a, 'image> ExpertBlob<'a, 'image> {
     /// # Safety
     /// The owner completed the exact Image Expert transfer into data, retained
     /// its Object/assignment, and excludes relocation and writers until drainage
-    /// of every submitted reader, including cancellation/error/quarantine.
+    /// of every submitted reader, including cancellation or failure.
     pub unsafe fn after_transfer(
         model: &'a Model<'image>,
         layer: u32,
@@ -402,26 +402,6 @@ impl<'image> Model<'image> {
             return Err(gpu::Error::Invalid);
         }
         let weight = super::program::locate(operands, w.data, u64::from(g.n) * 2)?;
-
-        for (i, (role, k, n)) in [(29, g.n, g.ff), (30, g.n, g.ff), (31, g.ff, g.n)]
-            .into_iter()
-            .enumerate()
-        {
-            let w = weights
-                .tensor(p.layer, role)
-                .map_err(|_| gpu::Error::Invalid)?;
-            if (w.ne0, w.ne1.max(1)) != (k, n) {
-                return Err(gpu::Error::Invalid);
-            }
-            let b = (0..weights.blocks())
-                .map(|i| weights.block(i))
-                .find(|b| b.as_ref().is_ok_and(|b| b.kind == w.kind))
-                .ok_or(gpu::Error::Unsupported)?
-                .map_err(|_| gpu::Error::Invalid)?;
-            if k % b.elements != 0 {
-                return Err(gpu::Error::Invalid);
-            }
-        }
 
         let proj = |role, k, n, input, output| Projection {
             weight: WeightId::Layer {

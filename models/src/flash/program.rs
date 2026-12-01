@@ -309,7 +309,7 @@ impl<'a, 'image> Program<'a, 'image> {
     /// writes are system-visible before X and whose success result is separately
     /// collected. X supplies ordering only, never CPU success or Op completion.
     /// Exclude unrelated writers; retain every producer/consumer and mapping
-    /// until that whole Step drains, even after cancel/error/quarantine/timeout.
+    /// until that whole Step drains, even after cancellation or failure.
     pub unsafe fn submission<'b>(
         &'b self,
         mappings: &'b [&'b Mapping],

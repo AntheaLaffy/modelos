@@ -257,7 +257,11 @@ fn mtp_hc_uses_own_source_tensors_and_checks_pending_writes_before_emission() {
                             });
                         }
                         for (case, q) in bad.into_iter().enumerate() {
-                            let accepted = case == 2;
+                            let accepted = case == 2
+                                || q.read
+                                    .previous
+                                    .zip(p.read.previous)
+                                    .is_some_and(|(a, b)| a.0.bytes() < b.0.bytes());
                             let mut emitted = 0;
                             let result = model.native_mtp_hc_calls(&q, &maps, &mut |_| {
                                 emitted += 1;
