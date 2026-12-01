@@ -2554,7 +2554,52 @@ impl<'c> Resources<'c> {
 mod growth_target_tests {
     use super::Resources;
 
+    #[test]
+    fn only_a_request_the_pool_cannot_hold_grows_past_the_share_into_ram() {
+        assert!(!Resources::growth_may_use_ram(1315, 8192));
+        assert!(!Resources::growth_may_use_ram(8192, 8192));
+        assert!(Resources::growth_may_use_ram(8193, 8192));
+        assert!(!Resources::growth_may_use_ram(0, 8192), "nothing waits");
+    }
 
+    #[test]
+    fn a_growth_tries_twice_the_pool_then_the_demand_itself() {
+        assert_eq!(
+            Resources::growth_targets(140_000, 131_072, u32::MAX),
+            [Some(262_144), Some(140_000)]
+        );
+        // A demand past twice the pool is tried once, as itself.
+        assert_eq!(
+            Resources::growth_targets(300_000, 131_072, u32::MAX),
+            [Some(300_000), None]
+        );
+        assert_eq!(
+            Resources::growth_targets(3, 2, u32::MAX),
+            [Some(4), Some(3)]
+        );
+        // Clamped to the u32 range the layouts take.
+        assert_eq!(
+            Resources::growth_targets(u64::MAX, 1, u32::MAX),
+            [Some(u32::MAX), None]
+        );
+    }
+
+    #[test]
+    fn a_growth_stops_at_the_largest_layout_and_asks_nothing_past_it() {
+        assert_eq!(
+            Resources::growth_targets(1_004_316, 8_192, 262_144),
+            [Some(262_144), None]
+        );
+        assert_eq!(
+            Resources::growth_targets(1_004_316, 262_144, 262_144),
+            [None, None]
+        );
+        assert_eq!(
+            Resources::growth_targets(140_000, 131_072, 200_000),
+            [Some(200_000), Some(140_000)]
+        );
+        assert_eq!(Resources::growth_targets(9, 16, 262_144), [None, None]);
+    }
 }
 
 #[cfg(test)]
@@ -2771,5 +2816,17 @@ mod mapping_pressure_tests {
         addresses.release(lease.ticket).unwrap();
         assert!(kv.retire(&mut memory).is_ok());
     }
-}
 
+    #[test]
+    fn a_refused_finish_or_uncertain_map_never_becomes_a_capacity_wait() {
+        for (error, finish) in [
+            (memory::Error::Capacity, true),
+            (memory::Error::Uncertain, false),
+        ] {
+            let mut waiting = Some(Tier::Ram);
+            let refused = Err((error, finish, 4));
+            assert_eq!(mapping_progress(&mut waiting, refused), refused);
+            assert_eq!(waiting, None);
+        }
+    }
+}
