@@ -58,9 +58,9 @@ with patch.object(flash_image,'directory',configured):
         let object=owner.memory.import(Kind::Program,Tier::Ram,physical).unwrap();
         let host=owner.map_object(object,0xb500000000);
         let device=owner.map(0xb600000000,layout.workspace.size() as u64);
-        fn full(m: &Mapping) -> MappedRange<'_> { MappedRange::new(m,0,m.bytes()).unwrap() }
+        fn full(m: &Mapping) -> MappedRange<'_> { MappedRange::new(m,0,m.bytes()) }
         let mut arguments=unsafe { NativeExecutionArguments::initialize(layout,&model,core::slice::from_raw_parts_mut(cpu,layout.frame.size())) }.unwrap();
-        unsafe { arguments.bind_mapping(MappedRange::new(&host,0,layout.frame.size() as u64).unwrap()) }.unwrap();
+        unsafe { arguments.bind_mapping(MappedRange::new(&host,0,layout.frame.size() as u64)) }.unwrap();
         let (_,frame)=arguments.finish(graph,full(&device)).unwrap();
         // The same charged window stages independent Request positions;
         // this writes metadata only, with no state or kernel completion.

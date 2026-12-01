@@ -21,7 +21,7 @@ mod registry;
 mod support;
 
 fn full(mapping: &Mapping) -> MappedRange<'_> {
-    MappedRange::new(mapping, 0, mapping.bytes()).unwrap()
+    MappedRange::new(mapping, 0, mapping.bytes())
 }
 
 #[test]

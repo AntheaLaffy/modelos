@@ -52,7 +52,7 @@ fn buffers<'a>(phase: Phase, rows: u32, previous: bool, arena: &'a Mapping) -> B
     let r = u64::from(rows);
     let mut offset = 0;
     let mut take = |bytes| {
-        let p = MappedRange::new(arena, offset, bytes).unwrap();
+        let p = MappedRange::new(arena, offset, bytes);
         offset = (offset + bytes).next_multiple_of(256);
         p
     };
@@ -87,7 +87,6 @@ fn short(r: MappedRange<'_>) -> MappedRange<'_> {
         r.address() - r.mapping().virtual_address(),
         r.bytes() - 1,
     )
-    .unwrap()
 }
 struct Observed {
     bytes: Vec<u8>,

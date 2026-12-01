@@ -32,7 +32,7 @@ fn buffers(rows: u32, arena: &Mapping) -> Buffers<'_> {
     let blocks = u64::from(rows) * u64::from(EMBEDDING / 32);
     let mut offset = 0;
     let mut take = |bytes| {
-        let r = MappedRange::new(arena, offset, bytes).unwrap();
+        let r = MappedRange::new(arena, offset, bytes);
         offset = (offset + bytes).next_multiple_of(256);
         r
     };
@@ -79,7 +79,6 @@ fn shifted<'a>(r: MappedRange<'a>, extra: u64, bytes: u64) -> MappedRange<'a> {
         r.address() - r.mapping().virtual_address() + extra,
         bytes,
     )
-    .unwrap()
 }
 
 #[test]

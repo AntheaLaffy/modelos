@@ -463,12 +463,12 @@ pub(super) fn exercise(
                         functions: &functions,
                     },
                     &mut Some(Storage {
-                        descriptors: MappedRange::new(&command, 0, 1 << 20).unwrap(),
+                        descriptors: MappedRange::new(&command, 0, 1 << 20),
                         descriptor_source: None,
                         descriptor_bytes: &mut stage,
-                        push: MappedRange::new(&command, 1 << 20, 4096).unwrap(),
+                        push: MappedRange::new(&command, 1 << 20, 4096),
                         push_words: &mut push,
-                        signal: MappedRange::new(&command, (1 << 20) + 4096, 4).unwrap(),
+                        signal: MappedRange::new(&command, (1 << 20) + 4096, 4),
                         signal_cpu: &signal,
                         value: 91,
                         windows: DriverWindows {

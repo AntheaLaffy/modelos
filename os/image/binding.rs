@@ -49,13 +49,12 @@ impl<'a> NativeBinding<'a> {
     ) -> Result<crate::memory::state::transfer::MappedRange<'a>> {
         let tensor = self.directory.tensor_named(name)?;
         let part = self.part(tensor)?;
-        crate::memory::state::transfer::MappedRange::over(
+        Ok(crate::memory::state::transfer::MappedRange::over(
             part.mapping,
             part.more,
             tensor.offset - part.source.offset,
             tensor.bytes,
-        )
-        .map_err(|_| Error::Invalid)
+        ))
     }
     /// The part whose header extent holds the whole tensor.
     fn part(&self, tensor: Tensor<'a>) -> Result<&'a MappedPart<'a>> {
@@ -101,12 +100,11 @@ impl<'a> TensorBinding<'a> {
         if offset > bank.bytes || bytes > bank.bytes - offset {
             return Err(Error::Invalid);
         }
-        crate::memory::state::transfer::MappedRange::new(
+        Ok(crate::memory::state::transfer::MappedRange::new(
             self.mappings.get(alias as usize).ok_or(Error::Missing)?,
             offset,
             bytes,
-        )
-        .map_err(|_| Error::Invalid)
+        ))
     }
 }
 

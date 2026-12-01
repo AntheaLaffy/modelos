@@ -370,7 +370,7 @@ mod tests {
             );
         }
         let more: std::vec::Vec<&Mapping> = maps[1..].iter().collect();
-        let kv = MappedRange::over(&maps[0], &more, 0, 40 << 20).unwrap();
+        let kv = MappedRange::over(&maps[0], &more, 0, 40 << 20);
         assert_eq!((kv.address(), kv.bytes()), (base, 40 << 20));
         // A run the managed range cannot hold leaves no lease behind.
         let before = addresses.stats();

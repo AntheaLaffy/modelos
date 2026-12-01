@@ -88,7 +88,7 @@ fn native_window_records_use_charged_ports_capacity_planes_and_exact_active_rows
                 let host = owner.map_object(id, 0xd300000000);
                 let device = owner.map(0xd400000000, layout.device.size() as u64);
                 fn full(m: &modelos_core::gpu::page_tables::Mapping) -> MappedRange<'_> {
-                    MappedRange::new(m, 0, m.bytes()).unwrap()
+                    MappedRange::new(m, 0, m.bytes())
                 }
                 for rows in [1, 3, 8].into_iter().filter(|&n| n <= capacity) {
                     for position in [0, 3, 4096] {

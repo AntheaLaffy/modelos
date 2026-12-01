@@ -110,11 +110,11 @@ pub fn upload<'a, 'image>(owner: &mut Owner, programs: modelos_core::image::Prog
     let source_cpu =
         unsafe { std::slice::from_raw_parts_mut(source.as_mut_ptr().cast::<u8>(), source_bytes) };
     let storage = UploadStorage {
-        source: MappedRange::new(&frame, 0, source_bytes as u64).unwrap(),
+        source: MappedRange::new(&frame, 0, source_bytes as u64),
         source_bytes: source_cpu,
-        push: MappedRange::new(&frame, push_offset as u64, layout.push_words as u64 * 4).unwrap(),
+        push: MappedRange::new(&frame, push_offset as u64, layout.push_words as u64 * 4),
         push_words: &mut push,
-        signal: MappedRange::new(&frame, signal_offset as u64, 4).unwrap(),
+        signal: MappedRange::new(&frame, signal_offset as u64, 4),
         signal_cpu: &signal,
         value: 91,
     };

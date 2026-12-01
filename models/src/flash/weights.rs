@@ -365,8 +365,7 @@ impl Weights<'_> {
             )
         };
         let map = maps.get(tag as usize - 1).ok_or(Error::Invalid)?;
-        let view = modelos_core::memory::state::transfer::MappedRange::new(map, offset, 1)
-            .map_err(|_| Error::Invalid)?;
+        let view = modelos_core::memory::state::transfer::MappedRange::new(map, offset, 1);
         Ok(view.address())
     }
     /// Bind declaration references to the original class's actual mappings.

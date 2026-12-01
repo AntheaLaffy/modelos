@@ -467,7 +467,7 @@ pub(super) fn locate<'a>(
                 if found.is_some() {
                     return Err(gpu::Error::Invalid);
                 }
-                found = Some(MappedRange::new(m, off, bytes)?);
+                found = Some(MappedRange::new(m, off, bytes));
             }
         }
     }
@@ -882,8 +882,7 @@ pub(super) fn flag_of<'m>(operands: &[&'m Mapping], va: u64, value: u32) -> gpu:
         .copied()
         .find(|m| va >= m.virtual_address() && va - m.virtual_address() + 4 <= m.bytes())
         .ok_or(gpu::Error::Invalid)?;
-    let range = MappedRange::new(mapping, va - mapping.virtual_address(), 4)
-        .map_err(|_| gpu::Error::Invalid)?;
+    let range = MappedRange::new(mapping, va - mapping.virtual_address(), 4);
     let cpu = super::runtime::ram_view(operands, va, 4).map_err(|_| gpu::Error::Invalid)?;
     // Safety: the Live flag is SYS-coherent RAM in this Program's operands,
     // which the slot keeps mapped through every round; the walk is its one

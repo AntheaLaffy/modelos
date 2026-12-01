@@ -50,8 +50,8 @@ fn expert_input_quantizer_keeps_original_i64_abi_and_separate_image() {
                 let p = crate::flash::native_mmvq::QuantizeInput {
                     inputs: 2560,
                     rows,
-                    input: MappedRange::new(&input, 0, input.bytes()).unwrap(),
-                    output: MappedRange::new(&output, 0, output.bytes()).unwrap(),
+                    input: MappedRange::new(&input, 0, input.bytes()),
+                    output: MappedRange::new(&output, 0, output.bytes()),
                 };
                 let mut count = 0;
                 model

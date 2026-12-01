@@ -131,7 +131,7 @@ fn busy_preserves_preparation_and_cancel_waits_for_exact_ticket() {
 }
 
 fn areas(map: &Mapping) -> SlotStorage<'_> {
-    let range = |offset, bytes| MappedRange::new(map, offset, bytes).unwrap();
+    let range = |offset, bytes| MappedRange::new(map, offset, bytes);
     SlotStorage {
         rows: range(0, 4096),
         descriptor_source: Some(range(4096, 8192)),

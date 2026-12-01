@@ -36,7 +36,7 @@ fn dense_projection_accepts_stream_rows_and_original_kernel_abis() {
                 let mut take = |bytes| {
                     let start = (used + 255) & !255;
                     used = start + bytes;
-                    MappedRange::new(&arena, start, bytes).unwrap()
+                    MappedRange::new(&arena, start, bytes)
                 };
                 let matrix_bytes =
                     u64::from(columns) * u64::from(g.n / block.elements) * u64::from(block.bytes);

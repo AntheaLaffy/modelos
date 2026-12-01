@@ -20,7 +20,7 @@ use std::{
 #[path = "../../../../tests/support/gpu_program.rs"]
 mod support;
 fn full(mapping: &Mapping) -> MappedRange<'_> {
-    MappedRange::new(mapping, 0, mapping.bytes()).unwrap()
+    MappedRange::new(mapping, 0, mapping.bytes())
 }
 
 fn no_mtp_declaration(g: WeightGeometry, cache_blob: u64) -> std::vec::Vec<u8> {
@@ -134,9 +134,7 @@ fn a_kv_in_several_extents_initializes_and_maps_across_every_extent() {
                 maps.push(mapping);
             }
             let more = [&maps[1], &maps[2]];
-            let kv = MappedRange::over(&maps[0], &more, 0, device).unwrap();
-            // The first extent's Mapping alone holds a third of it.
-            assert!(MappedRange::new(&maps[0], 0, device).is_err());
+            let kv = MappedRange::over(&maps[0], &more, 0, device);
             let cpu = unsafe {
                 core::slice::from_raw_parts(
                     pointer.cast::<UnsafeCell<u8>>(),
@@ -269,7 +267,7 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                         layout.metadata.size(),
                     )
                 };
-                let short = MappedRange::new(&source, 0, source.bytes() - 1).unwrap();
+                let short = MappedRange::new(&source, 0, source.bytes() - 1);
                 assert!(unsafe { layout.bind(short, cpu, full(&destination), full(&kv)) }.is_err());
                 assert_eq!(
                     unsafe { pointer.read() },
@@ -437,7 +435,7 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                         })
                         .collect();
                     let signal = owner.map_in(Tier::Ram, 0xe500000000, 4096);
-                    let release = MappedRange::new(&signal, 0, 4).unwrap();
+                    let release = MappedRange::new(&signal, 0, 4);
                     plan.descriptors(&mut descriptors, release, 7).unwrap();
                     assert!(descriptors
                         .iter()

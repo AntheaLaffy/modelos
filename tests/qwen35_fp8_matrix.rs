@@ -171,7 +171,7 @@ fn relocated_buffers_change_only_nine_known_sites_and_reset_extent() {
         for role in [0, 1, 2, 3, 4, 5, 6] {
             let mut short = views::capture_views(&maps, &relocated);
             short[role] =
-                MappedRange::new(short[role].mapping(), 0, short[role].bytes() - 1).unwrap();
+                MappedRange::new(short[role].mapping(), 0, short[role].bytes() - 1);
             assert!(
                 matches!(template.bind(operands(&short)), Err(Error::Bounds)),
                 "role {role}"

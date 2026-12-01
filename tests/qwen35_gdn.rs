@@ -132,7 +132,7 @@ fn relocated_b16_uses_separate_version_banks_and_dynamic_row_grids() {
             } else {
                 n
             };
-            let v = MappedRange::new(&map, at, bytes).unwrap();
+            let v = MappedRange::new(&map, at, bytes);
             at = (at + bytes + 4095) & !4095;
             v
         })
@@ -288,7 +288,7 @@ fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overw
     let map = owner.map(0x900000000, 256 << 20);
     let mut at = 0;
     let mut alloc = |bytes: u64| {
-        let v = MappedRange::new(&map, at, bytes).unwrap();
+        let v = MappedRange::new(&map, at, bytes);
         at = (at + bytes + 255) & !255;
         v
     };

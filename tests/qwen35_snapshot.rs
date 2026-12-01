@@ -100,8 +100,8 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
         .unwrap();
     let mapped = owner.map_object(source_pool.object(), 0x400000000);
     let target_map = owner.map_object(target_pool.object(), 0x1400000000);
-    let range = MappedRange::new(&mapped, 0, geometry.bytes()).unwrap();
-    let target_range = MappedRange::new(&target_map, 0, grown.bytes()).unwrap();
+    let range = MappedRange::new(&mapped, 0, geometry.bytes());
+    let target_range = MappedRange::new(&target_map, 0, grown.bytes());
     freeze(&source);
     unsafe { target.initialize_after_fence() }.unwrap();
     let view = Checkpoint::new(
@@ -241,8 +241,8 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
             Snapshot::prepare_save(&mut owner.memory, frame_map.object(), version, &header, frame, &mut prefix)
         }
         .unwrap();
-        let payload = MappedRange::new(&frame_map, frame.payload, l.space.payload_bytes).unwrap();
-        let release = MappedRange::new(&frame_map, frame.release, 4).unwrap();
+        let payload = MappedRange::new(&frame_map, frame.payload, l.space.payload_bytes);
+        let release = MappedRange::new(&frame_map, frame.release, 4);
         let save_plan = CopyPlan::new(&regions, payload, Direction::Save).unwrap();
         let mut copies = (0..save_plan.copy_count())
             .map(|_| DmaCopy {
@@ -300,8 +300,8 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
             (snapshot, frame_map, saved)
         };
         prefix.copy_from_slice(&saved[..l.schema_bytes]);
-        let payload = MappedRange::new(&frame_map, frame.payload, l.space.payload_bytes).unwrap();
-        let release = MappedRange::new(&frame_map, frame.release, 4).unwrap();
+        let payload = MappedRange::new(&frame_map, frame.payload, l.space.payload_bytes);
+        let release = MappedRange::new(&frame_map, frame.release, 4);
         let transfer = unsafe {
             snapshot.prepare_restore(&mut owner.memory)
         }
@@ -502,8 +502,8 @@ fn mtp_checkpoint_case(split_kv: bool, full: bool) {
         });
         let more: Vec<_> = tail.iter().collect();
         let target_more: Vec<_> = target_tail.iter().collect();
-        let range = MappedRange::over(&map, &more, 0, geometry.bytes()).unwrap();
-        let target_range = MappedRange::over(&target_map, &target_more, 0, grown.bytes()).unwrap();
+        let range = MappedRange::over(&map, &more, 0, geometry.bytes());
+        let target_range = MappedRange::over(&target_map, &target_more, 0, grown.bytes());
         let known: Vec<u32> = if full {
             (0..49152).map(|n| 101 + n).collect()
         } else {
@@ -582,7 +582,7 @@ fn mtp_checkpoint_case(split_kv: bool, full: bool) {
             0x3000000000,
             l.space.payload_bytes,
         );
-        let payload = MappedRange::new(&mirror, 0, l.space.payload_bytes).unwrap();
+        let payload = MappedRange::new(&mirror, 0, l.space.payload_bytes);
         println!("old_tokens={} new_tokens={} prefix={} old_bytes={} new_bytes={} old_extents={} new_extents={}", geometry.kv_tokens(), grown.kv_tokens(), tokens, geometry.bytes(), grown.bytes(), source_pool.extents().len(), target_pool.extents().len());
         if full {
             assert!(target_regions.iter().any(|region| {
@@ -603,7 +603,7 @@ fn mtp_checkpoint_case(split_kv: bool, full: bool) {
             (l.space.payload_bytes, l.space.payload_bytes)
         );
         let release_map = owner.map_in(Tier::Ram, 0x3400000000, 4096);
-        let release = MappedRange::new(&release_map, 0, 4).unwrap();
+        let release = MappedRange::new(&release_map, 0, 4);
         for plan in [&save, &load] {
             let mut copies: Vec<DmaCopy> = (0..plan.copy_count())
                 .map(|_| DmaCopy {
@@ -684,7 +684,7 @@ fn finished_request_checkpoint_validates_the_consumed_sequence() {
         )
         .unwrap();
     let map = owner.map_object(pool.object(), 0x400000000);
-    let range = MappedRange::new(&map, 0, geometry.bytes()).unwrap();
+    let range = MappedRange::new(&map, 0, geometry.bytes());
     freeze(&r);
     support::publish_kv(&r, 3, &[13, 14], 2);
     let consumed = [10, 11, 12, 13, 14];

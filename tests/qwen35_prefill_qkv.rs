@@ -104,7 +104,7 @@ fn relocated_views_replace_every_source_pointer() {
     let mut owner = support::Owner::new();
     let map = owner.map(0x400000000, 512 << 20);
     let operands: [MappedRange<'_>; 6] =
-        core::array::from_fn(|i| MappedRange::new(&map, i as u64 * (64 << 20), 64 << 20).unwrap());
+        core::array::from_fn(|i| MappedRange::new(&map, i as u64 * (64 << 20), 64 << 20));
     let call = c
         .spec
         .build(

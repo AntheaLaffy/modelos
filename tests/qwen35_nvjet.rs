@@ -78,7 +78,7 @@ fn exact_shape_templates_bind_new_views_and_reject_pointer_bearing_prototypes() 
     let mut owner = support::Owner::new();
     let map = owner.map(0x400000000, 1 << 30);
     let views: [MappedRange<'_>; 5] = core::array::from_fn(|i| {
-        MappedRange::new(&map, i as u64 * (128 << 20), 128 << 20).unwrap()
+        MappedRange::new(&map, i as u64 * (128 << 20), 128 << 20)
     });
     let call = t.build(views).unwrap();
     for (role, at) in [

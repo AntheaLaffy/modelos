@@ -101,9 +101,9 @@ fn b16_quantization_uses_source_stride_for_both_input_and_output_extents() {
     let n = (15 * f.quant.input_stride as u64) + f.quant.columns as u64;
     let mut owner = support::Owner::new();
     let map = owner.map(0x400000000, 4 << 20);
-    let input = MappedRange::new(&map, 0, n * 2).unwrap();
-    let out = MappedRange::new(&map, 1 << 20, n).unwrap();
-    let scale = MappedRange::new(&map, 2 << 20, 4).unwrap();
+    let input = MappedRange::new(&map, 0, n * 2);
+    let out = MappedRange::new(&map, 1 << 20, n);
+    let scale = MappedRange::new(&map, 2 << 20, 4);
     let call = f.quant.build(&matrix(), 16, input, out, scale).unwrap();
     assert_eq!(call.grid, [16, 1, 1]);
 

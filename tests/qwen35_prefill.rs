@@ -120,7 +120,7 @@ fn sixteen_live_sequences_use_dynamic_shapes_with_the_same_original_kernels() {
     };
     for (stage, c) in STAGES.into_iter().zip(cases) {
         let operands: Vec<_> = (0..c.views.len())
-            .map(|i| MappedRange::new(&map, i as u64 * (64 << 20), 64 << 20).unwrap())
+            .map(|i| MappedRange::new(&map, i as u64 * (64 << 20), 64 << 20))
             .collect();
         let call = spec.build(&recipe, stage, shape, &operands).unwrap();
         assert!(!call.grid.contains(&0));

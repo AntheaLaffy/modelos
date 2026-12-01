@@ -36,7 +36,7 @@ pub fn capture_views<'a>(
                 .iter()
                 .find(|m| m.virtual_address() <= va && va + n <= m.virtual_address() + m.bytes())
                 .unwrap();
-            MappedRange::new(m, va - m.virtual_address(), n).unwrap()
+            MappedRange::new(m, va - m.virtual_address(), n)
         })
         .collect()
 }

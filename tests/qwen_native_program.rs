@@ -71,7 +71,7 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
             }
         }
         unsafe fn bind<'a>(&'a mut self, map: &'a Mapping) -> PreparationSlot<'a> {
-            let range = |offset, bytes| MappedRange::new(map, offset, bytes).unwrap();
+            let range = |offset, bytes| MappedRange::new(map, offset, bytes);
             PreparationSlot::new(
                 PreparationAlias::from_parts(Some(range(0, ROWS)), &mut self.rows).unwrap(),
                 PreparationAlias::from_parts(
@@ -101,7 +101,7 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
     let mut template_descriptors = vec![0; DESCRIPTORS as usize];
     let mut template_push = vec![0u32; (PUSH / 4) as usize];
     let mut template_relocations = [MaybeUninit::uninit(); 2];
-    let range = |offset, bytes| MappedRange::new(&template_map, offset, bytes).unwrap();
+    let range = |offset, bytes| MappedRange::new(&template_map, offset, bytes);
     let template = PreparationTemplate::new(
         unsafe {
             PreparationAlias::from_parts(Some(range(0, DESCRIPTORS)), &mut template_descriptors)
@@ -161,12 +161,12 @@ fn staging<'a>(
     timing: Option<modelos_core::gpu::program::Timing<'a>>,
 ) -> Storage<'a> {
     Storage {
-        descriptors: MappedRange::new(resident, 0, 4 << 20).unwrap(),
-        descriptor_source: Some(MappedRange::new(frame, 0, 4 << 20).unwrap()),
+        descriptors: MappedRange::new(resident, 0, 4 << 20),
+        descriptor_source: Some(MappedRange::new(frame, 0, 4 << 20)),
         descriptor_bytes: stage,
-        push: MappedRange::new(frame, 4 << 20, 32768).unwrap(),
+        push: MappedRange::new(frame, 4 << 20, 32768),
         push_words: push,
-        signal: MappedRange::new(frame, (4 << 20) + 32768, 4).unwrap(),
+        signal: MappedRange::new(frame, (4 << 20) + 32768, 4),
         signal_cpu: signal,
         value: 91,
         windows: DriverWindows {
@@ -236,7 +236,7 @@ unsafe fn preparation_alias<'a, T>(
     let range = if region.size() as u64 == 0 {
         None
     } else {
-        Some(MappedRange::new(mapping, offset, region.size() as u64).unwrap())
+        Some(MappedRange::new(mapping, offset, region.size() as u64))
     };
     let values = core::slice::from_raw_parts_mut(
         cpu.add(offset as usize).cast::<T>(),
@@ -254,7 +254,7 @@ unsafe fn preparation_range<'a>(
     *cursor = cursor.checked_add(alignment - 1).unwrap() & !(alignment - 1);
     let offset = *cursor;
     *cursor = cursor.checked_add(region.size() as u64).unwrap();
-    (region.size() as u64 != 0).then(|| MappedRange::new(mapping, offset, region.size() as u64).unwrap())
+    (region.size() as u64 != 0).then(|| MappedRange::new(mapping, offset, region.size() as u64))
 }
 
 unsafe fn preparation_handoff<'a>(
@@ -725,7 +725,7 @@ fn actual_image_projection(
         Some(
             unsafe {
                 modelos_core::gpu::program::Timing::after_mapping(
-                    MappedRange::new(&frame, (4 << 20) + 32768 + 16, 32).unwrap(),
+                    MappedRange::new(&frame, (4 << 20) + 32768 + 16, 32),
                     &reports.0,
                 )
             }
@@ -804,7 +804,7 @@ fn actual_image_projection(
         unsafe {
             modelos_core::model::activation::Model::initialize_inputs(
                 os_model,
-                MappedRange::new(&prompt_map, 0, prompt_bytes as u64).unwrap(),
+                MappedRange::new(&prompt_map, 0, prompt_bytes as u64),
                 &mut prompt_cells,
                 &mut kv_source,
             )
@@ -815,7 +815,7 @@ fn actual_image_projection(
         Some(
             unsafe {
                 modelos_models::qwen3::execution::Inputs::after_mapping(
-                    MappedRange::new(&prompt_map, 0, prompt_bytes as u64).unwrap(),
+                    MappedRange::new(&prompt_map, 0, prompt_bytes as u64),
                     &mut prompt_cells,
                     facts.sequence,
                     facts.batch as usize,
@@ -841,9 +841,9 @@ fn actual_image_projection(
         input_layout.bytes
     };
     let metadata_map = owner.map(0xe000000000, input_bytes);
-    let kv = MappedRange::new(&kv_map, 0, kv_map.bytes()).unwrap();
+    let kv = MappedRange::new(&kv_map, 0, kv_map.bytes());
     let metadata = modelos_models::qwen3::execution::NativeInputs::new(
-        MappedRange::new(&metadata_map, 0, input_bytes).unwrap(),
+        MappedRange::new(&metadata_map, 0, input_bytes),
         kv,
     );
     retained.push(&metadata_map);
@@ -852,8 +852,8 @@ fn actual_image_projection(
             modelos_core::model::activation::Model::initialize_metadata(
                 os_model,
                 None,
-                MappedRange::new(&metadata_map, 0, input_bytes).unwrap(),
-                MappedRange::new(&kv_map, 0, kv_map.bytes()).unwrap(),
+                MappedRange::new(&metadata_map, 0, input_bytes),
+                MappedRange::new(&kv_map, 0, kv_map.bytes()),
             )
         }
         .unwrap();
@@ -896,7 +896,7 @@ fn actual_image_projection(
                 os_model,
                 registry,
                 argument_bytes,
-                MappedRange::new(&kv_map, 0, kv_map.bytes()).unwrap(),
+                MappedRange::new(&kv_map, 0, kv_map.bytes()),
                 tensor_bytes,
             )
         }
@@ -908,7 +908,7 @@ fn actual_image_projection(
                 recipe.initialize(
                     &selected,
                     argument_bytes,
-                    MappedRange::new(&kv_map, 0, kv_map.bytes()).unwrap(),
+                    MappedRange::new(&kv_map, 0, kv_map.bytes()),
                     tensor_bytes,
                 )
             }
@@ -984,7 +984,7 @@ fn actual_image_projection(
                     &frame, &resident, &mut stage, &mut push, &signal, local, timing,
                 ),
                 &retained,
-                MappedRange::new(&work_map, 0, work_map.bytes()).unwrap(),
+                MappedRange::new(&work_map, 0, work_map.bytes()),
                 kv_slots as u32,
                 simulated_compute_units,
             )
@@ -996,7 +996,7 @@ fn actual_image_projection(
             arguments.unwrap().rounds(
                 &selected,
                 registry,
-                MappedRange::new(&work_map, 0, work_map.bytes()).unwrap(),
+                MappedRange::new(&work_map, 0, work_map.bytes()),
                 &metadata,
                 kv_slots as u32,
                 simulated_compute_units,

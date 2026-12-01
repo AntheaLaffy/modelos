@@ -222,7 +222,7 @@ mod support;
 fn whole(
     m: &modelos_core::gpu::page_tables::Mapping,
 ) -> modelos_core::memory::state::transfer::MappedRange<'_> {
-    modelos_core::memory::state::transfer::MappedRange::new(m, 0, m.bytes()).unwrap()
+    modelos_core::memory::state::transfer::MappedRange::new(m, 0, m.bytes())
 }
 #[test]
 fn model_borrows_real_memory_reservation_through_step_publication() {
@@ -486,13 +486,13 @@ fn a_qwen3_kv_in_extents_apart_initializes_assigns_and_binds_over_every_extent()
         // As Resources hands the KV to the model: the first extent's Mapping
         // and the Mappings after it, one VA range.
         let more = [&maps[1], &maps[2]];
-        let kv = MappedRange::over(&maps[0], &more, 0, 6 << 20).unwrap();
+        let kv = MappedRange::over(&maps[0], &more, 0, 6 << 20);
         // Its first extent alone, or the KV short of its last extent, is not
         // this reservation's pool.
-        let first = MappedRange::new(&maps[0], 0, 2 << 20).unwrap();
+        let first = MappedRange::new(&maps[0], 0, 2 << 20);
         assert!(KvAssignment::from_memory(&r, &slots, first).is_err());
         let short = [&maps[1]];
-        let short = MappedRange::over(&maps[0], &short, 0, 4 << 20).unwrap();
+        let short = MappedRange::over(&maps[0], &short, 0, 4 << 20);
         assert!(KvAssignment::from_memory(&r, &slots, short).is_err());
         let assignments = [KvAssignment::from_memory(&r, &slots, kv).unwrap()];
         // A layer's K or V plane across a seam binds through both extents.
@@ -509,7 +509,7 @@ fn a_qwen3_kv_in_extents_apart_initializes_assigns_and_binds_over_every_extent()
         assert!(assignments[0].kv().sub((6 << 20) - 4, 8).is_err());
         assert!(assignments[0].kv().sub(0u64.wrapping_sub(4096), 4096).is_err());
         // The native metadata port initializes over the same KV range.
-        let destination = MappedRange::new(&input, 0, layout.bytes).unwrap();
+        let destination = MappedRange::new(&input, 0, layout.bytes);
         NativeInputs::new(destination, kv);
         let prompt = [9, 10, 11, 12, 0, 0];
         let metadata = Metadata {

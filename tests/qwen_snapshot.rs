@@ -59,7 +59,7 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_and_copy_plan(
         .reserve(&mut owner.memory, handle(1), KvDemand::new(12, 256, 16).unwrap())
         .unwrap();
     let mapped = owner.map_object(pool.object(), 0x100000000);
-    let range = MappedRange::new(&mapped, 0, mapped.bytes()).unwrap();
+    let range = MappedRange::new(&mapped, 0, mapped.bytes());
     let layers = layers(range.address(), 2304);
     freeze(&source);
     unsafe {
@@ -87,8 +87,8 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_and_copy_plan(
         Snapshot::prepare_save(&mut owner.memory, frame_map.object(), version, &schema, frame, &mut prefix)
     }
     .unwrap();
-    let payload = MappedRange::new(&frame_map, frame.payload, layout.space.payload_bytes).unwrap();
-    let release = MappedRange::new(&frame_map, frame.release, 4).unwrap();
+    let payload = MappedRange::new(&frame_map, frame.payload, layout.space.payload_bytes);
+    let release = MappedRange::new(&frame_map, frame.release, 4);
     let plan = CopyPlan::new(&regions, payload, Direction::Save).unwrap();
     let mut copies = (0..plan.copy_count())
         .map(|_| DmaCopy {
@@ -224,7 +224,7 @@ fn pending_writer_foreign_mapping_and_short_buffers_cannot_project_state() {
         .unwrap();
     freeze(&source);
     let mapped = owner.map_object(pool.object(), 0x100000000);
-    let range = MappedRange::new(&mapped, 0, mapped.bytes()).unwrap();
+    let range = MappedRange::new(&mapped, 0, mapped.bytes());
     let mut layers = layers(range.address(), 2304);
     source.begin_write(42, 128, 1);
     assert!(KvCheckpoint::new(range, &layers, 1, 2, &source, StateCopy::Save, &[7; 128]).is_err());
@@ -232,7 +232,7 @@ fn pending_writer_foreign_mapping_and_short_buffers_cannot_project_state() {
         source.release_writer_after_fence();
     }
     let foreign = owner.map(0x300000000, 16384);
-    let wrong = MappedRange::new(&foreign, 0, foreign.bytes()).unwrap();
+    let wrong = MappedRange::new(&foreign, 0, foreign.bytes());
     assert!(KvCheckpoint::new(wrong, &layers, 1, 2, &source, StateCopy::Save, &[7; 128]).is_err());
     layers[1].v = range.address() + 3 * 2304;
     let view =
@@ -277,7 +277,7 @@ fn an_append_selection_freezes_the_source_but_saves_only_the_reusable_prefix() {
         .unwrap();
     freeze(&source);
     let mapped = owner.map_object(pool.object(), 0x100000000);
-    let range = MappedRange::new(&mapped, 0, mapped.bytes()).unwrap();
+    let range = MappedRange::new(&mapped, 0, mapped.bytes());
     let layers = layers(range.address(), 2304);
     let view = KvCheckpoint::new(
         range,

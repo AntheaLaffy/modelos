@@ -396,7 +396,7 @@ fn original_tma_quantizer_sparse_parameters_encode_with_fresh_tensor_views() {
             tensors.push(map);
         }
         for m in &tensors[base..] {
-            operands.push(MappedRange::new(m, 0, m.bytes()).unwrap());
+            operands.push(MappedRange::new(m, 0, m.bytes()));
         }
         let call = modelos_models::qwen3_5::quantization::TmaTemplate::parse(&c.frame)
             .unwrap()

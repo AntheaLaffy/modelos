@@ -157,14 +157,14 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
     };
     let state = owner.map(0x2000000000, state_layout.bytes());
     let metadata = owner.map(0x3000000000, 65536);
-    let at = |offset, bytes| MappedRange::new(&metadata, offset, bytes).unwrap();
+    let at = |offset, bytes| MappedRange::new(&metadata, offset, bytes);
     for rows in [1, 16] {
         if verify && rows == 1 {
             continue;
         }
         let layout = Layout::for_rows(model.schema(), rows).unwrap();
         let workspace = owner.map(0x4000000000, layout.bytes());
-        let scratch_range = MappedRange::new(&workspace, 0, layout.bytes()).unwrap();
+        let scratch_range = MappedRange::new(&workspace, 0, layout.bytes());
         let scratch = Scratch::bind(&model, rows, scratch_range).unwrap();
         let pages: Vec<Vec<u32>> = (0..if verify { 1 } else { rows })
             .map(|r| vec![r * 3 + 1, r * 3 + 2, r * 3 + 3])
@@ -266,7 +266,7 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
             layers: &layers,
             scratch,
             state_layout,
-            state: MappedRange::new(&state, 0, state_layout.bytes()).unwrap(),
+            state: MappedRange::new(&state, 0, state_layout.bytes()),
             inputs,
             device,
             initialize_slots: if cold { &fresh } else { &[] },
@@ -569,7 +569,7 @@ fn true_target_rows_keep_their_workspace_offset_across_draft_shape_changes() {
     let maximum = Layout::maximum(&schema).unwrap();
     let mut owner = support::Owner::new();
     let map = owner.map(0x400000000, maximum.bytes());
-    let range = MappedRange::new(&map, 0, maximum.bytes()).unwrap();
+    let range = MappedRange::new(&map, 0, maximum.bytes());
     let saved = maximum.view(range, B::MtpTarget).unwrap();
     assert_eq!(
         saved.bytes(),

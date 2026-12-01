@@ -70,7 +70,7 @@ pub fn retained_range<'a>(
         Error::Missing => crate::gpu::Error::Missing,
         _ => crate::gpu::Error::Invalid,
     })?;
-    MappedRange::over(mapping, more, address - mapping.virtual_address(), bytes)
+    Ok(MappedRange::over(mapping, more, address - mapping.virtual_address(), bytes))
 }
 
 /// The Mapping holding `address` and, when `bytes` run past its end, the

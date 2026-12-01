@@ -625,7 +625,7 @@ impl KvReservation {
         let bytes = more.iter().try_fold(first.bytes(), |sum, m| {
             sum.checked_add(m.bytes()).ok_or(Error::Bounds)
         })?;
-        super::transfer::MappedRange::over(first, more, 0, bytes)
+        Ok(super::transfer::MappedRange::over(first, more, 0, bytes))
     }
 
     /// The pool's first extent, which names it; every extent is pinned.

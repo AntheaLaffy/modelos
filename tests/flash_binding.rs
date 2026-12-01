@@ -518,14 +518,14 @@ fn native_factory_retire_ends_views_before_the_same_backing_is_rebound() {
                 let initialize = || unsafe {
                     model.initialize_metadata(
                         Some((
-                            MappedRange::new(&source, 0, state.metadata.size() as u64).unwrap(),
+                            MappedRange::new(&source, 0, state.metadata.size() as u64),
                             core::slice::from_raw_parts(
                                 cpu.cast::<UnsafeCell<u8>>(),
                                 state.metadata.size(),
                             ),
                         )),
-                        MappedRange::new(&destination, 0, state.metadata.size() as u64).unwrap(),
-                        MappedRange::new(&kv, 0, kv.bytes()).unwrap(),
+                        MappedRange::new(&destination, 0, state.metadata.size() as u64),
+                        MappedRange::new(&kv, 0, kv.bytes()),
                     )
                 };
                 initialize().unwrap();

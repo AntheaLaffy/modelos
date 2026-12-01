@@ -1094,7 +1094,7 @@ mod tests {
         );
         // The KV's range spans the pool's VA; a region in an unplaced tail
         // resolves to nothing, a head's to its Mapping.
-        let range = MappedRange::over(heads[0], &heads[1..], 0, f.tail.range().bytes()).unwrap();
+        let range = MappedRange::over(heads[0], &heads[1..], 0, f.tail.range().bytes());
         assert_eq!((range.address(), range.bytes()), (VA, 0x20000));
         assert!(range.mapping_at(VA + 0x18123).is_none());
         assert_eq!(
@@ -1110,7 +1110,7 @@ mod tests {
         };
         let run = f.tail.mappings();
         assert_eq!(run.len(), 3);
-        let range = MappedRange::over(run[0], &run[1..], 0, f.tail.range().bytes()).unwrap();
+        let range = MappedRange::over(run[0], &run[1..], 0, f.tail.range().bytes());
         let placed = range.mapping_at(VA + 0x18123).unwrap();
         assert_eq!(
             (placed.object(), placed.virtual_address(), placed.bytes()),

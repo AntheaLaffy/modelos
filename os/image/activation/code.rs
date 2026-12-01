@@ -856,8 +856,7 @@ impl Code<'static> {
                 maps[self.layout.modules],
                 0,
                 self.layout.staging_bytes as u64,
-            )
-            .map_err(|_| Error::Invalid)?,
+            ),
             source_bytes: core::slice::from_raw_parts_mut(
                 source.pointer(),
                 self.layout.staging_bytes,
@@ -866,14 +865,12 @@ impl Code<'static> {
                 maps[self.layout.modules + 1],
                 0,
                 self.layout.push_words as u64 * 4,
-            )
-            .map_err(|_| Error::Invalid)?,
+            ),
             push_words: core::slice::from_raw_parts_mut(
                 command.pointer().cast::<u32>(),
                 self.layout.push_words,
             ),
-            signal: MappedRange::new(maps[self.layout.modules + 1], signal_offset, 4)
-                .map_err(|_| Error::Invalid)?,
+            signal: MappedRange::new(maps[self.layout.modules + 1], signal_offset, 4),
             signal_cpu: signal,
             value: 1,
         };

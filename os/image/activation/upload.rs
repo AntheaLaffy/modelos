@@ -1361,7 +1361,7 @@ mod pressure_tests {
                 device_bytes.insert(movement.destination().address + i as u64, input[from + i]);
             }
         }
-        let range = MappedRange::over(&maps[0], &more, largest - 4096, 8192).unwrap();
+        let range = MappedRange::over(&maps[0], &more, largest - 4096, 8192);
         for (i, byte) in input.iter().enumerate() {
             let physical = hw.translate(root, range.address() + i as u64).unwrap();
             assert_eq!(physical.tier, Tier::Vram);

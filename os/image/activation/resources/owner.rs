@@ -567,7 +567,7 @@ mod kv_layout_tests {
         assert_eq!(memory.owner(block.id), Ok(5));
         // The KV's range then covers it, beside the heads.
         let run = tail.mappings();
-        let range = MappedRange::over(run[0], &run[1..], 0, kv.va_bytes().unwrap()).unwrap();
+        let range = MappedRange::over(run[0], &run[1..], 0, kv.va_bytes().unwrap());
         assert_eq!((range.address(), range.bytes()), (VA, 2 * MIB));
         assert_eq!(
             range.mapping_at(VA + MIB + 0x80000).map(Mapping::object),
@@ -1555,7 +1555,7 @@ impl<'c> Resources<'c> {
             self.refs.add(self.own() + MAPS + self.kv_listed()),
             self.local_listed(),
         );
-        MappedRange::over(self.mapping(1)?, more, 0, self.local_bytes).map_err(|_| Error::Invalid)
+        Ok(MappedRange::over(self.mapping(1)?, more, 0, self.local_bytes))
     }
     /// Reserve the KV's one VA range and hand each extent its Reservation at
     /// its offset (`Space::reserve_run`) in its slot (`kv_slot`). The slots
@@ -1734,11 +1734,9 @@ impl<'c> Resources<'c> {
     unsafe fn kv_mapped(&self) -> Result<MappedRange<'static>> {
         if let Some(tail) = self.tail.as_deref() {
             let (first, more) = tail.mappings().split_first().ok_or(Error::State)?;
-            return MappedRange::over(*first, more, 0, self.kv_layout.va_bytes()?)
-                .map_err(|_| Error::Invalid);
+            return Ok(MappedRange::over(*first, more, 0, self.kv_layout.va_bytes()?));
         }
-        MappedRange::over(self.mapping(4)?, self.kv_more(), 0, self.kv_bytes)
-            .map_err(|_| Error::Invalid)
+        Ok(MappedRange::over(self.mapping(4)?, self.kv_more(), 0, self.kv_bytes))
     }
     /// A slot the model declared no bytes for: the input arena (5), the
     /// native arena (6) and the native metadata destination (7).
@@ -1861,8 +1859,7 @@ impl<'c> Resources<'c> {
         let broker: &'static mut PoolSource = (&mut *self.source).as_mut().unwrap();
         if let Some(arena) = self.input_arena.as_ref() {
             self.model.initialize_inputs(
-                MappedRange::new(self.mapping(5)?, 0, self.input_bytes as u64)
-                    .map_err(|_| Error::Invalid)?,
+                MappedRange::new(self.mapping(5)?, 0, self.input_bytes as u64),
                 core::slice::from_raw_parts_mut(
                     arena.pointer().cast::<u64>(),
                     self.input_bytes.div_ceil(8),
@@ -1873,8 +1870,7 @@ impl<'c> Resources<'c> {
         if self.native_bytes != 0 {
             let source = self.native_arena.as_ref().map(|native| {
                 Ok::<_, Error>((
-                    MappedRange::new(self.mapping(6)?, 0, self.native_source_bytes)
-                        .map_err(|_| Error::Invalid)?,
+                    MappedRange::new(self.mapping(6)?, 0, self.native_source_bytes),
                     core::slice::from_raw_parts(
                         native.pointer().cast::<UnsafeCell<u8>>(),
                         self.native_source_bytes as usize,
@@ -1883,8 +1879,7 @@ impl<'c> Resources<'c> {
             }).transpose()?;
             self.model.initialize_metadata(
                 source,
-                MappedRange::new(self.mapping(7)?, 0, self.native_bytes)
-                    .map_err(|_| Error::Invalid)?,
+                MappedRange::new(self.mapping(7)?, 0, self.native_bytes),
                 self.kv_mapped()?,
             )?;
         }

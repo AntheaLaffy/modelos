@@ -40,7 +40,7 @@ impl<'a> MappedRange<'a> {
             .map_err(|_| Error::Bounds)
     }
 
-    pub fn new(mapping: &'a Mapping, offset: u64, bytes: u64) -> Result<Self> {
+    pub fn new(mapping: &'a Mapping, offset: u64, bytes: u64) -> Self {
         Self::over(mapping, &[], offset, bytes)
     }
     /// A range over `first` and the mappings in `more`, each of which starts
@@ -50,13 +50,13 @@ impl<'a> MappedRange<'a> {
         more: &'a [&'a Mapping],
         offset: u64,
         bytes: u64,
-    ) -> Result<Self> {
-        Ok(Self {
+    ) -> Self {
+        Self {
             mapping: first,
             more,
             offset,
             bytes,
-        })
+        }
     }
     /// The Mapping of this range that holds `address`, if one does.
     pub fn mapping_at(&self, address: u64) -> Option<&'a Mapping> {
@@ -100,7 +100,7 @@ impl<'a> MappedRange<'a> {
             covered += next.bytes();
             count += 1;
         }
-        Self::over(first, &mappings[..count], inside, bytes)
+        Ok(Self::over(first, &mappings[..count], inside, bytes))
     }
     pub fn head(self, bytes: u64) -> Result<Self> {
         self.sub(0, bytes)

@@ -223,9 +223,11 @@ unsafe fn mapped_range<'a>(
     let mapping = *mappings
         .get(region.backing as usize)
         .ok_or(Error::Invalid)?;
-    crate::memory::state::transfer::MappedRange::new(&*mapping, region.offset, region.bytes)
-        .map(Some)
-        .map_err(|_| Error::Invalid)
+    Ok(Some(crate::memory::state::transfer::MappedRange::new(
+        &*mapping,
+        region.offset,
+        region.bytes,
+    )))
 }
 
 unsafe fn alias<T>(

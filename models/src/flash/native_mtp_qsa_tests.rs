@@ -136,7 +136,7 @@ fn buffers<'a, 'b>(
     let n = u64::from(g.heads) * u64::from(g.head_dim) * 4;
     let mut off = 0;
     let mut take = |bytes| {
-        let r = MappedRange::new(arena, off, bytes).unwrap();
+        let r = MappedRange::new(arena, off, bytes);
         off = (off + bytes).next_multiple_of(256);
         r
     };
@@ -161,7 +161,6 @@ fn short(r: MappedRange<'_>) -> MappedRange<'_> {
         r.address() - r.mapping().virtual_address(),
         r.bytes() - 1,
     )
-    .unwrap()
 }
 struct Observed {
     role: u32,

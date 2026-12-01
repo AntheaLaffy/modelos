@@ -65,7 +65,7 @@ fn sixteen_contexts_and_fixed_gdn_prefix_use_all_original_layer_kinds() {
     let grown = Layout::for_tokens(&schema, 32).unwrap();
     let mut owner = support::Owner::new();
     let map = owner.map(0x400000000, grown.bytes());
-    let range = MappedRange::new(&map, 0, grown.bytes()).unwrap();
+    let range = MappedRange::new(&map, 0, grown.bytes());
     for layer in [0, 1, 62] {
         let a = small.gdn(&schema, layer, range).unwrap();
         let b = grown.gdn(&schema, layer, range).unwrap();
@@ -94,8 +94,8 @@ fn gdn_initialization_coalesces_only_fresh_rows_and_doubles_known_zero_prefixes(
     let mut owner = support::Owner::new();
     let state = owner.map(0x400000000, layout.bytes());
     let zero = owner.map(0x800000000, 4096);
-    let state = MappedRange::new(&state, 0, layout.bytes()).unwrap();
-    let zeros = MappedRange::new(&zero, 0, 4096).unwrap();
+    let state = MappedRange::new(&state, 0, layout.bytes());
+    let zeros = MappedRange::new(&zero, 0, 4096);
     for rows in [vec![0], (0..16).collect(), vec![0, 2, 3, 18]] {
         let mut expected = Vec::new();
         for layer in 0..schema.layers().unwrap() {
@@ -222,7 +222,7 @@ fn mtp_state_charges_candidate_banks_and_initializes_only_positive_canonical_row
     assert_eq!(small.recurrent_slot(15, 2), 50);
     let mut owner = support::Owner::new();
     let map = owner.map(0x400000000, grown.bytes());
-    let range = MappedRange::new(&map, 0, grown.bytes()).unwrap();
+    let range = MappedRange::new(&map, 0, grown.bytes());
     let mut spans = Vec::new();
     let mut canonical = Vec::new();
     for layer in 0..64 {
@@ -281,7 +281,7 @@ fn mtp_state_charges_candidate_banks_and_initializes_only_positive_canonical_row
         );
     }
     let zero_map = owner.map(0x4000000000, 4096);
-    let zeros = MappedRange::new(&zero_map, 0, 4096).unwrap();
+    let zeros = MappedRange::new(&zero_map, 0, 4096);
     let mut known = vec![(zeros.address(), zeros.address() + 4096)];
     let mut bytes = 0;
     small
@@ -331,7 +331,7 @@ fn accepted_mtp_columns_promote_recurrence_convolution_and_true_hidden_together(
     let layout = Layout::for_tokens(&schema, 16).unwrap();
     let mut owner = support::Owner::new();
     let map = owner.map(0x400000000, layout.bytes());
-    let state = MappedRange::new(&map, 0, layout.bytes()).unwrap();
+    let state = MappedRange::new(&map, 0, layout.bytes());
     let mut copies = Vec::new();
     layout
         .promote_mtp(&schema, state, &[(2, 3), (0, 1)], |c| {
@@ -485,8 +485,8 @@ fn a_hybrid_kv_in_extents_apart_initializes_and_binds_over_every_extent() {
     let source = owner.map_in(Tier::Ram, 0xc00000000, layout.bytes());
     {
         let more = [&maps[1], &maps[2]];
-        let kv = MappedRange::over(&maps[0], &more, 0, state.bytes()).unwrap();
-        let first = MappedRange::new(&maps[0], 0, maps[0].bytes()).unwrap();
+        let kv = MappedRange::over(&maps[0], &more, 0, state.bytes());
+        let first = MappedRange::new(&maps[0], 0, maps[0].bytes());
         assert!(KvAssignment::from_memory(&r, &slots, first).is_err());
         let assignments = [KvAssignment::from_memory(&r, &slots, kv).unwrap()];
         // The hybrid state's planes bind over every extent: a GDN plane runs
@@ -508,8 +508,8 @@ fn a_hybrid_kv_in_extents_apart_initializes_and_binds_over_every_extent() {
         let cells: Vec<_> = (0..layout.bytes())
             .map(|_| std::cell::UnsafeCell::new(0u8))
             .collect();
-        let dest = MappedRange::new(&destination, 0, layout.bytes()).unwrap();
-        let input = MappedRange::new(&source, 0, layout.bytes()).unwrap();
+        let dest = MappedRange::new(&destination, 0, layout.bytes());
+        let input = MappedRange::new(&source, 0, layout.bytes());
         let port = unsafe { hybrid::Port::after_mapping(layout, input, &cells, dest, kv) };
         let work = [Work {
             handle,

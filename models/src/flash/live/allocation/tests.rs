@@ -81,14 +81,14 @@ fn source_window_ports_use_one_charged_coherent_object_and_original_plan_offsets
             let mapping = owner.map_object(object, 0xee00000000);
             let cache = owner.map(0xef00000000, 2 << 20);
             let staging = owner.map(0xf000000000, 2 << 20);
-            let mapped = MappedRange::new(&mapping, 512, layout.storage.size() as u64).unwrap();
+            let mapped = MappedRange::new(&mapping, 512, layout.storage.size() as u64);
             let mut initial = vec![-1; 48 * 512];
             initial[7] = 0;
             initial[513] = 1;
             let storage =
                 unsafe { core::slice::from_raw_parts_mut(cpu.add(512), layout.storage.size()) };
             // A shorter supplied subview cannot be expanded into its parent.
-            let short = MappedRange::new(&mapping, 512, mapped.bytes() - 1).unwrap();
+            let short = MappedRange::new(&mapping, 512, mapped.bytes() - 1);
             assert!(unsafe { layout.initialize(storage, short, &initial) }.is_err());
             assert!(storage.iter().all(|&b| b == 0xa7));
             assert!(
@@ -141,7 +141,7 @@ fn source_window_ports_use_one_charged_coherent_object_and_original_plan_offsets
                         blob: 4096,
                         slots: 2,
                     },
-                    MappedRange::new(&staging, 0, staging.bytes()).unwrap(),
+                    MappedRange::new(&staging, 0, staging.bytes()),
                     2,
                     128,
                 )
@@ -176,7 +176,7 @@ fn source_window_ports_use_one_charged_coherent_object_and_original_plan_offsets
                         blob: 4096,
                         slots: 2
                     },
-                    MappedRange::new(&staging, 0, 4096).unwrap(),
+                    MappedRange::new(&staging, 0, 4096),
                     2,
                     128
                 )

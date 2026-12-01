@@ -290,7 +290,7 @@ fn checkpoint_restore_mirror_is_one_program_and_cancellation_drains_the_same_ste
     let regions = [region(0x10000, 4096, 0x20000)];
     let plan = CopyPlan::new(
         &regions,
-        MappedRange::new(&snapshot, 0, 4096).unwrap(),
+        MappedRange::new(&snapshot, 0, 4096),
         Direction::Restore,
     )
     .unwrap();
@@ -314,7 +314,7 @@ fn checkpoint_restore_mirror_is_one_program_and_cancellation_drains_the_same_ste
         .encode(
             &mut copies,
             &mut commands,
-            MappedRange::new(&signal, 0, 4).unwrap(),
+            MappedRange::new(&signal, 0, 4),
             9,
         )
         .unwrap();
@@ -387,7 +387,7 @@ fn checkpoint_plans_above_four_gibibytes_without_truncating_offsets() {
     let regions = [region(main.virtual_address(), bytes, 0)];
     let plan = CopyPlan::new(
         &regions,
-        MappedRange::new(&snapshot, 0, bytes).unwrap(),
+        MappedRange::new(&snapshot, 0, bytes),
         Direction::Save,
     )
     .unwrap();
@@ -406,7 +406,7 @@ fn checkpoint_plans_above_four_gibibytes_without_truncating_offsets() {
     plan.encode(
         &mut copies,
         &mut commands,
-        MappedRange::new(&signal, 0, 4).unwrap(),
+        MappedRange::new(&signal, 0, 4),
         1,
     )
     .unwrap();

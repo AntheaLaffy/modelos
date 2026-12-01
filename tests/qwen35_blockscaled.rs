@@ -118,7 +118,7 @@ fn relocated_views_change_only_the_six_explicit_operands() {
         }
         assert_eq!(call.parameters(), reference);
         let mut short = views::capture_views(&maps, &relocated);
-        short[1] = MappedRange::new(short[1].mapping(), 0, short[1].bytes() - 1).unwrap();
+        short[1] = MappedRange::new(short[1].mapping(), 0, short[1].bytes() - 1);
         assert!(matches!(
             template.bind(operands(&short)),
             Err(Error::Bounds)

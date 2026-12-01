@@ -385,8 +385,7 @@ impl Acceptance {
                     self.mapping(4)?,
                     self.arguments as u64,
                     self.execution.frame.size() as u64,
-                )
-                .map_err(|_| Error::Invalid)?,
+                ),
             )?;
         }
         let desc = self.arenas[0].as_ref().unwrap();
@@ -394,7 +393,7 @@ impl Acceptance {
         let signal_offset = push.physical().bytes - 4;
         let timing_offset = (signal_offset - 32) & !15;
         let timing = crate::gpu::program::Timing::after_mapping(
-            MappedRange::new(self.mapping(1)?, timing_offset, 32).map_err(|_| Error::Invalid)?,
+            MappedRange::new(self.mapping(1)?, timing_offset, 32),
             &*push
                 .pointer()
                 .add(timing_offset as usize)
@@ -403,24 +402,20 @@ impl Acceptance {
         .map_err(|_| Error::Invalid)?;
         let storage = Storage {
             timing: Some(timing),
-            descriptors: MappedRange::new(self.mapping(3)?, 0, self.layout.descriptors as u64)
-                .map_err(|_| Error::Invalid)?,
+            descriptors: MappedRange::new(self.mapping(3)?, 0, self.layout.descriptors as u64),
             descriptor_source: Some(
-                MappedRange::new(self.mapping(0)?, 0, self.layout.descriptors as u64)
-                    .map_err(|_| Error::Invalid)?,
+                MappedRange::new(self.mapping(0)?, 0, self.layout.descriptors as u64),
             ),
             descriptor_bytes: core::slice::from_raw_parts_mut(
                 desc.pointer(),
                 self.layout.descriptors,
             ),
-            push: MappedRange::new(self.mapping(1)?, 0, self.layout.push_words as u64 * 4)
-                .map_err(|_| Error::Invalid)?,
+            push: MappedRange::new(self.mapping(1)?, 0, self.layout.push_words as u64 * 4),
             push_words: core::slice::from_raw_parts_mut(
                 push.pointer().cast(),
                 self.layout.push_words,
             ),
-            signal: MappedRange::new(self.mapping(1)?, signal_offset, 4)
-                .map_err(|_| Error::Invalid)?,
+            signal: MappedRange::new(self.mapping(1)?, signal_offset, 4),
             signal_cpu: &*push
                 .pointer()
                 .add(signal_offset as usize)
@@ -434,8 +429,7 @@ impl Acceptance {
         // same Program uploads descriptors to the retained VRAM Mapping and
         // acquires its real CE release before the first compute root.
         core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
-        let scratch = MappedRange::new(self.mapping(2)?, 0, self.execution.workspace_bytes)
-            .map_err(|_| Error::Invalid)?;
+        let scratch = MappedRange::new(self.mapping(2)?, 0, self.execution.workspace_bytes);
         self.bind_prepared(resources, storage, maps, scratch)
     }
     /// Finish the original prepared handoff after all command/MMU mappings.

@@ -63,10 +63,10 @@ fn compute_h_external_x_and_tail_ticket_are_distinct_in_one_pushbuffer() {
     let x_cpu = AtomicU32::new(2);
     // The exact CPU alias is emulated, not hardware-qualified by this fixture.
     let h =
-        unsafe { CoherentFlag::after_prepare(MappedRange::new(&flags, 0, 4).unwrap(), &h_cpu, 7) }
+        unsafe { CoherentFlag::after_prepare(MappedRange::new(&flags, 0, 4), &h_cpu, 7) }
             .unwrap();
     let x =
-        unsafe { CoherentFlag::after_prepare(MappedRange::new(&flags, 4, 4).unwrap(), &x_cpu, 9) }
+        unsafe { CoherentFlag::after_prepare(MappedRange::new(&flags, 4, 4), &x_cpu, 9) }
             .unwrap();
     assert_eq!(owner.memory.free(flags.object()), Err(memory::Error::Busy));
     let mut stage = Stage([0; 8192]);
@@ -153,7 +153,7 @@ fn copy_h_uses_actual_ce_sys_release_and_closed_runs_finish() {
     let collision = owner.map_in(Tier::Ram, 0x60000a000, 4096);
     let cpu = AtomicU32::new(0);
     let flag =
-        unsafe { CoherentFlag::after_prepare(MappedRange::new(&flags, 0, 4).unwrap(), &cpu, 7) }
+        unsafe { CoherentFlag::after_prepare(MappedRange::new(&flags, 0, 4), &cpu, 7) }
             .unwrap();
     let mut stage = Stage([0; 8192]);
     let mut push = [0; 128];
@@ -234,7 +234,7 @@ fn copy_h_uses_actual_ce_sys_release_and_closed_runs_finish() {
     for (bytes, value, initial) in [(4, 7, 0), (4, 8, 7), (4, 9, 8), (4, 0x7fffffff, 0)    ] {
         let word = AtomicU32::new(initial);
         assert!(unsafe {
-            CoherentFlag::after_prepare(MappedRange::new(&flags, 0, bytes).unwrap(), &word, value)
+            CoherentFlag::after_prepare(MappedRange::new(&flags, 0, bytes), &word, value)
         }
         .is_ok());
     }
@@ -306,12 +306,12 @@ fn program_storage_charges_timing_and_descriptor_upload_words() {
     let mut push = [0u32; 128];
     let signal = UnsafeCell::new(0);
     let mut storage = Storage {
-        descriptors: MappedRange::new(&target, 0, 8192).unwrap(),
-        descriptor_source: Some(MappedRange::new(&source, 0, 8192).unwrap()),
+        descriptors: MappedRange::new(&target, 0, 8192),
+        descriptor_source: Some(MappedRange::new(&source, 0, 8192)),
         descriptor_bytes: &mut stage.0,
-        push: MappedRange::new(&command, 0, 512).unwrap(),
+        push: MappedRange::new(&command, 0, 512),
         push_words: &mut push,
-        signal: MappedRange::new(&command, 512, 4).unwrap(),
+        signal: MappedRange::new(&command, 512, 4),
         signal_cpu: &signal,
         value: 91,
         windows: windows(),
@@ -326,7 +326,7 @@ fn program_storage_charges_timing_and_descriptor_upload_words() {
     storage.timing = Some(
         unsafe {
             modelos_core::gpu::program::Timing::after_mapping(
-                MappedRange::new(&command, 528, 32).unwrap(),
+                MappedRange::new(&command, 528, 32),
                 &reports.0,
             )
         }

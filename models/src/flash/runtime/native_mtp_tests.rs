@@ -25,7 +25,7 @@ impl Trace {
     }
 }
 fn full(m: &Mapping) -> MappedRange<'_> {
-    MappedRange::new(m, 0, m.bytes()).unwrap()
+    MappedRange::new(m, 0, m.bytes())
 }
 
 #[test]

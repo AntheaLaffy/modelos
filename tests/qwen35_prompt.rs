@@ -158,7 +158,7 @@ fn exercise(record: bool, whole: bool) {
     let state_layout = state::Layout::for_tokens(model.schema(), 4096).unwrap();
     let state = owner.map(0x2000000000, state_layout.bytes());
     let metadata = owner.map(0x3000000000, 262144);
-    let at = |offset, bytes| MappedRange::new(&metadata, offset, bytes).unwrap();
+    let at = |offset, bytes| MappedRange::new(&metadata, offset, bytes);
     // One owner reserves its maximum arena once. Replacing a smaller mapping
     // at this VA would leave its retired small-directory tail in the fixture.
     let maximum = Layout::for_prompt(model.schema(), 2048, 16, 47).unwrap();
@@ -303,7 +303,7 @@ fn exercise(record: bool, whole: bool) {
             rows,
             requests,
             shape.chunks,
-            MappedRange::new(&workspace, 0, layout.bytes()).unwrap(),
+            MappedRange::new(&workspace, 0, layout.bytes()),
         )
         .unwrap();
         let head = scratch.sample().unwrap();
@@ -331,7 +331,7 @@ fn exercise(record: bool, whole: bool) {
             .gdn(
                 model.schema(),
                 0,
-                MappedRange::new(&state, 0, state_layout.bytes()).unwrap(),
+                MappedRange::new(&state, 0, state_layout.bytes()),
             )
             .unwrap();
         let recipe = prompt::Gdn {
@@ -357,7 +357,7 @@ fn exercise(record: bool, whole: bool) {
                 2048,
                 16,
                 plan.shape().chunks,
-                MappedRange::new(&workspace, 0, maximum.bytes()).unwrap(),
+                MappedRange::new(&workspace, 0, maximum.bytes()),
             )
             .unwrap();
             verify_kkt_reset(
@@ -613,11 +613,11 @@ fn exercise(record: bool, whole: bool) {
                         rows,
                         requests,
                         shape.chunks,
-                        MappedRange::new(&workspace, 0, layout.bytes()).unwrap(),
+                        MappedRange::new(&workspace, 0, layout.bytes()),
                     )
                     .unwrap(),
                     state_layout,
-                    state: MappedRange::new(&state, 0, state_layout.bytes()).unwrap(),
+                    state: MappedRange::new(&state, 0, state_layout.bytes()),
                     inputs,
                     device,
                     initialize_slots: &fresh,
@@ -704,7 +704,7 @@ fn exercise(record: bool, whole: bool) {
         2048,
         3,
         5,
-        MappedRange::new(&workspace, 0, maximum.bytes()).unwrap(),
+        MappedRange::new(&workspace, 0, maximum.bytes()),
     )
     .unwrap();
     let head = scratch.sample().unwrap();

@@ -65,14 +65,14 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                 .unwrap();
                 unsafe {
                     frame.bind_mapping(
-                        MappedRange::new(&host, 0, layout.frame.size() as u64).unwrap(),
+                        MappedRange::new(&host, 0, layout.frame.size() as u64),
                     )
                 }
                 .unwrap();
                 let c = frame
                     .finish(
                         graph,
-                        MappedRange::new(&arena, 0, layout.arena_bytes).unwrap(),
+                        MappedRange::new(&arena, 0, layout.arena_bytes),
                     )
                     .unwrap();
                 let sequence: Vec<_> = (0..300).collect();
@@ -110,7 +110,7 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                     // Slots name retained ranges for this control fixture only;
                     // no MTP tensor bytes/types or arithmetic are fabricated.
                     let tensors = core::array::from_fn(|i| {
-                        MappedRange::new(&arena, (i * 256) as u64, 256).unwrap()
+                        MappedRange::new(&arena, (i * 256) as u64, 256)
                     });
                     let prepared = unsafe { draft.prepare(batch, tensors) }.unwrap();
                     assert_eq!(

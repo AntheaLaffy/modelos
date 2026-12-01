@@ -1358,8 +1358,7 @@ impl<'a> FlashSlot<'a> {
         let [(fm, fo, fw), (vm, vo, vw)] = self.flags()?;
         let forward = unsafe {
             modelos_core::gpu::program::CoherentFlag::after_prepare(
-                modelos_core::memory::state::transfer::MappedRange::new(fm, fo, 4)
-                    .map_err(|_| Error::Invalid)?,
+                modelos_core::memory::state::transfer::MappedRange::new(fm, fo, 4),
                 fw,
                 rendezvous,
             )
@@ -1367,8 +1366,7 @@ impl<'a> FlashSlot<'a> {
         .map_err(|_| Error::Invalid)?;
         let verdict = unsafe {
             modelos_core::gpu::program::CoherentFlag::after_prepare(
-                modelos_core::memory::state::transfer::MappedRange::new(vm, vo, 4)
-                    .map_err(|_| Error::Invalid)?,
+                modelos_core::memory::state::transfer::MappedRange::new(vm, vo, 4),
                 vw,
                 rendezvous,
             )
@@ -1519,10 +1517,9 @@ impl<'a> FlashSlot<'a> {
                             .iter()
                             .find_map(|mapping| {
                                 let offset = va.checked_sub(mapping.virtual_address())?;
-                                modelos_core::memory::state::transfer::MappedRange::new(
+                                Some(modelos_core::memory::state::transfer::MappedRange::new(
                                     mapping, offset, 4,
-                                )
-                                .ok()
+                                ))
                             })
                             .ok_or(Error::Invalid)?;
                         // The flag's CPU alias is this same RAM Object, never

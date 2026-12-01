@@ -362,7 +362,7 @@ fn image_mtp_recipes_reconstruct_all_original_projection_calls() {
         let v = captured::capture_views(&maps, &objects);
         let zero_map = owner.map(0x500000000000, 4096);
         let zeros =
-            modelos_core::memory::state::transfer::MappedRange::new(&zero_map, 0, 4096).unwrap();
+            modelos_core::memory::state::transfer::MappedRange::new(&zero_map, 0, 4096);
         let weight = Weight::ALL
             .into_iter()
             .find(|w| {

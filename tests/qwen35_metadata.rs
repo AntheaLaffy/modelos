@@ -21,7 +21,7 @@ mod support;
 fn whole(
     m: &modelos_core::gpu::page_tables::Mapping,
 ) -> modelos_core::memory::state::transfer::MappedRange<'_> {
-    modelos_core::memory::state::transfer::MappedRange::new(m, 0, m.bytes()).unwrap()
+    modelos_core::memory::state::transfer::MappedRange::new(m, 0, m.bytes())
 }
 fn input() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
     let p = std::path::PathBuf::from(
@@ -118,7 +118,7 @@ fn sixteen_actual_reservations_stage_cold_then_mixed_known_input_waves() {
         ),
         (16, 16, 16, 16)
     );
-    let dest = MappedRange::new(&destination, 0, layout.bytes()).unwrap();
+    let dest = MappedRange::new(&destination, 0, layout.bytes());
     let bound = unsafe { written.bind(&layout, &out, dest) }.unwrap();
     assert_eq!(bound.initial_slots, (0..16).collect::<Vec<_>>());
     let word = |range: MappedRange<'_>, i: usize| {
@@ -188,7 +188,7 @@ fn sixteen_actual_reservations_stage_cold_then_mixed_known_input_waves() {
     let port = unsafe {
         modelos_models::qwen3_5::metadata::Port::after_mapping(
             layout,
-            MappedRange::new(&source, 0, layout.bytes()).unwrap(),
+            MappedRange::new(&source, 0, layout.bytes()),
             &cells,
             dest,
             whole(&map),
@@ -268,7 +268,7 @@ fn partial_prefill_and_decode_keep_only_live_reservations_and_state_slots() {
         .is_err());
     let mut out = vec![0xa5; layout.bytes() as usize];
     let destination = owner.map(0x800000000, layout.bytes());
-    let dest = MappedRange::new(&destination, 0, layout.bytes()).unwrap();
+    let dest = MappedRange::new(&destination, 0, layout.bytes());
     let written = Round {
         common: Metadata {
             work: &work,
@@ -496,7 +496,7 @@ fn parallel_prompt_metadata_uses_exact_reservations_ragged_chunks_and_physical_p
             .map(|(r, p)| KvAssignment::from_memory(r, p, whole(&map)).unwrap())
             .collect();
         let destination = owner.map(0x800000000, layout.bytes());
-        let dest = MappedRange::new(&destination, 0, layout.bytes()).unwrap();
+        let dest = MappedRange::new(&destination, 0, layout.bytes());
         let mut out = vec![0xa5; layout.bytes() as usize];
         let common = |work| Metadata {
             work,
@@ -665,7 +665,7 @@ fn one_prompt_token_keeps_extend_tables_while_a_real_decode_uses_decode_tables()
             token: 901,
         }];
         let destination = owner.map(0x800000000, layout.bytes());
-        let dest = MappedRange::new(&destination, 0, layout.bytes()).unwrap();
+        let dest = MappedRange::new(&destination, 0, layout.bytes());
         let mut out = vec![0xa5; layout.bytes() as usize];
         let common = Metadata {
             work: &work,
@@ -783,7 +783,7 @@ fn verification_packs_candidate_rows_and_keeps_state_columns_with_the_lease() {
         .map(|(r, s)| KvAssignment::from_memory(r, s, whole(&map)).unwrap())
         .collect();
     let destination = owner.map(0x800000000, layout.bytes());
-    let dest = MappedRange::new(&destination, 0, layout.bytes()).unwrap();
+    let dest = MappedRange::new(&destination, 0, layout.bytes());
     let mut out = vec![0xa5; layout.bytes() as usize];
     let mut round = Round {
         common: Metadata {
@@ -939,7 +939,7 @@ fn shifted_draft_ids_keep_target_positions_and_the_same_parent_writer() {
     let assignments = [KvAssignment::from_memory(&reservation, &slots, whole(&map)).unwrap()];
     reservation.begin_write(77, 0, 3);
     let destination = owner.map(0x800000000, layout.bytes());
-    let dest = MappedRange::new(&destination, 0, layout.bytes()).unwrap();
+    let dest = MappedRange::new(&destination, 0, layout.bytes());
     let mut out = vec![0xa5; layout.bytes() as usize];
     let work = [Work {
         handle,
@@ -1109,7 +1109,7 @@ fn full_context_last_verifier_keeps_all_attention_indices_and_original_fp8_plane
         ),
     };
     let destination = owner.map(0x1000000000, layout.bytes());
-    let dest = MappedRange::new(&destination, 0, layout.bytes()).unwrap();
+    let dest = MappedRange::new(&destination, 0, layout.bytes());
     let mut out = vec![0xa5; layout.bytes() as usize];
     let written = round
         .write(

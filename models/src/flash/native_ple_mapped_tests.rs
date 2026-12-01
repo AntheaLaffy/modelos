@@ -66,7 +66,7 @@ fn buffers<'a, 'b>(rows: u32, bank: &'b BankBinding<'a>, arena: &'a Mapping) -> 
     let d = 4 * n;
     let mut offset = 0;
     let mut take = |bytes| {
-        let r = MappedRange::new(arena, offset, bytes).unwrap();
+        let r = MappedRange::new(arena, offset, bytes);
         offset = (offset + bytes).next_multiple_of(256);
         r
     };
@@ -91,7 +91,6 @@ fn short(r: MappedRange<'_>) -> MappedRange<'_> {
         r.address() - r.mapping().virtual_address(),
         r.bytes() - 1,
     )
-    .unwrap()
 }
 struct Observed {
     name: std::string::String,

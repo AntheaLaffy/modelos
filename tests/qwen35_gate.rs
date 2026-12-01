@@ -123,6 +123,6 @@ fn matrix_uses_actual_split_extent_and_rejects_short_owned_workspace() {
     let done = { let mut out = Vec::new(); p.split(&recipe, 16, 17, entry, 16, [0, 0], buffers(&v), v[3], &mut sink(&mut out)).unwrap(); out };
     assert_eq!(done[0].1, [8, 1, 16]);
     assert_eq!(done[1].1, [3, 1, 1]);
-    let short = MappedRange::new(v[3].mapping(), 0, 16 * 96 * 16 * 2 - 1).unwrap();
+    let short = MappedRange::new(v[3].mapping(), 0, 16 * 96 * 16 * 2 - 1);
     assert!(p.split(&recipe, 16, 17, entry, 16, [0, 0], buffers(&v), short, &mut |_| Ok(())).is_err());
 }

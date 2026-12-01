@@ -409,12 +409,12 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                                     functions: &functions,
                                 },
                                 &mut Some(Storage {
-                                    descriptors: MappedRange::new(&frame, 0, 1 << 20).unwrap(),
+                                    descriptors: MappedRange::new(&frame, 0, 1 << 20),
                                     descriptor_source: None,
                                     descriptor_bytes: &mut descriptor_bytes,
-                                    push: MappedRange::new(&frame, 1 << 20, 16384).unwrap(),
+                                    push: MappedRange::new(&frame, 1 << 20, 16384),
                                     push_words: &mut push_words,
-                                    signal: MappedRange::new(&frame, (1 << 20) + 16384, 4).unwrap(),
+                                    signal: MappedRange::new(&frame, (1 << 20) + 16384, 4),
                                     signal_cpu: &signal,
                                     value: 91,
                                     windows: DriverWindows {
@@ -506,14 +506,14 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                     work,
                     3,
                     core::slice::from_raw_parts(cpu.cast(), layout.host.size()),
-                    MappedRange::new(&mtp_host, 0, mtp_host.bytes()).unwrap(),
-                    MappedRange::new(&mtp_device, 0, mtp_device.bytes()).unwrap(),
+                    MappedRange::new(&mtp_host, 0, mtp_host.bytes()),
+                    MappedRange::new(&mtp_device, 0, mtp_device.bytes()),
                 )
             }
             .unwrap();
             let input = NativeMtpInput {
-                residual: MappedRange::new(&inputs, 204 << 10, 10240 * 4).unwrap(),
-                token: MappedRange::new(&inputs, 200 << 10, 4).unwrap(),
+                residual: MappedRange::new(&inputs, 204 << 10, 10240 * 4),
+                token: MappedRange::new(&inputs, 200 << 10, 4),
             };
             let mut maps = state_refs.clone();
             maps.extend(weights.iter());
@@ -532,12 +532,12 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                         functions: &functions,
                     },
                     &mut Some(Storage {
-                        descriptors: MappedRange::new(&frame, 0, 1 << 20).unwrap(),
+                        descriptors: MappedRange::new(&frame, 0, 1 << 20),
                         descriptor_source: None,
                         descriptor_bytes: &mut descriptor_bytes,
-                        push: MappedRange::new(&frame, 1 << 20, 16384).unwrap(),
+                        push: MappedRange::new(&frame, 1 << 20, 16384),
                         push_words: &mut push_words,
-                        signal: MappedRange::new(&frame, (1 << 20) + 16384, 4).unwrap(),
+                        signal: MappedRange::new(&frame, (1 << 20) + 16384, 4),
                         signal_cpu: &signal,
                         value: 91,
                         windows: DriverWindows {
@@ -642,7 +642,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                 assert!(unsafe { program.submission(&maps) }.is_ok());
                 let before = program.push_words().to_vec();
                 // Owner-built COPY operands patch the retained recording directly.
-                let command_alias = MappedRange::new(&frame, 0, 4).unwrap();
+                let command_alias = MappedRange::new(&frame, 0, 4);
                 assert!(
                     unsafe { program.rebind_mtp_inputs(command_alias, input.residual) }.is_ok()
                 );
@@ -746,8 +746,8 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                     Work { token: 11, ..work },
                     1,
                     core::slice::from_raw_parts(cpu.cast(), layout.host.size()),
-                    MappedRange::new(&mtp_host, 0, mtp_host.bytes()).unwrap(),
-                    MappedRange::new(&mtp_device, 0, mtp_device.bytes()).unwrap(),
+                    MappedRange::new(&mtp_host, 0, mtp_host.bytes()),
+                    MappedRange::new(&mtp_device, 0, mtp_device.bytes()),
                 )
             }
             .unwrap();

@@ -965,7 +965,7 @@ struct Invocation {
         let target = owner.map(0x500000000, 8192);
         let source = owner.map_in(Tier::Ram, 0x400000000, 8192);
         let commands = owner.map_in(Tier::Ram, 0x600000000, 4096);
-        let signal = MappedRange::new(&commands, 512, 4).unwrap();
+        let signal = MappedRange::new(&commands, 512, 4);
         let signal_cpu = UnsafeCell::new(0);
         let mut stage = Stage([0; 8192]);
         let mut push = [0; 128];
@@ -1042,10 +1042,10 @@ struct Invocation {
         stage.0.fill(0xff);
         push.fill(0xffffffff);
         let mut storage = Storage {
-            descriptors: MappedRange::new(&target, 0, 8192).unwrap(),
-            descriptor_source: Some(MappedRange::new(&source, 0, 8192).unwrap()),
+            descriptors: MappedRange::new(&target, 0, 8192),
+            descriptor_source: Some(MappedRange::new(&source, 0, 8192)),
             descriptor_bytes: &mut stage.0,
-            push: MappedRange::new(&commands, 0, 512).unwrap(),
+            push: MappedRange::new(&commands, 0, 512),
             push_words: &mut push,
             signal,
             signal_cpu: &signal_cpu,
@@ -1119,16 +1119,16 @@ struct Invocation {
             ) -> Storage<'a> {
                 let op = op();
                 let (descriptor, source, commands) = maps;
-                let reports = MappedRange::new(commands, 1040, 32).unwrap();
+                let reports = MappedRange::new(commands, 1040, 32);
                 let timing = unsafe { Timing::after_mapping(reports, &self.reports.0) }.unwrap();
                 Storage {
                     timing: Some(timing),
-                    descriptors: MappedRange::new(descriptor, 0, 8192).unwrap(),
-                    descriptor_source: source.as_ref().map(|range| MappedRange::new(range, 0, 8192).unwrap()),
+                    descriptors: MappedRange::new(descriptor, 0, 8192),
+                    descriptor_source: source.as_ref().map(|range| MappedRange::new(range, 0, 8192)),
                     descriptor_bytes: &mut self.descriptor.0,
-                    push: MappedRange::new(commands, 0, 1024).unwrap(),
+                    push: MappedRange::new(commands, 0, 1024),
                     push_words: &mut self.commands,
-                    signal: MappedRange::new(commands, 1024, 4).unwrap(),
+                    signal: MappedRange::new(commands, 1024, 4),
                     signal_cpu: &self.signal,
                     value: 91,
                     windows: op.windows,
@@ -1274,27 +1274,27 @@ struct Invocation {
         let rebound_x = AtomicU32::new(0);
         let rebound_copy_h = AtomicU32::new(0);
         let old_h = unsafe {
-            CoherentFlag::after_prepare(MappedRange::new(&original_flags, 0, 4).unwrap(), &original_h, 3)
+            CoherentFlag::after_prepare(MappedRange::new(&original_flags, 0, 4), &original_h, 3)
         }.unwrap();
         let old_x = unsafe {
-            CoherentFlag::after_prepare(MappedRange::new(&original_flags, 4, 4).unwrap(), &original_x, 3)
+            CoherentFlag::after_prepare(MappedRange::new(&original_flags, 4, 4), &original_x, 3)
         }.unwrap();
         let new_h = unsafe {
-            CoherentFlag::after_prepare(MappedRange::new(&rebound_flags, 8, 4).unwrap(), &rebound_h, 9)
+            CoherentFlag::after_prepare(MappedRange::new(&rebound_flags, 8, 4), &rebound_h, 9)
         }.unwrap();
         let new_x = unsafe {
-            CoherentFlag::after_prepare(MappedRange::new(&rebound_flags, 12, 4).unwrap(), &rebound_x, 9)
+            CoherentFlag::after_prepare(MappedRange::new(&rebound_flags, 12, 4), &rebound_x, 9)
         }.unwrap();
         let old_copy_h = unsafe {
             CoherentFlag::after_prepare(
-                MappedRange::new(&original_flags, 8, 4).unwrap(),
+                MappedRange::new(&original_flags, 8, 4),
                 &original_copy_h,
                 3,
             )
         }.unwrap();
         let new_copy_h = unsafe {
             CoherentFlag::after_prepare(
-                MappedRange::new(&rebound_flags, 16, 4).unwrap(),
+                MappedRange::new(&rebound_flags, 16, 4),
                 &rebound_copy_h,
                 9,
             )
@@ -1319,8 +1319,8 @@ struct Invocation {
             ..old_copy
         };
         let argument = input.virtual_address().to_le_bytes();
-        let old_readback = MappedRange::new(&from.2, 1088, 16).unwrap();
-        let new_readback = MappedRange::new(&to.2, 1104, 16).unwrap();
+        let old_readback = MappedRange::new(&from.2, 1088, 16);
+        let new_readback = MappedRange::new(&to.2, 1104, 16);
         let same_readback = Some((old_readback, old_readback));
         let moved_readback = Some((old_readback, new_readback));
 
@@ -1692,7 +1692,7 @@ struct Invocation {
         let commands = owner.map_in(Tier::Ram, 0x600000000, 4096);
         let flag_cpu = core::sync::atomic::AtomicU32::new(0);
         let flag = unsafe {
-            CoherentFlag::after_prepare(MappedRange::new(&commands, 1536, 4).unwrap(), &flag_cpu, 13)
+            CoherentFlag::after_prepare(MappedRange::new(&commands, 1536, 4), &flag_cpu, 13)
         }
         .unwrap();
         let mut stage = Stage([0; 8192]);

@@ -838,8 +838,8 @@ impl Store {
                 let cmd_map = map.ok_or(Error::State)?;
                 let (cmd_cpu, commands_at, copies_at, release_at) =
                     (cpu, f.frame.commands, f.frame.copies, f.frame.release);
-                let payload = MappedRange::new(cmd_map, f.frame.payload, f.layout.space.payload_bytes)?;
-                let release = MappedRange::new(cmd_map, release_at, 4)?;
+                let payload = MappedRange::new(cmd_map, f.frame.payload, f.layout.space.payload_bytes);
+                let release = MappedRange::new(cmd_map, release_at, 4);
                 let plan = CopyPlan::new(
                     &f.regions,
                     payload,

@@ -305,14 +305,14 @@ mod capacity_tests {
                     assert_eq!(frame.layout.capacity, capacity);
                     unsafe {
                         frame.bind_mapping(
-                            MappedRange::new(&host, 0, layout.frame.size() as u64).unwrap(),
+                            MappedRange::new(&host, 0, layout.frame.size() as u64),
                         )
                     }
                     .unwrap();
                     let mut c = frame
                         .finish(
                             graph,
-                            MappedRange::new(&arena, 0, layout.arena_bytes).unwrap(),
+                            MappedRange::new(&arena, 0, layout.arena_bytes),
                         )
                         .unwrap();
                     let keys = vec![0; (capacity * layout.top_k) as usize];

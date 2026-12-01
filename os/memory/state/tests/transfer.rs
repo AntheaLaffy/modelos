@@ -118,13 +118,12 @@ fn command_only_frame_encodes_real_mappings_into_an_existing_destination() {
         &frame,
         layout.commands,
         u64::from(layout.command_capacity) * 4,
-    )
-    .unwrap();
-    let signal = MappedRange::new(&frame, layout.release, 4).unwrap();
+    );
+    let signal = MappedRange::new(&frame, layout.release, 4);
     for direction in [Direction::Save, Direction::Restore] {
         let plan = CopyPlan::new(
             &regions,
-            MappedRange::new(&destination, 0, 16384).unwrap(),
+            MappedRange::new(&destination, 0, 16384),
             direction,
         )
         .unwrap();
@@ -238,7 +237,7 @@ fn state_save_and_restore_share_the_same_plan_and_require_the_original_step_fenc
     for (direction, id) in [(Direction::Save, 19), (Direction::Restore, 31)] {
         let plan = CopyPlan::new(
             &regions,
-            MappedRange::new(&snapshot, 0, 16384).unwrap(),
+            MappedRange::new(&snapshot, 0, 16384),
             direction,
         )
         .unwrap();
@@ -252,7 +251,7 @@ fn state_save_and_restore_share_the_same_plan_and_require_the_original_step_fenc
             })
             .collect::<Vec<_>>();
         assert_eq!(
-            plan.descriptors(&mut copies, MappedRange::new(&signal, 0, 4).unwrap(), 1),
+            plan.descriptors(&mut copies, MappedRange::new(&signal, 0, 4), 1),
             Ok(3)
         );
         let mut commands = vec![0; plan.word_count()];
@@ -333,8 +332,8 @@ fn the_copy_limit_splits_large_regions_before_publishing_descriptors() {
             ..Default::default()
         },
     ];
-    let payload = MappedRange::new(&snapshot, 0, bytes + (2 << 20)).unwrap();
-    let release = MappedRange::new(&signal, 0, 4).unwrap();
+    let payload = MappedRange::new(&snapshot, 0, bytes + (2 << 20));
+    let release = MappedRange::new(&signal, 0, 4);
     let plan = CopyPlan::new(&regions, payload, Direction::Save).unwrap();
     assert_eq!(plan.copy_count(), 3);
     let mut copies = (0..3)
@@ -366,7 +365,7 @@ fn a_range_over_a_run_of_mappings_resolves_through_each_extent() {
     let b = world.map(7, 16 << 20, Tier::Vram);
     assert_eq!(b.virtual_address(), a.virtual_address() + a.bytes());
     let more = [&b];
-    let kv = MappedRange::over(&a, &more, 0, 32 << 20).unwrap();
+    let kv = MappedRange::over(&a, &more, 0, 32 << 20);
     assert_eq!((kv.address(), kv.bytes()), (a.virtual_address(), 32 << 20));
     assert!(core::ptr::eq(kv.mapping(), &a));
     assert_eq!(kv.more().len(), 1);
@@ -377,7 +376,7 @@ fn a_range_over_a_run_of_mappings_resolves_through_each_extent() {
         bytes: 2 << 20,
         ..Default::default()
     }];
-    let frame = MappedRange::new(&snapshot, 0, 2 << 20).unwrap();
+    let frame = MappedRange::new(&snapshot, 0, 2 << 20);
     let plan = CopyPlan::new(&regions, frame, Direction::Save).unwrap();
     assert_eq!((plan.payload_bytes(), plan.copy_count()), (2 << 20, 1));
 }
@@ -477,7 +476,7 @@ fn mixed_tier_range_copy_keeps_each_extent_aperture() {
         }
     }
     let more = [&b];
-    let kv = MappedRange::over(&a, &more, 0, 32 << 20).unwrap();
+    let kv = MappedRange::over(&a, &more, 0, 32 << 20);
     assert_eq!((kv.address(), kv.bytes()), (a.virtual_address(), 32 << 20));
     assert!(core::ptr::eq(kv.mapping(), &a));
     assert_eq!(kv.more().len(), 1);
@@ -488,11 +487,11 @@ fn mixed_tier_range_copy_keeps_each_extent_aperture() {
         bytes: 2 << 20,
         ..Default::default()
     }];
-    let frame = MappedRange::new(&snapshot, 0, 2 << 20).unwrap();
+    let frame = MappedRange::new(&snapshot, 0, 2 << 20);
     let plan = CopyPlan::new(&regions, frame, Direction::Save).unwrap();
     assert_eq!((plan.payload_bytes(), plan.copy_count()), (2 << 20, 1));
     let release_map = world.map(11, 4096, Tier::Ram);
-    let release = MappedRange::new(&release_map, 0, 4).unwrap();
+    let release = MappedRange::new(&release_map, 0, 4);
     let mut descriptors = [DmaCopy {
         source: 0,
         destination: 0,
@@ -529,14 +528,14 @@ fn subrange_crosses_retained_contiguous_extents_and_rejects_sparse_holes() {
     let second = world.map_at(start + 4096, 4096, Tier::Ram);
     let far = world.map_at(start + 12288, 4096, Tier::Ram);
     let more = [&second];
-    let full = MappedRange::over(&first, &more, 0, 8192).unwrap();
+    let full = MappedRange::over(&first, &more, 0, 8192);
     let cross = full.sub(4088, 16).unwrap();
     assert_eq!(cross.address(), start + 4088);
     let tail = full.sub(4096, 16).unwrap();
     assert!(core::ptr::eq(tail.mapping(), &second));
 
     let sparse_more = [&far];
-    let sparse = MappedRange::over(&first, &sparse_more, 0, 16384).unwrap();
+    let sparse = MappedRange::over(&first, &sparse_more, 0, 16384);
     assert_eq!(sparse.sub(4096, 16).err(), Some(Error::Bounds));
     assert_eq!(sparse.sub(4088, 16).err(), Some(Error::Bounds));
     assert!(core::ptr::eq(sparse.sub(12288, 16).unwrap().mapping(), &far));
@@ -584,20 +583,20 @@ fn kv_view_keeps_private_slots_over_the_original_contiguous_va() {
         slot: 0,
     };
     let lease = pool.reserve(&mut world.memory, handle, crate::memory::state::KvDemand::new(1, 5, 2).unwrap()).unwrap();
-    let missing = MappedRange::new(&first, 0, 8192).unwrap();
+    let missing = MappedRange::new(&first, 0, 8192);
     assert!(matches!(lease.view(missing), Err(Error::Invalid)));
     let remaining = [&second];
-    let truncated = MappedRange::over(&first, &remaining, 0, 8192 + 1).unwrap();
+    let truncated = MappedRange::over(&first, &remaining, 0, 8192 + 1);
     assert!(matches!(lease.view(truncated), Err(Error::Invalid)));
-    let shifted = MappedRange::over(&first, &remaining, 4096, 8192).unwrap();
+    let shifted = MappedRange::over(&first, &remaining, 4096, 8192);
     assert!(matches!(lease.view(shifted), Err(Error::Invalid)));
     let aliases = [&shifted_first, &shifted_second];
-    let alias_range = MappedRange::over(&shifted_first, &aliases[1..], 0, 8192).unwrap();
+    let alias_range = MappedRange::over(&shifted_first, &aliases[1..], 0, 8192);
     assert!(matches!(lease.view(alias_range), Err(Error::Invalid)));
     assert!(matches!(lease.mapped_range(&aliases), Err(Error::Invalid)));
-    let later_alias = MappedRange::over(&first, &aliases[1..], 0, alias + 8192 - base).unwrap();
+    let later_alias = MappedRange::over(&first, &aliases[1..], 0, alias + 8192 - base);
     assert!(matches!(lease.view(later_alias), Err(Error::Invalid)));
-    let range = MappedRange::over(&first, &remaining, 0, 16384).unwrap();
+    let range = MappedRange::over(&first, &remaining, 0, 16384);
     let range = lease.view(range).unwrap();
     assert_eq!(range.bytes(), 16384);
     assert_eq!(range.sub(8184, 16).unwrap().mappings().count(), 2);

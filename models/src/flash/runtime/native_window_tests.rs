@@ -39,7 +39,7 @@ impl Trace {
     }
 }
 fn full(m: &modelos_core::gpu::page_tables::Mapping) -> MappedRange<'_> {
-    MappedRange::new(m, 0, m.bytes()).unwrap()
+    MappedRange::new(m, 0, m.bytes())
 }
 fn span(r: MappedRange<'_>) -> (u64, u64) {
     (r.address(), r.bytes())
@@ -323,7 +323,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                             false,
                             core::slice::from_raw_parts_mut(cpu, layout.host.size()),
                             full(&host),
-                            MappedRange::new(&device, 0, layout.device.size() as u64 - 1).unwrap(),
+                            MappedRange::new(&device, 0, layout.device.size() as u64 - 1),
                         )
                     },
                     Err(Error::Capacity)

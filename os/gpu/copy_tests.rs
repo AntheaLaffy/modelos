@@ -88,9 +88,9 @@ fn worker_selected_copy_drains_its_ticket() {
     let mut owner = support::Owner::new();
     let commands = owner.map_in(Tier::Ram, 0x10000, 4096);
     let state = owner.map(0x30000, 4096);
-    let data = MappedRange::new(&state, 0, 4096).unwrap();
-    let push = MappedRange::new(&commands, 0, 192).unwrap();
-    let signal = MappedRange::new(&commands, 256, 4).unwrap();
+    let data = MappedRange::new(&state, 0, 4096);
+    let push = MappedRange::new(&commands, 0, 192);
+    let signal = MappedRange::new(&commands, 256, 4);
     let done = UnsafeCell::new(0);
     let mut words = [u32::MAX; 48];
     let original = words.as_ptr();

@@ -17,7 +17,7 @@ mod support;
 fn whole(
     m: &modelos_core::gpu::page_tables::Mapping,
 ) -> modelos_core::memory::state::transfer::MappedRange<'_> {
-    modelos_core::memory::state::transfer::MappedRange::new(m, 0, m.bytes()).unwrap()
+    modelos_core::memory::state::transfer::MappedRange::new(m, 0, m.bytes())
 }
 fn work(slot: u32, request: u32, position: u32, count: u32) -> Work {
     Work {
