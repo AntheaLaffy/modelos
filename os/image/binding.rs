@@ -112,3 +112,123 @@ impl<'a> TensorBinding<'a> {
         .map_err(|_| Error::Invalid)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        gpu::{
+            page_tables::{PageTables, Quiescent},
+            simulated::Mmu,
+        },
+        memory::{Kind, Location, ObjectMemory, Range, Tier},
+    };
+    use std::vec::Vec;
+
+    const BASE: u64 = 4 << 30;
+
+    fn map(
+        memory: &mut ObjectMemory<128, 128>,
+        tables: &mut PageTables<128>,
+        hw: &mut Mmu,
+        va: u64,
+        bytes: u64,
+    ) -> Mapping {
+        let id = memory.allocate(Kind::Tensor, Tier::Ram, bytes, 4096).unwrap();
+        let quiet = unsafe { Quiescent::after_work_fence() };
+        tables
+            .map(memory, hw, id, va, &quiet)
+            .unwrap()
+            .finish(tables, hw)
+            .ok()
+            .unwrap()
+    }
+
+    /// A directory with `banks` banks of `bank_bytes`, each with one alias at
+    /// its own page-aligned VA and no spans.
+    fn directory(banks: u32, bank_bytes: u64) -> Vec<u8> {
+        let mut v = Vec::new();
+        for n in [0u64, 0, 0] {
+            v.extend_from_slice(&n.to_le_bytes());
+        }
+        for n in [banks, 0, banks, 0, 0, 0] {
+            v.extend_from_slice(&n.to_le_bytes());
+        }
+        for i in 0..banks {
+            v.extend_from_slice(&bank_bytes.to_le_bytes());
+            for n in [0u32, 0, i, 1, 0, 0] {
+                v.extend_from_slice(&n.to_le_bytes());
+            }
+        }
+        for _ in 0..banks {
+            v.extend_from_slice(&0u64.to_le_bytes());
+            v.extend_from_slice(&0u64.to_le_bytes());
+        }
+        v
+    }
+
+    #[test]
+    fn a_tensor_binding_needs_one_mapping_per_alias() {
+        let mut memory = ObjectMemory::<128, 128>::new(97);
+        memory
+            .add_range(Tier::Ram, Range { address: 2 << 20, bytes: 64 << 20 })
+            .unwrap();
+        let mut tables = PageTables::<128>::new_in(
+            Location { tier: Tier::Ram, address: 0x1000 },
+            Range { address: 4 << 30, bytes: 16 << 30 },
+            Tier::Ram,
+        );
+        let mut hw = Mmu::default();
+        let first = map(&mut memory, &mut tables, &mut hw, BASE, 4096);
+        let second = map(&mut memory, &mut tables, &mut hw, BASE + (1 << 20), 8192);
+
+        let data = directory(2, 4096);
+        let tensors = super::super::Tensors::parse(&data, 0, 1 << 20, 0).unwrap();
+        assert_eq!(tensors.maps(), 2);
+
+        let one = [&first];
+        assert!(unsafe { TensorBinding::after_residency(tensors, &one) }.is_err());
+        let three = [&first, &second, &first];
+        assert!(unsafe { TensorBinding::after_residency(tensors, &three) }.is_err());
+
+        let both = [&first, &second];
+        let binding = unsafe { TensorBinding::after_residency(tensors, &both) }.unwrap();
+        assert_eq!(binding.mappings().len(), 2);
+        assert_eq!(binding.mappings()[1].virtual_address(), BASE + (1 << 20));
+
+        // A range lies in the alias's own Mapping, at its address plus offset.
+        let range = binding.range(1, 100, 200).unwrap();
+        assert_eq!((range.address(), range.bytes()), (BASE + (1 << 20) + 100, 200));
+        assert_eq!(binding.range(0, 0, 4096).unwrap().address(), BASE);
+        // An alias that is not in the directory is refused.
+        assert!(binding.range(2, 0, 8).is_err());
+    }
+
+    #[test]
+    fn a_tensor_range_stays_inside_the_bank_even_when_the_mapping_is_larger() {
+        let mut memory = ObjectMemory::<128, 128>::new(97);
+        memory
+            .add_range(Tier::Ram, Range { address: 2 << 20, bytes: 64 << 20 })
+            .unwrap();
+        let mut tables = PageTables::<128>::new_in(
+            Location { tier: Tier::Ram, address: 0x1000 },
+            Range { address: 4 << 30, bytes: 16 << 30 },
+            Tier::Ram,
+        );
+        let mut hw = Mmu::default();
+        // The Mapping is 8 KiB but the bank is 4 KiB.
+        let big = map(&mut memory, &mut tables, &mut hw, BASE, 8192);
+        let data = directory(1, 4096);
+        let tensors = super::super::Tensors::parse(&data, 0, 1 << 20, 0).unwrap();
+        let held = [&big];
+        let binding = unsafe { TensorBinding::after_residency(tensors, &held) }.unwrap();
+
+        assert!(binding.range(0, 4000, 96).is_ok());
+        assert!(binding.range(0, 4000, 97).is_err());
+        assert!(binding.range(0, 4097, 0).is_err());
+        assert!(binding.range(0, u64::MAX, 2).is_err());
+        assert!(binding.range(0, 0, u64::MAX).is_err());
+        // An empty range is not a view.
+        assert!(binding.range(0, 0, 0).is_err());
+    }
+}
