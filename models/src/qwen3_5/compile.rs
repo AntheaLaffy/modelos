@@ -151,30 +151,14 @@ impl<'image> Model<'image> {
         } else {
             Some(wave.scratch.get(Buffer::MtpTarget)?)
         };
-        let hidden_bytes = wave.state_layout.hidden_row_bytes();
         let history_count = if wave.inputs.verification.is_some() {
             work.iter().map(|w| w.count as usize).sum()
         } else {
             work.len()
         };
         let mut record = |sequence: &mut Sequence<'s>, command: Command<'_>| -> Result<()> {
-            let history = if let Command::Copy {
-                source,
-                destination,
-                bytes,
-            } = command
-            {
-                histories.is_some_and(|range| {
-                    destination >= wave.state.address()
-                        && destination
-                            .checked_add(u64::from(bytes))
-                            .is_some_and(|end| end <= wave.state.address() + wave.state.bytes())
-                        && source >= range.address()
-                        && source
-                            .checked_add(u64::from(bytes))
-                            .is_some_and(|end| end <= range.address() + range.bytes())
-                        && u64::from(bytes) == hidden_bytes
-                })
+            let history = if let Command::Copy { source, .. } = command {
+                histories.is_some_and(|range| range.address() <= source && source - range.address() < range.bytes())
             } else {
                 false
             };
