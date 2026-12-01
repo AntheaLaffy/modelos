@@ -274,7 +274,7 @@ fn one_recording_rebinds_readback_and_holds_two_slots_through_fences() {
         let step = unsafe {
             bound.prepare_step(
                 id, &nodes, (areas.extra.unwrap().head(8).unwrap(), &mut scratch),
-                &[], &[Some(&gpu)], (), None,
+                &[], (), None,
             )
         }.ok().unwrap();
         let mut flight = step;

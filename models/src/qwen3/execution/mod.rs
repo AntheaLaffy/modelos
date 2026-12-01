@@ -483,14 +483,12 @@ impl<'a> Native<'a> {
                 )
             },
         );
-        let ports = [Some(&self.device)];
         let prepared_step: modelos_core::model::program::ProgramStep<'a> = match unsafe {
             bound.prepare_step(
                 id,
                 nodes,
                 scratch,
                 batch,
-                &ports,
                 (),
                 sampled.then_some(output),
             )

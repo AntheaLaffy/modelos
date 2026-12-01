@@ -1009,7 +1009,6 @@ impl<'a> Native<'a> {
                 layout.scratch_bytes / 8,
             ),
         );
-        let ports = [Some(&self.device), None];
         let sampled = (&*worker.mailbox.get()).as_ref().unwrap().round.sampled;
         let step = bound
             .prepare_step(
@@ -1017,7 +1016,6 @@ impl<'a> Native<'a> {
                 nodes,
                 scratch,
                 batch,
-                &ports,
                 (),
                 sampled.then_some(receipt),
             )

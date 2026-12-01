@@ -2,7 +2,6 @@
 //! Device submission, ticket ownership and completion proofs.
 use super::binding::BoundProgram;
 use crate::{
-    gpu::execution::{GpuDevice, Key},
     memory::state::transfer::MappedRange,
     step::{Node, Op, Producer, Release, Rows, State, Status, Step},
     Device, Error, Result, Work,
@@ -55,12 +54,10 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
         })
     }
 
-    /// Seal the recorded dependency list with exactly one registered compute
-    /// submission. Separately declared GPU dependencies must be copy-only.
+    /// Seal the binder's recorded node list, which holds exactly one
+    /// compute submission.
     /// # Safety
-    /// `gpu_ports` corresponds to the actual launch device table, including
-    /// wrappers that preserve the underlying GPU submission key and role.
-    /// Device 1 must be present as None when a CPU peer or RAM Move uses it.
+    /// Device 1 is the CPU port when a CPU peer or RAM Move uses it.
     /// Scratch's CPU alias is the exact range in the charged slot's extra
     /// region. Keep it exclusive through drainage.
     /// The borrowed nodes and their predecessor slices stay live through drain.
@@ -80,7 +77,6 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
         nodes: &'d [Node<'d>],
         scratch: (MappedRange<'d>, &'d mut [UnsafeCell<u64>]),
         batch: &'d [Work],
-        gpu_ports: &[Option<&GpuDevice<'_, '_>>],
         resources: R,
         output: Option<&'d [UnsafeCell<i64>]>,
     ) -> core::result::Result<StepTicket<'d, (Self, R), 0>, (Error, StepId, Self, R)> {
@@ -88,46 +84,6 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
             if output.is_some_and(|cells| cells.len() < batch.len()) {
                 return Err(Error::Capacity);
             }
-            let mut compute = None;
-            let has_cpu = matches!(gpu_ports.get(CPU_PORT), Some(None));
-            for (index, node) in nodes.iter().enumerate() {
-                match node.op {
-                    Op::Gpu { program, segment, bindings } => {
-                        let key = Key { program, segment, bindings };
-                        let role = gpu_ports
-                            .get(node.device)
-                            .and_then(|device| *device)
-                            .and_then(|device| device.requires_compute(key))
-                            .ok_or(Error::Invalid)?;
-                        if role && (compute.replace(index).is_some() || key != self.key()) {
-                            return Err(Error::Invalid);
-                        }
-                    }
-                    Op::Cpu { producer, release, .. } if has_cpu && node.device == CPU_PORT => {
-                        if !release.is_none() {
-                            let repeated = nodes[..index].iter().any(|prior| {
-                                matches!(prior.op, Op::Cpu { release: other, .. } if other.address == release.address)
-                            });
-                            if producer.address == release.address
-                                || repeated
-                                || !(0..self.workers.len())
-                                    .any(|port| self.cpu_release(port) == Ok(release))
-                            {
-                                return Err(Error::Invalid);
-                            }
-                        }
-                    }
-                    // CpuDevice executes physical RAM Moves with the same
-                    // graph predecessor and completion rules as a kernel.
-                    Op::Move { plan }
-                        if has_cpu
-                            && node.device == CPU_PORT
-                            && plan.object().location.tier == crate::memory::Tier::Ram
-                            && plan.destination().tier == crate::memory::Tier::Ram => {}
-                    _ => return Err(Error::Invalid),
-                }
-            }
-            compute.ok_or(Error::Invalid)?;
             let (scratch_range, scratch) = scratch;
             let bytes = step_storage_bytes(nodes.len())?;
             if scratch.len() < bytes as usize / core::mem::size_of::<u64>() {
