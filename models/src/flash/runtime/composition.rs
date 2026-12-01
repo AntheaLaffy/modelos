@@ -382,9 +382,6 @@ impl<'a> Composition<'a> {
     }
     /// One Image-declared layer's strategy and split in the charged frame.
     pub fn join_ranges(&self, layer: u32) -> Result<(MappedRange<'a>, MappedRange<'a>)> {
-        if layer >= self.frame.layout.layers {
-            return Err(Error::Invalid);
-        }
         let entries = u64::from(self.frame.layout.experts);
         Ok((
             subrange(
@@ -680,17 +677,6 @@ impl<'a> Composition<'a> {
             .geometry()
             .map_err(|_| Error::Invalid)?;
         let total = rows.checked_mul(g.top_k).ok_or(Error::Capacity)?;
-        if rows == 0
-            || rows > self.frame.layout.capacity
-            || group.experts == 0
-            || group.experts > super::super::walk::prompt::GROUP
-            || group.rows == 0
-            || group.max_rows == 0
-            || group.max_rows > rows
-            || group.row.checked_add(group.rows).is_none_or(|n| n > total)
-        {
-            return Err(Error::Invalid);
-        }
         let bounds = self.host(HostBuffer::Bounds)?;
         let ids = self.host(HostBuffer::Identity)?;
         let mut products = [None, None];

@@ -147,34 +147,10 @@ impl<'a> FlashSlot<'a> {
         serial: u64,
         nodes: &mut [Node<'static>],
     ) -> Result<usize> {
-        if self.native.is_some() || self.round.is_some() || self.program.is_some() {
-            return Err(Error::State);
-        }
-        let work = *batch
-            .first()
-            .filter(|_| batch.len() == 1)
-            .ok_or(Error::Invalid)?;
+        let work = *batch.first().ok_or(Error::Invalid)?;
         let request = self.slot(work)?;
         let r = self.requests[request].as_ref().ok_or(Error::State)?;
         let bank = r.bank.unwrap_or(0);
-        let end = work
-            .position
-            .checked_add(u32::try_from(tokens.len()).map_err(|_| Error::Capacity)?)
-            .ok_or(Error::Capacity)?;
-        if tokens.is_empty()
-            || tokens.len() > MAX_WINDOW
-            || end as u64 > self.model().image().description().context
-            || drafts > MAX_WINDOW as u32
-        {
-            return Err(Error::Invalid);
-        }
-        if (work.position as usize) < r.count {
-            if tokens.len() != work.count as usize
-                || r.prompt.get(work.position as usize..end as usize) != Some(tokens)
-            {
-                return Err(Error::Invalid);
-            }
-        }
         self.history_inputs(request, bank, work.position)?;
         let frame = self.native_execution.ok_or(Error::State)?;
         let window = frame.window(self.model(), tokens, work.position, tokens.len() == 1)?;
@@ -314,24 +290,12 @@ pub(super) fn publish(
     vocab: u32,
     out: &mut [u32],
 ) -> Result<()> {
-    let work = r.batch.first().ok_or(Error::State)?;
     if r.window.is_none() {
         return publish_prefix(r, request, frame, out);
     }
     let window = r.window.ok_or(Error::State)?;
     let tail = r.native_tail.as_ref().ok_or(Error::State)?;
-    let saved = frame.saved_for(r.bank as u32).ok_or(Error::State)?;
     let end = r.position.checked_add(tail.keep).ok_or(Error::Capacity)? as usize;
-    if saved.bank as usize != r.bank
-        || saved.version.position != u64::from(r.position)
-        || tail.keep == 0
-        || tail.keep > r.rows
-        || end >= request.prompt.len()
-        || tail.generated as usize > MAX_WINDOW
-        || out.len() != 1
-    {
-        return Err(Error::State);
-    }
     let targets = unsafe { window.target_tokens(vocab) }?;
     let mut drafts = [0; MAX_WINDOW];
     for (i, draft) in drafts.iter_mut().take(tail.generated as usize).enumerate() {
@@ -423,9 +387,6 @@ fn publish_prefix(
     out: &mut [u32],
 ) -> Result<()> {
     let end = r.position.checked_add(r.rows).ok_or(Error::Capacity)? as usize;
-    if end >= request.count || out.len() != 1 {
-        return Err(Error::State);
-    }
     let tokens = r.inputs.as_ref().ok_or(Error::State)?.tokens;
     let answer = request.prompt[end];
     commit_inputs(r, frame, tokens, r.rows)?;
@@ -467,9 +428,6 @@ fn commit_inputs(
     tokens: &[u32],
     keep: u32,
 ) -> Result<()> {
-    if tokens.len() != r.rows as usize {
-        return Err(Error::Invalid);
-    }
     let record = unsafe { frame.version_record(r.bank as u32) }?;
     let item = Commit {
         version: record,
