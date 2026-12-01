@@ -1,0 +1,41 @@
+name: Device benchmark
+
+# Device performance is measured only here, and only when started by hand.
+# The result file is committed to main by the last step.
+on:
+  workflow_dispatch:
+    inputs:
+      scenes:
+        description: "Scenes as scene:seconds, space separated"
+        required: true
+        default: "flash-sharegpt-1client-function:600 short-requests-modelos:180 qwen38-27b-nvfp4-modelos:300 activation-modelos-qwen:180 qwen3-8b-modelos:300"
+
+concurrency:
+  group: device-bench
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  bench:
+    runs-on: [self-hosted, modelos-gpu]
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run scenes
+        env:
+          SCENES: ${{ inputs.scenes }}
+        run: eval/ci/device-bench.sh "$SCENES"
+      - name: Commit result
+        if: always()
+        env:
+          SCENES: ${{ inputs.scenes }}
+        run: |
+          f=$(ls -t results/bench/*.json | head -1)
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add "$f"
+          git commit -m "Record device benchmark of ${GITHUB_SHA::9} at $(date -u +%Y-%m-%dT%H:%MZ): $SCENES"
+          git pull --rebase origin main
+          git push origin HEAD:main
