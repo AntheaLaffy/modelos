@@ -41,10 +41,6 @@ impl<'a> PositionRows<'a> {
         Ok(Self { words, mapped })
     }
     /// Original four integers per query. Full validation precedes any write.
-    pub fn write(out: &mut [i32], position: u32, rows: u32, top_k: u32, block: u32) -> Result<()> {
-        let end = position.checked_add(rows).ok_or(gpu::Error::Bounds)?;
-        Self::write_iter(out, position..end, top_k, block)
-    }
     pub(super) fn write_iter(
         out: &mut [i32],
         positions: impl ExactSizeIterator<Item = u32> + Clone,

@@ -585,7 +585,7 @@ impl<'a> Composition<'a> {
             self.host_pointer(HostBuffer::Positions).cast::<i32>(),
             rows as usize * 4,
         );
-        PositionRows::write(positions, position, rows, g.idx_top_k, block)
+        PositionRows::write_iter(positions, position..position + rows, g.idx_top_k, block)
             .map_err(|_| Error::Invalid)?;
         if records != 0 {
             let mtp = core::slice::from_raw_parts_mut(

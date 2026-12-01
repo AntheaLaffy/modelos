@@ -102,9 +102,6 @@ impl Ports {
         ]
         .into_iter()
     }
-    pub fn get(&self, index: usize) -> Option<&Role> {
-        self.iter().nth(index)
-    }
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
