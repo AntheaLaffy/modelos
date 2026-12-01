@@ -97,13 +97,6 @@ impl Context {
             bytes: self.words[9],
         }
     }
-    /// An actual producer-owned RAM page, not a free-space allocation hint.
-    pub fn page(&self, index: usize) -> Result<u64> {
-        if index >= 16 {
-            return Err(Error::Bounds);
-        }
-        Ok(self.words[10 + index])
-    }
     /// Handoff onto the EXISTING Channel transport; retain its physical pins,
     /// CPU views, doorbell and charged pending metadata in the returned lifetime.
     /// # Safety

@@ -45,8 +45,6 @@ fn original_bootstrap_records_decode_native_identities() {
         let c = views.get(i).unwrap();
         assert!(!channels.contains(&c.channel()));
         channels.push(c.channel());
-        assert!(c.page(16).is_err());
-        assert!(c.page(usize::MAX).is_err());
         assert_eq!(c.arena().bytes, 65536);
     }
     let wire = first(&tape);
