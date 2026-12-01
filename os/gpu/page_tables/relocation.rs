@@ -211,7 +211,7 @@ impl Relocation {
                     let mut offset = start;
                     while offset < start + length {
                         let slot = tables
-                            .slot(memory, hw, va + offset, false, leaf)?
+                            .slot(memory, hw, va + offset, None, leaf)?
                             .ok_or(Error::Invalid)?;
                         let count = leaf_count(va + offset, start + length - offset, leaf);
                         let stride = leaf_stride(leaf);

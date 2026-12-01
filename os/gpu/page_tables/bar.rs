@@ -169,7 +169,7 @@ impl<F> PendingWindow<F> {
                 let count = leaf_count(va, end - self.checked, leaf);
                 let stride = leaf_stride(leaf);
                 let slot = tables
-                    .slot(memory, hw, va, false, leaf)?
+                    .slot(memory, hw, va, None, leaf)?
                     .ok_or(Error::Uncertain)?;
                 let mut words = [0u64; 512];
                 hw.read_entries(slot, &mut words[..count * stride])?;

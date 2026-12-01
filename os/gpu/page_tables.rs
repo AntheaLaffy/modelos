@@ -280,7 +280,7 @@ impl<const TABLES: usize> PageTables<TABLES> {
         memory: &mut ObjectMemory<O, R>,
         hw: &mut H,
         va: u64,
-        create: bool,
+        mut staged: Option<&mut [Option<(Location, u64)>]>,
         granule: u64,
     ) -> Result<Option<Location>, Error> {
         let mut table = self.root;
@@ -297,7 +297,10 @@ impl<const TABLES: usize> PageTables<TABLES> {
                 table.tier,
                 table.address + index * if depth == 4 { 16 } else { 8 },
             );
-            let entry = hw.read(slot)?;
+            let entry = staged
+                .as_ref()
+                .and_then(|links| links.iter().flatten().find(|(at, _)| *at == slot))
+                .map_or_else(|| hw.read(slot), |(_, value)| Ok(*value))?;
             if depth == 4 && granule == LARGE {
                 // VER3's128-bit PD0 slot is a2MiB PTE when bit0 is set.
                 // Its small-leaf half must remain zero. A retired4KiB
@@ -326,7 +329,10 @@ impl<const TABLES: usize> PageTables<TABLES> {
                 slot
             };
             let existing = if depth == 4 {
-                hw.read(selected)?
+                staged
+                    .as_ref()
+                    .and_then(|links| links.iter().flatten().find(|(at, _)| *at == selected))
+                    .map_or_else(|| hw.read(selected), |(_, value)| Ok(*value))?
             } else {
                 entry
             };
@@ -334,14 +340,19 @@ impl<const TABLES: usize> PageTables<TABLES> {
                 if existing != 0 {
                     return Err(Error::Invalid);
                 }
-                if !create {
+                if staged.is_none() {
                     return Ok(None);
                 }
                 let table = self.allocate_table(memory, hw)?;
-                hw.write(
+                *staged
+                    .as_deref_mut()
+                    .unwrap()
+                    .iter_mut()
+                    .find(|link| link.is_none())
+                    .ok_or(Error::Capacity)? = Some((
                     selected,
                     table.address | (aperture(table.tier)? << 1) | 0x10,
-                )?;
+                ));
                 table
             } else {
                 child(existing, PAGE)?
@@ -384,7 +395,7 @@ impl<const TABLES: usize> PageTables<TABLES> {
         let mut entries = [0; 512];
         while offset < bytes {
             let count = leaf_count(va + offset, bytes - offset, LARGE);
-            match self.slot(memory, hw, va + offset, false, LARGE) {
+            match self.slot(memory, hw, va + offset, None, LARGE) {
                 Err(Error::Busy) => return Ok(Some(va + offset)),
                 Err(error) => return Err(error),
                 Ok(Some(slot)) => {
@@ -483,22 +494,45 @@ impl<const TABLES: usize> PageTables<TABLES> {
         va: u64,
         granule: u64,
     ) -> Result<Option<H::Fence>, Error> {
-        // Allocate and link directories before installing any payload PTE.
-        // A capacity refusal leaves reusable empty directories with this root.
-        for (start, length, leaf) in runs(bytes, granule) {
-            let mut off = start;
-            while off < start + length {
-                self.slot(memory, hw, va + off, true, leaf)?;
-                off += leaf_count(va + off, start + length - off, leaf) as u64 * leaf;
+        // Zero new directories, but do not link them until all allocations fit.
+        // The same walker reads staged parent links; hardware has one write path.
+        let before = core::array::from_fn::<_, TABLES, _>(|i| self.tables[i].is_some());
+        let mut links = [None; TABLES];
+        let prepare = (|| {
+            for (start, length, leaf) in runs(bytes, granule) {
+                let mut off = start;
+                while off < start + length {
+                    self.slot(memory, hw, va + off, Some(&mut links), leaf)?;
+                    off += leaf_count(va + off, start + length - off, leaf) as u64 * leaf;
+                }
             }
+            Ok(())
+        })();
+        if let Err(error) = prepare {
+            if matches!(error, Error::Capacity | Error::NoSpace) {
+                for i in (0..TABLES).rev() {
+                    if !before[i] {
+                        if let Some(lease) = self.tables[i].take() {
+                            let id = lease.object();
+                            memory.unpin(lease)?;
+                            memory.free(id)?;
+                        }
+                    }
+                }
+            }
+            return Err(error);
         }
+        for (at, value) in links.into_iter().flatten() {
+            hw.write(at, value)?;
+        }
+        hw.flush()?;
         let result = (|| {
             let mut entries = [0; 512];
             for (start, length, leaf) in runs(bytes, granule) {
                 let mut off = start;
                 while off < start + length {
                     let slot = self
-                        .slot(memory, hw, va + off, false, leaf)?
+                        .slot(memory, hw, va + off, None, leaf)?
                         .ok_or(Error::Invalid)?;
                     let count = leaf_count(va + off, start + length - off, leaf);
                     let stride = leaf_stride(leaf);
@@ -532,7 +566,7 @@ impl<const TABLES: usize> PageTables<TABLES> {
                 let mut off = start;
                 while off < start + length {
                     let slot = self
-                        .slot(memory, hw, mapping.va + off, false, leaf)?
+                        .slot(memory, hw, mapping.va + off, None, leaf)?
                         .ok_or(Error::Invalid)?;
                     let count = leaf_count(mapping.va + off, start + length - off, leaf);
                     hw.write_entries(slot, &zeros[..count * leaf_stride(leaf)])?;
@@ -956,7 +990,7 @@ mod tests {
             hw.words
                 .insert((Tier::Vram as u32, original.location.address + off), 0xdead);
             let slot = pt
-                .slot(&mut m, &mut hw, va + off, false, PAGE)
+                .slot(&mut m, &mut hw, va + off, None, PAGE)
                 .unwrap()
                 .unwrap();
             let entry = hw.read(slot).unwrap();
