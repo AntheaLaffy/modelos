@@ -83,3 +83,7 @@ impl<'a, 'image> ResidentSources<'a, 'image> {
             .map_err(|_| Error::Invalid)
     }
 }
+
+#[cfg(test)]
+#[path = "resident_tests.rs"]
+mod tests;
