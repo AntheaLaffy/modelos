@@ -527,7 +527,7 @@ impl ModelDisk {
             Ok((object, logical, bytes, disk.queue.queues.len()))
         })?;
         Ok(SourcePort {
-            reader: root.fork()?,
+            reader: root.fork(),
             object,
             logical,
             bytes,

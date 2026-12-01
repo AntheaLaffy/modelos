@@ -213,9 +213,7 @@ impl System {
                 return Err(crate::Error::Invalid);
             }
         };
-        // max_bytes has already been admitted; Device::new has no I/O/failure
-        // branch left. Do not fabricate a new queue or return a lost owner.
-        let disk = DiskDevice::new(queue, max_bytes).map_err(|_| crate::Error::Invalid)?;
+        let disk = DiskDevice::new(queue, max_bytes);
         Ok(Parts {
             scope: self.scope.as_ref().unwrap(),
             source: self.source_pin.as_ref().unwrap(),

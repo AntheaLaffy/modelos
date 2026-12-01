@@ -154,18 +154,15 @@ pub struct DiskDevice<Q> {
     max_bytes: u32,
 }
 impl<Q: BlockQueue> DiskDevice<Q> {
-    pub fn new(queue: Q, max_bytes: u32) -> Result<Self> {
-        if max_bytes == 0 || queue.max_in_flight() == 0 {
-            return Err(Error::Invalid);
-        }
-        Ok(Self {
+    pub fn new(queue: Q, max_bytes: u32) -> Self {
+        Self {
             queue,
             active: None,
             flight: 0,
             flushing: false,
             error: None,
             max_bytes,
-        })
+        }
     }
     /// A transport accepted at least one command that has not completed.
     /// This observation alone grants no cancellation, reuse or placement.
@@ -355,8 +352,7 @@ mod tests {
                 active: false,
             },
             512,
-        )
-        .unwrap();
+        );
         use crate::memory::{Kind, ObjectMemory, Range};
         let mut memory = ObjectMemory::<4, 4>::new(21);
         memory
@@ -489,8 +485,7 @@ mod pipeline_tests {
                 flushes: 0,
             },
             512,
-        )
-        .unwrap();
+        );
         let ticket = Ticket { step: 42, op: 0 };
         assert_eq!(
             device.post(ticket, &Op::Move { plan: &plan }, &[]),
@@ -552,8 +547,7 @@ mod pipeline_tests {
                 flushes: 0,
             },
             512,
-        )
-        .unwrap();
+        );
         let ticket = Ticket { step: 43, op: 0 };
         assert_eq!(
             device.post(ticket, &Op::Move { plan: &plan }, &[]),

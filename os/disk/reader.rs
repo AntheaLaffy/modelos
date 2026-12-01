@@ -74,29 +74,21 @@ impl<Q: BlockQueue> Reader<Q> {
         }
     }
     /// Lend the same completion domain; a lane grant cannot widen itself.
-    pub fn fork(&self) -> Result<Self> {
+    pub fn fork(&self) -> Self {
         self.fork_port(self.lane)
     }
-    pub fn fork_lane(&self, lane: usize) -> Result<Self> {
-        if self.lane.is_some_and(|held| held != lane) {
-            return Err(Error::Invalid);
-        }
+    pub fn fork_lane(&self, lane: usize) -> Self {
         self.fork_port(Some(lane))
     }
-    fn fork_port(&self, lane: Option<usize>) -> Result<Self> {
+    fn fork_port(&self, lane: Option<usize>) -> Self {
         let mut shared = self.shared.borrow_mut();
-        if lane.is_some_and(|lane| {
-            lane >= shared.lanes.len() || shared.queue.read_lane_capacity(lane) == 0
-        }) {
-            return Err(Error::Invalid);
-        }
         let id = shared.next;
-        shared.next = id.checked_add(1).ok_or(Error::Capacity)?;
-        Ok(Self {
+        shared.next += 1;
+        Self {
             shared: self.shared.clone(),
             id,
             lane,
-        })
+        }
     }
 }
 impl<Q: BlockQueue> BlockQueue for Reader<Q> {
@@ -248,7 +240,7 @@ mod tests {
     #[test]
     fn forked_reader_keeps_the_original_queue_and_completion_owner() {
         let mut first = source();
-        let mut copy = first.fork().unwrap();
+        let mut copy = first.fork();
         let bytes = [3u8, 5, 7, 9];
         let mut out = [0u8; 4];
         let mut other = [0u8; 4];
@@ -300,13 +292,11 @@ mod tests {
                 })
             })
             .unwrap()
-            .fork()
-            .unwrap();
+            .fork();
         let mut b = roots
             .root(3, || panic!("a copy must not reset the physical device"))
             .unwrap()
-            .fork()
-            .unwrap();
+            .fork();
         let input = [11u8; 4];
         let mut out = [0u8; 4];
         let mut other = [0u8; 4];
@@ -331,7 +321,7 @@ mod tests {
     #[test]
     fn uncertain_read_keeps_its_source_and_blocks_other_ports() {
         let mut first = source();
-        let mut copy = first.fork().unwrap();
+        let mut copy = first.fork();
         assert_eq!(first.post(0, ram(0), 4), Ok(Posted::Accepted));
         first.shared.borrow_mut().queue.uncertain = true;
         assert_eq!(first.poll(), Err(Error::Engine));

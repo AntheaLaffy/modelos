@@ -239,7 +239,7 @@ impl Activation {
             let id = parent.source_id.ok_or(Error::State)?;
             state.source_id = Some(id);
             state.source_pin = Some(objects::with_memory(|m| m.pin(id)).map_err(|_| Error::State)?);
-            state.reader = Some(parent.reader.as_ref().ok_or(Error::State)?.fork()?);
+            state.reader = Some(parent.reader.as_ref().ok_or(Error::State)?.fork());
             owner.extent.write(*self.extent);
             let extents = core::slice::from_raw_parts(owner.extent, 1);
             state.disk = Some(SourceDisk::whole(

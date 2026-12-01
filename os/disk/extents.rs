@@ -575,7 +575,7 @@ mod tests {
             bytes: 1536,
         }];
         let queue = ExtentQueue::try_new(Queue::new(), &foreign, 16384).ok().unwrap();
-        let mut wrong_device = DiskDevice::new(queue, 1536).unwrap();
+        let mut wrong_device = DiskDevice::new(queue, 1536);
         assert_eq!(
             wrong_device.post(
                 Ticket { step: 1, op: 0 },
@@ -587,7 +587,7 @@ mod tests {
         assert_eq!(wrong_device.poll(), Err(Error::Engine));
         assert_eq!(wrong_device.queue.queue.count, 0);
         let queue = ExtentQueue::try_new(Queue::new(), &EXTENTS, 16384).ok().unwrap();
-        let mut device = DiskDevice::new(queue, 1536).unwrap();
+        let mut device = DiskDevice::new(queue, 1536);
         let ticket = Ticket { step: 1, op: 0 };
         assert_eq!(
             device.post(ticket, &Op::Move { plan: &movement }, &[]),

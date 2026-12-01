@@ -165,7 +165,7 @@ pub fn roundtrip(
         )
         .ok()
         .unwrap();
-        let mut movement = Box::pin(Migration::new(queue, CHUNK).unwrap());
+        let mut movement = Box::pin(Migration::new(queue, CHUNK));
         let mut pin = Some(owner.memory.pin(id).unwrap());
         movement
             .as_mut()

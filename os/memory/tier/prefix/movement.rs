@@ -220,7 +220,7 @@ mod tests {
             )
             .ok()
             .unwrap();
-            let mut io = Box::pin(Migration::new(queue, 4 << 20).unwrap());
+            let mut io = Box::pin(Migration::new(queue, 4 << 20));
             let object = store.frames[slot].snapshot.as_ref().unwrap().object();
             let original = memory.get(object).unwrap();
             let version = store.frames[slot].snapshot.as_ref().unwrap().version();
@@ -348,7 +348,7 @@ mod tests {
             )
             .ok()
             .unwrap();
-            let mut io = Box::pin(Migration::new(queue, 4 << 20).unwrap());
+            let mut io = Box::pin(Migration::new(queue, 4 << 20));
             let object = store.frames[slot].snapshot.as_ref().unwrap().object();
             let mut pin = Some(memory.pin(object).unwrap());
             store

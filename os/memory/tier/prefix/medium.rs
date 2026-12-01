@@ -34,7 +34,7 @@ impl<Q: BlockQueue> Medium<Q> {
             return Err(Error::Invalid);
         }
         let queue = CacheQueue::admit(queue, namespace, memory).map_err(|(error, _)| error)?;
-        let io = Box::pin(Migration::new(queue, max_bytes)?);
+        let io = Box::pin(Migration::new(queue, max_bytes));
         Ok(Self {
             namespace,
             io,

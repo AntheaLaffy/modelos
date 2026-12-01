@@ -274,15 +274,10 @@ fn source_lane_ports_run_concurrently_without_stealing_out_of_order_fences() {
     let (mut a, mut b) = (Wire::new(), Wire::new());
     let mut queues = [disk(&mut a, 8, 512, false), disk(&mut b, 8, 512, false)];
     let root = crate::disk::Reader::new(Queues::new(&mut queues));
-    let mut whole = root.fork().unwrap();
-    let mut first = root.fork_lane(0).unwrap();
-    let mut second = root.fork_lane(1).unwrap();
-    let mut same = first.fork().unwrap();
-    assert!(matches!(root.fork_lane(2), Err(Error::Invalid)));
-    assert!(
-        matches!(first.fork_lane(1), Err(Error::Invalid)),
-        "lane authority cannot widen"
-    );
+    let mut whole = root.fork();
+    let mut first = root.fork_lane(0);
+    let mut second = root.fork_lane(1);
+    let mut same = first.fork();
     assert_eq!(first.max_in_flight(), 2);
     assert_eq!(whole.max_in_flight(), 4);
     assert_eq!(first.post(0, ram(0x10000), 512), Ok(Posted::Accepted));

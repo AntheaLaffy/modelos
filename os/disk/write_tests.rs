@@ -112,7 +112,7 @@ fn write_round_trip_keeps_ram_until_flush_then_restores_through_the_same_queue()
     let mut m = memory();
     let id = m.allocate(Kind::KvBlock, Tier::Ram, 1536, 1).unwrap();
     let plan = m.begin_move(id, Tier::Disk, 1).unwrap();
-    let mut d = DiskDevice::new(Queue::new(), 4096).unwrap();
+    let mut d = DiskDevice::new(Queue::new(), 4096);
     let expected = d.queue.ram;
     let ticket = Ticket { step: 3, op: 1 };
     assert_eq!(
@@ -158,7 +158,7 @@ fn immutable_inputs_refuse_writes_at_the_transport() {
     let plan = m.begin_move(id, Tier::Disk, 1).unwrap();
     let mut q = Queue::new();
     q.writable = false;
-    let mut d = DiskDevice::new(q, 512).unwrap();
+    let mut d = DiskDevice::new(q, 512);
     assert_eq!(
         d.post(Ticket { step: 1, op: 0 }, &Op::Move { plan: &plan }, &[]),
         Ok(Posted::Accepted)
@@ -175,7 +175,7 @@ fn failed_flush_is_terminal_but_uncertain_flush_retains_both_extents() {
         let mut m = memory();
         let id = m.allocate(Kind::KvBlock, Tier::Ram, 1536, 1).unwrap();
         let plan = m.begin_move(id, Tier::Disk, 1).unwrap();
-        let mut d = DiskDevice::new(Queue::new(), 512).unwrap();
+        let mut d = DiskDevice::new(Queue::new(), 512);
         d.post(Ticket { step: 1, op: 0 }, &Op::Move { plan: &plan }, &[])
             .unwrap();
         finish_data(&mut d);

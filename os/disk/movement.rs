@@ -27,14 +27,14 @@ pub struct ObjectMove<Q> {
     _pin: PhantomPinned,
 }
 impl<Q: BlockQueue> ObjectMove<Q> {
-    pub fn new(queue: Q, max_bytes: u32) -> Result<Self> {
-        Ok(Self {
-            device: DiskDevice::new(queue, max_bytes)?,
+    pub fn new(queue: Q, max_bytes: u32) -> Self {
+        Self {
+            device: DiskDevice::new(queue, max_bytes),
             step: None,
             plan: None,
             status: MoveStatus::Pending,
             _pin: PhantomPinned,
-        })
+        }
     }
     pub fn status(&self) -> MoveStatus {
         self.status

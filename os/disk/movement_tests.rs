@@ -114,7 +114,7 @@ fn memory() -> ObjectMemory<16, 16> {
     m
 }
 fn job(q: Queue) -> Pin<Box<ObjectMove<CacheQueue<Queue>>>> {
-    Box::pin(ObjectMove::new(CacheQueue::new(q, BASE, 4096), 1024).unwrap())
+    Box::pin(ObjectMove::new(CacheQueue::new(q, BASE, 4096), 1024))
 }
 
 #[test]
@@ -144,7 +144,7 @@ fn writable_cache_admission_uses_the_original_object_namespace_and_queue() {
         assert_eq!(q.0.borrow().writes, 0);
         assert!(!q.0.borrow().pending);
         let id = m.allocate(Kind::Tensor, Tier::Ram, 4096, 4096).unwrap();
-        let mut op = Box::pin(ObjectMove::new(queue, 1024).unwrap());
+        let mut op = Box::pin(ObjectMove::new(queue, 1024));
         op.as_mut()
             .begin(&mut m, id, &mut None, Tier::Disk, 4096, Some(range), 73)
             .unwrap();
@@ -437,8 +437,7 @@ impl Cached {
             Migration::new(
                 CacheQueue::new(self.queue.clone(), BASE, 32768),
                 4 << 20,
-            )
-            .unwrap(),
+            ),
         )
     }
     unsafe fn acquire(&mut self) -> Option<radix::PrefixLease> {
@@ -520,7 +519,7 @@ fn a_transfer_reports_the_time_the_device_held_it() {
         let object = m.get(id).unwrap();
         let q = Queue::new();
         let mut device =
-            DiskDevice::new(CacheQueue::new(q.clone(), BASE, 4096), 512).unwrap();
+            DiskDevice::new(CacheQueue::new(q.clone(), BASE, 4096), 512);
         let plan = crate::memory::Move::reserved(
             object,
             crate::memory::Location {

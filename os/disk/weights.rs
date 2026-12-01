@@ -58,18 +58,16 @@ impl SourceDisk {
     /// # Safety
     /// `extents` stay live for the disk's life.
     unsafe fn over(
-        ports: impl Iterator<
-            Item = Result<crate::disk::reader::Reader<crate::disk::virtio_blk::ModelDisk>>,
-        >,
+        ports: impl Iterator<Item = crate::disk::reader::Reader<crate::disk::virtio_blk::ModelDisk>>,
         extents: &'static [crate::resources::SourceExtent],
         capacity: u64,
     ) -> Result<Self> {
         let mut devices = [const { None }; LANES];
         let mut lanes = 0;
         for (cell, port) in devices.iter_mut().zip(ports) {
-            let queue = crate::disk::ExtentQueue::try_new(port?, extents, capacity)
+            let queue = crate::disk::ExtentQueue::try_new(port, extents, capacity)
                 .map_err(|(error, _)| error)?;
-            *cell = Some(crate::disk::DiskDevice::new(queue, u32::MAX)?);
+            *cell = Some(crate::disk::DiskDevice::new(queue, u32::MAX));
             lanes += 1;
         }
         if lanes == 0 {

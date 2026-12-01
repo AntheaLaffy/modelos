@@ -23,12 +23,12 @@ pub struct Migration<Q> {
 }
 impl<Q: BlockQueue> Migration<Q> {
     /// The queue is the existing exclusive CacheQueue, not an Image reader.
-    pub fn new(queue: Q, max_bytes: u32) -> Result<Self> {
-        Ok(Self {
-            io: ObjectMove::new(queue, max_bytes)?,
+    pub fn new(queue: Q, max_bytes: u32) -> Self {
+        Self {
+            io: ObjectMove::new(queue, max_bytes),
             metadata: None,
             reader: None,
-        })
+        }
     }
     pub fn status(&self) -> Option<MoveStatus> {
         match self.io.status() {
