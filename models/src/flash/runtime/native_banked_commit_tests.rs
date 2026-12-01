@@ -423,7 +423,7 @@ pub(super) fn exercise(
             },
         ];
         for commit in [false, true] {
-            let places = window.inputs().places(&Base);
+            let places = window.places(&Base, crate::flash::runtime::Stage::Inputs);
             let (graph, places, arena, segments, groups): (_, &dyn Places, _, _, _) = if commit {
                 (
                     window.commit(),

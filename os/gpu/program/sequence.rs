@@ -1162,14 +1162,6 @@ struct Invocation {
                     Err(crate::Error::Invalid)
                 }
             }
-
-            fn weight(&self, _: u32, _: u32) -> crate::Result<(u64, u64)> {
-                Err(crate::Error::Invalid)
-            }
-
-            fn state(&self, _: u32) -> crate::Result<(u64, u64)> {
-                Err(crate::Error::Invalid)
-            }
         }
 
         fn record<'a>(

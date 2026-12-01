@@ -2,7 +2,6 @@
 //! Native body adapter for the existing composed-round controller. Sources,
 //! Join, CPU Ops, recording storage and drainage stay on the same open Step.
 use super::*;
-use modelos_core::model::graph::Places;
 pub(super) struct NativeTail<'a> {
     pub(super) frame: Option<NativeMtpFrame<'a>>,
     pub(super) input: Option<NativeMtpInput<'a>>,
@@ -430,27 +429,5 @@ impl<'a> FlashSlot<'a> {
         }
         stage.nodes = 2 + helpers;
         Ok(stage)
-    }
-}
-
-/// A body's per-layer places, with the walk's Live `ids` port as every
-/// layer's routing readback: the walk reads each layer's routing there.
-/// The routed rows come from each layer's plan.
-pub(super) struct BodyPlaces<'p> {
-    pub(super) inner: &'p dyn Places,
-    pub(super) ids: (u64, u64),
-}
-impl Places for BodyPlaces<'_> {
-    fn weight(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
-        self.inner.weight(layer, role)
-    }
-    fn state(&self, group: u32) -> Result<(u64, u64)> {
-        self.inner.state(group)
-    }
-    fn live(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
-        if role == crate::flash::vocabulary::ROUTE_READBACK {
-            return Ok(self.ids);
-        }
-        self.inner.live(layer, role)
     }
 }

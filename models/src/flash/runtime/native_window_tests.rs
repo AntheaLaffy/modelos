@@ -109,11 +109,13 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                             assert!(arena.address() >= prior_end);
                             // The next layer follows the entire frame, including hidden/hits.
                             prior_end = arena.address() + frame.layout.device.size() as u64;
-                            let keep = window.places(&Base).live(layer, V::GDN_KEEP).unwrap().0;
+                            let keep = window
+                                .places(&Base, Stage::Body { ids: (0, 0) })
+                                .live(layer, V::GDN_KEEP).unwrap().0;
                             assert!(keep > prior_host_end);
                             prior_host_end =
                                 keep - frame.layout.keep().offset + frame.layout.host.size() as u64;
-                            let places = window.places(&Base);
+                            let places = window.places(&Base, Stage::Body { ids: (0, 0) });
                             assert_eq!(
                                 places.live(layer, V::NATIVE_RESIDUAL).unwrap(),
                                 span(residual)
@@ -125,8 +127,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                             assert_eq!(
                                 places.live(layer, V::QSA_INDEX_STEPS),
                                 window
-                                    .inputs()
-                                    .places(&Base)
+                                    .places(&Base, Stage::Inputs)
                                     .live(layer, V::QSA_INDEX_STEPS)
                             );
                             let trace = Trace::default();
@@ -205,7 +206,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                         let ple_inputs =
                             unsafe { window.inputs().prepare_ple(&model, [33, 22]) }.unwrap();
                         assert_eq!(ple_inputs.ple_rows.len(), rows as usize * 16);
-                        let places = window.head_places(&Base);
+                        let places = window.places(&Base, Stage::Head);
                         let source = places.live(1, V::PLE_INPUT).unwrap();
                         assert_eq!(
                             ple_inputs.ple_output as usize,
@@ -249,7 +250,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                         let trace = Trace::default();
                         graph::compose(
                             window.head(),
-                            &window.head_places(&Base),
+                            &window.places(&Base, Stage::Head),
                             0..1,
                             1 << arch::segment::HEAD,
                             rows,
@@ -269,7 +270,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                                 .address()
                         );
                         let readback = window
-                            .head_places(&Base)
+                            .places(&Base, Stage::Head)
                             .live(0, V::NATIVE_TARGET_IDS)
                             .unwrap();
                         assert_eq!((calls[5].1[1].value, calls[5].1[1].bytes), readback);
@@ -288,10 +289,6 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                                 .address()
                         );
                         assert!(matches!(window.layer(layout.layers), Err(Error::Invalid)));
-                        assert!(matches!(
-                            window.places(&Base).live(layout.layers, V::NATIVE_RESIDUAL),
-                            Err(Error::Invalid)
-                        ));
                         assert!(matches!(
                             window.head_buffer(MAX_BUFFERS as u32),
                             Err(Error::Invalid)

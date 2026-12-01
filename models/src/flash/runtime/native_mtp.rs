@@ -531,9 +531,6 @@ impl Places for NativeMtpPlaces<'_, '_> {
         let r = self.tensors.get(role as usize).ok_or(Error::Invalid)?;
         Ok((r.address(), r.bytes()))
     }
-    fn state(&self, _: u32) -> Result<(u64, u64)> {
-        Err(Error::Invalid)
-    }
     fn live(&self, _: u32, role: u32) -> Result<(u64, u64)> {
         let f = self.frame;
         let l = &f.layout;

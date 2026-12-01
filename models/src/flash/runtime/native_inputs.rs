@@ -6,7 +6,7 @@ use crate::flash::{arch, qsa::PositionRows, Model};
 use core::{alloc::Layout, cell::UnsafeCell};
 use modelos_core::{
     memory::state::transfer::MappedRange,
-    model::graph::{Graph, Places, MAX_BUFFERS},
+    model::graph::{Graph, MAX_BUFFERS},
     Error, Result,
 };
 #[derive(Clone, Copy)]
@@ -365,25 +365,10 @@ impl<'a> NativeInputFrame<'a> {
                 .cast(),
         })
     }
-    pub fn places<'p>(&'p self, base: &'p dyn Places) -> NativeInputPlaces<'p, 'a> {
-        NativeInputPlaces { frame: self, base }
-    }
-}
-pub(crate) struct NativeInputPlaces<'p, 'a> {
-    frame: &'p NativeInputFrame<'a>,
-    base: &'p dyn Places,
-}
-impl Places for NativeInputPlaces<'_, '_> {
-    fn weight(&self, l: u32, r: u32) -> Result<(u64, u64)> {
-        self.base.weight(l, r)
-    }
-    fn state(&self, g: u32) -> Result<(u64, u64)> {
-        self.base.state(g)
-    }
-    fn live(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
+    /// The live range this frame holds for a role, or None for another frame's role.
+    pub fn live(&self, role: u32) -> Result<Option<MappedRange<'a>>> {
         use crate::flash::vocabulary as V;
-        let f = self.frame;
-        let l = &f.layout;
+        let (f, l) = (self, &self.layout);
         let r = match role {
             V::NATIVE_WINDOW_TOKENS => range(f.host, l.tokens)?,
             V::NATIVE_WINDOW_STEPS => range(f.host, l.steps)?,
@@ -394,9 +379,9 @@ impl Places for NativeInputPlaces<'_, '_> {
             V::QSA_KEY_POSITIONS => range(f.buffer(arch::window_input::POSITIONS)?, l.planes[1])?,
             V::QSA_INDEX_POSITIONS => range(f.buffer(arch::window_input::POSITIONS)?, l.planes[2])?,
             V::NATIVE_RESIDUAL | V::MTP_RESIDUAL => f.residual()?,
-            _ => return self.base.live(layer, role),
+            _ => return Ok(None),
         };
-        Ok((r.address(), r.bytes()))
+        Ok(Some(r))
     }
 }
 #[cfg(test)]

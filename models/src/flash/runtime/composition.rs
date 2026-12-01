@@ -853,12 +853,6 @@ impl<'a> Composition<'a> {
 }
 
 impl modelos_core::model::graph::Places for Composition<'_> {
-    fn weight(&self, _: u32, _: u32) -> Result<(u64, u64)> {
-        Err(Error::Invalid)
-    }
-    fn state(&self, _: u32) -> Result<(u64, u64)> {
-        Err(Error::Invalid)
-    }
     fn live(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
         use super::super::vocabulary;
         if matches!(role, vocabulary::JOIN_STRATEGY | vocabulary::JOIN_TABLE) {

@@ -122,7 +122,7 @@ pub(in crate::flash::runtime) fn exercise(
     fn sample(window: &NativeWindowFrame<'_>, cpu: *mut u8, host_va: u64, values: &[i32]) {
         use modelos_core::model::graph::Places;
         let (address, _) = window
-            .head_places(&Base)
+            .places(&Base, Stage::Head)
             .live(0, crate::flash::vocabulary::NATIVE_TARGET_IDS)
             .unwrap();
         // NativeFrame's public window ports retain this coherent host view.

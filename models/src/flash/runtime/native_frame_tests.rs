@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 extern crate std;
 use super::*;
+use modelos_core::model::graph::Places;
 use crate::flash::vocabulary as V;
 use modelos_core::{
     memory::{Kind, Range, Tier},

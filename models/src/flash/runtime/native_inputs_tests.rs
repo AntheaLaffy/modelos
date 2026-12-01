@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 extern crate std;
 use super::*;
+use modelos_core::model::graph::Places;
 use crate::flash::vocabulary as V;
 use modelos_core::{
     memory::{Kind, Range, Tier},
@@ -26,6 +27,15 @@ impl Places for Base {
     }
     fn live(&self, _: u32, r: u32) -> Result<(u64, u64)> {
         Ok((0xfd00000000 + u64::from(r) * 4096, 4096))
+    }
+}
+struct InputPlaces<'f, 'a>(&'f NativeInputFrame<'a>);
+impl Places for InputPlaces<'_, '_> {
+    fn live(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
+        match self.0.live(role)? {
+            Some(r) => Ok((r.address(), r.bytes())),
+            None => Base.live(layer, role),
+        }
     }
 }
 #[derive(Default)]
@@ -96,7 +106,7 @@ fn native_window_records_use_charged_ports_capacity_planes_and_exact_active_rows
                         }
                         .unwrap();
                         assert_eq!(frame.rows(), rows);
-                        let places = frame.places(&Base);
+                        let places = InputPlaces(&frame);
                         let ids = unsafe {
                             core::slice::from_raw_parts(
                                 cpu.add(layout.tokens.offset as usize).cast::<i32>(),

@@ -10,7 +10,7 @@ use crate::flash::{
 use core::alloc::Layout;
 use modelos_core::{
     memory::state::transfer::MappedRange,
-    model::graph::{Graph, Places, MAX_BUFFERS},
+    model::graph::{Graph, MAX_BUFFERS},
     Error, Result,
 };
 
@@ -195,46 +195,8 @@ impl<'a> NativeLayerFrame<'a> {
             sub16: true,
         })
     }
-    pub fn places<'p>(
-        &'p self,
-        base: &'p dyn Places,
-        residual: MappedRange<'a>,
-        previous: Option<(MappedRange<'a>, MappedRange<'a>)>,
-    ) -> NativeLayerPlaces<'p, 'a> {
-        NativeLayerPlaces {
-            frame: self,
-            base,
-            residual,
-            previous,
-        }
-    }
-}
-pub(crate) struct NativeLayerPlaces<'p, 'a> {
-    frame: &'p NativeLayerFrame<'a>,
-    base: &'p dyn Places,
-    residual: MappedRange<'a>,
-    previous: Option<(MappedRange<'a>, MappedRange<'a>)>,
-}
-impl Places for NativeLayerPlaces<'_, '_> {
-    fn weight(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
-        self.base.weight(layer, role)
-    }
-    fn state(&self, group: u32) -> Result<(u64, u64)> {
-        self.base.state(group)
-    }
-    fn live(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
-        use crate::flash::vocabulary as V;
-        if layer != self.frame.layout.layer {
-            return Err(Error::Invalid);
-        }
-        let r = match role {
-            V::NATIVE_RESIDUAL => self.residual,
-            V::NATIVE_BLOCK_OUTPUT => self.previous.ok_or(Error::Invalid)?.0,
-            V::NATIVE_INJECTION => self.previous.ok_or(Error::Invalid)?.1,
-            V::GDN_KEEP => range(self.frame.host, self.frame.layout.keep)?,
-            _ => return self.base.live(layer, role),
-        };
-        Ok((r.address(), r.bytes()))
+    pub fn keep(&self) -> Result<MappedRange<'a>> {
+        range(self.host, self.layout.keep)
     }
 }
 #[cfg(test)]

@@ -485,7 +485,7 @@ impl<'a> FlashSlot<'a> {
                     Phase::NativeSave
                     | Phase::NativeRestore
                     | Phase::NativeReset
-                    | Phase::Prelude => compile(&[Some(inputs(&window.inputs().places(c)))]),
+                    | Phase::Prelude => compile(&[Some(inputs(&window.places(c, Stage::Inputs)))]),
                     Phase::NativeCommit => (|| {
                         let commit = |places| Part {
                             graph: window.commit(),
@@ -518,12 +518,13 @@ impl<'a> FlashSlot<'a> {
                     // 0 and the head, in one Program the walk runs beside.
                     _ => (|| {
                         let roles = self.model().live().roles;
-                        let layers = window.places(c);
-                        let body = window::BodyPlaces {
-                            inner: &layers,
-                            ids: (roles.ids.va, roles.ids.bytes),
-                        };
-                        let head = window.head_places(c);
+                        let body = window.places(
+                            c,
+                            Stage::Body {
+                                ids: (roles.ids.va, roles.ids.bytes),
+                            },
+                        );
+                        let head = window.places(c, Stage::Head);
                         let mut parts: [Option<Part<'_>>; 2 + crate::flash::walk::MAX_LAYERS] =
                             [const { None }; 2 + crate::flash::walk::MAX_LAYERS];
                         let count = self.model().experts().layers() as usize;

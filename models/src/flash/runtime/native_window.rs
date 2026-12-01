@@ -340,7 +340,7 @@ impl<'a> NativeWindowFrame<'a> {
         &'p self,
         keep: u32,
         base: &'p dyn Places,
-    ) -> Result<impl Places + 'p> {
+    ) -> Result<NativeWindowPlaces<'p, 'a>> {
         let rows = self.inputs.rows();
         let position = self.inputs.position();
         if self.self_commit
@@ -362,11 +362,7 @@ impl<'a> NativeWindowFrame<'a> {
             });
         }
         core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
-        Ok(NativeCommitPlaces {
-            window: self,
-            base,
-            banked: false,
-        })
+        Ok(self.places(base, Stage::Commit { banked: false }))
     }
     /// Source commit_slot_prefixes: independent keep/keep-1/positions at each
     /// selected slot's CB=2+capacity record. The mapped copy still runs in Step.
@@ -379,7 +375,7 @@ impl<'a> NativeWindowFrame<'a> {
         keeps: &[u32],
         base: &'p dyn Places,
     ) -> Result<(
-        impl Places + 'p,
+        NativeWindowPlaces<'p, 'a>,
         crate::flash::vocabulary::BankGroups<'plan, 'a>,
     )> {
         if self.self_commit
@@ -411,14 +407,7 @@ impl<'a> NativeWindowFrame<'a> {
             }
         }
         core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
-        Ok((
-            NativeCommitPlaces {
-                window: self,
-                base,
-                banked: true,
-            },
-            groups,
-        ))
+        Ok((self.places(base, Stage::Commit { banked: true }), groups))
     }
     pub fn layout(&self) -> NativeWindowLayout {
         self.layout
@@ -488,15 +477,13 @@ impl<'a> NativeWindowFrame<'a> {
             _ => Err(Error::Invalid),
         }
     }
-    /// Every layer's places: its own frame, the residual, and the previous
-    /// layer's combined output and injection.
-    pub fn places<'p>(&'p self, base: &'p dyn Places) -> NativeWindowPlaces<'p, 'a> {
-        NativeWindowPlaces { window: self, base }
-    }
-    /// Head and MTP consume the final raw residual, independently of the head's
-    /// mixed output. Its final layer write must have fenced before their use.
-    pub fn head_places<'p>(&'p self, base: &'p dyn Places) -> impl Places + 'p {
-        NativeHeadPlaces { window: self, base }
+    /// The places one Program of the window resolves its Live operands through.
+    pub fn places<'p>(&'p self, base: &'p dyn Places, stage: Stage) -> NativeWindowPlaces<'p, 'a> {
+        NativeWindowPlaces {
+            window: self,
+            base,
+            stage,
+        }
     }
     /// # Safety
     /// The exact head/readback Program and its system fences completed, with
@@ -515,74 +502,71 @@ impl<'a> NativeWindowFrame<'a> {
         ))
     }
 }
+/// Which Program's Live roles a window answers.
+#[derive(Clone, Copy)]
+pub enum Stage {
+    /// Only the input frame's roles.
+    Inputs,
+    /// Head and MTP consume the final raw residual, independently of the head's
+    /// mixed output. Its final layer write must have fenced before their use.
+    Head,
+    /// Every layer: its own frame, the residual, and the previous layer's
+    /// combined output and injection. `ids` is the walk's Live routing readback.
+    Body { ids: (u64, u64) },
+    Commit { banked: bool },
+}
 pub(crate) struct NativeWindowPlaces<'p, 'a> {
     window: &'p NativeWindowFrame<'a>,
     base: &'p dyn Places,
+    stage: Stage,
 }
 impl Places for NativeWindowPlaces<'_, '_> {
-    fn weight(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
-        self.base.weight(layer, role)
-    }
-    fn state(&self, group: u32) -> Result<(u64, u64)> {
-        self.base.state(group)
-    }
-    fn live(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
-        let previous = if layer > 1 {
-            let frame = self.window.layer(layer - 1)?;
-            let ports = frame.layout.ports;
-            Some((
-                frame.buffer(ports.combined)?,
-                frame.buffer(ports.injection)?,
-            ))
-        } else {
-            None
-        };
-        let inputs = self.window.inputs.places(self.base);
-        self.window
-            .layer(layer)?
-            .places(&inputs, self.window.inputs.residual()?, previous)
-            .live(layer, role)
-    }
-}
-struct NativeHeadPlaces<'p, 'a> {
-    window: &'p NativeWindowFrame<'a>,
-    base: &'p dyn Places,
-}
-impl Places for NativeHeadPlaces<'_, '_> {
-    fn weight(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
-        self.base.weight(layer, role)
-    }
-    fn state(&self, group: u32) -> Result<(u64, u64)> {
-        self.base.state(group)
-    }
-    fn live(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
-        use crate::flash::vocabulary as V;
-        if role == V::NATIVE_TARGET_IDS {
-            Ok((
-                self.window.target_host.address(),
-                u64::from(self.window.inputs.rows()) * 4,
-            ))
-        } else {
-            self.window.inputs.places(self.base).live(layer, role)
-        }
-    }
-}
-struct NativeCommitPlaces<'p, 'a> {
-    window: &'p NativeWindowFrame<'a>,
-    base: &'p dyn Places,
-    banked: bool,
-}
-impl Places for NativeCommitPlaces<'_, '_> {
-    fn weight(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
-        self.base.weight(layer, role)
-    }
-    fn state(&self, group: u32) -> Result<(u64, u64)> {
-        self.base.state(group)
-    }
     fn live(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
         use crate::flash::vocabulary as V;
         let window = self.window;
-        let bytes = if self.banked {
+        let view = match self.stage {
+            Stage::Commit { banked } => match window.commit_live(layer, role, banked)? {
+                Some(view) => view,
+                None => return self.base.live(layer, role),
+            },
+            Stage::Body { ids } if role == V::ROUTE_READBACK => return Ok(ids),
+            Stage::Head if role == V::NATIVE_TARGET_IDS => {
+                let rows = u64::from(window.inputs.rows());
+                return Ok((window.target_host.address(), rows * 4));
+            }
+            stage => {
+                let view = match (stage, role) {
+                    (Stage::Body { .. }, V::GDN_KEEP) => Some(window.layer(layer)?.keep()?),
+                    (Stage::Body { .. }, V::NATIVE_BLOCK_OUTPUT | V::NATIVE_INJECTION)
+                        if layer > 1 =>
+                    {
+                        let frame = window.layer(layer - 1)?;
+                        let ports = frame.layout.ports;
+                        Some(frame.buffer(if role == V::NATIVE_BLOCK_OUTPUT {
+                            ports.combined
+                        } else {
+                            ports.injection
+                        })?)
+                    }
+                    (Stage::Body { .. }, V::NATIVE_BLOCK_OUTPUT | V::NATIVE_INJECTION) => {
+                        return Err(Error::Invalid)
+                    }
+                    _ => window.inputs.live(role)?,
+                };
+                match view {
+                    Some(view) => view,
+                    None => return self.base.live(layer, role),
+                }
+            }
+        };
+        Ok((view.address(), view.bytes()))
+    }
+}
+impl NativeWindowFrame<'_> {
+    fn commit_live(&self, layer: u32, role: u32, banked: bool) -> Result<Option<MappedRange<'_>>> {
+        use crate::flash::vocabulary as V;
+        let window = self;
+        let bytes = if banked {
             window.commit_host.bytes()
         } else {
             (u64::from(window.inputs.rows()) + 2) * 4
@@ -626,9 +610,9 @@ impl Places for NativeCommitPlaces<'_, '_> {
                     snapshot
                 }
             }
-            _ => return self.base.live(layer, role),
+            _ => return Ok(None),
         };
-        Ok((view.address(), view.bytes()))
+        Ok(Some(view))
     }
 }
 #[cfg(test)]

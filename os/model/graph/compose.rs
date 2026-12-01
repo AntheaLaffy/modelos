@@ -14,11 +14,15 @@ pub struct Resolved {
     pub bytes: u64,
 }
 
-/// What `compose` asks of the Instance: where a weight role of a layer, a
-/// state group and a layer's Live role are.
+/// What `compose` asks of the Instance: where a layer's Live role is, and
+/// optionally a weight role of a layer or a state group.
 pub trait Places {
-    fn weight(&self, layer: u32, role: u32) -> Result<(u64, u64)>;
-    fn state(&self, group: u32) -> Result<(u64, u64)>;
+    fn weight(&self, _layer: u32, _role: u32) -> Result<(u64, u64)> {
+        Err(Error::Invalid)
+    }
+    fn state(&self, _group: u32) -> Result<(u64, u64)> {
+        Err(Error::Invalid)
+    }
     fn live(&self, layer: u32, role: u32) -> Result<(u64, u64)>;
 }
 
