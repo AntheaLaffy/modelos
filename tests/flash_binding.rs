@@ -510,7 +510,7 @@ fn native_factory_retire_ends_views_before_the_same_backing_is_rebound() {
             for _ in 0..2 {
                 let bind_tensors = || unsafe {
                     model.bind_tensors(
-                        TensorBinding::after_residency(directory.tensors, &views).unwrap(),
+                        TensorBinding::after_residency(directory.tensors, &views),
                     )
                 };
                 bind_tensors().unwrap();

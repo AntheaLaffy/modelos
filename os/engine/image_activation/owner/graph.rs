@@ -20,7 +20,7 @@ unsafe fn bind_graph_tensors(
         .bind_tensors(image::TensorBinding::after_residency(
             directory.tensors,
             mappings.get(first..end).ok_or(crate::Error::Invalid)?,
-        )?)
+        ))
 }
 
 /// Actual Code/State/metadata/local allocations still to come, then

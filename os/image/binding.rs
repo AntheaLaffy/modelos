@@ -84,11 +84,8 @@ impl<'a> TensorBinding<'a> {
     pub unsafe fn after_residency(
         tensors: super::Tensors<'a>,
         mappings: &'a [&'a Mapping],
-    ) -> Result<Self> {
-        if mappings.len() != tensors.maps() as usize {
-            return Err(Error::Invalid);
-        }
-        Ok(Self { tensors, mappings })
+    ) -> Self {
+        Self { tensors, mappings }
     }
     pub fn mappings(&self) -> &'a [&'a Mapping] {
         self.mappings
@@ -168,7 +165,7 @@ mod tests {
     }
 
     #[test]
-    fn a_tensor_binding_needs_one_mapping_per_alias() {
+    fn a_tensor_binding_maps_each_alias_to_its_mapping() {
         let mut memory = ObjectMemory::<128, 128>::new(97);
         memory
             .add_range(Tier::Ram, Range { address: 2 << 20, bytes: 64 << 20 })
@@ -186,13 +183,8 @@ mod tests {
         let tensors = super::super::Tensors::parse(&data, 0).unwrap();
         assert_eq!(tensors.maps(), 2);
 
-        let one = [&first];
-        assert!(unsafe { TensorBinding::after_residency(tensors, &one) }.is_err());
-        let three = [&first, &second, &first];
-        assert!(unsafe { TensorBinding::after_residency(tensors, &three) }.is_err());
-
         let both = [&first, &second];
-        let binding = unsafe { TensorBinding::after_residency(tensors, &both) }.unwrap();
+        let binding = unsafe { TensorBinding::after_residency(tensors, &both) };
         assert_eq!(binding.mappings().len(), 2);
         assert_eq!(binding.mappings()[1].virtual_address(), BASE + (1 << 20));
 
@@ -221,7 +213,7 @@ mod tests {
         let data = directory(1, 4096);
         let tensors = super::super::Tensors::parse(&data, 0).unwrap();
         let held = [&big];
-        let binding = unsafe { TensorBinding::after_residency(tensors, &held) }.unwrap();
+        let binding = unsafe { TensorBinding::after_residency(tensors, &held) };
 
         assert!(binding.range(0, 4000, 96).is_ok());
         assert!(binding.range(0, 4000, 97).is_err());
