@@ -431,13 +431,10 @@ impl<'a> FlashSlot<'a> {
                             rows: group.rows,
                         };
                     }
-                    Some(
-                        crate::flash::vocabulary::BankGroups::new(
-                            &group_table[..plan.count],
-                            round.rows,
-                        )
-                        .map_err(|_| Error::Invalid)?,
-                    )
+                    Some(crate::flash::vocabulary::BankGroups::new(
+                        &group_table[..plan.count],
+                        round.rows,
+                    ))
                 } else {
                     None
                 };
@@ -445,7 +442,7 @@ impl<'a> FlashSlot<'a> {
                     let banks = match groups {
                         Some(groups) => crate::flash::vocabulary::StateBanks::Groups(
                             if round.phase == Phase::NativeCommit {
-                                groups.for_commit(window.layout().capacity)?
+                                groups.for_commit(window.layout().capacity)
                             } else {
                                 groups
                             },

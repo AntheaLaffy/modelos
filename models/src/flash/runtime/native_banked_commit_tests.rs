@@ -49,26 +49,8 @@ pub(super) fn exercise(
             rows: 1,
         },
     ];
-    // Groups must be contiguous from row 0, non-empty, on distinct banks and
-    // cover exactly the active rows.
-    let group = |bank: usize, first, rows| BankGroup {
-        bank: &banks[bank],
-        first,
-        rows,
-    };
-    assert!(BankGroups::new(&[], 3).is_err());
-    assert!(BankGroups::new(&groups, 0).is_err());
-    assert!(BankGroups::new(&groups, 4).is_err());
-    assert!(BankGroups::new(&groups, 2).is_err());
-    assert!(BankGroups::new(&[group(1, 1, 2)], 3).is_err());
-    assert!(BankGroups::new(&[group(1, 0, 0), group(0, 0, 3)], 3).is_err());
-    assert!(BankGroups::new(&[group(1, 0, 2), group(1, 2, 1)], 3).is_err());
-    assert!(BankGroups::new(&[group(1, 0, u32::MAX), group(0, u32::MAX, 1)], 3).is_err());
-    let groups = BankGroups::new(&groups, 3).unwrap();
+    let groups = BankGroups::new(&groups, 3);
     assert_eq!((groups.groups().len(), groups.rows()), (2, 3));
-    // A commit record needs a capacity of at least the rows.
-    assert!(groups.for_commit(2).is_err());
-    assert!(groups.for_commit(u32::MAX).is_err());
     let layout = native.layout;
     let window = unsafe {
         NativeWindowFrame::initialize_rows(

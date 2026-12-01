@@ -369,9 +369,7 @@ impl<'a> NativeWindowFrame<'a> {
         NativeWindowPlaces<'p, 'a>,
         crate::flash::vocabulary::BankGroups<'plan, 'a>,
     )> {
-        let groups = groups
-            .for_commit(self.layout.capacity)
-            .map_err(|_| Error::Invalid)?;
+        let groups = groups.for_commit(self.layout.capacity);
         let positions = self.inputs.positions()?;
         let stride = self.layout.capacity as usize + 2;
         for (group, &keep) in groups.groups().iter().zip(keeps) {

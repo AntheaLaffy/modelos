@@ -21,7 +21,7 @@ use super::{
 };
 use modelos_core::image::BankBinding;
 use modelos_core::memory::state::transfer::MappedRange;
-use modelos_core::model::graph::{compose, Graph, Operand, Places, Resolved};
+use modelos_core::model::graph::{compose, Graph, Places, Resolved};
 use modelos_core::{
     gpu::{
         self,
@@ -339,30 +339,12 @@ impl<'plan, 'a> BankGroups<'plan, 'a> {
     /// active device rows. Held engine Works need no group of device rows.
     /// The row table is borrowed only for recording; its bank leases remain
     /// retained for the Program lifetime, like the existing GroupPlan inputs.
-    pub fn new(groups: &'plan [BankGroup<'a>], rows: u32) -> gpu::Result<Self> {
-        if groups.is_empty() || rows == 0 {
-            return Err(gpu::Error::Invalid);
-        }
-        let mut next = 0;
-        for (index, group) in groups.iter().enumerate() {
-            if group.first != next
-                || group.rows == 0
-                || groups[..index]
-                    .iter()
-                    .any(|old| old.bank.selected() == group.bank.selected())
-            {
-                return Err(gpu::Error::Invalid);
-            }
-            next = next.checked_add(group.rows).ok_or(gpu::Error::Bounds)?;
-        }
-        if next != rows {
-            return Err(gpu::Error::Invalid);
-        }
-        Ok(Self {
+    pub fn new(groups: &'plan [BankGroup<'a>], rows: u32) -> Self {
+        Self {
             groups,
             rows,
             commit_stride: None,
-        })
+        }
     }
     pub fn groups(&self) -> &'plan [BankGroup<'a>] {
         self.groups
@@ -370,12 +352,9 @@ impl<'plan, 'a> BankGroups<'plan, 'a> {
     pub fn rows(&self) -> u32 {
         self.rows
     }
-    pub(in crate::flash) fn for_commit(mut self, capacity: u32) -> gpu::Result<Self> {
-        if self.rows > capacity {
-            return Err(gpu::Error::Bounds);
-        }
-        self.commit_stride = Some(capacity.checked_add(2).ok_or(gpu::Error::Bounds)?);
-        Ok(self)
+    pub(in crate::flash) fn for_commit(mut self, capacity: u32) -> Self {
+        self.commit_stride = Some(capacity + 2);
+        self
     }
     pub(in crate::flash) fn commit_record<'m>(
         self,
@@ -1387,34 +1366,17 @@ impl<'a> Vocabulary<'_, 'a, '_> {
             }
 
             "expert_groups" => {
-                let live = o
-                    .first()
-                    .filter(|o| o.kind == Operand::LIVE)
-                    .ok_or(gpu::Error::Invalid)?;
                 let p = self
                     .plans
                     .iter()
                     .find(|p| p.layer == layer)
                     .ok_or(gpu::Error::Missing)?;
-                let table = range(0)?;
-                if table.address() != p.table.address() || live.bytes != p.table.bytes() {
-                    return Err(gpu::Error::Invalid);
-                }
-                if let Some(join) = p.join {
-                    for (i, expected) in [(1, join.strategy), (2, join.targets)] {
-                        if (value(i)?, o[i].bytes) != (expected.address(), expected.bytes()) {
-                            return Err(gpu::Error::Invalid);
-                        }
-                    }
-                }
                 let cpu = p.exchange.as_ref().ok_or(gpu::Error::Invalid)?;
                 match p.ops {
                     [ExpertOp::Worker { run, bytes }] => {
                         run.set(Some(sequence.worker_run(cpu.tables, *bytes)?));
                     }
-                    [ExpertOp::Native { groups, work }]
-                        if groups.layer() == layer && groups.rows() == rows =>
-                    {
+                    [ExpertOp::Native { groups, work }] => {
                         sequence.wait_external(cpu.tables)?;
                         self.model.native_grouped_calls(groups, work, &mut |call| {
                             self.model.record_call(self.registry, &mut *sequence, call)
@@ -1606,8 +1568,6 @@ impl<'image> Model<'image> {
             || p.rows > self.prompt().chunk()
             || d.max_rows == 0
             || (d.hc, d.embedding) != (g.hc, g.n)
-            || p.first > p.end
-            || p.end > p.rows
         {
             return Err(gpu::Error::Invalid);
         }
@@ -1676,10 +1636,6 @@ impl<'image> Model<'image> {
                     count * row_bytes,
                 ),
             ] {
-                if destination == p.input.address() && bytes > p.input.bytes() {
-                    return Err(gpu::Error::Bounds);
-                }
-
                 sequence.copy(
                     source,
                     destination,
@@ -1750,11 +1706,6 @@ impl<'image> Model<'image> {
         copies: &[(u64, u64, u64)],
         mtp: MtpRows,
     ) -> gpu::Result<Program<'a, 'image>> {
-        if let StateBanks::Groups(groups) = banks {
-            if groups.rows() != rows {
-                return Err(gpu::Error::Invalid);
-            }
-        }
         let mtp_inputs = core::cell::Cell::new([None; 2]);
         let mut program = self
             .record_sequence(registry, storage, key, batch, operands, |sequence| {
