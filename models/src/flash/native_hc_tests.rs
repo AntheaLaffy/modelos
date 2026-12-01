@@ -16,6 +16,8 @@ fn fused_rows_and_multi_tail_match_the_original_cubin_and_captured_windows() {
     )
     .unwrap();
     let cubin = Cubin::parse(&module).unwrap();
+    let mut loaded = std::vec![0; cubin.image_bytes().unwrap()];
+    cubin.load_with(&mut loaded, 0, |_| None).unwrap();
     let source=cubin.kernel("_ZN6strata7kernels44_GLOBAL__N__4a361e29_11_fused_gr_cu_ba228eea17gr_down_v4_kernelILi6ELb1ELb0ELi2EEEvNS1_7GrMultiEPfS4_").unwrap();
     let mut fields: Vec<_> = source
         .parameters()
@@ -64,8 +66,8 @@ fn fused_rows_and_multi_tail_match_the_original_cubin_and_captured_windows() {
         let heads:Vec<_>=[0,1].iter().map(|pdl| {
             let name=std::format!("_ZN6strata7kernels44_GLOBAL__N__4a361e29_11_fused_gr_cu_ba228eea17gr_down_v4_kernelILi{}ELb1ELb{}ELi2EEEvNS1_7GrMultiEPfS4_",t.rows(),pdl);
             let entry=cubin.kernel(&name).unwrap();
-            let at=entry.program_file_offset().unwrap();
-            &module[at..at+96]
+            let at=entry.program_offset().unwrap();
+            &loaded[at..at+96]
         }).collect();
         // PDL and ordinary entries share this argument ABI. This fixture
         // admits neither launch variant and tests their row data only.

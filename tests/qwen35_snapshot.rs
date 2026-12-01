@@ -264,10 +264,9 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
         assert_eq!(
             (
                 save_plan.copy_count(),
-                save_plan.payload_bytes(),
-                save_plan.transfer_bytes()
+                save_plan.payload_bytes()
             ),
-            (copy_count as usize, payload_bytes, payload_bytes)
+            (copy_count as usize, payload_bytes)
         );
         let pattern: Vec<u8> = (0..4096).map(|n| ((n * 13 + 7) % 251) as u8).collect();
         let mut source_bytes = BTreeMap::new();

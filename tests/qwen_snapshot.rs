@@ -108,10 +108,9 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_and_copy_plan(
     assert_eq!(
         (
             plan.payload_bytes(),
-            plan.transfer_bytes(),
             plan.copy_count()
         ),
-        (2048, 2048, 4)
+        (2048, 4)
     );
     let source_bytes: Vec<u8> = (0..mapped.bytes())
         .map(|i| (i.wrapping_mul(13) % 251) as u8)

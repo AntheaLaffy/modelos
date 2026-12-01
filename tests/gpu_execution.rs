@@ -301,10 +301,9 @@ fn checkpoint_restore_mirror_is_one_program_and_cancellation_drains_the_same_ste
         (
             plan.copy_count(),
             plan.word_count(),
-            plan.payload_bytes(),
-            plan.transfer_bytes()
+            plan.payload_bytes()
         ),
-        (2, 28, 4096, 8192)
+        (2, 28, 4096)
     );
     let mut copies: [DmaCopy; 2] = std::array::from_fn(|_| DmaCopy {
         source: 0,

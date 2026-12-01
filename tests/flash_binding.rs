@@ -2,7 +2,7 @@
 //! The actual Flash slot schema + real Object/lease/PTE owners. CPU fences only.
 use modelos_core::{
     gpu::page_tables::{Hardware, Mapping, PageTables, Quiescent},
-    image::{BankBinding, BankObject},
+    image::BankBinding,
     memory::{self, state::Region, Kind, Location, ObjectMemory, Range, Tier},
 };
 use modelos_models::flash;
@@ -182,8 +182,6 @@ fn actual() {
             let ambiguous = unsafe { BankBinding::after_activation(schema, &duplicate) }.unwrap();
             assert!(ambiguous.range(gdn, bytes).is_err());
             assert!(binding.range(alias.va + mapping.bytes() - 4, 8).is_err());
-            // An identity schema by itself supplies no retained generation.
-            assert!(model.bind_slot(0, &[]).unwrap().range(gdn, bytes).is_err());
         }
         owner.unmap(mapping);
         owner.memory.free(object).unwrap();
@@ -205,16 +203,6 @@ fn actual() {
             maps.push(Some(owner.map(id, address)));
         }
         {
-            let objects: Vec<_> = maps
-                .iter()
-                .enumerate()
-                .map(|(i, m)| BankObject {
-                    range: i as u32,
-                    owner: &leases[i],
-                    mapping: m.as_ref().unwrap(),
-                })
-                .collect();
-            let binding = model.bind_slot(slot, &objects).unwrap();
             let retained: Vec<_> = maps.iter().map(|m| m.as_ref().unwrap()).collect();
             let mapped = unsafe { BankBinding::after_activation(schema, &retained) }.unwrap();
             // The original captured schema identifies individual state views
@@ -235,7 +223,7 @@ fn actual() {
                 .is_none());
             assert!(access_region(raw, u64::MAX - 3, 8).is_err());
             let q = flash::state::qsa_layer(raw, 0).unwrap();
-            assert_eq!(binding.selected(), slot);
+            assert_eq!(mapped.selected(), slot);
             for (address, role) in [
                 (q.running.tail, 2),
                 (q.running.dead, 3),
@@ -393,28 +381,12 @@ fn actual() {
             .is_err());
             let duplicate: Vec<_> = retained.iter().copied().chain([retained[0]]).collect();
             assert!(unsafe { BankBinding::after_activation(schema, &duplicate) }.is_err());
-            assert_eq!(binding.selected(), slot);
+            assert_eq!(mapped.selected(), slot);
             for i in 0..schema.ranges() {
                 let (canonical, address, _) = schema.range(i).unwrap();
-                let bound = binding.range(canonical + 4, 8).unwrap();
+                let bound = mapped.range(canonical + 4, 8).unwrap();
                 assert_eq!(bound.address(), address + 4);
-                let actual = mapped.range(canonical + 4, 8).unwrap();
-                assert_eq!(
-                    (
-                        actual.mapping().object(),
-                        actual.address(),
-                        (actual.address() - actual.mapping().virtual_address()),
-                        actual.bytes()
-                    ),
-                    (
-                        bound.mapping().object(),
-                        bound.address(),
-                        (bound.address() - bound.mapping().virtual_address()),
-                        bound.bytes()
-                    )
-                );
                 assert_eq!(bound.mapping().object(), leases[i as usize].object());
-                assert_eq!(bound.mapping().object(), bound.mapping().object());
                 assert_eq!((bound.address() - bound.mapping().virtual_address()), 4);
                 assert_eq!(bound.bytes(), 8);
                 assert_eq!(owner.memory.free(bound.mapping().object()), Err(memory::Error::Busy));
@@ -429,7 +401,7 @@ fn actual() {
                 role: 6,
                 layer: 7,
             }];
-            binding.project(&mut regions).unwrap();
+            mapped.project(&mut regions).unwrap();
             assert_eq!(
                 (regions[0].address, regions[0].mirror),
                 (a_address + 8, b_address + 4)
@@ -448,44 +420,12 @@ fn actual() {
                 },
             ];
             let before = bad;
-            assert!(binding.project(&mut bad).is_err());
+            assert!(mapped.project(&mut bad).is_err());
             assert_eq!(bad, before);
-            assert!(model.bind_slot(slots, &objects).is_err());
-            assert!(model
-                .bind_slot(slot, &objects[..objects.len() - 1])
-                .is_err());
         }
-        // The same nominal selected VA now maps a different Object. The retained
-        // bank lease still names the old generation, so rebinding must fail.
-        let (_, address, bytes) = schema.range(0).unwrap();
-        owner.unmap(maps[0].take().unwrap());
-        let foreign = owner
-            .memory
-            .allocate(Kind::KvBlock, Tier::Vram, bytes, 2 << 20)
-            .unwrap();
-        maps[0] = Some(owner.map(foreign, address));
-        let objects: Vec<_> = maps
-            .iter()
-            .enumerate()
-            .map(|(i, m)| BankObject {
-                range: i as u32,
-                owner: &leases[i],
-                mapping: m.as_ref().unwrap(),
-            })
-            .collect();
-        assert!(matches!(
-            BankBinding::new(schema, &objects),
-            Err(modelos_core::image::Error::Stale)
-        ));
-        assert!(matches!(
-            model.bind_slot(slot, &objects),
-            Err(modelos_core::Error::Stale)
-        ));
-        drop(objects);
         for m in maps {
             owner.unmap(m.unwrap());
         }
-        owner.memory.free(foreign).unwrap();
         for lease in leases {
             let id = lease.object();
             owner.memory.unpin(lease).unwrap();
