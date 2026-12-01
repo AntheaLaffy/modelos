@@ -1004,13 +1004,25 @@ impl Owner {
                     .map(|(e, _)| *e)
             });
         let Some(error) = error else { return Ok(false) };
+        self.keep_partial(instance, source)?;
+        #[cfg(all(target_os = "none", not(test)))]
+        {
+            puts(c"ROLE_IMAGE failed_native_retained instance=");
+            envelope::role_hex(instance);
+            puts(c" code=");
+            envelope::role_hex(error as u64);
+            puts(c"; original_partial_owners_retained_pipeline_vacant\n");
+        }
+        Ok(true)
+    }
+    /// Move this pipeline's original partial owners to Retained, so the
+    /// Instance wakes again from its Image and the pipeline goes vacant.
+    unsafe fn keep_partial(&mut self, instance: u64, source: u64) -> crate::Result<()> {
         let retained = self
             .retained_activations
             .as_mut()
             .ok_or(crate::Error::State)?;
         retained.reserve()?;
-        let request = self.restoring.ok_or(crate::Error::State)?;
-        crate::engine::owner::registry::get(instance)?.refuse_wake(request.ticket)?;
         let Some(Ok(image)) = self.native_image.take() else {
             unreachable!()
         };
@@ -1046,20 +1058,11 @@ impl Owner {
         self.restoring = None;
         self.restore_failed = false;
         self.current_source = None;
-        // The per-Image error remains in its failed retained entry and raw
-        // receipt. Do not poison a different Image's registration after boot
-        // already reached Serving; the boot origin/stage are unchanged.
+        // The per-Image error does not poison a different Image's
+        // registration after boot already reached Serving.
         self.boot.failed = None;
         self.reset_image_stages();
-        #[cfg(all(target_os = "none", not(test)))]
-        {
-            puts(c"ROLE_IMAGE failed_native_retained instance=");
-            envelope::role_hex(instance);
-            puts(c" code=");
-            envelope::role_hex(error as u64);
-            puts(c"; original_partial_owners_retained_pipeline_vacant\n");
-        }
-        Ok(true)
+        Ok(())
     }
     /// A constructor Capacity refusal accepted no Code work. Withdraw the
     /// wake placement, retain all original owners for asynchronous drainage,
@@ -1086,41 +1089,12 @@ impl Owner {
         };
         let instance = image.instance().ok_or(crate::Error::State)?;
         let source = self.current_source.ok_or(crate::Error::State)?;
-        let retained = self
-            .retained_activations
+        self.retained_activations
             .as_mut()
-            .ok_or(crate::Error::State)?;
-        retained.reserve()?;
+            .ok_or(crate::Error::State)?
+            .reserve()?;
         crate::engine::owner::registry::get(instance)?.refuse_wake(request.ticket)?;
-        let Some(Ok(image)) = self.native_image.take() else {
-            unreachable!()
-        };
-        let body = self.body.take().map(|owner| match owner {
-            Ok(owner) | Err((_, owner)) => owner,
-        });
-        let Some(Ok(upload)) = self.native_upload.take() else {
-            unreachable!()
-        };
-        let Some(Err((_, Some(code)))) = self.native_code.take() else {
-            unreachable!()
-        };
-        retained.keep_retry_native(
-            image,
-            source,
-            instance,
-            body,
-            Some(upload),
-            Some(code),
-            self.restore_channel.take(),
-            self.restore_growth.take(),
-            self.restore_tokens,
-            self.next_activation_step,
-        );
-        self.restoring = None;
-        self.current_source = None;
-        self.restore_failed = false;
-        self.boot.failed = None;
-        self.reset_image_stages();
+        self.keep_partial(instance, source)?;
         crate::log::note(
             b"ROLE_IMAGE capacity_deferred instance=",
             &[(b"", instance), (b" ticket=", request.ticket)],
