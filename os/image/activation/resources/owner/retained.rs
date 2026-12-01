@@ -500,9 +500,14 @@ impl<'c> Resources<'c> {
             return Err(Error::State);
         }
         if self.joined {
-            if !self.take_state_step(body.ok_or(Error::State)?)? {
+            let body = body.ok_or(Error::State)?;
+            body.step_pass()?;
+            let Some((device, step)) = body.take_gpu_step()? else {
                 return Ok(false);
-            }
+            };
+            self.device = Some(device);
+            self.activation = Some(Fenced(step.id()));
+            self.record_state_copy();
         } else if !self.poll_state_copy()? {
             return Ok(false);
         }
@@ -656,35 +661,12 @@ impl<'c> Resources<'c> {
         for index in 0..self.state_layout()?.count {
             let plan: &'static crate::memory::Move =
                 (*moves)[index].as_ref().ok_or(Error::State)?;
-            self.state_nodes[index] = body.append_gpu(plan)?;
+            body.append_gpu(plan)?;
         }
         body.seal_gpu()?;
         self.state_copy_started = crate::platform::envelope::role_now_ns();
         self.appended = true;
         Ok(())
-    }
-    /// Once the Step fenced every node: the channel's device and the Step
-    /// itself, the restore's proof (`completed_step`).
-    unsafe fn take_state_step(
-        &mut self,
-        body: &mut crate::image::activation::body::Placed,
-    ) -> Result<bool> {
-        body.step_pass()?;
-        let Some((device, step)) = body.take_gpu_step()? else {
-            return Ok(false);
-        };
-        let moves = ptr::addr_of!(self.moves);
-        for index in 0..self.state_layout()?.count {
-            let node = step.completed_node(self.state_nodes[index])?;
-            let plan: *const crate::memory::Move = (*moves)[index].as_ref().ok_or(Error::State)?;
-            if !matches!(node.op,Op::Move{plan:p}if ptr::eq(p,plan)) {
-                return Err(Error::Stale);
-            }
-        }
-        self.device = Some(device);
-        self.activation = Some(Fenced::of(&step)?);
-        self.record_state_copy();
-        Ok(true)
     }
     fn record_state_copy(&self) {
         #[cfg(all(feature = "kernel", target_os = "none", not(test)))]

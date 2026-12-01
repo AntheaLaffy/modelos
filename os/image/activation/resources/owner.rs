@@ -494,20 +494,11 @@ fn page(bytes: u64) -> Result<u64> {
 /// it fenced: its id, an empty batch, complete. Taken from the Step itself
 /// (`of`) after every node fenced, so the Step's node storage is not held
 /// for the Instance's life.
-pub(crate) struct Fenced {
-    id: u64,
-}
-impl Fenced {
-    pub(crate) fn of(step: &super::body::BodyStep) -> Result<Self> {
-        if step.status() != Status::Complete || !step.batch().is_empty() {
-            return Err(Error::State);
-        }
-        Ok(Self { id: step.id() })
-    }
-}
+struct Fenced(u64);
+
 impl crate::ActivationStep for Fenced {
     fn activation_id(&self) -> u64 {
-        self.id
+        self.0
     }
     fn activation_batch_empty(&self) -> bool {
         true
@@ -695,11 +686,7 @@ pub(crate) struct Resources<'c> {
     activation: Option<Fenced>,
     /// Whether the initial copy is a node of the body's activation Step.
     joined: bool,
-    /// That node, and whether it was appended.
-    node: u16,
     appended: bool,
-    /// A joined restore's Moves' nodes in that Step.
-    state_nodes: [u16; retained::SPANS],
     failed: Option<Error>,
     mmu_error: Option<memory::Error>,
     map_waiting: Option<Tier>,
@@ -1190,9 +1177,7 @@ impl<'c> Resources<'c> {
             step: None,
             activation: None,
             joined,
-            node: 0,
             appended: false,
-            state_nodes: [0; retained::SPANS],
             failed: None,
             mmu_error: None,
             map_waiting: None,
@@ -1936,40 +1921,21 @@ impl<'c> Resources<'c> {
             let Some((device, step)) = body.take_gpu_step()? else {
                 return Ok(false);
             };
-            let node = step.completed_node(self.node)?;
-            if !matches!(node.op,Op::Gpu{program,segment:0,bindings}if program==self.model.facts().key&&bindings==self.id)
-            {
-                return Err(Error::Stale);
-            }
             self.device = Some(device);
-            self.activation = Some(Fenced::of(&step)?);
-            self.attach_model_views()?;
-            self.commit_initial()?;
-            if self.held_experts.is_null() {
-                self.resource_progress.mark_ready()?;
+            self.activation = Some(Fenced(step.id()));
+        } else {
+            if self.step.is_none() {
+                self.prepare_step(None)?;
             }
-            self.done = true;
-            return Ok(true);
-        }
-        if self.step.is_none() {
-            self.prepare_step(None)?;
-        }
-        let step = self.step.as_mut().unwrap();
-        let device = self.device.as_mut().ok_or(Error::State)?;
-        if let Some(c) = device.poll()? {
-            step.complete(0, c)?;
-        }
-        if step.status() != Status::Complete {
-            step.post_ready(&mut [device])?;
-            return Ok(false);
-        }
-        let n = step.drained_node(0)?;
-        if step.id() != self.id
-            || !step.batch().is_empty()
-            || n.device != 0
-            || !matches!(n.op,Op::Gpu{program,segment:0,bindings}if program==self.model.facts().key&&bindings==self.id)
-        {
-            return Err(Error::Stale);
+            let step = self.step.as_mut().unwrap();
+            let device = self.device.as_mut().ok_or(Error::State)?;
+            if let Some(completion) = device.poll()? {
+                step.complete(0, completion)?;
+            }
+            if step.status() != Status::Complete {
+                step.post_ready(&mut [device])?;
+                return Ok(false);
+            }
         }
         self.attach_model_views()?;
         self.commit_initial()?;
@@ -2200,7 +2166,7 @@ impl<'c> Resources<'c> {
             let body = body.ok_or(Error::State)?;
             body.prepare_gpu(submission)?;
             let device = body.gpu_device();
-            self.node = body.append_gpu_op(Node {
+            body.append_gpu_op(Node {
                 device,
                 op: Op::Gpu {
                     program: key.program,
@@ -3232,11 +3198,9 @@ impl Resources<'static> {
             mover: None,
             moves: [const { None }; retained::SPANS],
             step: None,
-            activation: Some(Fenced::of(&step).unwrap()),
+            activation: Some(Fenced(step.id())),
             joined: true,
-            node: 0,
             appended: true,
-            state_nodes: [0; retained::SPANS],
             failed: None,
             mmu_error: None,
             map_waiting: None,

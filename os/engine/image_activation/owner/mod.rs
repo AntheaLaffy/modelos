@@ -2830,7 +2830,7 @@ impl Owner {
             self.gpu_space.as_mut(),
         ) {
             (Some(Ok(acceptance)), Some(Ok(resources)), _) if self.native_acceptance_done => {
-                if self.restore_channel.is_none() && acceptance.instance() == resources.instance() {
+                if self.restore_channel.is_none() {
                     self.restore_channel = acceptance
                         .detach_refused_binding()
                         .map(|channel| resources.original_channel(channel));
@@ -2893,11 +2893,13 @@ impl Owner {
                     let instance = acceptance.instance();
                     let result = match self.native_resources.as_ref() {
                         Some(Ok(resources)) => {
-                            crate::image::activation::registration::PreparedBinding::new(
-                                acceptance,
-                                resources,
-                                self.restoring.map(|r| r.ticket),
-                            )
+                            resources.completed_step().map(|step| {
+                                crate::image::activation::registration::PreparedBinding {
+                                    acceptance,
+                                    step,
+                                    reactivation: self.restoring.map(|r| r.ticket),
+                                }
+                            })
                         }
                         _ => Err(crate::Error::State),
                     };
@@ -2912,13 +2914,8 @@ impl Owner {
         instance: u64,
         result: crate::Result<()>,
     ) -> crate::Result<()> {
-        let current = !self.native_acceptance_done
-            && self
-                .native_acceptance
-                .as_ref()
-                .is_some_and(|a| a.as_ref().is_ok_and(|a| a.instance() == instance));
-        if !current {
-            return Err(crate::Error::Stale);
+        if self.native_acceptance_done {
+            return Err(crate::Error::State);
         }
         if let Err(error) = result {
             self.acceptance_failed(error);

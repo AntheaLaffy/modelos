@@ -55,19 +55,3 @@ pub(crate) struct PreparedBinding<'a> {
     pub step: &'a dyn crate::ActivationStep,
     pub reactivation: Option<u64>,
 }
-impl<'a> PreparedBinding<'a> {
-    pub(crate) fn new(
-        acceptance: &'a mut super::acceptance::Acceptance,
-        resources: &'a super::resources::Resources<'static>,
-        reactivation: Option<u64>,
-    ) -> crate::Result<Self> {
-        if acceptance.instance() != resources.instance() {
-            return Err(crate::Error::Stale);
-        }
-        Ok(Self {
-            acceptance,
-            step: resources.completed_step()?,
-            reactivation,
-        })
-    }
-}

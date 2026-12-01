@@ -398,10 +398,6 @@ impl Acceptance {
             return Ok(true);
         }
         let result = (|| {
-            self.bind_step = c"instance";
-            if resources.instance() != self.instance {
-                return Err(Error::Stale);
-            }
             if !self.prepare_weights(now, || resources.model().poll_weights())? {
                 return Ok(false);
             }
@@ -553,8 +549,6 @@ impl Acceptance {
         } else {
             resources.preparation_handoff()?
         };
-        self.bind_step = c"resource_fence";
-        resources.completed_step()?;
         self.bind_step = c"take_channel";
         let Taken { id, channel, .. } = resources.take_channel()?;
         self.bind_step = c"resource_fence";
