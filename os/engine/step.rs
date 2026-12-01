@@ -179,23 +179,6 @@ impl<'a> Step<'a> {
         self.sealed = true;
         Ok(())
     }
-    /// Owner I/O service may append independent work after its actual source
-    /// ticket completes.
-    pub(crate) fn service_round(
-        &mut self,
-        service: impl FnOnce(&Self, &mut [Node<'static>]) -> Result<usize>,
-    ) -> Result<()> {
-        if self.sealed || self.cancelled || self.failure.is_some() {
-            return match service(self, &mut [])? {
-                0 => Ok(()),
-                _ => Err(Error::Capacity),
-            };
-        }
-        let mut nodes = [IDLE; ROUND_NODES];
-        let count = service(self, &mut nodes)?;
-        let added = nodes.get(..count).ok_or(Error::Capacity)?;
-        added.iter().try_for_each(|&node| self.append(node).map(drop))
-    }
     /// Ask the model for more work only at a successful frontier of an open
     /// Step. Failed/cancelled Steps drain their existing readers without
     /// building another Program. The callback has no device-posting role.
@@ -386,6 +369,20 @@ impl<'a> ActiveStep<'a> {
             Self::Incremental(step) => step,
             Self::Program(_) => panic!("expected an incremental Step"),
         }
+    }
+}
+
+/// An idle COPY channel for a CPU peer's worker-selected transfers, once a
+/// Step. The pool keeps this exclusive view checked out until the
+/// serialized owner gets it back after drainage.
+fn worker_copy<'a>(
+    pool: &mut Option<&'a crate::gpu::copy::Pool<'a>>,
+) -> Option<crate::gpu::copy::Lease<'a>> {
+    let pool = pool.take()?;
+    unsafe {
+        pool.take_matching(false, |taken| {
+            taken.channel.views() == 1 && !taken.channel.in_flight()
+        })
     }
 }
 
@@ -762,17 +759,7 @@ impl<'a> Gpu<'a> {
             let id = StepId::reserve_after(previous_serial)?;
             let serial = id.get();
             let mut pool = self.copy_pool;
-            let mut checkout_worker_copy = || {
-                let pool = pool.take()?;
-                // The model asks only for a shape with worker-selected
-                // transfers. The pool keeps this exclusive view checked out
-                // until the serialized owner gets it back after drainage.
-                unsafe {
-                    pool.take_matching(false, |taken| {
-                        taken.channel.views() == 1 && !taken.channel.in_flight()
-                    })
-                }
-            };
+            let mut checkout_worker_copy = || worker_copy(&mut pool);
             let mut step = native.prepare_program_step(
                 phase,
                 batch,
@@ -872,15 +859,6 @@ impl<'a> Gpu<'a> {
                 return Err(Error::State);
             }
         };
-        // Owner-pass work the round depends on, before its devices.
-        if let Err(_error) = task.service_round(|step, nodes| native.service(step, nodes)) {
-            crate::log::note(
-                b"ROLE_ENGINE_SERVICE",
-                &[(b" code=", _error as u64)],
-            );
-            task.refuse(Error::Engine);
-            return Err(Error::Engine);
-        }
         with_round_devices(native, self.copy_pool, &mut self.copy_loan, |devices| {
             task.post_ready(devices)?;
             if task.is_drained() {
@@ -919,8 +897,9 @@ impl<'a> Gpu<'a> {
         // A route fence finishes its current nodes, not the round. The
         // runtime builds the next part after devices have returned the exact
         // completions, and the next owner pass posts those new nodes.
+        let mut pool = self.copy_pool;
         let continued = task.continue_round(|serial, completed, nodes| {
-            native.continue_round(serial, completed, nodes)
+            native.continue_round(serial, completed, nodes, &mut || worker_copy(&mut pool))
         });
         // The Instance owns the exact original task and immutable batch.
         let Some(proof) = (unsafe { task.retirement() }) else {

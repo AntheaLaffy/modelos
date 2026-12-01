@@ -2284,14 +2284,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     fn queue_id(&self) -> u32 {
         0
     }
-    /// Advance the prompt controller; captured verdicts are CPU Ops.
-    fn service(
-        &mut self,
-        step: &modelos_core::step::Step<'_>,
-        nodes: &mut [Node<'static>],
-    ) -> Result<usize> {
-        self.service_prompt(step, nodes)
-    }
     fn devices_mut(
         &mut self,
     ) -> (
@@ -2710,9 +2702,10 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         serial: u64,
         _completed: usize,
         nodes: &mut [Node<'static>],
+        checkout: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
     ) -> Result<os_model::RoundStage> {
         if self.native.is_some() {
-            self.continue_prompt(nodes)
+            self.continue_prompt(nodes, checkout)
         } else {
             Ok(os_model::RoundStage::COMPLETE)
         }

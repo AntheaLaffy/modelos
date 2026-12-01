@@ -153,9 +153,10 @@ impl CompositionLayout {
         }
         let mut frame = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
         let mut host = [Span::default(); 23];
+        // The prompt worker's PCIe share: up to the ring's two intervals.
         let copy = modelos_core::memory::state::transfer::CommandLayout::for_regions(
-            super::super::walk::prompt::GROUP as u32,
-            bytes(&[blob, super::super::walk::prompt::GROUP as u64])?,
+            2 * super::super::walk::prompt::GROUP as u32,
+            bytes(&[blob, 2 * super::super::walk::prompt::GROUP as u64])?,
         )
         .map_err(|_| Error::Capacity)?;
         let state_rows = model.state_access_count()? as u64;
@@ -490,78 +491,32 @@ impl<'a> Composition<'a> {
         let bytes = ring.bytes() / 2;
         subrange(ring, interval as u64 * bytes, bytes)
     }
-    /// Encode the retained group sources into the original COPY command bank.
+    /// The prompt worker's COPY over this frame's charged commands and
+    /// release word, on the idle channel `taken`.
     /// # Safety
-    /// Serialized owner after the sources' successful initialization fences.
-    /// Operands include this frame and every source/destination in this Space,
-    /// retained through the enclosing Step, including cancellation/recovery.
-    /// The destination covers the concatenated source bytes. Its preceding
-    /// readers have fenced. Consumers only acquire after the COPY fence and
-    /// must finish before the next write. Keep the commands and destination
-    /// exclusive until the GPU ticket is collected and cleared.
-    pub unsafe fn prepare_copy(
+    /// As `WorkerCopy::bind`; no other user of these commands until the
+    /// Step drains and the channel is given back.
+    pub(crate) unsafe fn worker_copy(
         &self,
-        device: &mut modelos_core::gpu::execution::GpuDevice<'a, '_>,
-        sources: &[MappedRange<'a>],
-        destination: MappedRange<'a>,
-        operands: &'a [&'a Mapping],
-        key: modelos_core::gpu::execution::Key,
-        value: u32,
-    ) -> Result<modelos_core::resources::Op<'static>> {
-        use modelos_core::gpu::{
-            dma::{self, DmaCopy, COPY_CHUNK_BYTES},
-            execution::Submission,
-        };
-        // Check the retained bank BEFORE writing even an unposted replacement.
-        // Its original borrower is returned only through clear_copy.
-        if device.copy_prepared().is_some() {
-            return Err(Error::State);
-        }
+        taken: modelos_core::gpu::copy::Taken<'a>,
+    ) -> Result<modelos_core::gpu::program::WorkerCopy<'a, 'a>> {
         let layout = self.frame.layout.copy;
         let frame = self.host(HostBuffer::CopyCommands)?;
         let pointer = self.host_pointer(HostBuffer::CopyCommands);
-        let copies = core::slice::from_raw_parts_mut(
-            pointer.cast::<DmaCopy>(),
-            layout.copy_capacity as usize,
-        );
-        let commands = core::slice::from_raw_parts_mut(
+        let words = core::slice::from_raw_parts_mut(
             pointer.add(layout.commands as usize).cast::<u32>(),
             layout.command_capacity as usize,
         );
-        let release = frame.address() + layout.release;
-        let mut at = destination.address();
-        let mut count = 0;
-        for source in sources {
-            for offset in (0..source.bytes()).step_by(COPY_CHUNK_BYTES as usize) {
-                *copies.get_mut(count).ok_or(Error::Capacity)? = DmaCopy {
-                    source: source.address() + offset,
-                    destination: at + offset,
-                    release,
-                    value,
-                    bytes: (source.bytes() - offset).min(COPY_CHUNK_BYTES) as u32,
-                };
-                count += 1;
-            }
-            at += source.bytes();
-        }
-        let words = dma::encode_batch(copies[..count].iter().copied(), true, commands)
+        let commands = frame
+            .sub(layout.commands, u64::from(layout.command_capacity) * 4)
             .map_err(|_| Error::Invalid)?;
-        core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
-        let submission = Submission::copy(
-            key,
-            frame.commands(layout.commands, words).map_err(|_| Error::Invalid)?,
-            &*pointer
-                .add(layout.release as usize)
-                .cast::<UnsafeCell<u32>>(),
-            value,
-            operands,
-        );
-        device.prepare_copy(submission)?;
-        Ok(modelos_core::resources::Op::Gpu {
-            program: key.program,
-            segment: key.segment,
-            bindings: key.bindings,
-        })
+        let release = frame.sub(layout.release, 4).map_err(|_| Error::Invalid)?;
+        let completion = &*pointer.add(layout.release as usize).cast::<UnsafeCell<u32>>();
+        Ok(modelos_core::gpu::program::WorkerCopy::bind(
+            taken,
+            (commands, words),
+            (release, completion),
+        ))
     }
     pub fn buffer(&self, index: u32, rows: u32) -> Result<MappedRange<'a>> {
         let mut offsets = [0; MAX_BUFFERS];

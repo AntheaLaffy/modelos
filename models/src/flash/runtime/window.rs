@@ -135,7 +135,7 @@ impl<'a> FlashSlot<'a> {
             layer: 0,
             source: Some(source),
             body: None,
-            copying: None,
+            lease: None,
             sequence: 0,
             mtp: 0,
             mtp_end: 0,

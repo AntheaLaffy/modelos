@@ -10,7 +10,6 @@ use crate::{
     memory::Region,
     memory::SchemaWorkspace,
     memory::Version,
-    resources::Status,
     step::Node,
     Error, Image, Phase, Result, Work,
 };
@@ -121,24 +120,6 @@ pub trait Runtime<'a> {
     /// polls both.
     fn devices_mut(&mut self) -> (&mut GpuDevice<'a, 'a>, Option<&mut dyn crate::Device>) {
         (self.device_mut(), None)
-    }
-    /// Owner-pass work a round in flight depends on (Flash's missed Expert
-    /// blobs, read from the weight source disk while its walk waits), run
-    /// once a pass before the round's devices are posted and polled.
-    /// The owner calls before posting this pass. The view exposes collected
-    /// source completions even while compute is live, so separately backed
-    /// dependent work can be prepared without rebuilding that compute Program.
-    /// Cancelled/failed Steps still need their already accepted I/O serviced;
-    /// their status does not authorize discovering or posting new work.
-    /// The output slice is the owner's available descriptor capacity. Return
-    /// only initialized nodes, without sealing the round. A zero-length slice
-    /// still calls the existing I/O service while live readers hold capacity.
-    fn service(
-        &mut self,
-        _step: &crate::step::Step<'_>,
-        _nodes: &mut [Node<'static>],
-    ) -> Result<usize> {
-        Ok(0)
     }
     /// Check the retained Image, dimensions, identity and input envelope.
     fn validate_image(&self, image: &Image) -> Result<()>;
@@ -293,11 +274,14 @@ pub trait Runtime<'a> {
     /// in this same Step. Fully fenced descriptor prefixes may be reclaimed;
     /// their ticket indices remain distinct. Mappings and producer flags remain retained until
     /// the whole Step drains, also when this method fails.
+    /// `checkout_worker_copy` lends an idle COPY channel to a CPU peer the
+    /// new nodes declare, as `prepare_program_step` does.
     fn continue_round(
         &mut self,
         _serial: u64,
         _completed: usize,
         _nodes: &mut [Node<'static>],
+        _checkout_worker_copy: &mut dyn FnMut() -> Option<crate::gpu::copy::Lease<'a>>,
     ) -> Result<RoundStage> {
         Ok(RoundStage::COMPLETE)
     }

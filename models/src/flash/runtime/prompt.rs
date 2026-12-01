@@ -52,9 +52,9 @@ pub(super) struct PromptRound<'a> {
     reset_at: usize,
     phase: Phase,
     layer: u32,
-    /// The prompt body's worker and the owner's COPY of its PCIe share.
+    /// The prompt body's worker and the pool's COPY channel it holds.
     body: Option<&'a PromptBody<'a>>,
-    copying: Option<prompt_body::Copying>,
+    lease: Option<modelos_core::gpu::copy::Lease<'a>>,
     /// The PLE rows' source Op until its completion is collected.
     source: Option<Op<'static>>,
     sequence: u32,
@@ -76,9 +76,6 @@ fn node(nodes: &mut [Node<'static>], device: usize, op: Op<'static>) -> Result<R
         nodes: 1,
         sealed: false,
     })
-}
-fn view<'a>(range: MappedRange<'a>, offset: u64, bytes: u64) -> Result<MappedRange<'a>> {
-    range.sub(offset, bytes).map_err(|_| Error::Invalid)
 }
 impl<'a> FlashSlot<'a> {
     /// Capability only; the owner's policy still chooses this Step's round.
@@ -247,7 +244,7 @@ impl<'a> FlashSlot<'a> {
             layer: 0,
             source: Some(source),
             body: None,
-            copying: None,
+            lease: None,
             sequence: 0,
             mtp: 0,
             mtp_end: 0,
@@ -761,22 +758,10 @@ impl<'a> FlashSlot<'a> {
         }
         node(nodes, 0, op)
     }
-    pub(super) fn service_prompt(
-        &mut self,
-        step: &modelos_core::step::Step<'_>,
-        nodes: &mut [Node<'static>],
-    ) -> Result<usize> {
-        // A Step that stops posting still answers its worker.
-        let Some(mut round) = self.native.take() else {
-            return Ok(0);
-        };
-        let result = self.service_copy(&mut round, step, nodes);
-        self.native = Some(round);
-        result
-    }
     pub(super) fn continue_prompt(
         &mut self,
         nodes: &mut [Node<'static>],
+        checkout: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
     ) -> Result<RoundStage> {
         let keep_mtp_program = self.native.as_ref().is_some_and(|round| {
             round.banked.is_none()
@@ -816,7 +801,7 @@ impl<'a> FlashSlot<'a> {
                     if r.reset {
                         self.uploaded.set(true);
                     }
-                    self.prompt_body(&mut r, nodes)
+                    self.prompt_body(&mut r, nodes, checkout)
                 }
                 Phase::NativeRestore => self.native_restored(&mut r, nodes),
                 Phase::NativeReset => self.native_reset(&mut r, nodes),
@@ -858,7 +843,10 @@ impl<'a> FlashSlot<'a> {
                 }
                 Phase::BodyComplete | Phase::NativeComplete => Ok(RoundStage::COMPLETE),
                 Phase::Prompt => {
-                    r.body = None;
+                    // The worker's Op completed.
+                    if let Some(body) = r.body.take() {
+                        unsafe { body.reclaim(&mut r.lease) }?;
+                    }
                     // The draft's prompt rows read the last layer's output.
                     r.layer = self.model().experts().layers() - 1;
                     {
@@ -939,12 +927,11 @@ impl<'a> FlashSlot<'a> {
         let publish = proof.succeeded();
         self.reclaim_prompt_program()?;
         let r = self.native.as_mut().ok_or(Error::State)?;
-        // Abort uses the same Step drain as success. Only now may the copy
-        // bank be returned, even when compute failed first.
-        if r.copying.take().is_some() {
-            self.device.as_mut().ok_or(Error::State)?.clear_copy()?;
+        // Abort uses the same Step drain as success. Only now may the COPY
+        // channel be returned, even when compute failed first.
+        if let Some(body) = r.body.take() {
+            unsafe { body.reclaim(&mut r.lease) }?;
         }
-        r.body = None;
         let filler = self.filler.ok_or(Error::State)?;
         if r.source.is_some() {
             unsafe { filler.abandon_prompt_source() }?;

@@ -3,24 +3,25 @@
 //! (docs/design.md §5 B, "Flash expert dependencies"). Each layer's part
 //! publishes its routing readback and expert input on `seq`. The worker, one
 //! Op on the walk's AP, plans the layer's Join and groups, asks for its
-//! missed blobs, has the owner COPY the PCIe share into the ring, records the
-//! routed groups into the layer's reserved run and raises `flag_a`, then
-//! computes the CPU share; its `flag` releases the layer's combine.
+//! missed blobs, COPYs the PCIe share into the ring on its own channel,
+//! records the routed groups into the layer's reserved run and raises
+//! `flag_a`, then computes the CPU share; its `flag` releases the combine.
 use super::*;
 use crate::flash::{
     expert::{CpuExchange, ExpertBlob, Gather, Group},
-    program::{flag_of, locate},
+    program::flag_of,
     walk::{prompt::GROUP, Share, Walk, MAX_LAYERS, MAX_MISSES, PROMPT},
 };
 use core::{
-    cell::Cell,
-    sync::atomic::{AtomicU32, AtomicU64, Ordering},
+    cell::{Cell, UnsafeCell},
+    sync::atomic::{AtomicU32, Ordering},
 };
 use modelos_core::{
     gpu::{
         entry::DriverWindows,
         launch::LocalStorage,
-        program::WorkerRun,
+        copy::Lease,
+        program::{CopyOperands, WorkerCopy, WorkerRun},
     },
     model::join::Target,
     resources::{Producer, Release, Rows},
@@ -29,9 +30,9 @@ use modelos_core::{
 /// Ring blobs one layer's PCIe share fills: the ring's two intervals.
 const RING: usize = 2 * GROUP;
 
-/// What the worker reads and the one COPY handshake with the owner. It lives
-/// in the composition's charged E-9 scratch from the body's preparation
-/// until the Step drains; only its atomics and `runs` change meanwhile.
+/// What the worker reads and its COPY channel. It lives in the composition's
+/// charged E-9 scratch from the body's preparation until the Step drains;
+/// only `walked`, `runs` and the worker's `copy` change meanwhile.
 pub(crate) struct PromptBody<'a> {
     composition: &'a Composition<'a>,
     model: &'a Model<'a>,
@@ -52,26 +53,12 @@ pub(crate) struct PromptBody<'a> {
     pcie: u32,
     room: usize,
     walked: AtomicU32,
-    /// The worker asks for its PCIe share (`layer + 1`), `copy_count` pool
-    /// blobs at `copy_sources`; the owner answers in `copy_done` once its
-    /// COPY fenced, or in `copy_failed` once it cannot.
-    copy_request: AtomicU32,
-    copy_done: AtomicU32,
-    copy_failed: AtomicU32,
-    copy_count: AtomicU32,
-    copy_sources: [AtomicU64; RING],
+    /// The worker's own COPY of the PCIe share; none when no channel was
+    /// idle, and then `pcie` is 0.
+    copy: UnsafeCell<Option<WorkerCopy<'a, 'a>>>,
 }
 
-/// The owner's COPY of a requested PCIe share: the layer, the next blob and
-/// the Step node of the batch in flight.
-#[derive(Clone, Copy)]
-pub(super) struct Copying {
-    layer: u32,
-    next: usize,
-    node: usize,
-}
-
-impl PromptBody<'_> {
+impl<'a> PromptBody<'a> {
     pub(crate) fn progress(&self) -> (u32, u32) {
         (self.walked.load(Ordering::Acquire), self.layers)
     }
@@ -146,15 +133,19 @@ impl PromptBody<'_> {
             walk.prompt_fill(layer, &sources[..first])?;
         }
         if gpu != 0 {
-            for k in 0..gpu {
-                self.copy_sources[k].store(walk.filled_gpu(layer, k)?, Ordering::Relaxed);
+            let bytes = self.model.experts().format(layer).map_err(|_| Error::Invalid)?.bytes;
+            let ring = c.device(DeviceBuffer::StreamRing)?.address();
+            let mut copies = [CopyOperands { source: 0, destination: 0, bytes: 0 }; RING];
+            for (k, copy) in copies[..gpu].iter_mut().enumerate() {
+                *copy = CopyOperands {
+                    source: walk.filled_gpu(layer, k)?,
+                    destination: ring + k as u64 * bytes,
+                    bytes: u32::try_from(bytes).map_err(|_| Error::Capacity)?,
+                };
             }
-            self.copy_count.store(gpu as u32, Ordering::Relaxed);
-            self.copy_request.store(layer + 1, Ordering::Release);
-            while self.copy_done.load(Ordering::Acquire) < layer + 1 {
-                if self.copy_failed.load(Ordering::Acquire) != 0 {
-                    return Err(Error::Engine);
-                }
+            let copy = (*self.copy.get()).as_mut().ok_or(Error::State)?;
+            copy.post(&copies[..gpu]).map_err(|_| Error::Engine)?;
+            while copy.poll()?.is_pending() {
                 core::hint::spin_loop();
             }
         }
@@ -182,6 +173,29 @@ impl PromptBody<'_> {
                 walk.prompt_compute(layer, k, share)?;
             }
             at += n;
+        }
+        Ok(())
+    }
+    /// Give the COPY channel back to `lease` once its last batch retired.
+    /// # Safety
+    /// The worker's Op completed: nothing else touches `copy`.
+    pub(super) unsafe fn reclaim(&self, lease: &mut Option<Lease<'a>>) -> Result<()> {
+        if let Some(copy) = (*self.copy.get()).take() {
+            match copy.into_parts() {
+                Ok((taken, _)) => {
+                    let _ = lease.as_mut().ok_or(Error::State)?.restore(taken);
+                }
+                Err(copy) => {
+                    *self.copy.get() = Some(copy);
+                    return Err(Error::Engine);
+                }
+            }
+        }
+        if let Some(held) = lease.take() {
+            if let Err(held) = held.release() {
+                *lease = Some(held);
+                return Err(Error::Engine);
+            }
         }
         Ok(())
     }
@@ -271,6 +285,7 @@ impl<'a> FlashSlot<'a> {
         &mut self,
         r: &mut PromptRound<'a>,
         nodes: &mut [Node<'static>],
+        checkout: &mut dyn FnMut() -> Option<Lease<'a>>,
     ) -> Result<RoundStage> {
         use crate::flash::arch::segment as S;
         let model = self.model();
@@ -305,6 +320,12 @@ impl<'a> FlashSlot<'a> {
             return Err(Error::Capacity);
         }
         let filler = self.filler.ok_or(Error::State)?;
+        // With no idle COPY channel the chunk's misses all go to the CPU.
+        r.lease = checkout();
+        let copy = match r.lease.as_mut().and_then(Lease::take) {
+            Some(taken) => Some(unsafe { c.worker_copy(taken) }?),
+            None => None,
+        };
         // The previous GPU Op fenced; E-9 does not use this scratch until
         // after the body.
         unsafe {
@@ -322,17 +343,15 @@ impl<'a> FlashSlot<'a> {
                 batch: r.batch,
                 rows: r.rows,
                 layers: layers as u32,
-                pcie: filler.prompt_pcie(),
+                pcie: if copy.is_some() { filler.prompt_pcie() } else { 0 },
                 room: (model.live().plan.staging_cap as usize).min(64),
                 walked: AtomicU32::new(0),
-                copy_request: AtomicU32::new(0),
-                copy_done: AtomicU32::new(0),
-                copy_failed: AtomicU32::new(0),
-                copy_count: AtomicU32::new(0),
-                copy_sources: [const { AtomicU64::new(0) }; RING],
+                copy: UnsafeCell::new(copy),
             });
         }
         let body: &'a PromptBody<'a> = unsafe { &*pointer };
+        // From here the Step's retirement gives the COPY channel back.
+        r.body = Some(body);
         let operands = r.operands;
         let flag = |va, layer: usize| {
             flag_of(operands, va, layer as u32 + 1).map_err(|_| Error::Invalid)
@@ -385,7 +404,6 @@ impl<'a> FlashSlot<'a> {
             plans,
             nodes,
         )?;
-        r.body = Some(body);
         // The worker waits for layer 0's doorbell and its release is the
         // last layer's `flag`; it raises each layer's `flag` itself.
         let producer = unsafe { Producer::after_prepare(word(roles.seq.va)?, 1) }?;
@@ -403,82 +421,5 @@ impl<'a> FlashSlot<'a> {
         };
         stage.nodes = 2;
         Ok(stage)
-    }
-    /// The owner's half of the PCIe share: once the worker asked, COPY its
-    /// pool blobs into the ring, a ring interval at a time, and answer it
-    /// when the last COPY fenced.
-    pub(super) fn service_copy(
-        &mut self,
-        r: &mut PromptRound<'a>,
-        step: &modelos_core::step::Step<'_>,
-        nodes: &mut [Node<'static>],
-    ) -> Result<usize> {
-        let Some(body) = r.body else {
-            return Ok(0);
-        };
-        let live = matches!(
-            step.status(),
-            modelos_core::resources::Status::Ready | modelos_core::resources::Status::Running
-        );
-        let copying = r.copying;
-        if let Some(c) = copying {
-            if step.completed_node(c.node as u16).is_err() {
-                return Ok(0);
-            }
-            self.device.as_mut().ok_or(Error::State)?.clear_copy()?;
-            if c.next == body.copy_count.load(Ordering::Relaxed) as usize {
-                r.copying = None;
-                body.copy_done.store(c.layer + 1, Ordering::Release);
-                return Ok(0);
-            }
-        }
-        let request = body.copy_request.load(Ordering::Acquire);
-        if copying.is_none() && (request == 0 || request <= body.copy_done.load(Ordering::Acquire)) {
-            r.copying = None;
-            return Ok(0);
-        }
-        if !live || nodes.is_empty() {
-            // Nothing more posts: the worker must not wait for it.
-            body.copy_failed.store(1, Ordering::Release);
-            r.copying = None;
-            return Ok(0);
-        }
-        let (layer, next) = copying.map_or((request - 1, 0), |c| (c.layer, c.next));
-        let count = body.copy_count.load(Ordering::Relaxed) as usize;
-        let end = count.min(next + GROUP);
-        let bytes = self.model().experts().format(layer).map_err(|_| Error::Invalid)?.bytes;
-        let c = self.composition.ok_or(Error::State)?;
-        let mut sources: [MaybeUninit<MappedRange<'a>>; GROUP] =
-            [const { MaybeUninit::uninit() }; GROUP];
-        for (k, source) in (next..end).zip(sources.iter_mut()) {
-            let address = body.copy_sources[k].load(Ordering::Relaxed);
-            source.write(locate(r.operands, address, bytes).map_err(|_| Error::Invalid)?);
-        }
-        // Every source below `end - next` is initialized above.
-        let sources = unsafe {
-            core::slice::from_raw_parts(sources.as_ptr().cast::<MappedRange<'a>>(), end - next)
-        };
-        r.sequence = r.sequence.checked_add(1).ok_or(Error::Capacity)?;
-        let key = Key { program: self.serial.max(1), segment: r.sequence, bindings: 0 };
-        let destination = view(c.stream_ring(next / GROUP)?, 0, (end - next) as u64 * bytes)?;
-        let op = unsafe {
-            c.prepare_copy(
-                self.device.as_mut().ok_or(Error::State)?,
-                sources,
-                destination,
-                r.operands,
-                key,
-                1,
-            )
-        };
-        let op = match op {
-            Ok(op) => op,
-            Err(error) => {
-                body.copy_failed.store(1, Ordering::Release);
-                return Err(error);
-            }
-        };
-        r.copying = Some(Copying { layer, next: end, node: step.node_range().end });
-        node(nodes, 0, op).map(|stage| stage.nodes)
     }
 }
