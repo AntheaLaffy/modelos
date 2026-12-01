@@ -233,6 +233,69 @@ mod kv_layout_tests {
             page_tokens: 1,
         }
     }
+    #[test]
+    fn a_fully_backed_kv_reserves_and_lays_out_what_it_backs() {
+        let state = planes(8191);
+        let kv = KvLayout::from(state);
+        assert_eq!(state.kv_bytes, 4 * MIB);
+        assert_eq!(kv.backing().unwrap(), 4 * MIB);
+        assert_eq!((kv.backed_tokens(), kv.zero_copies().unwrap()), (8191, 2));
+        let [asked, ..] = Resources::device_bytes(kv, ZERO_BYTES, false).unwrap();
+        assert_eq!((asked.bytes, asked.alignment), (4 * MIB, ZERO_BYTES));
+        // A layout of 3 MiB and a page still reserves whole 2 MiB extents.
+        let odd = StateLayout {
+            kv_bytes: 3 * MIB + 4096,
+            ..state
+        };
+        assert_eq!(KvLayout::from(odd).backing().unwrap(), 4 * MIB);
+    }
+    #[test]
+    fn a_kv_of_whole_planes_lays_out_the_envelope_and_backs_only_its_heads() {
+        // 63 startup tokens (16 KiB a plane) inside an envelope of 4,095
+        // (1 MiB a plane, so plane 1 starts at 1 MiB).
+        let (startup, envelope) = (planes(63), planes(4095));
+        let kv = KvLayout::within(startup, envelope).unwrap();
+        assert_eq!(
+            (kv.state.kv_tokens, kv.state.kv_stride),
+            (4095, envelope.kv_stride)
+        );
+        let tail = kv.tail().unwrap();
+        assert_eq!(
+            (tail.head(0), tail.head(1)),
+            ((0, 0x4000), (MIB, MIB + 0x4000))
+        );
+        // The heads take 32 KiB: one 2 MiB extent; the VA is the envelope's.
+        assert_eq!(
+            (kv.backing().unwrap(), kv.va_bytes().unwrap()),
+            (2 * MIB, 2 * MIB)
+        );
+        assert_eq!((kv.backed_tokens(), kv.zero_copies().unwrap()), (63, 2));
+        let [asked, ..] = Resources::device_bytes(kv, ZERO_BYTES, false).unwrap();
+        assert_eq!(asked.bytes, 2 * MIB);
+        // Backing the envelope's tokens leaves no tail.
+        let whole = KvLayout::within(envelope, envelope).unwrap();
+        assert!(whole.tail().is_none());
+        assert_eq!(whole.backed_tokens(), 4095);
+        // Recurrent state before the planes (Qwen3.5's GDN prefix) is not
+        // whole planes, nor is Flash's byte a token: both stay backed whole.
+        let prefixed = |layout: StateLayout| StateLayout {
+            kv_bytes: layout.kv_bytes + 6 * MIB,
+            ..layout
+        };
+        let kv = KvLayout::within(prefixed(startup), prefixed(envelope)).unwrap();
+        assert!(kv.tail().is_none());
+        assert_eq!(kv.state.kv_tokens, 63);
+        let bytes = |tokens: u32| StateLayout {
+            kv_tokens: tokens,
+            kv_stride: 1,
+            kv_bytes: u64::from(tokens),
+            ..startup
+        };
+        assert!(KvLayout::within(bytes(4096), bytes(65536))
+            .unwrap()
+            .tail()
+            .is_none());
+    }
     /// A native activation's KV, over the host tests'
     /// simulated MMU: what `Resources` reserves (`KvLayout`, `reserve_kv`,
     /// `declare_tail`), maps (`map_kv`), serves (`serve_fault`,
