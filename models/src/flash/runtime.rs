@@ -2257,55 +2257,10 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         } else {
             // The successful whole-Step proof above includes the exact
             // verdict CPU completion, so its outputs are now immutable.
-            let (decided_picks, emitted) = unsafe {
+            let (_, emitted) = unsafe {
                 round.decision.ok_or(Error::State)?.results()?
             };
             let emitted_count = emitted.len();
-            let rows = round.rows as u64;
-            let cells = self.port(self.output_address, rows * 4)?.cast::<i32>();
-            let live = &self.model().live().roles;
-            let blocks = live.nf.bytes / 4 / (live.tok.bytes / 4).max(1);
-            let nf = self.port(live.nf.va, live.nf.bytes)?.cast::<u32>();
-            let mut nonfinite = 0u64;
-            let mut picks = 0u64;
-            let mut picks_hi = 0u64;
-            let mut moved = 0u64;
-            for t in 0..rows.min(8) {
-                let pick = decided_picks[t as usize];
-                if unsafe { cells.add(t as usize).read_volatile() } as u32 != pick {
-                    moved |= 1 << t;
-                }
-                if t < 4 {
-                    picks |= u64::from(pick & 0xffff) << (16 * t);
-                } else {
-                    picks_hi |= u64::from(pick & 0xffff) << (16 * (t - 4));
-                }
-            }
-            for t in 0..rows.min(64) {
-                if (0..blocks)
-                    .any(|b| unsafe { nf.add((t * blocks + b) as usize).read_volatile() } != 0)
-                {
-                    nonfinite |= 1 << t;
-                }
-            }
-            let token = if emitted_count > 0 {
-                u64::from(emitted[0])
-            } else {
-                0
-            };
-            note(
-                b"ROLE_GRAPH_ROUND token=",
-                &[
-                    (b"", token),
-                    (b" rows=", rows),
-                    (b" serial=", self.serial),
-                    (b" picks=", picks),
-                    (b" picks_hi=", picks_hi),
-                    (b" nonfinite=", nonfinite),
-                    (b" accepted=", emitted_count as u64),
-                    (b" moved=", moved),
-                ],
-            );
             // The drafts the head wrote for the window after this one.
             let mut drafts = [0u32; MAX_WINDOW];
             let mut draft_count = 0usize;
