@@ -218,15 +218,6 @@ pub(crate) struct PromptFill {
     layer: u32,
     count: u32,
 }
-impl PromptFill {
-    pub(crate) fn count(self) -> usize {
-        self.count as usize
-    }
-}
-/// The exact initialized pool blob.
-pub(crate) struct PromptBlob<'a, 'image> {
-    pub(crate) weights: super::expert::ExpertBlob<'a, 'image>,
-}
 impl Fills {
     fn begin(&self, layer: u32, experts: &[u32]) -> Result<PromptFill> {
         if experts.len() > MAX_MISSES {

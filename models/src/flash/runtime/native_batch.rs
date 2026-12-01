@@ -387,28 +387,6 @@ impl<'a> FlashSlot<'a> {
     }
 }
 
-pub(super) fn projected(
-    group: Group,
-    window: &NativeWindowFrame<'_>,
-    frame: &NativeExecutionFrame<'_>,
-) -> Result<modelos_core::memory::Version> {
-    let saved = frame.saved_for(group.bank as u32).ok_or(Error::State)?;
-    let mut version = saved.version;
-    let item = Commit {
-        version: &mut version,
-        tokens: window.inputs().tokens()[group.first as usize..]
-            .as_ptr()
-            .cast(),
-        rows: group.rows,
-        keep: group.rows,
-        position: u64::from(group.work.position),
-    };
-    if unsafe { state::commit_batch(&item, 1) } != 0 {
-        return Err(Error::Invalid);
-    }
-    Ok(version)
-}
-
 #[cfg(test)]
 #[path = "native_batch_tests.rs"]
 pub(in crate::flash::runtime) mod tests;

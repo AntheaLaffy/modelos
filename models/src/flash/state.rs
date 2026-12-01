@@ -73,12 +73,6 @@ pub(crate) fn storage<T>(p: *const T, n: u64) -> Result<()> {
     }
     Ok(())
 }
-pub(crate) fn extent(a: u64, n: u64, limit: u64) -> Result<()> {
-    if a == 0 || n == 0 || (a | n) & 3 != 0 || a >= limit || n > limit - a {
-        return Err(Error::Invalid);
-    }
-    Ok(())
-}
 unsafe fn qsa(s: &Shape, n: u32) -> Qsa {
     ptr::read(s.qsa.add(n as usize))
 }

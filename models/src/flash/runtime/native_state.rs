@@ -488,29 +488,3 @@ fn commit_inputs(
     Ok(())
 }
 
-/// Project with the same Memory Commit over an immutable copy of the actual
-/// pre-body Version, after all physical Commit/MTP producers fenced. The bank
-/// itself remains unpublished until the whole Step succeeds.
-pub(super) fn projected(r: &PromptRound<'_>, frame: &NativeExecutionFrame<'_>) -> Result<Version> {
-    let saved = frame.saved_for(r.bank as u32).ok_or(Error::State)?;
-    let (tokens, keep) = if let Some(window) = r.window {
-        (
-            window.inputs().tokens(),
-            r.native_tail.as_ref().ok_or(Error::State)?.keep,
-        )
-    } else {
-        (r.inputs.as_ref().ok_or(Error::State)?.tokens, r.rows)
-    };
-    let mut version = saved.version;
-    let item = Commit {
-        version: &mut version,
-        tokens: tokens.as_ptr().cast(),
-        rows: r.rows,
-        keep,
-        position: u64::from(r.position),
-    };
-    if tokens.len() != r.rows as usize || unsafe { state::commit_batch(&item, 1) } != 0 {
-        return Err(Error::Invalid);
-    }
-    Ok(version)
-}

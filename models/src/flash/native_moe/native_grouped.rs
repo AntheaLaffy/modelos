@@ -13,14 +13,13 @@ pub struct GroupTables<'a> {
 }
 /// Fixed grouped command operands. The worker publishes routed table data;
 /// this declaration neither reads those tables nor proves their readiness.
-pub struct DeclaredGroups<'plan, 'a, 'image> {
+pub struct DeclaredGroups<'a, 'image> {
     model: &'a Model<'image>,
     layer: u32,
     rows: u32,
-    sources: &'plan [MappedRange<'a>],
     tables: GroupTables<'a>,
 }
-impl<'plan, 'a, 'image> DeclaredGroups<'plan, 'a, 'image> {
+impl<'a, 'image> DeclaredGroups<'a, 'image> {
     pub(crate) fn layer(&self) -> u32 {
         self.layer
     }
@@ -41,7 +40,6 @@ impl<'plan, 'a, 'image> DeclaredGroups<'plan, 'a, 'image> {
         model: &'a Model<'image>,
         layer: u32,
         rows: u32,
-        sources: &'plan [MappedRange<'a>],
         tables: GroupTables<'a>,
     ) -> Result<Self> {
         router_key(rows)?;
@@ -49,15 +47,7 @@ impl<'plan, 'a, 'image> DeclaredGroups<'plan, 'a, 'image> {
         if (g.experts, g.top_k) != (512, 10) {
             return Err(Error::Unsupported);
         }
-        if sources.is_empty() {
-            return Err(Error::Invalid);
-        }
         let f = model.experts().format(layer).map_err(|_| Error::Invalid)?;
-        for source in sources {
-            if source.bytes() < f.bytes || source.address() & 15 != 0 {
-                return Err(Error::Invalid);
-            }
-        }
         ExpertLayout::from_format(&f)?;
         let capacity = rows * g.top_k;
         let entries = u64::from(capacity);
@@ -84,7 +74,6 @@ impl<'plan, 'a, 'image> DeclaredGroups<'plan, 'a, 'image> {
             model,
             layer,
             rows,
-            sources,
             tables,
         })
     }
@@ -100,7 +89,7 @@ pub struct GroupWork<'a> {
 impl<'image> Model<'image> {
     pub(in crate::flash) fn native_grouped_calls(
         &self,
-        groups: &DeclaredGroups<'_, '_, 'image>,
+        groups: &DeclaredGroups<'_, 'image>,
         work: &GroupWork<'_>,
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {

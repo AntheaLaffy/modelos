@@ -201,7 +201,7 @@ pub fn write_mtp_records(
 pub enum ExpertOp<'plan, 'a, 'image> {
     /// Original fused GU/Q81 + down over the owner's already-published tables.
     Native {
-        groups: &'plan super::native_moe::DeclaredGroups<'plan, 'a, 'image>,
+        groups: &'plan super::native_moe::DeclaredGroups<'a, 'image>,
         work: super::native_moe::GroupWork<'a>,
     },
     /// A prompt layer's original gather/MMQ groups, which the CPU worker

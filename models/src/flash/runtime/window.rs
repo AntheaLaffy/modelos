@@ -300,7 +300,6 @@ impl<'a> FlashSlot<'a> {
         use core::sync::atomic::{AtomicU32, Ordering};
         use modelos_core::{
             gpu::program::CoherentFlag,
-            model::MAX_CACHE_CHUNKS,
             resources::{Producer, Release, Rows},
         };
         let model = self.model();
@@ -335,24 +334,12 @@ impl<'a> FlashSlot<'a> {
             tokens: table(3)?,
             pointers: table(4)?,
         };
-        let mut sources: [MaybeUninit<MappedRange<'a>>; MAX_CACHE_CHUNKS + 1] =
-            [const { MaybeUninit::uninit() }; MAX_CACHE_CHUNKS + 1];
-        let resident = self
-            .resident
-            .as_ref()
-            .ok_or(Error::State)?
-            .fixed_ranges(&mut sources[..MAX_CACHE_CHUNKS])?;
-        // Routing selects either half without changing the retained command.
-        sources[resident].write(c.device(DeviceBuffer::StreamRing)?);
-        let sources = unsafe {
-            core::slice::from_raw_parts(sources.as_ptr().cast::<MappedRange<'a>>(), resident + 1)
-        };
         let flag = |va, layer: usize| {
             flag_of(operands, va, layer as u32 + 1).map_err(|_| Error::Invalid)
         };
         let mut flags: [MaybeUninit<[CoherentFlag<'a>; 3]>; MAX_LAYERS] =
             [const { MaybeUninit::uninit() }; MAX_LAYERS];
-        let mut groups: [MaybeUninit<DeclaredGroups<'_, 'a, 'a>>; MAX_LAYERS] =
+        let mut groups: [MaybeUninit<DeclaredGroups<'a, 'a>>; MAX_LAYERS] =
             [const { MaybeUninit::uninit() }; MAX_LAYERS];
         for l in 0..layers {
             flags[l].write([
@@ -361,7 +348,7 @@ impl<'a> FlashSlot<'a> {
                 flag(roles.flag.va, l)?,
             ]);
             groups[l].write(
-                unsafe { DeclaredGroups::new(model, l as u32, r.rows, sources, tables) }
+                unsafe { DeclaredGroups::new(model, l as u32, r.rows, tables) }
                     .map_err(|_| Error::Invalid)?,
             );
         }
@@ -370,7 +357,7 @@ impl<'a> FlashSlot<'a> {
             core::slice::from_raw_parts(flags.as_ptr().cast::<[CoherentFlag<'a>; 3]>(), layers)
         };
         let groups = unsafe {
-            core::slice::from_raw_parts(groups.as_ptr().cast::<DeclaredGroups<'_, 'a, 'a>>(), layers)
+            core::slice::from_raw_parts(groups.as_ptr().cast::<DeclaredGroups<'a, 'a>>(), layers)
         };
         let mut ops: [MaybeUninit<ExpertOp<'_, 'a, 'a>>; MAX_LAYERS] =
             [const { MaybeUninit::uninit() }; MAX_LAYERS];

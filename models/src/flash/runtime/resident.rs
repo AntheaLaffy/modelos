@@ -6,7 +6,7 @@ use super::super::{expert::ExpertBlob, program, Model};
 use core::{cell::UnsafeCell, mem::MaybeUninit};
 use modelos_core::{
     gpu::page_tables::Mapping,
-    memory::{state::transfer::MappedRange, tier::resident::CacheChunk},
+    memory::state::transfer::MappedRange,
     Error, Result,
 };
 
@@ -15,7 +15,6 @@ pub struct ResidentSources<'a, 'image> {
     table: &'a [UnsafeCell<i32>],
     offsets: &'a [u64],
     filled: u32,
-    chunks: &'a [CacheChunk],
     mappings: &'a [&'a Mapping],
 }
 impl<'a, 'image> ResidentSources<'a, 'image> {
@@ -29,7 +28,6 @@ impl<'a, 'image> ResidentSources<'a, 'image> {
         table: &'a [UnsafeCell<i32>],
         offsets: &'a [u64],
         filled: u32,
-        chunks: &'a [CacheChunk],
         mappings: &'a [&'a Mapping],
     ) -> Result<Self> {
         let entries = (model.experts().layers() as usize)
@@ -37,13 +35,6 @@ impl<'a, 'image> ResidentSources<'a, 'image> {
             .ok_or(Error::Capacity)?;
         if table.len() != entries
             || filled as usize > offsets.len()
-            || filled != 0 && chunks.is_empty()
-            || chunks.iter().any(|chunk| {
-                chunk.slots == 0
-                    || chunk.bytes == 0
-                    || chunk.first >= filled
-                    || chunk.first.checked_add(chunk.slots).is_none()
-            })
         {
             return Err(Error::Invalid);
         }
@@ -52,34 +43,8 @@ impl<'a, 'image> ResidentSources<'a, 'image> {
             table,
             offsets,
             filled,
-            chunks,
             mappings,
         })
-    }
-    /// Materialize the activation-fixed resident chunk ranges for Program
-    /// recording. Route results select pointers inside these ranges; they do
-    /// not change which mappings the Program retains.
-    pub(crate) fn fixed_ranges(
-        &self,
-        output: &mut [MaybeUninit<MappedRange<'a>>],
-    ) -> Result<usize> {
-        if output.len() < self.chunks.len() {
-            return Err(Error::Capacity);
-        }
-        for (out, chunk) in output.iter_mut().zip(self.chunks) {
-            let address = self
-                .model
-                .live()
-                .plan
-                .cache_base
-                .checked_add(chunk.offset)
-                .ok_or(Error::Capacity)?;
-            out.write(
-                program::locate(self.mappings, address, chunk.bytes)
-                    .map_err(|_| Error::Invalid)?,
-            );
-        }
-        Ok(self.chunks.len())
     }
     pub fn slot(&self, layer: u32, expert: u32) -> Result<Option<u32>> {
         if layer >= self.model.experts().layers() || expert >= self.model.experts().experts() {

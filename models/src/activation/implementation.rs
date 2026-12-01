@@ -894,17 +894,11 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
                 pointer.cast::<UnsafeCell<i32>>(),
                 usize::try_from(role.bytes / 4).map_err(|_| Error::Capacity)?,
             );
-            let cache_chunks = &(&*self.cache_chunks.get())[..self.cache_chunks_count.get()];
-            let active_chunks = cache_chunks
-                .iter()
-                .take_while(|chunk| chunk.first < self.cache_filled.get())
-                .count();
             let resident = flash::runtime::ResidentSources::after_activation(
                 &self.model,
                 table,
                 &(&*self.cache_offsets.get())[..self.cache_named.get() as usize],
                 self.cache_filled.get(),
-                &cache_chunks[..active_chunks],
                 mappings,
             )?;
             Ok((composition, resident, native))
