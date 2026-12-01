@@ -679,28 +679,14 @@ impl<'a> Instance<'a> {
         self.state = InstanceState::Retained;
     }
 
-    /// Initialize persistent Instance storage without a batch-sized stack copy.
+    /// Initialize persistent Instance storage without a batch-sized stack copy,
+    /// after the owner has loaded the engine and retained any failed load
+    /// separately.
     ///
     /// # Safety
     /// `storage` must point to aligned, writable, uninitialized Self storage.
-    /// The caller must exclude readers until this function returns success.
-    pub unsafe fn load_into(
-        storage: *mut Self,
-        image: Image,
-        mut engine: crate::engine::Gpu<'a>,
-        policy: Policy,
-        workspace: InstanceWorkspace,
-    ) -> Result<()> {
-        engine.load(&image)?;
-        let loaded = alloc::boxed::Box::new(crate::engine::policy::loaded::Policy::new(
-            crate::engine::policy::loaded::DEFAULT,
-        )?);
-        Self::loaded_into(storage, 1, image, engine, policy, loaded, workspace);
-        Ok(())
-    }
-    /// Initialize after the owner has loaded the engine and retained any
-    /// failed load separately. Storage is exclusive.
-    pub(crate) unsafe fn loaded_into(
+    /// The caller must exclude readers until this function returns.
+    pub unsafe fn loaded_into(
         storage: *mut Self,
         instance: u64,
         image: Image,
@@ -1564,10 +1550,6 @@ impl<'a> Instance<'a> {
             return Err(Error::Invalid);
         }
         Ok(r)
-    }
-    /// The Request's state; `Invalid` when the Handle is not current in that session.
-    pub fn request_state(&self, session: u64, h: Handle) -> Result<RequestState> {
-        Ok(self.request(session, h)?.state)
     }
     /// Ask for cancellation. `Done` and `Cancelled` are settled and return `Ok`;
     /// anything else publishes `Cancelling` and keeps the reservation until the

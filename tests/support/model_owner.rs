@@ -344,10 +344,18 @@ fn drive_instance<'a>(
     let workspace =
         unsafe { InstanceWorkspace::bind(&image, backing.as_mut_ptr().cast(), layout.bytes) }
             .unwrap();
-    let gpu = Gpu::new();
+    let mut gpu = Gpu::new();
+    gpu.load(&image).unwrap();
+    let loaded = Box::new(
+        modelos_core::engine::policy::loaded::Policy::new(
+            modelos_core::engine::policy::loaded::DEFAULT,
+        )
+        .unwrap(),
+    );
     let mut cell = Box::<Instance<'a>>::new_uninit();
-    unsafe { Instance::load_into(cell.as_mut_ptr(), image, gpu, Policy::Deadline, workspace) }
-        .unwrap();
+    unsafe {
+        Instance::loaded_into(cell.as_mut_ptr(), 1, image, gpu, Policy::Deadline, loaded, workspace)
+    };
     let mut instance = unsafe { cell.assume_init() };
     assert_eq!(instance.state(), InstanceState::Activating);
     assert_eq!(instance.available_admissions(), 0);
@@ -425,7 +433,6 @@ fn drive_instance<'a>(
                 connection.instance, 9,
                 "registry owner differs from both Image key and default ordinal0"
             );
-            assert!(instance.request_state(41, w.handle).is_ok());
             w.handle
         } else {
             instance
@@ -552,10 +559,9 @@ fn drive_instance<'a>(
         },
         &[7],
     ).unwrap();
-    assert!(instance.request_state(41, readmitted).is_ok());
     instance.cancel(41, readmitted).unwrap();
     tick(&mut instance, 104);
-    assert!(instance.request_state(41, readmitted).is_err());
+    assert!(instance.cancel(41, readmitted).is_err());
     assert_eq!(instance.accounting().live, 0);
     if automatic {
         // Actual model runtime, without an Image/MMU owner in this CPU fixture:

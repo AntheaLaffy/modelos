@@ -51,7 +51,12 @@ fn load_instance(
     unsafe {
         let workspace =
             InstanceWorkspace::bind(&image, arena.as_mut_ptr().cast(), arena.len() * 8)?;
-        Instance::load_into(storage.as_mut_ptr(), image, engine, policy, workspace)?;
+        let mut engine = engine;
+        engine.load(&image)?;
+        let loaded = Box::new(crate::engine::policy::loaded::Policy::new(
+            crate::engine::policy::loaded::DEFAULT,
+        )?);
+        Instance::loaded_into(storage.as_mut_ptr(), 1, image, engine, policy, loaded, workspace);
         let mut instance = storage.assume_init();
         // Registration is not readiness: every test that admits a Request
         // holds an activated Instance, as the owner does after its fence.
@@ -158,7 +163,7 @@ fn requests_complete_cancel_and_release_their_reservations() {
         assert_eq!(drive_step(&mut c, &mut events), Ok(1));
         c.acknowledge(1, h, 1).unwrap();
     }
-    assert_eq!(c.request_state(1, h), Ok(RequestState::Done));
+    assert_eq!(c.request(1, h).map(|r| r.state), Ok(RequestState::Done));
     assert_eq!(c.accounting().released, 0);
     c.acknowledge(1, h, 2).unwrap();
     let new = c.admit(admission(1, 10), &[3, 4]).unwrap();
@@ -202,7 +207,7 @@ fn committed_answers_keep_acknowledgement_without_opening_another_step() {
     assert!(answer.terminal);
     assert!(!c.step_in_flight());
     assert_eq!(c.accounting().steps, steps);
-    assert_eq!(c.request_state(1, h), Ok(RequestState::Completing));
+    assert_eq!(c.request(1, h).map(|r| r.state), Ok(RequestState::Completing));
     c.acknowledge(1, h, 2).unwrap();
     c.acknowledge(1, h, 3).unwrap();
     assert_eq!(c.accounting().live, 0);
@@ -225,7 +230,7 @@ fn committed_prefill_advances_only_consumed_rows_without_an_execution_step() {
         if resumed == 0 {
             assert_eq!(c.poll_step(&mut events), Ok(Some(0)));
             assert!(events.iter().all(Option::is_none));
-            assert_eq!(c.request_state(1, h), Ok(RequestState::Prefill));
+            assert_eq!(c.request(1, h).map(|r| r.state), Ok(RequestState::Prefill));
             assert_eq!(c.requests[h.slot as usize].unwrap().sequence, 0);
             assert_eq!(c.ready_work().prefill, 1);
             let request = c.requests[h.slot as usize].unwrap();
@@ -239,7 +244,7 @@ fn committed_prefill_advances_only_consumed_rows_without_an_execution_step() {
         assert_eq!(c.accounting().steps, 0);
         assert!(!c.step_in_flight());
         c.acknowledge(1, h, 1).unwrap();
-        assert_eq!(c.request_state(1, h), Ok(RequestState::Decode));
+        assert_eq!(c.request(1, h).map(|r| r.state), Ok(RequestState::Decode));
     }
 }
 

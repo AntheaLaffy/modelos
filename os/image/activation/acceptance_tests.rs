@@ -260,14 +260,21 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
     let mut instance = unsafe {
         let workspace =
             InstanceWorkspace::bind(&image, arena.as_mut_ptr().cast(), arena.len() * 8).unwrap();
-        Instance::load_into(
+        let mut engine = crate::engine::Gpu::new();
+        engine.load(&image).unwrap();
+        let loaded = Box::new(
+            crate::engine::policy::loaded::Policy::new(crate::engine::policy::loaded::DEFAULT)
+                .unwrap(),
+        );
+        Instance::loaded_into(
             slot.as_mut_ptr(),
+            1,
             image,
-            crate::engine::Gpu::new(),
+            engine,
             Policy::RoundRobin,
+            loaded,
             workspace,
-        )
-        .unwrap();
+        );
         slot.assume_init()
     };
     crate::engine::image_activation::bind_to(
