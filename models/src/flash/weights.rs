@@ -177,6 +177,9 @@ pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>> {
     }
     let state: StateOperands = read(data, state_at)?;
     let g: Geometry = read(data, u64::from(h.geometry))?;
+    if g.attention_interval == 0 || g.hk == 0 || g.layers == 0 {
+        return Err(Error::Invalid);
+    }
     let has_tables = h.version == 5 || (h.version == 6 && h.flags & 8 != 0);
     let tables = if has_tables {
         u64::from(state.rotary.max_pos)

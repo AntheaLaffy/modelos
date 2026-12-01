@@ -6,6 +6,8 @@ fn live(ranges: u32) -> std::vec::Vec<u8> {
     l.magic = *b"MOSLIV01";
     l.version = 4;
     l.header = 32;
+    l.top_k = 1;
+    l.max_tokens = 1;
     l.bytes = size_of::<Live>() as u64;
     l.slots.count = 1;
     l.slots.ranges = ranges;

@@ -197,6 +197,8 @@ impl Live {
             || !matches!(l.version, 4 | 5 | 6 | 7)
             || l.header != 32
             || l.bytes != data.len() as u64
+            || l.top_k == 0
+            || l.max_tokens == 0
             || l.slot_end()?.checked_add(l.extension_bytes()?) != Some(data.len())
         {
             return Err(Error::Invalid);
