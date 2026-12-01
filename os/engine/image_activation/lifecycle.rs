@@ -148,7 +148,6 @@ impl Graph {
             if let Some(object) = *slot {
                 space.free(object).map_err(|_| Error::Engine)?;
                 *slot = None;
-                return Ok(false);
             }
         }
         crate::image::activation::retirement::buffer(&mut self._programs)?;
