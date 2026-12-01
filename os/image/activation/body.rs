@@ -231,9 +231,7 @@ impl Body {
     /// bytes before its first byte in its first sector, the transfer, the
     /// backing it is read into and that backing's alignment.
     fn staging(source: FileRange) -> (usize, u64, u64, u64) {
-        let first = source.offset & !511;
-        let leading = (source.offset - first) as usize;
-        let transfer = (source.bytes + leading as u64 + 511) & !511;
+        let crate::disk::weights::Plan { leading, transfer, .. } = crate::disk::weights::Plan::of(source);
         let alignment = crate::gpu::page_tables::backing_geometry().granule;
         let backing = (transfer + alignment - 1) & !(alignment - 1);
         (leading, transfer, backing, alignment)
@@ -1094,13 +1092,11 @@ impl Body {
             // rounded out to a sector, so the arena must hold exactly what
             // the plan below is going to admit — computed the same way here,
             // or `copy_range`'s destination bound refuses the last span.
-            let leading = match load.source {
-                LoadSource::Disk { range, .. } | LoadSource::LogicalDisk { range, .. } => {
-                    (range.offset & 511) as u64
-                }
+            let offset = match load.source {
+                LoadSource::Disk { range, .. } | LoadSource::LogicalDisk { range, .. } => range.offset,
                 LoadSource::Zero => 0,
             };
-            let transfer = (load.bytes + leading + 511) & !511;
+            let transfer = crate::disk::weights::Plan::of(FileRange { offset, bytes: load.bytes }).transfer;
             let end = load.destination_offset + transfer;
             self.arenas[class].bytes = self.arenas[class].bytes.max(end);
             self.arenas[class].loads += 1;
