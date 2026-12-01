@@ -233,11 +233,7 @@ unsafe fn schema(raw: *const u8, bytes: u64) -> Result<(Schema, Shape)> {
         }
     };
     section(h.qsa_offset, qbytes, 8)?;
-    if h.positional_count == 0 {
-        if h.positional_offset != 0 || h.page_map_bytes != 0 || h.page_map_offset != 0 {
-            return Err(Error::Invalid);
-        }
-    } else {
+    if h.positional_count != 0 {
         section(h.positional_offset, pbytes, 8)?;
         section(h.page_map_offset, h.page_map_bytes as u64, 4)?;
     }
@@ -290,11 +286,6 @@ unsafe fn positional_record(raw: *const u8, h: &Schema, i: u32) -> Result<Q8> {
         layer: w.layer,
         page_table_va: w.page_table_va,
     };
-    for p in 0..q.logical_pages {
-        if ptr::read(q.page_table.add(p as usize)) as u32 >= q.physical_slots {
-            return Err(Error::Invalid);
-        }
-    }
     Ok(q)
 }
 /// Borrowed immutable Image operands, not a live-map/checkpoint receipt.
@@ -307,9 +298,6 @@ pub struct QsaSchema {
 }
 pub fn qsa_layer(raw: &[u8], layer: u32) -> Result<QsaSchema> {
     let (h, shape) = unsafe { schema(raw.as_ptr(), raw.len() as u64) }?;
-    if layer >= shape.qsa_layers {
-        return Err(Error::Invalid);
-    }
     let pool = unsafe { positional_record(raw.as_ptr(), &h, layer) }?;
     Ok(QsaSchema {
         running: unsafe { qsa(&shape, layer) },
@@ -335,9 +323,6 @@ pub fn ple_history(raw: &[u8]) -> Result<(u64, u64)> {
 /// This returns metadata only; a selected bank must still bind actual owners.
 pub fn gdn_layer(raw: &[u8], layer: u32) -> Result<(u64, u64)> {
     let (_, shape) = unsafe { schema(raw.as_ptr(), raw.len() as u64) }?;
-    if layer >= shape.gdn_layers {
-        return Err(Error::Invalid);
-    }
     Ok((
         add(shape.gdn, mul(u64::from(layer), shape.gdn_layer_bytes)?)?,
         shape.gdn_layer_bytes,
@@ -423,9 +408,6 @@ pub fn visit_access_regions(
 /// positional K/V (`runtime::history`). Empty output queries requirements.
 pub fn running_regions(raw: &[u8], tokens: u64, regions: &mut [Region]) -> Result<(u32, u64)> {
     let (h, shape) = unsafe { schema(raw.as_ptr(), raw.len() as u64) }?;
-    if tokens > h.context {
-        return Err(Error::Invalid);
-    }
     let (count, bytes) = unsafe { running_meta(&shape, tokens) }?;
     if !regions.is_empty() {
         if regions.len() < count as usize {

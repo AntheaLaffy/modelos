@@ -402,13 +402,7 @@ impl<'a> Model<'a> {
     pub(crate) fn index_shape(&self, layer: u32) -> Result<(u32, u32, u32)> {
         if self.image.graphs.count() == 0 {
             let g = self.prompt.weights().geometry()?;
-            if layer >= g.layers / g.attention_interval {
-                return Err(Error::Invalid);
-            }
             let block = u32::try_from(self.live().shape[6]).map_err(|_| Error::Capacity)?;
-            if block < 2 {
-                return Err(Error::Invalid);
-            }
             let rows = u32::try_from(self.image.description().context / u64::from(block))
                 .map_err(|_| Error::Capacity)?
                 .checked_add(2)
