@@ -56,9 +56,7 @@ fn pool() -> &'static Pool<'static> {
                 compute: None,
                 channel: Registers::channel(Engine::Copy, id),
             })
-        }
-        .ok()
-        .unwrap();
+        };
     }
     pool
 }

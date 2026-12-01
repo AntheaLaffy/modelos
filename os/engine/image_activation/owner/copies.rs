@@ -62,15 +62,8 @@ impl Copies {
             }
             let taken = self.pending.remove(at);
             let id = taken.id;
-            match pool.install(taken) {
-                Ok(()) => {
-                    crate::log::note(b"ROLE_COPY_POOL channel=", &[(b"", id as u64)]);
-                }
-                Err((_, taken)) => {
-                    self.pending.insert(at, taken);
-                    at += 1;
-                }
-            }
+            pool.install(taken);
+            crate::log::note(b"ROLE_COPY_POOL channel=", &[(b"", id as u64)]);
         }
     }
     /// Install before this pass can dispatch an Instance's first Step.
@@ -145,10 +138,7 @@ impl Copies {
             let taken = lease.take().ok_or(Error::State)?;
             self.clear_lease = Some(lease);
             if let Some(clear) = self.clear.as_mut() {
-                if let Err((error, taken)) = clear.bind(taken) {
-                    Self::give_back(&mut self.clear_lease, &mut self.refused, taken)?;
-                    return Err(error);
-                }
+                clear.bind(taken);
             } else {
                 self.clear = Some(Box::new(Clear::new(taken)));
             }

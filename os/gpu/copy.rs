@@ -63,20 +63,12 @@ impl<'a> Pool<'a> {
     /// # Safety
     /// The serialized owner retains this pool and every original mapping.
     /// All installed contexts address the SAME private GPU space. Only an
-    /// actual drained context can enter; failures return its ownership intact.
-    pub unsafe fn install(&self, taken: Taken<'a>) -> core::result::Result<(), (Error, Taken<'a>)> {
-        let slots = &mut *self.slots.get();
-        if taken.channel.engine() != Engine::Copy
-            || taken.channel.in_flight()
-            || slots.iter().any(|slot| slot.id == taken.id)
-        {
-            return Err((Error::Invalid, taken));
-        }
-        slots.push(Slot {
+    /// actual drained context can enter.
+    pub unsafe fn install(&self, taken: Taken<'a>) {
+        (*self.slots.get()).push(Slot {
             id: taken.id,
             taken: Some(taken),
         });
-        Ok(())
     }
     /// The same serialized owner's scheduling table, not a readiness receipt.
     pub fn table(&self) -> Table {

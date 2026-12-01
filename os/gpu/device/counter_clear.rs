@@ -64,19 +64,12 @@ impl Clear {
             && self.taken.is_none()
             && (self.frame.is_none() || taken.channel.depth() <= self.depth)
     }
-    pub(crate) fn bind(
-        &mut self,
-        taken: Taken<'static>,
-    ) -> core::result::Result<(), (Error, Taken<'static>)> {
-        if !self.can_bind(&taken) || taken.channel.in_flight() {
-            return Err((Error::State, taken));
-        }
+    pub(crate) fn bind(&mut self, taken: Taken<'static>) {
         if self.frame.is_none() {
             self.depth = taken.channel.depth();
         }
         self.meta = (taken.id, taken.rm_handle, taken.compute);
         self.taken = Some(taken);
-        Ok(())
     }
     /// A clear Step, failure or uncollected native receipt keeps ownership.
     /// Frame/mappings remain retained for the next counter epoch.

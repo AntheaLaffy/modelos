@@ -83,9 +83,6 @@ impl<'a> FaultBuffer<'a> {
             }
             Stage::Configure => {
                 let get = io.read32(PUT)? & INDEX;
-                if get as usize >= self.ring.entries() {
-                    return Err(Error::Invalid);
-                }
                 unsafe {
                     self.ring.reset(get as usize)?;
                 }

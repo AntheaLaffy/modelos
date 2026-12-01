@@ -48,7 +48,7 @@ fn idle_clear_returns_its_original_context_only_after_collected_native_work() {
     let taken = clear.take_idle().unwrap();
     assert_eq!((taken.id, taken.rm_handle, taken.channel.put()), (3, 73, 0));
     assert!(clear.can_bind(&taken));
-    clear.bind(taken).ok().unwrap();
+    clear.bind(taken);
     let signal = UnsafeCell::new(0);
     let words = access::clear_program(0x10200, 19);
     let native = unsafe {
@@ -76,7 +76,7 @@ fn idle_clear_returns_its_original_context_only_after_collected_native_work() {
     assert_eq!(taken.channel.engine(), Engine::Copy);
     assert_eq!(taken.channel.count(), 0);
     assert!(clear.can_bind(&taken));
-    clear.bind(taken).ok().unwrap();
+    clear.bind(taken);
     drop(clear.take_idle().unwrap());
     owner.retire(map);
 }
