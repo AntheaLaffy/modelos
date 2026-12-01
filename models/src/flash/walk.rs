@@ -608,7 +608,7 @@ impl Filler {
             ],
         );
         // The PLE table, and its first read: the original's own probe row.
-        if let Ok(ple) = model.ple_object() {
+        if let Ok(Some(ple)) = model.sources().find(&model.experts().ple_key()) {
             self.ple_base.set(ple.logical);
             self.probe_pending.set(true);
         }
@@ -1377,11 +1377,6 @@ impl Filler {
             held: self.tier.held(),
             slots: self.tier.slots(),
         }
-    }
-    /// Entry `k` of the request last begun, in the order it named them.
-    #[cfg(test)]
-    pub(crate) fn test_entry(&self, k: usize) -> u32 {
-        self.fills.entries[k].load(Ordering::Relaxed)
     }
     /// One bounded owner pass: land the reads that finished, then post the
     /// next PLE row, or the request's parts on every free lane, or publish

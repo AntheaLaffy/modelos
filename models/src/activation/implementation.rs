@@ -641,7 +641,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
                 .min(PUSH_WORD_LIMIT as usize - 1),
             ..staging
         };
-        flash::runtime::layout_note(
+        flash::runtime::note(
             b"ROLE_GRAPH_LAYOUT push=",
             &[
                 (b"", staging.push_words as u64),
@@ -933,8 +933,8 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             return Err(BindFailure::Channel(Error::State, channel));
         }
         // Composition borrows the actual state assignment the activation
-        // retained, including Mapping's own Object-generation lease. Captured
-        // Images without a complete mapped schema keep their existing path.
+        // retained. Captured Images without a complete mapped schema keep
+        // their existing path.
         let banks: &'a mut [Option<modelos_core::image::BankBinding<'a>>;
                     flash::runtime::MAX_REQUESTS] = &mut *self.state_banks.get();
         for (index, bank) in banks.iter_mut().enumerate() {

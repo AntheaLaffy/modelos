@@ -24,9 +24,6 @@ pub(super) mod save;
 const CHECKPOINTS: usize = 6;
 
 impl Model<'_> {
-    pub(crate) fn conversation_layout(&self) -> modelos_core::Result<ConversationLayout> {
-        ConversationLayout::new(self)
-    }
     /// Plan the original running-state save/restore through Memory's existing
     /// transfer plan. Regions and snapshot storage are caller charged.
     /// The owner retains the exact bank/Mapping pins and fences the producing

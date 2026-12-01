@@ -44,7 +44,7 @@ pub fn draft_front(
     let kv = g.kv_heads.checked_mul(g.head_dim).ok_or(Error::Capacity)?;
     let mut w = Writer::<0, 17, 16, 2048>::new([]);
     let mut raw = [0; GRAPH_BYTES];
-    let n = draft_inputs(model, 1, units, options, &mut raw)?;
+    let n = draft_prefix_graph(model, 1, units, options, false, &mut raw)?;
     // The input-only prefix never reads these old HC/cache suffix buffers.
     let mut unused = [(b(0), c(0)); 9];
     for (slot, index) in unused.iter_mut().zip(I::GATED..=I::VALUE) {

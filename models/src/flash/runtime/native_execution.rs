@@ -128,7 +128,7 @@ impl NativeExecutionLayout {
             )
             .map_err(|_| Error::Capacity)?,
         )?;
-        let conversation = model.conversation_layout()?;
+        let conversation = ConversationLayout::new(model)?;
         let conversation_host = append(&mut frame, conversation.storage)?;
         let ports = if model.image().graphs.count() == 0 {
             Some(
@@ -651,9 +651,6 @@ impl<'a> NativeExecutionFrame<'a> {
             .cast::<Version>()
             .add(bank as usize))
     }
-    pub(crate) fn recovery_range(&self) -> Result<MappedRange<'a>> {
-        self.recovery_range_for(0)
-    }
     /// Each bank retains a distinct running-state snapshot until its exact
     /// restore or whole-Step publication. This is storage, not a save receipt.
     pub(crate) fn recovery_range_for(&self, bank: u32) -> Result<MappedRange<'a>> {
@@ -738,7 +735,7 @@ impl<'a> NativeExecutionFrame<'a> {
             layout.copy_capacity as usize,
         );
         let release = range(
-            self.recovery_range()?,
+            self.recovery_range_for(0)?,
             Span {
                 offset: layout.release,
                 bytes: 4,

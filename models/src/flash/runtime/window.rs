@@ -82,9 +82,10 @@ impl<'a> FlashSlot<'a> {
                 .map_or(-1, |at| r.prompt[at as usize] as i32)
         });
         let inputs = if let Some(plan) = banked.as_ref() {
-            frame
-                .inputs()
-                .prepare_ple_rows(self.model(), &plan.previous[..plan.rows as usize])?
+            frame.inputs().prepare_ple_with(
+                self.model(),
+                plan.previous[..plan.rows as usize].iter().copied(),
+            )?
         } else {
             frame.inputs().prepare_ple(self.model(), previous)?
         };

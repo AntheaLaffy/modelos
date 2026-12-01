@@ -212,7 +212,7 @@ impl<'a> FlashSlot<'a> {
         let op = compiled.op();
         self.program = Some(compiled);
         let prepared = (|| {
-            let submission = unsafe { self.program.as_ref().unwrap().owner_submission(mappings) }
+            let submission = unsafe { self.program.as_ref().unwrap().submission(mappings) }
                 .map_err(|_| Error::Invalid)?;
             self.device
                 .as_mut()

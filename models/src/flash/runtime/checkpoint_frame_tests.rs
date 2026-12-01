@@ -21,7 +21,7 @@ fn charged_conversation_slots_preserve_payload_and_stage_only_metadata() {
         .spawn(|| {
             let data = crate::flash::runtime::tests::physical_parts().unwrap();
             let model = Model::parse(&data).unwrap();
-            let layout = model.conversation_layout().unwrap();
+            let layout = ConversationLayout::new(&model).unwrap();
             assert_eq!(ConversationLayout::SLOTS, 7);
             let (outer, offset) = Layout::from_size_align(4096, 256)
                 .unwrap()

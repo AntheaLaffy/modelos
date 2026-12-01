@@ -1652,7 +1652,8 @@ impl<'a> Vocabulary<'_, 'a, '_> {
                     scratch: range(7)?,
                 };
                 if let Some(cpu) = &exchange {
-                    self.model.exchange_download(&p, cpu, &mut *sequence)?;
+                    self.model
+                        .exchange_input_download(p.rows, p.input, cpu, &mut *sequence)?;
                 }
                 self.model
                     .shared_calls(&p, self.batch, self.operands, &mut |call| {

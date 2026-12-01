@@ -55,7 +55,7 @@ fn e9_graph_keeps_capacity_and_exact_branch_rows() {
     let g = model.prompt().weights().geometry().unwrap();
     for stream in [false, true] {
         let mut bytes = vec![0; arch::GRAPH_BYTES];
-        let used = arch::draft_kv(
+        let used = arch::draft_prefix_graph(
             &model,
             2949,
             170,
@@ -63,6 +63,7 @@ fn e9_graph_keeps_capacity_and_exact_branch_rows() {
                 hidden_per_stream: stream,
                 rotate_cache: true,
             },
+            true,
             &mut bytes,
         )
         .unwrap();

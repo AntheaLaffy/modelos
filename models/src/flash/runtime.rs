@@ -436,21 +436,12 @@ pub(crate) fn host_view(
     })
 }
 
-/// Whether `bytes` at `va` lie in a VRAM-tier bank the activation placed in
-/// VRAM (its alias maps VRAM, which no CPU view reaches).
-fn in_vram(model: &super::Model<'_>, mappings: &[&Mapping], va: u64, bytes: u64) -> bool {
-    ram_view(mappings, va, bytes).is_err() && staging_address(model, mappings, va, bytes).is_some()
-}
-
 pub(super) use modelos_core::platform::envelope::now_ns;
 
-/// One line to the serial log at once. A round's preparation, its refusal
-/// and its fence are rare events, not per-token output.
-pub(crate) fn layout_note(label: &[u8], values: &[(&[u8], u64)]) {
-    note(label, values)
-}
-// One rare-event line: the OS's one `note`, with its one formatter and
-// buffer (`modelos_core::log::fields`, `NOTE_LINE`).
+// One rare-event line to the serial log at once: the OS's one `note`, with its
+// one formatter and buffer (`modelos_core::log::fields`, `NOTE_LINE`). A
+// round's preparation, its refusal and its fence are rare events, not
+// per-token output.
 pub(crate) use modelos_core::log::note;
 #[cfg(test)]
 use modelos_core::log::{fields as note_line, NOTE_LINE};
@@ -597,10 +588,6 @@ impl<'a> FlashSlot<'a> {
         self.native_execution = Some(frame);
     }
     #[cfg(test)]
-    pub(crate) fn bind_resident_sources(&mut self, resident: ResidentSources<'a, 'a>) {
-        self.resident = Some(resident);
-    }
-    #[cfg(test)]
     fn bind_state_banks(
         &mut self,
         banks: [Option<&'a modelos_core::image::BankBinding<'a>>; MAX_REQUESTS],
@@ -609,13 +596,6 @@ impl<'a> FlashSlot<'a> {
     }
     fn state_bank(&self, slot: usize) -> Option<&'a modelos_core::image::BankBinding<'a>> {
         self.state_banks.get(slot).copied().flatten()
-    }
-    #[cfg(test)]
-    pub(crate) unsafe fn bind_pool_mappings(
-        &mut self,
-        mappings: &'a core::cell::Cell<&'a [&'a Mapping]>,
-    ) {
-        self.pool_mappings = Some(mappings);
     }
     /// A slot with no device: the state a context holds before activation
     /// binds one, and the state a caller can drive requests through without a
@@ -1074,11 +1054,14 @@ impl<'a> FlashSlot<'a> {
                 push(Some(source), destination, bytes)?;
             }
         }
-        // A range in VRAM is copied back from its staging; a range in RAM is
-        // reset in place, a re-activation's among them.
+        // A range in VRAM (its alias maps VRAM, which no CPU view reaches) is
+        // copied back from its staging; a range in RAM is reset in place, a
+        // re-activation's among them.
         for &k in reset {
             model.visit_state_ranges(k as u32, |canonical, selected, bytes| {
-                if in_vram(model, self.mappings, selected, bytes) {
+                if ram_view(self.mappings, selected, bytes).is_err()
+                    && staging_address(model, self.mappings, selected, bytes).is_some()
+                {
                     push(
                         staging_address(model, self.mappings, selected, bytes),
                         selected,
@@ -1922,7 +1905,7 @@ impl<'a> FlashSlot<'a> {
             self.program
                 .as_ref()
                 .unwrap()
-                .owner_submission(self.mappings)
+                .submission(self.mappings)
         } {
             Ok(submission) => submission,
             Err(error) => {
@@ -2702,7 +2685,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 let graph = if batch.len() == 1 {
                     let mut candidate = batch[0];
                     candidate.count = 1;
-                    if self.composed_prefix(&[candidate])? {
+                    if self.composed_for(&[candidate], self.planned)? {
                         self.composed_rows()
                     } else {
                         0
@@ -2769,7 +2752,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 .saturating_sub(request.frontier)
                 .saturating_sub(1);
             candidate.count = candidate.count.min(known);
-            if self.composed_prefix(&[candidate])? {
+            if self.composed_for(&[candidate], self.planned)? {
                 batch[0] = candidate;
             }
         }
@@ -2803,7 +2786,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         if self.restore_needed.is_some() {
             return self.prepare_conversation_restore(phase, batch, serial, nodes);
         }
-        if self.composed_prefix(batch)? {
+        if self.composed_for(batch, self.planned)? {
             return self.prepare_prompt(batch, serial, nodes);
         }
         if let Some(plan) = self.native_window_plan(batch)? {

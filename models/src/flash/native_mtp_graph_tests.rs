@@ -302,8 +302,15 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                     let mut top = None;
                     let n = match mode {
                         0 => draft_rest(&model, capacity, 3, &mut raw).unwrap().0,
-                        1 => draft_inputs(&model, 1, 80, w.draft_options().unwrap(), &mut raw)
-                            .unwrap(),
+                        1 => draft_prefix_graph(
+                            &model,
+                            1,
+                            80,
+                            w.draft_options().unwrap(),
+                            false,
+                            &mut raw,
+                        )
+                        .unwrap(),
                         2 => draft_front(&model, 80, &mut raw).unwrap().0,
                         _ => {
                             let (n, p) = draft_forward(&model, 80, capacity, 3, &mut raw).unwrap();

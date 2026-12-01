@@ -424,13 +424,6 @@ impl super::Model<'_> {
         }
         Ok(out)
     }
-    /// The original typed PLE source object; hash/lookups remain worker work.
-    pub fn ple_object(&self) -> Result<modelos_core::image::SourceObject> {
-        self.sources()
-            .find(&self.experts().ple_key())
-            .map_err(|_| Error::Invalid)?
-            .ok_or(Error::Invalid)
-    }
 }
 
 #[cfg(test)]

@@ -96,13 +96,14 @@ impl<'a> Composition<'a> {
         // E-9 retains its original scratch capacity. The second interval
         // belongs to the streamed Expert copy, not a larger draft batch.
         let region = self.stream_ring(0)?;
-        let mut batches = mtp::Batches::for_composition(
+        let mut batches = mtp::Batches::plan(
             &g,
             original.count,
             original.position,
             first_needed,
             region.bytes(),
             ring,
+            true,
         )
         .map_err(|e| {
             if e == modelos_core::gpu::Error::Unsupported {
@@ -117,7 +118,8 @@ impl<'a> Composition<'a> {
         };
         let cpu = self.host_pointer(HostBuffer::MtpBatch);
         let output = core::slice::from_raw_parts_mut(cpu, arch::GRAPH_BYTES);
-        let used = arch::draft_kv(model, capacity, self.layout().units, options, output)?;
+        let used =
+            arch::draft_prefix_graph(model, capacity, self.layout().units, options, true, output)?;
         let graph = Graph::parse(core::slice::from_raw_parts(cpu, used))?;
         let mut offsets = [0; MAX_BUFFERS];
         let graph_bytes = graph.layout(capacity, &mut offsets)?;

@@ -315,19 +315,12 @@ impl<'a> NativeInputFrame<'a> {
         });
         self.prepare_ple_with(model, history)
     }
-    /// Strata's per-slot predecessors, oldest first, for each active row.
-    /// A Request boundary never inherits the preceding Request's tokens.
-    /// Each pair includes earlier proposal rows from that same Request.
+    /// `previous` is Strata's per-slot predecessors, oldest first, for each
+    /// active row. A Request boundary never inherits the preceding Request's
+    /// tokens. Each pair includes earlier proposal rows from that same Request.
     /// # Safety
     /// Same exclusive source/Program retention contract as prepare_ple.
-    pub unsafe fn prepare_ple_rows(
-        &self,
-        model: &Model<'_>,
-        previous: &[[i32; 2]],
-    ) -> Result<NativePleInputs<'a>> {
-        self.prepare_ple_with(model, previous.iter().copied())
-    }
-    unsafe fn prepare_ple_with(
+    pub unsafe fn prepare_ple_with(
         &self,
         model: &Model<'_>,
         previous: impl Iterator<Item = [i32; 2]> + Clone,

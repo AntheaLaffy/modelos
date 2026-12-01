@@ -239,11 +239,6 @@ impl Composition<'_> {
 }
 
 impl<'a> FlashSlot<'a> {
-    /// Compose initial or resumed prompt prefixes with known next tokens.
-    /// A window supplies the final input's sampling.
-    pub(super) fn composed_prefix(&self, batch: &[Work]) -> Result<bool> {
-        self.composed_for(batch, self.planned)
-    }
     /// Capability only; the owner's policy still chooses this Step's round.
     pub(super) fn composed_rows(&self) -> u32 {
         let Some(request) = self.requests.iter().flatten().next() else {
@@ -261,7 +256,9 @@ impl<'a> FlashSlot<'a> {
             0
         }
     }
-    fn composed_for(
+    /// Compose initial or resumed prompt prefixes with known next tokens.
+    /// A window supplies the final input's sampling.
+    pub(super) fn composed_for(
         &self,
         batch: &[Work],
         round: modelos_core::engine::policy::StepRound,
@@ -908,7 +905,7 @@ impl<'a> FlashSlot<'a> {
                 self.program
                     .as_ref()
                     .unwrap()
-                    .owner_submission(round.operands)
+                    .submission(round.operands)
             }
             .inspect_err(|error| {
                 note(

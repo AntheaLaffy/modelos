@@ -98,20 +98,11 @@ impl Batches {
     ) -> Result<Self> {
         Self::plan(g, rows, position, first_needed, scratch_bytes, ring, false)
     }
-    /// The composed owner can reuse E-9's exact tail with a 64-row arena for
-    /// a short chunk. This changes no active cell, bound or kernel arithmetic;
-    /// the source selector above still describes when Strata falls back.
-    pub(super) fn for_composition(
-        g: &WeightGeometry,
-        rows: u32,
-        position: u32,
-        first_needed: u64,
-        scratch_bytes: u64,
-        ring: Option<(u32, u32)>,
-    ) -> Result<Self> {
-        Self::plan(g, rows, position, first_needed, scratch_bytes, ring, true)
-    }
-    fn plan(
+    /// With `exact_tail` the composed owner reuses E-9's exact tail with a
+    /// 64-row arena for a short chunk. This changes no active cell, bound or
+    /// kernel arithmetic; the source selector above still describes when Strata
+    /// falls back.
+    pub(super) fn plan(
         g: &WeightGeometry,
         rows: u32,
         position: u32,

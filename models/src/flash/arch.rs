@@ -1014,31 +1014,11 @@ pub mod draft_buffer {
 /// the drafter tensors via Places::weight, and retained MMQ fixup storage.
 /// Select MTP_SETUP for the first batch only, MTP for every batch. This is
 /// graph data for the OS composer, not another model-owned graph walker.
-pub fn draft_kv(
-    model: &Model<'_>,
-    capacity: u32,
-    units: u32,
-    options: super::mtp::Options,
-    out: &mut [u8],
-) -> Result<usize> {
-    draft_prefix_graph(model, capacity, units, options, true, out)
-}
-
-/// The same E-9 input branches through add_streams, before HC or KV writes.
-/// The full drafter supplies its own injection-producing native HC after
-/// this prefix. Buffer/fact roles stay identical to draft_kv; unused suffix
-/// buffers may be bound away when the common Writer appends this fragment.
-pub fn draft_inputs(
-    model: &Model<'_>,
-    capacity: u32,
-    units: u32,
-    options: super::mtp::Options,
-    out: &mut [u8],
-) -> Result<usize> {
-    draft_prefix_graph(model, capacity, units, options, false, out)
-}
-
-fn draft_prefix_graph(
+/// Without `include_cache` the graph stops at the E-9 input branches through
+/// add_streams, before HC or KV writes: the full drafter supplies its own
+/// injection-producing native HC after this prefix, and unused suffix buffers
+/// may be bound away when the common Writer appends this fragment.
+pub fn draft_prefix_graph(
     model: &Model<'_>,
     capacity: u32,
     units: u32,

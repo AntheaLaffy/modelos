@@ -301,33 +301,6 @@ impl<'a, 'image> Program<'a, 'image> {
         CopySlot::patch(&patches, self.storage.push_words)?;
         Ok(())
     }
-    /// # Safety
-    /// Publish the complete staged bytes through real coherent aliases or a
-    /// completed upload. signal_cpu is the exact coherent signal alias. All
-    /// inputs are initialized before their first reader. With an exchange,
-    /// the SAME Step contains the cooperating CPU producer Op, whose H-gated
-    /// writes are system-visible before X and whose success result is separately
-    /// collected. X supplies ordering only, never CPU success or Op completion.
-    /// Exclude unrelated writers; retain every producer/consumer and mapping
-    /// until that whole Step drains, even after cancellation or failure.
-    pub unsafe fn submission<'b>(
-        &'b self,
-        mappings: &'b [&'b Mapping],
-    ) -> modelos_core::Result<Submission<'b>> {
-        self.submit(mappings)
-    }
-    /// The same submission for an owner that keeps this Program until its
-    /// Step drains: it borrows only the retained mappings and the staging's
-    /// own coherent signal, never this value.
-    /// # Safety
-    /// As `submission`; the owner retains this Program and every mapping
-    /// until the Step that posts it has drained.
-    pub unsafe fn owner_submission(
-        &self,
-        mappings: &'a [&'a Mapping],
-    ) -> modelos_core::Result<Submission<'a>> {
-        self.submit(mappings)
-    }
     /// The ordinal of the last of this replayed template's launches that
     /// completed (1-based, in recorded order), or `None` for a Program that
     /// reports none.
@@ -341,7 +314,22 @@ impl<'a, 'image> Program<'a, 'image> {
     pub fn into_storage(self) -> Storage<'a> {
         self.storage
     }
-    unsafe fn submit<'b>(&self, mappings: &'b [&'b Mapping]) -> modelos_core::Result<Submission<'b>>
+    /// # Safety
+    /// Publish the complete staged bytes through real coherent aliases or a
+    /// completed upload. signal_cpu is the exact coherent signal alias. All
+    /// inputs are initialized before their first reader. With an exchange,
+    /// the SAME Step contains the cooperating CPU producer Op, whose H-gated
+    /// writes are system-visible before X and whose success result is separately
+    /// collected. X supplies ordering only, never CPU success or Op completion.
+    /// Exclude unrelated writers; retain every producer/consumer and mapping
+    /// until that whole Step drains, even after cancellation or failure. An
+    /// owner that keeps this Program until its Step drains borrows only the
+    /// retained mappings and the staging's own coherent signal, never this
+    /// value.
+    pub unsafe fn submission<'b>(
+        &self,
+        mappings: &'b [&'b Mapping],
+    ) -> modelos_core::Result<Submission<'b>>
     where
         'a: 'b,
     {
@@ -743,7 +731,7 @@ impl<'image> Model<'image> {
                                 Ok(())
                             })
                             .inspect_err(|error| {
-                                crate::flash::runtime::layout_note(
+                                crate::flash::runtime::note(
                                     b"ROLE_GRAPH_PACKET_REFUSE step=",
                                     &[(step, *error as u64), (b" packet=", p as u64)],
                                 )
@@ -758,7 +746,7 @@ impl<'image> Model<'image> {
                         let n = packet_words.min(words.len());
                         let head = &words[..8.min(n)];
                         let tail = &words[n.saturating_sub(6)..n];
-                        crate::flash::runtime::layout_note(
+                        crate::flash::runtime::note(
                             b"ROLE_GRAPH_PACKET_HEAD w=",
                             &[
                                 (b"h0=", u64::from(head[0])),
@@ -775,7 +763,7 @@ impl<'image> Model<'image> {
                             ],
                         );
                     }
-                    crate::flash::runtime::layout_note(
+                    crate::flash::runtime::note(
                         b"ROLE_GRAPH_PACKETS words=",
                         &[(b"", packet_words as u64)],
                     );

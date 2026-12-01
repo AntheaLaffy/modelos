@@ -221,14 +221,6 @@ impl<'image> Model<'image> {
         Ok(control)
     }
 
-    pub(super) fn exchange_download(
-        &self,
-        shared: &Shared<'_>,
-        cpu: &CpuExchange<'_>,
-        sequence: &mut Sequence<'_>,
-    ) -> Result<()> {
-        self.exchange_input_download(shared.rows, shared.input, cpu, sequence)
-    }
     #[allow(clippy::too_many_arguments)]
     pub(super) fn exchange_input_download(
         &self,
