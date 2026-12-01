@@ -751,20 +751,14 @@ impl<'a> Space<'a> {
         Ok(())
     }
     /// Service the GPU's own notification rings for this pass, starting
-    /// them on the first call (`events::Events`).
-    /// # Safety
-    /// The serialized owner pass; nothing else holds this domain's MMU.
-    pub unsafe fn service_events(&mut self) -> memory::Result<super::events::Counts> {
-        self.service_events_with(|_, _, _| {}, |_, _| {})
-    }
-    /// A sample is delivered only while the counter is armed (its clear completed with no mapping change since),
+    /// them on the first call (`events::Events`). A sample is delivered only while the counter is armed (its clear completed with no mapping change since),
     /// observed configuration and an actual rooted channel identity. A fault
     /// goes to `faulted` with the binding of the channel instance it names;
     /// one no binding names is only reported.
     /// # Safety
-    /// Same serialized owner as service_events. The callbacks read retained
+    /// The serialized owner pass; nothing else holds this domain's MMU. The callbacks read retained
     /// mappings only and cannot change this Space's mappings/config/counter state.
-    pub unsafe fn service_events_with(
+    pub unsafe fn service_events(
         &mut self,
         mut observed: impl FnMut(
             crate::gpu::access::Event,
