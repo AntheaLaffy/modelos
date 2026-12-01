@@ -383,3 +383,59 @@ fn a_higher_runlist_posts_into_a_channel_it_preempts_and_errors_propagate() {
     );
     assert!(refused.is_err());
 }
+
+#[test]
+fn post_and_poll_move_one_instance_a_step_at_a_time() {
+    let mut idle = served();
+    assert_eq!(post(&mut idle, 100).unwrap(), 0);
+    assert!(!idle.step_in_flight());
+    let mut events = [None; EVENTS];
+    assert_eq!(poll(&mut idle, &mut events, 100).unwrap(), 0);
+
+    let mut busy = serving(2);
+    assert_eq!(post(&mut busy, 100).unwrap(), 1);
+    assert!(busy.step_in_flight());
+    // A Step in flight blocks the next post.
+    assert_eq!(post(&mut busy, 110).unwrap(), 0);
+    let count = poll(&mut busy, &mut events, 130).unwrap();
+    assert_eq!(count, 1);
+    assert!(events[0].is_some());
+    assert!(!busy.step_in_flight());
+}
+
+#[test]
+fn a_pass_reports_activity_and_only_a_clean_pass_may_dispatch() {
+    let quiet = Pass::default();
+    assert!(!quiet.active() && quiet.may_dispatch() && quiet.lost().is_empty());
+    for moved in [
+        Pass { activation: true, ..Pass::default() },
+        Pass { polled: 1, ..Pass::default() },
+        Pass { posted: 1, ..Pass::default() },
+    ] {
+        assert!(moved.active());
+    }
+    // Events alone are not movement: they come from a poll that counted.
+    assert!(!Pass { events: 1, ..Pass::default() }.active());
+    let mut lost = Pass::default();
+    lost.lost_ids[..2].copy_from_slice(&[9, 4]);
+    lost.lost = 2;
+    assert_eq!(lost.lost(), &[9, 4]);
+    assert!(!lost.may_dispatch());
+    assert!(!Pass { overflow: true, ..Pass::default() }.may_dispatch());
+}
+
+#[test]
+fn live_takes_one_activation_turn_and_publishes_only_this_pass_s_events() {
+    let mut live = Live::new();
+    assert_eq!(live.events.len(), EVENTS);
+    assert!(live.published(&Pass::default()).is_empty());
+    live.events[0] = event(1, 0);
+    live.events[1] = event(1, 1);
+    let two = Pass { events: 2, ..Pass::default() };
+    assert_eq!(live.published(&two).len(), 2);
+    assert!(live.published(&two)[1].is_some());
+
+    assert!(live.install_activation_with_scheduling(std::boxed::Box::new(|_, _, _, _| true)).is_ok());
+    // The one activation owner stays; a second turn is handed back.
+    assert!(live.install_activation_with_scheduling(std::boxed::Box::new(|_, _, _, _| false)).is_err());
+}
