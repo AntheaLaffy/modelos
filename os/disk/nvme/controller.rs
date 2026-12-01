@@ -44,7 +44,6 @@ pub struct Controller<'a, R: ControllerRegisters> {
     io: Queue<'a>,
     identify: MemoryRegion<CoherentRam>,
     namespace_id: u32,
-    access: Access,
     stage: Stage,
     error: Option<Error>,
     next: u64,
@@ -65,7 +64,6 @@ impl<'a, R: ControllerRegisters> Controller<'a, R> {
         io: Queue<'a>,
         identify: MemoryRegion<CoherentRam>,
         namespace_id: u32,
-        access: Access,
     ) -> Result<Self> {
         if admin.qid != 0
             || io.qid == 0
@@ -84,7 +82,6 @@ impl<'a, R: ControllerRegisters> Controller<'a, R> {
             io,
             identify,
             namespace_id,
-            access,
             stage: Stage::Disable,
             error: None,
             next: 1,
@@ -197,7 +194,6 @@ impl<'a, R: ControllerRegisters> Controller<'a, R> {
         if self.byte(26) & 0xf0 != 0
             || format > self.byte(25)
             || self.byte(29) != 0
-            || (self.access == Access::ExclusiveCache && self.byte(99) & 1 != 0)
         {
             return Err(Error::Invalid);
         }
@@ -210,7 +206,6 @@ impl<'a, R: ControllerRegisters> Controller<'a, R> {
             u64::from_le_bytes(blocks),
             self.byte(offset + 2),
             self.max_bytes,
-            self.access,
         )
     }
     /// Each call advances a bounded owner action and returns promptly. Caller

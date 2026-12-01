@@ -14,13 +14,13 @@
 
 use super::Refusal;
 use crate::disk::nvme::{
-    self, Access, Controller, ControllerRegisters, Mmio, PrpLists, Queue,
+    self, Controller, ControllerRegisters, Mmio, PrpLists, Queue,
 };
 use crate::disk::{BlockQueue, NvmeBlockQueue};
 use crate::memory::{CoherentRam, MemoryRegion};
 use crate::pci;
 use crate::platform::boot::{ImageSource, PAGE_BYTES};
-use crate::{memory::Location, memory::Tier, step::Posted, Error, Result};
+use crate::{memory::Location, memory::Tier, step::Posted, Result};
 
 /// The NVMe class code: mass storage, non-volatile memory.
 const CLASS: u16 = 0x0108;
@@ -298,7 +298,7 @@ impl Disk {
             Refusal::Invalid
         })?;
         let controller =
-            Controller::bind(bar, admin, io, identify, NAMESPACE, Access::ReadOnly)
+            Controller::bind(bar, admin, io, identify, NAMESPACE)
                 .map_err(|_| {
                     report("controller_bind", Refusal::Invalid);
                     Refusal::Invalid
@@ -446,51 +446,27 @@ impl ImageSource for Disk {
 /// directory that follows it.
 pub const HEADER: usize = PAGE_BYTES;
 
-// Own the SAME controller, queue, original nine DMA holders and any uncertain
-// metadata staging through a Step. A failed metadata read prevents later DMA.
+// The Step path reads through the same controller queue as the boot reads.
 impl BlockQueue for Disk {
     fn validate(&self, source: u64, bytes: u64) -> Result<()> {
-        if self.staging.is_some() {
-            return Err(Error::Quarantined);
-        }
         self.queue.validate(source, bytes)
     }
     fn max_bytes(&self, source: u64, destination: u64, bytes: u32) -> u32 {
-        if self.staging.is_some() {
-            0
-        } else {
-            self.queue.max_bytes(source, destination, bytes)
-        }
+        self.queue.max_bytes(source, destination, bytes)
     }
     fn post(&mut self, source: u64, destination: u64, bytes: u32) -> Result<Posted> {
-        if self.staging.is_some() {
-            return Err(Error::Quarantined);
-        }
         self.queue.post(source, destination, bytes)
     }
     fn validate_memory(&self, location: Location, bytes: u64, writes: bool) -> Result<()> {
-        if self.staging.is_some() {
-            return Err(Error::Quarantined);
-        }
         self.queue.validate_memory(location, bytes, writes)
     }
     fn max_bytes_to(&self, source: u64, destination: Location, bytes: u32) -> u32 {
-        if self.staging.is_some() {
-            0
-        } else {
-            self.queue.max_bytes_to(source, destination, bytes)
-        }
+        self.queue.max_bytes_to(source, destination, bytes)
     }
     fn post_to(&mut self, source: u64, destination: Location, bytes: u32) -> Result<Posted> {
-        if self.staging.is_some() {
-            return Err(Error::Quarantined);
-        }
         self.queue.post_to(source, destination, bytes)
     }
     fn poll(&mut self) -> Result<Option<Result<()>>> {
-        if self.staging.is_some() {
-            return Err(Error::Quarantined);
-        }
         self.queue.poll()
     }
 }

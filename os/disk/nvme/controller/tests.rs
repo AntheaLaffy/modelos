@@ -143,7 +143,6 @@ impl Buffers {
                 io,
                 MemoryRegion::fixture(self.data.as_mut_ptr(), 0x50000, 4096),
                 17,
-                Access::ExclusiveCache,
             )
             .unwrap(),
             hardware,

@@ -306,29 +306,17 @@ impl<'a> Queue<'a> {
         }))
     }
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Access {
-    ReadOnly,
-    ExclusiveCache,
-}
 #[derive(Clone, Copy, Debug)]
 pub struct Namespace {
     id: u32,
     blocks: u64,
     lba_shift: u8,
     max_bytes: u32,
-    access: Access,
 }
 impl Namespace {
     /// Values come from this explicitly selected namespace's Identify data.
-    /// ExclusiveCache is granted by its owner, never inferred from free sectors.
-    pub fn new(
-        id: u32,
-        blocks: u64,
-        lba_shift: u8,
-        max_bytes: u32,
-        access: Access,
-    ) -> Result<Self> {
+    /// The namespace is read only: model disks are never written through NVMe.
+    pub fn new(id: u32, blocks: u64, lba_shift: u8, max_bytes: u32) -> Result<Self> {
         if id == 0
             || id == u32::MAX
             || blocks == 0
@@ -345,7 +333,6 @@ impl Namespace {
             blocks,
             lba_shift,
             max_bytes,
-            access,
         })
     }
     pub fn capacity(&self) -> u64 {
@@ -354,15 +341,11 @@ impl Namespace {
     pub fn alignment(&self) -> u64 {
         1u64 << self.lba_shift
     }
-    pub fn writable(&self) -> bool {
-        self.access == Access::ExclusiveCache
-    }
-    pub fn validate(&self, offset: u64, bytes: u64, write: bool) -> Result<()> {
+    pub fn validate(&self, offset: u64, bytes: u64) -> Result<()> {
         if bytes == 0
             || offset >= self.capacity()
             || bytes > self.capacity() - offset
             || (offset | bytes) & (self.alignment() - 1) != 0
-            || (write && !self.writable())
         {
             return Err(Error::Invalid);
         }
@@ -378,28 +361,19 @@ impl Namespace {
             .min(bytes as u64);
         (bound & !(self.alignment() - 1)) as u32
     }
-    pub fn command(&self, offset: u64, bytes: u32, prp: Prp, write: bool) -> Result<Command> {
-        self.validate(offset, bytes as u64, write)?;
+    pub fn command(&self, offset: u64, bytes: u32, prp: Prp) -> Result<Command> {
+        self.validate(offset, bytes as u64)?;
         if self.limit(offset, bytes) != bytes || prp.first == 0 {
             return Err(Error::Invalid);
         }
         let lba = offset >> self.lba_shift;
         let blocks = (bytes >> self.lba_shift) - 1;
         Ok(Command {
-            opcode: if write { 1 } else { 2 },
+            opcode: 2,
             namespace: self.id,
             prp1: prp.first,
             prp2: prp.second,
             words: [lba as u32, (lba >> 32) as u32, blocks, 0, 0, 0],
-            ..Command::default()
-        })
-    }
-    pub fn flush(&self) -> Result<Command> {
-        if !self.writable() {
-            return Err(Error::Invalid);
-        }
-        Ok(Command {
-            namespace: self.id,
             ..Command::default()
         })
     }
