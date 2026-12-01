@@ -598,7 +598,7 @@ impl Body {
     }
     /// Same admitted directory for the subsequent binding factory.
     pub fn native_directory(&self) -> Result<crate::image::NativeDirectory<'static>> {
-        Ok(self.native_directory.ok_or(Error::State)?)
+        self.native_directory.ok_or(Error::State)
     }
     /// Nonoverlapping GPU continuation after ALL reserved disk Step IDs,
     /// including reads not prepared yet. This grants no data readiness.
@@ -1219,23 +1219,12 @@ impl Body {
             .map_err(|_| Error::Invalid)?;
         let catalogue = directory
             .part(crate::image::Part::Catalogue)
-            .map_err(|_| {
-                Error::Invalid
-            })?
-            .ok_or_else(|| {
-                // Which part is missing, and from how much input: the two
-                // containers' directories differ, so this names the one the
-                // body was handed rather than assuming it is the graph's.
-                Error::Invalid
-            })?;
+            .map_err(|_| Error::Invalid)?
+            .ok_or(Error::Invalid)?;
         let declared = crate::image::Sources::parse(catalogue)
-            .map_err(|_| {
-                Error::Invalid
-            })?
+            .map_err(|_| Error::Invalid)?
             .capacity();
-        let loads = ImageLoads::new(self.segment, directory, metadata, declared).map_err(|_| {
-            Error::Invalid
-        })?;
+        let loads = ImageLoads::new(self.segment, directory, metadata, declared).map_err(|_| Error::Invalid)?;
         let planned = loads.load_count();
         self.count = usize::try_from(planned).map_err(|_| Error::Capacity)?;
         // A deferred admission has not allocated any arena or posted I/O.
@@ -1251,9 +1240,7 @@ impl Body {
         // The plan's destinations are the Image's own layout, so this is a
         // measurement of that layout, never a guessed capacity.
         for index in 0..planned {
-            let load: crate::image::loading::ImageLoad = loads.load(index).map_err(|_| {
-                Error::Invalid
-            })?;
+            let load: crate::image::loading::ImageLoad = loads.load(index).map_err(|_| Error::Invalid)?;
             if let LoadSource::LogicalDisk { .. } = load.source {
                 self.weight += 1;
             }
@@ -1280,9 +1267,7 @@ impl Body {
             (TENSOR, &directory.tensors),
             (CONTROL, directory.controls()),
         ] {
-            let extent = crate::image::loading::class_extent(tensors).map_err(|_| {
-                Error::Invalid
-            })?;
+            let extent = crate::image::loading::class_extent(tensors).map_err(|_| Error::Invalid)?;
             self.arenas[class].bytes = self.arenas[class].bytes.max(extent);
         }
         // Cache backing is placed AFTER dense/program VRAM allocations. Its
@@ -1371,9 +1356,7 @@ impl Body {
         // measured 0). So the payload read is what those bytes finally hold,
         // and applying zeros during this pass would erase them.
         for index in 0..planned {
-            let load: crate::image::loading::ImageLoad = loads.load(index).map_err(|_| {
-                Error::Invalid
-            })?;
+            let load: crate::image::loading::ImageLoad = loads.load(index).map_err(|_| Error::Invalid)?;
             let (source, zero, weight) = match load.source {
                 LoadSource::Disk { range, .. } => (range, false, false),
                 // "Zero fill is an Op, never borrowed captured live memory":
@@ -1897,8 +1880,8 @@ impl Body {
     }
     unsafe fn ensure_weight_reader(&mut self) -> Result<()> {
         if self.retained.is_none() {
-            let lanes = self.weight_disk.as_ref().ok_or(Error::State)?.lanes;
             let disk = self.weight_disk.take().ok_or(Error::State)?;
+            let lanes = disk.lanes;
             self.retained = Some(WeightReader::new(
                 disk,
                 self.next + (1 << 32),
@@ -1951,9 +1934,7 @@ impl Body {
             .buffer
             .as_mut()
             .or(self.arenas[read.arena].buffer.as_mut())
-            .ok_or_else(|| {
-                Error::State
-            })?;
+            .ok_or(Error::State)?;
         let source = if read.weight {
             self.weight_disk.as_ref().ok_or(Error::State)?._pin.as_ref().ok_or(Error::State)?
         } else { &self.source };
