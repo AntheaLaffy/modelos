@@ -465,14 +465,7 @@ fn drive_instance<'a>(
     let mut tick = |held: &mut Instance<'a>, now| {
         let pass = owner_loop::pass(
             &mut candidates,
-            held,
-            |held, _, id| {
-                if id == 1 {
-                    Some(held)
-                } else {
-                    None
-                }
-            },
+            &mut [Some(held)],
             &mut owner_events,
             &modelos_core::gpu::runlist::Runlists::empty(),
             &mut posted,
@@ -660,14 +653,7 @@ fn drive_late_cohort<'a>(
     let mut tick = |instance: &mut modelos_core::Instance<'a>, now| {
         owner_loop::pass(
             &mut candidates,
-            instance,
-            |held, _, id| {
-                if id == 1 {
-                    Some(held)
-                } else {
-                    None
-                }
-            },
+            &mut [Some(instance)],
             &mut events,
             &modelos_core::gpu::runlist::Runlists::empty(),
             &mut posted,
@@ -859,14 +845,7 @@ fn drive_waiting_cohort<'a>(
         }
         let pass = owner_loop::pass(
             &mut candidates,
-            instance,
-            |held, _, id| {
-                if id == 1 {
-                    Some(held)
-                } else {
-                    None
-                }
-            },
+            &mut [Some(instance)],
             &mut events,
             &modelos_core::gpu::runlist::Runlists::empty(),
             &mut posted,
