@@ -735,7 +735,7 @@ impl Body {
         if self.is_native() {
             Ok(self.part(NativePart::Programs)?.bytes())
         } else {
-            Ok(self.input())
+            Ok(self.directory().input())
         }
     }
 }
@@ -1897,14 +1897,6 @@ impl Body {
         // Safety: `reads` holds `count` initialized entries by construction
         // and `current` never exceeds `count`.
         unsafe { code_at(self.reads, self.count, self.current, disk, bytes) }
-    }
-    /// The Image's own admitted bytes, which hold its ELF module bodies.
-    pub fn input(&self) -> &'static [u8] {
-        self.directory().input()
-    }
-    /// How many program banks the Image's directory names.
-    pub fn banks(&self) -> u32 {
-        self.directory().program_banks()
     }
     /// The alias VA the Image maps bank `index` at, which is where a
     /// registry finds that bank's module.

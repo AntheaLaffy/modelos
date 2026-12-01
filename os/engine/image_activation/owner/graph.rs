@@ -36,7 +36,7 @@ unsafe fn remaining_device_requests(
     out: &mut [crate::memory::Ask],
 ) -> crate::Result<usize> {
     let model = body.model();
-    let input = body.input();
+    let input = body.directory().input();
     let payload = image::ProgramPayload::new(
         image::FileRange {
             offset: 0,
@@ -167,7 +167,7 @@ impl Owner {
             Ok((object, bytes)) => (u64::from(object.slot), bytes, 0),
             Err(code) => (0, 0, code as u64),
         };
-        let banks = body.banks();
+        let banks = body.directory().program_banks();
         crate::log::note(
             b"ROLE_GRAPH_BODY programs object=",
             &[
@@ -540,7 +540,7 @@ impl Owner {
                     })?;
             }
         }
-        let input = body.input();
+        let input = body.directory().input();
         let payload = image::ProgramPayload::new(
             image::FileRange {
                 offset: 0,
