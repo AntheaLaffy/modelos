@@ -202,6 +202,11 @@ impl<const F: usize, const B: usize, const S: usize, const N: usize> Writer<F, B
         self.push_stage(op, stage)
     }
 
+    /// A stage that runs once, at `layer`.
+    pub fn once(&mut self, op: &str, layer: u32, segment: u32, operands: &[Operand]) -> Result<()> {
+        self.stage(op, layer, layer, 0, 0, segment, operands)
+    }
+
     fn push_stage(&mut self, op: &str, mut stage: StageSpec) -> Result<()> {
         if self.stage_count == self.stages.len() {
             return Err(Error::Capacity);

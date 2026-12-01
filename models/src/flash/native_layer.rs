@@ -132,12 +132,9 @@ fn attention_read(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<usize
         Operand::live(V::NATIVE_BLOCK_OUTPUT),
         Operand::live(V::NATIVE_INJECTION),
     ];
-    w.stage(
+    w.once(
         "native_hc",
         layer,
-        layer,
-        0,
-        0,
         segment::ATTENTION,
         &args[..if layer > 1 { 10 } else { 8 }],
     )?;

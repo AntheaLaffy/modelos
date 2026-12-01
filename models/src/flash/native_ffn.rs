@@ -184,7 +184,7 @@ pub fn decode_ffn(model: &Model<'_>, layer: u32, hits: bool, out: &mut [u8]) -> 
             ],
         ),
     ] {
-        w.stage(op, layer, layer, 0, 0, segment, operands)?;
+        w.once(op, layer, segment, operands)?;
     }
     let args = [
         Operand::live(V::ROUTED_OUTPUT),
@@ -196,22 +196,16 @@ pub fn decode_ffn(model: &Model<'_>, layer: u32, hits: bool, out: &mut [u8]) -> 
         Operand::live(V::NATIVE_HIT_DESTINATIONS),
         Operand::live(V::NATIVE_HIT_COUNT),
     ];
-    w.stage(
+    w.once(
         "native_combine",
         layer,
-        layer,
-        0,
-        0,
         segment::EXPERTS,
         &args[..if hits { 8 } else { 5 }],
     )?;
     if layer == 0 || layer + 1 == g.layers {
-        w.stage(
+        w.once(
             "native_hc_write",
             layer,
-            layer,
-            0,
-            0,
             segment::EXPERTS,
             &[Operand::live(V::NATIVE_RESIDUAL), b(COMBINED), b(INJECTION)],
         )?;

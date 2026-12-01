@@ -58,7 +58,7 @@ pub fn decode_ple(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
             ],
         ),
     ] {
-        w.stage(op, 1, 1, 0, 0, segment, operands)?;
+        w.once(op, 1, segment, operands)?;
     }
     w.finish(out)
 }

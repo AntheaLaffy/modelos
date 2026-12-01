@@ -243,11 +243,8 @@ pub fn decode_prelude(model: &Model<'_>, max_rows: u32, out: &mut [u8]) -> Resul
             super::vocabulary::NATIVE_WINDOW_POSITIONS,
         ),
     ] {
-        w.stage(
+        w.once(
             "mapped_i32",
-            0,
-            0,
-            0,
             0,
             segment::PRELUDE,
             &[Operand::live(source), b(destination)],
@@ -278,7 +275,7 @@ pub fn decode_prelude(model: &Model<'_>, max_rows: u32, out: &mut [u8]) -> Resul
             &[b(window_input::EMBEDDINGS), b(window_input::RESIDUAL)],
         ),
     ] {
-        w.stage(op, 0, 0, 0, 0, segment, operands)?;
+        w.once(op, 0, segment, operands)?;
     }
 
     w.finish(out)
@@ -312,12 +309,9 @@ pub fn decode_qsa_attention(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Re
     ] {
         w.buffer(id, name, bytes, dimensions)?;
     }
-    w.stage(
+    w.once(
         "native_qsa_attention",
         layer,
-        layer,
-        0,
-        0,
         segment::ATTENTION,
         &[
             Operand::live(super::vocabulary::QSA_QUERY),
@@ -363,7 +357,7 @@ pub fn decode_qsa_prepare(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Resu
             ],
         ),
     ] {
-        w.stage(op, layer, layer, 0, 0, segment, operands)?;
+        w.once(op, layer, segment, operands)?;
     }
     w.finish(out)
 }
@@ -390,12 +384,9 @@ pub fn decode_qsa_index(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result
     ] {
         w.buffer(id, name, bytes, dimensions)?;
     }
-    w.stage(
+    w.once(
         "native_qsa_index",
         layer,
-        layer,
-        0,
-        0,
         segment::ATTENTION,
         &[
             Operand::live(super::vocabulary::QSA_INDEX_KEY),
@@ -433,12 +424,9 @@ pub fn decode_gdn_suffix(
     ] {
         w.buffer(i, name, 4, per_row(fact))?;
     }
-    w.stage(
+    w.once(
         "native_gdn",
         layer,
-        layer,
-        0,
-        0,
         segment::ATTENTION,
         &[
             Operand::live(super::vocabulary::GDN_MIXED),
@@ -562,7 +550,7 @@ pub fn decode_gdn(
             &[b(MIXED_QUANTIZED), b(MIXED_INTERLEAVED), b(QKV), c(8), c(0)],
         ),
     ] {
-        w.stage(op, layer, layer, 0, 0, segment, operands)?;
+        w.once(op, layer, segment, operands)?;
     }
     let mut gdn = [
         Operand::live(super::vocabulary::GDN_MIXED),
@@ -581,15 +569,7 @@ pub fn decode_gdn(
     ];
     // Verifier::record_window's ordinary dependency order: QKV, convolution,
     // alpha/beta, Z, recurrence. Separate phases let the graph express it.
-    w.stage(
-        "native_gdn_phase",
-        layer,
-        layer,
-        0,
-        0,
-        segment::ATTENTION,
-        &gdn,
-    )?;
+    w.once("native_gdn_phase", layer, segment::ATTENTION, &gdn)?;
     gdn[8] = c(1);
 
     for (op, segment, operands) in [
@@ -600,7 +580,7 @@ pub fn decode_gdn(
             &[b(MIXED_QUANTIZED), b(MIXED_INTERLEAVED), b(Z), c(9), c(0)],
         ),
     ] {
-        w.stage(op, layer, layer, 0, 0, segment, operands)?;
+        w.once(op, layer, segment, operands)?;
     }
     gdn[8] = c(2);
 
@@ -628,7 +608,7 @@ pub fn decode_gdn(
             ],
         ),
     ] {
-        w.stage(op, layer, layer, 0, 0, segment, operands)?;
+        w.once(op, layer, segment, operands)?;
     }
     w.finish(out)
 }
@@ -767,21 +747,10 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
     // before layer 1, so that half must normalize after PLE too. Only later
     // attention halves reuse the preceding feed-forward write's norm.
     use segment::{ATTENTION, EXPERTS, GROUPS, INPUT, PRELUDE, ROUTE, SHARED};
-    w.stage(
-        "embedding",
-        0,
-        0,
-        0,
-        0,
-        PRELUDE,
-        &[b(B::EMBEDDINGS), b(B::RESIDUAL)],
-    )?;
-    w.stage(
+    w.once("embedding", 0, PRELUDE, &[b(B::EMBEDDINGS), b(B::RESIDUAL)])?;
+    w.once(
         "ple",
         1,
-        1,
-        0,
-        0,
         ATTENTION,
         &[
             Operand::live(super::vocabulary::PLE_INPUT),
@@ -795,9 +764,9 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
             b(B::GATED),
         ],
     )?;
-    w.stage("hc_read", 0, 0, 0, 0, ATTENTION, &read(0, 0))?;
+    w.once("hc_read", 0, ATTENTION, &read(0, 0))?;
     if last > 0 {
-        w.stage("hc_read", 1, 1, 0, 0, ATTENTION, &read(0, 0))?;
+        w.once("hc_read", 1, ATTENTION, &read(0, 0))?;
     }
     if last > 1 {
         w.stage("hc_read", 2, last, 1, 1, ATTENTION, &read(0, 1))?;
@@ -946,12 +915,12 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
     };
     // PLE intervenes after layer 0: do not normalize the residual before
     // that writer. Other non-final layers fuse the next attention norm.
-    w.stage("combine", 0, 0, 0, 0, EXPERTS, &combine(0))?;
+    w.once("combine", 0, EXPERTS, &combine(0))?;
     if last > 1 {
         w.stage("combine", 1, last - 1, 1, 1, EXPERTS, &combine(1))?;
     }
     if last > 0 {
-        w.stage("combine", last, last, 0, 0, EXPERTS, &combine(0))?;
+        w.once("combine", last, EXPERTS, &combine(0))?;
     }
 
     for (op, segment, operands) in [
@@ -966,7 +935,7 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
             ],
         ),
     ] {
-        w.stage(op, last, last, 0, 0, segment, operands)?;
+        w.once(op, last, segment, operands)?;
     }
     w.stage(
         modelos_core::model::join::OPERATION,
@@ -1164,7 +1133,7 @@ fn draft_prefix_graph(
             &[b(B::TOKENS), b(B::EMBEDDINGS)],
         ),
     ] {
-        w.stage(op, 0, 0, 0, 0, segment, operands)?;
+        w.once(op, 0, segment, operands)?;
     }
     let projection = |factor, columns, tensor, input, output| {
         [
@@ -1207,7 +1176,7 @@ fn draft_prefix_graph(
             &[Operand::live(V::MTP_RESIDUAL), b(B::HIDDEN)],
         ),
     ] {
-        w.stage(op, 0, 0, 0, 0, segment, operands)?;
+        w.once(op, 0, segment, operands)?;
     }
     let (columns, factor, groups) = if options.hidden_per_stream {
         (g.n, g.hc, g.hc)
@@ -1232,16 +1201,13 @@ fn draft_prefix_graph(
             &[b(B::PROJECTED), b(B::EMBEDDED), b(B::RESIDUAL)],
         ),
     ] {
-        w.stage(op, 0, 0, 0, 0, segment, operands)?;
+        w.once(op, 0, segment, operands)?;
     }
     if !include_cache {
         return w.finish(out);
     }
-    w.stage(
+    w.once(
         "mtp_hc",
-        0,
-        0,
-        0,
         0,
         segment::MTP,
         &[
@@ -1259,11 +1225,8 @@ fn draft_prefix_graph(
         ],
     )?;
     for (tensor, output) in [(W::KEY, B::KEY), (W::VALUE, B::VALUE)] {
-        w.stage(
+        w.once(
             "mtp_projection",
-            0,
-            0,
-            0,
             0,
             segment::MTP,
             &projection(1, kv, tensor, B::MIXED, output),
@@ -1282,7 +1245,7 @@ fn draft_prefix_graph(
             &[b(B::KEY), b(B::VALUE), c(u32::from(options.rotate_cache))],
         ),
     ] {
-        w.stage(op, 0, 0, 0, 0, segment, operands)?;
+        w.once(op, 0, segment, operands)?;
     }
     w.finish(out)
 }
@@ -1419,15 +1382,12 @@ pub fn decode_qsa(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<usize
             ],
         ),
     ] {
-        w.stage(op, layer, layer, 0, 0, segment, operands)?;
+        w.once(op, layer, segment, operands)?;
     }
     for (role, output) in [(18, KEY), (19, VALUE)] {
-        w.stage(
+        w.once(
             "native_mmvq",
             layer,
-            layer,
-            0,
-            0,
             segment::ATTENTION,
             &[
                 b(MIXED_QUANTIZED),
@@ -1518,7 +1478,7 @@ pub fn decode_qsa(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<usize
             ],
         ),
     ] {
-        w.stage(op, layer, layer, 0, 0, segment, operands)?;
+        w.once(op, layer, segment, operands)?;
     }
     w.finish(out)
 }
@@ -1620,7 +1580,7 @@ pub fn decode_head(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
             &[b(LOGITS), b(IDS), c(head.ne1)],
         ),
     ] {
-        w.stage(op, 0, 0, 0, 0, segment, operands)?;
+        w.once(op, 0, segment, operands)?;
     }
     w.finish(out)
 }

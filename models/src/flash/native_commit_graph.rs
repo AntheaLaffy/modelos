@@ -8,11 +8,8 @@ use modelos_core::model::graph::Writer;
 pub fn decode_commit(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
     let g = model.geometry();
     let mut w = Writer::<0, 0, 50, 2048>::new([]);
-    w.stage(
+    w.once(
         "mapped_i32",
-        0,
-        0,
-        0,
         0,
         segment::COMMIT,
         &[
@@ -22,12 +19,9 @@ pub fn decode_commit(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
     )?;
     for layer in 0..g.layers {
         if g.is_qsa(layer) {
-            w.stage(
+            w.once(
                 "native_qsa_commit",
                 layer,
-                layer,
-                0,
-                0,
                 segment::COMMIT,
                 &[
                     Operand::live(V::NATIVE_COMMIT_RECORDS),
@@ -36,12 +30,9 @@ pub fn decode_commit(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
                 ],
             )?;
         } else {
-            w.stage(
+            w.once(
                 "native_gdn_commit",
                 layer,
-                layer,
-                0,
-                0,
                 segment::COMMIT,
                 &[
                     Operand::live(V::NATIVE_COMMIT_RECORDS),
@@ -53,12 +44,9 @@ pub fn decode_commit(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
             )?;
         }
     }
-    w.stage(
+    w.once(
         "native_ple_commit",
         g.layers - 1,
-        g.layers - 1,
-        0,
-        0,
         segment::COMMIT,
         &[
             Operand::live(V::NATIVE_COMMIT_RECORDS),

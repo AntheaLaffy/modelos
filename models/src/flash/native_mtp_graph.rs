@@ -176,7 +176,7 @@ pub fn draft_rest(
             ],
         ),
     ] {
-        w.stage(op, 0, 0, 0, 0, segment, operands)?;
+        w.once(op, 0, segment, operands)?;
     }
     let mut raw = [0; GRAPH_BYTES];
     let n = draft_ffn(model, &mut raw)?;
@@ -187,11 +187,8 @@ pub fn draft_rest(
         &mut ffn,
     )?;
     let combined = ffn[draft_ffn_buffer::OUTPUT as usize];
-    w.stage(
+    w.once(
         "native_hc_write",
-        0,
-        0,
-        0,
         0,
         segment::EXPERTS,
         &[residual, combined, b(INJECTION)],
@@ -255,7 +252,7 @@ pub fn draft_rest(
             ],
         ),
     ] {
-        w.stage(op, 0, 0, 0, 0, segment, operands)?;
+        w.once(op, 0, segment, operands)?;
     }
     Ok((
         w.finish(out)?,

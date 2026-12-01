@@ -161,7 +161,7 @@ pub fn draft_ffn(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
             &[b(PARTS), b(WEIGHTS), b(SHARED), b(OUTPUT), c(0)],
         ),
     ] {
-        w.stage(op, 0, 0, 0, 0, segment, operands)?;
+        w.once(op, 0, segment, operands)?;
     }
     w.finish(out)
 }

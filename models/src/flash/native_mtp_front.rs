@@ -80,15 +80,12 @@ pub fn draft_front(
         ),
         ("native_quantize", segment::MTP, &[b(12), b(14), c(g.n)]),
     ] {
-        w.stage(op, 0, 0, 0, 0, segment, operands)?;
+        w.once(op, 0, segment, operands)?;
     }
     for (role, buffer) in [(W::KEY, 15), (W::VALUE, 16)] {
         let global = weights.draft_global(role).map_err(|_| Error::Invalid)?;
-        w.stage(
+        w.once(
             "native_mmvq",
-            0,
-            0,
-            0,
             0,
             segment::MTP,
             &[b(14), c(0), b(buffer), c(global), c(1)],
@@ -113,7 +110,7 @@ pub fn draft_front(
             &[b(15), b(16), c(u32::from(options.rotate_cache))],
         ),
     ] {
-        w.stage(op, 0, 0, 0, 0, segment, operands)?;
+        w.once(op, 0, segment, operands)?;
     }
     Ok((
         w.finish(out)?,
