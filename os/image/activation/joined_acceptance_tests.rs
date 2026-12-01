@@ -64,35 +64,6 @@ impl Model<'static> for NativeModel {
     fn execution_layout(&self, _registry: Registry<'_>) -> Result<ExecutionLayout> {
         unreachable!("only the mapped Acceptance handoff is exercised")
     }
-    fn preparation_layout(
-        &self,
-        _shape: crate::model::graph::ShapeClassId,
-        __registry: Registry<'_>,
-        _state: StateLayout,
-        _compute_units: u32,
-    ) -> Result<Option<PreparationLayout>> {
-        unreachable!("only the mapped Acceptance handoff is exercised")
-    }
-    fn preparation_layout_before_code(
-        &self,
-        _shape: crate::model::graph::ShapeClassId,
-        _state: StateLayout,
-        _bank: usize,
-        _compute_units: u32,
-    ) -> Result<Option<PreparationLayout>> {
-        unreachable!("only the mapped Acceptance handoff is exercised")
-    }
-    fn eager_preparation_shape(&self) -> Option<crate::model::graph::ShapeClassId> {
-        unreachable!("only the mapped Acceptance handoff is exercised")
-    }
-    unsafe fn initialize_inputs(
-        &self,
-        _range: MappedRange<'static>,
-        _words: &'static mut [u64],
-        _source: &'static mut PoolSource,
-    ) -> Result<()> {
-        unreachable!("only the mapped Acceptance handoff is exercised")
-    }
     unsafe fn initialize_metadata(
         &self,
         _source: Option<(MappedRange<'static>, &'static [UnsafeCell<u8>])>,
@@ -111,14 +82,6 @@ impl Model<'static> for NativeModel {
         unreachable!("only the mapped Acceptance handoff is exercised")
     }
     unsafe fn retire(&self) {
-        unreachable!("only the mapped Acceptance handoff is exercised")
-    }
-    unsafe fn initialize_program_preparation(
-        &self,
-        _owner: u64,
-        _image: crate::memory::ObjectId,
-        _preparation: crate::model::PreparationHandoff<'static>,
-    ) -> Result<()> {
         unreachable!("only the mapped Acceptance handoff is exercised")
     }
     unsafe fn bind_execution(

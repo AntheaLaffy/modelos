@@ -751,35 +751,6 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             workspace_bytes: native.workspace.size() as u64,
         }))
     }
-    fn preparation_layout(
-        &self,
-        _: modelos_core::model::graph::ShapeClassId,
-        _: Registry<'_>,
-        _: modelos_core::model::StateLayout,
-        _: u32,
-    ) -> Result<Option<modelos_core::model::PreparationLayout>> {
-        Ok(None)
-    }
-    fn preparation_layout_before_code(
-        &self,
-        _: modelos_core::model::graph::ShapeClassId,
-        _: modelos_core::model::StateLayout,
-        _: usize,
-        _: u32,
-    ) -> Result<Option<modelos_core::model::PreparationLayout>> {
-        Ok(None)
-    }
-    fn eager_preparation_shape(&self) -> Option<modelos_core::model::graph::ShapeClassId> {
-        None
-    }
-    unsafe fn initialize_inputs(
-        &self,
-        _: MappedRange<'a>,
-        _: &'a mut [u64],
-        _: &'a mut PoolSource,
-    ) -> Result<()> {
-        Err(Error::Invalid)
-    }
     unsafe fn initialize_metadata(
         &self,
         source: Option<(MappedRange<'a>, &'a [UnsafeCell<u8>])>,
@@ -853,14 +824,6 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     /// The graph device is the one the activation already took: same channel,
     /// same queue, same flights. Flash's programs are the Image's own, so no
     /// operand view beyond the channel and its flights is bound here.
-    unsafe fn initialize_program_preparation(
-        &self,
-        _: u64,
-        _: modelos_core::memory::ObjectId,
-        _: modelos_core::model::PreparationHandoff<'a>,
-    ) -> Result<()> {
-        Err(Error::Invalid)
-    }
     unsafe fn bind_execution(
         &'a self,
         channel: Channel<'a>,

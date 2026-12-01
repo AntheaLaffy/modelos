@@ -263,7 +263,9 @@ pub trait Model<'a> {
         _registry: Registry<'_>,
         _state: StateLayout,
         _compute_units: u32,
-    ) -> Result<Option<PreparationLayout>>;
+    ) -> Result<Option<PreparationLayout>> {
+        Ok(None)
+    }
     /// The same preparation geometry before Code can expose a Registry. The
     /// caller supplies the largest admitted constant bank from Code's actual
     /// entries. Implementations must share their staging formula with
@@ -274,23 +276,30 @@ pub trait Model<'a> {
         _state: StateLayout,
         _bank: usize,
         _compute_units: u32,
-    ) -> Result<Option<PreparationLayout>>;
+    ) -> Result<Option<PreparationLayout>> {
+        Ok(None)
+    }
     /// One fixed shape this admitted model chooses to prepare before its first
     /// binding becomes Ready. This is a model/graph declaration, not a C7
     /// inference from a name or from the scheduler's unrelated capacity
     /// summary. `None` declares that this model has no eager fixed shape. Selecting
     /// among several shapes from queued work requires a later pre-activation
     /// C4 intent rather than reusing the post-Ready Step plan.
-    fn eager_preparation_shape(&self) -> Option<crate::model::graph::ShapeClassId>;
+    fn eager_preparation_shape(&self) -> Option<crate::model::graph::ShapeClassId> {
+        None
+    }
     /// # Safety
     /// `words` is the exact exclusive coherent alias of the fenced `range`;
     /// retain it and the original reservation source through every reader.
+    /// A model without host inputs (Flash) refuses.
     unsafe fn initialize_inputs(
         &self,
-        range: MappedRange<'a>,
-        words: &'a mut [u64],
-        source: &'a mut PoolSource,
-    ) -> Result<()>;
+        _range: MappedRange<'a>,
+        _words: &'a mut [u64],
+        _source: &'a mut PoolSource,
+    ) -> Result<()> {
+        Err(Error::Invalid)
+    }
     /// # Safety
     /// A declared coherent publisher supplies its fenced Mapping and CPU alias;
     /// otherwise the preparation slots own the publisher. `kv` is the one VA
@@ -500,10 +509,12 @@ pub trait Model<'a> {
     /// The Image and the preparation backings remain live through retire.
     unsafe fn initialize_program_preparation(
         &self,
-        owner: u64,
-        image: crate::memory::ObjectId,
-        preparation: crate::model::PreparationHandoff<'a>,
-    ) -> Result<()>;
+        _owner: u64,
+        _image: crate::memory::ObjectId,
+        _preparation: crate::model::PreparationHandoff<'a>,
+    ) -> Result<()> {
+        Err(Error::Invalid)
+    }
     /// Transfer the execution binding after retaining fixed Program preparation.
     /// # Safety
     /// This activation owns the actual backings through the returned Binding.
