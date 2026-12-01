@@ -899,9 +899,6 @@ impl<'a> Native<'a> {
         if !mtp {
             return self.bind_target_step(program, slot, upload, batch, id, output, round.sampled);
         }
-        if cpu.len() < batch.len() * 8 || cpu.as_ptr() as usize % 8 != 0 {
-            return Err(Error::Capacity);
-        }
         let receipt =
             core::slice::from_raw_parts(cpu.as_ptr().cast::<UnsafeCell<i64>>(), batch.len());
         let worker = worker.ok_or(Error::State)?;
