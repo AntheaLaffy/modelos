@@ -30,21 +30,8 @@ impl Resource {
         vram: u64,
         offset: u64,
         root: Location,
-    ) -> Result<Self, Error> {
-        if bus == 0
-            || bus.checked_add(bytes).is_none()
-            || vram == 0
-            || vram & (PAGE - 1) != 0
-            || offset & (PAGE - 1) != 0
-            || offset.checked_add(vram).is_none_or(|end| end > bytes)
-            || root.address & (PAGE - 1) != 0
-            || root.address >> 52 != 0
-            || root.tier == Tier::Disk
-            || vram > 1 << 48
-        {
-            return Err(Error::Invalid);
-        }
-        Ok(Self {
+    ) -> Self {
+        Self {
             gpu,
             nvme,
             bus,
@@ -52,7 +39,7 @@ impl Resource {
             vram,
             offset,
             root,
-        })
+        }
     }
 }
 #[must_use = "Retain the BAR resource and PTEs through their MMU/readback fence"]

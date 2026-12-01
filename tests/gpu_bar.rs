@@ -64,7 +64,6 @@ unsafe fn resource(vram: u64) -> Resource {
             address: 0x1000,
         },
     )
-    .unwrap()
 }
 fn finish(
     mut pending: PendingWindow<u64>,

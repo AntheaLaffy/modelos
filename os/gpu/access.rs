@@ -277,7 +277,7 @@ pub fn sampled(event: Event, binding: &Binding, granule: u64) -> Result<Option<(
         return Ok(None);
     }
     let start = event.address & !(granule - 1);
-    let end = start.checked_add(granule).ok_or(Error::Invalid)?;
+    let end = start.saturating_add(granule);
     Ok(Some((start, end)))
 }
 /// # Safety
@@ -295,10 +295,7 @@ pub unsafe fn attribute<'a>(
     };
     let mut selected = None;
     for map in mappings {
-        let map_end = map
-            .virtual_address()
-            .checked_add(map.bytes())
-            .ok_or(Error::Invalid)?;
+        let map_end = map.virtual_address().saturating_add(map.bytes());
         if start < map_end && map.virtual_address() < end {
             if selected.is_some() || start < map.virtual_address() || end > map_end {
                 return Err(Error::Invalid);
