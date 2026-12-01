@@ -961,7 +961,7 @@ impl<'a> Instance<'a> {
     /// The same retained model's Join bank. Borrowing it grants no right to
     /// publish during a Flight; its unsafe writer requires all readers drained.
     pub fn join_policy(&self) -> Option<crate::model::join::Bank<'_>> {
-        self.engine.join_policy()
+        self.engine.native.as_ref().and_then(|native| native.join_policy())
     }
     /// This Instance's KV heat at `now` (`policy::kv`), which the VRAM
     /// pressure path reads: 0 is cold.
@@ -1055,21 +1055,21 @@ impl<'a> Instance<'a> {
         // are borrowed mutably: publication goes through the same bank, and
         // its facts through the engine's own source view.
         let source = |layer, key| self.engine.join_source(layer, key);
-        let join = self.engine.join_policy().map(|bank| (
+        let join = self.engine.native.as_ref().and_then(|native| native.join_policy()).map(|bank| (
             &source as &dyn Fn(u32, u32) -> Result<crate::model::join::Eligibility>, bank,
         ));
         if let Some(next) = self.loaded.place(
             self.placement,
             counters,
             link,
-            self.engine.swap_table(),
+            self.engine.native.as_ref().and_then(|native| native.swap_table()),
             &inputs,
             join,
         ) {
             self.placement = next;
             self.engine.set_placement(next);
         }
-        if let Some(drafts) = self.engine.draft_table() {
+        if let Some(drafts) = self.engine.native.as_mut().and_then(|native| native.draft_table()) {
             self.loaded.draft(drafts, &inputs);
         }
     }

@@ -28,9 +28,6 @@ impl Gpu<'_> {
             native.set_placement(table)
         }
     }
-    pub fn join_policy(&self) -> Option<crate::model::join::Bank<'_>> {
-        self.native.as_ref().and_then(|native| native.join_policy())
-    }
     pub fn join_source(&self, layer: u32, key: u32) -> Result<crate::model::join::Eligibility> {
         self.native
             .as_ref()
@@ -46,12 +43,6 @@ impl Gpu<'_> {
         self.native
             .as_ref()
             .and_then(|native| native.placement_counters())
-    }
-    pub fn swap_table(&self) -> Option<&dyn crate::engine::policy::SwapTable> {
-        self.native.as_ref().and_then(|native| native.swap_table())
-    }
-    pub fn draft_table(&mut self) -> Option<&mut dyn crate::engine::policy::DraftTable> {
-        self.native.as_mut().and_then(|native| native.draft_table())
     }
     pub fn prefill_quantum(&mut self, requested: u32, _initial: u32, work: &[Work]) -> Result<u32> {
         // One row budget belongs to the entire Step. Decode consumes one row
