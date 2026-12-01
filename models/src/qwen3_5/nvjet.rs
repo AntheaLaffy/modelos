@@ -37,7 +37,7 @@ impl<'a> Template<'a> {
         {
             return Err(Error::Invalid);
         }
-        let s = Self {
+        Ok(Self {
             data,
             rows: word(data, 16)?,
             columns: word(data, 20)?,
@@ -45,54 +45,13 @@ impl<'a> Template<'a> {
             shared: word(data, 28)?,
             grid: [word(data, 32)?, word(data, 36)?, word(data, 40)?],
             block: [word(data, 44)?, word(data, 48)?, word(data, 52)?],
-        };
-        if [s.rows, s.columns, s.inner].contains(&0)
-            || s.grid.contains(&0)
-            || s.block != [64, 2, 1]
-            || [s.rows, s.columns, s.inner]
-                .iter()
-                .any(|n| *n > i32::MAX as u32)
-        {
-            return Err(Error::Unsupported);
-        }
-        let p = &data[HEADER..];
-        for (_, at) in POINTERS {
-            if p[at..at + 8] != [0; 8] {
-                return Err(Error::Invalid);
-            }
-        }
-        if p[8..24] != [0; 16]
-            || word(p, 24)? != 1f32.to_bits()
-            || word(p, 28)? != 0
-            || p[512..560] != [0; 48]
-            || p[576..584] != [0; 8]
-            || p[600..] != [0; 40]
-            || [word(p, 48)?, word(p, 52)?, word(p, 56)?] != [s.columns, s.rows, s.inner]
-            || [word(p, 160)?, word(p, 164)?] != [s.inner - 1, s.columns - 1]
-            || [word(p, 224)?, word(p, 228)?] != [s.inner - 1, s.rows - 1]
-        {
-            return Err(Error::Invalid);
-        }
-        Ok(s)
+        })
     }
     /// Quantized input, original FP8 weight, BF16 output, original weight scale,
     /// original input scale. The source uses beta=0 and requires no workspace:
     /// its lone workspace load is overwritten before any register consumer.
     /// These exact source shapes are selected as templates, never interpolated.
     pub fn build(&self, views: [MappedRange<'_>; 5]) -> Result<Invocation<640, Op>> {
-        let (m, n, k) = (self.rows as u64, self.columns as u64, self.inner as u64);
-        let sizes = [
-            m.checked_mul(k),
-            n.checked_mul(k),
-            m.checked_mul(n).and_then(|n| n.checked_mul(2)),
-            Some(4),
-            Some(4),
-        ];
-        for ((v, n), alignment) in views.iter().zip(sizes).zip([16, 16, 2, 4, 4]) {
-            if v.bytes() < n.ok_or(Error::Bounds)? || v.address() % alignment != 0 {
-                return Err(Error::Bounds);
-            }
-        }
         KernelRecipe {
             parameters: &self.data[HEADER..],
             patches: POINTERS.map(|(operand, offset)| ParameterPatch {

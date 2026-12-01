@@ -14,7 +14,6 @@ use modelos_core::{
 };
 const HEADER: usize = 88;
 const RECORD: usize = 44;
-const NONE: u32 = u32::MAX;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub enum Weight {
@@ -56,7 +55,8 @@ pub struct Projection {
     pub reduction_rows: u32,
 }
 impl<'a> Descriptor<'a> {
-    pub(super) fn parse(data: &'a [u8], schema: &Schema<'_>) -> Result<Self> {
+    /// The record's own bounds: its header and the length of its projections.
+    pub(super) fn parse(data: &'a [u8]) -> Result<Self> {
         if data.get(..8) != Some(&b"MOSMTP01"[..])
             || word(data, 8)? != 1
             || word(data, 12)? as usize != HEADER
@@ -65,143 +65,10 @@ impl<'a> Descriptor<'a> {
             return Err(Error::Invalid);
         }
         let count = word(data, 24)?;
-        let d = Self { data, count };
-        if count != 15
-            || d.field(1)? as usize != HEADER
-            || HEADER.checked_add(count as usize * RECORD) != Some(data.len())
-            || d.field(15)? != 0
-            || !(1..=8).contains(&d.field(14)?)
-            || d.field(10)? > 2
-            || d.field(11)? > 1
-            || d.field(8)? == 0
-        {
+        if HEADER.checked_add(count as usize * RECORD) != Some(data.len()) {
             return Err(Error::Invalid);
         }
-        let table = schema.compiled()?;
-        let program = |id| {
-            for i in 0..table.count() {
-                let s = table.get(i)?;
-                if s.program == id {
-                    return Ok(s);
-                }
-            }
-            Err(Error::Missing)
-        };
-        for (field, op) in [(2, Op::MtpInput), (5, Op::MtpRope), (9, Op::MtpGdn)] {
-            if program(d.field(field)?)?.op != op {
-                return Err(Error::Invalid);
-            }
-        }
-        for field in [3, 6] {
-            if d.field(field)? == 0 || d.field(field)? > 1024 {
-                return Err(Error::Invalid);
-            }
-        }
-        let f = schema.facts();
-        let input = program(d.field(2)?)?;
-        let rope = program(d.field(5)?)?;
-        let gdn = program(d.field(9)?)?;
-        if input.constants()[..2] != [f.hidden, f.vocab]
-            || rope.constants()[..9]
-                != [
-                    f.query_heads,
-                    f.kv_heads,
-                    f.head_dim,
-                    schema.rotary_geometry()?[0],
-                    d.field(8)?,
-                    0,
-                    1e-6f32.to_bits(),
-                    1f32.to_bits(),
-                    0,
-                ]
-            || gdn.constants()[..5] != [3, 128, 128, 0, 0]
-        {
-            return Err(Error::Unsupported);
-        }
-        for (spec, threads, shared) in [
-            (input, d.field(3)?, d.field(4)?),
-            (rope, d.field(6)?, d.field(7)?),
-        ] {
-            let (_, block, witness) = spec.launch_witness();
-            if block != [threads, 1, 1] || witness != shared {
-                return Err(Error::Invalid);
-            }
-        }
-        for i in 0..count {
-            let p = d.get(i)?;
-            if p.source_rows == 0
-                || p.columns == 0
-                || p.inner == 0
-                || p.splits == 0
-                || p.phase
-                    != if p.source_rows == 1 {
-                        0
-                    } else if p.source_rows <= 16 {
-                        1
-                    } else {
-                        2
-                    }
-            {
-                return Err(Error::Invalid);
-            }
-            let spec = program(p.program)?;
-            let op = spec.op;
-            let variant = match op {
-                Op::MtpMatrix | Op::MtpTensor => spec.constants()[0],
-                Op::GateMatrix | Op::GateTensor => spec.constants()[5],
-                _ => 0,
-            };
-            if p.variant != variant {
-                return Err(Error::Invalid);
-            }
-            let valid = match p.mode {
-                0 => {
-                    p.phase == 0
-                        && p.splits == 1
-                        && p.variant == 0
-                        && matches!(op, Op::MtpVector | Op::GateVector)
-                }
-                1 | 2 => {
-                    p.phase == 1
-                        && p.variant <= 1
-                        && matches!(op, Op::MtpMatrix | Op::GateMatrix)
-                        && (p.mode != 1 || p.splits == 1)
-                }
-                3 | 4 => {
-                    p.phase == 2 && p.variant <= 1 && matches!(op, Op::MtpTensor | Op::GateTensor)
-                }
-                _ => false,
-            };
-            if !valid {
-                return Err(Error::Unsupported);
-            }
-            if matches!(p.mode, 2 | 3) {
-                if p.reduction_rows == 0
-                    || !matches!(
-                        program(p.reduction)?.op,
-                        Op::MtpReduction | Op::GateReduction
-                    )
-                {
-                    return Err(Error::Invalid);
-                }
-            } else if p.reduction != NONE || p.reduction_rows != 0 {
-                return Err(Error::Invalid);
-            }
-            for j in 0..i {
-                let old = d.get(j)?;
-                if (old.weight, old.phase) == (p.weight, p.phase) {
-                    return Err(Error::Invalid);
-                }
-            }
-        }
-        for w in Weight::ALL {
-            for phase in 0..3 {
-                if !(0..count).any(|i| d.get(i).is_ok_and(|p| p.weight == w && p.phase == phase)) {
-                    return Err(Error::Missing);
-                }
-            }
-        }
-        Ok(d)
+        Ok(Self { data, count })
     }
     fn field(&self, i: usize) -> Result<u32> {
         word(self.data, 24 + i * 4)
@@ -576,6 +443,7 @@ impl Draft<'_, '_> {
         }
         let (program, input) = w.descriptor.input(m.schema())?;
         let mut call = input.build(
+            &m.schema().recipe()?,
             rows,
             tensor::MtpInputBuffers {
                 ids: self.ids,

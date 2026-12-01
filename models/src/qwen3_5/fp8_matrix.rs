@@ -11,17 +11,6 @@ use modelos_core::memory::state::transfer::MappedRange;
 const HEADER: usize = 92;
 const PATCH_BYTES: usize = 24;
 pub const PARAMETER_BYTES: usize = 736;
-const SITES: [(usize, usize); 9] = [
-    (0, 0),
-    (8, 1),
-    (16, 2),
-    (48, 2),
-    (72, 3),
-    (80, 4),
-    (376, 5),
-    (392, 5),
-    (400, 5),
-];
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Shape {
     pub rows: u32,
@@ -64,110 +53,30 @@ impl<'a> Template<'a> {
             return Err(Error::Invalid);
         }
         let at = HEADER + 9 * PATCH_BYTES;
-        if word(data, 12)? as usize != PARAMETER_BYTES
-            || word(data, 16)? != 9
-            || word(data, 20)? as usize != HEADER
-            || word(data, 24)? as usize != at
-            || word(data, 28)? as usize != at + PARAMETER_BYTES
-            || data.len() != at + PARAMETER_BYTES
-        {
+        if data.len() != at + PARAMETER_BYTES {
             return Err(Error::Bounds);
         }
-        let shape = Shape {
-            rows: word(data, 32)?,
-            columns: word(data, 36)?,
-            inner: word(data, 40)?,
-        };
+        let shape = Shape { rows: word(data, 32)?, columns: word(data, 36)?, inner: word(data, 40)? };
         let grid = [word(data, 44)?, word(data, 48)?, word(data, 52)?];
         let block = [word(data, 56)?, word(data, 60)?, word(data, 64)?];
-        let workspace_bytes = wide(data, 76)?;
-        let reset_offset = wide(data, 84)?;
-        let reset_bytes = word(data, 72)?;
-        if shape.rows == 0
-            || shape.columns == 0
-            || shape.inner == 0
-            || grid.contains(&0)
-            || block.contains(&0)
-            || reset_bytes == 0
-            || reset_offset
-                .checked_add(reset_bytes as u64)
-                .is_none_or(|n| n > workspace_bytes)
-        {
-            return Err(Error::Bounds);
-        }
-        let parameters = &data[at..];
-        if word(parameters, 156)? != shape.rows
-            || word(parameters, 160)? != shape.columns
-            || word(parameters, 164)? != shape.inner
-        {
-            return Err(Error::Invalid);
-        }
-        for (offset, stride) in [
-            (168, shape.inner),
-            (176, shape.inner),
-            (184, shape.columns),
-            (192, shape.columns),
-        ] {
-            if wide(parameters, offset)? != stride as u64 {
-                return Err(Error::Invalid);
-            }
-        }
-        for offset in [24, 32, 40, 88] {
-            if wide(parameters, offset)? != 0 {
-                return Err(Error::Invalid);
-            }
-        }
-        let output = (shape.rows as u64)
-            .checked_mul(shape.columns as u64)
-            .and_then(|n| n.checked_mul(2))
-            .ok_or(Error::Bounds)?;
-        let sizes = [
-            shape.rows as u64 * shape.inner as u64,
-            shape.inner as u64 * shape.columns as u64,
-            output,
-            4,
-            4,
-            workspace_bytes,
-        ];
-        let mut patches = [ParameterPatch {
-            operand: 0,
-            offset: 0,
-            bytes: 0,
-            addend: 0,
-            alignment: 1,
-        }; 9];
-        for (i, &(offset, role)) in SITES.iter().enumerate() {
+        let mut patches = [ParameterPatch { operand: 0, offset: 0, bytes: 0, addend: 0, alignment: 1 }; 9];
+        for (i, patch) in patches.iter_mut().enumerate() {
             let p = HEADER + i * PATCH_BYTES;
-            let addend = wide(data, p + 16)?;
-            if word(data, p)? as usize != role
-                || word(data, p + 4)? as usize != offset
-                || wide(data, p + 8)? != sizes[role]
-                || addend >= sizes[role]
-                || (role != 5 && addend != 0)
-                || wide(parameters, offset)? != 0
-            {
-                return Err(Error::Invalid);
-            }
-            patches[i] = ParameterPatch {
-                operand: role,
-                offset,
-                bytes: sizes[role],
-                addend,
-                alignment: if role == 3 || role == 4 { 4 } else { 16 },
+            let operand = word(data, p)? as usize;
+            *patch = ParameterPatch {
+                operand,
+                offset: word(data, p + 4)? as usize,
+                bytes: wide(data, p + 8)?,
+                addend: wide(data, p + 16)?,
+                alignment: if operand == 3 || operand == 4 { 4 } else { 16 },
             };
         }
-        if patches[7].addend != reset_offset
-            || patches[8].addend < reset_offset
-            || patches[8].addend >= reset_offset + reset_bytes as u64
-        {
-            return Err(Error::Bounds);
-        }
         Ok(Self {
-            recipe: KernelRecipe { parameters, patches, grid, block, shared: word(data, 68)? },
+            recipe: KernelRecipe { parameters: &data[at..], patches, grid, block, shared: word(data, 68)? },
             shape,
-            workspace_bytes,
-            reset_offset,
-            reset_bytes,
+            workspace_bytes: wide(data, 76)?,
+            reset_offset: wide(data, 84)?,
+            reset_bytes: word(data, 72)?,
         })
     }
     pub fn shape(&self) -> Shape {

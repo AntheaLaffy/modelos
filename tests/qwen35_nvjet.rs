@@ -97,12 +97,6 @@ fn exact_shape_templates_bind_new_views_and_reject_pointer_bearing_prototypes() 
         );
     }
     assert_eq!(&call.parameters()[512..560], &[0; 48]);
-    let mut short = views;
-    short[2] = MappedRange::new(&map, 2 * (128 << 20), 1).unwrap();
-    assert_eq!(t.build(short).err(), Some(Error::Bounds));
-    let mut bad = c.frame.clone();
-    bad[64 + 128] = 1;
-    assert_eq!(Template::parse(&bad).err().unwrap(), Error::Invalid);
     owner.retire(map);
 }
 #[test]

@@ -126,7 +126,7 @@ fn original_mtp_input_shares_embedding_and_reconstructs_the_strided_concat() {
             hidden_norm: v[4],
             concat,
         };
-        let call = spec.build(w[0], buffers(v[5])).unwrap();
+        let call = spec.build(&Recipe::parse(&recipe::matrix()).unwrap(), w[0], buffers(v[5])).unwrap();
         let grid = core::array::from_fn(|_| word(&mut p));
         let block = core::array::from_fn(|_| word(&mut p));
         let shared = word(&mut p);

@@ -710,6 +710,12 @@ fn fp4_silu_quant() -> Frame {
     f.slots = (0..5).map(|i| (i, 8 + 8 * i)).collect();
     f
 }
+/// The MTP input: embedding lookup, two Gemma norms and the hidden
+/// concatenation, 80 bytes. Arguments: rows. Operands: ids, embedding,
+/// embedding norm, hidden, hidden norm, and the two halves of the concatenation.
+fn mtp_input() -> Frame {
+    pointers(80, 1, 7, &[(56, 4, 0), (60, 4, 0)])
+}
 /// The nine parallel GDN prefill entries and the strided Q/K/V materialization:
 /// `(name, bytes, pointers, [(offset, width, argument)])`. Arguments are the
 /// words listed, in the order of first use.
@@ -1037,7 +1043,7 @@ pub fn matrix() -> Vec<u8> {
         qk_norm(), rope(), kv_store(), silu(), decode_partial(), decode_merge(), metadata(), extend(),
         embedding(), cast(), argmax(), gdn_convolution(), gdn_recurrence(), gdn_norm(), gdn_mtp(),
         rope_mtp(), rope_packed(), sigmoid_gate(), kv_store_fp8(), fp8_quant(), fp8_gemv(),
-        paged_attention(), attention_merge(), float8(), logits_cast(), kv_divide(), fp4_quant(), fp4_silu_quant(),
+        paged_attention(), attention_merge(), float8(), logits_cast(), kv_divide(), fp4_quant(), fp4_silu_quant(), mtp_input(),
     ]
     .into_iter()
     .chain((0..PREFILL.len()).map(prefill))
@@ -1062,7 +1068,7 @@ pub fn matrix() -> Vec<u8> {
         "rms_norm", "add_rms_norm", "rms_norm_upstream", "add_rms_norm_upstream", "qk_norm", "rope", "kv_store", "silu",
         "decode_partial", "decode_merge", "metadata", "extend", "embedding", "cast", "argmax", "gdn_convolution",
         "gdn_recurrence", "gdn_norm", "gdn_mtp", "rope_mtp", "rope_packed", "sigmoid_gate", "kv_store_fp8",
-        "fp8_quant", "fp8_gemv", "paged_attention", "attention_merge", "float8", "logits_cast", "kv_divide", "fp4_quant", "fp4_silu_quant",
+        "fp8_quant", "fp8_gemv", "paged_attention", "attention_merge", "float8", "logits_cast", "kv_divide", "fp4_quant", "fp4_silu_quant", "mtp_input",
     ].into_iter().chain(PREFILL.map(|p| p.0)).enumerate() {
         entries.push(Entry { name, frame: 4 + frame as u32, consts: vec![] });
     }

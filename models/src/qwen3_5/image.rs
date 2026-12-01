@@ -280,7 +280,7 @@ impl<'a> Schema<'a> {
             return Ok(None);
         }
         let end = self.compiled_parts()?.1;
-        super::mtp::Descriptor::parse(self.data.get(end..).ok_or(Error::Bounds)?, self).map(Some)
+        super::mtp::Descriptor::parse(self.data.get(end..).ok_or(Error::Bounds)?).map(Some)
     }
     pub fn template(&self, index: u32) -> Result<(u32, Template<'a>)> {
         if index >= self.templates()? {

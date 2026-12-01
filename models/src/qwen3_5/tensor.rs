@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Shared original PyTorch embedding and SGLang dense SiLU call factories.
-use super::{commands::Command, gate::record, Invocation, Op};
-use modelos_core::gpu::{program::Recipe, Error, Result};
+use super::{commands::Command, gate::{frame_at, record}, Invocation, Op};
+use modelos_core::gpu::{program::Recipe, Result};
 use modelos_core::memory::state::transfer::MappedRange;
 pub fn silu(
     recipe: &Recipe<'_>,
@@ -55,15 +55,8 @@ impl MtpInput {
     /// The selected original entry consumes int32 IDs and BF16 operands.
     /// Its two output pointers are halves of one row-strided concatenation,
     /// not two independently allocated dense output matrices.
-    pub fn build(&self, rows: u32, b: MtpInputBuffers<'_>) -> Result<Invocation<96, Op>> {
-        let mut call = Invocation {
-            op: Op::Embedding,
-            data: [0; 96],
-            used: 80,
-            grid: [rows * 2, 1, 1],
-            block: [self.threads, 1, 1],
-            shared: self.shared,
-        };
+    pub fn build(&self, recipe: &Recipe<'_>, rows: u32, b: MtpInputBuffers<'_>) -> Result<Invocation<96, Op>> {
+        let half = b.concat.address() + self.hidden as u64 * 2;
         let addresses = [
             b.ids.address(),
             b.embedding.address(),
@@ -71,18 +64,8 @@ impl MtpInput {
             b.hidden.address(),
             b.hidden_norm.address(),
             b.concat.address(),
-            (b.concat.address() + self.hidden as u64 * 2),
+            half,
         ];
-        // All seven pointer alignments are part of this witnessed Triton
-        // specialization (tt.divisibility16), including the second half.
-        if addresses.iter().any(|p| p % 16 != 0) {
-            return Err(Error::Bounds);
-        }
-        for (i, address) in addresses.into_iter().enumerate() {
-            call.wide(i * 8, address);
-        }
-        call.word(56, rows);
-        call.word(60, rows);
-        Ok(call)
+        frame_at(recipe, b"mtp_input", Op::Embedding, &[rows.into()], &addresses, ([rows * 2, 1, 1], [self.threads, 1, 1], self.shared))
     }
 }

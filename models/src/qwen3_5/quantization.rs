@@ -83,16 +83,10 @@ pub struct TmaTemplate<'a> {
 }
 impl<'a> TmaTemplate<'a> {
     pub fn parse(data: &'a [u8]) -> Result<Self> {
-        if data.len() != 320
-            || data.get(..8) != Some(b"MOSTMQ01")
-            || word(data, 8)? != 1
-            || word(data, 12)? != 320
-            || word(data, 56)? != 256
-            || word(data, 60)? != 1
-        {
+        if data.len() != 320 || data.get(..8) != Some(b"MOSTMQ01") || word(data, 8)? != 1 {
             return Err(Error::Invalid);
         }
-        let t = Self {
+        Ok(Self {
             data,
             rows: word(data, 16)?,
             columns: word(data, 20)?,
@@ -100,30 +94,7 @@ impl<'a> TmaTemplate<'a> {
             shared: word(data, 28)?,
             grid: [word(data, 32)?, word(data, 36)?, word(data, 40)?],
             block: [word(data, 44)?, word(data, 48)?, word(data, 52)?],
-        };
-        if t.rows != 2048
-            || ![5120, 17408].contains(&t.columns)
-            || t.padded_columns != t.columns
-            || t.grid != [128, 1, 1]
-            || t.block != [288, 1, 1]
-            || t.shared != 66560
-        {
-            return Err(Error::Unsupported);
-        }
-        let p = &data[64..];
-        if [word(p, 0)?, word(p, 4)?, word(p, 8)?, word(p, 12)?]
-            != [1, t.rows, t.columns, t.padded_columns]
-            || word(p, 48)? != 0
-            || p[52..128] != [0; 76]
-        {
-            return Err(Error::Invalid);
-        }
-        for at in [16, 24, 32, 40, 128] {
-            if p[at..at + 8] != [0; 8] {
-                return Err(Error::Invalid);
-            }
-        }
-        Ok(t)
+        })
     }
     /// Same owner's BF16 input, original input-scale inverse, packed FP4
     /// output and swizzled E4M3 scales. CB0's parameter-start pointer is

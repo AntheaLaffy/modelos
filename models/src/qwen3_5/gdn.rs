@@ -303,7 +303,6 @@ impl MtpVerification<'_, '_> {
                 },
             )
         };
-        let mut first = 0u32;
         let history = |slot: u32, column: u32| -> Result<u64> {
             Ok(self.histories.address()
                 + ((slot as u64 * r.state_columns as u64 + column as u64) * (cell)))
@@ -318,7 +317,7 @@ impl MtpVerification<'_, '_> {
                 })?;
             }
         }
-        first = 0u32;
+        let mut first = 0u32;
         for (i, q) in self.requests.iter().enumerate() {
             for t in 0..q.tokens {
                 emit(self.programs[0], &row(first + t, i)?, &mut sink)?;

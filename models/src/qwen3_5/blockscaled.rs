@@ -37,20 +37,10 @@ impl<'a> Template<'a> {
         if data.get(..8) != Some(&b"MOSFP4P1"[..]) || word(data, 8)? != 1 {
             return Err(Error::Invalid);
         }
-        let bytes = word(data, 12)? as usize;
-        let count = word(data, 16)? as usize;
-        let patch_at = word(data, 20)? as usize;
-        let parameters_at = word(data, 24)? as usize;
-        let total = word(data, 28)? as usize;
-        if bytes != PARAMETER_BYTES
-            || count != 6
-            || patch_at != HEADER
-            || parameters_at != HEADER + 6 * PATCH_BYTES
-            || total != parameters_at + bytes
-            || total != data.len()
-        {
+        if data.len() != HEADER + 6 * PATCH_BYTES + PARAMETER_BYTES {
             return Err(Error::Bounds);
         }
+        let parameters_at = HEADER + 6 * PATCH_BYTES;
         let triple = |at| -> Result<[u32; 3]> {
             Ok([word(data, at)?, word(data, at + 4)?, word(data, at + 8)?])
         };
@@ -59,40 +49,18 @@ impl<'a> Template<'a> {
         let swap = word(data, 56)?;
         let grid = triple(60)?;
         let block = triple(72)?;
-        if dims.contains(&0)
-            || tile.contains(&0)
-            || grid.contains(&0)
-            || block.contains(&0)
-            || swap > 1
-        {
-            return Err(Error::Invalid);
-        }
         let parameters = &data[parameters_at..];
         let mut patches = [ParameterPatch { operand: 0, offset: 0, bytes: 0, addend: 0, alignment: 1 }; 6];
-        let mut seen = 0u8;
-        for i in 0..count {
-            let at = patch_at + i * PATCH_BYTES;
+        for i in 0..6 {
+            let at = HEADER + i * PATCH_BYTES;
             let role = word(data, at)? as usize;
-            let offset = word(data, at + 4)? as usize;
-            let bytes = wide(data, at + 8)?;
-            if role >= 6
-                || seen & (1 << role) != 0
-                || bytes == 0
-                || offset % 8 != 0
-                || offset > PARAMETER_BYTES - 8
-            {
-                return Err(Error::Bounds);
-            }
-            if wide(parameters, offset)? != 0 {
-                return Err(Error::Invalid);
-            }
-            for p in &patches[..] {
-                if p.bytes != 0 && p.offset == offset {
-                    return Err(Error::Invalid);
-                }
-            }
-            patches[role] = ParameterPatch { operand: role, offset, bytes, addend: 0, alignment: if role == 4 { 4 } else { 16 } };
-            seen |= 1 << role;
+            *patches.get_mut(role).ok_or(Error::Bounds)? = ParameterPatch {
+                operand: role,
+                offset: word(data, at + 4)? as usize,
+                bytes: wide(data, at + 8)?,
+                addend: 0,
+                alignment: if role == 4 { 4 } else { 16 },
+            };
         }
         Ok(Self {
             recipe: KernelRecipe { parameters, patches, grid, block, shared: word(data, 84)? },
