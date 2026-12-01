@@ -262,13 +262,7 @@ impl WeightReader {
             return Ok(false);
         };
         // Each lane's Step is posted with that lane's one device (`poll`).
-        match Step::new(self.next, &[Node { device: 0, ..node }], &[]) {
-            Ok(step) => self.steps[lane] = Some(step),
-            Err(_) => {
-                self.lanes.abort(lane);
-                return Err(Error::Invalid);
-            }
-        }
+        self.steps[lane] = Some(Step::new(self.next, &[Node { device: 0, ..node }], &[])?);
         self.next += 1;
         Ok(true)
     }
@@ -489,13 +483,7 @@ impl ReadLanes {
         let Some((lane, node)) = self.plan(disk, source, to, tag)? else {
             return Ok(false);
         };
-        match step.append(node) {
-            Ok(index) => self.nodes[lane] = index,
-            Err(error) => {
-                self.abort(lane);
-                return Err(error);
-            }
-        }
+        self.nodes[lane] = step.append(node)?;
         Ok(true)
     }
     /// The tag of a read whose node fenced, its payload copied out of the
