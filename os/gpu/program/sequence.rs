@@ -1079,7 +1079,7 @@ struct Invocation {
             bytes: 8192,
         };
         let done = template
-            .prepare(&mut storage, &[operands], false, false, &[], None)
+            .prepare(&mut storage, &[operands], false, &[], None)
             .unwrap();
         assert_eq!(template.key(), key);
         assert_eq!(&storage.descriptor_bytes[..done.bytes], &before[..done.bytes]);
@@ -1389,7 +1389,7 @@ struct Invocation {
         let mut reused = Slot::new();
         let mut original_slot = reused.storage(&from, initialize);
         let replayed = template
-            .prepare(&mut original_slot, &new_copies, false, false, &workers, same_readback)
+            .prepare(&mut original_slot, &new_copies, false, &workers, same_readback)
             .unwrap();
         let mut direct = Slot::new();
         let mut direct_slot = direct.storage(&from, initialize);
@@ -1413,7 +1413,7 @@ struct Invocation {
         let mut second = Slot::new();
         let mut target = second.storage(&to, initialize);
         let rebound = template
-            .prepare(&mut target, &new_copies, true, false, &workers, moved_readback)
+            .prepare(&mut target, &new_copies, false, &workers, moved_readback)
             .unwrap();
 
         let mut fresh = Slot::new();
@@ -1464,7 +1464,7 @@ struct Invocation {
         let mut worker_slot = Slot::new();
         let mut worker_target = worker_slot.storage(&to, initialize);
         let moved = worker_template
-            .prepare(&mut worker_target, &[new_copies[1], worker_data], true, false, &workers, moved_readback)
+            .prepare(&mut worker_target, &[new_copies[1], worker_data], false, &workers, moved_readback)
             .unwrap();
         let push = &worker_target.push_words[..moved.words];
         assert_written(&ports[2].bind(worker_target.signal.address(), Some(workers[2])), worker_data, push);

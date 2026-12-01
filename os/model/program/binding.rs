@@ -106,7 +106,6 @@ impl Drop for SlotLease<'_, '_> {
 pub struct InstalledProgram<'a> {
     program: u64,
     template: ProgramTemplate<'a>,
-    recorded_slot: usize,
     readback: Option<MappedRange<'a>>,
 }
 
@@ -126,7 +125,6 @@ pub fn install<'a>(
     Ok(InstalledProgram {
         program,
         template: ProgramTemplate::retain(key, recorded, copies, storage)?,
-        recorded_slot: slot.index(),
         readback: sampled.then(|| slot.storage().readback),
     })
 }
@@ -151,14 +149,12 @@ pub unsafe fn bind<'s, 'a, 'd>(
     workers: &'d [&'d CoherentFlag<'d>],
 ) -> Result<BoundProgram<'s, 'a, 'd>> {
     let areas = slot.storage();
-    let relocated = slot.index() != record.recorded_slot;
     let current = slot.slot.bound.replace(0) == record.program;
     let recording = record
         .template
         .prepare(
             &mut storage,
             copies,
-            relocated,
             current,
             workers,
             record.readback.map(|source| (source, areas.readback)),

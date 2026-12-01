@@ -66,7 +66,7 @@ impl<'a> ProgramTemplate<'a> {
     }
 
     /// Restore the recording and bind its declared COPY and readback ports.
-    /// The bind owner establishes whether the slot's Mapping identities changed.
+    /// The slot counts as relocated when its addresses differ from the recorded ones.
     /// `current` says the slot already holds this recording as an earlier bind
     /// left it: only the per-Step sites are written again. A refused
     /// preparation leaves the slot unpublished.
@@ -74,7 +74,6 @@ impl<'a> ProgramTemplate<'a> {
         &self,
         storage: &mut Storage<'_>,
         copies: &[CopyOperands],
-        relocated: bool,
         current: bool,
         workers: &[&CoherentFlag<'_>],
         readback: Option<(MappedRange<'_>, MappedRange<'_>)>,
@@ -85,6 +84,7 @@ impl<'a> ProgramTemplate<'a> {
             self.original.restore(storage);
         }
         let addresses = relocation::SlotAddresses::for_storage(storage);
+        let relocated = addresses != self.original.addresses;
         // The same-slot prefix contains only worker sites and patchable COPY sites.
         relocation::apply(
             &self.original,
