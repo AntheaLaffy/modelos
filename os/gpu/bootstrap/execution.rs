@@ -7,7 +7,6 @@ use crate::{
     engine::{Completion, Device, Op, Posted, Status, Step, Ticket},
     gpu::{
         self,
-        execution::Key,
         gsp::{wide, word, Frame, Received},
     },
     Work,
@@ -232,7 +231,6 @@ impl<'a> Program<'a> {
 #[must_use = "Keep bootstrap resources through whole Step completion or actual reset"]
 pub struct Executor<'a, H: Hardware> {
     program: Program<'a>,
-    key: Key,
     hardware: H,
     tx: &'a mut [u8],
     rx: &'a mut [u8],
@@ -252,28 +250,15 @@ pub struct Executor<'a, H: Hardware> {
     next_sequence: u32,
 }
 impl<'a, H: Hardware> Executor<'a, H> {
-    /// Refusal returns every original owner and leaves hardware/scratch intact.
     pub fn new(
         program: Program<'a>,
-        key: Key,
         hardware: H,
         tx: &'a mut [u8],
         rx: &'a mut [u8],
         copy: &'a mut [u8],
-    ) -> core::result::Result<
-        Self,
-        (
-            Error,
-            Program<'a>,
-            H,
-            &'a mut [u8],
-            &'a mut [u8],
-            &'a mut [u8],
-        ),
-    > {
-        Ok(Self {
+    ) -> Self {
+        Self {
             program,
-            key,
             hardware,
             tx,
             rx,
@@ -291,11 +276,7 @@ impl<'a, H: Hardware> Executor<'a, H> {
             identities: super::identity::Trace::default(),
             scheduling: super::schedule::Trace::default(),
             next_sequence: 1,
-        })
-    }
-    /// Exact metadata used by the same enclosing Step's GPU Op.
-    pub fn key(&self) -> Key {
-        self.key
+        }
     }
     /// Current original tape byte offset; observation only.
     pub fn offset(&self) -> usize {
@@ -558,12 +539,9 @@ fn engine(_: Error) -> crate::Error {
     crate::Error::Engine
 }
 impl<H: Hardware> Device for Executor<'_, H> {
-    fn post(&mut self, ticket: Ticket, op: &Op<'_>, _batch: &[Work]) -> crate::Result<Posted> {
+    fn post(&mut self, ticket: Ticket, _op: &Op<'_>, _batch: &[Work]) -> crate::Result<Posted> {
         if self.ticket.is_some() {
             return Ok(Posted::Busy);
-        }
-        if !matches!(*op,Op::Gpu{program,segment,bindings}if self.key==Key{program,segment,bindings}) {
-            return Err(crate::Error::Invalid);
         }
         self.ticket = Some(ticket);
         Ok(Posted::Accepted)

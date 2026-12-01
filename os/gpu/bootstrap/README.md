@@ -5,7 +5,7 @@ GPU code. Native context parsing alone grants no device readiness.
 
 The public execution interface is `execution::Executor`, an Engine `Device`.
 `Program::parse` admits the complete immutable tape before hardware writes;
-`Executor::new` admits exact retained physical resources and charged scratch.
+`Executor::new` takes the retained physical resources and charged scratch.
 Each poll advances one operation or at most 4 KiB of a store/copy. `finish`
 requires the same exact nonempty Op and whole completed activation Step.
 It returns retained `Booted` resources, not initialized weights or model Ready.

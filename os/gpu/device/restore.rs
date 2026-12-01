@@ -11,7 +11,6 @@ use crate::{
             execution::{Booted, Executor},
             ports::Mapped,
         },
-        execution::Key,
     },
     platform::{clock::Rtc, system::Initialized},
     Error, Result,
@@ -94,22 +93,15 @@ impl<'a, S: BlockQueue> Restore<'a, S> {
         let rx = Box::leak(vec![0; rx].into_boxed_slice());
         let copy = Box::leak(vec![0; 4096].into_boxed_slice());
         let id = self.initialized.next_step_id();
-        let key = Key {
-            program: id,
-            segment: 0,
-            bindings: id,
-        };
-        let executor =
-            Executor::new(program, key, hardware, tx, rx, copy).map_err(|_| Error::Invalid)?;
-        self.executor = Some(executor);
+        self.executor = Some(Executor::new(program, hardware, tx, rx, copy));
         self.step = Some(Step::new(
             id,
             &[Node {
                 device: 0,
                 op: Op::Gpu {
-                    program: key.program,
-                    segment: key.segment,
-                    bindings: key.bindings,
+                    program: id,
+                    segment: 0,
+                    bindings: id,
                 },
                 gated: false,
             }],

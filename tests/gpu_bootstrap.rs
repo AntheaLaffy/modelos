@@ -5,7 +5,6 @@ use modelos_core::{
     engine::{Device, Node, Op, Posted, Status, Step, Ticket},
     gpu::{
         bootstrap::execution::{Access, Executor, Hardware, Program, Space},
-        execution::Key,
         gsp::{Frame, Received},
         Error, Result,
     },
@@ -229,19 +228,11 @@ unsafe impl Hardware for Mock {
         }))
     }
 }
-fn key() -> Key {
-    Key {
+fn op() -> Op<'static> {
+    Op::Gpu {
         program: 71,
         segment: 0,
         bindings: 91,
-    }
-}
-fn op() -> Op<'static> {
-    let k = key();
-    Op::Gpu {
-        program: k.program,
-        segment: k.segment,
-        bindings: k.bindings,
     }
 }
 fn step() -> Step<'static> {
@@ -368,9 +359,7 @@ fn mapped_actual_memory_and_same_gsp_queue_drive_the_executor_step() {
         vec![0; p.scratch().1],
         vec![0; 4096],
     );
-    let mut ex = Executor::new(p, key(), h, &mut tx, &mut rx, &mut copy)
-        .ok()
-        .unwrap();
+    let mut ex = Executor::new(p, h, &mut tx, &mut rx, &mut copy);
     let mut s = step();
     s.post_ready(&mut [&mut ex]).unwrap();
     let mut injected = 0;
@@ -516,9 +505,7 @@ fn original_full_control_flow_and_domain_transcript_execute_only_with_simulated_
         reads,
         kinds,
     };
-    let mut ex = Executor::new(p, key(), h, &mut tx, &mut rx, &mut copy)
-        .ok()
-        .unwrap();
+    let mut ex = Executor::new(p, h, &mut tx, &mut rx, &mut copy);
     let mut s = step();
     s.post_ready(&mut [&mut ex]).unwrap();
     let mut polls = 0;
