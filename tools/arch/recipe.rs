@@ -365,6 +365,210 @@ fn gemv() -> Frame {
     f
 }
 
+/// A frame's constant: a field of `width` bytes at `at`.
+fn put(f: &mut Frame, at: u32, width: u32, v: R) {
+    f.fields.push((at, width, false, v));
+}
+/// The FlashInfer CuTe norm, 52 bytes. Arguments: rows hidden epsilon_bits.
+/// Operands: input, weight, output; or hidden, residual, weight when fused.
+fn norm_cute(fused: bool) -> Frame {
+    let mut p = Prog::new(3, 0, 0);
+    let (rows, hidden, eps) = (R::A(0), R::A(1), R::A(2));
+    let (one, threads) = (p.k(1), p.k(128));
+    let per = p.k(if fused { 16 } else { 8 });
+    let bytes = p.mul(hidden, per);
+    let shared = p.addk(bytes, 16);
+    let mut f = frame(52, p, [rows, one, one], [threads, one, one], shared);
+    for at in [8, if fused { 24 } else { 32 }, 40] {
+        put(&mut f, at, 8, rows);
+    }
+    put(&mut f, 48, 4, eps);
+    f.slots = vec![(0, 0), (1, 16), (2, if fused { 32 } else { 24 })];
+    f
+}
+/// The upstream SGLang norm kernels. Arguments: rows hidden epsilon_bits.
+/// Operands: input, weight, output; or hidden, residual, weight when fused.
+fn norm_upstream(fused: bool) -> Frame {
+    let mut p = Prog::new(3, 0, 0);
+    let (rows, hidden, eps) = (R::A(0), R::A(1), R::A(2));
+    let (one, zero, eight, sixteen, thirty_two) = (p.k(1), p.k(0), p.k(8), p.k(16), p.k(32));
+    let (bytes, block, vectors) = if fused {
+        let vectors = p.divf(hidden, sixteen);
+        let groups = p.divc(vectors, thirty_two);
+        (32, p.mul(groups, thirty_two), Some(vectors))
+    } else {
+        (48, p.divf(hidden, eight), None)
+    };
+    let mut f = frame(bytes, p, [rows, one, one], [block, one, one], zero);
+    if let Some(vectors) = vectors {
+        put(&mut f, 24, 4, vectors);
+        put(&mut f, 28, 4, eps);
+    } else {
+        put(&mut f, 24, 8, hidden);
+        put(&mut f, 32, 8, hidden);
+        put(&mut f, 40, 4, rows);
+        put(&mut f, 44, 4, eps);
+    }
+    f.slots = vec![(0, 0), (1, 8), (2, 16)];
+    f
+}
+/// The heads, `(q, kv, packed)` of a packed QKV row: element counts.
+fn packed(p: &mut Prog, qh: R, kvh: R, hd: R) -> (R, R, R) {
+    let (q, kv) = (p.mul(qh, hd), p.mul(kvh, hd));
+    let both = p.add(q, kv);
+    (q, kv, p.add(both, kv))
+}
+/// The grid of the QK norm and rotary: `(q + kv heads) * rows * head_dim / 1024`.
+fn rotary_grid(p: &mut Prog, rows: R, qh: R, kvh: R, hd: R) -> R {
+    let heads = p.add(qh, kvh);
+    let (work, per) = (p.mul(heads, rows), p.k(1024));
+    let work = p.mul(work, hd);
+    p.divf(work, per)
+}
+/// The QK norm, 72 bytes. Arguments: rows q_heads kv_heads head_dim epsilon_bits.
+/// Operands: packed QKV, Q weight, K weight.
+fn qk_norm() -> Frame {
+    let mut p = Prog::new(5, 0, 0);
+    let (rows, qh, kvh, hd, eps) = (R::A(0), R::A(1), R::A(2), R::A(3), R::A(4));
+    let (_, _, qkv) = packed(&mut p, qh, kvh, hd);
+    let (grid, one, threads) = (rotary_grid(&mut p, rows, qh, kvh, hd), p.k(1), p.k(128));
+    let zero = p.k(0);
+    let mut f = frame(72, p, [grid, one, one], [threads, one, one], zero);
+    put(&mut f, 16, 8, qkv);
+    put(&mut f, 24, 8, qkv);
+    put(&mut f, 32, 4, qh);
+    put(&mut f, 36, 4, kvh);
+    put(&mut f, 40, 4, eps);
+    put(&mut f, 64, 4, rows);
+    f.slots = vec![(0, 0), (0, 8), (1, 48), (2, 56)];
+    f
+}
+/// The rotary embedding, 72 bytes. Arguments: rows q_heads kv_heads head_dim.
+/// Operands: packed QKV, cos/sin table, positions.
+fn rope() -> Frame {
+    let mut p = Prog::new(4, 0, 0);
+    let (rows, qh, kvh, hd) = (R::A(0), R::A(1), R::A(2), R::A(3));
+    let (_, _, qkv) = packed(&mut p, qh, kvh, hd);
+    let (bytes, row) = (p.mulk(hd, 2), p.mulk(qkv, 2));
+    let (grid, one, threads) = (rotary_grid(&mut p, rows, qh, kvh, hd), p.k(1), p.k(128));
+    let zero = p.k(0);
+    let mut f = frame(72, p, [grid, one, one], [threads, one, one], zero);
+    put(&mut f, 32, 8, row);
+    put(&mut f, 40, 8, row);
+    put(&mut f, 48, 8, bytes);
+    put(&mut f, 56, 4, qh);
+    put(&mut f, 60, 4, kvh);
+    put(&mut f, 64, 4, rows);
+    f.slots = vec![(0, 0), (0, 8), (1, 16), (2, 24)];
+    f
+}
+/// The KV-slot store, 104 bytes. Arguments: rows q_heads kv_heads head_dim kv_slots.
+/// Operands: the K and V views of the packed QKV, K cache, V cache, slots.
+fn kv_store() -> Frame {
+    let mut p = Prog::new(5, 0, 0);
+    let (rows, qh, kvh, hd, slots) = (R::A(0), R::A(1), R::A(2), R::A(3), R::A(4));
+    let (_, kv, qkv) = packed(&mut p, qh, kvh, hd);
+    let (row, kv_row, one) = (p.mulk(qkv, 2), p.mulk(kv, 2), p.k(1));
+    let (blocks, depth) = (p.k(32), p.k(4));
+    let zero = p.k(0);
+    let mut f = frame(104, p, [rows, one, one], [blocks, depth, one], zero);
+    for (at, v) in [(40, row), (48, row), (56, kv_row), (64, kv_row), (72, one)] {
+        put(&mut f, at, 8, v);
+    }
+    put(&mut f, 80, 4, rows);
+    put(&mut f, 88, 8, slots);
+    f.slots = (0..5).map(|i| (i, 8 * i)).collect();
+    f
+}
+/// The SiLU and multiply, 64 bytes. Arguments: rows columns. Operands: gate/up, output.
+fn silu() -> Frame {
+    let mut p = Prog::new(2, 0, 0);
+    let (rows, columns) = (R::A(0), R::A(1));
+    let (sixteen, groups, one, threads) = (p.k(16), p.k(256), p.k(1), p.k(256));
+    let per_row = p.divf(columns, sixteen);
+    let vectors = p.mul(rows, per_row);
+    let grid = p.divc(vectors, groups);
+    let zero = p.k(0);
+    let mut f = frame(64, p, [grid, one, one], [threads, one, one], zero);
+    put(&mut f, 16, 4, columns);
+    put(&mut f, 20, 4, rows);
+    put(&mut f, 32, 4, one);
+    f.slots = vec![(0, 0), (1, 8)];
+    f
+}
+/// Triton decode attention, partial stage, 168 bytes. Arguments: rows q_heads
+/// kv_heads head_dim maximum scale_bits. Operands: packed QKV, K, V, indptr,
+/// indices, partials, lse, splits, uneven.
+fn decode_partial() -> Frame {
+    let mut p = Prog::new(6, 0, 0);
+    let (rows, qh, kvh, hd, maximum, scale) = (R::A(0), R::A(1), R::A(2), R::A(3), R::A(4), R::A(5));
+    let (_, kv, qkv) = packed(&mut p, qh, kvh, hd);
+    let (width, one, threads, shared) = (p.k(8), p.k(1), p.k(128), p.k(21504));
+    let stride = p.mul(width, hd);
+    let partial = p.mul(qh, stride);
+    let mut f = frame(168, p, [rows, kvh, maximum], [threads, one, one], shared);
+    put(&mut f, 24, 4, scale);
+    let words = [qkv, hd, kv, hd, kv, hd, kv, kv, kv, kv, partial, stride, hd];
+    for (i, v) in words.into_iter().enumerate() {
+        put(&mut f, 72 + 4 * i as u32, 4, v);
+    }
+    f.slots = [0, 8, 16, 32, 40, 48, 56, 64, 144].into_iter().enumerate().map(|(i, at)| (i as u32, at)).collect();
+    f
+}
+/// Triton decode attention, merge stage, 88 bytes. Arguments: rows q_heads head_dim.
+/// Operands: partials, lse, output, indptr, splits.
+fn decode_merge() -> Frame {
+    let mut p = Prog::new(3, 0, 0);
+    let (rows, qh, hd) = (R::A(0), R::A(1), R::A(2));
+    let (width, one, threads, scale) = (p.k(8), p.k(1), p.k(128), p.k(0x3f80_0000));
+    let stride = p.mul(width, hd);
+    let partial = p.mul(qh, stride);
+    let q = p.mul(qh, hd);
+    let zero = p.k(0);
+    let mut f = frame(88, p, [rows, qh, one], [threads, one, one], zero);
+    put(&mut f, 24, 4, scale);
+    for (at, v) in [(48, partial), (52, stride), (56, hd), (60, q), (64, hd)] {
+        put(&mut f, at, 4, v);
+    }
+    f.slots = vec![(0, 0), (1, 8), (2, 16), (3, 32), (4, 40)];
+    f
+}
+/// The split-count metadata program, 64 bytes. Arguments: rows q_heads kv_heads
+/// maximum cores shared. Operands: splits, lengths, uneven.
+fn metadata() -> Frame {
+    let mut p = Prog::new(6, 0, 0);
+    let (one, threads) = (p.k(1), p.k(128));
+    let mut f = frame(64, p, [one, one, one], [threads, one, one], R::A(5));
+    for (at, v) in [(16, 0), (20, 1), (24, 2), (28, 3), (32, 4)] {
+        put(&mut f, at, 4, R::A(v));
+    }
+    f.slots = vec![(0, 0), (1, 8), (2, 40)];
+    f
+}
+/// Triton causal extend attention, 192 bytes. Arguments: rows requests
+/// max_extend new_kv_stride q_heads kv_heads head_dim scale_bits. Operands: q,
+/// new K, new V, output, K cache, V cache, qo, indptr, indices.
+fn extend() -> Frame {
+    let mut p = Prog::new(8, 0, 0);
+    let (_, requests, max_extend, stride) = (R::A(0), R::A(1), R::A(2), R::A(3));
+    let (qh, kvh, hd, scale) = (R::A(4), R::A(5), R::A(6), R::A(7));
+    let (q, kv, packed) = packed(&mut p, qh, kvh, hd);
+    let (group, one_f, tile) = (p.divf(qh, kvh), p.k(0x3f80_0000), p.k(64));
+    let (threads, shared, one) = (p.k(256), p.k(65536), p.k(1));
+    let tiles = p.divc(max_extend, tile);
+    let mut f = frame(192, p, [requests, qh, tiles], [threads, one, one], shared);
+    let words = [scale, one_f, one_f, group, packed, hd, stride, hd, stride, hd, q, hd];
+    let rest = [(14, kv), (15, hd), (16, kv), (17, hd), (18, kv), (19, kv), (20, kv), (21, kv), (22, requests)];
+    for (i, v) in words.into_iter().enumerate() {
+        put(&mut f, 72 + 4 * i as u32, 4, v);
+    }
+    for (i, v) in rest {
+        put(&mut f, 72 + 4 * i, 4, v);
+    }
+    f.slots = (0..9).map(|i| (i, 8 * i)).collect();
+    f
+}
+
 struct Entry {
     name: &'static str,
     frame: u32,
@@ -477,7 +681,10 @@ fn words_of(name: &str, body: &mut Vec<u32>) {
 
 /// The record for the BF16 matrix family.
 pub fn matrix() -> Vec<u8> {
-    let frames = [wmma(), tensor(), splitk(), gemv()];
+    let frames = [
+        wmma(), tensor(), splitk(), gemv(), norm_cute(false), norm_cute(true), norm_upstream(false), norm_upstream(true),
+        qk_norm(), rope(), kv_store(), silu(), decode_partial(), decode_merge(), metadata(), extend(),
+    ];
     let mut entries: Vec<Entry> = vec![];
     for (name, [tm, tn, tk, delta, steps], epi, threads, shared, _, _) in WMMA {
         let mut consts = vec![tm, tn, tk, delta, steps];
@@ -494,6 +701,12 @@ pub fn matrix() -> Vec<u8> {
     entries.push(Entry { name: "splitk", frame: 2, consts: vec![] });
     entries.push(Entry { name: "gemv", frame: 3, consts: vec![1] });
     entries.push(Entry { name: "gemv128", frame: 3, consts: vec![0] });
+    for (frame, name) in [
+        "rms_norm", "add_rms_norm", "rms_norm_upstream", "add_rms_norm_upstream", "qk_norm", "rope", "kv_store", "silu",
+        "decode_partial", "decode_merge", "metadata", "extend",
+    ].into_iter().enumerate() {
+        entries.push(Entry { name, frame: 4 + frame as u32, consts: vec![] });
+    }
     // The library's candidate table: every WMMA entry and the ten candidate tensor entries.
     let mut select = selector();
     let mut candidates = 0;

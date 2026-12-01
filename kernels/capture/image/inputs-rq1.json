@@ -8,22 +8,22 @@
  "catalog": "models/catalog/qwen3-0.6b.toml",
  "native_models": [
   {
-   "directory": "/local-nvme/assets/qwen3-0.6b-native-image-recipe-r2",
+   "directory": "/local-nvme/assets/qwen3-0.6b-native-image-recipe-r3",
    "disk_device": "vda",
    "tokenizer": "/local-nvme/models/qwen3-0.6b/hf/tokenizer.json"
   },
   {
-   "directory": "/local-nvme/assets/qwen3-8b-native-image-recipe-r2",
+   "directory": "/local-nvme/assets/qwen3-8b-native-image-recipe-r3",
    "disk_device": "vdb",
    "tokenizer": "/local-nvme/models/qwen3-8b-hf/tokenizer.json"
   },
   {
-   "directory": "/local-nvme/assets/qwen3guard-gen-0.6b-native-image-recipe-r2",
+   "directory": "/local-nvme/assets/qwen3guard-gen-0.6b-native-image-recipe-r3",
    "disk_device": "vdc",
    "tokenizer": "/local-nvme/models/fine-tunes/Qwen3Guard-Gen-0.6B/tokenizer.json"
   },
   {
-   "directory": "/local-nvme/assets/qwen3guard-gen-8b-native-image-recipe-r2",
+   "directory": "/local-nvme/assets/qwen3guard-gen-8b-native-image-recipe-r3",
    "disk_device": "vdd",
    "tokenizer": "/local-nvme/models/fine-tunes/Qwen3Guard-Gen-8B/tokenizer.json"
   }

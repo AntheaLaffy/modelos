@@ -2,8 +2,7 @@
 //! Image-sized native inference scratch and live forward arguments.
 //! No allocation, transport, captured addresses, Work creation or execution.
 use super::{
-    attention::MAX_KV_SPLITS,
-    model::{Forward, ForwardConfig, Layer},
+    model::{Forward, ForwardConfig, Layer, MAX_KV_SPLITS},
     Error, Result,
 };
 /// The original forward permits up to eight split-K down-projection partials.
@@ -221,8 +220,8 @@ pub fn norm_abi(registry: Registry<'_>) -> Result<u32> {
         Ok(n)
     };
     match (bytes(b"rms_norm")?, bytes(b"add_rms_norm")?) {
-        (48, 32) => Ok(super::helpers::NORM_ABI_UPSTREAM),
-        (52, 52) => Ok(super::helpers::NORM_ABI_FLASHINFER),
+        (48, 32) => Ok(super::model::NORM_ABI_UPSTREAM),
+        (52, 52) => Ok(super::model::NORM_ABI_FLASHINFER),
         _ => Err(Error::Unsupported),
     }
 }

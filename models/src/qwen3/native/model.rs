@@ -3,9 +3,6 @@
 //! placement and causal metadata, never captured launches or an Image DAG.
 //! The owner stages the emitted Ops and publishes only after build succeeds.
 use crate::qwen3::native::{
-    attention::{DecodeAttention, Metadata, MAX_KV_SPLITS},
-    extend::ExtendAttention,
-    helpers::{Helper, ADD_RMS_NORM, KV_STORE, QK_NORM, RMS_NORM, ROPE, SILU_MUL},
     program::Recipe,
     tensor::{TensorKernel, ARGMAX, CAST_LOGITS, EMBEDDING},
     Error, Result,
@@ -229,41 +226,48 @@ fn emit(
         shared,
     }))
 }
-fn helper(
-    kind: u32,
+/// Partition capacity the decode and metadata kernels were compiled with
+/// (MAX_KV_SPLITS); an Image's split policy may ask for at most this many.
+pub const MAX_KV_SPLITS: u32 = 8;
+/// `ForwardConfig::norm_abi`: the FlashInfer CuTe norm kernels a retained
+/// Image carries, and the vendored upstream SGLang rmsnorm sources.
+pub const NORM_ABI_FLASHINFER: u32 = 0;
+pub const NORM_ABI_UPSTREAM: u32 = 1;
+/// The float32 bits of `1 / sqrt(dim)`, the attention scale.
+fn scale_bits(dim: u32) -> i64 {
+    let x = f64::from(dim);
+    let mut root = x;
+    for _ in 0..32 {
+        root = (root + x / root) * 0.5;
+    }
+    i64::from(((1.0 / root) as f32).to_bits())
+}
+fn launch(
+    recipe: &Recipe<'_>,
     role: Role,
-    rows: u32,
-    bindings: [u64; 5],
-    f: &Forward,
+    entry: &[u8],
+    args: &[i64],
+    addresses: &[u64],
     sink: &mut impl FnMut(Op<'_>) -> Result<()>,
 ) -> Result<()> {
-    let p = Helper {
-        kind,
-        rows,
-        bindings,
-        kv_slots: f.kv_slots,
-        epsilon_bits: f.epsilon_bits,
-        reserved: f.norm_abi,
-        hidden_size: f.hidden_size,
-        intermediate_size: f.intermediate_size,
-        query_heads: f.query_heads,
-        kv_heads: f.kv_heads,
-        head_dim: f.head_dim,
-    }
-    .build()?;
-    let bytes = p.ranges[..p.count as usize]
-        .iter()
-        .map(|r| (r[0] + r[1]) as usize)
-        .max()
-        .ok_or(Error::Arguments)?;
-    emit(
-        role,
-        &p.data[..bytes],
-        p.grid,
-        p.block,
-        p.dynamic_shared,
-        sink,
-    )
+    let l = recipe.launch(recipe.entry(entry)?, args, addresses)?;
+    emit(role, &l.parameters[..l.bytes], l.grid, l.block, l.shared, sink)
+}
+fn norm(
+    f: &Forward,
+    recipe: &Recipe<'_>,
+    fused: bool,
+    addresses: [u64; 3],
+    sink: &mut impl FnMut(Op<'_>) -> Result<()>,
+) -> Result<()> {
+    let (role, entry): (_, &[u8]) = match (fused, f.norm_abi == NORM_ABI_UPSTREAM) {
+        (false, false) => (Role::Rms, b"rms_norm"),
+        (true, false) => (Role::AddRms, b"add_rms_norm"),
+        (false, true) => (Role::Rms, b"rms_norm_upstream"),
+        (true, true) => (Role::AddRms, b"add_rms_norm_upstream"),
+    };
+    let args = [f.rows.into(), f.hidden_size.into(), f.epsilon_bits.into()];
+    launch(recipe, role, entry, &args, &addresses, sink)
 }
 fn gemm(
     f: &Forward,
@@ -437,26 +441,15 @@ impl Forward<'_> {
             }
             ForwardOp::Metadata => {
                 if decode_rows != 0 {
-                    let meta = Metadata {
-                        rows: decode_rows,
-                        max_sequences: f.max_sequences,
-                        device_cores: f.device_cores,
-                        reserved: 0,
-                        splits: f.splits,
-                        lengths: f.lengths,
-                        uneven: f.uneven,
-                        query_heads: f.query_heads,
-                        kv_heads: f.kv_heads,
-                    }
-                    .parameters_with_maximum(f.attention_maximum)?;
-                    emit(
-                        Role::Metadata,
-                        &meta,
-                        [1, 1, 1],
-                        [128, 1, 1],
-                        f.metadata_shared,
-                        &mut sink,
-                    )?;
+                    let args = [
+                        decode_rows.into(),
+                        f.query_heads.into(),
+                        f.kv_heads.into(),
+                        f.attention_maximum.into(),
+                        f.device_cores.into(),
+                        f.metadata_shared.into(),
+                    ];
+                    launch(recipe, Role::Metadata, b"metadata", &args, &[f.splits, f.lengths, f.uneven], &mut sink)?;
                 }
                 Ok(())
             }
@@ -464,23 +457,9 @@ impl Forward<'_> {
                 let l = &f.layers[i];
 
                 if i == 0 {
-                    helper(
-                        RMS_NORM,
-                        Role::Rms,
-                        f.rows,
-                        [f.residual, l.input_norm, f.hidden, 0, 0],
-                        f,
-                        &mut sink,
-                    )?;
+                    norm(f, recipe, false, [f.residual, l.input_norm, f.hidden], &mut sink)?;
                 } else {
-                    helper(
-                        ADD_RMS_NORM,
-                        Role::AddRms,
-                        f.rows,
-                        [f.hidden, f.residual, l.input_norm, 0, 0],
-                        f,
-                        &mut sink,
-                    )?;
+                    norm(f, recipe, true, [f.hidden, f.residual, l.input_norm], &mut sink)?;
                 }
                 Ok(())
             }
@@ -506,105 +485,50 @@ impl Forward<'_> {
                 let l = &f.layers[i];
                 // The three upstream SGLang launches the fused kernel replaced:
                 // QK norm, rotary (original table) and the KV-slot store.
-                helper(
-                    QK_NORM,
-                    Role::Qk,
-                    f.rows,
-                    [f.qkv, l.q_norm, l.k_norm, 0, 0],
-                    f,
-                    &mut sink,
-                )?;
-                helper(
-                    ROPE,
-                    Role::Rope,
-                    f.rows,
-                    [f.qkv, f.rope, f.positions, 0, 0],
-                    f,
-                    &mut sink,
-                )?;
-                helper(
-                    KV_STORE,
-                    Role::Kv,
-                    f.rows,
-                    [f.qkv, l.k, l.v, f.slots, 0],
-                    f,
-                    &mut sink,
-                )?;
-
+                let heads = [f.rows.into(), f.query_heads.into(), f.kv_heads.into(), f.head_dim.into()];
+                let with = |last: i64| [heads[0], heads[1], heads[2], heads[3], last];
+                launch(recipe, Role::Qk, b"qk_norm", &with(f.epsilon_bits.into()), &[f.qkv, l.q_norm, l.k_norm], &mut sink)?;
+                launch(recipe, Role::Rope, b"rope", &heads, &[f.qkv, f.rope, f.positions], &mut sink)?;
+                let views = [f.qkv + u64::from(query) * 2, f.qkv + u64::from(query + kv) * 2];
+                launch(recipe, Role::Kv, b"kv_store", &with(f.kv_slots as i64), &[views[0], views[1], l.k, l.v, f.slots], &mut sink)?;
                 if f.phase == 0 {
                     // Extend rows follow the decode rows: offset their Q, new K/V
                     // and output views, and read their own indptr entries.
                     let skip = u64::from(decode_rows);
-                    let qkv_row = u64::from(qkv) * 2;
-                    let base = f.qkv + skip * qkv_row;
-                    let a = ExtendAttention {
-                        rows: f.rows - decode_rows,
-                        requests: f.outputs - decode_rows,
-                        max_extend: f.max_extend,
-                        new_kv_stride: qkv,
-                        query_heads: f.query_heads,
-                        kv_heads: f.kv_heads,
-                        head_dim: f.head_dim,
-                        q: base,
-                        new_k: (base + query as u64 * 2),
-                        new_v: (base + (query + kv) as u64 * 2),
-                        output: (f.attention + skip * u64::from(query) * 2),
-                        k: l.k,
-                        v: l.v,
-                        qo: f.qo,
-                        indptr: if skip == 0 {
-                            f.indptr
-                        } else {
-                            f.indptr + (skip + 1) * 4
-                        },
-                        indices: f.indices,
-                    }
-                    .build()?;
-                    emit(
-                        Role::Prefill,
-                        &a.parameters,
-                        a.grid,
-                        [256, 1, 1],
-                        65536,
-                        &mut sink,
-                    )?;
+                    let base = f.qkv + skip * u64::from(qkv) * 2;
+                    let args = [
+                        (f.rows - decode_rows).into(),
+                        (f.outputs - decode_rows).into(),
+                        f.max_extend.into(),
+                        qkv.into(),
+                        f.query_heads.into(),
+                        f.kv_heads.into(),
+                        f.head_dim.into(),
+                        scale_bits(f.head_dim),
+                    ];
+                    let indptr = if skip == 0 { f.indptr } else { f.indptr + (skip + 1) * 4 };
+                    let addresses = [
+                        base,
+                        base + u64::from(query) * 2,
+                        base + u64::from(query + kv) * 2,
+                        f.attention + skip * u64::from(query) * 2,
+                        l.k,
+                        l.v,
+                        f.qo,
+                        indptr,
+                        f.indices,
+                    ];
+                    launch(recipe, Role::Prefill, b"extend", &args, &addresses, &mut sink)?;
                 }
                 if decode_rows != 0 {
-                    let a = DecodeAttention {
-                        rows: decode_rows,
-                        reserved: 0,
-                        query_heads: f.query_heads,
-                        kv_heads: f.kv_heads,
-                        head_dim: f.head_dim,
-                        qkv: f.qkv,
-                        k: l.k,
-                        v: l.v,
-                        indptr: f.indptr,
-                        indices: f.indices,
-                        mid: f.mid,
-                        lse: f.lse,
-                        splits: f.splits,
-                        uneven: f.uneven,
-                        output: f.attention,
-                    };
-                    for (stage, role) in [(1, Role::Attention1), (2, Role::Attention2)] {
-                        let p = a.build_with_maximum(stage, f.attention_maximum)?;
-                        let bytes = p.ranges[..p.count as usize]
-                            .iter()
-                            .map(|r| (r[0] + r[1]) as usize)
-                            .max()
-                            .ok_or(Error::Arguments)?;
-                        emit(
-                            role,
-                            &p.data[..bytes],
-                            p.grid,
-                            p.block,
-                            p.dynamic_shared,
-                            &mut sink,
-                        )?;
-                    }
+                    let rows = i64::from(decode_rows);
+                    let (qh, kvh, hd) = (f.query_heads.into(), f.kv_heads.into(), f.head_dim.into());
+                    let args = [rows, qh, kvh, hd, f.attention_maximum.into(), scale_bits(f.head_dim)];
+                    let addresses = [f.qkv, l.k, l.v, f.indptr, f.indices, f.mid, f.lse, f.splits, f.uneven];
+                    launch(recipe, Role::Attention1, b"decode_partial", &args, &addresses, &mut sink)?;
+                    let addresses = [f.mid, f.lse, f.attention, f.indptr, f.splits];
+                    launch(recipe, Role::Attention2, b"decode_merge", &[rows, qh, hd], &addresses, &mut sink)?;
                 }
-
                 Ok(())
             }
             ForwardOp::Output => {
@@ -627,15 +551,7 @@ impl Forward<'_> {
             ForwardOp::PostNorm => {
                 let l = &f.layers[i];
 
-                if i + 1 == f.layers.len() {}
-                helper(
-                    ADD_RMS_NORM,
-                    Role::AddRms,
-                    f.rows,
-                    [f.hidden, f.residual, l.post_norm, 0, 0],
-                    f,
-                    &mut sink,
-                )?;
+                norm(f, recipe, true, [f.hidden, f.residual, l.post_norm], &mut sink)?;
                 Ok(())
             }
             ForwardOp::GateUp => {
@@ -657,14 +573,8 @@ impl Forward<'_> {
                 Ok(())
             }
             ForwardOp::Activation => {
-                helper(
-                    SILU_MUL,
-                    Role::Silu,
-                    f.rows,
-                    [f.gate_up, f.activation, 0, 0, 0],
-                    f,
-                    &mut sink,
-                )?;
+                let args = [f.rows.into(), f.intermediate_size.into()];
+                launch(recipe, Role::Silu, b"silu", &args, &[f.gate_up, f.activation], &mut sink)?;
                 Ok(())
             }
             ForwardOp::Down => {
@@ -685,14 +595,7 @@ impl Forward<'_> {
                 Ok(())
             }
             ForwardOp::FinalNorm => {
-                helper(
-                    ADD_RMS_NORM,
-                    Role::AddRms,
-                    f.rows,
-                    [f.hidden, f.residual, f.final_norm, 0, 0],
-                    f,
-                    &mut sink,
-                )?;
+                norm(f, recipe, true, [f.hidden, f.residual, f.final_norm], &mut sink)?;
                 Ok(())
             }
             ForwardOp::Select => {
