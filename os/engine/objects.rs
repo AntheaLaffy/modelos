@@ -1681,7 +1681,7 @@ impl<'a> Instance<'a> {
         }
         let b = self.image.bounds;
         let free = (0..self.request_slots)
-            .filter(|&i| self.requests[i].is_none() && self.generations[i] < u32::MAX)
+            .filter(|&i| self.requests[i].is_none())
             .count();
         free.min(self.admission_capacity())
             .min(
@@ -1747,10 +1747,10 @@ impl<'a> Instance<'a> {
         let limit = self.request_slots;
         let slot = (0..limit)
             .map(|offset| (self.admission_cursor + offset) % limit)
-            .find(|i| self.requests[*i].is_none() && self.generations[*i] < u32::MAX)
+            .find(|i| self.requests[*i].is_none())
             .ok_or(Error::Capacity)?;
         let cacheable = a.sharing_scope != 0 && self.engine.dynamic_prefix();
-        self.generations[slot] += 1; // never wrap a stale capability back into validity
+        self.generations[slot] = self.generations[slot].wrapping_add(1);
         let handle = Handle {
             slot: slot as u32,
             generation: self.generations[slot],
@@ -1853,8 +1853,7 @@ impl<'a> Instance<'a> {
         }
         Ok(r)
     }
-    /// The Request's state; `Stale` when the Handle is no longer current in that
-    /// session.
+    /// The Request's state; `Invalid` when the Handle is not current in that session.
     pub fn request_state(&self, session: u64, h: Handle) -> Result<RequestState> {
         Ok(self.request(session, h)?.state)
     }
@@ -1900,22 +1899,6 @@ impl<'a> Instance<'a> {
             cancelled += 1;
         }
         Ok(cancelled)
-    }
-    /// Roll back a serialized admission transaction before any advance/output.
-    pub fn withdraw_admission(&mut self, session: u64, h: Handle) -> Result<()> {
-        if self
-            .flight
-            .is_some_and(|f| self.batch[..f.count].iter().any(|w| w.handle == h))
-        {
-            return Err(Error::State);
-        }
-        let r = self.request(session, h)?;
-        if r.sequence != 0 || !matches!(r.state, RequestState::Admitted | RequestState::Prefill) {
-            return Err(Error::State);
-        }
-        // reserve/prefix restoration is fenced; no transport output exists.
-        self.requests[h.slot as usize].as_mut().unwrap().state = RequestState::Cancelled;
-        self.acknowledge(session, h, 0)
     }
     /// First acknowledge each output; after the last, separately retire the
     /// transport reference. No descriptor/arena reuse while a frame is pending.

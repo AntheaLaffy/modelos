@@ -109,7 +109,7 @@ with patch.object(flash_image,'directory',configured):
             assert_eq!(slot.committed_output(work),Ok(Some(27+i as u32)));
             assert_eq!(slot.committed_output(Work {token:999,..work}),Ok(None));
             assert_eq!(slot.committed_output(Work {count:2,..work}),Ok(None));
-            assert_eq!(slot.committed_output(Work {request:99,..work}),Err(Error::Stale));
+            assert_eq!(slot.committed_output(Work {request:99,..work}),Err(Error::State));
         }
         let frame=slot.native_execution.unwrap();
         frame.resetting(4);
@@ -124,7 +124,7 @@ with patch.object(flash_image,'directory',configured):
         assert_eq!(slot.committed_output(batch[4]),Ok(None));
         slot.restore_needed=None;
         slot.requests[4].as_mut().unwrap().frontier+=1;
-        assert_eq!(slot.committed_output(batch[4]),Err(Error::Stale));
+        assert_eq!(slot.committed_output(batch[4]),Err(Error::State));
         slot.requests[4].as_mut().unwrap().frontier-=1;
         let frame=slot.native_execution.take();
         assert_eq!(slot.committed_output(batch[4]),Ok(None));

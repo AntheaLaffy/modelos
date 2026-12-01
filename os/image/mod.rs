@@ -19,8 +19,6 @@ pub enum Error {
     Unsupported = -95,
     /// A required bank span or retained owner is absent.
     Missing = -2,
-    /// The retained Object identity disagrees with its actual Mapping.
-    Stale = -116,
     /// The selected Image partition is not present.
     NoDevice = -19,
 }
@@ -30,7 +28,6 @@ impl core::fmt::Display for Error {
             Self::Invalid => "invalid Image metadata or binding",
             Self::Unsupported => "unsupported Image format",
             Self::Missing => "missing Image entry or mapping",
-            Self::Stale => "stale Image mapping identity",
             Self::NoDevice => "Image partition not found",
         })
     }
@@ -39,7 +36,7 @@ impl core::error::Error for Error {}
 
 /// An Image parse failure as the crate's result, keeping its class: a field
 /// that failed admission, a format this build does not read, a span that is
-/// absent, an identity that disagrees with its mapping, or a partition not on
+/// absent, or a partition not on
 /// the disk. Declared here, beside the error it translates, so every caller
 /// keeps the class without a local copy.
 impl From<Error> for crate::Error {
@@ -48,7 +45,6 @@ impl From<Error> for crate::Error {
             Error::Invalid => crate::Error::Invalid,
             Error::Unsupported => crate::Error::Engine,
             Error::Missing => crate::Error::State,
-            Error::Stale => crate::Error::Invalid,
             Error::NoDevice => crate::Error::State,
         }
     }

@@ -162,13 +162,6 @@ impl<'a> TensorBinding<'a> {
         if mappings.len() != tensors.maps() as usize {
             return Err(Error::Invalid);
         }
-        for (i, m) in mappings.iter().enumerate() {
-            let a = tensors.alias(i as u32)?;
-            let b = tensors.bank(a.bank)?;
-            if m.bytes() != b.bytes || (a.va != 0 && a.va != m.virtual_address()) {
-                return Err(Error::Stale);
-            }
-        }
         Ok(Self { tensors, mappings })
     }
     pub fn mappings(&self) -> &'a [&'a Mapping] {

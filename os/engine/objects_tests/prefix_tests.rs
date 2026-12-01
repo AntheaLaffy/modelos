@@ -68,7 +68,6 @@ fn a_step_answers_at_its_compute_fence_and_its_flight_waits_for_the_save() {
         // The next Step waits for the copy, which reads this Step's state.
         assert!(c.step_in_flight());
         assert_eq!(c.submit_step(), Err(Error::State));
-        assert_eq!(c.withdraw_admission(1, h), Err(Error::State));
         assert_eq!(c.knobs.steps.borrow().len(), steps);
         // The frame the save reserved is charged to the Instance meanwhile.
         assert!(c.engine.prefix_host_bytes() > 0);
@@ -202,7 +201,6 @@ fn a_miss_costs_nothing_and_a_foreign_scope_never_sees_the_prefix() {
 fn cancellation_retains_the_restore_until_its_terminal_poll_and_then_the_ack() {
     let mut c = restoring();
     let h = c.admit(shared(1), &[9, 10, 11]).unwrap();
-    assert_eq!(c.withdraw_admission(1, h), Err(Error::State));
     c.cancel(1, h).unwrap();
     c.cancel(1, h).unwrap();
     c.quiesce().unwrap();

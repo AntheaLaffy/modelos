@@ -404,7 +404,6 @@ fn async_cancel_waits_for_the_entire_step_fence() {
     assert_eq!(c.submit_step(), Ok(true));
     assert_eq!(c.submit_step(), Err(Error::State));
     c.cancel(1, h).unwrap();
-    assert_eq!(c.withdraw_admission(1, h), Err(Error::State));
     assert_eq!(c.acknowledge(1, h, 0), Err(Error::State));
     // Reserve another CPU-side request without reusing the submitted slot.
     let next = c.admit(admission(2, 10), &[3, 4]).unwrap();
@@ -685,7 +684,6 @@ fn image_capacity_above_128_keeps_every_request_and_event() {
         let h = c.admit(admission(i as u32 + 1, 1), &[1; 4]).unwrap();
         assert_eq!(h.slot, old.slot);
         assert_eq!(h.generation, old.generation + 1);
-        c.withdraw_admission(1, h).unwrap();
     }
 }
 
