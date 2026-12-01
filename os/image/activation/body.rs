@@ -451,12 +451,8 @@ impl Body {
         Ok(true)
     }
     /// for drainage/reset rather than fabricating a read or freeing its target.
-    /// This is valid only after every source read has fenced.
-    pub(crate) fn retained_ram(&self) -> Result<(usize, u64)> {
+    pub(crate) fn retained_ram(&self) -> (usize, u64) {
         if !self.is_native() {
-            if !self.done || self.step.is_some() {
-                return Err(Error::State);
-            }
             let mut count = 0;
             let mut bytes = 0;
             for buffer in self.arenas.iter().filter_map(|arena| arena.buffer.as_ref())
@@ -465,21 +461,16 @@ impl Body {
                 count += 1;
                 bytes += buffer.bytes();
             }
-            return Ok((count, bytes));
-        }
-        if !self.done || self.failed.is_some() || self.prepared != self.count || self.step.is_some()
-        {
-            return Err(Error::State);
+            return (count, bytes);
         }
         let mut count = 0usize;
         let mut bytes = 0u64;
         for index in 0..self.prepared {
             let read = unsafe { &*self.reads.add(index) };
-            let buffer = read.buffer.as_ref().ok_or(Error::State)?;
             count += 1;
-            bytes += buffer.bytes();
+            bytes += read.buffer.as_ref().map_or(0, |buffer| buffer.bytes());
         }
-        Ok((count, bytes))
+        (count, bytes)
     }
     /// users retired. No disk read or payload copy occurs here.
     pub(crate) fn resume_ram(&mut self, next: u64, now: u64) -> Result<()> {

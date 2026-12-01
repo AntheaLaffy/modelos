@@ -505,9 +505,6 @@ impl Completed {
         // These immutable backings are already charged and pinned in
         // RAM. Parking releases GPU state, never spends the retained RAM
         // again, and sheds it only after actual allocation pressure.
-        if let Some(body) = self.body.as_ref() {
-            body.retained_ram()?;
-        }
         instance.complete_model_park(request.ticket)?;
         self.operation = None;
         self.evicting_ram = self.pressure;
@@ -669,8 +666,7 @@ impl Completed {
         let body = self
             .body
             .as_ref()
-            .and_then(|body| body.retained_ram().ok())
-            .map_or(0, |(_, bytes)| bytes);
+            .map_or(0, |body| body.retained_ram().1);
         let state = self
             .resources
             .as_ref()
