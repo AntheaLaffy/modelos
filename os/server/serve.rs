@@ -11,9 +11,10 @@ use crate::engine::{EngineEvent as Event, EnginePort as Engine, PortInstance as 
 pub use crate::net::Transport;
 use crate::server::body::{self, Request};
 use crate::server::http::{self, Progress};
-use crate::server::stage::{Connection, ControlReply, ControlResponse, Phase};
+use crate::server::stage::{Connection, Phase, Refusal};
 use crate::{Error, Result};
 use alloc::vec::Vec;
+use core::fmt::{self, Write};
 
 /// Grow only this request's storage. A refused allocation is retryable;
 /// callers have not consumed the socket bytes that need this extra room.
@@ -30,11 +31,7 @@ fn input_resize(input: &mut Vec<u8>, bytes: usize) -> bool {
 
 /// Read into each connection's own buffer and parse a complete head.
 /// Returns the number of connections that changed phase.
-pub fn read(
-    t: &mut impl Transport,
-    connections: &mut [Connection],
-    now: u64,
-) -> Result<usize> {
+pub fn read(t: &mut impl Transport, connections: &mut [Connection], now: u64) -> Result<usize> {
     use crate::server::stage::INPUT_BYTES;
     let mut moved = 0;
     for (index, connection) in connections.iter_mut().enumerate() {
@@ -162,7 +159,7 @@ pub fn retire_connections(
             continue;
         }
         let lost = c.phase == Phase::Lost;
-        if !lost && c.tx_sent < c.tx_have {
+        if !lost && !c.unsent.is_empty() {
             continue;
         }
         let empty = c.phase == Phase::Head && c.have == 0;
@@ -218,9 +215,15 @@ fn retain_wire(
         let capacity = capacity.min(words.len());
         let old_end = range.end;
         let input = &mut connection.input;
-        let (count, id) = encode(input.get(range).ok_or(Error::Invalid)?, &mut words[..capacity])?;
+        let (count, id) = encode(
+            input.get(range).ok_or(Error::Invalid)?,
+            &mut words[..capacity],
+        )?;
         connection.text_id = id;
-        let bytes = count.checked_mul(4).filter(|_| count <= capacity).ok_or(Error::Capacity)?;
+        let bytes = count
+            .checked_mul(4)
+            .filter(|_| count <= capacity)
+            .ok_or(Error::Capacity)?;
         let end = connection.length + bytes;
         let required = end + (connection.have - old_end);
         if required > input.len() {
@@ -230,7 +233,12 @@ fn retain_wire(
             input.resize(required, 0);
         }
         input.copy_within(old_end..connection.have, end);
-        for (raw, word) in input[connection.length..end].as_chunks_mut::<4>().0.iter_mut().zip(words) {
+        for (raw, word) in input[connection.length..end]
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(words)
+        {
             *raw = word.to_le_bytes();
         }
         connection.wire = bytes;
@@ -251,7 +259,7 @@ fn retain_wire(
 /// when backing or an owner slot is released. An empty body restarts. The
 /// admitted prefix runs while the remaining suffix stays in the same wire.
 /// Whether a refused body still counts as its Instance's pending state
-/// demand (`stage::pending_state_tokens`). A full Instance (Capacity) and one
+/// demand (`stage::state_demand`). A full Instance (Capacity) and one
 /// not Ready yet, parked or waking (State), admit it later, and a cold wake
 /// sizes its state from that demand (`pending_cold_state`). R14c: a State
 /// refusal cleared the 27B's 34,793-token request while the 27B was parked,
@@ -303,8 +311,11 @@ where
             }
             Ok((body::align(slice, words)?, 0))
         })?;
-        let decoded =
-            body::decode(&scratch_words[..count_words], body::MAX_REQUESTS, &mut storage)?;
+        let decoded = body::decode(
+            &scratch_words[..count_words],
+            body::MAX_REQUESTS,
+            &mut storage,
+        )?;
         let pending = &decoded[connection.admitted_rows as usize..];
         let deadline = (connection.request_deadline != 0).then_some(connection.request_deadline);
         let interval = (connection.token_interval != 0).then_some(connection.token_interval);
@@ -389,125 +400,53 @@ where
     Ok((admitted, usize::from(refused.is_some())))
 }
 
-/// Answer each `/generate` its Instance refused for good, with the
-/// refusal as JSON, written whole: `507 Insufficient Storage` when no
-/// memory could back the KV growth it waits for (`stage::end_refused`),
-/// `400 Bad Request` when its own prompt and output exceed what the
-/// Instance can hold (`context_exceeded`) or the Instance refused it
-/// otherwise (`admit_body`). The connection then serves again. No Request
-/// was admitted for it.
-pub fn refusal_reply(
-    t: &mut impl Transport,
-    connections: &mut [Connection],
-    out: &mut [u8],
-) -> Result<usize> {
-    let mut moved = 0;
-    for (index, c) in connections.iter_mut().enumerate() {
-        let Some(refusal) = c.refusal else {
-            continue;
-        };
-        if !c.used || c.phase != Phase::Adopt {
-            continue;
-        }
-        let (mut a, mut b, mut d) = (
-            itoa::Buffer::new(),
-            itoa::Buffer::new(),
-            itoa::Buffer::new(),
-        );
-        let empty: &[u8] = b"";
-        let (status, parts): (&[u8], [&[u8]; 7]) = match refusal {
-            crate::server::stage::Refusal::KvState { instance, tokens } => (
-                http::INSUFFICIENT_STORAGE,
-                [
-                    &b"{\"error\":\"kv_state_refused\",\"instance\":"[..],
-                    a.format(instance).as_bytes(),
-                    &b",\"state_tokens\":"[..],
-                    b.format(tokens).as_bytes(),
-                    &b"}"[..],
-                    empty,
-                    empty,
-                ],
-            ),
-            crate::server::stage::Refusal::Context {
-                instance,
-                tokens,
-                ceiling,
-            } => (
-                http::BAD_REQUEST,
-                [
-                    &b"{\"error\":\"context_exceeded\",\"instance\":"[..],
-                    a.format(instance).as_bytes(),
-                    &b",\"state_tokens\":"[..],
-                    b.format(tokens).as_bytes(),
-                    &b",\"max_state_tokens\":"[..],
-                    d.format(ceiling).as_bytes(),
-                    &b"}"[..],
-                ],
-            ),
-            crate::server::stage::Refusal::Invalid { instance } => (
-                http::BAD_REQUEST,
-                [
-                    &b"{\"error\":\"request_refused\",\"instance\":"[..],
-                    a.format(instance).as_bytes(),
-                    &b"}"[..],
-                    empty,
-                    empty,
-                    empty,
-                    empty,
-                ],
-            ),
-        };
-        let mut body = [0u8; 192];
-        let mut used = 0;
-        for part in parts {
-            body.get_mut(used..used + part.len())
-                .ok_or(Error::Capacity)?
-                .copy_from_slice(part);
-            used += part.len();
-        }
-        moved += send_response(t, index, c, status, &body[..used], out)?;
-    }
-    Ok(moved)
+// A control or refusal response uses the connection's ordinary pending bytes.
+// Its snapshot is complete before the first transport attempt.
+fn queue_reply(connection: &mut Connection, status: &[u8], body: &[u8]) -> Result<()> {
+    let mut head = [0; 128];
+    let count = http::content_length(status, body.len(), &mut head).ok_or(Error::Capacity)?;
+    connection
+        .unsent
+        .try_reserve(count + body.len())
+        .map_err(|_| Error::Capacity)?;
+    connection.unsent.extend_from_slice(&head[..count]);
+    connection.unsent.extend_from_slice(body);
+    Ok(())
 }
 
-fn send_response(
-    t: &mut impl Transport,
-    index: usize,
-    c: &mut Connection,
-    status: &[u8],
-    body: &[u8],
-    out: &mut [u8],
-) -> Result<usize> {
-    let head = http::content_length(status, body.len(), out).ok_or(Error::Capacity)?;
-    let bytes = head + body.len();
-    out.get_mut(head..bytes)
-        .ok_or(Error::Capacity)?
-        .copy_from_slice(body);
-    if c.tx_have == 0 {
-        c.tx_have = bytes;
-        c.tx_sent = 0;
-    }
-    if c.tx_have != bytes || c.tx_sent > bytes {
-        return Err(Error::State);
-    }
-    let sent = match t.write(index as u32, &out[c.tx_sent..bytes]) {
-        Ok(n) if n <= bytes - c.tx_sent => n,
-        Err(Error::State) => return Ok(0),
+fn write_reply(t: &mut impl Transport, index: usize, connection: &mut Connection) -> usize {
+    let count = match t.write(index as u32, &connection.unsent) {
+        Ok(n) if n <= connection.unsent.len() => n,
+        Err(Error::State) => return 0,
         _ => {
-            c.phase = Phase::Lost;
-            return Ok(0);
+            lose_reply(connection);
+            return 0;
         }
     };
-    c.tx_sent += sent;
-    if c.tx_sent == bytes {
+    let left = connection.unsent.len() - count;
+    connection.unsent.copy_within(count.., 0);
+    connection.unsent.truncate(left);
+    if left == 0 {
         #[cfg(feature = "kernel")]
-        if c.text_id != 0 {
-            crate::server::text_binding::drop(c.text_id);
+        if connection.text_id != 0 {
+            crate::server::text_binding::drop(connection.text_id);
         }
-        c.served = true;
-        c.restart();
+        connection.served = true;
+        connection.restart();
     }
-    Ok(usize::from(sent != 0))
+    usize::from(count != 0)
+}
+
+fn lose_reply(connection: &mut Connection) {
+    connection.phase = Phase::Lost;
+    connection.unsent.clear();
+    if connection.live == 0 {
+        #[cfg(feature = "kernel")]
+        if connection.text_id != 0 {
+            crate::server::text_binding::drop(connection.text_id);
+        }
+        connection.text_id = 0;
+    }
 }
 
 /// Accept every connection the transport has, each with a fresh session.
@@ -654,12 +593,7 @@ pub const UNSENT_BYTES: usize = crate::server::http::BODY_BYTES;
 /// memory) leave the stream unable to go on whole: it is marked gone, so it
 /// is written no more, its Requests are cancelled (`cancel_gone`) and it is
 /// reset once they release.
-fn send(
-    t: &mut impl Transport,
-    index: usize,
-    connection: &mut Connection,
-    bytes: &[u8],
-) -> usize {
+fn send(t: &mut impl Transport, index: usize, connection: &mut Connection, bytes: &[u8]) -> usize {
     let owed = &mut connection.unsent;
     if connection.gone {
         return 0;
@@ -692,11 +626,7 @@ fn send(
 
 /// Send what this connection still owes from earlier passes, oldest byte
 /// first, as far as the transport takes it. A gone peer's bytes are dropped.
-fn send_owed(
-    t: &mut impl Transport,
-    index: usize,
-    connection: &mut Connection,
-) -> usize {
+fn send_owed(t: &mut impl Transport, index: usize, connection: &mut Connection) -> usize {
     let owed = &mut connection.unsent;
     if connection.gone {
         owed.clear();
@@ -801,7 +731,7 @@ fn drain_with_decoder(
 ) -> Result<usize> {
     let mut written = 0;
     for (index, connection) in connections.iter_mut().enumerate() {
-        if !connection.used {
+        if !connection.used || !matches!(connection.phase, Phase::Stream | Phase::Response) {
             continue;
         }
         // What an earlier pass framed and the transport had no room for
@@ -819,8 +749,7 @@ fn drain_with_decoder(
         // caller's buffer, so framing never reads what it is writing.
         for event in events.iter().flatten() {
             if event.session != connection.session
-                || connection
-                    .terminal_rows[..connection.ended as usize]
+                || connection.terminal_rows[..connection.ended as usize]
                     .iter()
                     .flatten()
                     .any(|row| row.handle == event.handle)
@@ -878,7 +807,8 @@ fn drain_with_decoder(
         if !connection.used || (!connection.gone && !connection.unsent.is_empty()) {
             continue;
         }
-        for event in connection.terminal_rows[connection.released as usize..connection.ended as usize]
+        for event in connection.terminal_rows
+            [connection.released as usize..connection.ended as usize]
             .iter()
             .flatten()
         {
@@ -917,54 +847,84 @@ pub use crate::net::transport::Flush;
 #[path = "serve_tests.rs"]
 mod tests;
 
-fn instance_class_reply(
+struct Json<'a> {
+    bytes: &'a mut [u8],
+    used: usize,
+}
+
+impl Write for Json<'_> {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        let end = self.used + text.len();
+        self.bytes
+            .get_mut(self.used..end)
+            .ok_or(fmt::Error)?
+            .copy_from_slice(text.as_bytes());
+        self.used = end;
+        Ok(())
+    }
+}
+
+fn write_management(
+    json: &mut Json<'_>,
+    instance: u64,
+    state: u64,
+    live: u64,
+    error: Option<Error>,
+) -> fmt::Result {
+    write!(json, "{{\"accepted\":{},\"instance\":{instance},\"state\":{state},\"live\":{live},\"error\":{}}}",
+        error.is_none(), error.map_or(0, |error| error as u32))
+}
+
+fn write_operation(
+    json: &mut Json<'_>,
+    outcome: Result<crate::engine::LoadOperation>,
+) -> fmt::Result {
+    match outcome {
+        Ok(op) => {
+            write!(json, "{{\"operation\":{},\"source\":{},\"instance\":{},\"state\":\"{}\",\"status\":{},\"class\":\"{}\",\"vram_share\":",
+                op.operation, op.source, op.instance, op.state.name(), op.status, op.class.name())?;
+            if let Some(bytes) = op.vram_share {
+                write!(json, "{bytes}")?;
+            } else {
+                json.write_str("null")?;
+            }
+            json.write_str("}")
+        }
+        Err(error) => write!(
+            json,
+            "{{\"accepted\":false,\"state\":\"failed\",\"status\":{}}}",
+            error as u32
+        ),
+    }
+}
+
+fn write_class(
+    json: &mut Json<'_>,
     instance: u64,
     class: Option<crate::engine::policy::schedule::Class>,
-    vram_share: Option<u64>,
-) -> super::stage::ClassReply {
-    // The same serialized control owner freezes these facts once, before any
-    // short transport write. Neither update reassigns a retained channel.
-    let result: Result<(crate::engine::policy::schedule::Class, u64, i32)> = (|| unsafe {
-        let channel = crate::engine::instance_by_id(instance)?.engine.channel();
+    share: Option<u64>,
+    applies: &str,
+) -> fmt::Result {
+    use crate::engine;
+    let result: Result<_> = (|| unsafe {
+        let channel = engine::instance_by_id(instance)?.engine.channel();
         if let Some(class) = class {
-            crate::engine::set_instance_class(instance, class)?;
+            engine::set_instance_class(instance, class)?;
         }
-        if let Some(bytes) = vram_share {
-            crate::engine::set_instance_vram_share(instance, bytes)?;
+        if let Some(share) = share {
+            engine::set_instance_vram_share(instance, share)?;
         }
         Ok((
-            crate::engine::instance_class(instance)?,
-            crate::engine::instance_vram_share(instance)?,
+            engine::instance_class(instance)?,
+            engine::instance_vram_share(instance)?,
             channel,
         ))
     })();
     match result {
-        Ok((class, bytes, channel)) => super::stage::ClassReply {
-            instance,
-            class: Some(class),
-            vram_share: Some(bytes),
-            channel,
-            accepted: true,
-            error: 0,
-        },
-        Err(error) => super::stage::ClassReply {
-            instance,
-            class: None,
-            vram_share: None,
-            channel: -1,
-            accepted: false,
-            error: error as u32,
-        },
+        Ok((class, share, channel)) => write!(json, "{{\"accepted\":true,\"instance\":{instance},\"class\":\"{}\",\"vram_share\":{share},\"channel\":{channel},\"applies\":\"{applies}\",\"error\":0}}", class.name()),
+        Err(error) => write!(json, "{{\"accepted\":false,\"instance\":{instance},\"class\":null,\"vram_share\":null,\"channel\":-1,\"applies\":\"{applies}\",\"error\":{}}}", error as u32),
     }
 }
-
-/// The JSON of a control reply is written into a buffer this large, the
-/// size of the reply buffer it is copied into (`stage::OUTPUT_BYTES`). The
-/// stats table has one row per registry entry, and the registry has no row
-/// bound of its own; at 64 + 8 * 128 bytes (eight source rows) every stats
-/// reply of RQ1 count-16 stopped once its registry held 16 rows
-/// (bench-rq1-count-16-modelos-window300-1795907480017588812).
-pub(crate) const CONTROL_JSON_BYTES: usize = crate::server::stage::OUTPUT_BYTES;
 
 /// One row of `GET /modelos/control/stats`: the id a route takes (a copy's
 /// is `native-copy-<instance>`), the Instance, the lifecycle state name,
@@ -993,398 +953,230 @@ fn stats_row(
     }
 }
 
-/// Answer the existing stats route even before a model is activated. This
-/// reports only the actual control plane; it never fabricates model counters,
-/// tokens, initialized resources or Ready. One bounded write per connection.
-pub fn control_reply(
+fn write_control(json: &mut Json<'_>, connection: &Connection) -> fmt::Result {
+    use crate::engine::{self, Management};
+    use http::{ControlPath, Name, Route};
+    let route = connection.route;
+    let name = &connection.name[..connection.named];
+    match route {
+        Route::Copy(source) => write_operation(json, engine::post_image_copy(source)),
+        Route::CopyClass { source, class } => {
+            write_operation(json, engine::post_image_copy_classified(source, class))
+        }
+        Route::CopyConfigured {
+            source,
+            class,
+            vram_share,
+        } => write_operation(
+            json,
+            engine::post_image_copy_configured(source, class, vram_share),
+        ),
+        Route::LoadOperation(id) => write_operation(json, engine::load_operation(id)),
+        Route::Park(selector)
+        | Route::Activate(selector)
+        | Route::Load(selector)
+        | Route::Instance(selector)
+        | Route::PrefixFlush(selector)
+        | Route::Unload(selector)
+        | Route::PrefixSpill(selector) => {
+            let id = match selector {
+                Name::Id(id) => Some(id),
+                Name::Key => unsafe { engine::instance_id_by_name(name) }.ok(),
+                Name::First => unsafe { engine::first_instance() },
+            };
+            if matches!(route, Route::Load(_))
+                && id.is_none_or(|id| unsafe { engine::instance_by_id(id) }.is_err())
+            {
+                return write_operation(
+                    json,
+                    engine::load_image(match selector {
+                        Name::First => engine::ImageSelect::First,
+                        Name::Id(key) => engine::ImageSelect::Key(key),
+                        Name::Key => engine::ImageSelect::Name(name),
+                    }),
+                );
+            }
+            let Some(id) = id else {
+                return write_management(json, 0, 0, 0, Some(Error::Invalid));
+            };
+            let error = match route {
+                Route::Unload(_) => {
+                    let outcome = unsafe { engine::stop_for(id) };
+                    let info = unsafe { engine::instance_by_id(id) }.ok();
+                    let state = info
+                        .as_ref()
+                        .map_or(if outcome.is_ok() { 0 } else { 4 }, |info| {
+                            engine::owner::registry::state_code(info.state())
+                        });
+                    let live = if outcome.is_ok() {
+                        0
+                    } else {
+                        info.map_or(0, |info| info.accounting().live)
+                    };
+                    return write_management(json, id, state, live, outcome.err());
+                }
+                Route::PrefixSpill(_) => unsafe { engine::instance_by_id(id) }
+                    .and_then(|instance| {
+                        if instance.state() != crate::InstanceState::Ready
+                            || instance.accounting().live != 0
+                        {
+                            return Err(Error::State);
+                        }
+                        instance.engine.prefix.request_spill()
+                    })
+                    .err(),
+                _ => {
+                    let management = match route {
+                        Route::Park(_) => Management::Park,
+                        Route::Activate(_) | Route::Load(_) => Management::Activate,
+                        Route::Instance(_) => Management::State,
+                        Route::PrefixFlush(_) => Management::FlushPrefix,
+                        _ => unreachable!(),
+                    };
+                    match engine::manage(id, management) {
+                        Ok(info) => {
+                            return write_management(json, info.id, info.state, info.live, None)
+                        }
+                        Err(error) => Some(error),
+                    }
+                }
+            };
+            let info = engine::manage(id, Management::State).ok();
+            write_management(
+                json,
+                id,
+                info.as_ref().map_or(0, |info| info.state),
+                info.as_ref().map_or(0, |info| info.live),
+                error,
+            )
+        }
+        Route::FlushCache => {
+            write_management(json, 0, 0, 0, unsafe { engine::flush_all_prefixes() }.err())
+        }
+        Route::PolicyObject { instance } => {
+            let body = connection
+                .input
+                .get(connection.length..connection.length + connection.body);
+            match body.ok_or(Error::Invalid).and_then(|bytes| unsafe { engine::attach_policy(instance, bytes) }) {
+                Ok(row) => write!(json, "{{\"accepted\":true,\"instance\":{},\"bytes\":{},\"version\":{},\"placement\":{{\"lru\":{},\"pcie_num\":{}}},\"error\":0}}",
+                    row.instance, row.bytes, row.version, row.placement.lru, row.placement.pcie_num.map_or(-1, i32::from)),
+                Err(error) => write!(json, "{{\"accepted\":false,\"error\":{}}}", error as u32),
+            }
+        }
+        Route::Class { instance, class } => write_class(json, instance, class, None, "new-channel"),
+        Route::VramShare { instance, bytes } => {
+            write_class(json, instance, None, bytes, "placement")
+        }
+        Route::Policy { instance, policy } => {
+            let (result, policy, placement) = match unsafe { engine::instance_by_id(instance) } {
+                Ok(instance) => {
+                    let result = instance.set_policy(policy);
+                    let policy = instance.policy();
+                    (result, policy, policy.placement())
+                }
+                Err(error) => (Err(error), policy, Default::default()),
+            };
+            write!(json, "{{\"accepted\":{},\"instance\":{instance},\"policy\":\"{}\",\"placement\":{{\"lru\":{},\"pcie_num\":{}}},\"error\":{}}}",
+                result.is_ok(), policy.name().to_str().unwrap_or("unknown"), placement.lru,
+                placement.pcie_num.map_or(-1, i32::from), result.err().map_or(0, |error| error as u32))
+        }
+        Route::Control(ControlPath::NativeImages) => {
+            json.write_str("{\"native_sources\":[")?;
+            for (i, row) in engine::sources().iter().enumerate() {
+                if i != 0 {
+                    json.write_char(',')?;
+                }
+                write!(
+                    json,
+                    "{{\"source\":{},\"slot\":{},\"device\":{},\"bytes\":{}}}",
+                    row.slot + 1,
+                    row.slot,
+                    row.device,
+                    row.bytes
+                )?;
+            }
+            json.write_str("]}")
+        }
+        Route::Control(ControlPath::Stats) => {
+            const STATES: &[&str] = &[
+                "unloaded",
+                "ready",
+                "quiescing",
+                "drained",
+                "failed",
+                "retained",
+                "restoring",
+                "parking",
+                "activating",
+            ];
+            json.write_str("{\"models\":[")?;
+            let mut after = 0;
+            while let Ok(Some(info)) = unsafe { engine::instance_next(after) } {
+                if after != 0 {
+                    json.write_char(',')?;
+                }
+                after = info.id;
+                let name = unsafe { engine::instance_name(info.id) }.unwrap_or("unknown");
+                let state = STATES.get(info.state as usize).copied().unwrap_or("failed");
+                stats_row(json, name, info.id, info.copy, state, info.image, info.live)?;
+            }
+            json.write_str("]}")
+        }
+        Route::CopyProbe => {
+            #[cfg(feature = "kernel")]
+            engine::image_activation::owner::copy_probe::request();
+            json.write_str("{}")
+        }
+        Route::ServerInfo => json.write_str("{\"internal_states\":[]}"),
+        Route::ProfileReset { .. } | Route::GpuPath(_) => json.write_str("{}"),
+        _ => json.write_str("{\"control_plane\":true}"),
+    }
+}
+
+/// Frame and send one control or refusal response per connection.
+pub fn reply(
     t: &mut impl Transport,
     connections: &mut [Connection],
     out: &mut [u8],
 ) -> Result<usize> {
     let mut moved = 0;
     for (index, c) in connections.iter_mut().enumerate() {
-        if !c.used || c.phase != Phase::Body {
+        let control = c.phase == Phase::Body
+            && c.route.control_plane()
+            && (c.body == 0
+                || matches!(c.route, http::Route::PolicyObject { .. })
+                    && c.have >= c.length.saturating_add(c.body));
+        let refusal = (c.phase == Phase::Adopt).then_some(c.refusal).flatten();
+        if !c.used || (!control && refusal.is_none()) {
             continue;
         }
-        if c.body != 0 {
-            // One control route carries a body: `policy-object`, whose body
-            // is the object itself. It answers once every declared byte is
-            // buffered, so the loader sees the whole object and a client that
-            // stalls keeps its slot instead of being answered a short body.
-            if !matches!(c.route, http::Route::PolicyObject { .. })
-                || c.have < c.length.saturating_add(c.body)
-            {
-                continue;
-            }
-        }
-        use crate::engine::{self, Management};
-        use http::{ControlPath, Name, Route};
-        use ControlResponse::{Activation, Attach, Class, Management as Reply, Policy};
-        let route = c.route;
-        if !route.control_plane() {
-            continue;
-        }
-        if c.control.is_none() {
-            let named = |name| match name {
-                Name::Id(id) => Some(id),
-                Name::Key => unsafe { engine::instance_id_by_name(&c.name[..c.named]) }.ok(),
-                Name::First => unsafe { engine::first_instance() },
+        if c.unsent.is_empty() {
+            let mut json = Json {
+                bytes: out,
+                used: 0,
             };
-            let snapshot = |id, outcome: Result<()>| {
-                let info = engine::manage(id, Management::State).ok();
-                ControlReply {
-                    accepted: outcome.is_ok(),
-                    instance: id,
-                    state: info.as_ref().map_or(0, |info| info.state),
-                    live: info.as_ref().map_or(0, |info| info.live),
-                    error: outcome.err().map_or(0, |error| error as u32),
-                }
-            };
-            c.control = match route {
-                Route::Copy(source) => Some(Activation(engine::post_image_copy(source))),
-                Route::CopyClass { source, class } => Some(Activation(
-                    engine::post_image_copy_classified(source, class),
-                )),
-                Route::CopyConfigured {
-                    source,
-                    class,
-                    vram_share,
-                } => Some(Activation(engine::post_image_copy_configured(
-                    source, class, vram_share,
-                ))),
-                Route::LoadOperation(id) => Some(Activation(engine::load_operation(id))),
-                Route::Park(name)
-                | Route::Activate(name)
-                | Route::Load(name)
-                | Route::Instance(name)
-                | Route::PrefixFlush(name)
-                | Route::Unload(name)
-                | Route::PrefixSpill(name) => {
-                    let id = named(name);
-                    if matches!(route, Route::Load(_))
-                        && id.is_none_or(|id| unsafe { engine::instance_by_id(id) }.is_err())
-                    {
-                        Some(Activation(engine::load_image(match name {
-                            Name::First => engine::ImageSelect::First,
-                            Name::Id(key) => engine::ImageSelect::Key(key),
-                            Name::Key => engine::ImageSelect::Name(&c.name[..c.named]),
-                        })))
-                    } else if let Some(id) = id {
-                        Some(match route {
-                            Route::Unload(_) => {
-                                let outcome = unsafe { engine::stop_for(id) };
-                                let info = unsafe { engine::instance_by_id(id) }.ok();
-                                Reply(ControlReply {
-                                    accepted: outcome.is_ok(),
-                                    instance: id,
-                                    state: info
-                                        .as_ref()
-                                        .map_or(if outcome.is_ok() { 0 } else { 4 }, |info| {
-                                            engine::owner::registry::state_code(info.state())
-                                        }),
-                                    live: if outcome.is_ok() {
-                                        0
-                                    } else {
-                                        info.map_or(0, |info| info.accounting().live)
-                                    },
-                                    error: outcome.err().map_or(0, |error| error as u32),
-                                })
-                            }
-                            Route::PrefixSpill(_) => {
-                                let outcome =
-                                    unsafe { engine::instance_by_id(id) }.and_then(|instance| {
-                                        if instance.state() != crate::InstanceState::Ready
-                                            || instance.accounting().live != 0
-                                        {
-                                            return Err(Error::State);
-                                        }
-                                        instance.engine.prefix.request_spill()
-                                    });
-                                Reply(snapshot(id, outcome))
-                            }
-                            _ => {
-                                let management = match route {
-                                    Route::Park(_) => Management::Park,
-                                    Route::Activate(_) | Route::Load(_) => Management::Activate,
-                                    Route::Instance(_) => Management::State,
-                                    Route::PrefixFlush(_) => Management::FlushPrefix,
-                                    _ => unreachable!(),
-                                };
-                                match engine::manage(id, management) {
-                                    Ok(info) => Reply(ControlReply {
-                                        accepted: true,
-                                        instance: info.id,
-                                        state: info.state,
-                                        live: info.live,
-                                        error: 0,
-                                    }),
-                                    Err(error) => Reply(snapshot(id, Err(error))),
-                                }
-                            }
-                        })
-                    } else {
-                        Some(Reply(ControlReply {
-                            accepted: false,
-                            instance: 0,
-                            state: 0,
-                            live: 0,
-                            error: Error::Invalid as u32,
-                        }))
-                    }
-                }
-                Route::CopyProbe => {
-                    #[cfg(feature = "kernel")]
-                    if c.tx_have == 0 {
-                        engine::image_activation::owner::copy_probe::request();
-                    }
-                    None
-                }
-                Route::FlushCache => {
-                    let outcome = unsafe { engine::flush_all_prefixes() };
-                    Some(Reply(ControlReply {
-                        accepted: outcome.is_ok(),
-                        instance: 0,
-                        state: 0,
-                        live: 0,
-                        error: outcome.err().map_or(0, |error| error as u32),
-                    }))
-                }
-                Route::PolicyObject { instance } => {
-                    let bytes = c.input.get(c.length..c.length + c.body);
-                    Some(Attach(bytes.ok_or(Error::Invalid).and_then(
-                        |bytes| unsafe { engine::attach_policy(instance, bytes) },
-                    )))
-                }
-                Route::Class { instance, class } => {
-                    Some(Class(instance_class_reply(instance, class, None)))
-                }
-                Route::VramShare { instance, bytes } => {
-                    Some(Class(instance_class_reply(instance, None, bytes)))
-                }
-                Route::Policy { instance, policy } => {
-                    let (result, policy, placement) =
-                        match unsafe { engine::instance_by_id(instance) } {
-                            Ok(instance) => {
-                                let result = instance.set_policy(policy);
-                                let policy = instance.policy();
-                                (result, policy, policy.placement())
-                            }
-                            Err(error) => (Err(error), policy, Default::default()),
-                        };
-                    Some(Policy(super::stage::PolicyReply {
-                        instance,
-                        policy,
-                        placement,
-                        accepted: result.is_ok(),
-                        error: result.err().map_or(0, |error| error as u32),
-                    }))
-                }
-                _ => None,
-            };
-        }
-        use core::fmt::Write;
-        struct Json<'a> {
-            bytes: &'a mut [u8],
-            used: usize,
-        }
-        impl core::fmt::Write for Json<'_> {
-            fn write_str(&mut self, text: &str) -> core::fmt::Result {
-                let end = self
-                    .used
-                    .checked_add(text.len())
-                    .filter(|n| *n <= self.bytes.len())
-                    .ok_or(core::fmt::Error)?;
-                self.bytes[self.used..end].copy_from_slice(text.as_bytes());
-                self.used = end;
-                Ok(())
-            }
-        }
-        // The names a lifecycle row reports, in `state_code`'s order, so a
-        // scene and the log call the same state the same thing.
-        fn state_name(code: u64) -> &'static str {
-            match code {
-                0 => "unloaded",
-                1 => "ready",
-                2 => "quiescing",
-                3 => "drained",
-                4 => "failed",
-                5 => "retained",
-                6 => "restoring",
-                7 => "parking",
-                8 => "activating",
-                _ => "failed",
-            }
-        }
-        // A route this build does not serve is a 404 with an empty body, so
-        // no client reads a control receipt for a verb nothing performed.
-        let served = route.served();
-        let status: &[u8] = if served { http::OK } else { http::NOT_FOUND };
-        // A source row is `{"source":N,"slot":N,"device":N,"bytes":N},`: four
-        // u64s as at most 20 digits each. A model row (`stats_row`) adds an id
-        // string to four numbers, one row per registry entry, so the JSON is
-        // as large as the reply it becomes (`CONTROL_JSON_BYTES`).
-        let mut json = alloc::vec![0u8; CONTROL_JSON_BYTES];
-        let mut writer = Json {
-            bytes: &mut json,
-            used: 0,
-        };
-        let constant: Option<&[u8]> = match c.control {
-            _ if !served => Some(b""),
-            Some(Attach(reply)) => {
-                // The row a scene records: whether the object was attached, and
-                // the table the Instance's mechanism reads afterwards.
-                match reply {
-                Ok(row) => write!(
-                    &mut writer,
-                    "{{\"accepted\":true,\"instance\":{},\"bytes\":{},\"version\":{},\"placement\":{{\"lru\":{},\"pcie_num\":{}}},\"error\":0}}",
-                    row.instance,
-                    row.bytes,
-                    row.version,
-                    row.placement.lru,
-                    row.placement.pcie_num.map_or(-1, i32::from)
+            let (status, written) = match refusal {
+                Some(Refusal::KvState { instance, tokens }) => (
+                    http::INSUFFICIENT_STORAGE,
+                    write!(&mut json, "{{\"error\":\"kv_state_refused\",\"instance\":{instance},\"state_tokens\":{tokens}}}"),
                 ),
-                Err(error) => write!(&mut writer, "{{\"accepted\":false,\"error\":{}}}", error as u32),
+                Some(Refusal::Context { instance, tokens, ceiling }) => (
+                    http::BAD_REQUEST,
+                    write!(&mut json, "{{\"error\":\"context_exceeded\",\"instance\":{instance},\"state_tokens\":{tokens},\"max_state_tokens\":{ceiling}}}"),
+                ),
+                Some(Refusal::Invalid { instance }) => (
+                    http::BAD_REQUEST,
+                    write!(&mut json, "{{\"error\":\"request_refused\",\"instance\":{instance}}}"),
+                ),
+                None if c.route.served() => (http::OK, write_control(&mut json, c)),
+                None => (http::NOT_FOUND, Ok(())),
+            };
+            if written.is_err() || queue_reply(c, status, &json.bytes[..json.used]).is_err() {
+                lose_reply(c);
+                return Err(Error::Capacity);
             }
-            .map_err(|_| Error::Capacity)?;
-                None
-            }
-            Some(Class(reply)) => {
-                write!(
-                    &mut writer,
-                    "{{\"accepted\":{},\"instance\":{},\"class\":",
-                    reply.accepted, reply.instance
-                )
-                .map_err(|_| Error::Capacity)?;
-                match reply.class {
-                    Some(class) => write!(&mut writer, "\"{}\"", class.name()),
-                    None => write!(&mut writer, "null"),
-                }
-                .map_err(|_| Error::Capacity)?;
-                write!(&mut writer, ",\"vram_share\":").map_err(|_| Error::Capacity)?;
-                match reply.vram_share {
-                    Some(bytes) => write!(&mut writer, "{}", bytes),
-                    None => write!(&mut writer, "null"),
-                }
-                .map_err(|_| Error::Capacity)?;
-                write!(
-                    &mut writer,
-                    ",\"channel\":{},\"applies\":\"{}\",\"error\":{}}}",
-                    reply.channel,
-                    if matches!(c.route, http::Route::VramShare { .. }) {
-                        "placement"
-                    } else {
-                        "new-channel"
-                    },
-                    reply.error
-                )
-                .map_err(|_| Error::Capacity)?;
-                None
-            }
-            Some(Policy(reply)) => {
-                // The Instance's own table after the change: the name it runs and
-                // the placement table its mechanism reads. A scene records this.
-                write!(&mut writer,"{{\"accepted\":{},\"instance\":{},\"policy\":\"{}\",\"placement\":{{\"lru\":{},\"pcie_num\":{}}},",
-                reply.accepted,reply.instance,reply.policy.name().to_str().unwrap_or("unknown"),
-                reply.placement.lru,reply.placement.pcie_num.map_or(-1,i32::from))
-                .map_err(|_|Error::Capacity)?;
-                write!(&mut writer, "\"error\":{}}}", reply.error).map_err(|_| Error::Capacity)?;
-                None
-            }
-            Some(Activation(reply)) => {
-                match reply {
-                Ok(op)=>write!(&mut writer,"{{\"operation\":{},\"source\":{},\"instance\":{},\"state\":\"{}\",\"status\":{},\"class\":\"{}\",\"vram_share\":",
-                    op.operation,op.source,op.instance,op.state.name(),op.status,op.class.name())
-                    .and_then(|_| match op.vram_share { Some(bytes) => write!(&mut writer,"{}",bytes), None => write!(&mut writer,"null") })
-                    .and_then(|_| write!(&mut writer,"}}")),
-                Err(error)=>write!(&mut writer,"{{\"accepted\":false,\"state\":\"failed\",\"status\":{}}}",error as u32),
-            }.map_err(|_|Error::Capacity)?;
-                None
-            }
-            Some(Reply(reply)) => {
-                write!(
-                    &mut writer,
-                    "{{\"accepted\":{},\"instance\":{},\"state\":{},\"live\":{},\"error\":{}}}",
-                    reply.accepted, reply.instance, reply.state, reply.live, reply.error
-                )
-                .map_err(|_| Error::Capacity)?;
-                None
-            }
-            None if route == Route::Control(ControlPath::NativeImages) => {
-                // The catalogue's sources as the boot published them. `source` is
-                // the token a copy request names, which is `slot + 1`; the row
-                // carries the device and the bytes an admission will need, so
-                // nothing here re-reads an Image header to answer.
-                write!(&mut writer, "{{\"native_sources\":[").map_err(|_| Error::Capacity)?;
-                for (at, row) in crate::engine::sources().iter().enumerate() {
-                    if at != 0 {
-                        write!(&mut writer, ",").map_err(|_| Error::Capacity)?;
-                    }
-                    write!(
-                        &mut writer,
-                        "{{\"source\":{},\"slot\":{},\"device\":{},\"bytes\":{}}}",
-                        row.slot + 1,
-                        row.slot,
-                        row.device,
-                        row.bytes
-                    )
-                    .map_err(|_| Error::Capacity)?;
-                }
-                write!(&mut writer, "]}}").map_err(|_| Error::Capacity)?;
-                None
-            }
-            None if route == Route::Control(ControlPath::Stats) => {
-                // The Instance snapshot every scene reads before it names one to
-                // unload, load or address. The rows are the registry's own: the
-                // id a route takes, the Image key it bound, the state name the
-                // lifecycle uses, and whether it holds live Requests.
-                write!(&mut writer, "{{\"models\":[").map_err(|_| Error::Capacity)?;
-                let mut after = 0u64;
-                let mut first = true;
-                // Safety: the owner core runs every registry read, and this reply
-                // is written on that same core between two engine passes.
-                while let Ok(Some(info)) = unsafe { crate::engine::instance_next(after) } {
-                    after = info.id;
-                    if !first {
-                        write!(&mut writer, ",").map_err(|_| Error::Capacity)?;
-                    }
-                    first = false;
-                    let name =
-                        unsafe { crate::engine::instance_name(info.id) }.unwrap_or("unknown");
-                    stats_row(
-                        &mut writer,
-                        name,
-                        info.id,
-                        info.copy,
-                        state_name(info.state),
-                        info.image,
-                        info.live,
-                    )
-                    .map_err(|_| Error::Capacity)?;
-                }
-                write!(&mut writer, "]}}").map_err(|_| Error::Capacity)?;
-                None
-            }
-            None if route == Route::ServerInfo => {
-                // The harness reads `internal_states` and asserts on
-                // `effective_max_running_requests_per_dp` unless that list is
-                // empty. An empty list is the C server's own answer and what a
-                // worker with no router reports: no token-capacity guard.
-                Some(b"{\"internal_states\":[]}")
-            }
-            None if matches!(
-                route,
-                Route::ProfileReset { .. } | Route::GpuPath(_) | Route::CopyProbe
-            ) =>
-            {
-                // `{}` is what these verbs answer: a profile reset acknowledges,
-                // a path selection acknowledges, a cache flush acknowledges. The
-                // engine reads none back; the harness only requires status 200.
-                Some(b"{}")
-            }
-            None => Some(b"{\"control_plane\":true}"),
-        };
-        let body = constant.unwrap_or(&writer.bytes[..writer.used]);
-        moved += send_response(t, index, c, status, body, out)?;
+        }
+        moved += write_reply(t, index, c);
     }
     Ok(moved)
 }

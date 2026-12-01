@@ -87,25 +87,9 @@ pub unsafe fn role_now_ns() -> u64 {
     ticks / hz * 1_000_000_000 + (ticks % hz) * 1_000_000_000 / hz
 }
 
-/// The zero page the loader handed over, as the kernel's own copy. The
-/// direct-map address is not retained: the map may be read from a physical
-/// address that is only valid until the decompressor's page tables go.
-pub mod zero_page {
-    /// Usable entries in the E820 map, `u8`.
-    pub const E820_ENTRIES: usize = 0x1e8;
-    /// The E820 table: `[u64 addr, u64 size, u32 type; 20]`.
-    pub const E820_TABLE: usize = 0x2d0;
-    /// One entry is 20 bytes.
-    pub const E820_STRIDE: usize = 20;
-    /// The most entries the map can hold.
-    pub const E820_MAX: usize = 128;
-}
+use super::entry::{read_e820, zero_page};
+use crate::resources::Range;
 
-/// The boot's E820 map, kept from the zero page once.
-///
-/// Only the usable entries are retained; the pool is fed by `memory_init`,
-/// which subtracts the kernel image. A `static` pair rather than a lock: one
-/// core stores it once before any reader, and every read happens after.
 /// The zero page, kept for the reads that need more than the E820 ranges -
 /// the ACPI pointer, which `processor` walks to find the MADT.
 static PAGE: AtomicU64 = AtomicU64::new(0);
@@ -116,7 +100,7 @@ pub fn boot_params() -> *const u8 {
 }
 
 static mut BOOT_ENTRIES: usize = 0;
-static mut BOOT_RANGES: [crate::resources::Range; zero_page::E820_MAX] = [crate::resources::Range {
+static mut BOOT_RANGES: [Range; zero_page::E820_MAX] = [Range {
     address: 0,
     bytes: 0,
 }; zero_page::E820_MAX];
@@ -126,26 +110,15 @@ static mut BOOT_RANGES: [crate::resources::Range; zero_page::E820_MAX] = [crate:
 /// # Safety
 /// One booting core, before any other reader; `physical` must point at a
 /// readable `boot_params` mapped through the direct map.
-pub unsafe fn role_boot_params_store(physical: *mut core::ffi::c_void) {
-    let page = physical.cast::<u8>();
+pub(super) unsafe fn role_boot_params_store(page: *const u8) {
+    BOOT_ENTRIES = read_e820(page, &mut *core::ptr::addr_of_mut!(BOOT_RANGES));
     PAGE.store(page as u64, Ordering::Release);
-    let count = core::ptr::read_volatile(page.add(zero_page::E820_ENTRIES)) as usize;
-    let count = count.min(zero_page::E820_MAX);
-    let mut kept = 0usize;
-    for index in 0..count {
-        let entry = page.add(zero_page::E820_TABLE + index * zero_page::E820_STRIDE);
-        let start = core::ptr::read_unaligned(entry as *const u64);
-        let bytes = core::ptr::read_unaligned(entry.add(8) as *const u64);
-        let kind = core::ptr::read_unaligned(entry.add(16) as *const u32);
-        if kind == 1 && bytes != 0 {
-            BOOT_RANGES[kept] = crate::resources::Range {
-                address: start,
-                bytes,
-            };
-            kept += 1;
-        }
-    }
-    BOOT_ENTRIES = kept;
+}
+
+/// Usable E820 ranges retained once before the APs start.
+pub(super) unsafe fn ram_ranges() -> &'static [Range] {
+    let ranges = &*core::ptr::addr_of!(BOOT_RANGES);
+    &ranges[..BOOT_ENTRIES]
 }
 
 /// Whether `[start, start + bytes)` lies inside one usable E820 entry.
@@ -156,7 +129,7 @@ pub unsafe fn ram_contains(start: u64, bytes: u64) -> bool {
     if bytes == 0 || start.checked_add(bytes).is_none() {
         return false;
     }
-    BOOT_RANGES[..BOOT_ENTRIES]
+    ram_ranges()
         .iter()
         .any(|range| range.address <= start && start + bytes <= range.address + range.bytes)
 }
@@ -167,18 +140,10 @@ pub unsafe fn ram_contains(start: u64, bytes: u64) -> bool {
 pub unsafe fn ram_overlaps(range: crate::resources::Range) -> bool {
     range.bytes != 0
         && range.address.checked_add(range.bytes).is_none_or(|end| {
-            BOOT_RANGES[..BOOT_ENTRIES]
+            ram_ranges()
                 .iter()
                 .any(|r| range.address < r.address.saturating_add(r.bytes) && r.address < end)
         })
-}
-
-/// `role_ram_contains`, for the C that still asks.
-///
-/// # Safety
-/// After `role_boot_params_store`.
-pub unsafe fn role_ram_contains(start: u64, bytes: u64) -> i32 {
-    ram_contains(start, bytes) as i32
 }
 
 /// The RAM the object pool owns: every usable E820 range below the direct
@@ -197,12 +162,10 @@ pub unsafe fn role_memory_init() {
     extern "C" {
         static _text: u8;
         static _end: u8;
-        static role_phys_delta: u64;
     }
     let kernel_begin = physical(&_text as *const u8);
     let kernel_end = physical(&_end as *const u8);
-    let _ = role_phys_delta;
-    for range in BOOT_RANGES[..BOOT_ENTRIES].iter() {
+    for range in ram_ranges().iter() {
         // Start at 1 MiB: below it are real-mode structures and the AP
         // trampoline the SIPI sequence copies to 0x8000.
         let begin = range.address.max(0x10_0000);
@@ -237,6 +200,9 @@ pub unsafe fn role_memory_init() {
 /// # Safety
 /// `at` must be a kernel virtual address.
 pub(crate) unsafe fn physical(at: *const u8) -> u64 {
+    #[cfg(all(feature = "kernel", test))]
+    use super::host_stubs::ROLE_PHYS_DELTA as role_phys_delta;
+    #[cfg(not(all(feature = "kernel", test)))]
     extern "C" {
         static role_phys_delta: u64;
     }
@@ -244,7 +210,7 @@ pub(crate) unsafe fn physical(at: *const u8) -> u64 {
     if address >= 0xffff_ffff_8000_0000 {
         address - 0xffff_ffff_8000_0000 + role_phys_delta
     } else {
-        address - 0xffff_8880_0000_0000
+        address - zero_page::DIRECT
     }
 }
 

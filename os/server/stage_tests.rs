@@ -130,10 +130,10 @@ fn pending_state_demand_counts_each_retained_wire_once_and_excludes_active_reque
     c[1].live = 1;
     c[2].instance = 9;
     c[3].used = false;
-    assert_eq!(pending_state_tokens(&c, 7), 256);
-    assert_eq!(pending_state_tokens(&c, 7), 256);
-    assert_eq!(pending_state_tokens(&c, 9), 256);
-    assert_eq!(pending_state_tokens(&c, 0), 0);
+    assert_eq!(state_demand(&c, 7).0, 256);
+    assert_eq!(state_demand(&c, 7).0, 256);
+    assert_eq!(state_demand(&c, 9).0, 256);
+    assert_eq!(state_demand(&c, 0).0, 0);
     c[0].phase = Phase::Response;
-    assert_eq!(pending_state_tokens(&c, 7), 0);
+    assert_eq!(state_demand(&c, 7).0, 0);
 }

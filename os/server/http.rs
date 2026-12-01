@@ -176,15 +176,6 @@ pub fn ordinal(text: &[u8]) -> Option<u64> {
     (used == text.len() && !text.is_empty()).then_some(value?)
 }
 
-/// The route a method and path name.
-fn route_of(method: &str, path: &str) -> Route {
-    match method {
-        "POST" => post_route(path),
-        "GET" => get_route(path),
-        _ => Route::Unknown,
-    }
-}
-
 /// A lifecycle path's Instance: the registry's ordinal, or a model name.
 fn lifecycle(rest: &str) -> Option<Name> {
     if let Some(id) = ordinal(rest.as_bytes()).filter(|id| *id != 0) {
@@ -203,211 +194,135 @@ fn lifecycle(rest: &str) -> Option<Name> {
     Some(Name::Key)
 }
 
-fn post_route(path: &str) -> Route {
-    if path == "/generate" {
-        return Route::Generate(0);
-    }
-    if let Some(rest) = path.strip_prefix("/generate/") {
-        return ordinal(rest.as_bytes()).map_or(Route::Unknown, Route::Generate);
-    }
-    if path == "/modelos/control/copies/post" {
-        return Route::Copy(None);
-    }
-    if let Some(rest) = path.strip_prefix("/modelos/control/copies/post/") {
-        if let Some((selection, bytes)) = rest.rsplit_once('/') {
-            if let Some(vram_share) = ordinal(bytes.as_bytes()) {
-                let selected = if let Some(name) = selection.strip_prefix("class/") {
-                    crate::engine::policy::schedule::Class::named(name).map(|class| (None, class))
-                } else if let Some((source, name)) = selection.split_once('/') {
-                    ordinal(source.as_bytes())
-                        .filter(|id| *id != 0)
-                        .zip(crate::engine::policy::schedule::Class::named(name))
-                        .map(|(source, class)| (Some(source), class))
-                } else {
-                    None
-                };
-                if let Some((source, class)) = selected {
-                    return Route::CopyConfigured {
-                        source,
-                        class,
-                        vram_share,
-                    };
-                }
-            }
-        }
-        if let Some(name) = rest.strip_prefix("class/") {
-            return crate::engine::policy::schedule::Class::named(name).map_or(
-                Route::Unknown,
-                |class| Route::CopyClass {
-                    source: None,
-                    class,
-                },
-            );
-        }
-        if let Some((source, name)) = rest.split_once('/') {
-            return match (
-                ordinal(source.as_bytes()).filter(|id| *id != 0),
-                crate::engine::policy::schedule::Class::named(name),
-            ) {
-                (Some(source), Some(class)) => Route::CopyClass {
-                    source: Some(source),
-                    class,
-                },
-                _ => Route::Unknown,
-            };
-        }
-        return ordinal(rest.as_bytes())
-            .filter(|id| *id != 0)
-            .map_or(Route::Unknown, |id| Route::Copy(Some(id)));
-    }
-    // A lifecycle verb names its Instance by number or by model name. The
-    // name form is what a scene writes (`/modelos/control/park/Qwen3.8-Flash-Next`),
-    // and the number the registry gave that Instance is only knowable once the
-    // head is complete, so `Name::Key` carries the name and `Connection`
-    // keeps it.
-    for (prefix, verb) in [
-        ("/modelos/control/park/", 0),
-        ("/modelos/control/activate/", 1),
-        ("/modelos/control/prefix-flush/", 2),
-        ("/modelos/control/load/", 3),
-        ("/modelos/control/unload/", 4),
-        ("/modelos/control/prefix-spill/", 5),
-    ] {
-        if let Some(rest) = path.strip_prefix(prefix) {
-            let Some(name) = lifecycle(rest) else {
-                return Route::Unknown;
-            };
-            return match verb {
-                0 => Route::Park(name),
-                1 => Route::Activate(name),
-                2 => Route::PrefixFlush(name),
-                3 => Route::Load(name),
-                4 => Route::Unload(name),
-                _ => Route::PrefixSpill(name),
-            };
-        }
-    }
-    // `POST /modelos/control/policy/<instance>/<name>` selects the Instance's
-    // policy. Every committed Flash scene posts it, so a 404 here stops the
-    // run before its first request. The name is resolved by the engine, which
-    // is the only place that knows which names it runs; a knob path names no
-    // policy, because a policy writes its own table.
-    if let Some(rest) = path.strip_prefix("/modelos/control/policy-object/") {
-        return ordinal(rest.as_bytes())
-            .filter(|id| *id != 0)
-            .map_or(Route::Unknown, |instance| Route::PolicyObject { instance });
-    }
-    if let Some(rest) = path.strip_prefix("/modelos/control/class/") {
-        return match rest.split_once('/') {
-            Some((id, name)) => match (
-                ordinal(id.as_bytes()).filter(|id| *id != 0),
-                crate::engine::policy::schedule::Class::named(name),
-            ) {
-                (Some(instance), Some(class)) => Route::Class {
-                    instance,
-                    class: Some(class),
-                },
-                _ => Route::Unknown,
-            },
-            None => Route::Unknown,
-        };
-    }
-    if let Some(rest) = path.strip_prefix("/modelos/control/vram-share/") {
-        return match rest.split_once('/') {
-            Some((id, bytes)) => match (
-                ordinal(id.as_bytes()).filter(|id| *id != 0),
-                ordinal(bytes.as_bytes()),
-            ) {
-                (Some(instance), Some(bytes)) => Route::VramShare {
-                    instance,
-                    bytes: Some(bytes),
-                },
-                _ => Route::Unknown,
-            },
-            None => Route::Unknown,
-        };
-    }
-    if let Some(rest) = path.strip_prefix("/modelos/control/policy/") {
-        let Some((instance, name)) = rest.split_once('/') else {
-            return Route::Unknown;
-        };
-        let Some(instance) = ordinal(instance.as_bytes()).filter(|id| *id != 0) else {
-            return Route::Unknown;
-        };
-        return match crate::engine::Policy::named(name.as_bytes()) {
-            Some(policy) => Route::Policy { instance, policy },
-            None => Route::Unknown,
-        };
-    }
-    // The bare verb names no Instance: a scene writes it for the one Instance
-    // a single-model boot created, and `first_instance` is that Instance.
-    if let Some(route) = match path {
-        "/modelos/control/park" => Some(Route::Park(Name::First)),
-        "/modelos/control/load" => Some(Route::Load(Name::First)),
-        "/modelos/control/unload" => Some(Route::Unload(Name::First)),
-        "/modelos/control/probe/copy" => Some(Route::CopyProbe),
-        "/modelos_profile/reset" => Some(Route::ProfileReset { kernels: false }),
-        "/modelos_profile/kernels" => Some(Route::ProfileReset { kernels: true }),
-        "/flush_cache" => Some(Route::FlushCache),
-        _ => None,
-    } {
-        return route;
-    }
-    if let Some(mode) = path.strip_prefix("/modelos_gpu_path/") {
-        return Route::GpuPath(match mode {
-            "auto" => 0,
-            "captured" => 1,
-            "native" => 2,
-            _ => return Route::Unknown,
-        });
-    }
-    if path.starts_with("/modelos/control/") {
-        return Route::Control(ControlPath::Other);
-    }
-    Route::Unknown
+fn instance_id(text: &str) -> Option<u64> {
+    ordinal(text.as_bytes()).filter(|id| *id != 0)
 }
 
-fn get_route(path: &str) -> Route {
-    if let Some(rest) = path.strip_prefix("/modelos/control/vram-share/") {
-        return ordinal(rest.as_bytes())
-            .filter(|id| *id != 0)
-            .map_or(Route::Unknown, |instance| Route::VramShare {
-                instance,
-                bytes: None,
-            });
+fn copy_route(rest: &str) -> Option<Route> {
+    let mut parts = rest.splitn(3, '/');
+    let first = parts.next()?;
+    let Some(class) = parts.next() else {
+        return Some(Route::Copy(Some(instance_id(first)?)));
+    };
+    let source = if first == "class" {
+        None
+    } else {
+        Some(instance_id(first)?)
+    };
+    let class = crate::engine::policy::schedule::Class::named(class)?;
+    match parts.next() {
+        Some(bytes) => Some(Route::CopyConfigured {
+            source,
+            class,
+            vram_share: ordinal(bytes.as_bytes())?,
+        }),
+        None => Some(Route::CopyClass { source, class }),
     }
-    if let Some(rest) = path.strip_prefix("/modelos/control/class/") {
-        return ordinal(rest.as_bytes())
-            .filter(|id| *id != 0)
-            .map_or(Route::Unknown, |instance| Route::Class {
-                instance,
-                class: None,
-            });
-    }
-    if let Some(rest) = path.strip_prefix("/modelos/control/loads/") {
-        return ordinal(rest.as_bytes())
-            .filter(|id| *id != 0)
-            .map_or(Route::Unknown, Route::LoadOperation);
-    }
-    if let Some(rest) = path.strip_prefix("/modelos/control/state/") {
-        return lifecycle(rest).map_or(Route::Unknown, Route::Instance);
-    }
-    // The path, not the first segment after `control/`, decides the answer:
-    // `stats` and `native-images` are both one segment, and a prefix match on
-    // `/modelos/control/` alone would have answered `stats` with the Image
-    // list.
-    if let Some(rest) = path.strip_prefix("/modelos/control/") {
-        return Route::Control(match rest {
-            "native-images" => ControlPath::NativeImages,
-            "stats" => ControlPath::Stats,
-            _ => ControlPath::Other,
-        });
-    }
-    match path {
-        "/modelos_stats" => Route::Stats,
-        "/server_info" => Route::ServerInfo,
+}
+
+fn route_of(method: &str, path: &str) -> Route {
+    let Some(control) = path.strip_prefix("/modelos/control/") else {
+        return match (method, path) {
+            ("POST", "/generate") => Route::Generate(0),
+            ("POST", "/modelos_profile/reset") => Route::ProfileReset { kernels: false },
+            ("POST", "/modelos_profile/kernels") => Route::ProfileReset { kernels: true },
+            ("POST", "/flush_cache") => Route::FlushCache,
+            ("GET", "/modelos_stats") => Route::Stats,
+            ("GET", "/server_info") => Route::ServerInfo,
+            ("POST", path) => {
+                if let Some(id) = path.strip_prefix("/generate/") {
+                    return ordinal(id.as_bytes()).map_or(Route::Unknown, Route::Generate);
+                }
+                match path.strip_prefix("/modelos_gpu_path/") {
+                    Some("auto") => Route::GpuPath(0),
+                    Some("captured") => Route::GpuPath(1),
+                    Some("native") => Route::GpuPath(2),
+                    _ => Route::Unknown,
+                }
+            }
+            _ => Route::Unknown,
+        };
+    };
+
+    let (verb, operand) = control.split_once('/').unwrap_or((control, ""));
+    let explicit = verb.len() != control.len();
+    match (method, verb, explicit) {
+        ("GET", "native-images", false) => Route::Control(ControlPath::NativeImages),
+        ("GET", "stats", false) => Route::Control(ControlPath::Stats),
+        ("GET", "loads", true) => instance_id(operand).map_or(Route::Unknown, Route::LoadOperation),
+        ("GET", "state", true) => lifecycle(operand).map_or(Route::Unknown, Route::Instance),
+        ("GET" | "POST", "class" | "vram-share", true) => {
+            control_value(method, verb, operand).unwrap_or(Route::Unknown)
+        }
+        ("POST", "copies", true) if operand == "post" => Route::Copy(None),
+        ("POST", "copies", true) if operand.starts_with("post/") => {
+            copy_route(&operand[5..]).unwrap_or(Route::Unknown)
+        }
+        ("POST", "probe", true) if operand == "copy" => Route::CopyProbe,
+        ("POST", "policy-object", true) => {
+            instance_id(operand).map_or(Route::Unknown, |instance| Route::PolicyObject { instance })
+        }
+        ("POST", "policy", true) => operand
+            .split_once('/')
+            .and_then(|(id, name)| {
+                Some(Route::Policy {
+                    instance: instance_id(id)?,
+                    policy: crate::engine::Policy::named(name.as_bytes())?,
+                })
+            })
+            .unwrap_or(Route::Unknown),
+        ("POST", verb @ ("park" | "load" | "unload"), false) => match verb {
+            "park" => Route::Park(Name::First),
+            "load" => Route::Load(Name::First),
+            _ => Route::Unload(Name::First),
+        },
+        (
+            "POST",
+            verb @ ("park" | "activate" | "prefix-flush" | "load" | "unload" | "prefix-spill"),
+            true,
+        ) => {
+            let Some(name) = lifecycle(operand) else {
+                return Route::Unknown;
+            };
+            match verb {
+                "park" => Route::Park(name),
+                "activate" => Route::Activate(name),
+                "prefix-flush" => Route::PrefixFlush(name),
+                "load" => Route::Load(name),
+                "unload" => Route::Unload(name),
+                _ => Route::PrefixSpill(name),
+            }
+        }
+        ("GET" | "POST", _, _) => Route::Control(ControlPath::Other),
         _ => Route::Unknown,
     }
+}
+
+fn control_value(method: &str, verb: &str, operand: &str) -> Option<Route> {
+    let (id, value) = if method == "POST" {
+        let (id, value) = operand.split_once('/')?;
+        (id, Some(value))
+    } else {
+        (operand, None)
+    };
+    let instance = instance_id(id)?;
+    Some(if verb == "class" {
+        Route::Class {
+            instance,
+            class: match value {
+                Some(name) => Some(crate::engine::policy::schedule::Class::named(name)?),
+                None => None,
+            },
+        }
+    } else {
+        Route::VramShare {
+            instance,
+            bytes: match value {
+                Some(bytes) => Some(ordinal(bytes.as_bytes())?),
+                None => None,
+            },
+        }
+    })
 }
 
 #[cfg(test)]
@@ -465,7 +380,10 @@ pub fn head(bytes: &[u8], have: usize, capacity: usize) -> Progress<'_> {
                     Some(None)
                 };
             }
-            let body = match body.unwrap_or(Some(0)).and_then(|n| usize::try_from(n).ok()) {
+            let body = match body
+                .unwrap_or(Some(0))
+                .and_then(|n| usize::try_from(n).ok())
+            {
                 Some(body) => body,
                 None => return Progress::Invalid,
             };
@@ -489,10 +407,10 @@ pub fn head(bytes: &[u8], have: usize, capacity: usize) -> Progress<'_> {
 pub const OK: &[u8] = b"HTTP/1.1 200 OK\r\n";
 pub const NOT_FOUND: &[u8] = b"HTTP/1.1 404 Not Found\r\n";
 /// A `/generate` whose KV growth no reclaimable memory could back
-/// (`serve::refusal_reply`).
+/// (`serve::reply`).
 pub const INSUFFICIENT_STORAGE: &[u8] = b"HTTP/1.1 507 Insufficient Storage\r\n";
 /// A `/generate` its Instance refuses for good, its context exceeded among
-/// them (`serve::refusal_reply`).
+/// them (`serve::reply`).
 pub const BAD_REQUEST: &[u8] = b"HTTP/1.1 400 Bad Request\r\n";
 
 /// A complete JSON response with its `Content-Length`, under `status`.

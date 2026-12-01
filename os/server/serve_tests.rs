@@ -184,10 +184,10 @@ fn control_plane_reply_survives_short_writes_and_again_without_a_model() {
         again: true,
     };
     let mut out = std::vec![0u8; 256];
-    assert_eq!(control_reply(&mut t, &mut c, &mut out), Ok(0));
-    assert_eq!(c[0].tx_sent, 0);
+    assert_eq!(reply(&mut t, &mut c, &mut out), Ok(0));
+    assert!(t.bytes.is_empty());
     for _ in 0..100 {
-        control_reply(&mut t, &mut c, &mut out).unwrap();
+        reply(&mut t, &mut c, &mut out).unwrap();
         if c[0].phase == Phase::Head {
             break;
         }
@@ -201,7 +201,7 @@ fn control_plane_reply_survives_short_writes_and_again_without_a_model() {
     assert!(c[0].served);
     assert_eq!(c[0].phase, Phase::Head);
     let old = t.bytes.len();
-    assert_eq!(control_reply(&mut t, &mut c, &mut out), Ok(0));
+    assert_eq!(reply(&mut t, &mut c, &mut out), Ok(0));
     assert_eq!(t.bytes.len(), old);
 }
 
@@ -604,7 +604,7 @@ fn partial_batch_retries_only_its_unadmitted_suffix_while_streaming() {
     assert_eq!(c.live, 1);
     assert_eq!(c.phase, Phase::Stream);
     assert!(body_range(&c).is_some());
-    assert_eq!(crate::server::stage::pending_state_tokens(core::slice::from_ref(&c), 19), 5);
+    assert_eq!(crate::server::stage::state_demand(core::slice::from_ref(&c), 19).0, 5);
     instance.withdraw_admission(1, occupied[0]).unwrap();
     words.fill(0xdeadbeef);
     assert_eq!(
@@ -620,7 +620,7 @@ fn partial_batch_retries_only_its_unadmitted_suffix_while_streaming() {
     assert_eq!(c.live, 2);
     assert_eq!(c.input, original);
     assert!(body_range(&c).is_none());
-    assert_eq!(crate::server::stage::pending_state_tokens(core::slice::from_ref(&c), 19), 0);
+    assert_eq!(crate::server::stage::state_demand(core::slice::from_ref(&c), 19).0, 0);
     assert_eq!(instance.accounting().live, 8);
 }
 
@@ -692,7 +692,7 @@ fn a_posted_policy_object_attaches_to_the_instance_it_names() {
     assert_eq!(connections[0].body, object.len());
     for now in 102..104 {
         read(&mut t, &mut connections, now).unwrap();
-        control_reply(&mut t, &mut connections, &mut out).unwrap();
+        reply(&mut t, &mut connections, &mut out).unwrap();
     }
     let text = std::string::String::from_utf8_lossy(&t.written).into_owned();
     assert!(text.contains("\"accepted\":true"), "{text}");
@@ -982,7 +982,7 @@ fn a_request_whose_kv_growth_was_refused_is_answered_507_and_the_connection_serv
         tokens: 262_144,
     });
     let mut out = [0u8; 512];
-    assert_eq!(refusal_reply(&mut t, &mut connections, &mut out), Ok(1));
+    assert_eq!(reply(&mut t, &mut connections, &mut out), Ok(1));
     let text = std::str::from_utf8(&t.written).unwrap();
     assert!(
         text.starts_with("HTTP/1.1 507 Insufficient Storage\r\n"),
@@ -999,7 +999,7 @@ fn a_request_whose_kv_growth_was_refused_is_answered_507_and_the_connection_serv
     assert_eq!(c.phase, Phase::Head);
     assert_eq!(c.session, 3);
     assert_eq!(
-        refusal_reply(&mut t, &mut connections, &mut out),
+        reply(&mut t, &mut connections, &mut out),
         Ok(0),
         "answered once"
     );

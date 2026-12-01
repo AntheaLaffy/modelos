@@ -22,6 +22,59 @@
 use core::ffi::{c_char, c_int, c_long, c_ulong, c_void};
 use core::ptr;
 
+// These ABI entries ignore their arguments and do not dereference pointers.
+macro_rules! constant_abi {
+    ($($name:ident($($arg:ident: $kind:ty),*) -> $ret:ty = $value:expr;)*) => {$(
+        #[no_mangle]
+        pub unsafe extern "C" fn $name($($arg: $kind),*) -> $ret { $value }
+    )*};
+}
+
+// The role has no file descriptors, filesystem, or separate mappings.
+constant_abi! {
+    read(_fd: c_int, _buffer: *mut c_void, _bytes: c_ulong) -> c_long = 0;
+    open(_path: *const c_char, _flags: c_int) -> c_int = -1;
+    close(_fd: c_int) -> c_int = -1;
+    poll(_fds: *mut c_void, _count: c_ulong, _timeout: c_int) -> c_int = 0;
+    munmap(_address: *mut c_void, _bytes: usize) -> c_int = -1;
+    open64(_path: *const c_char, _flags: c_int) -> c_int = -1;
+    lseek64(_fd: c_int, _offset: i64, _whence: c_int) -> i64 = -1;
+    fstat64(_fd: c_int, _buffer: *mut c_void) -> c_int = -1;
+    stat64(_path: *const c_char, _buffer: *mut c_void) -> c_int = -1;
+    readlink(_path: *const c_char, _buffer: *mut c_char, _bytes: usize) -> isize = -1;
+}
+
+// The owner runs one thread; these operations have no work to perform.
+constant_abi! {
+    sched_yield() -> c_int = 0;
+    pthread_attr_init(_attr: *mut c_void) -> c_int = 0;
+    pthread_attr_destroy(_attr: *mut c_void) -> c_int = 0;
+    pthread_attr_setstacksize(_attr: *mut c_void, _bytes: usize) -> c_int = 0;
+    pthread_detach(_thread: c_ulong) -> c_int = 0;
+    pthread_key_delete(_key: u32) -> c_int = 0;
+    pthread_setname_np(_thread: c_ulong, _name: *const c_char) -> c_int = 0;
+    __cxa_thread_atexit_impl(_destructor: *mut c_void, _object: *mut c_void, _dso: *mut c_void) -> c_int = 0;
+}
+
+// The statically linked role has no loader or unwinder.
+constant_abi! {
+    dlsym(_handle: *mut c_void, _name: *const c_char) -> *mut c_void = ptr::null_mut();
+    dl_iterate_phdr(_callback: *mut c_void, _data: *mut c_void) -> c_int = 0;
+    _Unwind_Backtrace(_callback: *mut c_void, _data: *mut c_void) -> c_int = 5;
+    _Unwind_GetIP(_context: *mut c_void) -> usize = 0;
+    _Unwind_GetLanguageSpecificData(_context: *mut c_void) -> *mut c_void = ptr::null_mut();
+    _Unwind_SetIP(_context: *mut c_void, _ip: usize) -> () = ();
+    _Unwind_SetGR(_context: *mut c_void, _index: c_int, _value: usize) -> () = ();
+    _Unwind_GetGR(_context: *mut c_void, _index: c_int) -> usize = 0;
+    _Unwind_RaiseException(_exception: *mut c_void) -> c_int = 5;
+    rust_eh_personality() -> () = ();
+    _Unwind_GetRegionStart(_context: *mut c_void) -> usize = 0;
+    _Unwind_FindEnclosingFunction(_pc: *mut c_void) -> *mut c_void = ptr::null_mut();
+    _Unwind_GetDataRelBase(_context: *mut c_void) -> usize = 0;
+    _Unwind_GetTextRelBase(_context: *mut c_void) -> usize = 0;
+    getenv(_name: *const c_char) -> *mut c_char = ptr::null_mut();
+}
+
 /// `errno`: one word, because one core runs one call at a time.
 static mut ERRNO: c_int = 0;
 
@@ -46,51 +99,6 @@ pub unsafe extern "C" fn write(fd: c_int, buffer: *const c_void, bytes: c_ulong)
         }
         return bytes as c_long;
     }
-    -1
-}
-
-/// `read`: nothing arrives on a file descriptor in the role.
-///
-/// # Safety
-/// `buffer` is writable for `bytes` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn read(_fd: c_int, _buffer: *mut c_void, _bytes: c_ulong) -> c_long {
-    0
-}
-
-/// `open`: no file system behind the role's `std`.
-///
-/// # Safety
-/// `path` is a terminated string.
-#[no_mangle]
-pub unsafe extern "C" fn open(_path: *const c_char, _flags: c_int) -> c_int {
-    -1
-}
-
-/// `close`: the descriptors `open` never made.
-///
-/// # Safety
-/// No obligation: the call reads only its argument.
-#[no_mangle]
-pub unsafe extern "C" fn close(_fd: c_int) -> c_int {
-    -1
-}
-
-/// `poll`: nothing is ever ready, so a caller that waits times out at once.
-///
-/// # Safety
-/// `fds` is readable for `count` entries.
-#[no_mangle]
-pub unsafe extern "C" fn poll(_fds: *mut c_void, _count: c_ulong, _timeout: c_int) -> c_int {
-    0
-}
-
-/// `munmap`: the role has no mapping to release on this path.
-///
-/// # Safety
-/// No obligation: the call reads only its arguments.
-#[no_mangle]
-pub unsafe extern "C" fn munmap(_address: *mut c_void, _bytes: usize) -> c_int {
     -1
 }
 
@@ -126,15 +134,6 @@ pub unsafe extern "C" fn sysconf(name: c_int) -> c_long {
     }
 }
 
-/// `sched_yield`: one core has nobody to yield to.
-///
-/// # Safety
-/// No obligation.
-#[no_mangle]
-pub unsafe extern "C" fn sched_yield() -> c_int {
-    0
-}
-
 /// `syscall`: no kernel entry from the role, which is the kernel.
 ///
 /// Returns -1 with `errno` set to `ENOSYS`, the libc contract for an
@@ -150,72 +149,6 @@ pub unsafe extern "C" fn syscall(_number: c_long) -> c_long {
     const ENOSYS: c_int = 38;
     *__errno_location() = ENOSYS;
     -1
-}
-
-/// `dlsym`: nothing is loaded dynamically.
-///
-/// # Safety
-/// `name` is a terminated string.
-#[no_mangle]
-pub unsafe extern "C" fn dlsym(_handle: *mut c_void, _name: *const c_char) -> *mut c_void {
-    ptr::null_mut()
-}
-
-/// `dl_iterate_phdr`: there is one image and no program headers to walk.
-///
-/// # Safety
-/// No obligation: the callback is never called.
-#[no_mangle]
-pub unsafe extern "C" fn dl_iterate_phdr(_callback: *mut c_void, _data: *mut c_void) -> c_int {
-    0
-}
-
-/// `_Unwind_Backtrace`: the role has no unwinder, and `std` only asks when
-/// printing a panic it will not unwind.
-///
-/// # Safety
-/// The callback is never called, so its arguments are unread.
-#[no_mangle]
-pub unsafe extern "C" fn _Unwind_Backtrace(_callback: *mut c_void, _data: *mut c_void) -> c_int {
-    5
-}
-
-/// `_Unwind_GetIP`: the frame pointer of a frame that is never visited.
-///
-/// # Safety
-/// `context` is unread.
-#[no_mangle]
-pub unsafe extern "C" fn _Unwind_GetIP(_context: *mut c_void) -> usize {
-    0
-}
-
-/// `pthread_attr_init`: the attribute block is the caller's, and every
-/// attribute it sets is one the role can honour already.
-///
-/// # Safety
-/// `attr` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn pthread_attr_init(_attr: *mut c_void) -> c_int {
-    0
-}
-
-/// `pthread_attr_destroy`: nothing to release.
-///
-/// # Safety
-/// `attr` is the caller's block.
-#[no_mangle]
-pub unsafe extern "C" fn pthread_attr_destroy(_attr: *mut c_void) -> c_int {
-    0
-}
-
-/// `pthread_attr_setstacksize`: the thread runs on the caller's stack, so the
-/// requested size is already satisfied.
-///
-/// # Safety
-/// `attr` is the caller's block.
-#[no_mangle]
-pub unsafe extern "C" fn pthread_attr_setstacksize(_attr: *mut c_void, _bytes: usize) -> c_int {
-    0
 }
 
 /// `pthread_create`: run the body on the owner core, before returning.
@@ -237,14 +170,6 @@ pub unsafe extern "C" fn pthread_create(
     0
 }
 
-/// `pthread_detach`: the thread already returned.
-///
-/// # Safety
-/// No obligation: the call reads only its argument.
-#[no_mangle]
-pub unsafe extern "C" fn pthread_detach(_thread: c_ulong) -> c_int {
-    0
-}
 /// `abort`: the role's fatal path, which prints and halts.
 ///
 /// # Safety
@@ -252,18 +177,7 @@ pub unsafe extern "C" fn pthread_detach(_thread: c_ulong) -> c_int {
 #[no_mangle]
 pub unsafe extern "C" fn abort() -> ! {
     crate::platform::envelope::write_str(c"ROLE_ABORT\n".as_ptr().cast());
-    loop {
-        core::arch::asm!("cli", "hlt", options(nomem, nostack, preserves_flags));
-    }
-}
-
-/// `getenv`: no environment, so every name is unset.
-///
-/// # Safety
-/// `name` is a terminated string.
-#[no_mangle]
-pub unsafe extern "C" fn getenv(_name: *const c_char) -> *mut c_char {
-    ptr::null_mut()
+    crate::platform::processor::halt()
 }
 
 /// `writev`: the serial line, as `write` for each entry.
@@ -288,11 +202,7 @@ pub unsafe extern "C" fn writev(fd: c_int, iov: *const c_void, count: c_int) -> 
         if entry.base.is_null() {
             continue;
         }
-        let text = entry.base.cast::<u8>();
-        for byte in 0..entry.bytes {
-            crate::platform::envelope::write_byte(*text.add(byte));
-        }
-        total += entry.bytes as i64;
+        total += write(fd, entry.base, entry.bytes as c_ulong);
     }
     total as c_long
 }
@@ -324,54 +234,6 @@ pub unsafe extern "C" fn mmap64(
 ) -> *mut c_void {
     // -1 as a pointer: the failure `mmap` reports.
     usize::MAX as *mut c_void
-}
-
-/// `lseek64`: no descriptors, so no offset.
-///
-/// # Safety
-/// No obligation.
-#[no_mangle]
-pub unsafe extern "C" fn lseek64(_fd: c_int, _offset: i64, _whence: c_int) -> i64 {
-    -1
-}
-
-/// `fstat64` and `stat64` fill the caller's buffer with a file that is not
-/// there; `std` treats a nonzero answer as "unknown", which is the truth.
-///
-/// # Safety
-/// `buffer` is writable for the platform's `struct stat`.
-#[no_mangle]
-pub unsafe extern "C" fn fstat64(_fd: c_int, _buffer: *mut c_void) -> c_int {
-    -1
-}
-
-/// # Safety
-/// As `fstat64`.
-#[no_mangle]
-pub unsafe extern "C" fn stat64(_path: *const c_char, _buffer: *mut c_void) -> c_int {
-    -1
-}
-
-/// `open64`: as `open`.
-///
-/// # Safety
-/// `path` is a terminated string.
-#[no_mangle]
-pub unsafe extern "C" fn open64(_path: *const c_char, _flags: c_int) -> c_int {
-    -1
-}
-
-/// `readlink`: nothing to follow.
-///
-/// # Safety
-/// `buffer` is writable for `bytes` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn readlink(
-    _path: *const c_char,
-    _buffer: *mut c_char,
-    _bytes: usize,
-) -> isize {
-    -1
 }
 
 /// `realpath`: the path as given is already the one real path.
@@ -414,15 +276,6 @@ pub unsafe extern "C" fn pthread_key_create(key: *mut u32, _destructor: *mut c_v
     0
 }
 
-/// `pthread_key_delete`: nothing to release.
-///
-/// # Safety
-/// No obligation.
-#[no_mangle]
-pub unsafe extern "C" fn pthread_key_delete(_key: u32) -> c_int {
-    0
-}
-
 /// `pthread_self`: the one thread.
 ///
 /// # Safety
@@ -430,15 +283,6 @@ pub unsafe extern "C" fn pthread_key_delete(_key: u32) -> c_int {
 #[no_mangle]
 pub unsafe extern "C" fn pthread_self() -> c_ulong {
     1
-}
-
-/// `pthread_setname_np`: the one thread's name is not observable.
-///
-/// # Safety
-/// `name` is a terminated string.
-#[no_mangle]
-pub unsafe extern "C" fn pthread_setname_np(_thread: c_ulong, _name: *const c_char) -> c_int {
-    0
 }
 
 /// `pthread_setspecific`: one thread's value per key.
@@ -487,17 +331,6 @@ pub unsafe extern "C" fn sched_getaffinity(_pid: c_int, bytes: usize, mask: *mut
     0
 }
 
-/// `_Unwind_GetLanguageSpecificData`, `_Unwind_GetIPInfo` and
-/// `_Unwind_SetIP`: the role never unwinds, so a personality routine that
-/// asks these is walked to completion by the answer "nothing here".
-///
-/// # Safety
-/// `context` is unread.
-#[no_mangle]
-pub unsafe extern "C" fn _Unwind_GetLanguageSpecificData(_context: *mut c_void) -> *mut c_void {
-    ptr::null_mut()
-}
-
 /// # Safety
 /// `context` and `before` are unread.
 #[no_mangle]
@@ -512,70 +345,8 @@ pub unsafe extern "C" fn _Unwind_GetIPInfo(_context: *mut c_void, before: *mut c
 /// # Safety
 /// `context` is unread.
 #[no_mangle]
-pub unsafe extern "C" fn _Unwind_SetIP(_context: *mut c_void, _ip: usize) {}
-
-/// # Safety
-/// `context` is unread.
-#[no_mangle]
-pub unsafe extern "C" fn _Unwind_SetGR(_context: *mut c_void, _index: c_int, _value: usize) {}
-
-/// # Safety
-/// `context` is unread.
-#[no_mangle]
-pub unsafe extern "C" fn _Unwind_GetGR(_context: *mut c_void, _index: c_int) -> usize {
-    0
-}
-
-/// # Safety
-/// `context` is unread.
-#[no_mangle]
 pub unsafe extern "C" fn _Unwind_Resume(_exception: *mut c_void) -> ! {
     abort()
-}
-
-/// `_Unwind_RaiseException`: nothing unwinds, so the raise reports failure.
-///
-/// # Safety
-/// `exception` is unread.
-#[no_mangle]
-pub unsafe extern "C" fn _Unwind_RaiseException(_exception: *mut c_void) -> c_int {
-    5
-}
-
-/// `__rust_eh_personality` is the crate's own; this is the C hook `std`
-/// names for the personality lookup.
-///
-/// # Safety
-/// No obligation: nothing unwinds.
-#[no_mangle]
-pub unsafe extern "C" fn rust_eh_personality() {}
-
-/// # Safety
-/// `context` is unread.
-#[no_mangle]
-pub unsafe extern "C" fn _Unwind_GetRegionStart(_context: *mut c_void) -> usize {
-    0
-}
-
-/// # Safety
-/// `context` is unread.
-#[no_mangle]
-pub unsafe extern "C" fn _Unwind_FindEnclosingFunction(_pc: *mut c_void) -> *mut c_void {
-    ptr::null_mut()
-}
-
-/// # Safety
-/// `context` is unread.
-#[no_mangle]
-pub unsafe extern "C" fn _Unwind_GetDataRelBase(_context: *mut c_void) -> usize {
-    0
-}
-
-/// # Safety
-/// `context` is unread.
-#[no_mangle]
-pub unsafe extern "C" fn _Unwind_GetTextRelBase(_context: *mut c_void) -> usize {
-    0
 }
 
 /// One entry of the dynamic TLS index `__tls_get_addr` takes.
@@ -626,19 +397,6 @@ pub unsafe extern "C" fn statx(
     const ENOENT: c_int = 2;
     *__errno_location() = ENOENT;
     -1
-}
-
-/// `__cxa_thread_atexit_impl`: one thread that never exits, so nothing queues.
-///
-/// # Safety
-/// The destructor is never called, which is the contract this one core keeps.
-#[no_mangle]
-pub unsafe extern "C" fn __cxa_thread_atexit_impl(
-    _destructor: *mut c_void,
-    _object: *mut c_void,
-    _dso: *mut c_void,
-) -> c_int {
-    0
 }
 
 /// `__dso_handle`: the one statically linked module has no finalizer.

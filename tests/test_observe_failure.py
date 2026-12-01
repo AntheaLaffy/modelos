@@ -164,7 +164,10 @@ class IdleNativeObservationTests(unittest.TestCase):
             return value
         capacity=Value(number=2048);capacity.type.code=3
         def vec(data,count):return Value(buf=wrapper(inner=wrapper(capacity=capacity,ptr=data)),len=count)
-        live=Value(connections=vec(byte_pointer,1), input=vec(byte_pointer,2048),session=171)
+        connection['have'] = 2048
+        connection['input'] = vec(byte_pointer,2048)
+        connection['unsent'] = vec(byte_pointer,12)
+        live=Value(connections=vec(byte_pointer,1),session=171)
         frame=types.SimpleNamespace(name=lambda:'modelos_core::server::stage::pass_once',
             read_var=lambda name:live)
         def lookup_type(name):
@@ -226,6 +229,9 @@ class IdleNativeObservationTests(unittest.TestCase):
                 self.assertEqual(result['server']['raw']['cpu'],4096)
                 self.assertEqual((root/'connections.bin').stat().st_size,8)
                 self.assertEqual((root/'connection-input-prefixes.bin').stat().st_size,2048)
+                self.assertEqual(result['server']['connections'][0]['input_prefix'],
+                    dict(offset=0, bytes=2048, buffered=2048))
+                self.assertEqual(result['server']['connections'][0]['pending_output'],12)
             else:
                 self.assertIn('server_error',result)
             self.assertIn('channels',result)

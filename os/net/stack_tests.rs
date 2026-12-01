@@ -75,7 +75,7 @@ impl Device for ClientNic {
 fn pump(iface: &mut Interface, nic: &mut ClientNic, sockets: &mut SocketSet<'_>, now: &mut u64) {
     *now += 1_000_000;
     iface.poll(instant(*now), nic, sockets);
-    assert_eq!(unsafe { poll(*now) }, 0);
+    assert_eq!(unsafe { poll(*now) }, Ok(()));
 }
 // The owner chooses the count at run time; any count behaves the same.
 const SLOTS: usize = 5;
@@ -134,13 +134,11 @@ fn full_listener_defers_syn_without_resetting_existing_connections() {
         for _ in 0..3 {
             pump(&mut iface, &mut nic, &mut sockets, &mut now);
         }
-        let id = unsafe { accept() };
-        assert!(id >= 0);
-        accepted.push(id as u32);
+        accepted.push(unsafe { accept() }.unwrap());
     }
     let mut bytes = [0; 16];
     let mut read = |index: u32| {
-        assert_eq!(unsafe { read(index, bytes.as_mut_ptr(), bytes.len()) }, 5);
+        assert_eq!(unsafe { read(index, &mut bytes) }, Ok(5));
         assert_eq!(&bytes[..5], b"hello");
     };
     for &h in &handles {
@@ -154,8 +152,8 @@ fn full_listener_defers_syn_without_resetting_existing_connections() {
     }
     for &a in &accepted {
         assert_eq!(
-            unsafe { reclaim_idle(a) },
-            0,
+            reclaim_idle(a),
+            Ok(false),
             "unread Request bytes must never be evicted"
         );
     }
@@ -169,12 +167,12 @@ fn full_listener_defers_syn_without_resetting_existing_connections() {
         tcp::State::SynSent,
         "full service defers the SYN, never a closed-port RST"
     );
-    assert_eq!(unsafe { accept() }, AGAIN);
+    assert_eq!(unsafe { accept() }, None);
     read(accepted[0]);
-    assert_eq!(unsafe { write(accepted[0], b"later".as_ptr(), 5) }, 5);
+    assert_eq!(unsafe { write(accepted[0], b"later") }, Ok(5));
     assert_eq!(
-        unsafe { reclaim_idle(accepted[0]) },
-        0,
+        reclaim_idle(accepted[0]),
+        Ok(false),
         "unacknowledged response bytes must never be evicted"
     );
     // The client acknowledges after its delayed-ACK interval.
@@ -182,14 +180,14 @@ fn full_listener_defers_syn_without_resetting_existing_connections() {
         pump(&mut iface, &mut nic, &mut sockets, &mut now);
     }
     assert_eq!(
-        unsafe { reclaim_idle(accepted[0]) },
-        1,
+        reclaim_idle(accepted[0]),
+        Ok(true),
         "a drained keep-alive yields while no slot is empty"
     );
     read(accepted[1]);
     assert_eq!(
-        unsafe { reclaim_idle(accepted[1]) },
-        0,
+        reclaim_idle(accepted[1]),
+        Ok(false),
         "one eviction pending at a time"
     );
     for _ in 0..5 {
@@ -210,22 +208,22 @@ fn full_listener_defers_syn_without_resetting_existing_connections() {
     for _ in 0..3 {
         pump(&mut iface, &mut nic, &mut sockets, &mut now);
     }
-    assert_eq!(unsafe { accept() }, accepted[0] as i32);
+    assert_eq!(unsafe { accept() }, Some(accepted[0]));
     // Full again: drained keep-alives yield until the listener and one empty
     // slot are ready, then every other keep-alive stays.
-    assert_eq!(unsafe { reclaim_idle(accepted[1]) }, 1);
+    assert_eq!(reclaim_idle(accepted[1]), Ok(true));
     for _ in 0..5 {
         pump(&mut iface, &mut nic, &mut sockets, &mut now);
     }
     read(accepted[2]);
-    assert_eq!(unsafe { reclaim_idle(accepted[2]) }, 1);
+    assert_eq!(reclaim_idle(accepted[2]), Ok(true));
     for _ in 0..5 {
         pump(&mut iface, &mut nic, &mut sockets, &mut now);
     }
     read(accepted[3]);
     assert_eq!(
-        unsafe { reclaim_idle(accepted[3]) },
-        0,
+        reclaim_idle(accepted[3]),
+        Ok(false),
         "a listener and an empty slot are ready"
     );
     let next = connect(&mut sockets, &mut iface, SLOTS + 1);
@@ -244,7 +242,7 @@ fn full_listener_defers_syn_without_resetting_existing_connections() {
     for _ in 0..3 {
         pump(&mut iface, &mut nic, &mut sockets, &mut now);
     }
-    assert!(unsafe { accept() } >= 0);
+    assert!(unsafe { accept() }.is_some());
     assert_eq!(
         sockets.get::<tcp::Socket>(handles[4]).state(),
         tcp::State::Established
@@ -255,8 +253,8 @@ fn full_listener_defers_syn_without_resetting_existing_connections() {
     );
     // Socket 4 still has its original unread hello. Queue a response before
     // growing, then use both original endpoints afterwards.
-    assert_eq!(unsafe { write(accepted[4], b"queued".as_ptr(), 6) }, 6);
-    assert_eq!(unsafe { grow(17) }, 0);
+    assert_eq!(unsafe { write(accepted[4], b"queued") }, Ok(6));
+    assert_eq!(unsafe { grow(17) }, Ok(()));
     assert_eq!(unsafe { capacity() }, 17);
     read(accepted[4]);
     for _ in 0..5 {
@@ -278,7 +276,7 @@ fn full_listener_defers_syn_without_resetting_existing_connections() {
         pump(&mut iface, &mut nic, &mut sockets, &mut now);
     }
     read(accepted[4]);
-    assert_eq!(unsafe { grow(7) }, 0);
+    assert_eq!(unsafe { grow(7) }, Ok(()));
     assert_eq!(
         unsafe { capacity() },
         17,
@@ -300,7 +298,7 @@ fn full_listener_defers_syn_without_resetting_existing_connections() {
             pump(&mut iface, &mut nic, &mut sockets, &mut now);
         }
         assert!(
-            unsafe { accept() } >= 0,
+            unsafe { accept() }.is_some(),
             "expanded storage accepts new sockets beyond the old count"
         );
     }
@@ -314,7 +312,7 @@ fn full_listener_defers_syn_without_resetting_existing_connections() {
     // write EOF marks the HTTP connection but does not release TCP ownership
     // until the serving owner returns that exact idle slot.
     for i in 0..unsafe { capacity() } {
-        unsafe { abort(i as u32) };
+        let _ = abort(i as u32);
     }
     for _ in 0..50 {
         pump(&mut iface, &mut nic, &mut sockets, &mut now);
@@ -349,7 +347,7 @@ fn full_listener_defers_syn_without_resetting_existing_connections() {
             );
             sockets.get_mut::<tcp::Socket>(late).abort();
             for i in 0..17 {
-                assert_eq!(unsafe { abort(i) }, 0);
+                assert_eq!(abort(i), Ok(()));
             }
             for _ in 0..50 {
                 pump(&mut iface, &mut nic, &mut sockets, &mut now);
@@ -364,10 +362,7 @@ fn full_listener_defers_syn_without_resetting_existing_connections() {
             sockets.get::<tcp::Socket>(h).state(),
             tcp::State::Established
         );
-        let mut net = crate::net::Net {
-            now,
-            _marker: core::marker::PhantomData,
-        };
+        let mut net = crate::net::Net { now };
         assert_eq!(
             crate::server::serve::accept(&mut net, &mut connections, now, sequence as u64 + 1),
             Ok(1)
@@ -382,7 +377,7 @@ fn full_listener_defers_syn_without_resetting_existing_connections() {
         net.now = now;
         crate::server::serve::read(&mut net, &mut connections, now).unwrap();
         assert!(
-            crate::server::serve::control_reply(
+            crate::server::serve::reply(
                 &mut net,
                 &mut connections,
                 &mut output
@@ -419,7 +414,7 @@ fn full_listener_defers_syn_without_resetting_existing_connections() {
                 &mut connections,
                 |i, reset| {
                     assert!(!reset);
-                    assert_eq!(unsafe { close(i) }, 0);
+                    assert_eq!(close(i), Ok(()));
                     Ok(())
                 },
                 |_| panic!("EOF must close before idle pressure policy")

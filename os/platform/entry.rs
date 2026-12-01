@@ -28,12 +28,7 @@ pub mod zero_page {
     pub const DIRECT: u64 = 0xffff_8880_0000_0000;
 }
 
-/// A RAM range from the E820 map, as bytes.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Range {
-    pub start: u64,
-    pub bytes: u64,
-}
+use crate::resources::Range;
 
 /// Sum the type-1 (usable) entries of an E820 map. The boot prints this
 /// figure, so it is kept separate from the map's own storage and testable
@@ -50,7 +45,7 @@ pub fn usable_bytes(map: &[Range]) -> u64 {
 /// # Safety
 /// `zero_page` must point at a readable `boot_params` of at least 0xd00 bytes
 /// and `out` must have room for `E820_MAX` ranges.
-pub unsafe fn read_e820(zero_page: *const u8, out: &mut [Range; zero_page::E820_MAX]) -> usize {
+pub(super) unsafe fn read_e820(zero_page: *const u8, out: &mut [Range; zero_page::E820_MAX]) -> usize {
     let entries = core::ptr::read_volatile(zero_page.add(zero_page::E820_ENTRIES)) as usize;
     let entries = entries.min(zero_page::E820_MAX);
     let mut kept = 0usize;
@@ -60,7 +55,7 @@ pub unsafe fn read_e820(zero_page: *const u8, out: &mut [Range; zero_page::E820_
         let bytes = core::ptr::read_unaligned(entry.add(8) as *const u64);
         let kind = core::ptr::read_unaligned(entry.add(16) as *const u32);
         if kind == 1 && bytes != 0 {
-            out[kept] = Range { start, bytes };
+            out[kept] = Range { address: start, bytes };
             kept += 1;
         }
     }
@@ -76,7 +71,7 @@ pub use kernel_entry::{role_fault, start_kernel};
 
 #[cfg(feature = "kernel")]
 mod kernel_entry {
-    use super::{read_e820, usable_bytes, zero_page, Range};
+    use super::{usable_bytes, zero_page};
 
     use crate::platform::{envelope, processor};
 
@@ -103,18 +98,13 @@ mod kernel_entry {
     ) -> ! {
         core::arch::asm!("cli", options(nomem, nostack, preserves_flags));
         let zero_page = (zero_page::DIRECT + physical_boot_params) as *const u8;
-        // The zero page's C layout lives with the envelope, which also reads it
-        // later (`role_rsdp_address`, `role_memory_init`), so one copy is kept
-        // there and this side only sums what is in it.
-        envelope::role_boot_params_store(zero_page as *mut core::ffi::c_void);
+        envelope::role_boot_params_store(zero_page);
         // Core 0 first: it installs the GDT, IDT and its own stack, so every
         // later call is safe to make.
         processor::role_core_init(0);
         puts(c"ROLE_BOOT rust entry; boot envelope; no rest_init\n");
 
-        let mut map = [Range { start: 0, bytes: 0 }; zero_page::E820_MAX];
-        let kept = read_e820(zero_page, &mut map);
-        let ram = usable_bytes(&map[..kept]);
+        let ram = usable_bytes(envelope::ram_ranges());
         puts(c"ROLE_RAM bytes=");
         envelope::role_hex(ram);
         puts(c"\n");
@@ -124,17 +114,11 @@ mod kernel_entry {
         // ACPI anywhere; a zero RSDP with a signature is a UEFI handoff whose
         // root is in the configuration table.
         let loader = crate::platform::acpi::loader();
-        puts(c"ROLE_ACPI rsdp=");
-        envelope::role_hex(loader.rsdp);
-        puts(c" sig=");
-        envelope::role_hex(loader.signature as u64);
-        puts(c" systab=");
-        envelope::role_hex(loader.system_table);
-        puts(c" entries=");
-        envelope::role_hex(loader.entries);
-        puts(c" config=");
-        envelope::role_hex(loader.config);
-        puts(c"\n");
+        crate::log::print_fields(b"ROLE_ACPI", &[
+            (b" rsdp=", loader.rsdp), (b" sig=", loader.signature as u64),
+            (b" systab=", loader.system_table), (b" entries=", loader.entries),
+            (b" config=", loader.config),
+        ]);
         processor::role_start_aps();
         puts(c"ROLE_READY cores started\n");
         owner_loop(models)
@@ -246,11 +230,11 @@ mod tests {
     fn usable_bytes_sums_only_what_it_is_given() {
         let map = [
             Range {
-                start: 0x100000,
+                address: 0x100000,
                 bytes: 0x1000,
             },
             Range {
-                start: 0x200000,
+                address: 0x200000,
                 bytes: 0x2000,
             },
         ];
@@ -262,11 +246,11 @@ mod tests {
     fn usable_bytes_saturates_rather_than_wraps() {
         let map = [
             Range {
-                start: 0,
+                address: 0,
                 bytes: u64::MAX,
             },
             Range {
-                start: 0,
+                address: 0,
                 bytes: 0x1000,
             },
         ];

@@ -233,23 +233,27 @@ def observe(directory):
                 result['layout'] = dict(bytes=int(kind.sizeof), fields=[
                     dict(name=f.name, bitpos=f.bitpos, type=str(f.type), bytes=int(f.type.sizeof))
                     for f in kind.fields() if f.name])
-                input_count, input_data = vector(live['input'])
-                stride = input_count//count if count else 0
-                # Keep each original socket's retained head/wire even if the
-                # client closes just before this failure observation. This
-                # is an explicitly bounded prefix, not a complete body claim.
-                kept = min(stride, 2048)
-                (root/'connection-input-prefixes.bin').write_bytes(b''.join(
-                    read(int(input_data)+i*stride, kept) for i in range(count)))
-                result['input_prefixes'] = dict(path='connection-input-prefixes.bin',
-                    stride=stride, kept_per_connection=kept, count=count)
+                # Keep a bounded prefix of each original socket's retained input.
+                prefix = bytearray()
                 for index in range(min(count, 1024)):
                     connection = data[index]
-                    if bool(connection['used']):
-                        result['connections'].append(dict(index=index, **fields(connection,
+                    if not bool(connection['used']):
+                        continue
+                    size, address = vector(connection['input'])
+                    size = min(size, int(connection['have']))
+                    kept = min(size, 2048)
+                    offset = len(prefix)
+                    if kept:
+                        prefix.extend(read(int(address), kept))
+                    pending, _ = vector(connection['unsent'])
+                    result['connections'].append(dict(index=index,
+                        input_prefix=dict(offset=offset, bytes=kept, buffered=size),
+                        pending_output=pending, **fields(connection,
                             ('session','phase','route','arrival','deadline','instance','have','length','body','wire','state_tokens',
-                             'count','live','admitted_rows','ended','head_sent','read_eof',
-                             'text_id','held','tx_have','tx_sent','retiring'), 2)))
+                             'count','live','admitted_rows','ended','head_sent','read_eof','text_id'), 2)))
+                path = 'connection-input-prefixes.bin'
+                (root/path).write_bytes(prefix)
+                result['input_prefixes'] = dict(path=path, bytes=len(prefix), count=len(result['connections']))
                 return result
             frame = frame.older()
         raise ValueError('Original server Live is unavailable in the stopped stack')

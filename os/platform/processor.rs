@@ -125,7 +125,6 @@ extern "C" {
     /// The CPU's own pointer to the top-level page table, from `head.S`.
     static role_pml4: [u64; 512];
     /// The load delta `head.S` measured.
-    static role_phys_delta: u64;
     /// The 16-bit trampoline and its end, from `head.S`.
     static role_ap_begin: u8;
     static role_ap_end: u8;
@@ -137,9 +136,7 @@ extern "C" {
 /// A host test build owns the same names (`platform::host_stubs`), which
 /// exists only where the kernel's own `extern` blocks were skipped.
 #[cfg(all(feature = "kernel", test))]
-use super::host_stubs::{
-    ROLE_AP_BEGIN as role_ap_begin, ROLE_AP_END as role_ap_end, ROLE_PHYS_DELTA as role_phys_delta,
-};
+use super::host_stubs::{ROLE_AP_BEGIN as role_ap_begin, ROLE_AP_END as role_ap_end};
 /// `head.S` declares `role_pml4` as the table itself, so it is reached as a
 /// `[u64; 512]`; the stub is the same array inside a page-aligned cell.
 #[cfg(all(feature = "kernel", test))]
@@ -163,18 +160,7 @@ unsafe fn apic_write(offset: u64, value: u32) {
     core::ptr::write_volatile(apic(offset), value);
 }
 
-/// The physical address of a kernel virtual one.
-///
-/// # Safety
-/// `at` must be a kernel virtual address.
-unsafe fn physical(at: *const u8) -> u64 {
-    let address = at as u64;
-    if address >= 0xffff_ffff_8000_0000 {
-        address - 0xffff_ffff_8000_0000 + role_phys_delta
-    } else {
-        address - DIRECT
-    }
-}
+use super::envelope::physical;
 
 /// Install one gate.
 unsafe fn gate(number: usize, target: u64, ist: u8) {

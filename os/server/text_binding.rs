@@ -97,27 +97,15 @@ pub fn init(part: &[u8], slots: usize, binding: usize) -> Result<()> {
     let started = unsafe { crate::platform::envelope::role_now_ns() };
     let before = heap::counts();
     let status = unsafe { mos_text_init(part.as_ptr(), part.len(), slots, binding) };
-    {
-        let (allocations, releases) = heap::counts();
-        let (retained, free) = heap::stats();
-        use crate::platform::envelope::{role_hex, write_str};
-        let elapsed = unsafe { crate::platform::envelope::role_now_ns() }.saturating_sub(started);
-        unsafe {
-            write_str(c"ROLE_TEXT_INIT elapsed_ns=".as_ptr().cast());
-            role_hex(elapsed);
-            write_str(c" bytes=".as_ptr().cast());
-            role_hex(part.len() as u64);
-            write_str(c" allocations=".as_ptr().cast());
-            role_hex(allocations.wrapping_sub(before.0));
-            write_str(c" releases=".as_ptr().cast());
-            role_hex(releases.wrapping_sub(before.1));
-            write_str(c" heap_retained=".as_ptr().cast());
-            role_hex(retained as u64);
-            write_str(c" heap_free=".as_ptr().cast());
-            role_hex(free as u64);
-            write_str(c"\n".as_ptr().cast());
-        }
-    }
+    let (allocations, releases) = heap::counts();
+    let (retained, free) = heap::stats();
+    let elapsed = unsafe { crate::platform::envelope::role_now_ns() }.saturating_sub(started);
+    crate::log::print_fields(b"ROLE_TEXT_INIT", &[
+        (b" elapsed_ns=", elapsed), (b" bytes=", part.len() as u64),
+        (b" allocations=", allocations.wrapping_sub(before.0)),
+        (b" releases=", releases.wrapping_sub(before.1)),
+        (b" heap_retained=", retained as u64), (b" heap_free=", free as u64),
+    ]);
     if status == 0 {
         Ok(())
     } else {
@@ -168,12 +156,11 @@ pub fn open(body: &[u8], wire: &mut [u32], binding: usize) -> Result<u32> {
     #[cfg(all(feature = "kernel", target_os = "none", feature = "trace"))]
     {
         let ready = crate::platform::envelope::now_ns();
-        use crate::log::{put, put_hex, ring};
+        use crate::log::{fields, ring, NOTE_LINE};
         let (serial_flushes, serial_ns) = ring::flush_cost();
         let (serial_polls, serial_poll_ns) = ring::poll_cost();
-        let mut line = [0u8; 352];
-        let mut at = put(&mut line, 0, b"ROLE_TEXT_INPUT prepared");
-        for (name, value) in [
+        let mut line = [0u8; NOTE_LINE];
+        let at = fields(&mut line, b"ROLE_TEXT_INPUT prepared", &[
             (b" binding=" as &[u8], binding as u64),
             (b" body_bytes=", body.len() as u64),
             (b" wire_bytes=", bytes as u64),
@@ -188,11 +175,7 @@ pub fn open(body: &[u8], wire: &mut [u32], binding: usize) -> Result<u32> {
             ),
             (b" serial_polls=", serial_polls),
             (b" serial_poll_ns=", serial_poll_ns),
-        ] {
-            at = put(&mut line, at, name);
-            at = put_hex(&mut line, at, value);
-        }
-        at = put(&mut line, at, b"\n");
+        ]);
         // One input record waits with the native round records for the normal
         // transport retirement flush; no serial I/O is added to preparation.
         ring::record(&line[..at]);

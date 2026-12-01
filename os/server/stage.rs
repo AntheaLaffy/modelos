@@ -23,10 +23,7 @@ pub fn drain(
 ) -> bool {
     #[cfg(all(feature = "kernel", not(test)))]
     {
-        let mut net = crate::net::Net {
-            now,
-            _marker: core::marker::PhantomData,
-        };
+        let mut net = crate::net::Net { now };
         // The kernel build frames text in `serve::drain` from the bound text
         // component; this closure is only reached when that yields nothing,
         // and `None` then means "no event", not "an event with no text".
@@ -63,12 +60,8 @@ pub enum Phase {
     Head,
     /// The head is complete and the body is being read.
     Body,
-    /// The body is complete and the request awaits its Model's text pass.
-    Parse,
-    /// The Model's encoder holds this connection.
-    Tokenize,
     /// The encoded wire awaits an admission slot.
-    Adopt,
+    Adopt = 4,
     /// Admitted; the Step streams events on this connection.
     Stream,
     /// A terminal event is written and the connection may serve again.
@@ -77,56 +70,13 @@ pub enum Phase {
     Lost,
 }
 
-/// One immutable management response, independent of later owner progress.
-#[derive(Clone, Copy)]
-pub struct ControlReply {
-    pub accepted: bool,
-    pub instance: u64,
-    pub state: u64,
-    pub live: u64,
-    pub error: u32,
-}
-/// What a `control/policy` answer carries: the policy the Instance now runs
-/// and the placement table it writes for the mechanism. A scene writes this
-/// straight into `policy.json`, so it is the run's own record, not a
-/// restatement of the request.
-/// What a `policy-object` answer carries: the Instance the object was
-/// attached to, its size and ABI version, and the placement table the
-/// mechanism reads after the attachment's first round.
+/// The installed policy artifact and its first placement.
 #[derive(Clone, Copy, Debug)]
 pub struct AttachedPolicy {
     pub instance: u64,
     pub bytes: u64,
     pub version: u32,
     pub placement: crate::engine::policy::Placement,
-}
-#[derive(Clone, Copy, Debug)]
-pub struct PolicyReply {
-    pub instance: u64,
-    pub policy: crate::engine::Policy,
-    pub placement: crate::engine::policy::Placement,
-    /// Whether the selector took effect, and why not when it did not.
-    pub accepted: bool,
-    pub error: u32,
-}
-/// Desired class and actual queue are separate frozen facts on the wire.
-#[derive(Clone, Copy, Debug)]
-pub struct ClassReply {
-    pub instance: u64,
-    pub class: Option<crate::engine::policy::schedule::Class>,
-    pub vram_share: Option<u64>,
-    pub channel: i32,
-    pub accepted: bool,
-    pub error: u32,
-}
-/// The control operation runs once. A short transport write keeps its reply.
-#[derive(Clone, Copy)]
-pub enum ControlResponse {
-    Management(ControlReply),
-    Activation(crate::Result<crate::engine::LoadOperation>),
-    Policy(PolicyReply),
-    Class(ClassReply),
-    Attach(crate::Result<AttachedPolicy>),
 }
 /// Owner-private connection state. Storage lives in the owner, not here.
 pub struct Connection {
@@ -175,8 +125,6 @@ pub struct Connection {
     pub ended: u32,
     pub released: u32,
     /// Events read back from the queue, and output bytes owed to the peer.
-    pub tx_have: usize,
-    pub tx_sent: usize,
     pub read_eof: bool,
     /// The peer finished or reset this connection while it streamed:
     /// nothing more is written to it, and `cancelled` once its Requests
@@ -186,7 +134,6 @@ pub struct Connection {
     /// Nonzero while this JSON body owns text decoders. Each Event.request
     /// names its own row decoder; this first ID is only the adoption marker.
     pub text_id: u32,
-    pub control: Option<ControlResponse>,
     /// Terminal events stay here through transport flush and Request release.
     pub terminal_rows: [Option<crate::Event>; crate::server::body::MAX_REQUESTS],
     /// The last admission refusal on this connection, so the diagnosis is
@@ -200,12 +147,12 @@ pub struct Connection {
     /// Framed bytes its transport has yet to accept.
     pub unsent: Vec<u8>,
     /// Why its Instance refused this request for good: it is answered with
-    /// an explicit error (`serve::refusal_reply`) and never admitted.
+    /// an explicit error (`serve::reply`) and never admitted.
     pub refusal: Option<Refusal>,
 }
 
 /// Why a waiting `/generate` is answered with an explicit error instead of
-/// waiting (`serve::refusal_reply`).
+/// waiting (`serve::reply`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
     /// No reclaimable memory could back the KV growth it waits for
@@ -249,13 +196,10 @@ impl Connection {
         admitted_rows: 0,
         ended: 0,
         released: 0,
-        tx_have: 0,
-        tx_sent: 0,
         read_eof: false,
         gone: false,
         cancelled: false,
         text_id: 0,
-        control: None,
         terminal_rows: [None; crate::server::body::MAX_REQUESTS],
         refused: 0,
         late: false,
@@ -606,10 +550,7 @@ fn serve(live: &mut Live, now: u64) -> bool {
             }
         }
     }
-    let mut net = crate::net::Net {
-        now,
-        _marker: core::marker::PhantomData,
-    };
+    let mut net = crate::net::Net { now };
     // Poll is a status-only operation. A successful zero must reach accept
     // even when no connection has ever been admitted.
     if net.poll().is_err() {
@@ -628,8 +569,7 @@ fn serve(live: &mut Live, now: u64) -> bool {
     moved += crate::server::serve::cancel_gone(&mut net, connections, |instance, session| unsafe {
         crate::engine::cancel_session_for(instance, session)
     });
-    moved += crate::server::serve::control_reply(&mut net, connections, output).unwrap_or(0);
-    moved += crate::server::serve::refusal_reply(&mut net, connections, output).unwrap_or(0);
+    moved += crate::server::serve::reply(&mut net, connections, output).unwrap_or(0);
     moved += admit_ready(connections, words, now);
     moved += crate::server::serve::retire_connections(
         connections,
@@ -645,42 +585,20 @@ fn serve(live: &mut Live, now: u64) -> bool {
     moved != 0
 }
 
-/// Exact once-counted reservation demand of this Instance's waiting wires.
-/// Active Requests are charged by Memory already and are excluded here.
-pub fn pending_state_tokens(connections: &[Connection], instance: u64) -> u64 {
-    connections
-        .iter()
-        .filter(|c| {
-            c.used
-                && c.instance == instance
-                && ((c.phase == Phase::Adopt && c.live == 0)
-                    || (c.phase == Phase::Stream && c.admitted_rows < c.count))
-        })
-        .map(|c| u64::from(c.state_tokens))
-        .sum()
-}
-
-/// The largest single reservation demand among the same waiting wires: a
-/// KV growth past the Instance's VRAM share is for a request its pool cannot
-/// hold, never for the sum (`Resources::growth_may_use_ram`).
-pub fn largest_state_tokens(connections: &[Connection], instance: u64) -> u64 {
-    connections
-        .iter()
-        .filter(|c| {
-            c.used
-                && c.instance == instance
-                && ((c.phase == Phase::Adopt && c.live == 0)
-                    || (c.phase == Phase::Stream && c.admitted_rows < c.count))
-        })
-        .map(|c| u64::from(c.state_tokens))
-        .max()
-        .unwrap_or(0)
+/// Total and largest reservations still awaiting this Instance.
+pub fn state_demand(connections: &[Connection], instance: u64) -> (u64, u64) {
+    connections.iter().filter(|c| {
+        c.used && c.instance == instance
+            && ((c.phase == Phase::Adopt && c.live == 0)
+                || (c.phase == Phase::Stream && c.admitted_rows < c.count))
+    }).map(|c| u64::from(c.state_tokens))
+      .fold((0, 0), |(total, largest), tokens| (total + tokens, largest.max(tokens)))
 }
 
 /// End the largest waiting `/generate` of each Instance whose KV growth
 /// nothing reclaimable could back (`Instance::take_state_refusal`, from
 /// `Retained::grow_room`): it leaves the Instance's pending demand, so the
-/// growth retries for the rest, and `serve::refusal_reply` answers it with
+/// growth retries for the rest, and `serve::reply` answers it with
 /// an explicit error instead of leaving it to wait forever. Returns how
 /// many were ended.
 pub fn end_refused(connections: &mut [Connection]) -> usize {
@@ -810,18 +728,10 @@ pub fn admit_ready(
         if row.late && !connections[index].late {
             connections[index].late = true;
             #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-            unsafe {
-                use crate::platform::envelope::{role_hex, write_str};
-                write_str(c"ROLE_ADMIT_LATE instance=".as_ptr().cast());
-                role_hex(id);
-                write_str(c" deadline=".as_ptr().cast());
-                role_hex(connections[index].request_deadline);
-                write_str(c" now=".as_ptr().cast());
-                role_hex(now);
-                write_str(c" wake_ns=".as_ptr().cast());
-                role_hex(row.pending.wake_ns);
-                write_str(c"\n".as_ptr().cast());
-            }
+            crate::log::print_fields(b"ROLE_ADMIT_LATE", &[
+                (b" instance=", id), (b" deadline=", connections[index].request_deadline),
+                (b" now=", now), (b" wake_ns=", row.pending.wake_ns),
+            ]);
         }
         // A parked model is activated by this existing request's demand when
         // the table says wake. Keep its original buffered body while the
@@ -864,38 +774,18 @@ pub fn admit_ready(
                 if connections[index].refused != error as u32 {
                     connections[index].refused = error as u32;
                     #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-                    unsafe {
-                        // Direct to the role envelope: `ring::record` only
-                        // buffers, and a request that is never admitted
-                        // relies on a later request's flush, so a ring line
-                        // here would never be read.
-                        use crate::platform::envelope::{role_hex, write_str};
-                        write_str(c"ROLE_ADMIT_REFUSED code=".as_ptr().cast());
-                        role_hex(error as u64);
-                        write_str(c" instance=".as_ptr().cast());
-                        role_hex(id);
-                        write_str(c" phase=".as_ptr().cast());
-                        role_hex(connections[index].phase as u64);
-                        write_str(c" have=".as_ptr().cast());
-                        role_hex(connections[index].have as u64);
-                        write_str(c" body=".as_ptr().cast());
-                        role_hex(connections[index].body as u64);
-                        write_str(c"\n".as_ptr().cast());
-                    }
+                    crate::log::print_fields(b"ROLE_ADMIT_REFUSED", &[
+                        (b" code=", error as u64), (b" instance=", id),
+                        (b" phase=", connections[index].phase as u64),
+                        (b" have=", connections[index].have as u64), (b" body=", connections[index].body as u64),
+                    ]);
                 }
             }
         }
     }
     // All connections have had their admission turn. Publish one current
     // observation, rather than adding the same failed attempt every pass.
-    let _ = unsafe {
-        crate::engine::update_state_demand(|id| {
-            (
-                pending_state_tokens(connections, id),
-                largest_state_tokens(connections, id),
-            )
-        })
-    };
+    let _ = unsafe { crate::engine::update_state_demand(|id| state_demand(connections, id)) };
     moved
 }
 

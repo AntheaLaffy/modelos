@@ -4,6 +4,8 @@
 //!
 //! The device under it is `crate::nic`; this module owns the sockets and
 //! the TCP state, and asks the driver for frames.
+use super::{Flush, Transport};
+use crate::{Error, Result};
 use alloc::vec::Vec;
 use core::{
     mem::MaybeUninit,
@@ -22,9 +24,7 @@ use smoltcp::{
 const RX: usize = 16384;
 const TX: usize = 32768;
 const FRAME: usize = 1536;
-const AGAIN: i32 = -11;
 const INVALID: i32 = -22;
-const RESET: i32 = -104;
 /// The device, as the stack calls it.
 ///
 /// The image calls the NIC's Rust functions direct. A test replaces the whole
@@ -156,7 +156,7 @@ impl Device for Nic {
 }
 /// What the owner gives the stack: the guest's address and the slot count.
 /// A plain Rust struct now that `device` calls it in the same crate.
-pub struct NetConfig {
+struct NetConfig {
     pub(crate) mac: [u8; 6],
     pub(crate) ipv4: [u8; 4],
     pub(crate) gateway: [u8; 4],
@@ -182,28 +182,10 @@ struct Stack {
     phase: Vec<u8>,
     port: u16,
     now: u64,
-    // Slots by phase (0, 1, 2) and TCP state (smoltcp order) at the latest
-    // deferred SYN, and how many deferrals were described this way.
-    full_states: [u32; 3 * STATES],
+    // Deferrals observed by the owner, retained for failure capture.
     full_snapshots: u64,
     // Slots holding no socket at all; the listener's slot is not among them.
     empty: usize,
-}
-const STATES: usize = 11;
-fn state_index(state: tcp::State) -> usize {
-    match state {
-        tcp::State::Closed => 0,
-        tcp::State::Listen => 1,
-        tcp::State::SynSent => 2,
-        tcp::State::SynReceived => 3,
-        tcp::State::Established => 4,
-        tcp::State::FinWait1 => 5,
-        tcp::State::FinWait2 => 6,
-        tcp::State::CloseWait => 7,
-        tcp::State::Closing => 8,
-        tcp::State::LastAck => 9,
-        tcp::State::TimeWait => 10,
-    }
 }
 static mut STACK: MaybeUninit<Stack> = MaybeUninit::uninit();
 static mut READY: bool = false;
@@ -213,23 +195,53 @@ unsafe fn stack() -> &'static mut Stack {
 fn instant(ns: u64) -> Instant {
     Instant::from_micros((ns / 1000).min(i64::MAX as u64) as i64)
 }
-/// Current socket capacity, zero before the one stack is initialized.
-pub unsafe fn capacity() -> usize {
+/// Current socket capacity for the growth fixture.
+#[cfg(test)]
+unsafe fn capacity() -> usize {
     if *addr_of!(READY) {
         stack().handles.len()
     } else {
         0
     }
 }
+/// Bring the device and the stack up, once, over storage from the one pool.
+///
+/// Returns the status the boot log reports; a NIC that is absent or a stack
+/// that cannot allocate leaves the loop serving nothing rather than faulting,
+/// because the CPU-only fixture test has no device.
+pub unsafe fn bring_up(slots: u32, now: u64) -> i32 {
+    let mut mac = [0u8; 6];
+    if let Err(error) = crate::nic::init(&mut mac) {
+        // The boot log's reader is a console, so the class becomes the errno
+        // it always printed; the NIC itself reports classes now.
+        return -(match error {
+            Error::State => 16,
+            Error::Invalid => 19,
+            Error::Capacity => 12,
+            Error::Stale => 5,
+            Error::Engine => 95,
+            // The device never cleared its reset, which is the boot log's 110.
+            Error::Quarantined => 110,
+        });
+    }
+    let config = NetConfig {
+        mac,
+        ipv4: [10, 0, 2, 15],
+        gateway: [10, 0, 2, 2],
+        prefix_len: 24,
+        port: 8000,
+        slots,
+        // A seed only has to differ from another boot's; the clock is one.
+        random_seed: now,
+    };
+    init(&config, now)
+}
+
 /// Initialize the sole interface and owned socket tables.
-pub unsafe fn init(c: *const NetConfig, now: u64) -> i32 {
+unsafe fn init(c: &NetConfig, now: u64) -> i32 {
     if *addr_of!(READY) {
         return -16;
     }
-    if c.is_null() {
-        return INVALID;
-    }
-    let c = &*c;
     if c.prefix_len > 32 || c.port == 0 || c.mac[0] & 1 != 0 || c.slots == 0 {
         return INVALID;
     }
@@ -275,7 +287,6 @@ pub unsafe fn init(c: *const NetConfig, now: u64) -> i32 {
         phase,
         port: c.port,
         now,
-        full_states: [0; 3 * STATES],
         full_snapshots: 0,
         empty: slots,
     }));
@@ -286,23 +297,22 @@ pub unsafe fn init(c: *const NetConfig, now: u64) -> i32 {
 /// Enlarge the existing stack without resetting its interface or TCP states.
 /// Owned RX/TX buffers move with each Socket; unread and unacknowledged bytes
 /// retain their original allocations. Only handle-table entries are rebound.
-pub unsafe fn grow(slots: u32) -> i32 {
+pub unsafe fn grow(slots: usize) -> Result<()> {
     if !*addr_of!(READY) {
-        return 0;
+        return Ok(());
     }
     let s = stack();
-    let slots = slots as usize;
     let old = s.handles.len();
     if slots <= old {
-        return 0;
+        return Ok(());
     }
     let Some(entries) = filled(slots, || SocketStorage::EMPTY) else {
-        return -12;
+        return Err(Error::Capacity);
     };
     if s.handles.try_reserve_exact(slots - old).is_err()
         || s.phase.try_reserve_exact(slots - old).is_err()
     {
-        return -12;
+        return Err(Error::Capacity);
     }
     let mut replacement = SocketSet::new(entries);
     for i in 0..old {
@@ -316,7 +326,7 @@ pub unsafe fn grow(slots: u32) -> i32 {
     s.phase.resize(slots, 0);
     s.empty += slots - old;
     ensure_listener(s);
-    0
+    Ok(())
 }
 // Keep only one actual listening TCP state, replenished after each SYN.
 // SocketSet has fixed storage but unused entries stay EMPTY; only live
@@ -358,13 +368,13 @@ unsafe fn ensure_listener(s: &mut Stack) {
     s.phase[i] = 0;
     s.listener = Some(i);
 }
-pub unsafe fn poll(now: u64) -> i32 {
+unsafe fn poll(now: u64) -> Result<()> {
     if !*addr_of!(READY) {
-        return -19;
+        return Err(Error::Engine);
     }
     let s = stack();
     if now < s.now {
-        return INVALID;
+        return Err(Error::Engine);
     }
     s.now = now;
     unsafe { device::poll() };
@@ -382,13 +392,6 @@ pub unsafe fn poll(now: u64) -> i32 {
     if s.nic.snapshot_due {
         s.nic.snapshot_due = false;
         s.full_snapshots += 1;
-        s.full_states = [0; 3 * STATES];
-        for i in 0..s.handles.len() {
-            if let Some(h) = s.handles[i] {
-                let state = state_index(s.sockets.get::<tcp::Socket>(h).state());
-                s.full_states[s.phase[i].min(2) as usize * STATES + state] += 1;
-            }
-        }
     }
     // Upstream emits at most one segment per socket per pass. Drain a bounded
     // Step batch before publishing the NIC ring, including multi-MSS SSE.
@@ -412,11 +415,11 @@ pub unsafe fn poll(now: u64) -> i32 {
         }
     }
     ensure_listener(s);
-    0
+    Ok(())
 }
-pub unsafe fn accept() -> i32 {
+unsafe fn accept() -> Option<u32> {
     if !*addr_of!(READY) {
-        return -19;
+        return None;
     }
     let s = stack();
     for i in 0..s.handles.len() {
@@ -431,10 +434,10 @@ pub unsafe fn accept() -> i32 {
             )
         {
             s.phase[i] = 1;
-            return i as i32;
+            return Some(i as u32);
         }
     }
-    AGAIN
+    None
 }
 unsafe fn owned(index: u32) -> Option<&'static mut tcp::Socket<'static>> {
     if !*addr_of!(READY) {
@@ -450,83 +453,68 @@ unsafe fn owned(index: u32) -> Option<&'static mut tcp::Socket<'static>> {
     }
     Some(s.sockets.get_mut::<tcp::Socket>(s.handles[i]?))
 }
-pub unsafe fn read(index: u32, out: *mut u8, len: usize) -> i32 {
-    if len > i32::MAX as usize || (len != 0 && out.is_null()) {
-        return INVALID;
-    }
-    let Some(socket) = owned(index) else {
-        return INVALID;
-    };
-    if len == 0 {
-        return 0;
+unsafe fn read(index: u32, out: &mut [u8]) -> Result<usize> {
+    let socket = owned(index).ok_or(Error::Engine)?;
+    if out.is_empty() {
+        return Ok(0);
     }
     if socket.can_recv() {
-        return socket
-            .recv_slice(core::slice::from_raw_parts_mut(out, len))
-            .map(|n| n as i32)
-            .unwrap_or(RESET);
+        return socket.recv_slice(out).map_err(|_| Error::Stale);
     }
     if socket.may_recv() {
-        AGAIN
+        Err(Error::State)
     } else if matches!(
         socket.state(),
         tcp::State::CloseWait | tcp::State::LastAck | tcp::State::TimeWait
     ) {
-        0
+        Ok(0)
     } else {
-        RESET
+        Err(Error::Stale)
     }
 }
-/// Whether nothing more will arrive on a connection: no bytes wait and the
-/// peer finished or reset it. A closed index has nothing to arrive.
-pub unsafe fn eof(index: u32) -> bool {
-    let Some(socket) = owned(index) else {
-        return true;
-    };
-    !socket.can_recv() && !socket.may_recv()
+
+unsafe fn eof(index: u32) -> bool {
+    owned(index).is_none_or(|socket| !socket.can_recv() && !socket.may_recv())
 }
-pub unsafe fn write(index: u32, data: *const u8, len: usize) -> i32 {
-    if len > i32::MAX as usize || (len != 0 && data.is_null()) {
-        return INVALID;
-    }
-    let Some(socket) = owned(index) else {
-        return INVALID;
-    };
-    if len == 0 {
-        return 0;
+
+unsafe fn write(index: u32, bytes: &[u8]) -> Result<usize> {
+    let socket = owned(index).ok_or(Error::Engine)?;
+    if bytes.is_empty() {
+        return Ok(0);
     }
     if !socket.may_send() {
-        return RESET;
+        return Err(Error::Stale);
     }
     if !socket.can_send() {
-        return AGAIN;
+        return Ok(0);
     }
-    socket
-        .send_slice(core::slice::from_raw_parts(data, len))
-        .map(|n| n as i32)
-        .unwrap_or(RESET)
+    socket.send_slice(bytes).map_err(|_| Error::Stale)
 }
-unsafe fn release(index: u32, abort: bool) -> i32 {
-    let Some(socket) = owned(index) else {
-        return INVALID;
-    };
-    if abort {
+
+unsafe fn release(index: u32, reset: bool) -> Result<()> {
+    let socket = owned(index).ok_or(Error::Engine)?;
+    if reset {
         socket.abort();
     } else {
         socket.close();
     }
     stack().phase[index as usize] = 2;
-    0
+    Ok(())
 }
+
 /// Only the HTTP owner knows which connection is between Requests. Yield
 /// one empty, fully acknowledged keep-alive while fewer empty slots remain
 /// beside the listener's than passive opens the owner accepts in one pass
 /// (4; at most 1/32 of storage, at least 1), so a burst of SYNs finds a
 /// listener and storage to rearm into at once instead of waiting for SYN
 /// retransmissions.
-pub unsafe fn reclaim_idle(index: u32) -> i32 {
+pub fn reclaim_idle(index: u32) -> Result<bool> {
+    unsafe { reclaim(index) }
+}
+
+unsafe fn reclaim(index: u32) -> Result<bool> {
     if !*addr_of!(READY) {
-        return -19;
+        return Err(Error::Engine);
     }
     let s = stack();
     let spare = (s.handles.len() / 32).clamp(1, 4);
@@ -536,82 +524,63 @@ pub unsafe fn reclaim_idle(index: u32) -> i32 {
                 && h.is_some_and(|h| s.sockets.get::<tcp::Socket>(h).state() == tcp::State::Closed)
         })
     {
-        return 0;
+        return Ok(false);
     }
-    let Some(socket) = owned(index) else {
-        return INVALID;
-    };
+    let socket = owned(index).ok_or(Error::Engine)?;
     if socket.recv_queue() != 0 || socket.send_queue() != 0 {
-        return 0;
+        return Ok(false);
     }
-    let rc = release(index, true);
-    if rc == 0 {
-        1
-    } else {
-        rc
-    }
+    release(index, true)?;
+    Ok(true)
 }
 
-/// Passive opens deferred so far because the table had no slot. The SYNs are
-/// retransmitted, so this count is the only record that an arrival waited on
-/// storage rather than on the served rate.
-pub unsafe fn deferred_syns() -> u64 {
-    if !*addr_of!(READY) {
-        return 0;
-    }
-    stack().nic.deferred_syns
-}
 /// Take the deferred count, so one observation is answered once.
-pub unsafe fn take_deferred_syns() -> u64 {
-    if !*addr_of!(READY) {
-        return 0;
+pub fn take_deferred_syns() -> u64 {
+    unsafe {
+        if *addr_of!(READY) {
+            core::mem::take(&mut stack().nic.deferred_syns)
+        } else {
+            0
+        }
     }
-    let s = stack();
-    core::mem::take(&mut s.nic.deferred_syns)
 }
-/// Deferrals described so far, so the owner can describe its own side of one.
-pub unsafe fn full_snapshots() -> u64 {
-    if !*addr_of!(READY) {
-        return 0;
-    }
-    stack().full_snapshots
+pub fn close(index: u32) -> Result<()> {
+    unsafe { release(index, false) }
 }
-/// Counters for the owner's profile: deferred SYNs, described deferrals,
-/// then slots by phase (0..3) x TCP state (smoltcp order) at the latest one.
-/// Writes at most `n` values and returns how many it wrote; `reset` clears.
-pub unsafe fn diagnostics(out: *mut u64, n: u32, reset: i32) -> i32 {
-    if !*addr_of!(READY) {
-        return -19;
-    }
-    let s = stack();
-    let mut values = [0u64; 2 + 3 * STATES];
-    values[0] = s.nic.deferred_syns;
-    values[1] = s.full_snapshots;
-    for (v, c) in values[2..].iter_mut().zip(s.full_states.iter()) {
-        *v = *c as u64;
-    }
-    let count = values.len().min(n as usize);
-    if !out.is_null() {
-        core::ptr::copy_nonoverlapping(values.as_ptr(), out, count);
-    }
-    if reset != 0 {
-        s.nic.deferred_syns = 0;
-        s.full_snapshots = 0;
-        s.full_states = [0; 3 * STATES];
-    }
-    count as i32
-}
-pub unsafe fn close(index: u32) -> i32 {
-    release(index, false)
-}
-pub unsafe fn abort(index: u32) -> i32 {
-    release(index, true)
+pub fn abort(index: u32) -> Result<()> {
+    unsafe { release(index, true) }
 }
 
-/// Owner Step boundary: copies queued by all writes are dispatched together.
-/// Poll and flush both progress ACKs/timers; writes never notify hardware.
-pub unsafe fn flush(now: u64) -> i32 {
-    poll(now)
+/// The production transport uses one poll instant for the entire pass.
+pub struct Net {
+    pub now: u64,
+}
+
+impl Net {
+    pub fn poll(&mut self) -> Result<()> {
+        unsafe { poll(self.now) }
+    }
+}
+
+impl Flush for Net {
+    fn flush(&mut self) -> Result<()> {
+        self.poll()
+    }
+}
+
+impl Transport for Net {
+    fn accept(&mut self) -> Option<u32> {
+        unsafe { accept() }
+    }
+    fn read(&mut self, index: u32, out: &mut [u8]) -> Result<usize> {
+        unsafe { read(index, out) }
+    }
+    fn write(&mut self, index: u32, bytes: &[u8]) -> Result<usize> {
+        unsafe { write(index, bytes) }
+    }
+    fn eof(&mut self, index: u32) -> bool {
+        unsafe { eof(index) }
+    }
 }
 
 #[cfg(test)]
