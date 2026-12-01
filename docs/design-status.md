@@ -142,7 +142,6 @@ that repair is not proof of mixed-tier serving or live recurrent-state migration
 force a dense prompt into an extra GPU Step merely to save prompt_len−1.
 
 **The generated-graph work is real but not deployed.** The existing
-`tools/arch/{arch,independent,canonical,bindings,meta_bindings}.py` pipeline
 exports original Transformers modules, functionalizes their FX graphs,
 canonicalizes source regions against original Trace Definitions, and writes
 MOSARC01 consumed by the production host parser/composer. Current Q27
