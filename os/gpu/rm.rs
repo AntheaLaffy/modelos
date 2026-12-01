@@ -65,46 +65,6 @@ pub const INTERLEAVE_LEVEL_BYTES: usize = 4;
 /// alignment.
 pub const PREEMPTION_MODE_BYTES: usize = 32;
 
-/// The runlist's scheduling policy: channels interleave.
-///
-/// # Safety
-/// `out` is the caller's own buffer; these are plain words.
-pub unsafe fn runlist_schedule_policy(out: &mut [u8]) {
-    out[..4].copy_from_slice(&0u32.to_le_bytes());
-    out[4..8].copy_from_slice(&RUNLIST_SCHED_POLICY_CHANNEL_INTERLEAVED.to_le_bytes());
-}
-
-/// One channel-group's interleave level.
-///
-/// # Safety
-/// `out` is the caller's own buffer; these are plain words.
-pub unsafe fn interleave_level(level: u32, out: &mut [u8]) {
-    out[..4].copy_from_slice(&level.to_le_bytes());
-}
-
-/// The compute preemption mode for one channel.
-///
-/// `route` is `grRouteInfo.route`; a zero `flags` means the route is unused,
-/// which is the single-GR case the owner inherits.
-///
-/// # Safety
-/// `out` is the caller's own buffer; these are plain words.
-pub unsafe fn compute_preemption(
-    channel: u32,
-    mode: u32,
-    route: u64,
-    out: &mut [u8],
-) {
-    let flags = PREEMPTION_FLAGS_CILP_SET;
-    out[..4].copy_from_slice(&flags.to_le_bytes());
-    out[4..8].copy_from_slice(&channel.to_le_bytes());
-    // `gfxpPreemptMode` stays zero: this context is compute, not graphics.
-    out[8..12].copy_from_slice(&0u32.to_le_bytes());
-    out[12..16].copy_from_slice(&mode.to_le_bytes());
-    out[16..20].copy_from_slice(&0u32.to_le_bytes());
-    out[24..32].copy_from_slice(&route.to_le_bytes());
-}
-
 /// The four controls one provisioned channel set needs, in the order the
 /// producer sent them: the runlist interleaves once, then each channel group
 /// takes its level and each channel its preemption mode.
@@ -146,9 +106,22 @@ pub fn payload_bytes(control: Control) -> usize {
 /// `out` is the caller's own buffer; these are plain words.
 pub unsafe fn encode(control: Control, route: u64, out: &mut [u8]) {
     match control {
-        Control::RunlistPolicy => runlist_schedule_policy(out),
-        Control::Interleave { level, .. } => interleave_level(level, out),
-        Control::Preemption { channel, mode, .. } => compute_preemption(channel, mode, route, out),
+        Control::RunlistPolicy => {
+            out[..4].copy_from_slice(&0u32.to_le_bytes());
+            out[4..8].copy_from_slice(&RUNLIST_SCHED_POLICY_CHANNEL_INTERLEAVED.to_le_bytes());
+        }
+        Control::Interleave { level, .. } => out[..4].copy_from_slice(&level.to_le_bytes()),
+        Control::Preemption { channel, mode, .. } => {
+            // A zero `flags` means `grRouteInfo.route` is unused: the
+            // single-GR case the owner inherits. `gfxpPreemptMode` stays
+            // zero: this context is compute, not graphics.
+            out[..4].copy_from_slice(&PREEMPTION_FLAGS_CILP_SET.to_le_bytes());
+            out[4..8].copy_from_slice(&channel.to_le_bytes());
+            out[8..12].copy_from_slice(&0u32.to_le_bytes());
+            out[12..16].copy_from_slice(&mode.to_le_bytes());
+            out[16..20].copy_from_slice(&0u32.to_le_bytes());
+            out[24..32].copy_from_slice(&route.to_le_bytes());
+        }
     }
 }
 
