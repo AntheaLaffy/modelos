@@ -345,21 +345,6 @@ impl Owner {
                     .ok_or(Error::Capacity)?,
             )?;
         }
-        crate::log::note(
-            b"ROLE_IMAGE activation_room_deferred instance=",
-            &[
-                (b"", instance),
-                (b" site=", site as u64),
-                (
-                    b" operation=",
-                    self.retained_activations
-                        .as_ref()
-                        .and_then(|r| r.suspended_operation(instance))
-                        .unwrap_or(0),
-                ),
-                (b" tier=", tier as u64),
-            ],
-        );
         Ok(true)
     }
     pub(super) fn resume_suspended(&mut self, mut wake: Wake) {
@@ -414,21 +399,5 @@ impl Owner {
             self.resident_graph = pause.resident_graph;
         }
         self.timing = pause.timing;
-        crate::log::note(
-            b"ROLE_IMAGE activation_room_resumed instance=",
-            &[
-                (
-                    b"",
-                    self.native_image
-                        .as_ref()
-                        .and_then(|r| r.as_ref().ok())
-                        .and_then(|i| i.instance())
-                        .unwrap_or(0),
-                ),
-                (b" site=", pause.site as u64),
-                (b" operation=", pause.operation.unwrap_or(0)),
-                (b" ticket=", wake.request.ticket),
-            ],
-        );
     }
 }

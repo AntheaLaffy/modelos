@@ -35,8 +35,6 @@ fn positions(flags: &[bool]) -> u32 {
 
 pub(crate) struct Owner {
     pending_room: Option<(suspended::Site, crate::memory::Tier)>,
-    wake_wait: Option<(u64, u64, bool, Option<(u64, u64)>)>,
-    blocked_wake: Option<(u64, u64)>,
     schedule_table: crate::engine::policy::schedule::Table,
     models: &'static dyn crate::model::activation::Factory,
     boot: crate::platform::boot::Boot,
@@ -324,8 +322,6 @@ impl Owner {
             copies: copies::Copies::new(),
             native_upload: None,
             pending_room: None,
-            wake_wait: None,
-            blocked_wake: None,
             native_upload_started: false,
             native_upload_done: false,
             native_code: None,
@@ -576,53 +572,6 @@ impl Owner {
             .take_wake(instance, request)?;
         self.resume_wake(wake);
         Ok(())
-    }
-    /// The RAM `instance`'s wake needs back (`Retained::wake_need`).
-    pub(crate) unsafe fn note_wake_wait(
-        &mut self,
-        instance: u64,
-        need: u64,
-        free: u64,
-        reclaiming: bool,
-    ) {
-        let peer = self
-            .retained_activations
-            .as_ref()
-            .and_then(|r| r.reclaim_wait(instance));
-        let key = (instance, need, reclaiming, peer);
-        if self.wake_wait != Some(key) {
-            self.wake_wait = Some(key);
-            crate::log::note(
-                b"ROLE_IMAGE wake_wait instance=",
-                &[
-                    (b"", instance),
-                    (b" site=", 0),
-                    (b" ram_need=", need),
-                    (b" ram_free=", free),
-                    (b" reclaiming=", u64::from(reclaiming)),
-                    (b" settling_instance=", peer.map_or(0, |p| p.0)),
-                    (b" settling_flags=", peer.map_or(0, |p| p.1)),
-                ],
-            );
-        }
-    }
-    pub(crate) fn clear_wake_wait(&mut self) {
-        self.wake_wait = None;
-    }
-    pub(crate) unsafe fn note_blocked_wake(&mut self) {
-        let blocked = self
-            .retained_activations
-            .as_ref()
-            .and_then(|r| r.blocked_wake());
-        if blocked != self.blocked_wake {
-            self.blocked_wake = blocked;
-            if let Some((id, flags)) = blocked {
-                crate::log::note(
-                    b"ROLE_IMAGE retained_wake_wait instance=",
-                    &[(b"", id), (b" flags=", flags)],
-                );
-            }
-        }
     }
     pub(crate) fn wake_need(&self, instance: u64) -> u64 {
         self.retained_activations
@@ -973,10 +922,6 @@ impl Owner {
             .reserve()?;
         crate::engine::owner::registry::get(instance)?.refuse_wake(request.ticket)?;
         self.keep_partial(instance, source)?;
-        crate::log::note(
-            b"ROLE_IMAGE capacity_deferred instance=",
-            &[(b"", instance), (b" ticket=", request.ticket)],
-        );
         Ok(true)
     }
     /// Return a stage refusal once; no control table is written by Image.

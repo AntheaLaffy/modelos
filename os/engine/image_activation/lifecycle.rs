@@ -667,7 +667,6 @@ impl Completed {
             if self.park_evicts() {
                 self.pressure = true;
             }
-            self.log(c"ROLE_IMAGE park_begin", space);
         }
         if !self.retire_stages(space, !self.pressure)? {
             return Ok(true);
@@ -957,13 +956,8 @@ impl Completed {
         keep_code: bool,
     ) -> Result<bool> {
         if let Some(owner) = self.acceptance.as_mut() {
-            match owner.retire(space, &mut self.next, &mut self.last) {
-                Ok(false) => return Ok(false),
-                Ok(true) => {}
-                Err(error) => {
-                    self.log(c"ROLE_IMAGE retire_commands_failed", space);
-                    return Err(error);
-                }
+            if !owner.retire(space, &mut self.next, &mut self.last)? {
+                return Ok(false);
             }
             self.acceptance = None;
         }
@@ -978,13 +972,8 @@ impl Completed {
                 return Ok(false);
             }
         } else if let Some(owner) = self.resources.as_mut() {
-            match owner.retire(space, &mut self.next, &mut self.last) {
-                Ok(false) => return Ok(false),
-                Ok(true) => {}
-                Err(error) => {
-                    self.log(c"ROLE_IMAGE retire_state_failed", space);
-                    return Err(error);
-                }
+            if !owner.retire(space, &mut self.next, &mut self.last)? {
+                return Ok(false);
             }
             if let Some(owner) = self.resources.as_mut() {
                 settle_kept_kv(&mut self.growth, owner)?;
@@ -994,13 +983,8 @@ impl Completed {
         if keep_code {
             self.code.as_mut().ok_or(Error::State)?.park()?;
         } else if let Some(owner) = self.code.as_mut() {
-            match owner.retire(space, &mut self.next, &mut self.last) {
-                Ok(false) => return Ok(false),
-                Ok(true) => {}
-                Err(error) => {
-                    self.log(c"ROLE_IMAGE retire_code_failed", space);
-                    return Err(error);
-                }
+            if !owner.retire(space, &mut self.next, &mut self.last)? {
+                return Ok(false);
             }
             self.code = None;
         }
@@ -1008,13 +992,8 @@ impl Completed {
         // its wake rejoins them (`Upload::rejoin`).
         let keep_weights = keep_code && self.growth_keeps_weights();
         if let Some(owner) = self.upload.as_mut().filter(|_| !keep_weights) {
-            match owner.retire(space, &mut self.next, &mut self.last) {
-                Ok(false) => return Ok(false),
-                Ok(true) => {}
-                Err(error) => {
-                    self.log(c"ROLE_IMAGE retire_tensors_failed", space);
-                    return Err(error);
-                }
+            if !owner.retire(space, &mut self.next, &mut self.last)? {
+                return Ok(false);
             }
             self.upload = None;
         }
@@ -1382,7 +1361,6 @@ impl Retained {
                             instance.reset(b"ROLE_INSTANCE_FAILED step=owner image_layout=", error);
                         }
                         owner.yield_draining = true;
-                        owner.log(c"ROLE_IMAGE reset", space);
                     }
                 }
                 (owner.park_needs_ram(), owner.growth_waits())
@@ -2079,16 +2057,6 @@ impl Retained {
             {
                 owner.pressure = true;
                 owner.evicting_ram = true;
-                crate::log::note(
-                    b"ROLE_IMAGE room_reclaim instance=",
-                    &[
-                        (b"", owner.instance),
-                        (b" for=", exclude),
-                        (b" tier=", tier as u64),
-                        (b" held=", held),
-                        (b" share=", share),
-                    ],
-                );
                 return true;
             }
             if let Some(c) = idle.get_mut(found) {
@@ -2127,18 +2095,6 @@ impl Retained {
             };
             if instance.park_idle().unwrap_or(false) {
                 owner.pressure = true;
-                let held =
-                    crate::platform::objects::with_memory(|m| m.owned(owner.instance, tier).1);
-                crate::log::note(
-                    b"ROLE_IMAGE room_reclaim instance=",
-                    &[
-                        (b"", owner.instance),
-                        (b" for=", exclude),
-                        (b" tier=", tier as u64),
-                        (b" held=", held),
-                        (b" share=", share),
-                    ],
-                );
                 return true;
             }
         }
@@ -2238,58 +2194,6 @@ impl Retained {
                     .filter(|wake| wake.suspended.as_ref().is_some_and(|p| p.ready(wake)))
                     .filter_map(|wake| wake.image.instance()),
             )
-    }
-    /// State of the peer whose pressure park/eviction keeps the original
-    /// reclaimer busy. Bit order: pressure, draining, RAM eviction, prefix
-    /// enabled, prefix idle, live Request/Step, growing. Observational only.
-    pub(crate) unsafe fn reclaim_wait(&self, asker: u64) -> Option<(u64, u64)> {
-        let o = self.slots.iter().find(|o| {
-            o.instance != asker
-                && (o.pressure || o.yield_draining || o.evicting_ram)
-        })?;
-        let i = crate::engine::owner::registry::get(o.instance).ok()?;
-        let flags = [
-            o.pressure,
-            o.yield_draining,
-            o.evicting_ram,
-            i.engine.prefix.enabled(),
-            i.engine.prefix.is_idle(),
-            i.holds_requests(),
-            o.growing,
-        ]
-        .into_iter()
-        .enumerate()
-        .fold(0, |v, (n, b)| v | (u64::from(b) << n));
-        Some((o.instance, flags))
-    }
-    /// A resident placement that the retained-owner safety checks cannot
-    /// hand off yet. The mask follows wakeable's conditions in source order.
-    pub(crate) unsafe fn blocked_wake(&self) -> Option<(u64, u64)> {
-        self.slots.iter().find_map(|o| {
-            let i = crate::engine::owner::registry::get(o.instance).ok()?;
-            if !i.placement_request().is_some_and(|r| r.resident) || o.wakeable() {
-                return None;
-            }
-            let flags = [
-                o.yielded_for.is_some(),
-                o.yield_draining,
-                o.shrinking.is_some(),
-                o.evicting_ram,
-                o.pressure,
-                o.retiring,
-                o.operation.is_some(),
-                o.returned.is_some(),
-                o.acceptance.is_some(),
-                !(o.upload.is_none() || (o.growing && o.copy_dropped())),
-                !o.code.as_ref().is_none_or(|c| c.parked()),
-                !o.resources.as_ref().is_none_or(|r| r.parked_state()),
-                !(o.channel.is_some() || o.released_meta.is_some() || o.unbound),
-            ]
-            .into_iter()
-            .enumerate()
-            .fold(0, |v, (n, b)| v | (u64::from(b) << n));
-            Some((o.instance, flags))
-        })
     }
     pub(crate) fn reserve_suspended(&mut self) -> Result<()> {
         self.suspended.try_reserve(1).map_err(|_| Error::Capacity)
@@ -2499,27 +2403,7 @@ impl Retained {
                 candidates[..chosen].iter().map(|c| worth_of(c.slot)),
             )
         {
-            if DECLINED.swap(waiter, core::sync::atomic::Ordering::Relaxed) != waiter {
-                let lost = candidates[..chosen]
-                    .iter()
-                    .map(|c| worth_of(c.slot).unwrap_or(0))
-                    .fold(0u128, u128::saturating_add);
-                let clip = |v: u128| u64::try_from(v).unwrap_or(u64::MAX - 1);
-                crate::log::note(
-                    b"ROLE_IMAGE room_declined instance=",
-                    &[
-                        (b"", waiter),
-                        (b" cover=", chosen as u64),
-                        (b" shortfall=", shortfall),
-                        (b" waiter_worth=", waiter_worth.map_or(u64::MAX, clip)),
-                        (b" cover_worth=", clip(lost)),
-                    ],
-                );
-            }
             return false;
-        }
-        if chosen != 0 {
-            DECLINED.store(0, core::sync::atomic::Ordering::Relaxed);
         }
         let mut moved = false;
         for c in &candidates[..chosen] {
@@ -2529,15 +2413,6 @@ impl Retained {
                 owner.yielded_for = Some(waiter);
                 owner.yield_draining = true;
                 moved = true;
-                crate::log::note(
-                    b"ROLE_IMAGE room_yield instance=",
-                    &[
-                        (b"", owner.instance),
-                        (b" for=", waiter),
-                        (b" vram_bytes=", bytes_for(c.slot)),
-                        (b" shortfall=", shortfall),
-                    ],
-                );
             }
         }
         moved
@@ -2551,33 +2426,29 @@ impl Retained {
     /// four parked 0.6B Images left the second 8B 3.7 GB short, and none of
     /// them woke for the rest of the run).
     pub(crate) fn release_unhelpful_rooms(&mut self) -> bool {
-        let mut stale = [(0u64, 0u64); 32];
+        let mut stale = [0u64; 32];
         let mut count = 0;
         for wake in &self.suspended {
             let (Some(waiter), Some(pause)) = (wake.image.instance(), wake.suspended.as_ref())
             else {
                 continue;
             };
-            let mut chosen = 0u64;
+            let mut chosen = false;
             let mut settled = true;
             for owner in self.slots.iter().filter(|o| o.yielded_for == Some(waiter)) {
-                chosen += 1;
+                chosen = true;
                 settled &= owner.wakeable_but_for_room();
             }
-            if chosen == 0 || !settled || pause.ready(wake) {
+            if !chosen || !settled || pause.ready(wake) {
                 continue;
             }
             if let Some(entry) = stale.get_mut(count) {
-                *entry = (waiter, chosen);
+                *entry = waiter;
                 count += 1;
             }
         }
-        for &(waiter, chosen) in &stale[..count] {
+        for &waiter in &stale[..count] {
             self.release_room(waiter);
-            crate::log::note(
-                b"ROLE_IMAGE room_released instance=",
-                &[(b"", waiter), (b" neighbours=", chosen)],
-            );
         }
         count != 0
     }
@@ -2595,14 +2466,6 @@ impl Retained {
             .find(|o| o.instance == instance)
             .unwrap()
             .yielded_for = Some(waiter);
-    }
-    pub(crate) fn suspended_operation(&self, instance: u64) -> Option<u64> {
-        self.suspended
-            .iter()
-            .find(|w| w.image.instance() == Some(instance))?
-            .suspended
-            .as_ref()?
-            .operation
     }
     pub(crate) fn suspended_request(&self, instance: u64) -> Option<crate::step::PlacementRequest> {
         self.suspended
@@ -2767,9 +2630,6 @@ impl Retained {
 /// which counts every body waiting for it, parked or not).
 /// # Safety
 /// The serialized owner and registry.
-/// The waiter whose last cover `yield_live` declined, so its
-/// `ROLE_IMAGE room_declined` is noted once until a cover is drained.
-static DECLINED: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
 
 /// The KV extents a retired Resources kept (`Resources::keep_kv`) join the
 /// extending growth that asked for them (`ReservedState::adopt`); with no

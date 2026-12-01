@@ -103,7 +103,6 @@ pub(crate) unsafe fn service_creation(images: &mut owner::Owner) -> bool {
     // A pre-Body RAM wait must not monopolize the vacant pipeline either.
     // Keep reclaiming for the deadline head, then let a wake whose retained
     // Body needs no additional RAM (notably a growth park) use this turn.
-    images.note_blocked_wake();
     let mut next = next;
     if let Some(head) = next {
         let need = images.wake_need(head.instance);
@@ -111,7 +110,6 @@ pub(crate) unsafe fn service_creation(images: &mut owner::Owner) -> bool {
         if need > free {
             use crate::engine::policy::budget::{admit_ram, RamAdmission};
             let admission = admit_ram(need, free, || images.request_room_ram(head.instance));
-            images.note_wake_wait(head.instance, need, free, admission == RamAdmission::Wait);
             if admission == RamAdmission::Refuse {
                 if let Some(request) = super::owner::registry::get(head.instance)
                     .ok()
@@ -145,8 +143,6 @@ pub(crate) unsafe fn service_creation(images: &mut owner::Owner) -> bool {
             if next.is_none() {
                 return true;
             }
-        } else {
-            images.clear_wake_wait();
         }
     }
     let cold = next.and_then(|w| {
