@@ -1066,6 +1066,7 @@ impl<'a> Gpu<'a> {
                     _ => None,
                 };
                 let retired = native.retire(proof, output);
+                self.task = None;
                 return refusal.map_or_else(|| retired.map(|()| true), Err);
             }
             None => {
