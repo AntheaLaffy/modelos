@@ -90,7 +90,7 @@ impl Specialization {
         stage: Stage,
         shape: Shape,
         views: &[MappedRange<'_>],
-    ) -> Result<Invocation<128>> {
+    ) -> Result<Invocation<128, Op>> {
         let s = self;
         let t = shape.tokens as u64;
         let b = shape.sequences as u64;

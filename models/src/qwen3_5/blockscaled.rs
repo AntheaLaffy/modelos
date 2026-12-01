@@ -3,18 +3,13 @@
 //! CUTLASS defines the descriptor geometry; the Image producer removes host
 //! padding and addresses. This leaf only relocates the six explicit operands.
 use super::{Invocation, Op};
-use modelos_core::gpu::{Error, Result};
+use modelos_core::gpu::{program::{KernelRecipe, ParameterPatch}, Error, Result};
 use modelos_core::memory::state::transfer::MappedRange;
 
 const HEADER: usize = 88;
 const PATCH_BYTES: usize = 16;
 /// By-value parameter extent of the original SM120 blockscaled entry ABI.
 pub const PARAMETER_BYTES: usize = 2304;
-#[derive(Clone, Copy)]
-struct Patch {
-    offset: usize,
-    bytes: u64,
-}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Shape {
     pub rows: u32,
@@ -24,12 +19,8 @@ pub struct Shape {
     pub swapped: bool,
 }
 pub struct Template<'a> {
-    parameters: &'a [u8],
-    patches: [Patch; 6],
+    recipe: KernelRecipe<'a, 6>,
     shape: Shape,
-    grid: [u32; 3],
-    block: [u32; 3],
-    shared: u32,
 }
 pub struct Operands<'a> {
     pub input: MappedRange<'a>,
@@ -93,10 +84,7 @@ impl<'a> Template<'a> {
             return Err(Error::Invalid);
         }
         let parameters = &data[parameters_at..];
-        let mut patches = [Patch {
-            offset: 0,
-            bytes: 0,
-        }; 6];
+        let mut patches = [ParameterPatch { operand: 0, offset: 0, bytes: 0, addend: 0, alignment: 1 }; 6];
         let mut seen = 0u8;
         for i in 0..count {
             let at = patch_at + i * PATCH_BYTES;
@@ -119,12 +107,11 @@ impl<'a> Template<'a> {
                     return Err(Error::Invalid);
                 }
             }
-            patches[role] = Patch { offset, bytes };
+            patches[role] = ParameterPatch { operand: role, offset, bytes, addend: 0, alignment: if role == 4 { 4 } else { 16 } };
             seen |= 1 << role;
         }
         Ok(Self {
-            parameters,
-            patches,
+            recipe: KernelRecipe { parameters, patches, grid, block, shared: word(data, 84)? },
             shape: Shape {
                 rows: dims[0],
                 columns: dims[1],
@@ -132,9 +119,6 @@ impl<'a> Template<'a> {
                 tile,
                 swapped: swap != 0,
             },
-            grid,
-            block,
-            shared: word(data, 84)?,
         })
     }
     pub fn shape(&self) -> Shape {
@@ -143,7 +127,7 @@ impl<'a> Template<'a> {
     /// Views borrow the one owner's mappings. Their allocations and the Image
     /// entry must remain retained by the enclosing Step through its fence.
     /// Geometry is unchanged; a different shape selects its own original entry.
-    pub fn bind(&self, operands: Operands<'_>) -> Result<Invocation<PARAMETER_BYTES>> {
+    pub fn bind(&self, operands: Operands<'_>) -> Result<Invocation<PARAMETER_BYTES, Op>> {
         let views = [
             operands.input,
             operands.weight,
@@ -152,22 +136,6 @@ impl<'a> Template<'a> {
             operands.alpha,
             operands.output,
         ];
-        let mut call = Invocation {
-            op: Op::Fp4Gemm,
-            data: [0; PARAMETER_BYTES],
-            used: PARAMETER_BYTES,
-            grid: self.grid,
-            block: self.block,
-            shared: self.shared,
-        };
-        call.data.copy_from_slice(self.parameters);
-        for (role, (view, patch)) in views.into_iter().zip(self.patches).enumerate() {
-            let alignment = if role == 4 { 4 } else { 16 };
-            if view.bytes() < patch.bytes || view.address() % alignment != 0 {
-                return Err(Error::Bounds);
-            }
-            call.wide(patch.offset, view.address());
-        }
-        Ok(call)
+        self.recipe.bind(Op::Fp4Gemm, &views)
     }
 }

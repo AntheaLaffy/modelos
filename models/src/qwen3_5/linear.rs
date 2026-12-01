@@ -23,7 +23,7 @@ impl Quantization {
         input: MappedRange<'_>,
         output: MappedRange<'_>,
         scale: MappedRange<'_>,
-    ) -> Result<Invocation> {
+    ) -> Result<Invocation<96, Op>> {
         let s = self;
         let input = input.address();
         let output = output.address();
@@ -65,7 +65,7 @@ impl Gemv {
         weight: MappedRange<'_>,
         alpha: MappedRange<'_>,
         output: MappedRange<'_>,
-    ) -> Result<Invocation> {
+    ) -> Result<Invocation<96, Op>> {
         let s = self;
         let x = input.address();
         let w = weight.address();

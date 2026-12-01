@@ -98,7 +98,7 @@ impl Attention {
     /// not exceed rows. These buffers and KV reservations live through fence.
     /// DefaultAttention's custom mask, soft cap and ALiBi are disabled in the
     /// selected original specialization; their unused pointers stay zero.
-    pub fn build(&self, b: Buffers<'_>) -> Result<Invocation<384>> {
+    pub fn build(&self, b: Buffers<'_>) -> Result<Invocation<384, Op>> {
         let c = self.cache;
         let p = self.plan;
         let mut call = Invocation {
@@ -192,7 +192,7 @@ pub struct MergeBuffers<'a> {
 impl Merge {
     /// The same retained plan bounds every partial-row index and total_rows.
     /// LSE values use base two, as produced by the original attention entry.
-    pub fn build(&self, b: MergeBuffers<'_>) -> Result<Invocation> {
+    pub fn build(&self, b: MergeBuffers<'_>) -> Result<Invocation<96, Op>> {
         let mut call = Invocation {
             op: Op::AttentionMerge,
             data: [0; 96],

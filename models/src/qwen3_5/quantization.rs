@@ -12,7 +12,7 @@ pub struct Launch {
     pub block: [u32; 3],
 }
 impl Launch {
-    fn call(self, op: Op, used: usize) -> Result<Invocation> {
+    fn call(self, op: Op, used: usize) -> Result<Invocation<96, Op>> {
         Ok(Invocation {
             op,
             grid: self.grid,
@@ -47,7 +47,7 @@ impl Quantization {
         scale: Option<MappedRange<'_>>,
         output: MappedRange<'_>,
         scales: MappedRange<'_>,
-    ) -> Result<Invocation> {
+    ) -> Result<Invocation<96, Op>> {
         let x = input.address();
         let scale = match scale {
             Some(s) => s.address(),
@@ -89,7 +89,7 @@ impl SiluQuantization {
         output: MappedRange<'_>,
         scales: MappedRange<'_>,
         mask: MappedRange<'_>,
-    ) -> Result<Invocation> {
+    ) -> Result<Invocation<96, Op>> {
         let x = input.address();
         let scale = match scale {
             Some(s) => s.address(),
@@ -178,7 +178,7 @@ impl<'a> TmaTemplate<'a> {
     /// Same owner's BF16 input, original input-scale inverse, packed FP4
     /// output and swizzled E4M3 scales. CB0's parameter-start pointer is
     /// supplied by the common binder, as the original SASS requires.
-    pub fn build(&self, views: [MappedRange<'_>; 4]) -> Result<Invocation<256>> {
+    pub fn build(&self, views: [MappedRange<'_>; 4]) -> Result<Invocation<256, Op>> {
         let mut addresses = [0; 4];
         for (i, v) in views.iter().enumerate() {
             addresses[i] = (*v).address();

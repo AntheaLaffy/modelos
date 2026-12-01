@@ -5,7 +5,8 @@
 pub mod gdn;
 
 mod program;
-pub use program::{Invocation, Op};
+pub use modelos_core::gpu::program::Invocation;
+pub use program::Op;
 pub mod attention;
 pub mod binding;
 pub mod blockscaled;

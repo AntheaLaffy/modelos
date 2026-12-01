@@ -56,7 +56,7 @@ pub struct Buffers<'a> {
     pub normalized: MappedRange<'a>,
     pub rstd: MappedRange<'a>,
 }
-pub use super::program::{Invocation, Op};
+use super::{Invocation, Op};
 /// Borrowed operands of the original SGLang convolution alone. Separating
 /// this entry lets verification retain each temporal prefix before recurrence.
 #[derive(Clone, Copy)]
@@ -72,7 +72,7 @@ pub struct ConvolutionBuffers<'a> {
     pub a: MappedRange<'a>,
 }
 impl Specialization {
-    pub fn convolution(&self, rows: u32, b: ConvolutionBuffers<'_>) -> Result<Invocation> {
+    pub fn convolution(&self, rows: u32, b: ConvolutionBuffers<'_>) -> Result<Invocation<96, Op>> {
         let s = self;
         let value = (s.value_heads as u64) * (s.value_dim as u64);
         let channels = ((2) * (s.key_heads as u64) * (s.key_dim as u64)) + value;
@@ -115,7 +115,7 @@ impl Specialization {
         &self,
         rows: u32,
         b: &Buffers<'_>,
-        mut emit: impl FnMut(Invocation) -> Result<()>,
+        mut emit: impl FnMut(Invocation<96, Op>) -> Result<()>,
     ) -> Result<()> {
         let s = self;
         let v = (s.value_heads as u64) * (s.value_dim as u64);
@@ -275,7 +275,7 @@ impl Mtp {
         state_slots: u32,
         s: MtpStrides,
         b: MtpBuffers<'_>,
-    ) -> Result<Invocation<192>> {
+    ) -> Result<Invocation<192, Op>> {
         let value = (self.value_heads as u64) * (128);
         let channels = ((self.key_heads as u64) * (256)) + value;
         let cell = (value) * (128);
@@ -477,7 +477,7 @@ impl MtpVerification<'_, '_> {
                 output: self.gdn.output,
             },
         )?;
-        let row = |token: u32, request: usize| -> Result<Invocation> {
+        let row = |token: u32, request: usize| -> Result<Invocation<96, Op>> {
             let inputs = [b.projected_qkvz, b.projected_ba, b.qkv, b.z, b.b, b.a];
             let mut v = [b.qkv; 6];
             for (i, width) in widths.into_iter().enumerate() {

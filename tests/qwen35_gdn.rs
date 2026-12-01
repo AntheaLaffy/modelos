@@ -2,7 +2,7 @@
 //! Source ABI, real Mapping views and original metadata; no GPU arithmetic.
 use modelos_core::gpu::{Cubin, Error};
 use modelos_core::memory::state::transfer::MappedRange;
-use modelos_models::qwen3_5::gdn::{Buffers, Invocation, Op, Specialization};
+use modelos_models::qwen3_5::{gdn::{Buffers, Specialization}, Invocation, Op};
 #[path = "support/gpu_program.rs"]
 mod support;
 
@@ -131,7 +131,7 @@ fn relocated_b16_uses_separate_version_banks_and_dynamic_row_grids() {
             v
         })
         .collect();
-    let mut calls: Vec<Invocation> = Vec::new();
+    let mut calls: Vec<Invocation<96, Op>> = Vec::new();
     f.spec
         .decode(16, &buffers(&views), |c| {
             calls.push(c);

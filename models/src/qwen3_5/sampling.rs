@@ -10,7 +10,7 @@ pub struct Device {
     pub max_threads_per_sm: u32,
 }
 pub struct Sampling {
-    pub call: Invocation<1064>,
+    pub call: Invocation<1064, Op>,
     pub reset: Option<(u64, u64, u32)>,
 }
 pub fn build(

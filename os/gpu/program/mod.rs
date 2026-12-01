@@ -15,7 +15,7 @@ mod worker_copy;
 
 pub use compose::compose_program;
 pub use flag::CoherentFlag;
-pub use kernel::KernelBinding;
+pub use kernel::{Invocation, KernelBinding, KernelRecipe, ParameterPatch};
 pub use layout::StagingLayout;
 use relocation::RelocationSite;
 pub use relocation::{KernelSite, RelocationSlot};

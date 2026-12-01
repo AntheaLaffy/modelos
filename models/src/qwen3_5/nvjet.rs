@@ -2,7 +2,7 @@
 //! Exact original SM120 nvjet shape templates and fresh admitted tensor views.
 //! The common entry binder supplies CB0's self address for inline TMA readers.
 use super::{Invocation, Op};
-use modelos_core::gpu::{Error, Result};
+use modelos_core::gpu::{program::{KernelRecipe, ParameterPatch}, Error, Result};
 use modelos_core::memory::state::transfer::MappedRange;
 const HEADER: usize = 64;
 const PARAMETERS: usize = 640;
@@ -87,7 +87,7 @@ impl<'a> Template<'a> {
     /// original input scale. The source uses beta=0 and requires no workspace:
     /// its lone workspace load is overwritten before any register consumer.
     /// These exact source shapes are selected as templates, never interpolated.
-    pub fn build(&self, views: [MappedRange<'_>; 5]) -> Result<Invocation<640>> {
+    pub fn build(&self, views: [MappedRange<'_>; 5]) -> Result<Invocation<640, Op>> {
         let (m, n, k) = (self.rows as u64, self.columns as u64, self.inner as u64);
         let sizes = [
             m.checked_mul(k),
@@ -101,18 +101,12 @@ impl<'a> Template<'a> {
                 return Err(Error::Bounds);
             }
         }
-        let mut call = Invocation {
-            op: Op::Fp8Nvjet,
-            grid: self.grid,
-            block: self.block,
-            shared: self.shared,
-            data: [0; 640],
-            used: 640,
-        };
-        call.data.copy_from_slice(&self.data[HEADER..]);
-        for (role, at) in POINTERS {
-            call.wide(at, views[role].address());
-        }
-        Ok(call)
+        KernelRecipe {
+            parameters: &self.data[HEADER..],
+            patches: POINTERS.map(|(operand, offset)| ParameterPatch {
+                operand, offset, bytes: 0, addend: 0, alignment: 1,
+            }),
+            grid: self.grid, block: self.block, shared: self.shared,
+        }.bind(Op::Fp8Nvjet, &views)
     }
 }

@@ -18,12 +18,12 @@ pub struct Buffers<'a> {
     pub output: MappedRange<'a>,
 }
 pub struct Matrix<const N: usize = 360> {
-    pub multiply: Invocation<N>,
-    pub reduction: Invocation<224>,
+    pub multiply: Invocation<N, Op>,
+    pub reduction: Invocation<224, Op>,
     pub workspace_bytes: u64,
 }
 impl Projection {
-    pub fn vector(&self, b: Buffers<'_>) -> Result<Invocation<152>> {
+    pub fn vector(&self, b: Buffers<'_>) -> Result<Invocation<152, Op>> {
         let call = Gemv {
             columns: self.columns,
             inner: self.inner,
@@ -49,7 +49,7 @@ impl Projection {
         rows: u32,
         variant: WmmaVariant,
         b: Buffers<'_>,
-    ) -> Result<Invocation<360>> {
+    ) -> Result<Invocation<360, Op>> {
         let call = WmmaGemm {
             rows,
             columns: self.columns,
@@ -149,7 +149,7 @@ impl Projection {
         variant: Variant,
         b: Buffers<'_>,
         semaphore: MappedRange<'_>,
-    ) -> Result<Invocation<440>> {
+    ) -> Result<Invocation<440, Op>> {
         let call = TensorMatrix {
             variant,
             rows,

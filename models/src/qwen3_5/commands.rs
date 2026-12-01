@@ -64,7 +64,7 @@ impl Command<'_> {
 }
 pub(super) fn emit<const N: usize>(
     program: u32,
-    call: &Invocation<N>,
+    call: &Invocation<N, Op>,
     sink: &mut impl FnMut(Command<'_>) -> Result<()>,
 ) -> Result<()> {
     sink(Command::Kernel(Kernel {

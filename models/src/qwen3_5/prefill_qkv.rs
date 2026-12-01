@@ -32,7 +32,7 @@ impl Materialization {
         strides: [Strides; 3],
         inputs: [MappedRange<'_>; 3],
         outputs: [MappedRange<'_>; 3],
-    ) -> Result<Invocation> {
+    ) -> Result<Invocation<96, Op>> {
         let heads = [self.key_heads, self.key_heads, self.value_heads];
         let mut call = Invocation {
             op: Op::PrefillQkv,

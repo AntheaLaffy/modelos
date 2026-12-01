@@ -19,7 +19,7 @@ pub struct Norm {
 impl Norm {
     /// Rms bindings: input, weight, output. Residual: input, residual, weight.
     /// All buffers borrow their actual mapped owners through Step completion.
-    pub fn build(&self, rows: u32, kind: Kind, views: [MappedRange<'_>; 3]) -> Result<Invocation> {
+    pub fn build(&self, rows: u32, kind: Kind, views: [MappedRange<'_>; 3]) -> Result<Invocation<96, Op>> {
         let (kind, op) = match kind {
             Kind::Rms => (RMS_NORM, Op::RmsNorm),
             Kind::Residual => (ADD_RMS_NORM, Op::ResidualNorm),

@@ -58,7 +58,7 @@ impl Store {
         reserved_skip: i64,
         s: Strides,
         b: Buffers<'_>,
-    ) -> Result<Invocation<104>> {
+    ) -> Result<Invocation<104, Op>> {
         let splits = self.threads / 32;
         let index_stride = s
             .indices

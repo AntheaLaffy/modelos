@@ -12,7 +12,7 @@ pub fn silu(
     columns: u32,
     input: MappedRange<'_>,
     output: MappedRange<'_>,
-) -> Result<Invocation> {
+) -> Result<Invocation<96, Op>> {
     let args = silu_arguments(rows, columns, input.address(), output.address())?;
     let mut data = [0; 96];
     data[..64].copy_from_slice(&args.data[..64]);
@@ -35,7 +35,7 @@ pub fn embedding(
     indices: MappedRange<'_>,
     weight: MappedRange<'_>,
     output: MappedRange<'_>,
-) -> Result<Invocation<672>> {
+) -> Result<Invocation<672, Op>> {
     let args = TensorKernel {
         kind: EMBEDDING,
         rows,
@@ -82,7 +82,7 @@ impl MtpInput {
     /// The selected original entry consumes int32 IDs and BF16 operands.
     /// Its two output pointers are halves of one row-strided concatenation,
     /// not two independently allocated dense output matrices.
-    pub fn build(&self, rows: u32, b: MtpInputBuffers<'_>) -> Result<Invocation> {
+    pub fn build(&self, rows: u32, b: MtpInputBuffers<'_>) -> Result<Invocation<96, Op>> {
         let mut call = Invocation {
             op: Op::Embedding,
             data: [0; 96],

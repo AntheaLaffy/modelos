@@ -4,7 +4,7 @@ use modelos_core::gpu::{Error, Result};
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_models::qwen3_5::{
     quantization::{Launch, Quantization, ScaleLayout, SiluQuantization},
-    Invocation,
+    Invocation, Op,
 };
 #[path = "support/gpu_program.rs"]
 mod support;
@@ -85,7 +85,7 @@ fn bank() -> Vec<Fixture> {
     f
 }
 impl Fixture {
-    fn build(&self, v: &[MappedRange<'_>]) -> Result<Invocation> {
+    fn build(&self, v: &[MappedRange<'_>]) -> Result<Invocation<96, Op>> {
         let scale = if self.views[1].1 == 0 {
             None
         } else {

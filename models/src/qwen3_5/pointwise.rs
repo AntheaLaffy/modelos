@@ -19,7 +19,7 @@ impl Divide {
         input: MappedRange<'_>,
         scale: MappedRange<'_>,
         output: MappedRange<'_>,
-    ) -> Result<Invocation<656>> {
+    ) -> Result<Invocation<656, Op>> {
         let n = rows
             .checked_mul(self.columns)
             .filter(|&n| n > 0 && n <= i32::MAX as u32)
@@ -78,7 +78,7 @@ impl Float8 {
         elements: u32,
         input: MappedRange<'_>,
         output: MappedRange<'_>,
-    ) -> Result<Invocation> {
+    ) -> Result<Invocation<96, Op>> {
         let work = self
             .threads
             .checked_mul(self.items_per_thread)
@@ -116,7 +116,7 @@ impl Logits {
         output_stride: u32,
         input: MappedRange<'_>,
         output: MappedRange<'_>,
-    ) -> Result<Invocation> {
+    ) -> Result<Invocation<96, Op>> {
         let input = input.address();
         let output = output.address();
         let flat = input_stride == self.columns && output_stride == self.columns;

@@ -53,7 +53,7 @@ impl QkRope {
         &self,
         rows: u32,
         b: RopeBuffers<'_>,
-    ) -> Result<Invocation<128>> {
+    ) -> Result<Invocation<128, Op>> {
         let q = self
             .query_heads
             .checked_mul(self.head_dim)
@@ -107,7 +107,7 @@ impl QkRope {
         rows: u32,
         s: QkStrides,
         b: QkBuffers<'_>,
-    ) -> Result<Invocation<128>> {
+    ) -> Result<Invocation<128, Op>> {
         let addresses = [
             b.query_gate.address(),
             b.key.address(),
@@ -170,7 +170,7 @@ impl SigmoidGate {
         input: MappedRange<'_>,
         gate: MappedRange<'_>,
         output: MappedRange<'_>,
-    ) -> Result<Invocation> {
+    ) -> Result<Invocation<96, Op>> {
         let input = input.address();
         let output = output.address();
         let gate = gate.address();

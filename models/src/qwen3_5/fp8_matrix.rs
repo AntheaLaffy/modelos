@@ -4,7 +4,7 @@
 //! provenance belongs to the Image's original SASS/ELF producer.
 use super::{Invocation, Op};
 use modelos_core::gpu::{
-    program::{KernelBinding, Sequence},
+    program::{KernelBinding, KernelRecipe, ParameterPatch, Sequence},
     Error, Result,
 };
 use modelos_core::memory::state::transfer::MappedRange;
@@ -22,13 +22,6 @@ const SITES: [(usize, usize); 9] = [
     (392, 5),
     (400, 5),
 ];
-#[derive(Clone, Copy)]
-struct Patch {
-    role: usize,
-    offset: usize,
-    bytes: u64,
-    addend: u64,
-}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Shape {
     pub rows: u32,
@@ -36,12 +29,8 @@ pub struct Shape {
     pub inner: u32,
 }
 pub struct Template<'a> {
-    parameters: &'a [u8],
-    patches: [Patch; 9],
+    recipe: KernelRecipe<'a, 9>,
     shape: Shape,
-    grid: [u32; 3],
-    block: [u32; 3],
-    shared: u32,
     workspace_bytes: u64,
     reset_offset: u64,
     reset_bytes: u32,
@@ -64,7 +53,7 @@ pub struct Reset {
     pub bytes: u32,
 }
 pub struct Call {
-    pub invocation: Invocation<PARAMETER_BYTES>,
+    pub invocation: Invocation<PARAMETER_BYTES, Op>,
     pub reset: Reset,
 }
 fn word(data: &[u8], at: usize) -> Result<u32> {
@@ -152,11 +141,12 @@ impl<'a> Template<'a> {
             4,
             workspace_bytes,
         ];
-        let mut patches = [Patch {
-            role: 0,
+        let mut patches = [ParameterPatch {
+            operand: 0,
             offset: 0,
             bytes: 0,
             addend: 0,
+            alignment: 1,
         }; 9];
         for (i, &(offset, role)) in SITES.iter().enumerate() {
             let p = HEADER + i * PATCH_BYTES;
@@ -170,11 +160,12 @@ impl<'a> Template<'a> {
             {
                 return Err(Error::Invalid);
             }
-            patches[i] = Patch {
-                role,
+            patches[i] = ParameterPatch {
+                operand: role,
                 offset,
                 bytes: sizes[role],
                 addend,
+                alignment: if role == 3 || role == 4 { 4 } else { 16 },
             };
         }
         if patches[7].addend != reset_offset
@@ -184,12 +175,8 @@ impl<'a> Template<'a> {
             return Err(Error::Bounds);
         }
         Ok(Self {
-            parameters,
-            patches,
+            recipe: KernelRecipe { parameters, patches, grid, block, shared: word(data, 68)? },
             shape,
-            grid,
-            block,
-            shared: word(data, 68)?,
             workspace_bytes,
             reset_offset,
             reset_bytes,
@@ -217,26 +204,7 @@ impl<'a> Template<'a> {
             b.weight_scale,
             b.workspace,
         ];
-        let mut invocation = Invocation {
-            op: Op::Fp8Gemm,
-            data: [0; PARAMETER_BYTES],
-            used: PARAMETER_BYTES,
-            grid: self.grid,
-            block: self.block,
-            shared: self.shared,
-        };
-        invocation.data.copy_from_slice(self.parameters);
-        for p in self.patches {
-            let v = views[p.role];
-            let alignment = if p.role == 3 || p.role == 4 { 4 } else { 16 };
-            if v.bytes() < p.bytes || v.address() % alignment != 0 {
-                return Err(Error::Bounds);
-            }
-            invocation.wide(
-                p.offset,
-                v.address().checked_add(p.addend).ok_or(Error::Bounds)?,
-            );
-        }
+        let invocation = self.recipe.bind(Op::Fp8Gemm, &views)?;
         Ok(Call {
             invocation,
             reset: Reset {
