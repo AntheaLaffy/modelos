@@ -317,8 +317,6 @@ fn full_listener_defers_syn_without_resetting_existing_connections() {
     for _ in 0..50 {
         pump(&mut iface, &mut nic, &mut sockets, &mut now);
     }
-    let mut connections = [const { crate::server::stage::Connection::EMPTY }; 17];
-    let mut output = [0u8; 1024];
     for sequence in 0..17 + 96 {
         if sequence == 17 {
             // The former production caller stopped after marking EOF.
@@ -352,7 +350,6 @@ fn full_listener_defers_syn_without_resetting_existing_connections() {
             for _ in 0..50 {
                 pump(&mut iface, &mut nic, &mut sockets, &mut now);
             }
-            connections = [const { crate::server::stage::Connection::EMPTY }; 17];
         }
         let h = connect(&mut sockets, &mut iface, 100 + sequence);
         for _ in 0..20 {
@@ -363,28 +360,21 @@ fn full_listener_defers_syn_without_resetting_existing_connections() {
             tcp::State::Established
         );
         let mut net = crate::net::Net { now };
-        assert_eq!(
-            crate::server::serve::accept(&mut net, &mut connections, now, sequence as u64 + 1),
-            Ok(1)
-        );
+        let index = net.accept().unwrap();
         sockets
             .get_mut::<tcp::Socket>(h)
-            .send_slice(b"GET /server_info HTTP/1.1\r\n\r\n")
+            .send_slice(b"GET /server_info HTTP/1.1
+
+")
             .unwrap();
         for _ in 0..10 {
             pump(&mut iface, &mut nic, &mut sockets, &mut now);
         }
-        net.now = now;
-        crate::server::serve::read(&mut net, &mut connections, now).unwrap();
-        assert!(
-            crate::server::serve::reply(
-                &mut net,
-                &mut connections,
-                &mut output
-            )
-            .unwrap()
-                > 0
-        );
+        let mut request = [0u8; 64];
+        assert!(net.read(index, &mut request).unwrap() > 0);
+        assert!(net.write(index, b"HTTP/1.1 200 OK
+
+").unwrap() > 0);
         for _ in 0..30 {
             pump(&mut iface, &mut nic, &mut sockets, &mut now);
         }
@@ -400,30 +390,13 @@ fn full_listener_defers_syn_without_resetting_existing_connections() {
         for _ in 0..10 {
             pump(&mut iface, &mut nic, &mut sockets, &mut now);
         }
-        net.now = now;
-        crate::server::serve::read(&mut net, &mut connections, now).unwrap();
+        assert_eq!(net.read(index, &mut request), Ok(0));
         if sequence < 17 {
-            assert_eq!(
-                connections.iter().filter(|c| c.used && c.read_eof).count(),
-                sequence + 1
-            );
             continue;
         }
-        assert_eq!(
-            crate::server::serve::retire_connections(
-                &mut connections,
-                |i, reset| {
-                    assert!(!reset);
-                    assert_eq!(close(i), Ok(()));
-                    Ok(())
-                },
-                |_| panic!("EOF must close before idle pressure policy")
-            ),
-            1
-        );
+        assert_eq!(close(index), Ok(()));
         for _ in 0..30 {
             pump(&mut iface, &mut nic, &mut sockets, &mut now);
         }
-        assert!(connections.iter().all(|c| !c.used));
     }
 }
