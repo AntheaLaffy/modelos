@@ -864,8 +864,6 @@ impl modelos_core::model::graph::Places for Composition<'_> {
             vocabulary::MTP_RECORDS => HostBuffer::MtpRecords,
             vocabulary::ROUTE_READBACK => HostBuffer::RouteIds,
             vocabulary::EXPERT_INPUT => HostBuffer::Input,
-            vocabulary::JOIN_STRATEGY => HostBuffer::JoinStrategy,
-            vocabulary::JOIN_TABLE => HostBuffer::JoinTable,
             _ => return Err(Error::Invalid),
         };
         let range = self.host(id)?;

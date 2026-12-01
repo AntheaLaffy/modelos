@@ -222,9 +222,6 @@ impl Places for Forward<'_> {
             0,
         ))
     }
-    fn state(&self, _: u32) -> modelos_core::Result<(u64, u64)> {
-        Err(modelos_core::Error::Invalid)
-    }
     fn live(&self, layer: u32, role: u32) -> modelos_core::Result<(u64, u64)> {
         let f = &self.config;
         let kv = |pick: fn(&Layer) -> u64| {
