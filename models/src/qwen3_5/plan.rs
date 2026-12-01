@@ -116,3 +116,118 @@ impl Configuration {
             partial_rows: partial, partition: self.kv_chunk.is_some() })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decode_chunk_is_the_smallest_size_within_the_cta_budget() {
+        // Budget is 4 * 2 / 2 = 4 blocks and one tile per request.
+        assert_eq!(decode_chunk_size([1000u64].into_iter(), 2, 2, 1, 4), 250);
+        // Two requests share the budget, so the chunk grows to fit both.
+        assert_eq!(decode_chunk_size([1000u64, 1000].into_iter(), 2, 2, 1, 4), 500);
+        // Short contexts and an empty batch keep the 128-token minimum.
+        assert_eq!(decode_chunk_size([10u64].into_iter(), 2, 2, 1, 4), 128);
+        assert_eq!(decode_chunk_size(core::iter::empty(), 2, 2, 1, 4), 128);
+    }
+
+    struct Storage {
+        query_indptr: [u32; 4],
+        kv_indptr: [u32; 4],
+        indices: [u32; 4],
+        last_page: [u32; 3],
+        requests: [u32; 16],
+        query_tiles: [u32; 16],
+        kv_tiles: [u32; 16],
+        output_indptr: [u32; 4],
+        merge_indptr: [u32; 8],
+        valid: [u8; 16],
+        chunk_size: u32,
+        total_rows: u32,
+    }
+    impl Storage {
+        fn new() -> Self {
+            Self {
+                query_indptr: [9; 4],
+                kv_indptr: [9; 4],
+                indices: [9; 4],
+                last_page: [9; 3],
+                requests: [9; 16],
+                query_tiles: [9; 16],
+                kv_tiles: [9; 16],
+                output_indptr: [9; 4],
+                merge_indptr: [9; 8],
+                valid: [1; 16],
+                chunk_size: 0,
+                total_rows: 0,
+            }
+        }
+        fn tables(&mut self) -> Tables<'_> {
+            Tables {
+                query_indptr: &mut self.query_indptr,
+                kv_indptr: &mut self.kv_indptr,
+                indices: &mut self.indices,
+                last_page: &mut self.last_page,
+                requests: &mut self.requests,
+                query_tiles: &mut self.query_tiles,
+                kv_tiles: &mut self.kv_tiles,
+                output_indptr: &mut self.output_indptr,
+                merge_indptr: &mut self.merge_indptr,
+                valid: &mut self.valid,
+                chunk_size: &mut self.chunk_size,
+                total_rows: &mut self.total_rows,
+            }
+        }
+    }
+    const SEQUENCES: [Sequence<'static>; 2] = [
+        Sequence { queries: 1, pages: &[5, 6], last_page: 3 },
+        Sequence { queries: 2, pages: &[9], last_page: 16 },
+    ];
+    fn configuration(kv_chunk: Option<u32>) -> Configuration {
+        Configuration { query_heads: 4, kv_heads: 2, query_tile: 1, page_size: 16, kv_chunk }
+    }
+
+    #[test]
+    fn direct_staging_writes_one_chunk_per_tile() {
+        let mut s = Storage::new();
+        let summary = configuration(None).stage(&SEQUENCES, s.tables()).unwrap();
+        assert_eq!(
+            summary,
+            Summary { rows: 3, indices: 3, blocks: 6, partial_rows: 3, partition: false }
+        );
+        assert_eq!(s.query_indptr[..3], [0, 1, 3]);
+        assert_eq!(s.kv_indptr[..3], [0, 2, 3]);
+        assert_eq!(s.indices[..3], [5, 6, 9]);
+        assert_eq!(s.last_page[..2], [3, 16]);
+        assert_eq!(s.output_indptr[..3], [0, 1, 3]);
+        assert_eq!(s.merge_indptr[..4], [0, 1, 2, 3]);
+        assert_eq!(s.requests[..6], [0, 0, 1, 1, 1, 1]);
+        assert_eq!(s.query_tiles[..6], [0, 1, 0, 1, 2, 3]);
+        assert_eq!(s.kv_tiles[..6], [0; 6]);
+        // Stale validity from the previous Step is cleared past the new blocks.
+        assert_eq!(s.valid[..6], [1; 6]);
+        assert_eq!(s.valid[6..], [0; 10]);
+        // Direct attention is one complete-context chunk: the longest length.
+        assert_eq!((s.chunk_size, s.total_rows), (19, 3));
+    }
+
+    #[test]
+    fn split_staging_cuts_each_tile_into_kv_chunks() {
+        let mut s = Storage::new();
+        let summary = configuration(Some(8)).stage(&SEQUENCES, s.tables()).unwrap();
+        assert_eq!(
+            summary,
+            Summary { rows: 3, indices: 3, blocks: 14, partial_rows: 7, partition: true }
+        );
+        // The 19-token request has three chunks per tile, the 16-token two.
+        assert_eq!(s.merge_indptr[..4], [0, 3, 5, 7]);
+        assert_eq!(s.output_indptr[..3], [0, 3, 7]);
+        assert_eq!(s.requests[..14], [0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1]);
+        assert_eq!(s.kv_tiles[..8], [0, 1, 2, 0, 1, 2, 0, 1]);
+        assert_eq!(s.query_tiles[..8], [0, 0, 0, 1, 1, 1, 0, 0]);
+        assert_eq!(s.valid[..14], [1; 14]);
+        assert_eq!(s.valid[14..], [0; 2]);
+        assert_eq!((s.chunk_size, s.total_rows), (8, 3));
+    }
+}
