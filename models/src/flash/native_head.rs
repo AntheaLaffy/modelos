@@ -23,13 +23,20 @@ pub enum Tensor {
 
 use crate::flash::program::Parameters;
 
-crate::flash::program::wire_args! {
-    #[repr(C)]
-    #[derive(Clone, Copy, Default)]
-    pub struct Greedy => Parameters, Arguments {
-        u64: [logits],
-        u32: [vocabulary],
-        u64: [ids],
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Greedy {
+    pub logits: u64,
+    pub vocabulary: u32,
+    pub ids: u64,
+}
+impl Greedy {
+    pub fn parameters(&self) -> Parameters {
+        let mut bytes = Arguments::new();
+        bytes.wide(self.logits);
+        bytes.word(self.vocabulary);
+        bytes.wide(self.ids);
+        Parameters(bytes)
     }
 }
 

@@ -44,11 +44,20 @@ pub fn chunks_key(mode: u32) -> Result<&'static str> {
 use crate::flash::program::Parameters;
 
 /// Original float4 copy, used before the first speculative index append.
-crate::flash::program::wire_args! {
-    #[repr(C)]
-    #[derive(Clone, Copy, Default)]
-    pub struct Snapshot => Parameters, Arguments {
-        u64: [output, input, vectors],
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Snapshot {
+    pub output: u64,
+    pub input: u64,
+    pub vectors: u64,
+}
+impl Snapshot {
+    pub fn parameters(&self) -> Parameters {
+        let mut bytes = Arguments::new();
+        bytes.wide(self.output);
+        bytes.wide(self.input);
+        bytes.wide(self.vectors);
+        Parameters(bytes)
     }
 }
 
@@ -93,33 +102,77 @@ impl Scaling {
         }
     }
 }
-crate::flash::program::wire_args! {
-    #[repr(C)]
-    #[derive(Clone, Copy, Default)]
-    pub struct NormRope => Parameters, Arguments {
-        u64: [input],
-        u32: [input_stride],
-        u64: [gamma, output],
-        u32: [columns, rotated, epsilon],
-        Scaling: [scaling],
-        u64: [positions, mrope],
-        RopeTable: [table],
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct NormRope {
+    pub input: u64,
+    pub input_stride: u32,
+    pub gamma: u64,
+    pub output: u64,
+    pub columns: u32,
+    pub rotated: u32,
+    pub epsilon: u32,
+    pub scaling: Scaling,
+    pub positions: u64,
+    pub mrope: u64,
+    pub table: RopeTable,
+}
+impl NormRope {
+    pub fn parameters(&self) -> Parameters {
+        let mut bytes = Arguments::new();
+        bytes.wide(self.input);
+        bytes.word(self.input_stride);
+        bytes.wide(self.gamma);
+        bytes.wide(self.output);
+        bytes.word(self.columns);
+        bytes.word(self.rotated);
+        bytes.word(self.epsilon);
+        self.scaling.write(&mut bytes);
+        bytes.wide(self.positions);
+        bytes.wide(self.mrope);
+        self.table.write(&mut bytes);
+        Parameters(bytes)
     }
 }
 
-crate::flash::program::wire_args! {
-    #[repr(C)]
-    #[derive(Clone, Copy, Default)]
-    pub struct IndexAppend => Parameters, Arguments {
-        u64: [input, positions],
-        u32: [position_stride, steps, first],
-        u64: [gamma],
-        u32: [epsilon],
-        u64: [tail, dead, pooled, block_positions],
-        u32: [max_cells],
-        Scaling: [scaling],
-        u64: [mrope],
-        RopeTable: [table],
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct IndexAppend {
+    pub input: u64,
+    pub positions: u64,
+    pub position_stride: u32,
+    pub steps: u32,
+    pub first: u32,
+    pub gamma: u64,
+    pub epsilon: u32,
+    pub tail: u64,
+    pub dead: u64,
+    pub pooled: u64,
+    pub block_positions: u64,
+    pub max_cells: u32,
+    pub scaling: Scaling,
+    pub mrope: u64,
+    pub table: RopeTable,
+}
+impl IndexAppend {
+    pub fn parameters(&self) -> Parameters {
+        let mut bytes = Arguments::new();
+        bytes.wide(self.input);
+        bytes.wide(self.positions);
+        bytes.word(self.position_stride);
+        bytes.word(self.steps);
+        bytes.word(self.first);
+        bytes.wide(self.gamma);
+        bytes.word(self.epsilon);
+        bytes.wide(self.tail);
+        bytes.wide(self.dead);
+        bytes.wide(self.pooled);
+        bytes.wide(self.block_positions);
+        bytes.word(self.max_cells);
+        self.scaling.write(&mut bytes);
+        bytes.wide(self.mrope);
+        self.table.write(&mut bytes);
+        Parameters(bytes)
     }
 }
 
@@ -140,23 +193,53 @@ impl ScoreRows {
         p.word(0);
     }
 }
-crate::flash::program::wire_args! {
-    #[repr(C)]
-    #[derive(Clone, Copy, Default)]
-    pub struct Scores => Parameters, Arguments {
-        u64: [pooled, dead, query, steps],
-        u32: [rows],
-        u64: [max_blocks, output],
-        bool: [early_exit],
-        ScoreRows: [slots],
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Scores {
+    pub pooled: u64,
+    pub dead: u64,
+    pub query: u64,
+    pub steps: u64,
+    pub rows: u32,
+    pub max_blocks: u64,
+    pub output: u64,
+    pub early_exit: bool,
+    pub slots: ScoreRows,
+}
+impl Scores {
+    pub fn parameters(&self) -> Parameters {
+        let mut bytes = Arguments::new();
+        bytes.wide(self.pooled);
+        bytes.wide(self.dead);
+        bytes.wide(self.query);
+        bytes.wide(self.steps);
+        bytes.word(self.rows);
+        bytes.wide(self.max_blocks);
+        bytes.wide(self.output);
+        bytes.byte(u8::from(self.early_exit));
+        self.slots.write(&mut bytes);
+        Parameters(bytes)
     }
 }
 
-crate::flash::program::wire_args! {
-    #[repr(C)]
-    #[derive(Clone, Copy, Default)]
-    pub struct TopK => Parameters, Arguments {
-        u64: [scores, steps, max_blocks, capacity, output],
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct TopK {
+    pub scores: u64,
+    pub steps: u64,
+    pub max_blocks: u64,
+    pub capacity: u64,
+    pub output: u64,
+}
+impl TopK {
+    pub fn parameters(&self) -> Parameters {
+        let mut bytes = Arguments::new();
+        bytes.wide(self.scores);
+        bytes.wide(self.steps);
+        bytes.wide(self.max_blocks);
+        bytes.wide(self.capacity);
+        bytes.wide(self.output);
+        Parameters(bytes)
     }
 }
 
@@ -201,56 +284,144 @@ impl Pools {
         p.wide(self.page_table);
     }
 }
-crate::flash::program::wire_args! {
-    #[repr(C)]
-    #[derive(Clone, Copy, Default)]
-    pub struct KvAppend => Parameters, Arguments {
-        u64: [key, value, key_scale, value_scale, page_table, steps, current_key, current_value],
-        u32: [heads, dimension, page_size],
-        HostPools: [host],
-        u32: [step_stride, current_stride],
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct KvAppend {
+    pub key: u64,
+    pub value: u64,
+    pub key_scale: u64,
+    pub value_scale: u64,
+    pub page_table: u64,
+    pub steps: u64,
+    pub current_key: u64,
+    pub current_value: u64,
+    pub heads: u32,
+    pub dimension: u32,
+    pub page_size: u32,
+    pub host: HostPools,
+    pub step_stride: u32,
+    pub current_stride: u32,
+}
+impl KvAppend {
+    pub fn parameters(&self) -> Parameters {
+        let mut bytes = Arguments::new();
+        bytes.wide(self.key);
+        bytes.wide(self.value);
+        bytes.wide(self.key_scale);
+        bytes.wide(self.value_scale);
+        bytes.wide(self.page_table);
+        bytes.wide(self.steps);
+        bytes.wide(self.current_key);
+        bytes.wide(self.current_value);
+        bytes.word(self.heads);
+        bytes.word(self.dimension);
+        bytes.word(self.page_size);
+        self.host.write(&mut bytes);
+        bytes.word(self.step_stride);
+        bytes.word(self.current_stride);
+        Parameters(bytes)
     }
 }
 
-crate::flash::program::wire_args! {
-    #[repr(C)]
-    #[derive(Clone, Copy, Default)]
-    pub struct Chunks => Parameters, Arguments {
-        u64: [query],
-        Pools: [pools],
-        u64: [ids, steps],
-        u32: [kv_heads, page_size, scale],
-        u64: [accumulators, maxima, sums],
-        u32: [chunks, capacity],
-        u64: [scratch_stride],
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Chunks {
+    pub query: u64,
+    pub pools: Pools,
+    pub ids: u64,
+    pub steps: u64,
+    pub kv_heads: u32,
+    pub page_size: u32,
+    pub scale: u32,
+    pub accumulators: u64,
+    pub maxima: u64,
+    pub sums: u64,
+    pub chunks: u32,
+    pub capacity: u32,
+    pub scratch_stride: u64,
+}
+impl Chunks {
+    pub fn parameters(&self) -> Parameters {
+        let mut bytes = Arguments::new();
+        bytes.wide(self.query);
+        self.pools.write(&mut bytes);
+        bytes.wide(self.ids);
+        bytes.wide(self.steps);
+        bytes.word(self.kv_heads);
+        bytes.word(self.page_size);
+        bytes.word(self.scale);
+        bytes.wide(self.accumulators);
+        bytes.wide(self.maxima);
+        bytes.wide(self.sums);
+        bytes.word(self.chunks);
+        bytes.word(self.capacity);
+        bytes.wide(self.scratch_stride);
+        Parameters(bytes)
     }
 }
 
-crate::flash::program::wire_args! {
-    #[repr(C)]
-    #[derive(Clone, Copy, Default)]
-    pub struct Merge => Parameters, Arguments {
-        u64: [accumulators, maxima, sums],
-        u32: [chunks],
-        u64: [steps, output, scratch_stride],
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Merge {
+    pub accumulators: u64,
+    pub maxima: u64,
+    pub sums: u64,
+    pub chunks: u32,
+    pub steps: u64,
+    pub output: u64,
+    pub scratch_stride: u64,
+}
+impl Merge {
+    pub fn parameters(&self) -> Parameters {
+        let mut bytes = Arguments::new();
+        bytes.wide(self.accumulators);
+        bytes.wide(self.maxima);
+        bytes.wide(self.sums);
+        bytes.word(self.chunks);
+        bytes.wide(self.steps);
+        bytes.wide(self.output);
+        bytes.wide(self.scratch_stride);
+        Parameters(bytes)
     }
 }
 
-crate::flash::program::wire_args! {
-    #[repr(C)]
-    #[derive(Clone, Copy, Default)]
-    pub struct Gate => Parameters, Arguments {
-        u64: [attention, query_gate, output],
-        u32: [heads, dimension],
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Gate {
+    pub attention: u64,
+    pub query_gate: u64,
+    pub output: u64,
+    pub heads: u32,
+    pub dimension: u32,
+}
+impl Gate {
+    pub fn parameters(&self) -> Parameters {
+        let mut bytes = Arguments::new();
+        bytes.wide(self.attention);
+        bytes.wide(self.query_gate);
+        bytes.wide(self.output);
+        bytes.word(self.heads);
+        bytes.word(self.dimension);
+        Parameters(bytes)
     }
 }
 
-crate::flash::program::wire_args! {
-    #[repr(C)]
-    #[derive(Clone, Copy, Default)]
-    pub struct Fwht => Parameters, Arguments {
-        u64: [input, output, rows],
-        u32: [scale],
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Fwht {
+    pub input: u64,
+    pub output: u64,
+    pub rows: u64,
+    pub scale: u32,
+}
+impl Fwht {
+    pub fn parameters(&self) -> Parameters {
+        let mut bytes = Arguments::new();
+        bytes.wide(self.input);
+        bytes.wide(self.output);
+        bytes.wide(self.rows);
+        bytes.word(self.scale);
+        Parameters(bytes)
     }
 }
 

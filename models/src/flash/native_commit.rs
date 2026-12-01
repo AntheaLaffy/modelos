@@ -24,25 +24,59 @@ pub fn index_key(table: bool) -> &'static str {
 }
 use crate::flash::program::Parameters;
 
-crate::flash::program::wire_args! {
-    #[repr(C)]
-    #[derive(Clone, Copy, Default)]
-    pub struct ConvLayers => Parameters<CONV_BYTES>, ArgumentBytes {
-        u64: [history, history_stride, qkv, qkv_stride],
-        u32: [channels],
-        u64: [keep],
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct ConvLayers {
+    pub history: u64,
+    pub history_stride: u64,
+    pub qkv: u64,
+    pub qkv_stride: u64,
+    pub channels: u32,
+    pub keep: u64,
+}
+impl ConvLayers {
+    pub fn parameters(&self) -> Parameters<CONV_BYTES> {
+        let mut bytes = ArgumentBytes::new();
+        bytes.wide(self.history);
+        bytes.wide(self.history_stride);
+        bytes.wide(self.qkv);
+        bytes.wide(self.qkv_stride);
+        bytes.word(self.channels);
+        bytes.wide(self.keep);
+        Parameters(bytes)
     }
 }
 
-crate::flash::program::wire_args! {
-    #[repr(C)]
-    #[derive(Clone, Copy, Default)]
-    pub struct StepLayers => Parameters<STEP_BYTES>, ArgumentBytes {
-        u64: [state, state_stride, convolved, convolved_stride],
-        u32: [channels],
-        u64: [gate, beta, gate_beta_stride],
-        u32: [key_heads, value_heads],
-        u64: [keep],
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct StepLayers {
+    pub state: u64,
+    pub state_stride: u64,
+    pub convolved: u64,
+    pub convolved_stride: u64,
+    pub channels: u32,
+    pub gate: u64,
+    pub beta: u64,
+    pub gate_beta_stride: u64,
+    pub key_heads: u32,
+    pub value_heads: u32,
+    pub keep: u64,
+}
+impl StepLayers {
+    pub fn parameters(&self) -> Parameters<STEP_BYTES> {
+        let mut bytes = ArgumentBytes::new();
+        bytes.wide(self.state);
+        bytes.wide(self.state_stride);
+        bytes.wide(self.convolved);
+        bytes.wide(self.convolved_stride);
+        bytes.word(self.channels);
+        bytes.wide(self.gate);
+        bytes.wide(self.beta);
+        bytes.wide(self.gate_beta_stride);
+        bytes.word(self.key_heads);
+        bytes.word(self.value_heads);
+        bytes.wide(self.keep);
+        Parameters(bytes)
     }
 }
 
@@ -114,11 +148,24 @@ impl IndexAppendLayers {
     }
 }
 /// The original indexed copy selects a retained PLE history with keep - 1.
-crate::flash::program::wire_args! {
-    #[repr(C)]
-    #[derive(Clone, Copy, Default)]
-    pub struct CopyIndexed => Parameters<COPY_BYTES>, ArgumentBytes {
-        u64: [output, input, elements, index, stride],
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct CopyIndexed {
+    pub output: u64,
+    pub input: u64,
+    pub elements: u64,
+    pub index: u64,
+    pub stride: u64,
+}
+impl CopyIndexed {
+    pub fn parameters(&self) -> Parameters<COPY_BYTES> {
+        let mut bytes = ArgumentBytes::new();
+        bytes.wide(self.output);
+        bytes.wide(self.input);
+        bytes.wide(self.elements);
+        bytes.wide(self.index);
+        bytes.wide(self.stride);
+        Parameters(bytes)
     }
 }
 

@@ -10,45 +10,100 @@ pub const CONV_KEY: &str = "20conv_residual_kernelEPKfS3_PKtS3_S3_PfS6_";
 pub const ADVANCE_KEY: &str = "22history_advance_kernelEPfPKf";
 use crate::flash::program::Parameters;
 
-crate::flash::program::wire_args! {
-    #[repr(C)]
-    #[derive(Clone, Copy, Default)]
-    pub struct Norm => Parameters, Arguments {
-        u64: [input, gamma, output],
-        u32: [columns, epsilon],
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Norm {
+    pub input: u64,
+    pub gamma: u64,
+    pub output: u64,
+    pub columns: u32,
+    pub epsilon: u32,
+}
+impl Norm {
+    pub fn parameters(&self) -> Parameters {
+        let mut bytes = Arguments::new();
+        bytes.wide(self.input);
+        bytes.wide(self.gamma);
+        bytes.wide(self.output);
+        bytes.word(self.columns);
+        bytes.word(self.epsilon);
+        Parameters(bytes)
     }
 }
 
-crate::flash::program::wire_args! {
-    #[repr(C)]
-    #[derive(Clone, Copy, Default)]
-    pub struct Gate => Parameters, Arguments {
-        u64: [key, query, output],
-        u32: [scale],
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Gate {
+    pub key: u64,
+    pub query: u64,
+    pub output: u64,
+    pub scale: u32,
+}
+impl Gate {
+    pub fn parameters(&self) -> Parameters {
+        let mut bytes = Arguments::new();
+        bytes.wide(self.key);
+        bytes.wide(self.query);
+        bytes.wide(self.output);
+        bytes.word(self.scale);
+        Parameters(bytes)
     }
 }
 
-crate::flash::program::wire_args! {
-    #[repr(C)]
-    #[derive(Clone, Copy, Default)]
-    pub struct Broadcast => Parameters, Arguments {
-        u64: [value, gate, output],
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Broadcast {
+    pub value: u64,
+    pub gate: u64,
+    pub output: u64,
+}
+impl Broadcast {
+    pub fn parameters(&self) -> Parameters {
+        let mut bytes = Arguments::new();
+        bytes.wide(self.value);
+        bytes.wide(self.gate);
+        bytes.wide(self.output);
+        Parameters(bytes)
     }
 }
 
-crate::flash::program::wire_args! {
-    #[repr(C)]
-    #[derive(Clone, Copy, Default)]
-    pub struct ConvResidual => Parameters, Arguments {
-        u64: [history, normalized, weights, hidden, gated, conv, result],
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct ConvResidual {
+    pub history: u64,
+    pub normalized: u64,
+    pub weights: u64,
+    pub hidden: u64,
+    pub gated: u64,
+    pub conv: u64,
+    pub result: u64,
+}
+impl ConvResidual {
+    pub fn parameters(&self) -> Parameters {
+        let mut bytes = Arguments::new();
+        bytes.wide(self.history);
+        bytes.wide(self.normalized);
+        bytes.wide(self.weights);
+        bytes.wide(self.hidden);
+        bytes.wide(self.gated);
+        bytes.wide(self.conv);
+        bytes.wide(self.result);
+        Parameters(bytes)
     }
 }
 
-crate::flash::program::wire_args! {
-    #[repr(C)]
-    #[derive(Clone, Copy, Default)]
-    pub struct Advance => Parameters, Arguments {
-        u64: [history, normalized],
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Advance {
+    pub history: u64,
+    pub normalized: u64,
+}
+impl Advance {
+    pub fn parameters(&self) -> Parameters {
+        let mut bytes = Arguments::new();
+        bytes.wide(self.history);
+        bytes.wide(self.normalized);
+        Parameters(bytes)
     }
 }
 

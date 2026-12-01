@@ -21,20 +21,6 @@ pub const EXECUTION_CLASS: ShapeClassId = ShapeClassId(1);
 /// `prompt_pass` declares every segment from ATTENTION through WINDOW_JOIN.
 pub const EXECUTION_SEGMENTS: u32 = (1 << (segment::WINDOW_JOIN + 1)) - 1;
 
-// Architecture data shares one buffer and stage declaration form. Selection
-// metadata belongs to a run of stages; the OS Writer remains the one encoder.
-macro_rules! graph_buffers {
-    ($writer:ident; $(($id:expr, $name:expr, $bytes:expr) => $dims:expr;)+) => {
-        $($writer.buffer($id, $name, $bytes, $dims)?;)+
-    };
-}
-macro_rules! graph_stages {
-    ($writer:ident, [$first:expr, $last:expr, $every:expr, $mask:expr];
-        $(($op:expr, $segment:expr) => $args:expr;)+) => {
-        $($writer.stage($op, $first, $last, $every, $mask, $segment, $args)?;)+
-    };
-}
-
 #[path = "native_ffn.rs"]
 mod native_ffn;
 pub use native_ffn::{decode_ffn, decode_ffn_buffer};
@@ -224,11 +210,19 @@ pub fn decode_prelude(model: &Model<'_>, max_rows: u32, out: &mut [u8]) -> Resul
     let mut w =
         modelos_core::model::graph::Writer::<4, 5, 5, 256>::new([max_rows, heads, g.n, g.hc]);
     let one = Term::constant(1);
-    graph_buffers! { w;
-        (window_input::TOKENS, "tokens", 4) => [Term::rows(), one, one];
-        (window_input::STEPS, "steps", 4) => [Term::rows(), Term::constant(4), one];
-        (window_input::POSITIONS, "positions", 4) => [Term::fact(0), Term::fact(1), one];
-    }
+    w.buffer(window_input::TOKENS, "tokens", 4, [Term::rows(), one, one])?;
+    w.buffer(
+        window_input::STEPS,
+        "steps",
+        4,
+        [Term::rows(), Term::constant(4), one],
+    )?;
+    w.buffer(
+        window_input::POSITIONS,
+        "positions",
+        4,
+        [Term::fact(0), Term::fact(1), one],
+    )?;
     for (destination, source) in [
         (
             window_input::TOKENS,
@@ -240,25 +234,53 @@ pub fn decode_prelude(model: &Model<'_>, max_rows: u32, out: &mut [u8]) -> Resul
             super::vocabulary::NATIVE_WINDOW_POSITIONS,
         ),
     ] {
-        graph_stages! { w, [0, 0, 0, 0];
-            ("mapped_i32", segment::PRELUDE) => &[
-                Operand { kind: Operand::LIVE, index: source, }, b(destination),
-            ];
-        }
+        w.stage(
+            "mapped_i32",
+            0,
+            0,
+            0,
+            0,
+            segment::PRELUDE,
+            &[
+                Operand {
+                    kind: Operand::LIVE,
+                    index: source,
+                },
+                b(destination),
+            ],
+        )?;
     }
 
-    graph_buffers! { w;
-        (window_input::EMBEDDINGS, "embeddings", 4) => [Term::rows(), Term::fact(2), one];
-        (window_input::RESIDUAL, "residual", 4) => [Term::rows(), Term::fact(2), Term::fact(3)];
-    }
-    graph_stages! { w, [0, 0, 0, 0];
-        ("native_embedding", segment::PRELUDE) => &[
-            b(window_input::TOKENS), b(window_input::EMBEDDINGS),
-        ];
-        ("broadcast_streams", segment::PRELUDE) => &[
-            b(window_input::EMBEDDINGS), b(window_input::RESIDUAL),
-        ];
-    }
+    w.buffer(
+        window_input::EMBEDDINGS,
+        "embeddings",
+        4,
+        [Term::rows(), Term::fact(2), one],
+    )?;
+    w.buffer(
+        window_input::RESIDUAL,
+        "residual",
+        4,
+        [Term::rows(), Term::fact(2), Term::fact(3)],
+    )?;
+    w.stage(
+        "native_embedding",
+        0,
+        0,
+        0,
+        0,
+        segment::PRELUDE,
+        &[b(window_input::TOKENS), b(window_input::EMBEDDINGS)],
+    )?;
+    w.stage(
+        "broadcast_streams",
+        0,
+        0,
+        0,
+        0,
+        segment::PRELUDE,
+        &[b(window_input::EMBEDDINGS), b(window_input::RESIDUAL)],
+    )?;
 
     w.finish(out)
 }
@@ -281,21 +303,40 @@ pub fn decode_qsa_attention(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Re
         g.head_dim,
         u32::try_from(scratch).map_err(|_| Error::Capacity)?,
     ]);
-    graph_buffers! { w;
-        (0, "attention_partials", 4) => [Term::rows(), Term::fact(2), Term::constant(1)];
-        (1, "attention", 4) => [Term::rows(), Term::fact(0), Term::fact(1)];
-        (2, "gated", 4) => [Term::rows(), Term::fact(0), Term::fact(1)];
-    }
+    w.buffer(
+        0,
+        "attention_partials",
+        4,
+        [Term::rows(), Term::fact(2), Term::constant(1)],
+    )?;
+    w.buffer(
+        1,
+        "attention",
+        4,
+        [Term::rows(), Term::fact(0), Term::fact(1)],
+    )?;
+    w.buffer(2, "gated", 4, [Term::rows(), Term::fact(0), Term::fact(1)])?;
     let live = |index| Operand {
         kind: Operand::LIVE,
         index,
     };
-    graph_stages! { w, [layer, layer, 0, 0];
-        ("native_qsa_attention", segment::ATTENTION) => &[
-            live(super::vocabulary::QSA_QUERY), live(super::vocabulary::QSA_QUERY_GATE),
-            live(super::vocabulary::QSA_INDEX_STEPS), live(super::vocabulary::QSA_IDS), b(0), b(1), b(2),
-        ];
-    }
+    w.stage(
+        "native_qsa_attention",
+        layer,
+        layer,
+        0,
+        0,
+        segment::ATTENTION,
+        &[
+            live(super::vocabulary::QSA_QUERY),
+            live(super::vocabulary::QSA_QUERY_GATE),
+            live(super::vocabulary::QSA_INDEX_STEPS),
+            live(super::vocabulary::QSA_IDS),
+            b(0),
+            b(1),
+            b(2),
+        ],
+    )?;
     w.finish(out)
 }
 
@@ -310,22 +351,38 @@ pub fn decode_qsa_prepare(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Resu
         return Err(Error::Invalid);
     }
     let mut w = modelos_core::model::graph::Writer::<2, 1, 2, 128>::new([g.heads, g.head_dim]);
-    graph_buffers! { w;
-        (0, "query", 4) => [Term::rows(), Term::fact(0), Term::fact(1)];
-    }
+    w.buffer(0, "query", 4, [Term::rows(), Term::fact(0), Term::fact(1)])?;
     let live = |index| Operand {
         kind: Operand::LIVE,
         index,
     };
-    graph_stages! { w, [layer, layer, 0, 0];
-        ("native_qsa_kv", segment::ATTENTION) => &[
-            live(super::vocabulary::QSA_KEY), live(super::vocabulary::QSA_VALUE),
-            live(super::vocabulary::QSA_INDEX_STEPS), live(super::vocabulary::QSA_KEY_POSITIONS),
-        ];
-        ("native_qsa_query", segment::ATTENTION) => &[
-            live(super::vocabulary::QSA_QUERY_GATE), live(super::vocabulary::QSA_QUERY_POSITIONS), b(0),
-        ];
-    }
+    w.stage(
+        "native_qsa_kv",
+        layer,
+        layer,
+        0,
+        0,
+        segment::ATTENTION,
+        &[
+            live(super::vocabulary::QSA_KEY),
+            live(super::vocabulary::QSA_VALUE),
+            live(super::vocabulary::QSA_INDEX_STEPS),
+            live(super::vocabulary::QSA_KEY_POSITIONS),
+        ],
+    )?;
+    w.stage(
+        "native_qsa_query",
+        layer,
+        layer,
+        0,
+        0,
+        segment::ATTENTION,
+        &[
+            live(super::vocabulary::QSA_QUERY_GATE),
+            live(super::vocabulary::QSA_QUERY_POSITIONS),
+            b(0),
+        ],
+    )?;
     w.finish(out)
 }
 
@@ -347,22 +404,35 @@ pub fn decode_qsa_index(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result
     let capacity = g.idx_top_k.checked_add(3).ok_or(Error::Capacity)?;
     let mut w = modelos_core::model::graph::Writer::<3, 3, 1, 128>::new([tail, pooled, capacity]);
     let one = Term::constant(1);
-    graph_buffers! { w;
-        (0, "index_tail_snapshot", 4) => [Term::rows(), Term::fact(0), one];
-        (1, "index_scores", 4) => [Term::rows(), Term::fact(1), one];
-        (2, "index_ids", 4) => [Term::rows(), Term::fact(2), one];
-    }
+    w.buffer(
+        0,
+        "index_tail_snapshot",
+        4,
+        [Term::rows(), Term::fact(0), one],
+    )?;
+    w.buffer(1, "index_scores", 4, [Term::rows(), Term::fact(1), one])?;
+    w.buffer(2, "index_ids", 4, [Term::rows(), Term::fact(2), one])?;
     let live = |index| Operand {
         kind: Operand::LIVE,
         index,
     };
-    graph_stages! { w, [layer, layer, 0, 0];
-        ("native_qsa_index", segment::ATTENTION) => &[
-            live(super::vocabulary::QSA_INDEX_KEY), live(super::vocabulary::QSA_INDEX_QUERY),
-            live(super::vocabulary::QSA_INDEX_STEPS), live(super::vocabulary::QSA_INDEX_POSITIONS), b(0),
-            b(1), b(2),
-        ];
-    }
+    w.stage(
+        "native_qsa_index",
+        layer,
+        layer,
+        0,
+        0,
+        segment::ATTENTION,
+        &[
+            live(super::vocabulary::QSA_INDEX_KEY),
+            live(super::vocabulary::QSA_INDEX_QUERY),
+            live(super::vocabulary::QSA_INDEX_STEPS),
+            live(super::vocabulary::QSA_INDEX_POSITIONS),
+            b(0),
+            b(1),
+            b(2),
+        ],
+    )?;
     w.finish(out)
 }
 
@@ -395,21 +465,34 @@ pub fn decode_gdn_suffix(
         (2, "beta", 1),
         (3, "value", 2),
     ] {
-        graph_buffers! { w;
-            (i, name, 4) => [Term::rows(), Term::fact(fact), one];
-        }
+        w.buffer(i, name, 4, [Term::rows(), Term::fact(fact), one])?;
     }
     let live = |index| Operand {
         kind: Operand::LIVE,
         index,
     };
-    graph_stages! { w, [layer, layer, 0, 0];
-        ("native_gdn", segment::ATTENTION) => &[
-            live(super::vocabulary::GDN_MIXED), live(super::vocabulary::GDN_QKV),
+    w.stage(
+        "native_gdn",
+        layer,
+        layer,
+        0,
+        0,
+        segment::ATTENTION,
+        &[
+            live(super::vocabulary::GDN_MIXED),
+            live(super::vocabulary::GDN_QKV),
             live(super::vocabulary::GDN_Z),
-            if self_commit { live(super::vocabulary::GDN_KEEP) } else { c(0) }, b(0), b(1), b(2), b(3),
-        ];
-    }
+            if self_commit {
+                live(super::vocabulary::GDN_KEEP)
+            } else {
+                c(0)
+            },
+            b(0),
+            b(1),
+            b(2),
+            b(3),
+        ],
+    )?;
     w.finish(out)
 }
 
@@ -458,14 +541,20 @@ pub fn decode_gdn(
     let mut w =
         modelos_core::model::graph::Writer::<4, 11, 10, 512>::new([g.n, channels, g.hv, g.zv]);
     let one = Term::constant(1);
-    graph_buffers! { w;
-        (MIXED_QUANTIZED, "mixed_q81", 36) => [Term::rows(), Term::constant(g.n / 32), one];
-    }
+    w.buffer(
+        MIXED_QUANTIZED,
+        "mixed_q81",
+        36,
+        [Term::rows(), Term::constant(g.n / 32), one],
+    )?;
     // Source cp is 2/4/8. Reserve the source maximum for a reusable frame;
     // the operation writes only the active cp, with no capture geometry.
-    graph_buffers! { w;
-        (MIXED_INTERLEAVED, "mixed_il", 68) => [Term::constant(g.n / 32), Term::constant(8), one];
-    }
+    w.buffer(
+        MIXED_INTERLEAVED,
+        "mixed_il",
+        68,
+        [Term::constant(g.n / 32), Term::constant(8), one],
+    )?;
     for (index, name, fact) in [
         (QKV, "qkv", 1),
         (Z, "z", 3),
@@ -474,29 +563,57 @@ pub fn decode_gdn(
         (BETA, "beta", 2),
         (VALUE, "value", 3),
     ] {
-        graph_buffers! { w;
-            (index, name, 4) => [Term::rows(), Term::fact(fact), one];
-        }
+        w.buffer(index, name, 4, [Term::rows(), Term::fact(fact), one])?;
     }
-    graph_buffers! { w;
-        (VALUE_QUANTIZED, "value_q81", 36) => [Term::rows(), Term::constant(g.zv / 32), one];
-        (VALUE_INTERLEAVED, "value_il", 68) => [Term::constant(g.zv / 32), Term::constant(8), one];
-        (OUTPUT, "output", 4) => [Term::rows(), Term::fact(0), one];
-    }
+    w.buffer(
+        VALUE_QUANTIZED,
+        "value_q81",
+        36,
+        [Term::rows(), Term::constant(g.zv / 32), one],
+    )?;
+    w.buffer(
+        VALUE_INTERLEAVED,
+        "value_il",
+        68,
+        [Term::constant(g.zv / 32), Term::constant(8), one],
+    )?;
+    w.buffer(OUTPUT, "output", 4, [Term::rows(), Term::fact(0), one])?;
     let live = |index| Operand {
         kind: Operand::LIVE,
         index,
     };
 
-    graph_stages! { w, [layer, layer, 0, 0];
-        ("native_quantize", segment::ATTENTION) => &[
-            live(super::vocabulary::GDN_MIXED), b(MIXED_QUANTIZED), c(g.n),
-        ];
-        ("native_interleave", segment::ATTENTION) => &[b(MIXED_QUANTIZED), b(MIXED_INTERLEAVED), c(g.n)];
-        ("native_mmvq", segment::ATTENTION) => &[
-            b(MIXED_QUANTIZED), b(MIXED_INTERLEAVED), b(QKV), c(8), c(0),
-        ];
-    }
+    w.stage(
+        "native_quantize",
+        layer,
+        layer,
+        0,
+        0,
+        segment::ATTENTION,
+        &[
+            live(super::vocabulary::GDN_MIXED),
+            b(MIXED_QUANTIZED),
+            c(g.n),
+        ],
+    )?;
+    w.stage(
+        "native_interleave",
+        layer,
+        layer,
+        0,
+        0,
+        segment::ATTENTION,
+        &[b(MIXED_QUANTIZED), b(MIXED_INTERLEAVED), c(g.n)],
+    )?;
+    w.stage(
+        "native_mmvq",
+        layer,
+        layer,
+        0,
+        0,
+        segment::ATTENTION,
+        &[b(MIXED_QUANTIZED), b(MIXED_INTERLEAVED), b(QKV), c(8), c(0)],
+    )?;
     let mut gdn = [
         live(super::vocabulary::GDN_MIXED),
         b(QKV),
@@ -514,25 +631,77 @@ pub fn decode_gdn(
     ];
     // Verifier::record_window's ordinary dependency order: QKV, convolution,
     // alpha/beta, Z, recurrence. Separate phases let the graph express it.
-    graph_stages! { w, [layer, layer, 0, 0];
-        ("native_gdn_phase", segment::ATTENTION) => &gdn;
-    }
+    w.stage(
+        "native_gdn_phase",
+        layer,
+        layer,
+        0,
+        0,
+        segment::ATTENTION,
+        &gdn,
+    )?;
     gdn[8] = c(1);
-    graph_stages! { w, [layer, layer, 0, 0];
-        ("native_gdn_phase", segment::ATTENTION) => &gdn;
-        ("native_mmvq", segment::ATTENTION) => &[
-            b(MIXED_QUANTIZED), b(MIXED_INTERLEAVED), b(Z), c(9), c(0),
-        ];
-    }
+    w.stage(
+        "native_gdn_phase",
+        layer,
+        layer,
+        0,
+        0,
+        segment::ATTENTION,
+        &gdn,
+    )?;
+    w.stage(
+        "native_mmvq",
+        layer,
+        layer,
+        0,
+        0,
+        segment::ATTENTION,
+        &[b(MIXED_QUANTIZED), b(MIXED_INTERLEAVED), b(Z), c(9), c(0)],
+    )?;
     gdn[8] = c(2);
-    graph_stages! { w, [layer, layer, 0, 0];
-        ("native_gdn_phase", segment::ATTENTION) => &gdn;
-        ("native_quantize", segment::ATTENTION) => &[b(VALUE), b(VALUE_QUANTIZED), c(g.zv)];
-        ("native_interleave", segment::ATTENTION) => &[b(VALUE_QUANTIZED), b(VALUE_INTERLEAVED), c(g.zv)];
-        ("native_mmvq", segment::ATTENTION) => &[
-            b(VALUE_QUANTIZED), b(VALUE_INTERLEAVED), b(OUTPUT), c(10), c(0),
-        ];
-    }
+    w.stage(
+        "native_gdn_phase",
+        layer,
+        layer,
+        0,
+        0,
+        segment::ATTENTION,
+        &gdn,
+    )?;
+    w.stage(
+        "native_quantize",
+        layer,
+        layer,
+        0,
+        0,
+        segment::ATTENTION,
+        &[b(VALUE), b(VALUE_QUANTIZED), c(g.zv)],
+    )?;
+    w.stage(
+        "native_interleave",
+        layer,
+        layer,
+        0,
+        0,
+        segment::ATTENTION,
+        &[b(VALUE_QUANTIZED), b(VALUE_INTERLEAVED), c(g.zv)],
+    )?;
+    w.stage(
+        "native_mmvq",
+        layer,
+        layer,
+        0,
+        0,
+        segment::ATTENTION,
+        &[
+            b(VALUE_QUANTIZED),
+            b(VALUE_INTERLEAVED),
+            b(OUTPUT),
+            c(10),
+            c(0),
+        ],
+    )?;
     w.finish(out)
 }
 
@@ -575,51 +744,93 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
     let rows = Term::rows();
     let f = Term::fact;
     use buffer as B;
-    graph_buffers! { w;
-        (B::RESIDUAL, "residual", 4) => [rows, f(fact::WIDE), one];
-        (B::SCALES, "scales", 4) => [rows, f(fact::STREAMS), one];
-        (B::NORMALIZED, "normalized", 2) => [rows, f(fact::WIDE), one];
-        (B::LOW_RANK, "low_rank", 4) => [rows, f(fact::LOW_RANK), one];
-        (B::LOW_RANK_BF16, "low_rank_bf16", 2) => [rows, f(fact::LOW_RANK), one];
-        (B::GATED, "gated", 4) => [rows, f(fact::WIDE), one];
-        (B::MIXED, "mixed", 4) => [rows, f(fact::HIDDEN), one];
-        (B::MIXED_BF16, "mixed_bf16", 2) => [rows, f(fact::HIDDEN), one];
-        (B::MIXED_F16, "mixed_f16", 2) => [rows, f(fact::HIDDEN), one];
-        (B::MIXED_LOW, "mixed_low", 2) => [rows, f(fact::HIDDEN), one];
-        (B::INJECTION, "injection", 4) => [rows, Term::constant(8), one];
-        (B::QKV, "qkv", 4) => [rows, f(fact::CHANNELS), one];
-        (B::Z, "z", 4) => [rows, f(fact::VALUE), one];
-        (B::AB, "ab", 4) => [rows, f(fact::HEADS2), one];
-        (B::GATE, "gate", 4) => [rows, f(fact::HEADS), one];
-        (B::BETA, "beta", 4) => [rows, f(fact::HEADS), one];
-        (B::CONVOLVED, "convolved", 4) => [rows, f(fact::CHANNELS), one];
-        (B::VALUE, "value", 4) => [rows, f(fact::VALUE), one];
-        (B::VALUE_F16, "value_f16", 2) => [rows, f(fact::VALUE), one];
-        (B::OUTPUT, "output", 4) => [rows, f(fact::HIDDEN), one];
-        (B::SCRATCH, "scratch", SCRATCH_BYTES) => [one, one, one];
-        (B::CHUNKS, "chunks", 4) => [ Term::blocks(32), f(fact::HEADS), Term::constant(CHUNK_WORDS), ];
-        (B::KEYS, "keys", 4) => [rows, f(fact::KV), one];
-        (B::VALUES, "values", 4) => [rows, f(fact::KV), one];
-        (B::QUERY_GATE, "query_gate", 4) => [rows, f(fact::QUERY2), one];
-        (B::QUERY, "query", 4) => [rows, f(fact::QUERY), one];
-        (B::INDEX_KEY, "index_key", 4) => [rows, f(fact::INDEX), one];
-        (B::INDEX_QUERY, "index_query", 4) => [rows, f(fact::INDEX_QUERY), one];
-        (B::SCORES, "scores", 4) => [Term::constant(256), f(fact::POOLED), one];
-        (B::IDS, "ids", 4) => [rows, f(fact::SELECTED), one];
-        (B::ATTENTION, "attention", 4) => [rows, f(fact::QUERY), one];
-        (B::ATTENTION_F16, "attention_f16", 2) => [rows, f(fact::QUERY), one];
-        (B::LOGITS, "logits", 4) => [rows, f(fact::EXPERTS), one];
-        (B::ROUTE_IDS, "route_ids", 4) => [rows, f(fact::TOP_K), one];
-        (B::ROUTE_WEIGHTS, "route_weights", 4) => [rows, f(fact::TOP_K), one];
-        (B::SHARED_GATE, "shared_gate", 4) => [rows, f(fact::FF), one];
-        (B::SHARED_UP, "shared_up", 4) => [rows, f(fact::FF), one];
-        (B::SHARED_HIDDEN, "shared_hidden", 2) => [rows, f(fact::FF), one];
-        (B::SHARED_OUTPUT, "shared_output", 4) => [rows, f(fact::HIDDEN), one];
-        (B::SHARED_SCALAR, "shared_scalar", 4) => [rows, one, one];
-        (B::EMBEDDINGS, "embeddings", 4) => [rows, f(fact::HIDDEN), one];
-        (B::PLE_KEY, "ple_key", 4) => [rows, f(fact::WIDE), one];
-        (B::PLE_QUERY, "ple_query", 4) => [rows, f(fact::WIDE), one];
-    }
+    w.buffer(B::RESIDUAL, "residual", 4, [rows, f(fact::WIDE), one])?;
+    w.buffer(B::SCALES, "scales", 4, [rows, f(fact::STREAMS), one])?;
+    w.buffer(B::NORMALIZED, "normalized", 2, [rows, f(fact::WIDE), one])?;
+    w.buffer(B::LOW_RANK, "low_rank", 4, [rows, f(fact::LOW_RANK), one])?;
+    w.buffer(
+        B::LOW_RANK_BF16,
+        "low_rank_bf16",
+        2,
+        [rows, f(fact::LOW_RANK), one],
+    )?;
+    w.buffer(B::GATED, "gated", 4, [rows, f(fact::WIDE), one])?;
+    w.buffer(B::MIXED, "mixed", 4, [rows, f(fact::HIDDEN), one])?;
+    w.buffer(B::MIXED_BF16, "mixed_bf16", 2, [rows, f(fact::HIDDEN), one])?;
+    w.buffer(B::MIXED_F16, "mixed_f16", 2, [rows, f(fact::HIDDEN), one])?;
+    w.buffer(B::MIXED_LOW, "mixed_low", 2, [rows, f(fact::HIDDEN), one])?;
+    w.buffer(B::INJECTION, "injection", 4, [rows, Term::constant(8), one])?;
+    w.buffer(B::QKV, "qkv", 4, [rows, f(fact::CHANNELS), one])?;
+    w.buffer(B::Z, "z", 4, [rows, f(fact::VALUE), one])?;
+    w.buffer(B::AB, "ab", 4, [rows, f(fact::HEADS2), one])?;
+    w.buffer(B::GATE, "gate", 4, [rows, f(fact::HEADS), one])?;
+    w.buffer(B::BETA, "beta", 4, [rows, f(fact::HEADS), one])?;
+    w.buffer(B::CONVOLVED, "convolved", 4, [rows, f(fact::CHANNELS), one])?;
+    w.buffer(B::VALUE, "value", 4, [rows, f(fact::VALUE), one])?;
+    w.buffer(B::VALUE_F16, "value_f16", 2, [rows, f(fact::VALUE), one])?;
+    w.buffer(B::OUTPUT, "output", 4, [rows, f(fact::HIDDEN), one])?;
+    w.buffer(B::SCRATCH, "scratch", SCRATCH_BYTES, [one, one, one])?;
+    w.buffer(
+        B::CHUNKS,
+        "chunks",
+        4,
+        [
+            Term::blocks(32),
+            f(fact::HEADS),
+            Term::constant(CHUNK_WORDS),
+        ],
+    )?;
+    w.buffer(B::KEYS, "keys", 4, [rows, f(fact::KV), one])?;
+    w.buffer(B::VALUES, "values", 4, [rows, f(fact::KV), one])?;
+    w.buffer(B::QUERY_GATE, "query_gate", 4, [rows, f(fact::QUERY2), one])?;
+    w.buffer(B::QUERY, "query", 4, [rows, f(fact::QUERY), one])?;
+    w.buffer(B::INDEX_KEY, "index_key", 4, [rows, f(fact::INDEX), one])?;
+    w.buffer(
+        B::INDEX_QUERY,
+        "index_query",
+        4,
+        [rows, f(fact::INDEX_QUERY), one],
+    )?;
+    w.buffer(
+        B::SCORES,
+        "scores",
+        4,
+        [Term::constant(256), f(fact::POOLED), one],
+    )?;
+    w.buffer(B::IDS, "ids", 4, [rows, f(fact::SELECTED), one])?;
+    w.buffer(B::ATTENTION, "attention", 4, [rows, f(fact::QUERY), one])?;
+    w.buffer(
+        B::ATTENTION_F16,
+        "attention_f16",
+        2,
+        [rows, f(fact::QUERY), one],
+    )?;
+    w.buffer(B::LOGITS, "logits", 4, [rows, f(fact::EXPERTS), one])?;
+    w.buffer(B::ROUTE_IDS, "route_ids", 4, [rows, f(fact::TOP_K), one])?;
+    w.buffer(
+        B::ROUTE_WEIGHTS,
+        "route_weights",
+        4,
+        [rows, f(fact::TOP_K), one],
+    )?;
+    w.buffer(B::SHARED_GATE, "shared_gate", 4, [rows, f(fact::FF), one])?;
+    w.buffer(B::SHARED_UP, "shared_up", 4, [rows, f(fact::FF), one])?;
+    w.buffer(
+        B::SHARED_HIDDEN,
+        "shared_hidden",
+        2,
+        [rows, f(fact::FF), one],
+    )?;
+    w.buffer(
+        B::SHARED_OUTPUT,
+        "shared_output",
+        4,
+        [rows, f(fact::HIDDEN), one],
+    )?;
+    w.buffer(B::SHARED_SCALAR, "shared_scalar", 4, [rows, one, one])?;
+    w.buffer(B::EMBEDDINGS, "embeddings", 4, [rows, f(fact::HIDDEN), one])?;
+    w.buffer(B::PLE_KEY, "ple_key", 4, [rows, f(fact::WIDE), one])?;
+    w.buffer(B::PLE_QUERY, "ple_query", 4, [rows, f(fact::WIDE), one])?;
     let last = g.layers - 1;
     let every = g.attention_interval;
     // A GDN layer is every layer but the last of each interval; that last one
@@ -648,76 +859,204 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
     // before layer 1, so that half must normalize after PLE too. Only later
     // attention halves reuse the preceding feed-forward write's norm.
     use segment::{ATTENTION, EXPERTS, GROUPS, INPUT, PRELUDE, ROUTE, SHARED};
-    graph_stages! { w, [0, 0, 0, 0];
-        ("embedding", PRELUDE) => &[b(B::EMBEDDINGS), b(B::RESIDUAL)];
-    }
-    graph_stages! { w, [1, 1, 0, 0];
-        ("ple", ATTENTION) => &[
-            Operand { kind: Operand::LIVE, index: super::vocabulary::PLE_INPUT, }, b(B::RESIDUAL),
-            b(B::MIXED_BF16), b(B::MIXED_LOW), b(B::PLE_KEY), b(B::PLE_QUERY), b(B::MIXED), b(B::SCALES),
+    w.stage(
+        "embedding",
+        0,
+        0,
+        0,
+        0,
+        PRELUDE,
+        &[b(B::EMBEDDINGS), b(B::RESIDUAL)],
+    )?;
+    w.stage(
+        "ple",
+        1,
+        1,
+        0,
+        0,
+        ATTENTION,
+        &[
+            Operand {
+                kind: Operand::LIVE,
+                index: super::vocabulary::PLE_INPUT,
+            },
+            b(B::RESIDUAL),
+            b(B::MIXED_BF16),
+            b(B::MIXED_LOW),
+            b(B::PLE_KEY),
+            b(B::PLE_QUERY),
+            b(B::MIXED),
+            b(B::SCALES),
             b(B::GATED),
-        ];
-    }
-    graph_stages! { w, [0, 0, 0, 0];
-        ("hc_read", ATTENTION) => &read(0, 0);
-    }
+        ],
+    )?;
+    w.stage("hc_read", 0, 0, 0, 0, ATTENTION, &read(0, 0))?;
     if last > 0 {
-        graph_stages! { w, [1, 1, 0, 0];
-            ("hc_read", ATTENTION) => &read(0, 0);
-        }
+        w.stage("hc_read", 1, 1, 0, 0, ATTENTION, &read(0, 0))?;
     }
     if last > 1 {
-        graph_stages! { w, [2, last, 1, 1];
-            ("hc_read", ATTENTION) => &read(0, 1);
-        }
+        w.stage("hc_read", 2, last, 1, 1, ATTENTION, &read(0, 1))?;
     }
-    graph_stages! { w, [0, last, every, gdn];
-        ("gdn", ATTENTION) => &[
-            b(B::MIXED_BF16), b(B::MIXED_LOW), b(B::MIXED_F16), b(B::QKV), b(B::Z), b(B::AB), b(B::GATE),
-            b(B::BETA), b(B::CONVOLVED), b(B::VALUE), b(B::VALUE_F16), b(B::OUTPUT), b(B::SCRATCH),
+    w.stage(
+        "gdn",
+        0,
+        last,
+        every,
+        gdn,
+        ATTENTION,
+        &[
+            b(B::MIXED_BF16),
+            b(B::MIXED_LOW),
+            b(B::MIXED_F16),
+            b(B::QKV),
+            b(B::Z),
+            b(B::AB),
+            b(B::GATE),
+            b(B::BETA),
+            b(B::CONVOLVED),
+            b(B::VALUE),
+            b(B::VALUE_F16),
+            b(B::OUTPUT),
+            b(B::SCRATCH),
             b(B::CHUNKS),
-        ];
-    }
-    graph_stages! { w, [0, last, every, qsa];
-        ("qsa", ATTENTION) => &[
-            b(B::MIXED_F16), b(B::MIXED_BF16), b(B::MIXED_LOW), b(B::KEYS), b(B::VALUES), b(B::QUERY_GATE),
-            b(B::QUERY), b(B::INDEX_KEY), b(B::INDEX_QUERY), b(B::SCORES), b(B::IDS), b(B::ATTENTION),
-            b(B::ATTENTION_F16), b(B::OUTPUT), b(B::SCRATCH),
-        ];
-    }
+        ],
+    )?;
+    w.stage(
+        "qsa",
+        0,
+        last,
+        every,
+        qsa,
+        ATTENTION,
+        &[
+            b(B::MIXED_F16),
+            b(B::MIXED_BF16),
+            b(B::MIXED_LOW),
+            b(B::KEYS),
+            b(B::VALUES),
+            b(B::QUERY_GATE),
+            b(B::QUERY),
+            b(B::INDEX_KEY),
+            b(B::INDEX_QUERY),
+            b(B::SCORES),
+            b(B::IDS),
+            b(B::ATTENTION),
+            b(B::ATTENTION_F16),
+            b(B::OUTPUT),
+            b(B::SCRATCH),
+        ],
+    )?;
     // The write adds the half's output back into the streams and fuses the
     // feed-forward half's norm of the same layer.
-    graph_stages! { w, [0, last, 1, 1];
-        ("hc_write", ATTENTION) => &[
-            c(0), b(B::RESIDUAL), b(B::OUTPUT), b(B::INJECTION), c(1), c(0), c(1), b(B::SCALES),
+    w.stage(
+        "hc_write",
+        0,
+        last,
+        1,
+        1,
+        ATTENTION,
+        &[
+            c(0),
+            b(B::RESIDUAL),
+            b(B::OUTPUT),
+            b(B::INJECTION),
+            c(1),
+            c(0),
+            c(1),
+            b(B::SCALES),
             b(B::NORMALIZED),
-        ];
-    }
+        ],
+    )?;
     // The feed-forward half reads the norm the attention write fused in, and
     // the router picks each row's Experts (Strata: `bf16_proj` of
     // `ffn_gate_inp`, then `route`). The host reads the router's result before
     // the Experts' segment is composed.
-    graph_stages! { w, [0, last, 1, 1];
-        ("hc_read", ROUTE) => &read(1, 1);
-        ("router", ROUTE) => &[
-            b(B::MIXED_BF16), b(B::MIXED_LOW), b(B::LOGITS), b(B::ROUTE_IDS), b(B::ROUTE_WEIGHTS),
-        ];
-        ("route_readback", ROUTE) => &[
-            b(B::ROUTE_IDS), Operand { kind: Operand::LIVE, index: super::vocabulary::ROUTE_READBACK, },
-        ];
-        ("expert_input_readback", INPUT) => &[
-            b(B::MIXED), Operand { kind: Operand::LIVE, index: super::vocabulary::EXPERT_INPUT, },
-        ];
-        ("shared", SHARED) => &[
-            b(B::MIXED), b(B::MIXED_F16), b(B::SHARED_GATE), b(B::SHARED_UP), b(B::SHARED_HIDDEN),
-            b(B::SHARED_OUTPUT), b(B::SHARED_SCALAR), b(B::SCRATCH),
-        ];
-        ("expert_groups", GROUPS) => &[
-            Operand { kind: Operand::LIVE, index: super::vocabulary::GROUP_PLAN, },
-            Operand { kind: Operand::LIVE, index: super::vocabulary::JOIN_STRATEGY, },
-            Operand { kind: Operand::LIVE, index: super::vocabulary::JOIN_TABLE, },
-        ];
-    }
+    w.stage("hc_read", 0, last, 1, 1, ROUTE, &read(1, 1))?;
+    w.stage(
+        "router",
+        0,
+        last,
+        1,
+        1,
+        ROUTE,
+        &[
+            b(B::MIXED_BF16),
+            b(B::MIXED_LOW),
+            b(B::LOGITS),
+            b(B::ROUTE_IDS),
+            b(B::ROUTE_WEIGHTS),
+        ],
+    )?;
+    w.stage(
+        "route_readback",
+        0,
+        last,
+        1,
+        1,
+        ROUTE,
+        &[
+            b(B::ROUTE_IDS),
+            Operand {
+                kind: Operand::LIVE,
+                index: super::vocabulary::ROUTE_READBACK,
+            },
+        ],
+    )?;
+    w.stage(
+        "expert_input_readback",
+        0,
+        last,
+        1,
+        1,
+        INPUT,
+        &[
+            b(B::MIXED),
+            Operand {
+                kind: Operand::LIVE,
+                index: super::vocabulary::EXPERT_INPUT,
+            },
+        ],
+    )?;
+    w.stage(
+        "shared",
+        0,
+        last,
+        1,
+        1,
+        SHARED,
+        &[
+            b(B::MIXED),
+            b(B::MIXED_F16),
+            b(B::SHARED_GATE),
+            b(B::SHARED_UP),
+            b(B::SHARED_HIDDEN),
+            b(B::SHARED_OUTPUT),
+            b(B::SHARED_SCALAR),
+            b(B::SCRATCH),
+        ],
+    )?;
+    w.stage(
+        "expert_groups",
+        0,
+        last,
+        1,
+        1,
+        GROUPS,
+        &[
+            Operand {
+                kind: Operand::LIVE,
+                index: super::vocabulary::GROUP_PLAN,
+            },
+            Operand {
+                kind: Operand::LIVE,
+                index: super::vocabulary::JOIN_STRATEGY,
+            },
+            Operand {
+                kind: Operand::LIVE,
+                index: super::vocabulary::JOIN_TABLE,
+            },
+        ],
+    )?;
     let combine = |next: u32| {
         [
             Operand {
@@ -741,59 +1080,133 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
     };
     // PLE intervenes after layer 0: do not normalize the residual before
     // that writer. Other non-final layers fuse the next attention norm.
-    graph_stages! { w, [0, 0, 0, 0];
-        ("combine", EXPERTS) => &combine(0);
-    }
+    w.stage("combine", 0, 0, 0, 0, EXPERTS, &combine(0))?;
     if last > 1 {
-        graph_stages! { w, [1, last - 1, 1, 1];
-            ("combine", EXPERTS) => &combine(1);
-        }
+        w.stage("combine", 1, last - 1, 1, 1, EXPERTS, &combine(1))?;
     }
     if last > 0 {
-        graph_stages! { w, [last, last, 0, 0];
-            ("combine", EXPERTS) => &combine(0);
-        }
+        w.stage("combine", last, last, 0, 0, EXPERTS, &combine(0))?;
     }
-    graph_stages! { w, [last, last, 0, 0];
-        ("hc_output", segment::HEAD) => &read(0, 0)[2..];
-        ("mtp_prompt", segment::MTP) => &[
-            b(B::RESIDUAL), Operand { kind: Operand::LIVE, index: super::vocabulary::MTP_INPUT, },
-            Operand { kind: Operand::LIVE, index: super::vocabulary::MTP_RECORDS, },
-        ];
-    }
-    graph_stages! { w, [0, last, 1, 1];
-        (modelos_core::model::join::OPERATION, segment::JOIN) => &[
-            c(EXPERT_GROUP), Operand { kind: Operand::LIVE, index: super::vocabulary::ROUTE_READBACK, },
-            Operand { kind: Operand::LIVE, index: super::vocabulary::JOIN_STRATEGY, },
-            Operand { kind: Operand::LIVE, index: super::vocabulary::JOIN_TABLE, },
-            Operand { kind: Operand::FACT, index: fact::TOP_K, },
-            Operand { kind: Operand::FACT, index: fact::EXPERTS, },
-        ];
-    }
+    w.stage(
+        "hc_output",
+        last,
+        last,
+        0,
+        0,
+        segment::HEAD,
+        &read(0, 0)[2..],
+    )?;
+    w.stage(
+        "mtp_prompt",
+        last,
+        last,
+        0,
+        0,
+        segment::MTP,
+        &[
+            b(B::RESIDUAL),
+            Operand {
+                kind: Operand::LIVE,
+                index: super::vocabulary::MTP_INPUT,
+            },
+            Operand {
+                kind: Operand::LIVE,
+                index: super::vocabulary::MTP_RECORDS,
+            },
+        ],
+    )?;
+    w.stage(
+        modelos_core::model::join::OPERATION,
+        0,
+        last,
+        1,
+        1,
+        segment::JOIN,
+        &[
+            c(EXPERT_GROUP),
+            Operand {
+                kind: Operand::LIVE,
+                index: super::vocabulary::ROUTE_READBACK,
+            },
+            Operand {
+                kind: Operand::LIVE,
+                index: super::vocabulary::JOIN_STRATEGY,
+            },
+            Operand {
+                kind: Operand::LIVE,
+                index: super::vocabulary::JOIN_TABLE,
+            },
+            Operand {
+                kind: Operand::FACT,
+                index: fact::TOP_K,
+            },
+            Operand {
+                kind: Operand::FACT,
+                index: fact::EXPERTS,
+            },
+        ],
+    )?;
     {
         use super::vocabulary as V;
         let live = |index| Operand {
             kind: Operand::LIVE,
             index,
         };
-        graph_stages! { w, [0, last, 1, 1];
-            ("join_rows", segment::JOIN_ROWS) => &[
-                b(B::ROUTE_IDS), live(V::JOIN_SEED), live(V::JOIN_WORKSPACE), live(V::JOIN_DEVICE_COUNTS),
-                live(V::JOIN_DEVICE_SLOTS), live(V::JOIN_DEVICE_SOURCE), live(V::JOIN_DEVICE_BOUNDS),
-                live(V::JOIN_COUNTS), live(V::JOIN_SLOTS), live(V::JOIN_SOURCE), live(V::JOIN_BOUNDS),
-                live(V::JOIN_ORDER), live(V::JOIN_TABLE),
-            ];
-        }
+        w.stage(
+            "join_rows",
+            0,
+            last,
+            1,
+            1,
+            segment::JOIN_ROWS,
+            &[
+                b(B::ROUTE_IDS),
+                live(V::JOIN_SEED),
+                live(V::JOIN_WORKSPACE),
+                live(V::JOIN_DEVICE_COUNTS),
+                live(V::JOIN_DEVICE_SLOTS),
+                live(V::JOIN_DEVICE_SOURCE),
+                live(V::JOIN_DEVICE_BOUNDS),
+                live(V::JOIN_COUNTS),
+                live(V::JOIN_SLOTS),
+                live(V::JOIN_SOURCE),
+                live(V::JOIN_BOUNDS),
+                live(V::JOIN_ORDER),
+                live(V::JOIN_TABLE),
+            ],
+        )?;
     }
-    graph_stages! { w, [0, last, 1, 1];
-        (modelos_core::model::join::OPERATION, segment::WINDOW_JOIN) => &[
-            c(EXPERT_GROUP), Operand { kind: Operand::LIVE, index: super::vocabulary::WINDOW_KEYS, },
-            Operand { kind: Operand::LIVE, index: super::vocabulary::JOIN_STRATEGY, },
-            Operand { kind: Operand::LIVE, index: super::vocabulary::JOIN_TABLE, },
-            Operand { kind: Operand::FACT, index: fact::TOP_K, },
-            Operand { kind: Operand::FACT, index: fact::EXPERTS, },
-        ];
-    }
+    w.stage(
+        modelos_core::model::join::OPERATION,
+        0,
+        last,
+        1,
+        1,
+        segment::WINDOW_JOIN,
+        &[
+            c(EXPERT_GROUP),
+            Operand {
+                kind: Operand::LIVE,
+                index: super::vocabulary::WINDOW_KEYS,
+            },
+            Operand {
+                kind: Operand::LIVE,
+                index: super::vocabulary::JOIN_STRATEGY,
+            },
+            Operand {
+                kind: Operand::LIVE,
+                index: super::vocabulary::JOIN_TABLE,
+            },
+            Operand {
+                kind: Operand::FACT,
+                index: fact::TOP_K,
+            },
+            Operand {
+                kind: Operand::FACT,
+                index: fact::EXPERTS,
+            },
+        ],
+    )?;
     w.finish(out)
 }
 
@@ -894,15 +1307,16 @@ fn draft_prefix_graph(
         (B::KEY, "key", 4, Term::fact(5)),
         (B::VALUE, "value", 4, Term::fact(5)),
     ] {
-        graph_buffers! { w;
-            (index, name, element) => [Term::fact(0), width, one];
-        }
+        w.buffer(index, name, element, [Term::fact(0), width, one])?;
     }
-    graph_buffers! { w;
-        (B::QUANTIZED, "quantized", 1) => [Term::fact(6), one, one];
-        (B::IDENTITY, "identity", 4) => [Term::fact(0), Term::fact(2), one];
-        (B::BOUNDS, "bounds", 4) => [Term::constant(4), one, one];
-    }
+    w.buffer(B::QUANTIZED, "quantized", 1, [Term::fact(6), one, one])?;
+    w.buffer(
+        B::IDENTITY,
+        "identity",
+        4,
+        [Term::fact(0), Term::fact(2), one],
+    )?;
+    w.buffer(B::BOUNDS, "bounds", 4, [Term::constant(4), one, one])?;
     let live = |index| Operand {
         kind: Operand::LIVE,
         index,
@@ -911,13 +1325,38 @@ fn draft_prefix_graph(
         kind: Operand::WEIGHT,
         index,
     };
-    graph_stages! { w, [0, 0, 0, 0];
-        ("mtp_identity", segment::MTP_SETUP) => &[c(stream_rows), b(B::IDENTITY)];
-        ("mtp_inputs", segment::MTP) => &[
-            live(V::MTP_NEXT_TOKENS), live(V::MTP_BOUNDS), b(B::TOKENS), b(B::BOUNDS),
-        ];
-        ("native_embedding", segment::MTP) => &[b(B::TOKENS), b(B::EMBEDDINGS)];
-    }
+    w.stage(
+        "mtp_identity",
+        0,
+        0,
+        0,
+        0,
+        segment::MTP_SETUP,
+        &[c(stream_rows), b(B::IDENTITY)],
+    )?;
+    w.stage(
+        "mtp_inputs",
+        0,
+        0,
+        0,
+        0,
+        segment::MTP,
+        &[
+            live(V::MTP_NEXT_TOKENS),
+            live(V::MTP_BOUNDS),
+            b(B::TOKENS),
+            b(B::BOUNDS),
+        ],
+    )?;
+    w.stage(
+        "native_embedding",
+        0,
+        0,
+        0,
+        0,
+        segment::MTP,
+        &[b(B::TOKENS), b(B::EMBEDDINGS)],
+    )?;
     let projection = |factor, columns, tensor, input, output| {
         [
             c(factor),
@@ -935,39 +1374,118 @@ fn draft_prefix_graph(
     let rms = |input, tensor, cols, factor, groups| {
         [b(input), weight(tensor), c(cols), c(factor), c(groups)]
     };
-    graph_stages! { w, [0, 0, 0, 0];
-        ("mtp_rms", segment::MTP) => &rms(B::EMBEDDINGS, W::EMBEDDING_NORM, g.n, 1, 1);
-        ("mtp_projection", segment::MTP) => &projection(1, g.n, W::EMBEDDING, B::EMBEDDINGS, B::EMBEDDED);
-        ("mtp_hidden", segment::MTP) => &[live(V::MTP_RESIDUAL), b(B::HIDDEN)];
-    }
+    w.stage(
+        "mtp_rms",
+        0,
+        0,
+        0,
+        0,
+        segment::MTP,
+        &rms(B::EMBEDDINGS, W::EMBEDDING_NORM, g.n, 1, 1),
+    )?;
+    w.stage(
+        "mtp_projection",
+        0,
+        0,
+        0,
+        0,
+        segment::MTP,
+        &projection(1, g.n, W::EMBEDDING, B::EMBEDDINGS, B::EMBEDDED),
+    )?;
+    w.stage(
+        "mtp_hidden",
+        0,
+        0,
+        0,
+        0,
+        segment::MTP,
+        &[live(V::MTP_RESIDUAL), b(B::HIDDEN)],
+    )?;
     let (columns, factor, groups) = if options.hidden_per_stream {
         (g.n, g.hc, g.hc)
     } else {
         (wide, 1, 1)
     };
-    graph_stages! { w, [0, 0, 0, 0];
-        ("mtp_rms", segment::MTP) => &rms(B::HIDDEN, W::HIDDEN_NORM, columns, factor, groups);
-        ("mtp_projection", segment::MTP) => &projection(g.hc, g.n, W::HIDDEN, B::HIDDEN, B::PROJECTED);
-        ("mtp_add", segment::MTP) => &[b(B::PROJECTED), b(B::EMBEDDED), b(B::RESIDUAL)];
-    }
+    w.stage(
+        "mtp_rms",
+        0,
+        0,
+        0,
+        0,
+        segment::MTP,
+        &rms(B::HIDDEN, W::HIDDEN_NORM, columns, factor, groups),
+    )?;
+    w.stage(
+        "mtp_projection",
+        0,
+        0,
+        0,
+        0,
+        segment::MTP,
+        &projection(g.hc, g.n, W::HIDDEN, B::HIDDEN, B::PROJECTED),
+    )?;
+    w.stage(
+        "mtp_add",
+        0,
+        0,
+        0,
+        0,
+        segment::MTP,
+        &[b(B::PROJECTED), b(B::EMBEDDED), b(B::RESIDUAL)],
+    )?;
     if !include_cache {
         return w.finish(out);
     }
-    graph_stages! { w, [0, 0, 0, 0];
-        ("mtp_hc", segment::MTP) => &[
-            b(B::RESIDUAL), weight(W::HC_NORM), weight(W::HC_DOWN), weight(W::HC_UP), b(B::SCALES),
-            b(B::NORMALIZED), b(B::LOW), b(B::LOW_BF16), b(B::GATED), b(B::MIXED), b(B::MIXED_F16),
-        ];
-    }
+    w.stage(
+        "mtp_hc",
+        0,
+        0,
+        0,
+        0,
+        segment::MTP,
+        &[
+            b(B::RESIDUAL),
+            weight(W::HC_NORM),
+            weight(W::HC_DOWN),
+            weight(W::HC_UP),
+            b(B::SCALES),
+            b(B::NORMALIZED),
+            b(B::LOW),
+            b(B::LOW_BF16),
+            b(B::GATED),
+            b(B::MIXED),
+            b(B::MIXED_F16),
+        ],
+    )?;
     for (tensor, output) in [(W::KEY, B::KEY), (W::VALUE, B::VALUE)] {
-        graph_stages! { w, [0, 0, 0, 0];
-            ("mtp_projection", segment::MTP) => &projection(1, kv, tensor, B::MIXED, output);
-        }
+        w.stage(
+            "mtp_projection",
+            0,
+            0,
+            0,
+            0,
+            segment::MTP,
+            &projection(1, kv, tensor, B::MIXED, output),
+        )?;
     }
-    graph_stages! { w, [0, 0, 0, 0];
-        ("mtp_rms", segment::MTP) => &rms(B::KEY, W::KEY_NORM, g.head_dim, g.kv_heads, 1);
-        ("mtp_cache", segment::MTP) => &[b(B::KEY), b(B::VALUE), c(u32::from(options.rotate_cache))];
-    }
+    w.stage(
+        "mtp_rms",
+        0,
+        0,
+        0,
+        0,
+        segment::MTP,
+        &rms(B::KEY, W::KEY_NORM, g.head_dim, g.kv_heads, 1),
+    )?;
+    w.stage(
+        "mtp_cache",
+        0,
+        0,
+        0,
+        0,
+        segment::MTP,
+        &[b(B::KEY), b(B::VALUE), c(u32::from(options.rotate_cache))],
+    )?;
     w.finish(out)
 }
 
@@ -1094,59 +1612,179 @@ pub fn decode_qsa(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<usize
         ),
         (OUTPUT, "output", 4, [Term::rows(), Term::fact(0), one]),
     ] {
-        graph_buffers! { w;
-            (i, name, element) => dims;
-        }
+        w.buffer(i, name, element, dims)?;
     }
     let live = |index| Operand {
         kind: Operand::LIVE,
         index,
     };
 
-    graph_stages! { w, [layer, layer, 0, 0];
-        ("native_quantize", segment::ATTENTION) => &[
-            live(super::vocabulary::GDN_MIXED), b(MIXED_QUANTIZED), c(g.n),
-        ];
-        ("native_interleave", segment::ATTENTION) => &[b(MIXED_QUANTIZED), b(MIXED_INTERLEAVED), c(g.n)];
-        ("native_qsa_index_projection", segment::ATTENTION) => &[
-            live(super::vocabulary::GDN_MIXED), b(INDEX_KEY), c(23),
-        ];
-        ("native_qsa_index_projection", segment::ATTENTION) => &[
-            live(super::vocabulary::GDN_MIXED), b(INDEX_QUERY), c(24),
-        ];
-    }
+    w.stage(
+        "native_quantize",
+        layer,
+        layer,
+        0,
+        0,
+        segment::ATTENTION,
+        &[
+            live(super::vocabulary::GDN_MIXED),
+            b(MIXED_QUANTIZED),
+            c(g.n),
+        ],
+    )?;
+    w.stage(
+        "native_interleave",
+        layer,
+        layer,
+        0,
+        0,
+        segment::ATTENTION,
+        &[b(MIXED_QUANTIZED), b(MIXED_INTERLEAVED), c(g.n)],
+    )?;
+    w.stage(
+        "native_qsa_index_projection",
+        layer,
+        layer,
+        0,
+        0,
+        segment::ATTENTION,
+        &[live(super::vocabulary::GDN_MIXED), b(INDEX_KEY), c(23)],
+    )?;
+    w.stage(
+        "native_qsa_index_projection",
+        layer,
+        layer,
+        0,
+        0,
+        segment::ATTENTION,
+        &[live(super::vocabulary::GDN_MIXED), b(INDEX_QUERY), c(24)],
+    )?;
     for (role, output) in [(18, KEY), (19, VALUE)] {
-        graph_stages! { w, [layer, layer, 0, 0];
-            ("native_mmvq", segment::ATTENTION) => &[
-                b(MIXED_QUANTIZED), b(MIXED_INTERLEAVED), b(output), c(role), c(0),
-            ];
-        }
+        w.stage(
+            "native_mmvq",
+            layer,
+            layer,
+            0,
+            0,
+            segment::ATTENTION,
+            &[
+                b(MIXED_QUANTIZED),
+                b(MIXED_INTERLEAVED),
+                b(output),
+                c(role),
+                c(0),
+            ],
+        )?;
     }
-    graph_stages! { w, [layer, layer, 0, 0];
-        ("native_qsa_kv", segment::ATTENTION) => &[
-            b(KEY), b(VALUE), live(super::vocabulary::QSA_INDEX_STEPS),
+    w.stage(
+        "native_qsa_kv",
+        layer,
+        layer,
+        0,
+        0,
+        segment::ATTENTION,
+        &[
+            b(KEY),
+            b(VALUE),
+            live(super::vocabulary::QSA_INDEX_STEPS),
             live(super::vocabulary::QSA_KEY_POSITIONS),
-        ];
-        ("native_mmvq", segment::ATTENTION) => &[
-            b(MIXED_QUANTIZED), b(MIXED_INTERLEAVED), b(QUERY_GATE), c(17), c(0),
-        ];
-        ("native_qsa_query", segment::ATTENTION) => &[
-            b(QUERY_GATE), live(super::vocabulary::QSA_QUERY_POSITIONS), b(QUERY),
-        ];
-        ("native_qsa_index", segment::ATTENTION) => &[
-            b(INDEX_KEY), b(INDEX_QUERY), live(super::vocabulary::QSA_INDEX_STEPS),
-            live(super::vocabulary::QSA_INDEX_POSITIONS), b(SNAPSHOT), b(SCORES), b(IDS),
-        ];
-        ("native_qsa_attention", segment::ATTENTION) => &[
-            b(QUERY), b(QUERY_GATE), live(super::vocabulary::QSA_INDEX_STEPS), b(IDS), b(SCRATCH),
-            b(ATTENTION), b(GATED),
-        ];
-        ("native_quantize", segment::ATTENTION) => &[b(GATED), b(GATED_QUANTIZED), c(q)];
-        ("native_interleave", segment::ATTENTION) => &[b(GATED_QUANTIZED), b(GATED_INTERLEAVED), c(q)];
-        ("native_mmvq", segment::ATTENTION) => &[
-            b(GATED_QUANTIZED), b(GATED_INTERLEAVED), b(OUTPUT), c(20), c(0),
-        ];
-    }
+        ],
+    )?;
+    w.stage(
+        "native_mmvq",
+        layer,
+        layer,
+        0,
+        0,
+        segment::ATTENTION,
+        &[
+            b(MIXED_QUANTIZED),
+            b(MIXED_INTERLEAVED),
+            b(QUERY_GATE),
+            c(17),
+            c(0),
+        ],
+    )?;
+    w.stage(
+        "native_qsa_query",
+        layer,
+        layer,
+        0,
+        0,
+        segment::ATTENTION,
+        &[
+            b(QUERY_GATE),
+            live(super::vocabulary::QSA_QUERY_POSITIONS),
+            b(QUERY),
+        ],
+    )?;
+    w.stage(
+        "native_qsa_index",
+        layer,
+        layer,
+        0,
+        0,
+        segment::ATTENTION,
+        &[
+            b(INDEX_KEY),
+            b(INDEX_QUERY),
+            live(super::vocabulary::QSA_INDEX_STEPS),
+            live(super::vocabulary::QSA_INDEX_POSITIONS),
+            b(SNAPSHOT),
+            b(SCORES),
+            b(IDS),
+        ],
+    )?;
+    w.stage(
+        "native_qsa_attention",
+        layer,
+        layer,
+        0,
+        0,
+        segment::ATTENTION,
+        &[
+            b(QUERY),
+            b(QUERY_GATE),
+            live(super::vocabulary::QSA_INDEX_STEPS),
+            b(IDS),
+            b(SCRATCH),
+            b(ATTENTION),
+            b(GATED),
+        ],
+    )?;
+    w.stage(
+        "native_quantize",
+        layer,
+        layer,
+        0,
+        0,
+        segment::ATTENTION,
+        &[b(GATED), b(GATED_QUANTIZED), c(q)],
+    )?;
+    w.stage(
+        "native_interleave",
+        layer,
+        layer,
+        0,
+        0,
+        segment::ATTENTION,
+        &[b(GATED_QUANTIZED), b(GATED_INTERLEAVED), c(q)],
+    )?;
+    w.stage(
+        "native_mmvq",
+        layer,
+        layer,
+        0,
+        0,
+        segment::ATTENTION,
+        &[
+            b(GATED_QUANTIZED),
+            b(GATED_INTERLEAVED),
+            b(OUTPUT),
+            c(20),
+            c(0),
+        ],
+    )?;
     w.finish(out)
 }
 
@@ -1191,27 +1829,77 @@ pub fn decode_head(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
         (MIXED, "head_mixed", 2),
         (SCRATCH, "head_partials", 3),
     ] {
-        graph_buffers! { w;
-            (index, name, 4) => [Term::rows(), Term::fact(fact), one];
-        }
+        w.buffer(index, name, 4, [Term::rows(), Term::fact(fact), one])?;
     }
-    graph_buffers! { w;
-        (QUANTIZED, "head_q81", 36) => [Term::rows(), Term::constant(g.n / 32), one];
-        (INTERLEAVED, "head_interleaved", 68) => [Term::constant(g.n / 32), Term::constant(8), one];
-        (LOGITS, "head_logits", 4) => [Term::rows(), Term::fact(4), one];
-        (IDS, "head_ids", 4) => [Term::rows(), one, one];
-    }
+    w.buffer(
+        QUANTIZED,
+        "head_q81",
+        36,
+        [Term::rows(), Term::constant(g.n / 32), one],
+    )?;
+    w.buffer(
+        INTERLEAVED,
+        "head_interleaved",
+        68,
+        [Term::constant(g.n / 32), Term::constant(8), one],
+    )?;
+    w.buffer(LOGITS, "head_logits", 4, [Term::rows(), Term::fact(4), one])?;
+    w.buffer(IDS, "head_ids", 4, [Term::rows(), one, one])?;
 
-    graph_stages! { w, [0, 0, 0, 0];
-        ("native_head_mix", segment::HEAD) => &[
-            Operand { kind: Operand::LIVE, index: super::vocabulary::MTP_RESIDUAL, }, b(LOW), b(SCALES),
-            b(MIXED), b(SCRATCH),
-        ];
-        ("native_quantize", segment::HEAD) => &[b(MIXED), b(QUANTIZED), c(g.n)];
-        // The single-row vocabulary operation is a no-op, as in Strata's head.
-        ("native_interleave", segment::HEAD) => &[b(QUANTIZED), b(INTERLEAVED), c(g.n)];
-        ("native_mmvq", segment::HEAD) => &[b(QUANTIZED), b(INTERLEAVED), b(LOGITS), c(role), c(1)];
-        ("native_greedy", segment::HEAD) => &[b(LOGITS), b(IDS), c(head.ne1)];
-    }
+    w.stage(
+        "native_head_mix",
+        0,
+        0,
+        0,
+        0,
+        segment::HEAD,
+        &[
+            Operand {
+                kind: Operand::LIVE,
+                index: super::vocabulary::MTP_RESIDUAL,
+            },
+            b(LOW),
+            b(SCALES),
+            b(MIXED),
+            b(SCRATCH),
+        ],
+    )?;
+    w.stage(
+        "native_quantize",
+        0,
+        0,
+        0,
+        0,
+        segment::HEAD,
+        &[b(MIXED), b(QUANTIZED), c(g.n)],
+    )?;
+    // The single-row vocabulary operation is a no-op, as in Strata's head.
+    w.stage(
+        "native_interleave",
+        0,
+        0,
+        0,
+        0,
+        segment::HEAD,
+        &[b(QUANTIZED), b(INTERLEAVED), c(g.n)],
+    )?;
+    w.stage(
+        "native_mmvq",
+        0,
+        0,
+        0,
+        0,
+        segment::HEAD,
+        &[b(QUANTIZED), b(INTERLEAVED), b(LOGITS), c(role), c(1)],
+    )?;
+    w.stage(
+        "native_greedy",
+        0,
+        0,
+        0,
+        0,
+        segment::HEAD,
+        &[b(LOGITS), b(IDS), c(head.ne1)],
+    )?;
     w.finish(out)
 }

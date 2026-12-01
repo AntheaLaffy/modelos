@@ -15,31 +15,56 @@ pub fn decode_commit(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
         kind: Operand::LIVE,
         index,
     };
-    graph_stages! { w, [0, 0, 0, 0];
-        ("mapped_i32", segment::COMMIT) => &[live(V::NATIVE_COMMIT_HOST), live(V::NATIVE_COMMIT_RECORDS)];
-    }
+    w.stage(
+        "mapped_i32",
+        0,
+        0,
+        0,
+        0,
+        segment::COMMIT,
+        &[live(V::NATIVE_COMMIT_HOST), live(V::NATIVE_COMMIT_RECORDS)],
+    )?;
     for layer in 0..g.layers {
         if layer % g.attention_interval == g.attention_interval - 1 {
-            graph_stages! { w, [layer, layer, 0, 0];
-                ("native_qsa_commit", segment::COMMIT) => &[
-                    live(V::NATIVE_COMMIT_RECORDS), live(V::NATIVE_COMMIT_INDEX),
+            w.stage(
+                "native_qsa_commit",
+                layer,
+                layer,
+                0,
+                0,
+                segment::COMMIT,
+                &[
+                    live(V::NATIVE_COMMIT_RECORDS),
+                    live(V::NATIVE_COMMIT_INDEX),
                     live(V::NATIVE_COMMIT_SNAPSHOT),
-                ];
-            }
+                ],
+            )?;
         } else {
-            graph_stages! { w, [layer, layer, 0, 0];
-                ("native_gdn_commit", segment::COMMIT) => &[
-                    live(V::NATIVE_COMMIT_RECORDS), live(V::NATIVE_COMMIT_QKV),
-                    live(V::NATIVE_COMMIT_CONVOLVED), live(V::NATIVE_COMMIT_GATE),
+            w.stage(
+                "native_gdn_commit",
+                layer,
+                layer,
+                0,
+                0,
+                segment::COMMIT,
+                &[
+                    live(V::NATIVE_COMMIT_RECORDS),
+                    live(V::NATIVE_COMMIT_QKV),
+                    live(V::NATIVE_COMMIT_CONVOLVED),
+                    live(V::NATIVE_COMMIT_GATE),
                     live(V::NATIVE_COMMIT_BETA),
-                ];
-            }
+                ],
+            )?;
         }
     }
-    graph_stages! { w, [g.layers - 1, g.layers - 1, 0, 0];
-        ("native_ple_commit", segment::COMMIT) => &[
-            live(V::NATIVE_COMMIT_RECORDS), live(V::NATIVE_COMMIT_PLE),
-        ];
-    }
+    w.stage(
+        "native_ple_commit",
+        g.layers - 1,
+        g.layers - 1,
+        0,
+        0,
+        segment::COMMIT,
+        &[live(V::NATIVE_COMMIT_RECORDS), live(V::NATIVE_COMMIT_PLE)],
+    )?;
     w.finish(out)
 }

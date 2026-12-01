@@ -32,20 +32,40 @@ pub fn decode_ple(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
         (CONV, "ple_conv", one, 1),
         (SNAPSHOTS, "ple_history_snapshots", Term::rows(), 3),
     ] {
-        graph_buffers! { w;
-            (index, name, 4) => [rows, Term::fact(columns), one];
-        }
+        w.buffer(index, name, 4, [rows, Term::fact(columns), one])?;
     }
     let live = |index| Operand {
         kind: Operand::LIVE,
         index,
     };
-    graph_stages! { w, [1, 1, 0, 0];
-        ("mapped_i32", segment::ATTENTION) => &[live(super::super::vocabulary::PLE_INPUT), b(INPUT)];
-        ("native_ple", segment::ATTENTION) => &[
-            b(INPUT), live(super::super::vocabulary::NATIVE_RESIDUAL), b(KEY), b(VALUE), b(KEY_NORM),
-            b(NORMALIZED), b(GATE), b(GATED), b(CONV), b(SNAPSHOTS),
-        ];
-    }
+    w.stage(
+        "mapped_i32",
+        1,
+        1,
+        0,
+        0,
+        segment::ATTENTION,
+        &[live(super::super::vocabulary::PLE_INPUT), b(INPUT)],
+    )?;
+    w.stage(
+        "native_ple",
+        1,
+        1,
+        0,
+        0,
+        segment::ATTENTION,
+        &[
+            b(INPUT),
+            live(super::super::vocabulary::NATIVE_RESIDUAL),
+            b(KEY),
+            b(VALUE),
+            b(KEY_NORM),
+            b(NORMALIZED),
+            b(GATE),
+            b(GATED),
+            b(CONV),
+            b(SNAPSHOTS),
+        ],
+    )?;
     w.finish(out)
 }

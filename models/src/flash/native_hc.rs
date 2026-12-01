@@ -303,12 +303,28 @@ impl Model<'_> {
 mod tests;
 
 pub const POST_KEY: &str = "4postEPKfS3_S3_Pfiif";
-crate::flash::program::wire_args! {
-    #[repr(C)]
-    #[derive(Clone, Copy, Default)]
-    pub struct Post => PostParameters, ArgumentBytes {
-        u64: [residual, value, injection, output],
-        u32: [width, streams, scale],
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Post {
+    pub residual: u64,
+    pub value: u64,
+    pub injection: u64,
+    pub output: u64,
+    pub width: u32,
+    pub streams: u32,
+    pub scale: u32,
+}
+impl Post {
+    pub fn parameters(&self) -> PostParameters {
+        let mut bytes = ArgumentBytes::new();
+        bytes.wide(self.residual);
+        bytes.wide(self.value);
+        bytes.wide(self.injection);
+        bytes.wide(self.output);
+        bytes.word(self.width);
+        bytes.word(self.streams);
+        bytes.word(self.scale);
+        PostParameters(bytes)
     }
 }
 pub struct PostParameters(ArgumentBytes<48>);

@@ -15,24 +15,65 @@ use crate::flash::program::Parameters;
 
 /// `gdn_conv_l2_multi_kernel`: `commit` advances history only in the
 /// original one-row self-commit case. Multi-row verification leaves it intact.
-crate::flash::program::wire_args! {
-    #[repr(C)]
-    #[derive(Clone, Copy, Default)]
-    pub struct Conv => Parameters<CONV_BYTES>, ArgumentBytes {
-        u64: [history, qkv, weight, output],
-        u32: [channels, qk_heads, eps, first],
-        bool: [commit],
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Conv {
+    pub history: u64,
+    pub qkv: u64,
+    pub weight: u64,
+    pub output: u64,
+    pub channels: u32,
+    pub qk_heads: u32,
+    pub eps: u32,
+    pub first: u32,
+    pub commit: bool,
+}
+impl Conv {
+    pub fn parameters(&self) -> Parameters<CONV_BYTES> {
+        let mut bytes = ArgumentBytes::new();
+        bytes.wide(self.history);
+        bytes.wide(self.qkv);
+        bytes.wide(self.weight);
+        bytes.wide(self.output);
+        bytes.word(self.channels);
+        bytes.word(self.qk_heads);
+        bytes.word(self.eps);
+        bytes.word(self.first);
+        bytes.byte(u8::from(self.commit));
+        Parameters(bytes)
     }
 }
 
 /// Original alpha/beta projections and their gate epilogues, over FP32 mixed
 /// rows and the two learned BF16 matrices.
-crate::flash::program::wire_args! {
-    #[repr(C)]
-    #[derive(Clone, Copy, Default)]
-    pub struct Ab => Parameters<AB_BYTES>, ArgumentBytes {
-        u64: [mixed, alpha_weight, beta_weight, dt, ssm_a, gate, beta],
-        u32: [hidden, heads, rows],
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Ab {
+    pub mixed: u64,
+    pub alpha_weight: u64,
+    pub beta_weight: u64,
+    pub dt: u64,
+    pub ssm_a: u64,
+    pub gate: u64,
+    pub beta: u64,
+    pub hidden: u32,
+    pub heads: u32,
+    pub rows: u32,
+}
+impl Ab {
+    pub fn parameters(&self) -> Parameters<AB_BYTES> {
+        let mut bytes = ArgumentBytes::new();
+        bytes.wide(self.mixed);
+        bytes.wide(self.alpha_weight);
+        bytes.wide(self.beta_weight);
+        bytes.wide(self.dt);
+        bytes.wide(self.ssm_a);
+        bytes.wide(self.gate);
+        bytes.wide(self.beta);
+        bytes.word(self.hidden);
+        bytes.word(self.heads);
+        bytes.word(self.rows);
+        Parameters(bytes)
     }
 }
 

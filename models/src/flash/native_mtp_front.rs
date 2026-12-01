@@ -63,28 +63,71 @@ pub fn draft_front(
         (15, "mtp_front_key", kv, 4),
         (16, "mtp_front_value", kv, 4),
     ] {
-        graph_buffers! { w;
-            (i, name, element) => [Term::rows(), Term::constant(columns), one];
-        }
+        w.buffer(
+            i,
+            name,
+            element,
+            [Term::rows(), Term::constant(columns), one],
+        )?;
     }
     let residual = input[I::RESIDUAL as usize];
-    graph_stages! { w, [0, 0, 0, 0];
-        ("native_mtp_hc", segment::MTP) => &[c(0), c(0), residual, b(9), b(10), b(11), b(12), b(13)];
-        ("native_quantize", segment::MTP) => &[b(12), b(14), c(g.n)];
-    }
+    w.stage(
+        "native_mtp_hc",
+        0,
+        0,
+        0,
+        0,
+        segment::MTP,
+        &[c(0), c(0), residual, b(9), b(10), b(11), b(12), b(13)],
+    )?;
+    w.stage(
+        "native_quantize",
+        0,
+        0,
+        0,
+        0,
+        segment::MTP,
+        &[b(12), b(14), c(g.n)],
+    )?;
     for (role, buffer) in [(W::KEY, 15), (W::VALUE, 16)] {
         let global = weights.draft_global(role).map_err(|_| Error::Invalid)?;
-        graph_stages! { w, [0, 0, 0, 0];
-            ("native_mmvq", segment::MTP) => &[b(14), c(0), b(buffer), c(global), c(1)];
-        }
+        w.stage(
+            "native_mmvq",
+            0,
+            0,
+            0,
+            0,
+            segment::MTP,
+            &[b(14), c(0), b(buffer), c(global), c(1)],
+        )?;
     }
-    graph_stages! { w, [0, 0, 0, 0];
-        ("mtp_rms", segment::MTP) => &[
-            b(15), Operand { kind: Operand::WEIGHT, index: W::KEY_NORM, }, c(g.head_dim), c(g.kv_heads),
+    w.stage(
+        "mtp_rms",
+        0,
+        0,
+        0,
+        0,
+        segment::MTP,
+        &[
+            b(15),
+            Operand {
+                kind: Operand::WEIGHT,
+                index: W::KEY_NORM,
+            },
+            c(g.head_dim),
+            c(g.kv_heads),
             c(1),
-        ];
-        ("mtp_cache", segment::MTP) => &[b(15), b(16), c(u32::from(options.rotate_cache))];
-    }
+        ],
+    )?;
+    w.stage(
+        "mtp_cache",
+        0,
+        0,
+        0,
+        0,
+        segment::MTP,
+        &[b(15), b(16), c(u32::from(options.rotate_cache))],
+    )?;
     Ok((
         w.finish(out)?,
         DraftFrontBuffers {

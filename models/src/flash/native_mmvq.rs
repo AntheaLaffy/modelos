@@ -32,21 +32,45 @@ pub fn q8_bytes(inputs: u32, columns: u32) -> Result<u64> {
     Ok(u64::from(shape(inputs, columns)? / 32) * 36)
 }
 
-crate::flash::program::wire_args! {
-    #[repr(C)]
-    #[derive(Clone, Copy, Default)]
-    pub struct Quantize => Parameters<20>, ArgumentBytes {
-        u64: [input, output],
-        u32: [elements],
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Quantize {
+    pub input: u64,
+    pub output: u64,
+    pub elements: u32,
+}
+impl Quantize {
+    pub fn parameters(&self) -> Parameters<20> {
+        let mut bytes = ArgumentBytes::new();
+        bytes.wide(self.input);
+        bytes.wide(self.output);
+        bytes.word(self.elements);
+        Parameters(bytes)
     }
 }
 
-crate::flash::program::wire_args! {
-    #[repr(C)]
-    #[derive(Clone, Copy, Default)]
-    pub struct Interleave => Parameters<44>, ArgumentBytes {
-        u64: [input, block_major, position_major, scales],
-        u32: [blocks, elements, columns_padded],
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Interleave {
+    pub input: u64,
+    pub block_major: u64,
+    pub position_major: u64,
+    pub scales: u64,
+    pub blocks: u32,
+    pub elements: u32,
+    pub columns_padded: u32,
+}
+impl Interleave {
+    pub fn parameters(&self) -> Parameters<44> {
+        let mut bytes = ArgumentBytes::new();
+        bytes.wide(self.input);
+        bytes.wide(self.block_major);
+        bytes.wide(self.position_major);
+        bytes.wide(self.scales);
+        bytes.word(self.blocks);
+        bytes.word(self.elements);
+        bytes.word(self.columns_padded);
+        Parameters(bytes)
     }
 }
 impl Interleave {

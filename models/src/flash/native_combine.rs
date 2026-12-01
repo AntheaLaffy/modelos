@@ -3,20 +3,45 @@
 use super::*;
 pub const ADD_KEY: &str = "15add_hits_kernelEPfPKfPKiS6_i";
 pub const COMBINE_KEY: &str = "16combine_k10_vec4EPK6float4PKfS4_PS2_l";
-crate::flash::program::wire_args! {
-    #[repr(C)]
-    #[derive(Clone, Copy, Default)]
-    pub struct AddHits => Parameters, Arguments {
-        u64: [parts, hits, destinations, count],
-        u32: [width],
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct AddHits {
+    pub parts: u64,
+    pub hits: u64,
+    pub destinations: u64,
+    pub count: u64,
+    pub width: u32,
+}
+impl AddHits {
+    pub fn parameters(&self) -> Parameters {
+        let mut bytes = Arguments::new();
+        bytes.wide(self.parts);
+        bytes.wide(self.hits);
+        bytes.wide(self.destinations);
+        bytes.wide(self.count);
+        bytes.word(self.width);
+        Parameters(bytes)
     }
 }
 
-crate::flash::program::wire_args! {
-    #[repr(C)]
-    #[derive(Clone, Copy, Default)]
-    pub struct Combine => Parameters, Arguments {
-        u64: [parts, weights, shared, output, vectors],
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Combine {
+    pub parts: u64,
+    pub weights: u64,
+    pub shared: u64,
+    pub output: u64,
+    pub vectors: u64,
+}
+impl Combine {
+    pub fn parameters(&self) -> Parameters {
+        let mut bytes = Arguments::new();
+        bytes.wide(self.parts);
+        bytes.wide(self.weights);
+        bytes.wide(self.shared);
+        bytes.wide(self.output);
+        bytes.wide(self.vectors);
+        Parameters(bytes)
     }
 }
 
