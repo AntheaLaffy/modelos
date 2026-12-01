@@ -123,7 +123,7 @@ fn parked_native_modules_keep_owners_and_original_fence_without_old_tensor_acces
             Err(Error::State),
             "an unfinished original upload cannot be reused"
         );
-        let mut step = Step::<1>::new(7, &node, &[]).unwrap();
+        let mut step = Step::new(7, &node, &[]).unwrap();
         step.post_ready(&mut [&mut Fence]).unwrap();
         step.complete(
             0,

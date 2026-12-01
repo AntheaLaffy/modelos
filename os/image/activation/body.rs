@@ -1031,7 +1031,7 @@ pub struct Body {
     /// disk and DMA Ops"): every load is a node of it, appended once it is
     /// safe to post (`append_ready`). Device 0 is the Image's own disk and
     /// the weight disk's lanes follow.
-    step: Option<alloc::boxed::Box<Step<'static, BODY_NODES>>>,
+    step: Option<Step<'static>>,
     /// Loads appended to the Step, a prefix of the plan.
     appended: usize,
     /// Whether the Step was sealed after its last load.
@@ -1109,7 +1109,7 @@ pub struct Body {
 /// The cache fill's reads through the body's Step.
 struct Fill<'r> {
     reader: &'r mut crate::disk::weights::ReadLanes,
-    step: &'r mut BodyStep,
+    step: &'r mut Step<'static>,
     disk: &'r SourceDisk,
 }
 impl crate::memory::tier::resident::SlotReads for Fill<'_> {
@@ -1148,15 +1148,6 @@ use crate::model::MAX_CACHE_CHUNKS;
 const CACHE_RESERVE: u64 = 4 << 30;
 /// The most loads one body carries, each a node of its one Step: Flash's
 /// shipped Image has 1,839.
-/// A graph Image's cache fill adds three reads a resident slot, a copy a
-/// VRAM chunk and one a VRAM bank: Flash's shipped Image needs about
-/// 44,000 (2,106 loads; its fill stopped at `Capacity` a third of the way
-/// through at 16,384, `bench-flash-prefill-1client-1795306916096388985`).
-/// A node index is a `u16`, so this is the most one Step can hold.
-pub(crate) const BODY_NODES: usize = 1 << 16;
-/// The body's one activation Step.
-pub(crate) type BodyStep = Step<'static, BODY_NODES>;
-
 /// The cache's immutable layout survives a pre-I/O RAM admission wait.
 /// Continue at the first undeclared chunk rather than replaying chunks
 /// already retained before the RAM wait.
@@ -1888,7 +1879,7 @@ impl Body {
         }
         if self.step.is_none() {
             let id = self.next;
-            let step = Step::open_boxed(id, &[]).map_err(|e| {
+            let step = Step::open(id, &[]).map_err(|e| {
                 self.site = 20;
                 self.diagnostic = id;
                 e
@@ -2072,7 +2063,7 @@ impl Body {
         }
         if self.step.is_none() {
             let id = self.next;
-            let Ok(step) = Step::open_boxed(id, &[]) else {
+            let Ok(step) = Step::open(id, &[]) else {
                 return Err(gpu);
             };
             let Some(next) = self.next.checked_add(1) else {
@@ -2155,8 +2146,8 @@ impl Body {
         Ok(())
     }
     /// This Step, for a stage that checks its own node in it.
-    pub(crate) fn activation_step(&self) -> Option<&BodyStep> {
-        self.step.as_deref()
+    pub(crate) fn activation_step(&self) -> Option<&Step<'static>> {
+        self.step.as_ref()
     }
     /// Once the sealed Step fenced every node and every load finished, the
     /// channel's device and the Step itself: the Step is the activation's
@@ -2166,7 +2157,7 @@ impl Body {
     ) -> Result<
         Option<(
             crate::gpu::execution::GpuDevice<'static, 'static>,
-            alloc::boxed::Box<BodyStep>,
+            Step<'static>,
         )>,
     > {
         let step = self.step.as_ref().ok_or(Error::State)?;
@@ -2192,8 +2183,7 @@ impl Body {
     /// overwrote around it and count it landed. `current`, the prefix of
     /// finished loads, is what a reader of the body's payload asks.
     unsafe fn finish_fenced(&mut self, now: u64) -> Result<()> {
-        let step: *const Step<'static, BODY_NODES> =
-            &**self.step.as_ref().ok_or(Error::State)?;
+        let step: *const Step<'static> = self.step.as_ref().ok_or(Error::State)?;
         for index in self.current..self.appended {
             let read = &mut *self.reads.add(index);
             if read.finished || read.zero || (*step).completed_node(read.node).is_err() {
@@ -2403,7 +2393,7 @@ impl Body {
         let model = self.model.ok_or(Error::State)?;
         let mut reads = Fill {
             reader: self.fill.as_mut().ok_or(Error::State)?,
-            step: self.step.as_deref_mut().ok_or(Error::State)?,
+            step: self.step.as_mut().ok_or(Error::State)?,
             disk,
         };
         self.resident.fill(
@@ -2830,7 +2820,7 @@ mod tests {
                 read.plan.write(plan);
                 let plan = &*read.plan.as_ptr();
                 // The load is node 0 of the body's Step; the rest may still run.
-                let mut step = Step::<BODY_NODES>::open_boxed(29, &[]).unwrap();
+                let mut step = Step::open(29, &[]).unwrap();
                 read.node = step
                     .append(Node {
                         device: 0,

@@ -429,8 +429,8 @@ fn original_payloads_use_one_disk_device_and_exact_whole_step_fences() {
     }));
     let mut device = DiskDevice::new(Queue(io.clone()), 4096).unwrap();
     let nodes = [first.node(0), second.node(0)];
-    let mut step = Step::<2>::new(83, &nodes, &[]).unwrap();
-    let empty = Step::<2>::new(83, &[], &[]).unwrap();
+    let mut step = Step::new(83, &nodes, &[]).unwrap();
+    let empty = Step::new(83, &[], &[]).unwrap();
     assert!(first.fenced(&empty, 0, 0).is_err());
     assert_eq!(step.post_ready(&mut [&mut device]), Ok(1));
     assert!(first.fenced(&step, 0, 0).is_err());
@@ -516,7 +516,7 @@ fn original_payloads_use_one_disk_device_and_exact_whole_step_fences() {
     // A cancelled bootstrap load can drain its already accepted first payload,
     // but must never acquire a successful FencedLoad or permit GPU parsing.
     let load = unsafe { scope.payload(&m, &pin, 0, 84) }.unwrap();
-    let mut step = Step::<1>::new(84, &[load.node(0)], &[]).unwrap();
+    let mut step = Step::new(84, &[load.node(0)], &[]).unwrap();
     step.post_ready(&mut [&mut device]).unwrap();
     step.cancel();
     assert_eq!(step.status(), Status::Draining);

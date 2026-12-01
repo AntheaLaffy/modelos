@@ -288,7 +288,7 @@ mod tests {
                 op: task,
                 gated: false,
             }];
-            let mut step = Step::<1>::new(882, &nodes, &[]).unwrap();
+            let mut step = Step::new(882, &nodes, &[]).unwrap();
             let mut queue = CpuQueue::<1>::new();
             let (mut device, mut worker) = queue.split().unwrap();
             step.post_ready(&mut [&mut device]).unwrap();

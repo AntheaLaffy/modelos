@@ -116,11 +116,11 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
     let serial = id.get();
     let consumed = [10, 11, 12];
     r.begin_write(serial, work[0].position, work[0].count);
-    let unposted = Step::<1>::new(serial, &[], &work).unwrap();
+    let unposted = Step::new(serial, &[], &work).unwrap();
     let unposted = unsafe { unposted.retirement() }.unwrap();
     assert!(matches!(r.commit_item(&unposted, &consumed, 2), Err(Error::Invalid)));
     assert_eq!(r.writer(), Some(serial));
-    let mut step = Step::<1>::new(serial, &nodes, &work).unwrap();
+    let mut step = Step::new(serial, &nodes, &work).unwrap();
     let mut queue = CpuQueue::<1>::new();
     let (mut device, mut worker) = queue.split().unwrap();
     assert_eq!(step.post_ready(&mut [&mut device]), Ok(1));
@@ -160,7 +160,7 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
     let cancel_id = StepId::reserve_after(0).unwrap();
     let cancel_serial = cancel_id.get();
     r.begin_write(cancel_serial, cancel_work[0].position, cancel_work[0].count);
-    let mut step = Step::<1>::new(cancel_serial, &nodes, &cancel_work).unwrap();
+    let mut step = Step::new(cancel_serial, &nodes, &cancel_work).unwrap();
     assert_eq!(step.post_ready(&mut [&mut device]), Ok(1));
     step.cancel();
     assert!(unsafe { step.retirement() }.is_none());

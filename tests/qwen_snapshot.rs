@@ -196,7 +196,7 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_and_copy_plan(
     else {
         panic!("the original copy must retire successfully");
     };
-    let empty = modelos_core::step::Step::<1>::new(ticket.step, &[], &[]).unwrap();
+    let empty = modelos_core::step::Step::new(ticket.step, &[], &[]).unwrap();
     let empty = unsafe { empty.retirement() }.unwrap();
     assert_eq!(
         unsafe { target.restore_after_fence(&empty, &snapshot.version()) },

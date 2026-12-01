@@ -96,9 +96,9 @@ impl Load<'_> {
     /// Require the expected nonempty disk Op and WHOLE completed empty-batch
     /// Step. Early/wrong/cancelled/failed Steps grant no data fence.
     /// A successful fence does not itself prove CRC or GPU/bootstrap readiness.
-    pub fn fenced<'a, const N: usize>(
+    pub fn fenced<'a>(
         &'a self,
-        step: &Step<'_, N>,
+        step: &Step<'_>,
         index: u16,
         device: usize,
     ) -> crate::Result<FencedLoad<'a>> {

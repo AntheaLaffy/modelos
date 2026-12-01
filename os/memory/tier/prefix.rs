@@ -216,7 +216,7 @@ struct Pending {
     source: Tier,
     lease: Option<index::PrefixLease>,
     transfer: Option<Transfer>,
-    step: Option<Step<'static, 1>>,
+    step: Option<Step<'static>>,
     completion: Option<Completion>,
 }
 impl Pending {

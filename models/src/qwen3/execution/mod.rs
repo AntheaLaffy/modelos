@@ -469,22 +469,10 @@ impl<'a> Native<'a> {
         };
         unsafe { destination.write(compute) };
         let nodes = unsafe { core::slice::from_raw_parts(destination, 1) };
-        let scratch = (
-            step_area
-                .sub(step_layout.scratch as u64, step_layout.scratch_bytes as u64)
-                .map_err(|_| Error::Invalid)?,
-            unsafe {
-                core::slice::from_raw_parts_mut(
-                    step_cpu.add(step_layout.scratch).cast(),
-                    step_layout.scratch_bytes / 8,
-                )
-            },
-        );
         let prepared_step: modelos_core::model::program::ProgramStep<'a> = match unsafe {
             bound.prepare_step(
                 id,
                 nodes,
-                scratch,
                 batch,
                 (),
                 sampled.then_some(output),

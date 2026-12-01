@@ -55,7 +55,7 @@ fn gradient_lives_until_forward_backward_optimizer_fences() {
     let persistent = memory.stats(Tier::Ram).allocated_bytes;
     let mut job = Job::bind(&memory, parameters).unwrap();
     let mut round = job
-        .begin::<3, 16, 16>(&mut memory, 10, Tier::Ram, 64)
+        .begin::<16, 16>(&mut memory, 10, Tier::Ram, 64)
         .unwrap();
     let gradient = round.gradient(0).unwrap();
     assert_eq!(memory.get(gradient).unwrap().kind, Kind::Gradient);
@@ -91,7 +91,7 @@ fn gradient_lives_until_forward_backward_optimizer_fences() {
     assert_eq!(memory.get(gradient), Err(MemoryError::Missing));
     assert_eq!(memory.stats(Tier::Ram).allocated_bytes, persistent);
     assert!(job
-        .begin::<3, 16, 16>(&mut memory, 10, Tier::Ram, 64)
+        .begin::<16, 16>(&mut memory, 10, Tier::Ram, 64)
         .is_err());
 }
 #[test]
@@ -99,7 +99,7 @@ fn cancellation_drains_before_the_gradient_is_reclaimed() {
     let (mut memory, parameters) = fixture();
     let mut job = Job::bind(&memory, parameters).unwrap();
     let mut round = job
-        .begin::<1, 16, 16>(&mut memory, 12, Tier::Ram, 64)
+        .begin::<16, 16>(&mut memory, 12, Tier::Ram, 64)
         .unwrap();
     let gradient = round.gradient(0).unwrap();
     round.append(gpu()).unwrap();
@@ -128,7 +128,7 @@ fn cancellation_drains_before_the_gradient_is_reclaimed() {
     assert!(job.failed());
     assert_eq!(memory.get(gradient), Err(MemoryError::Missing));
     assert!(job
-        .begin::<1, 16, 16>(&mut memory, 13, Tier::Ram, 64)
+        .begin::<16, 16>(&mut memory, 13, Tier::Ram, 64)
         .is_err());
 }
 
@@ -138,11 +138,11 @@ fn failed_admission_rolls_back_and_foreign_finish_keeps_lease() {
     let mut job = Job::bind(&memory, parameters).unwrap();
     let before = memory.stats(Tier::Ram).allocated_bytes;
     assert!(job
-        .begin::<1, 16, 16>(&mut memory, 20, Tier::Vram, 64)
+        .begin::<16, 16>(&mut memory, 20, Tier::Vram, 64)
         .is_err());
     assert_eq!(memory.stats(Tier::Ram).allocated_bytes, before);
     let mut round = job
-        .begin::<1, 16, 16>(&mut memory, 20, Tier::Ram, 64)
+        .begin::<16, 16>(&mut memory, 20, Tier::Ram, 64)
         .unwrap();
     let gradient = round.gradient(0).unwrap();
     round.seal().unwrap();
@@ -189,7 +189,7 @@ fn the_owner_loop_posts_and_drains_a_training_round() {
     {
         let mut devices: [&mut dyn Device; 1] = [&mut device];
         {
-            let mut training = Training::<1, 4, 16, 16>::new(&mut job, &mut memory, &mut devices);
+            let mut training = Training::<1, 16, 16>::new(&mut job, &mut memory, &mut devices);
             training.begin(40).unwrap();
             training.round().unwrap().append(gpu()).unwrap();
             // The Round is open, so the loop sees one ready unit and posts it.

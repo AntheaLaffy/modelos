@@ -40,7 +40,7 @@ pub fn activation() -> u64 {
     9001
 }
 /// A completed CPU fixture Step standing for an emulated restore copy.
-fn fenced_step(id: u64) -> Step<'static, 1> {
+fn fenced_step(id: u64) -> Step<'static> {
     struct Init;
     impl CpuKernels for Init {
         fn run(&mut self, k: u64, a: u64, r: Rows) -> core::task::Poll<modelos_core::Result<()>> {

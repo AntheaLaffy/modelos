@@ -144,7 +144,7 @@ pub trait Runtime<'a> {
     /// still calls the existing I/O service while live readers hold capacity.
     fn service(
         &mut self,
-        _step: &crate::step::Step<'_, { crate::step::ROUND_NODES }>,
+        _step: &crate::step::Step<'_>,
         _nodes: &mut [Node<'static>],
     ) -> Result<usize> {
         Ok(0)

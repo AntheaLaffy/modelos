@@ -244,7 +244,7 @@ fn op() -> Op<'static> {
         bindings: k.bindings,
     }
 }
-fn step() -> Step<'static, 1> {
+fn step() -> Step<'static> {
     Step::new(
         91,
         &[Node {
@@ -256,7 +256,7 @@ fn step() -> Step<'static, 1> {
     )
     .unwrap()
 }
-fn run(ex: &mut Executor<'_, Mock>, s: &mut Step<'_, 1>) -> bool {
+fn run(ex: &mut Executor<'_, Mock>, s: &mut Step<'_>) -> bool {
     for _ in 0..2000 {
         match ex.poll() {
             Ok(Some(c)) => {

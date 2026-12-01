@@ -210,7 +210,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
     }];
     let mut flights = vec![Flight::FREE; 1023];
     let mut device = GpuDevice::new(channel, &submissions, &mut flights);
-    let mut step = Step::<1>::new(
+    let mut step = Step::new(
         7,
         &[Node {
             device: 0,
@@ -267,7 +267,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
             },
         )
         .unwrap();
-    let mut clear_step = Step::<1>::new(
+    let mut clear_step = Step::new(
         8,
         &[Node {
             device: 0,
@@ -376,7 +376,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
     );
     assert_eq!(model.channel().put(), 3);
     unsafe { std::ptr::write_volatile(release.get(), 0) };
-    let mut loan_step = Step::<1>::new(
+    let mut loan_step = Step::new(
         9,
         &[Node {
             device: 0,

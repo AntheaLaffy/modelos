@@ -187,9 +187,9 @@ fn both_copy_roles_follow_actual_tickets_and_ablation_keeps_compute_fallback() {
         .collect();
     let mut loans = [None, None, None];
     let mut steps = [
-        Step::<1>::new(71, &[node(keys[0])], &[]).unwrap(),
-        Step::<1>::new(71, &[node(keys[1])], &[]).unwrap(),
-        Step::<1>::new(71, &[node(keys[2])], &[]).unwrap(),
+        Step::new(71, &[node(keys[0])], &[]).unwrap(),
+        Step::new(71, &[node(keys[1])], &[]).unwrap(),
+        Step::new(71, &[node(keys[2])], &[]).unwrap(),
     ];
     pool.set_table(Table {
         independent: true,
@@ -247,7 +247,7 @@ fn both_copy_roles_follow_actual_tickets_and_ablation_keeps_compute_fallback() {
     unsafe { control.release() }.ok().unwrap();
     // With the ablation disabled, a fresh transfer really posts on the
     // original compute FIFO rather than waiting for a copy loan.
-    let mut fallback = Step::<1>::new(72, &[node(keys[0])], &[]).unwrap();
+    let mut fallback = Step::new(72, &[node(keys[0])], &[]).unwrap();
     assert_eq!(
         fallback.post_ready(&mut [&mut unsafe {
             Device::new(&mut devices[0], Some(pool), &mut loans[0])
@@ -277,7 +277,7 @@ fn both_copy_roles_follow_actual_tickets_and_ablation_keeps_compute_fallback() {
         independent: true,
         preferred: Some(2),
     });
-    let mut again = Step::<1>::new(73, &[node(keys[0])], &[]).unwrap();
+    let mut again = Step::new(73, &[node(keys[0])], &[]).unwrap();
     assert_eq!(
         again.post_ready(&mut [&mut unsafe {
             Device::new(&mut devices[0], Some(pool), &mut loans[0])
@@ -341,7 +341,7 @@ fn a_separate_transfer_posts_beside_compute_and_returns_its_own_copy_context() {
             )
             .unwrap();
             let mut loan = None;
-            let mut step = Step::<2>::open(89, &[]).unwrap();
+            let mut step = Step::open(89, &[]).unwrap();
             step.append(node(keys[0])).unwrap();
             assert_eq!(
                 step.post_ready(&mut [&mut unsafe {

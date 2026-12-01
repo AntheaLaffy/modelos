@@ -1000,21 +1000,11 @@ impl<'a> Native<'a> {
             destination.add(peer + 1).write(node);
         }
         let nodes = core::slice::from_raw_parts(destination, peers + 1);
-        let scratch = (
-            extra
-                .sub(layout.scratch as u64, layout.scratch_bytes as u64)
-                .map_err(invalid)?,
-            core::slice::from_raw_parts_mut(
-                extra_cpu.add(layout.scratch).cast(),
-                layout.scratch_bytes / 8,
-            ),
-        );
         let sampled = (&*worker.mailbox.get()).as_ref().unwrap().round.sampled;
         let step = bound
             .prepare_step(
                 id,
                 nodes,
-                scratch,
                 batch,
                 (),
                 sampled.then_some(receipt),

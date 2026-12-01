@@ -176,7 +176,7 @@ fn main() {
     let nodes: Vec<_> = observed_pairs.iter()
         .map(|&i| layer.route(i).unwrap().unwrap().node(0)).collect();
     // Fixed storage is a host-control resource budget, not a model limit.
-    let mut step = Step::<256>::new(1, &nodes, &[]).unwrap();
+    let mut step = Step::new(1, &nodes, &[]).unwrap();
     let mut completed_pairs = Vec::new();
     while step.status() != Status::Complete {
         assert!(matches!(step.status(), Status::Ready | Status::Running));

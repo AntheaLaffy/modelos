@@ -65,7 +65,7 @@ fn owner_polls_fanout_backpressure_and_join() {
         Node { device: 2, op: Op::Network { frames: &frames }, gated: false },
         Node { device: 3, op: gpu_op, gated: false },
     ];
-    let mut step = Step::<4>::new(10, &nodes, &[]).unwrap();
+    let mut step = Step::new(10, &nodes, &[]).unwrap();
     let mut disk = Queue::default();
     let mut cpu = Queue {
         busy: true,
@@ -108,7 +108,7 @@ fn cancellation_drains_the_accepted_ticket() {
         gated: false,
     }];
     let mut q = Queue::default();
-    let mut step = Step::<1>::new(7, &nodes, &[]).unwrap();
+    let mut step = Step::new(7, &nodes, &[]).unwrap();
     step.post_ready(&mut [&mut q]).unwrap();
     step.cancel();
     assert_eq!(step.status(), Status::Draining);
@@ -160,7 +160,7 @@ fn pending_worker_copy_retains_its_ticket_and_release_until_retirement() {
         let mut queue = CpuQueue::<1>::new();
         let (mut device, mut worker) = queue.split().unwrap();
         let id = StepId::reserve_after(0).unwrap();
-        let mut ticket = unsafe { StepTicket::<_, 1>::new(id, &nodes, &[], (), None) }.unwrap();
+        let mut ticket = unsafe { StepTicket::new(id, &nodes, &[], (), None) }.unwrap();
         assert_eq!(unsafe { ticket.post(&mut [&mut device]) }, Ok(1));
         let mut kernel = Kernel { called: false, result };
         assert!(!worker.run_one(&mut kernel));
@@ -194,7 +194,7 @@ fn a_node_posts_once_its_producer_reached_and_publishes_its_release_on_completio
         produced.store(0, Ordering::Release);
         released.store(0, Ordering::Release);
         let nodes = [Node { device: 0, op, gated: false }];
-        let mut step = Step::<1>::new(4, &nodes, &[]).unwrap();
+        let mut step = Step::new(4, &nodes, &[]).unwrap();
         let mut cpu = Queue::default();
         assert_eq!(step.post_ready(&mut [&mut cpu]), Ok(0), "the producer has not published");
         assert!(cpu.ticket.is_none());
@@ -243,7 +243,7 @@ fn fenced_failure_blocks_dependents_without_losing_other_ownership() {
     ];
     let mut a = Queue::default();
     let mut b = Queue::default();
-    let mut step = Step::<3>::new(4, &nodes, &[]).unwrap();
+    let mut step = Step::new(4, &nodes, &[]).unwrap();
     assert_eq!(step.post_ready(&mut [&mut a, &mut b]), Ok(2));
     let c = a.poll().unwrap().unwrap();
     step.complete(
@@ -309,7 +309,7 @@ fn a_multi_node_round_produces_its_exact_terminal_proof() {
             count: 1,
         },
     ];
-    let mut step = Step::<2>::new(7, &nodes, &work).unwrap();
+    let mut step = Step::new(7, &nodes, &work).unwrap();
     assert!(unsafe { step.retirement() }.is_none());
     let mut a = Queue::default();
     let mut b = Queue::default();

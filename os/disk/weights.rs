@@ -214,7 +214,7 @@ pub struct WeightReader {
     disk: SourceDisk,
     lanes: ReadLanes,
     /// The Step of the read in flight on each lane.
-    steps: [Option<Step<'static, 1>>; LANES],
+    steps: [Option<Step<'static>>; LANES],
     next: u64,
     reads: u64,
     timing: ReadTiming,
@@ -547,9 +547,9 @@ impl ReadLanes {
     ///
     /// # Safety
     /// As `WeightReader::read`; `step` is posted with the disk's devices.
-    pub unsafe fn read<const N: usize>(
+    pub unsafe fn read(
         &mut self,
-        step: &mut Step<'static, N>,
+        step: &mut Step<'static>,
         disk: &SourceDisk,
         source: FileRange,
         to: *mut u8,
@@ -572,9 +572,9 @@ impl ReadLanes {
     ///
     /// # Safety
     /// Owner core; `step` is the Step `read` appended to.
-    pub unsafe fn landed<const N: usize>(
+    pub unsafe fn landed(
         &mut self,
-        step: &Step<'static, N>,
+        step: &Step<'static>,
     ) -> Result<Option<u32>> {
         for lane in 0..LANES {
             if self.pending(lane) && step.completed_node(self.nodes[lane]).is_ok() {

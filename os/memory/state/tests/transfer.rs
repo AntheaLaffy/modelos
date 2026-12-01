@@ -264,7 +264,7 @@ fn state_save_and_restore_share_the_same_plan_and_require_the_original_step_fenc
             ready: &ready,
             ticket: None,
         };
-        let mut step = Step::<1>::new(
+        let mut step = Step::new(
             id,
             &[Node {
                 device: 0,

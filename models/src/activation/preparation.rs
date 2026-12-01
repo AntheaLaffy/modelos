@@ -50,8 +50,6 @@ pub(crate) struct StepStorage {
     pub release: usize,
     pub operands: usize,
     pub nodes: usize,
-    pub scratch: usize,
-    pub scratch_bytes: usize,
     pub bytes: usize,
 }
 impl StepStorage {
@@ -76,8 +74,6 @@ impl StepStorage {
             nodes * core::mem::size_of::<modelos_core::step::Node>(),
             core::mem::align_of::<modelos_core::step::Node>(),
         )?;
-        let scratch_bytes = modelos_core::model::program::step_storage_bytes(nodes) as usize;
-        let scratch = add(&mut at, scratch_bytes, 8)?;
         let bytes = add(&mut at, 0, 8)?;
         Ok(Self {
             flags: flag_at,
@@ -86,8 +82,6 @@ impl StepStorage {
             release,
             operands,
             nodes: node_at,
-            scratch,
-            scratch_bytes,
             bytes,
         })
     }

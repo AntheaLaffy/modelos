@@ -224,7 +224,7 @@ fn exact_step_tickets_fifo_credit_and_wrap_follow_only_program_release() {
             gated: false,
         })
         .collect();
-    let mut step = Step::<4>::new(81, &nodes, &[]).unwrap();
+    let mut step = Step::new(81, &nodes, &[]).unwrap();
     assert_eq!(device.depth(), 3);
     assert_eq!(step.post_ready(&mut [&mut device]), Ok(3));
     assert_eq!(device.in_flight(), 3);
@@ -346,7 +346,7 @@ fn checkpoint_restore_mirror_is_one_program_and_cancellation_drains_the_same_ste
     let channel = unsafe { registers.inherit() };
     let mut flights = [Flight::FREE; 3];
     let mut device = GpuDevice::new(channel, &submissions, &mut flights);
-    let mut step = Step::<1>::new(
+    let mut step = Step::new(
         61,
         &[Node {
             device: 0,
@@ -435,7 +435,7 @@ fn separately_backed_copy_keeps_its_own_prepared_program_and_step_fence() {
         let push = || MemoryRegion::mapped(&mapping, 64, 32).unwrap();
         let copy = || unsafe { Submission::copy(key(1), push(), &words[1], 29, &mappings) };
         device.prepare(compute()).unwrap();
-        let mut step = Step::<2>::open(117, &[]).unwrap();
+        let mut step = Step::open(117, &[]).unwrap();
         step.append(Node {
             device: 0,
             op: op(0),

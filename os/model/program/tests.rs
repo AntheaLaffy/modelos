@@ -41,7 +41,7 @@ impl Device for Queue<'_> {
     }
 }
 
-fn prepare<R>(id: StepId, resources: R) -> StepTicket<'static, R, 1> {
+fn prepare<R>(id: StepId, resources: R) -> StepTicket<'static, R> {
     let node = Node {
         device: 0,
         op: Op::Gpu {
@@ -268,13 +268,11 @@ fn one_recording_rebinds_readback_and_holds_two_slots_through_fences() {
             op: Op::Gpu { program: key.program, segment: key.segment, bindings: key.bindings },
             gated: false,
         }];
-        let mut scratch = [UnsafeCell::new(0)];
         let id = StepId::reserve_after(0).unwrap();
         let serial = id.get();
         let step = unsafe {
             bound.prepare_step(
-                id, &nodes, (areas.extra.unwrap().head(8).unwrap(), &mut scratch),
-                &[], (), None,
+                id, &nodes, &[], (), None,
             )
         }.ok().unwrap();
         let mut flight = step;

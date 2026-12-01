@@ -529,9 +529,9 @@ impl<'a, H: Hardware> Executor<'a, H> {
     /// Extract the SAME resource owner only after this exact nonempty bootstrap
     /// Op and whole empty-batch activation Step completed, not an empty Step.
     /// Bootstrap completion is not code/weights/KV initialization or model Ready.
-    pub fn finish<const N: usize>(
+    pub fn finish(
         self,
-        step: &Step<'_, N>,
+        step: &Step<'_>,
         _index: usize,
         _device: usize,
     ) -> core::result::Result<Booted<'a, H>, Self> {

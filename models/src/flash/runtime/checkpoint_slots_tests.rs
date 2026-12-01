@@ -38,7 +38,7 @@ fn version(tokens: &[u32]) -> Version {
     assert_eq!(unsafe { state::commit_batch(&c, 1) }, 0);
     v
 }
-fn drain(step: &mut Step<'_, 2>, cancel: bool) {
+fn drain(step: &mut Step<'_>, cancel: bool) {
     let mut port = Port(VecDeque::new());
     assert_eq!(step.post_ready(&mut [&mut port]).unwrap(), 2);
     if cancel {
@@ -58,7 +58,7 @@ fn drain(step: &mut Step<'_, 2>, cancel: bool) {
         }
     );
 }
-fn retired<'a>(cache: &mut ConversationCache<'a>, save: ConversationSave<'a>, step: &Step<'_, 2>) {
+fn retired<'a>(cache: &mut ConversationCache<'a>, save: ConversationSave<'a>, step: &Step<'_>) {
     let key = save.checkpoint();
     match unsafe { save.retire(&step.retirement().unwrap()) } {
         Ok(Some(completed)) => cache.saved(completed).unwrap(),
@@ -87,7 +87,7 @@ pub(in crate::flash::runtime) fn exercise(frame: ConversationFrame<'_>) {
         let save = unsafe { cache.prepare_save(version(&a[..n]), &a, serial) }
             .unwrap()
             .unwrap();
-        let mut step = Step::<2>::new(serial, &nodes, &[]).unwrap();
+        let mut step = Step::new(serial, &nodes, &[]).unwrap();
         drain(&mut step, false);
         retired(&mut cache, save, &step);
     }
@@ -113,7 +113,7 @@ pub(in crate::flash::runtime) fn exercise(frame: ConversationFrame<'_>) {
         let save = unsafe { cache.prepare_save(version(&b[..n]), &b, serial) }
             .unwrap()
             .unwrap();
-        let mut step = Step::<2>::new(serial, &nodes, &[]).unwrap();
+        let mut step = Step::new(serial, &nodes, &[]).unwrap();
         drain(&mut step, false);
         retired(&mut cache, save, &step);
     }
@@ -134,7 +134,7 @@ pub(in crate::flash::runtime) fn exercise(frame: ConversationFrame<'_>) {
             .unwrap()
             .unwrap();
         assert_ne!(save.checkpoint().slot, b_turn.slot);
-        let mut step = Step::<2>::new(serial, &nodes, &[]).unwrap();
+        let mut step = Step::new(serial, &nodes, &[]).unwrap();
         drain(&mut step, false);
         retired(&mut cache, save, &step);
     }
@@ -166,7 +166,7 @@ pub(in crate::flash::runtime) fn exercise(frame: ConversationFrame<'_>) {
         let mut bad = second.checkpoint();
         bad.slot = first.checkpoint().slot;
         assert_eq!(cache.cancelled(bad), Err(Error::Invalid));
-        let mut step = Step::<2>::new(serial, &nodes, &[]).unwrap();
+        let mut step = Step::new(serial, &nodes, &[]).unwrap();
         assert!(unsafe { step.retirement() }.is_none());
         drain(&mut step, cancel);
         retired(&mut cache, first, &step);

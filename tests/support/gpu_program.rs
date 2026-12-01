@@ -167,7 +167,7 @@ pub fn current(path: &str) -> (NativeHeader, Vec<u8>, Vec<u8>) {
 #[allow(dead_code)]
 pub fn snapshot_copy_step(
     ticket: modelos_core::step::Ticket,
-) -> (modelos_core::step::Step<'static, 1>, modelos_core::step::Completion) {
+) -> (modelos_core::step::Step<'static>, modelos_core::step::Completion) {
     let result = complete_step(ticket.step, &[]);
     assert_eq!(result.1.ticket, ticket);
     result
@@ -177,7 +177,7 @@ pub fn snapshot_copy_step(
 pub fn complete_step(
     id: u64,
     batch: &[modelos_core::Work],
-) -> (modelos_core::step::Step<'_, 1>, modelos_core::step::Completion) {
+) -> (modelos_core::step::Step<'_>, modelos_core::step::Completion) {
     use modelos_core::{
         step::{Completion, Node, Op, Posted, Step, Ticket},
         Device, Result, Work,

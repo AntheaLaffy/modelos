@@ -187,7 +187,7 @@ pub(super) fn checkpoint_serving(
         initial,
         "a planned save cannot publish the bank"
     );
-    let mut step = Step::<8>::open(501, &first).unwrap();
+    let mut step = Step::open(501, &first).unwrap();
     step.append(nodes[0]).unwrap();
     gpu_complete(&mut slot, &mut step, signal, false);
     let done = slot.continue_round(501, 1, &mut nodes).unwrap();
@@ -242,10 +242,10 @@ pub(super) fn checkpoint_serving(
     assert!(slot.program.as_ref().unwrap().recording().copies >= 50);
     assert_eq!(slot.program.as_ref().unwrap().recording().kernels, 0);
     assert_eq!(slot.program.as_ref().unwrap().recording().bytes, 0);
-    let mut cancelled = Step::<8>::open(502, &resumed).unwrap();
+    let mut cancelled = Step::open(502, &resumed).unwrap();
     cancelled.append(nodes[0]).unwrap();
     gpu_complete(&mut slot, &mut cancelled, signal, true);
-    let unrelated = Step::<8>::new(999, &[], &resumed).unwrap();
+    let unrelated = Step::new(999, &[], &resumed).unwrap();
     assert_eq!(slot.retire(unsafe { unrelated.retirement() }.unwrap(), &mut [123]), Err(Error::State));
     assert_eq!(unsafe { record.read() }, before_restore);
     assert!(slot.restore_needed.is_some());
@@ -257,7 +257,7 @@ pub(super) fn checkpoint_serving(
     // acknowledgement. Only the actual copy fence authorizes Version.
     slot.prepare(modelos_core::Phase::Decode, &resumed, 503, &mut nodes)
         .unwrap();
-    let mut retry = Step::<8>::open(503, &resumed).unwrap();
+    let mut retry = Step::open(503, &resumed).unwrap();
     retry.append(nodes[0]).unwrap();
     gpu_complete(&mut slot, &mut retry, signal, false);
     assert!(slot.composition.is_none());
@@ -284,7 +284,7 @@ pub(super) fn checkpoint_serving(
     let before = unsafe { record.read() };
     unsafe { slot.test_checkpoint_round(&later, 504, true) }.unwrap();
     slot.continue_round(504, 0, &mut nodes).unwrap();
-    let mut abort_save = Step::<8>::open(504, &later).unwrap();
+    let mut abort_save = Step::open(504, &later).unwrap();
     abort_save.append(nodes[0]).unwrap();
     gpu_complete(&mut slot, &mut abort_save, signal, true);
     slot.retire(unsafe { abort_save.retirement() }.unwrap(), &mut [123]).unwrap();
@@ -319,7 +319,7 @@ pub(super) fn checkpoint_serving(
 
 fn gpu_complete(
     slot: &mut FlashSlot<'_>,
-    step: &mut Step<'_, 8>,
+    step: &mut Step<'_>,
     signal: &UnsafeCell<u32>,
     cancel: bool,
 ) {

@@ -21,7 +21,7 @@ pub enum MoveStatus {
 /// schedules the ordinary DiskDevice, including its queued write flush.
 pub struct ObjectMove<Q> {
     device: DiskDevice<Q>,
-    step: Option<Step<'static, 1>>,
+    step: Option<Step<'static>>,
     plan: Option<Move>,
     status: MoveStatus,
     _pin: PhantomPinned,

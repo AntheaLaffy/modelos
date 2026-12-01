@@ -14,7 +14,7 @@ use modelos_core::{
     Error,
 };
 use std::{cell::UnsafeCell, println, vec, vec::Vec};
-fn cpu_only(id: u64) -> Step<'static, 1> {
+fn cpu_only(id: u64) -> Step<'static> {
     struct Count(u32);
     impl modelos_core::engine::CpuKernels for Count {
         fn run(&mut self, k: u64, a: u64, r: Rows) -> core::task::Poll<modelos_core::Result<()>> {
@@ -54,7 +54,7 @@ fn execute(
     signal: &UnsafeCell<u32>,
     value: u32,
     cancel: bool,
-) -> Step<'static, 1> {
+) -> Step<'static> {
     let submissions = [upload.submission().unwrap()];
     let mut fifo = [0u64; 4];
     let mut userd = [0u32; 36];
@@ -77,7 +77,7 @@ fn execute(
     }
     .unwrap();
     let mut device = GpuDevice::new(channel, &submissions, &mut flights);
-    let mut step: Step<'static, 1> = Step::new(id, &[upload.node(0)], &[]).unwrap();
+    let mut step: Step<'static> = Step::new(id, &[upload.node(0)], &[]).unwrap();
     assert_eq!(step.post_ready(&mut [&mut device]), Ok(1));
     assert_eq!(userd[35], 1);
     if cancel {
@@ -131,13 +131,13 @@ pub fn upload<'a, 'image>(owner: &mut Owner, programs: modelos_core::image::Prog
         (layout.copies * 11 + 6, upload.commands()[1]),
         (layout.push_words, 0xcab5)
     );
-    let empty = Step::<0>::new(key.bindings, &[], &[]).unwrap();
+    let empty = Step::new(key.bindings, &[], &[]).unwrap();
     let (error, upload) = upload.finish(&empty, 0, 0).err().unwrap();
     // finish checks one completed node; an empty Step has no such receipt.
     assert_eq!(error, Error::State);
     let (error, upload) = upload.finish(&cpu_only(key.bindings), 0, 0).err().unwrap();
     assert_eq!(error, Error::Invalid);
-    let pending = Step::<1>::new(key.bindings, &[upload.node(0)], &[]).unwrap();
+    let pending = Step::new(key.bindings, &[upload.node(0)], &[]).unwrap();
     let (error, upload) = upload.finish(&pending, 0, 0).err().unwrap();
     assert_eq!(error, Error::State);
     let (error, upload) = upload.discard(&pending, 0, 0).err().unwrap();

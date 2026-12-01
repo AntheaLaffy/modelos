@@ -2,8 +2,7 @@
 //! Device submission, ticket ownership and completion proofs.
 use super::binding::BoundProgram;
 use crate::{
-    memory::state::transfer::MappedRange,
-    step::{Node, Op, Producer, Release, Rows, State, Status, Step},
+    step::{Node, Op, Producer, Release, Rows, Status, Step},
     Device, Error, Result, Work,
 };
 use core::{
@@ -58,8 +57,6 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
     /// compute submission.
     /// # Safety
     /// Device 1 is the CPU port when a CPU peer or RAM Move uses it.
-    /// Scratch's CPU alias is the exact range in the charged slot's extra
-    /// region. Keep it exclusive through drainage.
     /// The borrowed nodes and their predecessor slices stay live through drain.
     /// The binder retains the exact initialized operands and outputs in
     /// `resources`, including allocations named by borrowed or raw
@@ -75,20 +72,12 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
         self,
         id: StepId,
         nodes: &'d [Node<'d>],
-        scratch: (MappedRange<'d>, &'d mut [UnsafeCell<u64>]),
         batch: &'d [Work],
         resources: R,
         output: Option<&'d [UnsafeCell<i64>]>,
-    ) -> core::result::Result<StepTicket<'d, (Self, R), 0>, (Error, StepId, Self, R)> {
+    ) -> core::result::Result<StepTicket<'d, (Self, R)>, (Error, StepId, Self, R)> {
         let validated = (|| {
-            let (_, scratch) = scratch;
-            let states = scratch.as_mut_ptr().cast::<State>();
-            states.write_bytes(State::Pending as u8, nodes.len());
-            let step = Step::new_in(
-                id.0, nodes, core::slice::from_raw_parts_mut(states, nodes.len()), batch,
-                !self.workers.is_empty(),
-            )?;
-            Ok(step)
+            Step::new(id.0, nodes, batch)
         })();
         match validated {
             Ok(step) => Ok(StepTicket {
@@ -103,14 +92,9 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
 }
 
 const CPU_PORT: usize = 1;
-/// Bytes in the charged slot for the Step states.
-pub fn step_storage_bytes(nodes: usize) -> u64 {
-    let bytes = nodes * core::mem::size_of::<State>();
-    bytes.next_multiple_of(core::mem::size_of::<u64>()) as u64
-}
 
 /// One bound compute Program and its declared worker or copy peers.
-pub type ProgramStep<'a> = StepTicket<'a, (BoundProgram<'a, 'a, 'a>, ()), 0>;
+pub type ProgramStep<'a> = StepTicket<'a, (BoundProgram<'a, 'a, 'a>, ())>;
 
 pub(super) fn next_id(floor: u64) -> Result<u64> {
     static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -141,14 +125,14 @@ impl StepId {
 /// Holds the sealed dependency graph and its resources from preparation
 /// until the exact accepted device work drains.
 #[must_use]
-pub struct StepTicket<'a, R, const N: usize> {
-    step: Step<'a, N>,
+pub struct StepTicket<'a, R> {
+    step: Step<'a>,
     resources: ManuallyDrop<R>,
     output: Option<&'a [UnsafeCell<i64>]>,
     busy_ns: u64,
 }
 
-impl<'a, R, const N: usize> StepTicket<'a, R, N> {
+impl<'a, R> StepTicket<'a, R> {
     /// # Safety
     /// The nodes and their device users observe the same fence contract as
     /// a Step built by `BoundProgram::prepare_step`.
@@ -243,7 +227,7 @@ impl<'a, R, const N: usize> StepTicket<'a, R, N> {
     }
 }
 
-impl<R, const N: usize> Drop for StepTicket<'_, R, N> {
+impl<R> Drop for StepTicket<'_, R> {
     fn drop(&mut self) {
         if self.step.is_drained() || !self.step.has_posted_work() {
             // An abandoned accepted flight still owns its pins.
@@ -252,7 +236,7 @@ impl<R, const N: usize> Drop for StepTicket<'_, R, N> {
     }
 }
 
-impl<const N: usize> Step<'_, N> {
+impl Step<'_> {
     /// Collect the terminal proof once the exact Step has drained.
     /// # Safety
     /// This is the authoritative Step for its batch and writer ID. Its Ops

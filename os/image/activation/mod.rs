@@ -63,7 +63,7 @@ pub struct Activation {
     state: *mut State,
     extent: *mut SourceExtent,
     read: *mut Move,
-    step: Option<Step<'static, 1>>,
+    step: Option<Step<'static>>,
 }
 /// The SAME namespace/reader after metadata admission, handed off exactly once
 /// to the actual weights/program activation. These pins and views remain in

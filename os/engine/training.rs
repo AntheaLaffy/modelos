@@ -110,13 +110,13 @@ impl<const P: usize> Job<P> {
     /// Allocation/pin failure posts nothing and rolls back only this attempt.
     /// Requires no open Round, a Job not yet failed and `id` above every
     /// earlier one.
-    pub fn begin<'job, 'graph, const N: usize, const O: usize, const R: usize>(
+    pub fn begin<'job, 'graph, const O: usize, const R: usize>(
         &'job mut self,
         memory: &mut ObjectMemory<O, R>,
         id: u64,
         tier: Tier,
         alignment: u64,
-    ) -> Result<Round<'job, 'graph, P, N>> {
+    ) -> Result<Round<'job, 'graph, P>> {
         if self.active != 0 || self.failed || id <= self.last_step {
             return Err(Error::State);
         }
@@ -166,14 +166,14 @@ impl<const P: usize> Job<P> {
 /// through the LAST accepted Op's real fence, including cancel/error drains.
 /// Dropping an unfinished round deliberately leaves pins and Job admission
 /// closed: device recovery must establish ownership before memory is reused.
-pub struct Round<'job, 'graph, const P: usize, const N: usize> {
+pub struct Round<'job, 'graph, const P: usize> {
     job: &'job mut Job<P>,
-    step: Step<'graph, N>,
+    step: Step<'graph>,
     gradients: [Option<ObjectId>; P],
     leases: [[Option<Lease>; 4]; P],
     retired: bool,
 }
-impl<'graph, const P: usize, const N: usize> Round<'_, 'graph, P, N> {
+impl<'graph, const P: usize> Round<'_, 'graph, P> {
     /// The bound parameter at `index`, or `None` past `P`.
     pub fn parameter(&self, index: usize) -> Option<Parameter> {
         self.job.parameters.get(index).copied()
@@ -278,7 +278,6 @@ pub struct Training<
     'graph,
     'dev,
     const P: usize,
-    const N: usize,
     const O: usize,
     const R: usize,
 > {
@@ -286,10 +285,10 @@ pub struct Training<
     memory: &'job mut ObjectMemory<O, R>,
     /// The devices one Round's Ops post to, in the Ops' own `device` order.
     devices: &'dev mut [&'dev mut dyn Device],
-    round: Option<Round<'job, 'graph, P, N>>,
+    round: Option<Round<'job, 'graph, P>>,
 }
-impl<'job, 'graph, 'dev, const P: usize, const N: usize, const O: usize, const R: usize>
-    Training<'job, 'graph, 'dev, P, N, O, R>
+impl<'job, 'graph, 'dev, const P: usize, const O: usize, const R: usize>
+    Training<'job, 'graph, 'dev, P, O, R>
 {
     /// Wrap a Job over the memory table it was bound against.
     ///
@@ -319,12 +318,12 @@ impl<'job, 'graph, 'dev, const P: usize, const N: usize, const O: usize, const R
         // is taken from the Job's fixed address; one Round at a time is the
         // adapter's own invariant (`round.is_some()` above).
         let job: *mut Job<P> = self.job;
-        let round = unsafe { (*job).begin::<N, O, R>(self.memory, id, Tier::Ram, 64)? };
+        let round = unsafe { (*job).begin::<O, R>(self.memory, id, Tier::Ram, 64)? };
         self.round = Some(round);
         Ok(())
     }
     /// The open Round, for a caller that appends its own Ops.
-    pub fn round(&mut self) -> Option<&mut Round<'job, 'graph, P, N>> {
+    pub fn round(&mut self) -> Option<&mut Round<'job, 'graph, P>> {
         self.round.as_mut()
     }
     /// Close the open Round once drained and return its final status.
@@ -347,8 +346,8 @@ impl<'job, 'graph, 'dev, const P: usize, const N: usize, const O: usize, const R
         self.job.failed()
     }
 }
-impl<'graph, const P: usize, const N: usize, const O: usize, const R: usize>
-    Training<'_, 'graph, '_, P, N, O, R>
+impl<'graph, const P: usize, const O: usize, const R: usize>
+    Training<'_, 'graph, '_, P, O, R>
 {
     pub fn in_flight(&self) -> bool {
         self.round
@@ -446,7 +445,7 @@ mod tests {
         let (mut memory, mut job) = bound::<2>(1024);
         for id in 1..=2u64 {
             let mut round = job
-                .begin::<8, 64, 8>(&mut memory, id, Tier::Ram, 1)
+                .begin::<64, 8>(&mut memory, id, Tier::Ram, 1)
                 .expect("a rising id admits");
             round.seal().expect("an empty graph seals");
             assert_eq!(
@@ -456,12 +455,12 @@ mod tests {
         }
         assert_eq!(job.fenced_updates(), 2, "each Complete Round fences once");
         assert_eq!(
-            job.begin::<8, 64, 8>(&mut memory, 2, Tier::Ram, 1).err(),
+            job.begin::<64, 8>(&mut memory, 2, Tier::Ram, 1).err(),
             Some(super::Error::State),
             "the last Step id is taken"
         );
         let mut round = job
-            .begin::<8, 64, 8>(&mut memory, 3, Tier::Ram, 1)
+            .begin::<64, 8>(&mut memory, 3, Tier::Ram, 1)
             .expect("above the last admits");
         round.seal().unwrap();
         round.finish::<64, 8>(&mut memory).unwrap();

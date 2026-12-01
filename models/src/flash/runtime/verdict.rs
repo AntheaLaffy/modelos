@@ -292,7 +292,7 @@ mod tests {
             let verdict = AtomicU32::new(0);
             let mut queue = CpuQueue::<1>::new();
             let (mut device, mut worker) = queue.split().unwrap();
-            let mut step = Step::<1>::open(7, &[]).unwrap();
+            let mut step = Step::open(7, &[]).unwrap();
             step.append(Node {
                 device: 0,
                 gated: false,

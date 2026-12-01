@@ -82,7 +82,7 @@ fn completed_disk_step_uploads_through_its_own_mapping_and_collects_the_fence() 
             objects::with_memory(|memory| memory.copy_range(&disk_bytes, &mut source)).unwrap();
         let upload =
             objects::with_memory(|memory| memory.copy_range(&source, &mut target)).unwrap();
-        let mut step = Step::<2>::open(7, &[]).unwrap();
+        let mut step = Step::open(7, &[]).unwrap();
         step.append(Node {
             device: 0,
             op: Op::Move { plan: &disk_move },

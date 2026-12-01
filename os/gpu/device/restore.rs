@@ -26,7 +26,7 @@ pub struct Restore<'a, S: BlockQueue> {
     pub(super) claim: Option<&'a Claim>,
     claim_failure: Option<Failure>,
     executor: Option<Executor<'a, Mapped<'a>>>,
-    step: Option<Step<'a, 1>>,
+    step: Option<Step<'a>>,
     booted: Option<Booted<'a, Mapped<'a>>>,
 }
 impl<'a, S: BlockQueue> Restore<'a, S> {
