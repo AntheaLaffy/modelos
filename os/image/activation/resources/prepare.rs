@@ -340,4 +340,41 @@ mod tests {
         let mut empty = owner(requirements([None, None]));
         assert!(unsafe { empty.handoff() }.is_ok());
     }
+
+    fn with_ram(bytes: u64) -> (objects::HostPool, PrepareBackings) {
+        let pool = objects::HostPool::new(1 << 20);
+        let mut owner = owner(requirements([backing(Tier::Ram), None]));
+        let buffer = unsafe { MemoryRegion::allocate(Kind::Program as u32, bytes, 4096) }.unwrap();
+        owner.ram[0] = Some(buffer);
+        (pool, owner)
+    }
+
+    #[test]
+    fn relocation_tables_are_initialized_in_place_and_nowhere_else() {
+        let slot = mem::size_of::<RelocationSlot>() as u64;
+        let (_pool, mut owner) = with_ram(4096);
+        let base = owner.ram[0].as_ref().unwrap().pointer();
+        unsafe { ptr::write_bytes(base, 0xFF, 4096) };
+        unsafe { owner.initialize_relocations(region(0, 0, 0)) }.unwrap();
+        assert_eq!(unsafe { *base }, 0xFF);
+        unsafe { owner.initialize_relocations(region(0, 64, 4 * slot)) }.unwrap();
+        let bytes = unsafe { core::slice::from_raw_parts(base, 4096) };
+        assert!(bytes[..64].iter().all(|&b| b == 0xFF));
+        assert!(bytes[64 + 4 * slot as usize..].iter().all(|&b| b == 0xFF));
+        let initialized = &bytes[64..64 + 4 * slot as usize];
+        assert!(initialized.windows(2).any(|pair| pair[0] != 0xFF || pair[1] != 0xFF));
+    }
+
+    #[test]
+    fn relocation_tables_refuse_a_missing_backing_and_an_out_of_range_region() {
+        let (_pool, mut owner) = with_ram(4096);
+        assert!(matches!(
+            unsafe { owner.initialize_relocations(region(1, 0, 64)) },
+            Err(Error::State)
+        ));
+        assert!(matches!(
+            unsafe { owner.initialize_relocations(region(0, 4096, 64)) },
+            Err(Error::Invalid)
+        ));
+    }
 }
