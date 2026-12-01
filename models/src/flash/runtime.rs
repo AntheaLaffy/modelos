@@ -764,9 +764,6 @@ impl<'a> FlashSlot<'a> {
         // clears the round's flags and its missed-Expert output.
         let max_t = roles.tok.bytes / 4;
         let rows = tokens.len() as u64;
-        if rows == 0 || rows > span {
-            return Err(Error::Invalid);
-        }
         let last = tokens[tokens.len() - 1];
         if !prefilling {
             let tok: *mut i32 = self.port(roles.tok.va, max_t * 4)?.cast::<i32>();
@@ -1476,10 +1473,7 @@ impl<'a> FlashSlot<'a> {
                 // round, so the position does not say where this round
                 // starts.
                 let end = (start + first.count) as usize;
-                let rows = end.saturating_sub(start as usize);
-                if rows == 0 || rows > MAX_PREFILL || end > request.count {
-                    return Err(Error::Invalid);
-                }
+                let rows = end - start as usize;
                 round.tokens[..rows].copy_from_slice(&request.prompt[start as usize..end]);
                 round.rows = rows;
                 round.last = end == request.count;
