@@ -420,13 +420,12 @@ fn actual_image_projection(
     let context_layout = modelos_models::activation::FACTORY
         .native_layout(&directory)
         .unwrap();
-    assert!(context_layout.align() <= std::mem::align_of::<u64>());
-    let mut context_words = vec![0xa5a5_a5a5_a5a5_a5a5u64; context_layout.size().div_ceil(8)];
+    // The charged frame lives for the test; the OS aligns it to the layout.
     let context_bytes = unsafe {
-        std::slice::from_raw_parts_mut(
-            context_words.as_mut_ptr().cast::<u8>(),
-            context_layout.size(),
-        )
+        let pointer = std::alloc::alloc(context_layout);
+        assert!(!pointer.is_null());
+        pointer.write_bytes(0xa5, context_layout.size());
+        std::slice::from_raw_parts_mut(pointer, context_layout.size())
     };
     assert!(unsafe {
         modelos_models::activation::FACTORY.bind_native(

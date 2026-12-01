@@ -1,267 +1,65 @@
 // SPDX-License-Identifier: MIT
-//! Hybrid architecture ports in the Image owner's charged frames. The native
+//! Hybrid activation recipes: the state, argument frame and preparation
+//! geometry the one native Context binds for a Qwen3.5 Image. The native
 //! Qwen compiler/runtime owns execution, reservations and Commit for both.
 use super::{
     binding::{self, Layer},
     image::Schema,
-    metadata,
-    rounds::Rounds,
-    sampling, state, workspace, Model,
+    metadata, state, workspace, Model,
 };
-use crate::activation::preparation::Preparation;
-use crate::qwen3::execution::preparation::Geometry;
-use crate::qwen3::execution::{Binding, Inputs, InputsLayout, RuntimeSlot};
+use crate::qwen3::execution::{InputsLayout, RuntimeSlot};
 use core::{
     alloc::Layout,
-    cell::UnsafeCell,
     mem::{align_of, size_of},
 };
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
-    gpu::{
-        channel::Channel,
-        execution::Flight,
-        page_tables::Mapping,
-        program::{StagingLayout, Storage},
-    },
-    image::{modules::Registry, Header, NativeBinding, NativeDirectory},
-    memory::PoolSource,
-    model::{self as port},
+    gpu::program::StagingLayout,
+    image::{modules::Registry, NativeDirectory},
+    model::{self as port, graph::ShapeClassId},
     Error, Result,
 };
 fn invalid(_: modelos_core::gpu::Error) -> Error {
     Error::Invalid
 }
 
-struct Context<'a> {
-    model: UnsafeCell<Option<Model<'a>>>,
-    facts: Header,
-    state_contract: port::StateContract,
-    architecture: &'a [u8],
-    inputs: UnsafeCell<Option<Inputs<'a>>>,
-    metadata: UnsafeCell<Option<Metadata<'a>>>,
-    port: UnsafeCell<Option<metadata::Port<'a>>>,
-    arguments: UnsafeCell<Option<Arguments<'a>>>,
-    preparation: UnsafeCell<Option<Preparation<'a, Geometry>>>,
-    mtp_worker: crate::qwen3::execution::mtp::MtpWorker<'a>,
-}
-
-const fn hybrid_state_contract(has_mtp: bool) -> port::StateContract {
-    port::StateContract {
-        recurrent: port::HistoryWrites::InPlace,
-        draft: if has_mtp {
-            port::HistoryWrites::Shadowed
-        } else {
-            port::HistoryWrites::Absent
-        },
-    }
-}
-pub(crate) fn native_layout(d: &NativeDirectory<'_>) -> Result<Layout> {
-    let bytes = d
-        .tensor_inline_named(b"modelos.qwen3_5")
-        .map_err(|_| Error::Invalid)?
-        .ok_or(Error::Invalid)?;
+/// Whether the directory carries a hybrid schema, checked once at admission.
+pub(crate) fn validate(d: &NativeDirectory<'_>) -> Result<bool> {
+    // An Image without the optional schema answers the lookup with an error.
+    let Ok(Some(bytes)) = d.tensor_inline_named(b"modelos.qwen3_5") else {
+        return Ok(false);
+    };
     let schema = Schema::parse(bytes, *d).map_err(invalid)?;
     binding::validate(&schema).map_err(invalid)?;
     schema.compiled().map_err(invalid)?;
-    Ok(Layout::new::<Context<'static>>())
+    Ok(true)
 }
 
-pub(crate) unsafe fn bind_native<'a>(
-    binding: NativeBinding<'a>,
-    storage: &'a mut [u8],
-) -> Result<&'a dyn port::Model<'a>> {
-    let l = native_layout(binding.directory())?;
-    if storage.len() != l.size() || storage.as_ptr() as usize % l.align() != 0 {
-        return Err(Error::Invalid);
-    }
-    let model = Model::bind_inline(binding).map_err(invalid)?;
-    let facts = model.facts();
-    let state_contract = hybrid_state_contract(model.schema().mtp().map_err(invalid)?.is_some());
-    let architecture = model.architecture().map_err(invalid)?;
-    let ptr = storage.as_mut_ptr().cast::<Context<'a>>();
-    ptr.write(Context {
-        model: UnsafeCell::new(Some(model)),
-        facts,
-        state_contract,
-        architecture,
-        inputs: UnsafeCell::new(None),
-        metadata: UnsafeCell::new(None),
-        port: UnsafeCell::new(None),
-        arguments: UnsafeCell::new(None),
-        preparation: UnsafeCell::new(None),
-        mtp_worker: crate::qwen3::execution::mtp::MtpWorker::new(),
-    });
-    Ok(&*ptr)
+fn frame_layout(m: &Model<'_>) -> Result<(Layout, usize)> {
+    let end = m.facts().layers as usize * size_of::<Layer<'_>>();
+    let runtime = (end + align_of::<Option<RuntimeSlot<'_>>>() - 1)
+        & !(align_of::<Option<RuntimeSlot<'_>>>() - 1);
+    let layout = Layout::from_size_align(
+        runtime + size_of::<Option<RuntimeSlot<'_>>>(),
+        align_of::<Layer<'_>>().max(align_of::<Option<RuntimeSlot<'_>>>()),
+    )
+    .map_err(|_| Error::Capacity)?;
+    Ok((layout, runtime))
 }
-#[derive(Clone, Copy)]
-struct Frame {
-    layout: Layout,
-    layers: usize,
-    runtime: usize,
-    count: usize,
-}
-impl Frame {
-    fn for_model(m: &Model<'_>) -> Result<Self> {
-        let count = m.facts().layers as usize;
-        let layers = 0;
-        let end = count * size_of::<Layer<'_>>();
-        let runtime = (end + align_of::<Option<RuntimeSlot<'_>>>() - 1)
-            & !(align_of::<Option<RuntimeSlot<'_>>>() - 1);
-        let bytes = runtime + size_of::<Option<RuntimeSlot<'_>>>();
-        let layout = Layout::from_size_align(
-            bytes,
-            align_of::<Layer<'_>>().max(align_of::<Option<RuntimeSlot<'_>>>()),
-        )
-        .map_err(|_| Error::Capacity)?;
-        Ok(Self {
-            layout,
-            layers,
-            runtime,
-            count,
-        })
-    }
-    unsafe fn initialize<'a>(
-        &self,
-        m: &Model<'a>,
-        frame: &'a mut [u8],
-        kv: MappedRange<'a>,
-        stride: u64,
-    ) -> Result<Arguments<'a>> {
-        let row = state::Layout::for_tokens(m.schema(), 1)
-            .map_err(invalid)?
-            .kv_row_bytes();
-        // Owner-selected tokens are encoded by the model's FP8 plane stride.
-        // This checkpoint's 1024-byte KV row already satisfies plane alignment.
 
-        let state =
-            state::Layout::for_tokens(m.schema(), (stride / row - 1) as u32).map_err(invalid)?;
+/// The layer table and runtime slot in the owner's argument frame.
+pub(crate) struct Arguments<'a> {
+    pub(crate) layers: &'a [Layer<'a>],
+    pub(crate) runtime: *mut Option<RuntimeSlot<'a>>,
+    pub(crate) state: MappedRange<'a>,
+}
 
-        let layers = frame.as_mut_ptr().add(self.layers).cast::<Layer<'a>>();
-        for i in 0..self.count {
-            layers.add(i).write(m.layer(i as u32).map_err(invalid)?);
-        }
-        let runtime = frame
-            .as_mut_ptr()
-            .add(self.runtime)
-            .cast::<Option<RuntimeSlot<'a>>>();
-        runtime.write(None);
-        Ok(Arguments {
-            layers: core::slice::from_raw_parts(layers, self.count),
-            runtime,
-            state: kv,
-            tokens: state.kv_tokens(),
-        })
-    }
-}
-struct Arguments<'a> {
-    layers: &'a [Layer<'a>],
-    runtime: *mut Option<RuntimeSlot<'a>>,
-    state: MappedRange<'a>,
-    tokens: u32,
-}
-struct Metadata<'a> {
-    source: MappedRange<'a>,
-    cpu: &'a [UnsafeCell<u8>],
-    destination: MappedRange<'a>,
-    kv: MappedRange<'a>,
-}
-impl<'a> Context<'a> {
-    fn live(&self) -> Result<&Model<'a>> {
-        unsafe { (&*self.model.get()).as_ref().ok_or(Error::State) }
-    }
-
-    fn target_preparation_layout(
-        &self,
-        shape: modelos_core::model::graph::ShapeClassId,
-        state: port::StateLayout,
-        staging: impl FnOnce(&Model<'a>, bool) -> modelos_core::gpu::Result<StagingLayout>,
-    ) -> Result<Option<port::PreparationLayout>> {
-        let mtp = matches!(self.state_contract.draft, port::HistoryWrites::Shadowed);
-        if !super::arch::hybrid_shapes(mtp)
-            .iter()
-            .any(|class| class.id == shape)
-        {
-            return Ok(None);
-        }
-        let model = self.live()?;
-        let copies = if mtp {
-            2 * state::Layout::for_tokens(model.schema(), 1)
-                .map_err(invalid)?
-                .layer_counts()[0] as usize
-                + 2
-        } else {
-            0
-        };
-        let extra = crate::activation::preparation::StepStorage::new(
-            if mtp {
-                1 + 2 * self.facts.batch as usize
-            } else {
-                1
-            },
-            if mtp {
-                4 * self.facts.batch as usize
-            } else {
-                0
-            },
-            copies,
-        )?
-        .bytes as u64;
-        let mut layout = crate::qwen3::execution::activation::preparation_layout(
-            staging(model, mtp).map_err(invalid)?,
-            state.metadata_bytes,
-            self.facts.batch * if mtp { 3 } else { 1 },
-            extra,
-        )?;
-        layout.worker_copy_max = copies;
-        Ok(Some(layout))
-    }
-}
-impl<'a> port::Model<'a> for Context<'a> {
-    fn facts(&self) -> Header {
-        self.facts
-    }
-    fn state_contract(&self) -> port::StateContract {
-        self.state_contract
-    }
-    fn execution_graph(
-        &self,
-        shape: modelos_core::model::graph::ShapeClassId,
-    ) -> modelos_core::gpu::Result<modelos_core::model::ModelGraphBinding<'_>> {
-        let graph =
-            modelos_core::model::graph::Graph::parse(self.architecture)
-                .map(|graph| {
-                    graph.with_shape_classes(super::arch::hybrid_shapes(matches!(
-                        self.state_contract.draft,
-                        port::HistoryWrites::Shadowed
-                    )))
-                })
-                .map_err(|_| modelos_core::gpu::Error::Invalid)?;
-        modelos_core::model::ModelGraphBinding::new(graph, shape)
-    }
-    fn validate_registry(&self, r: Registry<'_>) -> modelos_core::gpu::Result<()> {
-        self.live()
-            .map_err(|_| modelos_core::gpu::Error::Invalid)?
-            .validate_registry(r)
-    }
-    fn state_layout(&self) -> Result<port::StateLayout> {
-        // Speculative recurrent columns are fixed for every Request lease.
-        // Start positional KV at one prompt Step; the existing owner grows
-        // the pool from actual Request demand, up to the Image's ceiling.
-        // The Image ceiling and all B16 state leases remain available.
-        let tokens = if self.live()?.schema().mtp().map_err(invalid)?.is_some() {
-            self.facts.sequence.min(self.facts.rows)
-        } else {
-            self.facts.kv_slots.saturating_sub(1)
-        };
-        self.state_layout_for_tokens(tokens)
-    }
-    fn state_layout_for_tokens(&self, tokens: u32) -> Result<port::StateLayout> {
-        let m = self.live()?;
-        let f = m.facts();
+impl<'a> Model<'a> {
+    pub(crate) fn state_layout_for(&self, tokens: u32) -> Result<port::StateLayout> {
+        let f = self.facts();
         let tokens = tokens.min(f.kv_slots.saturating_sub(1));
-        let s = state::Layout::for_tokens(m.schema(), tokens).map_err(invalid)?;
-        let metadata_bytes = metadata::Layout::for_model(m.schema(), tokens)
+        let s = state::Layout::for_tokens(self.schema(), tokens).map_err(invalid)?;
+        let metadata_bytes = metadata::Layout::for_model(self.schema(), tokens)
             .map_err(invalid)?
             .bytes();
         Ok(port::StateLayout {
@@ -274,246 +72,88 @@ impl<'a> port::Model<'a> for Context<'a> {
             page_tokens: 1,
         })
     }
-    fn execution_layout(&self, r: Registry<'_>) -> Result<port::ExecutionLayout> {
-        let m = self.live()?;
+    pub(crate) fn execution_layout(&self, r: Registry<'_>) -> Result<port::ExecutionLayout> {
         Ok(port::ExecutionLayout {
-            staging: m.staging_layout(r).map_err(invalid)?,
-            frame: Frame::for_model(m)?.layout,
-            workspace_bytes: workspace::Layout::maximum(m.schema())
+            staging: self.staging_layout(r).map_err(invalid)?,
+            frame: frame_layout(self)?.0,
+            workspace_bytes: workspace::Layout::maximum(self.schema())
                 .map_err(invalid)?
                 .bytes(),
         })
     }
-    fn preparation_layout(
+    /// The decode (or MTP) Program's fixed preparation; `staging` is the
+    /// Program's staging from the registry or from Code's largest bank.
+    pub(crate) fn preparation_layout(
         &self,
-        shape: modelos_core::model::graph::ShapeClassId,
-        registry: Registry<'_>,
+        shape: ShapeClassId,
         state: port::StateLayout,
-        _: u32,
+        staging: impl FnOnce(&Self, bool) -> modelos_core::gpu::Result<StagingLayout>,
     ) -> Result<Option<port::PreparationLayout>> {
-        self.target_preparation_layout(shape, state, |model, mtp| {
-            if mtp {
-                model.mtp_program_staging_layout(registry)
-            } else {
-                model.staging_layout(registry)
-            }
-        })
-    }
-    fn preparation_layout_before_code(
-        &self,
-        shape: modelos_core::model::graph::ShapeClassId,
-        state: port::StateLayout,
-        bank: usize,
-        _: u32,
-    ) -> Result<Option<port::PreparationLayout>> {
-        self.target_preparation_layout(shape, state, |model, mtp| {
-            if mtp {
-                model.mtp_program_staging_layout_for_bank(bank)
-            } else {
-                model.staging_layout_for_bank(bank)
-            }
-        })
-    }
-    fn eager_preparation_shape(&self) -> Option<modelos_core::model::graph::ShapeClassId> {
-        Some(super::arch::HYBRID_DECODE_CLASS)
-    }
-    unsafe fn initialize_inputs(
-        &self,
-        range: MappedRange<'a>,
-        words: &'a mut [u64],
-        source: &'a mut PoolSource,
-    ) -> Result<()> {
-        if (*self.inputs.get()).is_some() {
-            return Err(Error::State);
+        let mtp = self.schema().mtp().map_err(invalid)?.is_some();
+        if !super::arch::hybrid_shapes(mtp)
+            .iter()
+            .any(|class| class.id == shape)
+        {
+            return Ok(None);
         }
-        *self.inputs.get() = Some(Inputs::after_mapping(
-            range,
-            words,
-            self.facts.sequence,
-            self.facts.batch as usize,
-            source,
-        )?);
-        Ok(())
+        let batch = self.facts().batch;
+        let copies = if mtp {
+            2 * state::Layout::for_tokens(self.schema(), 1)
+                .map_err(invalid)?
+                .layer_counts()[0] as usize
+                + 2
+        } else {
+            0
+        };
+        let (steps, rows) = if mtp {
+            (1 + 2 * batch as usize, 4 * batch as usize)
+        } else {
+            (1, 0)
+        };
+        let extra = crate::activation::preparation::StepStorage::new(steps, rows, copies)?.bytes;
+        let mut layout = crate::qwen3::execution::activation::preparation_layout(
+            staging(self, mtp).map_err(invalid)?,
+            state.metadata_bytes,
+            batch * if mtp { 3 } else { 1 },
+            extra as u64,
+        )?;
+        layout.worker_copy_max = copies;
+        Ok(Some(layout))
     }
-    unsafe fn initialize_metadata(
+    /// Write the layer table into the owner's argument frame. Returns the
+    /// arguments and the token count the owner's KV stride encodes.
+    /// # Safety
+    /// `frame` is fresh charged storage, pinned through every round reader.
+    pub(crate) unsafe fn initialize_arguments(
         &self,
-        source: Option<(MappedRange<'a>, &'a [UnsafeCell<u8>])>,
-        destination: MappedRange<'a>,
-        kv: MappedRange<'a>,
-    ) -> Result<()> {
-        if (*self.metadata.get()).is_some() {
-            return Err(Error::State);
-        }
-        let (source, cpu) = source.ok_or(Error::Invalid)?;
-        // Resources bind these aliases before Acceptance initializes arguments.
-        // Keep the exact original views; construct the serializer only once
-        // the model's actual owner-selected stride supplies its token count.
-        *self.metadata.get() = Some(Metadata {
-            source,
-            cpu,
-            destination,
-            kv,
-        });
-        Ok(())
-    }
-    unsafe fn initialize_arguments(
-        &self,
-        r: Registry<'a>,
         frame: &'a mut [u8],
         kv: MappedRange<'a>,
         stride: u64,
-    ) -> Result<()> {
-        if (*self.arguments.get()).is_some() {
-            return Err(Error::State);
+    ) -> Result<(Arguments<'a>, u32)> {
+        let row = state::Layout::for_tokens(self.schema(), 1)
+            .map_err(invalid)?
+            .kv_row_bytes();
+        let tokens = state::Layout::for_tokens(self.schema(), (stride / row - 1) as u32)
+            .map_err(invalid)?
+            .kv_tokens();
+        let (_, runtime) = frame_layout(self)?;
+        let count = self.facts().layers as usize;
+        let layers = frame.as_mut_ptr().cast::<Layer<'a>>();
+        for i in 0..count {
+            layers.add(i).write(self.layer(i as u32).map_err(invalid)?);
         }
-        let m = self.live()?;
-        m.validate_registry(r).map_err(invalid)?;
-        *self.arguments.get() = Some(Frame::for_model(m)?.initialize(m, frame, kv, stride)?);
-        Ok(())
-    }
-    unsafe fn retire(&self) {
-        *self.preparation.get() = None;
-        *self.arguments.get() = None;
-        *self.inputs.get() = None;
-        *self.port.get() = None;
-        *self.metadata.get() = None;
-        *self.model.get() = None;
-    }
-    unsafe fn initialize_program_preparation(
-        &self,
-        _owner: u64,
-        image: modelos_core::memory::ObjectId,
-        preparation: modelos_core::model::PreparationHandoff<'a>,
-    ) -> Result<()> {
-        let retained = &mut *self.preparation.get();
-        if retained.is_some() {
-            return Err(Error::State);
-        }
-        *retained = Some(Preparation::new(image, preparation)?);
-        Ok(())
-    }
-    unsafe fn bind_execution(
-        &'a self,
-        channel: Channel<'a>,
-        queue_id: u32,
-        flights: &'a mut [Flight],
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        mappings: &'a [&'a Mapping],
-        scratch: MappedRange<'a>,
-        kv_slots: u32,
-        compute_units: u32,
-    ) -> core::result::Result<port::Binding<'a>, port::BindFailure<'a>> {
-        use port::BindFailure;
-        let Some(preparation) = (&*self.preparation.get()).as_ref() else {
-            return Err(BindFailure::Channel(Error::State, channel));
-        };
-        let prepared = (|| {
-            let m = self.live()?;
-            let args = (&mut *self.arguments.get()).take().ok_or(Error::State)?;
-
-            let metadata = (&*self.metadata.get()).as_ref().ok_or(Error::State)?;
-
-            let l = metadata::Layout::for_model(m.schema(), args.tokens).map_err(invalid)?;
-            *self.port.get() = Some(
-                metadata::Port::after_mapping(
-                    l,
-                    metadata.source,
-                    metadata.cpu,
-                    metadata.destination,
-                    metadata.kv,
-                )
-                .map_err(invalid)?,
-            );
-            let metadata = (&*self.port.get()).as_ref().unwrap();
-            // One 512-thread CTA per SM is the sampler's scheduling budget,
-            // as in the existing native path, not a physical device limit.
-            let rounds = Rounds::after_mapping(
-                m,
-                args.layers,
-                scratch,
-                args.state,
-                metadata,
-                kv_slots,
-                sampling::Device {
-                    compute_units,
-                    max_threads_per_sm: 512,
-                },
-            )
-            .map_err(invalid)?;
-            let inputs = (&mut *self.inputs.get()).take().ok_or(Error::State)?;
-            Ok((m, rounds, args.runtime, inputs))
-        })();
-        let (m, rounds, runtime, inputs) = match prepared {
-            Ok(p) => p,
-            Err(e) => return Err(BindFailure::Channel(e, channel)),
-        };
-        let binding = Binding::after_hybrid_activation(
-            channel,
-            queue_id,
-            flights,
-            m,
-            rounds,
-            registry,
-            storage,
-            mappings,
-            inputs,
-            preparation,
-        )
-        .map_err(|(e, c)| BindFailure::Channel(e, c))?;
-        // This is the SAME runtime slot type and owner path used by Qwen.
-        let slot = &mut *runtime;
-        debug_assert!(slot.is_none());
-        *slot = Some(RuntimeSlot::new(binding));
-        if matches!(self.state_contract.draft, port::HistoryWrites::Shadowed) {
-            let worker = &self.mtp_worker;
-            let cpu = match worker.bind() {
-                Ok(cpu) => cpu,
-                Err(error) => {
-                    return Err(BindFailure::Binding(
-                        error,
-                        slot.as_mut().unwrap().binding().expect("retained binding"),
-                    ))
-                }
-            };
-            slot.as_mut().unwrap().attach_mtp_worker(worker, cpu);
-            // Publish only after the returned Binding owns the device and
-            // worker reference. Even wake refusal keeps that same Binding.
-            if let Err(error) = worker.publish() {
-                return Err(BindFailure::Binding(
-                    error,
-                    slot.as_mut().unwrap().binding().expect("retained binding"),
-                ));
-            }
-        }
-        let retained = slot
-            .as_mut()
-            .unwrap()
-            .binding()
-            .expect("initial retained runtime");
-        Ok(retained)
-    }
-}
-
-#[cfg(test)]
-mod state_contract_tests {
-    use modelos_core::model::{HistoryWrites, StateContract};
-
-    #[test]
-    fn hybrid_qwen_separates_in_place_recurrence_from_shadowed_drafts() {
-        assert_eq!(
-            super::hybrid_state_contract(false),
-            StateContract {
-                recurrent: HistoryWrites::InPlace,
-                draft: HistoryWrites::Absent,
-            }
-        );
-        assert_eq!(
-            super::hybrid_state_contract(true),
-            StateContract {
-                recurrent: HistoryWrites::InPlace,
-                draft: HistoryWrites::Shadowed,
-            }
-        );
+        let runtime = frame
+            .as_mut_ptr()
+            .add(runtime)
+            .cast::<Option<RuntimeSlot<'a>>>();
+        runtime.write(None);
+        Ok((
+            Arguments {
+                layers: core::slice::from_raw_parts(layers, count),
+                runtime,
+                state: kv,
+            },
+            tokens,
+        ))
     }
 }

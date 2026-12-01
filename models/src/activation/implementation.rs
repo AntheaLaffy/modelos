@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
-//! Image-selected model activation ports. Native Images currently carry the
-//! Qwen tensor schema with one native Program implementation; Graph/Flash has a
-//! distinct schema and must supply a complete binding before it can join here.
-//! Selection uses the checked Image ABI and tensor contract, never its name,
-//! disk ordinal, a captured address or a compiled model configuration.
+//! Image-selected model activation ports: one Context for every native Image
+//! (Qwen3 dense and Qwen3.5 hybrid) and Flash's for graph Images. Selection
+//! uses the checked Image ABI and tensor contract, never its name, disk
+//! ordinal, a captured address or a compiled model configuration.
 use crate::{
     flash,
     qwen3::{self, execution as qwen},
+    qwen3_5,
 };
 use core::{alloc::Layout, cell::UnsafeCell};
 use modelos_core::memory::state::transfer::MappedRange;
@@ -19,32 +19,60 @@ use modelos_core::{
     },
     image::{modules::Registry, Header, NativeBinding, NativeDirectory},
     memory::PoolSource,
+    model::{
+        graph::{ShapeClass, ShapeClassId},
+        HistoryWrites, StateContract,
+    },
     Error, Result,
 };
 
+/// A native Image's model: Qwen3 dense, or Qwen3.5 hybrid when the Image
+/// carries the inline `modelos.qwen3_5` schema. Both run on the one native
+/// compiler and runtime; only their recipes differ.
+enum Live<'a> {
+    Dense(qwen3::Model<'a>),
+    Hybrid(qwen3_5::Model<'a>),
+}
+enum Arguments<'a> {
+    Dense(qwen::activation::Arguments<'a>),
+    Hybrid(qwen3_5::activation::Arguments<'a>),
+}
+enum Metadata<'a> {
+    Dense(qwen::NativeInputs<'a>),
+    /// The hybrid views, until the owner's KV stride gives the token count.
+    Views(MappedRange<'a>, &'a [UnsafeCell<u8>], MappedRange<'a>, MappedRange<'a>),
+    Hybrid(qwen3_5::metadata::Port<'a>),
+}
+/// The one native model context. What differs between models is the
+/// Image's: its facts, graph, shapes and state contract.
 struct Context<'a> {
-    qwen: UnsafeCell<Option<qwen3::Model<'a>>>,
+    model: UnsafeCell<Option<Live<'a>>>,
     facts: Header,
+    state_contract: StateContract,
     architecture: &'a [u8],
+    shapes: &'static [ShapeClass<'static>],
+    eager: ShapeClassId,
     inputs: UnsafeCell<Option<qwen::Inputs<'a>>>,
-    metadata: UnsafeCell<Option<qwen::NativeInputs<'a>>>,
-    arguments: UnsafeCell<Option<qwen::activation::Arguments<'a>>>,
-    preparation: UnsafeCell<Option<crate::activation::preparation::Preparation<'a, qwen::preparation::Geometry>>>,
+    metadata: UnsafeCell<Option<Metadata<'a>>>,
+    arguments: UnsafeCell<Option<Arguments<'a>>>,
+    preparation: UnsafeCell<
+        Option<crate::activation::preparation::Preparation<'a, qwen::preparation::Geometry>>,
+    >,
+    mtp_worker: qwen::mtp::MtpWorker<'a>,
 }
 
-const fn dense_state_contract() -> modelos_core::model::StateContract {
-    modelos_core::model::StateContract {
-        recurrent: modelos_core::model::HistoryWrites::Absent,
-        draft: modelos_core::model::HistoryWrites::Absent,
-    }
-}
-const fn flash_state_contract(has_draft: bool) -> modelos_core::model::StateContract {
-    modelos_core::model::StateContract {
-        recurrent: modelos_core::model::HistoryWrites::InPlace,
-        draft: if has_draft {
-            modelos_core::model::HistoryWrites::Shadowed
+/// Recurrent state is written in place; a declared draft writes shadowed.
+const fn state_contract(recurrent: bool, draft: bool) -> StateContract {
+    StateContract {
+        recurrent: if recurrent {
+            HistoryWrites::InPlace
         } else {
-            modelos_core::model::HistoryWrites::Absent
+            HistoryWrites::Absent
+        },
+        draft: if draft {
+            HistoryWrites::Shadowed
+        } else {
+            HistoryWrites::Absent
         },
     }
 }
@@ -994,16 +1022,12 @@ pub struct Models;
 pub static FACTORY: Models = Models;
 impl modelos_core::model::Factory for Models {
     fn native_layout(&self, directory: &NativeDirectory<'_>) -> Result<Layout> {
-        if matches!(
-            directory.tensor_inline_named(b"modelos.qwen3_5"),
-            Ok(Some(_))
-        ) {
-            return crate::qwen3_5::activation::native_layout(directory);
+        if !qwen3_5::activation::validate(directory)? {
+            if directory.metadata().family != 0 {
+                return Err(Error::Invalid);
+            }
+            qwen3::validate(directory).map_err(|_| Error::Invalid)?;
         }
-        if directory.metadata().family != 0 {
-            return Err(Error::Invalid);
-        }
-        qwen3::validate(directory).map_err(|_| Error::Invalid)?;
         Ok(Layout::new::<Context<'static>>())
     }
     /// A graph Image is Flash's. `flash::Model::parse` is the schema check;
@@ -1028,7 +1052,7 @@ impl modelos_core::model::Factory for Models {
             return Err(Error::Invalid);
         }
         let model = flash::Model::parse(directory.input()).map_err(|_| Error::Invalid)?;
-        let state_contract = flash_state_contract(model.composed_draft_declared()?);
+        let state_contract = state_contract(true, model.composed_draft_declared()?);
         let execution_rows = model.execution_rows();
         // The pool this Image's Expert grid sizes, at the floor `adopt` never
         // goes below: one RAM chunk Object per `POOL_CHUNK` slots and the
@@ -1107,45 +1131,66 @@ impl modelos_core::model::Factory for Models {
         (*context).cache_chunks_count.set(chunks);
         Ok(&*context)
     }
+    /// `native_layout` admitted this directory and sized `storage` for it.
     unsafe fn bind_native<'a>(
         &self,
         binding: NativeBinding<'a>,
         storage: &'a mut [u8],
     ) -> Result<&'a dyn modelos_core::model::Model<'a>> {
-        if matches!(
-            binding.directory().tensor_inline_named(b"modelos.qwen3_5"),
-            Ok(Some(_))
-        ) {
-            return crate::qwen3_5::activation::bind_native(binding, storage);
-        }
-        let layout =
-            <Self as modelos_core::model::Factory>::native_layout(self, binding.directory())?;
+        let layout = Layout::new::<Context<'a>>();
         if storage.len() != layout.size() || storage.as_ptr() as usize % layout.align() != 0 {
             return Err(Error::Invalid);
         }
+        let hybrid = matches!(
+            binding.directory().tensor_inline_named(b"modelos.qwen3_5"),
+            Ok(Some(_))
+        );
+        let (model, facts, contract, architecture, shapes, eager) = if hybrid {
+            let m = qwen3_5::Model::bind_inline(binding).map_err(|_| Error::Invalid)?;
+            let mtp = m.schema().mtp().map_err(|_| Error::Invalid)?.is_some();
+            let architecture = m.architecture().map_err(|_| Error::Invalid)?;
+            let facts = m.facts();
+            (
+                Live::Hybrid(m),
+                facts,
+                state_contract(true, mtp),
+                architecture,
+                qwen3_5::arch::hybrid_shapes(mtp),
+                qwen3_5::arch::HYBRID_DECODE_CLASS,
+            )
+        } else {
+            let m = qwen3::Model::bind(binding).map_err(|_| Error::Invalid)?;
+            let architecture = m.architecture().map_err(|_| Error::Invalid)?;
+            let facts = m.facts();
+            (
+                Live::Dense(m),
+                facts,
+                state_contract(false, false),
+                architecture,
+                qwen3::arch::dense_shapes(),
+                qwen3::arch::DENSE_SAMPLE_CLASS,
+            )
+        };
         let context = storage.as_mut_ptr().cast::<Context<'a>>();
-        if binding.directory().metadata().family != 0 {
-            return Err(Error::Invalid);
-        }
-        qwen3::validate(binding.directory()).map_err(|_| Error::Invalid)?;
-        let qwen = qwen3::Model::bind(binding).map_err(|_| Error::Invalid)?;
-        let facts = qwen.facts();
-        let architecture = qwen.architecture().map_err(|_| Error::Invalid)?;
         context.write(Context {
-            qwen: UnsafeCell::new(Some(qwen)),
+            model: UnsafeCell::new(Some(model)),
             facts,
+            state_contract: contract,
             architecture,
+            shapes,
+            eager,
             inputs: UnsafeCell::new(None),
             metadata: UnsafeCell::new(None),
             arguments: UnsafeCell::new(None),
             preparation: UnsafeCell::new(None),
+            mtp_worker: qwen::mtp::MtpWorker::new(),
         });
         Ok(&*context)
     }
 }
 impl<'a> Context<'a> {
-    fn live(&self) -> Result<&qwen3::Model<'a>> {
-        unsafe { (&*self.qwen.get()).as_ref().ok_or(Error::State) }
+    fn live(&self) -> Result<&Live<'a>> {
+        unsafe { (&*self.model.get()).as_ref().ok_or(Error::State) }
     }
 }
 impl<'a> modelos_core::model::Model<'a> for Context<'a> {
@@ -1154,27 +1199,39 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
     }
     fn execution_graph(
         &self,
-        shape: modelos_core::model::graph::ShapeClassId,
+        shape: ShapeClassId,
     ) -> modelos_core::gpu::Result<modelos_core::model::ModelGraphBinding<'_>> {
-        let graph =
-            modelos_core::model::graph::Graph::parse(self.architecture)
-                .map(|graph| graph.with_shape_classes(qwen3::arch::dense_shapes()))
-                .map_err(|_| modelos_core::gpu::Error::Invalid)?;
+        let graph = modelos_core::model::graph::Graph::parse(self.architecture)
+            .map(|graph| graph.with_shape_classes(self.shapes))
+            .map_err(|_| modelos_core::gpu::Error::Invalid)?;
         modelos_core::model::ModelGraphBinding::new(graph, shape)
     }
-    fn state_contract(&self) -> modelos_core::model::StateContract {
-        dense_state_contract()
+    fn state_contract(&self) -> StateContract {
+        self.state_contract
     }
     fn validate_registry(&self, registry: Registry<'_>) -> modelos_core::gpu::Result<()> {
-        self.live()
-            .map_err(|_| modelos_core::gpu::Error::Invalid)?
-            .validate_registry(registry)
+        match self.live().map_err(|_| modelos_core::gpu::Error::Invalid)? {
+            Live::Dense(m) => m.validate_registry(registry),
+            Live::Hybrid(m) => m.validate_registry(registry),
+        }
     }
+    /// Dense and speculative state start at one prompt Step; the owner grows
+    /// the pool from actual Request demand, up to the Image's ceiling.
     fn state_layout(&self) -> Result<modelos_core::model::StateLayout> {
-        self.state_layout_for_tokens(self.facts.sequence)
+        let f = self.facts;
+        self.state_layout_for_tokens(match self.state_contract {
+            StateContract { recurrent: HistoryWrites::InPlace, draft: HistoryWrites::Absent } => {
+                f.kv_slots.saturating_sub(1)
+            }
+            StateContract { recurrent: HistoryWrites::InPlace, .. } => f.sequence.min(f.rows),
+            _ => f.sequence,
+        })
     }
     fn state_layout_for_tokens(&self, tokens: u32) -> Result<modelos_core::model::StateLayout> {
-        let s = qwen::activation::StateLayout::for_tokens(self.live()?, tokens)?;
+        let s = match self.live()? {
+            Live::Hybrid(m) => return m.state_layout_for(tokens),
+            Live::Dense(m) => qwen::activation::StateLayout::for_tokens(m, tokens)?,
+        };
         Ok(modelos_core::model::StateLayout {
             kv_tokens: s.kv_tokens,
             kv_stride: s.kv_stride,
@@ -1189,7 +1246,10 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         &self,
         registry: Registry<'_>,
     ) -> Result<modelos_core::model::ExecutionLayout> {
-        let p = qwen::activation::ExecutionLayout::for_model(self.live()?, registry)?;
+        let p = match self.live()? {
+            Live::Hybrid(m) => return m.execution_layout(registry),
+            Live::Dense(m) => qwen::activation::ExecutionLayout::for_model(m, registry)?,
+        };
         Ok(modelos_core::model::ExecutionLayout {
             staging: p.staging,
             frame: p.frame,
@@ -1198,48 +1258,55 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
     }
     fn preparation_layout(
         &self,
-        shape: modelos_core::model::graph::ShapeClassId,
+        shape: ShapeClassId,
         registry: Registry<'_>,
         state: modelos_core::model::StateLayout,
         compute_units: u32,
     ) -> Result<Option<modelos_core::model::PreparationLayout>> {
-        if shape != qwen3::arch::DENSE_SAMPLE_CLASS {
-            return Ok(None);
+        match self.live()? {
+            Live::Hybrid(m) => m.preparation_layout(shape, state, |m, mtp| {
+                if mtp {
+                    m.mtp_program_staging_layout(registry)
+                } else {
+                    m.staging_layout(registry)
+                }
+            }),
+            Live::Dense(_) if shape != qwen3::arch::DENSE_SAMPLE_CLASS => Ok(None),
+            Live::Dense(_) => {
+                let layout = modelos_core::model::Model::execution_layout_for_device(
+                    self,
+                    registry,
+                    compute_units,
+                )?;
+                self.dense_preparation(layout.staging, state)
+            }
         }
-        let layout =
-            modelos_core::model::Model::execution_layout_for_device(self, registry, compute_units)?;
-        qwen::activation::preparation_layout(
-            layout.staging,
-            state.metadata_bytes,
-            self.facts.batch,
-            modelos_core::gpu::program::Timing::BYTES,
-        )
-        .map(Some)
     }
     fn preparation_layout_before_code(
         &self,
-        shape: modelos_core::model::graph::ShapeClassId,
+        shape: ShapeClassId,
         state: modelos_core::model::StateLayout,
         bank: usize,
         _compute_units: u32,
     ) -> Result<Option<modelos_core::model::PreparationLayout>> {
-        if shape != qwen3::arch::DENSE_SAMPLE_CLASS {
-            return Ok(None);
+        match self.live()? {
+            Live::Hybrid(m) => m.preparation_layout(shape, state, |m, mtp| {
+                if mtp {
+                    m.mtp_program_staging_layout_for_bank(bank)
+                } else {
+                    m.staging_layout_for_bank(bank)
+                }
+            }),
+            Live::Dense(_) if shape != qwen3::arch::DENSE_SAMPLE_CLASS => Ok(None),
+            Live::Dense(m) => self.dense_preparation(
+                m.native_staging_layout_for_bank(bank)
+                    .map_err(|_| Error::Invalid)?,
+                state,
+            ),
         }
-        let staging = self
-            .live()?
-            .native_staging_layout_for_bank(bank)
-            .map_err(|_| Error::Invalid)?;
-        qwen::activation::preparation_layout(
-            staging,
-            state.metadata_bytes,
-            self.facts.batch,
-            modelos_core::gpu::program::Timing::BYTES,
-        )
-        .map(Some)
     }
-    fn eager_preparation_shape(&self) -> Option<modelos_core::model::graph::ShapeClassId> {
-        Some(qwen3::arch::DENSE_SAMPLE_CLASS)
+    fn eager_preparation_shape(&self) -> Option<ShapeClassId> {
+        Some(self.eager)
     }
     unsafe fn initialize_inputs(
         &self,
@@ -1250,16 +1317,17 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         if (*self.inputs.get()).is_some() {
             return Err(Error::State);
         }
-        let facts = self.facts;
         *self.inputs.get() = Some(qwen::Inputs::after_mapping(
             range,
             words,
-            facts.sequence,
-            facts.batch as usize,
+            self.facts.sequence,
+            self.facts.batch as usize,
             source,
         )?);
         Ok(())
     }
+    /// The hybrid keeps its views until the owner's KV stride gives the
+    /// serializer its token count, in `initialize_arguments`.
     unsafe fn initialize_metadata(
         &self,
         source: Option<(MappedRange<'a>, &'a [UnsafeCell<u8>])>,
@@ -1269,10 +1337,11 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         if (*self.metadata.get()).is_some() {
             return Err(Error::State);
         }
-        if source.is_some() {
-            return Err(Error::Invalid);
-        }
-        *self.metadata.get() = Some(qwen::NativeInputs::new(destination, kv));
+        *self.metadata.get() = Some(match (self.live()?, source) {
+            (Live::Dense(_), _) => Metadata::Dense(qwen::NativeInputs::new(destination, kv)),
+            (Live::Hybrid(_), Some((source, cpu))) => Metadata::Views(source, cpu, destination, kv),
+            (Live::Hybrid(_), None) => return Err(Error::Invalid),
+        });
         Ok(())
     }
     unsafe fn initialize_arguments(
@@ -1285,14 +1354,27 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         if (*self.arguments.get()).is_some() {
             return Err(Error::State);
         }
-        *self.arguments.get() = Some(
-            qwen::activation::ExecutionLayout::for_model(self.live()?, registry)?.initialize(
-                self.live()?,
-                frame,
-                kv,
-                stride,
-            )?,
-        );
+        let arguments = match self.live()? {
+            Live::Dense(m) => Arguments::Dense(
+                qwen::activation::ExecutionLayout::for_model(m, registry)?
+                    .initialize(m, frame, kv, stride)?,
+            ),
+            Live::Hybrid(m) => {
+                let (arguments, tokens) = m.initialize_arguments(frame, kv, stride)?;
+                let metadata = &mut *self.metadata.get();
+                let Some(Metadata::Views(source, cpu, destination, kv)) = *metadata else {
+                    return Err(Error::State);
+                };
+                let layout = qwen3_5::metadata::Layout::for_model(m.schema(), tokens)
+                    .map_err(|_| Error::Invalid)?;
+                *metadata = Some(Metadata::Hybrid(
+                    qwen3_5::metadata::Port::after_mapping(layout, source, cpu, destination, kv)
+                        .map_err(|_| Error::Invalid)?,
+                ));
+                Arguments::Hybrid(arguments)
+            }
+        };
+        *self.arguments.get() = Some(arguments);
         Ok(())
     }
     unsafe fn retire(&self) {
@@ -1302,7 +1384,7 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         *self.arguments.get() = None;
         *self.inputs.get() = None;
         *self.metadata.get() = None;
-        *self.qwen.get() = None;
+        *self.model.get() = None;
     }
     unsafe fn initialize_program_preparation(
         &self,
@@ -1331,82 +1413,106 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
     ) -> core::result::Result<modelos_core::model::Binding<'a>, modelos_core::model::BindFailure<'a>>
     {
         use modelos_core::model::BindFailure;
-        let qwen = match self.live() {
-            Ok(q) => q,
-            Err(e) => return Err(BindFailure::Channel(e, channel)),
-        };
-        let preparation = match (&*self.preparation.get()).as_ref() {
-            Some(preparation) => preparation,
-            None => return Err(BindFailure::Channel(Error::State, channel)),
-        };
         let prepared = (|| {
-            let metadata = (&*self.metadata.get()).as_ref().ok_or(Error::State)?;
+            let preparation = (&*self.preparation.get()).as_ref().ok_or(Error::State)?;
             let arguments = (&mut *self.arguments.get()).take().ok_or(Error::State)?;
-            let slot = arguments.runtime;
-            arguments
-                .rounds(
-                    self.live()?,
-                    registry,
-                    scratch,
-                    metadata,
-                    kv_slots,
-                    compute_units,
-                )
-                .map(|rounds| (rounds, slot))
+            let inputs = (&mut *self.inputs.get()).take().ok_or(Error::State)?;
+            Ok(match (self.live()?, arguments, (&*self.metadata.get()).as_ref()) {
+                (Live::Dense(m), Arguments::Dense(a), Some(Metadata::Dense(metadata))) => {
+                    let slot = a.runtime;
+                    let rounds =
+                        a.rounds(m, registry, scratch, metadata, kv_slots, compute_units)?;
+                    (slot, Ok((m, rounds, preparation, inputs)))
+                }
+                (Live::Hybrid(m), Arguments::Hybrid(a), Some(Metadata::Hybrid(metadata))) => {
+                    // One 512-thread CTA per SM is the sampler's scheduling
+                    // budget, as in the dense path, not a physical device limit.
+                    let rounds = qwen3_5::rounds::Rounds::after_mapping(
+                        m,
+                        a.layers,
+                        scratch,
+                        a.state,
+                        metadata,
+                        kv_slots,
+                        qwen3_5::sampling::Device {
+                            compute_units,
+                            max_threads_per_sm: 512,
+                        },
+                    )
+                    .map_err(|_| Error::Invalid)?;
+                    (a.runtime, Err((m, rounds, preparation, inputs)))
+                }
+                _ => return Err(Error::State),
+            })
         })();
-        let (rounds, slot) = match prepared {
-            Ok(r) => r,
+        let (slot, prepared) = match prepared {
+            Ok(p) => p,
             Err(e) => return Err(BindFailure::Channel(e, channel)),
         };
-        let inputs = match (&mut *self.inputs.get()).take() {
-            Some(inputs) => inputs,
-            None => return Err(BindFailure::Channel(Error::State, channel)),
-        };
-        let binding = qwen::Binding::after_activation(
-            channel, queue_id, flights, qwen, registry, storage, mappings,
-            inputs, preparation, rounds,
-        )
+        let binding = match prepared {
+            Ok((m, rounds, preparation, inputs)) => qwen::Binding::after_activation(
+                channel, queue_id, flights, m, registry, storage, mappings, inputs, preparation,
+                rounds,
+            ),
+            Err((m, rounds, preparation, inputs)) => qwen::Binding::after_hybrid_activation(
+                channel, queue_id, flights, m, rounds, registry, storage, mappings, inputs,
+                preparation,
+            ),
+        }
         .map_err(|(e, c)| BindFailure::Channel(e, c))?;
+        // Qwen3 and Qwen3.5 share this runtime slot type and owner path.
         let slot: &'a mut Option<qwen::RuntimeSlot<'a>> = &mut *slot;
-        debug_assert!(slot.is_none());
-        *slot = Some(qwen::RuntimeSlot::new(binding));
-        let retained = slot
-            .as_mut()
-            .expect("a just-retained runtime")
-            .binding()
-            .expect("initial runtime binding");
-        Ok(retained)
+        let runtime = slot.insert(qwen::RuntimeSlot::new(binding));
+        if matches!(self.state_contract.draft, HistoryWrites::Shadowed) {
+            // Publish only after the returned Binding owns the device and
+            // worker reference. Even wake refusal keeps that same Binding.
+            let worker = &self.mtp_worker;
+            let published = worker.bind().and_then(|cpu| {
+                runtime.attach_mtp_worker(worker, cpu);
+                worker.publish()
+            });
+            if let Err(error) = published {
+                let binding = runtime.binding().expect("retained binding");
+                return Err(BindFailure::Binding(error, binding));
+            }
+        }
+        Ok(runtime.binding().expect("initial runtime binding"))
+    }
+}
+impl Context<'_> {
+    fn dense_preparation(
+        &self,
+        staging: modelos_core::gpu::program::StagingLayout,
+        state: modelos_core::model::StateLayout,
+    ) -> Result<Option<modelos_core::model::PreparationLayout>> {
+        qwen::activation::preparation_layout(
+            staging,
+            state.metadata_bytes,
+            self.facts.batch,
+            modelos_core::gpu::program::Timing::BYTES,
+        )
+        .map(Some)
     }
 }
 
 #[cfg(test)]
 mod state_contract_tests {
-    #[test]
-    fn dense_qwen_declares_only_versioned_kv() {
-        assert_eq!(
-            super::dense_state_contract(),
-            modelos_core::model::StateContract {
-                recurrent: modelos_core::model::HistoryWrites::Absent,
-                draft: modelos_core::model::HistoryWrites::Absent,
-            }
-        );
-    }
+    use modelos_core::model::{HistoryWrites, StateContract};
 
     #[test]
-    fn flash_declares_in_place_recurrence_and_only_real_draft_writes() {
+    fn dense_writes_only_kv_and_recurrent_models_shadow_only_real_drafts() {
+        let contract = |recurrent, draft| StateContract { recurrent, draft };
         assert_eq!(
-            super::flash_state_contract(false),
-            modelos_core::model::StateContract {
-                recurrent: modelos_core::model::HistoryWrites::InPlace,
-                draft: modelos_core::model::HistoryWrites::Absent,
-            }
+            super::state_contract(false, false),
+            contract(HistoryWrites::Absent, HistoryWrites::Absent)
         );
         assert_eq!(
-            super::flash_state_contract(true),
-            modelos_core::model::StateContract {
-                recurrent: modelos_core::model::HistoryWrites::InPlace,
-                draft: modelos_core::model::HistoryWrites::Shadowed,
-            }
+            super::state_contract(true, false),
+            contract(HistoryWrites::InPlace, HistoryWrites::Absent)
+        );
+        assert_eq!(
+            super::state_contract(true, true),
+            contract(HistoryWrites::InPlace, HistoryWrites::Shadowed)
         );
     }
 }
