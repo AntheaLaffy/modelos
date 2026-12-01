@@ -292,3 +292,94 @@ fn vram_shares_use_u64_bytes_and_creation_keeps_class_with_share() {
         assert_eq!(http::route(line), http::Route::Unknown);
     }
 }
+
+#[test]
+fn a_partial_head_waits_until_the_buffer_is_full_and_then_is_refused() {
+    let text = b"POST /generate HTTP/1.1\r\nContent-Len";
+    assert_eq!(http::head(text, text.len(), 64), http::Progress::Pending);
+    assert_eq!(http::head(text, text.len(), text.len()), http::Progress::Invalid);
+    // Only the first `have` bytes are the head, however long the buffer is.
+    let full = b"POST /generate HTTP/1.1\r\n\r\n";
+    assert_eq!(http::head(full, 10, 64), http::Progress::Pending);
+    assert_eq!(http::head(b"\x01\x02 nonsense\r\n\r\n", 15, 64), http::Progress::Invalid);
+}
+
+#[test]
+fn a_body_length_must_be_one_decimal_that_fits() {
+    let body = |value: &str| {
+        let (bytes, have) =
+            head(&std::format!("POST /generate HTTP/1.1\r\nContent-Length: {value}\r\n\r\n"));
+        match http::head(&bytes, have, http::HEAD_BYTES) {
+            http::Progress::Complete { body, used, .. } => Some((body, used == have)),
+            http::Progress::Invalid => None,
+            other => panic!("unexpected {other:?}"),
+        }
+    };
+    assert_eq!(body("0"), Some((0, true)));
+    assert_eq!(body("1234"), Some((1234, true)));
+    assert_eq!(body("-1"), None);
+    assert_eq!(body("12x"), None);
+    assert_eq!(body(""), None);
+    assert_eq!(body("18446744073709551616"), None);
+    assert_eq!(body("00000000000000000001"), None);
+}
+
+#[test]
+fn a_head_with_more_headers_than_the_parser_holds_is_refused() {
+    let line = |count: usize| {
+        let mut text = std::string::String::from("GET /health HTTP/1.1\r\n");
+        for i in 0..count {
+            text.push_str(&std::format!("X-{i}: v\r\n"));
+        }
+        text.push_str("\r\n");
+        text
+    };
+    let (bytes, have) = head(&line(64));
+    assert!(matches!(
+        http::head(&bytes, have, 4096),
+        http::Progress::Complete { .. }
+    ));
+    let (bytes, have) = head(&line(65));
+    assert_eq!(http::head(&bytes, have, 4096), http::Progress::Invalid);
+}
+
+#[test]
+fn ordinals_are_whole_decimal_u64s() {
+    assert_eq!(http::ordinal(b"0"), Some(0));
+    assert_eq!(http::ordinal(b"18446744073709551615"), Some(u64::MAX));
+    assert_eq!(http::ordinal(b"18446744073709551616"), None);
+    assert_eq!(http::ordinal(b""), None);
+    assert_eq!(http::ordinal(b"7 "), None);
+    assert_eq!(http::ordinal(b"+7"), None);
+}
+
+#[test]
+fn a_json_head_needs_room_for_its_whole_text_and_the_end_event_is_fixed() {
+    let mut out = [0u8; 256];
+    let n = http::content_length(http::NOT_FOUND, 1234, &mut out).unwrap();
+    let text = std::str::from_utf8(&out[..n]).unwrap();
+    assert!(text.starts_with("HTTP/1.1 404 Not Found\r\n"));
+    assert!(text.contains("Content-Length: 1234\r\n"));
+    assert!(http::content_length(http::OK, 1234, &mut out[..n]).is_some());
+    assert!(http::content_length(http::NOT_FOUND, 1234, &mut out[..n - 1]).is_none());
+
+    let mut end = [0u8; 64];
+    let n = http::terminal(&mut end).unwrap();
+    assert_eq!(&end[..n], b"e\r\ndata: [DONE]\n\n\r\n0\r\n\r\n");
+    assert!(http::terminal(&mut end[..n - 1]).is_none());
+}
+
+#[test]
+fn chunk_parts_join_in_order_and_size_the_chunk_in_unpadded_hex() {
+    let mut out = [0u8; 64];
+    let n = http::chunk_parts(&[b"ab", b"", b"cde"], &mut out).unwrap();
+    assert_eq!(&out[..n], b"5\r\nabcde\r\n");
+    let n = http::chunk_parts(&[], &mut out).unwrap();
+    assert_eq!(&out[..n], b"0\r\n\r\n");
+    let sixteen = [b'x'; 16];
+    let n = http::chunk_parts(&[&sixteen[..10], &sixteen[10..]], &mut out).unwrap();
+    assert_eq!(&out[..n], b"10\r\nxxxxxxxxxxxxxxxx\r\n");
+    // Exactly the frame fits; one byte less does not.
+    assert!(http::chunk_parts(&[&sixteen], &mut out[..n]).is_some());
+    assert!(http::chunk_parts(&[&sixteen], &mut out[..n - 1]).is_none());
+}
