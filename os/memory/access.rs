@@ -199,3 +199,52 @@ pub unsafe fn observe_state<const O: usize, const R: usize>(
     }
     Ok(last)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn usage(slot: u32, notifications: u64) -> StateUsage {
+        StateUsage {
+            object: ObjectId { namespace: 1, slot },
+            version: 3,
+            offset: 0,
+            bytes: 4096,
+            bank: 0,
+            role: 0,
+            layer: 0,
+            counts: AccessCounts {
+                notifications,
+                accesses: 0,
+                subregions: 0,
+            },
+        }
+    }
+
+    #[test]
+    fn a_counter_row_lists_only_the_objects_that_were_observed_in_order() {
+        let counter = StateCounter::new();
+        assert_eq!(counter.rows().count(), 0);
+        counter.0[2].set(Some(usage(7, 1)));
+        counter.0[0].set(Some(usage(5, 2)));
+        assert!(counter.rows().map(|row| row.object.slot).eq([5, 7]));
+    }
+
+    #[test]
+    fn counters_expose_rows_by_index_and_flatten_every_observation() {
+        let rows = [StateCounter::new(), StateCounter::new()];
+        let counters = StateCounters::new(&rows);
+        assert_eq!((counters.len(), counters.is_empty()), (2, false));
+        assert!(StateCounters::new(&[]).is_empty());
+        assert!(counters.row(2).is_none());
+        assert_eq!(counters.observations().count(), 0);
+        rows[0].0[0].set(Some(usage(1, 4)));
+        rows[1].0[0].set(Some(usage(2, 5)));
+        rows[1].0[1].set(Some(usage(3, 6)));
+        assert!(counters.row(1).is_some());
+        assert!(counters
+            .observations()
+            .map(|u| u.counts.notifications)
+            .eq([4, 5, 6]));
+    }
+}
