@@ -56,7 +56,12 @@ fn original_bootstrap_records_decode_native_identities() {
     duplicated.extend_from_slice(&288u32.to_le_bytes());
     duplicated.extend_from_slice(&[0; 16]);
     duplicated.extend_from_slice(&wire);
-    assert_eq!(Contexts::parse(&duplicated).unwrap().len(), views.len() + 1);
+    assert!(Contexts::parse(&duplicated).is_err());
+    for (index, value) in [(0, 1), (34, 0)] {
+        let mut malformed = wire.clone();
+        set(&mut malformed, index, value);
+        assert!(Context::parse(&malformed).is_err());
+    }
     assert!(Contexts::parse(&tape[..tape.len() - 1]).is_err());
     println!(
         "actual original bootstrap {} bytes/{} context records; metadata only",

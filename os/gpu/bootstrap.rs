@@ -43,7 +43,51 @@ impl Context {
         for (w, b) in words.iter_mut().zip(bytes.chunks_exact(8)) {
             *w = u64::from_le_bytes(b.try_into().unwrap());
         }
-        Ok(Self { words })
+        let c = Self { words };
+        let w = &c.words;
+        if w[0] != 2
+            || w[1..6].iter().any(|n| *n == 0 || *n > u32::MAX as u64)
+            || !matches!(w[6], 0 | 0xcec0)
+            || w[7] == 0
+            || w[7] >= u32::MAX as u64
+            || w[8] == 0
+            || w[8] & 4095 != 0
+            || w[9] != 65536
+            || w[8].checked_add(w[9] + 4096).is_none_or(|n| n > 1 << 40)
+            || w[26] != 0
+            || w[27] != 1024
+            || w[28] != 8192
+            || w[29] != w[8] + w[9]
+            || w[30] != 4096
+            || w[31] == 0
+            || w[31] & 4095 != 0
+            || w[31].checked_add(PAGE).is_none()
+            || w[32] == 0
+            || w[32] & 4095 != 0
+            || w[33] != 65536
+            || w[32].checked_add(w[33]).is_none()
+            || w[34] != 0xcab5
+            || w[35] == 0
+            || w[35] > u32::MAX as u64
+            || w[35] == w[5]
+        {
+            return Err(Error::Invalid);
+        }
+        for i in 0..16 {
+            let page = w[10 + i];
+            if page == 0
+                || page & 4095 != 0
+                || page.checked_add(PAGE).is_none()
+                || page == w[31]
+                || w[10..10 + i].contains(&page)
+            {
+                return Err(Error::Invalid);
+            }
+        }
+        if w[10].checked_add(PAGE) != Some(w[11]) {
+            return Err(Error::Invalid);
+        }
+        Ok(c)
     }
     /// Actual RM resource identity, NOT an OS runlist channel index.
     pub fn channel(&self) -> u32 {
@@ -332,9 +376,35 @@ impl<'a> Contexts<'a> {
         let mut view = Self { tape, count: 0 };
         let mut offset = 0;
         while offset < tape.len() {
-            let (kind, _, _, _, next) = record(tape, offset)?;
+            let (kind, address, value, payload, next) = record(tape, offset)?;
             if kind == 30 {
-                view.count += 1;
+                if address != 0 || value != 0 {
+                    return Err(Error::Invalid);
+                }
+                let context = Context::parse(payload)?;
+                if view.count == 0 && context.role() != Role::Compute {
+                    return Err(Error::Invalid);
+                }
+                for i in 0..view.count {
+                    let old = view.get(i)?;
+                    if context.words[1..5] != old.words[1..5]
+                        || context.doorbell() != old.doorbell()
+                        || context.channel() == old.channel()
+                        || context.words[7] == old.words[7]
+                    {
+                        return Err(Error::Invalid);
+                    }
+                    for p in context.words[10..26]
+                        .iter()
+                        .copied()
+                        .chain([context.error_page()])
+                    {
+                        if old.words[10..26].contains(&p) || old.error_page() == p {
+                            return Err(Error::Invalid);
+                        }
+                    }
+                }
+                view.count = view.count.checked_add(1).ok_or(Error::Bounds)?;
             }
             offset = next;
         }
