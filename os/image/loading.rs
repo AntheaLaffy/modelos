@@ -431,4 +431,36 @@ mod tests {
         let t = Tensors::parse(&d, 0).unwrap();
         assert!(bank_base(&t, 1).is_err());
     }
+
+    /// A one-sector catalogue holding one native model segment on device 1.
+    fn catalogue() -> Vec<u8> {
+        let mut raw = alloc::vec![0u8; 512];
+        let mut put = |at: usize, bytes: &[u8]| raw[at..at + bytes.len()].copy_from_slice(bytes);
+        put(0, b"MOSGPU01");
+        put(8, &5u32.to_le_bytes());
+        put(16, &1u32.to_le_bytes());
+        put(24, &512u32.to_le_bytes());
+        put(28, &40u32.to_le_bytes());
+        put(32, &6u32.to_le_bytes());
+        put(36, &1u32.to_le_bytes());
+        put(48, &4096u64.to_le_bytes());
+        let sum = crate::image::checksum::crc(&raw);
+        raw[12..16].copy_from_slice(&sum.to_le_bytes());
+        raw
+    }
+
+    #[test]
+    fn the_catalogue_models_are_walked_in_order_each_exactly_once() {
+        let raw = catalogue();
+        let boot = BootCatalogue::parse(&raw, 1 << 20).unwrap();
+        assert_eq!(NativeSources::count(&boot).unwrap(), 1);
+        let mut sources = NativeSources::new();
+        let Some((0, ModelSource::Native { image })) = sources.next(&boot).unwrap() else {
+            panic!("the first model is the native Image");
+        };
+        assert_eq!((image.device, image.bytes), (1, 4096));
+        // Never reopens the first: the walk ends and stays ended.
+        assert!(sources.next(&boot).unwrap().is_none());
+        assert!(sources.next(&boot).unwrap().is_none());
+    }
 }
