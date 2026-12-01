@@ -45,26 +45,13 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
         copy: StateCopy,
         sequence: &[u32],
     ) -> Result<Self> {
-        if range.mapping().object() != reservation.object()
-            || range.mapping().object_offset() != 0
-            || reservation.handle().slot >= geometry.state_slots()
-            || reservation.writer().is_some()
-        {
-            return Err(Error::State);
-        }
         let physical = geometry
             .canonical_slot(reservation.handle().slot)
             .map_err(invalid)?;
         let current = reservation.version();
         current.checkpoint().map_err(|_| Error::Invalid)?;
         let version = match copy {
-            StateCopy::Save => current,
-            StateCopy::SavePrefix(n) => {
-                if u64::from(n) != current.position {
-                    return Err(Error::State);
-                }
-                current
-            }
+            StateCopy::Save | StateCopy::SavePrefix(_) => current,
             StateCopy::Restore(saved) => restored(current, saved)?,
         };
         let tokens = saved_tokens(
@@ -287,17 +274,11 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
         })
     }
     /// Opaque address/row/capacity-independent model schema and full selection.
-    /// Short or stale inputs change neither schema nor any output Region.
+    /// Short inputs change neither schema nor any output Region.
     pub fn encode(&self, schema: &mut [u8], regions: &mut [Region]) -> Result<CheckpointLayout> {
         let count = self.layout.space.region_capacity as usize;
         if schema.len() < self.layout.schema_bytes || regions.len() < count {
             return Err(Error::Capacity);
-        }
-        if self.reservation.writer().is_some() {
-            return Err(Error::State);
-        }
-        if self.reservation.version() != self.layout.frozen {
-            return Err(Error::Invalid);
         }
         let f = self.schema.facts();
         let [kh, vh, kd, vd, width] = self.schema.linear_geometry().map_err(invalid)?;
@@ -363,9 +344,6 @@ impl<'a> super::rounds::Rounds<'a> {
         sequence: &[u32],
     ) -> Result<Option<Checkpoint<'r, 'a>>> {
         let range = mapping(live, reservation)?;
-        if !core::ptr::eq(range.mapping(), self.state.mapping()) {
-            return Err(Error::Invalid);
-        }
         if let StateCopy::SavePrefix(n) = copy {
             let current = reservation.version();
             if n != 0 && u64::from(n) < current.position {

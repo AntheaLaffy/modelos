@@ -88,9 +88,6 @@ impl<'a> Template<'a> {
     /// Caller retains every operand through completion and excludes physical
     /// aliases with zeros, commands and code, as the common recorder requires.
     pub fn bind(&self, b: Operands<'_>) -> Result<Call> {
-        if b.zeros.bytes() < self.reset_bytes as u64 {
-            return Err(Error::Bounds);
-        }
         let zeros = b.zeros.address();
         let workspace = b.workspace.address();
         let views = [

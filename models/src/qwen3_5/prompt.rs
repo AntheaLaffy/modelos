@@ -84,9 +84,6 @@ pub fn gather_head(
     let layout = scratch.layout();
     let shape = plan.shape();
     let row = (model.facts().hidden as u64) * 2;
-    if row > u32::MAX as u64 {
-        return Err(Error::Bounds);
-    }
     let source = scratch.get(B::Hidden)?;
     let target = scratch.get(B::HeadHidden)?;
     for i in 0..shape.sequences {

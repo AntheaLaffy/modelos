@@ -106,9 +106,6 @@ impl Projection {
     ) -> Result<()> {
         let (input, weight, output) = (b.input.address(), b.weight.address(), b.output.address());
         let multiply = self.launch(recipe, entry, rows, splits, 0, &[input, weight, output, workspace.address()])?;
-        if workspace.bytes() < multiply.workspace_bytes {
-            return Err(Error::Bounds);
-        }
         let args = [rows.into(), self.columns.into(), self.inner.into(), splits.into(), reduction_rows.into()];
         let reduction = recipe.launch(recipe.entry(b"splitk")?, &args, &[workspace.address(), output])?;
         record(programs[0], op, &multiply, sink)?;
@@ -130,9 +127,6 @@ impl Projection {
     ) -> Result<()> {
         let (input, weight, output) = (b.input.address(), b.weight.address(), b.output.address());
         let l = self.launch(recipe, entry, rows, splits, semaphore.address(), &[input, weight, output, output])?;
-        if semaphore.bytes() < l.semaphore_bytes {
-            return Err(Error::Bounds);
-        }
         record(program, Op::GateTensor, &l, sink)
     }
     /// The semaphore cells a serial call of `entry` needs for `rows`.
