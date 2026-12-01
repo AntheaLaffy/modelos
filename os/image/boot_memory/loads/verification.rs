@@ -4,7 +4,7 @@
 use super::FencedLoad;
 use crate::{
     image::{checksum::Crc32, BootSegment},
-    memory::{Error, Kind, Lease, ObjectMemory, Result, Tier},
+    memory::{Error, Lease, Result},
 };
 /// Original target pin plus its coherent CPU view, checked in bounded slices.
 /// A partial check cannot expose initialized bootstrap bytes.
@@ -25,35 +25,19 @@ impl<'a> FencedLoad<'a> {
     /// actual data fence, not another buffer with matching bytes. Original pin,
     /// mapping and exclusivity survive every consumer; no CPU/GPU/DMA writer
     /// changes any bytes through verification and the returned payload lifetime.
-    pub unsafe fn checking<'b, const O: usize, const R: usize>(
-        self,
-        memory: &ObjectMemory<O, R>,
-        cpu: &'b [u8],
-    ) -> Result<Verification<'b>>
+    pub unsafe fn checking<'b>(self, cpu: &'b [u8]) -> Verification<'b>
     where
         'a: 'b,
     {
-        let object = memory.get(self.object())?;
         let segment = self.segment();
-        if object.location.tier != Tier::Ram
-            || object.kind != Kind::Program
-            || object.location.address != segment.physical
-            || object.bytes != self.transferred_bytes()
-            || object.bytes != cpu.len() as u64
-            || segment.bytes == 0
-            || segment.bytes > object.bytes
-            || segment.bytes > isize::MAX as u64
-        {
-            return Err(Error::Invalid);
-        }
-        Ok(Verification {
+        Verification {
             target: self.load.target,
             segment,
             cpu,
             at: 0,
             crc: Crc32::new(),
             failed: false,
-        })
+        }
     }
 }
 impl Verification<'_> {

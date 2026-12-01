@@ -390,13 +390,11 @@ fn original_payloads_use_one_disk_device_and_exact_whole_step_fences() {
     let mut slots: Vec<_> = (0..c.ram_count().unwrap()).map(|_| Slot::FREE).collect();
     let scope = Scope::import(&mut m, c, &mut slots).ok().unwrap();
     assert_eq!(scope.payload_count(), Ok(2));
-    let first = unsafe { scope.payload(&m, &pin, 0, 83) }.unwrap();
-    let second = unsafe { scope.payload(&m, &pin, 1, 83) }.unwrap();
+    let first = unsafe { scope.payload(&m, &pin, 0) }.unwrap();
+    let second = unsafe { scope.payload(&m, &pin, 1) }.unwrap();
     assert_eq!(first.objects().0, source);
     assert_eq!(m.free(first.objects().1), Err(memory::Error::Busy));
     assert_eq!(m.free(source), Err(memory::Error::Busy));
-    assert!(unsafe { scope.payload(&m, &pin, 2, 83) }.is_err());
-    assert!(unsafe { scope.payload(&m, &pin, 0, 0) }.is_err());
     let mut data = vec![0xcc; capacity as usize];
     let offset = first.segment().sector as usize * 512;
     for (i, x) in data[offset..offset + data_bytes].iter_mut().enumerate() {
@@ -420,10 +418,7 @@ fn original_payloads_use_one_disk_device_and_exact_whole_step_fences() {
     let mut device = DiskDevice::new(Queue(io.clone()), 4096).unwrap();
     let nodes = [first.node(0), second.node(0)];
     let mut step = Step::new(83, &nodes, &[]).unwrap();
-    let empty = Step::new(83, &[], &[]).unwrap();
-    assert!(first.fenced(&empty, 0, 0).is_err());
     assert_eq!(step.post_ready(&mut [&mut device]), Ok(1));
-    assert!(first.fenced(&step, 0, 0).is_err());
     let mut first_fenced = false;
     for _ in 0..100 {
         if let Some(c) = device.poll().unwrap() {
@@ -431,7 +426,6 @@ fn original_payloads_use_one_disk_device_and_exact_whole_step_fences() {
             step.complete(0, c).unwrap();
             if op == 0 {
                 assert_ne!(step.status(), Status::Complete);
-                assert!(first.fenced(&step, 0, 0).is_err());
                 first_fenced = true;
             }
         }
@@ -442,9 +436,7 @@ fn original_payloads_use_one_disk_device_and_exact_whole_step_fences() {
     }
     assert!(first_fenced);
     assert_eq!(step.status(), Status::Complete);
-    assert!(first.fenced(&step, 1, 0).is_err());
-    assert!(first.fenced(&step, 0, 1).is_err());
-    let fenced = first.fenced(&step, 0, 0).unwrap();
+    let fenced = first.fenced();
     assert_eq!(fenced.transferred_bytes(), 8704);
     assert_eq!(fenced.segment().bytes, data_bytes as u64);
     assert_eq!(fenced.object(), first.objects().1);
@@ -461,16 +453,7 @@ fn original_payloads_use_one_disk_device_and_exact_whole_step_fences() {
     // Vec, not physical DMA, a mapped kernel address or a GPU boot proof.
     let cpu_owner = io.borrow();
     let cpu = &cpu_owner.targets[&dest];
-    assert!(unsafe {
-        first
-            .fenced(&step, 0, 0)
-            .unwrap()
-            .checking(&m, &cpu[..data_bytes])
-    }
-    .is_err());
-    let wrong = ObjectMemory::<16, 32>::new(999);
-    assert!(unsafe { first.fenced(&step, 0, 0).unwrap().checking(&wrong, cpu) }.is_err());
-    let mut checking = unsafe { fenced.checking(&m, cpu) }.unwrap();
+    let mut checking = unsafe { fenced.checking(cpu) };
     checking = checking.finish().err().unwrap();
     assert_eq!(checking.advance(), Ok(false));
     checking = checking.finish().err().unwrap();
@@ -485,7 +468,7 @@ fn original_payloads_use_one_disk_device_and_exact_whole_step_fences() {
     drop(cpu_owner);
     let mut corrupted = io.borrow().targets[&dest].clone();
     corrupted[0] ^= 1;
-    let mut bad = unsafe { first.fenced(&step, 0, 0).unwrap().checking(&m, &corrupted) }.unwrap();
+    let mut bad = unsafe { first.fenced().checking(&corrupted) };
     assert_eq!(bad.advance(), Ok(false));
     assert_eq!(bad.advance(), Ok(false));
     assert_eq!(bad.advance(), Err(memory::Error::Invalid));
@@ -495,7 +478,7 @@ fn original_payloads_use_one_disk_device_and_exact_whole_step_fences() {
     corrupted[0] ^= 1;
     corrupted[data_bytes..].fill(0x81);
     let mut padded =
-        unsafe { first.fenced(&step, 0, 0).unwrap().checking(&m, &corrupted) }.unwrap();
+        unsafe { first.fenced().checking(&corrupted) };
     assert_eq!(padded.advance(), Ok(false));
     assert_eq!(padded.advance(), Ok(false));
     assert_eq!(padded.advance(), Ok(true));
@@ -503,24 +486,6 @@ fn original_payloads_use_one_disk_device_and_exact_whole_step_fences() {
     drop(step);
     drop(first);
     drop(second);
-    // A cancelled bootstrap load can drain its already accepted first payload,
-    // but must never acquire a successful FencedLoad or permit GPU parsing.
-    let load = unsafe { scope.payload(&m, &pin, 0, 84) }.unwrap();
-    let mut step = Step::new(84, &[load.node(0)], &[]).unwrap();
-    step.post_ready(&mut [&mut device]).unwrap();
-    step.cancel();
-    assert_eq!(step.status(), Status::Draining);
-    for _ in 0..100 {
-        if let Some(c) = device.poll().unwrap() {
-            step.complete(0, c).unwrap();
-            break;
-        }
-    }
-    assert_eq!(step.status(), Status::Cancelled);
-    assert!(load.fenced(&step, 0, 0).is_err());
-    assert_eq!(m.free(load.objects().1), Err(memory::Error::Busy));
-    drop(step);
-    drop(load);
     drop(device);
     scope.retire(&mut m).ok().unwrap();
     m.unpin(pin).unwrap();

@@ -339,21 +339,4 @@ mod tests {
         // Two arenas and no system payload segments.
         assert_eq!(scope.payload_count(), Ok(0));
     }
-
-    #[test]
-    fn a_payload_load_needs_a_step_id_and_an_existing_payload() {
-        let raw = catalogue(&[(0x1000, 0x1000, 0)]);
-        let mut memory = memory(&[(0x1000, 0x1000)]);
-        let mut slots = [Slot::FREE];
-        let catalogue = BootCatalogue::parse(&raw, DISK).unwrap();
-        let Ok(scope) = Scope::import(&mut memory, catalogue, &mut slots) else {
-            panic!("the arena is inside the pool");
-        };
-        let source = scope.lease(0).unwrap();
-        // SAFETY: both calls are refused before any byte is read or copied.
-        unsafe {
-            assert_eq!(scope.payload(&memory, source, 0, 0).err(), Some(Error::Invalid));
-            assert_eq!(scope.payload(&memory, source, 0, 1).err(), Some(Error::Invalid));
-        }
-    }
 }

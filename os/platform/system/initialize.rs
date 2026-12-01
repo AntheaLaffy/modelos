@@ -90,7 +90,7 @@ impl<'a, S: BlockQueue> Initialize<'a, S> {
         self.ram = base.add(ram_at).cast::<Ram>();
         for i in 0..self.count {
             let load = objects::with_memory(|m| {
-                scope.payload(m, self.parts.source, i, self.first_step + i as u64)
+                scope.payload(m, self.parts.source, i)
             })
             .map_err(|_| Error::Invalid)?;
             self.loads.add(i).write(load);
@@ -163,8 +163,7 @@ impl<'a, S: BlockQueue> Initialize<'a, S> {
         }
         if step.status() == Status::Complete {
             let load = self.load(self.current);
-            let step = self.step.as_ref().unwrap();
-            let fenced = load.fenced(step, 0, 0)?;
+            let fenced = load.fenced();
             let index = self.arenas + self.current;
             let scope = self.parts.scope;
             let checking = unsafe {
@@ -172,10 +171,10 @@ impl<'a, S: BlockQueue> Initialize<'a, S> {
                     let object = scope.object(m, index)?;
                     let cells = Self::cells(object);
                     let cpu = core::slice::from_raw_parts(cells.as_ptr().cast::<u8>(), cells.len());
-                    fenced.checking(m, cpu)
+                    Ok(fenced.checking(cpu))
                 })
             }
-            .map_err(|_| Error::Invalid)?;
+            .map_err(|_: crate::memory::Error| Error::Invalid)?;
             self.verification = Some(checking);
         } else if matches!(step.status(), Status::Ready | Status::Running) {
             step.post_ready(&mut [&mut self.parts.disk])?;

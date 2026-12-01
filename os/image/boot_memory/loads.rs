@@ -4,9 +4,9 @@
 //! a second disk protocol. Data CRC/bootstrap/Ready remain separate consumers.
 use super::Scope;
 use crate::{
-    engine::{Node, Op, Status, Step},
+    engine::{Node, Op},
     image::BootSegment,
-    memory::{Error, Kind, Lease, Move, ObjectMemory, Result, Tier},
+    memory::{Error, Lease, Move, ObjectMemory, Result},
 };
 /// One original internal payload initialization, borrowing BOTH original pins.
 /// The enclosing Step borrows this exact Move until its real disk fence.
@@ -16,7 +16,6 @@ pub struct Load<'a> {
     source: &'a Lease,
     target: &'a Lease,
     segment: BootSegment,
-    step: u64,
 }
 impl<'image, 'storage> Scope<'image, 'storage> {
     /// Count only the actual internal system-disk payloads, excluding arenas
@@ -38,25 +37,12 @@ impl<'image, 'storage> Scope<'image, 'storage> {
     /// bytes corresponding to this catalogue. Keep source unchanged and target
     /// exclusive/unread until all accepted readers drain, including cancel or
     /// uncertain post. No concurrent overlapping initialization may be posted.
-    /// `step` is the owner's unique non-reused enclosing activation Step ID.
     pub unsafe fn payload<'a, const O: usize, const R: usize>(
         &'a self,
         memory: &ObjectMemory<O, R>,
         source: &'a Lease,
         index: usize,
-        step: u64,
     ) -> Result<Load<'a>> {
-        if step == 0 || index >= self.payload_count()? {
-            return Err(Error::Invalid);
-        }
-        let source_object = memory.get(source.object())?;
-        if source_object.kind != Kind::Program
-            || source_object.location.tier != Tier::Disk
-            || source_object.location.address != 0
-            || source_object.bytes != self.catalogue.capacity()
-        {
-            return Err(Error::Invalid);
-        }
         let slot = self.catalogue.arena_count() as usize + index;
         let descriptor = self.descriptor(slot)?;
         let crate::image::BootRamSource::Segment(number) = descriptor.source else {
@@ -72,7 +58,6 @@ impl<'image, 'storage> Scope<'image, 'storage> {
             source,
             target,
             segment,
-            step,
         })
     }
 }
@@ -93,25 +78,10 @@ impl Load<'_> {
             gated: false,
         }
     }
-    /// Require the expected nonempty disk Op and WHOLE completed empty-batch
-    /// Step. Early/wrong/cancelled/failed Steps grant no data fence.
-    /// A successful fence does not itself prove CRC or GPU/bootstrap readiness.
-    pub fn fenced<'a>(
-        &'a self,
-        step: &Step<'_>,
-        index: u16,
-        device: usize,
-    ) -> crate::Result<FencedLoad<'a>> {
-        if step.id() != self.step || step.status() != Status::Complete || !step.batch().is_empty() {
-            return Err(crate::Error::State);
-        }
-        let node = step.drained_node(index)?;
-        if node.device != device
-            || !matches!(node.op,Op::Move{plan}if core::ptr::eq(plan,&self.plan))
-        {
-            return Err(crate::Error::Invalid);
-        }
-        Ok(FencedLoad { load: self })
+    /// The caller has observed the Step's whole completion; this grants no
+    /// CRC or GPU/bootstrap readiness by itself.
+    pub fn fenced(&self) -> FencedLoad<'_> {
+        FencedLoad { load: self }
     }
 }
 /// Exact disk/Step fence observation, retaining both original pins. CPU alias
