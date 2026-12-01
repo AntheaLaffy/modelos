@@ -535,9 +535,6 @@ impl<'a, H: Hardware> Executor<'a, H> {
         })
     }
 }
-fn engine(_: Error) -> crate::Error {
-    crate::Error::Engine
-}
 impl<H: Hardware> Device for Executor<'_, H> {
     fn post(&mut self, ticket: Ticket, _op: &Op<'_>, _batch: &[Work]) -> crate::Result<Posted> {
         if self.ticket.is_some() {
@@ -557,11 +554,11 @@ impl<H: Hardware> Device for Executor<'_, H> {
                 busy_ns: 0,
             })),
             Ok(false) => Ok(None),
-            Err(e) => {
+            Err(_) => {
                 self.complete = true;
                 Ok(Some(Completion {
                     ticket: self.ticket.unwrap(),
-                    result: Err(engine(e)),
+                    result: Err(crate::Error::Engine),
                     busy_ns: 0,
                 }))
             }
