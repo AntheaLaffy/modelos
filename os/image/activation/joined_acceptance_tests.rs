@@ -194,9 +194,8 @@ pub(crate) unsafe fn accept(
             .collect::<Vec<_>>()
             .into_boxed_slice(),
     );
-    let modules =
-        crate::image::modules::upload::Modules::new(programs, payload, code_refs).unwrap();
-    let uploaded = Box::leak(Box::new(model_modules::upload(owner, modules)));
+
+    let uploaded = Box::leak(Box::new(model_modules::upload(owner, programs, payload, code_refs)));
     let model = Box::leak(Box::new(NativeModel {
         header: directory.header,
         bind: RefCell::new(Some(bind)),

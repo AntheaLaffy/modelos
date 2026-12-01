@@ -2,7 +2,7 @@
 //! Full original modules and actual Rust allocation/MMU transactions. No
 //! physical alias/copy/init/device-completion or numerical qualification.
 use modelos_core::{
-    image::modules::upload::{Layout, Modules},
+    image::modules::upload::Layout,
     image::{MappedPart, NativeBinding, ProgramPayload},
     memory,
 };
@@ -60,23 +60,18 @@ fn actual() {
             code.push(map);
         }
         let refs: Vec<_> = slot.iter().map(|&k| &code[k]).collect();
-        assert!(Modules::new(programs, payload, &refs[..refs.len() - 1]).is_err());
-        // Two distinct modules may not share one mapping.
         let distinct: Vec<_> = (0..layout.modules).filter(|&i| owners[i] == i).collect();
-        let mut duplicate = refs.clone();
-        duplicate[distinct[1]] = duplicate[distinct[0]];
-        assert!(Modules::new(programs, payload, &duplicate).is_err());
-        drop(duplicate);
-        let modules = Modules::new(programs, payload, &refs).unwrap();
-        assert_eq!(modules.layout(), layout);
-        assert_eq!(modules.image_key(), model.facts().key);
+        let ready = model_modules::upload(&mut owner, programs, payload, &refs);
+        assert!(ready.code(layout.modules).is_err());
+        assert_ne!(ready.code(distinct[0]).unwrap().object(), ready.code(distinct[1]).unwrap().object());
+        assert_eq!(ready.layout(), layout);
+        assert_eq!(ready.image_key(), model.facts().key);
         for i in 0..layout.modules {
-            let m = modules.module(i).unwrap();
+            let m = ready.module(i).unwrap();
             assert_eq!(m.source, model.programs().nth(i).unwrap().unwrap());
-            assert_eq!(modules.code(i).unwrap().object(), refs[i].object());
+            assert_eq!(ready.code(i).unwrap().object(), refs[i].object());
             assert!(m.staging_offset + m.image_bytes <= layout.staging_bytes);
         }
-        let ready = model_modules::upload(&mut owner, modules);
         let template_map = owner.map_in(memory::Tier::Ram, 0x4000000000, 1 << 20);
         let windows = modelos_core::gpu::entry::DriverWindows {
             shared: 0x5000000000,

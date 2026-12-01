@@ -208,12 +208,9 @@ fn exercise(record: bool, whole: bool) {
     let uploaded = if record {
         Some(model_modules::upload(
             &mut owner,
-            modelos_core::image::modules::upload::Modules::new(
-                programs,
+            programs,
                 modelos_core::image::ProgramPayload::new(h.programs(), &payload).unwrap(),
                 &refs,
-            )
-            .unwrap(),
         ))
     } else {
         None

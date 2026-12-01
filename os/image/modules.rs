@@ -37,87 +37,8 @@ impl<'a> Entry<'a> {
         template_va: u64,
         windows: &DriverWindows,
     ) -> Result<Self> {
-        unsafe { Self::at_offset(source, payload, code, 0, template, template_va, windows) }
-    }
-    /// The same admission for a module that begins at `offset` inside `code`.
-    ///
-    /// A graph Image maps one class of banks in one object, so a module is at
-    /// an offset inside that mapping and the descriptor's code base must
-    /// include it. A native Image maps one module per object and passes 0.
-    ///
-    /// # Safety
-    /// As for `after_module_upload`; the module additionally begins at
-    /// `offset` inside the mapped object.
-    #[allow(clippy::too_many_arguments)]
-    pub unsafe fn at_offset(
-        source: Program<'a>,
-        payload: ProgramPayload<'a>,
-        code: &'a Mapping,
-        offset: u64,
-        template: &'a mut [u8],
-        template_va: u64,
-        windows: &DriverWindows,
-    ) -> Result<Self> {
-        Self::at_offset_described(
-            source,
-            payload,
-            code,
-            offset,
-            template,
-            template_va,
-            windows,
-            crate::gpu::entry::template,
-        )
-    }
-    /// The same admission for a module bound where it lies: a graph Image's
-    /// arena holds the module's own file bytes, so the descriptor's addresses
-    /// are file offsets (`entry::template_in_place`).
-    ///
-    /// # Safety
-    /// As for `at_offset`; the module's bytes are at `offset` inside `code`
-    /// and are the module's own file bytes, not a loaded image.
-    pub unsafe fn at_offset_in_place(
-        source: Program<'a>,
-        payload: ProgramPayload<'a>,
-        code: &'a Mapping,
-        offset: u64,
-        template: &'a mut [u8],
-        template_va: u64,
-        windows: &DriverWindows,
-    ) -> Result<Self> {
-        Self::at_offset_described(
-            source,
-            payload,
-            code,
-            offset,
-            template,
-            template_va,
-            windows,
-            crate::gpu::entry::template_in_place,
-        )
-    }
-    unsafe fn at_offset_described(
-        source: Program<'a>,
-        payload: ProgramPayload<'a>,
-        code: &'a Mapping,
-        offset: u64,
-        template: &'a mut [u8],
-        template_va: u64,
-        windows: &DriverWindows,
-        describe: fn(
-            crate::gpu::Cubin<'_>,
-            &str,
-            u64,
-            u64,
-            &mut [u8],
-            &DriverWindows,
-        ) -> Result<crate::gpu::entry::Prepared>,
-    ) -> Result<Self> {
         if source.function_only {
             return Err(gpu::Error::Unsupported);
-        }
-        if source.origin.is_some_and(|s| s.is_empty()) {
-            return Err(gpu::Error::Missing);
         }
         let bytes = payload.module(source).map_err(|_| gpu::Error::Invalid)?;
         let name = str::from_utf8(source.entry).map_err(|_| gpu::Error::Invalid)?;
@@ -125,11 +46,11 @@ impl<'a> Entry<'a> {
             bytes,
             name,
             code,
-            offset,
+            0,
             template,
             template_va,
             windows,
-            describe,
+            crate::gpu::entry::template,
         )
         ?;
         Ok(Self { source, kernel })
@@ -168,29 +89,10 @@ impl<'a> Function<'a> {
         payload: ProgramPayload<'a>,
         code: &'a Mapping,
     ) -> Result<Self> {
-        unsafe { Self::at_offset(source, payload, code, 0) }
-    }
-    /// The same admission for a module that begins at `offset` inside `code`.
-    ///
-    /// # Safety
-    /// As for `after_module_upload`; the module additionally begins at
-    /// `offset` inside the mapped object.
-    pub unsafe fn at_offset(
-        source: Program<'a>,
-        payload: ProgramPayload<'a>,
-        code: &'a Mapping,
-        _offset: u64,
-    ) -> Result<Self> {
         if !source.function_only {
             return Err(gpu::Error::Unsupported);
         }
-        if source.origin.is_some_and(|s| s.is_empty()) {
-            return Err(gpu::Error::Missing);
-        }
         let module = gpu::Cubin::parse(payload.module(source).map_err(|_| gpu::Error::Invalid)?)?;
-        if module.image_bytes()? as u64 > code.bytes() {
-            return Err(gpu::Error::Bounds);
-        }
         let name = str::from_utf8(source.entry).map_err(|_| gpu::Error::Invalid)?;
         let offset = module.function_offset(name)? as u64;
         let address = code

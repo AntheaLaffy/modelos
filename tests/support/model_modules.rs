@@ -8,7 +8,7 @@ use modelos_core::{
         channel::{Aliases, Channel, Pending},
         execution::{Flight, GpuDevice, Key},
     },
-    image::modules::upload::{Modules, Prepared, UploadStorage, Uploaded},
+    image::modules::upload::{Layout, Prepared, UploadStorage, Uploaded},
     memory,
     step::{Device, Node, Op, Producer, Release, Rows, Step},
     Error,
@@ -98,8 +98,8 @@ fn execute(
     drop(submissions);
     step
 }
-pub fn upload<'a, 'image>(owner: &mut Owner, modules: Modules<'a, 'image>) -> Uploaded<'a, 'image> {
-    let layout = modules.layout();
+pub fn upload<'a, 'image>(owner: &mut Owner, programs: modelos_core::image::Programs<'image>, payload: modelos_core::image::ProgramPayload<'image>, code: &'a [&'a modelos_core::gpu::page_tables::Mapping]) -> Uploaded<'a, 'image> {
+    let layout = Layout::for_image(&programs, payload).unwrap();
     let source_bytes = layout.staging_bytes;
     let push_offset = (source_bytes + 255) & !255;
     let signal_offset = push_offset + layout.push_words * 4;
@@ -107,9 +107,7 @@ pub fn upload<'a, 'image>(owner: &mut Owner, modules: Modules<'a, 'image>) -> Up
     let mut source = vec![0u64; source_bytes.div_ceil(8)];
     let mut push = vec![0u32; layout.push_words];
     let signal = UnsafeCell::new(0u32);
-    let mut retained: Vec<_> = (0..layout.modules)
-        .map(|i| modules.code(i).unwrap())
-        .collect();
+    let mut retained = code.to_vec();
     retained.push(&frame);
     let source_cpu =
         unsafe { std::slice::from_raw_parts_mut(source.as_mut_ptr().cast::<u8>(), source_bytes) };
@@ -123,13 +121,13 @@ pub fn upload<'a, 'image>(owner: &mut Owner, modules: Modules<'a, 'image>) -> Up
         value: 91,
     };
     let mut key = Key {
-        program: modules.image_key(),
+        program: programs.key(),
         segment: 0xffff_ff01,
         bindings: 9017,
     };
     // These CPU aliases, initial data and MMU visibility are EMULATED. All
     // Object/pin and module relocation work above/below is the actual Rust path.
-    let upload = unsafe { modules.prepare(storage, &retained, key) }.unwrap();
+    let upload = unsafe { Prepared::new(programs, payload, code, layout, storage, &retained, key) }.unwrap();
     assert_eq!(upload.commands().len(), layout.push_words);
     assert_eq!(
         (layout.copies * 11 + 6, upload.commands()[1]),
@@ -149,9 +147,9 @@ pub fn upload<'a, 'image>(owner: &mut Owner, modules: Modules<'a, 'image>) -> Up
     let cancelled = execute(&upload, key.bindings, &signal, 91, true);
     let (error, upload) = upload.finish(&cancelled, 0, 0).err().unwrap();
     assert_eq!(error, Error::State);
-    let (modules, storage) = upload.discard(&cancelled, 0, 0).ok().unwrap();
+    let storage = upload.discard(&cancelled, 0, 0).ok().unwrap();
     key.bindings += 1;
-    let upload = unsafe { modules.prepare(storage, &retained, key) }.unwrap();
+    let upload = unsafe { Prepared::new(programs, payload, code, layout, storage, &retained, key) }.unwrap();
     let completed = execute(&upload, key.bindings, &signal, 91, false);
     let (error, upload) = upload.finish(&cancelled, 0, 0).err().unwrap();
     assert_eq!(error, Error::State);

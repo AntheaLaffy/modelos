@@ -487,9 +487,7 @@ fn actual_image_projection(
         templates.push(vec![0; bytes]);
     }
     let code_refs: Vec<_> = slot.iter().map(|&k| &code[k]).collect();
-    let modules =
-        modelos_core::image::modules::upload::Modules::new(programs, payload, &code_refs).unwrap();
-    let uploaded = model_modules::upload(&mut owner, modules);
+    let uploaded = model_modules::upload(&mut owner, programs, payload, &code_refs);
     let functions: Vec<_> = sources
         .iter()
         .enumerate()

@@ -100,8 +100,7 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
             modelos_core::image::ProgramPayload::new(h.programs(), &payload_bytes).unwrap();
         Some(model_modules::upload(
             &mut owner,
-            modelos_core::image::modules::upload::Modules::new(programs, payload, &code_refs)
-                .unwrap(),
+            programs, payload, &code_refs,
         ))
     } else {
         None

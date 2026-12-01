@@ -12,7 +12,7 @@ use crate::{
         execution::{GpuDevice, Key},
     },
     image::{
-        modules::upload::{Layout, Modules, Prepared, UploadStorage, Uploaded},
+        modules::upload::{Layout, Prepared, UploadStorage, Uploaded},
         MappedPart, NativeBinding, NativeDirectory, ProgramPayload,
     },
     memory::{self, Kind, Tier},
@@ -269,23 +269,10 @@ impl<'c> Code<'c> {
         payload: ProgramPayload<'_>,
     ) -> Result<usize> {
         let layout = Layout::for_image(&programs, payload).map_err(|_| Error::Invalid)?;
-        let mut largest = 0usize;
-        for i in 0..layout.modules {
-            let source = programs.program(i as u32).map_err(|_| Error::Invalid)?;
-            if source.function_only {
-                continue;
-            }
-            let cubin = gpu::Cubin::parse(payload.module(source).map_err(|_| Error::Invalid)?)
-                .map_err(|_| Error::Invalid)?;
-            let name = core::str::from_utf8(source.entry).map_err(|_| Error::Invalid)?;
-            let kernel = cubin.kernel(name).map_err(|_| Error::Invalid)?;
-            let bank = gpu::entry::constant0_bytes(&kernel).map_err(|_| Error::Invalid)?;
-            largest = largest.max(bank);
+        match layout.largest_constant {
+            0 => Err(Error::Invalid),
+            bytes => Ok(bytes),
         }
-        if largest == 0 {
-            return Err(Error::Invalid);
-        }
-        Ok(largest)
     }
     pub(crate) fn device_requests(
         programs: crate::image::Programs<'_>,
@@ -1000,10 +987,6 @@ impl Code<'static> {
         let maps: &'static [&'static gpu::page_tables::Mapping] =
             core::slice::from_raw_parts(self.refs, count);
         let code = core::slice::from_raw_parts(self.refs, self.layout.modules);
-        let modules = Modules::new(self.programs, self.payload, code).map_err(|e| {
-            self.module_error = Some(e);
-            Error::Invalid
-        })?;
         let source = self.source.as_ref().unwrap();
         let command = self.command.as_ref().unwrap();
         let signal_offset = command.physical().bytes - 4;
@@ -1043,7 +1026,7 @@ impl Code<'static> {
             segment: 0,
             bindings: self.id,
         };
-        let prepared = modules.prepare(storage, maps, key).map_err(|e| {
+        let prepared = Prepared::new(self.programs, self.payload, code, self.layout, storage, maps, key).map_err(|e| {
             self.module_error = Some(e);
             Error::Invalid
         })?;
