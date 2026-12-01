@@ -710,3 +710,20 @@ fn a_round_publishes_the_join_table_the_object_wrote() {
     plain.attach_policy(object).unwrap();
     assert!(plain.join_policy().is_none());
 }
+
+/// The Step baseline: the first Step sets it, a shorter Step takes it at
+/// once, a longer one moves it an eighth of the way.
+#[test]
+fn step_baseline_follows_short_steps_and_damps_long_ones() {
+    assert_eq!(step_baseline(0, 800), 800, "the first Step sets it");
+    assert_eq!(step_baseline(800, 800), 800);
+    assert_eq!(step_baseline(800, 300), 300, "a shorter Step takes it at once");
+    assert_eq!(step_baseline(800, 1600), 900, "a longer Step moves it an eighth");
+    assert_eq!(step_baseline(100, 100_000), 100 + 99_900 / 8);
+    let mut held = 1000;
+    for _ in 0..4 {
+        let next = step_baseline(held, 1_000_000);
+        assert!(next > held && next < 1_000_000);
+        held = next;
+    }
+}
