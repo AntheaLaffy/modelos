@@ -140,8 +140,6 @@ pub struct Flight {
     step: Option<Ticket>,
     native: u64,
     source: Source,
-    #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-    observed: Option<u32>,
 }
 #[derive(Clone, Copy)]
 enum Source {
@@ -154,8 +152,6 @@ impl Flight {
         step: None,
         native: 0,
         source: Source::Prepared,
-        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-        observed: None,
     };
 }
 
@@ -401,18 +397,7 @@ impl Device for GpuDevice<'_, '_> {
             step: Some(ticket),
             native,
             source,
-            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-            observed: None,
         };
-        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-        if submission.needs_compute && matches!(source, Source::Prepared) {
-            let emit = if _batch.iter().any(|work| work.position == 0) { crate::log::note } else { crate::log::defer_note };
-            emit(b"ROLE_GPU_POST accepted serial=", &[
-                (b"", ticket.step), (b" op=", u64::from(ticket.op)), (b" put=", channel.put().into()),
-                (b" native=", native), (b" expected=", submission.value.into()),
-                (b" release_cpu=", submission.release.get() as u64),
-            ]);
-        }
         Ok(Posted::Accepted)
     }
     fn poll(&mut self) -> Result<Option<Completion>> {
@@ -424,23 +409,12 @@ impl Device for GpuDevice<'_, '_> {
                 (Source::Copy, Some(channel)) => channel,
                 _ => &mut self.channel,
             };
-            let (released, _observed) = channel.poll(flight.native).map_err(|_| Error::Engine)?;
+            let (released, _) = channel.poll(flight.native).map_err(|_| Error::Engine)?;
             let submission = match flight.source {
                 Source::Static(i) => self.submissions.get(i),
                 Source::Prepared => self.prepared.as_ref(),
                 Source::Copy => self.copy.as_ref(),
             };
-            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-            if matches!(flight.source, Source::Prepared)
-                && submission.is_some_and(|s| s.needs_compute)
-                && flight.observed.replace(_observed) != Some(_observed)
-            {
-                let emit = if released { crate::log::defer_note } else { crate::log::note };
-                emit(b"ROLE_GPU_RELEASE poll serial=", &[
-                    (b"", ticket.step), (b" op=", ticket.op.into()), (b" native=", flight.native),
-                    (b" observed=", _observed.into()), (b" released=", released.into()),
-                ]);
-            }
             if released {
                 self.last_duration_ns = submission.and_then(|s| s.timing)
                     .and_then(|t| unsafe { t.elapsed_ns_after_fence() });
