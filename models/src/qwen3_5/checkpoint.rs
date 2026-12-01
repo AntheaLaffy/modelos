@@ -18,9 +18,7 @@ const HEADER: usize = 80;
 const MTP_HEADER: usize = 88;
 const MAGIC: [u8; 8] = *b"QWHB\0\0\0\x01";
 const MTP_MAGIC: [u8; 8] = *b"QWHB\0\0\0\x02";
-fn invalid(_: modelos_core::gpu::Error) -> Error {
-    Error::Invalid
-}
+use super::invalid;
 /// Exact current GDN row and its committed FP8 KV. The owner retains the row
 /// lease, reservation, mapped backing and frozen state through the copy Step.
 /// Metadata alone grants neither a read lease nor a transfer/data fence.

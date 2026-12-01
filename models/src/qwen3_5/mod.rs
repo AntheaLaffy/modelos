@@ -42,3 +42,7 @@ pub mod workspace;
 pub mod mtp;
 
 pub mod arch;
+
+fn invalid(_: modelos_core::gpu::Error) -> modelos_core::Error {
+    modelos_core::Error::Invalid
+}

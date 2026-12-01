@@ -19,9 +19,7 @@ use modelos_core::{
     model::{self as port, graph::ShapeClassId},
     Error, Result,
 };
-fn invalid(_: modelos_core::gpu::Error) -> Error {
-    Error::Invalid
-}
+use super::invalid;
 
 /// Whether the directory carries a hybrid schema, checked once at admission.
 pub(crate) fn validate(d: &NativeDirectory<'_>) -> Result<bool> {
