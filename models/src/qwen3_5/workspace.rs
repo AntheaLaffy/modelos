@@ -429,3 +429,24 @@ impl Layout {
         range.sub(s.offset, s.bytes)
     }
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn decode_rows_pad_to_the_original_matrix_shapes() {
+        assert_eq!(padded_rows(1), Ok(1));
+        assert_eq!(padded_rows(2), Ok(16));
+        assert_eq!(padded_rows(16), Ok(16));
+        assert_eq!(padded_rows(0), Err(Error::Bounds));
+        assert_eq!(padded_rows(17), Err(Error::Bounds));
+    }
+    #[test]
+    fn prompt_rows_pick_the_smaller_specialization_that_fits() {
+        assert_eq!(prompt_rows(1), Ok(128));
+        assert_eq!(prompt_rows(128), Ok(128));
+        assert_eq!(prompt_rows(129), Ok(2048));
+        assert_eq!(prompt_rows(PROMPT_WAVE_ROWS), Ok(2048));
+        assert_eq!(prompt_rows(0), Err(Error::Bounds));
+        assert_eq!(prompt_rows(PROMPT_WAVE_ROWS + 1), Err(Error::Bounds));
+    }
+}

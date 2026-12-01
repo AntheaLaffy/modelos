@@ -91,3 +91,57 @@ impl<'a> Template<'a> {
         self.recipe.bind(Op::Fp4Gemm, &views)
     }
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn put(data: &mut [u8], at: usize, v: u32) {
+        data[at..at + 4].copy_from_slice(&v.to_le_bytes());
+    }
+    fn image() -> [u8; HEADER + 6 * PATCH_BYTES + PARAMETER_BYTES] {
+        let mut d = [0u8; HEADER + 6 * PATCH_BYTES + PARAMETER_BYTES];
+        d[..8].copy_from_slice(b"MOSFP4P1");
+        put(&mut d, 8, 1);
+        for (at, v) in [(32, 16), (36, 4096), (40, 2048), (44, 128), (48, 64), (52, 128), (56, 1)] {
+            put(&mut d, at, v);
+        }
+        for (at, v) in [(60, 8), (64, 2), (68, 1), (72, 256), (76, 1), (80, 1), (84, 4096)] {
+            put(&mut d, at, v);
+        }
+        for role in 0..6 {
+            let at = HEADER + (5 - role) * PATCH_BYTES;
+            put(&mut d, at, role as u32);
+            put(&mut d, at + 4, 8 * role as u32);
+        }
+        d
+    }
+    #[test]
+    fn parse_reads_shape_geometry_and_places_patches_by_role() {
+        let d = image();
+        let t = Template::parse(&d).ok().unwrap();
+        assert_eq!(
+            t.shape(),
+            Shape { rows: 16, columns: 4096, inner: 2048, tile: [128, 64, 128], swapped: true }
+        );
+        assert_eq!((t.recipe.grid, t.recipe.block, t.recipe.shared), ([8, 2, 1], [256, 1, 1], 4096));
+        assert_eq!(t.recipe.parameters.len(), PARAMETER_BYTES);
+        for role in 0..6 {
+            let p = t.recipe.patches[role];
+            assert_eq!((p.operand, p.offset), (role, 8 * role));
+            assert_eq!(p.alignment, if role == 4 { 4 } else { 16 });
+        }
+    }
+    #[test]
+    fn parse_rejects_a_wrong_magic_version_length_or_role() {
+        let mut d = image();
+        d[0] ^= 1;
+        assert_eq!(Template::parse(&d).err(), Some(Error::Invalid));
+        let mut d = image();
+        put(&mut d, 8, 2);
+        assert_eq!(Template::parse(&d).err(), Some(Error::Invalid));
+        let d = image();
+        assert_eq!(Template::parse(&d[..d.len() - 1]).err(), Some(Error::Bounds));
+        let mut d = image();
+        put(&mut d, HEADER, 6);
+        assert_eq!(Template::parse(&d).err(), Some(Error::Bounds));
+    }
+}

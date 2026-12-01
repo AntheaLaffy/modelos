@@ -61,3 +61,43 @@ impl<'a> Template<'a> {
         }.bind(Op::Fp8Nvjet, &views)
     }
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn put(data: &mut [u8], at: usize, v: u32) {
+        data[at..at + 4].copy_from_slice(&v.to_le_bytes());
+    }
+    fn image() -> [u8; HEADER + PARAMETERS] {
+        let mut d = [0u8; HEADER + PARAMETERS];
+        d[..8].copy_from_slice(b"MOSNVJ01");
+        let len = d.len() as u32;
+        for (at, v) in [
+            (8, 1), (12, len), (16, 32), (20, 4096), (24, 2048), (28, 8192),
+            (32, 16), (36, 2), (40, 1), (44, 384), (48, 1), (52, 1),
+            (56, PARAMETERS as u32), (60, 1),
+        ] {
+            put(&mut d, at, v);
+        }
+        d
+    }
+    #[test]
+    fn parse_reads_the_shape_and_launch_geometry() {
+        let d = image();
+        let t = Template::parse(&d).ok().unwrap();
+        assert_eq!((t.rows, t.columns, t.inner, t.shared), (32, 4096, 2048, 8192));
+        assert_eq!((t.grid, t.block), ([16, 2, 1], [384, 1, 1]));
+    }
+    #[test]
+    fn parse_rejects_each_header_mismatch() {
+        for (at, v) in [(8, 2), (12, 1), (56, 0), (60, 0)] {
+            let mut d = image();
+            put(&mut d, at, v);
+            assert_eq!(Template::parse(&d).err(), Some(Error::Invalid), "word at {at}");
+        }
+        let mut d = image();
+        d[0] ^= 1;
+        assert_eq!(Template::parse(&d).err(), Some(Error::Invalid));
+        let d = image();
+        assert_eq!(Template::parse(&d[..d.len() - 1]).err(), Some(Error::Invalid));
+    }
+}

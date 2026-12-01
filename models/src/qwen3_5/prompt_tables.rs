@@ -75,3 +75,45 @@ impl Plan {
         }
     }
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn requests() -> [Request; 3] {
+        [
+            Request { slot: 5, tokens: 70, has_initial: true },
+            Request { slot: 2, tokens: 64, has_initial: false },
+            Request { slot: 9, tokens: 1, has_initial: true },
+        ]
+    }
+    #[test]
+    fn shape_counts_tokens_chunks_and_the_longest_request() {
+        let plan = Plan::new(&requests(), 64);
+        let s = plan.shape();
+        assert_eq!((s.tokens, s.sequences, s.chunks, s.maximum), (135, 3, 4, 70));
+        assert_eq!(plan.chunk(), 64);
+    }
+    #[test]
+    fn last_row_is_the_running_token_total_minus_one() {
+        let plan = Plan::new(&requests(), 64);
+        assert_eq!([plan.last_row(0), plan.last_row(1), plan.last_row(2)], [69, 133, 134]);
+    }
+    #[test]
+    fn tables_hold_slots_prefix_sums_and_per_chunk_pairs() {
+        let plan = Plan::new(&requests(), 64);
+        let (mut indices, mut has_initial) = ([0i32; 3], [0u8; 3]);
+        let (mut indptr, mut chunk_indices) = ([0i32; 4], [0i32; 8]);
+        let mut chunk_offsets = [0i64; 4];
+        plan.write(Tables {
+            indices: &mut indices,
+            has_initial: &mut has_initial,
+            indptr: &mut indptr,
+            chunk_indices: &mut chunk_indices,
+            chunk_offsets: &mut chunk_offsets,
+        });
+        assert_eq!(indices, [5, 2, 9]);
+        assert_eq!(has_initial, [1, 0, 1]);
+        assert_eq!(indptr, [0, 70, 134, 135]);
+        assert_eq!(chunk_indices, [0, 0, 0, 1, 1, 0, 2, 0]);
+        assert_eq!(chunk_offsets, [0, 2, 3, 4]);
+    }
+}
