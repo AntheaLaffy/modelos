@@ -38,34 +38,31 @@ pub fn decode_ple(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
         kind: Operand::LIVE,
         index,
     };
-    w.stage(
-        "mapped_i32",
-        1,
-        1,
-        0,
-        0,
-        segment::ATTENTION,
-        &[live(super::super::vocabulary::PLE_INPUT), b(INPUT)],
-    )?;
-    w.stage(
-        "native_ple",
-        1,
-        1,
-        0,
-        0,
-        segment::ATTENTION,
-        &[
-            b(INPUT),
-            live(super::super::vocabulary::NATIVE_RESIDUAL),
-            b(KEY),
-            b(VALUE),
-            b(KEY_NORM),
-            b(NORMALIZED),
-            b(GATE),
-            b(GATED),
-            b(CONV),
-            b(SNAPSHOTS),
-        ],
-    )?;
+
+    for (op, segment, operands) in [
+        (
+            "mapped_i32",
+            segment::ATTENTION,
+            &[live(super::super::vocabulary::PLE_INPUT), b(INPUT)] as &[_],
+        ),
+        (
+            "native_ple",
+            segment::ATTENTION,
+            &[
+                b(INPUT),
+                live(super::super::vocabulary::NATIVE_RESIDUAL),
+                b(KEY),
+                b(VALUE),
+                b(KEY_NORM),
+                b(NORMALIZED),
+                b(GATE),
+                b(GATED),
+                b(CONV),
+                b(SNAPSHOTS),
+            ],
+        ),
+    ] {
+        w.stage(op, 1, 1, 0, 0, segment, operands)?;
+    }
     w.finish(out)
 }

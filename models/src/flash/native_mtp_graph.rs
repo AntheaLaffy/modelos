@@ -119,84 +119,69 @@ pub fn draft_rest(
         index,
     };
     let residual = live(V::NATIVE_RESIDUAL);
-    w.stage(
-        "native_mmvq",
-        0,
-        0,
-        0,
-        0,
-        segment::ATTENTION,
-        &[
-            live(V::NATIVE_MTP_QUANTIZED),
-            c(0),
-            b(QUERY_GATE),
-            c(global(W::QUERY)?),
-            c(1),
-        ],
-    )?;
-    w.stage(
-        "native_mtp_attention",
-        0,
-        0,
-        0,
-        0,
-        segment::ATTENTION,
-        &[
-            c(capacity),
-            b(QUERY_GATE),
-            live(V::NATIVE_WINDOW_POSITIONS),
-            b(QUERY),
-            live(V::NATIVE_WINDOW_STEPS),
-            live(V::NATIVE_MTP_IDS),
-            b(ATTENTION_SCRATCH),
-            b(ATTENTION),
-            b(GATED),
-        ],
-    )?;
-    w.stage(
-        "native_quantize",
-        0,
-        0,
-        0,
-        0,
-        segment::ATTENTION,
-        &[b(GATED), b(GATED_Q81), c(query_width)],
-    )?;
-    w.stage(
-        "native_mmvq",
-        0,
-        0,
-        0,
-        0,
-        segment::ATTENTION,
-        &[
-            b(GATED_Q81),
-            c(0),
-            b(ATTENTION_OUTPUT),
-            c(global(W::OUTPUT)?),
-            c(1),
-        ],
-    )?;
-    w.stage(
-        "native_mtp_hc",
-        0,
-        0,
-        0,
-        0,
-        segment::ATTENTION,
-        &[
-            c(1),
-            c(1),
-            residual,
-            b(LOW),
-            b(SCALES),
-            b(INJECTION),
-            b(MIXED),
-            b(HC_SCRATCH),
-            b(ATTENTION_OUTPUT),
-            live(V::NATIVE_INJECTION),
-        ],
-    )?;
+
+    for (op, segment, operands) in [
+        (
+            "native_mmvq",
+            segment::ATTENTION,
+            &[
+                live(V::NATIVE_MTP_QUANTIZED),
+                c(0),
+                b(QUERY_GATE),
+                c(global(W::QUERY)?),
+                c(1),
+            ] as &[_],
+        ),
+        (
+            "native_mtp_attention",
+            segment::ATTENTION,
+            &[
+                c(capacity),
+                b(QUERY_GATE),
+                live(V::NATIVE_WINDOW_POSITIONS),
+                b(QUERY),
+                live(V::NATIVE_WINDOW_STEPS),
+                live(V::NATIVE_MTP_IDS),
+                b(ATTENTION_SCRATCH),
+                b(ATTENTION),
+                b(GATED),
+            ],
+        ),
+        (
+            "native_quantize",
+            segment::ATTENTION,
+            &[b(GATED), b(GATED_Q81), c(query_width)],
+        ),
+        (
+            "native_mmvq",
+            segment::ATTENTION,
+            &[
+                b(GATED_Q81),
+                c(0),
+                b(ATTENTION_OUTPUT),
+                c(global(W::OUTPUT)?),
+                c(1),
+            ],
+        ),
+        (
+            "native_mtp_hc",
+            segment::ATTENTION,
+            &[
+                c(1),
+                c(1),
+                residual,
+                b(LOW),
+                b(SCALES),
+                b(INJECTION),
+                b(MIXED),
+                b(HC_SCRATCH),
+                b(ATTENTION_OUTPUT),
+                live(V::NATIVE_INJECTION),
+            ],
+        ),
+    ] {
+        w.stage(op, 0, 0, 0, 0, segment, operands)?;
+    }
     let mut raw = [0; GRAPH_BYTES];
     let n = draft_ffn(model, &mut raw)?;
     let mut ffn = [Operand::default(); 19];
@@ -217,80 +202,65 @@ pub fn draft_rest(
     )?;
     // The original default does the post before the no-inject output mixer.
     // Reuse HC workspace only after the FFN consumed its mixed row.
-    w.stage(
-        "native_mtp_hc",
-        0,
-        0,
-        0,
-        0,
-        segment::HEAD,
-        &[
-            c(2),
-            c(0),
-            residual,
-            b(LOW),
-            b(SCALES),
-            c(0),
-            b(MIXED),
-            b(HC_SCRATCH),
-        ],
-    )?;
-    w.stage(
-        "native_quantize",
-        0,
-        0,
-        0,
-        0,
-        segment::HEAD,
-        &[b(MIXED), b(HEAD_Q81), c(g.n)],
-    )?;
-    w.stage(
-        "native_mmvq",
-        0,
-        0,
-        0,
-        0,
-        segment::HEAD,
-        &[
-            b(HEAD_Q81),
-            c(0),
-            b(LOGITS),
-            c(weights
-                .head_global(Tensor::Draft)
-                .map_err(|_| Error::Invalid)?),
-            c(1),
-        ],
-    )?;
-    w.stage(
-        "native_greedy",
-        0,
-        0,
-        0,
-        0,
-        segment::HEAD,
-        &[b(LOGITS), b(IDS), c(head.ne1)],
-    )?;
-    w.stage(
-        "native_mtp_head_tail",
-        0,
-        0,
-        0,
-        0,
-        segment::HEAD,
-        &[
-            c(draft),
-            b(LOGITS),
-            b(IDS),
-            b(PROBABILITIES),
-            b(TOP_SCRATCH),
-            residual,
-            live(V::NATIVE_MTP_ROW),
-            live(V::NATIVE_MTP_NEXT_RESIDUAL),
-            live(V::NATIVE_MTP_NEXT_TOKEN),
-            live(V::NATIVE_MTP_OUTPUT),
-            live(V::NATIVE_MTP_PROBABILITY),
-        ],
-    )?;
+
+    for (op, segment, operands) in [
+        (
+            "native_mtp_hc",
+            segment::HEAD,
+            &[
+                c(2),
+                c(0),
+                residual,
+                b(LOW),
+                b(SCALES),
+                c(0),
+                b(MIXED),
+                b(HC_SCRATCH),
+            ] as &[_],
+        ),
+        (
+            "native_quantize",
+            segment::HEAD,
+            &[b(MIXED), b(HEAD_Q81), c(g.n)],
+        ),
+        (
+            "native_mmvq",
+            segment::HEAD,
+            &[
+                b(HEAD_Q81),
+                c(0),
+                b(LOGITS),
+                c(weights
+                    .head_global(Tensor::Draft)
+                    .map_err(|_| Error::Invalid)?),
+                c(1),
+            ],
+        ),
+        (
+            "native_greedy",
+            segment::HEAD,
+            &[b(LOGITS), b(IDS), c(head.ne1)],
+        ),
+        (
+            "native_mtp_head_tail",
+            segment::HEAD,
+            &[
+                c(draft),
+                b(LOGITS),
+                b(IDS),
+                b(PROBABILITIES),
+                b(TOP_SCRATCH),
+                residual,
+                live(V::NATIVE_MTP_ROW),
+                live(V::NATIVE_MTP_NEXT_RESIDUAL),
+                live(V::NATIVE_MTP_NEXT_TOKEN),
+                live(V::NATIVE_MTP_OUTPUT),
+                live(V::NATIVE_MTP_PROBABILITY),
+            ],
+        ),
+    ] {
+        w.stage(op, 0, 0, 0, 0, segment, operands)?;
+    }
     Ok((
         w.finish(out)?,
         DraftRestBuffers {

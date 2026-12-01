@@ -83,129 +83,89 @@ pub fn draft_ffn(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
         index: V::GDN_MIXED,
     };
 
-    w.stage(
-        "native_quantize",
-        0,
-        0,
-        0,
-        0,
-        segment::SHARED,
-        &[mixed, b(SHARED_Q81), c(g.n)],
-    )?;
-    w.stage(
-        "native_mmvq",
-        0,
-        0,
-        0,
-        0,
-        segment::SHARED,
-        &[
-            b(SHARED_Q81),
-            c(0),
-            b(GATE),
-            c(global(W::SHARED_GATE)?),
-            c(1),
-        ],
-    )?;
-    w.stage(
-        "native_mmvq",
-        0,
-        0,
-        0,
-        0,
-        segment::SHARED,
-        &[b(SHARED_Q81), c(0), b(UP), c(global(W::SHARED_UP)?), c(1)],
-    )?;
-    w.stage(
-        "native_shared_swiglu",
-        0,
-        0,
-        0,
-        0,
-        segment::SHARED,
-        &[b(GATE), b(UP), b(HIDDEN_Q81)],
-    )?;
-    w.stage(
-        "native_mmvq",
-        0,
-        0,
-        0,
-        0,
-        segment::SHARED,
-        &[
-            b(HIDDEN_Q81),
-            c(0),
-            b(SHARED),
-            c(global(W::SHARED_DOWN)?),
-            c(1),
-        ],
-    )?;
-    w.stage(
-        "native_mmvf",
-        0,
-        0,
-        0,
-        0,
-        segment::SHARED,
-        &[mixed, b(SCALAR), c(global(W::SHARED_SCALAR)?), c(1)],
-    )?;
-    w.stage(
-        "native_shared_scale",
-        0,
-        0,
-        0,
-        0,
-        segment::SHARED,
-        &[b(SCALAR), b(SHARED)],
-    )?;
-    w.stage(
-        "native_mmvf",
-        0,
-        0,
-        0,
-        0,
-        segment::ROUTE,
-        &[mixed, b(LOGITS), c(global(W::ROUTER)?), c(1)],
-    )?;
-    w.stage(
-        "native_router",
-        0,
-        0,
-        0,
-        0,
-        segment::ROUTE,
-        &[b(LOGITS), b(IDS), b(WEIGHTS)],
-    )?;
-    w.stage(
-        "native_mtp_experts",
-        0,
-        0,
-        0,
-        0,
-        segment::GROUPS,
-        &[
-            mixed,
-            b(IDS),
-            b(POINTERS),
-            b(STARTS),
-            b(COUNTS),
-            b(TOKENS),
-            b(DESTINATIONS),
-            b(ROUTED_Q80),
-            b(ROUTED_SCALES),
-            b(SCRATCH),
-            b(PARTS),
-        ],
-    )?;
-    w.stage(
-        "native_combine",
-        0,
-        0,
-        0,
-        0,
-        segment::EXPERTS,
-        &[b(PARTS), b(WEIGHTS), b(SHARED), b(OUTPUT), c(0)],
-    )?;
+    for (op, segment, operands) in [
+        (
+            "native_quantize",
+            segment::SHARED,
+            &[mixed, b(SHARED_Q81), c(g.n)] as &[_],
+        ),
+        (
+            "native_mmvq",
+            segment::SHARED,
+            &[
+                b(SHARED_Q81),
+                c(0),
+                b(GATE),
+                c(global(W::SHARED_GATE)?),
+                c(1),
+            ],
+        ),
+        (
+            "native_mmvq",
+            segment::SHARED,
+            &[b(SHARED_Q81), c(0), b(UP), c(global(W::SHARED_UP)?), c(1)],
+        ),
+        (
+            "native_shared_swiglu",
+            segment::SHARED,
+            &[b(GATE), b(UP), b(HIDDEN_Q81)],
+        ),
+        (
+            "native_mmvq",
+            segment::SHARED,
+            &[
+                b(HIDDEN_Q81),
+                c(0),
+                b(SHARED),
+                c(global(W::SHARED_DOWN)?),
+                c(1),
+            ],
+        ),
+        (
+            "native_mmvf",
+            segment::SHARED,
+            &[mixed, b(SCALAR), c(global(W::SHARED_SCALAR)?), c(1)],
+        ),
+        (
+            "native_shared_scale",
+            segment::SHARED,
+            &[b(SCALAR), b(SHARED)],
+        ),
+        (
+            "native_mmvf",
+            segment::ROUTE,
+            &[mixed, b(LOGITS), c(global(W::ROUTER)?), c(1)],
+        ),
+        (
+            "native_router",
+            segment::ROUTE,
+            &[b(LOGITS), b(IDS), b(WEIGHTS)],
+        ),
+        (
+            "native_mtp_experts",
+            segment::GROUPS,
+            &[
+                mixed,
+                b(IDS),
+                b(POINTERS),
+                b(STARTS),
+                b(COUNTS),
+                b(TOKENS),
+                b(DESTINATIONS),
+                b(ROUTED_Q80),
+                b(ROUTED_SCALES),
+                b(SCRATCH),
+                b(PARTS),
+            ],
+        ),
+        (
+            "native_combine",
+            segment::EXPERTS,
+            &[b(PARTS), b(WEIGHTS), b(SHARED), b(OUTPUT), c(0)],
+        ),
+    ] {
+        w.stage(op, 0, 0, 0, 0, segment, operands)?;
+    }
     w.finish(out)
 }
 #[cfg(test)]

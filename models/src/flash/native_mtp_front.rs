@@ -71,24 +71,17 @@ pub fn draft_front(
         )?;
     }
     let residual = input[I::RESIDUAL as usize];
-    w.stage(
-        "native_mtp_hc",
-        0,
-        0,
-        0,
-        0,
-        segment::MTP,
-        &[c(0), c(0), residual, b(9), b(10), b(11), b(12), b(13)],
-    )?;
-    w.stage(
-        "native_quantize",
-        0,
-        0,
-        0,
-        0,
-        segment::MTP,
-        &[b(12), b(14), c(g.n)],
-    )?;
+
+    for (op, segment, operands) in [
+        (
+            "native_mtp_hc",
+            segment::MTP,
+            &[c(0), c(0), residual, b(9), b(10), b(11), b(12), b(13)] as &[_],
+        ),
+        ("native_quantize", segment::MTP, &[b(12), b(14), c(g.n)]),
+    ] {
+        w.stage(op, 0, 0, 0, 0, segment, operands)?;
+    }
     for (role, buffer) in [(W::KEY, 15), (W::VALUE, 16)] {
         let global = weights.draft_global(role).map_err(|_| Error::Invalid)?;
         w.stage(
@@ -101,33 +94,30 @@ pub fn draft_front(
             &[b(14), c(0), b(buffer), c(global), c(1)],
         )?;
     }
-    w.stage(
-        "mtp_rms",
-        0,
-        0,
-        0,
-        0,
-        segment::MTP,
-        &[
-            b(15),
-            Operand {
-                kind: Operand::WEIGHT,
-                index: W::KEY_NORM,
-            },
-            c(g.head_dim),
-            c(g.kv_heads),
-            c(1),
-        ],
-    )?;
-    w.stage(
-        "mtp_cache",
-        0,
-        0,
-        0,
-        0,
-        segment::MTP,
-        &[b(15), b(16), c(u32::from(options.rotate_cache))],
-    )?;
+
+    for (op, segment, operands) in [
+        (
+            "mtp_rms",
+            segment::MTP,
+            &[
+                b(15),
+                Operand {
+                    kind: Operand::WEIGHT,
+                    index: W::KEY_NORM,
+                },
+                c(g.head_dim),
+                c(g.kv_heads),
+                c(1),
+            ] as &[_],
+        ),
+        (
+            "mtp_cache",
+            segment::MTP,
+            &[b(15), b(16), c(u32::from(options.rotate_cache))],
+        ),
+    ] {
+        w.stage(op, 0, 0, 0, 0, segment, operands)?;
+    }
     Ok((
         w.finish(out)?,
         DraftFrontBuffers {
