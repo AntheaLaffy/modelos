@@ -390,15 +390,8 @@ pub fn gdn_layer(raw: &[u8], layer: u32) -> Result<(u64, u64)> {
         shape.gdn_layer_bytes,
     ))
 }
-/// Identify one complete sampled span inside a declared physical state view.
-/// Uses capacity geometry, never initial page-map values as live ownership.
-/// The caller still binds the selected bank's actual Mapping and sampling
-/// lifetime. A granule that straddles views/padding has no attribution.
-pub fn access_region(raw: &[u8], address: u64, bytes: u64) -> Result<Option<Region>> {
-    Ok(access_region_index(raw, address, bytes)?.map(|(_, region)| region))
-}
 /// Stable declaration index for a caller-charged counter row. This is the
-/// same geometry walk as access_region, with no second state decoder.
+/// same geometry walk as the counter rows, with no second state decoder.
 pub fn access_region_index(
     raw: &[u8],
     address: u64,

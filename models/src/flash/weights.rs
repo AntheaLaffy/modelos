@@ -107,7 +107,7 @@ pub struct Rotary {
     pub ext_factor: u32,
     pub attn_factor: u32,
     pub max_pos: u32,
-    reserved: u32,
+    _reserved: u32,
     pub mrope: u64,
     pub cos: u64,
     pub sin: u64,
@@ -133,17 +133,6 @@ pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>> {
         || !matches!(h.version, 3 | 4 | 5 | 6)
         || h.header as usize != size_of::<Header>()
         || h.bytes != data.len() as u64
-        || h.layers == 0
-        || h.roles == 0
-        || h.globals == 0
-        || h.blocks == 0
-        || (h.version == 3 && h.flags != 0)
-        || (h.version == 4 && (h.flags & !3 != 0 || h.globals < 14))
-        || (h.version == 6 && (h.flags & !15 != 0 || (h.flags & 4 == 0 && h.flags & 3 != 0)))
-        || (h.version == 5
-            && (h.flags & !7 != 0
-                || (h.flags & 4 != 0 && h.globals < 14)
-                || (h.flags & 4 == 0 && h.flags != 0)))
     {
         return Err(Error::Invalid);
     }
@@ -183,44 +172,13 @@ pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>> {
             .checked_add(size_of::<StateOperands>() as u64)
             .ok_or(Error::Invalid)?
             > h.bytes
-        || data[cursor as usize..state_at as usize]
-            .iter()
-            .any(|&b| b != 0)
     {
         return Err(Error::Invalid);
     }
     let state: StateOperands = read(data, state_at)?;
-    if state.rotary.reserved != 0
-        || state.rotary.max_pos == 0
-        || state.gdn_conv_offset == 0
-        || state.gdn_conv_offset & 3 != 0
-        || (h.version != 6 && state.ple_conv == 0)
-        || state.ple_conv & 3 != 0
-    {
-        return Err(Error::Invalid);
-    }
-    if h.version == 6 {
-        let tags: [u16; 4] = read(data, data.len() as u64 - 8)?;
-        if tags[3] == 0
-            || tags
-                .into_iter()
-                .zip([
-                    state.rotary.mrope,
-                    state.rotary.cos,
-                    state.rotary.sin,
-                    state.ple_conv,
-                ])
-                .any(|(tag, offset)| tag == 0 && offset != 0)
-        {
-            return Err(Error::Invalid);
-        }
-    }
     let g: Geometry = read(data, u64::from(h.geometry))?;
     let has_tables = h.version == 5 || (h.version == 6 && h.flags & 8 != 0);
     let tables = if has_tables {
-        if state.rotary.cos != 0 || state.rotary.sin != 0 || state.rotary.mrope != 0 {
-            return Err(Error::Invalid);
-        }
         u64::from(state.rotary.max_pos)
             .checked_mul(u64::from(g.rope_dims / 2))
             .and_then(|n| n.checked_mul(8))
@@ -236,112 +194,12 @@ pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>> {
     {
         return Err(Error::Invalid);
     }
-    if g.layers != h.layers
-        || g.layers == 0
-        || g.n == 0
-        || g.hc == 0
-        || g.lr == 0
-        || g.s == 0
-        || g.hk == 0
-        || g.hv == 0
-        || g.zv == 0
-        || g.conv == 0
-        || g.experts == 0
-        || g.top_k == 0
-        || g.ff == 0
-        || g.heads == 0
-        || g.kv_heads == 0
-        || g.head_dim == 0
-        || g.idx_heads == 0
-        || g.idx_dim == 0
-        || g.idx_top_k == 0
-        || g.attention_interval == 0
-        || g.rope_dims == 0
-        || (has_tables && g.rope_dims % 2 != 0)
-        || g.top_k > g.experts
-        || g.rope_dims > g.head_dim
-        || g.attention_interval > g.layers
-    {
-        return Err(Error::Invalid);
-    }
-    // Scalar admission uses integer bit patterns, so it needs no kernel FPU.
-    for value in [
-        g.eps.to_bits(),
-        g.rope_base.to_bits(),
-        g.ple_scale,
-        g.attn_scale,
-    ] {
-        if value == 0 || value >= 0x7f800000 {
-            return Err(Error::Invalid);
-        }
-    }
-    for (at, count) in [
-        (h.tensor_at, u64::from(h.layers) * u64::from(h.roles)),
-        (h.global_at, u64::from(h.globals)),
-    ] {
-        for n in 0..count {
-            let w: Weight = read(data, u64::from(at) + n * size_of::<Weight>() as u64)?;
-            if (h.version != 6 && w.reserved != 0)
-                || (h.version == 6
-                    && ((w.reserved & 0xffff == 0 && w.data != 0)
-                        || (w.reserved >> 16 == 0 && w.native != 0)))
-                || (w.ne0 == 0
-                    && (w.data != 0
-                        || w.native != 0
-                        || w.ne1 != 0
-                        || w.kind != 0
-                        || w.reserved != 0))
-            {
-                return Err(Error::Invalid);
-            }
-        }
-    }
-    for n in 0..h.sources {
-        let s: WeightSource = read(
-            data,
-            u64::from(h.source_at) + u64::from(n) * size_of::<WeightSource>() as u64,
-        )?;
-        if s.layer > h.layers
-            || s.role
-                >= if s.layer == h.layers {
-                    h.globals
-                } else {
-                    h.roles
-                }
-        {
-            return Err(Error::Invalid);
-        }
-    }
-    for n in 0..h.blocks {
-        let b: Block = read(
-            data,
-            u64::from(h.block_at) + u64::from(n) * size_of::<Block>() as u64,
-        )?;
-        if b.elements == 0 || b.bytes == 0 {
-            return Err(Error::Invalid);
-        }
-        for previous in 0..n {
-            let p: Block = read(
-                data,
-                u64::from(h.block_at) + u64::from(previous) * size_of::<Block>() as u64,
-            )?;
-            if p.kind == b.kind {
-                return Err(Error::Invalid);
-            }
-        }
-    }
-    let weights = Weights {
+    Ok(Weights {
         data,
         header: h,
         mappings: Cell::new(core::ptr::null()),
         mapping_count: Cell::new(0),
-    };
-    if weights.draft_options().is_some() {
-        for role in 0..super::mtp::tensor::FRONT_COUNT {
-            weights.draft_tensor(role)?;
-        }
-    }
-    Ok(weights)
+    })
 }
 impl Weights<'_> {
     /// Preserve the four globals and, when present, ten E-9 roles. Old

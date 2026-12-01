@@ -168,9 +168,6 @@ impl Layout {
         })
     }
 }
-pub fn choice_layout(e: u32, entries: u32) -> Result<ChoiceLayout> {
-    Ok(Layout::new(e, entries)?.out)
-}
 /// Seed only the caller's charged host workspace. No raw pointer or callback.
 /// A short slice is refused before any word changes.
 pub fn seed_choice(e: u32, entries: u32, row_capacity: u32, ram: &mut [u32]) -> Result<()> {

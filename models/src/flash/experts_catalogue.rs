@@ -34,7 +34,7 @@ pub struct Format {
     pub act: u64,
     pub hidden: u64,
     pub hadamard: u32,
-    reserved: u32,
+    _reserved: u32,
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -96,60 +96,8 @@ fn parse(data: &[u8]) -> Result<Experts<'_>> {
         || u64::from(h.initial) != initial
         || u64::from(h.keys) != keys
         || keys.checked_add(layers * 48) != Some(h.bytes)
-        || h.ple == [0; 16]
     {
         return Err(Error::Invalid);
-    }
-    for l in 0..layers {
-        let f: Format = record(data, u64::from(h.formats) + l * size_of::<Format>() as u64)?;
-        if f.n == 0
-            || f.ff == 0
-            || f.gu_row == 0
-            || f.down_row == 0
-            || f.bytes == 0
-            || f.act == 0
-            || f.hidden == 0
-            || f.reserved != 0
-            || f.gu_row.checked_mul(u64::from(f.ff)) != Some(f.up)
-            || f.up.checked_mul(2) != Some(f.down)
-            || f.down_row
-                .checked_mul(u64::from(f.n))
-                .and_then(|n| n.checked_add(f.down))
-                != Some(f.bytes)
-        {
-            return Err(Error::Invalid);
-        }
-        for e in 0..u64::from(h.experts) {
-            let i: Initial = record(
-                data,
-                initial + (l * u64::from(h.experts) + e) * size_of::<Initial>() as u64,
-            )?;
-            if (h.version == 1 && i.flags == 0)
-                || (h.version == 2
-                    && (i.flags != 0
-                        || i.ram_allocation != 0
-                        || i.gpu_allocation != 0
-                        || i.ram_offset != 0
-                        || i.gpu_offset != 0
-                        || i.gpu_va != 0
-                        || i.ram_gpu_va != 0))
-                || i.flags & !3 != 0
-                || (i.flags & 2 != 0) != (i.slot >= 0)
-                || (i.flags & 2 != 0 && i.gpu_va == 0)
-                || (i.flags & 1 != 0 && i.ram_gpu_va == 0)
-                || i.bytes != f.bytes
-                || i.cpu != 0
-                || i.readers != 0
-                || i.moving != 0
-            {
-                return Err(Error::Invalid);
-            }
-        }
-        for k in 0..3 {
-            if record::<[u8; 16]>(data, keys + l * 48 + k * 16)? == [0; 16] {
-                return Err(Error::Invalid);
-            }
-        }
     }
     Ok(Experts { data, header: h })
 }

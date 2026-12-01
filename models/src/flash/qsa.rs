@@ -45,16 +45,6 @@ impl<'a> PositionRows<'a> {
         let end = position.checked_add(rows).ok_or(gpu::Error::Bounds)?;
         Self::write_iter(out, position..end, top_k, block)
     }
-    /// Strata stage_batch supplies each query's own position; neighboring
-    /// rows need not belong to the same Request or advance one another.
-    pub fn write_positions(
-        out: &mut [i32],
-        positions: &[u32],
-        top_k: u32,
-        block: u32,
-    ) -> Result<()> {
-        Self::write_iter(out, positions.iter().copied(), top_k, block)
-    }
     pub(super) fn write_iter(
         out: &mut [i32],
         positions: impl ExactSizeIterator<Item = u32> + Clone,
