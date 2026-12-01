@@ -70,12 +70,6 @@ impl Configuration {
     pub fn mimc_granule_bytes(self) -> u64 {
         Self::granule((self.0 >> 16) & 3)
     }
-    pub fn momc_granule_bytes(self) -> u64 {
-        Self::granule((self.0 >> 18) & 3)
-    }
-    pub fn gva_notifications(self) -> bool {
-        self.0 & (1 << 20) != 0
-    }
     fn granule(field: u32) -> u64 {
         match field {
             0 => 64 << 10,
@@ -463,8 +457,6 @@ mod tests {
                 (2 << 16) | (1 << 18) | (1 << 20) | (1 << 31) | 128
             );
             assert_eq!(configuration.mimc_granule_bytes(), 16 << 20);
-            assert_eq!(configuration.momc_granule_bytes(), 2 << 20);
-            assert!(configuration.gva_notifications());
             drop(buffer);
             let mut missing = std::vec![[0u32;8];GB100_ENTRIES];
             let mut unknown = Gb100 {
@@ -575,15 +567,10 @@ mod tests {
 
 #[cfg(test)]
 #[test]
-fn observed_counter_fields_preserve_distinct_mimc_and_momc_granules() {
+fn observed_counter_field_selects_the_mimc_granule() {
     for (field, bytes) in [(0, 64 << 10), (1, 2 << 20), (2, 16 << 20), (3, 16 << 30)] {
-        let configuration = Configuration((field << 16) | (((field + 1) & 3) << 18));
+        let configuration = Configuration(field << 16);
         assert_eq!(configuration.mimc_granule_bytes(), bytes);
-        assert!(!configuration.gva_notifications());
-        assert_ne!(
-            configuration.mimc_granule_bytes(),
-            configuration.momc_granule_bytes()
-        );
     }
 }
 

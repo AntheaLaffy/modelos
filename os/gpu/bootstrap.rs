@@ -102,10 +102,6 @@ impl Context {
         }
         Ok(self.words[10 + index])
     }
-    /// Actual notifier page that must remain owned even without model work.
-    pub fn error_page(&self) -> u64 {
-        self.words[31]
-    }
     /// Handoff onto the EXISTING Channel transport; retain its physical pins,
     /// CPU views, doorbell and charged pending metadata in the returned lifetime.
     /// # Safety
