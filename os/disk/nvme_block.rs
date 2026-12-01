@@ -148,9 +148,6 @@ impl<R: ControllerRegisters, A: DmaAddress> BlockQueue for NvmeBlockQueue<'_, R,
         self.limit(source, destination, bytes)
     }
     fn post(&mut self, disk: u64, memory: Location, bytes: u32) -> Result<Posted> {
-        if self.limit(disk, memory, bytes) != bytes {
-            return Err(Error::Invalid);
-        }
         let Some(index) = self.commands.iter().position(|c| c.cookie == 0) else {
             return Ok(Posted::Busy);
         };
