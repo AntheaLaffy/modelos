@@ -1729,7 +1729,7 @@ impl<'a> Walk<'a> {
     /// the owner's pass reads on every free lane of the weight reader
     /// (`Filler::serve_request`), then waits until no read of it is left (a
     /// failed read can leave other lanes writing).
-    fn fill(&mut self, step: u32, misses: &[u32]) -> Result<()> {
+    pub(crate) fn fill(&mut self, step: u32, misses: &[u32]) -> Result<()> {
         let fills = unsafe { &*self.fills };
         self.mark(step, 3, misses.len());
         fills.begin(step, misses).and_then(|request| fills.wait_quiet(request))
@@ -1916,11 +1916,6 @@ impl Walk<'_> {
     /// How many of `experts`, in order, the pool can hold at once.
     pub(crate) fn claimable(&self, layer: u32, experts: &[u32]) -> Result<usize> {
         unsafe { (*self.tier).claimable_prefix(layer, experts) }
-    }
-    /// Ask for `experts`' blobs in one request and wait until they are in
-    /// the pool; entry k of the request is `experts[k]`.
-    pub(crate) fn prompt_fill(&mut self, layer: u32, experts: &[u32]) -> Result<()> {
-        self.fill(layer, experts)
     }
     /// The GPU address of the k-th blob of the last request.
     pub(crate) fn filled_gpu(&self, layer: u32, k: usize) -> Result<u64> {

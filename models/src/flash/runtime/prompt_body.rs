@@ -130,7 +130,7 @@ impl<'a> PromptBody<'a> {
             return Err(Error::Capacity);
         }
         if first != 0 {
-            walk.prompt_fill(layer, &sources[..first])?;
+            walk.fill(layer, &sources[..first])?;
         }
         if gpu != 0 {
             let bytes = self.model.experts().format(layer).map_err(|_| Error::Invalid)?.bytes;
@@ -168,7 +168,7 @@ impl<'a> PromptBody<'a> {
             if n == 0 {
                 return Err(Error::Capacity);
             }
-            walk.prompt_fill(layer, &sources[at..at + n])?;
+            walk.fill(layer, &sources[at..at + n])?;
             for k in 0..n {
                 walk.prompt_compute(layer, k, share)?;
             }
