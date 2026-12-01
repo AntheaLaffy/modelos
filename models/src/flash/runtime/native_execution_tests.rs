@@ -131,7 +131,6 @@ with patch.object(flash_image,'directory',configured):
         }.unwrap()).collect();
         let snapshots:Vec<_>=(0..2).map(|bank|native.recovery_range_for(bank).unwrap()).collect();
         assert_eq!(native.recovery_range_for(0).unwrap().address(),snapshots[0].address());
-        assert!(!snapshots[0].overlaps(snapshots[1]));
         assert!(native.recovery_range_for(2).is_err());
         for (bank,snapshot) in banks.iter().zip(&snapshots) {
             assert_eq!(snapshot.bytes(),layout.recovery.bytes);

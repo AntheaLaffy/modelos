@@ -8,7 +8,7 @@ use crate::gpu::{
     page_tables::Mapping,
     Error, Result,
 };
-use crate::memory::{state::Region, ObjectId};
+use crate::memory::state::Region;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Direction {
@@ -167,38 +167,6 @@ impl<'a> MappedRange<'a> {
             && self.mappings().map(core::ptr::from_ref)
                 .eq(other.mappings().map(core::ptr::from_ref))
     }
-    /// Intersect VA or actual Object bytes, including two VAs that alias
-    /// the same Object. The VA check also covers sparse ranges.
-    pub fn overlaps(self, other: MappedRange<'_>) -> bool {
-        let va = self.address() < other.address() + other.bytes
-            && other.address() < self.address() + self.bytes;
-        va || self
-            .backing_pieces()
-            .any(|a| other.backing_pieces().any(|b| aliases(a, b)))
-    }
-
-    fn backing_pieces(self) -> impl Iterator<Item = Backing> + 'a {
-        let start = self.address();
-        let end = start + self.bytes;
-        self.mappings().filter_map(move |mapping| {
-            let low = start.max(mapping.virtual_address());
-            let high = end.min(mapping.virtual_address() + mapping.bytes());
-            (low < high).then(|| Backing {
-                object: mapping.object(),
-                offset: mapping.object_offset() + (low - mapping.virtual_address()),
-                bytes: high - low,
-            })
-        })
-    }
-}
-#[derive(Clone, Copy)]
-struct Backing {
-    object: ObjectId,
-    offset: u64,
-    bytes: u64,
-}
-fn aliases(a: Backing, b: Backing) -> bool {
-    a.object == b.object && a.offset < b.offset + b.bytes && b.offset < a.offset + a.bytes
 }
 fn contains(m: &Mapping, address: u64) -> bool {
     address >= m.virtual_address() && address - m.virtual_address() < m.bytes()

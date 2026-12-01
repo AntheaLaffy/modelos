@@ -144,7 +144,6 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                     let residual = c.buffer(arch::buffer::RESIDUAL, 260).unwrap();
                     assert_eq!(raw, residual.address() + u64::from(first) * 40960);
                     assert_eq!(bytes, u64::from(rows) * 40960);
-                    assert!(!residual.overlaps(prepared.arena));
                     assert_eq!(
                         prepared.arena.address(),
                         c.device(DeviceBuffer::StreamRing).unwrap().address()

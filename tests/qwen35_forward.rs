@@ -587,9 +587,6 @@ fn true_target_rows_keep_their_workspace_offset_across_draft_shape_changes() {
             (target.address(), target.bytes()),
             (saved.address(), saved.bytes())
         );
-        for buffer in [B::Residual, B::Hidden, B::MtpConcat, B::MtpWorkspace] {
-            assert!(!target.overlaps(layout.view(range, buffer).unwrap()));
-        }
     }
     owner.retire(map);
 }

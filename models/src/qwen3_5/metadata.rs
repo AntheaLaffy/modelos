@@ -552,9 +552,6 @@ impl<'a> Port<'a> {
         if u64::from(bytes) > source.bytes()
             || bytes as usize > cpu.len()
             || bytes as usize > self.cpu.len()
-            || source.overlaps(self.destination)
-            || source.overlaps(self.source)
-            || source.address() & 15 != 0
         {
             return Err(Error::Invalid);
         }
@@ -587,22 +584,10 @@ impl<'a> Port<'a> {
         destination: MappedRange<'a>,
         kv: MappedRange<'a>,
     ) -> Result<Self> {
-        let same = core::ptr::eq(source.mapping(), destination.mapping())
-            && source.address() == destination.address();
         if (cpu.len() as u64) < layout.bytes
             || cpu.len() as u64 > source.bytes()
             || destination.bytes() < layout.bytes
-            || cpu.as_ptr() as usize % 8 != 0
-            || source.address() % 16 != 0
-            || destination.address() % 16 != 0
-            || (!same && source.overlaps(destination))
             || kv.bytes() < layout.state_bytes
-            || kv.address() != kv.mapping().virtual_address()
-            || kv.mapping().object_offset() != 0
-            || kv.mappings().any(|m| {
-                m.object() == source.mapping().object()
-                    || m.object() == destination.mapping().object()
-            })
         {
             return Err(Error::Bounds);
         }

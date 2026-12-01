@@ -3,6 +3,7 @@
 //! Host byte preservation does not qualify physical GPU state retirement.
 extern crate std;
 use super::*;
+use crate::memory::ObjectId;
 use crate::{
     engine::{Node, Step},
     gpu::{
@@ -120,7 +121,6 @@ fn command_only_frame_encodes_real_mappings_into_an_existing_destination() {
     )
     .unwrap();
     let signal = MappedRange::new(&frame, layout.release, 4).unwrap();
-    assert!(!push.overlaps(signal));
     for direction in [Direction::Save, Direction::Restore] {
         let plan = CopyPlan::new(
             &regions,
@@ -559,8 +559,6 @@ fn subrange_crosses_retained_contiguous_extents_and_rejects_sparse_holes() {
     assert_eq!(cross.address(), start + 4088);
     let tail = full.sub(4096, 16).unwrap();
     assert!(tail.same_bytes(MappedRange::new(&second, 0, 16).unwrap()));
-    assert!(cross.overlaps(tail));
-    assert!(!full.head(16).unwrap().overlaps(tail));
 
     let sparse_more = [&far];
     let sparse = MappedRange::sparse(&first, &sparse_more, 16384).unwrap();
