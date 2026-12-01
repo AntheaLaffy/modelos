@@ -3,7 +3,7 @@
 //! These leaf recipes own no queue, table, state lease or runtime. The same
 //! model owner must materialize dense Q/K/V and retain real varlen tables.
 use super::{Invocation, Op};
-use modelos_core::gpu::{Error, Result};
+use modelos_core::gpu::{program::Recipe, Error, Result};
 use modelos_core::memory::state::transfer::MappedRange;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(usize)]
@@ -69,9 +69,6 @@ pub fn preferred_prefix_tokens(position: u32, maximum: u32, chunk: u32) -> Resul
     Ok(boundary.checked_sub(position).filter(|&tokens| tokens != 0))
 }
 
-
-
-
 impl Specialization {
     /// Active operand order follows each original source signature. The source
     /// observer/test names these roles explicitly; constexpr/None arguments and
@@ -87,212 +84,66 @@ impl Specialization {
     /// Norm: output,normalized,weight,z,rstd.
     pub fn build(
         &self,
+        recipe: &Recipe<'_>,
         stage: Stage,
         shape: Shape,
         views: &[MappedRange<'_>],
     ) -> Result<Invocation<128, Op>> {
         let s = self;
-        let t = shape.tokens as u64;
-        let b = shape.sequences as u64;
-        let chunks = shape.chunks as u64;
-        let (kh, vh, kd, vd) = (
-            s.key_heads as u64,
-            s.value_heads as u64,
-            s.key_dim as u64,
-            s.value_dim as u64,
-        );
-        let keys = kh * kd;
-        let values = vh * vd;
-        let channels = (keys * 2) + values;
-        let packed = channels + values;
-        let key_rows = (t * kh) as u32;
-        let value_rows = (t * vh) as u32;
-        let gate_stride = (vh * 2) as u32;
-        let state_stride = ((vh * vd) * kd) as u32;
-        let packed_stride = packed as u32;
-        let key = (t * keys) * 2;
-        let value = (t * values) * 2;
-        let gate = (t * vh) * 4;
-        let matrix = ((t * vh) * s.chunk as u64) * 2;
-        let w = ((t * vh) * kd) * 2;
-        let h = (((chunks * vh) * vd) * kd) * 2;
-        let state = (((s.state_slots as u64 * vh) * vd) * kd) * 4;
-        let indptr = (b + 1) * 4;
-        let indices = b * 4;
-        let chunk_indices = chunks * 8;
-        let resource = s.resources[stage as usize];
-        let (op, grid, bytes, sizes, alignments): (_, _, _, &[u64], &[u64]) = match stage {
+        let (kh, vh, kd, vd) = (s.key_heads, s.value_heads, s.key_dim, s.value_dim);
+        let channels = 2 * kh * kd + vh * vd;
+        let packed = channels + vh * vd;
+        let (tokens, key_rows, value_rows) = (i64::from(shape.tokens), i64::from(shape.tokens * kh), i64::from(shape.tokens * vh));
+        let (op, name, grid, args): (_, &[u8], _, &[i64]) = match stage {
             Stage::Convolution => (
                 Op::PrefillConvolution,
-                [
-                    shape.sequences,
-                    (shape.maximum).div_ceil(s.conv_tokens),
-                    (u32::try_from(channels).map_err(|_| Error::Bounds)?).div_ceil(s.conv_features),
-                ],
-                80,
-                &[
-                    (((t - 1) * packed + channels) * 2),
-                    ((channels * s.conv_width as u64) * 2),
-                    (((s.state_slots as u64 * channels) * (s.conv_width as u64 - 1)) * 2),
-                    indices,
-                    b,
-                    indptr,
-                    ((t * channels) * 2),
-                ],
-                &[2, 2, 2, 4, 1, 4, 2],
+                b"prefill_convolution",
+                [shape.sequences, shape.maximum.div_ceil(s.conv_tokens), channels.div_ceil(s.conv_features)],
+                &[tokens],
             ),
             Stage::Gating => (
                 Op::PrefillGating,
-                [shape.tokens, 1, (s.value_heads).div_ceil(s.gating_heads)],
-                72,
-                &[
-                    gate,
-                    gate,
-                    (vh * 4),
-                    (((t - 1) * (vh * 2) + vh) * 2),
-                    (((t - 1) * (vh * 2) + vh) * 2),
-                    (vh * 2),
-                ],
-                &[4, 4, 4, 2, 2, 2],
+                b"prefill_gating",
+                [shape.tokens, 1, vh.div_ceil(s.gating_heads)],
+                &[i64::from(vh * 2)],
             ),
             Stage::L2 => (
                 Op::PrefillL2,
-                [(key_rows).div_ceil(s.l2_rows), 1, 1],
-                40,
-                &[key, key],
-                &[2, 2],
+                b"prefill_l2",
+                [(key_rows as u32).div_ceil(s.l2_rows), 1, 1],
+                &[s.epsilon_bits.into(), key_rows],
             ),
-            Stage::Cumsum => (
-                Op::PrefillCumsum,
-                [shape.chunks, s.value_heads, 1],
-                56,
-                &[gate, gate, indptr, chunk_indices],
-                &[4, 4, 4, 4],
-            ),
-            Stage::Kkt => (
-                Op::PrefillKkt,
-                [shape.chunks, s.value_heads, 1],
-                72,
-                &[key, gate, gate, matrix, indptr, chunk_indices],
-                &[2, 4, 4, 2, 4, 4],
-            ),
-            Stage::Recompute => (
-                Op::PrefillRecompute,
-                [shape.chunks, s.value_heads, 1],
-                96,
-                &[
-                    key,
-                    value,
-                    gate,
-                    w,
-                    value,
-                    matrix,
-                    gate,
-                    indptr,
-                    chunk_indices,
-                ],
-                &[2, 2, 4, 2, 2, 2, 4, 4, 4],
-            ),
+            Stage::Cumsum => (Op::PrefillCumsum, b"prefill_cumsum", [shape.chunks, vh, 1], &[tokens]),
+            Stage::Kkt => (Op::PrefillKkt, b"prefill_kkt", [shape.chunks, vh, 1], &[tokens]),
+            Stage::Recompute => (Op::PrefillRecompute, b"prefill_recompute", [shape.chunks, vh, 1], &[tokens]),
             Stage::State => (
                 Op::PrefillState,
-                [
-                    (s.value_dim).div_ceil(32),
-                    (shape.sequences * s.value_heads),
-                    1,
-                ],
-                112,
-                &[
-                    key,
-                    value,
-                    w,
-                    value,
-                    gate,
-                    h,
-                    state,
-                    indices,
-                    indptr,
-                    ((b + 1) * 8),
-                ],
-                &[2, 2, 2, 2, 4, 2, 4, 4, 4, 8],
+                b"prefill_state",
+                [vd.div_ceil(32), shape.sequences * vh, 1],
+                &[i64::from(vh * vd * kd), tokens],
             ),
             Stage::Output => (
                 Op::PrefillOutput,
-                [(s.value_dim).div_ceil(64), shape.chunks, s.value_heads],
-                88,
-                &[key, key, value, h, gate, value, indptr, chunk_indices],
-                &[2, 2, 2, 2, 4, 2, 4, 4],
+                b"prefill_output",
+                [vd.div_ceil(64), shape.chunks, vh],
+                &[s.scale_bits.into(), tokens],
             ),
             Stage::Norm => (
                 Op::PrefillNorm,
-                [(value_rows).div_ceil(s.norm_rows), 1, 1],
-                88,
-                &[
-                    value,
-                    value,
-                    (vd * 2),
-                    (((t - 1) * packed + values) * 2),
-                    gate,
-                ],
-                &[2, 2, 2, 2, 4],
+                b"prefill_norm",
+                [(value_rows as u32).div_ceil(s.norm_rows), 1, 1],
+                &[vd.into(), packed.into(), value_rows, s.epsilon_bits.into()],
             ),
         };
-        if views.len() != sizes.len() {
-            return Err(Error::Arguments);
+        let resource = s.resources[stage as usize];
+        let mut at = [0; 10];
+        for (slot, v) in at.iter_mut().zip(views) {
+            *slot = v.address();
         }
-        for ((v, n), alignment) in views.iter().zip(sizes).zip(alignments) {
-            if v.bytes() < *n || v.address() % alignment != 0 {
-                return Err(Error::Bounds);
-            }
-        }
-        let mut call = Invocation {
-            op,
-            grid,
-            block: [resource.threads, 1, 1],
-            shared: resource.shared,
-            data: [0; 128],
-            used: bytes,
-        };
-        for (i, v) in views.iter().enumerate() {
-            let offset = if stage == Stage::State && i >= 8 {
-                72 + (i - 8) * 8
-            } else {
-                i * 8
-            };
-            call.wide(offset, v.address());
-        }
-        match stage {
-            Stage::Convolution => call.word(56, shape.tokens),
-            Stage::Gating => {
-                call.word(48, gate_stride);
-                call.word(52, gate_stride);
-            }
-            Stage::L2 => {
-                call.word(16, s.epsilon_bits);
-                call.word(20, key_rows);
-            }
-            Stage::Cumsum => call.word(32, shape.tokens),
-            Stage::Kkt => call.word(48, shape.tokens),
-            Stage::Recompute => call.word(72, shape.tokens),
-            Stage::State => {
-                call.word(64, state_stride);
-                call.word(88, 0);
-                call.word(92, shape.tokens);
-            }
-            Stage::Output => {
-                call.word(64, s.scale_bits);
-                call.word(68, shape.tokens);
-            }
-            Stage::Norm => {
-                call.word(40, s.value_dim);
-                call.word(44, s.value_dim);
-                call.word(48, 0);
-                call.word(52, packed_stride);
-                call.word(56, s.value_dim);
-                call.word(60, value_rows);
-                call.word(64, s.epsilon_bits);
-            }
-        }
-        Ok(call)
+        let l = recipe.launch(recipe.entry(name)?, args, &at[..views.len()])?;
+        let mut data = [0; 128];
+        data[..l.bytes].copy_from_slice(&l.parameters[..l.bytes]);
+        Ok(Invocation { op, data, used: l.bytes, grid, block: [resource.threads, 1, 1], shared: resource.shared })
     }
 }
 

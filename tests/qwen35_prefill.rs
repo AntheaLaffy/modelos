@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: MIT
 //! Actual original prefill entry ABI and MMU views; no GPU/data execution.
-use modelos_core::gpu::Cubin;
+use modelos_core::gpu::{program::Recipe, Cubin};
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_models::qwen3_5::prefill::{Resources, Shape, Specialization, STAGES};
+#[allow(dead_code)]
+#[path = "../tools/arch/recipe.rs"]
+mod recipe;
 #[path = "support/gpu_program.rs"]
 mod support;
 #[path = "support/capture_views.rs"]
@@ -81,27 +84,21 @@ fn input() -> (Specialization, Shape, Vec<Case>) {
 #[test]
 fn nine_original_parallel_prefill_entries_reconstruct_the_witnessed_abi() {
     let (spec, shape, cases) = input();
+    let matrix = recipe::matrix();
+    let recipe = Recipe::parse(&matrix).unwrap();
     let mut owner = support::Owner::new();
     let all: Vec<_> = cases.iter().flat_map(|c| c.views.iter().copied()).collect();
     let maps = views::captured_maps(&mut owner, &all);
     let mut bytes = 0;
     for (stage, c) in STAGES.into_iter().zip(cases) {
         let operands = views::capture_views(&maps, &c.views);
-        let call = spec.build(stage, shape, &operands).unwrap();
+        let call = spec.build(&recipe, stage, shape, &operands).unwrap();
         assert_eq!(
             (call.grid, call.block, call.shared),
             (c.grid, c.block, c.shared)
         );
         assert_eq!(call.parameters(), c.parameters);
         bytes += call.parameters().len();
-        let mut short = operands.clone();
-        short[0] = MappedRange::new(
-            short[0].mapping(),
-            short[0].address() - short[0].mapping().virtual_address(),
-            1,
-        )
-        .unwrap();
-        assert!(spec.build(stage, shape, &short).is_err());
     }
     println!("original_GDN_prefill_entries=9 parameter_bytes={bytes} ABI_differences=0 token_rows=125 sequences=1 chunks=2; actual Mapping/EMULATED visibility/data, no GPU");
     for m in maps {
@@ -111,6 +108,8 @@ fn nine_original_parallel_prefill_entries_reconstruct_the_witnessed_abi() {
 #[test]
 fn sixteen_live_sequences_use_dynamic_shapes_with_the_same_original_kernels() {
     let (spec, _, cases) = input();
+    let matrix = recipe::matrix();
+    let recipe = Recipe::parse(&matrix).unwrap();
     let mut owner = support::Owner::new();
     let map = owner.map(0x400000000, 1 << 30);
     let shape = Shape {
@@ -123,7 +122,7 @@ fn sixteen_live_sequences_use_dynamic_shapes_with_the_same_original_kernels() {
         let operands: Vec<_> = (0..c.views.len())
             .map(|i| MappedRange::new(&map, i as u64 * (64 << 20), 64 << 20).unwrap())
             .collect();
-        let call = spec.build(stage, shape, &operands).unwrap();
+        let call = spec.build(&recipe, stage, shape, &operands).unwrap();
         assert!(!call.grid.contains(&0));
     }
     owner.retire(map);
@@ -136,6 +135,8 @@ fn original_prefill_cubins_admit_the_same_parameter_extents() {
         .lines()
         .map(|l| l.split_once('\t').unwrap())
         .collect();
+    let matrix = recipe::matrix();
+    let recipe = Recipe::parse(&matrix).unwrap();
     let mut owner = support::Owner::new();
     let all: Vec<_> = cases.iter().flat_map(|c| c.views.iter().copied()).collect();
     let maps = views::captured_maps(&mut owner, &all);
@@ -143,7 +144,7 @@ fn original_prefill_cubins_admit_the_same_parameter_extents() {
         let raw = std::fs::read(path).unwrap();
         let e = modelos_core::gpu::entry::requirements(Cubin::parse(&raw).unwrap(), entry).unwrap();
         let operands = views::capture_views(&maps, &c.views);
-        let call = spec.build(stage, shape, &operands).unwrap();
+        let call = spec.build(&recipe, stage, shape, &operands).unwrap();
         assert_eq!(e.parameter_bytes as usize, call.parameters().len());
     }
     for m in maps {

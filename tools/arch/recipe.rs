@@ -531,6 +531,31 @@ fn gdn_mtp() -> Frame {
     words.extend((0..5).map(|i| (128 + 8 * i, 8, 7 + i)));
     pointers(168, 12, 12, &words)
 }
+/// The nine parallel GDN prefill entries and the strided Q/K/V materialization:
+/// `(name, bytes, pointers, [(offset, width, argument)])`. Arguments are the
+/// words listed, in the order of first use.
+const PREFILL: [(&str, u32, u32, &[(u32, u32, u32)]); 10] = [
+    ("prefill_convolution", 80, 7, &[(56, 4, 0)]),
+    ("prefill_gating", 72, 6, &[(48, 4, 0), (52, 4, 0)]),
+    ("prefill_l2", 40, 2, &[(16, 4, 0), (20, 4, 1)]),
+    ("prefill_cumsum", 56, 4, &[(32, 4, 0)]),
+    ("prefill_kkt", 72, 6, &[(48, 4, 0)]),
+    ("prefill_recompute", 96, 9, &[(72, 4, 0)]),
+    ("prefill_state", 112, 10, &[(64, 4, 0), (92, 4, 1)]),
+    ("prefill_output", 88, 8, &[(64, 4, 0), (68, 4, 1)]),
+    ("prefill_norm", 88, 5, &[(40, 4, 0), (44, 4, 0), (56, 4, 0), (52, 4, 1), (60, 4, 2), (64, 4, 3)]),
+    ("prefill_qkv", 96, 6, &[(72, 4, 0), (48, 4, 1), (52, 4, 2), (56, 4, 3), (60, 4, 4), (64, 4, 5), (68, 4, 6)]),
+];
+fn prefill(stage: usize) -> Frame {
+    let (_, bytes, count, words) = PREFILL[stage];
+    let args = words.iter().map(|w| w.2 + 1).max().unwrap();
+    let mut f = pointers(bytes, args, count, words);
+    if stage == 6 {
+        // The state kernel's last two pointers sit past its scalar words.
+        f.slots = (0..count).map(|i| (i, if i < 8 { 8 * i } else { 72 + 8 * (i - 8) })).collect();
+    }
+    f
+}
 /// Triton decode attention, partial stage, 168 bytes. Arguments: rows q_heads
 /// kv_heads head_dim maximum scale_bits. Operands: packed QKV, K, V, indptr,
 /// indices, partials, lse, splits, uneven.
@@ -832,7 +857,10 @@ pub fn matrix() -> Vec<u8> {
         wmma(), tensor(), splitk(), gemv(), norm_cute(false), norm_cute(true), norm_upstream(false), norm_upstream(true),
         qk_norm(), rope(), kv_store(), silu(), decode_partial(), decode_merge(), metadata(), extend(),
         embedding(), cast(), argmax(), gdn_convolution(), gdn_recurrence(), gdn_norm(), gdn_mtp(),
-    ];
+    ]
+    .into_iter()
+    .chain((0..PREFILL.len()).map(prefill))
+    .collect::<Vec<_>>();
     let mut entries: Vec<Entry> = vec![];
     for (name, [tm, tn, tk, delta, steps], epi, threads, shared, _, _) in WMMA {
         let mut consts = vec![tm, tn, tk, delta, steps];
@@ -853,7 +881,7 @@ pub fn matrix() -> Vec<u8> {
         "rms_norm", "add_rms_norm", "rms_norm_upstream", "add_rms_norm_upstream", "qk_norm", "rope", "kv_store", "silu",
         "decode_partial", "decode_merge", "metadata", "extend", "embedding", "cast", "argmax", "gdn_convolution",
         "gdn_recurrence", "gdn_norm", "gdn_mtp",
-    ].into_iter().enumerate() {
+    ].into_iter().chain(PREFILL.map(|p| p.0)).enumerate() {
         entries.push(Entry { name, frame: 4 + frame as u32, consts: vec![] });
     }
     // The library's candidate table: every WMMA entry and the ten candidate tensor entries.

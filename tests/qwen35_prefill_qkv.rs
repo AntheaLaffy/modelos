@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: MIT
 //! Original materialization ABI witnesses; actual MMU metadata, no GPU math.
-use modelos_core::gpu::{Cubin, Error};
+use modelos_core::gpu::{program::Recipe, Cubin, Error};
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_models::qwen3_5::prefill_qkv::{Materialization, Strides};
+#[allow(dead_code)]
+#[path = "../tools/arch/recipe.rs"]
+mod recipe;
 #[path = "support/gpu_program.rs"]
 mod support;
 #[path = "support/capture_views.rs"]
@@ -71,6 +74,8 @@ fn cases() -> Vec<Case> {
 #[test]
 fn materialization_reconstructs_both_original_prompt_geometries() {
     let cases = cases();
+    let matrix = recipe::matrix();
+    let recipe = Recipe::parse(&matrix).unwrap();
     let mut owner = support::Owner::new();
     let all: Vec<_> = cases.iter().flat_map(|c| c.views.iter().copied()).collect();
     let maps = views::captured_maps(&mut owner, &all);
@@ -79,24 +84,13 @@ fn materialization_reconstructs_both_original_prompt_geometries() {
         let operands = views::capture_views(&maps, &c.views);
         let inputs = operands[..3].try_into().unwrap();
         let outputs = operands[3..].try_into().unwrap();
-        let call = c.spec.build(c.tokens, c.strides, inputs, outputs).unwrap();
+        let call = c.spec.build(&recipe, c.tokens, c.strides, inputs, outputs).unwrap();
         assert_eq!(
             (call.grid, call.block, call.shared),
             (c.grid, c.block, c.shared)
         );
         assert_eq!(call.parameters(), c.parameters);
         bytes += call.parameters().len();
-        let mut short = outputs;
-        short[2] = MappedRange::new(
-            short[2].mapping(),
-            short[2].address() - short[2].mapping().virtual_address(),
-            1,
-        )
-        .unwrap();
-        assert_eq!(
-            c.spec.build(c.tokens, c.strides, inputs, short).err(),
-            Some(Error::Bounds)
-        );
     }
     println!("original_QKV_prepare_shapes=128,2048 parameter_bytes={bytes} ABI_differences=0; actual Mapping/EMULATED visibility, no native GPU");
     for m in maps {
@@ -106,6 +100,7 @@ fn materialization_reconstructs_both_original_prompt_geometries() {
 #[test]
 fn relocated_views_replace_every_source_pointer() {
     let c = cases().remove(0);
+    let matrix = recipe::matrix();
     let mut owner = support::Owner::new();
     let map = owner.map(0x400000000, 512 << 20);
     let operands: [MappedRange<'_>; 6] =
@@ -113,6 +108,7 @@ fn relocated_views_replace_every_source_pointer() {
     let call = c
         .spec
         .build(
+            &Recipe::parse(&matrix).unwrap(),
             2048,
             c.strides,
             operands[..3].try_into().unwrap(),

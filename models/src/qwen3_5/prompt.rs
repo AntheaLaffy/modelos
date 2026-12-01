@@ -151,6 +151,7 @@ impl Gdn<'_, '_> {
         }
         let table = m.compiled()?;
         let (programs, spec) = table.prefill(m.schema())?;
+        let recipe = m.schema().recipe()?;
         let (qkv_program, materializer) = table.prefill_qkv(m.schema())?;
         let keys = spec.key_heads * spec.key_dim;
         let values = spec.value_heads * spec.value_dim;
@@ -198,7 +199,7 @@ impl Gdn<'_, '_> {
         let build = |stage: Stage, views: &[MappedRange<'_>], sink: &mut _| -> Result<()> {
             emit(
                 programs[stage as usize],
-                &spec.build(stage, shape, views)?,
+                &spec.build(&recipe, stage, shape, views)?,
                 sink,
             )
         };
@@ -209,7 +210,7 @@ impl Gdn<'_, '_> {
         };
         let gate_spec = table.gate_matrix(s.rows(), projection.columns, projection.inner)?;
         projection.emit(
-            &m.schema().recipe()?,
+            &recipe,
             s.rows(),
             gate_spec,
             gate::Buffers {
@@ -241,6 +242,7 @@ impl Gdn<'_, '_> {
         emit(
             qkv_program,
             &materializer.build(
+                &recipe,
                 shape.tokens,
                 strides,
                 [q, k, v],
