@@ -130,6 +130,30 @@ modified in place and an append-only abort cannot roll it back. Quarantine
 retains Program/writer/pins and prevents a false old-Version publication; a
 shadow or recoverable recurrent-state group is still a genuine §5.5 gap.
 
+**27B MTP draft chain on the GPU: no production kernel found (gap, 2026-12-01).**
+The rule is that no kernel is written by us, so the Prime/Second passes can
+leave the host only through registered production kernels. Searched Strata
+(`src/spec/`, `src/core/mtp.cpp`, `src/qwen35/q36_engine.cu`,
+`kernels/cuda/verify_kernels.cu`):
+- Strata's own Qwen3.5 MTP (`spec_step`) is host driven. Between every draft it
+  synchronises, reads `pick_m` back, writes the next token and position with
+  `cudaMemcpyAsync`, and decides the accepted count and GDN `commit(a + 1)` on
+  the host. It has no device-side token write-back for this model.
+- `mtp_select_kernel` (already registered for Flash as `mtp_select`) does write
+  `ids[*row_dev]` into the next input token and copies one row into the next
+  seed, and `embedding_gather_dev` reads token ids from device memory. These
+  cover only the token and seed hand-off.
+- Still absent in every production source searched: the next pass's position and
+  step ports, the accepted count decided on the device, and a COPY that selects
+  the GDN state column by that count (`Speculation.previous/kept`,
+  `promote_mtp`). Flash avoids the last one because its rollback marks KV cells.
+  Without these the CPU peer must still build the second pass and pick the
+  column, so replacing Prime/Second would leave both paths in place.
+Missing: a registered production kernel for count-driven GDN column selection and
+for device-side position and step advance of the draft chain. Until one exists
+the host-built Prime/Second passes (`qwen3/execution/mtp.rs`,
+`qwen3_5/rounds.rs::prepare_draft`) stay.
+
 **Memory unification is partial.** Common Objects and Moves do not imply one
 shared source/eviction planner. Flash owns additional FillState/Filler/source
 assignments, while prefix Store owns shadows, loans, maps and a radix index.
