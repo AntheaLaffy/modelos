@@ -277,7 +277,8 @@ impl WeightReader {
         let Some((lane, node)) = self.lanes.plan(&self.disk, source, to, tag)? else {
             return Ok(false);
         };
-        match Step::new(self.next, &[node], &[]) {
+        // Each lane's Step is posted with that lane's one device (`poll`).
+        match Step::new(self.next, &[Node { device: 0, ..node }], &[]) {
             Ok(step) => self.steps[lane] = Some(step),
             Err(_) => {
                 self.lanes.abort(lane);
@@ -613,6 +614,40 @@ mod tests {
                 lanes: 0,
                 _pin: None,
                 capacity,
+            }
+        }
+    }
+    /// Device check 24 (c6dccbc64): Flash's RAM seed posts an Expert's three
+    /// parts on three lanes, and the second lane's Step named device 1 while
+    /// `poll` posts it with its lane's one device, so `post_ready` refused it
+    /// Invalid and activation stopped at `bind_error` step `weights`.
+    #[test]
+    fn every_lane_posts_its_read_on_its_own_device() {
+        use crate::engine::{Device, Posted, Ticket};
+        use crate::memory::{Kind, Tier};
+        struct Lane;
+        impl Device for Lane {
+            fn post(&mut self, _: Ticket, _: &Op<'_>, _: &[crate::Work]) -> Result<Posted> {
+                Ok(Posted::Accepted)
+            }
+            fn poll(&mut self) -> Result<Option<crate::engine::Completion>> {
+                Ok(None)
+            }
+        }
+        let _pool = objects::HostPool::new(3 * READER_BOUNCE as usize + (8 << 20));
+        unsafe {
+            let object =
+                objects::with_memory(|m| m.allocate(Kind::Tensor, Tier::Ram, 1 << 20, 4096)).unwrap();
+            let mut disk = SourceDisk::without_io_fixture(1 << 20);
+            disk._pin = Some(objects::with_memory(|m| m.pin(object)).unwrap());
+            let mut reader = WeightReader::new(disk, 1, 3).unwrap();
+            let mut to = [0u8; 3 * 512];
+            for tag in 0..3u32 {
+                let source = FileRange { offset: u64::from(tag) * 8192 + 100, bytes: 512 };
+                assert!(reader.read(source, to.as_mut_ptr().add(tag as usize * 512), tag).unwrap());
+            }
+            for step in reader.steps.iter_mut().flatten() {
+                assert_eq!(step.post_ready(&mut [&mut Lane]), Ok(1));
             }
         }
     }
