@@ -1491,9 +1491,6 @@ impl<'a> Walk<'a> {
         scratch: *mut Scratch,
         join: Bank<'a>,
     ) -> Result<Self> {
-        if filled as usize > cache_offsets.len() {
-            return Err(Error::Invalid);
-        }
         let live = model.live();
         let roles = &live.roles;
         let plan = &live.plan;
@@ -1748,9 +1745,6 @@ impl<'a> Walk<'a> {
             down: f.down,
         };
         let layout = format.layout()?;
-        if layout.blob_bytes as u64 != f.bytes {
-            return Err(Error::Invalid);
-        }
         let blob = unsafe {
             let blob = (*self.tier)
                 .slot_address(slot as u32)
@@ -1920,14 +1914,14 @@ impl Walk<'_> {
     /// The GPU address of the k-th blob of the last request.
     pub(crate) fn filled_gpu(&self, layer: u32, k: usize) -> Result<u64> {
         let fills = unsafe { &*self.fills };
-        let expert = fills.entries.get(k).ok_or(Error::Invalid)?.load(Ordering::Relaxed);
+        let expert = fills.entries[k].load(Ordering::Relaxed);
         self.pool_gpu(layer, expert).ok_or(Error::State)
     }
     /// The k-th Expert of the last request for every prompt pair that
     /// routes to it.
     pub(crate) fn prompt_compute(&self, layer: u32, k: usize, rows: Share) -> Result<()> {
         let fills = unsafe { &*self.fills };
-        let expert = fills.entries.get(k).ok_or(Error::Invalid)?.load(Ordering::Relaxed);
+        let expert = fills.entries[k].load(Ordering::Relaxed);
         let slot = fills.slots[k].load(Ordering::Acquire) as usize;
         self.mark(layer, 4, k);
         self.compute(layer, slot, expert as i32, rows)
