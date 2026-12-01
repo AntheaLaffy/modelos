@@ -1412,19 +1412,18 @@ impl<'c> Resources<'c> {
         &mut self,
         space: &mut Space<'_>,
     ) -> core::result::Result<bool, (memory::Error, bool, usize)> {
-        for k in 0..self.local_count {
-            let at = local_slot(k);
-            let slot = &mut *self.slots.add(at);
-            if slot.mapped.is_some() {
-                continue;
-            }
-            match slot.map_step(space) {
-                Ok(true) => {}
-                Ok(false) => return Ok(false),
-                Err((error, finish)) => return Err((error, finish, at)),
-            }
-        }
-        Ok(true)
+        self.map_slots((0..self.local_count).map(local_slot), space)
+    }
+    /// Map the slots at `indices` as one batch (`retirement::map_all`);
+    /// an error names the first of them.
+    unsafe fn map_slots(
+        &mut self,
+        indices: impl Iterator<Item = usize> + Clone,
+        space: &mut Space<'_>,
+    ) -> core::result::Result<bool, (memory::Error, bool, usize)> {
+        let first = indices.clone().next().unwrap_or(0);
+        super::retirement::map_all(self.slots, indices, space)
+            .map_err(|(error, finish)| (error, finish, first))
     }
     fn local_listed(&self) -> usize {
         self.local_count.saturating_sub(1)
@@ -1597,19 +1596,7 @@ impl<'c> Resources<'c> {
                 .map_tail_heads(tail, pool)
                 .map_err(|error| (error, false, 4));
         }
-        for k in 0..self.kv_count {
-            let index = kv_slot(k);
-            let slot = &mut *self.slots.add(index);
-            if slot.mapped.is_some() {
-                continue;
-            }
-            match slot.map_step(space) {
-                Ok(true) => {}
-                Ok(false) => return Ok(false),
-                Err((error, finish)) => return Err((error, finish, index)),
-            }
-        }
-        Ok(true)
+        self.map_slots((0..self.kv_count).map(kv_slot), space)
     }
     /// How many of the KV's Mappings `fill_refs` lists after the format
     /// roles: its extents' after the first, or with a declared tail its
@@ -1730,9 +1717,7 @@ impl<'c> Resources<'c> {
             } else if index == 4 {
                 self.map_kv(space)
             } else {
-                (*self.slots.add(index))
-                    .map_step(space)
-                    .map_err(|(e, finish)| (e, finish, index))
+                self.map_slots(index..index + 1, space)
             };
             match mapping_progress(&mut self.map_waiting, step) {
                 Ok(true) => self.mapped += 1,
@@ -2637,20 +2622,11 @@ impl<'c> Resources<'c> {
                 }
             }
         }
-        for k in (1..LOCAL_EXTENTS).rev() {
-            if !(*self.slots.add(local_slot(k))).retire(space)? {
-                return Ok(false);
-            }
-        }
-        // The KV's extents after its first, mapped with slot 4 as one unit.
-        for k in (1..KV_EXTENTS).rev() {
-            if !(*self.slots.add(kv_slot(k))).retire(space)? {
-                return Ok(false);
-            }
-        }
-        if !super::retirement::allocations(self.slots, &mut self.mapped, space)? {
+        // Every slot, with the KV's and local extents after their first.
+        if !super::retirement::retire_all(self.slots, SLOTS, space)? {
             return Ok(false);
         }
+        self.mapped = 0;
         if let Some(owner) = self.prepare_backings.as_mut() {
             if !owner.retire(space)? {
                 return Ok(false);

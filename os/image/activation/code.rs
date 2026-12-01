@@ -798,19 +798,15 @@ impl<'c> Code<'c> {
             self.prepared.write(None);
         }
         self.storage = None;
+        // prepare may have allocated later slots before the first poll:
+        // a failed Code retires its unposted reservations too.
         if self.failed.is_some() && !self.slots.is_null() && !self.appended {
-            // prepare may have allocated later slots before the first poll.
-            // Retire unposted reservations too, once, using their real owners.
-            for index in 0..self.layout.modules + STAGING_MAPS {
-                if !(*self.slots.add(index)).retire(space)? {
-                    return Ok(false);
-                }
-            }
-            self.mapped = 0;
+            self.mapped = self.layout.modules + STAGING_MAPS;
         }
-        if !super::retirement::allocations(self.slots, &mut self.mapped, space)? {
+        if !super::retirement::retire_all(self.slots, self.mapped, space)? {
             return Ok(false);
         }
+        self.mapped = 0;
         super::retirement::buffer(&mut self.source)?;
         super::retirement::buffer(&mut self.command)?;
         super::retirement::buffer(&mut self.metadata)?;
@@ -877,26 +873,15 @@ impl Code<'static> {
         mut body: Option<&mut Placed>,
         space: &mut Space<'_>,
     ) -> Result<bool> {
+        // A shared module's slot holds nothing: it maps through its first
+        // program's slot.
         let count = self.layout.modules + STAGING_MAPS;
-        while self.mapped < count {
-            let slot = &mut *self.slots.add(self.mapped);
-            // A shared module's slot holds nothing: it maps through its first
-            // program's slot, which is already fenced.
-            if slot.id.is_none()
-                && slot.reservation.is_none()
-                && slot.pending.is_none()
-                && slot.mapped.is_none()
-            {
-                self.mapped += 1;
-                continue;
-            }
-            match slot.map_step(space) {
-                Ok(true) => self.mapped += 1,
-                Ok(false) => return Ok(false),
-                Err((e, _)) => {
-                    self.mmu_error = Some(e);
-                    return Err(Error::Engine);
-                }
+        match super::retirement::map_all(self.slots, 0..count, space) {
+            Ok(true) => self.mapped = count,
+            Ok(false) => return Ok(false),
+            Err((e, _)) => {
+                self.mmu_error = Some(e);
+                return Err(Error::Engine);
             }
         }
         let body = body.as_deref_mut().ok_or(Error::State)?;

@@ -153,6 +153,9 @@ pub struct PageTables<const TABLES: usize> {
     tables: [Option<Lease>; TABLES],
 }
 impl<const TABLES: usize> PageTables<TABLES> {
+    pub fn root(&self) -> Location {
+        self.root
+    }
     pub fn new(root: Location, managed: Range) -> Self {
         Self::new_in(root, managed, Tier::Vram)
     }
@@ -610,6 +613,16 @@ pub struct PendingMap<F> {
     fence: Option<F>,
 }
 impl<F> PendingMap<F> {
+    /// Whether this map's own invalidate was refused Busy (the MMU takes
+    /// one at a time): a later one, posted after its PTE writes, fences it.
+    pub fn unfenced(&self) -> bool {
+        self.fence.is_none()
+    }
+    /// Wait on `fence`, an invalidate of all VA posted after this map's PTE
+    /// writes, when the map has no fence of its own.
+    pub fn adopt(&mut self, fence: F) {
+        self.fence.get_or_insert(fence);
+    }
     pub fn finish<const T: usize, H: Hardware<Fence = F>>(
         mut self,
         _tables: &mut PageTables<T>,
@@ -637,6 +650,14 @@ pub struct PendingUnmap<F> {
     fence: Option<F>,
 }
 impl<F> PendingUnmap<F> {
+    /// As for `PendingMap::unfenced`.
+    pub fn unfenced(&self) -> bool {
+        self.fence.is_none()
+    }
+    /// As for `PendingMap::adopt`.
+    pub fn adopt(&mut self, fence: F) {
+        self.fence.get_or_insert(fence);
+    }
     pub fn finish<const O: usize, const R: usize, const T: usize, H: Hardware<Fence = F>>(
         mut self,
         memory: &mut ObjectMemory<O, R>,

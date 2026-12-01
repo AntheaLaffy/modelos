@@ -177,7 +177,8 @@ impl Clear {
             );
         }
         if self.mapping.mapped.is_none()
-            && !self.mapping.map_step(space).map_err(|_| Error::Engine)?
+            && !crate::image::activation::retirement::map_all(&mut self.mapping, 0..1, space)
+                .map_err(|_| Error::Engine)?
         {
             return Ok(false);
         }

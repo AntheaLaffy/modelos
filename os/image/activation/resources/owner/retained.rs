@@ -196,12 +196,13 @@ impl<'c> Resources<'c> {
     pub(crate) fn retained_state_bytes(&self) -> u64 {
         self.backup.as_ref().map_or(0, |r| r.physical().bytes)
     }
-    unsafe fn map_slot(&mut self, index: usize, space: &mut Space<'_>) -> Result<bool> {
-        let slot = &mut *self.slots.add(index);
-        if slot.mapped.is_some() {
-            return Ok(true);
-        }
-        slot.map_step(space).map_err(|(error, _)| {
+    unsafe fn map_spans(
+        &mut self,
+        indices: impl Iterator<Item = usize> + Clone,
+        space: &mut Space<'_>,
+    ) -> Result<bool> {
+        let result = self.map_slots(indices, space);
+        result.map_err(|(error, _, _)| {
             self.mmu_error = Some(error);
             Error::Engine
         })
@@ -246,7 +247,7 @@ impl<'c> Resources<'c> {
             self.state_restored = false;
         }
         if self.state_phase == Phase::SaveMap {
-            if !self.map_slot(MAPS, space)? {
+            if !self.map_spans(MAPS..MAPS + 1, space)? {
                 return Ok(false);
             }
             self.mapped = MAPS + 1;
@@ -418,10 +419,7 @@ impl<'c> Resources<'c> {
     ) -> Result<bool> {
         if self.state_phase == Phase::RestoreMap {
             let plan = self.state_layout()?;
-            if self.state_cursor < plan.count {
-                if self.map_slot(plan.spans[self.state_cursor].slot, space)? {
-                    self.state_cursor += 1;
-                }
+            if !self.map_spans(plan.spans[..plan.count].iter().map(|span| span.slot), space)? {
                 return Ok(false);
             }
             // A declared tail's heads map over the KV's extents.

@@ -68,9 +68,7 @@ impl CopyProbe {
     /// destination page holds the source page's bytes.
     unsafe fn advance(&mut self, space: &mut Space<'_>, now: u64) -> crate::Result<Option<bool>> {
         if self.slot.mapped.is_none()
-            && !self
-                .slot
-                .map_step(space)
+            && !crate::image::activation::retirement::map_all(&mut self.slot, 0..1, space)
                 .map_err(|_| crate::Error::Engine)?
         {
             return Ok(None);

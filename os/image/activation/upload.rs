@@ -897,9 +897,10 @@ impl<'c> Upload<'c> {
             return Err(Error::State);
         }
         self.done = false;
-        if !super::retirement::allocations(self.slots, &mut self.mapped, space)? {
+        if !super::retirement::retire_all(self.slots, self.mapped, space)? {
             return Ok(false);
         }
+        self.mapped = 0;
         super::retirement::buffer(&mut self.command)?;
         super::retirement::buffer(&mut self.metadata)?;
         Ok(true)
@@ -1016,11 +1017,10 @@ impl Upload<'static> {
         now: u64,
     ) -> Result<bool> {
         if self.mapped == 0 {
-            let slot = &mut *self.slots;
-            match slot.map_step(space) {
+            match super::retirement::map_all(self.slots, 0..1, space) {
                 Ok(true) => {
                     self.refs
-                        .write(slot.mapped.as_ref().ok_or(Error::State)?.mapping());
+                        .write((*self.slots).mapped.as_ref().ok_or(Error::State)?.mapping());
                     self.mapped = 1;
                 }
                 Ok(false) => {}
@@ -1246,10 +1246,17 @@ impl Upload<'static> {
         crate::log::write_str(c"; one_step_with_the_loads\n".as_ptr().cast());
         Ok(true)
     }
-    /// One mapping action a pass: the targets and command first, then each
-    /// source once its own load fenced.
+    /// One mapping action a pass: the targets and command as one batch
+    /// first, then each source once its own load fenced.
     unsafe fn map_next(&mut self, body: &Placed, space: &mut Space<'_>) -> Result<bool> {
-        if self.mapped >= self.base_maps() {
+        if self.mapped < self.base_maps() {
+            let result = super::retirement::map_all(self.slots, 0..self.base_maps(), space);
+            if self.mapping_progress(result)? {
+                self.mapped = self.base_maps();
+            }
+            return Ok(true);
+        }
+        {
             let index = self.mapped - self.base_maps();
             let slot = &mut *self.slots.add(self.mapped);
             if slot.id.is_none() {
@@ -1273,8 +1280,7 @@ impl Upload<'static> {
                 }
             }
         }
-        let slot = &mut *self.slots.add(self.mapped);
-        let result = slot.map_step(space);
+        let result = super::retirement::map_all(self.slots, self.mapped..self.mapped + 1, space);
         if self.mapping_progress(result)? {
             self.mapped += 1;
         }

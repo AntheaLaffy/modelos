@@ -1207,6 +1207,12 @@ pub struct Pending {
     reservation: Reservation,
 }
 impl Pending {
+    pub fn unfenced(&self) -> bool {
+        self.mapping.unfenced()
+    }
+    pub fn adopt(&mut self, fence: u64) {
+        self.mapping.adopt(fence)
+    }
     /// Finish only this exact Space/root's original MMU ticket. Busy/unknown
     /// returns the same pending resources and never releases their pins.
     pub fn finish(
@@ -1297,6 +1303,14 @@ pub struct Unmapping {
     reservation: Option<Reservation>,
 }
 impl Unmapping {
+    pub fn unfenced(&self) -> bool {
+        self.pending.as_ref().is_some_and(|p| p.unfenced())
+    }
+    pub fn adopt(&mut self, fence: u64) {
+        if let Some(pending) = self.pending.as_mut() {
+            pending.adopt(fence)
+        }
+    }
     /// `Ok(true)` once the MMU fence completed, the pin dropped and the VA
     /// went back to its address owner. An error keeps what is still held.
     pub fn poll(&mut self, space: &mut Space<'_>) -> memory::Result<bool> {
@@ -1332,6 +1346,18 @@ impl Unmapping {
     }
 }
 impl Space<'_> {
+    /// One MMU invalidate of all VA for this Space's root, posted after a
+    /// batch's PTE writes; `None` while the MMU still runs an earlier one.
+    pub fn invalidate(&mut self) -> memory::Result<Option<u64>> {
+        let s = unsafe { &mut *self.state };
+        let root = s.tables.as_ref().ok_or(memory::Error::Invalid)?.root();
+        let mmu = s.mmu.as_mut().ok_or(memory::Error::Invalid)?;
+        match crate::gpu::page_tables::Hardware::invalidate(mmu, root) {
+            Ok(fence) => Ok(Some(fence)),
+            Err(memory::Error::Busy) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
     /// Return an unmapped original VA capability to the same address owner.
     pub fn release(
         &mut self,

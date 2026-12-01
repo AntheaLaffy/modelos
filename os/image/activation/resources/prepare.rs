@@ -87,13 +87,13 @@ impl PrepareBackings {
     /// Progress at most the owners' existing MMU map Steps. Readiness still
     /// comes only after every map and the Resources initialization fence.
     pub(super) unsafe fn poll(&mut self, space: &mut Space<'_>) -> Result<bool> {
-        while self.mapped < PREPARE_BACKINGS {
-            if self.requirements.backings[self.mapped].is_none() {
-                self.mapped += 1;
-                continue;
-            }
-            match self.allocations[self.mapped].map_step(space) {
-                Ok(true) => self.mapped += 1,
+        if self.mapped < PREPARE_BACKINGS {
+            match super::super::retirement::map_all(
+                self.allocations.as_mut_ptr(),
+                0..PREPARE_BACKINGS,
+                space,
+            ) {
+                Ok(true) => self.mapped = PREPARE_BACKINGS,
                 Ok(false) => return Ok(false),
                 Err(_) => return Err(Error::Engine),
             }
@@ -203,10 +203,12 @@ impl PrepareBackings {
         &mut self,
         space: &mut Space<'_>,
     ) -> Result<bool> {
-        for allocation in self.allocations.iter_mut().rev() {
-            if !allocation.retire(space)? {
-                return Ok(false);
-            }
+        if !super::super::retirement::retire_all(
+            self.allocations.as_mut_ptr(),
+            PREPARE_BACKINGS,
+            space,
+        )? {
+            return Ok(false);
         }
         for slot in &mut self.ram {
             MemoryRegion::retire_slot(slot).map_err(|_| Error::Engine)?;

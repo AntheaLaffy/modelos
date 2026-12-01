@@ -112,7 +112,10 @@ impl Frame {
         }
         // Cancellation can precede the first copy but follow a map post.
         // Join that exact MMU ticket before attempting its unmap.
-        if self.mapping.pending.is_some() && !self.finish_mapping(space)? {
+        if self.mapping.pending.is_some()
+            && !crate::image::activation::retirement::map_all(&mut self.mapping, 0..1, space)
+                .map_err(|(error, _)| error)?
+        {
             return Ok(false);
         }
         self.mapping.retire(space)
@@ -191,17 +194,9 @@ impl Frame {
                 );
                 self.mapping.id = Some(object);
             }
-            self.mapping.map_step(space).map_err(|(error, _)| error)?;
         }
-        self.finish_mapping(space)
-    }
-
-    #[cfg(feature = "kernel")]
-    unsafe fn finish_mapping(&mut self, space: &mut Space<'_>) -> Result<bool> {
-        if self.mapping.pending.is_none() {
-            return Err(Error::State);
-        }
-        Ok(self.mapping.map_step(space).map_err(|(error, _)| error)?)
+        Ok(crate::image::activation::retirement::map_all(&mut self.mapping, 0..1, space)
+            .map_err(|(error, _)| error)?)
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq)]

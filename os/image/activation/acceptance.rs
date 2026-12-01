@@ -407,15 +407,12 @@ impl Acceptance {
         self.bind_step = c"expert_pins";
         resources.realize_experts()?;
         self.bind_step = c"maps";
-        while self.mapped < self.map_count() {
-            let slot = &mut *self.slots.add(self.mapped);
-            match slot.map_step(space) {
-                Ok(true) => self.mapped += 1,
-                Ok(false) => return Ok(false),
-                Err((e, _)) => {
-                    self.mmu_error = Some(e);
-                    return Err(Error::Engine);
-                }
+        match super::retirement::map_all(self.slots, 0..self.map_count(), space) {
+            Ok(true) => self.mapped = self.map_count(),
+            Ok(false) => return Ok(false),
+            Err((e, _)) => {
+                self.mmu_error = Some(e);
+                return Err(Error::Engine);
             }
         }
         self.bind_step = c"mapping_views";
@@ -636,9 +633,10 @@ impl Acceptance {
             return Err(Error::State);
         }
         self.done = false;
-        if !super::retirement::allocations(self.slots, &mut self.mapped, space)? {
+        if !super::retirement::retire_all(self.slots, self.mapped, space)? {
             return Ok(false);
         }
+        self.mapped = 0;
         for owner in &mut self.arenas {
             super::retirement::buffer(owner)?;
         }
