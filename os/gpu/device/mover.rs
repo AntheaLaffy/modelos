@@ -71,6 +71,9 @@ impl<'a, 'c> Mover<'a, 'c> {
         }
         let Some(push) = live.iter().find_map(|map| {
             let offset = push.checked_sub(map.virtual_address())?;
+            if offset + (commands.len() as u64) * 4 > map.bytes() {
+                return None;
+            }
             MemoryRegion::mapped(map, offset, (commands.len() as u64) * 4).ok()
         }) else {
             return Err((Error::Invalid, device));
@@ -125,25 +128,22 @@ impl<'a, 'c> Mover<'a, 'c> {
     /// The VA of `location..+bytes` through the first mapping whose object
     /// holds all of it.
     fn region(&self, location: Location, bytes: u64) -> Result<MemoryRegion<&'a Mapping>> {
-        for map in self.live.iter().chain(self.extra.iter()) {
-            // Serialized owner: the object table is read between its own posts.
-            let Ok(object) = (unsafe { objects::with_memory(|m| m.get(map.object())) }) else {
-                continue;
-            };
-            if object.location.tier != location.tier {
-                continue;
-            }
-            let Some(offset) = location.address.checked_sub(object.location.address) else {
-                continue;
-            };
-            let Some(inside) = offset.checked_sub(map.object_offset()) else {
-                continue;
-            };
-            if let Ok(region) = MemoryRegion::mapped(map, inside, bytes) {
-                return Ok(region);
-            }
-        }
-        Err(Error::Invalid)
+        let (map, inside) = self
+            .live
+            .iter()
+            .chain(self.extra.iter())
+            .find_map(|map| {
+                // Select the mapping that contains the physical span before
+                // projecting its VA; region construction does not search mappings.
+                let object = unsafe { objects::with_memory(|m| m.get(map.object())) }.ok()?;
+                let inside = location
+                    .address
+                    .checked_sub(object.location.address + map.object_offset())?;
+                (object.location.tier == location.tier && inside + bytes <= map.bytes())
+                    .then_some((*map, inside))
+            })
+            .ok_or(Error::Invalid)?;
+        MemoryRegion::mapped(map, inside, bytes).map_err(|_| Error::Invalid)
     }
 }
 impl Device for Mover<'_, '_> {
@@ -226,3 +226,7 @@ impl Device for Mover<'_, '_> {
         Ok(completion)
     }
 }
+
+#[cfg(test)]
+#[path = "mover_tests.rs"]
+mod tests;
