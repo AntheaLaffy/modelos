@@ -21,18 +21,22 @@ pub const CONTEXT_BYTES: usize = 36 * 8;
 pub struct Context {
     words: [u64; 36],
 }
+/// Decode a record of exactly `N` little-endian words.
+pub(crate) fn le_words<const N: usize>(bytes: &[u8]) -> Result<[u64; N]> {
+    if bytes.len() != N * 8 {
+        return Err(Error::Invalid);
+    }
+    let mut words = [0; N];
+    for (w, b) in words.iter_mut().zip(bytes.chunks_exact(8)) {
+        *w = u64::from_le_bytes(b.try_into().unwrap());
+    }
+    Ok(words)
+}
 impl Context {
     /// Decode exactly the SAME original little-endian record42/boot op30.
     /// Success does not grant allocation, mapping, channel-idle or Ready proof.
     pub fn parse(bytes: &[u8]) -> Result<Self> {
-        if bytes.len() != CONTEXT_BYTES {
-            return Err(Error::Invalid);
-        }
-        let mut words = [0; 36];
-        for (w, b) in words.iter_mut().zip(bytes.chunks_exact(8)) {
-            *w = u64::from_le_bytes(b.try_into().unwrap());
-        }
-        let c = Self { words };
+        let c = Self { words: le_words(bytes)? };
         let w = &c.words;
         if w[0] != 2
             || w[1..6].iter().any(|n| *n == 0 || *n > u32::MAX as u64)

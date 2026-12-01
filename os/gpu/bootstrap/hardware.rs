@@ -15,13 +15,7 @@ pub struct Facts {
 impl Facts {
     /// Decode seven little-endian words without acquiring hardware resources.
     pub fn parse(bytes: &[u8]) -> Result<Self> {
-        if bytes.len() != 56 {
-            return Err(Error::Invalid);
-        }
-        let mut words = [0; 7];
-        for (w, b) in words.iter_mut().zip(bytes.chunks_exact(8)) {
-            *w = u64::from_le_bytes(b.try_into().unwrap());
-        }
+        let words: [u64; 7] = super::le_words(bytes)?;
         if words[0] != 1
             || words[1] != 0x10de
             || words[2] == 0

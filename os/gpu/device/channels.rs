@@ -127,10 +127,6 @@ impl<'a> Channels<'a> {
     pub fn len(&self) -> usize {
         self.count
     }
-    /// An original set always has at least one context; exposed for readers.
-    pub fn is_empty(&self) -> bool {
-        self.count == 0
-    }
     /// Transfer a checked owner-assigned queue slot exactly once. Refusal
     /// leaves its original channel/backing untouched; no alias is recreated.
     pub fn take(&mut self, id: u32) -> gpu::Result<Taken<'a>> {
