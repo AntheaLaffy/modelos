@@ -528,3 +528,6 @@ impl MoveOp {
 
 pub mod snapshot;
 
+#[cfg(test)]
+mod tests;
+
