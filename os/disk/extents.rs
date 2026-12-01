@@ -115,7 +115,7 @@ impl<'a, Q: BlockQueue> ExtentQueue<'a, Q> {
         Ok((start, (stop.max(physical + 1) - start) as u32, shift))
     }
     fn post_slice(&mut self) -> Result<Posted> {
-        let read = self.active.as_ref().ok_or(Error::Invalid)?;
+        let read = self.active.as_ref().unwrap();
         let (source, bytes, shift) = self.slice(read.source, read.remaining)?;
         // The command starts `shift` bytes before the requested destination,
         // so the requested byte still lands at `read.destination`.

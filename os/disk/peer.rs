@@ -40,7 +40,6 @@ impl<R: DmaAddress, C: Visibility> DmaAddress for PeerDma<'_, R, C> {
         }
     }
     fn prepare(&mut self, location: Location, bytes: u32, device_writes: bool) -> Result<bool> {
-        self.bus(location, bytes as u64, device_writes)?;
         match location.tier {
             Tier::Ram => self.ram.prepare(location, bytes, device_writes),
             Tier::Vram => self
@@ -50,7 +49,6 @@ impl<R: DmaAddress, C: Visibility> DmaAddress for PeerDma<'_, R, C> {
         }
     }
     fn finish(&mut self, location: Location, bytes: u32, device_writes: bool) -> Result<bool> {
-        self.bus(location, bytes as u64, device_writes)?;
         match location.tier {
             Tier::Ram => self.ram.finish(location, bytes, device_writes),
             Tier::Vram => self.coherence.after(location.address, bytes, device_writes),

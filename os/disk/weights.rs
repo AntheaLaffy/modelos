@@ -289,7 +289,7 @@ impl WeightReader {
                 continue;
             }
             let device = self.disk.devices[lane].as_mut().ok_or(Error::State)?;
-            let step = self.steps[lane].as_mut().ok_or(Error::State)?;
+            let step = self.steps[lane].as_mut().unwrap();
             let completion = device.poll()?;
             if let Some(completion) = completion {
                 let busy = completion.busy_ns;
@@ -435,7 +435,7 @@ impl ReadLanes {
         let Some(lane) = self.slots.iter().position(|s| s.as_ref().is_some_and(|s| s.pending.is_none())) else {
             return Ok(None);
         };
-        let slot = self.slots[lane].as_mut().ok_or(Error::State)?;
+        let slot = self.slots[lane].as_mut().unwrap();
         let planned = Plan::of(source, disk.capacity)?;
         let from = disk._pin.as_ref().ok_or(Error::State)?;
         let mut target = slot
@@ -464,8 +464,8 @@ impl ReadLanes {
     /// # Safety
     /// Owner core; the Move this lane planned last fenced.
     unsafe fn land(&mut self, lane: usize) -> Result<(u32, u64)> {
-        let slot = self.slots[lane].as_mut().ok_or(Error::State)?;
-        let (to, bytes, tag) = slot.pending.take().ok_or(Error::State)?;
+        let slot = self.slots[lane].as_mut().unwrap();
+        let (to, bytes, tag) = slot.pending.take().unwrap();
         let from = slot
             .bounce
             .as_ref()
@@ -532,7 +532,7 @@ impl ReadLanes {
     /// Owner core; no read in flight.
     pub unsafe fn retire(&mut self) -> Result<bool> {
         if let Some(slot) = self.slots.iter_mut().find(|slot| slot.is_some()) {
-            let lane = slot.as_mut().ok_or(Error::State)?;
+            let lane = slot.as_mut().unwrap();
             MemoryRegion::retire_slot(&mut lane.bounce)?;
             MemoryRegion::retire_slot(&mut lane.plan)?;
             *slot = None;
