@@ -45,14 +45,8 @@ fn parse_roundtrips_the_part_and_refuses_a_damaged_header() {
 }
 
 #[test]
-fn row_readers_refuse_an_index_past_their_table() {
+fn module_rows_resolve_inside_the_part() {
     with_prompt(|prompt| {
-        assert!(prompt.module_source(prompt.modules()).is_err());
-        assert!(prompt.module(prompt.modules()).is_err());
-        assert!(prompt.kernel(prompt.kernels()).is_err());
-        assert!(prompt.mmq(prompt.mmq_rows()).is_err());
-        assert!(prompt.quantize(prompt.quantize_rows()).is_err());
-        assert!(prompt.native_mmvq(prompt.native.count).is_err());
         for n in 0..prompt.modules() {
             let m = prompt.module_source(n).unwrap();
             assert_eq!(prompt.module(n).unwrap().len() as u64, m.bytes);

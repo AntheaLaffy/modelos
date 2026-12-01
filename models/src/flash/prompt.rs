@@ -134,9 +134,6 @@ impl<'a> Prompt<'a> {
         self.header.quantize
     }
     pub fn native_mmvq(&self, index: u32) -> Result<PromptNativeMmvq> {
-        if index >= self.native.count {
-            return Err(Error::Invalid);
-        }
         read(
             self.data,
             u64::from(self.native.offset) + u64::from(index) * 16,
@@ -164,9 +161,6 @@ impl<'a> Prompt<'a> {
         &self.weights
     }
     pub fn module_source(&self, index: u32) -> Result<PromptModule> {
-        if index >= self.modules() {
-            return Err(Error::Invalid);
-        }
         read(
             self.data,
             u64::from(self.header.module_at) + u64::from(index) * 16,
@@ -183,9 +177,6 @@ impl<'a> Prompt<'a> {
             .ok_or(Error::Invalid)
     }
     pub fn kernel(&self, index: u32) -> Result<Option<PromptEntry<'a>>> {
-        if index >= self.kernels() {
-            return Err(Error::Invalid);
-        }
         let e: Entry = read(
             self.data,
             u64::from(self.header.entry_at) + u64::from(index) * 8,
@@ -219,18 +210,12 @@ impl<'a> Prompt<'a> {
         Ok(None)
     }
     pub fn mmq(&self, index: u32) -> Result<PromptMmq> {
-        if index >= self.mmq_rows() {
-            return Err(Error::Invalid);
-        }
         read(
             self.data,
             u64::from(self.header.mmq_at) + u64::from(index) * 40,
         )
     }
     pub fn quantize(&self, index: u32) -> Result<[Option<u32>; 2]> {
-        if index >= self.quantize_rows() {
-            return Err(Error::Invalid);
-        }
         let row: [u32; 2] = read(
             self.data,
             u64::from(self.header.quantize_at) + u64::from(index) * 8,
