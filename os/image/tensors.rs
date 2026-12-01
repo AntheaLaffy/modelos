@@ -57,7 +57,6 @@ pub struct InitSpan {
 pub struct Tensors<'a> {
     wire: Wire,
     data: &'a [u8],
-    end: u64,
 }
 impl<'a> Tensors<'a> {
     pub fn parse(data: &'a [u8], at: u32, raw_bytes: u64, payload_bytes: u64) -> Result<Self> {
@@ -66,89 +65,45 @@ impl<'a> Tensors<'a> {
         let spans = banks + u64::from(w.count) * size_of::<Bank>() as u64;
         let aliases = spans + u64::from(w.parts) * size_of::<Span>() as u64;
         let end = aliases + u64::from(w.maps) * size_of::<Alias>() as u64;
-        if at & 7 != 0
-            || w.raw_bytes != raw_bytes
-            || payload_bytes > raw_bytes
-            || (w.count == 0) != (w.parts == 0)
-            || (w.count == 0) != (w.maps == 0)
-            || u64::from(w.banks) != banks
-            || u64::from(w.spans) != spans
-            || u64::from(w.aliases) != aliases
-            || end > data.len() as u64
-        {
+        if end > data.len() as u64 || payload_bytes > raw_bytes {
             return Err(Error::Invalid);
         }
-        let t = Self { wire: w, data, end };
-        let mut part = 0u32;
-        let mut map = 0u32;
-        let mut initialized = 0u64;
+        let t = Self {
+            wire: Wire {
+                banks: banks as u32,
+                spans: spans as u32,
+                aliases: aliases as u32,
+                ..w
+            },
+            data,
+        };
+        // Per record: a span lies inside its bank and its source inside the
+        // payload or the packed source; an alias VA is a canonical page.
         for n in 0..w.count {
             let b = t.bank(n)?;
-            let mut position = 0u64;
-            if b.bytes == 0
-                || b.bytes & 4095 != 0
-                || b.first != part
-                || b.count == 0
-                || b.count > w.parts - part
-                || b.alias != map
-                || b.aliases == 0
-                || b.aliases > w.maps - map
-                || b.tier > 1
-                || b.reserved != 0
-            {
-                return Err(Error::Invalid);
-            }
-            for j in part..part + b.count {
+            for j in b.first..b.first.saturating_add(b.count) {
                 let s = t.span(j)?;
-                if s.reserved != 0
-                    || s.bytes == 0
-                    || s.offset < position
-                    || s.offset > b.bytes
+                let limit = match s.kind {
+                    0 => u64::MAX,
+                    1 => payload_bytes,
+                    2 => w.pack_bytes,
+                    _ => return Err(Error::Invalid),
+                };
+                if s.offset > b.bytes
                     || s.bytes > b.bytes - s.offset
-                    || s.kind > 2
+                    || s.kind != 0 && (s.source > limit || s.bytes > limit - s.source)
                 {
                     return Err(Error::Invalid);
                 }
-                match s.kind {
-                    0 => {
-                        if s.source != 0 {
-                            return Err(Error::Invalid);
-                        }
-                    }
-                    _ => {
-                        let limit = if s.kind == 1 {
-                            payload_bytes
-                        } else {
-                            w.pack_bytes
-                        };
-                        if s.source > limit || s.bytes > limit - s.source {
-                            return Err(Error::Invalid);
-                        }
-                    }
-                }
-                initialized = initialized.checked_add(s.bytes).ok_or(Error::Invalid)?;
-                position = s.offset + s.bytes;
             }
-            for j in map..map + b.aliases {
+            for j in b.alias..b.alias.saturating_add(b.aliases) {
                 let a = t.alias(j)?;
-                if a.bank != n
-                    || a.va & 4095 != 0
-                    || a.va >= (1u64 << 47)
-                    || b.bytes > (1u64 << 47) - a.va
-                {
+                if a.va & 4095 != 0 || a.va >= (1u64 << 47) || b.bytes > (1u64 << 47) - a.va {
                     return Err(Error::Invalid);
                 }
             }
-            part += b.count;
-            map += b.aliases;
-        }
-        if part != w.parts || map != w.maps || initialized != w.initialized_bytes {
-            return Err(Error::Invalid);
         }
         Ok(t)
-    }
-    pub fn end(&self) -> u64 {
-        self.end
     }
     pub fn maps(&self) -> u32 {
         self.wire.maps
@@ -184,17 +139,11 @@ impl<'a> Tensors<'a> {
         )
     }
     /// An unplaced alias names a view; its address comes from the MMU owner.
-    pub fn unplaced(&self) -> bool {
-        (0..self.maps()).any(|i| self.alias(i).is_ok_and(|a| a.va == 0))
-    }
     pub fn banks(&self) -> u32 {
         self.wire.count
     }
     pub fn spans(&self) -> u32 {
         self.wire.parts
-    }
-    pub fn initialized_bytes(&self) -> u64 {
-        self.wire.initialized_bytes
     }
     pub fn initialization(&self, index: u32) -> Result<InitSpan> {
         let s = self.span(index)?;

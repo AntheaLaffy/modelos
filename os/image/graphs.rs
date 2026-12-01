@@ -108,7 +108,6 @@ pub struct Template<'a> {
 pub struct Graphs<'a> {
     data: &'a [u8],
     header: Header,
-    end: u64,
     pushes: u64,
     publications: u32,
     counters: u32,
@@ -154,108 +153,65 @@ impl<'a> Graphs<'a> {
         let mut g = Self {
             data,
             header: h,
-            end: 0,
             pushes: 0,
             publications: 0,
             counters: 0,
             waits: 0,
         };
-        let mut end = extent(
+        extent(
             data,
             u64::from(h.templates),
             u64::from(h.count),
             size_of::<Wire>() as u64,
         )?;
+        // Per template: every table it names lies inside the directory, its
+        // indices stay inside their own tables and its addresses are canonical.
         for i in 0..h.count {
             let w = g.template(i)?;
-            if w.kind > 4
-                || w.rows == 0
-                || w.counters == 0
-                || w.qmd_count == 0
-                || w.push_count == 0
-                || w.reserved != 0
-                || w.padding != [0; 2]
+            if w.kind > 4 || w.rows == 0 || w.counters == 0 || w.qmd_count == 0 || w.push_count == 0
             {
                 return Err(Error::Invalid);
             }
-            for k in 0..i {
-                let prior = g.template(k)?;
-                if prior.kind == w.kind && prior.rows == w.rows {
-                    return Err(Error::Invalid);
-                }
-            }
-            if u64::from(w.qmds) != end {
-                return Err(Error::Invalid);
-            }
-            end = extent(data, end, u64::from(w.qmd_count), size_of::<Qmd>() as u64)?;
-            let mut previous = 0;
+            let table = |at: u32, count: u32, stride: usize| {
+                extent(data, u64::from(at), u64::from(count), stride as u64)
+            };
+            table(w.qmds, w.qmd_count, size_of::<Qmd>())?;
+            table(w.pushes, w.push_count, size_of::<WirePush>())?;
+            table(w.counter, w.counters, size_of::<Counter>())?;
+            table(w.fence, w.counters, size_of::<Fence>())?;
+            table(w.fence_of, w.push_count, 4)?;
+            table(w.waits, w.wait_count, size_of::<Wait>())?;
+            table(w.ranks, w.qmd_count, 4)?;
             for k in 0..w.qmd_count {
                 let q: Qmd = record(data, w.qmds as usize + k as usize * size_of::<Qmd>())?;
-                if !address(q.source, 384, 256) || q.source <= previous {
+                if !address(q.source, 384, 256) {
                     return Err(Error::Invalid);
                 }
-                previous = q.source;
             }
-            if u64::from(w.pushes) != end {
-                return Err(Error::Invalid);
-            }
-            end = extent(
-                data,
-                end,
-                u64::from(w.push_count),
-                size_of::<WirePush>() as u64,
-            )?;
-            if u64::from(w.counter) != end {
-                return Err(Error::Invalid);
-            }
-            end = extent(
-                data,
-                end,
-                u64::from(w.counters),
-                size_of::<Counter>() as u64,
-            )?;
-            if u64::from(w.fence) != end {
-                return Err(Error::Invalid);
-            }
-            end = extent(data, end, u64::from(w.counters), size_of::<Fence>() as u64)?;
-            previous = 0;
             for k in 0..w.counters {
                 let c: Counter =
                     record(data, w.counter as usize + k as usize * size_of::<Counter>())?;
                 let f: Fence = record(data, w.fence as usize + k as usize * size_of::<Fence>())?;
-                if c.source <= previous
-                    || !address(c.source, u64::from(c.bytes), 4)
+                if !address(c.source, u64::from(c.bytes), 4)
                     || c.bytes == 0
-                    || c.target != 0
-                    || c.reserved != 0
-                    || f.cpu != 0
-                    || f.reserved != 0
                     || ![4, 8].contains(&f.width)
                     || f.width > c.bytes
-                    || (f.width == 4 && f.value > u32::MAX as u64)
                 {
                     return Err(Error::Invalid);
                 }
-                previous = c.source;
             }
-            if u64::from(w.fence_of) != end {
-                return Err(Error::Invalid);
-            }
-            end = extent(data, end, u64::from(w.push_count), 4)?;
             for k in 0..w.push_count {
                 let index: u32 = record(data, w.fence_of as usize + k as usize * 4)?;
-                if index >= w.counters {
+                let p = g.push(w, k)?;
+                if index >= w.counters
+                    || p.length < 20
+                    || p.length & 3 != 0
+                    || !address(p.tail, 16, 16)
+                {
                     return Err(Error::Invalid);
                 }
+                extent(data, u64::from(p.bytes), u64::from(p.length), 1)?;
             }
-            if u64::from(w.waits) != end {
-                return Err(Error::Invalid);
-            }
-            end = extent(data, end, u64::from(w.wait_count), size_of::<Wait>() as u64)?;
-            if u64::from(w.ranks) != end {
-                return Err(Error::Invalid);
-            }
-            end = extent(data, end, u64::from(w.qmd_count), 4)?;
             for k in 0..w.qmd_count {
                 let rank: u32 = record(data, w.ranks as usize + k as usize * 4)?;
                 if rank >= w.qmd_count {
@@ -267,32 +223,10 @@ impl<'a> Graphs<'a> {
                 if wait.producer >= w.qmd_count
                     || wait.consumer >= w.qmd_count
                     || wait.publication >= w.push_count
-                    || wait.mode > 1
                     || !address(wait.flag, 4, 4)
-                    || wait.value == 0
-                    || wait.value >= 1 << 31
-                    || wait.reserved != 0
                 {
                     return Err(Error::Invalid);
                 }
-                let producer: u32 = record(data, w.ranks as usize + wait.producer as usize * 4)?;
-                let consumer: u32 = record(data, w.ranks as usize + wait.consumer as usize * 4)?;
-                if producer >= consumer {
-                    return Err(Error::Invalid);
-                }
-            }
-            for k in 0..w.push_count {
-                let p = g.push(w, k)?;
-                if u64::from(p.bytes) != end
-                    || p.reserved != 0
-                    || p.length < 20
-                    || p.length & 3 != 0
-                    || p.length / 4 >= 1 << 21
-                    || !address(p.tail, 16, 16)
-                {
-                    return Err(Error::Invalid);
-                }
-                end = extent(data, end, u64::from(p.length), 1)?;
             }
             g.pushes = g
                 .pushes
@@ -302,7 +236,6 @@ impl<'a> Graphs<'a> {
             g.counters = g.counters.max(w.counters);
             g.waits = g.waits.max(w.wait_count);
         }
-        g.end = end;
         Ok(g)
     }
     fn template(&self, i: u32) -> Result<Wire> {
@@ -319,9 +252,6 @@ impl<'a> Graphs<'a> {
             self.data,
             w.pushes as usize + i as usize * size_of::<WirePush>(),
         )
-    }
-    pub fn end(&self) -> u64 {
-        self.end
     }
     pub fn count(&self) -> u32 {
         self.header.count
