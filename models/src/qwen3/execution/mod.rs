@@ -263,49 +263,7 @@ impl<'a> Native<'a> {
         }
     }
 
-    pub(crate) fn release(&mut self, w: Work) -> Result<()> {
-        if self
-            .retained
-            .as_ref()
-            .is_some_and(|p| p.batch.iter().any(|old| old.handle == w.handle))
-        {
-            return Err(Error::State);
-        }
-        self.compiler.inputs.release(w)?;
-        #[cfg(all(feature = "kernel", target_os = "none"))]
-        {
-            // Keep the already-fenced peak if the per-round ring overflowed,
-            // but identical Request releases contain no new peak observation.
-            // Retry a full ring rather than marking an unrecorded line sent.
-            if self.fenced_peak.0 == 0 || self.reported_peak == Some(self.fenced_peak) {
-                return Ok(());
-            }
-            use modelos_core::log::{put, put_hex, ring};
-            let mut line = [0u8; 224];
-            let mut at = put(&mut line, 0, b"ROLE_NATIVE_SHAPE fenced_peak key=");
-            for (name, value) in [
-                (b"" as &[u8], self.compiler.model.facts().key),
-                (b" serial=", self.fenced_peak.2),
-                (b" requests=", u64::from(self.fenced_peak.0)),
-                (b" logical_rows=", self.fenced_peak.1),
-            ] {
-                at = put(&mut line, at, name);
-                at = put_hex(&mut line, at, value);
-            }
-            at = put(&mut line, at, b"; actual_published_step\n");
-            if ring::try_record(&line[..at]) {
-                self.reported_peak = Some(self.fenced_peak);
-            }
-        }
-        Ok(())
-    }
 
-    pub(crate) fn normalize(&self, batch: &mut [Work], quantum: u32) -> Result<()> {
-        for w in batch {
-            w.count = self.compiler.inputs.round_rows(*w, quantum)?;
-        }
-        Ok(())
-    }
     pub(crate) fn prompt_rows(&self) -> u32 {
         if self.compiler.model.hybrid() {
             self.compiler
@@ -315,28 +273,6 @@ impl<'a> Native<'a> {
                 .min(crate::qwen3_5::workspace::PROMPT_WAVE_ROWS)
         } else {
             u32::MAX
-        }
-    }
-    pub(crate) fn preferred_prefix_tokens(
-        &self,
-        position: u32,
-        maximum: u32,
-    ) -> Result<Option<u32>> {
-        if let Some(rounds) = self.compiler.hybrid.as_ref() {
-            let chunk = rounds
-                .model
-                .compiled()
-                .and_then(|table| table.prefill(rounds.model.schema()))
-                .map_err(|_| Error::Invalid)?
-                .1
-                .chunk;
-            crate::qwen3_5::prefill::preferred_prefix_tokens(position, maximum, chunk)
-                .map_err(|_| Error::Invalid)
-        } else {
-            // Append-only KV can project an earlier committed prefix with
-            // SavePrefix. Finish this prompt in its ordinary row budget;
-            // the Store still saves prompt_len - 1 for identical-prompt hits.
-            Ok(None)
         }
     }
     pub(crate) fn prepare_program_step(
@@ -557,92 +493,21 @@ impl<'a> Native<'a> {
         unsafe { self.compiler.inputs.clear_assignments() };
         result
     }
-    pub(crate) unsafe fn restore(
-        &self,
-        work: Work,
-        version: &modelos_core::memory::Version,
-        done: &modelos_core::model::program::CompletedStep<'_>,
-    ) -> Result<()> {
-        if !self.is_idle() {
-            return Err(Error::State);
-        }
-        self.compiler.inputs.restore(work, version, done)
-    }
-    pub(crate) fn version(&self, work: Work) -> Result<modelos_core::memory::Version> {
-        if self.in_place_failed {
-            return Err(Error::Engine);
-        }
-        Ok(self.compiler.inputs.reservation(work).version())
-    }
-    fn checkpoint_view(
+    /// The idle owner's reservation and token sequence a checkpoint covers.
+    fn checkpoint_inputs(
         &self,
         w: Work,
         copy: modelos_core::model::runtime::StateCopy,
-    ) -> Result<qwen3::checkpoint::KvCheckpoint<'_>> {
+    ) -> Result<(&modelos_core::memory::state::kv::KvReservation, &[u32])> {
         if !self.is_idle() {
             return Err(Error::State);
         }
-        let reservation = self.compiler.inputs.reservation(w);
+        let inputs = &self.compiler.inputs;
         let prompt = match copy {
-            modelos_core::model::runtime::StateCopy::Restore(_) => {
-                self.compiler.inputs.prompt(w)?
-            }
-            _ => self.compiler.inputs.consumed(w)?,
+            modelos_core::model::runtime::StateCopy::Restore(_) => inputs.prompt(w)?,
+            _ => inputs.consumed(w)?,
         };
-        self.compiler
-            .automatic
-            .as_ref()
-            .ok_or(Error::State)?
-            .checkpoint(reservation, self.compiler.mappings, copy, prompt)
-    }
-    pub(crate) fn checkpoint_layout(
-        &self,
-        w: Work,
-        copy: modelos_core::model::runtime::StateCopy,
-    ) -> Result<Option<modelos_core::model::runtime::CheckpointLayout>> {
-        if self.compiler.model.hybrid() {
-            return Ok(self.hybrid_checkpoint(w, copy)?.map(|v| v.layout()));
-        }
-        Ok(Some(self.checkpoint_view(w, copy)?.layout()))
-    }
-    pub(crate) fn checkpoint(
-        &self,
-        w: Work,
-        copy: modelos_core::model::runtime::StateCopy,
-        schema: &mut [u8],
-        regions: &mut [modelos_core::memory::Region],
-    ) -> Result<modelos_core::model::runtime::CheckpointLayout> {
-        if self.compiler.model.hybrid() {
-            return self
-                .hybrid_checkpoint(w, copy)?
-                .ok_or(Error::State)?
-                .encode(schema, regions);
-        }
-        self.checkpoint_view(w, copy)?.encode(schema, regions)
-    }
-    fn hybrid_checkpoint(
-        &self,
-        w: Work,
-        copy: modelos_core::model::runtime::StateCopy,
-    ) -> Result<Option<crate::qwen3_5::checkpoint::Checkpoint<'_, 'a>>> {
-        if !self.is_idle() {
-            return Err(Error::State);
-        }
-        self.compiler
-            .hybrid
-            .as_ref()
-            .ok_or(Error::State)?
-            .checkpoint(
-                self.compiler.inputs.reservation(w),
-                self.compiler.mappings,
-                copy,
-                match copy {
-                    modelos_core::model::runtime::StateCopy::Restore(_) => {
-                        self.compiler.inputs.prompt(w)?
-                    }
-                    _ => self.compiler.inputs.consumed(w)?,
-                },
-            )
+        Ok((inputs.reservation(w), prompt))
     }
     pub(crate) fn is_idle(&self) -> bool {
         self.retained.is_none()

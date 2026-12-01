@@ -124,10 +124,48 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
         self.native().compiler.inputs.cached(w)
     }
     fn release(&mut self, w: Work) -> Result<()> {
-        self.native_mut().release(w)
+        let this = self.native_mut();
+        if this
+            .retained
+            .as_ref()
+            .is_some_and(|p| p.batch.iter().any(|old| old.handle == w.handle))
+        {
+            return Err(Error::State);
+        }
+        this.compiler.inputs.release(w)?;
+        #[cfg(all(feature = "kernel", target_os = "none"))]
+        {
+            // Keep the already-fenced peak if the per-round ring overflowed,
+            // but identical Request releases contain no new peak observation.
+            // Retry a full ring rather than marking an unrecorded line sent.
+            if this.fenced_peak.0 == 0 || this.reported_peak == Some(this.fenced_peak) {
+                return Ok(());
+            }
+            use modelos_core::log::{put, put_hex, ring};
+            let mut line = [0u8; 224];
+            let mut at = put(&mut line, 0, b"ROLE_NATIVE_SHAPE fenced_peak key=");
+            for (name, value) in [
+                (b"" as &[u8], this.compiler.model.facts().key),
+                (b" serial=", this.fenced_peak.2),
+                (b" requests=", u64::from(this.fenced_peak.0)),
+                (b" logical_rows=", this.fenced_peak.1),
+            ] {
+                at = put(&mut line, at, name);
+                at = put_hex(&mut line, at, value);
+            }
+            at = put(&mut line, at, b"; actual_published_step\n");
+            if ring::try_record(&line[..at]) {
+                this.reported_peak = Some(this.fenced_peak);
+            }
+        }
+        Ok(())
     }
-    fn normalize(&self, b: &mut [Work], q: u32) -> Result<()> {
-        self.native().normalize(b, q)
+    fn normalize(&self, batch: &mut [Work], quantum: u32) -> Result<()> {
+        let this = self.native();
+        for w in batch {
+            w.count = this.compiler.inputs.round_rows(*w, quantum)?;
+        }
+        Ok(())
     }
     fn shape(&self) -> modelos_core::engine::policy::Shape {
         if self.native().compiler.model.hybrid() {
@@ -148,7 +186,23 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
         }
     }
     fn preferred_prefix_tokens(&self, position: u32, maximum: u32) -> Result<Option<u32>> {
-        self.native().preferred_prefix_tokens(position, maximum)
+        let this = self.native();
+        if let Some(rounds) = this.compiler.hybrid.as_ref() {
+            let chunk = rounds
+                .model
+                .compiled()
+                .and_then(|table| table.prefill(rounds.model.schema()))
+                .map_err(|_| Error::Invalid)?
+                .1
+                .chunk;
+            crate::qwen3_5::prefill::preferred_prefix_tokens(position, maximum, chunk)
+                .map_err(|_| Error::Invalid)
+        } else {
+            // Append-only KV can project an earlier committed prefix with
+            // SavePrefix. Finish this prompt in its ordinary row budget;
+            // the Store still saves prompt_len - 1 for identical-prompt hits.
+            Ok(None)
+        }
     }
     fn mixed(&self) -> bool {
         let model = self.native().compiler.model;
@@ -335,17 +389,34 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
         version: &Version,
         done: &os_model::program::CompletedStep<'_>,
     ) -> Result<()> {
-        self.native().restore(work, version, done)
+        let this = self.native();
+        if !this.is_idle() {
+            return Err(Error::State);
+        }
+        this.compiler.inputs.restore(work, version, done)
     }
-    fn version(&self, w: Work) -> Result<Version> {
-        self.native().version(w)
+    fn version(&self, work: Work) -> Result<Version> {
+        let this = self.native();
+        if this.in_place_failed {
+            return Err(Error::Engine);
+        }
+        Ok(this.compiler.inputs.reservation(work).version())
     }
     fn checkpoint_layout(
         &self,
         w: Work,
         copy: os_model::StateCopy,
     ) -> Result<Option<os_model::CheckpointLayout>> {
-        self.native().checkpoint_layout(w, copy)
+        let native = self.native();
+        let (reservation, prompt) = native.checkpoint_inputs(w, copy)?;
+        let compiler = &native.compiler;
+        if compiler.model.hybrid() {
+            let hybrid = compiler.hybrid.as_ref().ok_or(Error::State)?;
+            let view = hybrid.checkpoint(reservation, compiler.mappings, copy, prompt)?;
+            return Ok(view.map(|v| v.layout()));
+        }
+        let view = compiler.automatic.as_ref().ok_or(Error::State)?;
+        Ok(Some(view.checkpoint(reservation, compiler.mappings, copy, prompt)?.layout()))
     }
     fn checkpoint(
         &self,
@@ -354,7 +425,17 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
         schema: &mut [u8],
         regions: &mut [modelos_core::memory::Region],
     ) -> Result<os_model::CheckpointLayout> {
-        self.native().checkpoint(w, copy, schema, regions)
+        let native = self.native();
+        let (reservation, prompt) = native.checkpoint_inputs(w, copy)?;
+        let compiler = &native.compiler;
+        if compiler.model.hybrid() {
+            let hybrid = compiler.hybrid.as_ref().ok_or(Error::State)?;
+            let view = hybrid.checkpoint(reservation, compiler.mappings, copy, prompt)?;
+            return view.ok_or(Error::State)?.encode(schema, regions);
+        }
+        let view = compiler.automatic.as_ref().ok_or(Error::State)?;
+        view.checkpoint(reservation, compiler.mappings, copy, prompt)?
+            .encode(schema, regions)
     }
     fn detach(&mut self) -> Result<modelos_core::gpu::channel::Channel<'a>> {
         if !matches!(&self.state, State::Native(native) if native.is_idle()) {
