@@ -340,7 +340,7 @@ fn mapped_actual_memory_and_same_gsp_queue_drive_the_executor_step() {
     let barwords = (0..(0xb830b8 / 8))
         .map(|_| UnsafeCell::new(0u64))
         .collect::<Vec<_>>();
-    let bars = [unsafe { Bar::after_mapping(0x80000000, byte_cells(&barwords)) }.unwrap()];
+    let bars = [unsafe { Bar::after_mapping(0x80000000, byte_cells(&barwords)) }];
     let mmio = RefCell::new(bars[0].mmio().unwrap());
     let (mut clock, mut pci) = (ClockFixture, PciFixture);
     // All physical BAR/DMA/bootstrap/clock proofs are explicitly EMULATED. RAM

@@ -100,8 +100,8 @@ pub struct Section<'a> {
     entry_size: usize,
 }
 impl<'a> Section<'a> {
-    pub fn data(self) -> Result<&'a [u8]> {
-        Ok(self.data)
+    pub fn data(self) -> &'a [u8] {
+        self.data
     }
     fn loaded(self) -> bool {
         self.flags & u64::from(SHF_ALLOC) != 0 && !self.name.starts_with(".nv.shared")
@@ -203,7 +203,7 @@ impl<'a> Cubin<'a> {
         // Every section's names and data must lie in the blob now: the module
         // is bound in place, and a later walk must not fail.
         for i in 0..s.count() {
-            s.section(i)?.data()?;
+            s.section(i)?;
         }
         Ok(s)
     }
@@ -326,7 +326,7 @@ impl<'a> Cubin<'a> {
                 text = Some(s);
             }
             if s.name.strip_prefix(".nv.info.") == Some(name) {
-                info = s.data()?;
+                info = s.data();
             }
             if s.name.strip_prefix(".nv.shared.") == Some(name) {
                 shared = s.size;
@@ -411,7 +411,7 @@ impl<'a> Cubin<'a> {
                 return Err(Error::Unsupported);
             }
             for a in (Attributes {
-                rest: global.data()?,
+                rest: global.data(),
             }) {
                 let (kind, _, d) = a?;
                 if [0x2f, 0x11, 0x12].contains(&kind) {
@@ -481,7 +481,7 @@ impl<'a> Cubin<'a> {
                 continue;
             }
             let at = layout.offset(self, i)?;
-            out[at..at + s.size].copy_from_slice(s.data()?);
+            out[at..at + s.size].copy_from_slice(s.data());
         }
         let mut targets = SectionLayout::default();
         let mut symbols = SectionLayout::default();
@@ -656,7 +656,7 @@ impl<'a> Kernel<'a> {
             return Err(Error::Bounds);
         }
         out[..n].fill(0);
-        out[..cb.size].copy_from_slice(cb.data()?);
+        out[..cb.size].copy_from_slice(cb.data());
         Ok(n)
     }
     /// Keep the compiler's constant bytes; write each supplied argument at its

@@ -29,14 +29,14 @@ impl<'a> Bar<'a> {
     /// physical and cpu are the SAME actual claimed PCI resource with strong
     /// uncached MMIO attributes. The mapping/resource owner stays alive and
     /// excludes unrelated BAR/selector/config writers through drain/reset.
-    pub unsafe fn after_mapping(physical: u64, cpu: &'a [UnsafeCell<u8>]) -> Result<Self> {
-        Ok(Self {
+    pub unsafe fn after_mapping(physical: u64, cpu: &'a [UnsafeCell<u8>]) -> Self {
+        Self {
             physical: Range {
                 address: physical,
                 bytes: cpu.len() as u64,
             },
             cpu,
-        })
+        }
     }
     /// Actual BAR range; no RAM ownership may be inferred from its integers.
     pub fn physical(&self) -> Range {

@@ -159,7 +159,7 @@ impl Claim {
         let cells = unsafe {
             core::slice::from_raw_parts(mapping.pointer().cast::<UnsafeCell<u8>>(), bytes)
         };
-        unsafe { Bar::after_mapping(range.address, cells) }
+        Ok(unsafe { Bar::after_mapping(range.address, cells) })
     }
     /// Resolve an original channel doorbell through this SAME retained UC
     /// mapping. No guessed direct-map pointer or independent BAR mapping.
