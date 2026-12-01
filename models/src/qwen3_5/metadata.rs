@@ -558,9 +558,7 @@ impl<'a> Port<'a> {
         {
             return Err(Error::Invalid);
         }
-        for (target, original) in cpu.iter().zip(self.cpu).take(bytes as usize) {
-            target.get().write(original.get().read());
-        }
+        core::ptr::copy_nonoverlapping(self.cpu.as_ptr().cast::<u8>(), cpu.as_ptr().cast::<u8>().cast_mut(), bytes as usize);
         core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
         Ok(crate::qwen3::program::InputUpload {
             source,
