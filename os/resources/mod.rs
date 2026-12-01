@@ -28,6 +28,16 @@ impl Range {
         }
         self.address.checked_add(self.bytes).ok_or(Error::Invalid)
     }
+    /// Whether `bytes` from `address` lie wholly inside this range.
+    pub(crate) fn contains(self, address: u64, bytes: u64) -> bool {
+        bytes != 0
+            && address >= self.address
+            && address.checked_add(bytes).is_some_and(|end| {
+                self.address
+                    .checked_add(self.bytes)
+                    .is_some_and(|stop| end <= stop)
+            })
+    }
     pub(crate) fn overlaps(self, other: Self) -> bool {
         self.address < other.address + other.bytes && other.address < self.address + self.bytes
     }

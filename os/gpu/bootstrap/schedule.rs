@@ -2,11 +2,11 @@
 //! Scheduling identities from the same posted RM allocations and live replies.
 //! This observes original objects; it allocates/posts no firmware resource.
 use super::Contexts;
-use crate::gpu::{gsp::Frame, runlist::Runlists};
+use crate::gpu::{
+    gsp::{word, Frame},
+    runlist::Runlists,
+};
 
-fn word(p: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes(p[at..at + 4].try_into().unwrap())
-}
 #[derive(Clone, Copy)]
 enum Allocation {
     Subdevice(u32),

@@ -8,18 +8,12 @@ use crate::{
     gpu::{
         self,
         execution::Key,
-        gsp::{Frame, Received},
+        gsp::{wide, word, Frame, Received},
     },
     Work,
 };
 use gpu::{Error, Result};
 const CHUNK: usize = 4096;
-fn w32(b: &[u8], n: usize) -> u32 {
-    u32::from_le_bytes(b[n..n + 4].try_into().unwrap())
-}
-fn w64(b: &[u8], n: usize) -> u64 {
-    u64::from_le_bytes(b[n..n + 8].try_into().unwrap())
-}
 /// The physical space selected by the ORIGINAL operation, not a placement policy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Space {
@@ -87,7 +81,7 @@ impl Owner {
         }
         let mut w = [0; 8];
         for (i, v) in w.iter_mut().enumerate() {
-            *v = w64(p, i * 8);
+            *v = wide(p, i * 8);
         }
         Ok(Self { words: w })
     }
@@ -180,7 +174,7 @@ impl<'a> Program<'a> {
                     }
                 }
                 11 => visit(Access::Pci {
-                    bdf: w64(p, 0),
+                    bdf: wide(p, 0),
                     offset: a,
                     width: v,
                 })?,
@@ -199,22 +193,22 @@ impl<'a> Program<'a> {
                 20 => visit(Access::Register(0xb8300c))?,
                 24 => {
                     mem(
-                        if w64(p, 16) == 1 {
+                        if wide(p, 16) == 1 {
                             Space::Vram
                         } else {
                             Space::Ram
                         },
-                        w64(p, 0),
-                        w64(p, 8),
+                        wide(p, 0),
+                        wide(p, 8),
                     )?;
                     mem(
-                        if w64(p, 24) == 1 {
+                        if wide(p, 24) == 1 {
                             Space::Vram
                         } else {
                             Space::Ram
                         },
                         a,
-                        w64(p, 8),
+                        wide(p, 8),
                     )?;
                 }
                 27 => mem(if v == 1 { Space::Vram } else { Space::Ram }, a, 16)?,
@@ -371,7 +365,7 @@ impl<'a, H: Hardware> Executor<'a, H> {
                 } else {
                     Frame::encode(a as u8, p, self.tx)?.bytes().len()
                 };
-                let payload_len = w32(self.tx, 16) as usize;
+                let payload_len = word(self.tx, 16) as usize;
                 let payload = &mut self.tx[24..24 + payload_len];
                 if a == 0x26 && payload_len == 2296 {
                     payload[520..528]
@@ -379,8 +373,8 @@ impl<'a, H: Hardware> Executor<'a, H> {
                 }
                 if a == 0x25
                     && payload_len == 272
-                    && w32(payload, 12) == 0x4c
-                    && w32(payload, 40) == 0x20801803
+                    && word(payload, 12) == 0x4c
+                    && word(payload, 40) == 0x20801803
                 {
                     payload[72..].fill(0);
                 }
@@ -396,7 +390,7 @@ impl<'a, H: Hardware> Executor<'a, H> {
                     self.scheduling.request(frame, &self.program.contexts);
                     if payload_len >= 32 {
                         self.next_sequence = self.next_sequence.max(
-                            w32(frame.payload(), 24)
+                            word(frame.payload(), 24)
                                 .checked_add(1)
                                 .ok_or(Error::Bounds)?,
                         );
@@ -441,7 +435,7 @@ impl<'a, H: Hardware> Executor<'a, H> {
                 true
             }
             11 => {
-                self.hardware.pci_write(w64(p, 0), a, v, w64(p, 8))?;
+                self.hardware.pci_write(wide(p, 0), a, v, wide(p, 8))?;
                 true
             }
             14 => {
@@ -492,13 +486,13 @@ impl<'a, H: Hardware> Executor<'a, H> {
                 true
             }
             20 => {
-                if self.hardware.read32(0xb8300c)? != w32(p, 20) {
+                if self.hardware.read32(0xb8300c)? != word(p, 20) {
                     return Err(Error::Invalid);
                 }
                 true
             }
             24 => {
-                let (src, bytes, source, dest) = (w64(p, 0), w64(p, 8), w64(p, 16), w64(p, 24));
+                let (src, bytes, source, dest) = (wide(p, 0), wide(p, 8), wide(p, 16), wide(p, 24));
                 let n = (bytes - self.part as u64).min(CHUNK as u64) as usize;
                 let backwards = source == dest && a > src && a < src + bytes;
                 let offset = if backwards {

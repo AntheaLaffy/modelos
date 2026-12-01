@@ -22,16 +22,6 @@ pub use super::channel::Engine as Role;
 pub struct Context {
     words: [u64; 36],
 }
-fn contains(range: Range, at: u64, bytes: u64) -> bool {
-    bytes != 0
-        && at >= range.address
-        && at.checked_add(bytes).is_some_and(|end| {
-            range
-                .address
-                .checked_add(range.bytes)
-                .is_some_and(|stop| end <= stop)
-        })
-}
 impl Context {
     /// Decode exactly the SAME original little-endian record42/boot op30.
     /// Success does not grant allocation, mapping, channel-idle or Ready proof.
@@ -151,7 +141,7 @@ impl Context {
             let cpu = |pa: u64, n: u64| -> Result<*mut u8> {
                 let r = ram
                     .iter()
-                    .find(|r| contains(r.physical, pa, n))
+                    .find(|r| r.physical.contains(pa, n))
                     .ok_or(Error::Missing)?;
                 Ok(r.cpu
                     .as_ptr()

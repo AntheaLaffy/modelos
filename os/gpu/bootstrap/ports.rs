@@ -18,18 +18,6 @@ use core::{
     ptr,
     sync::atomic::{fence, Ordering},
 };
-fn contains(r: Range, address: u64, bytes: u64) -> bool {
-    bytes != 0
-        && address >= r.address
-        && address.checked_add(bytes).is_some_and(|end| {
-            r.address
-                .checked_add(r.bytes)
-                .is_some_and(|stop| end <= stop)
-        })
-}
-fn overlaps(a: Range, b: Range) -> bool {
-    a.address < b.address + b.bytes && b.address < a.address + a.bytes
-}
 /// The original actual PCI BAR resource and its retained uncached CPU alias.
 /// It does not assert GPU bootstrap completion or grant peer/P2P access.
 pub struct Bar<'a> {
@@ -215,13 +203,13 @@ impl<'a> Mapped<'a> {
     fn ram(&self, a: u64, n: u64) -> Result<&Ram<'a>> {
         self.ram
             .iter()
-            .find(|r| contains(r.physical(), a, n))
+            .find(|r| r.physical().contains(a, n))
             .ok_or(Error::Missing)
     }
     fn bar_at(&self, a: u64, n: u64) -> Result<&Bar<'a>> {
         self.bars
             .iter()
-            .find(|b| contains(b.physical, a, n))
+            .find(|b| b.physical.contains(a, n))
             .ok_or(Error::Missing)
     }
     fn queue(&mut self, address: u64) -> Result<&mut Queue<'a, Shared<'a>>> {
@@ -229,7 +217,7 @@ impl<'a> Mapped<'a> {
             let ram = self
                 .ram
                 .iter()
-                .find(|r| contains(r.physical(), address, crate::gpu::gsp::RING_BYTES as u64))
+                .find(|r| r.physical().contains(address, crate::gpu::gsp::RING_BYTES as u64))
                 .ok_or(Error::Missing)?;
             let offset = (address - ram.physical().address) as usize;
             // The original tape has initialized the complete ring and published
@@ -274,16 +262,14 @@ unsafe impl Hardware for Mapped<'_> {
     }
     fn write(&mut self, s: Space, a: u64, b: &[u8]) -> Result<()> {
         if self.queue.as_ref().is_some_and(|q| {
-            overlaps(
-                Range {
-                    address: q.physical(),
-                    bytes: crate::gpu::gsp::RING_BYTES as u64,
-                },
-                Range {
-                    address: a,
-                    bytes: b.len() as u64,
-                },
-            )
+            Range {
+                address: q.physical(),
+                bytes: crate::gpu::gsp::RING_BYTES as u64,
+            }
+            .overlaps(Range {
+                address: a,
+                bytes: b.len() as u64,
+            })
         }) && s != Space::Vram
         {
             return Err(Error::Busy);
@@ -376,7 +362,7 @@ impl ArenaRam<'_> {
         let r = self
             .0
             .iter()
-            .find(|r| contains(r.physical(), address, bytes as u64))
+            .find(|r| r.physical().contains(address, bytes as u64))
             .ok_or(crate::memory::Error::Invalid)?;
         Ok((r, (address - r.physical().address) as usize))
     }

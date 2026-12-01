@@ -1,15 +1,10 @@
 // SPDX-License-Identifier: MIT
 //! Channel INST descriptors from actual posted NV_CHANNEL_ALLOC_PARAMS and
 //! matching live RM acknowledgements. This posts no additional control.
+use crate::gpu::gsp::{wide, word};
 use super::Contexts;
 use crate::gpu::{fault::Binding, gsp::Frame, page_tables::Hardware, runlist::Runlists};
 use crate::memory::{Error, Location, Result, Tier};
-fn word(p: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes(p[at..at + 4].try_into().unwrap())
-}
-fn wide(p: &[u8], at: usize) -> u64 {
-    u64::from_le_bytes(p[at..at + 8].try_into().unwrap())
-}
 /// The existing channel allocation ABI: alloc/alloc_channel.h, eight
 /// subdevices, instanceMem at 152 and flags at 20. ADDR_FBMEM is 2 in
 /// g_mem_desc_nvoc.h; it is not the hardware aperture encoding.

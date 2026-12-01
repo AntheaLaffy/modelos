@@ -59,15 +59,6 @@ impl Facts {
         self.words[6]
     }
 }
-fn contains(r: Range, a: u64, n: u64) -> bool {
-    n != 0
-        && a >= r.address
-        && a.checked_add(n).is_some_and(|end| {
-            r.address
-                .checked_add(r.bytes)
-                .is_some_and(|stop| end <= stop)
-        })
-}
 fn overlaps(r: Range, a: u64, n: u64) -> bool {
     a.checked_add(n)
         .is_some_and(|end| r.address < end && a < r.address + r.bytes)
@@ -131,14 +122,11 @@ impl Plan {
                     address,
                     bytes,
                 } => {
-                    if !contains(
-                        Range {
-                            address: 0,
-                            bytes: facts.vram_bytes(),
-                        },
-                        address,
-                        bytes,
-                    ) {
+                    let vram = Range {
+                        address: 0,
+                        bytes: facts.vram_bytes(),
+                    };
+                    if !vram.contains(address, bytes) {
                         return Err(Error::Bounds);
                     }
                 }
@@ -169,7 +157,7 @@ impl Plan {
     fn include(&mut self, bars: &[Option<Range>; 6], a: u64, n: u64, register: bool) -> Result<()> {
         let i = bars
             .iter()
-            .position(|r| r.is_some_and(|r| contains(r, a, n)))
+            .position(|r| r.is_some_and(|r| r.contains(a, n)))
             .ok_or(Error::Missing)?;
         if register && i != 0 {
             return Err(Error::Invalid);
@@ -188,7 +176,7 @@ impl Plan {
         let old = self.required[i];
         let lo = old.map_or(start, |r| r.address.min(start));
         let hi = old.map_or(end, |r| (r.address + r.bytes).max(end));
-        if !contains(bars[i].unwrap(), lo, hi - lo) {
+        if !bars[i].unwrap().contains(lo, hi - lo) {
             return Err(Error::Bounds);
         }
         self.required[i] = Some(Range {

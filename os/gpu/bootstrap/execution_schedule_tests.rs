@@ -176,8 +176,8 @@ fn original_handles_and_wire_headers_reach_the_live_queue_once() {
         let frame = Frame::parse(bytes).unwrap();
         let p = frame.payload();
         if p.len() >= rm::CONTROL_HEAD
-            && w32(p, 12) == rm::FUNCTION_RM_CONTROL
-            && expected.contains(&w32(p, 40))
+            && word(p, 12) == rm::FUNCTION_RM_CONTROL
+            && expected.contains(&word(p, 40))
         {
             original.push(p.to_vec());
         }
@@ -188,17 +188,17 @@ fn original_handles_and_wire_headers_reach_the_live_queue_once() {
         let p = frame.payload();
         put(&mut original[i], 24, 700 + i as u32);
         assert_eq!(p, original[i], "original RM control {i}");
-        assert_eq!(w32(p, 0), 0x03000000);
-        assert_eq!(w32(p, 4), 0x43505256);
-        assert_eq!(w32(p, 8) as usize, p.len());
-        assert_eq!(w32(p, 12), rm::FUNCTION_RM_CONTROL);
-        assert_eq!(w32(p, 16), u32::MAX);
-        assert_eq!(w32(p, 20), u32::MAX);
-        assert_eq!(w32(p, 24), 700 + i as u32);
-        assert_eq!(w32(p, 32), handles.client().unwrap());
-        assert_eq!(w32(p, 40), expected[i]);
+        assert_eq!(word(p, 0), 0x03000000);
+        assert_eq!(word(p, 4), 0x43505256);
+        assert_eq!(word(p, 8) as usize, p.len());
+        assert_eq!(word(p, 12), rm::FUNCTION_RM_CONTROL);
+        assert_eq!(word(p, 16), u32::MAX);
+        assert_eq!(word(p, 20), u32::MAX);
+        assert_eq!(word(p, 24), 700 + i as u32);
+        assert_eq!(word(p, 32), handles.client().unwrap());
+        assert_eq!(word(p, 40), expected[i]);
         assert_eq!(
-            w32(p, 36),
+            word(p, 36),
             if i == 1 || i == 3 {
                 handles.group((i - 1) / 2).unwrap()
             } else {
@@ -207,7 +207,7 @@ fn original_handles_and_wire_headers_reach_the_live_queue_once() {
         );
         if i == 2 || i == 4 {
             let at = (i - 2) / 2;
-            assert_eq!(w32(p, 76), handles.channel(at).unwrap());
+            assert_eq!(word(p, 76), handles.channel(at).unwrap());
             assert_eq!(
                 b.preemption.mode(handles.channel(at).unwrap()),
                 Some(crate::gpu::runlist::Preemption::Cta)
@@ -239,7 +239,7 @@ fn disabling_preemption_posts_wfi_and_reports_only_collected_modes() {
     assert!(b.schedule_ready());
     for i in [2, 4] {
         let p = Frame::parse(&b.hardware.posted[i]).unwrap();
-        assert_eq!(w32(p.payload(), 84), rm::COMPUTE_WFI);
+        assert_eq!(word(p.payload(), 84), rm::COMPUTE_WFI);
         let at = (i - 2) / 2;
         assert_eq!(
             b.preemption.mode(handles.channel(at).unwrap()),

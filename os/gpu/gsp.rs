@@ -24,8 +24,11 @@ const RX_HEAD: u64 = 0x110c80;
 const RX_TAIL: u64 = 0x110c84;
 const HEAD: usize = 24;
 const MAGIC: u32 = 0x4d435450;
-fn word(b: &[u8], offset: usize) -> u32 {
+pub(crate) fn word(b: &[u8], offset: usize) -> u32 {
     u32::from_le_bytes(b[offset..offset + 4].try_into().unwrap())
+}
+pub(crate) fn wide(b: &[u8], offset: usize) -> u64 {
+    u64::from_le_bytes(b[offset..offset + 8].try_into().unwrap())
 }
 fn wire_header(bytes: &[u8]) -> Result<(u8, usize, usize)> {
     if bytes.len() < HEAD

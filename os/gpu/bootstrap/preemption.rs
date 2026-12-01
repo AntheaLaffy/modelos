@@ -1,15 +1,13 @@
 // SPDX-License-Identifier: MIT
 //! Preemption facts from already posted controls and their live replies.
 //! No new RPC, parser format, hardware operation or bootstrap admission rule.
+use crate::gpu::gsp::word;
 use crate::gpu::{
     gsp::Frame,
     rm,
     runlist::{Preemption, Runlists},
 };
 
-fn word(p: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes(p[at..at + 4].try_into().unwrap())
-}
 #[derive(Clone, Copy)]
 struct Pending {
     identity: [u32; 3],

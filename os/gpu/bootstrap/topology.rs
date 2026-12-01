@@ -3,14 +3,14 @@
 //! GSP acknowledgement. No capture value, model constant or additional RPC.
 //! Wire fields follow pinned rpcRmApiControl_GSP and ctrl2080internal.h;
 //! the two info indices follow ctrl0080gr.h in the original NVIDIA source.
-use crate::gpu::{gsp::Frame, Error, Result};
+use crate::gpu::{
+    gsp::{word, Frame},
+    Error, Result,
+};
 const CONTROL: u32 = 76;
 const STATIC_GR: u32 = 0x20800a2a;
 const TPCS: usize = 0x09;
 const SMS_PER_TPC: usize = 0x20;
-fn word(p: &[u8], n: usize) -> u32 {
-    u32::from_le_bytes(p[n..n + 4].try_into().unwrap())
-}
 /// Geometry observed from one acknowledged live static-GR response. The
 /// bootstrap owner retains it with the same device and inherited Channels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

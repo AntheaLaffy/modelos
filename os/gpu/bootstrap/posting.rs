@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! One prepared RM schedule retained through actual queue acceptance/replies.
 //! Encoding uses the original RM/Frame code; this supplies no transport loop.
+use crate::gpu::gsp::word;
 use crate::gpu::{gsp::Received, rm, runlist::Runlists, Error, Result};
-fn word(p: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes(p[at..at + 4].try_into().unwrap())
-}
 pub(super) struct Posting {
     frames: [[u8; 128]; Runlists::MAX],
     lengths: [usize; Runlists::MAX],
