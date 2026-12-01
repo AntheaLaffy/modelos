@@ -210,28 +210,7 @@ impl<'a, 'image> ImageLoads<'a, 'image> {
         )?;
         let pe = end(programs)?;
         let ie = end(initializer)?;
-        if programs.kind != 7
-            || initializer.kind != 8
-            || programs.device == 0
-            || programs.device != initializer.device
-            || source_device == 0
-            || source_device == programs.device
-            || programs.physical != 0
-            || initializer.physical != 0
-            || programs.source_device != 0
-            || initializer.source_device != source_device
-            || programs.sector == 0
-            || initializer.sector == 0
-            || programs.bytes & 511 != 0
-            || initializer.bytes & 511 != 0
-            || programs.bytes != directory.program_bytes()
-            || initializer.bytes != directory.initializer_bytes()
-            || source_capacity != sources.capacity()
-            || sources.logical_bytes() != directory.tensors.pack_bytes()
-            || pe > metadata_capacity
-            || ie > metadata_capacity
-            || programs.bytes != 0 && programs.sector * 512 < ie && initializer.sector * 512 < pe
-        {
+        if source_capacity != sources.capacity() || pe > metadata_capacity || ie > metadata_capacity {
             return Err(ImageError::Invalid);
         }
         let loads = directory

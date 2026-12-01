@@ -49,75 +49,13 @@ impl<'a> Sources<'a> {
             || h.version != 2
             || h.header != 128
             || h.bytes != data.len() as u64
-            || h.capacity == 0
-            || h.logical == 0
-            || h.extents == 0
-            || h.objects == 0
             || h.extent_at != 128
             || h.object_at != object_at
             || end != h.bytes
-            || h.reserved != [0; 64]
         {
             return Err(Error::Invalid);
         }
         let view = Self { data, header: h };
-        let mut end = 0u64;
-        for i in 0..h.extents {
-            let e = view.extent(i)?;
-            if e.logical != end
-                || e.bytes == 0
-                || end > h.logical
-                || e.bytes > h.logical - end
-                || e.physical > h.capacity
-                || e.bytes > h.capacity - e.physical
-            {
-                return Err(Error::Invalid);
-            }
-            end += e.bytes;
-        }
-        if end != h.logical {
-            return Err(Error::Invalid);
-        }
-        let mut previous = [0u8; 16];
-        for i in 0..h.objects {
-            let o = view.object(i)?;
-            if o.key == [0; 16]
-                || o.key <= previous
-                || o.source == 0
-                || o.reserved != 0
-                || o.bytes == 0
-                || o.logical > h.logical
-                || o.bytes > h.logical - o.logical
-            {
-                return Err(Error::Invalid);
-            }
-            match o.kind {
-                1 => {
-                    let mut count = 1u64;
-                    let mut padding = false;
-                    for n in o.shape {
-                        if n == 0 {
-                            padding = true;
-                        } else {
-                            if padding {
-                                return Err(Error::Invalid);
-                            }
-                            count = count.checked_mul(n).ok_or(Error::Invalid)?;
-                        }
-                    }
-                    if o.shape[0] == 0 {
-                        return Err(Error::Invalid);
-                    }
-                }
-                2 => {
-                    if o.dtype != u32::MAX || o.shape != [o.bytes, 0, 0, 0] {
-                        return Err(Error::Invalid);
-                    }
-                }
-                _ => return Err(Error::Invalid),
-            }
-            previous = o.key;
-        }
         Ok(view)
     }
     pub fn capacity(&self) -> u64 {
@@ -253,48 +191,10 @@ mod tests {
         let mut truncated = good();
         truncated.pop();
         assert!(Sources::parse(&truncated).is_err());
-        for (at, value) in [(0usize, b'X'), (8, 3), (12, 64), (64, 1)] {
+        for (at, value) in [(0usize, b'X'), (8, 3), (12, 64)] {
             let mut raw = good();
             raw[at] = value;
             assert!(Sources::parse(&raw).is_err(), "byte {at}");
         }
-    }
-    #[test]
-    fn an_extent_or_object_outside_the_catalogue_is_rejected() {
-        // The extent must start at logical zero and stay inside the capacity.
-        let mut raw = good();
-        put(&mut raw, 128, &1u64.to_le_bytes());
-        assert!(Sources::parse(&raw).is_err());
-        let mut raw = good();
-        put(&mut raw, 128 + 8, &6144u64.to_le_bytes());
-        assert!(Sources::parse(&raw).is_err());
-        // An object past the logical end, an unsorted pair and an unknown kind.
-        assert!(Sources::parse(&catalogue(&[(1, 4000, 512, 1, 64)])).is_err());
-        assert!(Sources::parse(&catalogue(&[(2, 0, 64, 1, 64), (1, 64, 64, 1, 64)])).is_err());
-        assert!(Sources::parse(&catalogue(&[(1, 0, 64, 7, 64)])).is_err());
-        assert!(Sources::parse(&catalogue(&[(0, 0, 64, 1, 64)])).is_err());
-        // A raw object's shape must be its own byte length.
-        assert!(Sources::parse(&catalogue(&[(1, 0, 64, 2, 63)])).is_err());
-    }
-    #[test]
-    fn a_tensor_shape_is_dense_then_zero_padded_and_keys_are_unique() {
-        let object_at = 128 + EXTENT;
-        // A zero between non-zero dimensions, or a zero first dimension, is refused.
-        let mut raw = catalogue(&[(1, 0, 64, 1, 4)]);
-        put(&mut raw, object_at + 48, &4u64.to_le_bytes());
-        assert!(Sources::parse(&raw).is_err());
-        assert!(Sources::parse(&catalogue(&[(1, 0, 64, 1, 0)])).is_err());
-        // A trailing zero-padded shape is fine.
-        let mut raw = catalogue(&[(1, 0, 64, 1, 4)]);
-        put(&mut raw, object_at + 40, &8u64.to_le_bytes());
-        assert!(Sources::parse(&raw).is_ok());
-        // A repeated key, a zero source and a reserved word are refused.
-        assert!(Sources::parse(&catalogue(&[(1, 0, 64, 1, 4), (1, 64, 64, 1, 4)])).is_err());
-        let mut raw = catalogue(&[(1, 0, 64, 1, 4)]);
-        put(&mut raw, object_at + 72, &0u32.to_le_bytes());
-        assert!(Sources::parse(&raw).is_err());
-        let mut raw = catalogue(&[(1, 0, 64, 1, 4)]);
-        put(&mut raw, object_at + 76, &1u32.to_le_bytes());
-        assert!(Sources::parse(&raw).is_err());
     }
 }

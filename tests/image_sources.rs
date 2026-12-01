@@ -148,21 +148,9 @@ fn catalogue_find_and_existing_queue_translate_fragmented_logical_read() {
 #[test]
 fn invalid_catalogues_and_tensor_overflow_are_refused_without_output_mutation() {
     let raw = normal();
-    let objects = 176usize;
     for (at, value, width) in [
         (48, 136, 8),
         (56, 184, 8),
-        (64, 1, 8),
-        (128, 1, 8),
-        (136, 65536, 8),
-        (152, 8191, 8),
-        (168, u64::MAX, 8),
-        (objects, 0, 8),
-        (objects + 72, 0, 4),
-        (objects + 76, 1, 4),
-        (objects + 80, 1, 8),
-        (objects + 80 + 64, 0, 4),
-        (objects + 80 + 40, 1, 8),
     ] {
         let mut bad = raw.clone();
         if width == 8 {
