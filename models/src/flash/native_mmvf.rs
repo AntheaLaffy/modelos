@@ -102,3 +102,65 @@ impl super::Model<'_> {
         sink(args.0.call_with(role, [outputs, 1, 1], [256, 1, 1], 0))
     }
 }
+#[cfg(test)]
+mod tests {
+    extern crate std;
+    use super::*;
+    fn projection(rows: u32) -> Projection {
+        Projection {
+            input: 0x1000,
+            input_stride: 2560,
+            weight: 0x20000,
+            output: 0x400000,
+            output_stride: 128,
+            inputs: 2560,
+            rows,
+        }
+    }
+    fn word(bytes: &[u8], at: usize) -> u32 {
+        u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap())
+    }
+    fn wide(bytes: &[u8], at: usize) -> u64 {
+        u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap())
+    }
+    #[test]
+    fn rows_pick_single_multi_or_generic_entry_and_reject_the_rest() {
+        assert!(key(1).unwrap().contains("mmvf_kernel"));
+        assert!(!key(1).unwrap().contains("multi"));
+        for rows in 2..=6 {
+            let name = key(rows).unwrap();
+            assert!(name.contains(&std::format!("ILi256ELi{rows}ELb1E")));
+        }
+        assert_eq!(key(7).unwrap(), key(8).unwrap());
+        assert!(key(7).unwrap().contains("ELi8ELb0E"));
+        assert!(matches!(key(0), Err(Error::Invalid)));
+        assert!(matches!(key(9), Err(Error::Invalid)));
+    }
+    #[test]
+    fn single_row_arguments_are_three_pointers_and_the_input_count() {
+        let p = projection(1).parameters().unwrap();
+        let b = p.bytes();
+        assert_eq!(b.len(), 28);
+        assert_eq!(wide(b, 0), 0x1000);
+        assert_eq!(wide(b, 8), 0x20000);
+        assert_eq!(wide(b, 16), 0x400000);
+        assert_eq!(word(b, 24), 2560);
+    }
+    #[test]
+    fn multi_row_arguments_carry_strides_then_inputs_and_rows() {
+        let p = projection(4).parameters().unwrap();
+        let b = p.bytes();
+        assert_eq!(b.len(), 48);
+        assert_eq!(wide(b, 0), 0x1000);
+        assert_eq!(wide(b, 8), 2560);
+        assert_eq!(wide(b, 16), 0x20000);
+        assert_eq!(wide(b, 24), 0x400000);
+        assert_eq!(wide(b, 32), 128);
+        assert_eq!((word(b, 40), word(b, 44)), (2560, 4));
+    }
+    #[test]
+    fn unsupported_row_counts_produce_no_arguments() {
+        assert!(matches!(projection(0).parameters(), Err(Error::Invalid)));
+        assert!(matches!(projection(9).parameters(), Err(Error::Invalid)));
+    }
+}
