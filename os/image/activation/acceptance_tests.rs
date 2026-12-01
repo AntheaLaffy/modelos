@@ -49,7 +49,6 @@ pub(super) fn preparation_fixture(started: u64) -> Acceptance {
         image_object: crate::memory::ObjectId {
             namespace: 11,
             slot: 2,
-            generation: 3,
         },
         done: false,
         started,
@@ -247,7 +246,6 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
         image_object: crate::memory::ObjectId {
             namespace: 11,
             slot: 2,
-            generation: 3,
         },
         done: true,
         started: 0,

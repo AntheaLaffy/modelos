@@ -90,7 +90,6 @@ fn setup() -> (
     let owner = ObjectId {
         namespace: 31,
         slot: 7,
-        generation: 2,
     };
     let prefix = vec![0; schema.len() * 8];
     (

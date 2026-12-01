@@ -55,7 +55,6 @@ impl Move {
             id: ObjectId {
                 namespace: 0,
                 slot: 0,
-                generation: 0,
             },
             kind: Kind::Tensor,
             location: Location {

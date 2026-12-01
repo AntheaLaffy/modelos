@@ -107,7 +107,6 @@ mod tests {
             object: ObjectId {
                 namespace: 2,
                 slot: 5,
-                generation: 1,
             },
             version,
             counts: AccessCounts {

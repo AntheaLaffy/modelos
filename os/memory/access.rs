@@ -66,7 +66,6 @@ mod tests {
             id: ObjectId {
                 namespace: 7,
                 slot: 0,
-                generation: 1,
             },
             kind: Kind::KvBlock,
             bytes: 4096,
@@ -92,13 +91,11 @@ mod tests {
         assert_eq!(usage.reset(stale).unwrap().accesses, 17);
         usage.record(stale, 11, 2).unwrap();
         assert_eq!(usage.counts().accesses, 11);
-        stale.id.generation += 1;
-        assert_eq!(usage.reset(stale), Err(Error::Stale));
     }
 }
 
 /// Read-only policy input for one exact KV Object/placement version. These
-/// are sums of reported counter values in this sampling epoch, not a count
+/// are sums of reported counter values since the owner last changed the mapping, not a count
 /// of every memory access.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Usage {
@@ -109,7 +106,7 @@ pub struct Usage {
 /// Consume one sample against an actual retained KV Mapping and canonical
 /// Object pin. There is no source acquisition, placement or policy choice.
 /// # Safety
-/// Same channel/PDB and actual active clear/drain epoch as access::attribute;
+/// Same channel/PDB and active clear/drain as access::attribute, which the owner invalidates on a mapping change;
 /// all mapping owners stay retained through the enclosing owner callback.
 pub unsafe fn observe<const O: usize, const R: usize>(
     memory: &crate::memory::ObjectMemory<O, R>,
@@ -185,7 +182,7 @@ impl StateCounter {
     }
 }
 /// Borrowed mechanism inputs. Rows with no sample remain None; old rows name
-/// their exact Object version and epoch and never grant current ownership.
+/// their exact Object version and never grant current ownership.
 #[derive(Clone, Copy)]
 pub struct StateCounters<'a> {
     rows: &'a [StateCounter],
@@ -215,7 +212,7 @@ impl<'a> StateCounters<'a> {
 /// the last such Object's interval.
 /// # Safety
 /// The model supplied the actual state declaration and selected-bank binding;
-/// same retained channel/PDB and active clear/drain epoch as `observe`.
+/// same retained channel/PDB and active clear/drain as `observe`.
 pub unsafe fn observe_state<const O: usize, const R: usize>(
     memory: &crate::memory::ObjectMemory<O, R>,
     usage: &mut Option<StateUsage>,

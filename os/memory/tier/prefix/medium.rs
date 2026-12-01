@@ -170,8 +170,6 @@ fn record_move(instance: u64, object: ObjectId, bytes: u64, readback: bool, star
         role_hex(instance);
         write_str(c" object=".as_ptr().cast());
         role_hex(u64::from(object.slot));
-        write_str(c" generation=".as_ptr().cast());
-        role_hex(u64::from(object.generation));
         write_str(c" bytes=".as_ptr().cast());
         role_hex(bytes);
         // Same calibrated clock from admission to the terminal data/flush fence.

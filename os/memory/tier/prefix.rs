@@ -366,7 +366,6 @@ impl Store {
             owner: ObjectId {
                 namespace: 0,
                 slot: 0,
-                generation: 0,
             },
             image: 0,
             identity: None,
@@ -1155,7 +1154,6 @@ impl Store {
                 ObjectId {
                     namespace: 0,
                     slot: instance as u32,
-                    generation: 1,
                 },
                 9,
                 Identity {

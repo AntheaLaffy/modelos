@@ -66,7 +66,6 @@ fn the_trace_on_prints_an_objects_owner_tier_and_physical_range() {
         id: ObjectId {
             namespace: 1,
             slot: 5,
-            generation: 2,
         },
         kind: Kind::KvBlock,
         bytes: 2 << 20,

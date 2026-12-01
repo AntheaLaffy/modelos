@@ -48,7 +48,6 @@ impl Range {
 pub struct ObjectId {
     pub namespace: u64,
     pub slot: u32,
-    pub generation: u32,
 }
 
 /// Generation-checked Request identity local to its owning Instance/pool.

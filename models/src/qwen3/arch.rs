@@ -223,7 +223,6 @@ mod tests {
         let image = modelos_core::resources::ObjectId {
             namespace: 7,
             slot: 3,
-            generation: 11,
         };
         let key = graph.template_key(image, DENSE_SAMPLE_CLASS, None).unwrap();
         assert_eq!((key.image, key.shape, key.pass), (image, DENSE_SAMPLE_CLASS, None));

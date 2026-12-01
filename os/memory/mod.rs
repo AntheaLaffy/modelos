@@ -497,7 +497,6 @@ impl<const R: usize> state::kv::Free for Snapshot<R> {
 /// table's capacity is unchanged.
 #[derive(Clone, Copy)]
 struct Entry {
-    generation: u32,
     object: Option<Object>,
     pins: u32,
     pending: bool,
@@ -507,7 +506,6 @@ struct Entry {
 }
 impl Entry {
     const EMPTY: Self = Self {
-        generation: 0,
         object: None,
         pins: 0,
         pending: false,
@@ -801,7 +799,6 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
         let at = id.slot as usize;
         if id.namespace != self.namespace
             || at >= O
-            || self.entries[at].generation != id.generation
             || self.entries[at].object.is_none()
         {
             return Err(Error::Stale);
@@ -811,18 +808,15 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
     fn available_slot(&self) -> Result<usize> {
         self.entries
             .iter()
-            .position(|e| e.object.is_none() && e.generation < u32::MAX)
+            .position(|e| e.object.is_none())
             .ok_or(Error::Capacity)
     }
     fn insert(&mut self, at: usize, kind: Kind, bytes: u64, location: Location) -> ObjectId {
-        let generation = self.entries[at].generation + 1;
         let id = ObjectId {
             namespace: self.namespace,
             slot: at as u32,
-            generation,
         };
         self.entries[at] = Entry {
-            generation,
             object: Some(Object {
                 id,
                 kind,

@@ -78,7 +78,6 @@ mod ownership_tests {
         let value = crate::resources::ObjectId {
             namespace: 1,
             slot: 2,
-            generation: 3,
         };
         let same: crate::memory::ObjectId = value;
         assert_eq!(same, value);

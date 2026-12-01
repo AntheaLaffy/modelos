@@ -260,7 +260,6 @@ impl Allocation {
                     &[
                         (b"", instance),
                         (b" object=", u64::from(id.slot)),
-                        (b" generation=", u64::from(id.generation)),
                         (b" bytes=", object.bytes),
                         (
                             b" ram_free=",
@@ -337,8 +336,6 @@ pub(crate) fn refusal(
         if let Some(object) = object {
             write_str(c" object=".as_ptr().cast());
             role_hex(u64::from(object.slot));
-            write_str(c" generation=".as_ptr().cast());
-            role_hex(u64::from(object.generation));
         }
         write_str(c" bytes=".as_ptr().cast());
         role_hex(bytes);

@@ -32,7 +32,6 @@ impl<'a> NativeBinding<'a> {
             for map in core::iter::once(m).chain(p.more.iter().copied()) {
                 let object = map.object();
                 if object.namespace == 0
-                    || object.generation == 0
                     || !map.granule_bytes().is_power_of_two()
                     || map.virtual_address() % map.granule_bytes() != 0
                     || map.bytes() == 0

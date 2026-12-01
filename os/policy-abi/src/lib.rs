@@ -60,7 +60,6 @@ pub struct Counts {
 pub struct KvRow {
     pub object_namespace: u64,
     pub object_slot: u32,
-    pub object_generation: u32,
     pub version: u64,
     pub counts: Counts,
 }
@@ -73,7 +72,6 @@ pub struct KvRow {
 pub struct StateRow {
     pub object_namespace: u64,
     pub object_slot: u32,
-    pub object_generation: u32,
     pub version: u64,
     pub offset: u64,
     pub bytes: u64,

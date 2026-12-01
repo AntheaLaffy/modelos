@@ -130,7 +130,6 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
     let image = ObjectId {
         namespace: 7,
         slot: 4,
-        generation: 3,
     };
     let preparation = Preparation::<Geometry>::new(image, handoff).unwrap();
     let first = preparation.slots().reserve().unwrap();

@@ -217,7 +217,6 @@ unsafe fn prepare_flagged(
     addr_of_mut!((*p).workspace_owner).write(ObjectId {
         namespace: 0,
         slot: 0,
-        generation: 0,
     });
     addr_of_mut!((*p).workspace_bytes).write(0);
     addr_of_mut!((*p).publishes_prefix).write(true);

@@ -1401,7 +1401,6 @@ impl Body {
             disk_object: ObjectId {
                 namespace: 0,
                 slot: 0,
-                generation: 0,
             },
             part: header.programs(),
             // One arena holds a native Image's extents: its banks are single
@@ -1538,7 +1537,6 @@ impl Body {
             disk_object: ObjectId {
                 namespace: 0,
                 slot: 0,
-                generation: 0,
             },
             part: FileRange {
                 offset: 0,

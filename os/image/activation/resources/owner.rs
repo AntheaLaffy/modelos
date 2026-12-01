@@ -2123,10 +2123,10 @@ impl<'c> Resources<'c> {
         self.done && self.failed.is_none() && binding.channel == self.rm_handle as u64
     }
     /// Original retained KV mapping and pin, supplied only by an active domain
-    /// sampling epoch. Observations accumulate here while a Step is in flight;
+    /// mapping; the owner invalidates it on a mapping change. Observations accumulate here while a Step is in flight;
     /// the Instance publishes a read-only policy row at its existing hook.
     /// # Safety
-    /// The same Space/channel and current clear/drain epoch supplied this event.
+    /// The same Space/channel and current clear/drain supplied this event.
     pub(crate) unsafe fn observe_access(
         &mut self,
         event: crate::gpu::access::Event,

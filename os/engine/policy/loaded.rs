@@ -520,11 +520,6 @@ fn from_abi(p: abi::Placement) -> crate::engine::policy::Placement {
     }
 }
 
-/// The ABI's view of an Object's identity, from the registry's own record.
-fn object_id(object: crate::memory::ObjectId) -> (u64, u32, u32) {
-    (object.namespace, object.slot, object.generation)
-}
-
 /// The ABI's form of one mechanism counter row.
 fn counts(counts: crate::memory::access::AccessCounts) -> abi::Counts {
     abi::Counts {
@@ -560,11 +555,9 @@ impl Inputs {
     /// Read what the Instance's engine kept for a between-Steps round.
     pub(crate) fn of(kv: Option<crate::memory::access::Usage>, states: Option<crate::memory::access::StateCounters<'_>>) -> Self {
         let kv = kv.map(|usage| {
-            let (namespace, slot, generation) = object_id(usage.object);
             abi::KvRow {
-                object_namespace: namespace,
-                object_slot: slot,
-                object_generation: generation,
+                object_namespace: usage.object.namespace,
+                object_slot: usage.object.slot,
                 version: usage.version,
                 counts: counts(usage.counts),
             }
@@ -573,11 +566,9 @@ impl Inputs {
             Some(rows) => rows
                 .observations()
                 .map(|usage| {
-                    let (namespace, slot, generation) = object_id(usage.object);
                     abi::StateRow {
-                        object_namespace: namespace,
-                        object_slot: slot,
-                        object_generation: generation,
+                        object_namespace: usage.object.namespace,
+                        object_slot: usage.object.slot,
                         version: usage.version,
                         offset: usage.offset,
                         bytes: usage.bytes,
@@ -805,7 +796,6 @@ mod tests {
         inputs.kv = Some(abi::KvRow {
             object_namespace: 2,
             object_slot: 7,
-            object_generation: 3,
             version: 9,
             counts: abi::Counts {
                 notifications: 3,
@@ -821,7 +811,6 @@ mod tests {
             states.push(abi::StateRow {
                 object_namespace: 2,
                 object_slot: 11 + at as u32,
-                object_generation: 1,
                 version: 1,
                 offset: 4096 * at as u64,
                 bytes: 65536,
