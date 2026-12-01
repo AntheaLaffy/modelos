@@ -229,9 +229,8 @@ contiguous virtual view over those objects. A radix entry references committed
 state under its Version. A private writer keeps its pages or copy-on-write
 state through the fence. Recurrent state and draft history have their own
 state groups and promotion rules. A successful Commit publishes kept rows
-from one completed Step. After failure, a restore publishes only proved
-restored state. If a failed Step overwrote live state and recovery cannot
-be proved, the affected owners remain quarantined.
+from one completed Step. A device failure resets the affected Instance
+through the existing path (560).
 
 Experts also use the object ledger. The policy uses measured source, PCIe and
 CPU costs to choose a split between available resident experts, transfers and
@@ -253,32 +252,28 @@ expert and state dependencies and records them into the Program. A
 reduction in host stages during migration is counted separately from one
 compute submission. `docs/design-status.md` tracks the current coverage.
 
-#### Component contracts and ownership
+#### Component contracts
 
-The eight components below are split across five lanes. The owner changes
-its component implementations and updates direct callers in the same
-change. The interfaces use existing error, Object and Mapping types.
+The eight components below are module boundaries. A change to a component
+updates its direct callers in the same change. The interfaces use existing
+error, Object and Mapping types.
 
-| Component | Owner and module | Files | Interface and prerequisites | Focused host evidence |
+| Component | Module | Files | Interface and prerequisites | Focused host evidence |
 |---|---|---|---|---|
-| C1 Architecture data | C1/C2 owner · `modelos_core::model::graph` | `os/model/graph/{mod,schema,tests}.rs`, `tools/arch/`, `os/lib.rs`, `os/Cargo.toml` | `Graph::parse`, `Graph::shape_class` and `TemplateKey` describe architecture, shape capacity and ports. | MOSARC01 parsing, shape and port resolution, unsupported generated operations. |
-| C2 Composition and recording | C1/C2 owner · `modelos_core::gpu::program` | `os/model/graph/compose.rs`, `os/gpu/program/` | `compose_program` resolves graph operands and emits registered operations into one `Sequence`. `Sequence::import_captured` records original packets. `ProgramTemplate` retains recorded commands and their relocation sites. | Real original and composed command operands, patch bounds and dependency slots. |
-| C3 Program binding and launch | refactor1 · `modelos_core::model::program` | `os/model/{mod,runtime}.rs`, `os/model/program/`, `os/engine/{step,step_tests}.rs`, `os/gpu/{mod,execution}.rs` | `install(key: TemplateKey, template: ProgramTemplate) -> Result<ProgramRef>`. `bind(program: ProgramRef, key: BindingKey, slot: BindingSlot, deps: StepDeps<'_>) -> Result<PreparedStep>`; `launch(step: PreparedStep) -> Result<LaunchOutcome>`; `poll(ticket: &mut StepTicket) -> Result<StepProgress<'_>>`. Uses the recording contract. | One accepted compute launch, same template with multiple bindings, descriptor isolation, true ticket drainage, cancellation and invalidation. |
-| C4 Overlap and unified row policy | q27 · `modelos_core::engine::policy::batch` | `os/engine/{mod,objects,owner_loop,policy}.rs`, `os/engine/owner/registry*.rs`, `os/engine/policy/batch/`, `os/engine/policy/{admission,draft,loaded,schedule,speculation}.rs` | `Planner::plan_next` selects the `BatchIntent` from current requests and pass budgets. The owner carries the actual `SlotLease` alongside that intent and gives both to C8 to prepare the Program. `speculate(cap: SpecCapacity, load: Load, out: &mut [ProposalAdvice])` supplies advice. | N+1 preparation while N is pending, slot and writer separation, invalidation at state transitions, per-pass capacity, and no-spare speculation. |
-| C5 KV, prefix and state | refactor1 · `modelos_core::memory::state` | `os/memory/state/`, `os/memory/prefix/`, `os/memory/tier/prefix.rs` and its leaves, `os/memory/mod.rs` and the state layout leaf | `reserve(request: Handle, demand: KvDemand) -> Result<KvLease>`; `KvReservation::view(range: MappedRange) -> Result<MappedRange>`. `acquire_prefix(cache, tokens: &[u32]) -> Result<Option<PrefixLease>>`; `KvReservation::commit_item(done: &CompletedStep, tokens, keep)` supplies the owner's charged batch to `commit_batch`. The same terminal Step authorizes discarding a drained private append. | Original extent growth and contiguous VA, page and radix lifetime, private writes, real-fence Commit, restored or quarantined failure. |
-| C6 Expert objects and Flash binding | flash · `modelos_core::model::experts`. refactor2 · `modelos_models::flash` | flash owns `os/memory/tier.rs` and non-prefix tier leaves, `os/model/{join,experts}.rs` and their leaves, and `os/engine/policy/{pcie,adapt,join}.rs`. refactor2 owns `models/src/flash/`, `tests/flash_*` and Flash's registration in the shared Factory. | The OS side owns expert residency, placement, PCIe and CPU assignment, source leases and completion counters. The model side declares Route, source, COPY and ready dependencies in the Program, using C1 declarations, C2 recording, C3 launch and the C8 Factory. | Fixed table offsets and layer order, CPU and COPY completion in either order, retained sources through cancel and drain, captured and composed Programs. |
-| C7 Resource and activation lifecycle | refactor2 · `modelos_core::image::activation::resources` | `os/engine/image_activation/`, `os/image/activation/`, `os/engine/owner/{mod,loading,budget_tests}.rs` and owner README, `os/engine/policy/budget.rs` | `resource_plan(asks: &Requirements, facts: &RoomFacts, table: &BudgetTable) -> Result<ResourcePlan>`; `reserve(plan: &ResourcePlan) -> Result<AdmissionReservation>`. `activate(ticket: ActivationTicket, reserve: AdmissionReservation) -> Result<ActivationProgress>`. `ready_facts() -> ReadyFacts`. Consumes C5 state and C6 `ExpertRequirements` as values in `Requirements`, alongside C7 room facts and the budget table. Returns granted expert pool and staging capacity with the matching grant generation. | Check/reserve/release the same geometry, charge each held expert backing once, preserve suspended ticket and source, let a fitting Image proceed, drain accepted I/O and Move. |
-| C8 Native model binding and shared registration | q27 · `modelos_models::activation` | `models/src/{lib,activation,verify}.rs`, `models/src/activation/`, `models/src/{qwen3,qwen3_5}/`, `models/Cargo.toml` and native fixtures. Flash's Factory registration belongs to C6's model owner. | Existing Factory and Model ports supply `execution_graph(class: ShapeClassId) -> Result<ModelGraphBinding<'_>>` and `state_contract() -> StateContract`. Uses the preceding contracts. Flash registers through this shared adapter under the C6 model owner. | Actual Image and original ABI binding, generated operand roles, output and Version contract, supported per-shape availability. |
+| C1 Architecture data | `modelos_core::model::graph` | `os/model/graph/{mod,schema,tests}.rs`, `tools/arch/`, `os/lib.rs`, `os/Cargo.toml` | `Graph::parse`, `Graph::shape_class` and `TemplateKey` describe architecture, shape capacity and ports. | MOSARC01 parsing, shape and port resolution, unsupported generated operations. |
+| C2 Composition and recording | `modelos_core::gpu::program` | `os/model/graph/compose.rs`, `os/gpu/program/` | `compose_program` resolves graph operands and emits registered operations into one `Sequence`. `Sequence::import_captured` records original packets. `ProgramTemplate` retains recorded commands and their relocation sites. | Real original and composed command operands, patch bounds and dependency slots. |
+| C3 Program binding and launch | `modelos_core::model::program` | `os/model/{mod,runtime}.rs`, `os/model/program/`, `os/engine/{step,step_tests}.rs`, `os/gpu/{mod,execution}.rs` | `install(key: TemplateKey, template: ProgramTemplate) -> Result<ProgramRef>`. `bind(program: ProgramRef, key: BindingKey, slot: BindingSlot, deps: StepDeps<'_>) -> Result<PreparedStep>`; `launch(step: PreparedStep) -> Result<LaunchOutcome>`; `poll(ticket: &mut StepTicket) -> Result<StepProgress<'_>>`. Uses the recording contract. | One accepted compute launch, same template with multiple bindings, descriptor isolation, true ticket drainage, cancellation and invalidation. |
+| C4 Overlap and unified row policy | `modelos_core::engine::policy::batch` | `os/engine/{mod,objects,owner_loop,policy}.rs`, `os/engine/owner/registry*.rs`, `os/engine/policy/batch/`, `os/engine/policy/{admission,draft,loaded,schedule,speculation}.rs` | `Planner::plan_next` selects the `BatchIntent` from current requests and pass budgets. The owner carries the actual `SlotLease` alongside that intent and gives both to C8 to prepare the Program. `speculate(cap: SpecCapacity, load: Load, out: &mut [ProposalAdvice])` supplies advice. | N+1 preparation while N is pending, slot and writer separation, invalidation at state transitions, per-pass capacity, and no-spare speculation. |
+| C5 KV, prefix and state | `modelos_core::memory::state` | `os/memory/state/`, `os/memory/prefix/`, `os/memory/tier/prefix.rs` and its leaves, `os/memory/mod.rs` and the state layout leaf | `reserve(request: Handle, demand: KvDemand) -> Result<KvLease>`; `KvReservation::view(range: MappedRange) -> Result<MappedRange>`. `acquire_prefix(cache, tokens: &[u32]) -> Result<Option<PrefixLease>>`; `KvReservation::commit_item(done: &CompletedStep, tokens, keep)` supplies the owner's charged batch to `commit_batch`. The same terminal Step authorizes discarding a drained private append. | Original extent growth and contiguous VA, page and radix lifetime, private writes, real-fence Commit, Instance reset on device failure. |
+| C6 Expert objects and Flash binding | `modelos_core::model::experts` and `modelos_models::flash` | OS side: `os/memory/tier.rs` and non-prefix tier leaves, `os/model/{join,experts}.rs` and their leaves, `os/engine/policy/{pcie,adapt,join}.rs`. Model side: `models/src/flash/`, `tests/flash_*` and Flash's registration in the shared Factory. | The OS side owns expert residency, placement, PCIe and CPU assignment, source leases and completion counters. The model side declares Route, source, COPY and ready dependencies in the Program, using C1 declarations, C2 recording, C3 launch and the C8 Factory. | Fixed table offsets and layer order, CPU and COPY completion in either order, retained sources through cancel and drain, captured and composed Programs. |
+| C7 Resource and activation lifecycle | `modelos_core::image::activation::resources` | `os/engine/image_activation/`, `os/image/activation/`, `os/engine/owner/{mod,loading,budget_tests}.rs` and owner README, `os/engine/policy/budget.rs` | `resource_plan(asks: &Requirements, facts: &RoomFacts, table: &BudgetTable) -> Result<ResourcePlan>`; `reserve(plan: &ResourcePlan) -> Result<AdmissionReservation>`. `activate(ticket: ActivationTicket, reserve: AdmissionReservation) -> Result<ActivationProgress>`. `ready_facts() -> ReadyFacts`. Consumes C5 state and C6 `ExpertRequirements` as values in `Requirements`, alongside C7 room facts and the budget table. Returns granted expert pool and staging capacity. | Check/reserve/release the same geometry, charge each held expert backing once, preserve suspended ticket and source, let a fitting Image proceed, drain accepted I/O and Move. |
+| C8 Native model binding and shared registration | `modelos_models::activation` | `models/src/{lib,activation,verify}.rs`, `models/src/activation/`, `models/src/{qwen3,qwen3_5}/`, `models/Cargo.toml` and native fixtures. Flash's Factory registration is part of C6. | Existing Factory and Model ports supply `execution_graph(class: ShapeClassId) -> Result<ModelGraphBinding<'_>>` and `state_contract() -> StateContract`. Uses the preceding contracts. Flash registers through this shared adapter. | Actual Image and original ABI binding, generated operand roles, output and Version contract, supported per-shape availability. |
 
-C6 describes actual expert pool and staging geometry before activation.
-`ExpertRequirements` carries the requirement generation, the admitted shape's
-staging slot count and the existing allocation asks by tier. Each backing
-includes bytes, alignment and any already charged Object identity and
-Version. Logical regions that share a backing identify their respective
-ranges. C7 uses those facts for room, reserve and budget accounting in the
-same grant, including attach and wake. Revalidation checks the grant and
-requirement generations. Accepted source work remains with its existing
-owner until the actual completion or release is collected.
+C6 describes actual expert pool and staging geometry before activation:
+`ExpertRequirements` carries the admitted shape's staging slot count and the
+allocation asks by tier. C7 uses those facts for room, reserve and budget
+accounting in the same grant, including attach and wake. Accepted source
+work remains with its owner until its completion or release is collected.
 
 During a Step, `SourceLeases` takes slots from the granted pool or staging
 capacity. C6 owns assignment, current free slots, victims, I/O progress and
@@ -315,8 +310,7 @@ tests cover the principal behaviors and failure paths.
 - **KV and native hybrid.** Wire KV and radix state, per-pass row planning
   and MTP through the new interface. Preserve delta growth, retained
   activation, kept rows and promotion semantics. Record target, verify and
-  draft counts, prefill position, state restoration or quarantine, and tier
-  bytes. Advance an answer separately from a future draft after Commit.
+  draft counts, prefill position, state restoration and tier bytes. Advance an answer separately from a future draft after Commit.
 - **Flash expert dependencies.** Record resident Route/JoinRows/Tail,
   Probe with known sources and dynamic Probe routing using declared
   dependencies. The worker reads routed IDs and the Join table, writes
@@ -334,32 +328,13 @@ tests cover the principal behaviors and failure paths.
 - **Consolidation.** Remove duplicate phase construction, source lifecycle
   helpers, private caches and duplicate resource calculations.
 
-Each feature runs its focused host tests and affected feature combinations.
-The migration uses two or three full confirmation runs (538), including the
-final confirmation, with at most 30 minutes per run for the complete host
-suite, freestanding check and selected existing GPU scenes together. Only
-the C1/C2 owner starts these runs and records the run number, UTC start,
-commit, scope and outcome in `design-1129/test-runs.md`. Run the dense and
-27B confirmation after both use the new path. Confirm Flash once it uses
-the new path, combining that run with the final confirmation when feasible.
-Use `run20.sh` for GPU scenes. Check coherent output and compare latency and
-throughput with the prior receipts in `docs/numbers.md` and
-`results/index.jsonl`. Keep the existing scene settings and retain failed
-runs and partial results.
-
-Develop and confirm in separate temporary detached worktrees based on
-`origin/main` (532). Each lane commits only its feature paths, rebases onto
-`origin/main`, pushes the verified change to main and removes the worktree
-and its build output immediately after integration. Worktrees expire after
-three hours. Other lanes keep developing during full confirmation.
-The confirmation checkout stays at the recorded commit and takes
-`tree.lock` only to use the GPU. Run host checks and builds on a node with
-no guest. Keep one deployed image and base and retain original run data.
-
-Write cross-component requests in `ask-<requester>-to-<owner>.md` in the
-shared design discussion. When a change removes an interface, update its
-direct callers in that change and record the changed call sites for their
-owners. Read incoming requests at the start of each round.
+Each change runs the focused host tests of the modules it touches. GPU
+checks run at most once an hour, 30 minutes each, beside development
+(538, 552), with `run20.sh` on the existing scenes: coherent output, and
+latency and throughput against the receipts in `docs/numbers.md` and
+`results/index.jsonl`. Failed runs and partial results are kept. Work
+happens in temporary detached worktrees from `origin/main`, merged and
+removed within three hours (532).
 
 ## 6. The scene and the key models
 
