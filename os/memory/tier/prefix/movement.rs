@@ -97,12 +97,9 @@ impl Store {
         step: u64,
     ) -> Result<()> {
         let slot = self.readback_slot().ok_or(Error::State)?;
-        let op = self.pending.as_mut().ok_or(Error::State)?;
+        let op = self.pending.as_mut().unwrap();
         let f = &mut self.frames[slot];
-        if f.buffer.is_some() || !f.refs.is_empty() || op.lease.is_none() {
-            return Err(Error::State);
-        }
-        let snapshot = f.snapshot.as_ref().ok_or(Error::State)?;
+        let snapshot = f.snapshot.as_ref().unwrap();
         let entry = op.lease.as_ref().ok_or(Error::State)?.entry;
         let result = io.as_mut().begin(
             memory,
@@ -147,14 +144,7 @@ impl Store {
         // even before the original RAM region owner is reconstructed.
         f.planned = current.location.tier == Tier::Ram;
         if moving.readback {
-            let op = self
-                .pending
-                .as_mut()
-                .filter(|op| op.slot == slot)
-                .ok_or(Error::State)?;
-            if op.lease.is_some() {
-                return Err(Error::State);
-            }
+            let op = self.pending.as_mut().ok_or(Error::State)?;
             op.lease = Some(io.as_mut().take_reader()?.ok_or(Error::State)?);
             if status != MoveStatus::Committed {
                 op.cancelled = true;

@@ -180,7 +180,7 @@ impl<'a> Seed<'a> {
         Ok(())
     }
     fn finish(&mut self, tier: &RamTier) -> Result<()> {
-        let pending = self.pending.ok_or(Error::State)?;
+        let pending = self.pending.unwrap();
         tier.release(&[pending.slot], &[], false);
         tier.keep(pending.slot);
         self.pending = None;
@@ -229,9 +229,6 @@ impl<'a> Seed<'a> {
                 return Ok(true);
             }
             if self.pending.is_none() {
-                if reader.busy() {
-                    return Err(Error::State);
-                }
                 while let Some(&key) = self.keys.get(self.next) {
                     let layer = key / tier.experts();
                     let expert = key % tier.experts();
@@ -265,13 +262,13 @@ impl<'a> Seed<'a> {
                     return Ok(true);
                 }
             }
-            let pending = self.pending.as_mut().ok_or(Error::State)?;
+            let pending = self.pending.as_mut().unwrap();
             while pending.posted < 3 && reader.free() {
                 let tag = pending.posted;
                 let part = pending.parts[usize::from(tag)];
                 let to = tier
                     .slot_address(pending.slot)
-                    .ok_or(Error::State)?
+                    .unwrap()
                     .add(usize::try_from(part.destination)?);
                 if !reader.read(
                     FileRange {
