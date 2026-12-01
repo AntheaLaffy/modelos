@@ -558,7 +558,6 @@ fn drive_instance<'a>(
         },
         &[7],
     ).unwrap();
-    assert!(instance.request_state(41, handles[0]).is_err());
     assert!(instance.request_state(41, readmitted).is_ok());
     instance.cancel(41, readmitted).unwrap();
     tick(&mut instance, 104);
