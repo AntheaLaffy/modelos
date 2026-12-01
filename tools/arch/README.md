@@ -28,3 +28,8 @@ the segments and `arch::mask(prompt, mtp, sample)` selects the ones a round
 visits; the template key carries that mask. Buffer order is the fixed
 `Buffer::ALL` order, and each round's workspace extents arrive as facts.
 Publish the 27B record with `dump q27 <dir> 1`, then `publish.py` as above.
+
+`modelos-arch-host dense-recipe <out>` writes the `modelos.recipe` record of the
+BF16 matrix family: the WMMA, tensor-op, split-K and GEMV launch frames, the
+library's candidate entries and the work-rule selector. `with_records` in
+`publish.py` adds it, with the graph record, to every dense Image it publishes.

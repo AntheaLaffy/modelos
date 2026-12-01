@@ -1,0 +1,536 @@
+// SPDX-License-Identifier: MIT
+//! The `modelos.recipe` record of the BF16 matrix family: the launch frames of
+//! the CUTLASS WMMA and tensor-op kernels, the split-K reduction and the GEMV,
+//! the library's candidate entries, and the work-rule selector that picks one.
+//! The offsets and arithmetic are the witnessed ABI of each kernel.
+
+const NONE: u32 = u32::MAX;
+const ADD: u32 = 0;
+const SUB: u32 = 1;
+const MUL: u32 = 2;
+const DIVC: u32 = 3;
+const DIVF: u32 = 4;
+const REM: u32 = 5;
+const MIN: u32 = 6;
+const MAX: u32 = 7;
+const AND: u32 = 8;
+const SHL: u32 = 10;
+const LT: u32 = 12;
+const LE: u32 = 13;
+const EQ: u32 = 14;
+const SEL: u32 = 15;
+const I32MAX: i64 = i32::MAX as i64;
+
+/// A register by role: argument, extra, entry constant, constant or result.
+#[derive(Clone, Copy)]
+enum R {
+    A(u32),
+    E(u32),
+    P(u32),
+    K(u32),
+    T(u32),
+}
+
+struct Prog {
+    args: u32,
+    extra: u32,
+    own: u32,
+    consts: Vec<i64>,
+    ops: Vec<[u32; 5]>,
+    temps: u32,
+}
+impl Prog {
+    fn new(args: u32, extra: u32, own: u32) -> Self {
+        Self { args, extra, own, consts: vec![], ops: vec![], temps: 0 }
+    }
+    fn k(&mut self, v: i64) -> R {
+        let at = self.consts.iter().position(|c| *c == v).unwrap_or_else(|| {
+            self.consts.push(v);
+            self.consts.len() - 1
+        });
+        R::K(at as u32)
+    }
+    fn code(r: R) -> u32 {
+        match r {
+            R::A(i) => i,
+            R::E(i) => 1 << 24 | i,
+            R::P(i) => 2 << 24 | i,
+            R::K(i) => 3 << 24 | i,
+            R::T(i) => 4 << 24 | i,
+        }
+    }
+    fn reg(&self, code: u32) -> u32 {
+        let (kind, i) = (code >> 24, code & 0xff_ffff);
+        match kind {
+            0 => i,
+            1 => self.args + i,
+            2 => self.args + self.extra + i,
+            3 => self.args + self.extra + self.own + i,
+            _ => self.args + self.extra + self.own + self.consts.len() as u32 + i,
+        }
+    }
+    fn put(&mut self, op: u32, a: R, b: R, c: R) -> R {
+        let t = self.temps;
+        self.temps += 1;
+        self.ops.push([op, Self::code(R::T(t)), Self::code(a), Self::code(b), Self::code(c)]);
+        R::T(t)
+    }
+    fn bin(&mut self, op: u32, a: R, b: R) -> R {
+        self.put(op, a, b, a)
+    }
+    fn add(&mut self, a: R, b: R) -> R { self.bin(ADD, a, b) }
+    fn sub(&mut self, a: R, b: R) -> R { self.bin(SUB, a, b) }
+    fn mul(&mut self, a: R, b: R) -> R { self.bin(MUL, a, b) }
+    fn divc(&mut self, a: R, b: R) -> R { self.bin(DIVC, a, b) }
+    fn lt(&mut self, a: R, b: R) -> R { self.bin(LT, a, b) }
+    fn le(&mut self, a: R, b: R) -> R { self.bin(LE, a, b) }
+    fn eq(&mut self, a: R, b: R) -> R { self.bin(EQ, a, b) }
+    fn sel(&mut self, c: R, a: R, b: R) -> R { self.put(SEL, a, b, c) }
+    fn and(&mut self, a: R, b: R) -> R { self.bin(AND, a, b) }
+    fn min(&mut self, a: R, b: R) -> R { self.bin(MIN, a, b) }
+    fn max(&mut self, a: R, b: R) -> R { self.bin(MAX, a, b) }
+    fn shl(&mut self, a: R, b: R) -> R { self.bin(SHL, a, b) }
+    fn rem(&mut self, a: R, b: R) -> R { self.bin(REM, a, b) }
+    fn divf(&mut self, a: R, b: R) -> R { self.bin(DIVF, a, b) }
+    fn mulk(&mut self, a: R, v: i64) -> R { let k = self.k(v); self.mul(a, k) }
+    fn addk(&mut self, a: R, v: i64) -> R { let k = self.k(v); self.add(a, k) }
+    fn ltk(&mut self, v: i64, a: R) -> R { let k = self.k(v); self.lt(k, a) } // v < a
+    fn lek(&mut self, v: i64, a: R) -> R { let k = self.k(v); self.le(k, a) } // v <= a
+    fn lea(&mut self, a: R, v: i64) -> R { let k = self.k(v); self.le(a, k) } // a <= v
+    fn eqk(&mut self, a: R, v: i64) -> R { let k = self.k(v); self.eq(a, k) }
+    /// The swizzle log of a tile count: 3 from six tiles, 2 from three, 1 from two.
+    fn log(&mut self, tiled: R) -> R {
+        let (k0, k1, k2, k3) = (self.k(0), self.k(1), self.k(2), self.k(3));
+        let c2 = self.lek(2, tiled);
+        let s2 = self.sel(c2, k1, k0);
+        let c3 = self.lek(3, tiled);
+        let s3 = self.sel(c3, k2, s2);
+        let c6 = self.lek(6, tiled);
+        self.sel(c6, k3, s3)
+    }
+    /// `(ceil(k / splits) + 63) & !63`, the K extent of one split.
+    fn k_size(&mut self, k: R, splits: R) -> R {
+        let per = self.divc(k, splits);
+        let up = self.addk(per, 63);
+        let mask = self.k(!63);
+        self.and(up, mask)
+    }
+}
+
+struct Frame {
+    bytes: u32,
+    prog: Prog,
+    fields: Vec<(u32, u32, bool, R)>,
+    slots: Vec<(u32, u32)>,
+    requires: Vec<R>,
+    grid: [R; 3],
+    block: [R; 3],
+    shared: R,
+    workspace: Option<R>,
+    semaphore: Option<R>,
+}
+impl Frame {
+    fn words(&self) -> Vec<u32> {
+        let p = &self.prog;
+        let r = |x: R| p.reg(Prog::code(x));
+        let mut w = vec![0, self.bytes, p.args, p.own, p.consts.len() as u32, p.ops.len() as u32,
+            self.fields.len() as u32, self.slots.len() as u32, self.requires.len() as u32];
+        w.extend(self.grid.iter().map(|x| r(*x)));
+        w.extend(self.block.iter().map(|x| r(*x)));
+        w.push(r(self.shared));
+        w.push(self.workspace.map_or(NONE, r));
+        w.push(self.semaphore.map_or(NONE, r));
+        for c in &p.consts {
+            w.extend([*c as u64 as u32, (*c as u64 >> 32) as u32]);
+        }
+        for op in &p.ops {
+            w.extend([op[0], p.reg(op[1]), p.reg(op[2]), p.reg(op[3]), p.reg(op[4])]);
+        }
+        for (offset, width, signed, source) in &self.fields {
+            w.extend([*offset, *width | (*signed as u32) << 8, r(*source)]);
+        }
+        for (operand, offset) in &self.slots {
+            w.extend([*operand, *offset]);
+        }
+        w.extend(self.requires.iter().map(|x| r(*x)));
+        w[0] = w.len() as u32;
+        w
+    }
+}
+
+fn frame(bytes: u32, prog: Prog, grid: [R; 3], block: [R; 3], shared: R) -> Frame {
+    Frame { bytes, prog, fields: vec![], slots: vec![], requires: vec![], grid, block, shared, workspace: None, semaphore: None }
+}
+
+/// CUTLASS WMMA 16x16x128-family params, 360 bytes. Arguments: m n k splits.
+/// Entry constants: tm tn tk delta steps e0..e7 threads shared.
+fn wmma() -> Frame {
+    let mut p = Prog::new(5, 0, 15);
+    let (m, n, k, splits) = (R::A(0), R::A(1), R::A(2), R::A(3));
+    let (tm, tn, tk, delta, steps, threads, shared) = (R::P(0), R::P(1), R::P(2), R::P(3), R::P(4), R::P(13), R::P(14));
+    let tiled_m = p.divc(m, tm);
+    let tiled_n = p.divc(n, tn);
+    let log = p.log(tiled_n);
+    let one = p.k(1);
+    let swizzle = p.shl(one, log);
+    let grid_x = p.mul(tiled_m, swizzle);
+    let grid_y = p.divc(tiled_n, swizzle);
+    let k_size = p.k_size(k, splits);
+    let tiled_k = p.divc(k, k_size);
+    let split = p.ltk(1, splits);
+    let mn = p.mul(m, n);
+    let zero = p.k(0);
+    let stride = p.sel(split, mn, zero);
+    let stride_k = p.mul(stride, tiled_k);
+    let workspace = p.mulk(stride_k, 2);
+    let mut f = frame(360, p, [grid_x, grid_y, tiled_k], [threads, one, one], shared);
+    for (at, v) in [(0, m), (4, n), (8, k), (12, tiled_m), (16, tiled_n), (20, tiled_k), (24, log), (28, split), (32, splits), (36, k_size)] {
+        f.fields.push((at, 4, false, v));
+    }
+    f.fields.push((40, 8, false, stride));
+    let (dk, two_tk) = (f.prog.mul(delta, k), f.prog.mulk(tk, 2));
+    let back = f.prog.mul(steps, k);
+    let step_back = f.prog.sub(two_tk, back);
+    for base in [56, 88] {
+        f.fields.push((base, 8, false, k));
+        f.fields.push((base + 8, 8, true, dk));
+        f.fields.push((base + 16, 8, true, step_back));
+        f.fields.push((base + 24, 8, false, two_tk));
+    }
+    for base in [120, 184] {
+        for i in 0..8 {
+            let v = f.prog.mul(R::P(5 + i), n);
+            f.fields.push((base + 8 * i, 8, true, v));
+        }
+    }
+    let alpha = f.prog.k(0x3f80_0000);
+    let nan = f.prog.k(0x7fc0_0000);
+    f.fields.push((248, 4, false, alpha));
+    f.fields.push((256, 4, false, nan));
+    f.slots = vec![(0, 280), (1, 288), (2, 296), (3, 304)];
+    f.workspace = Some(workspace);
+    f
+}
+
+/// CUTLASS tensor-op params, 440 bytes. Arguments: m n k splits semaphore.
+/// Entry constants: tn tm tk step_a step_b e0..e7 threads shared.
+fn tensor() -> Frame {
+    let mut p = Prog::new(5, 0, 15);
+    let (m, n, k, splits, sem) = (R::A(0), R::A(1), R::A(2), R::A(3), R::A(4));
+    let (tn, tm, tk, step_a, step_b, threads, shared) = (R::P(0), R::P(1), R::P(2), R::P(3), R::P(4), R::P(13), R::P(14));
+    let mut requires = vec![];
+    requires.push(p.ltk(0, m));
+    requires.push(p.lek(96, n));
+    let nrem = p.k(16);
+    let nmod = p.rem(n, nrem);
+    requires.push(p.eqk(nmod, 0));
+    requires.push(p.ltk(0, k));
+    let kk = p.k(64);
+    let kmod = p.rem(k, kk);
+    requires.push(p.eqk(kmod, 0));
+    requires.push(p.ltk(0, splits));
+    requires.push(p.lea(splits, 65535));
+    for (a, b) in [(m, n), (m, k), (n, k)] {
+        let v = p.mul(a, b);
+        requires.push(p.lea(v, I32MAX));
+    }
+    let tiled_m = p.divc(m, tm);
+    let tiled_n = p.divc(n, tn);
+    let log = p.log(tiled_n);
+    let one = p.k(1);
+    let swizzle = p.shl(one, log);
+    let k_size = p.k_size(k, splits);
+    let tiled_k = p.divc(k, k_size);
+    let serial = p.ltk(0, sem);
+    let multi = p.ltk(1, splits);
+    let four = p.k(4);
+    let three = p.k(3);
+    let sem_mod = p.and(sem, three);
+    let sem_aligned = p.eqk(sem_mod, 0);
+    let sem_low = p.lea(sem, (1 << 57) - 1);
+    let sem_ok = p.and(sem_aligned, sem_low);
+    let serial_ok = p.and(multi, sem_ok);
+    let ok = p.sel(serial, serial_ok, one);
+    requires.push(ok);
+    let parallel = p.eqk(serial, 0);
+    let split = p.and(multi, parallel);
+    let mn = p.mul(m, n);
+    let zero = p.k(0);
+    let stride = p.sel(split, mn, zero);
+    let grid_y = p.divc(tiled_n, swizzle);
+    requires.push(p.lea(grid_y, 65535));
+    requires.push(p.lea(tiled_k, 65535));
+    let stride_k = p.mul(stride, tiled_k);
+    requires.push(p.lea(stride_k, I32MAX));
+    let grid_x = p.mul(tiled_m, swizzle);
+    let workspace = p.mulk(stride_k, 2);
+    let tiles = p.mul(tiled_m, tiled_n);
+    let sem_bytes = p.mul(tiles, four);
+    let semaphore = p.sel(serial, sem_bytes, zero);
+    let mut f = frame(440, p, [grid_x, grid_y, tiled_k], [threads, one, one], shared);
+    f.requires = requires;
+    for (at, v) in [(0, m), (4, n), (8, k), (12, tiled_m), (16, tiled_n), (20, tiled_k), (24, log), (28, split), (32, splits), (36, k_size)] {
+        f.fields.push((at, 4, false, v));
+    }
+    f.fields.push((40, 8, true, stride));
+    f.fields.push((48, 8, true, sem));
+    let is32 = f.prog.eqk(tk, 32);
+    let (sixteen, eight) = (f.prog.k(16), f.prog.k(8));
+    let wide = f.prog.sel(is32, sixteen, eight);
+    let step = f.prog.mul(k, wide);
+    let two_tk = f.prog.mulk(tk, 2);
+    for (base, steps) in [(56, step_a), (88, step_b)] {
+        let back = f.prog.mul(steps, k);
+        let rewind = f.prog.sub(two_tk, back);
+        f.fields.push((base, 8, true, k));
+        f.fields.push((base + 8, 8, true, step));
+        f.fields.push((base + 16, 8, true, rewind));
+        f.fields.push((base + 24, 8, true, two_tk));
+    }
+    for base in [120, 184] {
+        for i in 0..8 {
+            let v = f.prog.mul(R::P(5 + i), n);
+            f.fields.push((base + 8 * i, 8, true, v));
+        }
+    }
+    let alpha = f.prog.k(0x3f80_0000);
+    let bound = f.prog.k(0x7fff);
+    f.fields.push((312, 4, false, alpha));
+    f.fields.push((336, 4, false, bound));
+    f.slots = (0..4).map(|i| (i, 344 + 8 * i)).collect();
+    f.workspace = Some(workspace);
+    f.semaphore = Some(semaphore);
+    f
+}
+
+/// The split-K reduction, 224 bytes. Arguments: m n k splits reduction_rows.
+/// Operands: output (the partials), source.
+fn splitk() -> Frame {
+    let mut p = Prog::new(5, 0, 0);
+    let (m, n, k, splits, rows) = (R::A(0), R::A(1), R::A(2), R::A(3), R::A(4));
+    let k_size = p.k_size(k, splits);
+    let tiled_k = p.divc(k, k_size);
+    let stride = p.mul(m, n);
+    let (one, zero) = (p.k(1), p.k(0));
+    let alpha = p.k(0x3f80_0000);
+    let thirty_two = p.k(32);
+    let grid_x = p.divc(n, thirty_two);
+    let grid_y = p.divc(m, rows);
+    let sixteen = p.k(16);
+    let mut f = frame(224, p, [grid_x, grid_y, one], [thirty_two, sixteen, one], zero);
+    for (i, v) in [alpha, zero, n, m, n, n, n, n, one, stride, tiled_k, zero, zero, zero, one].into_iter().enumerate() {
+        f.fields.push((4 * i as u32, 4, false, v));
+    }
+    f.slots = vec![(0, 64), (1, 72), (1, 80), (1, 88)];
+    f
+}
+
+/// cuBLAS BF16 GEMV, 152 bytes. Arguments: m n k lanes rows. `check` (entry
+/// constant) requires the library's ABI bounds on the shape.
+fn gemv() -> Frame {
+    let mut p = Prog::new(5, 0, 1);
+    let (m, n, k, lanes, rows) = (R::A(0), R::A(1), R::A(2), R::A(3), R::A(4));
+    let check = R::P(0);
+    let mut requires = vec![];
+    let unchecked = p.eqk(check, 0);
+    let mut shape = vec![p.lek(96, n), p.ltk(0, k)];
+    let sixteen = p.k(16);
+    let nmod = p.rem(n, sixteen);
+    shape.push(p.eqk(nmod, 0));
+    let sixty_four = p.k(64);
+    let kmod = p.rem(k, sixty_four);
+    shape.push(p.eqk(kmod, 0));
+    for (a, b) in [(m, n), (m, k), (n, k)] {
+        let v = p.mul(a, b);
+        shape.push(p.lea(v, I32MAX));
+    }
+    let mut all = shape[0];
+    for s in &shape[1..] {
+        all = p.and(all, *s);
+    }
+    requires.push(p.sel(unchecked, unchecked, all));
+    let grid_x = p.divc(n, rows);
+    let one = p.k(1);
+    let lanes1 = p.add(lanes, one);
+    let lr = p.mul(lanes1, rows);
+    let shared = p.mulk(lr, 4);
+    let alpha = p.k(0x3f80_0000);
+    let mut f = frame(152, p, [grid_x, one, one], [lanes, rows, one], shared);
+    f.requires = requires;
+    for (at, v) in [(64, k), (68, n), (72, k), (76, one), (80, one), (84, one), (88, one), (120, alpha), (140, sixty_four), (144, lanes)] {
+        f.fields.push((at, 4, false, v));
+    }
+    // Operands: input, weight, output.
+    f.slots = vec![(1, 0), (0, 16), (2, 32), (2, 48)];
+    f
+}
+
+struct Entry {
+    name: &'static str,
+    frame: u32,
+    consts: Vec<i64>,
+}
+
+/// `(role ordinal, name, tm, tn, tk, delta, steps, epilogue, threads, shared)`
+const WMMA: [(&str, [i64; 5], [i64; 8], i64, i64, i64, i64); 4] = [
+    ("gemm", [16, 16, 128, 4, 28], [2, 16, -14, -14, 32, 0, 32, 32], 32, 16896, 2, 0),
+    ("gemm_w32_k128", [32, 32, 128, 16, 48], [2, 8, -6, -6, 32, 32, 64, 64], 128, 33792, 20, 0),
+    ("gemm_w32_k64", [32, 32, 64, 32, 32], [2, 8, -6, -6, 32, 32, 64, 64], 128, 17408, 21, 0),
+    ("gemm_w16_stage1", [16, 16, 128, 4, 28], [2, 16, -14, -14, 32, 0, 32, 32], 32, 8704, 22, 0),
+];
+/// `(name, [tn tm tk step_a step_b], epilogue, threads, shared, role ordinal, is candidate)`
+const TENSOR: [(&str, [i64; 5], [i64; 8], i64, i64, i64, i64); 11] = [
+    ("prefill_qkv_gemm", [128, 128, 32, 48, 48], [2, 4, -2, -2, 16, 128, 256, 32], 128, 65536, 15, 1),
+    ("gemm_t256x64_k32", [256, 64, 32, 16, 112], [2, 4, 2, 2, 16, 0, 128, 16], 128, 81920, 0, 0),
+    ("prefill_gate_up_gemm", [256, 128, 32, 16, 48], [2, 4, 2, 2, 16, 128, 256, 32], 256, 73728, 17, 1),
+    ("prefill_output_gemm", [64, 64, 32, 16, 16], [2, 8, 2, 2, 16, 64, 128, 32], 128, 81920, 16, 1),
+    ("prefill_down_gemm", [64, 64, 64, 24, 24], [2, 8, 2, 2, 16, 64, 128, 32], 128, 98304, 18, 1),
+    ("gemm_t64_k32_s6", [64, 64, 32, 16, 16], [2, 8, 2, 2, 16, 64, 128, 32], 128, 49152, 23, 1),
+    ("gemm_t128x64_k64", [128, 64, 64, 24, 56], [2, 4, -2, -2, 16, 64, 128, 32], 128, 73728, 24, 1),
+    ("gemm_t128x64_k32", [128, 64, 32, 16, 48], [2, 4, -2, -2, 16, 64, 128, 32], 128, 73728, 25, 1),
+    ("gemm_t64x128_k64", [64, 128, 64, 56, 24], [2, 8, 2, 2, 16, 128, 256, 32], 128, 73728, 26, 1),
+    ("gemm_t128x256_k32", [128, 256, 32, 48, 16], [2, 4, -2, -2, 16, 384, 512, 64], 256, 73728, 27, 1),
+    ("gemm_t64x256_k32", [64, 256, 32, 112, 16], [2, 8, -6, -6, 16, 384, 512, 64], 128, 81920, 30, 1),
+];
+
+/// The library's work rule: waves of CTAs scored by padded dot-product and
+/// staged work plus the partial writes, with the library's candidate order as
+/// the tie-break. It is a work estimate, not nanoseconds.
+fn selector() -> Vec<u32> {
+    let mut p = Prog::new(4, 2, 4);
+    let (m, n, k, max_splits) = (R::A(0), R::A(1), R::A(2), R::A(3));
+    let (cores, splits) = (R::E(0), R::E(1));
+    let (ordinal, tm, tn, threads) = (R::P(0), R::P(1), R::P(2), R::P(3));
+    let mut requires = vec![p.ltk(0, m), p.ltk(0, n), p.ltk(0, k), p.ltk(0, cores), p.lek(96, n)];
+    let sixteen = p.k(16);
+    let nmod = p.rem(n, sixteen);
+    requires.push(p.eqk(nmod, 0));
+    let sixty_four = p.k(64);
+    let kmod = p.rem(k, sixty_four);
+    requires.push(p.eqk(kmod, 0));
+    for (a, b) in [(m, n), (m, k), (n, k)] {
+        let v = p.mul(a, b);
+        requires.push(p.lea(v, I32MAX));
+    }
+    let tiled_n = p.divc(n, tn);
+    let (k1, k2, k4, k8) = (p.k(1), p.k(2), p.k(4), p.k(8));
+    let c2 = p.lek(2, tiled_n);
+    let s2 = p.sel(c2, k2, k1);
+    let c3 = p.lek(3, tiled_n);
+    let s3 = p.sel(c3, k4, s2);
+    let c6 = p.lek(6, tiled_n);
+    let swizzle = p.sel(c6, k8, s3);
+    let columns = p.divc(tiled_n, swizzle);
+    let columns = p.mul(columns, swizzle);
+    let tiled_m = p.divc(m, tm);
+    let base = p.mul(tiled_m, columns);
+    let by_k = p.divc(k, sixty_four);
+    let wanted = p.max(max_splits, k1);
+    let hi = p.min(wanted, by_k);
+    let cap = p.k(65535);
+    let limit = p.min(hi, cap);
+    let per = p.divc(k, splits);
+    let chunks = p.divc(per, sixty_four);
+    let chunk = p.mul(chunks, sixty_four);
+    let used = p.divc(k, chunk);
+    let same = p.eq(used, splits);
+    let skip = p.eqk(same, 0);
+    let work = p.mul(base, splits);
+    let waves = p.divc(work, cores);
+    let multi = p.ltk(1, splits);
+    let mn = p.mul(m, n);
+    let s1 = p.addk(splits, 1);
+    let pw = p.mul(mn, s1);
+    let zero = p.k(0);
+    let partial = p.sel(multi, pw, zero);
+    let tile = p.mul(tm, tn);
+    let dot = p.divc(tile, threads);
+    let staged = p.add(tm, tn);
+    let both = p.add(dot, staged);
+    let scored = p.mul(waves, chunk);
+    let scored = p.mul(scored, both);
+    let spill = p.divc(partial, cores);
+    let score = p.add(scored, spill);
+    let keys = [score, partial, ordinal, splits];
+    let mut w = vec![0, 0, 4, 0, p.consts.len() as u32, p.ops.len() as u32, requires.len() as u32];
+    let r = |x: R| p.reg(Prog::code(x));
+    w.extend([r(limit), r(skip)]);
+    w.extend(keys.iter().map(|x| r(*x)));
+    w.push(4);
+    for c in &p.consts {
+        w.extend([*c as u64 as u32, (*c as u64 >> 32) as u32]);
+    }
+    for op in &p.ops {
+        w.extend([op[0], p.reg(op[1]), p.reg(op[2]), p.reg(op[3]), p.reg(op[4])]);
+    }
+    w.extend(requires.iter().map(|x| r(*x)));
+    w
+}
+
+fn words_of(name: &str, body: &mut Vec<u32>) {
+    body.extend(name.as_bytes().chunks(4).map(|c| {
+        let mut word = [0u8; 4];
+        word[..c.len()].copy_from_slice(c);
+        u32::from_le_bytes(word)
+    }));
+}
+
+/// The record for the BF16 matrix family.
+pub fn matrix() -> Vec<u8> {
+    let frames = [wmma(), tensor(), splitk(), gemv()];
+    let mut entries: Vec<Entry> = vec![];
+    for (name, [tm, tn, tk, delta, steps], epi, threads, shared, _, _) in WMMA {
+        let mut consts = vec![tm, tn, tk, delta, steps];
+        consts.extend(epi);
+        consts.extend([threads, shared]);
+        entries.push(Entry { name, frame: 0, consts });
+    }
+    for (name, [tn, tm, tk, a, b], epi, threads, shared, _, _) in TENSOR {
+        let mut consts = vec![tn, tm, tk, a, b];
+        consts.extend(epi);
+        consts.extend([threads, shared]);
+        entries.push(Entry { name, frame: 1, consts });
+    }
+    entries.push(Entry { name: "splitk", frame: 2, consts: vec![] });
+    entries.push(Entry { name: "gemv", frame: 3, consts: vec![1] });
+    entries.push(Entry { name: "gemv128", frame: 3, consts: vec![0] });
+    // The library's candidate table: every WMMA entry and the ten candidate tensor entries.
+    let mut select = selector();
+    let mut candidates = 0;
+    for (index, e) in entries.iter().enumerate() {
+        let (tm, tn, threads, ordinal) = match e.frame {
+            0 => (e.consts[0], e.consts[1], e.consts[13], WMMA[index].5),
+            1 if TENSOR[index - 4].6 == 1 => {
+                let t = &TENSOR[index - 4];
+                (t.1[1], t.1[0], t.3, t.5)
+            }
+            _ => continue,
+        };
+        select.push(index as u32);
+        for c in [ordinal, tm, tn, threads] {
+            select.extend([c as u64 as u32, (c as u64 >> 32) as u32]);
+        }
+        candidates += 1;
+    }
+    select[3] = candidates;
+    words_of("gemm_bf16", &mut select);
+    select[1] = "gemm_bf16".len() as u32;
+    select[0] = select.len() as u32;
+    let mut out: Vec<u32> = vec![0x5253_4f4d, 0x3130_5043, frames.len() as u32, entries.len() as u32, 1, 0, 0];
+    for f in &frames {
+        out.extend(f.words());
+    }
+    out[5] = out.len() as u32;
+    for e in &entries {
+        let at = out.len();
+        out.extend([0, e.name.len() as u32, e.frame, e.consts.len() as u32]);
+        for c in &e.consts {
+            out.extend([*c as u64 as u32, (*c as u64 >> 32) as u32]);
+        }
+        words_of(e.name, &mut out);
+        out[at] = (out.len() - at) as u32;
+    }
+    out[6] = out.len() as u32;
+    out.extend(select);
+    out.iter().flat_map(|w| w.to_le_bytes()).collect()
+}

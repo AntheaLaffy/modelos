@@ -17,5 +17,3 @@ pub mod metadata;
 /// Owner-bound inference scratch and current-round argument construction.
 pub mod workspace;
 
-/// Op/shape entry tables shared by the original parameter factories.
-pub mod selection;

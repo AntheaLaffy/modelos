@@ -20,3 +20,5 @@ mod tensor;
 mod tensor_gemm;
 #[path = "../tools/arch/graph.rs"]
 mod graph;
+#[path = "../tools/arch/recipe.rs"]
+mod recipe;

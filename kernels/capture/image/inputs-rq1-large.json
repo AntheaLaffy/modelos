@@ -12,13 +12,13 @@
       "tokenizer": "/local-nvme/models/qwen3.8-27b-nvfp4/tokenizer.json"
     },
     {
-      "directory": "/local-nvme/assets/qwen3-0.6b-native-image-recipe-r1",
+      "directory": "/local-nvme/assets/qwen3-0.6b-native-image-recipe-r2",
       "disk_device": "vdb",
       "tokenizer": "/local-nvme/models/qwen3-0.6b/hf/tokenizer.json",
       "catalog": "models/catalog/qwen3-0.6b.toml"
     },
     {
-      "directory": "/local-nvme/assets/qwen3guard-gen-0.6b-native-image-recipe-r1",
+      "directory": "/local-nvme/assets/qwen3guard-gen-0.6b-native-image-recipe-r2",
       "disk_device": "vdc",
       "tokenizer": "/local-nvme/models/fine-tunes/Qwen3Guard-Gen-0.6B/tokenizer.json"
     }

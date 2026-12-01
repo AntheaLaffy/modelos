@@ -5,12 +5,9 @@
 use crate::qwen3::native::{
     attention::{DecodeAttention, Metadata, MAX_KV_SPLITS},
     extend::ExtendAttention,
-    gemm::WmmaGemm,
-    gemv::Gemv,
     helpers::{Helper, ADD_RMS_NORM, KV_STORE, QK_NORM, RMS_NORM, ROPE, SILU_MUL},
-    selection::{self, Factory},
+    program::Recipe,
     tensor::{TensorKernel, ARGMAX, CAST_LOGITS, EMBEDDING},
-    tensor_gemm::TensorMatrix,
     Error, Result,
 };
 
@@ -54,6 +51,17 @@ pub enum Role {
     UnsplitGateUp,
 }
 impl Role {
+    /// The matrix role a recipe entry names.
+    pub fn named(name: &[u8]) -> Option<Self> {
+        use Role::*;
+        [
+            Gemm, Wmma32K128, Wmma32K64, Wmma16OneStage, PrefillQkv, PrefillOutput, PrefillGateUp,
+            PrefillDown, Tensor64K32SixStage, Tensor128x64K64, Tensor128x64K32, Tensor64x128K64,
+            Tensor128x256K32, Tensor64x256K32FourStage,
+        ]
+        .into_iter()
+        .find(|role| role.name().as_bytes() == name)
+    }
     pub fn name(self) -> &'static str {
         match self {
             Self::Embedding => "embedding",
@@ -257,72 +265,9 @@ fn helper(
         sink,
     )
 }
-/// One model-independent library rule. Dimensions and core count come from
-/// the Image and actual device respectively; max_splits bounds the owner's admitted partial workspace.
-/// Score scheduled CTA waves by padded dot-product/iterator work, then charge
-/// partial writes and reduction work. It is a work estimate, not nanoseconds.
-/// Kernel tile/iterator facts are the same metadata used to build its Params.
-pub fn linear_recipe(m: u32, n: u32, k: u32, cores: u32, max_splits: u32) -> Result<(Role, u32)> {
-    use Role::*;
-    if m == 0 || n == 0 || k == 0 || cores == 0 {
-        return Err(Error::Invalid);
-    }
-    // The actual library Params use signed32-bit element strides and aligned
-    // vector accesses. These are entry ABI bounds, not model dimension keys.
-    if n < 96
-        || n % 16 != 0
-        || k % 64 != 0
-        || u64::from(m) * u64::from(n) > i32::MAX as u64
-        || u64::from(m) * u64::from(k) > i32::MAX as u64
-        || u64::from(n) * u64::from(k) > i32::MAX as u64
-    {
-        return Err(Error::Bounds);
-    }
-    if m == 1 {
-        return Ok((Gemv, 1));
-    }
-    let mut best = None;
-    for entry in selection::NATIVE_MATMUL {
-        let role = entry.role;
-        let (tm, tn, threads) = entry.tile();
-        let tiled_n = n.div_ceil(tn);
-        let swizzle = if tiled_n >= 6 {
-            8
-        } else if tiled_n >= 3 {
-            4
-        } else if tiled_n >= 2 {
-            2
-        } else {
-            1
-        };
-        let base = u128::from(m.div_ceil(tm)) * u128::from(tiled_n.div_ceil(swizzle) * swizzle);
-        for splits in 1..=max_splits.max(1).min(k.div_ceil(64)).min(65535) {
-            let chunk = u128::from(k.div_ceil(splits).div_ceil(64)) * 64;
-            if u128::from(k).div_ceil(chunk) != u128::from(splits) {
-                continue;
-            }
-            let waves = (base * u128::from(splits)).div_ceil(u128::from(cores));
-            let tile = u128::from(tm) * u128::from(tn);
-            let dot = tile.div_ceil(u128::from(threads));
-            let staged = u128::from(tm) + u128::from(tn);
-            let partial = if splits > 1 {
-                u128::from(m) * u128::from(n) * u128::from(splits + 1)
-            } else {
-                0
-            };
-            let score = waves * chunk * (dot + staged) + partial.div_ceil(u128::from(cores));
-            let key = (score, partial, role as u32, splits);
-            if best.as_ref().is_none_or(|(old, _, _)| key < *old) {
-                best = Some((key, role, splits));
-            }
-        }
-    }
-    best.map(|(_, role, splits)| (role, splits))
-        .ok_or(Error::Unsupported)
-}
-
 fn gemm(
     f: &Forward,
+    recipe: &Recipe<'_>,
     rows: u32,
     n: u32,
     k: u32,
@@ -333,56 +278,22 @@ fn gemm(
     partial: u64,
     sink: &mut impl FnMut(Op<'_>) -> Result<()>,
 ) -> Result<()> {
-    let (role, splits) = linear_recipe(rows, n, k, f.device_cores, split_budget)?;
-    if role == Role::Gemv {
-        let l = Gemv {
-            columns: n,
-            inner: k,
-            lanes: if n >= k { 8 } else { 16 },
-            reserved: 0,
-            input,
-            weight,
-            output,
-        }
-        .build()?;
-        return emit(role, &l.parameters, l.grid, l.block, l.dynamic_shared, sink);
+    let (m, n, k) = (i64::from(rows), i64::from(n), i64::from(k));
+    if rows == 1 {
+        let lanes = if n >= k { 8 } else { 16 };
+        let l = recipe.launch(recipe.entry(b"gemv")?, &[m, n, k, lanes, 64 / lanes], &[input, weight, output])?;
+        return emit(Role::Gemv, &l.parameters[..l.bytes], l.grid, l.block, l.shared, sink);
     }
-    let g = WmmaGemm {
-        rows,
-        columns: n,
-        inner: k,
-        splits,
-        input,
-        weight,
-        source: output,
-        output: if splits > 1 { partial } else { output },
-    };
-    let factory = selection::native(role)?.factory;
-    if let Factory::Wmma(variant) = factory {
-        let p = g.build_variant(variant)?;
-        emit(role, &p.parameters, p.grid, p.block, p.dynamic_shared, sink)?;
-    } else {
-        let Factory::Tensor(variant) = factory else {
-            return Err(Error::Unsupported);
-        };
-        let p = TensorMatrix {
-            variant,
-            rows,
-            columns: n,
-            inner: k,
-            splits,
-            input,
-            weight,
-            source: output,
-            output: g.output,
-            semaphore: 0,
-        }
-        .build()?;
-        emit(role, &p.parameters, p.grid, p.block, p.dynamic_shared, sink)?;
-    }
+    let (entry, splits) = recipe.select(b"gemm_bf16", &[m, n, k, i64::from(split_budget)], f.device_cores)?;
+    let role = Role::named(recipe.entry_name(entry)?).ok_or(Error::Unsupported)?;
+    let destination = if splits > 1 { partial } else { output };
+    let args = [m, n, k, i64::from(splits), 0];
+    let l = recipe.launch(entry, &args, &[input, weight, output, destination])?;
+    emit(role, &l.parameters[..l.bytes], l.grid, l.block, l.shared, sink)?;
     if splits > 1 {
-        let p = g.reduction()?;
-        emit(Role::SplitK, &p.parameters, p.grid, [32, 16, 1], 0, sink)?;
+        let reduce = [m, n, k, i64::from(splits), 16];
+        let l = recipe.launch(recipe.entry(b"splitk")?, &reduce, &[destination, output])?;
+        emit(Role::SplitK, &l.parameters[..l.bytes], l.grid, l.block, 0, sink)?;
     }
     Ok(())
 }
@@ -396,24 +307,27 @@ impl Forward<'_> {
     pub fn build(
         &self,
         architecture: &[u8],
+        recipe: &Recipe<'_>,
         last_rows: &[u32],
         sink: impl FnMut(Op<'_>) -> Result<()>,
     ) -> Result<()> {
-        self.build_mode(architecture, last_rows, true, sink)
+        self.build_mode(architecture, recipe, last_rows, true, sink)
     }
     /// Full intermediate causal chunk. It updates the same retained KV and
     /// hidden state but emits no gather, LM-head, sampler or generated token.
     pub fn build_hidden(
         &self,
         architecture: &[u8],
+        recipe: &Recipe<'_>,
         last_rows: &[u32],
         sink: impl FnMut(Op<'_>) -> Result<()>,
     ) -> Result<()> {
-        self.build_mode(architecture, last_rows, false, sink)
+        self.build_mode(architecture, recipe, last_rows, false, sink)
     }
     fn build_mode(
         &self,
         architecture: &[u8],
+        recipe: &Recipe<'_>,
         last_rows: &[u32],
         sample: bool,
         mut sink: impl FnMut(Op<'_>) -> Result<()>,
@@ -574,6 +488,7 @@ impl Forward<'_> {
                 let l = &f.layers[i];
                 gemm(
                     f,
+                    recipe,
                     f.rows,
                     qkv,
                     hidden,
@@ -696,6 +611,7 @@ impl Forward<'_> {
                 let l = &f.layers[i];
                 gemm(
                     f,
+                    recipe,
                     f.rows,
                     hidden,
                     query,
@@ -726,6 +642,7 @@ impl Forward<'_> {
                 let l = &f.layers[i];
                 gemm(
                     f,
+                    recipe,
                     f.rows,
                     gate,
                     hidden,
@@ -754,6 +671,7 @@ impl Forward<'_> {
                 let l = &f.layers[i];
                 gemm(
                     f,
+                    recipe,
                     f.rows,
                     hidden,
                     f.intermediate_size,
@@ -832,6 +750,7 @@ impl Forward<'_> {
                 }
                 gemm(
                     f,
+                    recipe,
                     outputs,
                     f.vocab_size,
                     hidden,

@@ -85,11 +85,11 @@ pub fn boot_asset(rest: &str) -> PathBuf {
     root("boot_base").join(rest)
 }
 
-/// A native Image of `model`, `{local_nvme}/assets/qwen3-{model}-native-image-recipe-r1/image.bin`.
+/// A native Image of `model`, `{local_nvme}/assets/qwen3-{model}-native-image-recipe-r2/image.bin`.
 pub fn native_image(model: &str) -> PathBuf {
     root("local_nvme")
         .join("assets")
-        .join(format!("qwen3-{model}-native-image-recipe-r1"))
+        .join(format!("qwen3-{model}-native-image-recipe-r2"))
         .join("image.bin")
 }
 

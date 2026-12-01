@@ -17,6 +17,7 @@ mod hybrid_input;
 #[path = "../../tests/support/gpu_program.rs"]
 mod owner;
 mod graph;
+mod recipe;
 fn describe(bytes: &[u8], geometry: Value, rows: u32) -> Value {
     let g = Graph::parse(bytes).unwrap();
     let buffers:Vec<_>=(0..g.buffers()).map(|i|{
@@ -118,6 +119,7 @@ fn main() {
             Path::new(&a[3]),
             a.get(4).map(|s| s.parse().unwrap()).unwrap_or(1),
         ),
+        Some("dense-recipe") => fs::write(&a[2], recipe::matrix()).unwrap(),
         Some("dense-graph") => dense_graph(Path::new(&a[2]), Path::new(&a[3])),
         _ => panic!("dump <q27|q27-prompt|flash> <output-dir> [rows]"),
     }

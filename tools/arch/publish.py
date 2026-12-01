@@ -60,17 +60,21 @@ def publish(source, output, records):
     return new
 
 
-def with_graph(source, output):
+def with_records(source, output):
     """Publish `source` as `output`, adding the dense graph record the host tool
-    derives from the Image's geometry, then drop the intermediate `source`."""
+    derives from the Image's geometry and the BF16 recipe record, then drop the
+    intermediate `source`."""
     root = Path(__file__).resolve().parents[2]
-    graph = Path(str(output) + ".arch")
-    subprocess.run(
-        ["cargo", "run", "--release", "-q", "--manifest-path", str(root / "tools/arch/Cargo.toml"),
-         "--", "dense-graph", str(Path(source) / "image.bin"), str(graph)],
-        check=True)
-    manifest = publish(source, output, {"modelos.arch": graph.read_bytes()})
-    graph.unlink()
+    records = {}
+    for name, command, args in [("modelos.arch", "dense-graph", [str(Path(source) / "image.bin")]), ("modelos.recipe", "dense-recipe", [])]:
+        path = Path(str(output) + "." + command)
+        subprocess.run(
+            ["cargo", "run", "--release", "-q", "--manifest-path", str(root / "tools/arch/Cargo.toml"),
+             "--", command, *args, str(path)],
+            check=True)
+        records[name] = path.read_bytes()
+        path.unlink()
+    manifest = publish(source, output, records)
     shutil.rmtree(source)
     return manifest
 

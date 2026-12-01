@@ -22,6 +22,7 @@ fn require(
 pub fn validate(directory: &NativeDirectory<'_>) -> Result<()> {
     let h = directory.metadata();
     directory.tensor_inline_named(b"modelos.arch")?.ok_or(INVALID)?;
+    directory.tensor_inline_named(b"modelos.recipe")?.ok_or(INVALID)?;
     require(
         directory,
         b"model.embed_tokens.weight",
@@ -129,6 +130,15 @@ impl<'a> Model<'a> {
             .directory()
             .tensor_inline_named(b"modelos.arch")?
             .ok_or(INVALID)
+    }
+    /// The Image's kernel launch recipes for the BF16 matrix family.
+    pub fn recipe(&self) -> Result<modelos_core::gpu::program::Recipe<'a>> {
+        let bytes = self
+            .binding
+            .directory()
+            .tensor_inline_named(b"modelos.recipe")?
+            .ok_or(INVALID)?;
+        modelos_core::gpu::program::Recipe::parse(bytes).map_err(|_| INVALID)
     }
     pub fn envelope(&self) -> Result<modelos_core::image::Envelope> {
         self.binding.directory().envelope()

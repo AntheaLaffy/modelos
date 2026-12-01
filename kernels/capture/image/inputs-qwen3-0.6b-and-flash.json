@@ -8,7 +8,7 @@
   "catalog": "models/catalog/qwen3-0.6b.toml",
   "native_models": [
     {
-      "directory": "/local-nvme/assets/qwen3-0.6b-native-image-recipe-r1",
+      "directory": "/local-nvme/assets/qwen3-0.6b-native-image-recipe-r2",
       "disk_device": "vda",
       "tokenizer": "/local-nvme/models/qwen3-0.6b/hf/tokenizer.json"
     }
