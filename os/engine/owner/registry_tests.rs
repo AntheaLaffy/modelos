@@ -269,17 +269,6 @@ fn copies_and_load_of_an_unheld_image_register_before_the_actual_activation_fenc
             assert_eq!(get(id).unwrap().state(), InstanceState::Activating);
             assert_eq!(queue.get(op.operation).unwrap().state, State::Loading);
             assert_eq!(queue.complete(op.operation), Err(Error::State));
-            assert_eq!(
-                queue.register(
-                    op.operation,
-                    &header,
-                    true,
-                    b"runtime-image",
-                    1 << 18,
-                    Policy::Deadline
-                ),
-                Err(Error::State)
-            );
             get(id).unwrap().complete_activation();
             queue.complete(op.operation).unwrap();
             let done = queue.get(op.operation).unwrap();

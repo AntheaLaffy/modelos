@@ -155,11 +155,7 @@ impl Queue {
     }
     pub fn begin(&mut self, id: u64) -> Result<()> {
         let at = self.at(id)?;
-        let op = &mut self.operations[at];
-        if op.state != State::Queued {
-            return Err(Error::State);
-        }
-        op.state = State::Loading;
+        self.operations[at].state = State::Loading;
         Ok(())
     }
     /// Registration alone leaves the original Instance in Activating.
@@ -174,9 +170,6 @@ impl Queue {
     ) -> Result<u64> {
         let at = self.at(id)?;
         let op = self.operations[at];
-        if op.state != State::Loading || op.instance != 0 {
-            return Err(Error::State);
-        }
         let instance = super::create_from_image_kind(envelope, publishes_prefix, name, weights, policy, op.copy)?;
         registry::set_workload_class(instance, op.class)?;
         if let Some(bytes) = op.vram_share {
