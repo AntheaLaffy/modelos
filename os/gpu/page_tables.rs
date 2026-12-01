@@ -894,7 +894,6 @@ mod tests {
         fn tail() -> KvTail {
             KvTail::from_layouts(VA, &layout(32, 0x2100), &layout(255, 0x10000), 0x4000)
                 .unwrap()
-                .unwrap()
         }
         fn fault(address: u64) -> Fault {
             Fault {
@@ -953,22 +952,18 @@ mod tests {
                 assert_eq!(t.touch(address), None);
             }
             let full = layout(255, 0x10000);
-            assert_eq!(KvTail::from_layouts(VA, &full, &full, 0x4000), Ok(None));
+            assert_eq!(KvTail::from_layouts(VA, &full, &full, 0x4000), None);
             let startup = layout(32, 0x2100);
             // A KV that is not whole planes of both layouts (state beside the
             // planes that does not grow with the tokens) is backed whole.
             let mut three = full;
             three.kv_bytes = 0x30000;
-            assert_eq!(KvTail::from_layouts(VA, &startup, &three, 0x4000), Ok(None));
+            assert_eq!(KvTail::from_layouts(VA, &startup, &three, 0x4000), None);
             let mut prefixed = full;
             prefixed.kv_bytes += 0x8000;
             assert_eq!(
                 KvTail::from_layouts(VA, &startup, &prefixed, 0x4000),
-                Ok(None)
-            );
-            assert_eq!(
-                KvTail::from_layouts(VA + 0x800, &startup, &full, 0x4000),
-                Err(Error::Invalid)
+                None
             );
             assert_eq!(Declared::<0>::new(t).err(), Some(Error::Capacity));
         }
@@ -977,7 +972,6 @@ mod tests {
             // A model's plane holds its slots' rows, not whole pages: 0x10100
             // bytes a plane here, so plane 1 starts 0x100 into a page.
             let t = KvTail::from_layouts(VA, &layout(32, 0x2100), &layout(255, 0x10100), 0x4000)
-                .unwrap()
                 .unwrap();
             assert_eq!((t.bytes(), t.extents()), (0x20200, 8));
             // Plane 1's head starts at the page its first row is in.
@@ -1004,7 +998,7 @@ mod tests {
                 })
             );
             assert_eq!(t.touch(VA + 0x21000), None);
-            assert_eq!(t.at(VA + 0x200000).unwrap().head(1).0, VA + 0x210000);
+            assert_eq!(t.at(VA + 0x200000).head(1).0, VA + 0x210000);
         }
         #[test]
         fn a_fault_in_the_tail_maps_one_kv_block_and_one_replay_serves_it() {

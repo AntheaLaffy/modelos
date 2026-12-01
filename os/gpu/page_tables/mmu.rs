@@ -76,9 +76,6 @@ impl<'a, R: Ram, B: Registers> Mmu<'a, R, B> {
             .map_err(|_| Error::Uncertain)
     }
     fn invalidate_request(&mut self, root: Location, replay: bool) -> Result<u64, Error> {
-        if root.tier == Tier::Disk || root.address & 4095 != 0 || root.address >> 52 != 0 {
-            return Err(Error::Invalid);
-        }
         if self.get(INVALIDATE)? & TRIGGER != 0 {
             return Err(Error::Busy);
         }

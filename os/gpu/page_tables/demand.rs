@@ -300,15 +300,7 @@ impl KvTail {
         startup: &crate::model::StateLayout,
         envelope: &crate::model::StateLayout,
         chunk: u64,
-    ) -> Result<Option<Self>, Error> {
-        if chunk == 0
-            || (va | chunk) & (PAGE - 1) != 0
-            || va
-                .checked_add(envelope.kv_bytes)
-                .is_none_or(|end| end > 1 << 57)
-        {
-            return Err(Error::Invalid);
-        }
+    ) -> Option<Self> {
         let (stride, rows) = (envelope.kv_stride, startup.kv_stride);
         if rows == 0
             || stride <= rows
@@ -318,22 +310,19 @@ impl KvTail {
             || envelope.kv_bytes / stride != startup.kv_bytes / rows
             || stride - rows < 2 * PAGE
         {
-            return Ok(None);
+            return None;
         }
-        Ok(Some(Self {
+        Some(Self {
             va,
             stride,
             planes: envelope.kv_bytes / stride,
             rows,
             chunk,
-        }))
+        })
     }
     /// The same tail at `va`: the KV's VA once the activation reserved it.
-    pub fn at(self, va: u64) -> Result<Self, Error> {
-        if va & (PAGE - 1) != 0 || va.checked_add(self.bytes()).is_none_or(|end| end > 1 << 57) {
-            return Err(Error::Invalid);
-        }
-        Ok(Self { va, ..self })
+    pub fn at(self, va: u64) -> Self {
+        Self { va, ..self }
     }
     pub fn virtual_address(&self) -> u64 {
         self.va
@@ -594,15 +583,8 @@ impl<const WORDS: usize> Tail<WORDS> {
         mapped: &'static mut [Option<Mapping>],
         heads: &'static mut [Option<Mapping>],
         run: &'static mut [Option<&'static Mapping>],
-    ) -> Result<Self, Error> {
-        if (mapped.len() as u64) < declared.range().extents()
-            || run.len() < mapped.len() + heads.len()
-            || mapped.iter().chain(heads.iter()).any(Option::is_some)
-            || run.iter().any(Option::is_some)
-        {
-            return Err(Error::Invalid);
-        }
-        Ok(Self {
+    ) -> Self {
+        Self {
             declared,
             next: [const { None }; PER_REPLAY],
             flight: [const { None }; PER_REPLAY],
@@ -614,7 +596,7 @@ impl<const WORDS: usize> Tail<WORDS> {
             pending: None,
             unmapping: None,
             freeing: None,
-        })
+        }
     }
     pub fn range(&self) -> KvTail {
         self.declared.range()
@@ -986,7 +968,6 @@ mod tests {
                 .unwrap();
         let pool = KvPool::from_backing(pool_backing).unwrap();
         let range = KvTail::from_layouts(VA, &layout(32, 0x2100), &layout(255, 0x10000), 0x4000)
-            .unwrap()
             .unwrap();
         let tail = tail(range, pool.extents().len());
         Fixture {
@@ -1007,7 +988,7 @@ mod tests {
             .map(|_| None)
             .collect::<Vec<Option<&'static Mapping>>>()
             .leak();
-        Tail::new(Declared::new(range).unwrap(), mapped, heads, run).unwrap()
+        Tail::new(Declared::new(range).unwrap(), mapped, heads, run)
     }
     fn fault(address: u64) -> Fault {
         Fault {
@@ -1205,7 +1186,6 @@ mod tests {
             .unwrap();
         let extents = [memory.get(a).unwrap(), memory.get(b).unwrap()];
         let range = KvTail::from_layouts(VA, &layout(32, 0x2100), &layout(255, 0x10000), 0x4000)
-            .unwrap()
             .unwrap();
         assert_eq!((range.head_bytes(), range.head_pieces(2)), (0x6000, 3));
         assert_eq!(

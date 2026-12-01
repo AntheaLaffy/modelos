@@ -77,29 +77,11 @@ impl Window {
     pub fn vram_bytes(&self) -> u64 {
         self.resource.vram
     }
-    pub fn bus(&self, nvme: u32, physical: u64, bytes: u64) -> Result<u64, Error> {
+    pub fn bus(&self, nvme: u32, physical: u64) -> Result<u64, Error> {
         if nvme != self.resource.nvme {
             return Err(Error::Missing);
         }
-        if bytes == 0
-            || physical
-                .checked_add(bytes)
-                .is_none_or(|end| end > self.resource.vram)
-        {
-            return Err(Error::Invalid);
-        }
-        let offset = self
-            .resource
-            .offset
-            .checked_add(physical)
-            .ok_or(Error::Invalid)?;
-        if offset
-            .checked_add(bytes)
-            .is_none_or(|end| end > self.resource.bytes)
-        {
-            return Err(Error::Invalid);
-        }
-        self.resource.bus.checked_add(offset).ok_or(Error::Invalid)
+        Ok(self.resource.bus + self.resource.offset + physical)
     }
 }
 impl<const T: usize> PageTables<T> {

@@ -71,7 +71,7 @@ impl KvLayout {
         {
             let ceiling = model.facts().kv_slots.saturating_sub(1);
             match model.state_layout_for_tokens(ceiling) {
-                Ok(envelope) => return Self::within(backed, envelope),
+                Ok(envelope) => return Ok(Self::within(backed, envelope)),
                 Err(Error::Capacity) => {}
                 Err(error) => return Err(error),
             }
@@ -86,14 +86,14 @@ impl KvLayout {
     pub fn within(
         backed: crate::model::StateLayout,
         envelope: crate::model::StateLayout,
-    ) -> Result<Self> {
+    ) -> Self {
         use crate::gpu::page_tables::demand::{KvTail, KV_CHUNK};
-        match KvTail::from_layouts(0, &backed, &envelope, KV_CHUNK)? {
-            Some(tail) if tail.extents() <= TAIL_WORDS as u64 * 64 => Ok(Self {
+        match KvTail::from_layouts(0, &backed, &envelope, KV_CHUNK) {
+            Some(tail) if tail.extents() <= TAIL_WORDS as u64 * 64 => Self {
                 state: envelope,
                 tail: Some((tail, backed.kv_tokens)),
-            }),
-            _ => Ok(backed.into()),
+            },
+            _ => backed.into(),
         }
     }
     /// The KV's tail beyond its heads, at VA 0.
@@ -236,7 +236,7 @@ mod tests {
     #[test]
     fn head_backing_retains_the_model_envelope_at_room_check() {
         let mut memory = memory();
-        let layout = KvLayout::within(planes(63), planes(4095)).unwrap();
+        let layout = KvLayout::within(planes(63), planes(4095));
         let backing = KvBacking::reserve(
             &mut memory,
             Tier::Ram,

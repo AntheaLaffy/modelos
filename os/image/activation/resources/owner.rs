@@ -376,7 +376,7 @@ mod kv_layout_tests {
         // 63 startup tokens (16 KiB a plane) inside an envelope of 4,095
         // (1 MiB a plane, so plane 1 starts at 1 MiB).
         let (startup, envelope) = (planes(63), planes(4095));
-        let kv = KvLayout::within(startup, envelope).unwrap();
+        let kv = KvLayout::within(startup, envelope);
         assert_eq!(
             (kv.state.kv_tokens, kv.state.kv_stride),
             (4095, envelope.kv_stride)
@@ -395,7 +395,7 @@ mod kv_layout_tests {
         let [asked, ..] = Resources::device_bytes(kv, ZERO_BYTES, false).unwrap();
         assert_eq!(asked.bytes, 2 * MIB);
         // Backing the envelope's tokens leaves no tail.
-        let whole = KvLayout::within(envelope, envelope).unwrap();
+        let whole = KvLayout::within(envelope, envelope);
         assert!(whole.tail().is_none());
         assert_eq!(whole.backed_tokens(), 4095);
         // Recurrent state before the planes (Qwen3.5's GDN prefix) is not
@@ -404,7 +404,7 @@ mod kv_layout_tests {
             kv_bytes: layout.kv_bytes + 6 * MIB,
             ..layout
         };
-        let kv = KvLayout::within(prefixed(startup), prefixed(envelope)).unwrap();
+        let kv = KvLayout::within(prefixed(startup), prefixed(envelope));
         assert!(kv.tail().is_none());
         assert_eq!(kv.state.kv_tokens, 63);
         let bytes = |tokens: u32| StateLayout {
@@ -414,7 +414,6 @@ mod kv_layout_tests {
             ..startup
         };
         assert!(KvLayout::within(bytes(4096), bytes(65536))
-            .unwrap()
             .tail()
             .is_none());
     }
@@ -467,9 +466,9 @@ mod kv_layout_tests {
             },
         );
         let mut mmu = Mmu::default();
-        let kv = KvLayout::within(planes(63), planes(4095)).unwrap();
+        let kv = KvLayout::within(planes(63), planes(4095));
         let declare = |extents: usize| {
-            let range = kv.tail().unwrap().at(VA).unwrap();
+            let range = kv.tail().unwrap().at(VA);
             let slots = |count: u64| (0..count).map(|_| None).collect::<Vec<Option<Mapping>>>();
             let mapped = slots(range.extents()).leak();
             let heads = slots(range.head_pieces(extents)).leak();
@@ -477,7 +476,7 @@ mod kv_layout_tests {
                 .map(|_| None)
                 .collect::<Vec<Option<&'static Mapping>>>()
                 .leak();
-            Tail::<TAIL_WORDS>::new(Declared::new(range).unwrap(), mapped, heads, run).unwrap()
+            Tail::<TAIL_WORDS>::new(Declared::new(range).unwrap(), mapped, heads, run)
         };
         let fault = |address: u64| Fault {
             address,
@@ -1618,7 +1617,7 @@ impl<'c> Resources<'c> {
             .ok_or(Error::State)?
             .range()
             .address;
-        let range = laid.at(va).map_err(|_| Error::Invalid)?;
+        let range = laid.at(va);
         let declared = Declared::<TAIL_WORDS>::new(range).map_err(|_| Error::Capacity)?;
         let extents = usize::try_from(range.extents()).map_err(|_| Error::Capacity)?;
         let heads =
@@ -1654,25 +1653,17 @@ impl<'c> Resources<'c> {
         for i in 0..extents + heads {
             listed.add(i).write(None);
         }
-        let mut buffer = Some(buffer);
-        match Tail::new(
+        let value = Tail::new(
             declared,
             core::slice::from_raw_parts_mut(slots, extents),
             core::slice::from_raw_parts_mut(slots.add(extents), heads),
             core::slice::from_raw_parts_mut(listed, extents + heads),
-        ) {
-            Ok(value) => {
-                let at = buffer.as_ref().unwrap().pointer().add(tail).cast();
-                ptr::write(at, value);
-                self.tail = Some(&mut *at);
-                self.tail_buffer = buffer;
-                Ok(())
-            }
-            Err(_) => {
-                super::retirement::buffer(&mut buffer)?;
-                Err(Error::Invalid)
-            }
-        }
+        );
+        let at = buffer.pointer().add(tail).cast();
+        ptr::write(at, value);
+        self.tail = Some(&mut *at);
+        self.tail_buffer = Some(buffer);
+        Ok(())
     }
     /// Place one drained fault of this activation's channel in the KV tail
     /// it declared (`Space::place_fault`); Outside while it declared none.

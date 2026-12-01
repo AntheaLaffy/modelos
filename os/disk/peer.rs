@@ -34,7 +34,7 @@ impl<R: DmaAddress, C: Visibility> DmaAddress for PeerDma<'_, R, C> {
             Tier::Ram => self.ram.bus(location, bytes, device_writes),
             Tier::Vram => self
                 .window
-                .bus(self.window.nvme(), location.address, bytes)
+                .bus(self.window.nvme(), location.address)
                 .map_err(|_| Error::Invalid),
             Tier::Disk => Err(Error::Invalid),
         }
