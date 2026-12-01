@@ -124,7 +124,7 @@ with patch.object(flash_image,'directory',configured):
         let state=unsafe { state_layout.bind(
             full(&state_host),core::slice::from_raw_parts(state_cpu.cast(),state_layout.metadata.size()),
             full(&state_device),full(&state_kv)) }.unwrap();
-        unsafe { model.bind_native_state(state) }.unwrap();
+        unsafe { model.bind_native_state(state) };
         let maps=[&state_device,&state_kv];
         let banks:Vec<_>=(0..2).map(|bank| unsafe {
             BankBinding::after_activation(model.slot_schema(bank).unwrap(),&maps)

@@ -402,7 +402,8 @@ impl<'a> NativeExecutionFrame<'a> {
             original.plan.pcie_mode,
             original.plan.pcie_num,
         )?;
-        model.bind_native_live(ports.bind_live(original, plan)?)
+        model.bind_native_live(ports.bind_live(original, plan)?);
+        Ok(())
     }
     /// Keep completed adaptive assignments in the context's EXISTING cache
     /// index before this argument Object retires. Fast park retains cache

@@ -747,7 +747,8 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             destination,
             kv,
             self.model.prompt().weights().rotary_table().unwrap_or(&[]),
-        )?)
+        )?);
+        Ok(())
     }
     unsafe fn initialize_arguments(
         &self,

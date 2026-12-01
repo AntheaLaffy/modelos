@@ -161,27 +161,18 @@ impl<'a> Experts<'a> {
         self.header.ple
     }
     pub fn format(&self, layer: u32) -> Result<Format> {
-        if layer >= self.layers() {
-            return Err(Error::Invalid);
-        }
         record(
             self.data,
             u64::from(self.header.formats) + u64::from(layer) * size_of::<Format>() as u64,
         )
     }
     pub fn pcie(&self, layer: u32) -> Result<u32> {
-        if layer >= self.layers() {
-            return Err(Error::Invalid);
-        }
         record(
             self.data,
             u64::from(self.header.pcie) + u64::from(layer) * 4,
         )
     }
     pub fn initial(&self, layer: u32, expert: u32) -> Result<Initial> {
-        if layer >= self.layers() || expert >= self.experts() {
-            return Err(Error::Invalid);
-        }
         record(
             self.data,
             u64::from(self.header.initial)
@@ -190,9 +181,6 @@ impl<'a> Experts<'a> {
         )
     }
     pub fn keys(&self, layer: u32) -> Result<[[u8; 16]; 3]> {
-        if layer >= self.layers() {
-            return Err(Error::Invalid);
-        }
         record(
             self.data,
             u64::from(self.header.keys) + u64::from(layer) * 48,
@@ -379,9 +367,6 @@ impl super::Model<'_> {
     pub fn expert_parts(&self, layer: u32, expert: u32) -> Result<[ExpertPart; 3]> {
         let f = self.experts().format(layer)?;
         if f.tail != 0 || f.hadamard != 0 {
-            return Err(Error::Invalid);
-        }
-        if expert >= self.experts().experts() {
             return Err(Error::Invalid);
         }
         let mut out = [ExpertPart {

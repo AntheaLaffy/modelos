@@ -198,12 +198,6 @@ impl<'image> Model<'image> {
         let n = w.ne1.max(1);
         let k = w.ne0;
 
-        let input_bytes = strided(p.rows, p.input_stride, k, 2)?;
-        let output_bytes = strided(p.rows, p.output_stride, n, 4)?;
-        if p.output.bytes() < output_bytes {
-            return Err(gpu::Error::Bounds);
-        }
-
         let matrix = |precision, x, weight, accumulate| {
             Matrix {
                 precision,
@@ -221,16 +215,8 @@ impl<'image> Model<'image> {
         };
         match p.input {
             Input::Bf16 { high, low } => {
-                if high.bytes() < input_bytes {
-                    return Err(gpu::Error::Bounds);
-                }
-
                 let first = matrix(Precision::Bf16, high.address(), w.data, false)?;
                 let second = if let Some(low) = low {
-                    if low.bytes() < input_bytes {
-                        return Err(gpu::Error::Bounds);
-                    }
-
                     Some(matrix(Precision::Bf16, low.address(), w.data, true)?)
                 } else {
                     None
@@ -242,13 +228,6 @@ impl<'image> Model<'image> {
                 Ok(())
             }
             Input::QuantizedF16 { input, scratch } => {
-                if input.bytes() < input_bytes {
-                    return Err(gpu::Error::Bounds);
-                }
-                let elements = u64::from(k) * u64::from(n);
-                if scratch.bytes() < elements.checked_mul(2).ok_or(gpu::Error::Bounds)? {
-                    return Err(gpu::Error::Bounds);
-                }
                 let block = (0..weights.blocks())
                     .map(|i| weights.block(i))
                     .find(|b| b.as_ref().is_ok_and(|b| b.kind == w.kind))

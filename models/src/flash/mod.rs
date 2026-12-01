@@ -314,17 +314,8 @@ impl<'a> Model<'a> {
     /// # Safety
     /// Exclusive activation before any port reader. `live` is the stable
     /// charged argument record; retain its Object/mapping through retirement.
-    pub(crate) unsafe fn bind_native_live(&self, live: &Live) -> Result<()> {
-        if self.has_native_live()
-            || self.image.graphs.count() != 0
-            || live.max_tokens != self.live.max_tokens
-            || live.top_k != self.live.top_k
-            || live.slots.count != self.live.slots.count
-        {
-            return Err(Error::State);
-        }
+    pub(crate) unsafe fn bind_native_live(&self, live: &Live) {
         self.native_live.set(live);
-        Ok(())
     }
     /// # Safety
     /// All consumers, including the walk and cancelled Steps, drained.
@@ -415,16 +406,8 @@ impl<'a> Model<'a> {
     /// # Safety
     /// Exclusive activation before any state/Program reader. Retain all of
     /// frame's original Objects through retirement; binding grants no Version.
-    pub unsafe fn bind_native_state(&self, frame: state::allocation::StateFrame<'a>) -> Result<()> {
-        if !self.native_state.get().is_null()
-            || self.image.graphs.count() != 0
-            || frame.layout().context as u64 != self.image.description().context
-            || frame.layout().banks != self.live().slots.count
-        {
-            return Err(Error::State);
-        }
+    pub unsafe fn bind_native_state(&self, frame: state::allocation::StateFrame<'a>) {
         self.native_state.set(frame.record());
-        Ok(())
     }
     /// # Safety
     /// Every old reader, including cancelled Steps and state transfers, drained.
