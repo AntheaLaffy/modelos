@@ -719,14 +719,7 @@ impl RamTier {
         let (map, _, clock) = self.tier().ok_or(crate::Error::State)?;
         let mut room = self.available() as usize;
         for (at, &expert) in entries.iter().enumerate() {
-            if expert >= self.experts.get() {
-                return Err(crate::Error::Invalid);
-            }
-            let key = (layer as usize)
-                .checked_mul(self.experts.get() as usize)
-                .and_then(|key| key.checked_add(expert as usize))
-                .ok_or(crate::Error::Capacity)?;
-            let slot = *map.get(key).ok_or(crate::Error::Invalid)?;
+            let slot = map[layer as usize * self.experts.get() as usize + expert as usize];
             let kept = slot != 0 && clock[slot as usize - 1] & KEPT != 0;
             if !kept && !entries[..at].contains(&expert) {
                 if room == 0 {

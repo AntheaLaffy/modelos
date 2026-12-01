@@ -131,12 +131,8 @@ impl MemoryRegion<CoherentRam> {
     /// # Safety
     /// As for allocate.
     pub unsafe fn allocate_ram(kind: u32, bytes: u64, alignment: u64) -> Result<Self> {
-        let len = usize::try_from(bytes).map_err(|_| Error::Invalid)?;
-        if len > isize::MAX as usize {
-            return Err(Error::Invalid);
-        }
         let mut region = Self::allocate(kind, bytes, alignment)?;
-        core::ptr::write_bytes(region.pointer(), 0, len);
+        core::ptr::write_bytes(region.pointer(), 0, bytes as usize);
         region.bytes = bytes;
         Ok(region)
     }
