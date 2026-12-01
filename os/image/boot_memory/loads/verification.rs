@@ -94,3 +94,98 @@ impl VerifiedPayload<'_> {
         self.segment
     }
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        image::checksum::crc,
+        memory::{Kind, ObjectMemory, Tier},
+        resources::Range,
+    };
+
+    fn segment(bytes: usize, crc: u32) -> BootSegment {
+        BootSegment {
+            kind: 0,
+            device: 0,
+            physical: 0,
+            bytes: bytes as u64,
+            sector: 0,
+            crc,
+            source_device: 0,
+        }
+    }
+
+    fn lease(memory: &mut ObjectMemory<8, 16>) -> Lease {
+        memory.add_range(Tier::Ram, Range { address: 0x1000, bytes: 0x4000 }).unwrap();
+        let object = memory.import(Kind::Program, Tier::Ram, Range { address: 0x1000, bytes: 0x4000 }).unwrap();
+        memory.pin(object).unwrap()
+    }
+
+    fn verification<'a>(lease: &'a Lease, cpu: &'a [u8], segment: BootSegment) -> Verification<'a> {
+        Verification { target: lease, segment, cpu, at: 0, crc: Crc32::new(), failed: false }
+    }
+
+    #[test]
+    fn a_payload_is_checked_in_4kib_passes_and_finishes_with_its_logical_bytes() {
+        let mut memory = ObjectMemory::new(7);
+        let lease = lease(&mut memory);
+        // The CPU view is padded to a whole sector; only the logical bytes count.
+        let mut cpu = std::vec![0xa5u8; 10_240];
+        let logical = 9000;
+        for (i, b) in cpu[..logical].iter_mut().enumerate() {
+            *b = i as u8;
+        }
+        let expected = crc(&cpu[..logical]);
+        let mut check = verification(&lease, &cpu, segment(logical, expected));
+        assert_eq!(check.advance(), Ok(false));
+        assert_eq!(check.at, 4096);
+        assert_eq!(check.advance(), Ok(false));
+        assert_eq!(check.at, 8192);
+        assert_eq!(check.advance(), Ok(true));
+        assert_eq!(check.at, logical);
+        let Ok(payload) = check.finish() else {
+            panic!("every logical byte matched its CRC");
+        };
+        assert_eq!(payload.bytes(), &cpu[..logical]);
+        assert_eq!(payload.segment().crc, expected);
+        assert_eq!(payload.object(), lease.object());
+    }
+
+    #[test]
+    fn an_unfinished_check_returns_the_same_owner_and_no_bytes() {
+        let mut memory = ObjectMemory::new(7);
+        let lease = lease(&mut memory);
+        let cpu = std::vec![7u8; 8192];
+        let mut check = verification(&lease, &cpu, segment(8192, crc(&cpu)));
+        assert_eq!(check.advance(), Ok(false));
+        let Err(mut check) = check.finish() else {
+            panic!("half the payload is not a verified view");
+        };
+        assert_eq!(check.advance(), Ok(true));
+        assert!(check.finish().is_ok());
+    }
+
+    #[test]
+    fn a_crc_mismatch_fails_once_and_stays_failed() {
+        let mut memory = ObjectMemory::new(7);
+        let lease = lease(&mut memory);
+        let cpu = std::vec![3u8; 100];
+        let mut check = verification(&lease, &cpu, segment(100, crc(&cpu) ^ 1));
+        assert_eq!(check.advance(), Err(Error::Invalid));
+        // A failed check never reports progress again and never yields bytes.
+        assert_eq!(check.advance(), Err(Error::Invalid));
+        assert!(check.finish().is_err());
+    }
+
+    #[test]
+    fn an_empty_payload_is_complete_when_its_crc_is_the_empty_crc() {
+        let mut memory = ObjectMemory::new(7);
+        let lease = lease(&mut memory);
+        let mut check = verification(&lease, &[], segment(0, 0));
+        assert_eq!(check.advance(), Ok(true));
+        let Ok(payload) = check.finish() else {
+            panic!("empty bytes match the empty CRC");
+        };
+        assert!(payload.bytes().is_empty());
+    }
+}
