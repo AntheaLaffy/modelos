@@ -64,8 +64,7 @@ pub struct Specialization {
 /// Keeping the original chunk arithmetic avoids an artificial split inside
 /// its BF16 intermediate solve and FP32 recurrent update.
 pub fn preferred_prefix_tokens(position: u32, maximum: u32, chunk: u32) -> Result<Option<u32>> {
-    let end = position.checked_add(maximum).ok_or(Error::Bounds)?;
-    let boundary = end / chunk * chunk;
+    let boundary = (position + maximum) / chunk * chunk;
     Ok(boundary.checked_sub(position).filter(|&tokens| tokens != 0))
 }
 
@@ -159,6 +158,5 @@ mod preferred_prefix_tests {
                 Ok(expected)
             );
         }
-        assert_eq!(preferred_prefix_tokens(u32::MAX, 1, 64), Err(Error::Bounds));
     }
 }

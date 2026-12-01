@@ -100,8 +100,8 @@ pub fn fp8(
 ) -> Result<()> {
     let rows = s.rows();
     let view = w.weight.view();
-    let inner = u32::try_from(view.shape[0]).map_err(|_| Error::Bounds)?;
-    let columns = u32::try_from(view.shape[1]).map_err(|_| Error::Bounds)?;
+    let inner = view.shape[0] as u32;
+    let columns = view.shape[1] as u32;
     let table = model.compiled()?;
     let (qp, q) = table.fp8_quant(inner, inner)?;
     let recipe = model.schema().recipe()?;
@@ -163,8 +163,8 @@ fn fp4_multiply(
     sink: &mut impl FnMut(Command<'_>) -> Result<()>,
 ) -> Result<()> {
     let v = w.weight.view();
-    let columns = u32::try_from(v.shape[0]).map_err(|_| Error::Bounds)?;
-    let inner = u32::try_from(v.shape[1] * 2).map_err(|_| Error::Bounds)?;
+    let columns = v.shape[0] as u32;
+    let inner = (v.shape[1] * 2) as u32;
     let (program, Template::Fp4(t)) = model.matrix(true, s.rows(), columns, inner)? else {
         return Err(Error::Invalid);
     };
@@ -191,7 +191,7 @@ pub fn fp4(
     output: MappedRange<'_>,
     sink: &mut impl FnMut(Command<'_>) -> Result<()>,
 ) -> Result<()> {
-    let columns = u32::try_from(w.weight.view().shape[1] * 2).map_err(|_| Error::Bounds)?;
+    let columns = (w.weight.view().shape[1] * 2) as u32;
     if let Some((program, t)) = model.fp4_tma(s.rows(), columns)? {
         emit(
             program,
@@ -372,7 +372,7 @@ fn gated_delta_projections(
         sink,
     )?;
     let projection = gate::Projection {
-        columns: u32::try_from(w.ba.view().shape[0]).map_err(|_| Error::Bounds)?,
+        columns: w.ba.view().shape[0] as u32,
         inner: model.facts().hidden,
     };
     let b = gate::Buffers {

@@ -90,7 +90,7 @@ impl<'a> Rounds<'a> {
             None
         } else {
             let tile = self.model.compiled()?.attention(verification.is_some())?.1;
-            let requests = u32::try_from(work.len()).map_err(|_| Error::Bounds)?;
+            let requests = work.len() as u32;
             let rows = if verification.is_some() {
                 // Multi-query verification has one query table per live
                 // Request; its padded matrix rows have no sink Request.

@@ -254,7 +254,7 @@ impl Layout {
                     emit(Command::Copy {
                         source,
                         destination,
-                        bytes: u32::try_from(bytes).map_err(|_| Error::Bounds)?,
+                        bytes: bytes as u32,
                     })?;
                 }
             }
@@ -263,7 +263,7 @@ impl Layout {
             emit(Command::Copy {
                 source: source.address(),
                 destination: target.address(),
-                bytes: u32::try_from(self.hidden_row).map_err(|_| Error::Bounds)?,
+                bytes: self.hidden_row as u32,
             })?;
         }
         Ok(())

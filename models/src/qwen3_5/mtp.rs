@@ -183,11 +183,7 @@ impl Projection {
         if !matches!(self.mode, 2 | 3) {
             return Ok(0);
         }
-        (rows as u64)
-            .checked_mul(self.columns as u64)
-            .and_then(|n| n.checked_mul(self.splits as u64))
-            .and_then(|n| n.checked_mul(2))
-            .ok_or(Error::Bounds)
+        Ok(rows as u64 * self.columns as u64 * self.splits as u64 * 2)
     }
     /// Exact serial tensor semaphore table from the existing launch geometry.
     pub(crate) fn semaphore_bytes(&self, recipe: &Recipe<'_>, rows: u32) -> Result<u64> {
@@ -391,8 +387,8 @@ impl Draft<'_, '_> {
             sink,
         )?;
         self.projection(&w, Weight::Qkv, s.get(B::Hidden)?, s.get(B::Packed)?, sink)?;
-        let q = f.query_heads.checked_mul(f.head_dim).ok_or(Error::Bounds)?;
-        let k = f.kv_heads.checked_mul(f.head_dim).ok_or(Error::Bounds)?;
+        let q = f.query_heads * f.head_dim;
+        let k = f.kv_heads * f.head_dim;
         let stride = 2 * q + 2 * k;
         let packed = s.get(B::Packed)?;
         let view = |offset: u64, bytes: u64| packed.sub(offset, bytes);
@@ -502,7 +498,7 @@ impl Draft<'_, '_> {
             sink(Command::Copy {
                 source: s.get(B::Hidden)?.address() + u64::from(wave.inputs.summary.rows - 1) * row,
                 destination: s.get(B::HeadHidden)?.address(),
-                bytes: u32::try_from(row).map_err(|_| Error::Bounds)?,
+                bytes: row as u32,
             })?;
             wave.sample_hidden(&s.sample()?, s.get(B::HeadHidden)?, sink)
         } else {

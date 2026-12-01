@@ -81,11 +81,8 @@ impl Layout {
             return Err(Error::Unsupported);
         }
         let decode_blocks = (f.batch as u64)
-            .checked_mul(f.attention_maximum as u64)
-            .and_then(|n| {
-                n.checked_mul((f.query_heads / f.kv_heads).div_ceil(attention_tiles[0]) as u64)
-            })
-            .ok_or(Error::Bounds)?;
+            * f.attention_maximum as u64
+            * (f.query_heads / f.kv_heads).div_ceil(attention_tiles[0]) as u64;
         let prompt_blocks = ((rows as u64) * (f.query_heads / f.kv_heads) as u64)
             .div_ceil(u64::from(attention_tiles[1]))
             + f.batch as u64
@@ -220,7 +217,7 @@ impl Round<'_> {
             workspace::padded_rows(if verifying || drafting {
                 logical
             } else {
-                u32::try_from(live).map_err(|_| Error::Bounds)?
+                live as u32
             })?
         } as usize;
         let sequences = if parallel || verifying || drafting {

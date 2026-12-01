@@ -581,7 +581,7 @@ impl Wave<'_, '_> {
                         source: target_rows.address()
                             + source_row as u64 * self.state_layout.hidden_row_bytes(),
                         destination: target.address(),
-                        bytes: u32::try_from(target.bytes()).map_err(|_| Error::Bounds)?,
+                        bytes: target.bytes() as u32,
                     })?;
                 }
                 row = row + request.tokens;
