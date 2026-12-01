@@ -231,6 +231,56 @@ unsafe fn wait_room(
     }
 }
 
+#[cfg(test)]
+mod pending_state_tests {
+    use super::pending_cold_state;
+    use crate::{model::StateLayout, Error};
+
+    #[test]
+    fn cold_capacity_uses_buffered_demand_before_allocating_the_first_pool() {
+        let selected = pending_cold_state(8192, 34793, |tokens| {
+            assert_eq!(tokens, 34793);
+            Ok(StateLayout {
+                kv_tokens: tokens,
+                kv_stride: 4096,
+                kv_bytes: 2 << 20,
+                input_bytes: 4096,
+                metadata_bytes: 4096,
+                metadata_source_bytes: 4096,
+                page_tokens: 1,
+            })
+        })
+        .unwrap()
+        .unwrap();
+        assert_eq!(selected.kv_tokens, 34793);
+        assert_eq!(selected.kv_bytes, 2 << 20);
+        for pending in [0, 8191, 8192] {
+            assert!(
+                pending_cold_state(8192, pending, |_| panic!("no new layout needed"))
+                    .unwrap()
+                    .is_none()
+            );
+        }
+    }
+
+    #[test]
+    fn cold_query_preserves_fixed_models_and_reports_actual_layout_errors() {
+        assert!(pending_cold_state(8192, 34793, |_| Err(Error::Capacity))
+            .unwrap()
+            .is_none());
+        assert!(matches!(
+            pending_cold_state(8192, 34793, |_| Err(Error::Invalid)),
+            Err(Error::Invalid)
+        ));
+        assert!(pending_cold_state(8192, u64::MAX, |tokens| {
+            assert_eq!(tokens, u32::MAX);
+            Err(Error::Capacity)
+        })
+        .unwrap()
+        .is_none());
+    }
+}
+
 impl Owner {
     /// The one Image pipeline, fed by startup and runtime catalogue requests.
     pub(crate) unsafe fn new(
