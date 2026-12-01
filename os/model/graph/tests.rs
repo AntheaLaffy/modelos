@@ -383,3 +383,61 @@ fn with_facts_replaces_values_but_not_structure() {
     assert_eq!(changed.stages(), graph.stages());
     assert!(graph.with_facts(&facts[..1]).is_err());
 }
+
+#[test]
+fn a_buffer_is_the_product_of_its_element_and_three_terms() {
+    let mut writer = Writer::<1, 3, 1, 32>::new([5]);
+    writer.buffer(0, "blocks", 2, [Term::blocks(4), Term::fact(0), Term::constant(3)]).unwrap();
+    writer.buffer(1, "rows", 8, [Term::rows(), Term::constant(1), Term::constant(1)]).unwrap();
+    writer.buffer(2, "huge", 8, [Term::fact(0), Term::rows(), Term::rows()]).unwrap();
+    writer.stage("use", 0, 0, 0, 0, 0, &[buffer(0)]).unwrap();
+    let bytes = finish(writer);
+    let graph = Graph::parse(&bytes).unwrap();
+    // Rows are counted in blocks of four, rounded up: 9 rows are 3 blocks.
+    assert_eq!(graph.buffer_bytes(0, 9), Ok(2 * 3 * 5 * 3));
+    assert_eq!(graph.buffer_bytes(0, 8), Ok(2 * 2 * 5 * 3));
+    assert_eq!(graph.buffer_bytes(1, 7), Ok(56));
+    assert_eq!(graph.buffer_bytes(2, u32::MAX), Err(Error::Capacity));
+    assert_eq!(graph.buffer_bytes(3, 1), Err(Error::Invalid));
+    // A zero block size has no meaning and is refused when the graph is read.
+    let mut zero = Writer::<0, 1, 0, 8>::new([]);
+    zero.buffer(0, "x", 1, [Term::blocks(0), Term::constant(1), Term::constant(1)]).unwrap();
+    assert!(Graph::parse(&finish(zero)).is_err());
+}
+
+#[test]
+fn the_arena_places_buffers_in_order_on_256_byte_boundaries() {
+    let mut spans = Vec::new();
+    assert_eq!(place(&[1, 256, 0, 5], |i, s| spans.push((i, s))), Ok(517));
+    assert_eq!(spans, [(0, 0..1), (1, 256..512), (2, 512..512), (3, 512..517)]);
+    assert_eq!(place(&[], |_, _| {}), Ok(0));
+    assert_eq!(place(&[u64::MAX], |_, _| {}), Ok(u64::MAX));
+    assert_eq!(place(&[1, u64::MAX], |_, _| {}), Err(Error::Capacity));
+    assert_eq!(place(&[1, u64::MAX - 255], |_, _| {}), Err(Error::Capacity));
+}
+
+#[test]
+fn a_template_key_names_only_a_declared_shape_and_pass() {
+    let mut writer = Writer::<0, 0, 1, 8>::new([]);
+    writer.stage("a", 0, 0, 0, 0, 0, &[]).unwrap();
+    let bytes = finish(writer);
+    let passes = [
+        PassShape { id: 3, rows: 8, segments: 2 },
+        PassShape { id: 5, rows: 16, segments: 1 },
+    ];
+    let shapes = [ShapeClass { id: ShapeClassId(7), passes: &passes }];
+    let graph = Graph::parse(&bytes).unwrap().with_shape_classes(&shapes);
+    let image = crate::resources::ObjectId { namespace: 1, slot: 2 };
+    assert_eq!(graph.shape_class(ShapeClassId(7)).unwrap().passes, &passes);
+    assert_eq!(graph.shape_class(ShapeClassId(8)), Err(Error::Invalid));
+    assert_eq!(
+        graph.template_key(image, ShapeClassId(7), None, 0b11),
+        Some(TemplateKey { image, shape: ShapeClassId(7), pass: None, mask: 0b11 })
+    );
+    assert_eq!(
+        graph.template_key(image, ShapeClassId(7), Some(5), 1).map(|k| k.pass),
+        Some(Some(5))
+    );
+    assert_eq!(graph.template_key(image, ShapeClassId(7), Some(4), 1), None);
+    assert_eq!(graph.template_key(image, ShapeClassId(8), None, 1), None);
+}
