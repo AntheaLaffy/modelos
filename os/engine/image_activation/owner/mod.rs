@@ -94,9 +94,6 @@ pub(crate) struct Owner {
     /// Whether a first activation's body had its RAM admitted
     /// (`policy::budget::admit_ram`) before its first read.
     body_admitted: bool,
-    /// Whether that body was a graph Image's, which the residency and
-    /// programs stages below belong to.
-    graph_body: bool,
     /// The graph Image's loaded parts as they build: its arenas mapped for
     /// the GPU in place (where a native Image's uploaded parts stand), its
     /// VRAM banks, cache chunks and RAM pool maps, its kernel bindings, and
@@ -299,7 +296,6 @@ impl Owner {
             native_tokenizer: None,
             body: None,
             body_admitted: false,
-            graph_body: false,
             graph: super::lifecycle::Graph::EMPTY,
             graph_remaining: None,
             copy_probe: None,
@@ -639,7 +635,6 @@ impl Owner {
         if let Some(mut body) = wake.body {
             // Admitted at first activation: its parts are the body's.
             self.stages.set(Stage::Image);
-            self.graph_body = !body.is_native();
             let resumed = if body.is_native() {
                 body.resume_ram(self.next_activation_step, now)
             } else {
@@ -687,7 +682,7 @@ impl Owner {
         if !self.restore_failed
             || self.restoring.is_none()
             || self.runtime_operation.is_some()
-            || self.graph_body
+            || self.graph_body()
             || self.native_resources.is_some()
             || self.native_acceptance.is_some()
             || !self.boot.serving
@@ -792,7 +787,7 @@ impl Owner {
     /// and leave this same Instance eligible for a later wake.
     unsafe fn defer_code_capacity(&mut self) -> crate::Result<bool> {
         if self.restoring.is_none() || self.runtime_operation.is_some()
-            || self.graph_body
+            || self.graph_body()
             || self.native_resources.is_some()
             || self.native_acceptance.is_some()
             || !matches!(self.body, Some(Ok(_)))
@@ -877,11 +872,19 @@ impl Owner {
         })
     }
 
+    /// Whether the body is a graph Image's, which the residency and
+    /// programs stages belong to.
+    fn graph_body(&self) -> bool {
+        match &self.body {
+            Some(Ok(body)) | Some(Err((_, body))) => !body.is_native(),
+            None => false,
+        }
+    }
+
     fn reset_image_stages(&mut self) {
         self.pending_room = None;
         self.stages = Stages(0);
         self.body_admitted = false;
-        self.graph_body = false;
         self.graph_remaining = None;
         self.resident_graph = false;
     }
@@ -1150,6 +1153,7 @@ impl Owner {
     /// Continue this same admitted Image with Engine's registered identity.
     /// Registration is not Ready; Body/Code/Resources/Acceptance must fence.
     pub(crate) unsafe fn registered(&mut self, result: crate::Result<u64>) {
+        let mut graph = false;
         let parts = (|| {
             let instance = result?;
             let image = self
@@ -1157,8 +1161,8 @@ impl Owner {
                 .as_mut()
                 .and_then(|r| r.as_mut().ok())
                 .ok_or(crate::Error::State)?;
-            self.graph_body = image.graph().is_some();
-            if self.graph_body {
+            graph = image.graph().is_some();
+            if graph {
                 image.take_graph(instance)
             } else {
                 image.take_parts(instance)
@@ -1166,7 +1170,7 @@ impl Owner {
         })();
         match parts {
             Ok(parts) => {
-                let label: &[u8] = if self.graph_body {
+                let label: &[u8] = if graph {
                     b"ROLE_GRAPH_INSTANCE registered id="
                 } else {
                     b"ROLE_NATIVE_INSTANCE registered id="
@@ -1196,7 +1200,7 @@ impl Owner {
     /// Pre-I/O graph RAM pressure uses the same retained room queue as Code
     /// and Resources. A room wait never runs the device watchdog or accepts I/O.
     unsafe fn graph_body_ram_wait(&mut self, now: u64) -> bool {
-        if !self.graph_body {
+        if !self.graph_body() {
             return false;
         }
         let Some(Ok(body)) = self.body.as_ref() else {
@@ -1235,7 +1239,7 @@ impl Owner {
             return;
         }
         if let Some(Ok(body)) = self.body.as_ref() {
-            if self.graph_body
+            if self.graph_body()
                 && body.failed_error().is_none()
                 && self.retained_activations.as_mut().is_some_and(|images| {
                     images.request_graph_aliases(body.instance(), &body.directory())
@@ -1337,7 +1341,7 @@ impl Owner {
         match result {
             Ok(true) => {
                 self.stages.set(Stage::Body);
-                if self.graph_body {
+                if !body.is_native() {
                     Self::report_graph_body(body);
                 } else {
                     crate::log::note(b"ROLE_NATIVE_BODY disk_steps_complete; original_modules_parsed weights_bytes=", &[
@@ -1355,7 +1359,7 @@ impl Owner {
             Err(error) => {
                 self.stages.set(Stage::Body);
                 self.boot.fail();
-                let label: &[u8] = if self.graph_body {
+                let label: &[u8] = if !body.is_native() {
                     b"ROLE_GRAPH_BODY_ERROR code="
                 } else {
                     b"ROLE_NATIVE_BODY_ERROR code="
@@ -1803,11 +1807,12 @@ impl Owner {
             return;
         }
         if self.stages.has(Stage::Coded) && !self.stages.has(Stage::ResourcesStarted) {
+            let graph_body = self.graph_body();
             if let (Some(Ok(code)), Some(Ok(space))) =
                 (self.native_code.as_mut(), self.gpu_space.as_mut())
             {
                 if self.restoring.is_some()
-                    && !self.graph_body
+                    && !graph_body
                     && self.native_resources.is_none()
                     && self.restore_growth.is_none()
                 {
@@ -1850,7 +1855,7 @@ impl Owner {
                 // A first activation's KV that the Instance's VRAM share
                 // cannot hold beside its weights, rotary table and code is
                 // reserved in RAM before Resources start (design.md 6).
-                if !self.graph_body
+                if !graph_body
                     && self.native_resources.is_none()
                     && self.restore_growth.is_none()
                 {

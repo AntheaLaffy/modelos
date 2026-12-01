@@ -111,7 +111,6 @@ pub(crate) struct Suspension {
     pub(crate) operation: Option<u64>,
     stages: super::Stages,
     resident_graph: bool,
-    graph_body: bool,
     pub(crate) began: Option<u64>,
     pub(crate) room: Room,
 }
@@ -203,10 +202,10 @@ impl Owner {
         // A graph past residency owns the same quiet Code/Resources waits
         // as a native Image. Keep its original mappings and program frame
         // while the common pipeline wakes the neighbour holding its room.
-        let graph_body_ram = self.graph_body && site == Site::BodyRam
+        let graph_body_ram = self.graph_body() && site == Site::BodyRam
             && !self.stages.has(Stage::Residency) && self.graph.residency.is_none()
             && self.graph.programs.is_none() && self.graph.memory.is_empty();
-        if self.graph_body && !graph_body_ram
+        if self.graph_body() && !graph_body_ram
             && (!self.stages.has(Stage::Residency)
                 || !matches!(self.graph.residency, Some(Ok(_)))
                 || self.graph.programs.is_none())
@@ -231,7 +230,6 @@ impl Owner {
             operation: self.runtime_operation.take(),
             stages: self.stages,
             resident_graph: self.resident_graph,
-            graph_body: self.graph_body,
             began: self.began.take(),
             room,
         };
@@ -254,7 +252,7 @@ impl Owner {
             upload: self.native_upload.take().and_then(|r| r.ok()),
             code: self.native_code.take().and_then(|r| r.ok()),
             resources: self.native_resources.take().and_then(|r| r.ok()),
-            graph: if self.graph_body && !graph_body_ram {
+            graph: if self.graph_body() && !graph_body_ram {
                 Some(core::mem::replace(&mut self.graph, super::super::lifecycle::Graph::EMPTY))
             } else {
                 None
@@ -295,7 +293,6 @@ impl Owner {
         self.native_code = wake.code.map(Ok);
         self.native_resources = wake.resources.map(Ok);
         self.reset_image_stages();
-        self.graph_body = pause.graph_body;
         self.resident_graph = pause.resident_graph;
         self.stages = pause.stages;
         self.body_admitted = pause.site != Site::BodyRam;

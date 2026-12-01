@@ -189,7 +189,7 @@ impl Owner {
     /// disk Steps drained. The program arena is not mapped: the one module
     /// loader uploads the modules straight from the Image's bytes.
     pub(super) unsafe fn graph_residency(&mut self) {
-        if self.stages.has(Stage::Residency) || !self.stages.has(Stage::Body) || !self.graph_body {
+        if self.stages.has(Stage::Residency) || !self.stages.has(Stage::Body) || !self.graph_body() {
             return;
         }
         if let Err(code) = self.prepare_graph_programs() {
