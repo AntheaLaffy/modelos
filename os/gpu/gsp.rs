@@ -280,15 +280,4 @@ impl<'a, R: Registers> Queue<'a, R> {
     pub fn receive_observation(&self) -> Option<ReceiveObservation> {
         self.receive_observation
     }
-    /// Actual observed owner cursors, not readiness/completion flags.
-    pub fn cursors(&self) -> (u32, u32) {
-        (self.tx, self.rx)
-    }
-    /// # Safety
-    /// Firmware/GPU DMA ACTUALLY stopped and reset/quiescence fenced for this
-    /// exact ring and BAR owner. Logical cancellation/cursor equality is not
-    /// sufficient. Returns original owners, without unpinning or freeing them.
-    pub unsafe fn after_reset(self) -> (Ram<'a>, R) {
-        (self.ram, self.registers)
-    }
 }

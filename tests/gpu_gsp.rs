@@ -106,7 +106,6 @@ fn tx_credit_wrap_rx_partial_capacity_events_and_seen_use_real_ring_memory() {
     let frame = Frame::encode(0x25, &payload, &mut scratch).unwrap();
     assert_eq!(frame.slots(), 2);
     q.post(frame).unwrap();
-    assert_eq!(q.cursors(), (64, 62));
     assert_eq!(read(b, 0x2000 + 62 * 4096, 4096), frame.bytes()[..4096]);
     assert_eq!(read(b, 0x2000, 4096), frame.bytes()[4096..]);
     // Busy must leave the complete ring and MMIO write stream unchanged.
@@ -133,7 +132,6 @@ fn tx_credit_wrap_rx_partial_capacity_events_and_seen_use_real_ring_memory() {
     assert!(out.iter().all(|v| *v == 0xa5));
     bar.0.borrow_mut().registers.insert(RX, 64);
     assert_eq!(q.receive(&mut out[..4999]), Err(Error::Bounds));
-    assert_eq!(q.cursors(), (64, 62));
     assert!(out.iter().all(|v| *v == 0xa5));
     assert_eq!(
         q.receive(&mut out),
@@ -144,7 +142,6 @@ fn tx_credit_wrap_rx_partial_capacity_events_and_seen_use_real_ring_memory() {
     );
     assert_eq!(&out[..5000], payload);
     assert!(out[5000..].iter().all(|v| *v == 0xa5));
-    assert_eq!(q.cursors(), (64, 64));
     assert_eq!(read(b, 0x42000 + 62 * 4096, 4), 0x5345454eu32.to_le_bytes());
     // A stale DMA slot tagged SEEN is not a new reply, even if head advances.
     let stale = read(b, 0x42000 + 62 * 4096, 4096);
@@ -159,11 +156,9 @@ fn tx_credit_wrap_rx_partial_capacity_events_and_seen_use_real_ring_memory() {
     assert_eq!(observed.header.unwrap()[0], 0x5345454e);
     assert_eq!(q.receive_observation(), Some(observed));
     assert!(out.iter().all(|v| *v == 0xa5));
-    assert_eq!(q.cursors(), (64, 64));
 
     assert_eq!(memory.free(id), Err(modelos_core::memory::Error::Busy));
-    let (ram, _) = unsafe { q.after_reset() };
-    drop(ram);
+    drop(q);
     memory.unpin(lease).unwrap();
     memory.free(id).unwrap();
 }
