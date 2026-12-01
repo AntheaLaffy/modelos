@@ -196,3 +196,37 @@ fn ram_complement_preserves_rank_and_excludes_only_filled_keys() {
     );
     assert!(out.iter().all(|&key| key == u32::MAX));
 }
+
+fn catalogue(bytes: u64) -> std::vec::Vec<u8> {
+    let head = size_of::<Header>();
+    let pcie = head + size_of::<Format>();
+    let initial = (pcie + 4 + 7) & !7;
+    let keys = initial + size_of::<Initial>();
+    let mut data = std::vec![0u8; keys + 48];
+    let header = Header {
+        magic: *b"MOSEXPR1",
+        version: 2,
+        header: head as u32,
+        bytes: data.len() as u64,
+        layers: 1,
+        experts: 1,
+        formats: head as u32,
+        pcie: pcie as u32,
+        initial: initial as u32,
+        keys: keys as u32,
+        ple: [0; 16],
+    };
+    let mut format: Format = unsafe { core::mem::zeroed() };
+    (format.up, format.down, format.bytes) = (4, 8, bytes);
+    unsafe {
+        data.as_mut_ptr().cast::<Header>().write_unaligned(header);
+        data.as_mut_ptr().add(head).cast::<Format>().write_unaligned(format);
+    }
+    data
+}
+
+#[test]
+fn a_format_record_outside_its_blob_is_rejected_at_parse() {
+    assert!(Experts::parse(&catalogue(12)).is_ok());
+    assert!(matches!(Experts::parse(&catalogue(8)), Err(Error::Invalid)));
+}

@@ -189,16 +189,23 @@ impl Live {
             .then_some(self.slots.count),
         )
     }
-    /// Parse the immutable live header; each reader bounds-checks its own records.
+    /// Parse the live header and bound its slot table, draft input and
+    /// every append site inside the part once, so readers find them in range.
     pub fn parse(data: &[u8]) -> Result<Self> {
         let l: Live = record(data, 0)?;
         if l.magic != *b"MOSLIV01"
             || !matches!(l.version, 4 | 5 | 6 | 7)
             || l.header != 32
             || l.bytes != data.len() as u64
+            || l.slot_end()?.checked_add(l.extension_bytes()?) != Some(data.len())
         {
             return Err(Error::Invalid);
         }
+        if !l.is_declaration() {
+            super::slots::bank(data, &l, 0)?;
+        }
+        l.draft_input(data)?;
+        l.draft_appends(data)?.try_for_each(|site| site.map(drop))?;
         Ok(l)
     }
     fn slot_end(&self) -> Result<usize> {
@@ -250,3 +257,7 @@ impl Live {
         })
     }
 }
+
+#[cfg(test)]
+#[path = "live/tests.rs"]
+mod tests;

@@ -100,6 +100,15 @@ impl<'a> Experts<'a> {
         {
             return Err(Error::Invalid);
         }
+        for layer in 0..layers {
+            let f: Format = record(
+                data,
+                u64::from(h.formats) + layer * size_of::<Format>() as u64,
+            )?;
+            if f.up.checked_mul(2) != Some(f.down) || f.down >= f.bytes {
+                return Err(Error::Invalid);
+            }
+        }
         Ok(Experts { data, header: h })
     }
     /// Cold native Images declare no cache placement or completed fill.
@@ -372,10 +381,7 @@ impl super::Model<'_> {
         if f.tail != 0 || f.hadamard != 0 {
             return Err(Error::Invalid);
         }
-        if expert >= self.experts().experts()
-            || f.up.checked_mul(2) != Some(f.down)
-            || f.down >= f.bytes
-        {
+        if expert >= self.experts().experts() {
             return Err(Error::Invalid);
         }
         let mut out = [ExpertPart {

@@ -97,12 +97,29 @@ impl<'a> Prompt<'a> {
         } else {
             NativeHeader::default()
         };
-        Ok(Prompt {
+        let p = Prompt {
             data,
             header: h,
             weights: super::weights::parse(&data[h.weights as usize..h.payload as usize])?,
             native,
-        })
+        };
+        // Bound every table row and name inside the part once; readers find them in range.
+        for n in 0..h.modules {
+            p.module(n)?;
+        }
+        for n in 0..h.kernels {
+            p.kernel(n)?;
+        }
+        for n in 0..h.mmq {
+            p.mmq(n)?;
+        }
+        for n in 0..h.quantize {
+            p.quantize(n)?;
+        }
+        for n in 0..native.count {
+            p.native_mmvq(n)?;
+        }
+        Ok(p)
     }
     pub fn modules(&self) -> u32 {
         self.header.modules
