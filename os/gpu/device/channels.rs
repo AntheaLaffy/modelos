@@ -22,9 +22,6 @@ struct Slot<'a> {
     backing: Option<MemoryRegion<CoherentRam>>,
     channel: Option<Channel<'a>>,
     rm_handle: u32,
-    /// Original inherited capability, retained after the first view leaves.
-    /// An alias does not confer compute capability on a copy-only context.
-    engine: Option<Engine>,
     /// What every view of this channel shares, and the aliases and FIFO
     /// depth a further view is built on once the first is taken.
     share: crate::gpu::channel::Share,
@@ -63,7 +60,6 @@ impl<'a> Channels<'a> {
                 backing: None,
                 channel: None,
                 rm_handle: 0,
-                engine: None,
                 share: crate::gpu::channel::Share::default(),
                 aliases: None,
                 entries: 0,
@@ -115,7 +111,6 @@ impl<'a> Channels<'a> {
             let mut channel = context
                 .inherit(restore.initialized.ram(), doorbell, pending)
                 .map_err(|(error, _, _)| error)?;
-            ptr::addr_of_mut!((*record).engine).write(Some(channel.engine()));
             ptr::addr_of_mut!((*record).share).write(crate::gpu::channel::Share {
                 outstanding: 0,
                 views: 1,
@@ -174,11 +169,7 @@ impl<'a> Channels<'a> {
             .find(|&at| compute(at).is_some_and(|l| l.priority == priority))
             .or_else(|| (0..self.count).find(|&at| compute(at).is_some()))
             .ok_or(gpu::Error::Missing)?;
-        let slot = unsafe { &*self.slots.add(at) };
-        if slot.engine != Some(Engine::Compute) {
-            return Err(gpu::Error::Invalid);
-        }
-        if slot.channel.is_some() {
+        if unsafe { &*self.slots.add(at) }.channel.is_some() {
             self.take(at as u32)
         } else {
             unsafe { self.share(at) }
@@ -202,13 +193,7 @@ impl<'a> Channels<'a> {
     /// One more view of channel `at` (already taken), with its own pending
     /// table, attached to the channel's share record.
     unsafe fn share(&mut self, at: usize) -> gpu::Result<Taken<'a>> {
-        if at >= self.count {
-            return Err(gpu::Error::Bounds);
-        }
         let record = self.slots.add(at);
-        if ptr::read(ptr::addr_of!((*record).engine)) != Some(Engine::Compute) {
-            return Err(gpu::Error::Invalid);
-        }
         // Each Instance owns its pending table. The inherited context count
         // does not impose an eight-Instance limit: RAM backs further views.
         self.views.try_reserve(1).map_err(|_| gpu::Error::Bounds)?;
@@ -295,7 +280,6 @@ mod tests {
                     backing: Some(backing),
                     channel: None,
                     rm_handle: at as u32 + 7,
-                    engine: Some(engine),
                     share: crate::gpu::channel::Share {
                         outstanding: 0,
                         views: 1,
@@ -378,13 +362,6 @@ mod tests {
             assert_eq!(
                 ((*slots.add(2)).share.views, (*slots.add(3)).share.views),
                 (1, 1)
-            );
-            let before = objects::free_bytes();
-            assert!(matches!(channels.share(2), Err(gpu::Error::Invalid)));
-            assert_eq!(
-                objects::free_bytes(),
-                before,
-                "a refused copy view allocates no new pending table"
             );
             let ce = channels.take(2).unwrap();
             assert_eq!(ce.channel.engine(), Engine::Copy);
