@@ -152,10 +152,6 @@ impl<'a> MappedRange<'a> {
     pub fn mappings(self) -> impl Iterator<Item = &'a Mapping> + Clone + 'a {
         core::iter::once(self.mapping).chain(self.more.iter().copied())
     }
-    pub fn is_retained_by(self, owners: &[&Mapping]) -> bool {
-        self.mappings()
-            .all(|m| owners.iter().any(|owner| core::ptr::eq(m, *owner)))
-    }
     /// Check actual Mapping owners as well as the VA range.
     pub fn same_bytes(self, other: MappedRange<'_>) -> bool {
         let (Ok(a), Ok(b)) = (self.head(self.bytes), other.head(other.bytes)) else {

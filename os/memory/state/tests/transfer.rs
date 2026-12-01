@@ -557,8 +557,6 @@ fn subrange_crosses_retained_contiguous_extents_and_rejects_sparse_holes() {
     let full = MappedRange::over(&first, &more, 0, 8192).unwrap();
     let cross = full.sub(4088, 16).unwrap();
     assert_eq!(cross.address(), start + 4088);
-    assert!(cross.is_retained_by(&[&first, &second]));
-    assert!(!cross.is_retained_by(&[&first]));
     let tail = full.sub(4096, 16).unwrap();
     assert!(tail.same_bytes(MappedRange::new(&second, 0, 16).unwrap()));
     assert!(cross.overlaps(tail));
