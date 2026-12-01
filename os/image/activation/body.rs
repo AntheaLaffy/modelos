@@ -622,8 +622,8 @@ impl Body {
     /// deadline is policy and never retires source/target or fabricates data.
     /// One pass of this body's own reads, whichever format it is: a native
     /// Image's records or a graph Image's banks. The two differ in what a
-    /// read's destination is, not in how a pass is driven, so the budget,
-    /// the quarantine and the failure record are one body's.
+    /// read's destination is, not in how a pass is driven, so the budget
+    /// and the failure record are one body's.
     pub fn poll(&mut self, now: u64) -> Result<bool> {
         if let Some(error) = self.failed {
             return Err(error);
@@ -1838,14 +1838,6 @@ impl Body {
 
     /// Post the Step's ready nodes to its one disk, recording the refusal in
     /// `(site, diagnostic)`.
-    ///
-    /// `post_ready` returns `Quarantined` both when the Step was already
-    /// quarantined and when the device refused the Op, so `diagnostic`
-    /// carries three facts: the class it returned (bits 0..8), the class the
-    /// DEVICE returned or 0xff when it returned none (bits 8..16), and the
-    /// Step's lifecycle state (bits 16..24). `post_ready`'s own
-    /// `Quarantined` with no device class and a pre-existing `Quarantined`
-    /// state means the Step was quarantined before this post, not by it.
     unsafe fn advance(&mut self, now: u64) -> Result<bool> {
         // Bounded extent records are admitted one ahead, including while an
         // earlier Step is outstanding. Arena records already came from the

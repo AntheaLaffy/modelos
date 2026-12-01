@@ -1401,12 +1401,8 @@ impl<'a> Instance<'a> {
             InstanceState::Activating
         };
     }
-    /// A wake the RAM budget refused before the activation pipeline took it
-    /// (`Retained::refuse_wake`): the resident placement `activate` posted,
-    /// `ticket`, is withdrawn and the Instance is `Retained` again, its Image
-    /// and every retained owner untouched, so a later request wakes it. The
-    /// engine forgets its own placement record in the same call
-    /// (`refuse_wake`).
+    /// A wake the RAM budget refused (`refuse_wake`): the Instance is
+    /// `Retained` again with its Image and retained owners untouched.
     #[cfg_attr(not(feature = "kernel"), allow(dead_code))]
     pub(crate) fn withdraw_restore(&mut self) {
         self.activation = None;
@@ -1609,7 +1605,7 @@ impl<'a> Instance<'a> {
     /// longer than `max_prompt`, every token below the vocabulary, and prompt plus
     /// output within `max_sequence`; `output` must be in `1..=max_output`, and the
     /// session/request pair must name no live Request. An uncertain prefix restore
-    /// quarantines the slot and fails the Instance.
+    /// fails the Instance.
     pub fn admit(&mut self, a: Admission, prompt: &[u32]) -> Result<Handle> {
         self.refresh_prefix_charge()?;
         if self.state != InstanceState::Ready {
@@ -2156,7 +2152,7 @@ impl<'a> Instance<'a> {
                         c"ROLE_ENGINE_SUBMIT_ERROR code=".as_ptr().cast(),
                     );
                     crate::platform::envelope::role_hex(error as u64);
-                    crate::platform::envelope::write_str(c"; batch_quarantined\n".as_ptr().cast());
+                    crate::platform::envelope::write_str(c"; batch_reset\n".as_ptr().cast());
                 }
                 let _ = error;
                 return Err(self.reset_batch());
