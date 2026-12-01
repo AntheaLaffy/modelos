@@ -1032,4 +1032,87 @@ mod tests {
         assert_eq!((r.at, r.kind, r.symbol, r.addend), (0x40, 0x25, 7, None));
         assert_eq!(relocation(SHT_RELA, &entry[..16]).err(), Some(Error::Bounds));
     }
+    fn rela(at: u64, symbol: u64, kind: u64, addend: u64) -> Vec<u8> {
+        let mut e = at.to_le_bytes().to_vec();
+        e.extend((symbol << 32 | kind).to_le_bytes());
+        e.extend(addend.to_le_bytes());
+        e
+    }
+    /// Sections: 4 `.data.d` (16 bytes), 5 `.text.k`, 6 `.rela.data` over the
+    /// data. Symbol 1 is `k` in the text, 2 is the undefined `ext`.
+    fn relocated(entries: Vec<Vec<u8>>) -> Vec<u8> {
+        let mut symtab = symbol(0, 0, 0, 0);
+        symtab.extend(symbol(1, 0x12, 5, 0));
+        symtab.extend(symbol(3, 0x10, 0, 0));
+        let mut symbols = spec(".symtab", SHT_SYMTAB, 0, 8, symtab);
+        symbols.link = 2;
+        symbols.entsize = 24;
+        let mut relocations = spec(".rela.data", SHT_RELA, 0, 8, entries.concat());
+        relocations.link = 3;
+        relocations.entsize = 24;
+        let mut blob = elf(
+            EM_CUDA,
+            120,
+            vec![
+                spec(".strtab", 3, 0, 1, b"\0k\0ext\0".to_vec()),
+                symbols,
+                spec(".data.d", 1, 2, 128, vec![0; 16]),
+                spec(".text.k", 1, 6, 128, vec![0x11; 32]),
+                relocations,
+            ],
+        );
+        // `info` names the target section; `spec` has no field for it. The
+        // relocation header is the last one before the end of the file.
+        let shoff = u64::from_le_bytes(blob[40..48].try_into().unwrap()) as usize;
+        let header = shoff + 64 * 6;
+        blob[header + 44..header + 48].copy_from_slice(&4u32.to_le_bytes());
+        blob
+    }
+    const BASE: u64 = 0x10000;
+
+    #[test]
+    fn load_copies_sections_and_resolves_a_64_bit_relocation_against_a_defined_symbol() {
+        let blob = relocated(vec![rela(0, 1, 2, 8)]);
+        let mut out = vec![0xffu8; 8192];
+        Cubin::parse(&blob).unwrap().load_with(&mut out, BASE, |_| None).unwrap();
+        // The text sits at 256 after the data, so `k` is BASE + 256.
+        assert_eq!(out[..8], (BASE + 256 + 8).to_le_bytes());
+        assert_eq!(out[8..16], [0; 8]);
+        assert_eq!(out[256..288], [0x11; 32]);
+        assert_eq!(out[288], 0);
+    }
+
+    #[test]
+    fn load_splits_an_external_address_into_low_and_high_halves() {
+        let blob = relocated(vec![rela(0, 2, 0x38, 0), rela(8, 2, 0x39, 0)]);
+        let mut out = vec![0u8; 8192];
+        let mut asked = Vec::new();
+        Cubin::parse(&blob)
+            .unwrap()
+            .load_with(&mut out, BASE, |name| {
+                asked.push(std::string::String::from(name));
+                Some(0x1_2345_6780)
+            })
+            .unwrap();
+        assert_eq!(asked, ["ext", "ext"]);
+        assert_eq!(out[4..8], 0x2345_6780u32.to_le_bytes());
+        assert_eq!(out[12..16], 1u32.to_le_bytes());
+        assert_eq!(out[..4], [0; 4]);
+    }
+
+    #[test]
+    fn load_fails_on_unbound_symbols_unknown_kinds_and_out_of_section_places() {
+        let mut out = vec![0u8; 8192];
+        let load = |entries: Vec<Vec<u8>>, out: &mut [u8], base: u64| {
+            let blob = relocated(entries);
+            Cubin::parse(&blob).unwrap().load_with(out, base, |_| None)
+        };
+        assert_eq!(load(vec![rela(0, 2, 2, 0)], &mut out, BASE), Err(Error::Unsupported));
+        assert_eq!(load(vec![rela(0, 1, 0x77, 0)], &mut out, BASE), Err(Error::Unsupported));
+        assert_eq!(load(vec![rela(12, 1, 2, 0)], &mut out, BASE), Err(Error::Bounds));
+        assert_eq!(load(vec![rela(0, 9, 2, 0)], &mut out, BASE), Err(Error::Bounds));
+        assert_eq!(load(vec![], &mut out, BASE + 1), Err(Error::Bounds));
+        assert_eq!(load(vec![], &mut out[..8191], BASE), Err(Error::Bounds));
+        assert_eq!(load(vec![], &mut out, u64::MAX & !4095), Err(Error::Bounds));
+    }
 }
