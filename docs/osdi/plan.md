@@ -12,7 +12,7 @@ OSDI '27: abstract 2026-12-01, paper 2026-12-08, 17:59 EST, 12 pages plus refere
 |---|---|
 | Machine | g485: Core Ultra 9 285K, 8 P-cores (CPUs 0-7, up to 5.5-5.7 GHz) and 16 E-cores (CPUs 8-23, 4.7 GHz), no SMT; 64 GB DDR5-6000 dual channel; RTX 5090 32 GB, Gen5 x16, Resizable BAR 32 GiB; Crucial T710 2 TB NVMe, Gen5 x4; host kernel 7.3.0-rc3, QEMU 10.2.1 |
 | Execution | Every system, ModelOS and baselines alike, is a KVM guest with the GPU passed through. Bare metal is an open item (section 6). If it becomes possible, every final table is rerun there |
-| Small-model guest | 8 vCPUs pinned 1:1 to P-cores 0-7, 32768 MiB. 8 and not 4, so a baseline's Python processes are not starved |
+| Small-model guest | 8 vCPUs pinned 1:1 to P-cores 0-7, 32768 MiB. 8 and not 4, so a baseline's Python processes have 8 cores to run on |
 | Offload guest | 20 vCPUs pinned 1:1 to CPUs 0-19, 32768 MiB, because Strata's CPU workers need them. ModelOS gets the same 20 |
 | Host side | CPUs 20-23 hold QEMU I/O, vhost and the load generator, and nothing else runs on them during a final run |
 | Network | tap with vhost-net, real TCP from generator to guest. QEMU user networking is dropped, since its host-side TCP proxy is not part of any system under test |

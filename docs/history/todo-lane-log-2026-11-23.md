@@ -1347,8 +1347,8 @@ update from these commits; no design thesis or claim changes here.
   and that is the row's real ceiling gap. The 0.593 s is a disk run
   (`bench-activation-modelos-qwen-1795089229817740298`, `storage: disk`,
   five samples, ready median 0.593 s), and against the disk's floor it is
-  4.55x (1.213 GB at the measured 9.3 GB/s is 130.4 ms), not comparable
-  with a PCIe floor. Every `activation-cost.json` in the tree is
+  4.55x (1.213 GB at the measured 9.3 GB/s is 130.4 ms); the PCIe floor
+  above is a different storage path. Every `activation-cost.json` in the tree is
   `storage: disk` (19 of 19), so the RAM figure is only in the parkwake
   receipt's `parking` block, not in an activation cost file. The 0.6B row
   should therefore read as two: a RAM park-and-wake at 2.37x PCIe and a
