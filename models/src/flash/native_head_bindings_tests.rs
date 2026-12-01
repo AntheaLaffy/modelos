@@ -94,3 +94,37 @@ fn optional_head_suffix_preserves_base_and_e9_roles() {
         }
     }
 }
+
+#[test]
+fn head_views_validate_original_shapes_only_when_selected() {
+    let (_, data) = encoded(true);
+    let original = crate::flash::weights::parse(&data).unwrap();
+    let at = |role| {
+        let index = original.head_global(role).unwrap();
+        let start = crate::flash::record::<u32>(&data, 56).unwrap();
+        start as usize + index as usize * 32
+    };
+    let full = at(Tensor::Full);
+    let draft = at(Tensor::Draft);
+    let map = at(Tensor::Vocabulary);
+    for (offset, bytes) in [
+        (full + 16, 128u32.to_le_bytes().to_vec()),
+        (full + 20, 511u32.to_le_bytes().to_vec()),
+        (draft + 24, 8u32.to_le_bytes().to_vec()),
+        (map + 16, 63u32.to_le_bytes().to_vec()),
+        (map + 24, 0u32.to_le_bytes().to_vec()),
+        (draft + 8, 0u64.to_le_bytes().to_vec()),
+    ] {
+        let mut changed = data.clone();
+        changed[offset..offset + bytes.len()].copy_from_slice(&bytes);
+        // Existing readers can still consume their legacy prefix. Validation
+        // belongs to selecting the optional head, not a new Image-wide gate.
+        let w = crate::flash::weights::parse(&changed).unwrap();
+        for role in 0..10 {
+            w.draft_tensor(role).unwrap();
+        }
+        assert!([Tensor::Full, Tensor::Draft, Tensor::Vocabulary]
+            .iter()
+            .any(|&r| w.head_tensor(r).is_err()));
+    }
+}
