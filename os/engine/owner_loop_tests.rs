@@ -277,21 +277,21 @@ fn a_plan_can_only_lower_the_output_budget_and_never_to_zero() {
 fn admit_takes_a_request_through_the_plan_and_rejects_what_the_instance_would() {
     let mut idle = instance(crate::Policy::Deadline, 1);
     let queue = idle.queue();
-    let first = admit(&mut idle, 1, 1, &[3, 4], 2, &queue, 100, None);
+    let first = admit(&mut idle, 1, 1, &[3, 4], 2, &queue, 100, None, None);
     assert!(first.is_ok());
     assert_eq!(idle.request_counts().0, 1);
     // The same (session, request) again is the Instance's own refusal.
-    let again = admit(&mut idle, 1, 1, &[3, 4], 2, &queue, 100, Some(500));
+    let again = admit(&mut idle, 1, 1, &[3, 4], 2, &queue, 100, Some(500), None);
     assert_eq!(again.unwrap_err(), Error::Invalid);
     // A second request id and a paced one both go in; an empty prompt and a
     // zero budget are refused without leaving a request behind.
-    assert!(admit_paced(&mut idle, 1, 2, &[3], 2, &queue, 100, Some(500), Some(7)).is_ok());
+    assert!(admit(&mut idle, 1, 2, &[3], 2, &queue, 100, Some(500), Some(7)).is_ok());
     assert_eq!(
-        admit(&mut idle, 1, 3, &[], 2, &queue, 100, None).unwrap_err(),
+        admit(&mut idle, 1, 3, &[], 2, &queue, 100, None, None).unwrap_err(),
         Error::Invalid
     );
     assert_eq!(
-        admit(&mut idle, 1, 4, &[3], 0, &queue, 100, None).unwrap_err(),
+        admit(&mut idle, 1, 4, &[3], 0, &queue, 100, None, None).unwrap_err(),
         Error::Invalid
     );
     assert_eq!(idle.request_counts().0, 2);

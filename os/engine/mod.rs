@@ -35,7 +35,7 @@ pub use owner::{
     attach_policy, first_instance, flush_all_prefixes, instance_name, manage, sources, stop_for,
     Management, SourceRow, SOURCE_ROWS,
 };
-pub use owner_loop::{admit, admit_paced, pass_once, Live, EVENTS};
+pub use owner_loop::{admit, pass_once, Live, EVENTS};
 
 /// Refresh the serving owner's buffered state demand for every registered
 /// Instance. This records data only and reserves no memory or Request.

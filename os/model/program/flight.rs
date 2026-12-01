@@ -262,13 +262,6 @@ pub struct CompletedStep<'a> {
 }
 
 impl<'a> CompletedStep<'a> {
-    /// Reject fenced output while retaining the original batch and ticket.
-    pub fn reject(mut self, error: Error) -> Self {
-        self.status = Status::Failed(error);
-        self.output = None;
-        self
-    }
-
     pub fn id(&self) -> u64 {
         self.id
     }

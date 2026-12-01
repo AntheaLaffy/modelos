@@ -559,39 +559,17 @@ pub fn order_events(slots: &mut [Option<Event>]) -> usize {
     written
 }
 
-/// Admit one decoded request body. Returns the handle the Step reports events
-/// for. A body is `id, count, budget, prompt...` per request, repeated.
-/// Admit one decoded request, sizing it through the policy hooks.
+/// Admit one decoded request, sizing it through the policy hooks. A body is
+/// `id, count, budget, prompt...` per request, repeated.
 ///
-/// The three figures the C admission used as constants - the output budget,
-/// the first deadline and the token interval - are a policy's table, so they
-/// come from `policy::plan` and the Instance's own envelope rather than from
-/// numbers written here. `plan` reads the queue and the request's own shape;
-/// the mechanism (this function) only supplies them. A request that carries
-/// its own deadline (`deadline`, from `X-Deadline-Ms`) starts with it as its
-/// first deadline; one without starts with the engine's default.
-pub fn admit(
-    instance: &mut Instance<'_>,
-    session: u64,
-    request: u32,
-    prompt: &[u32],
-    budget: u32,
-    queue: &crate::engine::policy::Queue,
-    now: u64,
-    deadline: Option<u64>,
-) -> crate::Result<Handle> {
-    admit_paced(
-        instance, session, request, prompt, budget, queue, now, deadline, None,
-    )
-}
-
-/// `admit` with the request's token interval (`X-Token-Interval-Ms`, in ns),
-/// the time each output token after the first is due after the one before
-/// (its TPOT target); None keeps the engine's 50 ms default. The Requests'
-/// deadlines order the `deadline` policy's batches and the owner's Step
-/// pacing (`paced_out`).
+/// The output budget comes from `policy::plan` and the Instance's own envelope.
+/// A request that carries its own deadline (`deadline`, from `X-Deadline-Ms`)
+/// starts with it as its first deadline; one without starts with the engine's
+/// default. The token interval (`X-Token-Interval-Ms`, in ns) is the time each
+/// output token after the first is due after the one before (its TPOT target);
+/// None keeps the engine's 50 ms default.
 #[allow(clippy::too_many_arguments)]
-pub fn admit_paced(
+pub fn admit(
     instance: &mut Instance<'_>,
     session: u64,
     request: u32,

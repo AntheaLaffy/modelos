@@ -271,7 +271,7 @@ pub fn admit_body(
         let mut admitted = 0;
         let mut refused = None;
         for row in pending {
-            match crate::engine::admit_paced(
+            match crate::engine::admit(
                 instance,
                 connection.session,
                 row.id,

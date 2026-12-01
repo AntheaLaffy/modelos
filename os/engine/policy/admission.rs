@@ -277,7 +277,7 @@ mod tests {
         let queue = instance.queue();
         let mut id = 1;
         while instance.available_admissions() > 1 {
-            crate::engine::admit_paced(
+            crate::engine::admit(
                 &mut instance, 1, id, &prompt, 1, &queue, 0, None, None,
             )
             .unwrap();
@@ -291,7 +291,7 @@ mod tests {
         table(100, &mut pending);
         let mut accepted = alloc::vec::Vec::new();
         for row in pending {
-            match crate::engine::admit_paced(
+            match crate::engine::admit(
                 &mut instance, 2, row.pending.key as u32, &prompt, 1, &queue,
                 100, row.pending.deadline, None,
             ) {
