@@ -420,7 +420,7 @@ fn timestamp_reports_are_fenced_by_the_same_single_root_program() {
     );
     assert_eq!(
         &push[..8],
-        &modelos_core::gpu::dma::semaphore(reports, 0, true).unwrap()
+        &modelos_core::gpu::dma::semaphore(reports, 0, true)
     );
     assert_eq!(
         &push[16..22],
@@ -432,17 +432,16 @@ fn timestamp_reports_are_fenced_by_the_same_single_root_program() {
     );
     assert_eq!(
         &push[done.words - 16..done.words - 8],
-        &modelos_core::gpu::dma::semaphore(reports + 16, 0, true).unwrap()
+        &modelos_core::gpu::dma::semaphore(reports + 16, 0, true)
     );
     assert_eq!(
         &push[done.words - 8..done.words],
-        &modelos_core::gpu::dma::semaphore(signal, 91, false).unwrap()
+        &modelos_core::gpu::dma::semaphore(signal, 91, false)
     );
     // Original CAB5 fields: SYS flush, timestamp report versus one-word
-    // release; no transfer or replacement code. Misalignment is refused.
+    // release; no transfer or replacement code.
     assert_eq!(push[7], (1 << 26) | (1 << 2) | (2 << 3));
     assert_eq!(push[done.words - 1], (1 << 26) | (1 << 2) | (1 << 3));
-    assert!(modelos_core::gpu::dma::semaphore(reports + 4, 0, true).is_ok());
 }
 
 #[test]

@@ -61,10 +61,10 @@ impl RelocationSite {
                 )
             }
             Self::Release { words, value } => {
-                emit(words, &dma::semaphore(addresses.signal, value, false)?)
+                emit(words, &dma::semaphore(addresses.signal, value, false))
             }
             Self::Report { words, end } => {
-                emit(words, &dma::semaphore(addresses.report(end), 0, true)?)
+                emit(words, &dma::semaphore(addresses.report(end), 0, true))
             }
             _ => Err(Error::Invalid),
         }

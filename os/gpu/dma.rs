@@ -18,10 +18,6 @@ pub struct DmaCopy {
     pub value: u32,
 }
 
-fn interval(address: u64, bytes: u64) -> Result<(u64, u64)> {
-    let end = address.checked_add(bytes).ok_or(Error::Bounds)?;
-    Ok((address, end))
-}
 fn method(offset: u32, count: u32) -> u32 {
     0x20000000 | (count << 16) | (4 << 13) | (offset / 4)
 }
@@ -30,10 +26,8 @@ fn method(offset: u32, count: u32) -> u32 {
 /// write16 bytes (time in the second u64); ordinary releases write one word.
 /// Matching NVIDIA UVM hopper_ce_semaphore_timestamp, without a transfer,
 /// replacement kernel, host wait or WFI. The caller retains the exact extent.
-pub fn semaphore(address: u64, value: u32, timestamp: bool) -> Result<[u32; 8]> {
-    let bytes = if timestamp { 16 } else { 4 };
-    interval(address, bytes)?;
-    Ok([
+pub fn semaphore(address: u64, value: u32, timestamp: bool) -> [u32; 8] {
+    [
         method(0, 1),
         0xcab5,
         method(0x240, 3),
@@ -42,7 +36,7 @@ pub fn semaphore(address: u64, value: u32, timestamp: bool) -> Result<[u32; 8]> 
         value,
         method(0x300, 1),
         (1 << 26) | (1 << 2) | ((if timestamp { 2 } else { 1 }) << 3),
-    ])
+    ]
 }
 
 impl DmaCopy {
@@ -122,12 +116,6 @@ pub fn encode_batch(
     Ok(words)
 }
 
-/// CAB5 NONE+SYS timestamp release to an owner-held sixteen-byte signal.
-/// This publishes no work and supplies no lifetime or completion receipt.
-pub fn timestamp_pushbuffer(address: u64) -> Result<[u32; 8]> {
-    semaphore(address, 1, true)
-}
-
 /// Add one owner-selected release1 to an unpublished QMDv5. Preserve release0,
 /// dependency edges and every unrelated field. An occupied release1 is never
 /// overwritten: its reader can still own a ring or timestamp signal.
@@ -180,7 +168,7 @@ mod rendezvous_tests {
         secondary_release(&mut qmd, 0x1fffffff0100, 1, true);
         assert_eq!(u32::from_le_bytes(qmd[9]), (9 << 16) | 11 | 512);
         assert_eq!(
-            timestamp_pushbuffer(0x1fffffff0100).unwrap()[3..6],
+            semaphore(0x1fffffff0100, 1, true)[3..6],
             [0x1fff, 0xffff0100, 1]
         );
     }
