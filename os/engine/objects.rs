@@ -878,15 +878,10 @@ impl<'a> Instance<'a> {
             return Err(Error::State);
         }
         if let Err(error) = self.refresh_prefix_charge() {
-            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-            {
-                use crate::log::{put, put_hex};
-                let mut line = [0u8; 96];
-                let mut at = put(&mut line, 0, b"ROLE_ENGINE_POLL_PREFIX_CHARGE code=");
-                at = put_hex(&mut line, at, error as u64);
-                at = put(&mut line, at, b"\n");
-                unsafe { crate::log::write_bytes(&line[..at]) };
-            }
+            crate::log::note(
+                b"ROLE_ENGINE_POLL_PREFIX_CHARGE",
+                &[(b" code=", error as u64)],
+            );
             return Err(error);
         }
         self.prefix_ram_grant = None;
@@ -1301,17 +1296,13 @@ impl<'a> Instance<'a> {
             .observe(counters, link, self.engine.swap_table());
         if let Some(table) = changed {
             self.engine.set_placement(table);
-            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-            {
-                use crate::log::{put, put_hex};
-                let mut line = [0u8; 96];
-                let mut at = put(&mut line, 0, b"ROLE_POLICY_PLACEMENT pcie_auto=");
-                at = put_hex(&mut line, at, table.pcie_auto.map_or(u64::MAX, u64::from));
-                at = put(&mut line, at, b" jobs=");
-                at = put_hex(&mut line, at, counters.pool_jobs);
-                at = put(&mut line, at, b"\n");
-                unsafe { crate::log::write_bytes(&line[..at]) };
-            }
+            crate::log::note(
+                b"ROLE_POLICY_PLACEMENT",
+                &[
+                    (b" pcie_auto=", table.pcie_auto.map_or(u64::MAX, u64::from)),
+                    (b" jobs=", counters.pool_jobs),
+                ],
+            );
         }
     }
     /// A newly bound model counts from zero, so the placement and draft
@@ -1949,31 +1940,21 @@ impl<'a> Instance<'a> {
     /// Publish one step. Admission may continue while its fence is outstanding.
     pub fn submit_step(&mut self) -> Result<bool> {
         if self.flight.is_some() {
-            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-            {
-                use crate::log::{put, put_hex};
-                let mut line = [0u8; 96];
-                let mut at = put(&mut line, 0, b"ROLE_ENGINE_SUBMIT_FLIGHT state=");
-                at = put_hex(&mut line, at, self.state as u64);
-                at = put(&mut line, at, b"\n");
-                unsafe { crate::log::write_bytes(&line[..at]) };
-            }
+            crate::log::note(
+                b"ROLE_ENGINE_SUBMIT_FLIGHT",
+                &[(b" state=", self.state as u64)],
+            );
             return Err(Error::State);
         }
         if !matches!(self.state, InstanceState::Ready | InstanceState::Quiescing) {
-            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-            {
-                use crate::log::{put, put_hex};
-                let mut line = [0u8; 128];
-                let mut at = put(&mut line, 0, b"ROLE_ENGINE_SUBMIT_STATE state=");
-                at = put_hex(&mut line, at, self.state as u64);
-                at = put(&mut line, at, b" live=");
-                at = put_hex(&mut line, at, self.accounting.live);
-                at = put(&mut line, at, b" act=");
-                at = put_hex(&mut line, at, u64::from(self.activation.is_some()));
-                at = put(&mut line, at, b"\n");
-                unsafe { crate::log::write_bytes(&line[..at]) };
-            }
+            crate::log::note(
+                b"ROLE_ENGINE_SUBMIT_STATE",
+                &[
+                    (b" state=", self.state as u64),
+                    (b" live=", self.accounting.live),
+                    (b" act=", u64::from(self.activation.is_some())),
+                ],
+            );
             return Err(Error::State);
         }
         if (self.engine.prefix.enabled() || !self.engine.publishes_prefix)
@@ -2281,31 +2262,21 @@ impl<'a> Instance<'a> {
         events.fill(None);
         self.refresh_prefix_charge()?;
         if !matches!(self.state, InstanceState::Ready | InstanceState::Quiescing) {
-            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-            {
-                use crate::log::{put, put_hex};
-                let mut line = [0u8; 128];
-                let mut at = put(&mut line, 0, b"ROLE_ENGINE_POLL_STATE state=");
-                at = put_hex(&mut line, at, self.state as u64);
-                at = put(&mut line, at, b" flight=");
-                at = put_hex(&mut line, at, u64::from(self.flight.is_some()));
-                at = put(&mut line, at, b" live=");
-                at = put_hex(&mut line, at, self.accounting.live);
-                at = put(&mut line, at, b"\n");
-                unsafe { crate::log::write_bytes(&line[..at]) };
-            }
+            crate::log::note(
+                b"ROLE_ENGINE_POLL_STATE",
+                &[
+                    (b" state=", self.state as u64),
+                    (b" flight=", u64::from(self.flight.is_some())),
+                    (b" live=", self.accounting.live),
+                ],
+            );
             return Err(Error::State);
         }
         if let Err(error) = self.poll_prefix_restores() {
-            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-            {
-                use crate::log::{put, put_hex};
-                let mut line = [0u8; 96];
-                let mut at = put(&mut line, 0, b"ROLE_ENGINE_POLL_RESTORES code=");
-                at = put_hex(&mut line, at, error as u64);
-                at = put(&mut line, at, b"\n");
-                unsafe { crate::log::write_bytes(&line[..at]) };
-            }
+            crate::log::note(
+                b"ROLE_ENGINE_POLL_RESTORES",
+                &[(b" code=", error as u64)],
+            );
             return Err(error);
         }
         let Some(mut flight) = self.flight else {
@@ -2382,19 +2353,14 @@ impl<'a> Instance<'a> {
                 }
                 Ok(true) => {}
                 Err(_error) => {
-                    #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-                    {
-                        use crate::log::{put, put_hex};
-                        let mut line = [0u8; 160];
-                        let mut at = put(&mut line, 0, b"ROLE_ENGINE_POLL_BATCH code=");
-                        at = put_hex(&mut line, at, _error as u64);
-                        at = put(&mut line, at, b" outlen=");
-                        at = put_hex(&mut line, at, self.output.len() as u64);
-                        at = put(&mut line, at, b" n=");
-                        at = put_hex(&mut line, at, n as u64);
-                        at = put(&mut line, at, b"\n");
-                        unsafe { crate::log::write_bytes(&line[..at]) };
-                    }
+                    crate::log::note(
+                        b"ROLE_ENGINE_POLL_BATCH",
+                        &[
+                            (b" code=", _error as u64),
+                            (b" outlen=", self.output.len() as u64),
+                            (b" n=", n as u64),
+                        ],
+                    );
                     return Err(self.reset_batch());
                 }
             }
@@ -2448,15 +2414,10 @@ impl<'a> Instance<'a> {
                 return Ok((answered_now && emitted != 0).then_some(emitted));
             }
             Err(error) => {
-                #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-                {
-                    use crate::log::{put, put_hex};
-                    let mut line = [0u8; 96];
-                    let mut at = put(&mut line, 0, b"ROLE_ENGINE_POLL_PUBLISH code=");
-                    at = put_hex(&mut line, at, error as u64);
-                    at = put(&mut line, at, b"\n");
-                    unsafe { crate::log::write_bytes(&line[..at]) };
-                }
+                crate::log::note(
+                    b"ROLE_ENGINE_POLL_PUBLISH",
+                    &[(b" code=", error as u64)],
+                );
                 return Err(error);
             }
         }

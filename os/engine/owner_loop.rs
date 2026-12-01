@@ -187,16 +187,14 @@ pub fn pass<'a, S>(
                     #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
                     {
                         if let Some(n) = POLL_REPEATS.note(candidate.id << 8 | error as u64) {
-                            use crate::log::{put, put_hex};
-                            let mut line = [0u8; 112];
-                            let mut at = put(&mut line, 0, b"ROLE_ENGINE_PASS_POLL id=");
-                            at = put_hex(&mut line, at, candidate.id);
-                            at = put(&mut line, at, b" code=");
-                            at = put_hex(&mut line, at, error as u64);
-                            at = put(&mut line, at, b" repeats=");
-                            at = put_hex(&mut line, at, n);
-                            at = put(&mut line, at, b"\n");
-                            unsafe { crate::log::write_bytes(&line[..at]) };
+                            crate::log::note(
+                                b"ROLE_ENGINE_PASS_POLL",
+                                &[
+                                    (b" id=", candidate.id),
+                                    (b" code=", error as u64),
+                                    (b" repeats=", n),
+                                ],
+                            );
                         }
                     }
                     return Err(error);
@@ -271,32 +269,20 @@ pub fn pass<'a, S>(
                 let instance = match lookup(storage, id) {
                     Some(instance) => instance,
                     None => {
-                        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-                        {
-                            use crate::log::{put, put_hex};
-                            let mut line = [0u8; 96];
-                            let mut at = put(&mut line, 0, b"ROLE_ENGINE_PASS_LOOKUP id=");
-                            at = put_hex(&mut line, at, id);
-                            at = put(&mut line, at, b"\n");
-                            unsafe { crate::log::write_bytes(&line[..at]) };
-                        }
+                        crate::log::note(
+                            b"ROLE_ENGINE_PASS_LOOKUP",
+                            &[(b" id=", id)],
+                        );
                         return Err(Error::State);
                     }
                 };
                 let posted = match post(instance, now) {
                     Ok(posted) => posted,
                     Err(error) => {
-                        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-                        {
-                            use crate::log::{put, put_hex};
-                            let mut line = [0u8; 96];
-                            let mut at = put(&mut line, 0, b"ROLE_ENGINE_PASS_POST id=");
-                            at = put_hex(&mut line, at, id);
-                            at = put(&mut line, at, b" code=");
-                            at = put_hex(&mut line, at, error as u64);
-                            at = put(&mut line, at, b"\n");
-                            unsafe { crate::log::write_bytes(&line[..at]) };
-                        }
+                        crate::log::note(
+                            b"ROLE_ENGINE_PASS_POST",
+                            &[(b" id=", id), (b" code=", error as u64)],
+                        );
                         return Err(error);
                     }
                 };

@@ -223,15 +223,10 @@ impl Gpu<'_> {
         let native = match self.native.as_ref() {
             Some(native) => native,
             None => {
-                #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-                {
-                    use crate::log::{put, put_hex};
-                    let mut line = [0u8; 96];
-                    let mut at = put(&mut line, 0, b"ROLE_ENGINE_PUBLISH_NONATIVE ticket=");
-                    at = put_hex(&mut line, at, ticket);
-                    at = put(&mut line, at, b"\n");
-                    unsafe { crate::log::write_bytes(&line[..at]) };
-                }
+                crate::log::note(
+                    b"ROLE_ENGINE_PUBLISH_NONATIVE",
+                    &[(b" ticket=", ticket)],
+                );
                 return Err(Error::State);
             }
         };

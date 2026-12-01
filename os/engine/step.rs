@@ -971,15 +971,10 @@ impl<'a> Gpu<'a> {
             task.post_ready(devices)
         });
         if let Err(error) = result {
-            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-            {
-                use crate::log::{put, put_hex};
-                let mut line = [0u8; 96];
-                let mut at = put(&mut line, 0, b"ROLE_ENGINE_POST_READY code=");
-                at = put_hex(&mut line, at, error as u64);
-                at = put(&mut line, at, b"\n");
-                unsafe { crate::log::write_bytes(&line[..at]) };
-            }
+            crate::log::note(
+                b"ROLE_ENGINE_POST_READY",
+                &[(b" code=", error as u64)],
+            );
             return Err(error);
         }
         Ok(false)
@@ -1019,15 +1014,10 @@ impl<'a> Gpu<'a> {
         };
         // Owner-pass work the round depends on, before its devices.
         if let Err(_error) = task.service_round(|step, nodes| native.service(step, nodes)) {
-            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-            {
-                use crate::log::{put, put_hex};
-                let mut line = [0u8; 96];
-                let mut at = put(&mut line, 0, b"ROLE_ENGINE_SERVICE code=");
-                at = put_hex(&mut line, at, _error as u64);
-                at = put(&mut line, at, b"\n");
-                unsafe { crate::log::write_bytes(&line[..at]) };
-            }
+            crate::log::note(
+                b"ROLE_ENGINE_SERVICE",
+                &[(b" code=", _error as u64)],
+            );
             task.refuse(Error::Engine);
             return Err(Error::Engine);
         }
@@ -1042,39 +1032,23 @@ impl<'a> Gpu<'a> {
                         self.device_busy_ns =
                             self.device_busy_ns.saturating_add(completion.busy_ns);
                         if let Err(error) = task.complete(index, completion) {
-                            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-                            {
-                                use crate::log::{put, put_hex};
-                                let mut line = [0u8; 96];
-                                let label = if index == 0 {
-                                    b"ROLE_ENGINE_TASK_COMPLETE code=".as_slice()
-                                } else {
-                                    b"ROLE_ENGINE_CPU_COMPLETE code=".as_slice()
-                                };
-                                let mut at = put(&mut line, 0, label);
-                                at = put_hex(&mut line, at, error as u64);
-                                at = put(&mut line, at, b"\n");
-                                unsafe { crate::log::write_bytes(&line[..at]) };
-                            }
+                            let label = if index == 0 {
+                                b"ROLE_ENGINE_TASK_COMPLETE".as_slice()
+                            } else {
+                                b"ROLE_ENGINE_CPU_COMPLETE".as_slice()
+                            };
+                            crate::log::note(label, &[(b" code=", error as u64)]);
                             return Err(error);
                         }
                     }
                     Ok(None) => {}
                     Err(_error) => {
-                        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-                        {
-                            use crate::log::{put, put_hex};
-                            let mut line = [0u8; 96];
-                            let label = if index == 0 {
-                                b"ROLE_ENGINE_GPU_POLL code=".as_slice()
-                            } else {
-                                b"ROLE_ENGINE_CPU_POLL code=".as_slice()
-                            };
-                            let mut at = put(&mut line, 0, label);
-                            at = put_hex(&mut line, at, _error as u64);
-                            at = put(&mut line, at, b"\n");
-                            unsafe { crate::log::write_bytes(&line[..at]) };
-                        }
+                        let label = if index == 0 {
+                            b"ROLE_ENGINE_GPU_POLL".as_slice()
+                        } else {
+                            b"ROLE_ENGINE_CPU_POLL".as_slice()
+                        };
+                        crate::log::note(label, &[(b" code=", _error as u64)]);
                         task.refuse(Error::Engine);
                         return Err(Error::Engine);
                     }
@@ -1094,15 +1068,10 @@ impl<'a> Gpu<'a> {
         };
         let result = native.retire(proof, output).and(continued);
         if !native.is_idle() {
-            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-            {
-                use crate::log::{put, put_hex};
-                let mut line = [0u8; 96];
-                let mut at = put(&mut line, 0, b"ROLE_ENGINE_NOT_IDLE code=");
-                at = put_hex(&mut line, at, result.err().map_or(0, |e| e as u64));
-                at = put(&mut line, at, b"\n");
-                unsafe { crate::log::write_bytes(&line[..at]) };
-            }
+            crate::log::note(
+                b"ROLE_ENGINE_NOT_IDLE",
+                &[(b" code=", result.err().map_or(0, |e| e as u64))],
+            );
             task.refuse(Error::Engine);
             return Err(Error::Engine);
         }
