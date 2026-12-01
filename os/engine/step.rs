@@ -482,27 +482,6 @@ impl<'a> Gpu<'a> {
         self.mixed = native.mixed();
         self.native = Some(native);
     }
-    /// Load `binding` against `image` and hold the model it yields.
-    pub fn bind_model(
-        &mut self,
-        binding: impl Into<Binding<'a>>,
-        image: &crate::Image,
-    ) -> core::result::Result<(), (Error, Binding<'a>)> {
-        self.hold_model(binding.into().load(image)?);
-        Ok(())
-    }
-    /// Whether this `Gpu` can take a binding: no model or Step held.
-    pub(crate) fn can_bind_model(&self) -> bool {
-        self.native.is_none() && self.task.is_none()
-    }
-    /// The bound model, for callers that read its per-Request state.
-    pub fn model(&self) -> Option<&dyn crate::model::Runtime<'a>> {
-        self.native.as_deref()
-    }
-    /// Whether a model is bound.
-    pub fn is_native(&self) -> bool {
-        self.native.is_some()
-    }
     /// Image lends its original Space/mappings after binding and through park.
     /// # Safety
     /// One owner serializes all Image/model/Store users and retains every
@@ -535,14 +514,6 @@ impl<'a> Gpu<'a> {
         if let Some(ActiveStep::Incremental(step)) = self.task.take() {
             self.spare = step.into_storage();
         }
-    }
-    /// Cancel the WHOLE current Step logically; accepted device work still drains.
-    pub fn cancel_step(&mut self) -> Result<()> {
-        match self.task.as_mut().ok_or(Error::State)? {
-            ActiveStep::Incremental(step) => step.cancel(),
-            ActiveStep::Program(step) => step.cancel(),
-        }
-        Ok(())
     }
     /// The original owner-charged immutable Work copy; retained through Step or
     /// recovery. No borrow of the caller's reusable scheduler batch survives.
@@ -949,12 +920,6 @@ impl<'a> crate::Instance<'a> {
         binding: impl Into<Binding<'a>>,
     ) -> core::result::Result<(), (Error, Binding<'a>)> {
         let binding = binding.into();
-        if self.state() != crate::InstanceState::Activating
-            || self.step_in_flight()
-            || !self.engine.can_bind_model()
-        {
-            return Err((Error::State, binding));
-        }
         let native = binding.load(self.image())?;
         self.complete_activation();
         self.engine.hold_model(native);
