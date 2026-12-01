@@ -420,3 +420,92 @@ impl Context {
 /// It reads `context` and returns `OK`, `INVALID` or `UNSUPPORTED`. A policy
 /// that cannot serve a hook leaves that hook's table as it found it.
 pub type Entry = extern "C" fn(context: *mut Context) -> i32;
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+    use super::*;
+
+    #[test]
+    fn placement_shares_name_only_what_fits() {
+        let none = Placement::NONE;
+        assert_eq!((none.share(), none.automatic()), (None, None));
+        let set = Placement { pcie_num: 40, pcie_auto: 65535, ..none };
+        assert_eq!((set.share(), set.automatic()), (Some(40), Some(65535)));
+        let wide = Placement { pcie_num: 65536, pcie_auto: -2, ..none };
+        assert_eq!((wide.share(), wide.automatic()), (None, None));
+    }
+
+    #[test]
+    fn keep_is_at_most_the_whole_pool() {
+        let keep = |ram_keep| Placement { ram_keep, ..Placement::NONE }.keep();
+        assert_eq!((keep(0), keep(255), keep(256), keep(u32::MAX)), (0, 255, 256, 256));
+    }
+
+    #[test]
+    fn draft_outcome_reads_the_lookup_bit_only() {
+        let flags = |flags| DraftOutcome { flags, ..Default::default() }.lookup();
+        assert!(!flags(0));
+        assert!(flags(DraftOutcome::LOOKUP));
+        assert!(flags(DraftOutcome::LOOKUP | 2));
+        assert!(!flags(2));
+    }
+
+    #[test]
+    fn swap_bits_index_little_endian_within_a_byte() {
+        let mut bits = [0u8; USAGE / 8];
+        bits[0] = 0b0000_0010;
+        bits[USAGE / 8 - 1] = 0b1000_0000;
+        assert!(!Swaps::bit(&bits, 0));
+        assert!(Swaps::bit(&bits, 1));
+        assert!(!Swaps::bit(&bits, 8));
+        assert!(Swaps::bit(&bits, USAGE - 1));
+    }
+
+    #[test]
+    fn join_facts_set_clear_and_ignore_out_of_range() {
+        let mut bits = [0u8; JOIN_BITS];
+        Join::set_fact(&mut bits, 2, 5, true);
+        assert!(Join::fact(&bits, 2, 5));
+        assert!(!Join::fact(&bits, 2, 4));
+        assert!(!Join::fact(&bits, 1, 5));
+        assert_eq!(bits[(2 * JOIN_ENTRIES + 5) / 8], 1 << 5);
+        Join::set_fact(&mut bits, 2, 6, true);
+        Join::set_fact(&mut bits, 2, 5, false);
+        assert!(!Join::fact(&bits, 2, 5) && Join::fact(&bits, 2, 6));
+        // Past the table: reads false and writes change nothing.
+        let last = JOIN_LAYERS as u32 - 1;
+        Join::set_fact(&mut bits, last, JOIN_ENTRIES as u32 - 1, true);
+        assert!(Join::fact(&bits, last, JOIN_ENTRIES as u32 - 1));
+        let before = bits;
+        Join::set_fact(&mut bits, JOIN_LAYERS as u32, 0, true);
+        Join::set_fact(&mut bits, 0, (JOIN_LAYERS * JOIN_ENTRIES) as u32, true);
+        assert_eq!(bits, before);
+        assert!(!Join::fact(&bits, JOIN_LAYERS as u32, 0));
+    }
+
+    #[test]
+    fn default_context_carries_the_version_and_no_tables() {
+        let context = Context::default();
+        assert_eq!((context.version, context.hooks), (VERSION, 0));
+        assert!(context.swaps.is_null() && context.drafts.is_null());
+        assert!(context.join.is_null() && context.states.is_null());
+        assert_eq!(context.placement, Placement::NONE);
+        assert_eq!(context.placement_out, Placement::NONE);
+    }
+
+    #[test]
+    fn with_inputs_points_at_staging_and_sets_the_join_hook_only_with_a_table() {
+        let rows = [StateRow::default(); 3];
+        let plain = Context::default().with_inputs(&rows, None);
+        assert_eq!((plain.states, plain.state_len), (rows.as_ptr(), 3));
+        assert_eq!(plain.hooks & HOOK_JOIN, 0);
+        assert!(plain.join.is_null());
+
+        let mut join = std::boxed::Box::new(unsafe { core::mem::zeroed::<Join>() });
+        let table = &mut *join as *mut Join;
+        let joined = Context::default().with_inputs(&rows[..0], Some(&mut *join));
+        assert_eq!(joined.hooks, HOOK_JOIN);
+        assert_eq!((joined.join, joined.state_len), (table, 0));
+    }
+}
