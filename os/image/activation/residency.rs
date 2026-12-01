@@ -6,7 +6,7 @@
 //! the model's recorded launches address it. This owner holds the
 //! reservations, MMU tickets and mappings on the same `Allocation` slots the
 //! other activation stages use, in one charged frame sized by the part count.
-use super::retirement::Allocation;
+use super::{region, retirement::Allocation};
 use crate::{
     gpu::{device::space::Space, page_tables::Mapping},
     memory::{self, ObjectId},
@@ -48,14 +48,6 @@ pub struct Residency {
     mapped: usize,
     failed: Option<Error>,
 }
-fn place(at: usize, count: usize, size: usize, align: usize) -> Result<(usize, usize)> {
-    let start = at.checked_add(align - 1).ok_or(Error::Capacity)? & !(align - 1);
-    let end = count
-        .checked_mul(size)
-        .and_then(|n| n.checked_add(start))
-        .ok_or(Error::Capacity)?;
-    Ok((start, end))
-}
 impl Residency {
     /// Charge one frame for `count` parts and describe each with `part`.
     /// Nothing is reserved or mapped yet; `poll` does that, one part at a time.
@@ -66,14 +58,14 @@ impl Residency {
         if count == 0 {
             return Err(Error::Invalid);
         }
-        let (parts, end) = place(0, count, size_of::<Part>(), align_of::<Part>())?;
-        let (slots, end) = place(
+        let (parts, end) = region(0, count, size_of::<Part>(), align_of::<Part>())?;
+        let (slots, end) = region(
             end,
             count,
             size_of::<Allocation>(),
             align_of::<Allocation>(),
         )?;
-        let (refs, end) = place(end, count, size_of::<&Mapping>(), align_of::<&Mapping>())?;
+        let (refs, end) = region(end, count, size_of::<&Mapping>(), align_of::<&Mapping>())?;
         let align = align_of::<Part>()
             .max(align_of::<Allocation>())
             .max(align_of::<&Mapping>());
