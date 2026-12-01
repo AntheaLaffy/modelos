@@ -19,9 +19,6 @@ pub const INTERLEAVE_KEY: &str = "29native_q8_1_interleave_kernelEPKNS1_8Q81Bloc
 use crate::flash::program::Parameters;
 
 fn shape(inputs: u32, columns: u32) -> Result<u32> {
-    if inputs == 0 || inputs % 32 != 0 || !(1..=8).contains(&columns) {
-        return Err(Error::Invalid);
-    }
     inputs
         .checked_mul(columns)
         .filter(|&n| n <= i32::MAX as u32)
@@ -77,9 +74,6 @@ impl Interleave {
     /// Original q8_1_il_parts: two int32 planes, then FP32 block scales.
     pub fn new(input: u64, output: u64, inputs: u32, columns: u32) -> Result<Self> {
         shape(inputs, columns)?;
-        if columns == 1 {
-            return Err(Error::Invalid);
-        }
         let cp = match columns {
             2 => 2,
             3 | 4 => 4,
@@ -131,9 +125,6 @@ impl Selection {
     /// selector is the original library value already carried by the Image.
     pub fn new(binding: PromptNativeMmvq, inputs: u32) -> Result<Self> {
         shape(inputs, binding.columns)?;
-        if binding.outputs == 0 || binding.outputs > i32::MAX as u32 {
-            return Err(Error::Invalid);
-        }
         if matches!(binding.kind, 8 | 20) {
             // Q8_0's single-column small_mmvq wrapper is generic in depth
             // and has no per-card row selector. The multi-column adapter
@@ -368,9 +359,6 @@ impl Model<'_> {
             .map(|i| weights.block(i))
             .find_map(|b| b.ok().filter(|b| b.kind == w.kind))
             .ok_or(Error::Missing)?;
-        if block.elements == 0 || w.ne0 % block.elements != 0 || w.native == 0 {
-            return Err(Error::Invalid);
-        }
         let weight = program::locate(
             operands,
             w.native,

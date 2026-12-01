@@ -29,9 +29,6 @@ pub struct Selection {
 }
 /// Original FastDivisorU32's (mp,l,d), not an alternate GPU divider.
 pub fn fast_divisor(d: u32) -> Result<[u32; 3]> {
-    if d == 0 {
-        return Err(gpu::Error::Invalid);
-    }
     let l = 32 - (d - 1).leading_zeros();
     let mp = ((1u128 << 32) * ((1u128 << l) - u128::from(d)) / u128::from(d)) + 1;
     Ok([u32::try_from(mp).map_err(|_| gpu::Error::Bounds)?, l, d])
@@ -43,9 +40,6 @@ fn fd(a: &mut Args, d: u32) -> Result<()> {
     Ok(())
 }
 pub fn q8_bytes(rows: u32, cols: u32) -> Result<u64> {
-    if rows == 0 || cols == 0 {
-        return Err(gpu::Error::Invalid);
-    }
     let width = u64::from(cols).checked_add(511).ok_or(gpu::Error::Bounds)? & !511;
     u64::from(rows)
         .checked_mul(width / 128)
@@ -173,9 +167,6 @@ impl<'image> Model<'image> {
             }
         }
         let entry = best.ok_or(gpu::Error::Unsupported)?;
-        if entry.threads % 64 != 0 || entry.i % 32 != 0 {
-            return Err(gpu::Error::Invalid);
-        }
         let y = rows.div_ceil(entry.i);
         let x = max_rows.div_ceil(entry.j);
         let all = x
