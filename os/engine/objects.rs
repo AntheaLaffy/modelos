@@ -862,13 +862,7 @@ impl<'a> Instance<'a> {
         {
             return Err(Error::State);
         }
-        if let Err(error) = self.refresh_prefix_charge() {
-            crate::log::note(
-                b"ROLE_ENGINE_POLL_PREFIX_CHARGE",
-                &[(b" code=", error as u64)],
-            );
-            return Err(error);
-        }
+        self.refresh_prefix_charge()?;
         self.prefix_ram_grant = None;
         Ok(())
     }
@@ -1128,13 +1122,6 @@ impl<'a> Instance<'a> {
         ) {
             self.placement = next;
             self.engine.set_placement(next);
-            crate::log::note(
-                b"ROLE_POLICY_PLACEMENT",
-                &[
-                    (b" pcie_auto=", next.pcie_auto.map_or(u64::MAX, u64::from)),
-                    (b" jobs=", counters.pool_jobs),
-                ],
-            );
         }
         if let Some(drafts) = self.engine.draft_table() {
             self.loaded.draft(drafts, &inputs);
@@ -1746,23 +1733,6 @@ impl<'a> Instance<'a> {
         // The terminal transport reference has been acknowledged and the
         // engine released its actual reservation. Not an inferred completion
         // from admission, a timeout, or a merely posted model Step.
-        crate::log::note(
-            b"ROLE_REQUEST_RETIRED session=",
-            &[
-                (b"", session),
-                (b" request=", u64::from(r.admission.request)),
-                (b" handle=", u64::from(h.slot)),
-                (b" prompt=", u64::from(r.prompt)),
-                (b" output=", u64::from(r.admission.output)),
-                (b" sequence=", u64::from(r.sequence)),
-                (
-                    b" cancelled=",
-                    u64::from(r.state == RequestState::Cancelled),
-                ),
-                (b" now_ns=", now),
-                (b" image_layout=", self.image.identity().layout),
-            ],
-        );
         self.requests[h.slot as usize] = None;
         self.accounting.live -= 1;
         self.accounting.released += 1;
@@ -1837,21 +1807,9 @@ impl<'a> Instance<'a> {
     /// Publish one step. Admission may continue while its fence is outstanding.
     pub fn submit_step(&mut self) -> Result<bool> {
         if self.flight.is_some() {
-            crate::log::note(
-                b"ROLE_ENGINE_SUBMIT_FLIGHT",
-                &[(b" state=", self.state as u64)],
-            );
             return Err(Error::State);
         }
         if !matches!(self.state, InstanceState::Ready | InstanceState::Quiescing) {
-            crate::log::note(
-                b"ROLE_ENGINE_SUBMIT_STATE",
-                &[
-                    (b" state=", self.state as u64),
-                    (b" live=", self.accounting.live),
-                    (b" act=", u64::from(self.activation.is_some())),
-                ],
-            );
             return Err(Error::State);
         }
         if self.requests.iter().flatten().any(|r| r.restoring.is_some()) {
@@ -2036,10 +1994,7 @@ impl<'a> Instance<'a> {
                 if count != n { flight.first = self.batch[0].handle.slot as usize; }
                 flight.complete = complete;
             },
-            Err(error) => {
-                crate::log::note(b"ROLE_ENGINE_SUBMIT_ERROR code=", &[(b"", error as u64)]);
-                return Err(self.reset_batch());
-            }
+            Err(_) => return Err(self.reset_batch()),
         }
         Ok(true)
     }
@@ -2127,23 +2082,9 @@ impl<'a> Instance<'a> {
         events.fill(None);
         self.refresh_prefix_charge()?;
         if !matches!(self.state, InstanceState::Ready | InstanceState::Quiescing) {
-            crate::log::note(
-                b"ROLE_ENGINE_POLL_STATE",
-                &[
-                    (b" state=", self.state as u64),
-                    (b" flight=", u64::from(self.flight.is_some())),
-                    (b" live=", self.accounting.live),
-                ],
-            );
             return Err(Error::State);
         }
-        if let Err(error) = self.poll_prefix_restores() {
-            crate::log::note(
-                b"ROLE_ENGINE_POLL_RESTORES",
-                &[(b" code=", error as u64)],
-            );
-            return Err(error);
-        }
+        self.poll_prefix_restores()?;
         let Some(mut flight) = self.flight else {
             for r in self.requests.iter_mut().flatten() {
                 if r.state == RequestState::Cancelling && r.restoring.is_none() {
@@ -2216,17 +2157,7 @@ impl<'a> Instance<'a> {
                     return Ok(None);
                 }
                 Ok(true) => {}
-                Err(_error) => {
-                    crate::log::note(
-                        b"ROLE_ENGINE_POLL_BATCH",
-                        &[
-                            (b" code=", _error as u64),
-                            (b" outlen=", self.output.len() as u64),
-                            (b" n=", n as u64),
-                        ],
-                    );
-                    return Err(self.reset_batch());
-                }
+                Err(_) => return Err(self.reset_batch()),
             }
             flight.complete = true;
             self.flight = Some(flight);
@@ -2278,10 +2209,6 @@ impl<'a> Instance<'a> {
                 return Ok((answered_now && emitted != 0).then_some(emitted));
             }
             Err(error) => {
-                crate::log::note(
-                    b"ROLE_ENGINE_POLL_PUBLISH",
-                    &[(b" code=", error as u64)],
-                );
                 return Err(error);
             }
         }

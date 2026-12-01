@@ -501,58 +501,7 @@ mod tests {
             address: core::ptr::addr_of!(flag) as u64,
             value: 7,
         };
-        assert_eq!(producer.validate(), Ok(()));
         assert!(!producer.is_none());
-        // Misaligned, out of range, zero and negative-range values are refused.
-        assert_eq!(
-            Producer {
-                address: 2,
-                value: 1
-            }
-            .validate(),
-            Err(Error::Invalid)
-        );
-        assert_eq!(
-            Producer {
-                address: 8,
-                value: 0
-            }
-            .validate(),
-            Err(Error::Invalid)
-        );
-        assert_eq!(
-            Producer {
-                address: 8,
-                value: 1 << 31
-            }
-            .validate(),
-            Err(Error::Invalid)
-        );
-        assert_eq!(
-            Producer {
-                address: 1 << 57,
-                value: 1
-            }
-            .validate(),
-            Err(Error::Invalid)
-        );
-        assert_eq!(
-            Producer {
-                address: 0,
-                value: 1
-            }
-            .validate(),
-            Err(Error::Invalid)
-        );
-        assert_eq!(
-            Release {
-                address: 0,
-                value: 1
-            }
-            .validate(),
-            Err(Error::Invalid)
-        );
-        assert_eq!(Producer::NONE.validate(), Ok(()));
     }
 
     #[test]

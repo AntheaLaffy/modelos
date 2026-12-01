@@ -136,7 +136,7 @@ impl<'a, G: Copy + Eq> Preparation<'a, G> {
                 extra,
             });
         }
-        let slots = BindingSlots::new(storage[0].ok_or(Error::Invalid)?, storage[1])?;
+        let slots = BindingSlots::new(storage[0].ok_or(Error::Invalid)?, storage[1]);
         Ok(Self {
             image,
             worker_copy_max,

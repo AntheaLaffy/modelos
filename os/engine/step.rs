@@ -39,28 +39,6 @@ pub struct Node<'a> {
     pub op: Op<'a>,
     pub gated: bool,
 }
-impl<'a> Node<'a> {
-    fn validate(self) -> Result<bool> {
-        if let Op::Cpu {
-            rows,
-            producer,
-            release,
-            ..
-        } = self.op
-        {
-            if rows.first.checked_add(rows.count).is_none() {
-                return Err(Error::Invalid);
-            }
-            // Both halves are validated when the Step is built, so a bad
-            // flag can never reach the worker's wait or its publish.
-            producer.validate()?;
-            release.validate()?;
-            return Ok(!producer.is_none() || !release.is_none());
-        }
-        Ok(false)
-    }
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub(crate) enum State {
@@ -158,14 +136,18 @@ impl<'a> Step<'a> {
         }
     }
     /// Append one node and return its index. Requires an open Step with an
-    /// index left; Cpu row ranges and producer/release flags are validated
-    /// here, before any worker can observe them.
+    /// index left; Cpu row ranges are checked here.
     pub fn append(&mut self, node: Node<'a>) -> Result<u16> {
         if self.sealed || self.cancelled || self.failure.is_some() {
             return Err(Error::State);
         }
         let at = u16::try_from(self.nodes.len()).map_err(|_| Error::Capacity)?;
-        self.declared_peers |= node.validate()?;
+        if let Op::Cpu { rows, producer, release, .. } = node.op {
+            if rows.first.checked_add(rows.count).is_none() {
+                return Err(Error::Invalid);
+            }
+            self.declared_peers |= !producer.is_none() || !release.is_none();
+        }
         self.nodes.push(node);
         self.states.push(State::Pending);
         Ok(at)

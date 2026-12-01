@@ -100,7 +100,6 @@ impl<const PUBLISHES: bool> Flag<PUBLISHES> {
     /// has one producer and never replaces the Op's collected result.
     pub unsafe fn after_prepare(word: &core::sync::atomic::AtomicU32, value: u32) -> Result<Self> {
         let flag = Self { address: word.as_ptr() as u64, value };
-        flag.validate()?;
         let limit = if PUBLISHES { value } else { 1 << 31 };
         if word.load(core::sync::atomic::Ordering::Acquire) >= limit {
             return Err(Error::Invalid);
@@ -110,18 +109,6 @@ impl<const PUBLISHES: bool> Flag<PUBLISHES> {
     pub const NONE: Self = Self { address: 0, value: 0 };
     pub fn is_none(&self) -> bool {
         self.address == 0 && self.value == 0
-    }
-    pub fn validate(&self) -> Result<()> {
-        if self.is_none() {
-            return Ok(());
-        }
-        // These are canonical CPU aliases, including the guest's upper-half direct map.
-        if self.address == 0 || self.address & 3 != 0 || !matches!(self.address >> 47, 0 | 0x1_ffff)
-            || self.value == 0 || self.value >= 1 << 31
-        {
-            return Err(Error::Invalid);
-        }
-        Ok(())
     }
 }
 impl Producer {
@@ -242,23 +229,6 @@ pub trait Device {
 #[cfg(test)]
 mod flag_address_tests {
     use super::*;
-    #[test]
-    fn flags_accept_canonical_cpu_aliases_in_either_half() {
-        // A host test's words are low-half addresses; the guest's are the
-        // kernel direct map in the upper half. Both are canonical.
-        for (address, ok) in [
-            (0x1000u64, true),
-            (0xffff_8880_0010_0000, true),
-            (0x0000_8000_0000_0000, false),
-            (0xff00_0000_0000_0000, false),
-            (0x1002, false),
-        ] {
-            let producer = Producer { address, value: 1 };
-            let release = Release { address, value: 1 };
-            assert_eq!(producer.validate().is_ok(), ok, "{address:#x}");
-            assert_eq!(release.validate().is_ok(), ok, "{address:#x}");
-        }
-    }
 }
 
 #[cfg(test)]

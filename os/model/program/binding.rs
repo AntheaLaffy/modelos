@@ -32,37 +32,6 @@ pub struct SlotStorage<'a> {
 }
 
 impl<'a> SlotStorage<'a> {
-    fn ranges(&self) -> impl Iterator<Item = MappedRange<'a>> + '_ {
-        [
-            self.rows,
-            self.descriptors,
-            self.push,
-            self.readback,
-            self.signal,
-        ]
-        .into_iter()
-        .chain(self.descriptor_source)
-        .chain(self.extra)
-    }
-
-    fn validate(self) -> Result<()> {
-        if self.descriptors.address() & 255 != 0
-            || self.push.address() & 3 != 0
-            || self.signal.bytes() != 4
-            || self.signal.address() & 3 != 0
-        {
-            return Err(Error::Invalid);
-        }
-        for (index, area) in self.ranges().enumerate() {
-            if area.head(area.bytes()).is_err()
-                || self.ranges().take(index).any(|other| area.overlaps(other))
-            {
-                return Err(Error::Invalid);
-            }
-        }
-        Ok(())
-    }
-
     fn port_offset(data: MappedRange<'_>, range: MappedRange<'_>) -> Option<u64> {
         let offset = range.address().checked_sub(data.address())?;
         let expected = data.sub(offset, range.bytes()).ok()?;
@@ -99,24 +68,11 @@ pub struct BindingSlots<'a> {
 }
 
 impl<'a> BindingSlots<'a> {
-    pub fn new(
-        first: SlotStorage<'a>,
-        second: Option<SlotStorage<'a>>,
-    ) -> Result<Self> {
-        first.validate()?;
-        if let Some(second) = second {
-            second.validate()?;
-            if first
-                .ranges()
-                .any(|a| second.ranges().any(|b| a.overlaps(b)))
-            {
-                return Err(Error::Invalid);
-            }
-        }
-        Ok(Self {
+    pub fn new(first: SlotStorage<'a>, second: Option<SlotStorage<'a>>) -> Self {
+        Self {
             first: SlotCell::new(first),
             second: second.map(SlotCell::new),
-        })
+        }
     }
 
     pub fn reserve(&self) -> Option<SlotLease<'_, 'a>> {

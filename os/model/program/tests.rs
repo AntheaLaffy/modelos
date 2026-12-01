@@ -77,7 +77,7 @@ fn busy_preserves_preparation_and_cancel_waits_for_exact_ticket() {
     let held = Rc::new(());
     let mut memory = test_support::Owner::new();
     let mapping = memory.map_in(crate::memory::Tier::Ram, 0x500000000, 32768);
-    let slots = BindingSlots::new(areas(&mapping), None).unwrap();
+    let slots = BindingSlots::new(areas(&mapping), None);
     let slot = slots.reserve().unwrap();
     let floor = 1024;
     let serial = StepId::reserve_after(floor).unwrap();
@@ -162,7 +162,7 @@ fn one_recording_rebinds_readback_and_holds_two_slots_through_fences() {
     let b = owner.map_in(Tier::Ram, 0x600000000, 32768);
     let slot_storage = |mapping| SlotStorage { descriptor_source: None, ..areas(mapping) };
     let original = slot_storage(&a);
-    let slots = BindingSlots::new(original, Some(slot_storage(&b))).unwrap();
+    let slots = BindingSlots::new(original, Some(slot_storage(&b)));
     let first = slots.reserve().unwrap();
     let second = slots.reserve().unwrap();
     assert_ne!(first.index(), second.index());

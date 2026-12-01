@@ -62,8 +62,6 @@ impl Repeats {
     }
 }
 #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-static POLL_REPEATS: Repeats = Repeats::new();
-#[cfg(all(feature = "kernel", target_os = "none", not(test)))]
 static SITE_REPEATS: Repeats = Repeats::new();
 
 /// The runlist a device channel belongs to, if the owner gave it one. A
@@ -181,25 +179,7 @@ pub fn pass<'a, S>(
         };
         let was_in_flight = instance.step_in_flight();
         if instance.needs_poll() {
-            let emitted = match poll(instance, &mut events[pass.events..], now) {
-                Ok(emitted) => emitted,
-                Err(error) => {
-                    #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-                    {
-                        if let Some(n) = POLL_REPEATS.note(candidate.id << 8 | error as u64) {
-                            crate::log::note(
-                                b"ROLE_ENGINE_PASS_POLL",
-                                &[
-                                    (b" id=", candidate.id),
-                                    (b" code=", error as u64),
-                                    (b" repeats=", n),
-                                ],
-                            );
-                        }
-                    }
-                    return Err(error);
-                }
-            };
+            let emitted = poll(instance, &mut events[pass.events..], now)?;
             pass.polled += emitted;
             pass.events += emitted;
             // A Step is observed on the poll that answers it, which is its
@@ -268,23 +248,11 @@ pub fn pass<'a, S>(
                 }
                 let instance = match lookup(storage, id) {
                     Some(instance) => instance,
-                    None => {
-                        crate::log::note(
-                            b"ROLE_ENGINE_PASS_LOOKUP",
-                            &[(b" id=", id)],
-                        );
-                        return Err(Error::State);
-                    }
+                    None => return Err(Error::State),
                 };
                 let posted = match post(instance, now) {
                     Ok(posted) => posted,
-                    Err(error) => {
-                        crate::log::note(
-                            b"ROLE_ENGINE_PASS_POST",
-                            &[(b" id=", id), (b" code=", error as u64)],
-                        );
-                        return Err(error);
-                    }
+                    Err(error) => return Err(error),
                 };
                 if posted != 0 {
                     let index = ids[..count]
@@ -876,7 +844,6 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
     #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
     {
         if result.is_ok() {
-            POLL_REPEATS.clear();
             SITE_REPEATS.clear();
         }
     }
