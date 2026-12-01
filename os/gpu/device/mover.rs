@@ -98,12 +98,8 @@ impl<'a, 'c> Mover<'a, 'c> {
         self.extra = extra;
     }
     /// Hold a stage's prepared Program for its `Op::Gpu` node.
-    pub fn prepare_gpu(&mut self, submission: Submission<'a>) -> Result<()> {
-        if self.gpu.is_some() || self.gpu_installed {
-            return Err(Error::State);
-        }
+    pub fn prepare_gpu(&mut self, submission: Submission<'a>) {
         self.gpu = Some(submission);
-        Ok(())
     }
     /// Whether a Move is in flight.
     pub fn in_flight(&self) -> bool {

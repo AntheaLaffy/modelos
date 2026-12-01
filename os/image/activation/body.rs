@@ -1749,10 +1749,8 @@ impl Body {
         &mut self,
         submission: crate::gpu::execution::Submission<'static>,
     ) -> Result<()> {
-        self.gpu
-            .as_mut()
-            .ok_or(Error::State)?
-            .prepare_gpu(submission)
+        self.gpu.as_mut().ok_or(Error::State)?.prepare_gpu(submission);
+        Ok(())
     }
     /// A stage's Program as a node of this Step on the copy engine.
     pub(crate) fn append_gpu_op(&mut self, node: Node<'static>) -> Result<u16> {

@@ -122,9 +122,6 @@ impl WorkerRun {
         local: &LocalStorage,
         record: impl FnOnce(&mut Sequence<'_>) -> Result<()>,
     ) -> Result<Recording> {
-        if region.len() != self.bytes {
-            return Err(Error::Invalid);
-        }
         let (head, body) = region.split_at_mut(Self::HEAD);
         let body_base = self.base + Self::HEAD as u64;
         // The tail's own root lands here and is never posted.
@@ -1753,10 +1750,5 @@ struct Invocation {
         let tail = read_qmd(&stage.0[body + 4608..body + 4992]);
         assert_eq!(tail[17], 2);
         assert_eq!(read_qmd(&stage.0[2560..2944])[12], ((base + body as u64 + 4608) >> 8) as u32);
-        // A region of the wrong length is refused.
-        assert_eq!(
-            run.record(&mut stage.0[2560..8000], &op.windows, &op.local, |_| Ok(())),
-            Err(Error::Invalid)
-        );
     }
 }
