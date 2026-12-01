@@ -185,6 +185,7 @@ unsafe fn init_one(device: &mut Device, index: u16) -> Result<(), Error> {
         index,
         QUEUE_MAX as u16,
         nic.held_ring.as_ref().unwrap(),
+        0,
         &mut nic.queue,
     )
     .map_err(|_| Error::Engine)?;

@@ -671,7 +671,7 @@ impl ModelDisk {
         let pointers = records.pointer().cast::<VirtioBlockQueue>();
         for index in 0..count {
             let mut queue = virtio::Queue::empty();
-            virtio::bind_queue_at(
+            virtio::bind_queue(
                 &device,
                 index as u16,
                 QUEUE_MAX as u16,

@@ -463,22 +463,9 @@ pub unsafe fn queue_count(device: &Device) -> u16 {
 /// # Safety
 /// The caller's `maximum_entries` matches its retained per-entry buffers.
 /// `ring`'s object stays live for the device's life, and `queue` is only
-/// used through this binding.
+/// used through this binding. Every live ring has a distinct, aligned extent
+/// at `offset` and the whole Object stays pinned through device drainage or reset.
 pub unsafe fn bind_queue(
-    device: &Device,
-    index: u16,
-    maximum_entries: u16,
-    ring: &crate::memory::MemoryRegion<crate::memory::CoherentRam>,
-    queue: &mut Queue,
-) -> Result<u16, i32> {
-    bind_queue_at(device, index, maximum_entries, ring, 0, queue)
-}
-
-/// Bind one split ring in a disjoint region of the caller's charged Object.
-/// # Safety
-/// As for `bind_queue`; every live ring has a distinct, aligned extent and
-/// the whole Object stays pinned through device drainage or reset.
-pub unsafe fn bind_queue_at(
     device: &Device,
     index: u16,
     maximum_entries: u16,
