@@ -1510,15 +1510,11 @@ impl<'a> FlashSlot<'a> {
                 .get(index)
                 .map_err(|_| Error::Invalid)?;
             let per_run = packet_run(&template, PACKET_BUDGET).map_err(|_| Error::Capacity)?;
-            let from = match self.requests[round.request].as_mut() {
-                Some(request) => {
-                    if request.packet_cursor >= template.pushes() || rows.is_none() {
-                        request.packet_cursor = 0;
-                    }
-                    core::mem::take(&mut request.packet_cursor)
-                }
-                None => return Err(Error::State),
-            };
+            let request = self.requests[round.request].as_mut().ok_or(Error::State)?;
+            if request.packet_cursor >= template.pushes() || rows.is_none() {
+                request.packet_cursor = 0;
+            }
+            let from = core::mem::take(&mut request.packet_cursor);
             let count = per_run.min(template.pushes().saturating_sub(from));
             round.packets = (from, count);
             round.final_run = from + count >= template.pushes();
@@ -1704,10 +1700,7 @@ impl<'a> FlashSlot<'a> {
             }
         };
         round.decision = decision.map(|(task, _)| task);
-        let prepared = match self.device.as_mut() {
-            Some(device) => device.prepare(submission),
-            None => Err(Error::State),
-        };
+        let prepared = self.device.as_mut().ok_or(Error::State).and_then(|d| d.prepare(submission));
         if let Err(error) = prepared {
             self.storage = self.program.take().map(Compiled::into_storage);
             return Err(error);
@@ -2446,16 +2439,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                         return Err(Error::Invalid);
                     }
                 }
-                let request = match self.requests[round.request].as_mut() {
-                    Some(request) => request,
-                    None => {
-                        note(
-                            b"ROLE_GRAPH_MISSING_REQUEST serial=",
-                            &[(b"", self.serial), (b" slot=", round.request as u64)],
-                        );
-                        return Err(Error::State);
-                    }
-                };
+                let request = self.requests[round.request].as_mut().ok_or(Error::State)?;
                 // A prefill forward's earlier runs leave the frontier and the
                 // cursor where they are, so the engine asks again and the
                 // next run continues; the run that replays the last
