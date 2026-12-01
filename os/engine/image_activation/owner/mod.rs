@@ -431,7 +431,7 @@ impl Owner {
         placed
     }
     pub(crate) fn set_copy_table(&self, table: crate::gpu::copy::Table) {
-        self.copies.set_table(table);
+        self.copies.pool.set_table(table);
     }
     pub(crate) fn set_schedule_table(&mut self, table: crate::engine::policy::schedule::Table) {
         self.schedule_table = table;

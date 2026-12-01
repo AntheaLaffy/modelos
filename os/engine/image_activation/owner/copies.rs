@@ -3,7 +3,7 @@
 //! the control probe and counter epochs on the same owner pass.
 use crate::{
     gpu::{
-        copy::{Lease, Pool, Table, Taken},
+        copy::{Lease, Pool, Taken},
         device::{channels::Channels, counter_clear::Clear, space::Space},
     },
     Error, Result,
@@ -11,7 +11,7 @@ use crate::{
 use alloc::{boxed::Box, vec::Vec};
 
 pub(super) struct Copies {
-    pool: Box<Pool<'static>>,
+    pub(super) pool: Box<Pool<'static>>,
     pending: Vec<Taken<'static>>,
     probe: Option<Lease<'static>>,
     clear: Option<Box<Clear>>,
@@ -34,9 +34,6 @@ impl Copies {
     /// Instance, including failed users, through reset.
     unsafe fn pool(&self) -> &'static Pool<'static> {
         &*(&*self.pool as *const Pool<'static>)
-    }
-    pub(super) fn set_table(&self, table: Table) {
-        self.pool.set_table(table);
     }
 
     /// # Safety
