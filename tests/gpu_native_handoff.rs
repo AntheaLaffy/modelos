@@ -162,14 +162,18 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
             .add(16384)
             .cast::<UnsafeCell<u32>>()
     };
-    let packet = modelos_core::gpu::dma::DmaCopy {
+    let mut packet = [0u32; 17];
+    modelos_core::gpu::dma::batch(
+        &[modelos_core::gpu::dma::DmaCopy {
         source: context.arena().address + 20480,
         destination: context.arena().address + 24576,
         bytes: 4,
         release: context.arena().address + 16384,
         value: 17,
-    }
-    .build();
+        }],
+        &mut packet,
+    )
+    .unwrap();
     unsafe {
         std::ptr::copy_nonoverlapping(
             packet.as_ptr(),

@@ -42,10 +42,6 @@ pub fn semaphore(address: u64, value: u32, timestamp: bool) -> [u32; 8] {
 impl DmaCopy {
     /// Encode one ordered transfer and its SYS release for the owner-held
     /// mappings. The owner keeps both mappings through that release.
-    pub fn build(&self) -> [u32; 17] {
-        self.packet(false)
-    }
-
     pub(super) fn packet(&self, pipelined: bool) -> [u32; 17] {
         let disable_plc = 1 << 26;
         [

@@ -179,14 +179,18 @@ fn copy_h_uses_actual_ce_sys_release_and_closed_runs_finish() {
     seq.kernel(&p, &template, &[0; 8], [1, 1, 1], [256, 1, 1], 0, None)
         .unwrap();
     assert_eq!(seq.finish().unwrap().words, 62);
-    let packet = modelos_core::gpu::dma::DmaCopy {
+    let mut packet = [0u32; 17];
+    modelos_core::gpu::dma::batch(
+        &[modelos_core::gpu::dma::DmaCopy {
         source: 0x600020000,
         destination: 0x600030000,
         bytes: 4096,
         release: flag.range().address(),
         value: 7,
-    }
-    .build();
+        }],
+        &mut packet,
+    )
+    .unwrap();
     assert_eq!(&push[29..46], &packet);
     assert_eq!(
         &push[46..52],
@@ -269,14 +273,18 @@ fn resident_descriptors_publish_before_one_dependent_root() {
         (done.kernels, done.roots, done.copies, done.words),
         (2, 1, 1, 46)
     );
-    let copy = modelos_core::gpu::dma::DmaCopy {
+    let mut copy = [0u32; 17];
+    modelos_core::gpu::dma::batch(
+        &[modelos_core::gpu::dma::DmaCopy {
         source: 0x400000000,
         destination: 0x500000000,
         bytes: done.bytes as u32,
         release: 0x60000a000,
         value: 1,
-    }
-    .build();
+        }],
+        &mut copy,
+    )
+    .unwrap();
     assert_eq!(&push[..17], &copy);
     assert_eq!(
         &push[17..23],
@@ -370,14 +378,18 @@ fn refreshing_operand_copy_preserves_root_and_completion_dependency() {
         bytes: 8192,
     };
     CopySlot::patch(&[(slot, operands)], &mut push).unwrap();
-    let expected = modelos_core::gpu::dma::DmaCopy {
+    let mut expected = [0u32; 17];
+    modelos_core::gpu::dma::batch(
+        &[modelos_core::gpu::dma::DmaCopy {
         source: 0x400001000,
         destination: 0x700002000,
         bytes: 8192,
         release: 0x60000a000,
         value: 1,
-    }
-    .build();
+        }],
+        &mut expected,
+    )
+    .unwrap();
     assert_eq!(&push[..17], &expected);
     assert_eq!(&push[17..done.words], &commands[17..done.words]);
     assert_eq!(stage.0, descriptors);
