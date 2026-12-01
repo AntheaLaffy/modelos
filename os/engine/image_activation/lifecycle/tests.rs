@@ -23,7 +23,6 @@ impl Retained {
                     returned: None,
                     evicting_ram: false,
                     wake_ram: 0,
-                    hold_yielded: false,
                     shrinking: None,
                     pressure: false,
                     yielded_for: None,

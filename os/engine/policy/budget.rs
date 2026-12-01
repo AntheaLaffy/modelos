@@ -81,12 +81,6 @@ pub fn admit_ram(need: u64, free: u64, reclaim: impl FnOnce() -> bool) -> RamAdm
 /// state, pending copies and anything a GPU reader maps are in no row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reclaim {
-    /// The wake hold of another Retained Instance that has no demand
-    /// pending (no placement request, no request waiting for it): RAM held
-    /// back for a wake nobody asked for, worth nothing until a request
-    /// comes. The least valuable such Instance yields its hold first; the
-    /// hold is taken again as soon as that Instance has demand.
-    IdleHolds,
     /// Another Instance's idle saved prefixes, the Instance whose RAM is
     /// worth least per byte first (`park_order` over the RAM each holds).
     SavedPrefixes,
@@ -100,12 +94,10 @@ pub enum Reclaim {
     /// way finishes before another is chosen.
     IdleNeighbour,
 }
-/// The RAM table. A hold nobody's demand stands behind costs nothing now
-/// (its Instance takes it back with its next request); a neighbour's idle
+/// The RAM table. A neighbour's idle
 /// prefixes and pool surplus cost no wake; an idle neighbour's eviction
 /// costs that neighbour's next wake.
-pub const RAM_RECLAIM: [Reclaim; 4] = [
-    Reclaim::IdleHolds,
+pub const RAM_RECLAIM: [Reclaim; 3] = [
     Reclaim::SavedPrefixes,
     Reclaim::PoolSurplus,
     Reclaim::IdleNeighbour,
