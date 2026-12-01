@@ -50,7 +50,6 @@ impl Context {
             || w[26] != 0
             || w[27] != 1024
             || w[28] != 8192
-            || w[29] != w[8] + w[9]
             || w[30] != 4096
             || w[31] == 0
             || w[31] & 4095 != 0
@@ -62,7 +61,6 @@ impl Context {
             || w[34] != 0xcab5
             || w[35] == 0
             || w[35] > u32::MAX as u64
-            || w[35] == w[5]
         {
             return Err(Error::Invalid);
         }
@@ -345,15 +343,9 @@ impl<'a> Contexts<'a> {
         let mut view = Self { tape, count: 0 };
         let mut offset = 0;
         while offset < tape.len() {
-            let (kind, address, value, payload, next) = record(tape, offset)?;
+            let (kind, _, _, payload, next) = record(tape, offset)?;
             if kind == 30 {
-                if address != 0 || value != 0 {
-                    return Err(Error::Invalid);
-                }
-                let context = Context::parse(payload)?;
-                if view.count == 0 && context.role() != Engine::Compute {
-                    return Err(Error::Invalid);
-                }
+                Context::parse(payload)?;
                 view.count = view.count.checked_add(1).ok_or(Error::Bounds)?;
             }
             offset = next;
