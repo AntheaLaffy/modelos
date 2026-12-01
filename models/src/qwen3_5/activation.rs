@@ -485,6 +485,12 @@ impl<'a> port::Model<'a> for Context<'a> {
             slot.as_mut().unwrap().attach_mtp_worker(worker, cpu);
             // Publish only after the returned Binding owns the device and
             // worker reference. Even wake refusal keeps that same Binding.
+            if let Err(error) = worker.publish() {
+                return Err(BindFailure::Binding(
+                    error,
+                    slot.as_mut().unwrap().binding().expect("retained binding"),
+                ));
+            }
         }
         let retained = slot
             .as_mut()
