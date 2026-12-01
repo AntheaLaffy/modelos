@@ -945,9 +945,7 @@ impl<'a> crate::Instance<'a> {
     /// Finish a park only with the Image owner's final real retirement Step.
     pub(crate) fn complete_model_park(&mut self, step: u64) -> Result<()> {
         self.engine.complete_placement(step)?;
-        if !self.poll_placement()? {
-            return Err(Error::State);
-        }
+        self.poll_placement()?;
         self.placement_weights(0, 0)?;
         Ok(())
     }
