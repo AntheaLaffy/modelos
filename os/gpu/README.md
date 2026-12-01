@@ -55,8 +55,8 @@ are counted. Access attribution returns a borrowed Mapping observation;
 `memory::access::KvUsage` keeps versioned per-Object counts.
 `page_tables::demand` batches admitted KV first-touch mappings, waits all MMU
 fences and issues one replay; it serves a fault once an Image declares a demand
-range. Counter epoch changes require old notifications drained and the actual
-clear fence.
+range. A mapping change under the counter requires old notifications drained and
+the actual clear fence.
 
 Platform channel/PCI/BAR/drain/cache handoff and Engine serving integration are
 still incomplete. CPU Object/PTE/command/Step checks do not qualify physical

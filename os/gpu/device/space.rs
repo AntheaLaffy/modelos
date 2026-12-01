@@ -158,11 +158,29 @@ struct State<'a> {
 }
 /// Sampling follows the counter clear: the owner's mapping change sets `Off`,
 /// which also voids a clear still in flight, so only an unchanged clear arms.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum CounterState {
     Off,
     Clearing,
     Armed,
+}
+/// What happens to the counter: the owner changes a mapping, posts the clear
+/// Step, or that Step completes.
+#[derive(Clone, Copy)]
+enum CounterEvent {
+    Remap,
+    Clear,
+    Cleared,
+}
+impl CounterState {
+    fn on(self, event: CounterEvent) -> Self {
+        match (event, self) {
+            (CounterEvent::Remap, _) => Self::Off,
+            (CounterEvent::Clear, _) => Self::Clearing,
+            (CounterEvent::Cleared, Self::Clearing) => Self::Armed,
+            (CounterEvent::Cleared, state) => state,
+        }
+    }
 }
 /// Charged retained GPU address-space owner issued only from actual Booted.
 /// No automatic destructor unpins tables, frees objects or reclaims a VA.
@@ -746,13 +764,13 @@ impl<'a> Space<'a> {
     pub unsafe fn service_events(&mut self) -> memory::Result<super::events::Counts> {
         self.service_events_with(|_, _, _| {}, |_, _| {})
     }
-    /// A sample is delivered only under the original active clear/drain epoch,
+    /// A sample is delivered only while the counter is armed (its clear completed with no mapping change since),
     /// observed configuration and an actual rooted channel identity. A fault
     /// goes to `faulted` with the binding of the channel instance it names;
     /// one no binding names is only reported.
     /// # Safety
     /// Same serialized owner as service_events. The callbacks read retained
-    /// mappings only and cannot change this Space's mappings/config/epoch.
+    /// mappings only and cannot change this Space's mappings/config/counter state.
     pub unsafe fn service_events_with(
         &mut self,
         mut observed: impl FnMut(
@@ -861,7 +879,7 @@ impl<'a> Space<'a> {
         pool: &crate::memory::state::kv::KvPool<P>,
     ) -> memory::Result<bool> {
         let s = &mut *self.state;
-        s.counter = CounterState::Off;
+        s.counter = s.counter.on(CounterEvent::Remap);
         objects::with_memory(|memory| {
             tail.map_heads(
                 pool,
@@ -883,7 +901,7 @@ impl<'a> Space<'a> {
     ) -> memory::Result<bool> {
         let s = &mut *self.state;
         if !tail.is_empty() {
-            s.counter = CounterState::Off;
+            s.counter = s.counter.on(CounterEvent::Remap);
         }
         objects::with_memory(|memory| {
             tail.release(s.tables.as_mut().unwrap(), memory, s.mmu.as_mut().unwrap())
@@ -895,7 +913,7 @@ impl<'a> Space<'a> {
     /// # Safety
     /// The serialized owner pass posting the counter clear Step.
     pub(crate) unsafe fn begin_counter_clear(&mut self) {
-        (*self.state).counter = CounterState::Clearing;
+        (*self.state).counter = (*self.state).counter.on(CounterEvent::Clear);
     }
     /// One tick of the original counter notification producer's DMA drainage.
     pub(crate) unsafe fn pause_counter_notifications(&mut self) -> memory::Result<bool> {
@@ -919,7 +937,7 @@ impl<'a> Space<'a> {
             .as_mut()
             .ok_or(memory::Error::Invalid)?
             .restart(&mut port)?;
-        state.counter = CounterState::Armed;
+        state.counter = state.counter.on(CounterEvent::Cleared);
         Ok(true)
     }
     /// The actual acknowledged private root/identity, not a model-ready flag.
@@ -939,7 +957,7 @@ impl<'a> Space<'a> {
         Ok(unsafe { &*self.state }.domain)
     }
     /// Rooted identity observed through this Space's acknowledged native
-    /// allocation and actual INST PDB. It grants no sampling/clear epoch.
+    /// allocation and actual INST PDB. It grants no counter clear.
     pub fn channel_binding(
         &self,
         channel: u32,
@@ -1177,7 +1195,7 @@ impl<'a> Space<'a> {
         };
         let s = &mut *self.state;
         if matches!(object.kind, Kind::KvBlock | Kind::Tensor) {
-            s.counter = CounterState::Off;
+            s.counter = s.counter.on(CounterEvent::Remap);
         }
         let quiet = Quiescent::after_work_fence();
         match objects::with_memory(|m| {
@@ -1313,7 +1331,7 @@ impl Space<'_> {
                             .get(object)
                             .is_ok_and(|object| matches!(object.kind, Kind::KvBlock | Kind::Tensor))
                         {
-                            state.counter = CounterState::Off;
+                            state.counter = state.counter.on(CounterEvent::Remap);
                         }
                     }
                 }
@@ -1329,5 +1347,26 @@ impl Space<'_> {
     /// Free only the original unpinned backing after its users/MMU fenced.
     pub fn free(&mut self, id: ObjectId) -> memory::Result<()> {
         unsafe { objects::with_memory(|m| m.free(id)) }
+    }
+}
+
+#[cfg(test)]
+mod counter_tests {
+    use super::{CounterEvent::*, CounterState::*};
+    #[test]
+    fn a_clear_arms_the_counter_only_when_no_mapping_changed_since_it_began() {
+        assert_eq!(Off.on(Clear), Clearing);
+        assert_eq!(Clearing.on(Cleared), Armed);
+        // A mapping change while the clear is in flight voids it: the
+        // completion that follows leaves the counter off.
+        assert_eq!(Clearing.on(Remap), Off);
+        assert_eq!(Clearing.on(Remap).on(Cleared), Off);
+        // A mapping change disarms; a completion nothing is waiting for
+        // changes nothing.
+        assert_eq!(Armed.on(Remap), Off);
+        assert_eq!(Armed.on(Cleared), Armed);
+        assert_eq!(Off.on(Cleared), Off);
+        // The next clear after the change arms again.
+        assert_eq!(Clearing.on(Remap).on(Clear).on(Cleared), Armed);
     }
 }

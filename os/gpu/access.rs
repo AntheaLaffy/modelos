@@ -59,7 +59,7 @@ pub const GB100: Registers = Registers {
 /// Counter 0's actual VF CONFIG word, from GB100's published dev_vm.h.
 const CONFIG: u64 = 0xb83100;
 /// Observed configuration only. It proves neither channel identity nor a
-/// counter-clear/notification epoch; those remain the attribution owner's job.
+/// counter clear; those remain the attribution owner's job.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Configuration(u32);
 impl Configuration {
@@ -230,7 +230,7 @@ impl<'a> Buffer<'a> {
     /// drainage. No storage/channel is replaced and no old VALID bit survives.
     /// # Safety
     /// The original privileged clear Step fenced after stop. Serialized owner
-    /// excludes mapping reuse/config writers through the new epoch publication.
+    /// excludes mapping reuse/config writers until the counter restarts.
     pub unsafe fn restart(&mut self, io: &mut impl Io) -> Result<()> {
         if !self.stopped {
             return Err(Error::Busy);
@@ -307,7 +307,7 @@ pub fn sampled(event: Event, binding: &Binding, granule: u64) -> Result<Option<(
 /// # Safety
 /// Binding and mappings belong to the same retained channel/PDB. Before any
 /// mapping/version change, drain old notifications and fence the actual clear;
-/// GVA notifications contain no Object epoch. This does not qualify a device.
+/// GVA notifications carry no Object identity. This does not qualify a device.
 pub unsafe fn attribute<'a>(
     event: Event,
     binding: &Binding,
