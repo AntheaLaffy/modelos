@@ -696,6 +696,20 @@ fn kv_divide() -> Frame {
     f.slots = vec![(0, 616), (1, 624), (2, 632)];
     f
 }
+/// The BF16 to NVFP4 quantization, 52 bytes. Arguments: batches rows columns
+/// padded_columns scale_layout. Operands: input, scale, output, scale factors.
+fn fp4_quant() -> Frame {
+    let mut f = pointers(52, 5, 0, &[(0, 4, 0), (4, 4, 1), (8, 4, 2), (12, 4, 3), (48, 4, 4)]);
+    f.slots = vec![(0, 16), (1, 24), (2, 32), (3, 40)];
+    f
+}
+/// The fused SiLU, multiply and NVFP4 quantization, 56 bytes. Arguments: rows
+/// columns silu experts. Operands: input, scale, output, scale factors, mask.
+fn fp4_silu_quant() -> Frame {
+    let mut f = pointers(56, 4, 0, &[(0, 4, 0), (4, 4, 1), (48, 1, 2), (52, 4, 3)]);
+    f.slots = (0..5).map(|i| (i, 8 + 8 * i)).collect();
+    f
+}
 /// The nine parallel GDN prefill entries and the strided Q/K/V materialization:
 /// `(name, bytes, pointers, [(offset, width, argument)])`. Arguments are the
 /// words listed, in the order of first use.
@@ -1023,7 +1037,7 @@ pub fn matrix() -> Vec<u8> {
         qk_norm(), rope(), kv_store(), silu(), decode_partial(), decode_merge(), metadata(), extend(),
         embedding(), cast(), argmax(), gdn_convolution(), gdn_recurrence(), gdn_norm(), gdn_mtp(),
         rope_mtp(), rope_packed(), sigmoid_gate(), kv_store_fp8(), fp8_quant(), fp8_gemv(),
-        paged_attention(), attention_merge(), float8(), logits_cast(), kv_divide(),
+        paged_attention(), attention_merge(), float8(), logits_cast(), kv_divide(), fp4_quant(), fp4_silu_quant(),
     ]
     .into_iter()
     .chain((0..PREFILL.len()).map(prefill))
@@ -1048,7 +1062,7 @@ pub fn matrix() -> Vec<u8> {
         "rms_norm", "add_rms_norm", "rms_norm_upstream", "add_rms_norm_upstream", "qk_norm", "rope", "kv_store", "silu",
         "decode_partial", "decode_merge", "metadata", "extend", "embedding", "cast", "argmax", "gdn_convolution",
         "gdn_recurrence", "gdn_norm", "gdn_mtp", "rope_mtp", "rope_packed", "sigmoid_gate", "kv_store_fp8",
-        "fp8_quant", "fp8_gemv", "paged_attention", "attention_merge", "float8", "logits_cast", "kv_divide",
+        "fp8_quant", "fp8_gemv", "paged_attention", "attention_merge", "float8", "logits_cast", "kv_divide", "fp4_quant", "fp4_silu_quant",
     ].into_iter().chain(PREFILL.map(|p| p.0)).enumerate() {
         entries.push(Entry { name, frame: 4 + frame as u32, consts: vec![] });
     }

@@ -215,6 +215,7 @@ pub fn fp4(
     emit(
         spec.program,
         &q.build(
+            &model.schema().recipe()?,
             input,
             Some(w.input_scale_inv.range()),
             s.get(B::QuantFp4)?,
@@ -284,6 +285,7 @@ pub fn mlp(
     emit(
         spec.program,
         &q.build(
+            &model.schema().recipe()?,
             s.get(B::GateUp)?,
             Some(down.input_scale_inv.range()),
             s.get(B::QuantFp4)?,

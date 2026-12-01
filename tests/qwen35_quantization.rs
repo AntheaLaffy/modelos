@@ -6,6 +6,13 @@ use modelos_models::qwen3_5::{
     quantization::{Launch, Quantization, ScaleLayout, SiluQuantization},
     Invocation, Op,
 };
+#[allow(dead_code)]
+#[path = "../tools/arch/recipe.rs"]
+mod recipe;
+fn matrix() -> modelos_core::gpu::program::Recipe<'static> {
+    static BYTES: std::sync::LazyLock<Vec<u8>> = std::sync::LazyLock::new(recipe::matrix);
+    modelos_core::gpu::program::Recipe::parse(&BYTES).unwrap()
+}
 #[path = "support/gpu_program.rs"]
 mod support;
 #[path = "support/capture_views.rs"]
@@ -106,7 +113,7 @@ impl Fixture {
                 layout,
                 launch: self.launch,
             }
-            .build(v[0], scale, v[2], v[3])
+            .build(&matrix(), v[0], scale, v[2], v[3])
         } else {
             SiluQuantization {
                 rows: self.m,
@@ -115,7 +122,7 @@ impl Fixture {
                 silu: self.silu,
                 launch: self.launch,
             }
-            .build(v[0], scale, v[2], v[3], v[4])
+            .build(&matrix(), v[0], scale, v[2], v[3], v[4])
         }
     }
     fn mapped_views(&self) -> Vec<(u64, u64)> {
@@ -428,4 +435,19 @@ fn original_tma_quantizer_sparse_parameters_encode_with_fresh_tensor_views() {
     for m in code {
         owner.retire(m);
     }
+}
+#[test]
+fn fp4_frames_place_their_words_and_pointers() {
+    let recipe = matrix();
+    let word = |p: &[u8], at: usize| u32::from_le_bytes(p[at..at + 4].try_into().unwrap());
+    let wide = |p: &[u8], at: usize| u64::from_le_bytes(p[at..at + 8].try_into().unwrap());
+    let l = recipe.launch(recipe.entry(b"fp4_quant").unwrap(), &[1, 16, 5120, 5136, 2], &[0x1000, 0, 0x3000, 0x4000]).unwrap();
+    assert_eq!(l.bytes, 52);
+    assert_eq!([0, 4, 8, 12, 48].map(|at| word(&l.parameters, at)), [1, 16, 5120, 5136, 2]);
+    assert_eq!([16, 24, 32, 40].map(|at| wide(&l.parameters, at)), [0x1000, 0, 0x3000, 0x4000]);
+    let l = recipe.launch(recipe.entry(b"fp4_silu_quant").unwrap(), &[32, 17408, 1, 2], &[0x1000, 0x2000, 0x3000, 0x4000, 0x5000]).unwrap();
+    assert_eq!(l.bytes, 56);
+    assert_eq!([0, 4, 52].map(|at| word(&l.parameters, at)), [32, 17408, 2]);
+    assert_eq!([8, 16, 24, 32, 40].map(|at| wide(&l.parameters, at)), [0x1000, 0x2000, 0x3000, 0x4000, 0x5000]);
+    assert_eq!(l.parameters[48], 1);
 }

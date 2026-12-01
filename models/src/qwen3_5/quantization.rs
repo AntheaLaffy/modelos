@@ -2,26 +2,14 @@
 //! Original BF16-to-NVFP4 and fused SiLU/mul-to-NVFP4 entry ABIs.
 //! Scaling and activation arithmetic stay in the production kernels. These
 //! serializers describe their input/output spans over owner-retained mappings.
-use super::{image::word, Invocation, Op};
-use modelos_core::gpu::{Error, Result};
+use super::{gate::frame_at, image::word, Invocation, Op};
+use modelos_core::gpu::{program::Recipe, Error, Result};
 use modelos_core::memory::state::transfer::MappedRange;
 
 #[derive(Clone, Copy)]
 pub struct Launch {
     pub grid: [u32; 3],
     pub block: [u32; 3],
-}
-impl Launch {
-    fn call(self, op: Op, used: usize) -> Result<Invocation<96, Op>> {
-        Ok(Invocation {
-            op,
-            grid: self.grid,
-            block: self.block,
-            shared: 0,
-            data: [0; 96],
-            used,
-        })
-    }
 }
 #[derive(Clone, Copy)]
 #[repr(u32)]
@@ -43,32 +31,15 @@ impl Quantization {
     /// selected entry supplies that specialization; a null scale means one.
     pub fn build(
         &self,
+        recipe: &Recipe<'_>,
         input: MappedRange<'_>,
         scale: Option<MappedRange<'_>>,
         output: MappedRange<'_>,
         scales: MappedRange<'_>,
     ) -> Result<Invocation<96, Op>> {
-        let x = input.address();
-        let scale = match scale {
-            Some(s) => s.address(),
-            None => 0,
-        };
-        let y = output.address();
-        let sf = scales.address();
-        let mut call = self.launch.call(Op::Fp4Quant, 52)?;
-        for (at, v) in [
-            (0, self.batches),
-            (4, self.rows),
-            (8, self.columns),
-            (12, self.padded_columns),
-            (48, self.layout as u32),
-        ] {
-            call.word(at, v);
-        }
-        for (at, v) in [(16, x), (24, scale), (32, y), (40, sf)] {
-            call.wide(at, v);
-        }
-        Ok(call)
+        let args = [self.batches, self.rows, self.columns, self.padded_columns, self.layout as u32].map(i64::from);
+        let addresses = [input.address(), scale.map_or(0, |s| s.address()), output.address(), scales.address()];
+        frame_at(recipe, b"fp4_quant", Op::Fp4Quant, &args, &addresses, (self.launch.grid, self.launch.block, 0))
     }
 }
 pub struct SiluQuantization {
@@ -84,29 +55,16 @@ impl SiluQuantization {
     /// The source consumes a global scale per expert, without inverting it.
     pub fn build(
         &self,
+        recipe: &Recipe<'_>,
         input: MappedRange<'_>,
         scale: Option<MappedRange<'_>>,
         output: MappedRange<'_>,
         scales: MappedRange<'_>,
         mask: MappedRange<'_>,
     ) -> Result<Invocation<96, Op>> {
-        let x = input.address();
-        let scale = match scale {
-            Some(s) => s.address(),
-            None => 0,
-        };
-        let y = output.address();
-        let sf = scales.address();
-        let mask = mask.address();
-        let mut call = self.launch.call(Op::Fp4SiluQuant, 56)?;
-        call.word(0, self.rows);
-        call.word(4, self.columns);
-        for (at, v) in [(8, x), (16, scale), (24, y), (32, sf), (40, mask)] {
-            call.wide(at, v);
-        }
-        call.data[48] = u8::from(self.silu);
-        call.word(52, self.experts);
-        Ok(call)
+        let args = [self.rows, self.columns, u32::from(self.silu), self.experts].map(i64::from);
+        let addresses = [input.address(), scale.map_or(0, |s| s.address()), output.address(), scales.address(), mask.address()];
+        frame_at(recipe, b"fp4_silu_quant", Op::Fp4SiluQuant, &args, &addresses, (self.launch.grid, self.launch.block, 0))
     }
 }
 
