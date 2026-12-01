@@ -444,7 +444,7 @@ fn actual_image_projection(
     let mut va = 0x2000000000;
     // A module named by several programs is mapped once, by its first
     // program (`upload::owner`); the others name that same mapping.
-    let programs = modelos_core::image::Programs::Native(directory);
+    let programs = modelos_core::image::Programs { list: Box::leak(directory.programs().map(Result::unwrap).collect::<Vec<_>>().into_boxed_slice()), key: directory.metadata().key };
     let mut slot = Vec::new();
     for (i, s) in sources.iter().enumerate() {
         let module = gpu::Cubin::parse(payload.module(*s).unwrap()).unwrap();

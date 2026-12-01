@@ -128,7 +128,8 @@ pub(crate) unsafe fn accept(
         .unwrap();
     let payload =
         ProgramPayload::new(header.programs(), Box::leak(payload.into_boxed_slice())).unwrap();
-    let programs = Programs::Native(directory);
+    let list: Vec<_> = directory.programs().map(|p| p.unwrap()).collect();
+    let programs = Programs { list: Box::leak(list.into_boxed_slice()), key: directory.metadata().key };
     let owner = Box::leak(Box::new(support::Owner::new()));
     let mut code = Vec::new();
     let mut indices = Vec::new();

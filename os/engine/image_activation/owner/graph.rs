@@ -45,7 +45,7 @@ unsafe fn remaining_device_requests(
         input,
     )
     .map_err(|_| crate::Error::Invalid)?;
-    let programs = || image::Programs::Bound {
+    let programs = || image::Programs {
         list,
         key: model.facts().key,
     };
@@ -580,7 +580,7 @@ impl Owner {
         let instance = body.instance();
         let Some(Ok(space)) = self.gpu_space.as_mut() else { return Err(crate::Error::State) };
         self.native_code = Some(image::activation::code::Code::new_graph(
-            image::Programs::Bound {
+            image::Programs {
                 list: programs,
                 key: model.facts().key,
             },

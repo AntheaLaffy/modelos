@@ -236,37 +236,24 @@ pub struct Program<'a> {
     pub origin: Option<&'a [u8]>,
 }
 
-/// The programs one activation uploads. A native Image's directory names
-/// them itself; a graph Image's directory names only banks, so its model
-/// names them (`Model::kernel_bindings`) and the activation lends that list
-/// here. Both go through the same module loader, registry and Step.
+/// The programs one activation uploads: a list and the Program identity a GPU
+/// Op carries. A native Image's list is read from its directory when the Body
+/// is built; a graph Image's model names it (`Model::kernel_bindings`). Both go
+/// through the same module loader, registry and Step.
 #[derive(Clone, Copy)]
-pub enum Programs<'a> {
-    Native(NativeDirectory<'a>),
-    Bound { list: &'a [Program<'a>], key: u64 },
+pub struct Programs<'a> {
+    pub list: &'a [Program<'a>],
+    pub key: u64,
 }
 impl<'a> Programs<'a> {
     pub fn count(&self) -> u32 {
-        match self {
-            Self::Native(d) => d.metadata().program_count,
-            Self::Bound { list, .. } => list.len() as u32,
-        }
+        self.list.len() as u32
     }
     pub fn program(&self, index: u32) -> Result<Program<'a>> {
-        match self {
-            Self::Native(d) => d.program(index),
-            Self::Bound { list, .. } => list.get(index as usize).copied().ok_or(INVALID),
-        }
+        self.list.get(index as usize).copied().ok_or(INVALID)
     }
     pub fn iter(&self) -> impl Iterator<Item = Result<Program<'a>>> + Clone + '_ {
         (0..self.count()).map(move |i| self.program(i))
-    }
-    /// The Program identity a GPU Op carries.
-    pub fn key(&self) -> u64 {
-        match self {
-            Self::Native(d) => d.metadata().key,
-            Self::Bound { key, .. } => *key,
-        }
     }
 }
 fn record<T: Copy>(bytes: &[u8], at: usize) -> Result<T> {
@@ -916,13 +903,14 @@ mod tests {
         assert_eq!(d.programs().count(), 2);
         assert!(d.program(2).is_err());
 
-        let programs = Programs::Native(d);
-        assert_eq!((programs.count(), programs.key()), (2, 77));
+        let list: alloc::vec::Vec<_> = d.programs().map(Result::unwrap).collect();
+        let programs = Programs { list: &list, key: d.metadata().key };
+        assert_eq!((programs.count(), programs.key), (2, 77));
         assert_eq!(programs.program(1).unwrap().role, b"helper");
         assert!(programs.program(2).is_err());
         let list = [helper];
-        let bound = Programs::Bound { list: &list, key: 5 };
-        assert_eq!((bound.count(), bound.key()), (1, 5));
+        let bound = Programs { list: &list, key: 5 };
+        assert_eq!((bound.count(), bound.key), (1, 5));
         assert_eq!(bound.iter().count(), 1);
         assert!(bound.program(1).is_err());
     }

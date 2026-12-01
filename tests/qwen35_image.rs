@@ -91,7 +91,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let source = h.programs();
     let payload = ProgramPayload::new(source, &code)?;
-    let programs = Programs::Native(d);
+    let programs = Programs { list: Box::leak(d.programs().map(Result::unwrap).collect::<Vec<_>>().into_boxed_slice()), key: d.metadata().key };
     let layout = model(Layout::for_image(&programs, payload))?;
     let mut functions = Vec::new();
     for i in 0..programs.count() {

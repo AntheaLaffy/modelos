@@ -269,7 +269,7 @@ impl<'c> Code<'c> {
         factory: &'static dyn Factory,
     ) -> Result<alloc::vec::Vec<(Tier, memory::Ask)>> {
         let directory = body.native_directory()?;
-        let programs = crate::image::Programs::Native(directory);
+        let programs = body.native_programs()?;
         let payload = body.program_payload()?;
         let layout = Layout::for_image(&programs, payload).map_err(|_| Error::Invalid)?;
         let ram = RamLayout::new(layout, factory.native_layout(&directory)?)?;
@@ -300,8 +300,8 @@ impl<'c> Code<'c> {
         let parts = tensors.tensor_parts().map_err(|e| (e, None))?;
         let directory = body.native_directory().map_err(|e| (e, None))?;
         let payload = body.program_payload().map_err(|e| (e, None))?;
-        let layout = Layout::for_image(&crate::image::Programs::Native(directory), payload)
-            .map_err(|_| (Error::Invalid, None))?;
+        let programs = body.native_programs().map_err(|e| (e, None))?;
+        let layout = Layout::for_image(&programs, payload).map_err(|_| (Error::Invalid, None))?;
         // A native Upload left the channel's copy engine in the body's Step:
         // the module upload joins it as its last node (the key names that
         // Step) and Code takes the device back after it.
@@ -309,10 +309,11 @@ impl<'c> Code<'c> {
         let id = body.step_id().ok_or((Error::State, None))?;
         let channel = tensors.channel_facts();
         Self::start(
-            crate::image::Programs::Native(directory),
+            programs,
             payload,
             layout,
             None,
+            Some(directory),
             Some(parts),
             &[],
             channel,
@@ -350,7 +351,7 @@ impl<'c> Code<'c> {
             return Err((Error::Invalid, None));
         }
         Self::start(
-            programs, payload, layout, Some(model), None, operands, channel,
+            programs, payload, layout, Some(model), None, None, operands, channel,
             id, instance, 0, space, factory,
         )
     }
@@ -361,6 +362,7 @@ impl<'c> Code<'c> {
         payload: ProgramPayload<'static>,
         layout: Layout,
         model: Option<&'static dyn Model<'static>>,
+        native: Option<NativeDirectory<'static>>,
         parts: Option<[MappedPart<'static>; 2]>,
         operands: &'static [&'static gpu::page_tables::Mapping],
         channel: (u32, u32, Option<crate::gpu::bootstrap::topology::Compute>, usize),
@@ -378,10 +380,7 @@ impl<'c> Code<'c> {
             model,
             factory,
             programs,
-            native: match programs {
-                crate::image::Programs::Native(directory) if parts.is_some() => Some(directory),
-                _ => None,
-            },
+            native,
             slots: ptr::null_mut(),
             refs: ptr::null_mut(),
             prepared: ptr::null_mut(),
@@ -879,7 +878,7 @@ impl Code<'static> {
             value: 1,
         };
         let key = Key {
-            program: self.programs.key(),
+            program: self.programs.key,
             segment: 0,
             bindings: self.id,
         };

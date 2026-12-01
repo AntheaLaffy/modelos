@@ -57,7 +57,7 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
     } else {
         Vec::new()
     };
-    let programs = modelos_core::image::Programs::Native(directory);
+    let programs = modelos_core::image::Programs { list: Box::leak(directory.programs().map(Result::unwrap).collect::<Vec<_>>().into_boxed_slice()), key: directory.metadata().key };
     let payload_bytes = if record {
         if verify {
             hybrid_input::preview_programs(h)

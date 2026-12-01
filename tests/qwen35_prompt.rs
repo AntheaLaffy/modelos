@@ -179,7 +179,7 @@ fn exercise(record: bool, whole: bool) {
     } else {
         Vec::new()
     };
-    let programs = modelos_core::image::Programs::Native(directory);
+    let programs = modelos_core::image::Programs { list: Box::leak(directory.programs().map(Result::unwrap).collect::<Vec<_>>().into_boxed_slice()), key: directory.metadata().key };
     let mut va = 0x8000000000;
     for (i, source) in sources.iter().enumerate() {
         let p = modelos_core::image::ProgramPayload::new(h.programs(), &payload).unwrap();

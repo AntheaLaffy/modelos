@@ -177,6 +177,10 @@ impl Body {
         let mut body = Self::with_native_plan(parts, header, now);
         body.bag_header = Some(header);
         body.native_directory = Some(directory);
+        body.native_programs = match directory.programs().collect() {
+            Ok(list) => list,
+            Err(_) => return Err((Error::Invalid, body)),
+        };
         match body.prepare_native_parts() {
             Ok(()) => Ok(body),
             // The read table has accepted no I/O. Like payload staging, its
@@ -606,6 +610,13 @@ impl Body {
     pub fn native_directory(&self) -> Result<crate::image::NativeDirectory<'static>> {
         self.native_directory.ok_or(Error::State)
     }
+    /// The native directory's programs, read once when the Body was built.
+    pub fn native_programs(&self) -> Result<crate::image::Programs<'static>> {
+        let key = self.native_directory()?.metadata().key;
+        // The list is owned by this Body, which every user of the Programs retains.
+        let list = unsafe { &*(self.native_programs.as_slice() as *const [_]) };
+        Ok(crate::image::Programs { list, key })
+    }
     /// Nonoverlapping GPU continuation after ALL reserved disk Step IDs,
     /// including reads not prepared yet. This grants no data readiness.
     pub fn next_step_id(&self) -> Result<u64> {
@@ -810,6 +821,7 @@ pub struct Body {
     /// A native body's own retained directory, which `Upload` and `Code`
     /// bind against; a graph body reads its own `directory`.
     native_directory: Option<NativeDirectory<'static>>,
+    native_programs: alloc::vec::Vec<crate::image::Program<'static>>,
     /// The first and last accepted native DMA, and the read wall time.
     first_dma: Option<u64>,
     read_started: Option<u64>,
@@ -1033,6 +1045,7 @@ impl Body {
             model: None,
             bag_header: None,
             native_directory: None,
+            native_programs: alloc::vec::Vec::new(),
             first_dma: None,
             read_started: None,
             last_dma: 0,

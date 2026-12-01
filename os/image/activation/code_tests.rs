@@ -80,7 +80,7 @@ fn parked_native_modules_keep_owners_and_original_fence_without_old_tensor_acces
             command: None,
             model: None,
             factory: &FACTORY,
-            programs: crate::image::Programs::Native(directory),
+            programs: crate::image::Programs { list: &[], key: 0 },
             native: Some(directory),
             slots: &mut allocation,
             refs: ptr::null_mut(),
@@ -200,7 +200,7 @@ fn two_entries_of_one_module_ask_for_one_original_cubin_sized_allocation() {
         let module = large(gpu::Cubin::parse(bytes).unwrap().image_bytes().unwrap() as u64).unwrap();
         let mut requests = [memory::Ask::from((0, 0)); 4];
         let (count, _) = Code::device_requests(
-            crate::image::Programs::Bound { list: programs, key: 9 },
+            crate::image::Programs { list: programs, key: 9 },
             payload,
             &mut requests,
         )
@@ -210,7 +210,7 @@ fn two_entries_of_one_module_ask_for_one_original_cubin_sized_allocation() {
         let mut none = [];
         assert_eq!(
             Code::device_requests(
-                crate::image::Programs::Bound { list: programs, key: 9 },
+                crate::image::Programs { list: programs, key: 9 },
                 payload,
                 &mut none,
             ),
@@ -224,7 +224,7 @@ fn largest_bank_before_code_matches_the_registry_constant0() {
     first_program(|programs, payload, bytes| {
         let program = programs[0];
         let bank = Code::largest_constant_bank(
-            crate::image::Programs::Bound { list: programs, key: 9 },
+            crate::image::Programs { list: programs, key: 9 },
             payload,
         )
         .unwrap();

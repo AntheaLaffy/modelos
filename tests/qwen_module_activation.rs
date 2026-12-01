@@ -35,12 +35,12 @@ fn actual() {
         let model = Model::bind(NativeBinding::new(directory, &parts)).unwrap();
         let payload = ProgramPayload::new(h.programs(), &payload_bytes).unwrap();
         let layout =
-            Layout::for_image(&modelos_core::image::Programs::Native(directory), payload).unwrap();
+            Layout::for_image(&modelos_core::image::Programs { list: Box::leak(directory.programs().map(Result::unwrap).collect::<Vec<_>>().into_boxed_slice()), key: directory.metadata().key }, payload).unwrap();
         assert!(layout.entries > 0);
         assert_eq!(layout.modules, layout.entries + layout.functions);
         // A module named by several programs is mapped once, by its first
         // program (`upload::owner`); the others name that same mapping.
-        let programs = modelos_core::image::Programs::Native(directory);
+        let programs = modelos_core::image::Programs { list: Box::leak(directory.programs().map(Result::unwrap).collect::<Vec<_>>().into_boxed_slice()), key: directory.metadata().key };
         let owners: Vec<_> = (0..layout.modules)
             .map(|i| modelos_core::image::modules::upload::owner(&programs, i).unwrap())
             .collect();

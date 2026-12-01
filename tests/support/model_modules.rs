@@ -119,7 +119,7 @@ pub fn upload<'a, 'image>(owner: &mut Owner, programs: modelos_core::image::Prog
         value: 91,
     };
     let mut key = Key {
-        program: programs.key(),
+        program: programs.key,
         segment: 0xffff_ff01,
         bindings: 9017,
     };
