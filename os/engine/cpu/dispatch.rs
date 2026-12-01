@@ -22,10 +22,6 @@ const LIVE: u32 = 1;
 const STOPPING: u32 = 2;
 const STOPPED: u32 = 3;
 
-struct Context<'queue, 'buffers> {
-    worker: Worker<'queue, 1>,
-    kernels: Backend<'queue, 'buffers>,
-}
 /// What an AP's ring runs: the production Expert kernels over a registered
 /// table, or a model's own CPU kernels in storage the owner retains exactly as
 /// it retains the queue (Flash's per-layer walk).
@@ -53,7 +49,7 @@ impl CpuKernels for Backend<'_, '_> {
 /// Queue, registered Experts and their buffers remain borrowed until the AP
 /// acknowledges stop. The owner reads only atomic state/receipt fields.
 pub struct Assignment<'queue, 'buffers> {
-    context: UnsafeCell<Context<'queue, 'buffers>>,
+    context: UnsafeCell<(Worker<'queue, 1>, Backend<'queue, 'buffers>)>,
     state: AtomicU32,
     observed_core: AtomicU32,
     completed: AtomicUsize,
@@ -79,10 +75,10 @@ impl<'queue, 'buffers> Assignment<'queue, 'buffers> {
         Ok((
             device,
             Self {
-                context: UnsafeCell::new(Context {
+                context: UnsafeCell::new((
                     worker,
-                    kernels: Backend::Production(ProductionKernels::new(experts)),
-                }),
+                    Backend::Production(ProductionKernels::new(experts)),
+                )),
                 state: AtomicU32::new(NEW),
                 observed_core: AtomicU32::new(u32::MAX),
                 completed: AtomicUsize::new(0),
@@ -99,10 +95,7 @@ impl<'queue, 'buffers> Assignment<'queue, 'buffers> {
         Ok((
             device,
             Self {
-                context: UnsafeCell::new(Context {
-                    worker,
-                    kernels: Backend::Model(kernels),
-                }),
+                context: UnsafeCell::new((worker, Backend::Model(kernels))),
                 state: AtomicU32::new(NEW),
                 observed_core: AtomicU32::new(u32::MAX),
                 completed: AtomicUsize::new(0),
@@ -226,8 +219,8 @@ pub unsafe fn poll(core: u32) -> bool {
             // before acknowledging: the owner may now free this Assignment.
             assignment.state.store(STOPPED, Ordering::Release);
         } else {
-            let context = &mut *assignment.context.get();
-            if context.worker.run_one(&mut context.kernels) {
+            let (worker, kernels) = &mut *assignment.context.get();
+            if worker.run_one(kernels) {
                 assignment.observed_core.store(core, Ordering::Release);
                 assignment.completed.fetch_add(1, Ordering::Release);
             }
