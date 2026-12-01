@@ -635,7 +635,7 @@ impl<'a> Native<'a> {
         let assignments = self
             .compiler
             .inputs
-            .prepare_assignments(batch, rounds.kv())?;
+            .prepare_assignments(batch, rounds.metadata.kv())?;
         round.assignments = assignments;
         let (readback, output) = preparation.slot_readback(&slot)?;
         let bank = |i: usize| {

@@ -53,10 +53,6 @@ impl<'a> Rounds<'a> {
             device,
         })
     }
-    /// The KV's one range over every extent, which each assignment binds.
-    pub(crate) fn kv(&self) -> MappedRange<'a> {
-        self.metadata.kv()
-    }
     pub(crate) fn geometry(&self) -> state::Layout {
         self.layout
     }

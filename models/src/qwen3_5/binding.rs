@@ -10,9 +10,6 @@ use modelos_core::{
     image::{NativeBinding, Program},
 };
 
-fn prefix(layer: u32) -> Result<Name> {
-    Name::layer(layer).map_err(|_| Error::Bounds)
-}
 /// A borrowed, checked tensor. Its GPU address is derived by the common
 /// NativeBinding from an actual Mapping, never from a nominal bank address.
 #[derive(Clone, Copy)]
@@ -199,7 +196,7 @@ impl<'a> Model<'a> {
     }
     pub fn layer(&self, index: u32) -> Result<Layer<'a>> {
         let kind = self.schema.layer(index)?;
-        let mut n = prefix(index)?;
+        let mut n = Name::layer(index).map_err(|_| Error::Bounds)?;
         let start = n.used;
         let mut get = |suffix: &str| {
             n.used = start;
